@@ -5,7 +5,11 @@ import type { Family, PresetsView } from '../protocol.ts';
 
 export type OldPage = {
     sync(view: PresetsView, reload?: Family): Promise<void>;
-    prepareImport(family: Family, data: Record<string, unknown>): Record<string, unknown>;
+    prepareImport(
+        family: Family,
+        data: Record<string, unknown>,
+        name?: string,
+    ): Record<string, unknown> | Promise<Record<string, unknown>>;
 };
 
 /** One explicit, plain-data boundary for the generation code which still uses mutable objects. */
@@ -50,7 +54,8 @@ export function presetsCompat(client: Client, old: OldPage) {
         await settled();
     };
     return {
-        prepareImport: (family: Family, data: Record<string, unknown>) => old.prepareImport(family, data),
+        prepareImport: (family: Family, data: Record<string, unknown>, name?: string) =>
+            old.prepareImport(family, data, name),
         error,
         orderRequest,
         editOrder: (family: Family) => setOrderRequest({ family }),

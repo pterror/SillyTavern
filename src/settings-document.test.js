@@ -95,6 +95,72 @@ test('the Solid preset ports interpret imported NovelAI lengths in the right uni
     assert.equal(current.max_length, 8000);
 });
 
+test('linked context and instruct templates apply together without importing runtime flags', async () => {
+    const handle = 'preset-ui-linked';
+    const directories = seedUser(handle);
+    await openSettingsDocument(directories, handle);
+    const user = { handle, directories };
+    await presetPorts.save(user, 'context', { name: 'Paired', data: {
+        story_string: 'Paired story', story_string_position: 1, always_force_name2: false, single_line: true,
+    } });
+    await presetPorts.save(user, 'instruct', { name: 'Paired', data: {
+        input_sequence: 'User:', separator_sequence: 'Legacy suffix', names: false, names_force_groups: true,
+        enabled: false, bind_to_context: false, system_same_as_user: true,
+    } });
+    await settingsStore.writeSettingsKeys(directories, { 'power_user.instruct.bind_to_context': true, 'power_user.instruct.enabled': false });
+    await presetPorts.select(user, 'context', 'Paired');
+    let shown = settingsStore.readAllSettings(directories);
+    assert.equal(shown.power_user.context.preset, 'Paired');
+    assert.equal(shown.power_user.context.story_string, 'Paired story');
+    assert.equal(shown.power_user.instruct.preset, 'Paired');
+    assert.equal(shown.power_user.instruct.enabled, true);
+    assert.equal(shown.power_user.instruct.bind_to_context, true);
+    assert.equal(shown.power_user.instruct.output_suffix, 'Legacy suffix');
+    assert.equal(shown.power_user.instruct.names_behavior, 'force');
+    assert.equal(shown.power_user.always_force_name2, false);
+    assert.equal(shown.power_user.single_line, true);
+    await presetPorts.save(user, 'context', { name: 'Other', data: { story_string: 'Other story', story_string_position: 0 } });
+    await presetPorts.save(user, 'instruct', { name: 'Other', data: { input_sequence: 'Other user:' } });
+    await presetPorts.select(user, 'instruct', 'Other');
+    shown = settingsStore.readAllSettings(directories);
+    assert.equal(shown.power_user.context.preset, 'Other');
+    assert.equal(shown.power_user.context.story_string, 'Other story');
+    assert.equal(shown.power_user.always_force_name2, true);
+    assert.equal(shown.power_user.single_line, false);
+    assert.equal(shown.power_user.context.story_string_depth, 1);
+    assert.equal(shown.power_user.instruct.system_same_as_user, false);
+    await settingsStore.writeSettingsKeys(directories, { 'power_user.instruct.bind_to_context': false });
+    await presetPorts.select(user, 'context', 'Paired');
+    assert.equal(settingsStore.readAllSettings(directories).power_user.instruct.preset, 'Other');
+    await presetPorts.save(user, 'context', { name: 'Unmatched', data: { story_string: 'Unmatched', story_string_position: 0 } });
+    await settingsStore.writeSettingsKeys(directories, { 'power_user.instruct.bind_to_context': true });
+    await presetPorts.select(user, 'context', 'Unmatched');
+    assert.equal(settingsStore.readAllSettings(directories).power_user.instruct.preset, 'Other');
+});
+
+test('template views carry overrides, reloading resets them, and updates retain file metadata', async () => {
+    const handle = 'preset-ui-current';
+    const directories = seedUser(handle);
+    await openSettingsDocument(directories, handle);
+    const user = { handle, directories };
+    await presetPorts.save(user, 'context', { name: 'Current', data: {
+        story_string: '{{description}}', always_force_name2: false, extensions: { example: { retained: true } }, custom_metadata: 7,
+    } });
+    await presetPorts.select(user, 'context', 'Current');
+    const original = (await presetPorts.list(user, 'context')).current;
+    assert.match(original.story_string, /anchorBefore/);
+    assert.match(original.story_string, /anchorAfter/);
+    await settingsStore.writeSettingsKeys(directories, { 'power_user.context.story_string': 'Edited story' });
+    assert.equal((await presetPorts.list(user, 'context')).current.story_string, 'Edited story');
+    const updated = await presetPorts.current(user, 'context');
+    assert.equal(updated.custom_metadata, 7);
+    assert.equal(updated.story_string, 'Edited story');
+    assert.equal(updated.always_force_name2, false);
+    assert.deepEqual(updated.extensions, { example: { retained: true } });
+    await presetPorts.select(user, 'context', 'Current');
+    assert.equal((await presetPorts.list(user, 'context')).current.story_string, original.story_string);
+});
+
 test('opening converts the files, moves them aside, and reads the settings from the model', async () => {
     const directories = seedUser('fresh');
     await openSettingsDocument(directories, 'fresh');

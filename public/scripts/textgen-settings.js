@@ -463,7 +463,7 @@ async function getStatusTextgen() {
         power_user.chat_template_hash = '';
 
         // Determine instruct mode preset
-        const autoSelected = autoSelectInstructPreset(online_status);
+        const autoSelected = await autoSelectInstructPreset(online_status);
 
         const supportsTokenization = response.headers.get('x-supports-tokenization') === 'true';
         supportsTokenization ? sessionStorage.setItem(TOKENIZER_SUPPORTED_KEY, 'true') : sessionStorage.removeItem(TOKENIZER_SUPPORTED_KEY);
@@ -513,10 +513,10 @@ async function getStatusTextgen() {
                     const { context, instruct } = savedTemplate ?? derivedTemplate;
 
                     if (wantsContextDerivation && context) {
-                        selectContextPreset(context, { isAuto: true });
+                        await selectContextPreset(context, { isAuto: true });
                     }
                     if (wantsInstructDerivation && power_user.instruct.enabled && instruct) {
-                        selectInstructPreset(instruct, { isAuto: true });
+                        await selectInstructPreset(instruct, { isAuto: true });
                     }
                 }
             }

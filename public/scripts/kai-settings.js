@@ -313,7 +313,7 @@ async function getStatusKobold() {
             throw new Error(`Missing mandatory Kobold version in data: ${JSON.stringify(data)}`);
         }
 
-        autoSelectInstructPreset(online_status);
+        await autoSelectInstructPreset(online_status);
         setKoboldFlags(data.koboldUnitedVersion, data.koboldCppVersion);
 
         if (online_status === 'no_connection' && data.response) {

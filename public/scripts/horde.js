@@ -255,7 +255,7 @@ export function initHorde() {
         horde_settings.models = Array.isArray(modelValue) ? modelValue : [];
         console.log('Updated Horde models', horde_settings.models);
 
-        autoSelectInstructPreset(horde_settings.models.join(' '));
+        await autoSelectInstructPreset(horde_settings.models.join(' '));
         if (horde_settings.models.length) {
             adjustHordeGenerationParams(max_context, amount_gen);
         } else {

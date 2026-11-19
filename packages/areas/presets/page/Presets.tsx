@@ -13,6 +13,8 @@ const TITLES: Record<Family, string> = {
     openai: 'Chat Completion presets',
     textgenerationwebui: 'Text Completion presets',
     sysprompt: 'System prompts',
+    context: 'Context templates',
+    instruct: 'Instruct templates',
 };
 const SENSITIVE = [
     'reverse_proxy',
@@ -126,7 +128,11 @@ export function Presets(props: { family: Family; old: PresetsCompat; id: string 
     const importFile = async (file: File) => {
         const parsed: unknown = JSON.parse(await file.text());
         if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(t('Invalid file'));
-        let data = props.old.prepareImport(props.family, parsed as Record<string, unknown>);
+        let data = await props.old.prepareImport(
+            props.family,
+            parsed as Record<string, unknown>,
+            file.name.replace(/\.[^/.]+$/, ''),
+        );
         if (props.family === 'openai') {
             const safe = await sensitive(data);
             if (!safe) return;

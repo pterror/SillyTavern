@@ -7,6 +7,7 @@ import {
     power_user,
     context_presets,
 } from './power-user.js';
+import { getPresetManager } from './preset-manager.js';
 import { onlyUnique, regexFromString, resetScrollHeight } from './utils.js';
 
 /**
@@ -14,96 +15,31 @@ import { onlyUnique, regexFromString, resetScrollHeight } from './utils.js';
  */
 export let instruct_presets = [];
 
-export const names_behavior_types = {
-    NONE: 'none',
-    FORCE: 'force',
-    ALWAYS: 'always',
-};
+import { instructControls as controls, migrateInstructModeSettings, names_behavior_types } from './formatting-template-fields.js';
+export { names_behavior_types } from './formatting-template-fields.js';
 
-const controls = [
-    { id: 'instruct_enabled', property: 'enabled', isCheckbox: true },
-    { id: 'instruct_wrap', property: 'wrap', isCheckbox: true },
-    { id: 'instruct_macro', property: 'macro', isCheckbox: true },
-    { id: 'instruct_story_string_prefix', property: 'story_string_prefix', isCheckbox: false },
-    { id: 'instruct_story_string_suffix', property: 'story_string_suffix', isCheckbox: false },
-    { id: 'instruct_input_sequence', property: 'input_sequence', isCheckbox: false },
-    { id: 'instruct_input_suffix', property: 'input_suffix', isCheckbox: false },
-    { id: 'instruct_output_sequence', property: 'output_sequence', isCheckbox: false },
-    { id: 'instruct_output_suffix', property: 'output_suffix', isCheckbox: false },
-    { id: 'instruct_system_sequence', property: 'system_sequence', isCheckbox: false },
-    { id: 'instruct_system_suffix', property: 'system_suffix', isCheckbox: false },
-    { id: 'instruct_last_system_sequence', property: 'last_system_sequence', isCheckbox: false },
-    { id: 'instruct_user_alignment_message', property: 'user_alignment_message', isCheckbox: false },
-    { id: 'instruct_stop_sequence', property: 'stop_sequence', isCheckbox: false },
-    { id: 'instruct_first_output_sequence', property: 'first_output_sequence', isCheckbox: false },
-    { id: 'instruct_last_output_sequence', property: 'last_output_sequence', isCheckbox: false },
-    { id: 'instruct_first_input_sequence', property: 'first_input_sequence', isCheckbox: false },
-    { id: 'instruct_last_input_sequence', property: 'last_input_sequence', isCheckbox: false },
-    { id: 'instruct_activation_regex', property: 'activation_regex', isCheckbox: false },
-    { id: 'instruct_bind_to_context', property: 'bind_to_context', isCheckbox: true },
-    { id: 'instruct_skip_examples', property: 'skip_examples', isCheckbox: true },
-    { id: 'instruct_names_behavior', property: 'names_behavior', isCheckbox: false },
-    { id: 'instruct_system_same_as_user', property: 'system_same_as_user', isCheckbox: true, trigger: true },
-    { id: 'instruct_sequences_as_stop_strings', property: 'sequences_as_stop_strings', isCheckbox: true },
-];
-
-/**
- * Migrates instruct mode settings into the evergreen format.
- * @param {object} settings Instruct mode settings.
- * @returns {void}
- */
-function migrateInstructModeSettings(settings) {
-    // Separator sequence => Output suffix
-    if (settings.separator_sequence !== undefined) {
-        settings.output_suffix = settings.separator_sequence || '';
-        delete settings.separator_sequence;
+/** Project applied server settings without firing selection or save handlers. */
+export async function applyInstructTemplate(name, current) {
+    const settings = structuredClone(current ?? instruct_presets.find(preset => preset.name === name));
+    if (!settings) return;
+    migrateInstructModeSettings(settings);
+    Object.assign(power_user.instruct, settings, { preset: name });
+    for (const control of controls) {
+        const element = $(`#${control.id}`);
+        if (control.isCheckbox) element.prop('checked', power_user.instruct[control.property]);
+        else element.val(power_user.instruct[control.property]);
+        if (!CSS.supports('field-sizing', 'content') && element.is('textarea')) await resetScrollHeight(element);
     }
-
-    // names, names_force_groups => names_behavior
-    if (settings.names !== undefined) {
-        settings.names_behavior = settings.names
-            ? names_behavior_types.ALWAYS
-            : (settings.names_force_groups ? names_behavior_types.FORCE : names_behavior_types.NONE);
-        delete settings.names;
-        delete settings.names_force_groups;
-    }
-
-    const defaults = {
-        input_suffix: '',
-        system_sequence: '',
-        system_suffix: '',
-        user_alignment_message: '',
-        last_system_sequence: '',
-        first_input_sequence: '',
-        last_input_sequence: '',
-        skip_examples: false,
-        system_same_as_user: false,
-        names_behavior: names_behavior_types.FORCE,
-        sequences_as_stop_strings: true,
-        story_string_prefix: '',
-        story_string_suffix: '',
-    };
-
-    for (let key in defaults) {
-        if (settings[key] === undefined) {
-            settings[key] = defaults[key];
-        }
-    }
-
-    const obsoleteFields = [
-        'names',
-        'names_force_groups',
-        'system_sequence_prefix',
-        'system_sequence_suffix',
-    ];
-
-    for (const field of obsoleteFields) {
-        if (Object.hasOwn(settings, field)) {
-            delete settings[field];
-        }
-    }
+    $('#instruct_enabled').parent().find('i').toggleClass('toggleEnabled', !!power_user.instruct.enabled);
+    $('#instructSettingsBlock, #InstructSequencesColumn').toggleClass('disabled', !power_user.instruct.enabled);
+    $('#instruct_bind_to_context').parent().find('i').toggleClass('toggleEnabled', !!power_user.instruct.bind_to_context);
+    updateSystemSequenceControls(power_user.instruct.system_same_as_user);
 }
 
+function updateSystemSequenceControls(state) {
+    $('#instruct_system_sequence_block, #instruct_system_suffix_block').toggleClass('disabled', !!state);
+    $('#instruct_system_sequence, #instruct_system_suffix').prop('readOnly', !!state);
+}
 /**
  * Loads instruct mode settings from the given data object.
  * @param {object} data Settings data object.
@@ -149,15 +85,6 @@ export async function loadInstructMode(data) {
             $element.trigger('input');
         }
     });
-
-    instruct_presets.forEach((preset) => {
-        const name = preset.name;
-        const option = document.createElement('option');
-        option.value = name;
-        option.innerText = name;
-        option.selected = name === power_user.instruct.preset;
-        $('#instruct_presets').append(option);
-    });
 }
 
 /**
@@ -181,7 +108,7 @@ export function updateBindModelTemplatesState() {
  * @param {boolean} [options.quiet=false] Suppress toast messages.
  * @param {boolean} [options.isAuto=false] Is auto-select.
  */
-export function selectContextPreset(preset, { quiet = false, isAuto = false } = {}) {
+export async function selectContextPreset(preset, { quiet = false, isAuto = false } = {}) {
     const presetExists = context_presets.some(x => x.name === preset);
     if (!presetExists) {
         console.warn(`Context template "${preset}" not found`);
@@ -192,15 +119,11 @@ export function selectContextPreset(preset, { quiet = false, isAuto = false } = 
 
     // If context template is not already selected, select it
     if (changed) {
-        $('#context_presets').val(preset).trigger('change');
+        await getPresetManager('context').selectPreset(preset);
         !quiet && toastr.info(`Context Template: "${preset}" ${isAuto ? 'auto-' : ''}selected`);
     }
 
     updateBindModelTemplatesState();
-
-    if (changed) {
-        saveSettingsDebounced('power_user.context');
-    }
 }
 
 /**
@@ -210,7 +133,7 @@ export function selectContextPreset(preset, { quiet = false, isAuto = false } = 
  * @param {boolean} [options.quiet=false] Suppress toast messages.
  * @param {boolean} [options.isAuto=false] Is auto-select.
  */
-export function selectInstructPreset(preset, { quiet = false, isAuto = false } = {}) {
+export async function selectInstructPreset(preset, { quiet = false, isAuto = false } = {}) {
     const presetExists = instruct_presets.some(x => x.name === preset);
     if (!presetExists) {
         console.warn(`Instruct template "${preset}" not found`);
@@ -222,40 +145,32 @@ export function selectInstructPreset(preset, { quiet = false, isAuto = false } =
 
     // If instruct preset is not already selected, select it
     if (presetChanged) {
-        $('#instruct_presets').val(preset).trigger('change');
+        await getPresetManager('instruct').selectPreset(preset);
         !quiet && toastr.info(`Instruct Template: "${preset}" ${isAuto ? 'auto-' : ''}selected`);
     }
 
-    // If instruct mode is disabled, enable it
-    if (enabledChanged) {
-        power_user.instruct.enabled = true;
-        $('#instruct_enabled').prop('checked', true).trigger('change');
-        !quiet && toastr.info('Instruct Mode enabled');
-    }
+    if (!presetChanged && enabledChanged) await getPresetManager('instruct').selectPreset(preset);
+    if (enabledChanged) !quiet && toastr.info('Instruct Mode enabled');
 
     updateBindModelTemplatesState();
-
-    if (presetChanged || enabledChanged) {
-        saveSettingsDebounced('power_user.instruct');
-    }
 }
 
 /**
  * Automatically select instruct preset based on model id.
  * Otherwise, if default instruct preset is set, selects it.
  * @param {string} modelId Model name reported by the API.
- * @returns {boolean} True if instruct preset was activated by model id, false otherwise.
+ * @returns {Promise<boolean>} True if instruct preset was activated by model id, false otherwise.
  */
-export function autoSelectInstructPreset(modelId) {
+export async function autoSelectInstructPreset(modelId) {
     const modelTemplatesMap = power_user.model_templates_mappings[modelId];
 
     if (modelTemplatesMap) {
         const { instruct, context } = modelTemplatesMap;
         if (instruct) {
-            selectInstructPreset(instruct, { isAuto: true });
+            await selectInstructPreset(instruct, { isAuto: true });
         }
         if (context) {
-            selectContextPreset(context, { isAuto: true });
+            await selectContextPreset(context, { isAuto: true });
         }
         return true;
     } else {
@@ -278,7 +193,7 @@ export function autoSelectInstructPreset(modelId) {
 
                 // Stop on first match so it won't cycle back and forth between presets if multiple regexes match
                 if (regex instanceof RegExp && regex.test(modelId)) {
-                    selectInstructPreset(preset.name, { isAuto: true });
+                    await selectInstructPreset(preset.name, { isAuto: true });
                     foundMatch = true;
                     break;
                 }
@@ -294,7 +209,7 @@ export function autoSelectInstructPreset(modelId) {
         for (const instruct_preset of instruct_presets) {
             // If instruct preset matches the context template
             if (instruct_preset.name === power_user.context.preset) {
-                selectInstructPreset(instruct_preset.name, { isAuto: true });
+                await selectInstructPreset(instruct_preset.name, { isAuto: true });
                 foundMatch = true;
                 break;
             }
@@ -514,11 +429,11 @@ function parseExampleIntoIndividual(messageExampleString, appendNamesForGroup = 
  * Select context template matching instruct preset.
  * @param {string} name Preset name.
  */
-function selectMatchingContextTemplate(name) {
+async function selectMatchingContextTemplate(name) {
     for (const context_preset of context_presets) {
         // If context template matches the instruct preset
         if (context_preset.name === name) {
-            selectContextPreset(context_preset.name, { isAuto: true });
+            await selectContextPreset(context_preset.name, { isAuto: true });
             break;
         }
     }
@@ -526,21 +441,10 @@ function selectMatchingContextTemplate(name) {
 
 jQuery(() => {
     $('#instruct_system_same_as_user').on('input', function () {
-        const state = !!$(this).prop('checked');
-        if (state) {
-            $('#instruct_system_sequence_block').addClass('disabled');
-            $('#instruct_system_suffix_block').addClass('disabled');
-            $('#instruct_system_sequence').prop('readOnly', true);
-            $('#instruct_system_suffix').prop('readOnly', true);
-        } else {
-            $('#instruct_system_sequence_block').removeClass('disabled');
-            $('#instruct_system_suffix_block').removeClass('disabled');
-            $('#instruct_system_sequence').prop('readOnly', false);
-            $('#instruct_system_suffix').prop('readOnly', false);
-        }
+        updateSystemSequenceControls($(this).prop('checked'));
     });
 
-    $('#instruct_enabled').on('change', function () {
+    $('#instruct_enabled').on('change', async function () {
         //color toggle for the main switch
         $('#instruct_enabled').parent().find('i').toggleClass('toggleEnabled', !!power_user.instruct.enabled);
         $('#instructSettingsBlock, #InstructSequencesColumn').toggleClass('disabled', !power_user.instruct.enabled);
@@ -551,7 +455,7 @@ jQuery(() => {
 
         // When instruct mode gets enabled, select context template matching selected instruct preset
         if (power_user.instruct.enabled) {
-            selectMatchingContextTemplate(power_user.instruct.preset);
+            await selectMatchingContextTemplate(power_user.instruct.preset);
         }
     });
 
@@ -561,43 +465,6 @@ jQuery(() => {
 
     $('#instruct_bind_to_context').on('change', function () {
         $('#instruct_bind_to_context').parent().find('i').toggleClass('toggleEnabled', !!power_user.instruct.bind_to_context);
-    });
-
-    $('#instruct_presets').on('change', function () {
-        const name = String($(this).find(':selected').val());
-        const preset = instruct_presets.find(x => x.name === name);
-
-        if (!preset) {
-            return;
-        }
-
-        migrateInstructModeSettings(preset);
-
-        power_user.instruct.preset = String(name);
-        controls.forEach(control => {
-            if (preset[control.property] !== undefined) {
-                power_user.instruct[control.property] = preset[control.property];
-                const $element = $(`#${control.id}`);
-
-                if (control.isCheckbox) {
-                    $element.prop('checked', power_user.instruct[control.property]).trigger('input');
-                } else if ($element.is('select')) {
-                    const value = power_user.instruct[control.property];
-                    $element.val(value);
-                    $element.filter(`[value="${value}"]`).prop('checked', true).trigger('input');
-                } else {
-                    $element.val(power_user.instruct[control.property]);
-                    $element.trigger('input');
-                }
-            }
-        });
-
-        if (power_user.instruct.bind_to_context) {
-            // Select matching context template
-            selectMatchingContextTemplate(name);
-        }
-
-        updateBindModelTemplatesState();
     });
 
     if (!CSS.supports('field-sizing', 'content')) {

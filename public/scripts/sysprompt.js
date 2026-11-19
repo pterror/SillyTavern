@@ -110,8 +110,8 @@ async function selectSystemPromptCallback(args, name) {
 }
 
 /** Project the server's selected prompt into the remaining text controls. */
-export async function applySystemPrompt(name) {
-    const prompt = system_prompts.find(p => p.name === name);
+export async function applySystemPrompt(name, current) {
+    const prompt = current ?? system_prompts.find(p => p.name === name);
     if (!prompt) return;
     power_user.sysprompt.name = name;
     power_user.sysprompt.content = prompt.content || '';

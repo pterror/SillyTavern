@@ -19,12 +19,12 @@ import { getRequestHeaders } from './request-headers.js';
 import { eventSource, event_types } from './events.js';
 import { groupsStore, selected_group } from './group-chats.js';
 import { t } from './i18n.js';
-import { instruct_presets } from './instruct-mode.js';
+import { applyInstructTemplate, instruct_presets, updateBindModelTemplatesState } from './instruct-mode.js';
 import { kai_settings, applyKoboldPreset } from './kai-settings.js';
 import { convertNovelPreset, applyNovelPreset } from './nai-settings.js';
 import { applyChatCompletionPreset, oai_settings, openai_setting_names, openai_settings } from './chat-completion-settings.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup } from './popup.js';
-import { context_presets, getContextSettings, power_user } from './power-user.js';
+import { applyContextTemplate, context_presets, getContextSettings, power_user } from './power-user.js';
 import { reasoning_templates } from './reasoning.js';
 import { SlashCommand } from './slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument } from './slash-commands/SlashCommandArgument.js';
@@ -39,7 +39,7 @@ import {
     textgenerationwebui_presets,
     applyTextGenPreset,
 } from './textgen-settings.js';
-import { PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS } from './preset-file-keys.js';
+import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS } from './preset-file-keys.js';
 import { debounce, download, ensurePlainObject, equalsIgnoreCaseAndAccents, getSanitizedFilename, parseJsonFile, waitUntilCondition } from './utils.js';
 
 const presetManagers = {};
@@ -507,13 +507,13 @@ class PresetManager {
      * @param {boolean} [options.skipUpdate=false] If true, skips updating the preset list after saving.
      */
     async savePreset(name, settings, { skipUpdate = false } = {}) {
+        if (this.apiId === 'instruct' && settings) {
+            await checkForSystemPromptInInstructTemplate(name, settings);
+        }
         if (this.hasSolidControls()) {
             if (this.apiId === 'novel' && settings) settings = convertNovelPreset(settings);
             await newUi().presets.save(this.apiId, name, settings ?? undefined, !skipUpdate);
             return;
-        }
-        if (this.apiId === 'instruct' && settings) {
-            await checkForSystemPromptInInstructTemplate(name, settings);
         }
 
         if (this.apiId === 'novel' && settings) {
@@ -1409,6 +1409,8 @@ export async function initPresetManager() {
 }
 
 const solidPresetContainers = {
+    context: { container: 'context_template_presets', control: 'context_template_control', selection: 'preset', object: 'power_user.context', apply: applyContextTemplate },
+    instruct: { container: 'instruct_template_presets', control: 'instruct_template_control', selection: 'preset', object: 'power_user.instruct', apply: applyInstructTemplate },
     sysprompt: { container: 'sysprompt_presets', control: 'sysprompt_control', selection: 'name', object: 'power_user.sysprompt', apply: applySystemPrompt },
     kobold: { container: 'kobold_api-presets', control: 'settings_preset_control', selection: 'preset_settings', object: 'kai_settings', apply: applyKoboldPreset },
     novel: { container: 'novel_api-presets', control: 'settings_preset_novel_control', selection: 'preset_settings_novel', object: 'nai_settings', apply: applyNovelPreset },
@@ -1423,6 +1425,7 @@ export function presetUi() {
     }));
     let first = true;
     let promptEnabled;
+    const appliedSettings = new Map();
     /** @type {import('/ui/entry.js').StartOptions['presets']['old']} */
     const old = {
         async sync(view, reload) {
@@ -1439,7 +1442,11 @@ export function presetUi() {
                 const selected = settings[config.selection] ?? '';
                 const before = selected && !(family === 'kobold' && selected === 'gui') ? manager.getCompletionPresetByName(selected) : null;
                 const incoming = catalog.presets.find(preset => preset.name === catalog.selected);
-                const apply = family === reload || !first && (selected !== catalog.selected || JSON.stringify(before ?? null) !== JSON.stringify(incoming?.data ?? null));
+                const current = catalog.current;
+                const serialized = current && JSON.stringify(current);
+                const apply = current
+                    ? family === reload || serialized !== appliedSettings.get(family)
+                    : family === reload || !first && (selected !== catalog.selected || JSON.stringify(before ?? null) !== JSON.stringify(incoming?.data ?? null));
                 presets.splice(0, presets.length, ...catalog.presets.map(preset => structuredClone(preset.data)));
                 if (Array.isArray(preset_names)) preset_names.splice(0, preset_names.length, ...catalog.presets.map(preset => preset.name));
                 else {
@@ -1448,15 +1455,20 @@ export function presetUi() {
                 }
                 power_user.preset_order ??= {};
                 power_user.preset_order[family] = catalog.presets.map(preset => preset.name);
-                if (apply && (incoming || family === 'kobold' && catalog.selected === 'gui')) {
-                    settingsHashesStored(view.settingsHashes, [config.object]);
-                    await config.apply(catalog.selected);
+                if (apply && (current || incoming || family === 'kobold' && catalog.selected === 'gui')) {
+                    settingsHashesStored(view.settingsHashes, [config.object, ...(family === 'context' ? CONTEXT_TEMPLATE_POWER_USER_KEYS.map(key => `power_user.${key}`) : [])]);
+                    await config.apply(catalog.selected, current);
+                    if (current) appliedSettings.set(family, serialized);
                 } else settings[config.selection] = catalog.selected;
             }
+            updateBindModelTemplatesState();
             settingsHashesStored(view.settingsHashes, ['power_user.preset_order', 'oai_settings.bind_preset_to_connection']);
             first = false;
         },
-        prepareImport: (family, data) => family === 'novel' ? convertNovelPreset(data) : data,
+        async prepareImport(family, data, name) {
+            if (family === 'instruct') await checkForSystemPromptInInstructTemplate(data.name ?? name, data);
+            return family === 'novel' ? convertNovelPreset(data) : data;
+        },
     };
     return { hosts, old };
 }
