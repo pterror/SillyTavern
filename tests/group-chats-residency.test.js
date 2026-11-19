@@ -28,7 +28,7 @@ const charactersStoreMock = {
 };
 
 let uiReady = false;
-const candidatesUi = { loading: jest.fn(), show: jest.fn(async () => {}) };
+const candidatesUi = { loading: jest.fn(), show: jest.fn(async () => {}), controls: { showSearch: jest.fn() } };
 jest.unstable_mockModule('../public/scripts/new-ui-page.js', () => ({
     newUiStarted: () => uiReady,
     newUi: () => ({ groupLists: { candidates: candidatesUi } }),
@@ -149,6 +149,7 @@ jest.unstable_mockModule('../public/script.js', () => ({
 }));
 
 jest.unstable_mockModule('../public/scripts/tags.js', () => ({
+    groupTagFilterUi: () => ({ tagAction: jest.fn(), moreTags: jest.fn(), visible: jest.fn() }),
     inlineTagView: () => [],
     createTagMapFromList: jest.fn(),
     applyTagsOnCharacterSelect: jest.fn(),
@@ -262,6 +263,7 @@ jest.unstable_mockModule('../public/scripts/utils.js', () => ({
     shuffle: (arr) => arr,
     onlyUnique: (value, index, self) => self.indexOf(value) === index,
     debounce: (fn) => fn,
+    cancelDebounce: jest.fn(),
     delay: jest.fn(),
     isDataURL: jest.fn(),
     createThumbnail: jest.fn(),

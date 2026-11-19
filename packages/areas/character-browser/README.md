@@ -11,6 +11,13 @@ own Solid tree, with unique controls and automatic disposal; it never clones ren
 reject late answers, and current row tag IDs participate in retention and cross-tab rereads, including hidden and
 overflow tags. The surrounding group editor and missing-member report remain legacy surfaces.
 
+Group search and tag-filter controls are Solid surfaces over explicit search, tag, favorite and clear intents.
+Queries read filter data rather than input values or rendered chip classes. Each group's two lists have independent
+search text and filter snapshots, and each bar has distinct control IDs. Saved selections stay in the existing
+account storage. The bars read used tags from the server, including tags absent from the page's resident character
+cache; a partial character cache never determines which filters exist. Each surface owns its visibility observer.
+Filter changes invalidate pending list answers immediately, and opening another group cancels queued search work.
+
 The search pills, sort picker, tag filter bar and saved-view picker are also Solid surfaces. `character-list.js`,
 `tags.js` and `saved-views.js` keep the query, persistence and tag-management intents, and publish snapshots through
 `characterBrowser.controls`. Components receive those snapshots and injected actions; they do not fetch or read

@@ -3,7 +3,11 @@ import { useUi } from '@st/page/context';
 import { nameClass } from '@st/page/name';
 import type { Controls, ControlPorts } from './controls.ts';
 
-export function TagFilters(props: { controls: Controls; old: ControlPorts }) {
+export function TagFilters(props: {
+    controls: Pick<Controls, 'tags'>;
+    old: Pick<ControlPorts, 'tagAction' | 'moreTags'>;
+    idPrefix?: string;
+}) {
     const { t } = useUi();
     const state = () => props.controls.tags();
     return (
@@ -11,7 +15,8 @@ export function TagFilters(props: { controls: Controls; old: ControlPorts }) {
             <For each={state().tags}>
                 {(tag) => (
                     <span
-                        id={tag.id}
+                        id={props.idPrefix !== undefined ? `${props.idPrefix}-${tag.id}` : tag.id}
+                        data-tag-id={tag.id}
                         role="button"
                         tabindex={0}
                         data-thing={tag.thing}
