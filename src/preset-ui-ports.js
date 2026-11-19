@@ -9,6 +9,7 @@ import { contextControls, instructControls, migrateInstructModeSettings } from '
 import { storyStringWithAnchors } from '../public/scripts/story-string-anchors.js';
 import { getAtPath, seedKeyHashes } from '../public/scripts/hash-utils.js';
 import { pageSettings } from './settings-hash.js';
+import { DEFAULT_REASONING_SETTINGS } from '../public/scripts/reasoning-defaults.js';
 
 const fields = {
     kobold: ['kai_settings', 'preset_settings'],
@@ -18,9 +19,10 @@ const fields = {
     sysprompt: ['power_user.sysprompt', 'name'],
     context: ['power_user.context', 'preset'],
     instruct: ['power_user.instruct', 'preset'],
+    reasoning: ['power_user.reasoning', 'name'],
 };
 
-const isTemplate = family => ['sysprompt', 'context', 'instruct'].includes(family);
+const isTemplate = family => ['sysprompt', 'context', 'instruct', 'reasoning'].includes(family);
 const bundleGroup = family => `${isTemplate(family) ? 'template' : 'preset'}.${family}`;
 
 /** Apply one template to a settings snapshot; linked selection shares the same write. */
@@ -43,6 +45,8 @@ function applyTemplate(settings, family, name, data) {
             const value = preset[property] ?? defaultValue;
             if (value !== undefined) (isGlobalSetting ? settings.power_user : target)[property] = value;
         }
+    } else if (family === 'reasoning') {
+        for (const key of ['prefix', 'suffix', 'separator']) target[key] = preset[key] ?? '';
     } else {
         target.content = preset.content || '';
         target.post_history = preset.post_history || '';
@@ -81,7 +85,8 @@ export const presetPorts = {
         const rows = await listBundles(/** @type {any} */ (user.directories), bundleGroup(family), { order: 'locale' });
         const rank = new Map(order.map((/** @type {string} */ name, /** @type {number} */ index) => [name, index]));
         rows.sort((a, b) => (rank.get(a.name) ?? Infinity) - (rank.get(b.name) ?? Infinity));
-        const current = getAtPath(settings, object);
+        const stored = getAtPath(settings, object);
+        const current = family === 'reasoning' ? { ...DEFAULT_REASONING_SETTINGS, ...stored } : stored;
         return {
             selected: current?.[key] ?? (family === 'kobold' ? 'gui' : ''),
             presets: rows.map(({ name, file }) => ({ name, data: isTemplate(family) ? { ...file, name } : file })),
@@ -101,6 +106,7 @@ export const presetPorts = {
             const preset = catalog.presets.find(preset => preset.name === name)?.data;
             settings.power_user ??= {};
             settings.power_user[family] ??= {};
+            if (family === 'reasoning') settings.power_user.reasoning = { ...DEFAULT_REASONING_SETTINGS, ...settings.power_user.reasoning };
             applyTemplate(settings, family, name, preset);
             if (preset && ['context', 'instruct'].includes(family) && settings.power_user.instruct?.bind_to_context) {
                 const partner = family === 'context' ? 'instruct' : 'context';
@@ -139,7 +145,8 @@ export const presetPorts = {
         if (family === 'openai') {
             return Object.fromEntries(Object.entries(settingsToUpdate).map(([key, [, setting]]) => [key, structuredClone(settings[object]?.[setting])]));
         }
-        const data = structuredClone(getAtPath(settings, object) ?? {});
+        const stored = getAtPath(settings, object);
+        const data = structuredClone(family === 'reasoning' ? { ...DEFAULT_REASONING_SETTINGS, ...stored } : stored ?? {});
         for (const key of PRESET_EXCLUDED_KEYS) delete data[key];
         if (isTemplate(family)) {
             const catalog = await presetPorts.list(user, family);

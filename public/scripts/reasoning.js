@@ -42,8 +42,6 @@ export { ReasoningType };
  */
 export const reasoning_templates = [];
 
-export const DEFAULT_REASONING_TEMPLATE = 'Think XML';
-
 /**
  * @param {string} [api]
  * @returns {boolean}
@@ -57,7 +55,6 @@ function isOpenAiApi(api = main_api) {
  * @readonly
  */
 const UI = {
-    $select: $('#reasoning_select'),
     $suffix: $('#reasoning_suffix'),
     $prefix: $('#reasoning_prefix'),
     $separator: $('#reasoning_separator'),
@@ -799,21 +796,27 @@ function loadReasoningSettings() {
 
     UI.$prefix.val(power_user.reasoning.prefix);
     UI.$prefix.on('input', function () {
-        power_user.reasoning.prefix = String($(this).val());
+        const value = String($(this).val());
+        if (power_user.reasoning.prefix === value) return;
+        power_user.reasoning.prefix = value;
         textSettingsChanged();
         saveSettingsDebounced('power_user.reasoning.prefix');
     });
 
     UI.$suffix.val(power_user.reasoning.suffix);
     UI.$suffix.on('input', function () {
-        power_user.reasoning.suffix = String($(this).val());
+        const value = String($(this).val());
+        if (power_user.reasoning.suffix === value) return;
+        power_user.reasoning.suffix = value;
         textSettingsChanged();
         saveSettingsDebounced('power_user.reasoning.suffix');
     });
 
     UI.$separator.val(power_user.reasoning.separator);
     UI.$separator.on('input', function () {
-        power_user.reasoning.separator = String($(this).val());
+        const value = String($(this).val());
+        if (power_user.reasoning.separator === value) return;
+        power_user.reasoning.separator = value;
         saveSettingsDebounced('power_user.reasoning.separator');
     });
 
@@ -844,29 +847,22 @@ function loadReasoningSettings() {
         saveSettingsDebounced('power_user.reasoning.show_hidden');
     });
     $('#chat').attr('data-show-hidden-reasoning', power_user.reasoning.show_hidden ? 'true' : null);
-
-    UI.$select.on('change', async function () {
-        const name = String($(this).val());
-        const template = reasoning_templates.find(p => p.name === name);
-        if (!template) {
-            return;
-        }
-
-        UI.$prefix.val(template.prefix);
-        UI.$suffix.val(template.suffix);
-        UI.$separator.val(template.separator);
-
-        power_user.reasoning.name = name;
-        power_user.reasoning.prefix = template.prefix;
-        power_user.reasoning.suffix = template.suffix;
-        power_user.reasoning.separator = template.separator;
-        textSettingsChanged();
-
-        saveSettingsDebounced('power_user.reasoning.name', 'power_user.reasoning.prefix', 'power_user.reasoning.suffix', 'power_user.reasoning.separator');
-    });
 }
 
-function selectReasoningTemplateCallback(args, name) {
+/** Project the server's applied template without firing selection or save handlers. */
+export function applyReasoningTemplate(name, current) {
+    const template = current ?? reasoning_templates.find(template => template.name === name);
+    if (!template) return;
+    power_user.reasoning.name = name;
+    for (const key of ['prefix', 'suffix', 'separator']) {
+        power_user.reasoning[key] = template[key] ?? '';
+        UI[`$${key}`].val(power_user.reasoning[key]);
+    }
+    power_user.reasoning.extensions = structuredClone(template.extensions ?? {});
+    textSettingsChanged();
+}
+
+async function selectReasoningTemplateCallback(args, name) {
     if (!name) {
         return power_user.reasoning.name ?? '';
     }
@@ -886,7 +882,7 @@ function selectReasoningTemplateCallback(args, name) {
         foundName = result[0].item;
     }
 
-    UI.$select.val(foundName).trigger('change');
+    await getPresetManager('reasoning').selectPreset(foundName);
     !quiet && toastr.success(`Reasoning template "${foundName}" selected`);
     return foundName;
 }
@@ -1645,38 +1641,6 @@ export async function loadReasoningTemplates(data) {
     if (data.reasoning !== undefined) {
         reasoning_templates.splice(0, reasoning_templates.length, ...data.reasoning);
     }
-
-    for (const template of reasoning_templates) {
-        $('<option>').val(template.name).text(template.name).appendTo(UI.$select);
-    }
-
-    // No template name, need to migrate
-    if (power_user.reasoning.name === undefined) {
-        const defaultTemplate = reasoning_templates.find(p => p.name === DEFAULT_REASONING_TEMPLATE);
-        if (defaultTemplate) {
-            // If the reasoning settings were modified - migrate them to a custom template
-            if (power_user.reasoning.prefix !== defaultTemplate.prefix || power_user.reasoning.suffix !== defaultTemplate.suffix || power_user.reasoning.separator !== defaultTemplate.separator) {
-                /** @type {ReasoningTemplate} */
-                const data = {
-                    name: '[Migrated] Custom',
-                    prefix: power_user.reasoning.prefix,
-                    suffix: power_user.reasoning.suffix,
-                    separator: power_user.reasoning.separator,
-                };
-                await getPresetManager('reasoning')?.savePreset(data.name, data);
-                power_user.reasoning.name = data.name;
-            } else {
-                power_user.reasoning.name = defaultTemplate.name;
-            }
-        } else {
-            // Template not found (deleted or content check skipped - leave blank)
-            power_user.reasoning.name = '';
-        }
-
-        saveSettingsDebounced('power_user.reasoning.name');
-    }
-
-    UI.$select.val(power_user.reasoning.name);
 }
 
 /**
