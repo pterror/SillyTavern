@@ -370,7 +370,7 @@ class PromptManager {
         /** @type {object|null} The tokenizer the counts are from. */
         this.countBasis = null;
 
-        this.tokenUsage = 0;
+        this.tokenUsage = null;
 
         // Error state, contains error message.
         this.error = null;
@@ -422,6 +422,9 @@ class PromptManager {
 
         /** Debounced version of render */
         this.renderDebounced = debounce(this.render.bind(this), debounce_timeout.relaxed);
+
+        /** @type {Promise<void>|null} An explicit preview already in flight. */
+        this.previewPending = null;
     }
 
 
@@ -438,6 +441,15 @@ class PromptManager {
         this.configuration = Object.assign(this.configuration, moduleConfiguration);
         this.serviceSettings = serviceSettings;
         this.containerElement = document.getElementById(this.configuration.containerIdentifier);
+
+        // Opening the panel requests a preview. Background renders never build a prompt.
+        let wasOpen = false;
+        const visibility = new ResizeObserver(() => {
+            const isOpen = this.containerElement.getClientRects().length > 0;
+            if (isOpen && !wasOpen && main_api === 'openai') this.refreshPreview();
+            wasOpen = isOpen;
+        });
+        visibility.observe(this.containerElement);
 
         if ('global' === this.configuration.promptOrder.strategy) this.activeCharacter = { id: this.configuration.promptOrder.dummyId };
 
@@ -468,11 +480,12 @@ class PromptManager {
         };
 
         // Open edit form and load selected prompt
-        this.handleInspect = (event) => {
+        this.handleInspect = async (event) => {
             this.clearEditForm();
             this.clearInspectForm();
 
             const promptID = event.target.closest('.' + this.configuration.prefix + 'prompt_manager_prompt').dataset.pmIdentifier;
+            await this.refreshPreview();
             const messages = this.sentMessages.get(promptID);
             if (messages) {
                 this.loadMessagesIntoInspectForm(promptID, messages);
@@ -762,7 +775,7 @@ class PromptManager {
         // Re-render when chat history changes.
         eventSource.on(event_types.MESSAGE_DELETED, () => this.renderDebounced());
         eventSource.on(event_types.MESSAGE_EDITED, () => this.renderDebounced());
-        eventSource.on(event_types.MESSAGE_RECEIVED, () => this.renderDebounced());
+        eventSource.on(event_types.MESSAGE_RECEIVED, () => this.renderDebounced(false));
 
         // Re-render when chatcompletion settings change
         eventSource.on(event_types.CHATCOMPLETION_SOURCE_CHANGED, () => this.renderDebounced());
@@ -855,35 +868,35 @@ class PromptManager {
     /**
      * Main rendering function
      *
-     * @param afterTryGenerate - Whether a dry run should be attempted before rendering
+     * @param {boolean} [invalidate] Clear a previous preview when its inputs change.
      */
-    render(afterTryGenerate = true) {
+    render(invalidate = true) {
         if (main_api !== 'openai') return;
 
         if ('character' === this.configuration.promptOrder.strategy && null === this.activeCharacter) return;
-        this.error = null;
+        if (invalidate) this.setBuiltPrompt(null);
 
         waitUntilCondition(() => !is_send_press && !is_group_generating, 1024 * 1024, 100).then(async () => {
-            if (true === afterTryGenerate) {
-                // Executed during dry-run for determining context composition
-                this.tryGenerate().finally(async () => {
-                    const scrollPosition = this.#getScrollPosition();
-                    await this.renderPromptManager();
-                    await this.renderPromptManagerListItems();
-                    this.makeDraggable();
-                    this.#setScrollPosition(scrollPosition);
-                });
-            } else {
-                // Executed during live communication
-                const scrollPosition = this.#getScrollPosition();
-                await this.renderPromptManager();
-                await this.renderPromptManagerListItems();
-                this.makeDraggable();
-                this.#setScrollPosition(scrollPosition);
-            }
+            const scrollPosition = this.#getScrollPosition();
+            await this.renderPromptManager();
+            await this.renderPromptManagerListItems();
+            this.makeDraggable();
+            this.#setScrollPosition(scrollPosition);
         }).catch(() => {
             console.log('Timeout while waiting for send press to be false');
         });
+    }
+
+    /** Fetch full prompt details only for a user opening the panel or inspecting an entry. */
+    refreshPreview() {
+        if (this.previewPending) return this.previewPending;
+        // Don't queue a preview behind generation: its result already carries the counts.
+        if (is_send_press || is_group_generating) return Promise.resolve();
+        this.previewPending = this.tryGenerate().finally(() => {
+            this.previewPending = null;
+            this.render(false);
+        });
+        return this.previewPending;
     }
 
     /**
@@ -1568,10 +1581,10 @@ class PromptManager {
         const manager = built?.prompt_manager;
         for (const part of manager?.parts ?? []) {
             this.counts.set(part.identifier, part.tokens);
-            this.sentMessages.set(part.identifier, part.messages);
+            if (part.messages) this.sentMessages.set(part.identifier, part.messages);
         }
         this.overriddenPrompts = manager?.overridden ?? [];
-        this.tokenUsage = built?.itemization?.total ?? 0;
+        this.tokenUsage = built?.itemization?.total ?? null;
         this.countBasis = built?.itemization?.tokenizer ?? null;
     }
 
@@ -1593,7 +1606,7 @@ class PromptManager {
                 </div>
         ` : '';
 
-        const totalActiveTokens = this.tokenUsage;
+        const totalActiveTokens = this.tokenUsage ?? '-';
 
         const headerHtml = await renderTemplateAsync('promptManagerHeader', { error: this.error, errorDiv, prefix: this.configuration.prefix, totalActiveTokens });
         promptManagerDiv.insertAdjacentHTML('beforeend', headerHtml);

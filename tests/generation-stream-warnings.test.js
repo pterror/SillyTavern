@@ -1,12 +1,16 @@
 import { beforeAll, describe, expect, jest, test } from '@jest/globals';
 
 const warnings = [{ kind: 'dropped', key: 'k', message: 'Dropped: a', entries: ['a'] }];
+const summary = { itemization: { total: 42, tokenizer: null }, prompt_manager: { parts: [], overridden: [] } };
 const frames = [
     { content: 'Hi' },
     { control: { warnings } },
+    { control: { prompt_summary: summary } },
 ];
 
 const showTokenizerWarnings = jest.fn();
+const emit = jest.fn();
+jest.unstable_mockModule('../public/scripts/events.js', () => ({ event_types: { GENERATION_PROMPT: 'generation_prompt' }, eventSource: { emit } }));
 
 jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({ getRequestHeaders: jest.fn(() => ({})) }));
 jest.unstable_mockModule('../public/scripts/generation-stop.js', () => ({
@@ -54,5 +58,18 @@ describe('generation stream reader', () => {
         const stream = answer.stream();
         while (!(await stream.next()).done) { /* drain */ }
         expect(showTokenizerWarnings).toHaveBeenCalledWith(warnings);
+        expect(emit).toHaveBeenCalledWith('generation_prompt', summary);
+    });
+
+    test('takes prompt counts from a non-streaming generation response', async () => {
+        globalThis.fetch = jest.fn(async () => ({
+            ok: true,
+            headers: { get: () => null },
+            json: async () => ({ prompt_summary: summary }),
+        }));
+        emit.mockClear();
+        await sendGeneration({}, new AbortController().signal);
+        expect(emit).toHaveBeenCalledWith('generation_prompt', summary);
+        expect(globalThis.fetch).toHaveBeenCalledTimes(1);
     });
 });

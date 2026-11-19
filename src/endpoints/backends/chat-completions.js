@@ -74,7 +74,7 @@ import { getGroupsByIds } from '../groups.js';
 import { attachStoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning } from '../../assistant-reply-persist.js';
 import { noteReplyReasoning, noteReplyText, readReplyFinishSettings } from '../../reply-reasoning.js';
 import { noteReplyImages } from '../../reply-images.js';
-import { presetNameOf, samplerConfigOf, startItemizing } from '../../prompt-itemization.js';
+import { presetNameOf, samplerConfigOf, startItemizing, promptSummaryOf } from '../../prompt-itemization.js';
 import { answerSessionOnHeaders, chatContext } from '../../chat-request.js';
 import { storedForm } from '../../chat-engine.js';
 import { storeUserMessage, withStoredMessages } from '../../stored-messages.js';
@@ -3169,6 +3169,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
             }
             warnings.push(...built.warnings);
             tokenCountRows = built.tokenCountRows;
+            response.locals.promptSummary = await promptSummaryOf(built);
 
             const skipPersistence = isImpersonate || type === 'quiet';
             let replyAnchorNodeId = built.anchorNodeId;

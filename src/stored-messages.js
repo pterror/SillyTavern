@@ -150,6 +150,9 @@ export function storedMessagesOf(response) {
  */
 export function withStoredMessages(body, response) {
     const stored = storedMessagesOf(response);
+    if (response.locals?.promptSummary && body !== null && typeof body === 'object') {
+        /** @type {any} */ (body).prompt_summary = response.locals.promptSummary;
+    }
     if (stored && body !== null && typeof body === 'object') {
         /** @type {any} */ (body).stored = stored;
     }
