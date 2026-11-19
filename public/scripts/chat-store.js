@@ -1,3 +1,4 @@
+import { openingMessageEdit } from './opening-message-edit.js';
 import { openingGreetingEdit } from './opening-greeting-edit.js';
 import { getCurrentCharacter, getCurrentChatId, isStoredNodeId, isProvisionalNodeId, unstoredGreetingNodeId, composedOpeningNodeId, redisplayChat, refreshSwipeButtons, showMessageCount, updateMessageBlock, updateViewMessageIds, _messageSnapshots, markStoredAs, isAsStored, forgetStored, isReplyGenerating } from '../script.js';
 import { eventSource, event_types } from './events.js';
@@ -627,6 +628,19 @@ export async function takeGreetingOpeningEdit(edit) {
  * @param {{ render?: boolean }} [options]
  */
 export async function takeOpenings(owner, answer, { render = true } = {}) {
+    if (answer && typeof answer === 'object' && 'opening_edit' in answer && sameOwner(owner, _currentOwner())) {
+        const avatar = owner && 'avatar_url' in owner ? owner.avatar_url : null;
+        const delta = openingMessageEdit(currentOpeningLayout, _chatAt(0), answer.opening_edit,
+            alternative => unstoredGreetingNodeId(alternative, avatar));
+        if (delta) answer = delta;
+        else {
+            const response = await fetch('/api/chats/openings/state', {
+                method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(owner),
+            });
+            if (!response.ok) throw new Error('Could not refresh the stale opening list');
+            answer = await response.json();
+        }
+    }
     if (!answer || typeof answer !== 'object' || !('openings' in answer)) return;
     if (owner) takeMacroValues(owner, /** @type {{ opening_macros?: unknown }} */ (answer).opening_macros);
     if (!sameOwner(owner, _currentOwner())) return;

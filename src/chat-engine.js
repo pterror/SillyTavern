@@ -1743,6 +1743,24 @@ export class ChatEngine {
         return records;
     }
 
+    /** Read only the opening groups affected by an edit.
+     * @param {bigint} tree
+     * @param {string[]} groups
+     * @param {CardGreetings} card
+     */
+    async editedOpeningGroups(tree, groups, card) {
+        return Promise.all(groups.map(async group => {
+            const state = await this.store.chatRead('rootGroup', { tree, group: BigInt(group) });
+            const k = card.ids.findIndex((id, i) => String(greetingGroup(tree, card.cards[i], id)) === group);
+            const [first] = state.first === null ? [] : await this.decoded([(await this.stored([state.first])).get(state.first)]);
+            const greeting = k < 0 ? null : { id: card.ids[k], avatar: card.avatars[k], hash: hashGreetingText(card.greetings[k].mes) };
+            const held = k >= 0 && first?.extra?.greeting_id === card.ids[k] && first?.mes === card.greetings[k].mes;
+            const virtual = k < 0 || held ? null : { ...alternativeEntry(null, storedForm(card.greetings[k]), false),
+                extra: { ...(card.greetings[k].extra ?? {}), greeting_id: card.ids[k] }, greeting };
+            return { group, count: Number(state.count), held, greeting, virtual };
+        }));
+    }
+
     /**
      * An edit that gives a message the text of another of its alternatives (`sameAlternative`) is not stored: a
      * `finished` one reuses that alternative, carrying the displayed continuation with it; any other is refused.
@@ -1769,6 +1787,7 @@ export class ChatEngine {
             const refused = [];
             /** @type {{ node_id: string, same: { node_id: string } | { greeting_id: number, avatar?: string } }[]} */
             const shown = [];
+            const roots = new Set();
             for (const [i, edit] of edits.entries()) {
                 const id = ids[i];
                 const s = id === null ? undefined : stored.get(id);
@@ -1795,6 +1814,7 @@ export class ChatEngine {
                 };
                 if (JSON.stringify(now) === JSON.stringify(next)) {
                     await recordProduced();
+                    if (s.parent === null) roots.add(id);
                     applied++;
                     continue;
                 }
@@ -1831,14 +1851,33 @@ export class ChatEngine {
                     else Object.assign(r, { user });
                 }
                 records.push(...changed);
+                if (s.parent === null && changed.length) roots.add(id);
                 if (s.parent === null && relinked(now, next)) {
                     records.push(...await this.rootPlacement(tree, id, next, speaker?.id ?? null, ChatEngine.treeGreetings(await this.cardGreetings(tree)), user, session, true));
                 }
                 applied++;
             }
             await this.claimConversation(records, tree, actor, { user, session });
+            const rootIds = [...roots];
+            const beforePlaces = rootIds.length ? await this.store.chatRead('places', { ids: rootIds }) : [];
+            const groups = [...new Set([...beforePlaces.map(p => String(p.group)),
+                ...records.filter(r => r.kind === 'messagePlace' && roots.has(r.message)).map(r => String(r.group))])];
+            const card = rootIds.length ? await this.cardGreetings(tree) : null;
+            const beforeGroups = card ? await this.editedOpeningGroups(tree, groups, card) : [];
             if (records.length) await this.store.commit(records);
-            return { ok: true, applied, refused, shown };
+            let opening_edit;
+            if (card) {
+                const afterPlaces = await this.store.chatRead('places', { ids: rootIds });
+                const after = await this.stored(rootIds);
+                const messages = await this.decoded(rootIds.map(id => after.get(id)));
+                opening_edit = { before: beforeGroups.map(({ virtual: _virtual, ...group }) => group),
+                    groups: await this.editedOpeningGroups(tree, groups, card),
+                    moves: rootIds.map((id, i) => ({ node: this.externalId(after.get(id)),
+                        from_group: String(beforePlaces[i].group), from_place: Number(beforePlaces[i].place),
+                        to_group: String(afterPlaces[i].group), to_place: Number(afterPlaces[i].place),
+                        alternative: { ...alternativeEntry(this.externalId(after.get(id)), messages[i], !!after.get(id).itemized), is_system: !!messages[i].is_system } })) };
+            }
+            return { ok: true, applied, refused, shown, ...(opening_edit ? { opening_edit } : {}) };
         }));
     }
 

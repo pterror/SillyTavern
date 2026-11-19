@@ -41,6 +41,13 @@ Add, delete, move, and default changes return a compact `delta` with the operati
 applies these changes against the base revision or refreshes through `greetings/read` when stale. These structural
 operations still reconstruct and save the card internally.
 
+Stored opening edits (`chats/message/edit` and `edit-batch`, including typing saves) return `opening_edit`:
+the edited roots' old and new places and alternatives, plus before/after summaries of only the affected groups.
+Virtual greetings are included only for those groups. The edit captures this delta inside the tree's write lane;
+it does not rebuild the opening projection, count unrelated alternatives, or return the full layout. The page
+checks the affected groups against its cached layout and applies the moves, preserving unloaded slots and the
+selected root. A missing or incompatible cache is refreshed explicitly through `chats/openings/state`.
+
 Exact-text indexes locate duplicate greetings by character and matching stored openings by their character and
 text hash, with full-text verification. Writes maintain these derived indexes; existing stores build them once,
 in resumable pages at open. An edit's work does not depend on unrelated conversations or greeting texts.

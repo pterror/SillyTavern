@@ -366,3 +366,42 @@ test('a group\'s opening is chosen by its greeting\'s id and character, never it
     assert.equal((await use('Pop.png', { position: 0 }, 'Hi.')).status, 400, 'a position names no greeting');
     assert.equal((await use('Out.png', { greeting_id: 0 }, 'Hi.')).status, 409, 'a non-member\'s greeting is not the group\'s');
 });
+
+test('stored message edits answer with affected opening groups, including typing and batches', async () => {
+    const avatar = 'CompactEdit.png';
+    await writeCharacter(avatar, 'CompactEdit', 'Hello', { alternateGreetings: ['Other', 'Unrelated greeting'] });
+    const tab = await saveWholeChat({ avatar }, 'compact-edit', [
+        { chat_metadata: {} }, message('Hello'), { ...message('Reply'), is_user: true },
+    ]);
+    const opened = await open({ avatar_url: avatar, chat: 'compact-edit' }, tab);
+    assert.equal(opened.status, 200);
+    const [root, reply] = opened.body.messages;
+    const post = async (route, body) => {
+        const response = await fetch(`${base}/api/chats/${route}`, { method: 'POST',
+            headers: { 'Content-Type': 'application/json', [SESSION_HEADER]: tab },
+            body: JSON.stringify({ avatar_url: avatar, ...body }) });
+        assert.equal(response.status, 200);
+        return response.json();
+    };
+    for (const typing of [true, false]) {
+        const answer = await post('message/edit', { node_id: root.node_id, patch: { mes: typing ? 'Typing edit' : 'Finished edit' }, typing });
+        assert.equal(answer.ok, true);
+        for (const key of ['openings', 'card_openings', 'opening_layout', 'opening_macros']) assert.equal(key in answer, false, key);
+        assert.equal(answer.opening_edit.moves.length, 1);
+        assert.ok(answer.opening_edit.groups.length <= 2);
+        assert.equal(JSON.stringify(answer.opening_edit).includes('Unrelated greeting'), false);
+    }
+    const answer = await post('message/edit-batch', { edits: [
+        { node_id: root.node_id, patch: { mes: 'Batch edit' }, finished: true },
+        { node_id: reply.node_id, patch: { mes: 'Batch reply' }, finished: true },
+    ] });
+    assert.equal(answer.opening_edit.moves.length, 1);
+    assert.equal('opening_layout' in answer, false);
+    assert.equal('openings' in answer, false);
+    const nonOpening = await post('message/edit', { node_id: reply.node_id, patch: { mes: 'Only reply' } });
+    assert.equal('opening_edit' in nonOpening, false);
+    assert.equal('openings' in nonOpening, false);
+    const refresh = await post('openings/state', {});
+    assert.ok(Array.isArray(refresh.opening_layout));
+    assert.ok(refresh.openings);
+});

@@ -1192,7 +1192,7 @@ router.post('/message/edit', validateAvatarUrlMiddleware, async function (reques
             const parent = before?.parent == null ? null : (await chat.store.chats.externalIds([before.parent]))[0];
             return response.send({ ok: true, shown: await shownAnswer(request, response, chat, parent, result.shown[0].same) });
         }
-        return response.send({ ok: true, message_counts: await storedMessageCounts(request, chat, [nodeId]), macro_values: await storedMessageMacros(request, chat, [nodeId]), links: await storedChatLinks(request.user.directories, chat, [nodeId]), ...(await touchesOpening(chat, [nodeId]) ? await openingsForPage(request, chat) : {}) });
+        return response.send({ ok: true, message_counts: await storedMessageCounts(request, chat, [nodeId]), macro_values: await storedMessageMacros(request, chat, [nodeId]), links: await storedChatLinks(request.user.directories, chat, [nodeId]), ...(result.opening_edit ? { opening_edit: result.opening_edit } : {}) });
     } catch (error) {
         console.error('Error editing message:', error);
         return response.status(500).send({ error: true });
@@ -1207,11 +1207,10 @@ router.post('/message/edit-batch', validateAvatarUrlMiddleware, async function (
         if (!chat) return response.status(409).send({ ok: false, reason: 'unknown chat' });
         const result = await chat.store.chats.editMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, edits, actor: chat.session.actor() });
         const ok = result.refused.length === 0;
-        const openings = await touchesOpening(chat, edits.map(e => e?.node_id)) ? await openingsForPage(request, chat) : {};
         const refusedIds = new Set(result.refused.map(r => r.node_id));
         const edited = edits.map(e => e?.node_id).filter(id => !refusedIds.has(id));
         const counts = await storedMessageCounts(request, chat, edited);
-        return response.status(ok ? 200 : 409).send({ ...result, ok, message_counts: counts, macro_values: await storedMessageMacros(request, chat, edited), links: await storedChatLinks(request.user.directories, chat, edited), ...openings });
+        return response.status(ok ? 200 : 409).send({ ...result, ok, message_counts: counts, macro_values: await storedMessageMacros(request, chat, edited), links: await storedChatLinks(request.user.directories, chat, edited) });
     } catch (error) {
         console.error('Error editing messages:', error);
         return response.status(500).send({ error: true });
@@ -1247,6 +1246,17 @@ router.post('/message/append', validateAvatarUrlMiddleware, async function (requ
     } catch (error) {
         console.error('Error appending messages:', error);
         return response.status(500).send({ error: true });
+    }
+});
+
+router.post('/openings/state', validateAvatarUrlMiddleware, async (request, response) => {
+    try {
+        const chat = await chatOf(request);
+        if (!chat) return response.status(404).send({ error: 'unknown chat' });
+        return response.send(await openingsForPage(request, chat));
+    } catch (error) {
+        console.error('Error refreshing openings:', error);
+        return response.sendStatus(500);
     }
 });
 
