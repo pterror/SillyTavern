@@ -6,7 +6,7 @@
 
 - Context menu keyboard mnemonics: underline the access letter in each action and let that letter choose the action while the menu is open.
 
-- Solid migration: reasoning template selection and management still use a native select and DOM observer. Context and instruct templates, system prompts and generation presets now use server actions and Solid controls; matching context/instruct templates apply together on the server. Next after reasoning: group search/tag filters, character-list actions and bulk management, the remaining group editor, then Help and Alternatives render adapters.
+- Solid migration: group search/tag filters next, then character-list actions and bulk management, the remaining group editor, and Help and Alternatives render adapters. All preset and formatting-template selectors now use server actions and Solid controls; their native-select observers and management handlers are gone.
 
 - The whole app's UX, from first principles: fewer settings, settings next to what they act on; one consistent UI (prior art: ~/git/lee-app, ~/git/cyoa, ~/git/pteraworld/src/games); too many affordances. Every area held to UX principles as a whole, not to a list; among them, no unnecessary mouse travel, clicks or steps, no clutter, nothing to memorise, no condescending wording. One area at a time, each to the owner, after worldbuilding.
 - Clipping stays optional: what's behind a drawer is hidden only with a fully transparent background, and then as the user's choice ("it. fucking. shouldnt. without. a fucking. fully. transparent. background. and even then it should be user's choice", owner, 2026-10-25T10:02:51).

@@ -24,6 +24,30 @@ function keys() {
     return () => `k${++n}`;
 }
 
+test('unnamed custom reasoning settings become a template during conversion without overwriting an existing one', () => {
+    const model = importUpstream({ power_user: { reasoning: {
+        prefix: '<custom>', suffix: '</custom>', separator: 'custom separator', auto_parse: true,
+    } } }, {
+        bundles: (group, name) => group === 'template.reasoning' && name === '[Migrated] Custom'
+            ? { name, prefix: '<existing>', suffix: '</existing>', separator: '' }
+            : shippedBundles(group, name),
+        newKey: keys(),
+    });
+    assert.equal(model.user.bundles['template.reasoning'], 'reasoning:[Migrated] Custom (1)');
+    const migrated = model.entities.find(entity => entity.key === 'reasoning:[Migrated] Custom (1)');
+    assert.deepEqual(migrated?.values, {
+        name: '[Migrated] Custom (1)', prefix: '<custom>', suffix: '</custom>', separator: 'custom separator',
+    });
+});
+
+test('unnamed default reasoning settings choose the shipped template without creating a custom one', () => {
+    const model = importUpstream({ power_user: { reasoning: {
+        prefix: '<think>', suffix: '</think>', separator: '\n',
+    } } }, { bundles: shippedBundles, newKey: keys() });
+    assert.equal(model.user.bundles['template.reasoning'], 'reasoning:Think XML');
+    assert.equal(model.entities.some(entity => entity.key.startsWith('reasoning:')), false);
+});
+
 /**
  * @param {Record<string, any>} object
  * @param {string | string[]} path

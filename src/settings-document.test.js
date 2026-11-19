@@ -161,6 +161,50 @@ test('template views carry overrides, reloading resets them, and updates retain 
     assert.equal((await presetPorts.list(user, 'context')).current.story_string, original.story_string);
 });
 
+test('reasoning template selection preserves runtime options and captures only template fields', async () => {
+    const handle = 'preset-ui-reasoning';
+    const directories = seedUser(handle);
+    await openSettingsDocument(directories, handle);
+    const user = { handle, directories };
+    const before = settingsStore.readAllSettings(directories);
+    const defaults = await presetPorts.list(user, 'reasoning');
+    assert.equal(defaults.selected, 'Think XML');
+    assert.equal(defaults.current.prefix, '<think>');
+    assert.equal(defaults.current.suffix, '</think>');
+    assert.equal(defaults.current.separator, '\n');
+    assert.deepEqual(settingsStore.readAllSettings(directories), before);
+    await settingsStore.writeSettingsKeys(directories, {
+        'power_user.reasoning.auto_parse': true, 'power_user.reasoning.auto_expand': true,
+        'power_user.reasoning.add_to_prompts': true, 'power_user.reasoning.show_hidden': true,
+        'power_user.reasoning.max_additions': 4,
+    });
+    await presetPorts.save(user, 'reasoning', { name: 'Reasoning', data: {
+        name: 'Ignored file name', prefix: '<reason>', suffix: '</reason>', separator: '\n\n',
+        auto_parse: false, auto_expand: false, add_to_prompts: false, show_hidden: false, max_additions: 1,
+        extensions: { example: true }, custom_metadata: 7,
+    } });
+    await presetPorts.select(user, 'reasoning', 'Reasoning');
+    const applied = settingsStore.readAllSettings(directories).power_user.reasoning;
+    assert.equal(applied.name, 'Reasoning');
+    assert.equal(applied.prefix, '<reason>');
+    assert.equal(applied.suffix, '</reason>');
+    assert.equal(applied.separator, '\n\n');
+    for (const key of ['auto_parse', 'auto_expand', 'add_to_prompts', 'show_hidden']) assert.equal(applied[key], true);
+    assert.equal(applied.max_additions, 4);
+    await settingsStore.writeSettingsKeys(directories, { 'power_user.reasoning.prefix': '<edited>' });
+    const current = await presetPorts.current(user, 'reasoning');
+    assert.equal(current.prefix, '<edited>');
+    assert.equal(current.custom_metadata, 7);
+    assert.deepEqual(current.extensions, { example: true });
+    for (const key of ['auto_parse', 'auto_expand', 'add_to_prompts', 'show_hidden', 'max_additions']) assert.equal(Object.hasOwn(current, key), false);
+    await presetPorts.select(user, 'reasoning', 'Reasoning');
+    assert.equal((await presetPorts.list(user, 'reasoning')).current.prefix, '<reason>');
+    await presetPorts.save(user, 'reasoning', { name: 'Minimal', data: { prefix: '<minimal>' } });
+    await presetPorts.select(user, 'reasoning', 'Minimal');
+    assert.equal(settingsStore.readAllSettings(directories).power_user.reasoning.suffix, '');
+    assert.equal(settingsStore.readAllSettings(directories).power_user.reasoning.separator, '');
+});
+
 test('opening converts the files, moves them aside, and reads the settings from the model', async () => {
     const directories = seedUser('fresh');
     await openSettingsDocument(directories, 'fresh');

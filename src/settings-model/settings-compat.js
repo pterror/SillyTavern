@@ -5,7 +5,8 @@ import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LEN
 import { THEME_FIELDS } from '../../public/scripts/theme-fields.js';
 import { resolveField } from '../settings-cascade.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
-import { bindingFromUpstream, bindingToUpstream, templateKey } from './templates.js';
+import { bindingFromUpstream, bindingToUpstream, templateFromUpstream, templateKey } from './templates.js';
+import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
 import { CC_PREFERENCE_KEYS, COVERED, connectionsFromUpstream, connectionsToUpstream } from './connections.js';
 import { capabilitiesFromUpstream, capabilitiesToUpstream } from './capabilities.js';
 import { profileToUpstream, profilesFromUpstream, proxiesFromUpstream, proxiesToUpstream, serverHistoryFromUpstream, serverHistoryToUpstream } from './connection-catalogs.js';
@@ -214,6 +215,27 @@ export function importUpstream(upstream, { bundles, newKey }) {
     const entities = [];
     /** @type {Record<string, any>} */
     const statements = {};
+
+    // Older settings stored custom delimiters without choosing a template. Convert them with the settings,
+    // before a page opens, rather than manufacturing a file from a browser's startup handler.
+    const reasoning = at(settings, 'power_user.reasoning');
+    if (reasoning && reasoning.name === undefined) {
+        const originalBundles = bundles;
+        const shipped = bundles('template.reasoning', DEFAULT_REASONING_SETTINGS.name);
+        const values = { ...DEFAULT_REASONING_SETTINGS, ...reasoning };
+        if (!shipped) reasoning.name = '';
+        else if (['prefix', 'suffix', 'separator'].every(key => values[key] === shipped[key])) {
+            reasoning.name = DEFAULT_REASONING_SETTINGS.name;
+        } else {
+            let name = '[Migrated] Custom';
+            let suffix = 1;
+            while (originalBundles('template.reasoning', name)) name = `[Migrated] Custom (${suffix++})`;
+            const file = { name, prefix: values.prefix, suffix: values.suffix, separator: values.separator };
+            entities.push(templateFromUpstream('reasoning', name, file));
+            reasoning.name = name;
+            bundles = (group, found) => group === 'template.reasoning' && found === name ? file : originalBundles(group, found);
+        }
+    }
 
     for (const path of DEAD_PATHS) {
         if (at(settings, path) !== undefined && drop(settings, path)) warnings.push(`${path} is no longer read; dropped`);

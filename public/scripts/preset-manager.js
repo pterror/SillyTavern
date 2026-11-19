@@ -25,7 +25,7 @@ import { convertNovelPreset, applyNovelPreset } from './nai-settings.js';
 import { applyChatCompletionPreset, oai_settings, openai_setting_names, openai_settings } from './chat-completion-settings.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup } from './popup.js';
 import { applyContextTemplate, context_presets, getContextSettings, power_user } from './power-user.js';
-import { reasoning_templates } from './reasoning.js';
+import { applyReasoningTemplate, reasoning_templates } from './reasoning.js';
 import { SlashCommand } from './slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument } from './slash-commands/SlashCommandArgument.js';
 import { enumIcons } from './slash-commands/SlashCommandCommonEnumsProvider.js';
@@ -40,7 +40,7 @@ import {
     applyTextGenPreset,
 } from './textgen-settings.js';
 import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS } from './preset-file-keys.js';
-import { debounce, download, ensurePlainObject, equalsIgnoreCaseAndAccents, getSanitizedFilename, parseJsonFile, waitUntilCondition } from './utils.js';
+import { download, ensurePlainObject, parseJsonFile, waitUntilCondition } from './utils.js';
 
 const presetManagers = {};
 
@@ -97,40 +97,15 @@ export function getPresetManager(apiId = '') {
 }
 
 /**
- * Registers preset managers for all select elements with data-preset-manager-for attribute.
+ * Registers the data API adapters for the Solid preset controls.
  */
 function registerPresetManagers() {
-    for (const family of Object.keys(solidPresetContainers)) presetManagers[family] = new PresetManager(null, family);
-    $('select[data-preset-manager-for]').each((_, e) => {
-        const forData = $(e).data('preset-manager-for');
-        for (const apiId of forData.split(',')) {
-            console.debug(`Registering preset manager for API: ${apiId}`);
-            presetManagers[apiId] = new PresetManager($(e), apiId);
-        }
-    });
+    for (const family of Object.keys(solidPresetContainers)) presetManagers[family] = new PresetManager(family);
 }
 
 class PresetManager {
-    constructor(select, apiId) {
-        this.select = select;
+    constructor(apiId) {
         this.apiId = apiId;
-        if (!this.hasSolidControls()) this._observeSelectChanges();
-    }
-
-    hasSolidControls() {
-        return Object.hasOwn(solidPresetContainers, this.apiId);
-    }
-
-    _observeSelectChanges() {
-        this._applyingOrder = false;
-        const applyDebounced = debounce(() => {
-            if (!this._applyingOrder) {
-                this.applyOrder();
-            }
-        }, 100);
-        // eslint-disable-next-line no-restricted-syntax -- watches the page from before the ban: whatever changes it is to say so
-        const observer = new MutationObserver(() => applyDebounced());
-        observer.observe($(this.select).get(0), { childList: true });
     }
 
     static masterSections = {
@@ -390,13 +365,10 @@ class PresetManager {
      * @returns {string[]} List of preset names
      */
     getAllPresets() {
-        if (this.hasSolidControls()) {
-            const { preset_names } = this.getPresetList();
-            const names = Array.isArray(preset_names) ? [...preset_names]
-                : Object.keys(preset_names).sort((a, b) => preset_names[a] - preset_names[b]);
-            return this.apiId === 'kobold' ? ['GUI KoboldAI Settings', ...names] : names;
-        }
-        return $(this.select).find('option').map((_, el) => el.text).toArray();
+        const { preset_names } = this.getPresetList();
+        const names = Array.isArray(preset_names) ? [...preset_names]
+            : Object.keys(preset_names).sort((a, b) => preset_names[a] - preset_names[b]);
+        return this.apiId === 'kobold' ? ['GUI KoboldAI Settings', ...names] : names;
     }
 
     /**
@@ -405,15 +377,10 @@ class PresetManager {
      * @returns {any} Preset value
      */
     findPreset(name) {
-        if (this.hasSolidControls()) {
-            if (this.apiId === 'kobold' && (name === 'gui' || name === 'GUI KoboldAI Settings')) return 'gui';
-            const { preset_names } = this.getPresetList();
-            if (this.isKeyedApi()) return preset_names.includes(name) ? name : undefined;
-            return Object.hasOwn(preset_names, name) ? String(preset_names[name]) : undefined;
-        }
-        return $(this.select).find('option').filter(function () {
-            return $(this).text() === name;
-        }).val();
+        if (this.apiId === 'kobold' && (name === 'gui' || name === 'GUI KoboldAI Settings')) return 'gui';
+        const { preset_names } = this.getPresetList();
+        if (this.isKeyedApi()) return preset_names.includes(name) ? name : undefined;
+        return Object.hasOwn(preset_names, name) ? String(preset_names[name]) : undefined;
     }
 
     /**
@@ -421,8 +388,7 @@ class PresetManager {
      * @returns {any} Selected preset value
      */
     getSelectedPreset() {
-        if (this.hasSolidControls()) return this.findPreset(this.getSelectedPresetName());
-        return $(this.select).find('option:selected').val();
+        return this.findPreset(this.getSelectedPresetName());
     }
 
     /**
@@ -430,40 +396,29 @@ class PresetManager {
      * @returns {string} Selected preset name
      */
     getSelectedPresetName() {
-        if (this.hasSolidControls()) {
-            const { settings } = this.getPresetList();
-            const name = settings[solidPresetContainers[this.apiId].selection] ?? '';
-            return this.apiId === 'kobold' && name === 'gui' ? 'GUI KoboldAI Settings' : name;
-        }
-        return $(this.select).find('option:selected').text();
+        const { settings } = this.getPresetList();
+        const name = settings[solidPresetContainers[this.apiId].selection] ?? '';
+        return this.apiId === 'kobold' && name === 'gui' ? 'GUI KoboldAI Settings' : name;
     }
 
     /**
      * Selects a preset by option value.
-     * Generation preset application is awaited before follow-up actions run.
+     * Preset application is awaited before follow-up actions run.
      * @param {string} value Preset option value
      * @returns {Promise<void>}
      */
     async selectPreset(value) {
-        if (this.hasSolidControls()) {
-            const { preset_names } = this.getPresetList();
-            const name = this.apiId === 'kobold' && value === 'gui' ? 'gui'
-                : this.isKeyedApi() ? String(value)
-                    : Object.keys(preset_names).find(name => String(preset_names[name]) === String(value));
-            if (name === undefined) throw new Error(`Unknown preset value: ${value}`);
-            if (newUiStarted()) await newUi().presets.select(this.apiId, name);
-            else await solidPresetContainers[this.apiId].apply(name);
-            return;
-        }
-        const option = $(this.select).filter(function () {
-            return $(this).val() === value;
-        });
-        option.prop('selected', true);
-        $(this.select).val(value).trigger('change');
+        const { preset_names } = this.getPresetList();
+        const name = this.apiId === 'kobold' && value === 'gui' ? 'gui'
+            : this.isKeyedApi() ? String(value)
+                : Object.keys(preset_names).find(name => String(preset_names[name]) === String(value));
+        if (name === undefined) throw new Error(`Unknown preset value: ${value}`);
+        if (newUiStarted()) await newUi().presets.select(this.apiId, name);
+        else await solidPresetContainers[this.apiId].apply(name);
     }
 
     /**
-     * Updates the preset select element with the current API presets.
+     * Updates the selected preset from the current settings.
      * @param {object} [options] Options for saving the preset
      * @param {boolean} [options.skipUpdate=false] If true, skips updating the preset list after saving.
      */
@@ -481,25 +436,6 @@ class PresetManager {
     }
 
     /**
-     * Saves the currently selected preset with a new name.
-     */
-    async savePresetAs() {
-        const inputValue = this.getSelectedPresetName();
-        const popupText = !this.isAdvancedFormatting() ? '<h4>' + t`Hint: Use a character/group name to bind preset to a specific chat.` + '</h4>' : '';
-        const headerText = !this.isAdvancedFormatting() ? t`Preset name:` : t`Template name:`;
-        const name = await Popup.show.input(headerText, popupText, inputValue);
-        if (!name) {
-            console.log('Preset name not provided');
-            return;
-        }
-
-        await this.savePreset(name);
-
-        const successToast = !this.isAdvancedFormatting() ? t`Preset saved` : t`Template saved`;
-        toastr.success(successToast);
-    }
-
-    /**
      * Saves a preset with the given name and settings.
      * @param {string} name Name of the preset to save
      * @param {object} [settings] Settings to save as the preset. If not provided, uses the current preset settings.
@@ -507,42 +443,9 @@ class PresetManager {
      * @param {boolean} [options.skipUpdate=false] If true, skips updating the preset list after saving.
      */
     async savePreset(name, settings, { skipUpdate = false } = {}) {
-        if (this.apiId === 'instruct' && settings) {
-            await checkForSystemPromptInInstructTemplate(name, settings);
-        }
-        if (this.hasSolidControls()) {
-            if (this.apiId === 'novel' && settings) settings = convertNovelPreset(settings);
-            await newUi().presets.save(this.apiId, name, settings ?? undefined, !skipUpdate);
-            return;
-        }
-
-        if (this.apiId === 'novel' && settings) {
-            settings = convertNovelPreset(settings);
-        }
-
-        const preset = settings ?? this.getPresetSettings(name);
-
-        const response = await fetch('/api/presets/save', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ preset, name, apiId: this.apiId }),
-        });
-
-        if (!response.ok) {
-            toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Preset could not be saved`);
-            console.error('Preset could not be saved', response);
-            throw new Error('Preset could not be saved');
-        }
-
-        const data = await response.json();
-        name = data.name;
-
-        if (skipUpdate) {
-            console.debug(`Preset ${name} saved, but not updating the list`);
-            return;
-        }
-
-        this.updateList(name, preset);
+        if (this.apiId === 'instruct' && settings) await checkForSystemPromptInInstructTemplate(name, settings);
+        if (this.apiId === 'novel' && settings) settings = convertNovelPreset(settings);
+        await newUi().presets.save(this.apiId, name, settings ?? undefined, !skipUpdate);
     }
 
     /**
@@ -550,46 +453,7 @@ class PresetManager {
      * @param {string} newName New name for the preset
      */
     async renamePreset(newName) {
-        const oldName = this.getSelectedPresetName();
-        if (this.hasSolidControls()) {
-            await newUi().presets.rename(this.apiId, oldName, newName);
-            return;
-        }
-        if (equalsIgnoreCaseAndAccents(oldName, newName)) {
-            throw new Error('New name must be different from old name');
-        }
-
-        const response = await fetch('/api/presets/rename', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ name: oldName, newName, apiId: this.apiId }),
-        });
-
-        if (!response.ok) {
-            toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Preset could not be renamed`);
-            console.error('Preset could not be renamed', response);
-            throw new Error('Preset could not be renamed');
-        }
-
-        const data = await response.json();
-        const { preset_names, presets } = this.getPresetList();
-        const oldIndex = this.isKeyedApi() ? preset_names.indexOf(oldName) : preset_names[oldName];
-        const preset = presets[oldIndex];
-
-        if (this.isKeyedApi()) {
-            $(this.select).find(`option[value="${oldName}"]`).remove();
-            preset_names.splice(oldIndex, 1);
-            presets.splice(oldIndex, 1);
-        } else {
-            $(this.select).find(`option[value="${oldIndex}"]`).remove();
-            delete preset_names[oldName];
-        }
-
-        if (preset && typeof preset === 'object' && 'name' in preset) {
-            preset.name = data.name;
-        }
-
-        this.updateList(data.name, preset);
+        await newUi().presets.rename(this.apiId, this.getSelectedPresetName(), newName);
     }
 
     /**
@@ -676,37 +540,7 @@ class PresetManager {
      * @param {object} preset Preset object
      */
     updateList(name, preset) {
-        if (this.hasSolidControls()) return newUi().presets.save(this.apiId, name, preset);
-        const { presets, preset_names } = this.getPresetList();
-        const presetExists = this.isKeyedApi() ? preset_names.includes(name) : Object.keys(preset_names).includes(name);
-
-        if (presetExists) {
-            if (this.isKeyedApi()) {
-                presets[preset_names.indexOf(name)] = preset;
-                $(this.select).find(`option[value="${name}"]`).prop('selected', true);
-                $(this.select).val(name).trigger('change');
-            } else {
-                const value = preset_names[name];
-                presets[value] = preset;
-                $(this.select).find(`option[value="${value}"]`).prop('selected', true);
-                $(this.select).val(value).trigger('change');
-            }
-        } else {
-            presets.push(preset);
-            const value = presets.length - 1;
-
-            if (this.isKeyedApi()) {
-                preset_names[value] = name;
-                const option = $('<option></option>', { value: name, text: name, selected: true });
-                $(this.select).append(option);
-                $(this.select).val(name).trigger('change');
-            } else {
-                preset_names[name] = value;
-                const option = $('<option></option>', { value: value, text: name, selected: true });
-                $(this.select).append(option);
-                $(this.select).val(value).trigger('change');
-            }
-        }
+        return newUi().presets.save(this.apiId, name, preset);
     }
 
     /**
@@ -741,7 +575,7 @@ class PresetManager {
                 }
                 case 'reasoning': {
                     const reasoning_preset = structuredClone(power_user.reasoning);
-                    reasoning_preset.name = name || power_user.reasoning.preset;
+                    reasoning_preset.name = name || power_user.reasoning.name;
                     return reasoning_preset;
                 }
                 default:
@@ -801,68 +635,8 @@ class PresetManager {
      * @param {string} [name] Name of the preset to delete.
      */
     async deletePreset(name) {
-        if (this.hasSolidControls()) {
-            await newUi().presets.remove(this.apiId, name || this.getSelectedPresetName());
-            return true;
-        }
-        const { preset_names, presets } = this.getPresetList();
-        const value = name ? (this.isKeyedApi() ? this.findPreset(name) : name) : this.getSelectedPreset();
-        const nameToDelete = name || this.getSelectedPresetName();
-
-        if (value == 'gui') {
-            toastr.info(t`Cannot delete GUI preset`);
-            return;
-        }
-
-        if (this.isKeyedApi()) {
-            $(this.select).find(`option[value="${value}"]`).remove();
-            const index = preset_names.indexOf(nameToDelete);
-            preset_names.splice(index, 1);
-            presets.splice(index, 1);
-        } else {
-            const index = preset_names[nameToDelete];
-            $(this.select).find(`option[value="${index}"]`).remove();
-            delete preset_names[nameToDelete];
-        }
-
-        // switch in UI only when deleting currently selected preset
-        const switchPresets = !name || this.getSelectedPresetName() == name;
-
-        if (Object.keys(preset_names).length && switchPresets) {
-            const nextPresetName = Object.keys(preset_names)[0];
-            const newValue = preset_names[nextPresetName];
-            $(this.select).find(`option[value="${newValue}"]`).attr('selected', 'true');
-            $(this.select).trigger('change');
-        }
-
-        const response = await fetch('/api/presets/delete', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ name: nameToDelete, apiId: this.apiId }),
-        });
-
-        return response.ok;
-    }
-
-    /**
-     * Retrieves the default preset for the API from the server.
-     * @param {string} name Name of the preset to restore
-     * @returns {Promise<any>} Default preset object, or undefined if the request fails
-     */
-    async getDefaultPreset(name) {
-        const response = await fetch('/api/presets/restore', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ name, apiId: this.apiId }),
-        });
-
-        if (!response.ok) {
-            const errorToast = !this.isAdvancedFormatting() ? t`Failed to restore default preset` : t`Failed to restore default template`;
-            toastr.error(errorToast);
-            return;
-        }
-
-        return await response.json();
+        await newUi().presets.remove(this.apiId, name || this.getSelectedPresetName());
+        return true;
     }
 
     /**
@@ -896,101 +670,12 @@ class PresetManager {
 
     applyOrder() {
         const order = power_user.preset_order?.[this.apiId];
-        if (!Array.isArray(order) || order.length === 0) {
-            return;
-        }
-        if (this.hasSolidControls()) return newUi().presets.order(this.apiId, order);
-
-        const selectEl = $(this.select).get(0);
-        const options = Array.from(selectEl.options);
-        if (options.length === 0) {
-            return;
-        }
-
-        const selectedValue = selectEl.value;
-
-        /** @type {Map<string, HTMLOptionElement[]>} */
-        const byName = new Map();
-        for (const opt of options) {
-            const list = byName.get(opt.text) ?? [];
-            list.push(opt);
-            byName.set(opt.text, list);
-        }
-
-        const sorted = [];
-        for (const name of order) {
-            const list = byName.get(name);
-            if (list) {
-                sorted.push(...list);
-                byName.delete(name);
-            }
-        }
-        for (const list of byName.values()) {
-            sorted.push(...list);
-        }
-
-        this._applyingOrder = true;
-        try {
-            for (const opt of sorted) {
-                selectEl.appendChild(opt);
-            }
-            selectEl.value = selectedValue;
-        } finally {
-            this._applyingOrder = false;
-        }
+        if (!Array.isArray(order) || order.length === 0) return;
+        return newUi().presets.order(this.apiId, order);
     }
 
     async reorderPresets() {
-        if (this.hasSolidControls()) {
-            newUi().presets.editOrder(this.apiId);
-            return;
-        }
-        const items = this.getAllPresets().filter(name => !(this.apiId === 'kobold' && name === 'GUI KoboldAI Settings'));
-        if (items.length === 0) {
-            toastr.info(t`No presets to reorder`);
-            return;
-        }
-
-        const listItems = items.map(name => {
-            const li = $('<li class="preset-reorder-item"><i class="fa-solid fa-grip-vertical preset-reorder-grip"></i><span></span></li>');
-            li.attr('data-preset-name', name);
-            li.find('span').text(name);
-            return li;
-        });
-
-        const html = $('<div class="preset-reorder-container"><ul class="preset-reorder-list"></ul></div>');
-        const list = html.find('.preset-reorder-list');
-        for (const li of listItems) {
-            list.append(li);
-        }
-
-        html.find('.preset-reorder-list').sortable({
-            delay: 30,
-            animation: 150,
-            handle: '.preset-reorder-item',
-        });
-
-        const popup = new Popup(html, POPUP_TYPE.CONFIRM, '', {
-            okButton: t`Apply`,
-            cancelButton: t`Cancel`,
-            wide: false,
-            large: false,
-        });
-
-        const result = await popup.show();
-
-        if (result !== POPUP_RESULT.AFFIRMATIVE) {
-            return;
-        }
-
-        const newOrder = html.find('.preset-reorder-item').map((_, el) => $(el).data('preset-name')).toArray();
-        if (!power_user.preset_order) {
-            power_user.preset_order = {};
-        }
-        power_user.preset_order[this.apiId] = newOrder;
-        this.applyOrder();
-        saveSettingsDebounced('power_user.preset_order');
-        toastr.success(t`Preset order saved`);
+        newUi().presets.editOrder(this.apiId);
     }
 
     /**
@@ -1178,204 +863,6 @@ export async function initPresetManager() {
     }));
 
 
-    $('select[data-preset-manager-for]').each((_, e) => {
-        const apiIds = $(e).data('preset-manager-for').split(',');
-        const apiId = apiIds[0];
-        const anchorBtn = $(`[data-preset-manager-restore="${apiId}"]`).add(`[data-preset-manager-rename="${apiId}"]`).last();
-        if (anchorBtn.length) {
-            const isIconStyle = anchorBtn.is('i');
-            const reorderBtn = isIconStyle
-                ? $(`<i data-preset-manager-reorder="${apiId}" class="menu_button fa-solid fa-arrow-down-1-9" title="Reorder presets" data-i18n="[title]Reorder presets"></i>`)
-                : $(`<div data-preset-manager-reorder="${apiId}" class="menu_button menu_button_icon" title="Reorder presets" data-i18n="[title]Reorder presets"><i class="fa-fw fa-solid fa-arrow-down-1-9"></i></div>`);
-            anchorBtn.after(reorderBtn);
-        }
-    });
-
-    $(document).on('click', '[data-preset-manager-reorder]', async function () {
-        const apiId = $(this).data('preset-manager-reorder');
-        const presetManager = getPresetManager(apiId);
-
-        if (!presetManager) {
-            console.warn(`Preset Manager not found for API: ${apiId}`);
-            return;
-        }
-
-        await presetManager.reorderPresets();
-    });
-
-    $(document).on('click', '[data-preset-manager-update]', async function () {
-        const apiId = $(this).data('preset-manager-update');
-        const presetManager = getPresetManager(apiId);
-
-        if (!presetManager) {
-            console.warn(`Preset Manager not found for API: ${apiId}`);
-            return;
-        }
-
-        await presetManager.updatePreset();
-    });
-
-    $(document).on('click', '[data-preset-manager-new]', async function () {
-        const apiId = $(this).data('preset-manager-new');
-        const presetManager = getPresetManager(apiId);
-
-        if (!presetManager) {
-            console.warn(`Preset Manager not found for API: ${apiId}`);
-            return;
-        }
-
-        await presetManager.savePresetAs();
-    });
-
-    $(document).on('click', '[data-preset-manager-rename]', async function () {
-        const apiId = $(this).data('preset-manager-rename');
-        const presetManager = getPresetManager(apiId);
-
-        if (!presetManager) {
-            console.warn(`Preset Manager not found for API: ${apiId}`);
-            return;
-        }
-
-        const popupHeader = !presetManager.isAdvancedFormatting() ? t`Rename preset` : t`Rename template`;
-        const oldName = presetManager.getSelectedPresetName();
-        const newName = await getSanitizedFilename(await Popup.show.input(popupHeader, t`Enter a new name:`, oldName) || '');
-        if (!newName || oldName === newName) {
-            console.debug(!presetManager.isAdvancedFormatting() ? 'Preset rename cancelled' : 'Template rename cancelled');
-            return;
-        }
-        if (equalsIgnoreCaseAndAccents(oldName, newName)) {
-            toastr.warning(t`Name not accepted, as it is the same as before (ignoring case and accents).`, t`Rename Preset`);
-            return;
-        }
-
-        const extensions = presetManager.readPresetExtensionField({ name: oldName, path: '' });
-        await presetManager.renamePreset(newName);
-        await presetManager.writePresetExtensionField({ name: newName, path: '', value: extensions });
-    });
-
-    $(document).on('click', '[data-preset-manager-export]', async function () {
-        const apiId = $(this).data('preset-manager-export');
-        const presetManager = getPresetManager(apiId);
-
-        if (!presetManager) {
-            console.warn(`Preset Manager not found for API: ${apiId}`);
-            return;
-        }
-
-        const name = presetManager.getSelectedPresetName();
-        const preset = presetManager.getPresetSettings(name);
-        const data = JSON.stringify(preset, null, 4);
-        download(data, `${name}.json`, 'application/json');
-    });
-
-    $(document).on('click', '[data-preset-manager-import]', async function () {
-        const apiId = $(this).data('preset-manager-import');
-        $(`[data-preset-manager-file="${apiId}"]`).trigger('click');
-    });
-
-    $(document).on('change', '[data-preset-manager-file]', async function (e) {
-        const apiId = $(this).data('preset-manager-file');
-        const presetManager = getPresetManager(apiId);
-
-        if (!presetManager) {
-            console.warn(`Preset Manager not found for API: ${apiId}`);
-            return;
-        }
-
-        const file = e.target.files[0];
-
-        if (!file) {
-            return;
-        }
-
-        const fileName = file.name.replace('.json', '').replace('.settings', '');
-        const data = await parseJsonFile(file);
-        const name = data?.name ?? fileName;
-        data.name = name;
-
-        await presetManager.savePreset(name, data);
-        e.target.value = null;
-    });
-
-    $(document).on('click', '[data-preset-manager-delete]', async function () {
-        const apiId = $(this).data('preset-manager-delete');
-        const presetManager = getPresetManager(apiId);
-
-        if (!presetManager) {
-            console.warn(`Preset Manager not found for API: ${apiId}`);
-            return;
-        }
-
-        const headerText = !presetManager.isAdvancedFormatting() ? t`Delete this preset?` : t`Delete this template?`;
-        const confirm = await Popup.show.confirm(headerText, t`This action is irreversible and your current settings will be overwritten.`);
-        if (!confirm) {
-            return;
-        }
-
-        const result = await presetManager.deletePreset();
-
-        if (!result) {
-            const warningToast = !presetManager.isAdvancedFormatting() ? t`Preset was not deleted from server` : t`Template was not deleted from server`;
-            toastr.warning(warningToast);
-        }
-
-        saveSettingsDebounced('power_user');
-    });
-
-    $(document).on('click', '[data-preset-manager-restore]', async function () {
-        const apiId = $(this).data('preset-manager-restore');
-        const presetManager = getPresetManager(apiId);
-
-        if (!presetManager) {
-            console.warn(`Preset Manager not found for API: ${apiId}`);
-            return;
-        }
-
-        const name = presetManager.getSelectedPresetName();
-        const data = await presetManager.getDefaultPreset(name);
-
-        if (name == 'gui') {
-            toastr.info(t`Cannot restore GUI preset`);
-            return;
-        }
-
-        if (!data) {
-            return;
-        }
-
-        if (data.isDefault) {
-            if (Object.keys(data.preset).length === 0) {
-                const errorToast = !presetManager.isAdvancedFormatting() ? t`Default preset cannot be restored` : t`Default template cannot be restored`;
-                toastr.error(errorToast);
-                return;
-            }
-
-            const confirmText = !presetManager.isAdvancedFormatting()
-                ? t`Resetting a <b>default preset</b> will restore the default settings.`
-                : t`Resetting a <b>default template</b> will restore the default settings.`;
-            const confirm = await Popup.show.confirm(t`Are you sure?`, confirmText);
-            if (!confirm) {
-                return;
-            }
-
-            await presetManager.deletePreset();
-            await presetManager.savePreset(name, data.preset);
-            const option = presetManager.findPreset(name);
-            await presetManager.selectPreset(option);
-        } else {
-            const confirmText = !presetManager.isAdvancedFormatting()
-                ? t`Resetting a <b>custom preset</b> will restore to the last saved state.`
-                : t`Resetting a <b>custom template</b> will restore to the last saved state.`;
-            const confirm = await Popup.show.confirm(t`Are you sure?`, confirmText);
-            if (!confirm) {
-                return;
-            }
-
-            const option = presetManager.findPreset(name);
-            await presetManager.selectPreset(option);
-        }
-    });
-
     $('#af_master_import').on('click', () => {
         $('#af_master_import_file').trigger('click');
     });
@@ -1409,6 +896,7 @@ export async function initPresetManager() {
 }
 
 const solidPresetContainers = {
+    reasoning: { container: 'reasoning_template_presets', control: 'reasoning_template_control', selection: 'name', object: 'power_user.reasoning', apply: applyReasoningTemplate },
     context: { container: 'context_template_presets', control: 'context_template_control', selection: 'preset', object: 'power_user.context', apply: applyContextTemplate },
     instruct: { container: 'instruct_template_presets', control: 'instruct_template_control', selection: 'preset', object: 'power_user.instruct', apply: applyInstructTemplate },
     sysprompt: { container: 'sysprompt_presets', control: 'sysprompt_control', selection: 'name', object: 'power_user.sysprompt', apply: applySystemPrompt },

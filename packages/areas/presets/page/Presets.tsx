@@ -15,6 +15,7 @@ const TITLES: Record<Family, string> = {
     sysprompt: 'System prompts',
     context: 'Context templates',
     instruct: 'Instruct templates',
+    reasoning: 'Reasoning templates',
 };
 const SENSITIVE = [
     'reverse_proxy',

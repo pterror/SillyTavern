@@ -10,6 +10,7 @@ export const FAMILIES = [
     'sysprompt',
     'context',
     'instruct',
+    'reasoning',
 ] as const;
 export type Family = (typeof FAMILIES)[number];
 export type Preset = { name: string; data: Record<string, unknown> };
