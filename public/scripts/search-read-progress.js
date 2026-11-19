@@ -99,6 +99,9 @@ export function searchReadDivider(storage, showing, label) {
     try { saved = JSON.parse(storage.getItem(storageKey) ?? '[]'); } catch { saved = []; }
     const searches = new Map(Array.isArray(saved) ? saved.filter(entry => Array.isArray(entry) && typeof entry[0] === 'string' && Array.isArray(entry[1])) : []);
     let disconnect = () => {};
+    let currentKey;
+    let currentOffset;
+    let visualProgress;
     const manuallyUnread = new Set();
     const persist = () => {
         try { storage.setItem(storageKey, JSON.stringify([...searches])); } catch { /* Storage may be full or unavailable. */ }
@@ -108,8 +111,15 @@ export function searchReadDivider(storage, showing, label) {
     return (list, key, offset) => {
         disconnect();
         list.querySelector('.search_unread_divider')?.remove();
+        // Keep the visit's boundary even after its results have been marked read.
+        if (key !== currentKey || offset !== currentOffset || !key) {
+            visualProgress = null;
+        }
+        currentKey = key;
+        currentOffset = offset;
         if (!key) return;
         const progress = new SearchReadProgress(searches.get(key) ?? []);
+        visualProgress ??= new SearchReadProgress(progress.seen);
         searches.delete(key);
         searches.set(key, [...progress.seen]);
         if (searches.size > 30) searches.delete(searches.keys().next().value);
@@ -174,7 +184,7 @@ export function searchReadDivider(storage, showing, label) {
             if (index >= 0 && rows.length) rows[Math.min(index, rows.length - 1)].prepend(divider);
             position();
         };
-        place(progress.boundary(ids));
+        place(visualProgress.boundary(ids));
         const resize = new window.ResizeObserver(position);
         resize.observe(list);
         rows.forEach(row => resize.observe(row));
@@ -195,7 +205,6 @@ export function searchReadDivider(storage, showing, label) {
             ids.forEach((id, index) => progress.read(id, offset + index));
             remember();
             persist();
-            divider.remove();
         };
         const observer = new IntersectionObserver(entries => {
             if (entries.some(entry => entry.isIntersecting)) catchUp();
@@ -213,6 +222,7 @@ export function searchReadDivider(storage, showing, label) {
             event.preventDefault();
             event.stopImmediatePropagation();
             progress.unreadThrough(ids, index, offset);
+            visualProgress = new SearchReadProgress(progress.seen);
             manuallyUnread.add(key);
             remember();
             persist();

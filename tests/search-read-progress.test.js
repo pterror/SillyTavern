@@ -57,7 +57,7 @@ test('divider survives a refetch and Alt-click does not activate the result', ()
 });
 
 
-test('only catching up advances the boundary; partial scrolling and refetching preserve it', () => {
+test('catching up saves read progress but preserves the divider until navigation', () => {
     const browser = new Window();
     const previous = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement, IntersectionObserver: globalThis.IntersectionObserver };
     let intersect;
@@ -85,8 +85,16 @@ test('only catching up advances the boundary; partial scrolling and refetching p
         render();
         expect(list.querySelector('.search_unread_divider')).not.toBeNull();
         list.scrollTop = 0;
+        const divider = list.querySelector('.search_unread_divider');
+        browser.dispatchEvent(new browser.Event('focus'));
+        browser.document.dispatchEvent(new browser.Event('visibilitychange'));
         intersect();
-        expect(list.querySelector('.search_unread_divider')).toBeNull();
+        expect(list.querySelector('.search_unread_divider')).toBe(divider);
+        const saved = new Map(JSON.parse(stored.get('characterSearchReadProgress')));
+        expect(saved.get('query').map(([id]) => id)).toEqual(['character:a', 'character:b']);
+        render();
+        expect(list.querySelector('.search_unread_divider')).not.toBeNull();
+        draw(list, '', 0);
         render();
         expect(list.querySelector('.search_unread_divider')).toBeNull();
         list.lastElementChild.dispatchEvent(new browser.MouseEvent('click', { bubbles: true, altKey: true }));
@@ -97,6 +105,9 @@ test('only catching up advances the boundary; partial scrolling and refetching p
         list.dispatchEvent(new browser.Event('scroll'));
         list.scrollTop = 0;
         list.dispatchEvent(new browser.Event('scroll'));
+        expect(list.querySelector('.search_unread_divider')).not.toBeNull();
+        draw(list, '', 0);
+        render();
         expect(list.querySelector('.search_unread_divider')).toBeNull();
         draw(list, '', 0);
     } finally {
