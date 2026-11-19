@@ -10,6 +10,7 @@ import {
     shuffle,
     onlyUnique,
     debounce,
+    cancelDebounce,
     delay,
     isDataURL,
     extractAllWords,
@@ -78,7 +79,7 @@ import { chat, chat_metadata } from './chat-state.js';
 import { getRequestHeaders } from './request-headers.js';
 import { charactersStore, holdCharacter, setCharacterId, setOpenGroupId } from './character-store.js';
 import { eventSource, event_types } from './events.js';
-import { inlineTagView, createTagMapFromList, applyTagsOnCharacterSelect, applyTagsOnGroupSelect, printTagFilters, tag_filter_type, removeEntityTags } from './tags.js';
+import { groupTagFilterUi, inlineTagView, createTagMapFromList, applyTagsOnCharacterSelect, applyTagsOnGroupSelect, printTagFilters, tag_filter_type, removeEntityTags } from './tags.js';
 import { _setCurrentTarget, takeOpenings } from './chat-store.js';
 import { FILTER_TYPES, FILTER_STATES, FilterHelper, isFilterState } from './filters.js';
 import { isExternalMediaAllowed } from './chats.js';
@@ -127,8 +128,23 @@ export const group_generation_mode = {
 
 export const DEFAULT_AUTO_MODE_DELAY = 5;
 
-export const groupCandidatesFilter = new FilterHelper(debounce(printGroupCandidates, debounce_timeout.quick));
-export const groupMembersFilter = new FilterHelper(debounce(printGroupMembers, debounce_timeout.quick));
+const refreshCandidates = debounce(printGroupCandidates, debounce_timeout.quick);
+const refreshMembers = debounce(printGroupMembers, debounce_timeout.quick);
+export const groupCandidatesFilter = new FilterHelper(() => {
+    candidateRequest++;
+    candidateQuery = undefined;
+    publishGroupSearch('candidates', groupCandidatesFilter);
+    refreshCandidates();
+});
+export const groupMembersFilter = new FilterHelper(() => {
+    memberRequest++;
+    publishGroupSearch('members', groupMembersFilter);
+    refreshMembers();
+});
+
+function publishGroupSearch(kind, helper) {
+    if (newUiStarted()) newUi().groupLists[kind].controls.showSearch(String(helper.getFilterData(FILTER_TYPES.SEARCH) ?? ''));
+}
 let autoModeWorker = null;
 /** @type {Map<string, number>} */
 let groupChatQueueOrder = new Map();
@@ -1383,7 +1399,7 @@ async function getGroupMemberEntities({ doFilter = false } = {}) {
         filtered.sort(sortMembersFn);
 
         // Apply conditional filter-based sort and cleanup
-        const useFilterOrder = doFilter && !!$('#rm_group_members_filter').val();
+        const useFilterOrder = doFilter && !!groupMembersFilter.getFilterData(FILTER_TYPES.SEARCH);
         if (useFilterOrder) {
             sortEntitiesList(filtered, useFilterOrder, groupMembersFilter);
         }
@@ -1501,16 +1517,19 @@ async function printGroupMembers(page = 1) {
 }
 
 export function groupListsUi() {
-    const hosts = (rows, pagination, storageKey, show) => ({
-        rows: document.getElementById(rows), pagination: document.getElementById(pagination),
-        old: { page: page => show(page), async size(size) {
+    const hosts = (kind, rows, pagination, filters, storageKey, show) => ({
+        rows: document.getElementById(rows), pagination: document.getElementById(pagination), filters: document.getElementById(filters),
+        old: { ...groupTagFilterUi(kind), search(text) {
+            const helper = kind === 'members' ? groupMembersFilter : groupCandidatesFilter;
+            helper.setFilterData(FILTER_TYPES.SEARCH, text);
+        }, page: page => show(page), async size(size) {
             accountStorage.setItem(storageKey, String(size));
             await show(1);
         }, action: groupMemberAction },
     });
     return {
-        candidates: hosts('rm_group_add_members', 'rm_group_add_members_pagination', 'GroupCandidates_PerPage', printGroupCandidates),
-        members: hosts('rm_group_members', 'rm_group_members_pagination', 'GroupMembers_PerPage', printGroupMembers),
+        candidates: hosts('candidates', 'rm_group_add_members', 'rm_group_add_members_pagination', 'rm_group_add_members_header', 'GroupCandidates_PerPage', printGroupCandidates),
+        members: hosts('members', 'rm_group_members', 'rm_group_members_pagination', 'rm_group_members_header', 'GroupMembers_PerPage', printGroupMembers),
     };
 }
 
@@ -1590,8 +1609,12 @@ function select_group_chats(groupId, skipAnimation) {
     setMenuType(group ? 'group_edit' : 'group_create');
     $('#group_avatar_preview').empty().append(getGroupAvatar(group));
     $('#rm_group_restore_avatar').toggle(!!group && isValidImageUrl(group.avatar_url));
-    $('#rm_group_filter').val('').trigger('input');
-    $('#rm_group_members_filter').val('').trigger('input');
+    cancelDebounce(refreshCandidates);
+    cancelDebounce(refreshMembers);
+    groupCandidatesFilter.setFilterData(FILTER_TYPES.SEARCH, '', true);
+    groupMembersFilter.setFilterData(FILTER_TYPES.SEARCH, '', true);
+    publishGroupSearch('candidates', groupCandidatesFilter);
+    publishGroupSearch('members', groupMembersFilter);
     $('#rm_group_activation_strategy').val(replyStrategy);
     $(`#rm_group_activation_strategy option[value="${replyStrategy}"]`).prop('selected', true);
     $('#rm_group_generation_mode').val(generationMode);
@@ -1604,6 +1627,8 @@ function select_group_chats(groupId, skipAnimation) {
 
     // render tags
     applyTagsOnGroupSelect(groupId);
+    printTagFilters(tag_filter_type.group_candidates_list);
+    printTagFilters(tag_filter_type.group_members_list);
 
     // render characters list
     printGroupCandidates();
@@ -1817,16 +1842,6 @@ async function openCharacterDefinition(avatar) {
     // Gentle nudge to recalculate tokens
     RA_CountCharTokens();
     applyTagsOnCharacterSelect();
-}
-
-function filterGroupMembers() {
-    const searchValue = String($(this).val()).toLowerCase();
-    groupCandidatesFilter.setFilterData(FILTER_TYPES.SEARCH, searchValue);
-}
-
-function filterGroupMemberList() {
-    const searchValue = String($(this).val()).toLowerCase();
-    groupMembersFilter.setFilterData(FILTER_TYPES.SEARCH, searchValue);
 }
 
 async function createGroup() {
@@ -2152,8 +2167,6 @@ jQuery(() => {
         await openGroupById(groupId);
         if (selected_group === groupId) bringChatForward();
     });
-    $('#rm_group_filter').on('input', filterGroupMembers);
-    $('#rm_group_members_filter').on('input', filterGroupMemberList);
     $('#rm_group_submit').on('click', createGroup);
     $('#rm_group_scenario').on('click', setCharacterSettingsOverrides);
     $('#rm_group_automode').on('input', function () {

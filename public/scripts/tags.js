@@ -56,8 +56,8 @@ export {
 };
 
 const CHARACTER_FILTER_SELECTOR = '#rm_characters_block .rm_tag_filter';
-const GROUP_FILTER_SELECTOR = '#rm_group_add_members_header ~ .rm_tag_controls .rm_tag_filter';
-const GROUP_MEMBERS_FILTER_SELECTOR = '#rm_group_members_header ~ .rm_tag_controls .rm_tag_filter';
+const GROUP_FILTER_SELECTOR = '#rm_group_add_members_header .rm_tag_filter';
+const GROUP_MEMBERS_FILTER_SELECTOR = '#rm_group_members_header .rm_tag_filter';
 const TAG_TEMPLATE = $('#tag_template .tag');
 
 /**
@@ -110,30 +110,6 @@ function getFilterHelper(listSelector) {
  */
 function isGroupContext(type) {
     return [tag_filter_type.group_candidates_list, tag_filter_type.group_members_list].includes(type);
-}
-
-/**
- * Gets visible character avatars for a group context.
- * @param {tag_filter_type} type - The filter type
- * @param {object} currentGroup - The current group object
- * @returns {string[]} Array of visible character avatars
- */
-function getVisibleAvatarsForGroupContext(type, currentGroup) {
-    if (!currentGroup || !Array.isArray(currentGroup.members)) {
-        return [];
-    }
-
-    switch (type) {
-        case tag_filter_type.group_members_list:
-            return currentGroup.members;
-        case tag_filter_type.group_candidates_list:
-            return characters
-                .filter(c => !currentGroup.members.includes(c.avatar))
-                .map(c => c.avatar);
-        default:
-            console.warn('getVisibleAvatarsForGroupContext got invalid type, expected 1 or 2, got ', type);
-            return [];
-    }
 }
 
 /**
@@ -811,7 +787,7 @@ function tagIdsInUse() {
         for (const id of tagIds) ids.add(id);
     }
     document.querySelectorAll('.tag[id], .tag_view_item[id], [tagid]').forEach((el) => {
-        const id = el.getAttribute('tagid') ?? el.id;
+        const id = el.getAttribute('data-tag-id') ?? el.getAttribute('tagid') ?? el.id;
         if (id) ids.add(id);
     });
     for (const helper of [groupCandidatesFilter, groupMembersFilter, entitiesFilter]) {
@@ -3500,8 +3476,7 @@ function withSavedFilterTags(shown, filterHelper) {
     return extra.length ? [...shown, ...extra.sort(compareTagsForSort)] : shown;
 }
 
-/** @type {Map<number, string>} */
-const tagFilterRenderCache = new Map();
+const groupFilterExpanded = new Set();
 
 function printTagFilters(type = tag_filter_type.character) {
     readUsedTagsIfNeeded();
@@ -3526,31 +3501,14 @@ function printTagFilters(type = tag_filter_type.character) {
     }
 
     const $filterContainer = $(FILTER_SELECTOR);
-    const expanded = $filterContainer.hasClass('tags-expanded');
+    const expanded = isGroupContext(type) ? groupFilterExpanded.has(type) : $filterContainer.hasClass('tags-expanded');
     const used = usedTagsRead();
     const moreToRead = usedTagBar.chunks.length > 0 && usedTagBar.chunks[usedTagBar.chunks.length - 1].cursor !== null;
 
     let tagsToDisplay = withSavedFilterTags(expanded ? used : used.slice(0, USED_TAG_BAR_FIRST), filterHelper);
-    let inactiveTags = [];
     /** @type {'more' | 'failed' | null} */
     let tail = usedTagBar.failedAt || savedFilterTagReads.failedAt ? 'failed'
         : (moreToRead || (!expanded && used.length > USED_TAG_BAR_FIRST)) ? 'more' : null;
-
-    if (isGroupContext(type)) {
-        // CAUTION: when called by openGroupById, the selected_group variable might not yet be updated
-        const currentGroup = selected_group ? groupsStore.get(selected_group) : null;
-        const visibleAvatars = getVisibleAvatarsForGroupContext(type, currentGroup);
-
-        if (visibleAvatars.length > 0) {
-            const activeCharacterTagIdSet = new Set(visibleAvatars.flatMap(avatar => getTagIdsForKey(avatar)));
-            inactiveTags = tagsToDisplay
-                .filter(x => !activeCharacterTagIdSet.has(x.id))
-                .map(x => x.id);
-        } else {
-            tagsToDisplay = [];
-            tail = null;
-        }
-    }
 
     let actionTags = Object.values(ACTIONABLE_TAGS);
 
@@ -3560,15 +3518,17 @@ function printTagFilters(type = tag_filter_type.character) {
 
     const inListActionTags = Object.values(InListActionable);
 
-    if (type === tag_filter_type.character && newUiStarted()) {
-        const actions = [...Object.values(ACTIONABLE_TAGS), ...inListActionTags];
-        newUi().characterBrowser.controls.showTags({
+    if (newUiStarted()) {
+        const actions = [...actionTags, ...inListActionTags];
+        const controls = type === tag_filter_type.character ? newUi().characterBrowser.controls
+            : newUi().groupLists[type === tag_filter_type.group_members_list ? 'members' : 'candidates'].controls;
+        controls.showTags({
             tags: [...actions, ...tagsToDisplay].map(tag => ({ id: String(tag.id), name: String(tag.name), thing: tag.thing,
                 icon: tag.icon ?? '', className: tag.class ?? '', title: tag.title ?? '', action: actions.includes(tag),
                 state: tag.class === 'showTagList' ? getTagFilterVisibility(type) ? 'SELECTED' : 'UNDEFINED'
                     : actions.includes(tag) && !('filter_state' in tag) ? 'UNDEFINED' : determineTagFilterState(filterHelper, tag, actions.includes(tag)),
             })),
-            folders: getOpenBogusFolders().sort(compareTagsForSort).map(tag => ({
+            folders: (type === tag_filter_type.character ? getOpenBogusFolders() : []).sort(compareTagsForSort).map(tag => ({
                 id: tag.id, name: tag.name, thing: tag.thing, className: tag.class ?? '', title: tag.title ?? '', icon: tag.icon ?? '',
                 removable: true, inactive: false, actionable: false,
             })),
@@ -3576,25 +3536,75 @@ function printTagFilters(type = tag_filter_type.character) {
         });
         return;
     }
-
-    const actionAndInListTags = [...Object.values(ACTIONABLE_TAGS), ...inListActionTags];
-    for (const tag of actionAndInListTags) {
-        $filterContainer.find(`.tag[id="${tag.id}"]`).remove();
-    }
-
-    printTagList($filterContainer, { empty: false, sort: false, tags: actionTags, tagActionSelector: tag => tag.action, tagOptions: { isGeneralList: true } });
-    printTagList($filterContainer, { empty: false, sort: false, tags: inListActionTags, tagActionSelector: tag => tag.action, tagOptions: { isGeneralList: true } });
-
-    for (const tag of [...actionAndInListTags].reverse()) {
-        $filterContainer.find(`.tag[id="${tag.id}"]`).prependTo($filterContainer);
-    }
-
-    printBigTagFilterList(type, FILTER_SELECTOR, tagsToDisplay, inactiveTags, tail);
-
-    updateTagFilterVisibility(type, FILTER_SELECTOR);
 }
 
 /** The Solid bar keeps the existing filter intents and tag-management actions. */
+export function groupTagFilterUi(kind) {
+    const helper = kind === 'members' ? groupMembersFilter : groupCandidatesFilter;
+    const type = kind === 'members' ? tag_filter_type.group_members_list : tag_filter_type.group_candidates_list;
+    const prefix = getFilterStorageKey(helper);
+    const next = state => {
+        const keys = ['UNDEFINED', 'SELECTED', 'EXCLUDED'];
+        const key = keys.find(key => isFilterState(state, FILTER_STATES[key])) ?? 'UNDEFINED';
+        return keys[(keys.indexOf(key) + 1) % keys.length];
+    };
+    return {
+        visible() { readUsedTagsIfNeeded(); },
+        async tagAction(id) {
+            if (id === ACTIONABLE_TAGS.VIEW.id) {
+                await onViewTagsListClick();
+            } else if (id === ACTIONABLE_TAGS.HINT.id) {
+                setTagFilterVisibility(type, !getTagFilterVisibility(type));
+            } else if (id === ACTIONABLE_TAGS.UNFILTER.id) {
+                const data = helper.getFilterData(FILTER_TYPES.TAG);
+                for (const tag of new Set([...(data?.selected ?? []), ...(data?.excluded ?? [])])) {
+                    accountStorage.setItem(`${prefix}_tag_${tag}`, 'UNDEFINED');
+                    saveTagFilterName(prefix, tag, 'UNDEFINED');
+                }
+                for (const [field, key] of [[FILTER_TYPES.FAV, ACTIONABLE_FILTER_STORAGE_KEYS.FAV], [FILTER_TYPES.GROUP, ACTIONABLE_FILTER_STORAGE_KEYS.GROUP]]) {
+                    accountStorage.setItem(`${prefix}_${key}`, 'UNDEFINED');
+                    helper.setFilterData(field, 'UNDEFINED', true);
+                }
+                helper.setFilterData(FILTER_TYPES.TAG, { selected: [], excluded: [] }, true);
+                helper.setFilterData(FILTER_TYPES.SEARCH, '', true);
+                helper.onDataChanged();
+            } else if (id === ACTIONABLE_TAGS.FAV.id) {
+                const state = next(helper.getFilterData(FILTER_TYPES.FAV));
+                accountStorage.setItem(`${prefix}_${ACTIONABLE_FILTER_STORAGE_KEYS.FAV}`, state);
+                helper.setFilterData(FILTER_TYPES.FAV, state);
+            } else {
+                const data = helper.getFilterData(FILTER_TYPES.TAG);
+                const state = next(determineTagFilterState(helper, { id }, false));
+                const selected = new Set(data?.selected ?? []);
+                const excluded = new Set(data?.excluded ?? []);
+                selected.delete(id);
+                excluded.delete(id);
+                if (state === 'SELECTED') selected.add(id);
+                if (state === 'EXCLUDED') excluded.add(id);
+                accountStorage.setItem(`${prefix}_tag_${id}`, state);
+                const tag = tagsStore.get(id);
+                saveTagFilterName(prefix, id, state, tag?.name);
+                helper.setFilterData(FILTER_TYPES.TAG, { selected: [...selected], excluded: [...excluded] });
+            }
+            printTagFilters(type);
+        },
+        moreTags(_element, retry) {
+            if (retry) {
+                usedTagBar.failedAt = savedFilterTagReads.failedAt = 0;
+                usedTagBar.stale = true;
+                readSavedFilterTagsIfNeeded();
+            }
+            const expanded = groupFilterExpanded.has(type);
+            groupFilterExpanded.add(type);
+            if (retry || expanded || usedTagsRead().length <= USED_TAG_BAR_FIRST) {
+                usedTagBar.wantMore = true;
+                readUsedTagsIfNeeded();
+            }
+            printTagFilters(type);
+        },
+    };
+}
+
 export function characterTagFilterUi() {
     return {
         removeFolder(id) { chooseTagFilterFolder(id, true); },
@@ -3611,55 +3621,6 @@ export function characterTagFilterUi() {
             printTagFilters(tag_filter_type.character);
         },
     };
-}
-
-/**
- * @param {tag_filter_type} type
- * @param {string} FILTER_SELECTOR
- * @param {Tag[]} tagsToDisplay
- * @param {string[]} inactiveTags
- * @param {'more' | 'failed' | null} tail
- */
-function printBigTagFilterList(type, FILTER_SELECTOR, tagsToDisplay, inactiveTags, tail) {
-    const $container = $(FILTER_SELECTOR);
-    const drawn = JSON.stringify([tagsToDisplay.map(tag => tag.id), inactiveTags, tail]);
-    if (!tagsToDisplay.some(isBogusFolder) && tagFilterRenderCache.get(type) === drawn && $container.find('.tag:not(.actionable)').length) return;
-
-    $container.find('.tag:not(.actionable)').remove();
-    const inactive = new Set(inactiveTags);
-    for (const tag of tagsToDisplay) {
-        appendTagToList($container, tag, { isFilter: true, isGeneralList: true, isInactive: inactive.has(tag.id), skipExistsCheck: true });
-    }
-    if (tail === 'more') {
-        /** @type {Tag} */
-        const pill = { id: `placeholder_${uuidv4()}`, name: '...', title: t`More tags are not displayed.` + '\n\n' + t`Click to show more.`, class: 'placeholder-expander', action: onUsedTagBarMoreClick };
-        appendTagToList($container, pill, { skipExistsCheck: true });
-    } else if (tail === 'failed') {
-        /** @type {Tag} */
-        const pill = { id: `placeholder_${uuidv4()}`, name: t`Tags could not be loaded. Try again`, class: 'placeholder-expander', action: onUsedTagBarRetryClick };
-        appendTagToList($container, pill, { skipExistsCheck: true });
-    }
-    tagFilterRenderCache.set(type, drawn);
-}
-
-/**
- * @param {tag_filter_type} type
- * @param {string} FILTER_SELECTOR
- */
-function updateTagFilterVisibility(type, FILTER_SELECTOR) {
-    const shouldShowTags = getTagFilterVisibility(type);
-    const showTagListButton = $(FILTER_SELECTOR).closest('.rm_tag_controls').find('.showTagList');
-
-    // Update button state to match the saved setting
-    showTagListButton.toggleClass('selected', shouldShowTags);
-
-    if (shouldShowTags) {
-        $(FILTER_SELECTOR).find('.tag:not(.actionable)').show();
-    } else {
-        $(FILTER_SELECTOR).find('.tag:not(.actionable)').hide();
-    }
-
-    updateTagFilterIndicator(FILTER_SELECTOR);
 }
 
 /**

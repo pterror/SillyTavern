@@ -70,6 +70,11 @@ export type ControlPorts = {
     saved: SavedPorts;
 };
 
+export type GroupFilterPorts = Pick<ControlPorts, 'tagAction' | 'moreTags'> & {
+    search(text: string): void;
+    visible(): void;
+};
+
 export function createControls() {
     const [search, setSearch] = createSignal<SearchView | null>(null);
     const [tagState, setTags] = createStore<{ value: TagBarView }>({

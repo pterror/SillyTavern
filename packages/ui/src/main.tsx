@@ -19,6 +19,8 @@ import type {
 import { createSignal } from 'solid-js';
 import {
     GroupRows,
+    GroupFilters,
+    createGroupFilters,
     BrowserRows,
     BrowserPagination,
     createBrowser,
@@ -85,8 +87,8 @@ import type { JSX } from '@solidjs/web';
 
 export type StartOptions = {
     groupLists: {
-        candidates: { rows: HTMLElement; pagination: HTMLElement; old: GroupPorts };
-        members: { rows: HTMLElement; pagination: HTMLElement; old: GroupPorts };
+        candidates: { rows: HTMLElement; pagination: HTMLElement; filters: HTMLElement; old: GroupPorts };
+        members: { rows: HTMLElement; pagination: HTMLElement; filters: HTMLElement; old: GroupPorts };
     };
     characterBrowser: {
         rows: HTMLElement;
@@ -160,12 +162,21 @@ export function start(options: StartOptions) {
     ));
     const groupCandidates = createBrowser();
     const groupMembers = createBrowser();
+    const groupCandidateFilters = createGroupFilters();
+    const groupMemberFilters = createGroupFilters();
     const groupSizes = [5, 10, 25, 50, 100, 200, 500, 1000];
     for (const [kind, browser] of [
         ['candidates', groupCandidates],
         ['members', groupMembers],
     ] as const) {
         const config = options.groupLists[kind];
+        mount(config.filters, () => (
+            <GroupFilters
+                kind={kind}
+                controls={kind === 'members' ? groupMemberFilters : groupCandidateFilters}
+                old={config.old}
+            />
+        ));
         mount(config.rows, () => <GroupRows browser={browser} old={config.old} />);
         mount(config.pagination, () => (
             <BrowserPagination
@@ -317,8 +328,8 @@ export function start(options: StartOptions) {
         presets,
         characterBrowser: { ...characterBrowser, controls: characterControls },
         groupLists: {
-            candidates: groupCandidates,
-            members: groupMembers,
+            candidates: { ...groupCandidates, controls: groupCandidateFilters },
+            members: { ...groupMembers, controls: groupMemberFilters },
             popout(host: HTMLElement) {
                 return mount(host, () => (
                     <>

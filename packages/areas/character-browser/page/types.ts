@@ -1,5 +1,6 @@
 import type { TagChip } from '@st/page/tags';
 import type { Named } from '@st/page/name';
+import type { GroupFilterPorts } from './controls.ts';
 
 /** A presentation of the repository's latest server answer, never a second character store. */
 export type Row = {
@@ -28,4 +29,5 @@ export type OldPage = {
 };
 
 export type MemberAction = 'add' | 'remove' | 'enable' | 'disable' | 'up' | 'down' | 'view' | 'speak';
-export type GroupPorts = OldPage & { action(this: void, id: string, action: MemberAction): Promise<void> };
+export type GroupPorts = OldPage &
+    GroupFilterPorts & { action(this: void, id: string, action: MemberAction): Promise<void> };
