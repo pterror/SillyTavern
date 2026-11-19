@@ -517,7 +517,7 @@ function generationOwner() {
  * @property {string} connection
  * @property {string|{ role: string, content: unknown }[]} prompt
  * @property {import('./itemized-prompts.js').PromptItemization} itemization
- * @property {{ identifier: string, tokens: number, messages: { role: string, content: unknown, tokens: number }[] }[]|null} prompt_manager
+ * @property {{ parts: { identifier: string, tokens: number, messages?: { role: string, content: unknown, tokens: number }[] }[], overridden: string[] }|null} prompt_manager
  */
 
 /**

@@ -172,6 +172,11 @@ function setupChatCompletionPromptManager(openAiSettings) {
         }
     };
 
+    eventSource.on(event_types.GENERATION_PROMPT, summary => {
+        promptManager.setBuiltPrompt(summary);
+        promptManager.render(false);
+    });
+
     promptManager.init(configuration, openAiSettings);
     promptManager.render(false);
 

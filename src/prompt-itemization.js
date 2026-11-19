@@ -1,5 +1,21 @@
 export const ITEMIZED_PROMPT_FLAG = 'has_itemized_prompt';
 
+/**
+ * Counts for the prompt that was actually sent. Never includes prompt text or sampler settings.
+ * @param {{ itemize: () => Promise<any>, promptManagerParts?: () => { parts: { identifier: string, tokens: number }[], overridden: string[] } }} built
+ */
+export async function promptSummaryOf(built) {
+    const { total, tokenizer } = await built.itemize();
+    const manager = built.promptManagerParts?.();
+    return {
+        itemization: { total, tokenizer },
+        prompt_manager: manager ? {
+            parts: manager.parts.map(({ identifier, tokens }) => ({ identifier, tokens })),
+            overridden: manager.overridden,
+        } : null,
+    };
+}
+
 const PRESET_SETTINGS = {
     openai: { key: 'oai_settings', name: 'preset_settings_openai' },
     textgenerationwebui: { key: 'textgenerationwebui_settings', name: 'preset' },

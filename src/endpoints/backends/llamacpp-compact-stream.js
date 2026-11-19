@@ -121,6 +121,9 @@ export function encodeStoredReplyFrame(persisted, persist) {
  * @param {import('express').Response} response
  */
 export function writeStoredMessagesFrame(writer, response) {
+    if (response.locals?.promptSummary) {
+        writer.write(encodeControlFrame({ prompt_summary: response.locals.promptSummary }));
+    }
     const stored = storedMessagesOf(response);
     if (stored) {
         writer.write(encodeControlFrame({ stored }));

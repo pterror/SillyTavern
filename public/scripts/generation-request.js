@@ -8,6 +8,7 @@ import { parseNovelAILogprobs } from './nai-settings.js';
 import { renderTemplateAsync } from './templates.js';
 import { Popup } from './popup.js';
 import { t } from './i18n.js';
+import { event_types, eventSource } from './events.js';
 
 const GENERATE_URL = '/api/generation/generate';
 
@@ -114,6 +115,9 @@ function streamOf(response, connection) {
                     state.assistantNodeId = event.assistantNodeId;
                 } else if ('control' in event) {
                     const control = event.control;
+                    if (control?.prompt_summary) {
+                        await eventSource.emit(event_types.GENERATION_PROMPT, control.prompt_summary);
+                    }
                     if (control?.stored) {
                         state.stored = control.stored;
                         reportStored(control.stored);
@@ -171,6 +175,7 @@ export async function sendGeneration(body, signal, url = GENERATE_URL) {
         const data = await response.json().catch(() => ({ error: { message: response.statusText } }));
         reportStored(data?.stored);
         if (!response.ok || data?.error) failWith(data, settingsSaved);
+        if (data?.prompt_summary) await eventSource.emit(event_types.GENERATION_PROMPT, data.prompt_summary);
         showTokenizerWarnings(data.warnings);
         return { connection, stream: null, data, generationId, settingsSaved };
     } catch (error) {

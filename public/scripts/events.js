@@ -13,6 +13,7 @@ export const event_types = {
     GENERATION_STARTED: 'generation_started',
     GENERATION_STOPPED: 'generation_stopped',
     GENERATION_ENDED: 'generation_ended',
+    GENERATION_PROMPT: 'generation_prompt',
     SETTINGS_LOADED: 'settings_loaded',
     SETTINGS_UPDATED: 'settings_updated',
     SETTINGS_LOADED_BEFORE: 'settings_loaded_before',
