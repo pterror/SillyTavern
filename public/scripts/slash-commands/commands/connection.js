@@ -556,7 +556,7 @@ export function registerConnectionCommands() {
             }
 
             const foundName = result[0].item;
-            selectInstructPreset(foundName, { quiet: quiet });
+            await selectInstructPreset(foundName, { quiet: quiet });
             return foundName;
         },
         returns: t`current template`,
@@ -651,7 +651,7 @@ export function registerConnectionCommands() {
             }
 
             const foundName = result[0].item;
-            selectContextPreset(foundName, { quiet: quiet });
+            await selectContextPreset(foundName, { quiet: quiet });
             return foundName;
         },
         returns: t`template name`,

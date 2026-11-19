@@ -35,10 +35,8 @@ import {
     chatOpCut,
 } from './chat-store.js';
 import {
-    instruct_presets,
     loadInstructMode,
     names_behavior_types,
-    selectInstructPreset,
     updateBindModelTemplatesState,
 } from './instruct-mode.js';
 
@@ -76,7 +74,6 @@ import { DictEntityStore } from './entity-store.js';
 import { DEFAULT_MACRO_COLORS, applyMacroColors, macroColorsOf } from './macro-colors.js';
 import { storyStringWithAnchors } from './story-string-anchors.js';
 import { THEME_FIELDS } from './theme-fields.js';
-import { CONTEXT_TEMPLATE_POWER_USER_KEYS } from './preset-file-keys.js';
 import { SERVER_OWNED, attachActions, newUi, newUiStarted } from './new-ui-page.js';
 
 export const toastPositionClasses = [
@@ -517,22 +514,7 @@ const storage_keys = {
     storyStringValidationCache: 'StoryStringValidationCache',
 };
 
-const contextControls = [
-    // Power user context scoped settings
-    { id: 'context_story_string', property: 'story_string', isCheckbox: false },
-    { id: 'context_example_separator', property: 'example_separator', isCheckbox: false },
-    { id: 'context_chat_start', property: 'chat_start', isCheckbox: false },
-    { id: 'context_use_stop_strings', property: 'use_stop_strings', isCheckbox: true, defaultValue: false },
-    { id: 'context_names_as_stop_strings', property: 'names_as_stop_strings', isCheckbox: true, defaultValue: true },
-    { id: 'context_story_string_position', property: 'story_string_position', isCheckbox: false, defaultValue: extension_prompt_types.IN_PROMPT, trigger: true },
-    { id: 'context_story_string_depth', property: 'story_string_depth', isCheckbox: false, defaultValue: 1 },
-    { id: 'context_story_string_role', property: 'story_string_role', isCheckbox: false, defaultValue: extension_prompt_roles.SYSTEM },
-
-    // Existing power user settings
-    { id: 'always-force-name2-checkbox', property: 'always_force_name2', isCheckbox: true, defaultValue: true },
-    { id: 'trim_sentences_checkbox', property: 'trim_sentences', isCheckbox: true, defaultValue: false },
-    { id: 'single_line', property: 'single_line', isCheckbox: true, defaultValue: false },
-].map(control => ({ ...control, isGlobalSetting: CONTEXT_TEMPLATE_POWER_USER_KEYS.includes(control.property) }));
+import { contextControls } from './formatting-template-fields.js';
 
 let browser_has_focus = true;
 const debug_functions = [];
@@ -2022,6 +2004,24 @@ export function getContextSettings() {
     return compiledSettings;
 }
 
+/** Draw the applied context settings; linked template changes belong to the server action. */
+export async function applyContextTemplate(name, current) {
+    const settings = structuredClone(current ?? context_presets.find(preset => preset.name === name));
+    if (!settings) return;
+    power_user.context.preset = name;
+    power_user.context.extensions = structuredClone(settings.extensions ?? {});
+    for (const control of contextControls) {
+        const value = settings[control.property] ?? control.defaultValue;
+        if (value === undefined) continue;
+        (control.isGlobalSetting ? power_user : power_user.context)[control.property] = value;
+        const element = $(`#${control.id}`);
+        if (control.isCheckbox) element.prop('checked', value);
+        else element.val(value);
+        if (!CSS.supports('field-sizing', 'content') && element.is('textarea')) await resetScrollHeight(element);
+    }
+    $('#context_story_string_inject_settings').toggle(Number(power_user.context.story_string_position) === extension_prompt_types.IN_CHAT);
+}
+
 // TODO: Maybe add a refresh button to reset settings to preset
 // TODO: Add "global state" if a preset doesn't set the power_user checkboxes
 async function loadContextSettings() {
@@ -2079,67 +2079,6 @@ async function loadContextSettings() {
         if (control.trigger) {
             $element.trigger('input');
         }
-    });
-
-    context_presets.forEach((preset) => {
-        const name = preset.name;
-        const option = document.createElement('option');
-        option.value = name;
-        option.innerText = name;
-        option.selected = name === power_user.context.preset;
-        $('#context_presets').append(option);
-    });
-
-    $('#context_presets').on('change', function () {
-        const name = String($(this).find(':selected').text());
-        const preset = context_presets.find(x => x.name === name);
-
-        if (!preset) {
-            return;
-        }
-
-        // Migrate story string to add missing fields
-        autoFixStoryString(preset);
-
-        power_user.context.preset = name;
-
-        contextControls.forEach(control => {
-            const presetValue = preset[control.property] ?? control.defaultValue;
-
-            if (presetValue !== undefined) {
-                if (control.isGlobalSetting) {
-                    power_user[control.property] = presetValue;
-                } else {
-                    power_user.context[control.property] = presetValue;
-                }
-
-                const $element = $(`#${control.id}`);
-
-                if (control.isCheckbox) {
-                    $element
-                        .prop('checked', control.isGlobalSetting ? power_user[control.property] : power_user.context[control.property])
-                        .trigger('input');
-                } else {
-                    $element.val(control.isGlobalSetting ? power_user[control.property] : power_user.context[control.property]);
-                    $element.trigger('input');
-                }
-            }
-        });
-
-        if (power_user.instruct.bind_to_context) {
-            // Select matching instruct preset
-            for (const instruct_preset of instruct_presets) {
-                // If instruct preset matches the context template
-                if (instruct_preset.name === name) {
-                    selectInstructPreset(instruct_preset.name, { isAuto: true });
-                    break;
-                }
-            }
-        }
-
-        updateBindModelTemplatesState();
-
-        saveSettingsDebounced('power_user.context', 'power_user.instruct');
     });
 }
 

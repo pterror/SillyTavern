@@ -4,7 +4,9 @@ import { bundleFolder } from './bundle-files.js';
 import { settingsDocumentOf } from './settings-documents.js';
 import { getDefaultPresets, getDefaultPresetFile } from './endpoints/content-manager.js';
 import { settingsToUpdate } from '../public/scripts/chat-completion-defaults.js';
-import { PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS, presetLengthKeys } from '../public/scripts/preset-file-keys.js';
+import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS, presetLengthKeys } from '../public/scripts/preset-file-keys.js';
+import { contextControls, instructControls, migrateInstructModeSettings } from '../public/scripts/formatting-template-fields.js';
+import { storyStringWithAnchors } from '../public/scripts/story-string-anchors.js';
 import { getAtPath, seedKeyHashes } from '../public/scripts/hash-utils.js';
 import { pageSettings } from './settings-hash.js';
 
@@ -14,9 +16,40 @@ const fields = {
     openai: ['oai_settings', 'preset_settings_openai'],
     textgenerationwebui: ['textgenerationwebui_settings', 'preset'],
     sysprompt: ['power_user.sysprompt', 'name'],
+    context: ['power_user.context', 'preset'],
+    instruct: ['power_user.instruct', 'preset'],
 };
 
-const bundleGroup = family => family === 'sysprompt' ? 'template.sysprompt' : `preset.${family}`;
+const isTemplate = family => ['sysprompt', 'context', 'instruct'].includes(family);
+const bundleGroup = family => `${isTemplate(family) ? 'template' : 'preset'}.${family}`;
+
+/** Apply one template to a settings snapshot; linked selection shares the same write. */
+function applyTemplate(settings, family, name, data) {
+    const [object, key] = fields[family];
+    const target = getAtPath(settings, object);
+    target[key] = name;
+    if (!data) return;
+    const preset = structuredClone(data);
+    if (family === 'instruct') {
+        migrateInstructModeSettings(preset);
+        for (const { property } of instructControls) {
+            if (PRESET_EXCLUDED_KEYS.includes(property)) continue;
+            if (preset[property] !== undefined) target[property] = preset[property];
+        }
+        target.enabled = true;
+    } else if (family === 'context') {
+        preset.story_string = storyStringWithAnchors(preset);
+        for (const { property, defaultValue, isGlobalSetting } of contextControls) {
+            const value = preset[property] ?? defaultValue;
+            if (value !== undefined) (isGlobalSetting ? settings.power_user : target)[property] = value;
+        }
+    } else {
+        target.content = preset.content || '';
+        target.post_history = preset.post_history || '';
+        target.enabled = true;
+    }
+    target.extensions = structuredClone(preset.extensions ?? {});
+}
 
 /** @param {import('@st/server-ui').User} user */
 function documentOf(user) {
@@ -37,6 +70,7 @@ export const presetPorts = {
         const settings = pageSettings(documentOf(user).settingsFor({}));
         const hashes = {};
         for (const [object] of Object.values(fields)) seedKeyHashes(hashes, getAtPath(settings, object), object);
+        for (const key of CONTEXT_TEMPLATE_POWER_USER_KEYS) seedKeyHashes(hashes, settings.power_user?.[key], `power_user.${key}`);
         seedKeyHashes(hashes, settings.power_user?.preset_order, 'power_user.preset_order');
         return hashes;
     },
@@ -50,7 +84,11 @@ export const presetPorts = {
         const current = getAtPath(settings, object);
         return {
             selected: current?.[key] ?? (family === 'kobold' ? 'gui' : ''),
-            presets: rows.map(({ name, file }) => ({ name, data: family === 'sysprompt' ? { ...file, name } : file })),
+            presets: rows.map(({ name, file }) => ({ name, data: isTemplate(family) ? { ...file, name } : file })),
+            ...(isTemplate(family) ? { current: {
+                ...structuredClone(current ?? {}),
+                ...(family === 'context' ? Object.fromEntries(CONTEXT_TEMPLATE_POWER_USER_KEYS.map(key => [key, settings.power_user?.[key]])) : {}),
+            } } : {}),
             ...(family === 'sysprompt' ? { enabled: Boolean(current?.enabled) } : {}),
         };
     },
@@ -58,20 +96,20 @@ export const presetPorts = {
         const document = documentOf(user);
         const settings = structuredClone(document.settingsFor({}));
         const [object, key] = fields[family];
-        if (family === 'sysprompt') {
+        if (isTemplate(family)) {
             const catalog = await presetPorts.list(user, family);
             const preset = catalog.presets.find(preset => preset.name === name)?.data;
             settings.power_user ??= {};
-            settings.power_user.sysprompt ??= {};
-            Object.assign(settings.power_user.sysprompt, {
-                name,
-                ...(preset ? {
-                    content: preset.content || '',
-                    post_history: preset.post_history || '',
-                    extensions: structuredClone(preset.extensions ?? {}),
-                    enabled: true,
-                } : {}),
-            });
+            settings.power_user[family] ??= {};
+            applyTemplate(settings, family, name, preset);
+            if (preset && ['context', 'instruct'].includes(family) && settings.power_user.instruct?.bind_to_context) {
+                const partner = family === 'context' ? 'instruct' : 'context';
+                const linked = (await presetPorts.list(user, partner)).presets.find(preset => preset.name === name);
+                if (linked) {
+                    settings.power_user[partner] ??= {};
+                    applyTemplate(settings, partner, name, linked.data);
+                }
+            }
             await document.replace(settings);
             return;
         }
@@ -103,10 +141,13 @@ export const presetPorts = {
         }
         const data = structuredClone(getAtPath(settings, object) ?? {});
         for (const key of PRESET_EXCLUDED_KEYS) delete data[key];
-        if (family === 'sysprompt') {
+        if (isTemplate(family)) {
             const catalog = await presetPorts.list(user, family);
             const saved = catalog.presets.find(preset => preset.name === catalog.selected)?.data ?? {};
             const merged = { ...saved, ...data };
+            if (family === 'context') {
+                for (const key of CONTEXT_TEMPLATE_POWER_USER_KEYS) merged[key] = settings.power_user?.[key];
+            }
             for (const key of PRESET_EXCLUDED_KEYS) delete merged[key];
             return merged;
         }
@@ -115,7 +156,7 @@ export const presetPorts = {
     },
     async save(user, family, { name, data }) {
         if (sanitize(name) !== name) return null;
-        return await writeBundle(/** @type {any} */ (user.directories), bundleGroup(family), name, family === 'sysprompt' ? { ...data, name } : data) ?? null;
+        return await writeBundle(/** @type {any} */ (user.directories), bundleGroup(family), name, isTemplate(family) ? { ...data, name } : data) ?? null;
     },
     async rename(user, family, name, to) {
         const result = await renameBundle(/** @type {any} */ (user.directories), bundleGroup(family), name, to);
