@@ -1,3 +1,4 @@
+import { greetingDeltaSnapshot } from './scripts/greeting-delta.js';
 import { registerPageCommands } from './scripts/page-commands.js';
 import {
     moment,
@@ -8171,7 +8172,7 @@ async function postGreetingOp(opName, body) {
         try { payload = await response.json(); } catch { /* no body, or not JSON */ }
         if (response.ok && payload?.ok) {
             takeCardCounts(payload.card_token_counts);
-            const snapshot = payload.edit ? await greetingEditSnapshot(body.avatar_url, payload) : payload;
+            const snapshot = (payload.edit || payload.delta) ? await greetingEditSnapshot(body.avatar_url, payload) : payload;
             return { ok: true, greetings: snapshot.greetings, ids: snapshot.ids, hashes: snapshot.hashes, defaultPosition: snapshot.default_position, id: payload.edit?.id ?? payload.id, revision: snapshot.revision, baseRevision: snapshot.delta ? payload.base_revision : undefined, edit: payload.edit, openings: snapshot.opening_state ?? payload };
         }
         let same;
@@ -8191,6 +8192,7 @@ async function postGreetingOp(opName, body) {
 /** @param {string} avatar @param {any} payload */
 async function greetingEditSnapshot(avatar, payload) {
     const card = /** @type {any} */ (charactersStore.get(avatar))?.card_greetings;
+    if (payload.delta) return greetingDeltaSnapshot(card, payload) ?? readGreetingSnapshot(avatar);
     if (card && (card.revision === payload.base_revision || card.revision === payload.revision)) {
         const texts = card.texts.slice();
         const at = card.ids.indexOf(payload.edit.id);

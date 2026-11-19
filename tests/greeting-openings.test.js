@@ -52,7 +52,18 @@ async function post(route, body, session) {
         headers: { 'Content-Type': 'application/json', 'X-ST-Session': session },
         body: JSON.stringify(body),
     });
-    return { status: response.status, body: await response.json().catch(() => null) };
+    const answer = await response.json().catch(() => null);
+    if (answer?.delta) {
+        expect(answer.greetings).toBeUndefined();
+        expect(answer.ids).toBeUndefined();
+        expect(answer.hashes).toBeUndefined();
+        expect(typeof answer.base_revision).toBe('string');
+        expect(typeof answer.revision).toBe('string');
+        // Existing opening assertions use an explicitly refreshed card snapshot.
+        const snapshot = await post('greetings/read', { avatar_url: body.avatar_url }, session);
+        return { status: response.status, body: { ...answer, ...snapshot.body } };
+    }
+    return { status: response.status, body: answer };
 }
 
 /**

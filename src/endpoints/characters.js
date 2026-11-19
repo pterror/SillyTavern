@@ -1144,7 +1144,7 @@ router.post('/merge-attributes', getFileNameValidationFunction('avatar'), async 
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {string} avatar
  * @param {(model: import('../greeting-items.js').GreetingModel) => {ok: boolean, reason?: string, same?: number, sameId?: number, model?: import('../greeting-items.js').GreetingModel, position?: number, id?: number, sourcePosition?: number, targetPosition?: number}} op
- * @returns {Promise<{ok: boolean, reason?: string, status?: number, same?: number, sameId?: number, greetings?: string[], ids?: number[], hashes?: number[], defaultPosition?: number|null, position?: number, id?: number, sourcePosition?: number, targetPosition?: number}>}
+ * @returns {Promise<{ok: boolean, reason?: string, status?: number, same?: number, sameId?: number, greetings?: string[], ids?: number[], hashes?: number[], defaultPosition?: number|null, position?: number, id?: number, sourcePosition?: number, targetPosition?: number, baseRevision?: string, revision?: string}>}
  */
 export function applyGreetingOperation(directories, avatar, op) {
     const key = `${directories.root}\u0000${avatar}`;
@@ -1173,13 +1173,17 @@ async function runGreetingOperation(directories, avatar, op) {
     }
 
     const character = JSON.parse(pngStringData);
-    const model = await (await userStore(directories)).lib.greetingModel(avatar);
+    const lib = (await userStore(directories)).lib;
+    const baseRevision = String((await lib.entity(TYPE.character, avatar)).version);
+    const model = await lib.greetingModel(avatar);
     const result = op(model);
     if (!result.ok) {
         return { ok: false, reason: result.reason, status: 409, ...(Number.isInteger(result.same) ? { same: result.same, sameId: result.sameId } : {}) };
     }
     const answer = {
         ok: true,
+        baseRevision,
+        revision: baseRevision,
         greetings: result.model.greetings.map(g => g.text),
         ids: result.model.greetings.map(g => g.id),
         hashes: result.model.greetings.map(g => hashGreetingText(g.text)),
@@ -1205,6 +1209,7 @@ async function runGreetingOperation(directories, avatar, op) {
         const { relinkCardOpenings } = await import('../relink-card-openings.js');
         await relinkCardOpenings(store, card, answer.greetings.map((text, i) => ({ id: answer.ids[i], text })));
     }
+    answer.revision = String((await lib.entity(TYPE.character, avatar)).version);
     return answer;
 }
 
@@ -1284,7 +1289,10 @@ async function sendGreetingChange(request, response, change) {
     }
     const counts = await savedCardCounts(request, avatar);
     /** @type {Record<string, unknown>} */
-    const body = { ok: true, greetings: result.greetings, ids: result.ids, hashes: result.hashes, default_position: result.defaultPosition, ...(counts ? { card_token_counts: counts } : {}), ...(opening ?? {}) };
+    const body = { ok: true, delta: { ...change, ...(result.id !== undefined ? { id: result.id } : {}),
+        ...(change.op === 'add' ? { position: result.position, hash: hashGreetingText(change.text) } : {}),
+        default_position: result.defaultPosition }, base_revision: result.baseRevision, revision: result.revision,
+    ...(counts ? { card_token_counts: counts } : {}), ...(opening ?? {}) };
     if (result.position !== undefined) body.position = result.position;
     if (result.id !== undefined) body.id = result.id;
     if (result.sourcePosition !== undefined) body.source_position = result.sourcePosition;

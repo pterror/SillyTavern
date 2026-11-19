@@ -36,6 +36,11 @@ delta only against its base revision; a stale list is explicitly refreshed throu
 card's revision is tracked separately, so acknowledging a greeting delta cannot hide another writer's field edits
 from library synchronization. Token counts for the edited text are requested separately through `greetings/count`.
 
+Add, delete, move, and default changes return a compact `delta` with the operation, resulting default position,
+`base_revision`, and `revision`. An add includes its assigned id, insertion position, text, and hash. The page
+applies these changes against the base revision or refreshes through `greetings/read` when stale. These structural
+operations still reconstruct and save the card internally.
+
 Exact-text indexes locate duplicate greetings by character and matching stored openings by their character and
 text hash, with full-text verification. Writes maintain these derived indexes; existing stores build them once,
 in resumable pages at open. An edit's work does not depend on unrelated conversations or greeting texts.
