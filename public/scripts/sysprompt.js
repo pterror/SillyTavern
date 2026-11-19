@@ -15,48 +15,18 @@ import { isTrueBoolean, resetScrollHeight } from './utils.js';
 export let system_prompts = [];
 
 const $enabled = $('#sysprompt_enabled');
-const $select = $('#sysprompt_select');
 const $content = $('#sysprompt_content');
 const $postHistory = $('#sysprompt_post_history');
 const $contentBlock = $('#SystemPromptBlock');
-
-async function migrateSystemPromptFromInstructMode() {
-    if ('system_prompt' in power_user.instruct) {
-        const prompt = String(power_user.instruct.system_prompt);
-        delete power_user.instruct.system_prompt;
-        power_user.sysprompt.enabled = power_user.instruct.enabled;
-        power_user.sysprompt.content = prompt;
-        power_user.sysprompt.post_history = '';
-
-        const existingPromptName = system_prompts.find(x => x.content === prompt)?.name;
-
-        if (existingPromptName) {
-            power_user.sysprompt.name = existingPromptName;
-        } else {
-            const data = { name: `[Migrated] ${power_user.instruct.preset}`, content: prompt };
-            await getPresetManager('sysprompt')?.savePreset(data.name, data);
-            power_user.sysprompt.name = data.name;
-        }
-
-        saveSettingsDebounced('power_user.sysprompt.name');
-        toastr.info('System prompt settings have been moved from the Instruct Mode.', 'Migration notice', { timeOut: 5000 });
-    }
-}
 
 export async function loadSystemPrompts(data) {
     if (data.sysprompt !== undefined) {
         system_prompts = data.sysprompt;
     }
 
-    await migrateSystemPromptFromInstructMode();
     toggleSystemPromptDisabledControls();
 
-    for (const prompt of system_prompts) {
-        $('<option>').val(prompt.name).text(prompt.name).appendTo($select);
-    }
-
     $enabled.prop('checked', power_user.sysprompt.enabled);
-    $select.val(power_user.sysprompt.name);
     $content.val(power_user.sysprompt.content || '');
     $postHistory.val(power_user.sysprompt.post_history || '');
     if (!CSS.supports('field-sizing', 'content')) {
@@ -109,7 +79,7 @@ function toggleSystemPromptCallback(_args, state) {
     return String(power_user.sysprompt.enabled);
 }
 
-function selectSystemPromptCallback(args, name) {
+async function selectSystemPromptCallback(args, name) {
     if (!power_user.sysprompt.enabled && !isTrueBoolean(args.forceGet)) {
         return '';
     }
@@ -134,9 +104,31 @@ function selectSystemPromptCallback(args, name) {
         foundName = result[0].item;
     }
 
-    $select.val(foundName).trigger('change');
+    await getPresetManager('sysprompt').selectPreset(foundName);
     !quiet && toastr.success(`System prompt "${foundName}" selected`);
     return foundName;
+}
+
+/** Project the server's selected prompt into the remaining text controls. */
+export async function applySystemPrompt(name) {
+    const prompt = system_prompts.find(p => p.name === name);
+    if (!prompt) return;
+    power_user.sysprompt.name = name;
+    power_user.sysprompt.content = prompt.content || '';
+    power_user.sysprompt.post_history = prompt.post_history || '';
+    power_user.sysprompt.extensions = structuredClone(prompt.extensions ?? {});
+    $content.val(power_user.sysprompt.content);
+    $postHistory.val(power_user.sysprompt.post_history);
+    if (!CSS.supports('field-sizing', 'content')) {
+        await resetScrollHeight($content);
+        await resetScrollHeight($postHistory);
+    }
+}
+
+export function syncSystemPromptEnabled(enabled) {
+    power_user.sysprompt.enabled = enabled;
+    $enabled.prop('checked', enabled);
+    toggleSystemPromptDisabledControls();
 }
 
 export function initSystemPrompts() {
@@ -144,29 +136,6 @@ export function initSystemPrompts() {
         power_user.sysprompt.enabled = !!$(this).prop('checked');
         toggleSystemPromptDisabledControls();
         saveSettingsDebounced('power_user.sysprompt.enabled');
-    });
-
-    $select.on('change', async function () {
-        if (!power_user.sysprompt.enabled) {
-            $enabled.prop('checked', true).trigger('input');
-        }
-
-        const name = String($(this).val());
-        const prompt = system_prompts.find(p => p.name === name);
-        if (prompt) {
-            $content.val(prompt.content || '');
-            $postHistory.val(prompt.post_history || '');
-
-            if (!CSS.supports('field-sizing', 'content')) {
-                await resetScrollHeight($content);
-                await resetScrollHeight($postHistory);
-            }
-
-            power_user.sysprompt.name = name;
-            power_user.sysprompt.content = prompt.content || '';
-            power_user.sysprompt.post_history = prompt.post_history || '';
-        }
-        saveSettingsDebounced('power_user.sysprompt.name', 'power_user.sysprompt.content', 'power_user.sysprompt.post_history');
     });
 
     $content.on('input', function () {

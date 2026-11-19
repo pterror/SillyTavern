@@ -2,10 +2,10 @@ import * as v from 'valibot';
 import type { ActionSchemas } from '@st/protocol';
 
 export const VIEW = 'presets';
-export const FAMILIES = ['kobold', 'novel', 'openai', 'textgenerationwebui'] as const;
+export const FAMILIES = ['kobold', 'novel', 'openai', 'textgenerationwebui', 'sysprompt'] as const;
 export type Family = (typeof FAMILIES)[number];
 export type Preset = { name: string; data: Record<string, unknown> };
-export type Catalog = { selected: string; presets: Preset[] };
+export type Catalog = { selected: string; presets: Preset[]; enabled?: boolean };
 export type PresetsView = Record<Family, Catalog> & {
     bindConnection: boolean;
     /** Lets the remaining settings writers acknowledge precisely the settings this view changed. */

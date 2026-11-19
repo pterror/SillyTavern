@@ -1,4 +1,4 @@
-import { For, Show, createSignal } from 'solid-js';
+import { For, Show, createEffect, createSignal } from 'solid-js';
 import { useUi } from '@st/page/context';
 import { ask } from '@st/page/dialog';
 import { Select } from '@st/page/select';
@@ -12,6 +12,7 @@ const TITLES: Record<Family, string> = {
     novel: 'NovelAI Presets',
     openai: 'Chat Completion presets',
     textgenerationwebui: 'Text Completion presets',
+    sysprompt: 'System prompts',
 };
 const SENSITIVE = [
     'reverse_proxy',
@@ -34,6 +35,12 @@ export function Presets(props: { family: Family; old: PresetsCompat; id: string 
     const [busy, setBusy] = createSignal(false);
     const [error, setError] = createSignal('');
     const [ordering, setOrdering] = createSignal<string[] | null>(null);
+    createEffect(
+        () => props.old.orderRequest(),
+        (request) => {
+            if (request?.family === props.family) setOrdering(catalog()?.presets.map((preset) => preset.name) ?? []);
+        },
+    );
     const [bindingChange, setBindingChange] = createSignal<boolean | null>(null);
     const selected = () => catalog()?.selected ?? '';
     const editable = () => catalog()?.presets.some((preset) => preset.name === selected()) === true;
