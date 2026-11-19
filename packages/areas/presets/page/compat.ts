@@ -12,6 +12,7 @@ export type OldPage = {
 export function presetsCompat(client: Client, old: OldPage) {
     const view = client.view<PresetsView>(VIEW);
     const [error, setError] = createSignal('');
+    const [orderRequest, setOrderRequest] = createSignal<{ family: Family } | null>(null);
     let syncing: Promise<void> = Promise.resolve();
     createRoot(() => {
         createEffect(
@@ -51,6 +52,8 @@ export function presetsCompat(client: Client, old: OldPage) {
     return {
         prepareImport: (family: Family, data: Record<string, unknown>) => old.prepareImport(family, data),
         error,
+        orderRequest,
+        editOrder: (family: Family) => setOrderRequest({ family }),
         async reload(family: Family) {
             await waitForSync();
             const current = view();

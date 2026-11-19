@@ -31,7 +31,7 @@ import { ARGUMENT_TYPE, SlashCommandArgument } from './slash-commands/SlashComma
 import { enumIcons } from './slash-commands/SlashCommandCommonEnumsProvider.js';
 import { SlashCommandEnumValue, enumTypes } from './slash-commands/SlashCommandEnumValue.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
-import { checkForSystemPromptInInstructTemplate, system_prompts } from './sysprompt.js';
+import { applySystemPrompt, syncSystemPromptEnabled, checkForSystemPromptInInstructTemplate, system_prompts } from './sysprompt.js';
 import { renderTemplateAsync } from './templates.js';
 import {
     textgenerationwebui_settings as textgen_settings,
@@ -100,7 +100,7 @@ export function getPresetManager(apiId = '') {
  * Registers preset managers for all select elements with data-preset-manager-for attribute.
  */
 function registerPresetManagers() {
-    for (const family of Object.keys(generationPresetContainers)) presetManagers[family] = new PresetManager(null, family);
+    for (const family of Object.keys(solidPresetContainers)) presetManagers[family] = new PresetManager(null, family);
     $('select[data-preset-manager-for]').each((_, e) => {
         const forData = $(e).data('preset-manager-for');
         for (const apiId of forData.split(',')) {
@@ -114,11 +114,11 @@ class PresetManager {
     constructor(select, apiId) {
         this.select = select;
         this.apiId = apiId;
-        if (!this.isGeneration()) this._observeSelectChanges();
+        if (!this.hasSolidControls()) this._observeSelectChanges();
     }
 
-    isGeneration() {
-        return Object.hasOwn(generationPresetContainers, this.apiId);
+    hasSolidControls() {
+        return Object.hasOwn(solidPresetContainers, this.apiId);
     }
 
     _observeSelectChanges() {
@@ -390,7 +390,7 @@ class PresetManager {
      * @returns {string[]} List of preset names
      */
     getAllPresets() {
-        if (this.isGeneration()) {
+        if (this.hasSolidControls()) {
             const { preset_names } = this.getPresetList();
             const names = Array.isArray(preset_names) ? [...preset_names]
                 : Object.keys(preset_names).sort((a, b) => preset_names[a] - preset_names[b]);
@@ -405,7 +405,7 @@ class PresetManager {
      * @returns {any} Preset value
      */
     findPreset(name) {
-        if (this.isGeneration()) {
+        if (this.hasSolidControls()) {
             if (this.apiId === 'kobold' && (name === 'gui' || name === 'GUI KoboldAI Settings')) return 'gui';
             const { preset_names } = this.getPresetList();
             if (this.isKeyedApi()) return preset_names.includes(name) ? name : undefined;
@@ -421,7 +421,7 @@ class PresetManager {
      * @returns {any} Selected preset value
      */
     getSelectedPreset() {
-        if (this.isGeneration()) return this.findPreset(this.getSelectedPresetName());
+        if (this.hasSolidControls()) return this.findPreset(this.getSelectedPresetName());
         return $(this.select).find('option:selected').val();
     }
 
@@ -430,9 +430,9 @@ class PresetManager {
      * @returns {string} Selected preset name
      */
     getSelectedPresetName() {
-        if (this.isGeneration()) {
+        if (this.hasSolidControls()) {
             const { settings } = this.getPresetList();
-            const name = settings[generationPresetContainers[this.apiId].selection] ?? '';
+            const name = settings[solidPresetContainers[this.apiId].selection] ?? '';
             return this.apiId === 'kobold' && name === 'gui' ? 'GUI KoboldAI Settings' : name;
         }
         return $(this.select).find('option:selected').text();
@@ -445,14 +445,14 @@ class PresetManager {
      * @returns {Promise<void>}
      */
     async selectPreset(value) {
-        if (this.isGeneration()) {
+        if (this.hasSolidControls()) {
             const { preset_names } = this.getPresetList();
             const name = this.apiId === 'kobold' && value === 'gui' ? 'gui'
                 : this.isKeyedApi() ? String(value)
                     : Object.keys(preset_names).find(name => String(preset_names[name]) === String(value));
             if (name === undefined) throw new Error(`Unknown preset value: ${value}`);
             if (newUiStarted()) await newUi().presets.select(this.apiId, name);
-            else await generationPresetContainers[this.apiId].apply(name);
+            else await solidPresetContainers[this.apiId].apply(name);
             return;
         }
         const option = $(this.select).filter(function () {
@@ -507,7 +507,7 @@ class PresetManager {
      * @param {boolean} [options.skipUpdate=false] If true, skips updating the preset list after saving.
      */
     async savePreset(name, settings, { skipUpdate = false } = {}) {
-        if (this.isGeneration()) {
+        if (this.hasSolidControls()) {
             if (this.apiId === 'novel' && settings) settings = convertNovelPreset(settings);
             await newUi().presets.save(this.apiId, name, settings ?? undefined, !skipUpdate);
             return;
@@ -551,7 +551,7 @@ class PresetManager {
      */
     async renamePreset(newName) {
         const oldName = this.getSelectedPresetName();
-        if (this.isGeneration()) {
+        if (this.hasSolidControls()) {
             await newUi().presets.rename(this.apiId, oldName, newName);
             return;
         }
@@ -676,7 +676,7 @@ class PresetManager {
      * @param {object} preset Preset object
      */
     updateList(name, preset) {
-        if (this.isGeneration()) return newUi().presets.save(this.apiId, name, preset);
+        if (this.hasSolidControls()) return newUi().presets.save(this.apiId, name, preset);
         const { presets, preset_names } = this.getPresetList();
         const presetExists = this.isKeyedApi() ? preset_names.includes(name) : Object.keys(preset_names).includes(name);
 
@@ -736,7 +736,7 @@ class PresetManager {
                 }
                 case 'sysprompt': {
                     const sysprompt_preset = structuredClone(power_user.sysprompt);
-                    sysprompt_preset.name = name || power_user.sysprompt.preset;
+                    sysprompt_preset.name = name || power_user.sysprompt.name;
                     return sysprompt_preset;
                 }
                 case 'reasoning': {
@@ -801,7 +801,7 @@ class PresetManager {
      * @param {string} [name] Name of the preset to delete.
      */
     async deletePreset(name) {
-        if (this.isGeneration()) {
+        if (this.hasSolidControls()) {
             await newUi().presets.remove(this.apiId, name || this.getSelectedPresetName());
             return true;
         }
@@ -899,7 +899,7 @@ class PresetManager {
         if (!Array.isArray(order) || order.length === 0) {
             return;
         }
-        if (this.isGeneration()) return newUi().presets.order(this.apiId, order);
+        if (this.hasSolidControls()) return newUi().presets.order(this.apiId, order);
 
         const selectEl = $(this.select).get(0);
         const options = Array.from(selectEl.options);
@@ -941,6 +941,10 @@ class PresetManager {
     }
 
     async reorderPresets() {
+        if (this.hasSolidControls()) {
+            newUi().presets.editOrder(this.apiId);
+            return;
+        }
         const items = this.getAllPresets().filter(name => !(this.apiId === 'kobold' && name === 'GUI KoboldAI Settings'));
         if (items.length === 0) {
             toastr.info(t`No presets to reorder`);
@@ -980,10 +984,6 @@ class PresetManager {
         }
 
         const newOrder = html.find('.preset-reorder-item').map((_, el) => $(el).data('preset-name')).toArray();
-        if (this.isGeneration()) {
-            await newUi().presets.order(this.apiId, newOrder);
-            return;
-        }
         if (!power_user.preset_order) {
             power_user.preset_order = {};
         }
@@ -1408,24 +1408,31 @@ export async function initPresetManager() {
     });
 }
 
-const generationPresetContainers = {
+const solidPresetContainers = {
+    sysprompt: { container: 'sysprompt_presets', control: 'sysprompt_control', selection: 'name', object: 'power_user.sysprompt', apply: applySystemPrompt },
     kobold: { container: 'kobold_api-presets', control: 'settings_preset_control', selection: 'preset_settings', object: 'kai_settings', apply: applyKoboldPreset },
     novel: { container: 'novel_api-presets', control: 'settings_preset_novel_control', selection: 'preset_settings_novel', object: 'nai_settings', apply: applyNovelPreset },
     openai: { container: 'openai_api-presets', control: 'settings_preset_openai_control', selection: 'preset_settings_openai', object: 'oai_settings', apply: applyChatCompletionPreset },
     textgenerationwebui: { container: 'textgenerationwebui_api-presets', control: 'settings_preset_textgenerationwebui_control', selection: 'preset', object: 'textgenerationwebui_settings', apply: applyTextGenPreset },
 };
 
-/** Project server catalogs into the generation modules, and apply changes through awaited backend functions. */
+/** Project server catalogs into the remaining preset modules, and apply changes through awaited backend functions. */
 export function presetUi() {
-    const hosts = Object.entries(generationPresetContainers).map(([family, config]) => ({
+    const hosts = Object.entries(solidPresetContainers).map(([family, config]) => ({
         family, id: config.control, element: document.getElementById(config.container),
     }));
     let first = true;
+    let promptEnabled;
     /** @type {import('/ui/entry.js').StartOptions['presets']['old']} */
     const old = {
         async sync(view, reload) {
             oai_settings.bind_preset_to_connection = view.bindConnection;
-            for (const [family, config] of Object.entries(generationPresetContainers)) {
+            if (first || promptEnabled !== view.sysprompt.enabled) {
+                settingsHashesStored(view.settingsHashes, ['power_user.sysprompt.enabled']);
+                syncSystemPromptEnabled(view.sysprompt.enabled);
+            }
+            promptEnabled = view.sysprompt.enabled;
+            for (const [family, config] of Object.entries(solidPresetContainers)) {
                 const catalog = view[family];
                 const manager = getPresetManager(family);
                 const { presets, preset_names, settings } = manager.getPresetList();
