@@ -4,6 +4,10 @@ use std::sync::atomic::AtomicU64;
 use super::val::{count_bytes, counter_bytes, map_bytes, max_bytes, put_u64};
 use super::*;
 
+fn plain() -> Arc<Seal> {
+    Arc::new(Seal::plain())
+}
+
 struct Rng(u64);
 
 impl Rng {
@@ -36,9 +40,6 @@ fn temp_dir(name: &str) -> PathBuf {
 struct NoHooks;
 
 impl Hooks for NoHooks {
-    fn flush_extra(&self, _: &Keyspace, _: &Mem, _: &[Arc<Run>]) -> KsResult<Vec<(Vec<u8>, Val)>> {
-        Ok(Vec::new())
-    }
     fn flushed(&self, _: &Keyspace) {}
 }
 
@@ -374,7 +375,7 @@ fn run_seed(seed: u64, steps: u64, sim: bool) -> Outcome {
     let mut sim_steps = 0u64;
     let mut fresh = 0u64;
     let open = |dir: &Path| {
-        let ks = Keyspace::open(dir, cfg, pool()).unwrap();
+        let ks = Keyspace::open(dir, cfg, pool(), plain()).unwrap();
         ks.start(Box::new(NoHooks)).unwrap();
         ks
     };

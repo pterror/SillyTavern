@@ -7,6 +7,10 @@ use super::run::{ReadCounts, Run, RunIter, RunRevIter, RunWriter, Source};
 use super::val::{self, Val, count_bytes, map_bytes, put_u64};
 use super::*;
 
+fn plain() -> Arc<Seal> {
+    Arc::new(Seal::plain())
+}
+
 struct Rng(u64);
 
 impl Rng {
@@ -126,14 +130,6 @@ fn mutate(rng: &mut Rng, b: &mut Vec<u8>) {
                 b.truncate(n);
             }
         }
-    }
-}
-
-fn fix_crc(b: &mut [u8]) {
-    if b.len() >= 4 {
-        let n = b.len() - 4;
-        let crc = crc32c::crc32c(&b[..n]);
-        b[n..].copy_from_slice(&crc.to_le_bytes());
     }
 }
 
@@ -265,9 +261,6 @@ fn fuzz_blocks_read_back_and_damaged_ones_never_panic() {
         for _ in 0..6 {
             let mut d = bytes.clone();
             mutate(&mut rng, &mut d);
-            if rng.below(2) == 0 {
-                fix_crc(&mut d);
-            }
             if let Ok(b) = Block::parse(d) {
                 read_block(Arc::new(b), &mut rng, &keys);
             }
@@ -326,14 +319,14 @@ fn fuzz_runs_read_back_and_damaged_ones_never_panic() {
         let n = 1 + rng.below(600);
         let es = entries(&mut rng, n);
         let block = 128 + rng.below(1024) as usize;
-        let mut w = RunWriter::in_memory(block, 1 << 16);
+        let mut w = RunWriter::in_memory(block, &plain());
         for (k, v) in &es {
             w.add(k, v).unwrap();
         }
         let (lo, hi) = (rng.below(100), 100 + rng.below(100));
         let bytes = w.finish_in_memory(rng.below(1 << 40), lo, hi).unwrap();
         let keys: Vec<Vec<u8>> = es.iter().map(|(k, _)| k.clone()).collect();
-        let run = Arc::new(Run::in_memory(&path, bytes.clone(), lo, hi).unwrap());
+        let run = Arc::new(Run::in_memory(&path, bytes.clone(), lo, hi, &plain()).unwrap());
         let cache = Cache::new(1 << 20);
         let counts = ReadCounts::default();
         for (k, v) in &es {
@@ -346,25 +339,23 @@ fn fuzz_runs_read_back_and_damaged_ones_never_panic() {
             it.advance().unwrap();
         }
         assert!(it.key().is_none());
-        read_run(run, &mut rng, &keys);
+        let blocks = run.blocks().unwrap();
+        read_run(run.clone(), &mut rng, &keys);
         for _ in 0..4 {
             let mut d = bytes.clone();
             match rng.below(3) {
-                0 if d.len() > 64 + 16 => {
-                    let at = rng.below((d.len() - 64) as u64) as usize;
-                    let i = at.min(d.len() - 65);
+                0 => {
+                    let i = rng.below(d.len() as u64) as usize;
                     d[i] ^= 1 << rng.below(8);
                 }
-                1 if d.len() >= 64 => {
-                    let f = d.len() - 64;
-                    let i = f + rng.below(56) as usize;
-                    d[i] = rng.next() as u8;
-                    let crc = crc32c::crc32c(&d[f..f + 56]);
-                    d[f + 56..f + 60].copy_from_slice(&crc.to_le_bytes());
+                1 => {
+                    let (h, _) = blocks[rng.below(blocks.len() as u64) as usize];
+                    let mut r = Rng(rng.next());
+                    run.damage_sealed(&mut d, h, |b| mutate(&mut r, b));
                 }
                 _ => mutate(&mut rng, &mut d),
             }
-            if let Ok(r) = Run::in_memory(&path, d, lo, hi) {
+            if let Ok(r) = Run::in_memory(&path, d, lo, hi, &plain()) {
                 read_run(Arc::new(r), &mut rng, &keys);
             }
         }

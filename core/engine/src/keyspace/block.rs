@@ -6,7 +6,8 @@ use crate::varint::{get_uvarint, put_uvarint};
 pub const RESTART: usize = 16;
 pub const KIND_DATA: u8 = 0;
 pub const KIND_INDEX: u8 = 1;
-const TAIL: usize = 4 + 1 + 4;
+pub const KIND_META: u8 = 2;
+const TAIL: usize = 4 + 1;
 
 #[derive(Default)]
 pub struct BlockBuilder {
@@ -60,8 +61,6 @@ impl BlockBuilder {
         }
         out.extend_from_slice(&(self.n.div_ceil(RESTART) as u32).to_le_bytes());
         out.push(kind);
-        let crc = crc32c::crc32c(&out);
-        out.extend_from_slice(&crc.to_le_bytes());
         self.n = 0;
         out
     }
@@ -80,12 +79,8 @@ impl Block {
         if len < TAIL {
             return Err("block shorter than its tail".into());
         }
-        let crc = u32::from_le_bytes(bytes[len - 4..].try_into().unwrap());
-        if crc32c::crc32c(&bytes[..len - 4]) != crc {
-            return Err("block checksum doesn't hold".into());
-        }
-        let kind = bytes[len - 5];
-        let restarts = u32::from_le_bytes(bytes[len - 9..len - 5].try_into().unwrap()) as usize;
+        let kind = bytes[len - 1];
+        let restarts = u32::from_le_bytes(bytes[len - 5..len - 1].try_into().unwrap()) as usize;
         let entries_end = (len - TAIL)
             .checked_sub(restarts.checked_mul(4).ok_or("restart count overflows")?)
             .ok_or("restart count larger than the block")?;
@@ -463,15 +458,7 @@ mod tests {
     }
 
     #[test]
-    fn a_damaged_block_is_refused() {
-        let mut b = BlockBuilder::default();
-        b.add(b"a", &Val::Del);
-        let bytes = b.finish(KIND_INDEX);
-        for i in 0..bytes.len() {
-            let mut d = bytes.clone();
-            d[i] ^= 1;
-            assert!(Block::parse(d).is_err(), "byte {i}");
-        }
+    fn an_empty_block_has_no_entries() {
         let empty = Block::parse(BlockBuilder::default().finish(KIND_INDEX)).unwrap();
         assert!(!Cursor::first(Arc::new(empty)).unwrap().valid);
     }
