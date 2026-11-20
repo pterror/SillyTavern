@@ -313,7 +313,8 @@ export function heldPersonMacroSources() {
 /**
  * Takes an answer to an action that may have changed every value, carrying the values of every macro the page held
  * (`heldMacroSources`): they replace the page's, and a scope's the answer has none of are dropped, to be asked for
- * again where they are drawn. A question asked before is answered into nothing.
+ * again where they are drawn. A question asked before is answered into nothing, and the texts of its scope drawn again,
+ * to ask it again.
  * @param {unknown} answered the answer's list: each scope's name (`HeldScopeName`) with its `values`
  */
 export function replaceMacroValues(answered) {
@@ -327,12 +328,12 @@ export function replaceMacroValues(answered) {
     }
     let any = false;
     for (const [key, entry] of held) {
-        if (entry.asked.size) any = true;
+        const unanswered = entry.asked.size > 0;
         entry.asked = new Map();
         entry.epoch = {};
         const values = fresh.get(key)?.values ?? new Map();
         fresh.delete(key);
-        if (values.size === entry.values.size && [...values].every(([source, value]) => entry.values.has(source) && entry.values.get(source) === value)) continue;
+        if (!unanswered && values.size === entry.values.size && [...values].every(([source, value]) => entry.values.has(source) && entry.values.get(source) === value)) continue;
         entry.values = values;
         entry.version += 1;
         any = true;
