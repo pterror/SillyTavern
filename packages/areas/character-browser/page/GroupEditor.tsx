@@ -2,6 +2,8 @@ import { For, Show, createSignal, flush } from 'solid-js';
 import { useUi } from '@st/page/context';
 import { Select } from '@st/page/select';
 import { elementSetup } from '@st/page/element';
+import type { JSX } from '@solidjs/web';
+import { GroupConnections } from './GroupConnections.tsx';
 
 export type GroupSettings = {
     name: string;
@@ -21,27 +23,43 @@ export type GroupEditorView = GroupSettings & {
     customAvatar: boolean;
     avatar: { images: string[]; custom: boolean };
     missing: string[];
+    lore: string;
+    media: 'global' | 'allow' | 'forbid';
+    mediaGlobal: boolean;
+    activeChat: boolean;
 };
 export type GroupEditorPorts = {
     text: (element: HTMLTextAreaElement) => (() => void) | undefined;
     change: (patch: Partial<GroupSettings>) => Promise<void>;
     auto: (enabled: boolean) => void;
-    action: (action: 'create' | 'delete' | 'scenario' | 'restore' | 'back') => Promise<void>;
+    action: (action: 'create' | 'delete' | 'scenario' | 'restore' | 'back' | 'openLore') => Promise<void>;
+    lore: (name: string) => Promise<void>;
+    media: (value: 'global' | 'allow' | 'forbid') => Promise<void>;
     upload: (file: File) => Promise<void>;
     removeMissing: (id: string, avatar: string) => Promise<void>;
 };
 export function createGroupEditor() {
     const [view, setView] = createSignal<GroupEditorView | null>(null);
-    return { view, show: (value: GroupEditorView) => flush(() => setView(value)) };
+    return {
+        view,
+        show: (value: GroupEditorView) => flush(() => setView(value)),
+        showLore: (lore: string) => flush(() => setView((current) => (current === null ? null : { ...current, lore }))),
+    };
 }
 
-export function GroupEditor(props: { state: ReturnType<typeof createGroupEditor>; old: GroupEditorPorts }) {
+type EditorProps = {
+    state: ReturnType<typeof createGroupEditor>;
+    old: GroupEditorPorts;
+    tags: () => JSX.Element;
+    worlds: () => string[];
+};
+export function GroupEditor(props: EditorProps) {
     return (
         <For each={props.state.view() === null ? [] : [props.state.view()!.session]}>{() => <Editor {...props} />}</For>
     );
 }
 
-function Editor(props: { state: ReturnType<typeof createGroupEditor>; old: GroupEditorPorts }) {
+function Editor(props: EditorProps) {
     const { t } = useUi();
     const [busy, setBusy] = createSignal(false);
     const [error, setError] = createSignal('');
@@ -91,6 +109,16 @@ function Editor(props: { state: ReturnType<typeof createGroupEditor>; old: Group
                         placeholder={t('Chat Name (Optional)')}
                         value={view().name}
                         onInput={(event) => change({ name: event.currentTarget.value })}
+                    />
+                    {props.tags()}
+                    <GroupConnections
+                        view={view}
+                        worlds={props.worlds}
+                        old={props.old}
+                        busy={busy}
+                        run={(action) => {
+                            void run(action);
+                        }}
                     />
                     <div
                         id="rm_group_top_bar"

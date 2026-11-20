@@ -18,8 +18,20 @@ Self-response visibility follows strategy data, with no CSS dependency on native
 the group until the server confirms removal, and the report appears in both the main list and its popout.
 Session changes dispose template widgets and reset action state; ordinary snapshots retain focused fields.
 The existing shared text reader/editor is an explicitly mounted widget with cleanup for readers, editors and late
-loads. Crop and confirmation dialogs, group tag hosts, chat-lore linking and external-media controls still use their
-existing adapters; this migration does not replace those services.
+loads. Avatar cropping and group confirmations are Solid dialogs. The crop dialog mounts Cropper directly and
+destroys it on confirmation or cancellation; confirmation stays disabled until the crop rectangle is valid.
+
+The UI composes the shared tag input and assigned chips into the group editor. Group tag IDs and expansion state
+live in data, and draft assignments stay separate from the chat open behind a new group. Late tag lookups cannot
+assign into another editor session. Draft IDs participate in retention and follow tag deletion/merges; renamed tag
+definitions republish chips, including hidden and overflow tags. Creation captures draft assignments before its
+request and saves them to the new group's ID. There are no group tag host replacements or chip scans.
+
+Chat lore and external-media preferences are a separate Solid component over scoped data intents. The lore selector
+reads the worldbuilding area's live names through UI composition, supports None, and has an explicit Open action.
+Both controls are available for the editor's active group chat. Media preference changes capture the group's ID and
+await persistence before reloading its chat, so an immediate page reload keeps the choice. The More dropdown and
+the group's delegated lore/media popup controls are removed.
 
 Group search and tag-filter controls are Solid surfaces over explicit search, tag, favorite and clear intents.
 Queries read filter data rather than input values or rendered chip classes. Each group's two lists have independent

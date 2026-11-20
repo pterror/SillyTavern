@@ -702,6 +702,7 @@ function removeKeyTagIds(key) {
 }
 
 onAnyEntityStoreChange(store => {
+    if (store === groupsStore) publishGroupTags();
     if (store === tagsStore) return;
     scheduleTagSweep();
 });
@@ -795,6 +796,7 @@ function tagIdsInUse() {
         for (const id of [...(data?.selected ?? []), ...(data?.excluded ?? [])]) ids.add(id);
     }
     for (const state of liveAssignedLists) for (const id of state.ids) ids.add(id);
+    for (const id of groupDraftTagIds()) ids.add(id);
     for (const id of tagIdsBeingCreated) ids.add(id);
     for (const tagIds of unheldRowsOnScreen().values()) for (const id of tagIds) ids.add(id);
     return ids;
@@ -873,6 +875,7 @@ function rebuildTagStores() {
     tagsStore = new TagStore(tags);
 
     tagsStore.onChange(() => {
+        publishGroupTags();
         invalidateTagsFuseIndex();
         invalidateCharactersFuseIndex();
         invalidateGroupsFuseIndex();
@@ -1089,6 +1092,7 @@ async function postTagsRead(path, body) {
 const TAG_FIELD_REDRAWS = {
     /** @param {Tag} tag */
     name: (tag) => {
+        publishGroupTags();
         $(`.tag[id="${tag.id}"] .tag_name`).filter((_, el) => !el.closest('[data-assigned-tags], [data-solid-tags]')).text(tag.name);
         for (const state of liveAssignedLists) publishAssignedTags(state);
         publishViewTagList(viewTagList);
@@ -1289,6 +1293,11 @@ async function dropTagsLocally(drops) {
         }))];
         publishAssignedTags(state);
     }
+    groupTagDraft = [...new Set(groupTagDraft.flatMap(id => {
+        const drop = drops.find(drop => drop.id === id);
+        return drop ? drop.replaceWithId ? [drop.replaceWithId] : [] : [id];
+    }))];
+    publishGroupTags();
     publishViewTagList(viewTagList);
     refreshUsedTagBars();
     if (reachesFolderEntries) onFolderListChanged();
@@ -2782,7 +2791,7 @@ function newTagWithoutOrder(tagName) {
 // Assigned lists retain the full set, including chips hidden by the display limit.
 const assignedLists = new WeakMap();
 const liveAssignedLists = new Set();
-const ASSIGNED_LIST_IDS = new Set(['tagList', 'groupTagList', 'bulkTagList', 'tags_div_preview']);
+const ASSIGNED_LIST_IDS = new Set(['tagList', 'bulkTagList', 'tags_div_preview']);
 
 export function getAssignedTagIds(element) {
     const node = $(element)[0];
@@ -3662,10 +3671,6 @@ function onCharacterCreateClick() {
     printTagList($('#tagList'), { tags: [], empty: 'always' });
 }
 
-function onGroupCreateClick() {
-    printTagList($('#groupTagList'), { tags: [], empty: 'always' });
-}
-
 export function applyTagsOnCharacterSelect(chid = null) {
     // If we are in create window, we cannot simply redraw, as there are no real persisted tags. Grab them, and pass them in
     if (menu_type === 'create') {
@@ -3679,17 +3684,75 @@ export function applyTagsOnCharacterSelect(chid = null) {
     printTagList($('#tagList'), { forEntityOrKey: chid, tagOptions: { removable: true } });
 }
 
-export function applyTagsOnGroupSelect(groupId = null) {
-    // If we are in create window, we explicitly have to tell the system to print for the new group, not the one selected in the background
-    if (menu_type === 'group_create') {
-        const currentTagIds = getAssignedTagIds('#groupTagList');
-        const currentTags = heldTagsForIds(currentTagIds);
-        printTagList($('#groupTagList'), { forEntityOrKey: undefined, tags: currentTags, tagOptions: { removable: true } });
-        return;
-    }
+let groupTagKey = null;
+let groupTagDraft = [];
+let groupTagEpoch = 0;
+let groupTagsExpanded = false;
 
-    groupId = groupId ?? (selected_group ? Number(selected_group) : undefined);
-    printTagList($('#groupTagList'), { forEntityOrKey: groupId, tagOptions: { removable: true } });
+export function selectGroupTags(id) {
+    groupTagKey = id;
+    groupTagDraft = [];
+    groupTagsExpanded = false;
+    groupTagEpoch++;
+    publishGroupTags();
+}
+
+export function groupDraftTagIds() {
+    return groupTagDraft.slice();
+}
+
+export function saveGroupDraftTags(id, ids) {
+    setKeyTagIds(id, ids);
+}
+
+function groupTagIds() {
+    return groupTagKey ? (resolveTagIdsArray(groupTagKey) ?? []) : groupTagDraft;
+}
+
+function publishGroupTags() {
+    if (!newUiStarted()) return;
+    const all = heldTagsForIds(groupTagIds()).sort(compareTagsForSort);
+    const visible = groupTagsExpanded ? all : all.slice(0, 50);
+    newUi().groupLists.tags.show({
+        tags: visible.map(tag => ({ id: tag.id, name: tag.name, thing: tag.thing,
+            className: tag.class ?? '', title: tag.title ?? '', icon: tag.icon ?? '',
+            removable: true, inactive: false, actionable: false,
+        })),
+        skipped: all.length - visible.length,
+        expandable: true,
+    });
+}
+
+export function groupEditorTagsUi() {
+    return {
+        input: {
+            search: term => findTagSuggestions(term, groupTagIds()),
+            async choose(name) {
+                const epoch = groupTagEpoch, key = groupTagKey;
+                const [tag] = await createNewTags([name]);
+                if (!tag || epoch !== groupTagEpoch) return;
+                if (key) {
+                    if (assignTagToKey(key, tag.id)) redrawAfterTagChange([tag.id], new Set([key]));
+                } else if (!groupTagDraft.includes(tag.id)) groupTagDraft.push(tag.id);
+                publishGroupTags();
+            },
+            manage: () => onViewTagsListClick(),
+        },
+        tags: {
+            remove(id) {
+                if (groupTagKey) {
+                    if (unassignTagFromKey(groupTagKey, id)) redrawAfterTagChange([id], new Set([groupTagKey]));
+                } else groupTagDraft = groupTagDraft.filter(each => each !== id);
+                publishGroupTags();
+            },
+            expand() { groupTagsExpanded = true; publishGroupTags(); },
+            activate() {},
+        },
+    };
+}
+
+export function applyTagsOnGroupSelect() {
+    publishGroupTags();
     printTagFilters(tag_filter_type.group_candidates_list);
     printTagFilters(tag_filter_type.group_members_list);
 }
@@ -3708,7 +3771,7 @@ export function bulkTagInputUi(choose, ids) {
     };
 }
 
-/** Mount a Solid input in the remaining character/group editor hosts. */
+/** Mount a Solid input in the remaining character editor host. */
 function createTagInput(inputSelector, listSelector, tagListOptions = {}) {
     return onceStarted(page => {
         const input = document.querySelector(inputSelector);
@@ -3954,6 +4017,7 @@ function takeInServerTagDefinitions(serverTags) {
     }
     tagsStore.reindex();
     if (anyChanged) {
+        publishGroupTags();
         invalidateTagsFuseIndex();
         invalidateCharactersFuseIndex();
         invalidateGroupsFuseIndex();
@@ -4993,6 +5057,7 @@ function reloadViewTagList() {
 }
 
 function refreshViewTagList() {
+    publishGroupTags();
     return askForViewTags('refresh');
 }
 
@@ -5589,12 +5654,10 @@ export function initTags() {
     eventSource.on(event_types.CHARACTER_PAGE_LOADED, scheduleTagSweep);
     initTagsDrawerUnderlayClip();
     createTagInput('#tagInput', '#tagList', { tagOptions: { removable: true } });
-    createTagInput('#groupTagInput', '#groupTagList', { tagOptions: { removable: true } });
 
     onceStarted(() => { updateTagsDivPreview(); return () => {}; });
 
     $(document).on('click', '#rm_button_create', onCharacterCreateClick);
-    $(document).on('click', '#rm_button_group_chats', onGroupCreateClick);
     $(document).on('click', '.tag_remove', onTagRemoveClick);
     $(document).on('mouseenter', '.tag', function () {
         const name = this.querySelector('.tag_name');

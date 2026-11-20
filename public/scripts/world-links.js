@@ -225,6 +225,7 @@ export function updateCharacterWorldButton() {
 
 function showChatWorld() {
     const name = chat_metadata[METADATA_KEY];
+    if (newUiStarted()) newUi().groupLists.editor.showLore(String(name ?? ''));
     $('.chat_lorebook_button').toggleClass('world_set', !!name && worldKnown(name));
 }
 
@@ -331,9 +332,5 @@ export function initWorldLinks() {
     $(document).on('click', '.chat_lorebook_button', assignLorebookToChat);
     addLongPressEvent('.chat_lorebook_button', function () {
         void assignLorebookToChat({ shiftKey: true, altKey: false });
-    });
-    $('#group-chat-lorebook-dropdown').on('change', async function () {
-        $(this).prop('selectedIndex', 0);
-        await assignLorebookToChat({ shiftKey: true, altKey: false });
     });
 }

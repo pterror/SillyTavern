@@ -15,3 +15,6 @@ export type { BulkTagPorts, BulkTagView } from './BulkTags.tsx';
 
 export { GroupEditor, MissingMembers, createGroupEditor } from './GroupEditor.tsx';
 export type { GroupEditorPorts, GroupEditorView } from './GroupEditor.tsx';
+
+export { cropGroupAvatar } from './Crop.tsx';
+export type { CropWidget } from './Crop.tsx';

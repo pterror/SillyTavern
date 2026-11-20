@@ -150,6 +150,7 @@ jest.unstable_mockModule('../public/script.js', () => ({
 }));
 
 jest.unstable_mockModule('../public/scripts/tags.js', () => ({
+    groupEditorTagsUi: jest.fn(), selectGroupTags: jest.fn(), groupDraftTagIds: () => [], saveGroupDraftTags: jest.fn(),
     groupTagFilterUi: () => ({ tagAction: jest.fn(), moreTags: jest.fn(), visible: jest.fn() }),
     inlineTagView: () => [],
     createTagMapFromList: jest.fn(),
@@ -203,7 +204,7 @@ jest.unstable_mockModule('../public/scripts/character-store.js', () => ({
 }));
 
 jest.unstable_mockModule('../public/scripts/events.js', () => ({
-    eventSource: { emit: jest.fn() },
+    eventSource: { emit: jest.fn(), on: jest.fn() },
     event_types: {},
 }));
 
@@ -238,7 +239,9 @@ jest.unstable_mockModule('../public/scripts/filters.js', () => ({
     },
 }));
 
+jest.unstable_mockModule('../public/scripts/world-links.js', () => ({ setChatWorld: jest.fn(), openWorld: jest.fn() }));
 jest.unstable_mockModule('../public/scripts/chats.js', () => ({
+    groupMediaPreference: () => 'global', setGroupMediaPreference: jest.fn(),
     isExternalMediaAllowed: jest.fn(),
 }));
 

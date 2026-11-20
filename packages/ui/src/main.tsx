@@ -19,6 +19,7 @@ import type {
 import { For, createSignal } from 'solid-js';
 import { ask } from '@st/page/dialog';
 import {
+    cropGroupAvatar,
     GroupEditor,
     MissingMembers,
     createGroupEditor,
@@ -45,6 +46,7 @@ import type {
     ControlPorts,
     GroupPorts,
     GroupEditorPorts,
+    CropWidget,
     ActionPorts,
     BulkTagPorts,
     BulkTagView,
@@ -104,7 +106,14 @@ import type { JSX } from '@solidjs/web';
 
 export type StartOptions = {
     groupLists: {
-        editor: { host: HTMLElement; missing: HTMLElement; old: GroupEditorPorts };
+        editor: {
+            host: HTMLElement;
+            missing: HTMLElement;
+            old: GroupEditorPorts;
+            input: InputPorts;
+            tags: AssignedPorts;
+            crop: CropWidget;
+        };
         candidates: { rows: HTMLElement; pagination: HTMLElement; filters: HTMLElement; old: GroupPorts };
         members: { rows: HTMLElement; pagination: HTMLElement; filters: HTMLElement; old: GroupPorts };
     };
@@ -194,8 +203,29 @@ export function start(options: StartOptions) {
         <BrowserPagination browser={characterBrowser} old={options.characterBrowser.old} />
     ));
     const groupEditor = createGroupEditor();
+    const groupTags = createAssigned();
     mount(options.groupLists.editor.host, () => (
-        <GroupEditor state={groupEditor} old={options.groupLists.editor.old} />
+        <GroupEditor
+            state={groupEditor}
+            old={options.groupLists.editor.old}
+            worlds={() => worldbuilding.worlds()?.map((world) => world.name) ?? []}
+            tags={() => (
+                <div id="group_tags_div" class="wide100p">
+                    <TagInput
+                        config={{
+                            id: 'groupTagInput',
+                            className: 'text_pole textarea_compact tag_input flex1 margin0',
+                            placeholder: 'Search / Create tags',
+                            maxLength: undefined,
+                        }}
+                        old={options.groupLists.editor.input}
+                    />
+                    <div id="groupTagList" class="tags tags_reserve_row paddingTopBot5" data-solid-tags="">
+                        <AssignedTags list={groupTags} old={options.groupLists.editor.tags} />
+                    </div>
+                </div>
+            )}
+        />
     ));
     mount(options.groupLists.editor.missing, () => (
         <MissingMembers state={groupEditor} old={options.groupLists.editor.old} />
@@ -426,6 +456,24 @@ export function start(options: StartOptions) {
         },
         groupLists: {
             editor: groupEditor,
+            tags: groupTags,
+            crop: (source: string) => cropGroupAvatar(source, options.groupLists.editor.crop, options.t),
+            async confirm(action: 'delete' | 'restore') {
+                return (
+                    (await ask(
+                        {
+                            kind: 'confirm',
+                            message: options.t(action === 'delete' ? 'Delete the group?' : 'Restore the group avatar?'),
+                            detail: options.t(
+                                action === 'delete'
+                                    ? 'This also deletes all chats with this group.'
+                                    : 'Your custom image will be replaced with a collage.',
+                            ),
+                        },
+                        options.t,
+                    )) !== null
+                );
+            },
             candidates: { ...groupCandidates, controls: groupCandidateFilters },
             members: { ...groupMembers, controls: groupMemberFilters },
             popout(host: HTMLElement) {
