@@ -1,0 +1,13 @@
+[package]
+name = "st-core-engine"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0"
+description = "The storage under the core's store: a record log and a derived keyspace, knowing nothing of what they hold."
+
+[dependencies]
+crc32c = "0.6.8"
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+sysinfo = { version = "0.37", default-features = false, features = ["system", "disk"] }
