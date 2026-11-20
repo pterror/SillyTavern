@@ -214,7 +214,7 @@ import { arriveChatBox, chatBoxFollowEnd, chatBoxLeft, chatBoxMoveRefused, chatB
 import { endOwnerOf } from './scripts/chat-box-ends.js';
 import { chatBoxSetup } from './scripts/message-text.js';
 import { initChatEditors, loadChatEditor } from './scripts/chat-text/editors.js';
-import { initTextBoxes, textBoxesIn } from './scripts/text-box-editor.js';
+import { initTextBoxes, promptTextPorts } from './scripts/text-box-editor.js';
 import { readerSelection, textSettingsChanged } from './scripts/chat-text/surface.js';
 import { beginEdit, blockFieldEditStart, blockWhileFieldEditing, discardFieldEdit, initCharacterFieldEditor, characterFieldsUi, isFieldBeingEdited, setFieldValue } from './scripts/character-field-editor.js';
 import { initCharInfoTabDimming, refreshCharInfoTabDimming } from './scripts/char-info-tab-dimming.js';
@@ -7516,65 +7516,22 @@ export async function setCharacterSettingsOverrides() {
         return;
     }
 
-    const scenarioOverrideValue = chat_metadata.scenario || '';
-    const exampleMessagesValue = chat_metadata.mes_example || '';
-    const systemPromptValue = chat_metadata.system_prompt || '';
-    const isGroup = !!selected_group;
-
-    const $template = $(await renderTemplateAsync('scenarioOverride'));
-    const disposeTextBoxes = textBoxesIn($template[0]);
-    $template.find('[data-group="true"]').toggle(isGroup);
-    $template.find('[data-character="true"]').toggle(!isGroup);
-    const pendingChanges = {
-        scenario: scenarioOverrideValue,
-        examples: exampleMessagesValue,
-        system_prompt: systemPromptValue,
+    const metadata = chat_metadata;
+    const chatId = getCurrentChatId();
+    const initial = {
+        scenario: metadata.scenario || '', examples: metadata.mes_example || '', system_prompt: metadata.system_prompt || '',
     };
-
-    // Keep edits local until the popup is closed/confirmed
-    const $scenario = $template.find('.chat_scenario');
-    $scenario.val(scenarioOverrideValue).on('input', function () {
-        pendingChanges.scenario = String($(this).val());
-    });
-    const $examples = $template.find('.chat_examples');
-    $examples.val(exampleMessagesValue).on('input', function () {
-        pendingChanges.examples = String($(this).val());
-    });
-    const $systemPrompt = $template.find('.chat_system_prompt');
-    $systemPrompt.val(systemPromptValue).on('input', function () {
-        pendingChanges.system_prompt = String($(this).val());
-    });
-
-    $template.find('.remove_scenario_override').on('click', async function () {
-        const confirm = await Popup.show.confirm(t`Are you sure you want to remove all overrides?`, t`This action cannot be undone.`);
-        if (!confirm) {
-            return;
-        }
-
-        $scenario.val('');
-        pendingChanges.scenario = '';
-        $examples.val('');
-        pendingChanges.examples = '';
-        $systemPrompt.val('');
-        pendingChanges.system_prompt = '';
-    });
-
-    let result;
-    try {
-        result = await callGenericPopup($template, POPUP_TYPE.TEXT, '', {
-            wide: true,
-            large: true,
-            allowVerticalScrolling: true,
-        });
-    } finally {
-        disposeTextBoxes();
-    }
-    if (result !== POPUP_RESULT.AFFIRMATIVE) return;
-    if (pendingChanges.scenario === scenarioOverrideValue && pendingChanges.examples === exampleMessagesValue && pendingChanges.system_prompt === systemPromptValue) return;
-
-    chat_metadata.scenario = pendingChanges.scenario;
-    chat_metadata.mes_example = pendingChanges.examples;
-    chat_metadata.system_prompt = pendingChanges.system_prompt;
+    const scope = openChatMacroScope();
+    const placeholders = { scenario: t`Type Scenario here...`, examples: t`Type Example Messages here...`, system_prompt: t`Type System Prompt here...` };
+    const changes = await newUi().chatOverrides(initial, Boolean(selected_group), (field, expanded) => promptTextPorts({
+        scope, placeholder: placeholders[field], editorClass: expanded
+            ? 'expanded_editor_text macro_preview_content mes_text' : 'text_box_editor macro_preview_content mes_text',
+    }));
+    if (!changes || chat_metadata !== metadata || getCurrentChatId() !== chatId) return;
+    if (Object.keys(initial).every(key => initial[key] === changes[key])) return;
+    metadata.scenario = changes.scenario;
+    metadata.mes_example = changes.examples;
+    metadata.system_prompt = changes.system_prompt;
     await saveMetadata();
 }
 

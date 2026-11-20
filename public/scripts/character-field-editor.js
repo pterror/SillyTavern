@@ -587,7 +587,7 @@ export function handleFieldEditKey(key) {
     return true;
 }
 
-/** @type {Map<string, { layer: import('./editor-layer.js').EditorLayer, placeholder: HTMLElement }>} */
+/** @type {Map<string, { close: () => void }>} */
 const maximizedPanels = new Map();
 
 /**

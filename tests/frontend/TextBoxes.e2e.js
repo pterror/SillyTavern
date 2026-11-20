@@ -162,11 +162,29 @@ test.describe('prompt text boxes', () => {
         await page.keyboard.type(' more {{user}}');
         expect(await description(page)).toBe('Start more {{user}}');
         await expect(expanded.locator('.macro-pill')).toHaveCount(1);
+        await page.evaluate(() => { document.querySelector('#persona_description').value = 'Outside expanded write'; });
+        await expect(expanded.locator('.cm-content')).toHaveText('Outside expanded write');
         const box = await expanded.locator('.cm-editor').boundingBox();
         expect(box?.height).toBeGreaterThan(300);
         await page.locator('.editorLayer .editorLayerClose, .editorLayer [title="Restore"]').first().click();
         await expect(expanded).toHaveCount(0);
-        await expect(page.locator('#persona_description + .text_box .text_box_view')).toContainText('Start more');
+        await expect(page.locator('#persona_description + .text_box .text_box_view')).toContainText('Outside expanded write');
+    });
+
+    test('expanded macro preview closes independently and preserves the editor', async ({ page }) => {
+        await openPersona(page);
+        await page.evaluate(() => { document.querySelector('#persona_description').value = 'Hello {{user}}'; });
+        await page.locator('.editor_maximize[data-for="persona_description"]').click();
+        const expanded = page.locator('.expanded_editor');
+        await expect(expanded.locator('.cm-content')).toBeVisible();
+        await page.getByRole('button', { name: 'Preview with macros substituted', exact: true }).click();
+        await expect(page.locator('dialog[open] pre')).toContainText('Hello User');
+        await page.keyboard.press('Escape');
+        await expect(page.locator('dialog[open] pre')).toHaveCount(0);
+        await expect(expanded).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(expanded).toHaveCount(0);
+        await expect(page.locator('.editorLayer')).toHaveCount(0);
     });
 
     test('the story string draws its Handlebars block tags as macros, in reading and in the editor', async ({ page }) => {

@@ -35,6 +35,8 @@ export function createFocusActions(commands: Commands, t: (text: string) => stri
                 const handler = actions[action];
                 if (handler && actions.when?.() !== false) handlers.push(handler);
             }
+            // A modal owns its keyboard scope; ancestors behind it must not consume native dialog dismissal.
+            if (at.matches('dialog:modal')) break;
             at = at.parentElement;
         }
         if (handlers.length === 0) return undefined;
