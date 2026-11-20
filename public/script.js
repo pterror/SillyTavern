@@ -7524,7 +7524,7 @@ export async function setCharacterSettingsOverrides() {
     const scope = openChatMacroScope();
     const placeholders = { scenario: t`Type Scenario here...`, examples: t`Type Example Messages here...`, system_prompt: t`Type System Prompt here...` };
     const changes = await newUi().chatOverrides(initial, Boolean(selected_group), (field, expanded) => promptTextPorts({
-        scope, placeholder: placeholders[field], editorClass: expanded
+        scope: () => scope, placeholder: placeholders[field], editorClass: expanded
             ? 'expanded_editor_text macro_preview_content mes_text' : 'text_box_editor macro_preview_content mes_text',
     }));
     if (!changes || chat_metadata !== metadata || getCurrentChatId() !== chatId) return;

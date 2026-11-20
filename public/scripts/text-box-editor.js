@@ -109,16 +109,17 @@ export function textBox(textarea) {
 
 /**
  * Widget ports shared by composed prompt and override surfaces; they never discover values through DOM.
- * @param {{kind?: 'notes'|'literal', placeholder?: string, scope?: import('./macro-values.js').MacroScope, tab?: boolean, editorClass?: string}} [options]
+ * @param {{kind?: 'notes'|'literal', placeholder?: string, scope?: () => import('./macro-values.js').MacroScope, tab?: boolean, editorClass?: string}} [options]
+ *   `scope`: the scope the text's macros are filled in from as it is now; the open chat's by default
  * @returns {Parameters<import('/ui/entry.js').NewUi['textBox']>[3]}
  */
-export function promptTextPorts({ kind = 'literal', placeholder = '', scope = deps.macroScope(), tab = false, editorClass = 'text_box_editor macro_preview_content mes_text' } = {}) {
+export function promptTextPorts({ kind = 'literal', placeholder = '', scope = () => deps.macroScope(), tab = false, editorClass = 'text_box_editor macro_preview_content mes_text' } = {}) {
     return {
         changed() {},
         editAt: (event, element) => editPosition(event, element, deps.power_user.click_to_edit),
         image: handleLightboxImage,
         reader(element) {
-            const values = new MacroValues(() => scope);
+            const values = new MacroValues(scope);
             let round = 0, stopped = false;
             return {
                 show(text) {
@@ -134,7 +135,7 @@ export function promptTextPorts({ kind = 'literal', placeholder = '', scope = de
             };
         },
         editor(element, text, at, changed, done) {
-            const values = new MacroValues(() => scope);
+            const values = new MacroValues(scope);
             let stopped = false, desired = text, editor = null, detachActions = null;
             void values.want(text);
             void loadChatEditor().then(({ chatEditor, tabKeys }) => {
@@ -184,7 +185,7 @@ export function openExpandedText(field, { tab = false, modal = false, focus = ()
     const contentEditable = field.matches('[contenteditable]');
     const source = /** @type {HTMLTextAreaElement} */ (field);
     const text = contentEditable ? field.innerText : source.value;
-    const scope = deps.macroScope();
+    const scope = () => deps.macroScope();
     const old = promptTextPorts({ kind: field.dataset.textBox === 'notes' ? 'notes' : 'literal',
         placeholder: field instanceof HTMLTextAreaElement ? field.placeholder : '', scope, tab,
         editorClass: 'expanded_editor_text macro_preview_content mes_text',
@@ -198,7 +199,7 @@ export function openExpandedText(field, { tab = false, modal = false, focus = ()
         modal,
         state: surfaces.get(field)?.state,
         preview: field.dataset.macros === undefined ? undefined : async text => {
-            const [preview] = await fetchMacroValues([text], scope, { all: true });
+            const [preview] = await fetchMacroValues([text], scope(), { all: true });
             return preview ?? text;
         },
         closed() {
