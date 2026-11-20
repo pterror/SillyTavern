@@ -4,6 +4,10 @@ use std::sync::atomic::AtomicU64;
 use super::val::{counter_bytes, put_u64};
 use super::*;
 
+fn plain() -> Arc<Seal> {
+    Arc::new(Seal::plain())
+}
+
 pub fn temp_dir(name: &str) -> PathBuf {
     static N: AtomicU64 = AtomicU64::new(0);
     let dir = std::env::temp_dir().join(format!(
@@ -29,14 +33,11 @@ fn small_pool() -> Arc<Pool> {
 struct NoHooks;
 
 impl Hooks for NoHooks {
-    fn flush_extra(&self, _: &Keyspace, _: &Mem, _: &[Arc<Run>]) -> KsResult<Vec<(Vec<u8>, Val)>> {
-        Ok(Vec::new())
-    }
     fn flushed(&self, _: &Keyspace) {}
 }
 
 fn open_with(dir: &Path, cfg: KsConfig) -> Arc<Keyspace> {
-    let ks = Keyspace::open(dir, cfg, small_pool()).unwrap();
+    let ks = Keyspace::open(dir, cfg, small_pool(), plain()).unwrap();
     ks.start(Box::new(NoHooks)).unwrap();
     ks
 }
@@ -296,22 +297,22 @@ fn a_missing_or_damaged_run_refuses_to_open() {
         fs::write(&names[0], &d).unwrap();
         assert!(
             matches!(
-                Keyspace::open(&dir, SMALL, small_pool()),
+                Keyspace::open(&dir, SMALL, small_pool(), plain()),
                 Err(KsError::Corrupt { .. })
             ),
             "byte {i}"
         );
     }
     let mut d = original.clone();
-    d[3] ^= 1;
+    d[original.len() / 3] ^= 1;
     fs::write(&names[0], &d).unwrap();
-    let ks = Keyspace::open(&dir, SMALL, small_pool()).unwrap();
+    let ks = Keyspace::open(&dir, SMALL, small_pool(), plain()).unwrap();
     let r = (0..2000).try_for_each(|i| ks.get(&key(i)).map(drop));
     assert!(matches!(r, Err(KsError::Corrupt { .. })));
     drop(ks);
     fs::write(&names[0], &original).unwrap();
     fs::remove_file(&names[1]).unwrap();
-    let err = Keyspace::open(&dir, SMALL, small_pool()).err().unwrap();
+    let err = Keyspace::open(&dir, SMALL, small_pool(), plain()).err().unwrap();
     assert!(err.to_string().contains("are in no run"), "{err}");
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -323,7 +324,7 @@ fn keyspaces_sharing_a_pool_stay_within_its_budget_together() {
     let all: Vec<Arc<Keyspace>> = dirs
         .iter()
         .map(|d| {
-            let ks = Keyspace::open(d, SMALL, pool.clone()).unwrap();
+            let ks = Keyspace::open(d, SMALL, pool.clone(), plain()).unwrap();
             ks.start(Box::new(NoHooks)).unwrap();
             ks
         })
@@ -535,12 +536,12 @@ fn a_seek_ahead_lands_where_a_fresh_iterator_starts() {
     let mut runs = Vec::new();
     for (r, keep) in [|i: u32| i % 3 != 1, |i: u32| i % 3 != 2].into_iter().enumerate() {
         let path = dir.join(format!("{r}.run"));
-        let mut w = RunWriter::create(&path, 256).unwrap();
+        let mut w = RunWriter::create(&path, 256, &plain()).unwrap();
         for i in (0..6000).filter(|&i| keep(i)) {
             w.add(&key(i), &val::Val::Add(1)).unwrap();
         }
         w.finish(0, 0, 0).unwrap();
-        runs.push(Arc::new(Run::open(&path, 0, 0).unwrap()));
+        runs.push(Arc::new(Run::open(&path, 0, 0, &plain()).unwrap()));
     }
     for stride in [1u32, 2, 7, 40, 333, 2500] {
         let mut it = RunIter::new(runs[0].clone(), &key(0), None, None).unwrap();

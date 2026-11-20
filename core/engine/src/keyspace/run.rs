@@ -4,72 +4,19 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::Arc;
 
-use super::block::{Block, BlockBuilder, Cursor, KIND_DATA, KIND_INDEX, RevCursor};
+use super::block::{Block, BlockBuilder, Cursor, KIND_DATA, KIND_INDEX, KIND_META, RevCursor};
 use super::cache::Cache;
+use super::filter::{self, FilterBuilder};
 use super::val::Val;
 use super::{KsError, KsResult};
+use crate::seal::{FileKind, HEADER_LEN, Nonce, Seal};
 use crate::varint::{get_uvarint, put_uvarint};
 
-const MAGIC: &[u8; 8] = b"st-run\0\x01";
-const MAGIC_KINDS: &[u8; 8] = b"st-run\0\x02";
-const FOOTER: usize = 64;
-const KINDS_BYTES: usize = 36;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Kinds([u64; 4]);
-
-impl Kinds {
-    pub const ALL: Kinds = Kinds([u64::MAX; 4]);
-    pub const NONE: Kinds = Kinds([0; 4]);
-
-    fn bit(key: &[u8]) -> Option<usize> {
-        let n = usize::from(*key.first()?);
-        let b = key.get(1..1 + n).filter(|_| n <= 8)?;
-        let v = b.iter().fold(0u64, |v, &x| v << 8 | u64::from(x));
-        Some(v.min(255) as usize)
-    }
-
-    fn add(&mut self, key: &[u8]) {
-        match Kinds::bit(key) {
-            Some(b) => self.0[b / 64] |= 1 << (b % 64),
-            None => *self = Kinds::ALL,
-        }
-    }
-
-    fn union(&mut self, other: Kinds) {
-        for (a, b) in self.0.iter_mut().zip(other.0) {
-            *a |= b;
-        }
-    }
-
-    fn may_hold(&self, from: &[u8], to: &[u8]) -> bool {
-        let (Some(a), Some(b)) = (Kinds::bit(from), Kinds::bit(to)) else {
-            return true;
-        };
-        (a..=b.max(a)).any(|k| self.0[k / 64] >> (k % 64) & 1 == 1)
-    }
-
-    fn bytes(&self) -> Vec<u8> {
-        let mut out: Vec<u8> = self.0.iter().flat_map(|x| x.to_le_bytes()).collect();
-        let crc = crc32c::crc32c(&out);
-        out.extend_from_slice(&crc.to_le_bytes());
-        out
-    }
-
-    fn parse(b: &[u8]) -> Option<Kinds> {
-        let (set, crc) = b.split_at(32);
-        if crc32c::crc32c(set).to_le_bytes() != crc {
-            return None;
-        }
-        let mut k = Kinds::NONE;
-        for (i, w) in set.chunks(8).enumerate() {
-            k.0[i] = u64::from_le_bytes(w.try_into().unwrap());
-        }
-        Some(k)
-    }
-}
+const FOOTER: usize = 24;
+const FOOTER_MAGIC: &[u8; 8] = b"stfoot\0\x01";
+const COMPRESSED: u8 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Handle {
@@ -77,19 +24,42 @@ pub struct Handle {
     pub len: u64,
 }
 
-impl Handle {
-    fn val(self) -> Val {
-        let mut b = Vec::new();
-        put_uvarint(&mut b, self.offset);
-        put_uvarint(&mut b, self.len);
-        Val::Put(b)
-    }
+/// An index entry's value: where its child block is, how many entries are under it, and for an entry of the
+/// lowest index level the filter of its data block.
+struct Child<'a> {
+    at: Handle,
+    entries: u64,
+    filter: &'a [u8],
+}
 
-    fn from_bytes(b: &[u8]) -> Option<Handle> {
+fn put_child(out: &mut Vec<u8>, at: Handle, entries: u64) {
+    put_uvarint(out, at.offset);
+    put_uvarint(out, at.len);
+    put_uvarint(out, entries);
+}
+
+impl Child<'_> {
+    fn parse(b: &[u8]) -> Option<Child<'_>> {
         let mut at = 0;
         let offset = get_uvarint(b, &mut at).ok()?;
         let len = get_uvarint(b, &mut at).ok()?;
-        (at == b.len()).then_some(Handle { offset, len })
+        let entries = get_uvarint(b, &mut at).ok()?;
+        Some(Child {
+            at: Handle { offset, len },
+            entries,
+            filter: &b[at..],
+        })
+    }
+}
+
+impl Handle {
+    fn put(self, out: &mut Vec<u8>) {
+        put_uvarint(out, self.offset);
+        put_uvarint(out, self.len);
+    }
+
+    fn from_bytes(b: &[u8]) -> Option<Handle> {
+        Child::parse(b).map(|c| c.at)
     }
 }
 
@@ -107,18 +77,47 @@ pub fn parse_run_name(name: &str) -> Option<(u64, u64)> {
     (lo <= hi && run_name(lo, hi) == name).then_some((lo, hi))
 }
 
+/// A block as stored: what it holds (compressed when that saves an eighth), sealed, then its flags.
+fn seal_block(seal: &Seal, nonce: &Nonce, at: u64, payload: Vec<u8>) -> Vec<u8> {
+    let packed = lz4_flex::block::compress_prepend_size(&payload);
+    let (mut body, flags) = if packed.len() + packed.len() / 8 < payload.len() {
+        (packed, COMPRESSED)
+    } else {
+        (payload, 0)
+    };
+    seal.seal(nonce, at, &[flags], &mut body);
+    body.push(flags);
+    body
+}
+
+fn open_block(seal: &Seal, nonce: &Nonce, at: u64, mut unit: Vec<u8>) -> Result<Vec<u8>, String> {
+    let flags = unit.pop().ok_or("an empty block")?;
+    if flags & !COMPRESSED != 0 {
+        return Err("a block with unknown flags".into());
+    }
+    if !seal.open(nonce, at, &[flags], &mut unit) {
+        return Err("a block doesn't check out".into());
+    }
+    if flags & COMPRESSED == 0 {
+        return Ok(unit);
+    }
+    let size = unit
+        .get(..4)
+        .map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize)
+        .ok_or("a compressed block shorter than its size")?;
+    if size > unit.len().saturating_mul(255) + 16 {
+        return Err("a compressed block larger than lz4 can make it".into());
+    }
+    lz4_flex::block::decompress_size_prepended(&unit)
+        .map_err(|e| format!("a compressed block doesn't decompress: {e}"))
+}
+
 enum RunFile {
     #[cfg(not(target_family = "wasm"))]
     File(File),
     #[cfg(target_family = "wasm")]
     Path(PathBuf),
-    Memory(Memory),
-}
-
-struct Memory {
-    bytes: RwLock<Option<Box<[u8]>>>,
-    file: OnceLock<Box<RunFile>>,
-    len: u64,
+    Memory(Box<[u8]>),
 }
 
 #[cfg(target_family = "wasm")]
@@ -139,7 +138,7 @@ impl RunFile {
 
     fn len(&self, path: &Path) -> io::Result<u64> {
         match self {
-            RunFile::Memory(m) => Ok(m.len),
+            RunFile::Memory(m) => Ok(m.len() as u64),
             _ => Ok(fs::metadata(path)?.len()),
         }
     }
@@ -165,19 +164,7 @@ impl RunFile {
                 })?;
                 read_exact_at(&file, buf, offset)
             }
-            RunFile::Memory(m) => {
-                if let Some(f) = m.file.get() {
-                    return f.read_exact_at(buf, offset);
-                }
-                let held = m.bytes.read().unwrap_or_else(|e| e.into_inner());
-                let Some(b) = held.as_ref() else {
-                    drop(held);
-                    let f = m
-                        .file
-                        .get()
-                        .expect("a run's bytes leave memory once its file is written");
-                    return f.read_exact_at(buf, offset);
-                };
+            RunFile::Memory(b) => {
                 let from = usize::try_from(offset).unwrap_or(usize::MAX);
                 let bytes = from
                     .checked_add(buf.len())
@@ -191,25 +178,17 @@ impl RunFile {
 
     #[cfg(target_family = "wasm")]
     fn forget(&self) {
-        match self {
-            RunFile::Path(path) => HANDLES.with(|h| h.borrow_mut().retain(|(p, _)| p != path)),
-            RunFile::Memory(m) => {
-                if let Some(f) = m.file.get() {
-                    f.forget();
-                }
-            }
+        if let RunFile::Path(path) = self {
+            HANDLES.with(|h| h.borrow_mut().retain(|(p, _)| p != path));
         }
     }
 
     fn on_disk(&self) -> bool {
-        match self {
-            RunFile::Memory(m) => m.file.get().is_some(),
-            _ => true,
-        }
+        !matches!(self, RunFile::Memory(_))
     }
 }
 
-fn read_exact_at(file: &File, mut buf: &mut [u8], mut offset: u64) -> io::Result<()> {
+pub fn read_exact_at(file: &File, mut buf: &mut [u8], mut offset: u64) -> io::Result<()> {
     while !buf.is_empty() {
         #[cfg(unix)]
         let n = std::os::unix::fs::FileExt::read_at(file, buf, offset)?;
@@ -239,18 +218,93 @@ pub struct ReadCounts {
     pub file_reads: AtomicU64,
 }
 
-const ESTIMATE_SAMPLES: u64 = 4;
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Meta {
+    covered: u64,
+    lo: u64,
+    hi: u64,
+    entries: u64,
+    dels: u64,
+    levels: u32,
+    top: Handle,
+    min_key: Vec<u8>,
+    max_key: Vec<u8>,
+}
 
-#[derive(Debug, Default, Clone, Copy)]
-struct Split {
-    before: f64,
-    entries: f64,
+impl Meta {
+    fn payload(&self) -> Vec<u8> {
+        let mut b = Vec::new();
+        for v in [self.covered, self.lo, self.hi, self.entries, self.dels] {
+            put_uvarint(&mut b, v);
+        }
+        put_uvarint(&mut b, u64::from(self.levels));
+        self.top.put(&mut b);
+        for k in [&self.min_key, &self.max_key] {
+            put_uvarint(&mut b, k.len() as u64);
+            b.extend_from_slice(k);
+        }
+        b.push(KIND_META);
+        b
+    }
+
+    fn parse(b: &[u8]) -> Option<Meta> {
+        let (&kind, b) = b.split_last()?;
+        if kind != KIND_META {
+            return None;
+        }
+        let mut at = 0;
+        let mut next = || get_uvarint(b, &mut at).ok();
+        let (covered, lo, hi, entries, dels) = (next()?, next()?, next()?, next()?, next()?);
+        let levels = u32::try_from(next()?).ok()?;
+        let top = Handle {
+            offset: next()?,
+            len: next()?,
+        };
+        let mut key = || -> Option<Vec<u8>> {
+            let n = usize::try_from(get_uvarint(b, &mut at).ok()?).ok()?;
+            let k = b.get(at..at.checked_add(n)?)?.to_vec();
+            at += n;
+            Some(k)
+        };
+        let (min_key, max_key) = (key()?, key()?);
+        (at == b.len()).then_some(Meta {
+            covered,
+            lo,
+            hi,
+            entries,
+            dels,
+            levels,
+            top,
+            min_key,
+            max_key,
+        })
+    }
+}
+
+fn footer(nonce: &Nonce, meta: Handle) -> [u8; FOOTER] {
+    let mut f = [0u8; FOOTER];
+    f[..8].copy_from_slice(&meta.offset.to_le_bytes());
+    f[8..12].copy_from_slice(&u32::try_from(meta.len).unwrap_or(u32::MAX).to_le_bytes());
+    f[12..20].copy_from_slice(FOOTER_MAGIC);
+    let crc = crc32c::crc32c_append(crc32c::crc32c(nonce), &f[..20]);
+    f[20..].copy_from_slice(&crc.to_le_bytes());
+    f
+}
+
+fn parse_footer(nonce: &Nonce, f: &[u8; FOOTER]) -> Option<Handle> {
+    let crc = crc32c::crc32c_append(crc32c::crc32c(nonce), &f[..20]);
+    (&f[12..20] == FOOTER_MAGIC && f[20..] == crc.to_le_bytes()).then(|| Handle {
+        offset: u64::from_le_bytes(f[..8].try_into().unwrap()),
+        len: u64::from(u32::from_le_bytes(f[8..12].try_into().unwrap())),
+    })
 }
 
 pub struct Run {
     pub uid: u64,
     pub path: PathBuf,
     file: RunFile,
+    seal: Arc<Seal>,
+    nonce: Nonce,
     pub lo: u64,
     pub hi: u64,
     pub covered: u64,
@@ -259,8 +313,8 @@ pub struct Run {
     levels: u32,
     pub dels: u64,
     top: Arc<Block>,
+    pub min_key: Vec<u8>,
     pub max_key: Vec<u8>,
-    pub kinds: Kinds,
     pub obsolete: AtomicBool,
 }
 
@@ -276,125 +330,72 @@ impl Drop for Run {
 }
 
 impl Run {
-    pub fn open(path: &Path, lo: u64, hi: u64) -> KsResult<Run> {
-        Run::read(path, RunFile::open(path)?, lo, hi)
+    pub fn open(path: &Path, lo: u64, hi: u64, seal: &Arc<Seal>) -> KsResult<Run> {
+        Run::read(path, RunFile::open(path)?, lo, hi, seal)
     }
 
-    pub fn in_memory(path: &Path, bytes: Vec<u8>, lo: u64, hi: u64) -> KsResult<Run> {
-        let len = bytes.len() as u64;
-        let m = Memory {
-            bytes: RwLock::new(Some(bytes.into_boxed_slice())),
-            file: OnceLock::new(),
-            len,
-        };
-        Run::read(path, RunFile::Memory(m), lo, hi)
+    pub fn in_memory(path: &Path, bytes: Vec<u8>, lo: u64, hi: u64, seal: &Arc<Seal>) -> KsResult<Run> {
+        Run::read(path, RunFile::Memory(bytes.into_boxed_slice()), lo, hi, seal)
     }
 
-    pub fn in_memory_now(&self) -> bool {
-        matches!(&self.file, RunFile::Memory(m) if m.file.get().is_none())
-    }
-
-    pub fn write_out(&self) -> KsResult<u64> {
-        let RunFile::Memory(m) = &self.file else {
-            return Ok(0);
-        };
-        if m.file.get().is_some() {
-            return Ok(0);
-        }
-        {
-            let held = m.bytes.read().unwrap_or_else(|e| e.into_inner());
-            let Some(b) = held.as_ref() else {
-                return Ok(0);
-            };
-            let mut f = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&self.path)?;
-            if let Some(n) = crate::faults::write(&self.path, 0, b.len())? {
-                f.write_all(&b[..n])?;
-                return Err(crate::faults::torn().into());
-            }
-            f.write_all(b)?;
-            crate::faults::op(crate::faults::Op::Sync, &self.path)?;
-            f.sync_data()?;
-        }
-        let _ = m.file.set(Box::new(RunFile::open(&self.path)?));
-        *m.bytes.write().unwrap_or_else(|e| e.into_inner()) = None;
-        Ok(m.len)
-    }
-
-    fn read(path: &Path, file: RunFile, lo: u64, hi: u64) -> KsResult<Run> {
+    fn read(path: &Path, file: RunFile, lo: u64, hi: u64, seal: &Arc<Seal>) -> KsResult<Run> {
         let corrupt = |why: String| KsError::Corrupt {
             file: path.display().to_string(),
             why,
         };
         let bytes = file.len(path)?;
-        if bytes < FOOTER as u64 {
-            return Err(corrupt("shorter than a footer".into()));
+        if bytes < (HEADER_LEN + FOOTER) as u64 {
+            return Err(corrupt("shorter than a header and a footer".into()));
         }
+        let mut h = [0u8; HEADER_LEN];
+        file.read_exact_at(&mut h, 0)?;
+        let nonce = seal.read_header(FileKind::Run, &h).map_err(corrupt)?;
         let mut f = [0u8; FOOTER];
         file.read_exact_at(&mut f, bytes - FOOTER as u64)?;
-        let u64_at = |i: usize| u64::from_le_bytes(f[i..i + 8].try_into().unwrap());
-        let u32_at = |i: usize| u32::from_le_bytes(f[i..i + 4].try_into().unwrap());
-        if (&f[..8] != MAGIC && &f[..8] != MAGIC_KINDS) || crc32c::crc32c(&f[..56]) != u32_at(56) {
-            return Err(corrupt("footer doesn't check out".into()));
+        let at = parse_footer(&nonce, &f).ok_or_else(|| corrupt("footer doesn't check out".into()))?;
+        if at.offset < HEADER_LEN as u64 || at.offset + at.len > bytes - FOOTER as u64 {
+            return Err(corrupt("its summary lies outside the file".into()));
         }
-        let (kinds, blocks_end) = if &f[..8] == MAGIC_KINDS {
-            if bytes < (FOOTER + KINDS_BYTES) as u64 {
-                return Err(corrupt("shorter than a footer and its kinds".into()));
-            }
-            let mut k = [0u8; KINDS_BYTES];
-            let at = bytes - (FOOTER + KINDS_BYTES) as u64;
-            file.read_exact_at(&mut k, at)?;
-            let kinds = Kinds::parse(&k).ok_or_else(|| corrupt("its kinds don't check out".into()))?;
-            (kinds, at)
-        } else {
-            (Kinds::ALL, bytes - FOOTER as u64)
-        };
-        let top = Handle {
-            offset: u64_at(8),
-            len: u64::from(u32_at(16)),
-        };
-        let (levels, entries, covered) = (u32_at(20), u64_at(24), u64_at(32));
-        let dels = u64::from(u32_at(60));
-        if (u64_at(40), u64_at(48)) != (lo, hi) {
-            return Err(corrupt("footer holds other flushes than its name".into()));
+        let mut buf = vec![0; at.len as usize];
+        file.read_exact_at(&mut buf, at.offset)?;
+        let meta = open_block(seal, &nonce, at.offset, buf)
+            .ok()
+            .and_then(|b| Meta::parse(&b))
+            .ok_or_else(|| corrupt("its summary doesn't check out".into()))?;
+        if (meta.lo, meta.hi) != (lo, hi) {
+            return Err(corrupt("its summary names other flushes than its name".into()));
         }
-        if levels == 0 || top.offset + top.len > blocks_end {
+        if meta.levels == 0 || meta.top.offset + meta.top.len > at.offset {
             return Err(corrupt("top block outside the file".into()));
         }
-        let mut buf = vec![0; top.len as usize];
-        file.read_exact_at(&mut buf, top.offset)?;
-        let top = Arc::new(Block::parse(buf).map_err(corrupt)?);
-        if top.kind != KIND_INDEX {
-            return Err(corrupt("top block isn't an index block".into()));
-        }
-        let mut max_key = Vec::new();
-        let mut c = Cursor::first(top.clone()).map_err(corrupt)?;
-        while c.valid {
-            max_key.clone_from(&c.key);
-            c.advance().map_err(corrupt)?;
-        }
-        Ok(Run {
+        let mut run = Run {
             uid: NEXT_UID.fetch_add(1, Ordering::Relaxed),
             path: path.to_path_buf(),
             file,
+            seal: seal.clone(),
+            nonce,
             lo,
             hi,
-            covered,
-            entries,
+            covered: meta.covered,
+            entries: meta.entries,
             bytes,
-            levels,
-            dels,
-            top,
-            max_key,
-            kinds,
+            levels: meta.levels,
+            dels: meta.dels,
+            top: Arc::new(empty_index()),
+            min_key: meta.min_key,
+            max_key: meta.max_key,
             obsolete: AtomicBool::new(false),
-        })
+        };
+        run.top = run.read_block(meta.top, KIND_INDEX, None, None)?;
+        Ok(run)
     }
 
     pub fn may_hold(&self, from: &[u8], to: &[u8]) -> bool {
-        self.kinds.may_hold(from, to)
+        self.entries > 0 && from <= self.max_key.as_slice() && to > self.min_key.as_slice()
+    }
+
+    fn may_hold_key(&self, key: &[u8]) -> bool {
+        self.entries > 0 && key >= self.min_key.as_slice() && key <= self.max_key.as_slice()
     }
 
     pub fn top_size(&self) -> usize {
@@ -408,7 +409,7 @@ impl Run {
         }
     }
 
-    fn read_block(
+    pub(super) fn read_block(
         &self,
         h: Handle,
         kind: u8,
@@ -425,13 +426,15 @@ impl Run {
         if let Some(c) = counts {
             c.file_reads.fetch_add(1, Ordering::Relaxed);
         }
-        if h.offset + h.len > self.bytes {
+        if h.offset < HEADER_LEN as u64 || h.offset + h.len > self.bytes {
             return Err(self.corrupt(format!("block at {} outside the file", h.offset)));
         }
         let mut buf = vec![0; h.len as usize];
         self.file.read_exact_at(&mut buf, h.offset)?;
+        let payload = open_block(&self.seal, &self.nonce, h.offset, buf)
+            .map_err(|e| self.corrupt(format!("block at {}: {e}", h.offset)))?;
         let block =
-            Block::parse(buf).map_err(|e| self.corrupt(format!("block at {}: {e}", h.offset)))?;
+            Block::parse(payload).map_err(|e| self.corrupt(format!("block at {}: {e}", h.offset)))?;
         if block.kind != kind {
             return Err(self.corrupt(format!("block at {} has the wrong kind", h.offset)));
         }
@@ -442,32 +445,35 @@ impl Run {
         Ok(block)
     }
 
-    fn child(&self, c: &Cursor) -> KsResult<Handle> {
-        c.put_bytes()
-            .and_then(Handle::from_bytes)
-            .ok_or_else(|| self.corrupt("index entry isn't a handle".into()))
-    }
-
-    pub fn data_blocks(&self) -> KsResult<Vec<(Vec<u8>, Handle)>> {
-        let mut level: Vec<(Vec<u8>, Handle)> = Vec::new();
-        let mut c = Cursor::first(self.top.clone()).map_err(|e| self.corrupt(e))?;
-        while c.valid {
-            level.push((c.key.clone(), self.child(&c)?));
-            c.advance().map_err(|e| self.corrupt(e))?;
-        }
-        for _ in 1..self.levels {
+    /// Every block's handle in file order, for checking each one.
+    pub fn blocks(&self) -> KsResult<Vec<(Handle, u8)>> {
+        let mut out = Vec::new();
+        let mut level = vec![self.top.clone()];
+        for depth in (0..self.levels).rev() {
+            let kind = if depth == 0 { KIND_DATA } else { KIND_INDEX };
             let mut below = Vec::new();
-            for (_, h) in &level {
-                let b = self.read_block(*h, KIND_INDEX, None, None)?;
-                let mut c = Cursor::first(b).map_err(|e| self.corrupt(e))?;
-                while c.valid {
-                    below.push((c.key.clone(), self.child(&c)?));
-                    c.advance().map_err(|e| self.corrupt(e))?;
+            for b in &level {
+                for (_, h) in self.children(b.clone())? {
+                    out.push((h, kind));
+                    if depth > 0 {
+                        below.push(self.read_block(h, kind, None, None)?);
+                    }
                 }
             }
             level = below;
         }
-        Ok(level)
+        out.sort_by_key(|(h, _)| h.offset);
+        Ok(out)
+    }
+
+    pub fn check_block(&self, h: Handle, kind: u8) -> KsResult<()> {
+        self.read_block(h, kind, None, None).map(drop)
+    }
+
+    fn child(&self, c: &Cursor) -> KsResult<Handle> {
+        c.put_bytes()
+            .and_then(Handle::from_bytes)
+            .ok_or_else(|| self.corrupt("index entry isn't a handle".into()))
     }
 
     fn children(&self, b: Arc<Block>) -> KsResult<Vec<(Vec<u8>, Handle)>> {
@@ -480,74 +486,38 @@ impl Run {
         Ok(out)
     }
 
-    fn data_block_at(
-        &self,
-        key: &[u8],
-        cache: &Cache,
-        counts: &ReadCounts,
-    ) -> KsResult<Option<(Handle, Split)>> {
-        if key > self.max_key.as_slice() {
-            return Ok(None);
-        }
+    /// How many of the run's entries have keys below `key`, read through one block per level.
+    fn rank(&self, key: &[u8], cache: &Cache, counts: &ReadCounts) -> KsResult<u64> {
+        let mut below = 0;
         let mut block = self.top.clone();
         for level in (0..self.levels).rev() {
-            let c = Cursor::seek(block, key).map_err(|e| self.corrupt(e))?;
-            if !c.valid {
-                return Ok(None);
+            let mut c = Cursor::first(block).map_err(|e| self.corrupt(e))?;
+            let mut into = None;
+            while c.valid {
+                let child = c
+                    .put_bytes()
+                    .and_then(Child::parse)
+                    .ok_or_else(|| self.corrupt("index entry isn't a handle".into()))?;
+                if c.key.as_slice() >= key {
+                    into = Some(child.at);
+                    break;
+                }
+                below += child.entries;
+                c.advance().map_err(|e| self.corrupt(e))?;
             }
-            let h = self.child(&c)?;
+            let Some(h) = into else { return Ok(below) };
             let kind = if level == 0 { KIND_DATA } else { KIND_INDEX };
             block = self.read_block(h, kind, Some(cache), Some(counts))?;
-            if level == 0 {
-                let mut c = Cursor::first(block).map_err(|e| self.corrupt(e))?;
-                let mut s = Split::default();
-                while c.valid {
-                    s.entries += 1.0;
-                    if c.key.as_slice() < key {
-                        s.before += 1.0;
-                    }
-                    c.advance().map_err(|e| self.corrupt(e))?;
-                }
-                return Ok(Some((h, s)));
-            }
         }
-        Ok(None)
+        let mut c = Cursor::first(block).map_err(|e| self.corrupt(e))?;
+        while c.valid && c.key.as_slice() < key {
+            below += 1;
+            c.advance().map_err(|e| self.corrupt(e))?;
+        }
+        Ok(below)
     }
 
-    fn data_block_holding(
-        &self,
-        at: u64,
-        cache: &Cache,
-        counts: &ReadCounts,
-    ) -> KsResult<(f64, f64)> {
-        let mut block = self.top.clone();
-        for level in (0..self.levels).rev() {
-            let ks = self.children(block)?;
-            let i = if level == 0 {
-                ks.partition_point(|(_, h)| h.offset <= at)
-                    .saturating_sub(1)
-            } else {
-                ks.partition_point(|(_, h)| h.offset < at)
-                    .min(ks.len().saturating_sub(1))
-            };
-            let Some(&(_, h)) = ks.get(i) else {
-                return Ok((0.0, 0.0));
-            };
-            let kind = if level == 0 { KIND_DATA } else { KIND_INDEX };
-            block = self.read_block(h, kind, Some(cache), Some(counts))?;
-            if level == 0 {
-                let mut c = Cursor::first(block).map_err(|e| self.corrupt(e))?;
-                let mut n = 0.0;
-                while c.valid {
-                    n += 1.0;
-                    c.advance().map_err(|e| self.corrupt(e))?;
-                }
-                return Ok((n, h.len as f64));
-            }
-        }
-        Ok((0.0, 0.0))
-    }
-
+    /// The number of the run's entries in `[lo, hi)`, deletions and entries newer runs hide included.
     pub fn estimate(
         &self,
         lo: &[u8],
@@ -555,43 +525,30 @@ impl Run {
         cache: &Cache,
         counts: &ReadCounts,
     ) -> KsResult<f64> {
-        if lo >= hi || lo > self.max_key.as_slice() {
+        if lo >= hi || !self.may_hold(lo, hi) {
             return Ok(0.0);
         }
-        let Some((first, f)) = self.data_block_at(lo, cache, counts)? else {
-            return Ok(0.0);
+        let to = if hi > self.max_key.as_slice() {
+            self.entries
+        } else {
+            self.rank(hi, cache, counts)?
         };
-        let (last, l) = match self.data_block_at(hi, cache, counts)? {
-            Some(b) => b,
-            None => {
-                let (h, mut s) = self
-                    .data_block_at(&self.max_key, cache, counts)?
-                    .ok_or_else(|| self.corrupt("its last key has no data block".into()))?;
-                s.before = s.entries;
-                (h, s)
-            }
+        let from = if lo <= self.min_key.as_slice() {
+            0
+        } else {
+            self.rank(lo, cache, counts)?
         };
-        if first == last {
-            return Ok(l.before - f.before);
-        }
-        let ends = f.entries - f.before + l.before;
-        let (from, to) = (first.offset + first.len, last.offset);
-        if to <= from {
-            return Ok(ends);
-        }
-        let (mut entries, mut len) = (0.0, 0.0);
-        for q in 0..ESTIMATE_SAMPLES {
-            let at = from + (to - from) * (2 * q + 1) / (2 * ESTIMATE_SAMPLES);
-            let (n, l) = self.data_block_holding(at, cache, counts)?;
-            entries += n;
-            len += l;
-        }
-        Ok(ends
-            + if len > 0.0 {
-                (to - from) as f64 * entries / len
-            } else {
-                0.0
-            })
+        Ok(to.saturating_sub(from) as f64)
+    }
+
+    /// The data block that may hold `key`, from a leaf index block positioned at its entry; `None` when the
+    /// entry's filter says the block doesn't hold it.
+    fn filtered_child(&self, index: &Block, at: usize, key: &[u8]) -> KsResult<Option<Handle>> {
+        let c = index
+            .put_bytes(at)
+            .and_then(Child::parse)
+            .ok_or_else(|| self.corrupt("index entry isn't a handle".into()))?;
+        Ok(filter::may_hold(c.filter, key).then_some(c.at))
     }
 
     pub fn get_sorted(
@@ -601,43 +558,17 @@ impl Run {
         counts: &ReadCounts,
     ) -> KsResult<Vec<Option<Val>>> {
         let mut out = vec![None; keys.len()];
-        let mut held: Option<(Arc<Block>, Vec<u8>)> = None;
         for (i, key) in keys.iter().enumerate() {
             if *key > self.max_key.as_slice() {
                 break;
             }
-            if !self.may_hold(key, key) {
-                continue;
-            }
-            if held.as_ref().is_none_or(|(_, last)| *key > last.as_slice()) {
-                held = None;
-                let mut block = self.top.clone();
-                for level in (0..self.levels).rev() {
-                    let c = Cursor::seek(block, key).map_err(|e| self.corrupt(e))?;
-                    if !c.valid {
-                        break;
-                    }
-                    let kind = if level == 0 { KIND_DATA } else { KIND_INDEX };
-                    let child =
-                        self.read_block(self.child(&c)?, kind, Some(cache), Some(counts))?;
-                    if level == 0 {
-                        held = Some((child, c.key.clone()));
-                        break;
-                    }
-                    block = child;
-                }
-            }
-            let Some((block, _)) = &held else { continue };
-            let c = Cursor::seek(block.clone(), key).map_err(|e| self.corrupt(e))?;
-            if c.valid && c.key.as_slice() == *key {
-                out[i] = Some(c.val().map_err(|e| self.corrupt(e))?);
-            }
+            out[i] = self.get(key, cache, counts)?;
         }
         Ok(out)
     }
 
     pub fn get(&self, key: &[u8], cache: &Cache, counts: &ReadCounts) -> KsResult<Option<Val>> {
-        if key > self.max_key.as_slice() || !self.may_hold(key, key) {
+        if !self.may_hold_key(key) {
             return Ok(None);
         }
         SEEK_KEY.with_borrow_mut(|k| {
@@ -646,10 +577,17 @@ impl Run {
                 let Some(at) = block.seek_at_least(key, k).map_err(|e| self.corrupt(e))? else {
                     return Ok(None);
                 };
-                let h = block
-                    .put_bytes(at)
-                    .and_then(Handle::from_bytes)
-                    .ok_or_else(|| self.corrupt("index entry isn't a handle".into()))?;
+                let h = if level == 0 {
+                    match self.filtered_child(&block, at, key)? {
+                        Some(h) => h,
+                        None => return Ok(None),
+                    }
+                } else {
+                    block
+                        .put_bytes(at)
+                        .and_then(Handle::from_bytes)
+                        .ok_or_else(|| self.corrupt("index entry isn't a handle".into()))?
+                };
                 let kind = if level == 0 { KIND_DATA } else { KIND_INDEX };
                 block = self.read_block(h, kind, Some(cache), Some(counts))?;
             }
@@ -661,6 +599,28 @@ impl Run {
             }
         })
     }
+}
+
+#[cfg(test)]
+impl Run {
+    /// Damages the content of the block at `h` in `bytes`, a copy of this run's file, and seals it again, so
+    /// that what reads it gets past its check.
+    pub(super) fn damage_sealed(&self, bytes: &mut [u8], h: Handle, flip: impl FnOnce(&mut Vec<u8>)) {
+        let (from, to) = (h.offset as usize, (h.offset + h.len) as usize);
+        let unit = &bytes[from..to];
+        let flags = unit[unit.len() - 1];
+        let mut body = unit[..unit.len() - 1 - self.seal.overhead()].to_vec();
+        let len = body.len();
+        flip(&mut body);
+        body.resize(len, 0);
+        self.seal.seal(&self.nonce, h.offset, &[flags], &mut body);
+        body.push(flags);
+        bytes[from..to].copy_from_slice(&body);
+    }
+}
+
+fn empty_index() -> Block {
+    Block::parse(BlockBuilder::default().finish(KIND_INDEX)).expect("an empty index block parses")
 }
 
 thread_local! {
@@ -1040,112 +1000,80 @@ impl<'a, S: Source + ?Sized + 'a> Merge<'a, S> {
     }
 }
 
-pub fn restamp(path: &Path, covered: u64, lo: u64, hi: u64) -> io::Result<()> {
+/// Gives a finished run new flushes and coverage: a new summary and footer go after the old ones, which nothing
+/// reads again.
+pub fn restamp(path: &Path, seal: &Seal, covered: u64, lo: u64, hi: u64) -> KsResult<()> {
+    let corrupt = |why: &str| KsError::Corrupt {
+        file: path.display().to_string(),
+        why: why.into(),
+    };
     let file = OpenOptions::new().read(true).write(true).open(path)?;
     let bytes = file.metadata()?.len();
+    if bytes < (HEADER_LEN + FOOTER) as u64 {
+        return Err(corrupt("shorter than a header and a footer"));
+    }
+    let mut h = [0u8; HEADER_LEN];
+    read_exact_at(&file, &mut h, 0)?;
+    let nonce = seal.read_header(FileKind::Run, &h).map_err(|e| corrupt(&e))?;
     let mut f = [0u8; FOOTER];
     read_exact_at(&file, &mut f, bytes - FOOTER as u64)?;
-    if &f[..8] != MAGIC && &f[..8] != MAGIC_KINDS {
-        return Err(io::Error::other("not a run file"));
-    }
-    f[32..40].copy_from_slice(&covered.to_le_bytes());
-    f[40..48].copy_from_slice(&lo.to_le_bytes());
-    f[48..56].copy_from_slice(&hi.to_le_bytes());
-    let crc = crc32c::crc32c(&f[..56]);
-    f[56..60].copy_from_slice(&crc.to_le_bytes());
+    let at = parse_footer(&nonce, &f).ok_or_else(|| corrupt("footer doesn't check out"))?;
+    let mut buf = vec![0; at.len as usize];
+    read_exact_at(&file, &mut buf, at.offset)?;
+    let mut meta = open_block(seal, &nonce, at.offset, buf)
+        .ok()
+        .and_then(|b| Meta::parse(&b))
+        .ok_or_else(|| corrupt("its summary doesn't check out"))?;
+    (meta.covered, meta.lo, meta.hi) = (covered, lo, hi);
+    let unit = seal_block(seal, &nonce, bytes, meta.payload());
+    let mut tail = unit.clone();
+    tail.extend_from_slice(&footer(
+        &nonce,
+        Handle {
+            offset: bytes,
+            len: unit.len() as u64,
+        },
+    ));
+    write_at(path, &file, &tail, bytes)?;
+    crate::faults::op(crate::faults::Op::Sync, path)?;
+    file.sync_data()?;
+    Ok(())
+}
+
+fn write_at(path: &Path, file: &File, bytes: &[u8], offset: u64) -> io::Result<()> {
+    let n = match crate::faults::write(path, offset, bytes.len())? {
+        None => bytes.len(),
+        Some(n) => n,
+    };
     #[cfg(unix)]
-    std::os::unix::fs::FileExt::write_all_at(&file, &f, bytes - FOOTER as u64)?;
+    std::os::unix::fs::FileExt::write_all_at(file, &bytes[..n], offset)?;
     #[cfg(not(unix))]
     {
         use std::io::{Seek, SeekFrom};
-        let mut w = &file;
-        w.seek(SeekFrom::Start(bytes - FOOTER as u64))?;
-        w.write_all(&f)?;
+        let mut w = file;
+        w.seek(SeekFrom::Start(offset))?;
+        w.write_all(&bytes[..n])?;
     }
-    file.sync_data()
+    if n < bytes.len() {
+        return Err(crate::faults::torn());
+    }
+    Ok(())
 }
 
 pub struct RunWriter {
     out: RunOut,
     path: Option<PathBuf>,
+    seal: Arc<Seal>,
+    nonce: Nonce,
     offset: u64,
     block_size: usize,
     data: BlockBuilder,
+    filter: FilterBuilder,
     index: Vec<(BlockBuilder, u64)>,
+    block_entries: u64,
     entries: u64,
     dels: u64,
-    kinds: Kinds,
-}
-
-#[cfg(test)]
-mod writer_tests {
-    use super::*;
-
-    fn kinded(kind: u64, rest: u32) -> Vec<u8> {
-        let mut k = Vec::new();
-        crate::keyspace::val::put_u64(&mut k, kind);
-        k.extend_from_slice(&rest.to_be_bytes());
-        k
-    }
-
-    #[test]
-    fn a_run_skips_reads_of_kinds_it_holds_none_of() {
-        let mut writer = RunWriter::in_memory(256, 0);
-        let mine: Vec<Vec<u8>> = (0..200).map(|i| kinded(32, i)).collect();
-        for k in &mine {
-            writer.add(k, &Val::Add(1)).unwrap();
-        }
-        let bytes = writer.finish_in_memory(0, 0, 0).unwrap();
-        let run = Run::in_memory(Path::new("kinds.run"), bytes.clone(), 0, 0).unwrap();
-        let cache = Cache::new(1 << 20);
-        let counts = ReadCounts::default();
-        for other in [kinded(18, 5), kinded(33, 0), kinded(300, 1)] {
-            assert_eq!(run.get(&other, &cache, &counts).unwrap(), None);
-        }
-        assert_eq!(counts.blocks.load(Ordering::Relaxed), 0);
-        assert!(!run.may_hold(&kinded(18, 0), &kinded(31, 0)));
-        assert!(run.may_hold(&kinded(18, 0), &kinded(40, 0)));
-        for k in &mine {
-            assert_eq!(run.get(k, &cache, &counts).unwrap(), Some(Val::Add(1)));
-        }
-        let mut old = bytes;
-        let at = old.len() - FOOTER;
-        old[at..at + 8].copy_from_slice(MAGIC);
-        let crc = crc32c::crc32c(&old[at..at + 56]);
-        old[at + 56..at + 60].copy_from_slice(&crc.to_le_bytes());
-        let run = Run::in_memory(Path::new("old.run"), old, 0, 0).unwrap();
-        assert_eq!(run.kinds, Kinds::ALL);
-        assert!(run.may_hold(&kinded(18, 0), &kinded(18, 0)));
-        for k in &mine {
-            assert_eq!(run.get(k, &cache, &counts).unwrap(), Some(Val::Add(1)));
-        }
-    }
-
-    #[test]
-    fn oversized_index_keys_finish_and_remain_seekable() {
-        for count in [1u32, 2, 3, 17, 64] {
-            let keys: Vec<_> = (0..count)
-                .map(|i| {
-                    let mut key = i.to_be_bytes().to_vec();
-                    key.extend(vec![b'x'; 1024]);
-                    key
-                })
-                .collect();
-            let mut writer = RunWriter::in_memory(256, 0);
-            for key in &keys {
-                writer.add(key, &Val::Add(1)).unwrap();
-                assert!(writer.index.len() <= 7);
-            }
-            let bytes = writer.finish_in_memory(0, 0, 0).unwrap();
-            assert!(bytes.len() < (count as usize + 1) * 4096);
-            let run = Arc::new(Run::in_memory(Path::new("synthetic.run"), bytes, 0, 0).unwrap());
-            for key in &keys {
-                let mut it = RunIter::new(run.clone(), key, None, None).unwrap();
-                assert_eq!(it.key(), Some(key.as_slice()));
-                it.advance().unwrap();
-            }
-        }
-    }
+    min_key: Option<Vec<u8>>,
 }
 
 enum RunOut {
@@ -1154,32 +1082,47 @@ enum RunOut {
 }
 
 impl RunWriter {
-    pub fn create(path: &Path, block_size: usize) -> io::Result<RunWriter> {
+    pub fn create(path: &Path, block_size: usize, seal: &Arc<Seal>) -> io::Result<RunWriter> {
         let file = OpenOptions::new().write(true).create_new(true).open(path)?;
         let mut w = RunWriter::to(
             RunOut::File(BufWriter::with_capacity(1 << 20, file)),
             block_size,
-        );
+            seal,
+        )?;
         w.path = Some(path.to_path_buf());
+        w.header()?;
         Ok(w)
     }
 
-    pub fn in_memory(block_size: usize, capacity: usize) -> RunWriter {
-        RunWriter::to(RunOut::Memory(Vec::with_capacity(capacity)), block_size)
+    pub fn in_memory(block_size: usize, seal: &Arc<Seal>) -> RunWriter {
+        let mut w = RunWriter::to(RunOut::Memory(Vec::new()), block_size, seal)
+            .expect("a run in memory needs no file");
+        w.header().expect("a run in memory takes any write");
+        w
     }
 
-    fn to(out: RunOut, block_size: usize) -> RunWriter {
-        RunWriter {
+    fn to(out: RunOut, block_size: usize, seal: &Arc<Seal>) -> io::Result<RunWriter> {
+        Ok(RunWriter {
             out,
             path: None,
+            seal: seal.clone(),
+            nonce: [0; 16],
             offset: 0,
             block_size,
             data: BlockBuilder::default(),
+            filter: FilterBuilder::default(),
             index: Vec::new(),
+            block_entries: 0,
             entries: 0,
             dels: 0,
-            kinds: Kinds::NONE,
-        }
+            min_key: None,
+        })
+    }
+
+    fn header(&mut self) -> io::Result<()> {
+        let (nonce, h) = self.seal.header(FileKind::Run)?;
+        self.nonce = nonce;
+        self.write(&h)
     }
 
     pub fn entries(&self) -> u64 {
@@ -1190,69 +1133,67 @@ impl RunWriter {
         self.offset
     }
 
-    fn write_block(&mut self, bytes: &[u8]) -> io::Result<Handle> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
         match &mut self.out {
             RunOut::File(out) => {
                 if let Some(path) = &self.path
                     && let Some(n) = crate::faults::write(path, self.offset, bytes.len())?
                 {
                     out.write_all(&bytes[..n])?;
+                    out.flush()?;
                     return Err(crate::faults::torn());
                 }
                 out.write_all(bytes)?
             }
             RunOut::Memory(out) => out.extend_from_slice(bytes),
         }
+        self.offset += bytes.len() as u64;
+        Ok(())
+    }
+
+    fn write_block(&mut self, payload: Vec<u8>) -> io::Result<Handle> {
+        let unit = seal_block(&self.seal, &self.nonce, self.offset, payload);
         let h = Handle {
             offset: self.offset,
-            len: bytes.len() as u64,
+            len: unit.len() as u64,
         };
-        self.offset += h.len;
+        self.write(&unit)?;
         Ok(h)
     }
 
-    fn push_index(&mut self, level: usize, key: &[u8], h: Handle) -> io::Result<()> {
+    fn push_index(&mut self, level: usize, key: &[u8], value: Vec<u8>, entries: u64) -> io::Result<()> {
         if self.index.len() == level {
             self.index.push((BlockBuilder::default(), 0));
         }
-        let v = h.val();
         let b = &self.index[level].0;
-        if b.len() >= 2 && b.size() + key.len() + 32 > self.block_size {
+        if b.len() >= 2 && b.size() + key.len() + value.len() + 16 > self.block_size {
             self.flush_index(level)?;
         }
-        self.index[level].0.add(key, &v);
+        let (b, under) = &mut self.index[level];
+        b.add(key, &Val::Put(value));
+        *under += entries;
         Ok(())
     }
 
     fn flush_index(&mut self, level: usize) -> io::Result<()> {
         let last = self.index[level].0.last_key().to_vec();
-        let bytes = self.index[level].0.finish(KIND_INDEX);
-        self.index[level].1 += 1;
-        let h = self.write_block(&bytes)?;
-        self.push_index(level + 1, &last, h)
+        let payload = self.index[level].0.finish(KIND_INDEX);
+        let entries = std::mem::take(&mut self.index[level].1);
+        let h = self.write_block(payload)?;
+        let mut v = Vec::new();
+        put_child(&mut v, h, entries);
+        self.push_index(level + 1, &last, v, entries)
     }
 
     fn flush_data(&mut self) -> io::Result<()> {
         let last = self.data.last_key().to_vec();
-        let bytes = self.data.finish(KIND_DATA);
-        let h = self.write_block(&bytes)?;
-        self.push_index(0, &last, h)
-    }
-
-    pub fn append_run(&mut self, run: &Run) -> KsResult<()> {
-        if !self.data.is_empty() {
-            self.flush_data()?;
-        }
-        let mut buf = Vec::new();
-        for (last, h) in run.data_blocks()? {
-            buf.resize(h.len as usize, 0);
-            run.file.read_exact_at(&mut buf, h.offset)?;
-            let at = self.write_block(&buf)?;
-            self.push_index(0, &last, at)?;
-        }
-        self.entries += run.entries;
-        self.kinds.union(run.kinds);
-        Ok(())
+        let payload = self.data.finish(KIND_DATA);
+        let entries = std::mem::take(&mut self.block_entries);
+        let h = self.write_block(payload)?;
+        let mut v = Vec::new();
+        put_child(&mut v, h, entries);
+        self.filter.finish(&mut v);
+        self.push_index(0, &last, v, entries)
     }
 
     pub fn add(&mut self, key: &[u8], val: &Val) -> io::Result<()> {
@@ -1261,8 +1202,12 @@ impl RunWriter {
         {
             self.flush_data()?;
         }
+        if self.min_key.is_none() {
+            self.min_key = Some(key.to_vec());
+        }
         self.data.add(key, val);
-        self.kinds.add(key);
+        self.filter.add(key);
+        self.block_entries += 1;
         self.entries += 1;
         if matches!(val, Val::Del) {
             self.dels += 1;
@@ -1271,6 +1216,7 @@ impl RunWriter {
     }
 
     fn close(&mut self, covered: u64, lo: u64, hi: u64) -> io::Result<()> {
+        let max_key = self.data.last_key().to_vec();
         if !self.data.is_empty() {
             self.flush_data()?;
         }
@@ -1284,25 +1230,22 @@ impl RunWriter {
             }
             level += 1;
         }
-        let top_bytes = self.index[level].0.finish(KIND_INDEX);
-        let top = self.write_block(&top_bytes)?;
-        let kinds = self.kinds.bytes();
-        self.write_block(&kinds)?;
-        let mut f = Vec::with_capacity(FOOTER);
-        f.extend_from_slice(MAGIC_KINDS);
-        f.extend_from_slice(&top.offset.to_le_bytes());
-        f.extend_from_slice(&(top.len as u32).to_le_bytes());
-        f.extend_from_slice(&(self.index.len() as u32).to_le_bytes());
-        f.extend_from_slice(&self.entries.to_le_bytes());
-        f.extend_from_slice(&covered.to_le_bytes());
-        f.extend_from_slice(&lo.to_le_bytes());
-        f.extend_from_slice(&hi.to_le_bytes());
-        let crc = crc32c::crc32c(&f);
-        f.extend_from_slice(&crc.to_le_bytes());
-        f.extend_from_slice(&u32::try_from(self.dels).unwrap_or(u32::MAX).to_le_bytes());
-        f.resize(FOOTER, 0);
-        self.write_block(&f)?;
-        Ok(())
+        let top_payload = self.index[level].0.finish(KIND_INDEX);
+        let top = self.write_block(top_payload)?;
+        let meta = Meta {
+            covered,
+            lo,
+            hi,
+            entries: self.entries,
+            dels: self.dels,
+            levels: self.index.len() as u32,
+            top,
+            min_key: self.min_key.clone().unwrap_or_default(),
+            max_key,
+        };
+        let at = self.write_block(meta.payload())?;
+        let f = footer(&self.nonce, at);
+        self.write(&f)
     }
 
     pub fn finish(mut self, covered: u64, lo: u64, hi: u64) -> io::Result<u64> {
@@ -1325,6 +1268,88 @@ impl RunWriter {
         match self.out {
             RunOut::Memory(bytes) => Ok(bytes),
             RunOut::File(_) => Err(io::Error::other("a run written to a file isn't in memory")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod writer_tests {
+    use super::*;
+
+    fn plain() -> Arc<Seal> {
+        Arc::new(Seal::plain())
+    }
+
+    #[test]
+    fn a_get_of_a_key_a_block_lacks_reads_no_data_block() {
+        let mut writer = RunWriter::in_memory(256, &plain());
+        let mine: Vec<Vec<u8>> = (0..400u32).map(|i| (i * 2).to_be_bytes().to_vec()).collect();
+        for k in &mine {
+            writer.add(k, &Val::Add(1)).unwrap();
+        }
+        let bytes = writer.finish_in_memory(0, 0, 0).unwrap();
+        let run = Run::in_memory(Path::new("filtered.run"), bytes, 0, 0, &plain()).unwrap();
+        let cache = Cache::new(1 << 20);
+        for k in &mine {
+            assert_eq!(run.get(k, &cache, &ReadCounts::default()).unwrap(), Some(Val::Add(1)));
+        }
+        let counts = ReadCounts::default();
+        let mut found = 0;
+        for i in 0..400u32 {
+            found += usize::from(run.get(&(i * 2 + 1).to_be_bytes(), &cache, &counts).unwrap().is_some());
+        }
+        assert_eq!(found, 0);
+        let data_reads = counts.blocks.load(Ordering::Relaxed) - 400 * u64::from(run.levels - 1);
+        assert!(data_reads < 400 / 20, "{data_reads} of 400 absent keys read a data block");
+        for (from, to) in [(&[0u8, 0, 3, 32][..], &[0u8, 0, 4, 0][..]), (&[9, 0, 0, 0], &[9, 9])] {
+            assert!(!run.may_hold(from, to), "{from:?}..{to:?}");
+        }
+        assert!(run.may_hold(&[0, 0, 0, 3], &[0, 0, 0, 4]));
+    }
+
+    #[test]
+    fn oversized_index_keys_finish_and_remain_seekable() {
+        for count in [1u32, 2, 3, 17, 64] {
+            let keys: Vec<_> = (0..count)
+                .map(|i| {
+                    let mut key = i.to_be_bytes().to_vec();
+                    key.extend(vec![b'x'; 1024]);
+                    key
+                })
+                .collect();
+            let mut writer = RunWriter::in_memory(256, &plain());
+            for key in &keys {
+                writer.add(key, &Val::Add(1)).unwrap();
+                assert!(writer.index.len() <= 7);
+            }
+            let bytes = writer.finish_in_memory(0, 0, 0).unwrap();
+            assert!(bytes.len() < (count as usize + 1) * 4096);
+            let run =
+                Arc::new(Run::in_memory(Path::new("synthetic.run"), bytes, 0, 0, &plain()).unwrap());
+            for key in &keys {
+                let mut it = RunIter::new(run.clone(), key, None, None).unwrap();
+                assert_eq!(it.key(), Some(key.as_slice()));
+                it.advance().unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn repetitive_blocks_are_stored_compressed_and_read_back() {
+        let mut plainer = RunWriter::in_memory(4096, &plain());
+        let mut keys = Vec::new();
+        for i in 0..2000u32 {
+            let k = format!("key-{i:08}").into_bytes();
+            plainer.add(&k, &Val::Put(b"the same words again and again ".repeat(3))).unwrap();
+            keys.push(k);
+        }
+        let bytes = plainer.finish_in_memory(0, 0, 0).unwrap();
+        let raw: usize = keys.iter().map(|k| k.len() + 93).sum();
+        assert!(bytes.len() < raw / 4, "{} bytes for {raw} raw", bytes.len());
+        let run = Run::in_memory(Path::new("packed.run"), bytes, 0, 0, &plain()).unwrap();
+        let cache = Cache::new(1 << 20);
+        for k in &keys {
+            assert!(run.get(k, &cache, &ReadCounts::default()).unwrap().is_some());
         }
     }
 }

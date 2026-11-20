@@ -1,6 +1,7 @@
 pub mod block;
 pub mod cache;
 pub mod exec;
+pub mod filter;
 pub mod mem;
 pub mod pool;
 pub mod run;
@@ -20,6 +21,8 @@ use run::{
     Merge, ReadCounts, Run, RunIter, RunWriter, Source, VecSource, parse_run_name, run_name,
 };
 use val::Val;
+
+use crate::seal::Seal;
 
 #[derive(Debug)]
 pub enum KsError {
@@ -210,12 +213,6 @@ impl Snapshot<'_> {
 }
 
 pub trait Hooks: Send + Sync {
-    fn flush_extra(
-        &self,
-        ks: &Keyspace,
-        mem: &Mem,
-        older: &[Arc<Run>],
-    ) -> KsResult<Vec<(Vec<u8>, Val)>>;
     fn flushed(&self, ks: &Keyspace);
 }
 
@@ -271,6 +268,7 @@ struct MergeJob {
 pub struct Keyspace {
     cfg: KsConfig,
     dir: PathBuf,
+    seal: Arc<Seal>,
     version: Mutex<Arc<Version>>,
     write: Mutex<WriteState>,
     flushed_cv: Condvar,
@@ -314,7 +312,12 @@ fn remove(path: impl AsRef<Path>) -> io::Result<()> {
 }
 
 impl Keyspace {
-    pub fn open(dir: &Path, cfg: KsConfig, pool: Arc<Pool>) -> KsResult<Arc<Keyspace>> {
+    pub fn open(
+        dir: &Path,
+        cfg: KsConfig,
+        pool: Arc<Pool>,
+        seal: Arc<Seal>,
+    ) -> KsResult<Arc<Keyspace>> {
         if !dir.exists() {
             fs::create_dir_all(dir)?;
             if let Some(parent) = dir.parent() {
@@ -349,7 +352,7 @@ impl Keyspace {
                     },
                 });
             }
-            runs.push(Arc::new(Run::open(&dir.join(run_name(lo, hi)), lo, hi)?));
+            runs.push(Arc::new(Run::open(&dir.join(run_name(lo, hi)), lo, hi, &seal)?));
             next = hi + 1;
         }
         runs.reverse();
@@ -373,6 +376,7 @@ impl Keyspace {
             Keyspace {
                 cfg,
                 dir: dir.to_path_buf(),
+                seal: seal.clone(),
                 version: Mutex::new(Arc::new(Version {
                     mems: vec![Arc::new(RwLock::new(Mem::default()))],
                     runs,
@@ -619,7 +623,7 @@ impl Keyspace {
                 sources.push(Box::new(VecSource::new(p)));
             }
             for r in runs {
-                if r.max_key.as_slice() < start || !r.may_hold(start, &to) {
+                if !r.may_hold(start, &to) {
                     continue;
                 }
                 sources.push(Box::new(run::RunRevIter::new(
@@ -676,7 +680,7 @@ impl Keyspace {
                 sources.push(Box::new(VecSource::new(p)));
             }
             for r in runs {
-                if from.as_slice() <= r.max_key.as_slice() && r.may_hold(&from, end) {
+                if r.may_hold(&from, end) {
                     sources.push(Box::new(RunIter::new(
                         r.clone(),
                         &from,
@@ -871,26 +875,13 @@ impl Keyspace {
 
     fn flush(&self, mem: &Arc<RwLock<Mem>>) -> KsResult<()> {
         let seq = self.jobs.lock().unwrap().next_flush;
-        let older = self.version().runs.clone();
         let m = mem.read().unwrap();
-        let extra = match self.hooks.get() {
-            Some(h) => h.flush_extra(self, &m, &older)?,
-            None => Vec::new(),
-        };
         let name = run_name(seq, seq);
         let tmp = self.dir.join(name.replace(".run", ".tmp"));
         let _ = remove(&tmp);
-        let mut w = RunWriter::create(&tmp, self.cfg.block_size)?;
-        let mut extra = extra.into_iter().peekable();
+        let mut w = RunWriter::create(&tmp, self.cfg.block_size, &self.seal)?;
         for (k, v) in m.iter() {
-            while let Some((ek, ev)) = extra.next_if(|(ek, _)| ek.as_slice() < k) {
-                w.add(&ek, &ev)?;
-            }
-            extra.next_if(|(ek, _)| ek.as_slice() == k);
             w.add(k, &v)?;
-        }
-        for (ek, ev) in extra {
-            w.add(&ek, &ev)?;
         }
         let (covered, full) = (m.covered, m.full);
         drop(m);
@@ -901,7 +892,7 @@ impl Keyspace {
         let path = self.dir.join(&name);
         rename(&tmp, &path)?;
         sync_dir(&self.dir)?;
-        let run = Arc::new(Run::open(&path, seq, seq)?);
+        let run = Arc::new(Run::open(&path, seq, seq, &self.seal)?);
         {
             let mut version = self.version.lock().unwrap();
             let mut mems = version.mems.clone();
@@ -1060,7 +1051,7 @@ impl Keyspace {
             sources.push(Box::new(RunIter::new(r.clone(), &[], None, None)?));
         }
         let _ = remove(&tmp);
-        let w = RunWriter::create(&tmp, self.cfg.block_size)?;
+        let w = RunWriter::create(&tmp, self.cfg.block_size, &self.seal)?;
         Ok(MergeJob {
             inputs,
             merge: Merge::new(sources),
@@ -1099,7 +1090,7 @@ impl Keyspace {
         let path = self.dir.join(run_name(lo, hi));
         rename(&tmp, &path)?;
         sync_dir(&self.dir)?;
-        let run = Arc::new(Run::open(&path, lo, hi)?);
+        let run = Arc::new(Run::open(&path, lo, hi, &self.seal)?);
         {
             let mut version = self.version.lock().unwrap();
             let mut runs = Vec::with_capacity(version.runs.len());
@@ -1124,36 +1115,6 @@ impl Keyspace {
         self.counters
             .merge_bytes
             .fetch_add(bytes, Ordering::Relaxed);
-        Ok(())
-    }
-
-    pub fn install_run(&self, path: &Path, covered: u64) -> KsResult<()> {
-        let mut w = self.write.lock().unwrap();
-        let mut jobs = self.jobs.lock().unwrap();
-        let seq = jobs.next_flush;
-        run::restamp(path, covered, seq, seq)?;
-        let dest = self.dir.join(run_name(seq, seq));
-        rename(path, &dest)?;
-        sync_dir(&self.dir)?;
-        let run = Arc::new(Run::open(&dest, seq, seq)?);
-        let entries = run.entries;
-        {
-            let mut version = self.version.lock().unwrap();
-            let mut runs = version.runs.clone();
-            runs.insert(0, run);
-            *version = Arc::new(Version {
-                mems: version.mems.clone(),
-                runs,
-            });
-        }
-        jobs.next_flush = seq + 1;
-        drop(jobs);
-        w.end = w.end.max(covered);
-        drop(w);
-        self.counters
-            .inserted
-            .fetch_add(entries.max(1), Ordering::Release);
-        self.merge_act.kick();
         Ok(())
     }
 
