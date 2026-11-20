@@ -12,3 +12,6 @@ export { BulkControls, createCharacterActions, actionMenu } from './Actions.tsx'
 export type { ActionPorts, ActionView, BulkAction, RowActions } from './Actions.tsx';
 export { BulkTags, createBulkTags } from './BulkTags.tsx';
 export type { BulkTagPorts, BulkTagView } from './BulkTags.tsx';
+
+export { GroupEditor, MissingMembers, createGroupEditor } from './GroupEditor.tsx';
+export type { GroupEditorPorts, GroupEditorView } from './GroupEditor.tsx';

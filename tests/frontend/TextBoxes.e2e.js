@@ -99,7 +99,7 @@ test.describe('prompt text boxes', () => {
             'context_story_string', 'completion_prompt_manager_popup_entry_form_prompt',
             'instruct_input_sequence', 'instruct_output_suffix', 'context_example_separator', 'sysprompt_content',
             'reasoning_prefix', 'start_reply_with', 'chat_cfg_negative_prompt', 'global_cfg_positive_prompt',
-            'nai_preamble_textarea', 'rm_group_generation_mode_join_prefix',
+            'nai_preamble_textarea',
         ]));
         for (const id of ids) await expect(page.locator(`#${id} + .text_box`)).toHaveCount(1);
     });

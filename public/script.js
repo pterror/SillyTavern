@@ -1378,7 +1378,7 @@ async function firstLoadInit() {
     startNewUi({
         presets: presetUi(),
         characterBrowser: characterBrowserUi(),
-        groupLists: groupListsUi(),
+        groupLists: groupListsUi(() => { selected_button = 'characters'; select_rm_characters(); }),
         quietPrompt: prompt => generateQuietPrompt({ quietPrompt: prompt }),
         currentChat: () => {
             if (selected_group != null) return { group: String(selected_group) };
@@ -11408,11 +11408,6 @@ jQuery(async function () {
     $('#rm_button_group_chats').on('click', function () {
         selected_button = 'group_chats';
         select_group_chats(null, false);
-    });
-
-    $('#rm_button_back_from_group').on('click', function () {
-        selected_button = 'characters';
-        select_rm_characters();
     });
 
     $('#dupe_button').on('click', async function () {

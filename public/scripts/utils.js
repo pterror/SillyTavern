@@ -535,27 +535,6 @@ export async function resetScrollHeight(element) {
 }
 
 /**
- * Sets the height of an element to its scroll height.
- * @param {JQuery<HTMLElement>} element The element to initialize the scroll height of.
- * @returns {Promise<void>} A promise that resolves when the scroll height has been initialized.
- */
-export async function initScrollHeight(element) {
-    await delay(1);
-
-    const curHeight = Number($(element).css('height').replace('px', ''));
-    const curScrollHeight = Number($(element).prop('scrollHeight'));
-    const diff = curScrollHeight - curHeight;
-
-    if (diff < 3) { return; } //happens when the div isn't loaded yet
-
-    const newHeight = curHeight + diff + 3; //the +3 here is to account for padding/line-height on text inputs
-    //console.log(`init height to ${newHeight}`);
-    $(element).css('height', '');
-    $(element).css('height', `${newHeight}px`);
-    //resetScrollHeight(element);
-}
-
-/**
  * Trims leading and trailing whitespace from the input string based on a configuration setting.
  * @param {string} input - The string to be trimmed
  * @returns {string} The trimmed string if trimming is enabled; otherwise, returns the original string
