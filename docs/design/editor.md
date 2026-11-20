@@ -64,7 +64,11 @@ lore marks, fade-in), and opening, saving and streaming rewrite the stored text 
 source of truth:
 
 Nothing rewrites stored text to draw or edit it.
-- The editor opens and saves the text exactly: no trimming, no greeting swap, no macros filled in. The prompt fills
+- The editor opens and saves the text exactly: no trimming, no greeting swap, no macros filled in. Its text holds each
+  line break as `\n`, as CodeMirror's document does, so what it hands on is the document it shows: a text stored with
+  `\r\n` (a form post's, an imported card's) is kept as stored until it is edited, then saved with `\n`, as upstream's
+  textarea saved it. A position in the stored text (where a click starts an edit) is placed in the editor's text by
+  `place`. The prompt fills
   macros in messages (`src/prompt/chat-prompt.js`), so a macro stays a macro. `{{bias}}` stays in the text as a macro
   that sends nothing; the prompt reads it from there, not from `extra.bias`.
 - Reasoning is split from a reply once, when it arrives, never on an edit.
