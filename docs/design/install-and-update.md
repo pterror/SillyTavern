@@ -1,6 +1,6 @@
 # Installing and updating
 
-Today: Node and git required; `git clone`, then `start.sh` runs `pnpm install` (the pnpm on PATH, else the version
+Today: Node and git required; `git clone`, then `start.sh` (`scripts/start.mjs`) runs `pnpm install` (the pnpm on PATH, else the version
 `packageManager` pins, through Node's corepack), which builds the native modules where there's a C/C++ toolchain and
 Python, builds or fetches the page (`scripts/build-ui.mjs --ensure`), and fetches the engine by
 source hash from a GitHub release (`engine/fetch.js`), building it with cargo between releases (Rust). There are
@@ -115,30 +115,3 @@ One "Access from other devices" setup in the page, a choice per situation that w
 
 Always: localhost only until one is chosen; never beyond localhost without a login; never public without HTTPS; the
 page shows how and from where it is reachable now.
-
-### Installing it somewhere else, from the desktop
-
-The app needs a long-running process and a persistent disk (the store; long streamed generations):
-- **fits**: a VPS or VM (DigitalOcean Droplets, Hetzner, OVH, Linode, Vultr, AWS Lightsail / EC2, Oracle Cloud's free
-  tier); containers with a persistent volume (Fly.io, Railway, Render); home hardware (a NAS, a Raspberry Pi);
-- **not yet**: containers without a disk that survives a restart (DO App Platform, Cloud Run, App Runner): see
-  object storage below;
-- **no**: serverless (Vercel, Netlify, Workers): no long-running process, no disk, execution limits.
-
-The launcher's "Run it somewhere else", with one adapter per provider (a module with its own API host,
-`modules.md`):
-1. a server the user has: its SSH address; the one-line install over SSH, the service set up;
-2. a new server: a provider and an API token; the smallest fitting machine made, its first boot (cloud-init)
-   installing the launcher and the service;
-3. container platforms: the platform's own config written and deployed (`fly.toml` with a volume, …).
-Then access (join the user's tailnet — the easiest, nothing public — or a domain with HTTPS) and data (start empty,
-or copy the library across, its size and time shown first; keeping two in sync is OT2). The token is used for the
-setup only and kept only if the user lets it manage updates and backups there.
-
-### Object storage (later)
-
-Runs are written once and never changed, which object storage suits: uploaded as made, a local disk only a cache.
-The log stays local and is shipped in segments (as Litestream does); a fresh container restores runs and the log
-after them. Writes since the last shipped segment are lost if the container dies (seconds); one instance at a time
-(scaling to zero works). Uploaded files go to the bucket. This opens containers without a disk (DO App Platform,
-App Runner, Cloud Run), and gives everyone off-site backups.
