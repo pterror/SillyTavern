@@ -18,6 +18,7 @@ export type Question =
           detail?: string;
           numbers?: { id: string; label: string; value: number; min: number }[];
           checkbox?: { label: string; checked: boolean };
+          body?: () => JSX.Element;
       }
     | { kind: 'choose'; message: string; options: { id: string; label: string; checked: boolean }[] };
 
@@ -78,7 +79,7 @@ function dialog(
     };
     const message = question.message;
     const detail = question.kind === 'confirm' || question.kind === 'pick' ? question.detail : undefined;
-    const body = question.kind === 'pick' ? question.body : undefined;
+    const body = question.kind === 'pick' || question.kind === 'confirm' ? question.body : undefined;
     const picks = question.kind === 'pick' ? question.options : undefined;
     const multiline = question.kind === 'input' && question.multiline === true;
     const checkbox = question.kind === 'confirm' ? question.checkbox : undefined;

@@ -1,9 +1,10 @@
-import { For, Show, createSignal, createStore, flush, reconcile } from 'solid-js';
+import { For, Show, createEffect, createSignal, createStore, flush, onCleanup, reconcile } from 'solid-js';
 import { useUi } from '@st/page/context';
 import { InlineTags } from '@st/page/tags';
 import { Name } from '@st/page/name';
 import { Select } from '@st/page/select';
 import type { BrowserView, OldPage, Row } from './types.ts';
+import type { RowActions } from './Actions.tsx';
 
 export function createBrowser() {
     const [state, setState] = createStore<{ view: BrowserView }>({
@@ -32,12 +33,20 @@ export function createBrowser() {
 type Browser = ReturnType<typeof createBrowser>;
 type Props = { browser: Browser; old: OldPage };
 
-export function BrowserRows(props: { browser: Browser }) {
+export function BrowserRows(props: { browser: Browser; actions?: RowActions; host?: HTMLElement }) {
     const { t } = useUi();
+    createEffect(
+        () => props.actions?.state.view().selecting === true,
+        (selecting) => {
+            props.host?.classList.toggle('group_overlay_mode_select', selecting);
+            props.host?.classList.toggle('bulk_select', selecting);
+        },
+    );
+    onCleanup(() => props.host?.classList.remove('group_overlay_mode_select', 'bulk_select'));
     return (
         <>
             <Show when={props.browser.error()}>{(message) => <p role="alert">{message()}</p>}</Show>
-            <For each={props.browser.view().rows}>{(row) => <BrowserRow row={row} />}</For>
+            <For each={props.browser.view().rows}>{(row) => <BrowserRow row={row} actions={props.actions} />}</For>
             <Show when={props.browser.view().rows.length === 0 && !props.browser.busy()}>
                 <div class="text_block empty_block">
                     <i class="fa-solid fa-dragon fa-4x" aria-hidden="true" />
@@ -49,13 +58,24 @@ export function BrowserRows(props: { browser: Browser }) {
     );
 }
 
-function BrowserRow(props: { row: Row }) {
+function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
     const { t } = useUi();
     const folderBack = () => props.row.type === 'folder' && props.row.entity === 'none';
+    const selected = () => props.actions?.state.selected(props.row.entity) === true;
+    const choosing = () => props.actions?.state.view().selecting === true;
+    const click = (shift: boolean) => {
+        if (!props.actions || props.actions.state.busy()) return;
+        if (choosing()) {
+            if (props.row.type === 'character') props.actions.old.toggle(props.row.entity, props.row.position, shift);
+        } else void props.actions.state.run(() => props.actions!.old.activate(props.row.type, props.row.entity));
+    };
     const activate = (event: KeyboardEvent & { currentTarget: HTMLDivElement }) => {
         if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
         event.preventDefault();
-        event.currentTarget.click();
+        if (props.actions) {
+            event.stopPropagation();
+            click(event.shiftKey);
+        } else event.currentTarget.click();
     };
     return (
         <div
@@ -67,6 +87,8 @@ function BrowserRow(props: { row: Row }) {
                     bogus_folder_select: props.row.type === 'folder',
                     bogus_folder_select_back: folderBack(),
                     is_fav: props.row.favorite,
+                    character_selected: selected(),
+                    disabled: choosing() && props.row.type !== 'character',
                 },
             ]}
 
@@ -79,6 +101,34 @@ function BrowserRow(props: { row: Row }) {
             role="listitem"
             tabindex={0}
             onKeyDown={activate}
+            onClick={
+                props.actions
+                    ? (event) => {
+                          event.stopPropagation();
+                          click(event.shiftKey);
+                      }
+                    : undefined
+            }
+            onContextMenu={
+                props.actions
+                    ? (event) => {
+                          if (props.row.type !== 'character') return;
+                          event.preventDefault();
+                          event.stopPropagation();
+                          if (props.actions!.state.busy()) return;
+                          if (!choosing()) props.actions!.old.mode(true);
+                          if (!selected()) props.actions!.old.toggle(props.row.entity, props.row.position, false);
+                          props.actions!.menu({
+                              getBoundingClientRect: () => ({
+                                  left: event.clientX,
+                                  right: event.clientX,
+                                  top: event.clientY,
+                                  bottom: event.clientY,
+                              }),
+                          });
+                      }
+                    : undefined
+            }
             aria-label={
                 props.row.type === 'folder'
                     ? folderBack()
@@ -87,6 +137,17 @@ function BrowserRow(props: { row: Row }) {
                     : props.row.name
             }
         >
+            <Show when={choosing() && props.row.type === 'character'}>
+                <input
+                    type="checkbox"
+                    class="bulk_select_checkbox"
+                    checked={selected()}
+                    aria-label={`${t('Select')} ${props.row.name}`}
+                    disabled={props.actions?.state.busy()}
+                    onClick={(event) => event.stopPropagation()}
+                    onChange={() => props.actions?.old.toggle(props.row.entity, props.row.position, false)}
+                />
+            </Show>
             <div
                 class={
                     props.row.type !== 'group'

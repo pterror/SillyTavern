@@ -4690,7 +4690,6 @@ grammarly-extension {
 
 /* Focus */
 
-#bulk_tag_popup,
 #dialogue_popup {
     width: 500px;
     max-width: 90vw;
@@ -4766,7 +4765,6 @@ grammarly-extension {
     overflow-y: unset !important;
 }
 
-#bulk_tag_popup_holder,
 #dialogue_popup_holder {
     display: flex;
     flex-direction: column;

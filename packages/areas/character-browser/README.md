@@ -18,6 +18,19 @@ account storage. The bars read used tags from the server, including tags absent 
 cache; a partial character cache never determines which filters exist. Each surface owns its visibility observer.
 Filter changes invalidate pending list answers immediately, and opening another group cancels queued search work.
 
+Rows dispatch character, group and folder activation through data ports. Bulk selection keeps its query/range
+representation in the existing selection model, and Solid renders its checkboxes, count, toolbar and selected rows.
+Page notifications publish data; they never install row listeners, inject controls, or paint classes. Bulk commands
+use the shared command registry and menu, and touch users can use the visible selection and Actions controls.
+There is no long-press handler. Group activation takes the full group from the presented query answer before
+opening it, so a row does not depend on a separate resident group cache.
+
+Bulk tag editing and delete confirmation are Solid dialogs over bounded avatar samples and explicit operation
+ports. The UI composes the shared tag input rather than replacing an input inside another rendered tree. Tag
+operations capture their prepared selection, run in order, and do not publish into a later dialog. Selection
+preparation, streamed bulk operations, progress notifications and character/persona side effects remain in the
+legacy wiring; watched avatars come from the current answer and resident store, never the row DOM.
+
 The search pills, sort picker, tag filter bar and saved-view picker are also Solid surfaces. `character-list.js`,
 `tags.js` and `saved-views.js` keep the query, persistence and tag-management intents, and publish snapshots through
 `characterBrowser.controls`. Components receive those snapshots and injected actions; they do not fetch or read

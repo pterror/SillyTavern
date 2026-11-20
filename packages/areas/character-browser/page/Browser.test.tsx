@@ -4,6 +4,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { UiProvider } from '@st/page/context';
 import type { Ui } from '@st/page/context';
 import { BrowserRows, BrowserPagination, createBrowser } from './Browser.tsx';
+import { createCharacterActions } from './Actions.tsx';
 import type { OldPage, Row } from './types.ts';
 
 const cleanups: (() => void)[] = [];
@@ -30,6 +31,14 @@ const row = (id: string, name: string): Row => ({
 });
 function mount() {
     const browser = createBrowser();
+    const actions = createCharacterActions();
+    const actionPorts = {
+        mode: vi.fn(),
+        all: vi.fn(),
+        toggle: vi.fn(),
+        activate: vi.fn(async () => {}),
+        bulk: vi.fn(async () => {}),
+    };
     const old: OldPage = { page: vi.fn(async () => {}), size: vi.fn(async () => {}) };
     const host = document.createElement('div');
     document.body.append(host);
@@ -38,7 +47,7 @@ function mount() {
         () => (
             <UiProvider value={ui}>
                 <BrowserPagination browser={browser} old={old} />
-                <BrowserRows browser={browser} />
+                <BrowserRows browser={browser} actions={{ state: actions, old: actionPorts, menu() {} }} host={host} />
             </UiProvider>
         ),
         host,
@@ -48,14 +57,14 @@ function mount() {
         host.remove();
     });
     const show = (rows: Row[], page = 1) => browser.show({ rows, page, size: 10, total: 40, approximate: false });
-    return { browser, old, host, show };
+    return { browser, old, host, show, actions, actionPorts };
 }
 
 test('a fresh answer updates existing rows while preserving bulk selection and stable identity', async () => {
     const s = mount();
     await s.show([row('a.png', 'First'), row('b.png', 'Second')]);
     const first = s.host.querySelector('[data-avatar="a.png"]')!;
-    first.classList.add('character_selected');
+    s.actions.show({ selecting: true, selected: ['a.png'], count: 1, approximate: false, all: false });
     await s.show([
         { ...row('b.png', 'Second'), position: 0 },
         { ...row('a.png', 'Renamed'), favorite: true, position: 1 },
@@ -65,6 +74,24 @@ test('a fresh answer updates existing rows while preserving bulk selection and s
     expect(first.classList.contains('is_fav')).toBe(true);
     expect(first.querySelector('.ch_name')?.textContent).toBe('Renamed');
     expect(first.getAttribute('data-list-position')).toBe('1');
+});
+
+test('row activation and keyboard selection send data intents; group rows stay inert during bulk selection', async () => {
+    const s = mount();
+    await s.show([row('a.png', 'First'), { ...row('group', 'Group'), type: 'group' }]);
+    const first = s.host.querySelector<HTMLElement>('[data-avatar="a.png"]')!;
+    first.click();
+    await vi.waitFor(() => expect(s.actionPorts.activate).toHaveBeenCalledWith('character', 'a.png'));
+    s.actions.show({ selecting: true, selected: ['a.png'], count: 1, approximate: false, all: false });
+    s.actionPorts.activate.mockClear();
+    s.host.querySelector<HTMLElement>('.group_select')!.click();
+    expect(s.actionPorts.activate).not.toHaveBeenCalled();
+    first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true }));
+    expect(s.actionPorts.toggle).toHaveBeenCalledWith('a.png', 0, true);
+    const checkbox = first.querySelector<HTMLInputElement>('input[type=checkbox]')!;
+    expect(checkbox.checked).toBe(true);
+    checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(s.actionPorts.toggle).toHaveBeenLastCalledWith('a.png', 0, false);
 });
 
 test('pagination requests the next page and waits for the repository answer to change the displayed range', async () => {
@@ -78,14 +105,15 @@ test('pagination requests the next page and waits for the repository answer to c
     expect(s.host.querySelector('.J-paginationjs-nav')?.textContent).toBe('11-20 .. 40');
 });
 
-test('keyboard activation reaches the existing delegated character opener', async () => {
+test('keyboard activation calls the opener without synthesizing a delegated click', async () => {
     const s = mount();
     await s.show([row('a.png', 'First')]);
     const character = s.host.querySelector<HTMLElement>('[data-avatar="a.png"]')!;
     const activated = vi.fn();
     s.host.addEventListener('click', activated);
     character.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-    expect(activated).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(s.actionPorts.activate).toHaveBeenCalledWith('character', 'a.png'));
+    expect(activated).not.toHaveBeenCalled();
 });
 
 test('a failed query retains the last answer and reports its error', async () => {

@@ -2162,7 +2162,7 @@ jQuery(() => {
         });
     }
 
-    $(document).on('click', '.group_select', async function () {
+    $(document).on('click', '.group_select:not([data-search-result-id])', async function () {
         const groupId = $(this).attr('data-grid');
         await openGroupById(groupId);
         if (selected_group === groupId) bringChatForward();

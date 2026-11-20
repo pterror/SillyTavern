@@ -1,7 +1,8 @@
+import { openGroupById, selected_group } from './group-chats.js';
 import { showHotswapFavs } from './RossAscends-mods.js';
 import { characters, charactersStore, this_avatar } from './character-store.js';
 import { getGroupAvatarView, takeInHeldGroupChanges } from './group-chats.js';
-import { groupsStore } from './group-store.js';
+import { groupsStore, holdGroup } from './group-store.js';
 import { power_user, sortEntitiesList } from './power-user.js';
 import { normalizeFav } from './hash-utils.js';
 import { debounce, delay } from './utils.js';
@@ -21,7 +22,8 @@ import { accountStorage } from './util/AccountStorage.js';
 import { getPermanentAssistantAvatar } from './welcome-screen.js';
 import { event_types, eventSource } from './events.js';
 import { getRequestHeaders } from './request-headers.js';
-import { characterThumbnail, per_page_default, selectCharacterByAvatar, saveSettingsDebounced } from '../script.js';
+import { characterThumbnail, per_page_default, selectCharacterByAvatar, saveSettingsDebounced, characterGroupOverlay } from '../script.js';
+import { bringChatForward } from './drawer-stack.js';
 import { holdLooks } from './names.js';
 import { LIST_LOOKS } from './name-holders.js';
 import { newUi, newUiStarted, onceStarted } from './new-ui-page.js';
@@ -147,19 +149,6 @@ function isUnheldRow(entity) {
 }
 
 /**
- * @param {Entity} entity
- * @returns {Element|null}
- */
-function listRowOf(entity) {
-    const attribute = entity.type === 'group' ? 'data-grid' : 'data-avatar';
-    return document.querySelector(`#rm_print_characters_block [${attribute}="${CSS.escape(String(entity.id))}"]`);
-}
-
-/**
- * @param {Element} row
- * @param {Entity} entity
- */
-/**
  * @returns {Map<string, string[]>}
  */
 export function getUnheldRowTagIds() {
@@ -178,16 +167,14 @@ export function getUnheldRowTagIds() {
  * @param {number} fetchStamp
  */
 export function setUnheldRowTagIds(key, tagIds, fetchStamp) {
-    /** @type {Entity|null} */
-    let changed = null;
+    let changed = false;
     renderedPageEntities = renderedPageEntities.map((entity) => {
         if ((entity.type !== 'character' && entity.type !== 'group') || String(entity.id) !== key) return entity;
         const item = { ...entity.item, tag_ids: [...tagIds], tagFetchStamp: fetchStamp };
-        changed = entity.type === 'group' ? groupToEntity(item) : characterToEntity(item);
-        return changed;
+        changed = true;
+        return entity.type === 'group' ? groupToEntity(item) : characterToEntity(item);
     });
-    const row = changed && listRowOf(changed);
-    if (row) void drawCharacterRows();
+    if (changed) void drawCharacterRows();
 }
 
 export function redrawUnheldRows() {
@@ -402,6 +389,27 @@ export function characterBrowserUi() {
     document.getElementById('rm_print_characters_pagination').append(pagination);
     return {
         rows: document.getElementById('rm_print_characters_block'), pagination, search, sort, saved, tagFilters, folderBreadcrumbs,
+        bulk: document.getElementById('character-bulk-controls'),
+        actions: {
+            mode(selecting) { selecting ? characterGroupOverlay.selectState() : characterGroupOverlay.browseState(); },
+            all: () => characterGroupOverlay.toggleSelectAll(),
+            toggle: (id, position, shift) => characterGroupOverlay.toggleCharacter(id, position, shift),
+            async activate(type, id) {
+                if (type === 'folder') { setCharacterView({ folderCase: id }); return; }
+                if (type === 'group') {
+                    const item = renderedPageEntities.find(row => row.type === 'group' && String(row.id) === id)?.item;
+                    if (item) holdGroup(item);
+                    await openGroupById(id);
+                    if (selected_group === id) bringChatForward();
+                } else {
+                    await selectCharacterByAvatar(id);
+                    if (!selected_group && this_avatar === id) bringChatForward();
+                }
+            },
+            async bulk(action) {
+                await characterGroupOverlay[{ favorite: 'handleContextMenuFavorite', tag: 'handleContextMenuTag', duplicate: 'handleContextMenuDuplicate', persona: 'handleContextMenuPersona', delete: 'handleContextMenuDelete' }[action]]();
+            },
+        },
         controls: {
             change: (view, typing) => changeSearchView(view, typing),
             token(raw) {
@@ -1084,10 +1092,7 @@ export function initCharacterSearch() {
         },
         shows: tagId => getCharacterView().folderCase === tagId || renderedPageEntities.some(entity => entity.type === 'folder' && entity.id === tagId),
     });
-    $('#rm_print_characters_block').on('click', '.bogus_folder_select[data-folder-case]', function () {
-        const folderCase = this.dataset.folderCase;
-        if (folderCase) setCharacterView({ folderCase });
-    });
+
 
     searchButton.on('click', function () {
         const newVisibility = !searchForm.is(':visible');

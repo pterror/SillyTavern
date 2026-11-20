@@ -72,16 +72,6 @@ const QUERY_ALL_PAGE_SIZE = 2000;
 const FULL_BATCH_SIZE = 200;
 
 /**
- * @param {number|string|undefined|null} total
- * @returns {{ value: number, approx: boolean }}
- */
-export function parseQueryTotal(total) {
-    const approx = typeof total === 'string' && total.startsWith('~');
-    const value = Number(approx ? total.slice(1) : total ?? 0);
-    return { value: Number.isFinite(value) ? value : 0, approx };
-}
-
-/**
  * @typedef {object} CharacterQueryStateInput
  * @property {string} [searchTerm]
  * @property {string[]} [tagsInclude]
