@@ -1,5 +1,5 @@
 import { actions, COUNTS_VIEW, LIST_VIEW, MATCHES_VIEW, VIEWS } from './protocol.ts';
-import type { CardView, GreetingOp, Item, ListView, Target, TokenizerState } from './protocol.ts';
+import type { CardView, GreetingOp, Item, ListView, Target, TokenizerState, Written } from './protocol.ts';
 import { defineArea, patch } from '@st/server-ui';
 import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-ui';
 
@@ -16,6 +16,7 @@ export type Alternative = {
     date: string | number | null;
     /** the values of the macros it draws, each macro's source to its value, null for one only known when sent */
     macros?: Record<string, string | null>;
+    written?: Written | null;
 };
 
 /** a card's greetings, `ids[k]` the id of `greetings[k]` */
@@ -149,6 +150,7 @@ export function itemsOf(listed: Listed, hash: (text: string) => number): Item[] 
             card: placeOf(a.greeting),
             opening: at >= 0 ? at : null,
             macros: a.macros ?? null,
+            written: a.written ?? null,
         };
     });
 }

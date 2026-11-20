@@ -19,6 +19,7 @@ test('a text surface draws synchronously, snapshots matches and disposes its rea
         card: null,
         opening: null,
         macros: null,
+        written: null,
     });
     const stopped = vi.fn();
     const drawn = vi.fn();

@@ -113,7 +113,7 @@ test('a card greeting swiped to after a persona switch draws the persona now', a
     await expect(shown(page, 0)).toHaveText(`Bye Ann ${s}.`);
 });
 
-test('a card greeting stored by sending under it keeps drawing the persona', async ({ page }) => {
+test('a card greeting stored by sending under it keeps drawing the persona; the reply a model wrote is drawn as written', async ({ page }) => {
     const mock = await startLlamaCpp({ reply: () => 'Hello {{user}}.' });
     try {
         await connectLlamaCpp(page, mock.url);
@@ -129,7 +129,7 @@ test('a card greeting stored by sending under it keeps drawing the persona', asy
         await expect(page.locator('#chat .mes')).toHaveCount(3, { timeout: 15000 });
         await expect(shown(page, 0)).toHaveText(`Bye Bo ${s}, from Stored ${s}.`);
         await expect(shown(page, 1)).toHaveText(`Me, Bo ${s}.`);
-        await expect(shown(page, 2)).toHaveText(`Hello Bo ${s}.`);
+        await expect(shown(page, 2)).toHaveText('Hello {{user}}.');
     } finally {
         await mock.close();
     }

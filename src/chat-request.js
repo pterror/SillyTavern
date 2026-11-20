@@ -2,6 +2,7 @@ import { requestStore } from './user-stores.js';
 import { requestSession } from './request-session.js';
 import { draftOwnerOf } from './chat-drafts.js';
 import { baseOf } from './draft-merge.js';
+import { messageWriter } from './message-writer.js';
 
 /**
  * @typedef {object} ChatContext
@@ -18,6 +19,8 @@ import { baseOf } from './draft-merge.js';
  * @property {({ owner: import('./chat-drafts.js').DraftOwner } & import('./chat-engine.js').DraftSave) | null} [draftSent]
  *   the draft whose text the request's action took, with the changes it was written with: the write that stores what it
  *   sent takes that text out of the draft
+ * @property {(origin?: 'model' | 'person' | 'upstream') => import('./written-messages.js').MessageWriter} [writer] who
+ *   the request's writes of messages are by: a person's by default
  */
 
 /**
@@ -37,6 +40,7 @@ export async function chatContext(request, { avatar, group }) {
     const replyChanges = request.body?.reply_changes;
     /** @type {ChatContext} */
     const chat = { store, tree, treeSpeaker, session, avatar: groupId === null ? name : null, groupId, directories: request.user?.directories, ...(Array.isArray(replyChanges) ? { replyChanges } : {}) };
+    chat.writer = origin => messageWriter(request, chat, origin);
     const sent = request.body?.draft_sent;
     if (sent !== undefined) {
         const owner = await draftOwnerOf(chat, sent);

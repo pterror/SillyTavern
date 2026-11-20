@@ -14,6 +14,7 @@ import { bucketActivatedEntries } from '../world-info/result-bucketing.js';
 import { appendFileAttachments } from '../file-attachment-inline.js';
 import { resolveAuthorsNote } from '../authors-note.js';
 import { substituteParams, baseChatReplace } from '../macro-substitution.js';
+import { filledChat } from '../message-scope.js';
 import { createTextCompletionParameters } from '../text-completion-parameters.js';
 import { formatInstructModeExampleBlocks } from '../instruct-mode-examples.js';
 import { formatInstructModeStoryString, force_output_sequence } from '../instruct-template-format.js';
@@ -57,6 +58,9 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {object} [chatMetadata]
  * @property {object[]} chat
  * @property {object|null} [sentMessage]
+ * @property {Record<string, any>} [macroPersonas] the settings the personas are in (`power_user`), for the persona each
+ *   message's macros are filled in with
+ * @property {string} [ownName2] `{{char}}` in the person's messages: the chat's own; `name2` when none
  * @property {string} [textareaText]
  * @property {string} [userPromptBias]
  * @property {boolean} [alwaysForceName2]
@@ -218,7 +222,7 @@ export async function buildTextCompletionPrompt(input) {
         bannedTokensRaw = '', globalBannedTokensRaw = '', sendBannedTokens = false, logitBiasEntries = [],
         settings = {}, model,
         koboldFlags = {}, isHorde = false, apiServer, novelDataTier, presetOrder,
-        macroFacts = {},
+        macroFacts = {}, macroPersonas = {}, ownName2,
     } = input;
 
     if (typeof countTokens !== 'function') throw new Error('buildTextCompletionPrompt: countTokens is required');
@@ -247,9 +251,10 @@ export async function buildTextCompletionPrompt(input) {
     const quiet_prompt = quietPromptAsGiven ? novelInstruction(substitute(quietPromptAsGiven), mainApi === 'novel' && !quietToLoud) : quietPromptAsGiven;
 
     let coreChat = buildCoreChat(chat, { canUseTools, isSwipe });
+    const filled = new Map(filledChat(coreChat, macroContext, macroPersonas, ownName2 ?? name2).map((message, i) => [coreChat[i], message.mes]));
     const scannedMessages = coreChat.map(m => ({ nodeId: m === sentMessage ? null : (m.node_id ?? ''), text: m.mes ?? '' })).reverse();
     coreChat = await Promise.all(coreChat.map(async (chatItem, index) => {
-        const message = chatItem === chat[0] ? substituteParams(chatItem.mes ?? '', macroContext) : chatItem.mes;
+        const message = filled.get(chatItem) ?? chatItem.mes;
         const resolvedMessage = await appendFileAttachments(chatItem.extra, message, { directories });
         return finalizeCoreChatMessage(chatItem, index, resolvedMessage);
     }));

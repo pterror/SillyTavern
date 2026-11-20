@@ -76,6 +76,8 @@ declare global {
         swipe_id?: number;
         extra?: ChatMessageExtra;
         node_id?: string | null;
+        /** The persona a person wrote it with: a user message's the one it was sent as; none for the chat's now. */
+        persona?: string;
     };
 
     interface SwipeInfo {
@@ -89,6 +91,7 @@ declare global {
         is_user?: boolean;
         original_avatar?: string;
         force_avatar?: string;
+        persona?: string;
     }
 
     interface BaseMessageExtra {

@@ -24,6 +24,7 @@ import { newUi, newUiStarted } from '../new-ui-page.js';
 import { boxSize } from './box-size.js';
 import { caretInTextColor } from './caret.js';
 import { macroCursorTooltip, macroPills, macroValueRequests, openableMacros } from './macros.js';
+import { writtenAt } from '../written-text.js';
 import { cyclePaste, hasPasteChoice, pastePicker } from './paste.js';
 import { savedText } from './saved-text.js';
 import { liveSearch, showPresets } from './search.js';
@@ -35,7 +36,7 @@ import { editorTooltips } from './tooltips.js';
 const { EditorView, drawSelection, placeholder: placeholderText, keymap } = cmView;
 const { history, historyKeymap, defaultKeymap, deleteCharForward, undo, redo, selectAll } = cmCommands;
 const { openSearchPanel, findNext, findPrevious, selectSelectionMatches, selectNextOccurrence, gotoLine } = cmSearch;
-const { Compartment } = cmState;
+const { Compartment, MapMode, StateField } = cmState;
 
 /**
  * @typedef {import('@codemirror/view').EditorView} View
@@ -316,10 +317,43 @@ export function toolbarFor(view, tools) {
  * How an editor draws its text: its grammar, and its look with macros as the given pieces
  * @param {TextSetup} setup
  * @param {(source: string, from: number) => import('@pterror/interact-editor/look').Piece | undefined} pill
+ * @param {() => import('../written-text.js').WrittenAt | undefined} [written] where the editor's text is a model's or has
+ *   values kept with it now
  * @returns {import('@codemirror/state').Extension}
  */
-export function drawnWith(setup, pill) {
-    return [grammarLanguage(grammarOf(setup.grammar)), lookDecorations(lookOf(setup, pill))];
+export function drawnWith(setup, pill, written = () => undefined) {
+    return [grammarLanguage(grammarOf(setup.grammar)), lookDecorations(lookOf(setup, pill, written))];
+}
+
+/**
+ * Who wrote an editor's text, as its macros are drawn, in the editor's positions: what a model wrote until the first
+ * edit, which makes the text the person's; and the macros whose values are kept with the text, where they move to
+ * @param {string} initial the text as stored
+ * @param {import('../written-text.js').WrittenMacros | null | undefined} written in its positions
+ */
+function writtenField(initial, written) {
+    /** @type {import('../written-text.js').WrittenMacros} */
+    let current = {
+        ...(written?.asWritten ? { asWritten: written.asWritten } : {}),
+        generated: (written?.generated ?? []).map(([from, to]) => [editorPosition(initial, from), editorPosition(initial, to)]),
+        fixed: (written?.fixed ?? []).map(([from, value]) => [editorPosition(initial, from), value]),
+    };
+    const field = StateField.define({
+        create: () => current,
+        update(value, tr) {
+            if (!tr.docChanged) return value;
+            current = {
+                ...(value.asWritten ? { asWritten: value.asWritten } : {}),
+                generated: [],
+                fixed: value.fixed.flatMap(([from, kept]) => {
+                    const at = tr.changes.mapPos(from, 1, MapMode.TrackDel);
+                    return at === null ? [] : [[at, kept]];
+                }),
+            };
+            return current;
+        },
+    });
+    return { extension: field, at: () => writtenAt(current) };
 }
 
 /**
@@ -402,7 +436,9 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
     let asWritten = false;
     const stored = savedText(asOpened);
     const opened = openableMacros(() => view, () => redraw());
-    const pill = macroPills({ get: macroValue }, person, page.t, () => asWritten, opened.isOpen);
+    const kept = writtenField(initial, setup.written);
+    const written = kept.at;
+    const pill = macroPills({ get: macroValue }, person, page.t, () => asWritten, opened.isOpen, written);
     const drawing = new Compartment();
     const holder = document.createElement('div');
     holder.className = className ? `chat-editor ${className}` : 'chat-editor';
@@ -438,14 +474,15 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
             edited(current);
         },
         extensions: [
-            drawing.of(drawnWith(setup, pill)),
+            kept.extension,
+            drawing.of(drawnWith(setup, pill, written)),
             EditorView.contentAttributes.of({ class: TEXT_CLASS }),
             history(),
             keymap.of(editorKeymap()),
             EditorView.lineWrapping,
             boxSize('75dvh'),
             editorTooltips(),
-            macroCursorTooltip({ get: macroValue }, person, page.t),
+            macroCursorTooltip({ get: macroValue }, person, page.t, written),
             opened.extension,
             ...(macroValues ? [macroValueRequests({ values: { get: macroValue }, wanted: macroValues, redraw: () => redraw() })] : []),
             escapePastPendingSuggestions(),
@@ -461,7 +498,7 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
         ],
     });
     view = made.view;
-    redrawEditor(view.contentDOM, setup, next => view.dispatch({ effects: drawing.reconfigure(drawnWith(next, pill)) }));
+    redrawEditor(view.contentDOM, setup, next => view.dispatch({ effects: drawing.reconfigure(drawnWith(next, pill, written)) }));
 
     const bar = toolbarFor(view, shownTools(byId));
     holder.prepend(bar.element);

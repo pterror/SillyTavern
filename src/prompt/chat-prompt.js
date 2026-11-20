@@ -141,7 +141,8 @@ function shouldTrigger(prompt, generationType) {
  * @property {string} [cyclePrompt]
  * @property {string} [systemPromptOverride]
  * @property {string} [jailbreakPromptOverride]
- * @property {object[]} messages Newest first, as `buildChatCompletionMessages()` makes them.
+ * @property {object[]} messages Newest first, as `buildChatCompletionMessages()` makes them, their texts as sent
+ *   (`filledChat()`).
  * @property {object[][]} [messageExamples]
  * @property {import('./chat-message.js').TokenHandler} tokenHandler
  * @property {number} maxContext
@@ -404,7 +405,7 @@ export async function buildChatCompletionPrompt({
             }
             return {
                 role: message.role,
-                content: substituteParams(message.content ?? '', macroContext),
+                content: message.content ?? '',
                 data: {
                     kind: 'message',
                     name: namesBehavior === character_names_behavior.COMPLETION && message.name
@@ -432,7 +433,7 @@ export async function buildChatCompletionPrompt({
     const tail = collection.length + 1;
     if (continuing && hasHistory) {
         sections.push({ id: 'continued', order: tail });
-        if (continuedMessage) sections.push({ id: 'continued:message', parent: 'continued', order: 0, role: continuedMessage.role, text: substituteParams(continuedMessage.content ?? '', macroContext), part: 'chat_history', squash: true });
+        if (continuedMessage) sections.push({ id: 'continued:message', parent: 'continued', order: 0, role: continuedMessage.role, text: continuedMessage.content ?? '', part: 'chat_history', squash: true });
         const nudgeText = substituteParams(historyOptions.continueNudgePrompt ?? '', {
             ...macroContext, dynamicMacros: { ...macroContext.dynamicMacros, lastChatMessage: String(cyclePrompt).trim() },
         });

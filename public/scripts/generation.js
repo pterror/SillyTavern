@@ -36,6 +36,12 @@ import { getRequestHeaders } from './request-headers.js';
 import { newUi } from './new-ui-page.js';
 import { pageMacroFacts } from './macros/engine/MacroEnvBuilder.js';
 
+/**
+ * @returns {import('../../src/macro-facts.js').PageMacroFacts} what the page knows that macros read, with the persona
+ *   the chat is with, which the messages a generation stores record
+ */
+const writeMacroFacts = () => ({ ...pageMacroFacts(), persona: user_avatar });
+
 /** @type {StreamingProcessor|null} */
 export let streamingProcessor = null;
 
@@ -575,7 +581,7 @@ export async function buildPrompt(type = 'normal') {
             headers: getRequestHeaders(),
             body: JSON.stringify({
                 ...owner, node_id: nodeId, type,
-                macro_facts: pageMacroFacts(),
+                macro_facts: writeMacroFacts(),
                 extension_prompts: await pageInjections(),
                 settings_changes: changes,
             }),
@@ -740,7 +746,7 @@ async function generateOnce(type, options = {}, pendingSends = []) {
         user_message: sentMessage,
         user_message_ref: sentMessage !== undefined ? storeRefOf(sentUserMessage) : undefined,
         draft_sent: sentMessage !== undefined ? typed?.sent ?? undefined : undefined,
-        macro_facts: pageMacroFacts(),
+        macro_facts: writeMacroFacts(),
         response_length: typeof responseLength === 'number' && responseLength > 0 ? responseLength : undefined,
         extension_prompts: await pageInjections(),
         client_tools: toolsHolder.tools,

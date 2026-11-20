@@ -258,6 +258,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
     const stateBefore = variablesBefore(chatMetadata, extensionSettings.variables?.global ?? {});
 
     const { name2, character, groupMembers: groupMemberNames, groupDisabledMembers } = await resolveSpeakers(directories, { avatar, groupId });
+    const ownName2 = typeof groupId === 'string' && groupId !== '' ? (await resolveSpeakers(directories, { avatar: null, groupId }, { namesOnly: true })).name2 : name2;
     const name1 = (username != null && username !== '') ? username : 'User';
 
     const sentMessage = typeof userMessageText === 'string'
@@ -292,7 +293,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
     const resolved = {
         ...connection,
         type, isImpersonate, isContinue, isSwipe, isGroup,
-        name1, name2,
+        name1, name2, ownName2, macroPersonas: powerUser,
         macroFacts: generationMacroFacts({
             powerUser, extensionSettings, mainApi, type, pageFacts,
             ...apiTokenLimits({ max_context: settingsMaxContext, amount_gen: amountGen ?? settingsAmountGen }, mainApi),

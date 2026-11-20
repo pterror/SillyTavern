@@ -57,6 +57,24 @@ function normalized(messages, names) {
     });
 }
 
+/**
+ * The messages as the old store holds them, which records no `extra.generated`: each message or alternative the given
+ * ones name records the given spans
+ * @param {any[]} messages
+ * @param {Map<string, [number, number][]>} recorded by name
+ * @param {string} label
+ */
+function asOldStore(messages, recorded, label) {
+    const strip = (/** @type {any} */ m) => {
+        if (!recorded.has(m.node_id)) return m;
+        assert.deepEqual(m.extra.generated, recorded.get(m.node_id), label);
+        const extra = { ...m.extra };
+        delete extra.generated;
+        return { ...m, extra };
+    };
+    return messages.map(m => ({ ...strip(m), ...(Array.isArray(m.swipe_info) ? { swipe_info: m.swipe_info.map(strip) } : {}) }));
+}
+
 function withBranchesOfLabels(messages) {
     return messages.map(m => {
         const out = structuredClone(m);
@@ -113,18 +131,19 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const new2 = await chats.appendMessages({ tree: t, treeSpeaker: cara, after: nb, contents: [user2], actor });
         name(old2.node_ids[0], new2.node_ids[0], 'user2');
 
-        const compare = async (label) => {
+        const compare = async (label, recorded = new Map()) => {
             const o = await tree.loadAtNode(directories, owner, og);
             const { at } = await chats.pointer(actor.session);
             const n = await chats.load({ tree: t, at });
-            assert.deepEqual(normalized(n.messages, newNames), normalized(withBranchesOfLabels(o.messages), oldNames), label);
+            assert.deepEqual(asOldStore(normalized(n.messages, newNames), recorded, label), normalized(withBranchesOfLabels(o.messages), oldNames), label);
         };
         await compare('after sends, a retry, an alternative and a choice');
 
         const edited = { ...bot1b, mes: 'What brings you here, traveler?', extra: { api: 'x' } };
         await tree.editMessage(directories, owner, ob, edited);
         assert.deepEqual((await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: nb, content: edited }], actor })).refused, []);
-        await compare('after an edit');
+        const edit = new Map([['bot1b', []]]);
+        await compare('after an edit, which makes the text the person\'s', edit);
         const refused = await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: nb, content: { ...edited, mes: '' } }, { node_id: nb, content: bot1 }], actor });
         assert.deepEqual(refused.refused.map(r => r.reason), ['refused to blank stored text', 'an alternative with this text already exists']);
 
@@ -137,14 +156,14 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const og2 = await tree.graftMessage(directories, owner, ob, old2.node_ids[0], inserted);
         const ng2 = await chats.graftMessage({ tree: t, treeSpeaker: cara, after: nb, before: new2.node_ids[0], content: inserted, actor });
         name(og2.node_id, ng2.node_id, 'inserted');
-        await compare('after a graft');
+        await compare('after a graft', edit);
         assert.equal((await chats.cutFromPath({ tree: t, first: ng2.node_id, last: ng2.node_id, actor, confirm: 'any' })).ok, true);
         await tree.degraftMessage(directories, owner, og2.node_id);
         assert.equal((await tree.deleteAlternative(directories, owner, og2.node_id)).ok, true);
-        await compare('after a cut');
+        await compare('after a cut', edit);
         await tree.labelNode(directories, old1.node_ids[0], 'Saved here', { ownerId: owner });
         await chats.createBookmark({ tree: t, node_id: new1.node_ids[0], name: 'Saved here', actor });
-        await compare('after a bookmark on the path');
+        await compare('after a bookmark on the path', edit);
 
         await tree.labelNode(directories, old1.node_ids[1], 'Checkpoint', { ownerId: owner });
         const checkpoint = await chats.createBookmark({ tree: t, node_id: new1.node_ids[1], name: 'Checkpoint', mode: MODE.pinned, actor });
@@ -160,7 +179,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
             }
             return m;
         });
-        assert.deepEqual(withoutLast(normalized(atFirst.messages, newNames)), withoutLast(normalized(withBranchesOfLabels(oldAtFirst.messages), oldNames)));
+        assert.deepEqual(withoutLast(asOldStore(normalized(atFirst.messages, newNames), edit, 'at the first reply')), withoutLast(normalized(withBranchesOfLabels(oldAtFirst.messages), oldNames)));
 
         await chats.mergeMetadata({ tree: t, at: new1.node_ids[1], set: { note_prompt: 'A', variables: { hp: 3 } }, unset: [], actor });
         await chats.mergeMetadata({ tree: t, at: nb, set: { note_prompt: 'B', variables: { hp: 2, mp: 1 } }, unset: [], actor });
@@ -227,7 +246,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
 
         await tree.endPathAt(directories, owner, old1.node_ids[0]);
         assert.deepEqual(await chats.goTo({ tree: t, node_id: new1.node_ids[0], actor }), { ok: true });
-        await compare('after ending the path');
+        await compare('after ending the path', edit);
         const ends = (await store.chatRead('history', { session: (await store.chatRead('ids', { space: 1, keys: [actor.session] }))[0], limit: 1000 })).length;
         assert.deepEqual(await chats.goTo({ tree: t, node_id: new1.node_ids[0], actor }), { ok: true });
         assert.equal((await store.chatRead('history', { session: (await store.chatRead('ids', { space: 1, keys: [actor.session] }))[0], limit: 1000 })).length, ends, 'nothing written when nothing moves');

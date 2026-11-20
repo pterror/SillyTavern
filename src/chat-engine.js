@@ -15,6 +15,7 @@ import { SPACE, actorIds, idOf } from './actor-ids.js';
 import { humanizedDateTime, humanizedTail } from '../public/scripts/humanized-date.js';
 import { hashGreetingText } from './greeting-ops.js';
 import { bookmarkLookDeletes } from './bookmark-looks.js';
+import { authoredContent } from './written-messages.js';
 
 export { SPACE };
 
@@ -331,7 +332,7 @@ function avatarOf(o) {
  */
 function alternativeEntry(nodeId, o, itemized) {
     /** @type {Record<string, any> & { node_id: string|null, mes: string, extra: Record<string, any> }} */
-    const entry = { node_id: nodeId, mes: o?.mes ?? '', send_date: o?.send_date, extra: o?.extra ?? {}, name: o?.name, is_user: !!o?.is_user, ...avatarOf(o) };
+    const entry = { node_id: nodeId, mes: o?.mes ?? '', send_date: o?.send_date, extra: o?.extra ?? {}, name: o?.name, is_user: !!o?.is_user, ...avatarOf(o), ...(typeof o?.persona === 'string' ? { persona: o.persona } : {}) };
     if (itemized) entry.extra = { ...(entry.extra && typeof entry.extra === 'object' ? entry.extra : {}), [ITEMIZED_PROMPT_FLAG]: true };
     return entry;
 }
@@ -1233,9 +1234,10 @@ export class ChatEngine {
      * @param {Record<string, any> | Record<string, any>[]} p.contents
      * @param {Place} [p.place] where the first new opening goes; each one after it follows the one before
      * @param {Actor} p.actor
+     * @param {import('./written-messages.js').MessageWriter | null} [p.writer] who the openings' texts are by
      * @returns {Promise<{ ok: true, node_ids: (string | null)[], added: number, total: number }>}
      */
-    addOpenings({ tree, treeSpeaker, contents, place = LAST, actor }) {
+    addOpenings({ tree, treeSpeaker, contents, place = LAST, actor, writer = null }) {
         return this.serialized(tree, async () => {
             const list = Array.isArray(contents) ? contents : [contents];
             const records = [];
@@ -1255,7 +1257,7 @@ export class ChatEngine {
             const placed = await this.placer(place, user, null);
             for (const given of list) {
                 const speaker = await this.speakerFor(given, treeSpeaker);
-                const content = linkedToCard(given, greetings, openingCard(tree, speaker?.id ?? null));
+                const content = await authoredContent(null, linkedToCard(given, greetings, openingCard(tree, speaker?.id ?? null)), writer);
                 if (!String(content?.mes ?? '').trim()) {
                     ids.push(null);
                     continue;
@@ -1297,9 +1299,12 @@ export class ChatEngine {
      * @param {Actor} p.actor
      * @param {{ owner: DraftOwner } & DraftSave | null} [p.draftSent] the draft the append sends, with the changes it
      *   was written with: what it sent is taken out of the draft, and what was written elsewhere stays
+     * @param {import('./written-messages.js').MessageWriter | null} [p.writer] who the messages' texts are by
+     * @param {(import('./written-messages.js').MessageWriter | null | undefined)[]} [p.writers] who each message's text
+     *   is by, in place of `writer`
      * @returns {Promise<{ ok: boolean, reason?: string, node_ids: string[], already_stored?: string[] }>}
      */
-    appendMessages({ tree, treeSpeaker, after, contents, sendKeys = [], changes = [], author = AUTHOR.user, ref = null, regenerated = false, place = LAST, actor, draftSent = null }) {
+    appendMessages({ tree, treeSpeaker, after, contents, sendKeys = [], changes = [], author = AUTHOR.user, ref = null, regenerated = false, place = LAST, actor, draftSent = null, writer = null, writers = [] }) {
         const lorebooks = changes.flatMap(ops => (Array.isArray(ops) ? ops : [])).filter(op => op?.key === WORLD_INFO && !op.variable).map(op => op.value);
         return this.serialized(tree, () => this.withWorldLinks(lorebooks, async link => {
             /** @type {object[]} */
@@ -1323,7 +1328,6 @@ export class ChatEngine {
             let state = null;
             const greetings = cursor === null ? ChatEngine.treeGreetings(await this.cardGreetings(tree)) : [];
             for (const [i, given] of contents.entries()) {
-                const content = cursor === null ? linkedToCard(given, greetings, openingCard(tree, (await this.speakerFor(given, treeSpeaker))?.id ?? null)) : given;
                 const key = keys[i];
                 const stored = key ? sentBy.get(key.toString('utf8')) ?? null : null;
                 if (stored !== null) {
@@ -1333,6 +1337,7 @@ export class ChatEngine {
                     state = null;
                     continue;
                 }
+                const content = await authoredContent(null, cursor === null ? linkedToCard(given, greetings, openingCard(tree, (await this.speakerFor(given, treeSpeaker))?.id ?? null)) : given, writers[i] ?? writer);
                 state ??= await this.stateMap(tree, cursor);
                 const produced = producedChanges(changes[i], state);
                 const speaker = await this.speakerFor(content, treeSpeaker);
@@ -1774,8 +1779,9 @@ export class ChatEngine {
      * @param {Actor} p.actor
      * @param {((content: Record<string, any>, speaker: bigint | null) => Record<string, any>) | null} [p.asStart] how a
      *   first message is written, given the character it is stored as spoken by, in place of by the card as stored
+     * @param {import('./written-messages.js').MessageWriter | null} [p.writer] who the edits' texts are by
      */
-    editMessages({ tree, treeSpeaker, edits, author = AUTHOR.user, ref = null, actor, asStart = null }) {
+    editMessages({ tree, treeSpeaker, edits, author = AUTHOR.user, ref = null, actor, asStart = null, writer = null }) {
         const lorebooks = edits.flatMap(e => (Array.isArray(e.changes) ? e.changes : [])).filter(op => op?.key === WORLD_INFO && !op.variable).map(op => op.value);
         return this.serialized(tree, () => this.withWorldLinks(lorebooks, async link => {
             const records = [];
@@ -1797,7 +1803,8 @@ export class ChatEngine {
                 }
                 const now = /** @type {Record<string, any>} */ (decoded.get(id));
                 const patched = patchedContent(now, edit);
-                const next = patched !== null && s.parent === null ? (asStart ?? await this.startWriter(tree))(patched, (await this.speakerFor(patched, treeSpeaker))?.id ?? null) : patched;
+                const started = patched !== null && s.parent === null ? (asStart ?? await this.startWriter(tree))(patched, (await this.speakerFor(patched, treeSpeaker))?.id ?? null) : patched;
+                const next = started === null ? null : await authoredContent(now, started, writer);
                 if (next === null) {
                     refused.push({ node_id: edit.node_id, reason: 'no content' });
                     continue;
@@ -2118,8 +2125,9 @@ export class ChatEngine {
      * @param {Record<string, any>} p.content
      * @param {string | null} [p.sendKey]
      * @param {Actor} p.actor
+     * @param {import('./written-messages.js').MessageWriter | null} [p.writer] who its text is by
      */
-    graftMessage({ tree, treeSpeaker, after, before, content, sendKey = null, actor }) {
+    graftMessage({ tree, treeSpeaker, after, before, content: given, sendKey = null, actor, writer = null }) {
         return this.serialized(tree, async () => {
             const records = [];
             const { user, session } = await this.actorIds(actor, records);
@@ -2134,6 +2142,7 @@ export class ChatEngine {
             if (!sa || sa.owner !== tree) return { ok: false, reason: 'unknown after node' };
             if (!sb || sb.owner !== tree) return { ok: false, reason: 'unknown before node' };
             if (sb.parent !== a) return { ok: false, reason: 'not adjacent' };
+            const content = await authoredContent(null, given, writer);
             const [now] = session === null ? [null] : await this.store.chatRead('sessions', { ids: [session] });
             const moves = session !== null && !(now?.tree === tree && now.at !== null && await this.store.chatRead('within', { message: b, at: now.at }));
             const speaker = await this.speakerFor(content, treeSpeaker);
@@ -2599,7 +2608,7 @@ export class ChatEngine {
                 const level = await this.level(tree, parent);
                 const { contents: given, selected } = alternativesOf(msg);
                 const contents = [];
-                for (const content of given) contents.push(parent === null ? asStart(content, (await this.speakerFor(content, treeSpeaker))?.id ?? null) : content);
+                for (const content of given) contents.push(await authoredContent(null, parent === null ? asStart(content, (await this.speakerFor(content, treeSpeaker))?.id ?? null) : content, null));
                 /** @type {bigint | null} */
                 let pick = null;
                 for (const [k, content] of contents.entries()) {

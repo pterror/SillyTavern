@@ -15,6 +15,7 @@ const { buildChatCompletionMessages, buildChatCompletionMessageExamples } = awai
 const { exampleBlocks } = await import('../example-blocks.js');
 const { resolveAuthorsNote } = await import('../authors-note.js');
 const { substituteParams } = await import('../macro-substitution.js');
+const { filledChat } = await import('../message-scope.js');
 const { promptsWithDefaults, promptOrdersWithDefault } = await import('../../public/scripts/prompt-manager-defaults.js');
 
 const characterId = 100001;
@@ -48,7 +49,7 @@ function input(c) {
     const isGroup = Boolean(c.isGroup);
     const macroContext = { name1: 'User', name2: 'Aria', isGroup, groupMembers: c.groupMemberNames, characterCard: { description: 'Aria is a ranger.', personality: 'brave', scenario: 'Dawn.' } };
     const promptChat = c.chat ?? chat;
-    const chatForMessages = [{ ...promptChat[0], mes: substituteParams(promptChat[0].mes, macroContext) }, ...promptChat.slice(1)];
+    const chatForMessages = filledChat(promptChat, macroContext, {}, 'Aria');
     const namesBehavior = c.namesBehavior ?? 0;
     const chatMetadata = c.note !== undefined ? { note_prompt: 'Note: {{char}} hears a sound.', note_interval: 1, note_position: c.note, note_depth: 1, note_role: 0 } : {};
     const entries = positionedEntries({

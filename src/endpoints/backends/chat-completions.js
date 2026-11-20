@@ -3025,7 +3025,7 @@ async function handOffToolCalls({ chat, clientToolNames, stealthToolNames, leafN
         after = replaced.parent === null ? null : (await chats.externalIds([replaced.parent]))[0];
     }
     const appendResult = await chats.appendMessages({
-        tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, contents: [toolTurnContent], actor: chat.session.actor(),
+        tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, contents: [toolTurnContent], actor: chat.session.actor(), writer: chat.writer?.('model') ?? null,
     });
     if (!appendResult.ok || !appendResult.node_ids?.length) {
         console.error('Failed to persist tool invocation turn:', appendResult.reason);

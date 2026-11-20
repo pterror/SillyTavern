@@ -158,6 +158,7 @@ export function adoptStored(stored) {
             _waitForCounts([i]);
             break;
         }
+        if (entry.written && typeof entry.written === 'object') takeWritten({ [entry.node_id]: entry.written });
     }
 }
 
@@ -224,6 +225,58 @@ function _changeCounts(change, mesIds) {
         const updated = updateMessage(mesId, updates);
         if (wasClean && updated && typeof old.node_id === 'string') markStoredAs(old.node_id, updated);
         if (updated) showMessageCount(mesId, updated);
+    }
+}
+
+const WRITTEN_EXTRA = ['generated', 'fixed_macros'];
+
+/**
+ * @param {Record<string, any>} held a message or alternative as the page holds it
+ * @param {Record<string, unknown>} written as the store recorded it
+ * @returns {Record<string, any> | null} it with who wrote its text as recorded; null when it has that already
+ */
+function withWritten(held, written) {
+    const extra = { ...(held.extra && typeof held.extra === 'object' ? held.extra : {}) };
+    for (const key of WRITTEN_EXTRA) {
+        if (key in written) extra[key] = written[key];
+        else delete extra[key];
+    }
+    /** @type {Record<string, any>} */
+    const next = { ...held, extra };
+    if (typeof written.persona === 'string') next.persona = written.persona;
+    else delete next.persona;
+    const same = JSON.stringify([held.persona, ...WRITTEN_EXTRA.map(key => held.extra?.[key])]) === JSON.stringify([next.persona, ...WRITTEN_EXTRA.map(key => extra[key])]);
+    return same ? null : next;
+}
+
+/**
+ * Takes who wrote the texts of messages a write stored, as the store recorded it: the persona and which text a model
+ * wrote, and the values chosen for its varying macros (`written-text.js`). The page's copies are drawn by it again.
+ * @param {unknown} written by node
+ */
+function takeWritten(written) {
+    if (!written || typeof written !== 'object' || Array.isArray(written)) return;
+    const byNode = /** @type {Record<string, unknown>} */ (written);
+    for (const mesId of chat.keys()) {
+        const old = _chatAt(mesId);
+        if (!old) continue;
+        const of = (/** @type {unknown} */ nodeId) => {
+            const each = typeof nodeId === 'string' ? byNode[nodeId] : undefined;
+            return each && typeof each === 'object' ? /** @type {Record<string, unknown>} */ (each) : null;
+        };
+        const own = of(old.node_id);
+        /** @type {Record<string, any>} */
+        const updates = own ? withWritten(old, own) ?? {} : {};
+        const infos = /** @type {any[] | undefined} */ (old.swipe_info);
+        if (Array.isArray(infos)) {
+            const changed = infos.map(info => (info && of(info.node_id) ? withWritten(info, /** @type {Record<string, unknown>} */ (of(info.node_id))) : null));
+            if (changed.some(Boolean)) updates.swipe_info = infos.map((info, k) => changed[k] ?? info);
+        }
+        if (!Object.keys(updates).length) continue;
+        const wasClean = isAsStored(old);
+        const updated = updateMessage(mesId, updates);
+        if (wasClean && updated && typeof old.node_id === 'string') markStoredAs(old.node_id, updated);
+        if (updated) updateMessageBlock(mesId, updated);
     }
 }
 
@@ -773,6 +826,7 @@ async function _chatOpPost(path, body, silent = false) {
     }
     adoptStored(answer?.stored);
     takeMessageCounts(answer?.message_counts);
+    takeWritten(answer?.written);
     takeMacroValues(owner, answer?.macro_values);
     takeChatLinks(answer?.links);
     await takeOpenings(owner, answer);
@@ -810,6 +864,7 @@ async function _chatOpPostAnswering(path, body, answered) {
     }
     adoptStored(answer?.stored);
     takeMessageCounts(answer?.message_counts);
+    takeWritten(answer?.written);
     takeMacroValues(owner, answer?.macro_values);
     takeChatLinks(answer?.links);
     await takeOpenings(owner, answer);

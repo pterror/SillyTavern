@@ -1,6 +1,5 @@
 import { storedForm } from './chat-engine.js';
-import { macrosIn } from '../public/scripts/safe-macros.js';
-import { scopeMacroValues } from './message-macros.js';
+import { sentMacroValues } from './message-macros.js';
 import { appendUnderStart } from './pending-opening.js';
 import { recordGenerationPersisted } from './generation-stop.js';
 import { finishReply } from './reply-reasoning.js';
@@ -204,15 +203,12 @@ async function withReplyMacros(pending, reply) {
     const directories = pending.directories ?? pending.chat.directories;
     if (!directories) return reply;
     try {
-        const sent = typeof pending.sentNodeId === 'string' ? await pending.chat.store.chats.shownMessage(pending.chat.tree, pending.sentNodeId) : null;
-        const drawn = (/** @type {Record<string, any>} */ extra) => [extra?.reasoning, extra?.bias].filter(text => typeof text === 'string' && text !== '');
-        const wanted = [
-            { texts: [reply.mes, ...drawn(reply.extra)], speaker: String(pending.name2 ?? '') },
-            ...(sent ? [{ texts: [String(sent.mes ?? ''), ...drawn(sent.extra)], speaker: sent.is_user ? null : String(sent.name ?? '') }] : []),
-        ];
-        if (!wanted.some(each => each.texts.some(text => macrosIn(text).length > 0))) return reply;
-        const owner = { avatar: pending.chat.avatar, groupId: pending.chat.groupId, chat: pending.chat, at: reply.node_id, pageFacts: pending.pageFacts };
-        return { ...reply, macro_values: await scopeMacroValues(directories, owner, wanted) };
+        const { chat } = pending;
+        const ids = [reply.node_id, ...(typeof pending.sentNodeId === 'string' ? [pending.sentNodeId] : [])];
+        const messages = /** @type {Record<string, any>[]} */ ((await Promise.all(ids.map(id => chat.store.chats.shownMessage(chat.tree, id)))).filter(Boolean));
+        const owner = { avatar: chat.avatar, groupId: chat.groupId, chat, at: reply.node_id, pageFacts: pending.pageFacts };
+        const values = await sentMacroValues(directories, owner, { messages });
+        return values ? { ...reply, macro_values: values } : reply;
     } catch (error) {
         console.warn('Could not fill in the macros of the stored reply:', error);
         return reply;
@@ -306,6 +302,9 @@ function activationsOf(pending) {
 
 const REPLIED = Object.freeze({ key: 'tainted', value: true });
 
+/** @type {import('./written-messages.js').MessageWriter} */
+const MODEL = Object.freeze({ origin: 'model' });
+
 /** @returns {Promise<StoredReply|{error: string}|null>} */
 async function storeReply(pending, generatedText) {
     const { chat, anchorNodeId, name2, isSwipe, isContinue, anchorContent } = pending;
@@ -314,6 +313,7 @@ async function storeReply(pending, generatedText) {
     }
     const { store, tree, treeSpeaker, session } = chat;
     const changes = [...(Array.isArray(chat.replyChanges) ? chat.replyChanges : []), REPLIED];
+    const writer = chat.writer?.('model') ?? MODEL;
 
     const times = generationTimes(pending);
     const finished = finishReply(pending, generatedText, pending.answer);
@@ -327,7 +327,7 @@ async function storeReply(pending, generatedText) {
     if (isContinue && anchorNodeId === null && chat.opening && anchorContent) {
         const mes = finished.mes;
         const extra = { ...(anchorContent.extra && typeof anchorContent.extra === 'object' ? anchorContent.extra : {}), ...finished.extra };
-        const stored = await appendUnderStart(chat, { contents: [], opening: { ...anchorContent, mes, title, extra, ...times } });
+        const stored = await appendUnderStart(chat, { contents: [], opening: { ...anchorContent, mes, title, extra, ...times }, writer });
         if (!stored.ok) return { error: String(stored.reason ?? 'the continued message could not be written') };
         return { node_id: /** @type {string} */ (chat.openedAt), mes, extra: finished.extra };
     }
@@ -340,7 +340,7 @@ async function storeReply(pending, generatedText) {
         const mes = finished.mes;
         const extra = { ...(anchorContent.extra && typeof anchorContent.extra === 'object' ? anchorContent.extra : {}), ...finished.extra };
         const edited = await store.chats.editMessages({
-            tree, treeSpeaker, edits: [{ node_id: anchorNodeId, content: storedForm({ ...anchorContent, mes, title, extra, ...times }), changes }], actor: session.actor(),
+            tree, treeSpeaker, edits: [{ node_id: anchorNodeId, content: storedForm({ ...anchorContent, mes, title, extra, ...times }), changes }], actor: session.actor(), writer,
         });
         if (edited.refused.length) {
             console.error('Failed to persist continue edit:', edited.refused[0].reason);
@@ -359,8 +359,8 @@ async function storeReply(pending, generatedText) {
         after = replaced.parent === null ? null : (await store.chats.externalIds([replaced.parent]))[0];
     }
     const appended = after === null
-        ? await appendUnderStart(chat, { contents: [replyContent], changes: [changes], regenerated: isSwipe })
-        : await store.chats.appendMessages({ tree, treeSpeaker, after, contents: [replyContent], changes: [changes], regenerated: isSwipe, actor: session.actor() });
+        ? await appendUnderStart(chat, { contents: [replyContent], changes: [changes], regenerated: isSwipe, writer })
+        : await store.chats.appendMessages({ tree, treeSpeaker, after, contents: [replyContent], changes: [changes], regenerated: isSwipe, actor: session.actor(), writer });
     if (!appended.ok || !appended.node_ids.length) {
         console.error('Failed to persist assistant reply:', appended.reason);
         return { error: String(appended.reason ?? (isSwipe ? 'the new swipe could not be written' : 'the reply could not be written')) };
