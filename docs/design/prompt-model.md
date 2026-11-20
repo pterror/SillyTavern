@@ -206,10 +206,6 @@ One rule for every format, applied to the tree before rendering:
    placed inside history count as kept, and so does the message being continued.
 4. A section fits when the total stays at or under the budget.
 
-Text completion used to fit on a strict `<`, count the examples apart from history, and send an over-budget prompt
-with its history emptied; chat completion fit on `≤`, threw, and dropped entries placed in history with it. The rule
-above replaced both.
-
 ## Parameters by name
 
 Generation parameters are stored as `{ parameter: value }`, where the parameter is its own id (`temperature`,
