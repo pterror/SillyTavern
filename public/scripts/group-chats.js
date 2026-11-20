@@ -78,11 +78,11 @@ import { chat, chat_metadata } from './chat-state.js';
 import { getRequestHeaders } from './request-headers.js';
 import { charactersStore, holdCharacter, setCharacterId, setOpenGroupId } from './character-store.js';
 import { eventSource, event_types } from './events.js';
-import { groupTagFilterUi, inlineTagView, createTagMapFromList, applyTagsOnCharacterSelect, applyTagsOnGroupSelect, printTagFilters, tag_filter_type, removeEntityTags } from './tags.js';
+import { groupTagFilterUi, groupEditorTagsUi, selectGroupTags, groupDraftTagIds, saveGroupDraftTags, inlineTagView, applyTagsOnCharacterSelect, printTagFilters, tag_filter_type, removeEntityTags } from './tags.js';
 import { _setCurrentTarget, takeOpenings } from './chat-store.js';
 import { FILTER_TYPES, FILTER_STATES, FilterHelper, isFilterState } from './filters.js';
-import { isExternalMediaAllowed } from './chats.js';
-import { POPUP_TYPE, Popup } from './popup.js';
+import { groupMediaPreference, setGroupMediaPreference } from './chats.js';
+import { setChatWorld, openWorld } from './world-links.js';
 import { t } from './i18n.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { drawName, holdLooks } from './names.js';
@@ -1200,6 +1200,10 @@ function publishGroupEditor() {
         session: editorVersion,
         members: (group?.members ?? newGroupMembers).length,
         auto: is_group_automode_enabled,
+        lore: String(chat_metadata.world_info ?? ''),
+        media: groupMediaPreference(openGroupId),
+        mediaGlobal: !power_user.forbid_external_media,
+        activeChat: Boolean(openGroupId && openGroupId === selected_group),
         customAvatar: isValidImageUrl(group?.avatar_url ?? draftAvatar?.avatar_url),
         avatar: getGroupAvatarView(group ?? draftAvatar),
         missing: [...(missingGroupMembers.get(openGroupId) ?? [])].filter(member => group?.members?.includes(member)),
@@ -1509,8 +1513,28 @@ export function groupListsUi(back) {
         editor: {
             host: document.getElementById('group-editor'),
             missing: document.getElementById('group-missing-members'),
+            ...groupEditorTagsUi(),
+            crop(image, changed) {
+                const cropper = new window.Cropper(image, {
+                    aspectRatio: 2 / 3, autoCropArea: 1, viewMode: 2, rotatable: false,
+                    crop: event => changed(event.detail),
+                });
+                return () => cropper.destroy();
+            },
             old: {
                 text: textBox,
+                async lore(name) {
+                    const id = openGroupId;
+                    if (!id || id !== selected_group) throw new Error(t`Open this group's chat first.`);
+                    await setChatWorld(name);
+                    if (id === openGroupId) publishGroupEditor();
+                },
+                async media(value) {
+                    const id = openGroupId;
+                    if (!id || id !== selected_group) throw new Error(t`Open this group's chat first.`);
+                    await setGroupMediaPreference(id, value);
+                    if (id === openGroupId) publishGroupEditor();
+                },
                 change: changeGroupSettings,
                 auto(enabled) {
                     is_group_automode_enabled = enabled;
@@ -1522,6 +1546,7 @@ export function groupListsUi(back) {
                     if (action === 'delete') await onDeleteGroupClick();
                     if (action === 'scenario') await setCharacterSettingsOverrides();
                     if (action === 'restore') await restoreGroupAvatar();
+                    if (action === 'openLore' && openGroupId === selected_group && chat_metadata.world_info) openWorld(chat_metadata.world_info);
                     if (action === 'back') {
                         editorVersion++;
                         back();
@@ -1561,7 +1586,7 @@ async function onDeleteGroupClick() {
     }
 
     const id = openGroupId;
-    const confirm = await Popup.show.confirm(t`Delete the group?`, '<p>' + t`This will also delete all your chats with that group. If you want to delete a single conversation, select a "View past chats" option in the lower left menu.` + '</p>');
+    const confirm = await newUi().groupLists.confirm('delete');
     if (confirm) {
         await deleteGroup(id);
     }
@@ -1595,7 +1620,7 @@ function select_group_chats(groupId, skipAnimation) {
     }
 
     // render tags
-    applyTagsOnGroupSelect(groupId);
+    selectGroupTags(groupId);
     printTagFilters(tag_filter_type.group_candidates_list);
     printTagFilters(tag_filter_type.group_members_list);
 
@@ -1603,19 +1628,8 @@ function select_group_chats(groupId, skipAnimation) {
     printGroupCandidates();
     printGroupMembers();
 
-    // bottom buttons
-    if (openGroupId) {
-        $('#group-metadata-controls .chat_lorebook_button').removeClass('disabled').prop('disabled', false);
-        $('#group_open_media_overrides').show();
-        const isMediaAllowed = isExternalMediaAllowed();
-        $('#group_media_allowed_icon').toggle(isMediaAllowed);
-        $('#group_media_forbidden_icon').toggle(!isMediaAllowed);
-    } else {
-        if ($('#groupAddMemberListToggle .inline-drawer-content').css('display') !== 'block') {
-            $('#groupAddMemberListToggle').trigger('click');
-        }
-        $('#group-metadata-controls .chat_lorebook_button').addClass('disabled').prop('disabled', true);
-        $('#group_open_media_overrides').hide();
+    if (!openGroupId && $('#groupAddMemberListToggle .inline-drawer-content').css('display') !== 'block') {
+        $('#groupAddMemberListToggle').trigger('click');
     }
 
     setAutoModeWorker();
@@ -1642,15 +1656,13 @@ async function uploadGroupAvatar(file) {
     const result = await getBase64Async(file);
     if (version !== editorVersion) return;
 
-    const dlg = new Popup('Set the crop position of the avatar image', POPUP_TYPE.CROP, '', { cropImage: result });
-    if (!await dlg.show()) {
-        return;
-    }
+    const crop = await newUi().groupLists.crop(String(result));
+    if (!crop) return;
 
     if (version !== editorVersion) return;
     const [, mime = 'image/png', base64 = ''] = /^data:([^;]+);base64,(.*)$/.exec(String(result)) ?? [];
     const extension = mime.split('/')[1] ?? 'png';
-    const saved = await saveUserImage(base64, String(id ?? ''), undefined, extension, dlg.cropData ?? null);
+    const saved = await saveUserImage(base64, String(id ?? ''), undefined, extension, crop);
     const shown = { avatar_url: saved.path, avatar_thumbnail: saved.thumbnail ?? null, ...(saved.thumbnail_still ? { avatar_thumbnail_still: saved.thumbnail_still } : {}) };
     if (version !== editorVersion) return;
     if (!id) { draftAvatar = shown; publishGroupEditor(); return; }
@@ -1661,7 +1673,7 @@ async function uploadGroupAvatar(file) {
 
 async function restoreGroupAvatar() {
     const id = openGroupId, version = editorVersion;
-    const confirm = await Popup.show.confirm('Are you sure you want to restore the group avatar?', 'Your custom image will be deleted, and a collage will be used instead.');
+    const confirm = await newUi().groupLists.confirm('restore');
     if (!confirm || version !== editorVersion) return;
     if (!id) { draftAvatar = null; publishGroupEditor(); return; }
     groupsStore.update(id, { avatar_url: '' });
@@ -1763,6 +1775,7 @@ async function createGroup() {
     const draft = { ...groupDraft }, avatar = draftAvatar;
     let name = draft.name;
     const members = [...newGroupMembers];
+    const tags = groupDraftTagIds();
     if (!members.length) return;
     const { resolved: memberCharacters } = await resolveGroupMembers(members);
     if (version !== editorVersion) return;
@@ -1800,7 +1813,7 @@ async function createGroup() {
         holdGroup(data);
         if (version !== editorVersion) return;
         newGroupMembers = [];
-        createTagMapFromList('#groupTagList', data.id);
+        saveGroupDraftTags(data.id, tags);
         await getCharacters();
         if (version === editorVersion) select_rm_info('group_create', data.id);
     } else {
@@ -2073,6 +2086,8 @@ function doCurMemberListPopout() {
 }
 
 jQuery(() => {
+    eventSource.on(event_types.CHAT_CHANGED, publishGroupEditor);
+    eventSource.on(event_types.SETTINGS_UPDATED, publishGroupEditor);
     $(document).on('click', '.group_select:not([data-search-result-id])', async function () {
         const groupId = $(this).attr('data-grid');
         await openGroupById(groupId);

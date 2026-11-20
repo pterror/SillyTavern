@@ -19,6 +19,7 @@ export type Question =
           numbers?: { id: string; label: string; value: number; min: number }[];
           checkbox?: { label: string; checked: boolean };
           body?: () => JSX.Element;
+          canConfirm?: () => boolean;
       }
     | { kind: 'choose'; message: string; options: { id: string; label: string; checked: boolean }[] };
 
@@ -103,7 +104,8 @@ function dialog(
                 method="dialog"
                 onSubmit={(event) => {
                     event.preventDefault();
-                    if (question.kind !== 'pick') onAnswer(answer());
+                    if (question.kind !== 'pick' && (question.kind !== 'confirm' || question.canConfirm?.() !== false))
+                        onAnswer(answer());
                 }}
             >
                 <div class="popup-content">
@@ -192,7 +194,11 @@ function dialog(
                     <Show
                         when={picks}
                         fallback={
-                            <button type="submit" class="popup-button-ok menu_button">
+                            <button
+                                type="submit"
+                                class="popup-button-ok menu_button"
+                                disabled={question.kind === 'confirm' && question.canConfirm?.() === false}
+                            >
                                 {t('OK')}
                             </button>
                         }

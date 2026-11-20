@@ -8,6 +8,7 @@ import {
     name2,
     reloadCurrentChat,
     saveSettingsDebounced,
+    saveSettings,
     chatOpEdit,
     chatOpEditMany,
     updateMessage,
@@ -615,6 +616,22 @@ async function getStyleContentsFromMarkdown(text) {
         .filter(s => s.textContent.trim().length > 0)
         .map(s => s.textContent.trim())
         .join('\n\n');
+}
+
+/** Explicit entity data for the Solid group editor; preference writes never re-resolve a different chat. */
+export function groupMediaPreference(id) {
+    if (power_user.external_media_allowed_overrides.includes(id)) return 'allow';
+    if (power_user.external_media_forbidden_overrides.includes(id)) return 'forbid';
+    return 'global';
+}
+
+export async function setGroupMediaPreference(id, preference) {
+    power_user.external_media_allowed_overrides = power_user.external_media_allowed_overrides.filter(value => value !== id);
+    power_user.external_media_forbidden_overrides = power_user.external_media_forbidden_overrides.filter(value => value !== id);
+    if (preference === 'allow') power_user.external_media_allowed_overrides.push(id);
+    if (preference === 'forbid') power_user.external_media_forbidden_overrides.push(id);
+    await saveSettings('power_user.external_media_allowed_overrides', 'power_user.external_media_forbidden_overrides');
+    if (String(selected_group) === id) await reloadCurrentChat();
 }
 
 async function openExternalMediaOverridesDialog() {

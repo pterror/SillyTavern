@@ -27,12 +27,18 @@ const initial: GroupEditorView = {
     customAvatar: false,
     avatar: { images: ['/avatar.png'], custom: true },
     missing: [],
+    lore: '',
+    media: 'global',
+    mediaGlobal: false,
+    activeChat: false,
 };
 
 test('snapshots retain focused fields while a different editor session disposes its text widgets', () => {
     const state = createGroupEditor();
     const disposeText = vi.fn();
     const old = {
+        lore: vi.fn(async () => {}),
+        media: vi.fn(async () => {}),
         text: vi.fn(() => disposeText),
         change: vi.fn(async () => {}),
         auto: vi.fn(),
@@ -46,7 +52,7 @@ test('snapshots retain focused fields while a different editor session disposes 
     const dispose = render(
         () => (
             <UiProvider value={ui}>
-                <GroupEditor state={state} old={old} />
+                <GroupEditor state={state} old={old} tags={() => null} worlds={() => []} />
             </UiProvider>
         ),
         host,
