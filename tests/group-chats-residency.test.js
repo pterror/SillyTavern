@@ -31,11 +31,12 @@ let uiReady = false;
 const candidatesUi = { loading: jest.fn(), show: jest.fn(async () => {}), controls: { showSearch: jest.fn() } };
 jest.unstable_mockModule('../public/scripts/new-ui-page.js', () => ({
     newUiStarted: () => uiReady,
-    newUi: () => ({ groupLists: { candidates: candidatesUi } }),
+    newUi: () => ({ groupLists: { candidates: candidatesUi, editor: { show: jest.fn() } } }),
     onceStarted: () => () => {},
 }));
 
 jest.unstable_mockModule('../public/lib.js', () => ({ Fuse: class {} }));
+jest.unstable_mockModule('../public/scripts/text-box-editor.js', () => ({ textBox: jest.fn() }));
 
 jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
     power_user: { sort_order: 'asc', sort_field: 'name' },

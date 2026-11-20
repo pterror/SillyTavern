@@ -19,6 +19,9 @@ import type {
 import { For, createSignal } from 'solid-js';
 import { ask } from '@st/page/dialog';
 import {
+    GroupEditor,
+    MissingMembers,
+    createGroupEditor,
     GroupRows,
     BulkControls,
     BulkTags,
@@ -41,6 +44,7 @@ import type {
     OldPage as CharacterBrowserOldPage,
     ControlPorts,
     GroupPorts,
+    GroupEditorPorts,
     ActionPorts,
     BulkTagPorts,
     BulkTagView,
@@ -100,6 +104,7 @@ import type { JSX } from '@solidjs/web';
 
 export type StartOptions = {
     groupLists: {
+        editor: { host: HTMLElement; missing: HTMLElement; old: GroupEditorPorts };
         candidates: { rows: HTMLElement; pagination: HTMLElement; filters: HTMLElement; old: GroupPorts };
         members: { rows: HTMLElement; pagination: HTMLElement; filters: HTMLElement; old: GroupPorts };
     };
@@ -187,6 +192,13 @@ export function start(options: StartOptions) {
     mount(options.characterBrowser.bulk, () => <BulkControls {...rowActions} />);
     mount(options.characterBrowser.pagination, () => (
         <BrowserPagination browser={characterBrowser} old={options.characterBrowser.old} />
+    ));
+    const groupEditor = createGroupEditor();
+    mount(options.groupLists.editor.host, () => (
+        <GroupEditor state={groupEditor} old={options.groupLists.editor.old} />
+    ));
+    mount(options.groupLists.editor.missing, () => (
+        <MissingMembers state={groupEditor} old={options.groupLists.editor.old} />
     ));
     const groupCandidates = createBrowser();
     const groupMembers = createBrowser();
@@ -413,6 +425,7 @@ export function start(options: StartOptions) {
             },
         },
         groupLists: {
+            editor: groupEditor,
             candidates: { ...groupCandidates, controls: groupCandidateFilters },
             members: { ...groupMembers, controls: groupMemberFilters },
             popout(host: HTMLElement) {
@@ -432,6 +445,7 @@ export function start(options: StartOptions) {
                             data-empty-text={options.t('Group is empty.')}
                         >
                             <GroupRows browser={groupMembers} old={options.groupLists.members.old} />
+                            <MissingMembers state={groupEditor} old={options.groupLists.editor.old} popout />
                         </div>
                     </>
                 ));

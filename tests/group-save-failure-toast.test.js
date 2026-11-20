@@ -29,6 +29,7 @@ const charactersStoreMock = {
 jest.unstable_mockModule('../public/scripts/new-ui-page.js', () => ({ newUiStarted: () => false, newUi: jest.fn(), onceStarted: () => () => {} }));
 
 jest.unstable_mockModule('../public/lib.js', () => ({ Fuse: class {} }));
+jest.unstable_mockModule('../public/scripts/text-box-editor.js', () => ({ textBox: jest.fn() }));
 
 jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
     power_user: { sort_order: 'asc', sort_field: 'name' },
@@ -135,6 +136,7 @@ jest.unstable_mockModule('../public/script.js', () => ({
 }));
 
 jest.unstable_mockModule('../public/scripts/tags.js', () => ({
+    groupTagFilterUi: jest.fn(),
     inlineTagView: () => [],
     createTagMapFromList: jest.fn(),
     applyTagsOnCharacterSelect: jest.fn(),
@@ -242,6 +244,7 @@ jest.unstable_mockModule('../public/scripts/utils.js', () => ({
     shuffle: (arr) => arr,
     onlyUnique: (value, index, self) => self.indexOf(value) === index,
     debounce: (fn) => fn,
+    cancelDebounce: jest.fn(),
     delay: jest.fn(),
     isDataURL: jest.fn(),
     createThumbnail: jest.fn(),

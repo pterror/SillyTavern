@@ -9,7 +9,17 @@ Group member and candidate rows and their pagination are Solid surfaces too. `gr
 answers and membership actions through explicit ports. The member popout renders the same member view through its
 own Solid tree, with unique controls and automatic disposal; it never clones rendered HTML. Query request counters
 reject late answers, and current row tag IDs participate in retention and cross-tab rereads, including hidden and
-overflow tags. The surrounding group editor and missing-member report remain legacy surfaces.
+overflow tags.
+
+Group settings, avatar previews, creation/edit actions and the missing-member report are Solid surfaces over plain
+snapshots and explicit ports. Reply strategy and generation mode use the shared Interact select. Draft values,
+including join templates and custom avatars, live in data; creation reads that draft rather than form controls.
+Self-response visibility follows strategy data, with no CSS dependency on native options. Missing members stay in
+the group until the server confirms removal, and the report appears in both the main list and its popout.
+Session changes dispose template widgets and reset action state; ordinary snapshots retain focused fields.
+The existing shared text reader/editor is an explicitly mounted widget with cleanup for readers, editors and late
+loads. Crop and confirmation dialogs, group tag hosts, chat-lore linking and external-media controls still use their
+existing adapters; this migration does not replace those services.
 
 Group search and tag-filter controls are Solid surfaces over explicit search, tag, favorite and clear intents.
 Queries read filter data rather than input values or rendered chip classes. Each group's two lists have independent

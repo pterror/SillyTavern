@@ -62,8 +62,9 @@ function button(icon, title) {
 
 /**
  * @param {HTMLTextAreaElement} textarea
+ * @returns {(() => void) | undefined} Dispose a dynamically mounted field and its editor/reader.
  */
-function textBox(textarea) {
+export function textBox(textarea) {
     if (made.has(textarea) || !deps) return;
     made.add(textarea);
     const kind = textarea.dataset['textBox'] === 'notes' ? 'notes' : 'literal';
@@ -90,8 +91,10 @@ function textBox(textarea) {
     /** @type {{ editor: import('./chat-text/editor.js').ChatEditor | null, original: string, ended: boolean } | null} */
     let editing = null;
     let drawn = 0;
+    let disposed = false;
 
     const show = () => {
+        if (disposed) return;
         done.hidden = cancel.hidden = editing === null;
         edit.hidden = editing !== null;
         view.hidden = editing !== null;
@@ -105,7 +108,7 @@ function textBox(textarea) {
             return;
         }
         void values.want(text).then(() => {
-            if (round === drawn && !editing) showText(view, text, setup());
+            if (!disposed && round === drawn && !editing) showText(view, text, setup());
         });
     };
 
@@ -132,7 +135,7 @@ function textBox(textarea) {
 
     /** @param {number} at */
     const begin = async (at) => {
-        if (editing) return;
+        if (disposed || editing) return;
         const text = textarea.value;
         const current = { editor: null, original: text, ended: false };
         editing = current;
@@ -187,6 +190,16 @@ function textBox(textarea) {
         });
     }
     show();
+    return () => {
+        disposed = true;
+        drawn++;
+        end(false);
+        stopText(view);
+        holder.remove();
+        textarea.classList.remove('text_box_source');
+        Reflect.deleteProperty(textarea, 'value');
+        made.delete(textarea);
+    };
 }
 
 /**
