@@ -20,9 +20,8 @@ import { SlashCommand } from './slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
 import { POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { debounce_timeout } from './constants.js';
-import { INTERACTABLE_CONTROL_CLASS } from './keyboard.js';
 import { commonEnumProviders } from './slash-commands/SlashCommandCommonEnumsProvider.js';
-import { t, translate } from './i18n.js';
+import { t } from './i18n.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
 import { contentHashOf } from './hash-utils.js';
@@ -32,7 +31,7 @@ import { mergedTagTarget, shownTagIds, tagReadDrops, takeInMergedTags } from './
 import { beginLocalTagChange, isFetchedTagIdsCurrent, tagFetchStamp } from './tag-fetch-stamps.js';
 import { characterRepository } from './character-repository.js';
 import { newUi, newUiStarted } from './new-ui-page.js';
-import { addLooks, nameOn } from './names.js';
+import { addLooks } from './names.js';
 import { TAG_LOOKS } from './name-holders.js';
 
 export {
@@ -43,7 +42,6 @@ export {
     reindexTagAssignments,
     printTagFilters,
     getTagsList,
-    printTagList,
     importTags,
     compareTagsForSort,
     getHeldAssignedTagIds,
@@ -56,7 +54,6 @@ export {
 const CHARACTER_FILTER_SELECTOR = '#rm_characters_block .rm_tag_filter';
 const GROUP_FILTER_SELECTOR = '#rm_group_add_members_header .rm_tag_filter';
 const GROUP_MEMBERS_FILTER_SELECTOR = '#rm_group_members_header .rm_tag_filter';
-const TAG_TEMPLATE = $('#tag_template .tag');
 
 /**
  * @param {FilterHelper} filterHelper - The filter helper instance
@@ -378,9 +375,6 @@ class TagStore extends EntityStore {
         return this.get(id) !== undefined;
     }
 }
-
-/** @type {string[]} */
-let expanded_tags_cache = [];
 
 /** @type {EntityStore<Tag>} */
 let tagsStore = new TagStore(tags);
@@ -794,7 +788,6 @@ function tagIdsInUse() {
         const data = helper.getFilterData(FILTER_TYPES.TAG);
         for (const id of [...(data?.selected ?? []), ...(data?.excluded ?? [])]) ids.add(id);
     }
-    for (const state of liveAssignedLists) for (const id of state.ids) ids.add(id);
     for (const id of groupDraftTagIds()) ids.add(id);
     for (const id of characterTagDraft) ids.add(id);
     for (const id of tagIdsBeingCreated) ids.add(id);
@@ -1096,7 +1089,6 @@ const TAG_FIELD_REDRAWS = {
         publishGroupTags();
         publishCharacterTags();
         $(`.tag[id="${tag.id}"] .tag_name`).filter((_, el) => !el.closest('[data-assigned-tags], [data-solid-tags]')).text(tag.name);
-        for (const state of liveAssignedLists) publishAssignedTags(state);
         publishViewTagList(viewTagList);
         redrawUnheldRows();
         refreshGroupRowTags();
@@ -1287,13 +1279,6 @@ async function dropTagsLocally(drops) {
         writeTagNameDraft(id, null);
         $(`.tag[id="${id}"]`).filter((_, el) => !el.closest('[data-assigned-tags], [data-solid-tags]')).remove();
         if (viewTagList) viewTagList.rows = viewTagList.rows.filter(row => row.id !== id);
-    }
-    for (const state of liveAssignedLists) {
-        state.ids = [...new Set(state.ids.flatMap(id => {
-            const drop = drops.find(drop => drop.id === id);
-            return drop ? drop.replaceWithId ? [drop.replaceWithId] : [] : [id];
-        }))];
-        publishAssignedTags(state);
     }
     groupTagDraft = [...new Set(groupTagDraft.flatMap(id => {
         const drop = drops.find(drop => drop.id === id);
@@ -2064,33 +2049,6 @@ function getTagKeyForEntity(entityOrKey) {
 }
 
 /**
- * Checks for a tag key based on an entity for a given element.
- * It checks the given element and upwards parents for a set character id (chid) or group id (grid), and if there is any, returns its unique entity key.
- *
- * @param {JQuery<HTMLElement>|string} element - The element to search the entity id on
- * @returns {string|undefined} The tag key that can be found.
- */
-function getTagKeyForEntityElement(element) {
-    if (typeof element === 'string') {
-        element = $(element);
-    }
-    // Start with the given element and traverse up the DOM tree
-    while (element.length && element.parent().length) {
-        const avatar = element.attr('data-avatar');
-        const grid = element.attr('data-grid');
-        if (avatar || grid) {
-            const id = avatar || grid;
-            return getTagKeyForEntity(id);
-        }
-
-        // Move up to the parent element
-        element = element.parent();
-    }
-
-    return undefined;
-}
-
-/**
  * Gets the key for char/group by searching based on the name or avatar. If none can be found, a toastr will be shown and null returned.
  * This function is mostly used in slash commands.
  *
@@ -2116,12 +2074,9 @@ export function searchCharByName(charName, { suppressLogging = false } = {}) {
  *
  * @param {Tag|Tag[]} tag - The tag or tags to add
  * @param {string|string[]} entityId - The entity or entities to add this tag to. Has to be the entity key (e.g. `addTagToEntity`).
- * @param {object} [options={}] - Optional arguments
- * @param {JQuery<HTMLElement>|string?} [options.tagListSelector=null] - An optional selector if a specific list should be updated with the new tag too (for example because the add was triggered for that function)
- * @param {PrintTagListOptions} [options.tagListOptions] - Optional parameters for printing the tag list. Can be set to be consistent with the expected behavior of tags in the list that was defined before.
  * @returns {boolean} Whether at least one tag was added
  */
-export function addTagsToEntity(tag, entityId, { tagListSelector = null, tagListOptions = {} } = {}) {
+export function addTagsToEntity(tag, entityId) {
     const tags = Array.isArray(tag) ? tag : [tag];
     const entityIds = Array.isArray(entityId) ? entityId : [entityId];
 
@@ -2141,9 +2096,6 @@ export function addTagsToEntity(tag, entityId, { tagListSelector = null, tagList
     });
 
     redrawAfterTagChange(tags.map(t => t.id), affectedKeys);
-    tagListOptions.addTag = tags;
-
-    if (tagListSelector) printTagList(tagListSelector, tagListOptions);
 
     return result;
 }
@@ -2233,12 +2185,9 @@ function getAllRenderedEntityKeys() {
  * Removes a tag from a given entity
  * @param {Tag} tag - The tag to remove
  * @param {string|string[]} entityId - The entity to remove this tag from. Has to be the entity key (e.g. `addTagToEntity`). (Also allows multiple entities to be passed in)
- * @param {object} [options={}] - Optional arguments
- * @param {JQuery<HTMLElement>|string?} [options.tagListSelector=null] - An optional selector if a specific list should be updated with the tag removed too (for example because the add was triggered for that function)
- * @param {JQuery<HTMLElement>?} [options.tagElement=null] - Optionally a direct html element of the tag to be removed, so it can be removed from the UI
  * @returns {boolean} Whether at least one tag was removed
  */
-function removeTagFromEntity(tag, entityId, { tagListSelector = null, tagElement = null } = {}) {
+function removeTagFromEntity(tag, entityId) {
     let result = false;
     const entityIds = Array.isArray(entityId) ? entityId : [entityId];
 
@@ -2255,18 +2204,6 @@ function removeTagFromEntity(tag, entityId, { tagListSelector = null, tagElement
 
     // Save and redraw
     redrawAfterTagChange([tag.id], affectedKeys);
-    // We don't reprint the lists, we can just remove the html elements from them.
-    if (tagListSelector) {
-        const $selector = (typeof tagListSelector === 'string') ? $(tagListSelector) : tagListSelector;
-        const state = assignedLists.get($selector[0]);
-        if (state) {
-            state.ids = state.ids.filter(id => id !== tag.id);
-            publishAssignedTags(state);
-        } else {
-            $selector.find(`.tag[id="${tag.id}"]`).remove();
-        }
-    }
-    if (tagElement && !tagElement[0]?.closest('[data-assigned-tags], [data-solid-tags]')) tagElement.remove();
 
     return result;
 }
@@ -2275,11 +2212,11 @@ const FIND_TAG_RESULT_LIMIT = 50;
 
 /**
  * @param {string} needle
- * @param {string} listSelector
+ * @param {string[]} assignedIds
  * @returns {Promise<{ value: string, thing?: string }[]>}
  */
-async function findTagSuggestions(needle, listSelector) {
-    const skipIds = new Set(Array.isArray(listSelector) ? listSelector : getAssignedTagIds(listSelector));
+async function findTagSuggestions(needle, assignedIds) {
+    const skipIds = new Set(assignedIds);
     const pageSize = Math.min(FIND_TAG_RESULT_LIMIT + skipIds.size, TAG_READ_MAX_IDS);
     const [page, exact] = await Promise.all([
         searchTagsByName(needle, { pageSize }),
@@ -2525,7 +2462,7 @@ let missingTagReads = Promise.resolve();
  * @param {string[]} tagIds
  * @returns {Tag[]}
  */
-export function heldTagsForIds(tagIds) {
+function heldTagsForIds(tagIds) {
     /** @type {Tag[]} */
     const found = [];
     for (const { id, shownId } of shownTagIds(tagIds)) {
@@ -2722,292 +2659,6 @@ function newTagWithoutOrder(tagName) {
         is_hidden_on_character_card: false,
         create_date: Date.now(),
     };
-}
-
-/**
- * @typedef {object} TagOptions - Options for tag behavior. (Same object will be passed into "appendTagToList")
- * @property {boolean} [removable=false] - Whether tags can be removed.
- * @property {boolean} [isFilter=false] - Whether tags can be selected as a filter.
- * @property {function} [action=undefined] - Action to perform on tag interaction.
- * @property {(tag: Tag)=>boolean} [removeAction=undefined] - Action to perform on tag removal instead of the default remove action. If the action returns false, the tag will not be removed.
- * @property {boolean} [isGeneralList=false] - If true, indicates that this is the general list of tags.
- * @property {boolean} [skipExistsCheck=false] - If true, the tag gets added even if a tag with the same id already exists.
- * @property {boolean} [isCharacterList=false] - If true, indicates that this is the character's list of tags.
- * @property {boolean} [isInactive=false] - If true, indicates that the tag is inactive (for styling purposes).
- */
-
-/**
- * @typedef {object} PrintTagListOptions - Optional parameters for printing the tag list.
- * @property {Tag[]|function(): Tag[]} [tags=undefined] - Optional override of tags that should be printed. Those will not be sorted. If no supplied, tags for the relevant character are printed. Can also be a function that returns the tags.
- * @property {Tag|Tag[]} [addTag=undefined] - Optionally provide one or multiple tags that should be manually added to this print. Either to the overridden tag list or the found tags based on the entity/key. Will respect the tag exists check.
- * @property {object|number|string} [forEntityOrKey=undefined] - Optional override for the chosen entity, otherwise the currently selected is chosen. Can be an entity with id property (character, group, tag), or directly an id or tag key.
- * @property {boolean|string} [empty=true] - Whether the list should be initially empty. If a string string is provided, 'always' will always empty the list, otherwise it'll evaluate to a boolean.
- * @property {boolean} [sort=true] - Whether the tags should be sorted via the sort function, or kept as is.
- * @property {function(object): function} [tagActionSelector=undefined] - An optional override for the action property that can be assigned to each tag via tagOptions.
- * If set, the selector is executed on each tag as input argument. This allows a list of tags to be provided and each tag can have it's action based on the tag object itself.
- * @property {TagOptions} [tagOptions={}] - Options for tag behavior. (Same object will be passed into "appendTagToList")
- * @property {string[]} [inactiveTags=[]] - List of tag IDs that are considered inactive (for styling purposes).
- * @property {string[]} [entityTagIds=undefined] - The entity's own `tag_ids`, if the caller already has them in
- * hand (e.g. a character row's server-fetched data) - used by `getTagsList()` as a fallback source of truth when
- * `forEntityOrKey` doesn't resolve to a `charactersStore`-resident character (see that function's doc comment on
- * why a non-resident id still legitimately needs this - `lazyLoadCharacters` installs render most of their list/
- * search view straight from non-resident `/query` rows). Ignored when `tags` is also passed.
- */
-
-// Assigned lists retain the full set, including chips hidden by the display limit.
-const assignedLists = new WeakMap();
-const liveAssignedLists = new Set();
-const ASSIGNED_LIST_IDS = new Set(['bulkTagList']);
-
-function getAssignedTagIds(element) {
-    const node = $(element)[0];
-    return assignedLists.get(node)?.ids.slice() ?? $(node).find('.tag[id]').map((_, tag) => tag.id).get().filter(id => tagsStore.has(id));
-}
-
-function assignedAction(state, tag) {
-    return state.options.tagActionSelector?.(tag) ?? state.options.tagOptions?.action ?? tag.action;
-}
-
-function publishAssignedTags(state) {
-    const options = state.options.tagOptions ?? {};
-    const all = heldTagsForIds(state.ids);
-    const expanded = state.element.classList.contains('tags-expanded') || expanded_tags_cache.includes(state.key);
-    const mandatory = tag => isBogusFolder(tag) || (tag.filter_state && !isFilterState(tag.filter_state, FILTER_STATES.UNDEFINED));
-    let slots = Math.max((expanded ? Number.MAX_SAFE_INTEGER : 50) - all.filter(mandatory).length, 0);
-    const visible = all.filter(tag => mandatory(tag) || slots-- > 0);
-    state.surface.show({
-        tags: visible.map(tag => ({ id: tag.id, name: tag.name, thing: tag.thing,
-            className: tag.class ?? '', title: tag.title ?? '', icon: tag.icon ?? '',
-            removable: Boolean(options.removable), inactive: state.options.inactiveTags?.includes(tag.id) ?? false,
-            actionable: typeof assignedAction(state, tag) === 'function',
-        })),
-        skipped: all.length - visible.length,
-        expandable: state.element.id !== 'tags_div_preview',
-    });
-}
-
-function showAssignedTags(element, printableTags, key, options) {
-    let state = assignedLists.get(element);
-    if (!state) {
-        const ids = getAssignedTagIds(element);
-        element.replaceChildren();
-        element.setAttribute('data-assigned-tags', '');
-        state = { element, ids, key, options, surface: null };
-        state.surface = newUi().tagManager.assigned(element, {
-            remove(id) {
-                const tag = tagsStore.get(id);
-                if (!tag) return;
-                const custom = state.options.tagOptions?.removeAction;
-                if (custom) {
-                    const result = custom(tag);
-                    if (result === false) return;
-                } else {
-                    removeTagFromEntity(tag, state.key);
-                    applyCharacterTagsToMessageDivs();
-                }
-                state.ids = state.ids.filter(each => each !== id);
-                publishAssignedTags(state);
-            },
-            expand() {
-                element.classList.add('tags-expanded');
-                expanded_tags_cache.push(state.key);
-                publishAssignedTags(state);
-            },
-            activate(id, chip, event) {
-                const tag = tagsStore.get(id);
-                const action = tag && assignedAction(state, tag);
-                if (typeof action === 'function') action.call($(chip), getFilterHelper($(element)), event);
-            },
-        });
-        assignedLists.set(element, state);
-        liveAssignedLists.add(state);
-    }
-    state.key = key;
-    state.options = options;
-    const clear = options.empty === 'always' || (options.empty && (printableTags.length > 0 || key));
-    const incoming = printableTags.map(tag => tag.id);
-    const added = options.addTag ? (Array.isArray(options.addTag) ? options.addTag : [options.addTag]).map(tag => tag.id) : [];
-    state.ids = [...new Set([...(clear ? incoming : [...state.ids, ...incoming]), ...added])];
-    state.ids = state.ids.filter(id => tagsStore.has(id));
-    if (options.sort) state.ids.sort((a, b) => compareTagsForSort(tagsStore.get(a), tagsStore.get(b)));
-    publishAssignedTags(state);
-}
-
-/**
- * Prints the list of tags
- *
- * @param {JQuery<HTMLElement>|string} element - The container element where the tags are to be printed. (Optionally can also be a string selector for the element, which will then be resolved)
- * @param {PrintTagListOptions} [options] - Optional parameters for printing the tag list.
- */
-function printTagList(element, { tags = undefined, addTag = undefined, forEntityOrKey = undefined, empty = true, sort = true, tagActionSelector = undefined, tagOptions = {}, inactiveTags = [], entityTagIds = undefined } = {}) {
-    const $element = (typeof element === 'string') ? $(element) : element;
-    const key = forEntityOrKey !== undefined ? getTagKeyForEntity(forEntityOrKey) : getTagKey();
-    let printableTags = tags ? (typeof tags === 'function' ? tags() : tags) : getTagsList(key, sort, entityTagIds);
-
-    if (tagOptions.isCharacterList) {
-        printableTags = printableTags.filter(tag => !tag.is_hidden_on_character_card);
-    }
-
-    if (newUiStarted() && ASSIGNED_LIST_IDS.has($element[0]?.id)) {
-        showAssignedTags($element[0], printableTags, key, { empty, sort, addTag, tagActionSelector, tagOptions, inactiveTags });
-        return;
-    }
-
-    if (empty === 'always' || (empty && (printableTags?.length > 0 || key))) {
-        $element.empty();
-    }
-
-    if (addTag) {
-        const addTags = Array.isArray(addTag) ? addTag : [addTag];
-        printableTags = printableTags.concat(addTags.filter(tag => tagOptions.skipExistsCheck || !printableTags.some(t => t.id === tag.id)));
-    }
-
-    // one last sort, because we might have modified the tag list or manually retrieved it from a function
-    if (sort) printableTags = printableTags.sort(compareTagsForSort);
-
-    const customAction = typeof tagActionSelector === 'function' ? tagActionSelector : null;
-
-    // Well, lets check if the tag list was expanded. Based on either a css class, or when any expand was clicked yet, then we search whether this element id matches
-    const expanded = $element.hasClass('tags-expanded') || (expanded_tags_cache.length && expanded_tags_cache.indexOf(key ?? getTagKeyForEntityElement(element)) >= 0);
-
-    // We prepare some stuff. No matter which list we have, there is a maximum value of tags we are going to display
-    // Constants to define tag printing limits
-    const DEFAULT_TAGS_LIMIT = 50;
-    const tagsDisplayLimit = expanded ? Number.MAX_SAFE_INTEGER : DEFAULT_TAGS_LIMIT;
-
-    // Functions to determine tag properties
-    const isFilterActive = (/** @type {Tag} */ tag) => tag.filter_state && !isFilterState(tag.filter_state, FILTER_STATES.UNDEFINED);
-    const shouldPrintTag = (/** @type {Tag} */ tag) => isBogusFolder(tag) || isFilterActive(tag);
-
-    // Calculating the number of tags to print
-    const mandatoryPrintTagsCount = printableTags.filter(shouldPrintTag).length;
-    const availableSlotsForAdditionalTags = Math.max(tagsDisplayLimit - mandatoryPrintTagsCount, 0);
-
-    // Counters for printed and hidden tags
-    let additionalTagsPrinted = 0;
-    let tagsSkipped = 0;
-
-    for (const tag of printableTags) {
-        // If we have a custom action selector, we override that tag options for each tag
-        if (customAction) {
-            const action = customAction(tag);
-            if (action && typeof action !== 'function') {
-                console.error('The action parameter must return a function for tag.', tag);
-            } else {
-                tagOptions.action = action;
-            }
-        }
-
-        // Check if we should print this tag
-        if (shouldPrintTag(tag) || additionalTagsPrinted++ < availableSlotsForAdditionalTags) {
-            // Check if this tag is in the inactive list
-            const isInactive = inactiveTags.includes(tag.id);
-            appendTagToList($element, tag, { ...tagOptions, isInactive });
-        } else {
-            tagsSkipped++;
-        }
-    }
-
-    // After the loop, check if we need to add the placeholder.
-    // The placehold if clicked expands the tags and remembers either via class or cache array which was expanded, so it'll stay expanded until the next reload.
-    if (tagsSkipped > 0) {
-        const id = 'placeholder_' + uuidv4();
-
-        // Add click event
-        const showHiddenTags = (_, event) => {
-            const elementKey = key ?? getTagKeyForEntityElement($element);
-            console.log(`Hidden tags shown for element ${elementKey}`);
-
-            // Mark the current char/group as expanded if we were in any. This will be kept in memory until reload
-            $element.addClass('tags-expanded');
-            expanded_tags_cache.push(elementKey);
-
-            // Do not bubble further, we are just expanding
-            event.stopPropagation();
-            printTagList($element, { tags: tags, addTag: addTag, forEntityOrKey: forEntityOrKey, empty: empty, tagActionSelector: tagActionSelector, tagOptions: tagOptions, inactiveTags: inactiveTags });
-        };
-
-        // Print the placeholder object with its styling and action to show the remaining tags
-        /** @type {Tag} */
-        const placeholderTag = { id: id, name: '...', title: `${tagsSkipped} tags not displayed.\n\nClick to expand remaining tags.`, action: showHiddenTags, class: 'placeholder-expander' };
-        // It should never be marked as a removable tag, because it's just an expander action
-        /** @type {TagOptions} */
-        const placeholderTagOptions = { ...tagOptions, removable: false };
-        appendTagToList($element, placeholderTag, placeholderTagOptions);
-    }
-}
-
-/**
- * Appends a tag to the list element
- *
- * @param {JQuery<HTMLElement>} listElement - List element
- * @param {Tag} tag - Tag object to append
- * @param {TagOptions} [options={}] - Options for tag behavior
- * @returns {void}
- */
-function appendTagToList(listElement, tag, { removable = false, isFilter = false, action = undefined, removeAction = undefined, isGeneralList = false, skipExistsCheck = false, isInactive = false } = {}) {
-    if (!listElement) {
-        return;
-    }
-    if (!skipExistsCheck && $(listElement).find(`.tag[id="${tag.id}"]`).length > 0) {
-        return;
-    }
-
-    let tagElement = TAG_TEMPLATE.clone();
-    tagElement.attr('id', tag.id);
-
-    tagElement.find('.tag_name').text(tag.name);
-    nameOn(tagElement[0], tag.thing);
-    const removeButton = tagElement.find('.tag_remove');
-    removable ? removeButton.show() : removeButton.hide();
-    if (removable && removeAction) {
-        tagElement.attr('custom-remove-action', String(true));
-        removeButton.on('click', () => {
-            const result = removeAction(tag);
-            if (result !== false) tagElement.remove();
-        });
-    }
-
-    if (tag.class) {
-        tagElement.addClass(tag.class);
-    }
-    if (tag.title) {
-        tagElement.attr('title', tag.title);
-    }
-    if (tag.icon) {
-        tagElement.find('.tag_name').text('').attr('title', `${translate(tag.name)} ${tag.title || ''}`.trim()).addClass(tag.icon);
-        tagElement.addClass('actionable');
-    }
-    if (isInactive) {
-        tagElement.addClass('tag-absent');
-    }
-
-    // We could have multiple ways of actions passed in. The manual arguments have precendence in front of a specified tag action
-    const clickableAction = action ?? tag.action;
-
-    // If this is a tag for a general list and its either a filter or actionable, lets mark its current state
-    if ((isFilter || clickableAction) && isGeneralList) {
-        const filterHelper = getFilterHelper($(listElement));
-        const isFilterActionable = clickableAction && 'filter_state' in tag;
-
-        if (isFilter || isFilterActionable) {
-            const filterState = determineTagFilterState(filterHelper, tag, isFilterActionable);
-            toggleTagThreeState(tagElement, { stateOverride: filterState });
-        }
-    }
-
-    if (isFilter) {
-        tagElement.on('click', () => onTagFilterClick.bind(tagElement)(listElement));
-        tagElement.addClass(INTERACTABLE_CONTROL_CLASS);
-    }
-
-    if (clickableAction) {
-        const filter = getFilterHelper($(listElement));
-        tagElement.on('click', (e) => clickableAction.bind(tagElement)(filter, e));
-        tagElement.addClass('clickable-action').addClass(INTERACTABLE_CONTROL_CLASS);
-    }
-
-    $(listElement).append(tagElement);
 }
 
 function onTagFilterClick(listElement) {
@@ -3598,29 +3249,6 @@ function updateTagFilterIndicator(filterSelector) {
     const showTagListButton = tagFilter.closest('.rm_tag_controls').find('.showTagList');
     const hasActiveTags = tagFilter.find('.tag:not(.actionable)').is('.selected, .excluded');
     showTagListButton.toggleClass('indicator', hasActiveTags);
-}
-
-function onTagRemoveClick(event) {
-    if (event.target.closest('[data-assigned-tags], [data-solid-tags]')) return;
-    event.stopPropagation();
-    const tagElement = $(this).closest('.tag');
-    const tagId = tagElement.attr('id');
-
-    // If we have a custom remove action, we are not executing anything here in the default handler
-    if (tagElement.attr('custom-remove-action')) {
-        console.debug('Custom remove action', tagId);
-        return;
-    }
-
-    const tag = tagsStore.get(tagId);
-
-    // Optional, check for multiple character ids being present.
-    const characterData = event.target.closest('#bulk_tags_div')?.dataset.characters;
-    const characterIds = characterData ? JSON.parse(characterData).characterIds : null;
-
-    removeTagFromEntity(tag, characterIds, { tagElement: tagElement });
-
-    applyCharacterTagsToMessageDivs();
 }
 
 let characterTagKey = null;
@@ -5606,7 +5234,6 @@ export function initTags() {
     initTagsDrawerUnderlayClip();
 
 
-    $(document).on('click', '.tag_remove', onTagRemoveClick);
     $(document).on('mouseenter', '.tag', function () {
         const name = this.querySelector('.tag_name');
         if (!(name instanceof HTMLElement) || name.classList.length > 1) return;

@@ -7522,7 +7522,7 @@ export async function setCharacterSettingsOverrides() {
     const isGroup = !!selected_group;
 
     const $template = $(await renderTemplateAsync('scenarioOverride'));
-    textBoxesIn($template[0]);
+    const disposeTextBoxes = textBoxesIn($template[0]);
     $template.find('[data-group="true"]').toggle(isGroup);
     $template.find('[data-character="true"]').toggle(!isGroup);
     const pendingChanges = {
@@ -7559,11 +7559,16 @@ export async function setCharacterSettingsOverrides() {
         pendingChanges.system_prompt = '';
     });
 
-    const result = await callGenericPopup($template, POPUP_TYPE.TEXT, '', {
-        wide: true,
-        large: true,
-        allowVerticalScrolling: true,
-    });
+    let result;
+    try {
+        result = await callGenericPopup($template, POPUP_TYPE.TEXT, '', {
+            wide: true,
+            large: true,
+            allowVerticalScrolling: true,
+        });
+    } finally {
+        disposeTextBoxes();
+    }
     if (result !== POPUP_RESULT.AFFIRMATIVE) return;
     if (pendingChanges.scenario === scenarioOverrideValue && pendingChanges.examples === exampleMessagesValue && pendingChanges.system_prompt === systemPromptValue) return;
 

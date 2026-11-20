@@ -7846,6 +7846,13 @@ div.cm-tooltip.paste-picker {
     justify-content: flex-end;
 }
 
+.text_box_bar button {
+    background: transparent;
+    border: 0;
+    color: inherit;
+    padding: 0;
+}
+
 .text_box_view {
     min-height: 3em;
     cursor: text;
