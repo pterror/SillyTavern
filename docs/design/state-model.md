@@ -216,9 +216,11 @@ restored. The engine has the first three (`engine/CONTRACT.md`); it has no scrub
   action broke it and are dropped.
 - Whether an action's answer and a watch may both deliver a change to the same tab. Decided rule: nothing is sent
   twice; the earlier draft relied on cursors to drop duplicates.
-- Which UI slots exist and where each is drawn; how the display handle draws (an allowlisted display API, and a framed
-  area per module only for a DOM library not adapted to it, are decided); whether the person reviews the app's own
-  piece at first start.
+- Which UI slots exist and where each is drawn, and whether the person reviews the app's own piece at first start.
+  Decided of the display: ordinary module UI uses an allowlisted display API, and a module gets a framed area only when
+  it needs a DOM library not adapted to it; the display has one rich-text constructor that takes HTML or markdown and
+  sanitizes it in the host ("should be its own constructor or something no?", owner), and every other element takes
+  plain text.
 - What keeps the store nodes of every tab and device ever seen from piling up.
 - What a multiplayer chat sees: as a child of the base node, it doesn't see either account's edits of shared content.
 - How content moves between an account and the base node, and who is charged for the base node's bytes.
