@@ -84,7 +84,7 @@
 - UI consistency: every piece (the alternatives modal most of all) is built its own way; one component library
   (interact) and one design system. The expanded editor is a modal: "bring the modal back, sidebar drawer is
   unacceptable" (owner, 2026-10-02).
-- Plain-language pass over all UI text: "just normal names please just like the rest of the ui" (owner).
+- All UI text uses normal names, the conventional ones apps use ("just normal names please just like the rest of the ui", owner, 11-14). Text written under the old project CLAUDE.md's "clear to a layperson" rule reads as if the user were a toddler; every such label, hint and message is rewritten to normal UI wording.
 - Clipping stays optional: what's behind a drawer is hidden only with a fully transparent background, and then as the
   user's choice ("it. fucking. shouldnt. without. a fucking. fully. transparent. background. and even then it should
   be user's choice", owner, 2026-10-25).
