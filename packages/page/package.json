@@ -15,6 +15,7 @@
         "./expanded-text": "./src/expanded-text.tsx",
         "./focus-actions": "./src/focus-actions.ts",
         "./looks": "./src/looks.ts",
+        "./macro-preview": "./src/macro-preview.tsx",
         "./name": "./src/name.tsx",
         "./popover": "./src/layers/popover.ts",
         "./reorder": "./src/reorder.ts",

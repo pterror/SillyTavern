@@ -10,4 +10,15 @@ Backend application functions retain provider-specific field handling and extens
 for both preset hooks and settings synchronization. The connection-binding option is a server-owned Solid preset control, written at the user level independently
 of character or chat sampler overrides, rather than a control hidden with the old preset markup.
 
-Advanced-formatting template selectors remain separate legacy surfaces; they still use their existing manager.
+Advanced-formatting templates use their family-specific server actions and shared Solid selectors. Existing module
+adapters retain the explicit application of those values.
+
+Prompt-manager editing and inspection are composed native Solid dialogs. Editor fields and trigger choices are
+local data; Save returns a value snapshot to the controller, while Reset only changes that draft. Quick edits sync
+pristine text on the same prompt and preserve unsaved drafts. Role and position use the shared selector, and triggers
+use explicit checkboxes. Marker text remains read-only, and source information is rendered from a snapshot.
+
+Inspection messages are plain data rendered with native disclosure controls, including empty reports; no HTML
+strings populate the inspector. Pending inspection answers cannot replace newer dialogs. Closed surfaces release
+their roots and controller references. Prompt deletion, import and order-reset confirmations capture their settings
+and target before awaiting a response. Prompt-list rendering, footer actions and ordering remain in the controller.

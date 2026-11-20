@@ -52,7 +52,7 @@ for (const streaming of [true, false]) {
             await page.locator('#completion_prompt_manager_list li[data-pm-identifier="chatHistory"] .prompt-manager-inspect-action').click();
             await expect.poll(() => prompts.length).toBe(2);
             await expect(page.locator('#completion_prompt_manager_popup_inspect')).toBeVisible();
-            await page.locator('#completion_prompt_manager_popup_close_button').click();
+            await page.locator('dialog[open]').getByRole('button', { name: 'Close', exact: true }).click();
             await page.locator('#leftNavDrawerIcon').click();
             const closedCount = prompts.length;
             await page.evaluate(async () => {

@@ -24,6 +24,8 @@ import { TextBox, createTextBox } from '@st/page/text-box';
 import type { TextBoxPorts } from '@st/page/text-box';
 import { EditorLayer } from '@st/page/editor-layer';
 import { ExpandedText } from '@st/page/expanded-text';
+import { PromptEditor, createPromptEditor, PromptInspect } from '@st/presets/page';
+import type { PromptEditView, PromptEditPorts, PromptMessages } from '@st/presets/page';
 import { ChatOverrides } from '@st/character-browser/page';
 import type { Overrides, OverridePorts } from '@st/character-browser/page';
 import { ask, DialogSurface } from '@st/page/dialog';
@@ -582,6 +584,47 @@ export function start(options: StartOptions) {
                         </div>
                     </>
                 ));
+            },
+        },
+        promptManager: {
+            confirm: async (message: string) => (await ask({ kind: 'confirm', message }, options.t)) !== null,
+            edit(view: PromptEditView, old: Omit<PromptEditPorts, 'close'>) {
+                const state = createPromptEditor(view);
+                const host = document.createElement('div');
+                document.body.append(host);
+                let finished = false;
+                const close = () => {
+                    if (finished) return;
+                    finished = true;
+                    dispose();
+                    host.remove();
+                    old.closed?.();
+                };
+                const dispose = mount(host, () => <PromptEditor view={view} state={state} old={{ ...old, close }} />);
+                return {
+                    close,
+                    read: state.read,
+                    syncContent: (text: string) => {
+                        state.syncContent(text);
+                    },
+                    get open() {
+                        return !finished;
+                    },
+                };
+            },
+            inspect(view: PromptMessages, closed: () => void = () => {}) {
+                const host = document.createElement('div');
+                document.body.append(host);
+                let finished = false;
+                const close = () => {
+                    if (finished) return;
+                    finished = true;
+                    dispose();
+                    host.remove();
+                    closed();
+                };
+                const dispose = mount(host, () => <PromptInspect view={view} close={close} />);
+                return { close };
             },
         },
         textBox(host: HTMLElement, initial: string, placeholder: string, old: TextBoxPorts) {

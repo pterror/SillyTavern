@@ -10,7 +10,8 @@ import { debounce, waitUntilCondition, escapeHtml, uuidv4 } from './utils.js';
 import { debounce_timeout } from './constants.js';
 import { chatCompletionDefaultPrompts, promptManagerDefaultPromptOrder } from './prompt-manager-defaults.js';
 import { renderTemplateAsync } from './templates.js';
-import { Popup } from './popup.js';
+import { newUi } from './new-ui-page.js';
+import { promptTextPorts } from './text-box-editor.js';
 import { t } from './i18n.js';
 import { isMobile } from './RossAscends-mods.js';
 import { getRememberedTokenizerAnswer } from './tokenizers.js';
@@ -351,6 +352,11 @@ class PromptManager {
 
         // Chatcompletion configuration object
         this.serviceSettings = null;
+        this.popupSurface = null;
+        this.popupEpoch = 0;
+        this.pendingPrompt = null;
+        this.pendingInspect = null;
+        this.editSession = null;
 
         // DOM element containing the prompt manager
         this.containerElement = null;
@@ -392,12 +398,6 @@ class PromptManager {
 
         /** Detach prompt button click */
         this.handleDetach = () => { };
-
-        /** Save prompt button click */
-        this.handleSavePrompt = () => { };
-
-        /** Reset prompt button click */
-        this.handleResetPrompt = () => { };
 
         /** New prompt button click */
         this.handleNewPrompt = () => { };
@@ -468,29 +468,31 @@ class PromptManager {
 
         // Open edit form and load selected prompt
         this.handleEdit = (event) => {
-            this.clearEditForm();
-            this.clearInspectForm();
+            this.clearEditor();
+            this.clearInspection();
 
             const promptID = event.target.closest('.' + this.configuration.prefix + 'prompt_manager_prompt').dataset.pmIdentifier;
             const prompt = this.getPromptById(promptID);
 
-            this.loadPromptIntoEditForm(prompt);
+            this.prepareEditor(prompt);
 
-            this.showPopup();
+            this.openPromptSurface();
         };
 
         // Open edit form and load selected prompt
         this.handleInspect = async (event) => {
-            this.clearEditForm();
-            this.clearInspectForm();
+            this.clearEditor();
+            this.clearInspection();
 
             const promptID = event.target.closest('.' + this.configuration.prefix + 'prompt_manager_prompt').dataset.pmIdentifier;
+            const request = ++this.popupEpoch, settings = this.serviceSettings;
             await this.refreshPreview();
+            if (request !== this.popupEpoch || settings !== this.serviceSettings) return;
             const messages = this.sentMessages.get(promptID);
             if (messages) {
-                this.loadMessagesIntoInspectForm(promptID, messages);
+                this.prepareInspection(promptID, messages);
 
-                this.showPopup('inspect');
+                this.openPromptSurface('inspect');
             }
         };
 
@@ -501,98 +503,10 @@ class PromptManager {
             const prompt = this.getPromptById(promptID);
 
             this.detachPrompt(prompt, this.activeCharacter);
-            this.hidePopup();
-            this.clearEditForm();
+            this.closePromptSurface();
+            this.clearEditor();
             this.render();
             this.saveServiceSettings();
-        };
-
-        // Save prompt edit form to settings and close form.
-        this.handleSavePrompt = (event) => {
-            const promptId = event.target.dataset.pmPrompt;
-            const prompt = this.getPromptById(promptId);
-
-            if (null === prompt) {
-                const newPrompt = {};
-                this.updatePromptWithPromptEditForm(newPrompt);
-                this.addPrompt(newPrompt, promptId);
-            } else {
-                this.updatePromptWithPromptEditForm(prompt);
-            }
-
-            if ('main' === promptId) this.updateQuickEdit('main', prompt);
-            if ('nsfw' === promptId) this.updateQuickEdit('nsfw', prompt);
-            if ('jailbreak' === promptId) this.updateQuickEdit('jailbreak', prompt);
-
-
-            this.hidePopup();
-            this.clearEditForm();
-            this.render();
-            this.saveServiceSettings();
-        };
-
-        // Reset prompt should it be a system prompt
-        this.handleResetPrompt = (event) => {
-            const promptId = event.target.dataset.pmPrompt;
-            const prompt = this.getPromptById(promptId);
-            const isPulledPrompt = Object.keys(this.promptSources).includes(promptId);
-
-            switch (promptId) {
-                case 'main':
-                    prompt.name = 'Main Prompt';
-                    prompt.content = this.configuration.defaultPrompts.main;
-                    prompt.forbid_overrides = false;
-                    break;
-                case 'nsfw':
-                    prompt.name = 'Nsfw Prompt';
-                    prompt.content = this.configuration.defaultPrompts.nsfw;
-                    break;
-                case 'jailbreak':
-                    prompt.name = 'Jailbreak Prompt';
-                    prompt.content = this.configuration.defaultPrompts.jailbreak;
-                    prompt.forbid_overrides = false;
-                    break;
-                case 'enhanceDefinitions':
-                    prompt.name = 'Enhance Definitions';
-                    prompt.content = this.configuration.defaultPrompts.enhanceDefinitions;
-                    break;
-            }
-
-            const nameField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_name'));
-            const roleField = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_role'));
-            const promptField = /** @type {HTMLTextAreaElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_prompt'));
-            const injectionPositionField = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_position'));
-            const injectionDepthField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_depth'));
-            const injectionOrderField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_order'));
-            const injectionTriggerField = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_trigger'));
-            const depthBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_depth_block'));
-            const orderBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_order_block'));
-            const forbidOverridesField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_forbid_overrides'));
-            const forbidOverridesBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_forbid_overrides_block'));
-            const entrySourceBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_source_block'));
-            const entrySource = /** @type {HTMLSpanElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_source'));
-
-            nameField.value = prompt.name;
-            roleField.value = 'system';
-            this.setEditFormContent(prompt.content ?? '');
-            injectionPositionField.value = (prompt.injection_position ?? 0).toString();
-            injectionDepthField.value = (prompt.injection_depth ?? DEFAULT_DEPTH).toString();
-            injectionOrderField.value = (prompt.injection_order ?? DEFAULT_ORDER).toString();
-            Array.from(injectionTriggerField.options).forEach(option => {
-                option.selected = false;
-            });
-            injectionTriggerField.dispatchEvent(new Event('change', { bubbles: true }));
-            depthBlock.style.visibility = prompt.injection_position === INJECTION_POSITION.ABSOLUTE ? 'visible' : 'hidden';
-            orderBlock.style.visibility = prompt.injection_position === INJECTION_POSITION.ABSOLUTE ? 'visible' : 'hidden';
-            forbidOverridesField.checked = prompt.forbid_overrides ?? false;
-            forbidOverridesBlock.style.visibility = this.overridablePrompts.includes(prompt.identifier) ? 'visible' : 'hidden';
-            promptField.disabled = prompt.marker ?? false;
-            entrySourceBlock.style.display = isPulledPrompt ? '' : 'none';
-
-            if (isPulledPrompt) {
-                const sourceName = this.promptSources[promptId];
-                entrySource.textContent = sourceName;
-            }
         };
 
         // Append prompt to selected character
@@ -610,10 +524,12 @@ class PromptManager {
 
         // Delete selected prompt from list form and close edit form
         this.handleDeletePrompt = async (event) => {
-            Popup.show.confirm(t`Are you sure you want to delete this prompt?`, null).then((userChoice) => {
-                if (!userChoice) return;
-                const appendPromptFooter = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_footer_append_prompt'));
-                const promptID = appendPromptFooter.value;
+            const appendPromptFooter = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_footer_append_prompt'));
+            const promptID = appendPromptFooter.value;
+            const settings = this.serviceSettings;
+            const prompts = settings.prompts;
+            newUi().promptManager.confirm(t`Are you sure you want to delete this prompt?`).then((userChoice) => {
+                if (!userChoice || settings !== this.serviceSettings || settings.prompts !== prompts) return;
                 const prompt = this.getPromptById(promptID);
 
                 if (prompt && true === this.isPromptDeletionAllowed(prompt)) {
@@ -621,8 +537,8 @@ class PromptManager {
                     this.serviceSettings.prompts.splice(Number(promptIndex), 1);
 
 
-                    this.hidePopup();
-                    this.clearEditForm();
+                    this.closePromptSurface();
+                    this.clearEditor();
                     this.render();
                     this.saveServiceSettings();
                 }
@@ -638,8 +554,8 @@ class PromptManager {
                 content: '',
             };
 
-            this.loadPromptIntoEditForm(prompt);
-            this.showPopup();
+            this.prepareEditor(prompt);
+            this.openPromptSurface();
         };
 
         // Export all user prompts
@@ -686,9 +602,11 @@ class PromptManager {
 
         // Import prompts for the selected character
         this.handleImport = () => {
-            Popup.show.confirm(t`Existing prompts with the same ID will be overridden. Do you want to proceed?`, null)
+            const settings = this.serviceSettings, prompts = settings.prompts, characterId = this.activeCharacter?.id;
+            const isCurrent = () => settings === this.serviceSettings && prompts === settings.prompts && characterId === this.activeCharacter?.id;
+            newUi().promptManager.confirm(t`Existing prompts with the same ID will be overridden. Do you want to proceed?`)
                 .then(userChoice => {
-                    if (!userChoice) return;
+                    if (!userChoice || !isCurrent()) return;
 
                     const fileOpener = document.createElement('input');
                     fileOpener.type = 'file';
@@ -702,6 +620,7 @@ class PromptManager {
                         const reader = new FileReader();
 
                         reader.onload = (event) => {
+                            if (!isCurrent()) return;
                             const fileContent = event.target.result;
 
                             try {
@@ -723,12 +642,13 @@ class PromptManager {
 
         // Restore default state of a characters prompt order
         this.handleCharacterReset = () => {
-            Popup.show.confirm(t`This will reset the prompt order for this character. You will not lose any prompts.`, null)
+            const character = this.activeCharacter, settings = this.serviceSettings;
+            newUi().promptManager.confirm(t`This will reset the prompt order for this character. You will not lose any prompts.`)
                 .then(userChoice => {
-                    if (!userChoice) return;
+                    if (!userChoice || settings !== this.serviceSettings || character?.id !== this.activeCharacter?.id) return;
 
-                    this.removePromptOrderForCharacter(this.activeCharacter);
-                    this.addPromptOrderForCharacter(this.activeCharacter, promptManagerDefaultPromptOrder);
+                    this.removePromptOrderForCharacter(character);
+                    this.addPromptOrderForCharacter(character, promptManagerDefaultPromptOrder);
 
                     this.render();
                     this.saveServiceSettings();
@@ -747,14 +667,8 @@ class PromptManager {
 
                 prompt.content = event.target.value;
 
-                // @see https://developer.mozilla.org/en-US/docs/Web/API/HTMLElement/offsetParent
-                const popupEditFormPrompt = /** @type {HTMLTextAreaElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_prompt'));
-                const popupEditFormSave = document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_save');
-                const formShowsThisPrompt = popupEditFormPrompt.offsetParent && popupEditFormSave.dataset.pmPrompt === promptId;
-                const formHasDraft = popupEditFormPrompt.value !== popupEditFormPrompt.dataset.pmLoaded;
-                if (formShowsThisPrompt && !formHasDraft) {
-                    this.setEditFormContent(prompt.content);
-                }
+                const session = this.editSession;
+                if (session?.id === promptId && session.surface.open) session.surface.syncContent(prompt.content);
 
                 this.saveServiceSettings().then(() => this.render());
             };
@@ -784,6 +698,7 @@ class PromptManager {
 
         // Re-render when the character changes.
         eventSource.on(event_types.CHAT_LOADED, (event) => {
+            this.closePromptSurface();
             const mutated = this.handleCharacterSelected(event);
             if (!mutated) {
                 this.renderDebounced();
@@ -800,6 +715,7 @@ class PromptManager {
 
         // Re-render when the group changes.
         eventSource.on('groupSelected', (event) => {
+            this.closePromptSurface();
             const mutated = this.handleGroupSelected(event);
             if (!mutated) {
                 this.renderDebounced();
@@ -815,20 +731,7 @@ class PromptManager {
         });
 
 
-        // Prepare prompt edit form buttons
-        document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_save').addEventListener('click', this.handleSavePrompt);
-        document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_reset').addEventListener('click', this.handleResetPrompt);
-
-        const closeAndClearPopup = () => {
-            this.hidePopup();
-            this.clearEditForm();
-            this.clearInspectForm();
-        };
-
-        // Clear forms on closing the popup
-        document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_close').addEventListener('click', closeAndClearPopup);
-        document.getElementById(this.configuration.prefix + 'prompt_manager_popup_close_button').addEventListener('click', closeAndClearPopup);
-        closeAndClearPopup();
+        this.closePromptSurface();
 
         // Re-render prompt manager on openai preset change
         eventSource.on(event_types.OAI_PRESET_CHANGED_AFTER, () => {
@@ -842,8 +745,8 @@ class PromptManager {
             const jailbreakPrompt = this.getPromptById('jailbreak');
             this.updateQuickEdit('jailbreak', jailbreakPrompt);
 
-            this.hidePopup();
-            this.clearEditForm();
+            this.closePromptSurface();
+            this.clearEditor();
             this.renderDebounced();
         });
     }
@@ -897,31 +800,6 @@ class PromptManager {
             this.render(false);
         });
         return this.previewPending;
-    }
-
-    /**
-     * Update a prompt with the values from the HTML form.
-     * @param {Partial<Prompt>} prompt - The prompt to be updated.
-     * @returns {void}
-     */
-    updatePromptWithPromptEditForm(prompt) {
-        const nameField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_name'));
-        const roleField = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_role'));
-        const promptField = /** @type {HTMLTextAreaElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_prompt'));
-        const injectionPositionField = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_position'));
-        const injectionDepthField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_depth'));
-        const injectionOrderField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_order'));
-        const injectionTriggerField = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_trigger'));
-        const forbidOverridesField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_forbid_overrides'));
-
-        prompt.name = nameField.value;
-        prompt.role = roleField.value;
-        prompt.content = promptField.value;
-        prompt.injection_position = Number(injectionPositionField.value);
-        prompt.injection_depth = Number(injectionDepthField.value);
-        prompt.injection_order = Number(injectionOrderField.value);
-        prompt.injection_trigger = Array.from(injectionTriggerField.selectedOptions).map(option => option.value);
-        prompt.forbid_overrides = forbidOverridesField.checked;
     }
 
     /**
@@ -1362,168 +1240,20 @@ class PromptManager {
         return name.replace(/[^a-zA-Z0-9_]/g, '_').substring(0, 64);
     }
 
-    /**
-     * @param {string} text
-     */
-    setEditFormContent(text) {
-        const promptField = /** @type {HTMLTextAreaElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_prompt'));
-        promptField.value = text;
-        promptField.dataset.pmLoaded = text;
+    prepareEditor(prompt) {
+        this.pendingPrompt = { ...prompt, injection_trigger: [...(prompt.injection_trigger ?? [])] };
     }
 
-    /**
-     * Loads a given prompt into the edit form fields.
-     * @param {Partial<Prompt>} prompt - Prompt object with properties 'name', 'role', 'content', and 'system_prompt'
-     */
-    loadPromptIntoEditForm(prompt) {
-        const nameField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_name'));
-        const roleField = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_role'));
-        const promptField = /** @type {HTMLTextAreaElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_prompt'));
-        const injectionPositionField = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_position'));
-        const injectionDepthField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_depth'));
-        const injectionOrderField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_order'));
-        const injectionTriggerField = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_trigger'));
-        const injectionDepthBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_depth_block'));
-        const injectionOrderBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_order_block'));
-        const forbidOverridesField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_forbid_overrides'));
-        const forbidOverridesBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_forbid_overrides_block'));
-        const entrySourceBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_source_block'));
-        const entrySource = /** @type {HTMLSpanElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_source'));
-        const isPulledPrompt = Object.keys(this.promptSources).includes(prompt.identifier);
-
-        nameField.value = prompt.name ?? '';
-        roleField.value = prompt.role || 'system';
-        this.setEditFormContent(prompt.content ?? '');
-        promptField.disabled = prompt.marker ?? false;
-        injectionPositionField.value = (prompt.injection_position ?? INJECTION_POSITION.RELATIVE).toString();
-        injectionDepthField.value = (prompt.injection_depth ?? DEFAULT_DEPTH).toString();
-        injectionOrderField.value = (prompt.injection_order ?? DEFAULT_ORDER).toString();
-        Array.from(injectionTriggerField.options).forEach(option => {
-            option.selected = Array.isArray(prompt.injection_trigger) && prompt.injection_trigger.includes(option.value);
-        });
-        injectionTriggerField.dispatchEvent(new Event('change', { bubbles: true }));
-        injectionDepthBlock.style.visibility = prompt.injection_position === INJECTION_POSITION.ABSOLUTE ? 'visible' : 'hidden';
-        injectionOrderBlock.style.visibility = prompt.injection_position === INJECTION_POSITION.ABSOLUTE ? 'visible' : 'hidden';
-        injectionPositionField.removeAttribute('disabled');
-        forbidOverridesField.checked = prompt.forbid_overrides ?? false;
-        forbidOverridesBlock.style.visibility = this.overridablePrompts.includes(prompt.identifier) ? 'visible' : 'hidden';
-        entrySourceBlock.style.display = isPulledPrompt ? '' : 'none';
-
-        if (isPulledPrompt) {
-            const sourceName = this.promptSources[prompt.identifier];
-            entrySource.textContent = sourceName;
-        }
-
-        const resetPromptButton = document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_reset');
-        if (true === prompt.system_prompt) {
-            resetPromptButton.style.display = 'block';
-            resetPromptButton.dataset.pmPrompt = prompt.identifier;
-        } else {
-            resetPromptButton.style.display = 'none';
-        }
-
-        injectionPositionField.removeEventListener('change', (e) => this.handleInjectionPositionChange(e));
-        injectionPositionField.addEventListener('change', (e) => this.handleInjectionPositionChange(e));
-
-        const savePromptButton = document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_save');
-        savePromptButton.dataset.pmPrompt = prompt.identifier;
-    }
-
-    handleInjectionPositionChange(event) {
-        const injectionDepthBlock = document.getElementById(this.configuration.prefix + 'prompt_manager_depth_block');
-        const injectionOrderBlock = document.getElementById(this.configuration.prefix + 'prompt_manager_order_block');
-        const injectionPosition = Number(event.target.value);
-        if (injectionPosition === INJECTION_POSITION.ABSOLUTE) {
-            injectionDepthBlock.style.visibility = 'visible';
-            injectionOrderBlock.style.visibility = 'visible';
-        } else {
-            injectionDepthBlock.style.visibility = 'hidden';
-            injectionOrderBlock.style.visibility = 'hidden';
-        }
-    }
-
-    /**
-     * Shows what an entry sent in the inspect form.
-     * @param {string} identifier
-     * @param {{ role: string, content: unknown, tokens: number }[]} messages
-     */
-    loadMessagesIntoInspectForm(identifier, messages) {
-        const createInlineDrawer = (message) => {
-            const title = identifier;
-            const role = message.role;
-            const content = (typeof message.content === 'string' ? message.content : JSON.stringify(message.content)) || 'No Content';
-            const tokens = message.tokens;
-
-            let drawerHTML = `
-        <div class="inline-drawer ${this.configuration.prefix}prompt_manager_prompt">
-            <div class="inline-drawer-toggle inline-drawer-header">
-                <span>Name: ${escapeHtml(title)}, Role: ${role}, Tokens: ${tokens}</span>
-                <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
-            </div>
-            <div class="inline-drawer-content" style="white-space: pre-wrap;">${escapeHtml(content)}</div>
-        </div>
-        `;
-
-            let template = document.createElement('template');
-            template.innerHTML = drawerHTML.trim();
-            return template.content.firstChild;
+    prepareInspection(identifier, messages) {
+        this.pendingInspect = { id: identifier, prefix: this.configuration.prefix,
+            messages: messages.map(message => ({ role: String(message.role), tokens: message.tokens,
+                content: (typeof message.content === 'string' ? message.content : JSON.stringify(message.content)) || t`No Content`,
+            })),
         };
-
-        const messageList = document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_inspect_list');
-
-        if (0 === messages.length) messageList.innerHTML = '<span>This marker does not contain any prompts.</span>';
-
-        messages.forEach(message => {
-            messageList.append(createInlineDrawer(message));
-        });
     }
 
-    /**
-     * Clears all input fields in the edit form.
-     */
-    clearEditForm() {
-        const editArea = document.getElementById(this.configuration.prefix + 'prompt_manager_popup_edit');
-        editArea.style.display = 'none';
-
-        const nameField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_name'));
-        const roleField = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_role'));
-        const promptField = /** @type {HTMLTextAreaElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_prompt'));
-        const injectionPositionField = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_position'));
-        const injectionDepthField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_depth'));
-        const injectionDepthBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_depth_block'));
-        const injectionOrderBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_order_block'));
-        const injectionOrderField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_order'));
-        const injectionTriggerField = /** @type {HTMLSelectElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_injection_trigger'));
-        const forbidOverridesField = /** @type {HTMLInputElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_forbid_overrides'));
-        const forbidOverridesBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_forbid_overrides_block'));
-        const entrySourceBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_source_block'));
-        const entrySource = /** @type {HTMLSpanElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_source'));
-
-        nameField.value = '';
-        roleField.selectedIndex = 0;
-        this.setEditFormContent('');
-        promptField.disabled = false;
-        injectionPositionField.selectedIndex = 0;
-        injectionPositionField.removeAttribute('disabled');
-        injectionDepthField.value = DEFAULT_DEPTH.toString();
-        injectionOrderField.value = DEFAULT_ORDER.toString();
-        injectionTriggerField.value = '';
-        injectionDepthBlock.style.visibility = 'unset';
-        injectionOrderBlock.style.visibility = 'unset';
-        forbidOverridesBlock.style.visibility = 'unset';
-        forbidOverridesField.checked = false;
-        entrySourceBlock.style.display = 'none';
-        entrySource.textContent = '';
-
-        roleField.disabled = false;
-    }
-
-    clearInspectForm() {
-        const inspectArea = document.getElementById(this.configuration.prefix + 'prompt_manager_popup_inspect');
-        inspectArea.style.display = 'none';
-        const messageList = document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_form_inspect_list');
-        messageList.innerHTML = '';
-    }
+    clearEditor() { this.pendingPrompt = null; this.editSession = null; }
+    clearInspection() { this.pendingInspect = null; }
 
     /**
      * Returns a full list of prompts whose content markers have been substituted.
@@ -1934,27 +1664,70 @@ class PromptManager {
         });
     }
 
-    /**
-     * Slides down the edit form and adds the class 'openDrawer' to the first element of '#openai_prompt_manager_popup'.
-     * @returns {void}
-     */
-    showPopup(area = 'edit') {
-        const areaElement = document.getElementById(this.configuration.prefix + 'prompt_manager_popup_' + area);
-        areaElement.style.display = 'flex';
-
-        $('#' + this.configuration.prefix + 'prompt_manager_popup').first()
-            .slideDown(200, 'swing')
-            .addClass('openDrawer');
+    openPromptSurface(area = 'edit') {
+        const prompt = this.pendingPrompt, inspection = this.pendingInspect;
+        this.closePromptSurface();
+        if (area === 'inspect') {
+            if (inspection) {
+                const surface = newUi().promptManager.inspect(inspection, () => {
+                    if (this.popupSurface === surface) {
+                        this.popupSurface = null;
+                        this.pendingInspect = null;
+                        this.popupEpoch++;
+                    }
+                });
+                this.popupSurface = surface;
+            }
+            return;
+        }
+        if (!prompt) return;
+        const draft = {
+            name: prompt.name ?? '', role: prompt.role || 'system', content: prompt.content ?? '',
+            injection_position: prompt.injection_position ?? INJECTION_POSITION.RELATIVE,
+            injection_depth: prompt.injection_depth ?? DEFAULT_DEPTH, injection_order: prompt.injection_order ?? DEFAULT_ORDER,
+            injection_trigger: [...(prompt.injection_trigger ?? [])], forbid_overrides: prompt.forbid_overrides ?? false,
+        };
+        const names = { main: 'Main Prompt', nsfw: 'Nsfw Prompt', jailbreak: 'Jailbreak Prompt', enhanceDefinitions: 'Enhance Definitions' };
+        const reset = prompt.system_prompt ? { ...draft, name: names[prompt.identifier] ?? draft.name, role: 'system',
+            content: this.configuration.defaultPrompts[prompt.identifier] ?? draft.content, injection_trigger: [],
+            forbid_overrides: this.overridablePrompts.includes(prompt.identifier) ? false : draft.forbid_overrides,
+        } : null;
+        const settings = this.serviceSettings, prompts = settings.prompts, original = this.getPromptById(prompt.identifier);
+        const epoch = this.popupEpoch;
+        const surface = newUi().promptManager.edit({ id: prompt.identifier, prefix: this.configuration.prefix,
+            draft, reset, marker: Boolean(prompt.marker), overridable: this.overridablePrompts.includes(prompt.identifier),
+            source: this.promptSources[prompt.identifier] ?? null,
+        }, {
+            text: promptTextPorts({ placeholder: t`The prompt to be sent.` }),
+            closed: () => {
+                if (this.popupSurface === surface) {
+                    this.popupSurface = null;
+                    this.editSession = null;
+                    this.pendingPrompt = null;
+                    this.popupEpoch++;
+                }
+            },
+            save: async changes => {
+                if (this.popupEpoch !== epoch || !surface.open || this.serviceSettings !== settings || settings.prompts !== prompts) return false;
+                const current = this.getPromptById(prompt.identifier);
+                if (current !== original) return false;
+                if (current) Object.assign(current, changes);
+                else this.addPrompt({ ...changes }, prompt.identifier);
+                if (['main', 'nsfw', 'jailbreak'].includes(prompt.identifier)) this.updateQuickEdit(prompt.identifier, this.getPromptById(prompt.identifier));
+                await this.saveServiceSettings();
+                this.render();
+                return true;
+            },
+        });
+        this.popupSurface = surface;
+        this.editSession = { id: prompt.identifier, surface };
     }
 
-    /**
-     * Slides up the edit form and removes the class 'openDrawer' from the first element of '#openai_prompt_manager_popup'.
-     * @returns {void}
-     */
-    hidePopup() {
-        $('#' + this.configuration.prefix + 'prompt_manager_popup').first()
-            .slideUp(200, 'swing')
-            .removeClass('openDrawer');
+    closePromptSurface() {
+        this.popupEpoch++;
+        this.popupSurface?.close();
+        this.popupSurface = null;
+        this.editSession = null;
     }
 
     /**
