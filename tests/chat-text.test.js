@@ -62,6 +62,7 @@ function setup({ mediaAllowed = true, autoplay = false, values = {}, grammar = {
         grammar: { dialogueQuotes: true, ...grammar },
         html: policy.chatHtmlPolicy({ mediaAllowed: () => mediaAllowed, autoplay: () => autoplay, styleScope: '.mes_text ' }),
         macro: macros.macroValuePieces({ get: source => values[source] }, () => null, translate),
+        macroValue: source => values[source],
     };
 }
 
@@ -148,13 +149,16 @@ describe('chat text, read', () => {
         expect(drawn('<div markdown="1">\n*hi*\n</div>')).toBe('<div><p><em>hi</em></p></div>');
     });
 
-    test('draws a macro in an HTML block as its value, as text, and one in an attribute as written', () => {
+    test('draws a macro in an HTML block as its value, as text, and one in an attribute as its value, in the attribute', () => {
         const values = { '{{user}}': '<b>Ann</b>', '{{char}}': 'Bo' };
         expect(drawn('<div class="k">Hi {{user}}, <i>{{char}}</i>.</div>', { values })).toBe(
             '<div class="html-block"><div class="custom-k">Hi <span class="macro-pill macro-pill-mention macro-value" data-macro-name="user" data-macro-source="{{user}}">&lt;b&gt;Ann&lt;/b&gt;</span>, '
             + '<i><span class="macro-pill macro-pill-mention macro-value" data-macro-name="char" data-macro-source="{{char}}">Bo</span></i>.</div></div>',
         );
-        expect(drawn('<div title="{{user}}">x</div>', { values })).toBe('<div class="html-block"><div title="{{user}}">x</div></div>');
+        expect(drawn('<div title="{{user}}">x</div>', { values })).toBe('<div class="html-block"><div title="<b>Ann</b>">x</div></div>');
+        expect(drawn('Hi <span title="{{user}} &amp; {{char}}">x</span> ![{{char}}](a.png "{{user}}") [go]({{char}} "{{random::a::b}}")', { values })).toBe(
+            '<p>Hi <span title="<b>Ann</b> &amp; Bo">x</span> <img alt="Bo" src="a.png" title="<b>Ann</b>"> <a href="Bo" title="{{random::a::b}}" target="_blank" rel="noopener">go</a></p>',
+        );
     });
 
     test('draws the HTML after a comment on its line', () => {

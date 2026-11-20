@@ -1,5 +1,6 @@
 import { definitionOf, gfmLook, htmlLook, markdownLook } from '../../lib.js';
 import { htmlAttributeRegex, parseImageSize } from './grammar.js';
+import { topLevelMacroSpans } from '../safe-macros.js';
 
 /**
  * @typedef {import('@pterror/interact-editor/look').Look} Look
@@ -18,6 +19,8 @@ import { htmlAttributeRegex, parseImageSize } from './grammar.js';
  * @property {(source: string, from: number) => Piece | undefined} [pill] the piece a macro starting at `from` is drawn as in an
  *   editor; none draws it as written
  * @property {readonly string[]} [reasoningMarkers] the reasoning prefix and suffix, drawn as text where they are
+ * @property {(source: string) => string | null | undefined} [macroValue] a macro's value from its scope, which a macro
+ *   in an HTML attribute is drawn as, as text; none, or none known, draws it as written
  */
 
 const MARK = { class: 'mark', mark: true };
@@ -97,6 +100,70 @@ function markdownBlockElement(block, read, html) {
 }
 
 /**
+ * A rule whose drawing asks the policy about the element it is drawn for
+ * @param {any} rule
+ * @param {<T>(node: SyntaxNode, read: Read, draw: () => T) => T} about
+ * @returns {any}
+ */
+function askingAbout(rule, about) {
+    if (typeof rule === 'function') return (/** @type {SyntaxNode} */ node, /** @type {Read} */ read, /** @type {any} */ surface) => about(node, read, () => rule(node, read, surface));
+    if (!rule || typeof rule !== 'object') return rule;
+    const asked = { ...rule };
+    if (typeof rule.piece === 'function') asked.piece = (/** @type {SyntaxNode} */ node, /** @type {Read} */ read, /** @type {any} */ surface) => about(node, read, () => rule.piece(node, read, surface));
+    if (typeof rule.attributes === 'function') asked.attributes = (/** @type {SyntaxNode} */ node, /** @type {Read} */ read) => about(node, read, () => rule.attributes(node, read));
+    return asked;
+}
+
+/**
+ * @param {SyntaxNode} node an element, one of its tags, a link or an image
+ * @returns {{ from: number, to: number }} where its attributes are written: an element's in its opening tag, a link's
+ *   after its text
+ */
+function attributesWritten(node) {
+    if (node.name === 'Element' || node.name === 'HTMLMarkdownBlock') {
+        const open = node.name === 'Element' ? node.firstChild : node.getChild('HTMLMarkdownTag');
+        return open ? { from: open.from, to: open.to } : { from: node.from, to: node.to };
+    }
+    if (node.name === 'Link') return { from: node.getChildren('LinkMark')[1]?.from ?? node.to, to: node.to };
+    return { from: node.from, to: node.to };
+}
+
+/**
+ * An element's attributes with each macro in their values as its value, as text: an attribute can't hold a pill. A
+ * macro with no value known stays as written.
+ * @param {Readonly<Record<string, string>>} attributes as written
+ * @param {SyntaxNode} node the element
+ * @param {Read} read
+ * @param {(source: string) => string | null | undefined} macroValue
+ * @returns {Record<string, string>}
+ */
+function filledAttributes(attributes, node, read, macroValue) {
+    const { from, to } = attributesWritten(node);
+    const tag = read(from, to);
+    /** @type {{ source: string, value: string | null }[]} */
+    const macros = topLevelMacroSpans(tag).map(({ start, end }) => {
+        const source = tag.slice(start, end);
+        const value = macroValue(source);
+        return { source, value: typeof value === 'string' ? value : null };
+    });
+    /** @type {Record<string, string>} */
+    const filled = {};
+    for (const [name, value] of Object.entries(attributes)) {
+        let out = '';
+        let cursor = 0;
+        for (const { start, end } of topLevelMacroSpans(value)) {
+            const source = value.slice(start, end);
+            const at = macros.findIndex(macro => macro.source === source);
+            const shown = at >= 0 ? macros.splice(at, 1)[0].value : macroValue(source);
+            out += value.slice(cursor, start) + (typeof shown === 'string' ? shown : source);
+            cursor = end;
+        }
+        filled[name] = out + value.slice(cursor);
+    }
+    return filled;
+}
+
+/**
  * A Handlebars block tag as the reader draws it: as written, in the macros' colour
  * @param {string} source
  * @returns {Piece}
@@ -121,8 +188,28 @@ function blockTagPiece(source) {
  * @param {LookOptions} options
  * @returns {Look}
  */
-export function chatLook({ html, emojis, macro, pill, reasoningMarkers = [] }) {
-    const base = { ...markdownLook(html), ...gfmLook(html), ...htmlLook(html) };
+export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers = [], macroValue }) {
+    /** @type {{ node: SyntaxNode, read: Read } | null} the element whose attributes the policy is asked about */
+    let asking = null;
+    /**
+     * @template T
+     * @param {SyntaxNode} node
+     * @param {Read} read
+     * @param {() => T} draw
+     * @returns {T}
+     */
+    const about = (node, read, draw) => {
+        const before = asking;
+        asking = { node, read };
+        try {
+            return draw();
+        } finally {
+            asking = before;
+        }
+    };
+    /** @type {Html} the policy, asked with the values of the macros in the element's attributes */
+    const html = (name, attributes, content) => policy(name, asking && macroValue ? filledAttributes(attributes, asking.node, asking.read, macroValue) : attributes, content);
+    const base = Object.fromEntries(Object.entries({ ...markdownLook(html), ...gfmLook(html), ...htmlLook(html) }).map(([selector, rule]) => [selector, askingAbout(rule, about)]));
     const markers = new Set(reasoningMarkers.map(marker => marker.trim()).filter(Boolean));
     /**
      * @param {SyntaxNode} node an HTML element or one of its tags
@@ -149,8 +236,7 @@ export function chatLook({ html, emojis, macro, pill, reasoningMarkers = [] }) {
         piece: (node, read) => {
             const target = node.getChild('URL') ? node : definitionOf(node, read);
             const src = target ? childText(target, 'URL', read) : undefined;
-            const alt = node.getChild('LinkMark');
-            const altEnd = alt?.nextSibling;
+            const [alt, altEnd] = node.getChildren('LinkMark');
             const altText = alt && altEnd ? read(alt.to, altEnd.from) : '';
             const title = target ? childText(target, 'LinkTitle', read) : undefined;
             const size = parseImageSize((target ? childText(target, 'ImageSize', read) ?? '' : '').slice(1)) ?? {};
@@ -184,11 +270,11 @@ export function chatLook({ html, emojis, macro, pill, reasoningMarkers = [] }) {
         CommentBlock: { block: true, element: 'div', class: 'html-block' },
         HTMLBlock: { block: true, element: 'div', class: 'html-block' },
         HTMLMarkdownBlock: (node, read) => {
-            const shown = markdownBlockElement(node, read, html);
+            const shown = about(node, read, () => markdownBlockElement(node, read, html));
             return shown && { block: true, element: shown.name, attributes: () => shown.attributes };
         },
-        HTMLMarkdownTag: (node, read) => (node.parent && markdownBlockElement(node.parent, read, html) ? MARK : undefined),
-        Image: image,
+        HTMLMarkdownTag: (node, read) => (node.parent && markdownBlockElement(node.parent, read, policy) ? MARK : undefined),
+        Image: askingAbout(image, about),
         ImageSize: MARK,
         Macro: {
             source: 'replaced',

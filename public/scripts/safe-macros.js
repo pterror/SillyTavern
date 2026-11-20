@@ -37,9 +37,9 @@ function macroName(inner) {
 
 /**
  * @param {string} text
- * @returns {{ start: number, end: number }[]}
+ * @returns {{ start: number, end: number }[]} where each macro not inside another starts and ends in the text
  */
-function topLevelMacroSpans(text) {
+export function topLevelMacroSpans(text) {
     /** @type {{ start: number, end: number }[]} */
     const spans = [];
     let depth = 0;

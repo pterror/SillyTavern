@@ -23,6 +23,8 @@ import { macrosInCode } from './macro-text.js';
  * @property {Omit<GrammarOptions, 'emojis'>} grammar
  * @property {Html} html
  * @property {(source: string) => Piece} macro
+ * @property {(source: string) => string | null | undefined} [macroValue] a macro's value from its scope, for a macro in
+ *   an HTML attribute, which holds its value as text; none draws those as written
  * @property {() => Overlay[]} [overlays] the overlays of a reader made for a container
  * @property {() => TextSetup} [now] the setup as the settings it reads are now: what a text shown with this one is
  *   drawn with again when they change (`textSettingsChanged`); none for a setup that reads no settings
@@ -75,7 +77,7 @@ function readerOf(setup, overlays) {
  * @returns {import('@pterror/interact-editor/look').Look}
  */
 export function lookOf(setup, pill) {
-    return chatLook({ html: setup.html, emojis: EMOJIS, macro: setup.macro, pill, reasoningMarkers: setup.grammar.reasoningMarkers });
+    return chatLook({ html: setup.html, emojis: EMOJIS, macro: setup.macro, pill, reasoningMarkers: setup.grammar.reasoningMarkers, macroValue: setup.macroValue });
 }
 
 /** @type {WeakMap<Node, Reader>} each reader, by the element it draws into */

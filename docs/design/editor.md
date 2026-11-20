@@ -103,7 +103,9 @@ The screen shows the stored text.
   that chat, so it stays one request.
 - A macro in an HTML block's text is a macro (`public/scripts/chat-text/html-text.js`), drawn as its value inserted as
   text. HTML text uses the Markdown parser's same macro rule, with other Markdown syntax disabled; there is no
-  separate macro scanner or hand-built macro tree. One in a tag's attribute is drawn as written.
+  separate macro scanner or hand-built macro tree. One in an attribute the policy keeps (an HTML tag's, a link's
+  address and title, an image's alt, address and title) holds its value as the attribute's text, never markup; an
+  attribute can't hold a pill, and one with no value known holds the macro as written.
 - Macros in fenced code blocks, indented code blocks and inline code use that same macro rule too. Other code stays
   literal, and macro values are inserted as text.
 - A value only known when sent (`{{random}}`, `{{roll}}`, `{{input}}`) is drawn as what it is; the prompt fills it in
