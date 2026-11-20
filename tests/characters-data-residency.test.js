@@ -211,6 +211,9 @@ describe('an image write keeps the stored card set', () => {
     });
 });
 
+/** The card's greetings with their ids and hashes, as the server holds them. */
+const greetingList = async (/** @type {string} */ avatar) => (await post('greetings/read', { avatar_url: avatar })).json();
+
 describe('greeting operations read and write the same place', () => {
     test('add -> edit -> delete chains through returned ids and hashes without a 409', async () => {
         await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
@@ -218,19 +221,19 @@ describe('greeting operations read and write the same place', () => {
         const add = await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' });
         expect(add.status).toBe(200);
         const addBody = await add.json();
-        expect(addBody.hashes).toHaveLength(2);
+        expect(addBody.greetings).toBeUndefined();
+        expect(addBody.delta).toMatchObject({ op: 'add', text: 'second', position: 1, id: addBody.id });
+        expect(addBody.revision).not.toBe(addBody.base_revision);
 
-        expect(addBody.ids).toHaveLength(2);
-        expect(addBody.id).toBe(addBody.ids[1]);
-
-        const edited = await post('greetings/edit', { avatar_url: 'Alice.png', greeting_id: addBody.id, expected_hash: addBody.hashes[1], text: 'second-edited' });
+        const edited = await post('greetings/edit', { avatar_url: 'Alice.png', greeting_id: addBody.id, expected_hash: addBody.delta.hash, text: 'second-edited' });
         expect(edited.status).toBe(200);
         const editedBody = await edited.json();
         expect(editedBody.edit.id).toBe(addBody.id);
 
         const deleted = await post('greetings/delete', { avatar_url: 'Alice.png', greeting_id: addBody.id, expected_hash: editedBody.edit.hash });
         expect(deleted.status).toBe(200);
-        expect((await deleted.json()).hashes).toHaveLength(1);
+        expect((await deleted.json()).delta).toMatchObject({ op: 'delete', id: addBody.id });
+        expect((await greetingList('Alice.png')).hashes).toHaveLength(1);
     });
 
     test('a greeting op parks its result and leaves the PNG alone', async () => {
@@ -265,7 +268,8 @@ describe('add is conflict-checked too', () => {
 
         const add = await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' });
         expect(add.status).toBe(200);
-        expect((await add.json()).hashes).toHaveLength(2);
+        expect((await add.json()).delta).toMatchObject({ op: 'add', position: 1, text: 'second' });
+        expect((await greetingList('Alice.png')).hashes).toHaveLength(2);
         expect((await storedCard()).data.alternate_greetings).toEqual(['second']);
     });
 
@@ -294,8 +298,8 @@ describe('edit and delete name a greeting by its id, never by its position or te
     async function aliceWithThreeGreetings() {
         await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
         await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' });
-        const add = await post('greetings/add', { avatar_url: 'Alice.png', position: 2, expected_length: 2, text: 'third' });
-        return add.json();
+        await post('greetings/add', { avatar_url: 'Alice.png', position: 2, expected_length: 2, text: 'third' });
+        return greetingList('Alice.png');
     }
 
     test('delete takes the greeting of the id and answers where it was', async () => {
@@ -303,7 +307,8 @@ describe('edit and delete name a greeting by its id, never by its position or te
 
         const deleted = await post('greetings/delete', { avatar_url: 'Alice.png', greeting_id: ids[2], expected_hash: hashes[2] });
         expect(deleted.status).toBe(200);
-        expect(await deleted.json()).toMatchObject({ ok: true, greetings: ['hello', 'second'], ids: [ids[0], ids[1]], hashes: [hashes[0], hashes[1]], default_position: 0, position: 2, id: ids[2] });
+        expect(await deleted.json()).toMatchObject({ ok: true, delta: { op: 'delete', id: ids[2], default_position: 0 }, position: 2, id: ids[2] });
+        expect(await greetingList('Alice.png')).toMatchObject({ greetings: ['hello', 'second'], ids: [ids[0], ids[1]], hashes: [hashes[0], hashes[1]], default_position: 0 });
         expect((await storedCard()).data.alternate_greetings).toEqual(['second']);
     });
 
@@ -330,8 +335,9 @@ describe('/greetings/add with append appends without a length check', () => {
         const appended = await post('greetings/add', { avatar_url: 'Alice.png', append: true, text: 'third' });
         expect(appended.status).toBe(200);
         const body = await appended.json();
-        expect(body.greetings).toEqual(['hello', 'second', 'third']);
+        expect(body.delta).toMatchObject({ op: 'add', position: 2, text: 'third' });
         expect(body.position).toBe(2);
+        expect((await greetingList('Alice.png')).greetings).toEqual(['hello', 'second', 'third']);
         expect((await storedCard()).data.alternate_greetings).toEqual(['second', 'third']);
     });
 
@@ -359,11 +365,11 @@ describe('an op whose outcome is already in place answers 200 and writes nothing
     test('edit when the greeting of the id already has the new text', async () => {
         await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
         const add = await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' });
-        const { id, hashes } = await add.json();
-        await post('greetings/edit', { avatar_url: 'Alice.png', greeting_id: id, expected_hash: hashes[1], text: 'second-edited' });
+        const { id, delta: { hash } } = await add.json();
+        await post('greetings/edit', { avatar_url: 'Alice.png', greeting_id: id, expected_hash: hash, text: 'second-edited' });
         const seqBefore = await changeSeq();
 
-        const again = await post('greetings/edit', { avatar_url: 'Alice.png', greeting_id: id, expected_hash: hashes[1], text: 'second-edited' });
+        const again = await post('greetings/edit', { avatar_url: 'Alice.png', greeting_id: id, expected_hash: hash, text: 'second-edited' });
         expect(again.status).toBe(200);
         const body = await again.json();
         expect(body.edit).toMatchObject({ id, text: 'second-edited' });
@@ -381,7 +387,8 @@ describe('greeting edits answer with a revisioned delta', () => {
             return response.json();
         };
 
-        const add = await body(await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' }));
+        await body(await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' }));
+        const add = await greetingList('Alice.png');
         expect(add.greetings).toEqual(['hello', 'second']);
         await body(await post('greetings/add', { avatar_url: 'Alice.png', position: 2, expected_length: 2, text: 'third' }));
 
@@ -395,7 +402,9 @@ describe('greeting edits answer with a revisioned delta', () => {
         expect(refreshed.revision).toBe(edit.revision);
 
         const deleted = await body(await post('greetings/delete', { avatar_url: 'Alice.png', greeting_id: add.ids[0], expected_hash: add.hashes[0] }));
-        expect(deleted.greetings).toEqual(['second-edited', 'third']);
+        expect(deleted.delta).toMatchObject({ op: 'delete', id: add.ids[0] });
+        expect(deleted.base_revision).toBe(edit.revision);
+        expect((await greetingList('Alice.png')).greetings).toEqual(['second-edited', 'third']);
     });
 });
 
