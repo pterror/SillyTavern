@@ -74,7 +74,7 @@ function fieldSetup(id, values) {
     });
 }
 
-/** @type {{ id: string, original: string, userText: string, saving: boolean } | null} */
+/** @type {{ id: string, original: string, userText: string, saving: boolean, at: number } | null} */
 let activeEdit = null;
 
 /** @type {Map<string, { next: string | null }>} */
@@ -118,7 +118,7 @@ function projectOriginal(id) {
     return body;
 }
 
-/** @param {string} id @param {string} body */
+/** @param {string} id */
 function updateOriginalControl(id) {
     publishField(id);
 }
@@ -591,7 +591,7 @@ export function handleFieldEditKey(key) {
 const maximizedPanels = new Map();
 
 /**
- * @param {HTMLElement} button
+ * @param {string} id
  */
 function toggleMaximize(id) {
     const open = maximizedPanels.get(id);

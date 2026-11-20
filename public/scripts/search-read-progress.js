@@ -1,5 +1,6 @@
 /** Read result identities rather than offsets, which can change after a refetch. */
 export class SearchReadProgress {
+    /** @param {Iterable<[string, number]>} [entries] each read result's id and the position it was read at */
     constructor(entries = []) {
         this.seen = new Map(entries);
     }

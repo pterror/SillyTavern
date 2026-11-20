@@ -1332,14 +1332,15 @@ function rereadEntitiesLeftWaiting() {
     rereadResidentEntityTagIds(keys).catch(error => console.error('Could not re-read tags after saving:', error));
 }
 
-/**
- * @param {string[]} [onlyKeys]
- * @returns {Promise<boolean>}
- */
+/** @returns {Map<string, string[]>} */
 function unheldRowsOnScreen() {
     return new Map([...getGroupRowTagIds(), ...getUnheldRowTagIds()]);
 }
 
+/**
+ * @param {string[]} [onlyKeys]
+ * @returns {Promise<boolean>}
+ */
 async function rereadResidentEntityTagIds(onlyKeys) {
     const unheldRows = unheldRowsOnScreen();
     const keys = onlyKeys

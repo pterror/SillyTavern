@@ -364,7 +364,7 @@ class BulkTagPopupHandler {
         await this.#run('tag-add', { tagIds: [tag.id] });
     }
 
-    /** @param {import('./tags.js').Tag} tag */
+    /** @param {{ id: string }} tag */
     async removeTag(tag) {
         await this.#run('tag-remove', { tagIds: [tag.id] });
     }
@@ -416,7 +416,7 @@ class BulkEditOverlayState {
  * Implement a SingletonPattern, allowing access to the group overlay instance
  * from everywhere via (new CharacterGroupOverlay())
  *
- * @type {Readonly<BulkEditOverlay>}
+ * @type {BulkEditOverlay | null}
  */
 let bulkEditOverlayInstance = null;
 

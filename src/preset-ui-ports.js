@@ -136,7 +136,8 @@ export const presetPorts = {
         await documentOf(user).writeAt({}, { from: 'default', to: 'user' }, 'oai_settings.bind_preset_to_connection', enabled);
     },
     async settingsHashes(user) {
-        const settings = pageSettings(documentOf(user).settingsFor({}));
+        const settings = /** @type {Record<string, any>} */ (pageSettings(documentOf(user).settingsFor({})));
+        /** @type {Record<string, number>} */
         const hashes = {};
         for (const [object] of Object.values(fields)) seedKeyHashes(hashes, getAtPath(settings, object), object);
         for (const key of CONTEXT_TEMPLATE_POWER_USER_KEYS) seedKeyHashes(hashes, settings.power_user?.[key], `power_user.${key}`);
@@ -164,7 +165,7 @@ export const presetPorts = {
         };
     },
     async select(scope, family, name) {
-        const named = async (/** @type {string} */ of) => (await presetPorts.list(scope, of)).presets.find(preset => preset.name === name)?.data;
+        const named = async (/** @type {import('@st/presets/protocol').Family} */ of) => (await presetPorts.list(scope, of)).presets.find(preset => preset.name === name)?.data;
         const preset = await named(family);
         const partner = family === 'context' ? 'instruct' : family === 'instruct' ? 'context' : null;
         const linked = preset && partner ? await named(partner) : undefined;

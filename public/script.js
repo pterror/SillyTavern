@@ -7382,6 +7382,7 @@ export function select_selected_character(avatar, { switchMenu = true } = {}) {
  * @param {object} [options] Options for the switch
  * @param {boolean} [options.switchMenu=true] Whether to switch the menu
  * @param {boolean} [options.show=true] false: the caller fills the editor and shows it after
+ * @param {boolean} [options.resetTags=true] false: the caller keeps the tags it chose for the new character
  */
 function select_rm_create({ switchMenu = true, show = true, resetTags = true } = {}) {
     if (resetTags) selectCharacterTags(null, true);
