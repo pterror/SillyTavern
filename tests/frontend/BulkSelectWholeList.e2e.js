@@ -111,8 +111,8 @@ test.describe('bulk edit over the whole list', () => {
         await expect(selectedRows(page)).toHaveCount(5);
 
         await page.locator('#bulkDeleteButton').click();
-        await expect(page.locator('dialog[open] h3', { hasText: 'Delete 12 characters?' })).toBeVisible();
-        await page.locator('dialog[open] .popup-button-ok').click();
+        await expect(page.locator('dialog[open] h3', { hasText: 'Delete selected characters? (12)' })).toBeVisible();
+        await page.locator('dialog[open]').getByRole('button', { name: 'OK', exact: true }).click();
 
         await expect.poll(async () => Object.values(await existing(page, avatars)).filter(Boolean).length, { timeout: 20000 }).toBe(0);
     });

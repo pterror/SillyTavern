@@ -16,9 +16,15 @@ import type {
     InputPorts,
     AssignedPorts,
 } from '@st/tags/page';
-import { createSignal } from 'solid-js';
+import { For, createSignal } from 'solid-js';
+import { ask } from '@st/page/dialog';
 import {
     GroupRows,
+    BulkControls,
+    BulkTags,
+    createBulkTags,
+    createCharacterActions,
+    actionMenu,
     GroupFilters,
     createGroupFilters,
     BrowserRows,
@@ -31,7 +37,14 @@ import {
     FolderBreadcrumbs,
     createControls,
 } from '@st/character-browser/page';
-import type { OldPage as CharacterBrowserOldPage, ControlPorts, GroupPorts } from '@st/character-browser/page';
+import type {
+    OldPage as CharacterBrowserOldPage,
+    ControlPorts,
+    GroupPorts,
+    ActionPorts,
+    BulkTagPorts,
+    BulkTagView,
+} from '@st/character-browser/page';
 import { Presets, presetsCompat } from '@st/presets/page';
 import type { OldPage as PresetsOldPage, Family as PresetFamily } from '@st/presets/page';
 import type { ChatOwner, ViewPush } from '@st/protocol';
@@ -91,6 +104,8 @@ export type StartOptions = {
         members: { rows: HTMLElement; pagination: HTMLElement; filters: HTMLElement; old: GroupPorts };
     };
     characterBrowser: {
+        bulk: HTMLElement;
+        actions: ActionPorts;
         rows: HTMLElement;
         pagination: HTMLElement;
         search: HTMLElement;
@@ -156,7 +171,20 @@ export function start(options: StartOptions) {
     mount(options.characterBrowser.folderBreadcrumbs, () => (
         <FolderBreadcrumbs controls={characterControls} old={controls} />
     ));
-    mount(options.characterBrowser.rows, () => <BrowserRows browser={characterBrowser} />);
+    const characterActions = createCharacterActions();
+    const bulkCommands = actionMenu(characterActions, options.characterBrowser.actions, options.t);
+    commands.register(bulkCommands);
+    const rowActions = {
+        state: characterActions,
+        old: options.characterBrowser.actions,
+        menu: (anchor: Anchor) => {
+            surfaces.openMenu(anchor, bulkCommands);
+        },
+    };
+    mount(options.characterBrowser.rows, () => (
+        <BrowserRows browser={characterBrowser} actions={rowActions} host={options.characterBrowser.rows} />
+    ));
+    mount(options.characterBrowser.bulk, () => <BulkControls {...rowActions} />);
     mount(options.characterBrowser.pagination, () => (
         <BrowserPagination browser={characterBrowser} old={options.characterBrowser.old} />
     ));
@@ -326,7 +354,64 @@ export function start(options: StartOptions) {
         },
         backgrounds: backgroundsCompat(client, tab, options.quietPrompt, options.t),
         presets,
-        characterBrowser: { ...characterBrowser, controls: characterControls },
+        characterBrowser: {
+            ...characterBrowser,
+            controls: characterControls,
+            actions: characterActions,
+            async confirmDelete(count: number, samples: BulkTagView['samples']) {
+                const answer = await ask(
+                    {
+                        kind: 'confirm',
+                        message: `${options.t('Delete selected characters?')} (${count})`,
+                        detail: options.t('This permanently deletes the selected characters.'),
+                        body: () => (
+                            <div id="bulk_delete_avatars_block" class="avatars_inline avatars_inline_small">
+                                <For each={samples}>
+                                    {(sample) => (
+                                        <div class="avatar">
+                                            <img src={sample.image} alt={sample.name} title={sample.name} />
+                                        </div>
+                                    )}
+                                </For>
+                            </div>
+                        ),
+                        checkbox: { label: options.t('Also delete the chat files'), checked: false },
+                    },
+                    options.t,
+                );
+                return answer === null ? null : answer.checked;
+            },
+            bulkTags(view: BulkTagView, old: BulkTagPorts) {
+                const host = document.createElement('div');
+                document.body.append(host);
+                const state = createBulkTags();
+                state.show(view);
+                const dispose = mount(host, () => (
+                    <BulkTags
+                        state={state}
+                        old={old}
+                        input={() => (
+                            <TagInput
+                                config={{
+                                    id: 'bulkTagInput',
+                                    className: 'text_pole tag_input wide100p margin0',
+                                    placeholder: 'Search / Create tags',
+                                    maxLength: 25,
+                                }}
+                                old={old.input}
+                            />
+                        )}
+                    />
+                ));
+                return {
+                    show: state.show,
+                    close() {
+                        dispose();
+                        host.remove();
+                    },
+                };
+            },
+        },
         groupLists: {
             candidates: { ...groupCandidates, controls: groupCandidateFilters },
             members: { ...groupMembers, controls: groupMemberFilters },

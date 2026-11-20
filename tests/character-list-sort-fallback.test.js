@@ -35,7 +35,8 @@ jest.unstable_mockModule('../public/scripts/character-store.js', () => ({
     resolveCharacterRef: () => undefined,
     this_avatar: undefined,
 }));
-jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({ getGroupAvatarView: () => ({ images: [], custom: false }), takeInHeldGroupChanges: async () => {} }));
+jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({ getGroupAvatarView: () => ({ images: [], custom: false }), takeInHeldGroupChanges: async () => {}, openGroupById: async () => {}, selected_group: null }));
+jest.unstable_mockModule('../public/scripts/drawer-stack.js', () => ({ bringChatForward: noop }));
 jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
     power_user: powerUser,
     sortEntitiesList: () => { throw new Error('the list is never sorted in the browser'); },
@@ -91,6 +92,7 @@ jest.unstable_mockModule('../public/script.js', () => ({
     characterThumbnail: () => '',
     per_page_default: 50,
     selectCharacterByAvatar: async () => {},
+    characterGroupOverlay: {},
     unshallowCharacter: async () => {},
 }));
 

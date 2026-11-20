@@ -239,7 +239,6 @@ import { ToolManager } from './scripts/tool-calling.js';
 import { applyBrowserFixes } from './scripts/browser-fixes.js';
 import { initServerHistory } from './scripts/server-history.js';
 import { initSettingsSearch } from './scripts/setting-search.js';
-import { initBulkEdit } from './scripts/bulk-edit.js';
 import { initReasoning, parseReasoningInSwipes, PromptReasoning, ReasoningHandler, removeReasoningFromString, updateReasoningUI } from './scripts/reasoning.js';
 import { accountStorage } from './scripts/util/AccountStorage.js';
 import { initWelcomeScreen, openPermanentAssistantChat, openPermanentAssistantCard } from './scripts/welcome-screen.js';
@@ -1460,7 +1459,6 @@ async function firstLoadInit() {
     initAutosizeTextareas();
     initServerHistory();
     initSettingsSearch();
-    initBulkEdit();
     initReasoning();
     initWelcomeScreen();
 
@@ -10377,7 +10375,7 @@ jQuery(async function () {
         }
     });
 
-    $(document).on('click', '.character_select', async function () {
+    $(document).on('click', '.character_select:not([data-search-result-id])', async function () {
         const avatar = $(this).attr('data-avatar');
         await selectCharacterByAvatar(avatar);
         if (!selected_group && String(this_avatar) === String(avatar)) bringChatForward();
@@ -11457,6 +11455,7 @@ jQuery(async function () {
             '.editorLayer',
             '.look-screen',
             '.view_pill_popover',
+            '.st-floating',
             '.ui-widget',
             '.text_pole',
             '#toast-container',

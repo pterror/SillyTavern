@@ -66,9 +66,7 @@ async function bulkFavorite(page, avatars) {
         const { characterGroupOverlay } = await import('./script.js');
         characterGroupOverlay.selectState();
         for (const avatar of avatars) {
-            const row = document.createElement('div');
-            row.setAttribute('data-avatar', avatar);
-            characterGroupOverlay.toggleSingleCharacter(row);
+            characterGroupOverlay.toggleSingleCharacter(avatar);
         }
         await characterGroupOverlay.handleContextMenuFavorite();
     }, avatars);

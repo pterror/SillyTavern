@@ -2268,7 +2268,7 @@ const FIND_TAG_RESULT_LIMIT = 50;
  * @returns {Promise<{ value: string, thing?: string }[]>}
  */
 async function findTagSuggestions(needle, listSelector) {
-    const skipIds = new Set(getAssignedTagIds(listSelector));
+    const skipIds = new Set(Array.isArray(listSelector) ? listSelector : getAssignedTagIds(listSelector));
     const pageSize = Math.min(FIND_TAG_RESULT_LIMIT + skipIds.size, TAG_READ_MAX_IDS);
     const [page, exact] = await Promise.all([
         searchTagsByName(needle, { pageSize }),
@@ -3695,14 +3695,21 @@ export function applyTagsOnGroupSelect(groupId = null) {
 }
 
 /**
- * Mount a Solid tag input. Returns a cleanup for transient callers such as the bulk popup.
- * @param {string} inputSelector
- * @param {string} listSelector
- * @param {PrintTagListOptions} [tagListOptions]
- * @param {object} [options]
- * @param {((tag: Tag) => void | Promise<void>) | null} [options.onTagChosen]
+ * Data ports for the bulk dialog's composed tag input, without reading its rendered chips.
  */
-export function createTagInput(inputSelector, listSelector, tagListOptions = {}, { onTagChosen = null } = {}) {
+export function bulkTagInputUi(choose, ids) {
+    return {
+        search: term => findTagSuggestions(term, ids()),
+        async choose(name) {
+            const [tag] = await createNewTags([name]);
+            if (tag) await choose(tag);
+        },
+        manage: () => onViewTagsListClick(),
+    };
+}
+
+/** Mount a Solid input in the remaining character/group editor hosts. */
+function createTagInput(inputSelector, listSelector, tagListOptions = {}) {
     return onceStarted(page => {
         const input = document.querySelector(inputSelector);
         if (!(input instanceof HTMLInputElement)) return () => {};
@@ -3716,11 +3723,9 @@ export function createTagInput(inputSelector, listSelector, tagListOptions = {},
             search: term => findTagSuggestions(term, listSelector),
             async choose(name) {
                 // Capture the destination before the asynchronous lookup/create, as the old input did.
-                const characterData = host.closest('#bulk_tags_div')?.getAttribute('data-characters');
-                const entityIds = characterData ? JSON.parse(characterData).characterIds : getTagKey();
+                const entityIds = getTagKey();
                 const [tag] = await createNewTags([name]);
                 if (!tag) return;
-                if (onTagChosen) { await onTagChosen(tag); return; }
                 addTagsToEntity(tag, entityIds, { tagListSelector: listSelector, tagListOptions });
                 applyCharacterTagsToMessageDivs();
             },

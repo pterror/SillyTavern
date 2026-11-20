@@ -127,11 +127,10 @@ test.describe('the bulk tag popup on characters the page does not hold', () => {
         await page.locator('.st-autocomplete-menu [role="option"]').getByText(`Mixed ${stamp}`, { exact: true }).click();
         await expect.poll(() => serverTagsOf(page, unheld)).toEqual([`mixed-${stamp}`]);
         await expect.poll(() => serverTagsOf(page, held)).toContain(`mixed-${stamp}`);
-        const heldIds = await page.evaluate(async (held) => {
+        await expect.poll(() => page.evaluate(async (held) => {
             const { charactersStore } = await import('./scripts/character-store.js');
             return charactersStore.get(held).tag_ids;
-        }, held);
-        expect(heldIds).toContain(`mixed-${stamp}`);
+        }, held)).toContain(`mixed-${stamp}`);
     });
 
     test('removing one shared tag and resetting act on the server', async ({ page }) => {
