@@ -111,6 +111,7 @@ function chatSetup(speaker, kind, values, loreIn = null) {
         grammar,
         html: MESSAGE_POLICY,
         macro: macroValuePieces(drawn, name => withFilledAbout(page.macroPerson(name, { name: speaker ?? '' }), name, drawn.get), page.t),
+        macroValue: drawn.get,
         ...(loreIn ? { overlays: () => [page.loreMarks(loreIn, () => messageShownIn(loreIn)), page.chatLinks(loreIn, () => messageShownIn(loreIn))] } : {}),
         now: () => chatSetup(speaker, kind, values, loreIn),
     };
@@ -326,12 +327,12 @@ export function cardTextSetup(kind, { values, person, styleScope = '' }) {
     const now = () => cardTextSetup(kind, { values, person, styleScope });
     if (kind === 'greeting') {
         const grammar = grammarOptions(true);
-        return { key: JSON.stringify([kind, grammar, valuesKey(values)]), grammar, html: MESSAGE_POLICY, macro, now };
+        return { key: JSON.stringify([kind, grammar, valuesKey(values)]), grammar, html: MESSAGE_POLICY, macro, macroValue: drawn.get, now };
     }
     if (kind === 'notes') {
-        return { key: JSON.stringify([kind, styleScope, valuesKey(values)]), grammar: {}, html: policyFor(styleScope), macro, now };
+        return { key: JSON.stringify([kind, styleScope, valuesKey(values)]), grammar: {}, html: policyFor(styleScope), macro, macroValue: drawn.get, now };
     }
-    return { key: JSON.stringify([kind, valuesKey(values)]), grammar: { encodeTags: true }, html: MESSAGE_POLICY, macro, now };
+    return { key: JSON.stringify([kind, valuesKey(values)]), grammar: { encodeTags: true }, html: MESSAGE_POLICY, macro, macroValue: drawn.get, now };
 }
 
 /**
