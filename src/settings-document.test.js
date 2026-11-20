@@ -129,7 +129,7 @@ test('a preset chosen with the range at the character goes to the character\'s l
     await openSettingsDocument(directories, handle);
     const { lib } = await userStore(directories, handle);
     const card = JSON.stringify({ name: 'Cara', spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Cara', first_mes: 'Hi.', alternate_greetings: [], tags: [], extensions: {} } });
-    await lib.writeCard({}, 'Cara.png', card);
+    await lib.writeCard(directories, 'Cara.png', card);
     const user = { handle, directories };
     const preset = await readBundle(directories, 'preset.openai', 'Default');
     await writeBundle(directories, 'preset.openai', 'Hot', { ...preset, temperature: 1.9 });
@@ -204,7 +204,7 @@ test('template views carry overrides, reloading resets them, and updates retain 
         story_string: '{{description}}', always_force_name2: false, extensions: { example: { retained: true } }, custom_metadata: 7,
     } });
     await presetPorts.select(userScope(user), 'context', 'Current');
-    const original = (await presetPorts.list(userScope(user), 'context')).current;
+    const original = /** @type {Record<string, any>} */ ((await presetPorts.list(userScope(user), 'context')).current);
     assert.match(original.story_string, /anchorBefore/);
     assert.match(original.story_string, /anchorAfter/);
     await settingsStore.writeSettingsKeys(directories, { 'power_user.context.story_string': 'Edited story' });
