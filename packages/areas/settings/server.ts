@@ -145,7 +145,8 @@ function samplerSelectsOf(settings: Record<string, unknown>): Record<string, Sam
 const isLevel = (value: string): value is Exclude<Level, 'default'> =>
     (LEVELS as readonly string[]).includes(value) && value !== 'default';
 
-export function settingsArea(ports: Ports) {
+// `followRange`: other areas' views that read the tab's range (through `tabRange`), sent again when it changes.
+export function settingsArea(ports: Ports, { followRange = [] }: { followRange?: string[] } = {}) {
     const ranges = new Map<string, LevelRange>();
     const rangeOfTab = (session: string) => ranges.get(session) ?? DEFAULT_RANGE;
     const ownerOf = async (context: ViewContext) => (context.chat ? ports.ownerOf(context.user, context.chat) : null);
@@ -189,7 +190,7 @@ export function settingsArea(ports: Ports) {
 
     const changed: ActionResult = { changed: [VIEW] };
 
-    return defineArea({
+    const area = defineArea({
         schemas: actions,
         views: { [VIEW]: read },
         followChat: [VIEW],
@@ -295,8 +296,10 @@ export function settingsArea(ports: Ports) {
                 if (LEVELS.indexOf(range.from) > LEVELS.indexOf(range.to))
                     return { refused: 'The range must go from a broader level to a narrower one.' };
                 ranges.set(context.session, range);
-                return changed;
+                return { changed: [VIEW, ...followRange] };
             },
         },
     });
+    // The range of levels the tab reads and writes settings in, as its level picker states it.
+    return Object.assign(area, { tabRange: rangeOfTab });
 }

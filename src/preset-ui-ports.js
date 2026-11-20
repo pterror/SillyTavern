@@ -2,6 +2,7 @@ import sanitize from 'sanitize-filename';
 import { listBundles, writeBundle, renameBundle, deleteBundle } from './bundle-store.js';
 import { bundleFolder } from './bundle-files.js';
 import { settingsDocumentOf } from './settings-documents.js';
+import { routeOf } from './settings-document.js';
 import { getDefaultPresets, getDefaultPresetFile } from './endpoints/content-manager.js';
 import { settingsToUpdate } from '../public/scripts/chat-completion-defaults.js';
 import { CONTEXT_TEMPLATE_POWER_USER_KEYS, PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS, presetLengthKeys } from '../public/scripts/preset-file-keys.js';
@@ -25,35 +26,99 @@ const fields = {
 const isTemplate = family => ['sysprompt', 'context', 'instruct', 'reasoning'].includes(family);
 const bundleGroup = family => `${isTemplate(family) ? 'template' : 'preset'}.${family}`;
 
-/** Apply one template to a settings snapshot; linked selection shares the same write. */
-function applyTemplate(settings, family, name, data) {
+/**
+ * The writes that apply one template: its name, and each value it gives, at the setting it gives it to.
+ * @param {string} family
+ * @param {string} name
+ * @param {Record<string, any> | undefined} data
+ * @returns {[string, unknown][]}
+ */
+function templateWrites(family, name, data) {
     const [object, key] = fields[family];
-    const target = getAtPath(settings, object);
-    target[key] = name;
-    if (!data) return;
+    /** @type {[string, unknown][]} */
+    const writes = [[`${object}.${key}`, name]];
+    if (!data) return writes;
+    const set = (/** @type {string} */ field, /** @type {unknown} */ value) => writes.push([`${object}.${field}`, value]);
     const preset = structuredClone(data);
     if (family === 'instruct') {
         migrateInstructModeSettings(preset);
         for (const { property } of instructControls) {
             if (PRESET_EXCLUDED_KEYS.includes(property)) continue;
-            if (preset[property] !== undefined) target[property] = preset[property];
+            if (preset[property] !== undefined) set(property, preset[property]);
         }
-        target.enabled = true;
+        set('enabled', true);
     } else if (family === 'context') {
         preset.story_string = storyStringWithAnchors(preset);
         for (const { property, defaultValue, isGlobalSetting } of contextControls) {
             const value = preset[property] ?? defaultValue;
-            if (value !== undefined) (isGlobalSetting ? settings.power_user : target)[property] = value;
+            if (value === undefined) continue;
+            if (isGlobalSetting) writes.push([`power_user.${property}`, value]);
+            else set(property, value);
         }
     } else if (family === 'reasoning') {
-        for (const key of ['prefix', 'suffix', 'separator']) target[key] = preset[key] ?? '';
+        for (const field of ['prefix', 'suffix', 'separator']) set(field, preset[field] ?? '');
     } else {
-        target.content = preset.content || '';
-        target.post_history = preset.post_history || '';
-        target.enabled = true;
+        set('content', preset.content || '');
+        set('post_history', preset.post_history || '');
+        set('enabled', true);
     }
-    target.extensions = structuredClone(preset.extensions ?? {});
+    set('extensions', preset.extensions ?? {});
+    return writes;
 }
+
+/**
+ * The writes that apply one generation preset.
+ * @param {Record<string, any>} settings the settings it applies over, for whether the preset brings its connection
+ * @param {string} family
+ * @param {string} name
+ * @param {Record<string, any> | undefined} preset
+ * @returns {[string, unknown][]}
+ */
+function presetWrites(settings, family, name, preset) {
+    const [object, key] = fields[family];
+    /** @type {[string, unknown][]} */
+    const writes = [];
+    if (preset && family === 'openai') {
+        for (const [presetKey, [, settingsKey, , isConnection]] of Object.entries(settingsToUpdate)) {
+            if (isConnection && !settings[object]?.bind_preset_to_connection) continue;
+            if (Object.hasOwn(preset, presetKey)) writes.push([`${object}.${settingsKey}`, preset[presetKey]]);
+        }
+    } else if (preset) {
+        for (const [field, value] of Object.entries(preset)) writes.push([`${object}.${field}`, value]);
+        for (const [presetKey, setting] of Object.entries(presetLengthKeys(`preset.${family}`, preset))) {
+            if (typeof preset[presetKey] === 'number') writes.push([setting, preset[presetKey]]);
+        }
+    }
+    writes.push([`${object}.${key}`, name]);
+    return writes;
+}
+
+/**
+ * The writes of a selection as they land in `range`. Choosing or reloading a preset discards the overrides of its
+ * values at the level it is chosen at: at the user level its values are written over them, at a character or group
+ * level they are removed there. A value that would go to a preset's own file is not written, as it is the file's.
+ * @param {{ avatar: string | null, groupId: string | null }} context
+ * @param {{ from: string, to: string }} range
+ * @param {[string, unknown][]} writes
+ * @returns {[string, unknown][]}
+ */
+function landed(context, range, writes) {
+    return writes.flatMap(([path, value]) => {
+        const route = routeOf(context, range, path);
+        if (route.to === 'preset') return [];
+        if (route.to === 'level' && route.unit.kind !== 'selection') return [[path, undefined]];
+        return [[path, value]];
+    });
+}
+
+/** @param {import('@st/presets/server').Scope} scope */
+const contextOf = ({ owner }) => ({
+    avatar: owner && 'avatar' in owner ? owner.avatar : null,
+    groupId: owner && 'group' in owner ? owner.group : null,
+});
+
+/** @param {import('@st/presets/server').Scope} scope */
+const settingsIn = scope => documentOf(scope.user).view(contextOf(scope), scope.range).settings;
 
 /** @param {import('@st/server-ui').User} user */
 function documentOf(user) {
@@ -62,7 +127,7 @@ function documentOf(user) {
     return document;
 }
 
-/** @type {import('@st/presets/server').Ports} */
+/** @type {Omit<import('@st/presets/server').Ports, 'scopeOf'>} */
 export const presetPorts = {
     async binding(user) {
         return Boolean(documentOf(user).settingsFor({}).oai_settings?.bind_preset_to_connection);
@@ -78,9 +143,10 @@ export const presetPorts = {
         seedKeyHashes(hashes, settings.power_user?.preset_order, 'power_user.preset_order');
         return hashes;
     },
-    async list(user, family) {
+    async list(scope, family) {
         const [object, key] = fields[family];
-        const settings = documentOf(user).settingsFor({});
+        const { user } = scope;
+        const settings = settingsIn(scope);
         const order = settings.power_user?.preset_order?.[family] ?? [];
         const rows = await listBundles(/** @type {any} */ (user.directories), bundleGroup(family), { order: 'locale' });
         const rank = new Map(order.map((/** @type {string} */ name, /** @type {number} */ index) => [name, index]));
@@ -97,50 +163,25 @@ export const presetPorts = {
             ...(family === 'sysprompt' ? { enabled: Boolean(current?.enabled) } : {}),
         };
     },
-    async select(user, family, name) {
-        const document = documentOf(user);
-        const settings = structuredClone(document.settingsFor({}));
-        const [object, key] = fields[family];
+    async select(scope, family, name) {
+        const named = async (/** @type {string} */ of) => (await presetPorts.list(scope, of)).presets.find(preset => preset.name === name)?.data;
+        const preset = await named(family);
+        const partner = family === 'context' ? 'instruct' : family === 'instruct' ? 'context' : null;
+        const linked = preset && partner ? await named(partner) : undefined;
+        const settings = settingsIn(scope);
+        /** @type {[string, unknown][]} */
+        let writes;
         if (isTemplate(family)) {
-            const catalog = await presetPorts.list(user, family);
-            const preset = catalog.presets.find(preset => preset.name === name)?.data;
-            settings.power_user ??= {};
-            settings.power_user[family] ??= {};
-            if (family === 'reasoning') settings.power_user.reasoning = { ...DEFAULT_REASONING_SETTINGS, ...settings.power_user.reasoning };
-            applyTemplate(settings, family, name, preset);
-            if (preset && ['context', 'instruct'].includes(family) && settings.power_user.instruct?.bind_to_context) {
-                const partner = family === 'context' ? 'instruct' : 'context';
-                const linked = (await presetPorts.list(user, partner)).presets.find(preset => preset.name === name);
-                if (linked) {
-                    settings.power_user[partner] ??= {};
-                    applyTemplate(settings, partner, name, linked.data);
-                }
-            }
-            await document.replace(settings);
-            return;
+            writes = templateWrites(family, name, preset);
+            if (partner && linked && settings.power_user?.instruct?.bind_to_context) writes.push(...templateWrites(partner, name, linked));
+        } else {
+            writes = presetWrites(settings, family, name, preset);
         }
-        settings[object] ??= {};
-        // Changing or reloading a preset discards its user-level overrides; narrower levels remain intact.
-        const catalog = await presetPorts.list(user, family);
-        const preset = catalog.presets.find(preset => preset.name === name)?.data;
-        if (preset) {
-            if (family === 'openai') {
-                for (const [presetKey, [, settingsKey, , isConnection]] of Object.entries(settingsToUpdate)) {
-                    if (isConnection && !settings[object].bind_preset_to_connection) continue;
-                    if (Object.hasOwn(preset, presetKey)) settings[object][settingsKey] = structuredClone(preset[presetKey]);
-                }
-            } else {
-                Object.assign(settings[object], structuredClone(preset));
-                for (const [presetKey, setting] of Object.entries(presetLengthKeys(`preset.${family}`, preset))) {
-                    if (typeof preset[presetKey] === 'number') settings[setting] = preset[presetKey];
-                }
-            }
-        }
-        settings[object][key] = name;
-        await document.replace(settings);
+        const context = contextOf(scope);
+        await documentOf(scope.user).writeAll(context, scope.range, landed(context, scope.range, writes));
     },
-    async current(user, family) {
-        const settings = documentOf(user).settingsFor({});
+    async current(scope, family) {
+        const settings = settingsIn(scope);
         const [object] = fields[family];
         if (family === 'openai') {
             return Object.fromEntries(Object.entries(settingsToUpdate).map(([key, [, setting]]) => [key, structuredClone(settings[object]?.[setting])]));
@@ -149,7 +190,7 @@ export const presetPorts = {
         const data = structuredClone(family === 'reasoning' ? { ...DEFAULT_REASONING_SETTINGS, ...stored } : stored ?? {});
         for (const key of PRESET_EXCLUDED_KEYS) delete data[key];
         if (isTemplate(family)) {
-            const catalog = await presetPorts.list(user, family);
+            const catalog = await presetPorts.list(scope, family);
             const saved = catalog.presets.find(preset => preset.name === catalog.selected)?.data ?? {};
             const merged = { ...saved, ...data };
             if (family === 'context') {

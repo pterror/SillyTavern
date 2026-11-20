@@ -303,3 +303,23 @@ test('looking further back and rounds of entries exclude each other: setting one
     await w.act('settings.set', { path: LEAST, value: 0 });
     expect(w.batches).toEqual([2, 2, 1, 1]);
 });
+
+test("a tab's range is readable by other areas, and their views that read it are sent again when it changes", async () => {
+    const area = settingsArea(
+        {
+            view: async () => ({ settings: {}, sources: {} }),
+            write: async () => {},
+            ownerOf: async () => null,
+            models: () => [],
+            defaults: () => ({}),
+        },
+        { followRange: ['presets'] },
+    );
+    const context: ActionContext = { user, session: 's1', chat: null, upload: null };
+    expect(area.tabRange('s1')).toEqual({ from: 'default', to: 'user' });
+    expect(await area.actions['settings.range']!(context, { from: 'default', to: 'character' })).toEqual({
+        changed: ['settings', 'presets'],
+    });
+    expect(area.tabRange('s1')).toEqual({ from: 'default', to: 'character' });
+    expect(area.tabRange('s2')).toEqual({ from: 'default', to: 'user' });
+});
