@@ -4,7 +4,7 @@ jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({ getReq
 
 /** @type {typeof import('../public/scripts/macro-values.js')} */
 let values;
-/** @type {{ body: any, answer: (values: (string | null)[]) => void }[]} */
+/** @type {{ body: any, answer: (values: (string | null)[]) => void, fail: (status: number) => void }[]} */
 let asked = [];
 let heard = 0;
 
@@ -13,8 +13,11 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 beforeAll(async () => {
     globalThis.fetch = /** @type {any} */ (async (/** @type {string} */ _url, /** @type {any} */ init) => {
         const body = JSON.parse(init.body);
-        const answered = await new Promise(resolve => asked.push({ body, answer: resolve }));
-        return { ok: true, headers: { get: () => null }, json: async () => ({ values: answered }) };
+        /** @type {{ values?: (string | null)[], status?: number }} */
+        const answered = await new Promise(resolve => asked.push({ body, answer: values => resolve({ values }), fail: status => resolve({ status }) }));
+        if (answered.status === 0) throw new TypeError('Failed to fetch');
+        if (answered.status) return { ok: false, status: answered.status, statusText: 'Error', headers: { get: () => null }, json: async () => ({ error: true }) };
+        return { ok: true, headers: { get: () => null }, json: async () => ({ values: answered.values }) };
     });
     values = await import('../public/scripts/macro-values.js');
     values.onMacroValuesChanged(() => heard++);
@@ -30,6 +33,36 @@ beforeEach(async () => {
 const ada = { avatar_url: 'Ada.png' };
 
 describe('the page\'s macro values', () => {
+    test('a question with no answer leaves the scope\'s values as they were, and is asked again by the next drawing', async () => {
+        jest.spyOn(console, 'error').mockImplementation(() => {});
+        const view = new values.MacroValues(() => ada);
+        expect(view.read('{{user}}')).toBeUndefined();
+        await settle();
+        asked[0].fail(500);
+        await settle();
+        expect(view.get('{{user}}')).toBeUndefined();
+        expect(heard).toBe(0);
+        expect(view.read('{{user}}')).toBeUndefined();
+        await settle();
+        expect(asked).toHaveLength(2);
+        asked[1].fail(0);
+        await settle();
+        expect(view.get('{{user}}')).toBeUndefined();
+        view.read('{{user}}');
+        await settle();
+        asked[2].answer(['Me', '']);
+        await settle();
+        expect(view.get('{{user}}')).toBe('Me');
+
+        const version = view.version();
+        const refreshed = view.refresh(['{{user}}']);
+        await settle();
+        asked[3].fail(503);
+        expect(await refreshed).toBe(false);
+        expect(view.get('{{user}}')).toBe('Me');
+        expect(view.version()).toBe(version);
+    });
+
     test('are a scope\'s: every view of the same character and speaker reads them, wherever the chat is read up to', () => {
         values.takeMacroValues(ada, [{ speaker: null, values: { '{{user}}': 'Me' } }, { speaker: 'Ada', values: { '{{char}}': 'Ada' } }]);
         const person = new values.MacroValues(() => ({ ...ada, at: 'n1' }));

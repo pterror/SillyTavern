@@ -96,11 +96,12 @@ async function send(batch) {
         }
         if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
         const values = answer?.values;
-        return macros.map((_, i) => (typeof values?.[i] === 'string' ? values[i] : null));
+        if (!Array.isArray(values)) throw new Error('The answer carries no values');
+        return macros.map((_, i) => (typeof values[i] === 'string' ? values[i] : null));
     } catch (error) {
         if (changes && !response) settingsCarrier.returned(changes);
         console.error('Could not fill in macros:', error);
-        return macros.map(() => null);
+        throw error;
     }
 }
 
@@ -108,7 +109,8 @@ async function send(batch) {
  * @param {string[]} macros
  * @param {MacroScope} scope
  * @param {{ all?: boolean }} [options]
- * @returns {Promise<(string | null)[]>}
+ * @returns {Promise<(string | null)[]>} each macro's value, null when the server answers it is only known when sent;
+ *   rejected when there is no answer
  */
 export async function fetchMacroValues(macros, scope, { all = false } = {}) {
     if (macros.length === 0) return [];
@@ -414,6 +416,9 @@ export class MacroValues {
                 if (entry.epoch !== epoch) return;
                 for (const source of missing) entry.asked.delete(source);
                 learned = learn(entry, missing.map((source, i) => [source, values[i]]));
+            }, () => {
+                // Left unknown, so the next text that draws one asks again.
+                if (entry.epoch === epoch) for (const source of missing) entry.asked.delete(source);
             });
             for (const source of missing) entry.asked.set(source, asking);
             waiting.push(asking);
@@ -433,7 +438,12 @@ export class MacroValues {
         const sources = entry ? written.filter(source => entry.values.has(source)) : [];
         if (!entry || sources.length === 0) return false;
         const { epoch } = entry;
-        const values = await fetchMacroValues(sources, scope);
+        let values;
+        try {
+            values = await fetchMacroValues(sources, scope);
+        } catch {
+            return false;
+        }
         if (entry.epoch !== epoch) return false;
         return learn(entry, sources.map((source, i) => [source, values[i]]));
     }
