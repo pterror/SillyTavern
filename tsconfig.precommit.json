@@ -26,6 +26,7 @@
         "backups",
         "data",
         "public/lib/**",
+        "public/scripts/extensions/third-party/**",
         "**/dist/**",
         "**/*.min.js"
     ]
