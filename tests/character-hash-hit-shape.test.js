@@ -49,7 +49,7 @@ jest.unstable_mockModule('../public/scripts/character-store.js', () => ({
     resolveCharacterRef: ref => residentCharacters[ref],
     this_avatar: undefined,
 }));
-jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({ getGroupAvatarView: () => ({ images: [], custom: false }), takeInHeldGroupChanges: async () => {} }));
+jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({ openGroupById: async () => {}, selected_group: null, getGroupAvatarView: () => ({ images: [], custom: false }), takeInHeldGroupChanges: async () => {} }));
 jest.unstable_mockModule('../public/scripts/power-user.js', () => ({ power_user: {}, sortEntitiesList: noop }));
 jest.unstable_mockModule('../public/scripts/utils.js', () => ({
     debounce: fn => fn,
@@ -101,6 +101,7 @@ jest.unstable_mockModule('../public/script.js', () => ({
     characterThumbnail: () => '',
     per_page_default: 50,
     selectCharacterByAvatar: async () => {},
+    characterGroupOverlay: {},
     unshallowCharacter: async () => {},
 }));
 
