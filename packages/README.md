@@ -27,6 +27,7 @@ how new code is shaped.
   instead of it (the alternatives list keeps lists seen in IndexedDB).
 - **What a tab shows is server state** (its session, its current chat), so a view can depend on it and the server
   can push it when it changes. Tabs are independent.
+- **An open chat's body loads whole**, never lazily: "never lazy what the actual fuck" (owner, 2026-09-27).
 - **Identity is never display text.** Things are named by ids; a name is only shown.
 - **Optimistic updates**: a person's own edits (tags, toggles, renames) show at once and are undone, with a visible
   "not saved" state, if the server refuses. Search filters what's loaded at once, then shows the server's ranked
