@@ -6,19 +6,18 @@ import { useUi } from '@st/page/context';
 import { ask } from '@st/page/dialog';
 import { COUNTS_VIEW, LIST_VIEW, MATCHES_VIEW } from '../protocol.ts';
 import type { CardView, CountsView, GreetingOp, Item, ListView, MatchesView, Target } from '../protocol.ts';
+import { TextSurface, createTextSurface } from './TextSurface.tsx';
 import { createSeen } from './seen.ts';
 import type { Seen } from './seen.ts';
 
 /** An alternative's text drawn for reading, with the parts a search matched marked: pairs of positions in the text */
 export type ShownText = {
-    element: HTMLElement;
     show(text: string, matches: readonly number[] | null): void;
     stop(): void;
 };
 
 /** An alternative's text in the editor every text uses, started on the text and heard on each edit */
 export type EditorOf = {
-    element: HTMLElement;
     text(): string;
     focus(at?: number): void;
     stop(): void;
@@ -27,11 +26,13 @@ export type EditorOf = {
 export type OldPage = {
     /** card: the card whose greetings the list is, which the item's macros are filled in from; none for a chat's list */
     reader(
+        host: HTMLElement,
         item: { name: string; role: Item['role']; macros: Item['macros'] },
         mesId: number | null,
         card: string | null,
     ): ShownText;
     editor(
+        host: HTMLElement,
         item: { name: string; role: Item['role']; macros: Item['macros'] },
         mesId: number | null,
         card: string | null,
@@ -43,6 +44,7 @@ export type OldPage = {
     cantGo(mesId: number): string | null;
     go(mesId: number, index: number): Promise<void>;
     remove(mesId: number, index: number): Promise<void>;
+    confirmRemove(): boolean;
     copy(text: string): Promise<void>;
     greetingsChanged(card: CardView, answer: unknown): void;
     reordered(mesId: number, current: number): void;
@@ -71,10 +73,8 @@ export function Alternatives(props: { look: Look | null; old: OldPage; onClose: 
 
 type RowState = {
     li: HTMLLIElement;
-    body: HTMLElement;
     item: Item;
-    shown: ShownText | null;
-    painted: string;
+    surface: ReturnType<typeof createTextSurface>;
     visible: boolean;
 };
 
@@ -100,6 +100,10 @@ function Dialog(props: {
     seen: ReturnType<typeof createSeen>;
 }) {
     const { client, commands, focusActions, t } = useUi();
+    let active = true;
+    onCleanup(() => {
+        active = false;
+    });
     const key = keyOf(props.look.target);
     const greetingsList = 'greetings' in props.look.target;
     const valuesCard = 'greetings' in props.look.target ? props.look.target.greetings : null;
@@ -107,7 +111,9 @@ function Dialog(props: {
 
     const isOurs = (list: ListView | undefined) => !!list?.target && keyOf(list.target) === key;
     const [seen, setSeen] = createSignal<Seen | null>(null);
-    void props.seen.find(key).then(setSeen);
+    void props.seen.find(key).then((answer) => {
+        if (active) setSeen(answer);
+    });
     const list = createMemo(() => {
         const live = props.views.list();
         if (isOurs(live) && (live!.complete || !seen())) return live!;
@@ -144,7 +150,9 @@ function Dialog(props: {
     const open = () =>
         void client
             .send('alternatives.open', { target: props.look.target, tokenizer: props.old.tokenizer() })
-            .then(() => setOpened(true));
+            .then(() => {
+                if (active) setOpened(true);
+            });
     open();
     createEffect(
         () => opened() && props.views.list()?.target === null,
@@ -178,23 +186,30 @@ function Dialog(props: {
     const paint = (row: RowState) => {
         const spans = spansOf(row.item.id);
         const want = `${row.item.text}\u0000${spans?.join(',') ?? ''}`;
-        if (row.painted === want) return;
-        row.shown ??= props.old.reader(row.item, mesId, valuesCard);
-        row.shown.show(row.item.text, spans);
-        if (row.body.firstChild !== row.shown.element) row.body.replaceChildren(row.shown.element);
-        row.painted = want;
+        if (row.surface.key() === want) return;
+        row.surface.show(row.item.text, spans);
     };
     const isPainted = (row: RowState) =>
-        row.painted === `${row.item.text}\u0000${spansOf(row.item.id)?.join(',') ?? ''}`;
+        row.surface.key() === `${row.item.text}\u0000${spansOf(row.item.id)?.join(',') ?? ''}`;
+
+    const keepPosition = <T,>(work: () => T) => {
+        const anchor = [...rows.values()].find((row) => row.item.index === current() && !hidden(row.item));
+        const before = anchor && placed ? anchor.li.getBoundingClientRect().top : null;
+        const result = work();
+        if (before !== null && anchor && scroller) scroller.scrollTop += anchor.li.getBoundingClientRect().top - before;
+        return result;
+    };
 
     const observer = new IntersectionObserver(
         (entries) => {
-            for (const entry of entries) {
-                const row = rows.get((entry.target as HTMLElement).dataset['id'] ?? '');
-                if (!row) continue;
-                row.visible = entry.isIntersecting;
-                if (row.visible) paint(row);
-            }
+            keepPosition(() => {
+                for (const entry of entries) {
+                    const row = rows.get((entry.target as HTMLElement).dataset['id'] ?? '');
+                    if (!row) continue;
+                    row.visible = entry.isIntersecting;
+                    if (row.visible) paint(row);
+                }
+            });
         },
         { rootMargin: '100% 0px' },
     );
@@ -205,15 +220,17 @@ function Dialog(props: {
         if (idleRunning) return;
         idleRunning = true;
         const step = (deadline: { timeRemaining(): number }) => {
-            let left = false;
-            for (const row of rows.values()) {
-                if (isPainted(row) || hidden(row.item)) continue;
-                if (deadline.timeRemaining() < 1) {
-                    left = true;
-                    break;
+            if (!active) return;
+            const left = keepPosition(() => {
+                for (const row of rows.values()) {
+                    if (isPainted(row) || hidden(row.item)) continue;
+                    if (deadline.timeRemaining() < 1) {
+                        return true;
+                    }
+                    paint(row);
                 }
-                paint(row);
-            }
+                return false;
+            });
             measure();
             if (left && rows.size > 0) idle(step);
             else idleRunning = false;
@@ -222,18 +239,17 @@ function Dialog(props: {
     };
     onCleanup(() => rows.clear());
 
-    const register = (item: Item) => {
+    const register = (item: Item, surface: ReturnType<typeof createTextSurface>) => {
         let row: RowState | undefined;
         onCleanup(() => {
             if (!row) return;
             observer.unobserve(row.li);
-            row.shown?.stop();
             if (rows.get(item.id) === row) rows.delete(item.id);
         });
         createEffect(
             () => item.text,
             () => {
-                if (row && row.painted !== '' && !row.painted.startsWith(`${item.text}\u0000`)) {
+                if (row && row.surface.key() !== '' && !row.surface.key().startsWith(`${item.text}\u0000`)) {
                     if (row.visible) paint(row);
                     else paintRest();
                 }
@@ -241,11 +257,8 @@ function Dialog(props: {
             { defer: true },
         );
         return (li: HTMLLIElement) => {
-            const body = li.querySelector<HTMLElement>('.alternative-text');
-            if (!body) return;
-            row = { li, body, item, shown: null, painted: '', visible: false };
+            row = { li, item, surface, visible: false };
             rows.set(item.id, row);
-            body.textContent = item.text;
             observer.observe(li);
         };
     };
@@ -267,7 +280,11 @@ function Dialog(props: {
         const row = rowOf(index);
         if (!row) return;
         paint(row);
-        row.li.scrollIntoView({ block: 'center' });
+        if (scroller) {
+            const bounds = scroller.getBoundingClientRect();
+            const item = row.li.getBoundingClientRect();
+            scroller.scrollTop += item.top + item.height / 2 - (bounds.top + scroller.clientHeight / 2);
+        }
         if (focus) row.li.focus({ preventScroll: true });
     };
 
@@ -279,6 +296,7 @@ function Dialog(props: {
         return within >= total() ? items() : items().filter((item) => Math.abs(item.index - at) <= within);
     });
     const widen = () => {
+        if (!active) return;
         if (reach() >= total()) {
             setReach(Number.POSITIVE_INFINITY);
             return;
@@ -308,6 +326,10 @@ function Dialog(props: {
                 above += lay(row);
             }
             scrollTo(at, false);
+            // Finish positioning after the owning render has committed all row contents, before its first frame.
+            queueMicrotask(() => {
+                if (active) scrollTo(at, false);
+            });
             paintRest();
             requestAnimationFrame(() => requestAnimationFrame(widen));
         },
@@ -318,6 +340,7 @@ function Dialog(props: {
         if (measuring) return;
         measuring = true;
         requestAnimationFrame(() => {
+            if (!active) return;
             measuring = false;
             const height = scroller?.scrollHeight ?? 0;
             if (height === 0) return;
@@ -411,6 +434,13 @@ function Dialog(props: {
         reorders ? other.nodeId !== null : isCardRow(other) && other.card!.avatar === item.card?.avatar;
     const canRemove = (item: Item) => !greetingsList && item.nodeId !== null && total() > 1;
     const remove = async (index: number) => {
+        if (props.old.confirmRemove()) {
+            const answer = await ask(
+                { kind: 'confirm', message: t('Delete alternative #${0}?').replace('${0}', String(index + 1)) },
+                t,
+            );
+            if (answer === null || !active) return;
+        }
         await props.old.remove(mesId!, index);
     };
     const removeGreeting = async (item: Item) => {
@@ -699,154 +729,176 @@ function Dialog(props: {
                         ref={(el: HTMLOListElement) => (scroller = el)}
                     >
                         <For each={mounted()}>
-                            {(item) => (
-                                <li
-                                    class={[
-                                        'alternative',
-                                        {
-                                            matched: matches()?.[item.id] !== undefined,
-                                            current: item.index === current(),
-                                            selected: item.index === selected(),
-                                            'drop-before': drop()?.id === item.id && drop()?.side === 'before',
-                                            'drop-after': drop()?.id === item.id && drop()?.side === 'after',
-                                        },
-                                    ]}
-                                    data-id={item.id}
-                                    tabindex="-1"
-                                    onClick={(event) => {
-                                        if (
-                                            !(event.target as HTMLElement).closest('button, textarea, a, [role=button]')
-                                        )
-                                            setPicked(item.index);
-                                    }}
-                                    ref={register(item)}
-                                >
-                                    <div class="alternative-head">
-                                        <Show when={canReorder(item)}>
-                                            <span
-                                                class="alternative-drag fa-solid fa-grip-vertical"
-                                                role="button"
-                                                tabindex="0"
-                                                title={t('Drag to reorder')}
-                                                aria-label={t('Reorder')}
-                                                onPointerDown={(event) => dragFrom(item, event)}
-                                                ref={elementSetup<HTMLSpanElement>((handle) => {
-                                                    handles.set(handle, item);
-                                                    return () => {
-                                                        handles.delete(handle);
-                                                    };
-                                                })}
-                                            />
-                                        </Show>
-                                        <span class="alternative-number">#{item.index + 1}</span>
-                                        <Show when={item.index === current()}>
-                                            <span class="alternative-badge">
-                                                {greetingsList ? t('Default') : t('Current')}
-                                            </span>
-                                        </Show>
-                                        <Show when={!greetingsList && item.card}>
-                                            {(card) => (
+                            {(item) => {
+                                const surface = createTextSurface();
+                                return (
+                                    <li
+                                        class={[
+                                            'alternative',
+                                            {
+                                                matched: matches()?.[item.id] !== undefined,
+                                                current: item.index === current(),
+                                                selected: item.index === selected(),
+                                                'drop-before': drop()?.id === item.id && drop()?.side === 'before',
+                                                'drop-after': drop()?.id === item.id && drop()?.side === 'after',
+                                            },
+                                        ]}
+                                        data-id={item.id}
+                                        tabindex="-1"
+                                        onClick={(event) => {
+                                            if (
+                                                !(event.target as HTMLElement).closest(
+                                                    'button, textarea, a, [role=button]',
+                                                )
+                                            )
+                                                setPicked(item.index);
+                                        }}
+                                        ref={register(item, surface)}
+                                    >
+                                        <div class="alternative-head">
+                                            <Show when={canReorder(item)}>
+                                                <span
+                                                    class="alternative-drag fa-solid fa-grip-vertical"
+                                                    role="button"
+                                                    tabindex="0"
+                                                    title={t('Drag to reorder')}
+                                                    aria-label={t('Reorder')}
+                                                    onPointerDown={(event) => dragFrom(item, event)}
+                                                    ref={elementSetup<HTMLSpanElement>((handle) => {
+                                                        handles.set(handle, item);
+                                                        return () => {
+                                                            handles.delete(handle);
+                                                        };
+                                                    })}
+                                                />
+                                            </Show>
+                                            <span class="alternative-number">#{item.index + 1}</span>
+                                            <Show when={item.index === current()}>
                                                 <span class="alternative-badge">
-                                                    {t('Card greeting #${0}').replace(
-                                                        '${0}',
-                                                        String(card().position + 1),
-                                                    )}
+                                                    {greetingsList ? t('Default') : t('Current')}
                                                 </span>
+                                            </Show>
+                                            <Show when={!greetingsList && item.card}>
+                                                {(card) => (
+                                                    <span class="alternative-badge">
+                                                        {t('Card greeting #${0}').replace(
+                                                            '${0}',
+                                                            String(card().position + 1),
+                                                        )}
+                                                    </span>
+                                                )}
+                                            </Show>
+                                            <Show when={!greetingsList && item.name}>
+                                                <span class="alternative-name">{item.name}</span>
+                                            </Show>
+                                            <Show when={item.date !== null}>
+                                                <span class="alternative-date">{props.old.date(item.date!)}</span>
+                                            </Show>
+                                            <span class="alternative-size">
+                                                {t('${0} chars').replace('${0}', String(item.text.length))}
+                                                <Show when={counts()[item.id] !== undefined}>
+                                                    {`, ${counts()[item.id]}t`}
+                                                </Show>
+                                            </span>
+                                            <span class="alternative-actions">
+                                                <button
+                                                    type="button"
+                                                    class="alternative-button alternative-go"
+                                                    aria-disabled={
+                                                        whyNotGo(item, item.index) !== null ? 'true' : 'false'
+                                                    }
+                                                    title={whyNotGo(item, item.index) ?? undefined}
+                                                    onClick={() => void go(item, item.index)}
+                                                >
+                                                    {greetingsList ? t('Show in chat') : t('Switch')}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    class="alternative-button alternative-copy fa-solid fa-copy"
+                                                    title={t('Copy')}
+                                                    aria-label={t('Copy')}
+                                                    onClick={() => void props.old.copy(item.text)}
+                                                />
+                                                <Show when={isCardRow(item)}>
+                                                    <button
+                                                        type="button"
+                                                        class={[
+                                                            'alternative-button alternative-default fa-star',
+                                                            {
+                                                                'fa-solid': isDefault(item),
+                                                                'fa-regular': !isDefault(item),
+                                                            },
+                                                        ]}
+                                                        title={t('Default greeting')}
+                                                        aria-label={t('Default greeting')}
+                                                        aria-pressed={isDefault(item) ? 'true' : 'false'}
+                                                        onClick={() => setDefault(item)}
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        class="alternative-button alternative-edit fa-solid fa-pencil"
+                                                        title={t('Edit')}
+                                                        aria-label={t('Edit')}
+                                                        onClick={() => setEditing({ id: item.id })}
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        class="alternative-button alternative-delete-greeting danger-button fa-solid fa-trash-can"
+                                                        title={t('Delete from card')}
+                                                        aria-label={t('Delete from card')}
+                                                        onClick={() => void removeGreeting(item)}
+                                                    />
+                                                </Show>
+                                                <Show when={canRemove(item)}>
+                                                    <button
+                                                        type="button"
+                                                        class="alternative-button alternative-delete fa-solid fa-comment-slash"
+                                                        title={t('Delete from chat')}
+                                                        aria-label={t('Delete from chat')}
+                                                        onClick={() => void remove(item.index)}
+                                                    />
+                                                </Show>
+                                            </span>
+                                        </div>
+                                        <div
+                                            class="mes_text alternative-text"
+                                            hidden={editing()?.id === item.id}
+                                            onClick={(event) => editAt(item, event)}
+                                            onDblClick={(event) => editAt(item, event)}
+                                        >
+                                            <TextSurface
+                                                state={surface}
+                                                item={item}
+                                                old={props.old}
+                                                mesId={mesId}
+                                                card={valuesCard}
+                                            />
+                                        </div>
+                                        <Show when={editing()?.id === item.id ? editing() : null}>
+                                            {(edit) => (
+                                                <Editor
+                                                    make={(host, changed) =>
+                                                        props.old.editor(
+                                                            host,
+                                                            item,
+                                                            mesId,
+                                                            valuesCard,
+                                                            item.text,
+                                                            changed,
+                                                        )
+                                                    }
+                                                    at={edit().at}
+                                                    same={sameAt(item.id)}
+                                                    onSave={(text) => void save(item, text)}
+                                                    onCancel={() => endEdit(item.id)}
+                                                    onInput={() => forgetSame(item.id)}
+                                                    onShowSame={() => showSame(item.id)}
+                                                />
                                             )}
                                         </Show>
-                                        <Show when={!greetingsList && item.name}>
-                                            <span class="alternative-name">{item.name}</span>
-                                        </Show>
-                                        <Show when={item.date !== null}>
-                                            <span class="alternative-date">{props.old.date(item.date!)}</span>
-                                        </Show>
-                                        <span class="alternative-size">
-                                            {t('${0} chars').replace('${0}', String(item.text.length))}
-                                            <Show when={counts()[item.id] !== undefined}>
-                                                {`, ${counts()[item.id]}t`}
-                                            </Show>
-                                        </span>
-                                        <span class="alternative-actions">
-                                            <button
-                                                type="button"
-                                                class="alternative-button alternative-go"
-                                                aria-disabled={whyNotGo(item, item.index) !== null ? 'true' : 'false'}
-                                                title={whyNotGo(item, item.index) ?? undefined}
-                                                onClick={() => void go(item, item.index)}
-                                            >
-                                                {greetingsList ? t('Show in chat') : t('Switch')}
-                                            </button>
-                                            <button
-                                                type="button"
-                                                class="alternative-button alternative-copy fa-solid fa-copy"
-                                                title={t('Copy')}
-                                                aria-label={t('Copy')}
-                                                onClick={() => void props.old.copy(item.text)}
-                                            />
-                                            <Show when={isCardRow(item)}>
-                                                <button
-                                                    type="button"
-                                                    class={[
-                                                        'alternative-button alternative-default fa-star',
-                                                        {
-                                                            'fa-solid': isDefault(item),
-                                                            'fa-regular': !isDefault(item),
-                                                        },
-                                                    ]}
-                                                    title={t('Default greeting')}
-                                                    aria-label={t('Default greeting')}
-                                                    aria-pressed={isDefault(item) ? 'true' : 'false'}
-                                                    onClick={() => setDefault(item)}
-                                                />
-                                                <button
-                                                    type="button"
-                                                    class="alternative-button alternative-edit fa-solid fa-pencil"
-                                                    title={t('Edit')}
-                                                    aria-label={t('Edit')}
-                                                    onClick={() => setEditing({ id: item.id })}
-                                                />
-                                                <button
-                                                    type="button"
-                                                    class="alternative-button alternative-delete-greeting danger-button fa-solid fa-trash-can"
-                                                    title={t('Delete from card')}
-                                                    aria-label={t('Delete from card')}
-                                                    onClick={() => void removeGreeting(item)}
-                                                />
-                                            </Show>
-                                            <Show when={canRemove(item)}>
-                                                <button
-                                                    type="button"
-                                                    class="alternative-button alternative-delete fa-solid fa-comment-slash"
-                                                    title={t('Delete from chat')}
-                                                    aria-label={t('Delete from chat')}
-                                                    onClick={() => void remove(item.index)}
-                                                />
-                                            </Show>
-                                        </span>
-                                    </div>
-                                    <div
-                                        class="mes_text alternative-text"
-                                        hidden={editing()?.id === item.id}
-                                        onClick={(event) => editAt(item, event)}
-                                        onDblClick={(event) => editAt(item, event)}
-                                    />
-                                    <Show when={editing()?.id === item.id ? editing() : null}>
-                                        {(edit) => (
-                                            <Editor
-                                                make={(changed) =>
-                                                    props.old.editor(item, mesId, valuesCard, item.text, changed)
-                                                }
-                                                at={edit().at}
-                                                same={sameAt(item.id)}
-                                                onSave={(text) => void save(item, text)}
-                                                onCancel={() => endEdit(item.id)}
-                                                onInput={() => forgetSame(item.id)}
-                                                onShowSame={() => showSame(item.id)}
-                                            />
-                                        )}
-                                    </Show>
-                                </li>
-                            )}
+                                    </li>
+                                );
+                            }}
                         </For>
                     </ol>
                     <div class="alternatives-markers" aria-hidden="true">
@@ -957,7 +1009,7 @@ function AddBox(props: {
 }
 
 function Editor(props: {
-    make: (changed: () => void) => EditorOf;
+    make: (host: HTMLElement, changed: () => void) => EditorOf;
     at?: number | undefined;
     same: number | null;
     onSave: (text: string) => void;
@@ -966,12 +1018,13 @@ function Editor(props: {
     onShowSame: () => void;
 }) {
     const { t } = useUi();
-    const editor = props.make(() => props.onInput());
+    const host = (<div />) as HTMLDivElement;
+    const editor = props.make(host, () => props.onInput());
     onSettled(() => editor.focus(props.at));
     onCleanup(() => editor.stop());
     return (
         <div class="alternative-editor">
-            {editor.element}
+            {host}
             <Show when={props.same !== null}>
                 <SameNote position={props.same!} onShow={props.onShowSame} />
             </Show>

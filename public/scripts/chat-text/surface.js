@@ -246,11 +246,13 @@ export const PLAIN_TEXT = { key: 'plain', grammar: { encodeTags: true }, html: (
  * A reader of its own for a kind of text, for a place that keeps it. Drawn again when the settings it reads change, it
  * puts its new element where the one it had was: `element` is the one it has now.
  * @param {TextSetup} setup
+ * @param {HTMLElement|null} [host] Widget mount point owned by the caller.
  * @returns {Reader}
  */
-export function textReader(setup) {
+export function textReader(setup, host = null) {
     let current = setup;
     let made = readerOf(setup, setup.overlays?.() ?? []);
+    if (host) host.append(made.element);
     /** @type {string | null} */
     let text = null;
     const redraw = () => {

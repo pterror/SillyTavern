@@ -1,6 +1,5 @@
 import { SWIPE_DIRECTION, SWIPE_SOURCE } from './constants.js';
 import { t } from './i18n.js';
-import { callGenericPopup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { power_user } from './power-user.js';
 import { getTokenizerState } from './tokenizers.js';
 import { copyText, timestampToMoment } from './utils.js';
@@ -77,24 +76,18 @@ function itemValues(item, card) {
 
 /** @type {import('/ui/entry.js').StartOptions['alternatives']} */
 export const alternativesOldPage = {
-    reader(item, _messageId, card) {
-        return alternativeReader({ name: item.name, isUser: item.role === 'user', values: itemValues(item, card) });
+    reader(host, item, _messageId, card) {
+        return alternativeReader({ host, name: item.name, isUser: item.role === 'user', values: itemValues(item, card) });
     },
-    editor(item, _messageId, card, text, changed) {
-        return alternativeEditor({ name: item.name, isUser: item.role === 'user', values: itemValues(item, card), text, changed });
+    editor(host, item, _messageId, card, text, changed) {
+        return alternativeEditor({ host, name: item.name, isUser: item.role === 'user', values: itemValues(item, card), text, changed });
     },
     date: value => timestampToMoment(value).format('lll'),
     tokenizer: () => getTokenizerState(),
     cantGo,
     go,
+    confirmRemove: () => power_user.confirm_message_delete,
     async remove(messageId, index) {
-        if (power_user.confirm_message_delete) {
-            const result = await callGenericPopup(t`Are you sure you want to delete swipe #${index + 1}?`, POPUP_TYPE.CONFIRM, null, {
-                okButton: t`Delete Swipe`,
-                cancelButton: t`Cancel`,
-            });
-            if (result !== POPUP_RESULT.AFFIRMATIVE) return;
-        }
         await deleteSwipe(index, messageId, { ask: true });
     },
     async copy(text) {

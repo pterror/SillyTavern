@@ -1,6 +1,6 @@
 /**
  * Enhanced macro autocomplete option for the new MacroRegistry-based system.
- * Reuses rendering logic from MacroBrowser for consistency and DRY.
+ * Reuses rendering macro help formatting for consistency and DRY.
  */
 
 import { AutoCompleteOption } from './AutoCompleteOption.js';
@@ -8,7 +8,7 @@ import {
     formatMacroSignature,
     createAliasIndicator,
     renderMacroDetails,
-} from '../macros/engine/MacroBrowser.js';
+} from '../macros/engine/MacroHelp.js';
 import { enumIcons } from '../slash-commands/SlashCommandCommonEnumsProvider.js';
 import { ValidFlagSymbols } from '../macros/engine/MacroFlags.js';
 import { MACRO_VARIABLE_SHORTHAND_PATTERN } from '../macros/engine/MacroLexer.js';
@@ -176,7 +176,7 @@ export class EnhancedMacroAutoCompleteOption extends AutoCompleteOption {
 
     /**
      * Renders the details panel content.
-     * Reuses renderMacroDetails from MacroBrowser with autocomplete-specific options.
+     * Reuses renderMacroDetails from the macro help helpers with autocomplete-specific options.
      * @returns {DocumentFragment}
      */
     renderDetails() {

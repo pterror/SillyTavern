@@ -1,17 +1,6 @@
 import { elementSetup } from '@st/page/element';
 import { Portal } from '@solidjs/web';
-import {
-    For,
-    Match,
-    Show,
-    Switch,
-    createEffect,
-    createMemo,
-    createSignal,
-    onCleanup,
-    onSettled,
-    untrack,
-} from 'solid-js';
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { shownBindings } from '@st/page/commands';
@@ -19,25 +8,22 @@ import type { Command } from '@st/page/commands';
 import { useUi } from '@st/page/context';
 import { PANEL_VIEW, TOPICS } from '../protocol.ts';
 import type { PanelView, Topic } from '../protocol.ts';
-import { Formatting, Overview, TITLES, said } from './content.tsx';
+import { Formatting, Overview, TITLES, said, overviewLines, formattingLines, matchingLines } from './content.tsx';
+import { Entries, matchingEntries } from './Entries.tsx';
+import type { HelpEntry } from './Entries.tsx';
 import type { T } from './content.tsx';
 
 /** The lists the old page holds: its slash commands and its macros. */
 export type Browser = 'slash' | 'macros';
 
 export type OldPage = {
-    /** Puts `content` on the page as a layer over the drawers; `requestClose` is called on its close button and Escape. */
-    layer(
-        content: HTMLElement,
-        options: { className: string; closeTitle: string; requestClose: () => void },
-    ): { raise(): void; close(): void };
-    /** Draws the list into `into`; `search` filters it and says how many are left. */
-    browser(kind: Browser, into: HTMLElement): Promise<{ search(query: string): number }>;
+    /** Attaches the already rendered layer to the old page's drawer stack. */
+    layer(content: HTMLElement): { raise(): void; close(): void };
+    /** Plain registry data; Solid renders and filters it. */
+    entries(kind: Browser): Promise<HelpEntry[]>;
 };
 
 type Open = Extract<PanelView, { open: true }>;
-
-const BROWSERS: Partial<Record<Topic, Browser>> = { slash: 'slash', macros: 'macros' };
 
 type Handlers = { old: OldPage; onRaise: (raise: (() => void) | null) => void; onClose: () => void };
 
@@ -131,21 +117,30 @@ function HotkeyList(props: { query: string }) {
     );
 }
 
-const LINES = 'li, tr, p, blockquote, pre, h1, h2, h3';
-
-/** Takes out of `container` every line that doesn't hold `query` (ignoring case), and the lists left empty; counts the lines kept. */
-function keepMatchingLines(container: HTMLElement, query: string): number {
-    const needle = query.toLowerCase();
-    let count = 0;
-    for (const line of container.querySelectorAll(LINES)) {
-        if (line.parentElement?.closest('li, tr, p, blockquote, pre')) continue;
-        if (line.textContent.toLowerCase().includes(needle)) count++;
-        else line.remove();
-    }
-    for (const list of container.querySelectorAll('ul, ol, table')) {
-        if (!list.querySelector('li, tr')) list.remove();
-    }
-    return count;
+type Catalogue = (kind: Browser) => HelpEntry[] | null | undefined;
+function createCatalogue(old: OldPage): Catalogue {
+    const lists = new Map<Browser, Accessor<HelpEntry[] | null | undefined>>();
+    let alive = true;
+    onCleanup(() => {
+        alive = false;
+    });
+    return (kind) => {
+        let read = lists.get(kind);
+        if (!read) {
+            const [rows, setRows] = createSignal<HelpEntry[] | null>();
+            read = rows;
+            lists.set(kind, read);
+            void old
+                .entries(kind)
+                .then((answer) => {
+                    if (alive) setRows(answer);
+                })
+                .catch(() => {
+                    if (alive) setRows(null);
+                });
+        }
+        return read();
+    };
 }
 
 type Found = { topic: Topic; element: JSX.Element; count: Accessor<number | null> };
@@ -156,7 +151,8 @@ type Listed = { topic: Topic; count?: number };
 const EVERY_TOPIC: Listed[] = TOPICS.map((topic) => ({ topic }));
 
 function Panel(props: Handlers & { view: Accessor<Open> }) {
-    const { client, focusActions, t } = useUi();
+    const { client, commands, focusActions, t } = useUi();
+    const catalogue = createCatalogue(props.old);
     const [navOpen, setNavOpen] = createSignal(false);
     // The page's own: a search filters what the panel holds, asking the server nothing.
     const [typed, setTyped] = createSignal('');
@@ -177,6 +173,7 @@ function Panel(props: Handlers & { view: Accessor<Open> }) {
     };
 
     let content: HTMLDivElement | undefined;
+    let searchField: HTMLInputElement | undefined;
     createEffect(
         () => [topic(), query()] as const,
         () => {
@@ -184,7 +181,7 @@ function Panel(props: Handlers & { view: Accessor<Open> }) {
         },
     );
 
-    const found = createMemo(() => (searching() ? search(t, query, props.old, show) : null));
+    const found = createMemo(() => (searching() ? search(t, query, catalogue, show) : null));
     const settled = () => found()?.every((f) => f.count() !== null) === true;
     const matched = () => (found() ?? []).filter((f) => (f.count() ?? 0) > 0);
     const listed = createMemo<Listed[]>((before) => {
@@ -237,6 +234,9 @@ function Panel(props: Handlers & { view: Accessor<Open> }) {
                 <nav class="helpNav">
                     <input
                         type="search"
+                        ref={(element) => {
+                            searchField = element;
+                        }}
                         class="helpSearch text_pole"
                         placeholder={t('Search all help')}
                         aria-label={t('Search all help')}
@@ -252,7 +252,7 @@ function Panel(props: Handlers & { view: Accessor<Open> }) {
                         when={found()}
                         fallback={
                             <Show when={topic()} keyed>
-                                {(shown) => <TopicSection topic={shown} old={props.old} onTopic={show} />}
+                                {(shown) => <TopicSection topic={shown} catalogue={catalogue} onTopic={show} />}
                             </Show>
                         }
                     >
@@ -270,39 +270,59 @@ function Panel(props: Handlers & { view: Accessor<Open> }) {
         </div>
     ) as HTMLElement;
 
-    const host = document.createElement('div');
-    host.style.display = 'contents';
-    const layer = props.old.layer(host, {
-        className: 'helpLayer',
-        closeTitle: t('Close help'),
-        requestClose: () => props.onClose(),
-    });
-    props.onRaise(() => layer.raise());
-    onCleanup(() => {
-        props.onRaise(null);
-        layer.close();
-    });
-    return <Portal mount={host}>{panel}</Portal>;
+    return (
+        <Portal mount={document.getElementById('movingDivs') ?? document.body}>
+            <div
+                class="editorLayer helpLayer"
+                ref={elementSetup<HTMLElement>((element) => {
+                    const layer = props.old.layer(element);
+                    const stop = focusActions.attach(element, { cancel: props.onClose });
+                    const stopSearch = commands.register(
+                        [
+                            {
+                                id: 'help.search',
+                                label: t('Search help'),
+                                category: t('Help'),
+                                keys: ['ctrl+f'],
+                                typing: true,
+                                when: () => element.isConnected,
+                                run: () => searchField?.focus(),
+                            },
+                        ],
+                        { everywhere: true },
+                    );
+                    props.onRaise(() => layer.raise());
+                    return () => {
+                        stop();
+                        stopSearch();
+                        props.onRaise(null);
+                        layer.close();
+                    };
+                })}
+            >
+                <div class="editorLayerBar">
+                    <button
+                        type="button"
+                        class="editorLayerClose menu_button fa-solid fa-xmark"
+                        title={t('Close help')}
+                        aria-label={t('Close help')}
+                        onClick={props.onClose}
+                    />
+                </div>
+                <div class="editorLayerBody">{panel}</div>
+            </div>
+        </Portal>
+    );
 }
 
-function TopicSection(props: { topic: Topic; old: OldPage; onTopic: (topic: Topic) => void }) {
+function TopicSection(props: { topic: Topic; catalogue: Catalogue; onTopic: (topic: Topic) => void }) {
     const { t } = useUi();
-    const [failed, setFailed] = createSignal(false);
-    let section: HTMLDivElement | undefined;
-    onSettled(() => {
-        const kind = BROWSERS[props.topic];
-        if (kind === undefined || !section) return;
-        props.old.browser(kind, section).catch((error: unknown) => {
-            console.error(`Help topic "${props.topic}" failed to draw:`, error);
-            setFailed(true);
-        });
-    });
+    const kind = () => (props.topic === 'slash' ? 'slash' : 'macros');
     return (
-        <div class="helpSection" data-topic={props.topic} ref={(el: HTMLDivElement) => (section = el)}>
+        <div class="helpSection" data-topic={props.topic}>
             <Switch>
-                <Match when={failed()}>{t('Couldn’t load this topic.')}</Match>
                 <Match when={props.topic === 'overview'}>
-                    <Overview t={t} onTopic={(next) => props.onTopic(next)} />
+                    <Overview t={t} onTopic={props.onTopic} />
                 </Match>
                 <Match when={props.topic === 'format'}>
                     <Formatting t={t} />
@@ -310,76 +330,58 @@ function TopicSection(props: { topic: Topic; old: OldPage; onTopic: (topic: Topi
                 <Match when={props.topic === 'hotkeys'}>
                     <HotkeyList query="" />
                 </Match>
+                <Match when={props.topic === 'slash' || props.topic === 'macros'}>
+                    <Show
+                        when={props.catalogue(kind())}
+                        fallback={props.catalogue(kind()) === null ? t('Couldn’t load this topic.') : t('Loading…')}
+                    >
+                        {(rows) => <Entries kind={kind()} rows={rows()} />}
+                    </Show>
+                </Match>
             </Switch>
         </div>
     );
 }
 
 /** Every topic's part matching the query, each with how many of its lines match: null until known. */
-function search(t: T, query: Accessor<string>, old: OldPage, onTopic: (topic: Topic) => void): Found[] {
+function search(t: T, query: Accessor<string>, catalogue: Catalogue, onTopic: (topic: Topic) => void): Found[] {
     const section = (topic: Topic, count: Accessor<number | null>, body: () => JSX.Element) => (
         <div class="helpSection" data-topic={topic} hidden={(count() ?? 0) === 0}>
             <h3 class="helpSectionTitle">{said(t, TITLES[topic])}</h3>
             {body()}
         </div>
     );
-    const document = (topic: Topic, lines: () => JSX.Element): Found => {
-        const drawn = createMemo(() => {
-            const needle = query();
-            const body = (<div>{untrack(lines)}</div>) as HTMLElement;
-            return { body, count: keepMatchingLines(body, needle) };
-        });
-        const count = () => drawn().count;
-        return { topic, count, element: section(topic, count, () => drawn().body) };
-    };
-    const browser = (topic: Topic, kind: Browser): Found => {
-        const body = (<div />) as HTMLElement;
-        const [list, setList] = createSignal<{ search(query: string): number } | null>();
-        onSettled(() => {
-            let disposed = false;
-            void old
-                .browser(kind, body)
-                .catch((error: unknown) => {
-                    console.error(`Help topic "${topic}" failed to search:`, error);
-                    return null;
-                })
-                .then((shown) => {
-                    if (!disposed) setList(shown);
-                });
-            return () => {
-                disposed = true;
-            };
-        });
-        const count = createMemo(() => {
-            const shown = list();
-            if (shown === undefined) return null;
-            return shown === null ? 0 : shown.search(query());
-        });
-        return { topic, count, element: section(topic, count, () => body) };
-    };
     return TOPICS.map((topic): Found => {
-        switch (topic) {
-            case 'overview':
-                return document(topic, () => <Overview t={t} onTopic={onTopic} />);
-            case 'format':
-                return document(topic, () => <Formatting t={t} />);
-            case 'hotkeys': {
-                const commands = registeredCommands();
-                const count = () =>
-                    hotkeysMatching(commands(), query()).reduce((sum, group) => sum + group.hotkeys.length, 0);
-                return {
-                    topic,
-                    count,
-                    element: section(topic, count, () => (
-                        <div>
-                            <HotkeyList query={query()} />
-                        </div>
-                    )),
-                };
-            }
-            case 'slash':
-            case 'macros':
-                return browser(topic, topic);
+        if (topic === 'overview' || topic === 'format') {
+            const lines = topic === 'overview' ? overviewLines(t, onTopic) : formattingLines(t);
+            const matching = createMemo(() => matchingLines(lines, query()));
+            const count = () => matching().length;
+            return {
+                topic,
+                count,
+                element: section(topic, count, () => (
+                    <ul>
+                        <For each={matching()}>{(line) => line.body()}</For>
+                    </ul>
+                )),
+            };
         }
+        if (topic === 'hotkeys') {
+            const commands = registeredCommands();
+            const count = () =>
+                hotkeysMatching(commands(), query()).reduce((sum, group) => sum + group.hotkeys.length, 0);
+            return { topic, count, element: section(topic, count, () => <HotkeyList query={query()} />) };
+        }
+        const count = createMemo(() => {
+            const rows = catalogue(topic);
+            return rows === undefined ? null : rows === null ? 0 : matchingEntries(rows, query()).length;
+        });
+        return {
+            topic,
+            count,
+            element: section(topic, count, () => (
+                <Show when={catalogue(topic)}>{(rows) => <Entries kind={topic} rows={rows()} query={query()} />}</Show>
+            )),
+        };
     });
 }

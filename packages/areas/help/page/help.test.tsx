@@ -11,6 +11,7 @@ import { createFocusActions } from '@st/page/focus-actions';
 import type { Command } from '@st/page/commands';
 import { Help } from './Help.tsx';
 import type { Browser, OldPage } from './Help.tsx';
+import type { HelpEntry } from './Entries.tsx';
 import { helpCompat } from './compat.ts';
 
 const COMMANDS: Record<Browser, string[]> = { slash: ['echo', 'help', 'run'], macros: ['user', 'char'] };
@@ -55,9 +56,13 @@ function stand(first: PanelView = { open: false }, browsersLoaded: Promise<void>
     };
     const layers: { content: HTMLElement; requestClose: () => void; raised: number; closed: boolean }[] = [];
     const old: OldPage = {
-        layer(content, options) {
-            const layer = { content, requestClose: options.requestClose, raised: 1, closed: false };
-            content.classList.add(options.className);
+        layer(content) {
+            const layer = {
+                content,
+                requestClose: () => content.querySelector<HTMLButtonElement>('.editorLayerClose')?.click(),
+                raised: 1,
+                closed: false,
+            };
             document.body.append(content);
             layers.push(layer);
             return {
@@ -68,19 +73,25 @@ function stand(first: PanelView = { open: false }, browsersLoaded: Promise<void>
                 },
             };
         },
-        async browser(kind, into) {
+        async entries(kind) {
             await browsersLoaded;
-            const list = document.createElement('ul');
-            list.className = `browser-${kind}`;
-            for (const name of COMMANDS[kind]) {
-                const item = document.createElement('li');
-                item.textContent = name;
-                list.append(item);
-            }
-            into.append(list);
-            return {
-                search: (query) => COMMANDS[kind].filter((name) => name.includes(query.trim().toLowerCase())).length,
-            };
+            return COMMANDS[kind].map(
+                (id) =>
+                    ({
+                        id,
+                        signature: id,
+                        description: '',
+                        html: null,
+                        category: '',
+                        order: 0,
+                        aliasOf: null,
+                        rawQuotes: false,
+                        aliases: [],
+                        args: [],
+                        returns: '',
+                        examples: [],
+                    }) satisfies HelpEntry,
+            );
         },
     };
     const compat = helpCompat(client);
@@ -145,6 +156,26 @@ const type = (input: HTMLInputElement, value: string) => {
     flushSync();
 };
 
+test('a late catalogue response cannot recreate a closed Help layer or retain its search binding', async () => {
+    let release: (() => void) | undefined;
+    const loading = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    const s = stand({ open: false }, loading);
+    await s.compat.open('');
+    s.setPanel({ open: true, topic: 'slash' });
+    flushSync();
+    expect(s.commands.all().some((command) => command.id === 'help.search')).toBe(true);
+    s.compat.close();
+    flushSync();
+    release!();
+    await flush();
+    expect(s.panelElement()).toBeNull();
+    expect(s.commands.all().some((command) => command.id === 'help.search')).toBe(false);
+    expect(s.layers).toHaveLength(1);
+    s.dispose();
+});
+
 const text = (element: Element | null | undefined) => element?.textContent ?? '';
 const topics = (root: HTMLElement) =>
     [...root.querySelectorAll<HTMLElement>('.helpTopic')].map((item) => item.dataset['topic']);
@@ -189,7 +220,7 @@ test('the topic shown is the one the view names; a pick and an overview link ask
     s.setPanel({ open: true, topic: 'slash' });
     flushSync();
     await flush();
-    expect(root.querySelector('.helpSection[data-topic="slash"] .browser-slash')).not.toBeNull();
+    expect(root.querySelector('.helpSection[data-topic="slash"] .slashCommandBrowser')).not.toBeNull();
     s.dispose();
 });
 
@@ -220,13 +251,14 @@ test("the hotkeys topic lists the registered commands that have keys and aren't 
             ],
         },
         { category: 'General', hotkeys: [{ keys: [['Ctrl', 'K']], label: 'Command palette' }] },
+        { category: 'Help', hotkeys: [{ keys: [['Ctrl', 'F']], label: 'Search help' }] },
     ]);
 
     const stop = s.commands.register([
         { id: 'field.save', label: 'Save the field', category: 'Editing', keys: ['ctrl+s'], run },
     ]);
     flushSync();
-    expect(groups(root).map((group) => group.category)).toEqual(['Chat', 'General', 'Editing']);
+    expect(groups(root).map((group) => group.category)).toEqual(['Chat', 'General', 'Help', 'Editing']);
     s.commands.keepBindingsIn({ load: () => ({}), save: () => undefined });
     s.commands.overrides.set({ 'palette.open': { keys: ['ctrl+p'] } });
     flushSync();
@@ -236,7 +268,7 @@ test("the hotkeys topic lists the registered commands that have keys and aren't 
     });
     stop();
     flushSync();
-    expect(groups(root).map((group) => group.category)).toEqual(['Chat', 'General']);
+    expect(groups(root).map((group) => group.category)).toEqual(['Chat', 'General', 'Help']);
     s.dispose();
 });
 

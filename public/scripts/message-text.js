@@ -196,15 +196,15 @@ export function showReasoningText(element, message, reasoning, { fade = false } 
 /**
  * An alternative's text in an editor, as the list reads it
  * @param {object} options
+ * @param {HTMLElement} options.host The Solid-owned mount point.
  * @param {string} options.name the speaker
  * @param {boolean} options.isUser
  * @param {MacroValues} options.values the values of its macros
  * @param {string} options.text
  * @param {() => void} options.changed hears each edit
- * @returns {{ element: HTMLElement, text: () => string, focus: (at?: number) => void, stop: () => void }}
+ * @returns {{ text: () => string, focus: (at?: number) => void, stop: () => void }}
  */
-export function alternativeEditor({ name, isUser, values, text, changed }) {
-    const element = document.createElement('div');
+export function alternativeEditor({ host: element, name, isUser, values, text, changed }) {
     let current = text;
     let stopped = false;
     /** @type {import('./chat-text/editor.js').ChatEditor | null} */
@@ -237,7 +237,6 @@ export function alternativeEditor({ name, isUser, values, text, changed }) {
         placed();
     });
     return {
-        element,
         text: () => current,
         focus(position) {
             at = position;
@@ -278,10 +277,10 @@ export function drawnMessageText(text, { name, isUser }) {
 
 /**
  * An alternative of a message drawn for the list of alternatives, the parts a search matched marked
- * @param {{ name: string, isUser: boolean, values: MacroValues }} alternative values: the values of its macros
- * @returns {{ element: HTMLElement, show: (text: string, matches: readonly number[] | null) => void, stop: () => void }}
+ * @param {{ host: HTMLElement, name: string, isUser: boolean, values: MacroValues }} alternative values: the values of its macros
+ * @returns {{ show: (text: string, matches: readonly number[] | null) => void, stop: () => void }}
  */
-export function alternativeReader({ name, isUser, values }) {
+export function alternativeReader({ host, name, isUser, values }) {
     /** @type {readonly number[] | null} */
     let matches = null;
     /** @type {Set<() => void>} */
@@ -301,9 +300,8 @@ export function alternativeReader({ name, isUser, values }) {
     };
     /** @returns {TextSetup} */
     const setupNow = () => ({ ...chatSetup(isUser ? null : name, 'alternative', values), overlays: () => [search], now: setupNow });
-    const shown = textReader(setupNow());
+    const shown = textReader(setupNow(), host);
     return {
-        element: shown.element,
         show(text, found) {
             const changed = JSON.stringify(found) !== JSON.stringify(matches);
             matches = found ? [...found] : null;
