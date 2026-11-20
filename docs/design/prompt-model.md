@@ -3,8 +3,8 @@
 What's sent to a model, as one structure for every API: a tree of sections, each placed by a parent and a position in it, filled by entries
 that say when they're active. Replaces the chat completion prompt manager, Advanced Formatting's templates and System
 Prompt, the utility prompts, the Author's Note and character's note, lorebook positions and the injection table, and
-the fixed positions in `extension_prompt_types`, `world_info_position` and `persona_description_positions`. See
-`settings-reorganization.md` for why.
+the fixed positions in `extension_prompt_types`, `world_info_position` and `persona_description_positions`. Why:
+`settings.md`, What's wrong with today's settings.
 
 The server builds every prompt this way (`src/prompt/`). Until the screen for editing the tree exists, the layout and
 books are made for each request from the settings people have today, as described below.
@@ -24,7 +24,7 @@ The prompt is a tree of **sections**. Each has exactly one parent and a position
 A section can also join the pieces it holds with a separator (the note, lore, the messages joined at one depth), and
 a template can stand in for its text over its children (the story string, World Info format).
 
-The core knows sections, placement, entries and **providers**, and no section names. A provider makes sections from
+The builder knows sections, placement, entries and **providers**, and no section names. A provider makes sections from
 the generation's state; providers are registered in a server-side registry (`registerProvider`, `src/prompt/model.js`)
 and declare what they produce:
 - history: one child per message (role from who wrote it), oldest first; a message with tool calls is one child
@@ -85,12 +85,16 @@ a chat's book is its own, the character's is the card's), and a prompt preset na
 
 - The system prompt is an entry in the preset's book: `first in prompt` by default, always; an imported story string
   or prompt order places it where it has it.
-- The Author's Note is an entry in the chat's book: `in history, 4 from the end`, every 1 message. It is the `note`
-  section: its own text with ↑AN lore before it and ↓AN lore after, joined by line; its condition (sent this turn)
-  covers the whole section, children included, and with nothing in it the note isn't sent. A chat can have several.
-  The character's note is the same in the card's book, and wraps the chat's note before, after or in place of it as
-  its setting says; the persona's top / bottom of note positions are first / last in the note. "Default note for new
-  chats" is an entry in the user's book, inherited by every chat that doesn't state its own (not copied in).
+- **Notes are prompt parts, any number** (decided: "single author's note feels restrictive", "ANs are the wrong mental
+  model", owner). A note is a prompt part (text, a position or depth, a role, an optional condition), the same shape as
+  a constant lorebook entry. The notes are one setting, merged by note id along the cascade (`settings.md`): the chat,
+  pinned bookmarks, the character and the card; a nearer place changes or switches off one note by id. A note stops
+  applying by a statement at a later message switching it off (that branch only), or by its condition ("for N
+  messages after it was set", "until message N", "while a state key is true", "until the next pinned bookmark"). The
+  interval and the character's note are conditions and sources, not separate features.
+- Today's builder reads upstream's Author's Note as the `note` section, `in history, 4 from the end`: its own text with
+  ↑AN lore before it and ↓AN lore after; with nothing in it the note isn't sent. The character's note wraps it as its
+  setting says; the persona's top / bottom of note positions are first / last in it.
 - Lore entries are entries with a keyword condition.
 - Utility prompts are entries with a generation-type condition: impersonation's is active on impersonate, the
   continue nudge on continue, the group nudge in groups.
@@ -117,17 +121,17 @@ The core evaluates always, generation type and all / any / not; the others are e
 their outcome.
 
 **Groups**: of the active entries in a group, keep one (by weight, or by scoring), as inclusion groups do. A group
-is an entry its members are in (`world-model.md`, Relations and groups) with that rule as a field. An always-active
+is an entry its members are in (`worldbuilding.md`, The model) with that rule as a field. An always-active
 entry shows none of the condition editor (WI4).
 
 ## Reading worlds
 
-The prompt reads worlds (`world-model.md`); a world knows nothing about prompts. Entries and books here are that
+The prompt reads worlds (`worldbuilding.md`); a world knows nothing about prompts. Entries and books here are that
 model's entries and the entries they're in, not a second structure.
 
-- A prompt entry's content, role, placement and condition are fields of a world entry, each `resolve`d through the
-  world's cascade, so a group or world can set them for all its members.
-- An entry's keywords are its names (`world-model.md`, Names) and its **triggers**: words that bring it into the
+- A prompt entry's content, role, placement and condition are fields of a world entry, each resolved through the
+  cascade (`settings.md`), so a world whose path follows a relation can set them for every entry under it.
+- An entry's keywords are its names (`worldbuilding.md`, The model) and its **triggers**: words that bring it into the
   prompt without being references to it ("blood" for an entry on vampires). Both are matched the same way; only names
   link.
 - Conditions are world predicates over a context with the chat added: `{ state, chat, activations, generation }`,
@@ -135,13 +139,11 @@ model's entries and the entries they're in, not a second structure.
 - Characters, personas and groups of characters are world entries; a character is an entry with the card's fields
   (description, personality, scenario, greetings, examples, ...), which the card provider reads. A chat activates
   from its worlds, the persona and every member; a chat with one character is a group of one.
-- Settings levels (default, preset, user, group, character; `settings-scopes.md`) are the world's cascade over those
-  levels.
 - Cards and lorebooks are formats for the world's `export`: a card is one character entry and its closure, a
   lorebook a world's entries; a world file carries any selection, characters included. Upstream's formats are
   written where they can say it; what they can't is listed as lost.
-- Unverified: characters as entries at 10 billion cards with no cost per card. The library engine's store and the
-  world's must be one store, or characters are entries in name only.
+- Characters as entries need the library's store and the world's to be one store, as the state model has it
+  (`state-model.md`).
 
 ## Activation
 
