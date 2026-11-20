@@ -20,6 +20,8 @@ import type {
 } from '@st/tags/page';
 import { For, createSignal, flush } from 'solid-js';
 import { elementSetup } from '@st/page/element';
+import { TextBox, createTextBox } from '@st/page/text-box';
+import type { TextBoxPorts } from '@st/page/text-box';
 import { ask, DialogSurface } from '@st/page/dialog';
 import {
     CharacterField,
@@ -578,6 +580,11 @@ export function start(options: StartOptions) {
                 ));
             },
         },
+        textBox(host: HTMLElement, initial: string, placeholder: string, old: TextBoxPorts) {
+            const state = createTextBox(initial);
+            const dispose = mount(host, () => <TextBox state={state} placeholder={placeholder} old={old} />);
+            return { show: state.show, text: state.read, dispose };
+        },
         characterFields: {
             show(id: string, view: FieldView) {
                 characterFields.get(id)?.show(view);
@@ -677,11 +684,6 @@ export function start(options: StartOptions) {
                         />
                     ));
                 });
-            },
-            assigned(host: HTMLElement, old: AssignedPorts) {
-                const list = createAssigned();
-                const dispose = mount(host, () => <AssignedTags list={list} old={old} />);
-                return { show: list.show, dispose };
             },
             maintenance(view: MaintenanceView, confirm: boolean, labels: { ok?: string; cancel?: string } = {}) {
                 return openDialog(options.t('Tag maintenance'), () => <Maintenance view={view} />, {

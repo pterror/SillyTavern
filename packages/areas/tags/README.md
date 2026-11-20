@@ -33,6 +33,10 @@ have their own IDs and session identity, so late creation responses cannot assig
 selection and removals stay in component data and return names and the chosen remember mode; no chip scans or
 template population determine the result.
 
+The generic imperative tag-list renderer, its expansion cache, chip scans, template and delegated removal handler
+are removed. Assignment suggestions receive explicit assigned IDs. Character/group lists and transient bulk
+surfaces compose the shared chips directly; entity assignment helpers publish domain changes without DOM options.
+
 Chip presentation lives in `@st/page/tags`, shared with character-browser rows. Inline chips are ordinary children
 of Solid rows: expansion lasts for that row, and removing it disposes its children automatically. The legacy tag
 controller publishes data updates instead of replacing inline chip DOM.

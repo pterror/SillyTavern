@@ -17,7 +17,8 @@
         "./popover": "./src/layers/popover.ts",
         "./reorder": "./src/reorder.ts",
         "./select": "./src/select.tsx",
-        "./tags": "./src/tags.tsx"
+        "./tags": "./src/tags.tsx",
+        "./text-box": "./src/text-box.tsx"
     },
     "dependencies": {
         "@pterror/interact-core": "github:pterror/interact#54747345d58f1713a36ea9e041967d99e8d76ea1&path:/packages/core",

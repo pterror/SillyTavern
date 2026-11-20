@@ -91,6 +91,50 @@ test.describe('prompt text boxes', () => {
         await box.locator('.fa-xmark').click();
     });
 
+    test('outside writes update a live editor without replacing it; native input updates the reader', async ({ page }) => {
+        await openPersona(page);
+        const box = page.locator('#persona_description + .text_box');
+        await page.evaluate(() => { document.querySelector('#persona_description').value = 'Original'; });
+        await box.locator('.fa-pencil').click();
+        await expect(box.locator('.cm-editor')).toBeVisible();
+        await page.evaluate(() => {
+            window['__promptEditor'] = document.querySelector('#persona_description + .text_box .cm-editor');
+            document.querySelector('#persona_description').value = 'Outside write';
+        });
+        await expect(box.locator('.cm-content')).toHaveText('Outside write');
+        expect(await page.evaluate(() => window['__promptEditor'] === document.querySelector('#persona_description + .text_box .cm-editor'))).toBe(true);
+        await box.locator('.fa-xmark').click();
+        expect(await description(page)).toBe('Original');
+        await page.evaluate(() => {
+            const area = document.querySelector('#persona_description');
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(area, 'Native input');
+            area.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await expect(box.locator('.text_box_view')).toHaveText('Native input');
+    });
+
+    test('dynamic text boxes dispose their widgets and restore the source property', async ({ page }) => {
+        await page.evaluate(async () => {
+            const { textBox } = await import('/scripts/text-box-editor.js');
+            const source = document.createElement('textarea');
+            source.id = 'dynamic-prompt-test';
+            source.dataset.textBox = 'literal';
+            source.value = 'Dynamic original';
+            document.body.append(source);
+            window['__disposePrompt'] = textBox(source);
+        });
+        const box = page.locator('#dynamic-prompt-test + .text_box');
+        await box.locator('.fa-pencil').click();
+        await expect(box.locator('.cm-editor')).toBeVisible();
+        await page.keyboard.press('Control+End');
+        await page.keyboard.type('!');
+        await page.evaluate(() => window['__disposePrompt']());
+        await expect(box).toHaveCount(0);
+        await expect(page.locator('#dynamic-prompt-test')).toHaveValue('Dynamic original!');
+        expect(await page.locator('#dynamic-prompt-test').evaluate(source => Object.hasOwn(source, 'value'))).toBe(false);
+        await page.locator('#dynamic-prompt-test').evaluate(source => source.remove());
+    });
+
     test('the other prompt boxes are the same: an Author\'s Note, a quick prompt, a prompt manager prompt, a story string, an override', async ({ page }) => {
         const ids = await page.evaluate(() => [...document.querySelectorAll('textarea[data-text-box]')].map(el => el.id));
         expect(ids).toEqual(expect.arrayContaining([
