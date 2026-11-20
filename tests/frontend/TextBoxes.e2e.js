@@ -140,7 +140,7 @@ test.describe('prompt text boxes', () => {
         expect(ids).toEqual(expect.arrayContaining([
             'persona_description', 'extension_floating_prompt', 'extension_floating_chara', 'extension_floating_default',
             'main_prompt_quick_edit_textarea', 'nsfw_prompt_quick_edit_textarea', 'jailbreak_prompt_quick_edit_textarea',
-            'context_story_string', 'completion_prompt_manager_popup_entry_form_prompt',
+            'context_story_string',
             'instruct_input_sequence', 'instruct_output_suffix', 'context_example_separator', 'sysprompt_content',
             'reasoning_prefix', 'start_reply_with', 'chat_cfg_negative_prompt', 'global_cfg_positive_prompt',
             'nai_preamble_textarea',

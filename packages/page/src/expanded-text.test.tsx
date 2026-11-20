@@ -44,6 +44,7 @@ test('macro preview reads current data and renders returned text safely', async 
     const s = mount(preview);
     s.state.show('Current');
     s.host.querySelector<HTMLButtonElement>('.expanded_macro_preview')!.click();
+    flush();
     await Promise.resolve();
     flush();
     expect(preview).toHaveBeenCalledExactlyOnceWith('Current');
@@ -63,6 +64,7 @@ test('closing the surface disposes its editor and suppresses a late preview answ
             }),
     );
     s.host.querySelector<HTMLButtonElement>('.expanded_macro_preview')!.click();
+    flush();
     s.dispose();
     expect(s.stop).toHaveBeenCalledTimes(1);
     s.update.mockClear();

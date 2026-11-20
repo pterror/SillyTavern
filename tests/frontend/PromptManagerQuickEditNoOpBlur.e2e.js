@@ -1,141 +1,79 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 
-if (process.env.PLAYWRIGHT_CHROME_PATH) {
-    test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
-}
-if (process.env.PLAYWRIGHT_BASIC_AUTH_USER) {
-    test.use({
-        httpCredentials: {
-            username: process.env.PLAYWRIGHT_BASIC_AUTH_USER,
-            password: process.env.PLAYWRIGHT_BASIC_AUTH_PASS ?? '',
-        },
-    });
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- */
-async function openQuickEditMainTextarea(page) {
+async function setup(page) {
+    await testSetup.awaitST({ page });
     await page.locator('#leftNavDrawerIcon').click();
-    await page.selectOption('#main_api', 'openai', { force: true });
-    const drawerToggle = page.locator('.inline-drawer-toggle', { hasText: 'Quick Prompts Edit' });
-    await drawerToggle.first().click();
-    const textarea = page.locator('#main_prompt_quick_edit_textarea');
-    await textarea.waitFor({ state: 'visible', timeout: 10000 });
-    await page.waitForTimeout(1500);
-    return textarea;
+    await page.evaluate(() => window['$']('#main_api').val('openai').trigger('change'));
+    await page.evaluate(async () => (await import('/script.js')).saveSettings('main_api'));
+    await page.locator('.inline-drawer-toggle', { hasText: 'Quick Prompts Edit' }).first().click();
+    await expect(page.locator('#main_prompt_quick_edit_textarea + .text_box')).toBeVisible();
+    return page.locator('#main_prompt_quick_edit_textarea');
 }
+async function openEditor(page, id) {
+    await page.locator(`#completion_prompt_manager_list li[data-pm-identifier="${id}"] .prompt-manager-edit-action`).click();
+    const box = page.locator('#completion_prompt_manager_popup_entry_form_prompt');
+    await expect(box).toBeVisible();
+    return box;
+}
+async function draft(box, text) {
+    await box.getByRole('button', { name: 'Edit', exact: true }).click();
+    await box.locator('.cm-content').fill(text);
+    await box.getByRole('button', { name: 'Confirm', exact: true }).click();
+}
+async function blur(area, value) {
+    await area.evaluate((element, value) => {
+        if (value !== null) element.value = value;
+        element.dispatchEvent(new FocusEvent('blur'));
+    }, value ?? null);
+}
+const editorContent = page => page.evaluate(async () => (await import('/scripts/chat-completion-settings.js')).promptManager.editSession.surface.read().content);
 
-test.describe('prompt manager quick-edit blur save', () => {
-    test.beforeEach(testSetup.awaitST);
-
-    test('blurring a quick-edit textarea without changing its value does not trigger a settings save', async ({ page }) => {
-        const textarea = await openQuickEditMainTextarea(page);
-
-        const saveRequests = [];
-        page.on('request', (request) => {
-            if (request.method() === 'POST' && /\/api\/settings\/save(-partial)?$/.test(request.url())) {
-                saveRequests.push(request.url());
-            }
-        });
-
-        const before = await textarea.inputValue();
-
-        await page.locator('#completion_prompt_manager_list li[data-pm-identifier="main"] .prompt-manager-edit-action').click();
-        const editFormPrompt = page.locator('#completion_prompt_manager_popup_entry_form_prompt');
-        await editFormPrompt.waitFor({ state: 'visible', timeout: 5000 });
-        const unsavedDraft = before + ' (unsaved edit form draft)';
-        await editFormPrompt.fill(unsavedDraft);
-
-        await textarea.focus();
-        await textarea.evaluate((el) => el.blur());
-
-        await page.waitForTimeout(1500);
-
-        await expect(textarea).toHaveValue(before);
-        await expect(editFormPrompt).toHaveValue(unsavedDraft);
-        expect(saveRequests).toEqual([]);
+test('a no-op quick-edit blur neither saves nor changes an open draft', async ({ page }) => {
+    const area = await setup(page);
+    const before = await area.inputValue();
+    const box = await openEditor(page, 'main');
+    await draft(box, `${before} unsaved draft`);
+    const saves = [];
+    page.on('request', request => {
+        if (request.method() === 'POST' && /\/api\/settings\/save(-partial)?$/.test(request.url())) saves.push(request.url());
     });
-
-    test('blurring a quick-edit textarea after an actual edit still saves', async ({ page }) => {
-        const textarea = await openQuickEditMainTextarea(page);
-
-        const saveRequests = [];
-        page.on('request', (request) => {
-            if (request.method() === 'POST' && /\/api\/settings\/save(-partial)?$/.test(request.url())) {
-                saveRequests.push(request.url());
-            }
-        });
-
-        const before = await textarea.inputValue();
-
-        await textarea.focus();
-        await textarea.fill(before + ' (edited by test)');
-        await textarea.evaluate((el) => el.blur());
-
-        await page.waitForTimeout(1500);
-
-        expect(saveRequests.length).toBeGreaterThan(0);
-
-        await textarea.focus();
-        await textarea.fill(before);
-        await textarea.evaluate((el) => el.blur());
-        await page.waitForTimeout(1500);
-    });
-
-    test('an edit in the main quick-edit leaves an edit form open on another prompt alone', async ({ page }) => {
-        const textarea = await openQuickEditMainTextarea(page);
-        const editFormPrompt = await openEditForm(page, 'jailbreak');
-        const jailbreakText = await editFormPrompt.inputValue();
-
-        const before = await textarea.inputValue();
-        await textarea.focus();
-        await textarea.fill(before + ' (edited by test)');
-        await textarea.evaluate((el) => el.blur());
-
-        await expect(editFormPrompt).toHaveValue(jailbreakText);
-
-        await restoreQuickEdit(page, textarea, before);
-    });
-
-    test('an edit in the main quick-edit keeps unsaved text in the main prompt edit form', async ({ page }) => {
-        const textarea = await openQuickEditMainTextarea(page);
-        const editFormPrompt = await openEditForm(page, 'main');
-
-        const before = await textarea.inputValue();
-        const unsavedDraft = before + ' (unsaved edit form draft)';
-        await editFormPrompt.fill(unsavedDraft);
-
-        await textarea.focus();
-        await textarea.fill(before + ' (edited by test)');
-        await textarea.evaluate((el) => el.blur());
-
-        await expect(editFormPrompt).toHaveValue(unsavedDraft);
-
-        await restoreQuickEdit(page, textarea, before);
-    });
+    await blur(area);
+    // A no-op must stay quiet through the settings-save debounce.
+    // eslint-disable-next-line playwright/no-wait-for-timeout
+    await page.waitForTimeout(1500);
+    expect(saves).toEqual([]);
+    await expect(area).toHaveValue(before);
+    await expect.poll(() => editorContent(page)).toBe(`${before} unsaved draft`);
 });
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} identifier
- */
-async function openEditForm(page, identifier) {
-    await page.locator(`#completion_prompt_manager_list li[data-pm-identifier="${identifier}"] .prompt-manager-edit-action`).click();
-    const editFormPrompt = page.locator('#completion_prompt_manager_popup_entry_form_prompt');
-    await editFormPrompt.waitFor({ state: 'visible', timeout: 5000 });
-    return editFormPrompt;
-}
+test('changed quick-edit content persists and updates a pristine editor on the same prompt', async ({ page }) => {
+    const area = await setup(page);
+    const before = await area.inputValue();
+    await openEditor(page, 'main');
+    const value = `${before} quick edit`;
+    await blur(area, value);
+    await expect.poll(() => editorContent(page)).toBe(value);
+    await expect.poll(() => page.evaluate(async () => {
+        const headers = window['stTest'].context().getRequestHeaders();
+        const answer = await (await fetch('/api/settings/get', { method: 'POST', headers, body: '{}' })).json();
+        return JSON.parse(answer.settings).oai_settings.prompts.find(prompt => prompt.identifier === 'main').content;
+    })).toBe(value);
+});
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {import('@playwright/test').Locator} textarea
- * @param {string} original
- */
-async function restoreQuickEdit(page, textarea, original) {
-    await textarea.focus();
-    await textarea.fill(original);
-    await textarea.evaluate((el) => el.blur());
-    await page.waitForTimeout(1500);
-}
+test('quick edits leave another prompt editor alone', async ({ page }) => {
+    const area = await setup(page);
+    const box = await openEditor(page, 'jailbreak');
+    const original = await box.locator('.text_box_view').textContent();
+    await blur(area, `${await area.inputValue()} changed`);
+    await expect(box.locator('.text_box_view')).toHaveText(original);
+});
+
+test('quick edits preserve an unsaved editor draft on the same prompt', async ({ page }) => {
+    const area = await setup(page);
+    const before = await area.inputValue();
+    const box = await openEditor(page, 'main');
+    await draft(box, `${before} draft`);
+    await blur(area, `${before} changed`);
+    await expect.poll(() => editorContent(page)).toBe(`${before} draft`);
+});

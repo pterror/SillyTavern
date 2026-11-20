@@ -17,3 +17,7 @@ expanded controls inside a modal use a nested native dialog instead. Closing eit
 and pending preview work. Legacy expand controls only identify their source and provide value/change ports.
 Focus-action lookup stops at native modal boundaries, and dialog disposal restores the connected opening control,
 so Escape dismisses the preview before the editor behind it.
+
+`macro-preview` opens a native dialog around a captured text value, with loading, retry and error states. Returned
+text renders literally, and requests completing after disposal cannot change the page. Expanded editors compose
+this same surface; the old delegated standalone preview adapter has no remaining callers and is removed.

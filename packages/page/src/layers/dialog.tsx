@@ -12,6 +12,7 @@ export function DialogSurface(props: {
     cancelLabel?: string;
     wide?: boolean;
     large?: boolean;
+    scroll?: boolean;
     actions?: readonly { label: string; run: () => void }[];
 }) {
     let element: HTMLDialogElement | undefined;
@@ -27,7 +28,14 @@ export function DialogSurface(props: {
     });
     return (
         <dialog
-            class={['popup', { wide_dialogue_popup: props.wide === true, large_dialogue_popup: props.large === true }]}
+            class={[
+                'popup',
+                {
+                    wide_dialogue_popup: props.wide === true,
+                    large_dialogue_popup: props.large === true,
+                    vertical_scrolling_dialogue_popup: props.scroll === true,
+                },
+            ]}
             aria-label={props.title}
             ref={(el) => {
                 element = el;

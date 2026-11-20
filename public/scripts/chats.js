@@ -30,7 +30,7 @@ import {
 import { drawnText, editPosition } from './chat-text/surface.js';
 import { openExpandedText } from './text-box-editor.js';
 import { cardTextSetup } from './message-text.js';
-import { fetchMacroValues, MacroValues } from './macro-values.js';
+import { MacroValues } from './macro-values.js';
 import { initImageLightbox, onLightboxImageClick } from './image-lightbox.js';
 import { chat, chat_metadata } from './chat-state.js';
 import { getRequestHeaders } from './request-headers.js';
@@ -1253,24 +1253,6 @@ export function initChatUtilities() {
                 if (document.activeElement !== bro[0] && this.isConnected) this.focus({ preventScroll: true });
             },
         });
-    });
-
-    $(document).on('click', '.macro_preview_button', async function (e) {
-        e.preventDefault();
-        e.stopPropagation();
-
-        const broId = $(this).attr('data-for');
-        const bro = $(`#${broId}`);
-
-        if (!bro.length) {
-            console.error('Could not find field to preview macros for', broId);
-            return;
-        }
-
-        const rawText = String(bro.val());
-        const [previewText] = await fetchMacroValues([rawText], openChatMacroScope(), { all: true });
-        const pre = $('<pre class="justifyLeft" style="white-space: pre-wrap; word-break: break-word;"></pre>').text(previewText ?? rawText);
-        await callGenericPopup(pre, POPUP_TYPE.TEXT, '', { wide: true, large: true, allowVerticalScrolling: true });
     });
 
     $(document).on('click dblclick', 'body .mes .mes_text, body .mes .mes_reasoning', function (event) {
