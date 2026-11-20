@@ -45,6 +45,27 @@ function levelsIn(range) {
 }
 
 /**
+ * Where a write of `path` in `range` goes: a bundle's selection or field to the narrowest level of the range that the
+ * context has, a field to the selected bundle's file when the range ends at the preset level, everything else to the
+ * user level.
+ * @param {{ avatar?: string | null, groupId?: string | null }} context
+ * @param {{ from: string, to: string }} range
+ * @param {string} path
+ * @returns {{ to: 'level', holder: string, unit: any } | { to: 'preset', group: string, field: string } | { to: 'user' }}
+ */
+export function routeOf(context, range, path) {
+    const unit = unitOfPath(path.split('.'));
+    const top = levelsIn(range).at(-1);
+    const holder = top === 'character' && context.avatar ? `character:${context.avatar}` : top === 'group' && context.groupId ? `group:${context.groupId}` : null;
+    const bundled = unit.kind === 'selection' || (unit.kind === 'field' && unit.field.includes('/'));
+    if (bundled && holder) return { to: 'level', holder, unit };
+    if (bundled && top === 'preset' && unit.kind === 'field') {
+        return { to: 'preset', group: unit.field.slice(0, unit.field.indexOf('/')), field: unit.field.slice(unit.field.indexOf('/') + 1) };
+    }
+    return { to: 'user' };
+}
+
+/**
  * @param {import('./users.js').UserDirectoryList} directories
  */
 function filesAside(directories) {
@@ -255,24 +276,6 @@ async function open(directories, handle) {
     /**
      * @param {{ avatar?: string | null, groupId?: string | null }} context
      * @param {{ from: string, to: string }} range
-     * @param {string} path
-     * @returns {{ to: 'level', holder: string, unit: any } | { to: 'preset', group: string, field: string } | { to: 'user' }}
-     */
-    const routeOf = (context, range, path) => {
-        const unit = unitOfPath(path.split('.'));
-        const top = levelsIn(range).at(-1);
-        const holder = top === 'character' && context.avatar ? `character:${context.avatar}` : top === 'group' && context.groupId ? `group:${context.groupId}` : null;
-        const bundled = unit.kind === 'selection' || (unit.kind === 'field' && unit.field.includes('/'));
-        if (bundled && holder) return { to: 'level', holder, unit };
-        if (bundled && top === 'preset' && unit.kind === 'field') {
-            return { to: 'preset', group: unit.field.slice(0, unit.field.indexOf('/')), field: unit.field.slice(unit.field.indexOf('/') + 1) };
-        }
-        return { to: 'user' };
-    };
-
-    /**
-     * @param {{ avatar?: string | null, groupId?: string | null }} context
-     * @param {{ from: string, to: string }} range
      * @param {[string, unknown][]} entries
      */
     const writeAll = async (context, range, entries) => {
@@ -280,8 +283,8 @@ async function open(directories, handle) {
         const levels = new Map();
         /** @type {Map<string, { name: string, fields: Record<string, unknown> }>} */
         const presets = new Map();
-        /** @type {Record<string, any> | null} */
-        let user = null;
+        /** @type {[string, unknown][]} */
+        const user = [];
         for (const [path, value] of entries) {
             const route = routeOf(context, range, path);
             if (route.to === 'level') {
@@ -298,8 +301,7 @@ async function open(directories, handle) {
                 bundle.fields[route.field] = value;
                 presets.set(route.group, bundle);
             } else {
-                user ??= structuredClone(document.settings);
-                setAtPath(user, path, structuredClone(value));
+                user.push([path, value]);
             }
         }
         for (const [holder, change] of levels) await document.writeLevel(holder, change);
@@ -312,7 +314,11 @@ async function open(directories, handle) {
             userSourcesMemo = null;
             contexts.clear();
         }
-        if (user) await document.replace(user);
+        if (user.length === 0) return;
+        // Copied with no wait before replace() takes it, so a write made while the levels were written isn't lost.
+        const next = structuredClone(document.settings);
+        for (const [path, value] of user) setAtPath(next, path, structuredClone(value));
+        await document.replace(next);
     };
     const writeAt = (/** @type {{ avatar?: string | null, groupId?: string | null }} */ context, /** @type {{ from: string, to: string }} */ range, /** @type {string} */ path, /** @type {unknown} */ value) => writeAll(context, range, [[path, value]]);
 

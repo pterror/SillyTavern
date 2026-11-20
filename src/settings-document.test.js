@@ -51,6 +51,13 @@ function seedUser(handle) {
 }
 
 /**
+ * @param {{ handle: string, directories: any }} user
+ * @param {import('@st/protocol').ChatOwner | null} [owner]
+ * @param {'user' | 'group' | 'character'} [to]
+ */
+const userScope = (user, owner = null, to = 'user') => ({ user, owner, range: { from: 'default', to } });
+
+/**
  * @param {any} directories
  * @param {string} handle
  */
@@ -66,10 +73,10 @@ test('the Solid preset ports capture canonical values and preserve connection se
     const user = { handle, directories };
     await settingsStore.writeSettingsKeys(directories, { 'oai_settings.temp_openai': 0.43, 'oai_settings.bind_preset_to_connection': false });
     const before = settingsStore.readAllSettings(directories).oai_settings.chat_completion_source;
-    const current = await presetPorts.current(user, 'openai');
+    const current = await presetPorts.current(userScope(user), 'openai');
     assert.equal(current.temperature, 0.43);
     await presetPorts.save(user, 'openai', { name: 'UI custom', data: { temperature: 0.29, chat_completion_source: 'custom', custom_url: 'http://localhost:1234' } });
-    await presetPorts.select(user, 'openai', 'UI custom');
+    await presetPorts.select(userScope(user), 'openai', 'UI custom');
     let shown = settingsStore.readAllSettings(directories);
     assert.equal(shown.oai_settings.temp_openai, 0.29);
     assert.equal(shown.oai_settings.chat_completion_source, before);
@@ -86,13 +93,63 @@ test('the Solid preset ports interpret imported NovelAI lengths in the right uni
     await openSettingsDocument(directories, handle);
     const user = { handle, directories };
     await presetPorts.save(user, 'novel', { name: 'UI novel', data: { temperature: 1.1, max_length: 123, max_context: 8000 } });
-    await presetPorts.select(user, 'novel', 'UI novel');
+    await presetPorts.select(userScope(user), 'novel', 'UI novel');
     const shown = settingsStore.readAllSettings(directories);
     assert.equal(shown.amount_gen, 123);
     assert.equal(shown.max_context, 8000);
-    const current = await presetPorts.current(user, 'novel');
+    const current = await presetPorts.current(userScope(user), 'novel');
     assert.equal(current.genamt, 123);
     assert.equal(current.max_length, 8000);
+});
+
+test('selecting a preset writes only what it changes: a write made while the preset is read is kept', async () => {
+    const handle = 'preset-ui-concurrent';
+    const directories = seedUser(handle);
+    await openSettingsDocument(directories, handle);
+    const user = { handle, directories };
+    await presetPorts.save(user, 'openai', { name: 'Calm', data: { temperature: 0.21 } });
+    await presetPorts.save(user, 'context', { name: 'Calm', data: { story_string: 'Calm story' } });
+    const selecting = Promise.all([presetPorts.select(userScope(user), 'openai', 'Calm'), presetPorts.select(userScope(user), 'context', 'Calm')]);
+    const writing = settingsStore.writeSettingsKeys(directories, { 'power_user.auto_swipe': true, 'oai_settings.top_p_openai': 0.55 });
+    await Promise.all([selecting, writing]);
+    for (const shown of [settingsStore.readAllSettings(directories), (await reopen(directories, handle), settingsStore.readAllSettings(directories))]) {
+        assert.equal(shown.power_user.auto_swipe, true);
+        assert.equal(shown.oai_settings.top_p_openai, 0.55);
+        assert.equal(shown.oai_settings.preset_settings_openai, 'Calm');
+        assert.equal(shown.oai_settings.temp_openai, 0.21);
+        assert.equal(shown.power_user.context.preset, 'Calm');
+    }
+});
+
+test('a preset chosen with the range at the character goes to the character\'s level and discards its overrides there', async () => {
+    const { userStore } = await import('./user-stores.js');
+    const { settingsDocumentOf } = await import('./settings-documents.js');
+    const handle = 'preset-ui-character';
+    const directories = seedUser(handle);
+    await openSettingsDocument(directories, handle);
+    const { lib } = await userStore(directories, handle);
+    const card = JSON.stringify({ name: 'Cara', spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Cara', first_mes: 'Hi.', alternate_greetings: [], tags: [], extensions: {} } });
+    await lib.writeCard({}, 'Cara.png', card);
+    const user = { handle, directories };
+    const preset = await readBundle(directories, 'preset.openai', 'Default');
+    await writeBundle(directories, 'preset.openai', 'Hot', { ...preset, temperature: 1.9 });
+    await writeBundle(directories, 'preset.openai', 'Cold', { ...preset, temperature: 0.1 });
+    const document = settingsDocumentOf(directories);
+    await document.writeLevel('character:Cara.png', { bundles: { 'preset.openai': 'openai:Hot' }, set: { 'preset.openai/temperature': 1.2 } });
+    const userBefore = structuredClone(document.view({}).settings.oai_settings);
+    const cara = userScope(user, { avatar: 'Cara.png' }, 'character');
+
+    await presetPorts.select(cara, 'openai', 'Cold');
+    const shown = document.view({ avatar: 'Cara.png' });
+    assert.equal(shown.settings.oai_settings.preset_settings_openai, 'Cold');
+    assert.equal(shown.sources['oai_settings.preset_settings_openai'], 'character');
+    assert.equal(shown.settings.oai_settings.temp_openai, 0.1);
+    const level = document.model().statements.levels['character:Cara.png'];
+    assert.deepEqual(level.bundles, { 'preset.openai': 'openai:Cold' });
+    assert.deepEqual(level.overrides ?? {}, {});
+    assert.deepEqual(document.view({}).settings.oai_settings, userBefore);
+    assert.equal((await presetPorts.list(cara, 'openai')).selected, 'Cold');
+    assert.equal((await presetPorts.list(userScope(user), 'openai')).selected, userBefore.preset_settings_openai);
 });
 
 test('linked context and instruct templates apply together without importing runtime flags', async () => {
@@ -108,7 +165,7 @@ test('linked context and instruct templates apply together without importing run
         enabled: false, bind_to_context: false, system_same_as_user: true,
     } });
     await settingsStore.writeSettingsKeys(directories, { 'power_user.instruct.bind_to_context': true, 'power_user.instruct.enabled': false });
-    await presetPorts.select(user, 'context', 'Paired');
+    await presetPorts.select(userScope(user), 'context', 'Paired');
     let shown = settingsStore.readAllSettings(directories);
     assert.equal(shown.power_user.context.preset, 'Paired');
     assert.equal(shown.power_user.context.story_string, 'Paired story');
@@ -121,7 +178,7 @@ test('linked context and instruct templates apply together without importing run
     assert.equal(shown.power_user.single_line, true);
     await presetPorts.save(user, 'context', { name: 'Other', data: { story_string: 'Other story', story_string_position: 0 } });
     await presetPorts.save(user, 'instruct', { name: 'Other', data: { input_sequence: 'Other user:' } });
-    await presetPorts.select(user, 'instruct', 'Other');
+    await presetPorts.select(userScope(user), 'instruct', 'Other');
     shown = settingsStore.readAllSettings(directories);
     assert.equal(shown.power_user.context.preset, 'Other');
     assert.equal(shown.power_user.context.story_string, 'Other story');
@@ -130,11 +187,11 @@ test('linked context and instruct templates apply together without importing run
     assert.equal(shown.power_user.context.story_string_depth, 1);
     assert.equal(shown.power_user.instruct.system_same_as_user, false);
     await settingsStore.writeSettingsKeys(directories, { 'power_user.instruct.bind_to_context': false });
-    await presetPorts.select(user, 'context', 'Paired');
+    await presetPorts.select(userScope(user), 'context', 'Paired');
     assert.equal(settingsStore.readAllSettings(directories).power_user.instruct.preset, 'Other');
     await presetPorts.save(user, 'context', { name: 'Unmatched', data: { story_string: 'Unmatched', story_string_position: 0 } });
     await settingsStore.writeSettingsKeys(directories, { 'power_user.instruct.bind_to_context': true });
-    await presetPorts.select(user, 'context', 'Unmatched');
+    await presetPorts.select(userScope(user), 'context', 'Unmatched');
     assert.equal(settingsStore.readAllSettings(directories).power_user.instruct.preset, 'Other');
 });
 
@@ -146,19 +203,19 @@ test('template views carry overrides, reloading resets them, and updates retain 
     await presetPorts.save(user, 'context', { name: 'Current', data: {
         story_string: '{{description}}', always_force_name2: false, extensions: { example: { retained: true } }, custom_metadata: 7,
     } });
-    await presetPorts.select(user, 'context', 'Current');
-    const original = (await presetPorts.list(user, 'context')).current;
+    await presetPorts.select(userScope(user), 'context', 'Current');
+    const original = (await presetPorts.list(userScope(user), 'context')).current;
     assert.match(original.story_string, /anchorBefore/);
     assert.match(original.story_string, /anchorAfter/);
     await settingsStore.writeSettingsKeys(directories, { 'power_user.context.story_string': 'Edited story' });
-    assert.equal((await presetPorts.list(user, 'context')).current.story_string, 'Edited story');
-    const updated = await presetPorts.current(user, 'context');
+    assert.equal((await presetPorts.list(userScope(user), 'context')).current.story_string, 'Edited story');
+    const updated = await presetPorts.current(userScope(user), 'context');
     assert.equal(updated.custom_metadata, 7);
     assert.equal(updated.story_string, 'Edited story');
     assert.equal(updated.always_force_name2, false);
     assert.deepEqual(updated.extensions, { example: { retained: true } });
-    await presetPorts.select(user, 'context', 'Current');
-    assert.equal((await presetPorts.list(user, 'context')).current.story_string, original.story_string);
+    await presetPorts.select(userScope(user), 'context', 'Current');
+    assert.equal((await presetPorts.list(userScope(user), 'context')).current.story_string, original.story_string);
 });
 
 test('reasoning template selection preserves runtime options and captures only template fields', async () => {
@@ -167,7 +224,7 @@ test('reasoning template selection preserves runtime options and captures only t
     await openSettingsDocument(directories, handle);
     const user = { handle, directories };
     const before = settingsStore.readAllSettings(directories);
-    const defaults = await presetPorts.list(user, 'reasoning');
+    const defaults = await presetPorts.list(userScope(user), 'reasoning');
     assert.equal(defaults.selected, 'Think XML');
     assert.equal(defaults.current.prefix, '<think>');
     assert.equal(defaults.current.suffix, '</think>');
@@ -183,7 +240,7 @@ test('reasoning template selection preserves runtime options and captures only t
         auto_parse: false, auto_expand: false, add_to_prompts: false, show_hidden: false, max_additions: 1,
         extensions: { example: true }, custom_metadata: 7,
     } });
-    await presetPorts.select(user, 'reasoning', 'Reasoning');
+    await presetPorts.select(userScope(user), 'reasoning', 'Reasoning');
     const applied = settingsStore.readAllSettings(directories).power_user.reasoning;
     assert.equal(applied.name, 'Reasoning');
     assert.equal(applied.prefix, '<reason>');
@@ -192,15 +249,15 @@ test('reasoning template selection preserves runtime options and captures only t
     for (const key of ['auto_parse', 'auto_expand', 'add_to_prompts', 'show_hidden']) assert.equal(applied[key], true);
     assert.equal(applied.max_additions, 4);
     await settingsStore.writeSettingsKeys(directories, { 'power_user.reasoning.prefix': '<edited>' });
-    const current = await presetPorts.current(user, 'reasoning');
+    const current = await presetPorts.current(userScope(user), 'reasoning');
     assert.equal(current.prefix, '<edited>');
     assert.equal(current.custom_metadata, 7);
     assert.deepEqual(current.extensions, { example: true });
     for (const key of ['auto_parse', 'auto_expand', 'add_to_prompts', 'show_hidden', 'max_additions']) assert.equal(Object.hasOwn(current, key), false);
-    await presetPorts.select(user, 'reasoning', 'Reasoning');
-    assert.equal((await presetPorts.list(user, 'reasoning')).current.prefix, '<reason>');
+    await presetPorts.select(userScope(user), 'reasoning', 'Reasoning');
+    assert.equal((await presetPorts.list(userScope(user), 'reasoning')).current.prefix, '<reason>');
     await presetPorts.save(user, 'reasoning', { name: 'Minimal', data: { prefix: '<minimal>' } });
-    await presetPorts.select(user, 'reasoning', 'Minimal');
+    await presetPorts.select(userScope(user), 'reasoning', 'Minimal');
     assert.equal(settingsStore.readAllSettings(directories).power_user.reasoning.suffix, '');
     assert.equal(settingsStore.readAllSettings(directories).power_user.reasoning.separator, '');
 });

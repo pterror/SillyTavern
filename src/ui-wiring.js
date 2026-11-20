@@ -7,6 +7,7 @@ import { createUi } from '@st/server-ui';
 import { backgroundsArea } from '@st/backgrounds/server';
 import { settingsArea } from '@st/settings/server';
 import { presetsArea } from '@st/presets/server';
+import { VIEW as PRESETS_VIEW } from '@st/presets/protocol';
 import { presetPorts } from './preset-ui-ports.js';
 import { alternativesArea } from '@st/alternatives/server';
 import { activationsArea } from '@st/activations/server';
@@ -837,7 +838,16 @@ const worldbuildingPorts = {
     },
 };
 
-export const ui = createUi([backgroundsArea(backgroundPorts), settingsArea(settingsPorts), presetsArea(presetPorts), alternativesArea(alternativesPorts), activationsArea(activationsPorts), worldbuildingArea(worldbuildingPorts), looks.area, usageStats.area, helpArea(), recentHistory.area], {
+const settings = settingsArea(settingsPorts, { followRange: [PRESETS_VIEW] });
+
+/** @type {import('@st/presets/server').Ports['scopeOf']} */
+const presetScopeOf = async context => ({
+    user: context.user,
+    owner: context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null,
+    range: settings.tabRange(context.session),
+});
+
+export const ui = createUi([backgroundsArea(backgroundPorts), settings, presetsArea({ ...presetPorts, scopeOf: presetScopeOf }), alternativesArea(alternativesPorts), activationsArea(activationsPorts), worldbuildingArea(worldbuildingPorts), looks.area, usageStats.area, helpArea(), recentHistory.area], {
     userOf: request => (request.user ? uiUser(request) : null),
     async chatOf(user, owner) {
         const store = await userStore(directoriesOf(user), user.handle);

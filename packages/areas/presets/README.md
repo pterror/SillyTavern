@@ -1,6 +1,11 @@
 Solid owns the four generation-preset surfaces. The server owns their catalogs, selection, and ordering;
 `presetsCompat` waits for the generation adapters to apply each received view before an action completes.
 
+Selections are shown and written in the tab's scope: the owner of its chat and the range of levels its settings
+level picker states (`settingsArea(...).tabRange`), as the settings area reads and writes them. Choosing a preset
+writes only the selection and the values the preset gives, in one write of the settings document, and discards
+the overrides of those values at the level it is chosen at.
+
 `public/scripts/preset-manager.js` projects catalogs into the existing generation modules' arrays and name maps,
 then calls explicit backend application functions. There are no hidden generation selects, option projections,
 MutationObservers, or synthetic select changes. Manager name lookup and selection reads use catalog/settings data,
