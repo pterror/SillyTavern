@@ -105,9 +105,10 @@ tree is no greeting's.
 When a first message is written (stored, edited, imported or converted), one whose text is a
 card greeting of its character's is that greeting, linked with its id and `extra.greeting_hash`, the hash of the text
 it had. Any other keeps the greeting it came from, unlinked.
-Only the exact text matches, whitespace included (owner, 2026-11-16). Openings linked before by their text without surrounding whitespace hold their greeting no more
-once `scripts/convert-greeting-links-exact.mjs` has run, with the server stopped: each keeps its `greeting_id`, and
-loses `greeting_hash` unless its text is exactly another greeting's.
+Only the exact text matches, whitespace included (owner, 2026-11-16). Openings linked before by their text without surrounding whitespace
+don't hold their greeting, as holding is read from the exact text (below); `scripts/convert-greeting-links-exact.mjs`,
+run with the server stopped, drops their stale link: each keeps its `greeting_id`, and loses `greeting_hash` unless its
+text is exactly another greeting's.
 
 A card greeting is left out of the openings when its group's first stored opening names that greeting and has
 exactly its current text. This is checked from the text when reading, rather than maintained by rewriting a saved
