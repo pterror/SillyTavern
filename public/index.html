@@ -4538,13 +4538,13 @@
                                                 <span data-i18n="Tags">Tags</span>
                                             </h4>
                                             <div class="tag_controls">
-                                                <input id="tagInput" class="text_pole textarea_compact tag_input wide100p margin0" data-i18n="[placeholder]Search / Create Tags" placeholder="Search / Create tags" />
+                                                <div id="character-tag-input" style="display: contents"></div>
                                             </div>
                                             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
                                         </div>
-                                        <div id="tags_div_preview" class="tags tags_reserve_row tags_div_preview"></div>
+                                        <div id="tags_div_preview" data-solid-tags="" class="tags tags_reserve_row tags_div_preview"></div>
                                         <div class="inline-drawer-content">
-                                            <div id="tagList" class="tags"></div>
+                                            <div id="tagList" class="tags" data-solid-tags=""></div>
                                             <h4 class="flex-container alignItemsBaseline">
                                                 <span data-i18n="Tags to Embed">Tags to Embed</span>
                                                 <i class="editor_maximize fa-solid fa-maximize right_menu_button" data-for="tags_textarea" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
@@ -4585,13 +4585,13 @@
                                 <div id="charInfoTab_creatorNotes" class="char_info_tab_panel tab-contents">
                                     <div id="creator_notes_div">
                                         <h4 class="flex-container alignItemsBaseline">
-                                            <i class="field_edit_toggle fa-solid fa-pencil right_menu_button" data-for="creator_notes_textarea" title="Edit" data-i18n="[title]Edit"></i>
-                                            <i class="field_edit_done fa-solid fa-check right_menu_button" data-for="creator_notes_textarea" title="Confirm" data-i18n="[title]Confirm"></i>
-                                            <i class="field_edit_cancel fa-solid fa-xmark right_menu_button" data-for="creator_notes_textarea" title="Cancel" data-i18n="[title]Cancel"></i>
-                                            <i class="field_maximize fa-solid fa-maximize" data-for="creator_notes_textarea" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
+                                            <span id="creator_notes_textarea_controls" class="character-field-controls" style="display: contents"></span>
+
+
+
                                         </h4>
                                         <textarea id="creator_notes_textarea" name="creator_notes" data-i18n="[placeholder](Describe the bot, give use tips, or list the chat models it has been tested on. This will be displayed in the character list.)" placeholder="(Describe the bot, give use tips, or list the chat models it has been tested on. This will be displayed in the character list.)" form="form_create" class="field_edit_textarea text_pole autoSetHeight" autocomplete="off" rows="4"></textarea>
-                                        <div id="creator_notes_preview" class="field_preview creator_notes_preview_content mes_text" data-for="creator_notes_textarea"></div>
+                                        <div id="creator_notes_textarea_surface" data-preview-id="creator_notes_preview" data-preview-class="field_preview creator_notes_preview_content mes_text"></div>
                                     </div>
                                 </div>
                                 <label id="descriptionTabButton" class="tab-title">
@@ -4601,10 +4601,10 @@
                                 <div id="charInfoTab_description" class="char_info_tab_panel tab-contents">
                                     <div id="descriptionWrapper" class="flex-container flexFlowColumn flex1">
                                         <div class="flex-container alignitemscenter">
-                                            <i class="field_maximize fa-solid fa-maximize right_menu_button" data-for="description_textarea" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                                            <i class="field_edit_toggle fa-solid fa-pencil right_menu_button" data-for="description_textarea" title="Edit" data-i18n="[title]Edit"></i>
-                                            <i class="field_edit_done fa-solid fa-check right_menu_button" data-for="description_textarea" title="Confirm" data-i18n="[title]Confirm"></i>
-                                            <i class="field_edit_cancel fa-solid fa-xmark right_menu_button" data-for="description_textarea" title="Cancel" data-i18n="[title]Cancel"></i>
+
+                                            <span id="description_textarea_controls" class="character-field-controls" style="display: contents"></span>
+
+
                                             <a href="https://docs.sillytavern.app/usage/core-concepts/characterdesign/#character-description" class="notes-link field_edit_nav" target="_blank">
                                                 <span class="fa-solid fa-circle-question note-link-span"></span>
                                             </a>
@@ -4612,7 +4612,7 @@
                                             <small>(<span data-token-counter="description_textarea" data-token-permanent="true">counting...</span> <span data-i18n="tokens">tokens</span>)</small>
                                         </div>
                                         <textarea id="description_textarea" class="field_edit_textarea mdHotkeys autoSetHeight" rows="6" data-macros data-i18n="[placeholder]Describe your character's physical and mental traits here." placeholder="Describe your character's physical and mental traits here." name="description" placeholder=""></textarea>
-                                        <div id="description_preview" class="field_preview macro_preview_content mes_text" data-for="description_textarea"></div>
+                                        <div id="description_textarea_surface" data-preview-id="description_preview" data-preview-class="field_preview macro_preview_content mes_text"></div>
                                     </div>
                                 </div>
                                 <label id="firstMessageTabButton" class="tab-title">
@@ -4622,10 +4622,10 @@
                                 <div id="charInfoTab_greeting" class="char_info_tab_panel tab-contents">
                                     <div id="first_message_div" class="flex-container flexFlowColumn flex1">
                                         <div class="flex-container alignitemscenter flex1">
-                                            <i class="field_maximize fa-solid fa-maximize right_menu_button" data-for="greeting_field" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                                            <i class="field_edit_toggle fa-solid fa-pencil right_menu_button" data-for="greeting_field" title="Edit" data-i18n="[title]Edit"></i>
-                                            <i class="field_edit_done fa-solid fa-check right_menu_button" data-for="greeting_field" title="Confirm" data-i18n="[title]Confirm"></i>
-                                            <i class="field_edit_cancel fa-solid fa-xmark right_menu_button" data-for="greeting_field" title="Cancel" data-i18n="[title]Cancel"></i>
+
+                                            <span id="greeting_field_controls" class="character-field-controls" style="display: contents"></span>
+
+
                                             <a href="https://docs.sillytavern.app/usage/core-concepts/characterdesign/#first-message" class="notes-link field_edit_nav" target="_blank">
                                                 <span class="fa-solid fa-circle-question note-link-span"></span>
                                             </a>
@@ -4657,7 +4657,7 @@
                                             </span>
                                         </div>
                                         <textarea id="greeting_field" class="field_edit_textarea mdHotkeys autoSetHeight" rows="6" data-macros data-i18n="[placeholder]This will be the greeting from the character that starts every chat." placeholder="This will be the greeting from the character that starts every chat."></textarea>
-                                        <div class="field_preview macro_preview_content mes_text" data-for="greeting_field"></div>
+                                        <div id="greeting_field_surface" data-preview-id="greeting_field_preview" data-preview-class="field_preview macro_preview_content mes_text"></div>
                                         <div id="greeting_same_note" class="greeting_same_note displayNone" role="status"></div>
                                     </div>
                                 </div>
@@ -4669,18 +4669,16 @@
                                     <div id="mainPromptOverride">
                                         <small data-i18n="Insert {{original}} to include the default System Prompt from system settings. For Chat Completion and Instruct Mode.">Insert {{original}} to include the default System Prompt from system settings. For Chat Completion and Instruct Mode.</small>
                                         <h4 class="flex-container alignItemsBaseline">
-                                            <i class="field_maximize fa-solid fa-maximize right_menu_button" data-for="system_prompt_textarea" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                                            <i class="field_edit_toggle fa-solid fa-pencil right_menu_button" data-for="system_prompt_textarea" title="Edit" data-i18n="[title]Edit"></i>
-                                            <i class="field_edit_done fa-solid fa-check right_menu_button" data-for="system_prompt_textarea" title="Confirm" data-i18n="[title]Confirm"></i>
-                                            <i class="field_edit_cancel fa-solid fa-xmark right_menu_button" data-for="system_prompt_textarea" title="Cancel" data-i18n="[title]Cancel"></i>
+
+                                            <span id="system_prompt_textarea_controls" class="character-field-controls" style="display: contents"></span>
+
+
                                             <small>(<span data-token-counter="system_prompt_textarea">counting...</span> <span data-i18n="tokens">tokens</span>)</small>
                                         </h4>
-                                        <label class="checkbox_label" title="Prepend {{original}} to include the default System Prompt before this text." data-i18n="[title]Prepend {{original}} to include the default System Prompt before this text.">
-                                            <input type="checkbox" class="field_include_original" data-for="system_prompt_textarea">
-                                            <span data-i18n="Include default System Prompt first">Include default System Prompt first</span>
-                                        </label>
+
+                                        <div id="system_prompt_textarea_original"></div>
                                         <textarea id="system_prompt_textarea" name="system_prompt" data-macros data-i18n="[placeholder]Any contents here will replace the default System Prompt used for this character. (v2 spec: system_prompt)" placeholder="Any contents here will replace the default System Prompt used for this character.&#10;(v2 spec: system_prompt)" class="field_edit_textarea text_pole autoSetHeight" autocomplete="off" rows="3"></textarea>
-                                        <div class="field_preview macro_preview_content mes_text" data-for="system_prompt_textarea"></div>
+                                        <div id="system_prompt_textarea_surface" data-preview-id="system_prompt_textarea_preview" data-preview-class="field_preview macro_preview_content mes_text"></div>
                                     </div>
                                 </div>
                                 <label class="tab-title">
@@ -4691,18 +4689,16 @@
                                     <div id="postHistoryInstructionsOverride">
                                         <small data-i18n="Insert {{original}} to include the default Post-History Instructions from system settings. For Chat Completion and Instruct Mode.">Insert {{original}} to include the default Post-History Instructions from system settings. For Chat Completion and Instruct Mode.</small>
                                         <h4 class="flex-container alignItemsBaseline">
-                                            <i class="field_maximize fa-solid fa-maximize right_menu_button" data-for="post_history_instructions_textarea" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                                            <i class="field_edit_toggle fa-solid fa-pencil right_menu_button" data-for="post_history_instructions_textarea" title="Edit" data-i18n="[title]Edit"></i>
-                                            <i class="field_edit_done fa-solid fa-check right_menu_button" data-for="post_history_instructions_textarea" title="Confirm" data-i18n="[title]Confirm"></i>
-                                            <i class="field_edit_cancel fa-solid fa-xmark right_menu_button" data-for="post_history_instructions_textarea" title="Cancel" data-i18n="[title]Cancel"></i>
+
+                                            <span id="post_history_instructions_textarea_controls" class="character-field-controls" style="display: contents"></span>
+
+
                                             <small>(<span data-token-counter="post_history_instructions_textarea">counting...</span> <span data-i18n="tokens">tokens</span>)</small>
                                         </h4>
-                                        <label class="checkbox_label" title="Prepend {{original}} to include the default Post-History Instructions before this text." data-i18n="[title]Prepend {{original}} to include the default Post-History Instructions before this text.">
-                                            <input type="checkbox" class="field_include_original" data-for="post_history_instructions_textarea">
-                                            <span data-i18n="Include default Post-History Instructions first">Include default Post-History Instructions first</span>
-                                        </label>
+
+                                        <div id="post_history_instructions_textarea_original"></div>
                                         <textarea id="post_history_instructions_textarea" name="post_history_instructions" data-macros data-i18n="[placeholder]Any contents here will replace the default Post-History Instructions used for this character. (v2 spec: post_history_instructions)" placeholder="Any contents here will replace the default Post-History Instructions used for this character.&#10;(v2 spec: post_history_instructions)" class="field_edit_textarea text_pole autoSetHeight" autocomplete="off" rows="3"></textarea>
-                                        <div class="field_preview macro_preview_content mes_text" data-for="post_history_instructions_textarea"></div>
+                                        <div id="post_history_instructions_textarea_surface" data-preview-id="post_history_instructions_textarea_preview" data-preview-class="field_preview macro_preview_content mes_text"></div>
                                     </div>
                                 </div>
                                 <label class="tab-title">
@@ -4712,15 +4708,15 @@
                                 <div id="charInfoTab_personality" class="char_info_tab_panel tab-contents">
                                     <div id="personality_div">
                                         <h4 class="flex-container alignItemsBaseline">
-                                            <i class="field_maximize fa-solid fa-maximize right_menu_button" data-for="personality_textarea" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                                            <i class="field_edit_toggle fa-solid fa-pencil right_menu_button" data-for="personality_textarea" title="Edit" data-i18n="[title]Edit"></i>
-                                            <i class="field_edit_done fa-solid fa-check right_menu_button" data-for="personality_textarea" title="Confirm" data-i18n="[title]Confirm"></i>
-                                            <i class="field_edit_cancel fa-solid fa-xmark right_menu_button" data-for="personality_textarea" title="Cancel" data-i18n="[title]Cancel"></i>
+
+                                            <span id="personality_textarea_controls" class="character-field-controls" style="display: contents"></span>
+
+
                                             <a href="https://docs.sillytavern.app/usage/core-concepts/characterdesign/#personality-summary" class="notes-link field_edit_nav" target="_blank"><span class="fa-solid fa-circle-question note-link-span"></span></a>
                                             <small>(<span data-token-counter="personality_textarea" data-token-permanent="true">counting...</span> <span data-i18n="tokens">tokens</span>)</small>
                                         </h4>
                                         <textarea id="personality_textarea" name="personality" data-macros data-i18n="[placeholder](A brief description of the personality)" placeholder="(A brief description of the personality)" form="form_create" class="field_edit_textarea text_pole autoSetHeight" autocomplete="off" rows="4"></textarea>
-                                        <div class="field_preview macro_preview_content mes_text" data-for="personality_textarea"></div>
+                                        <div id="personality_textarea_surface" data-preview-id="personality_textarea_preview" data-preview-class="field_preview macro_preview_content mes_text"></div>
                                     </div>
                                 </div>
                                 <label class="tab-title">
@@ -4730,17 +4726,17 @@
                                 <div id="charInfoTab_scenario" class="char_info_tab_panel tab-contents">
                                     <div id="scenario_div">
                                         <h4 class="flex-container alignItemsBaseline">
-                                            <i class="field_maximize fa-solid fa-maximize right_menu_button" data-for="scenario_pole" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                                            <i class="field_edit_toggle fa-solid fa-pencil right_menu_button" data-for="scenario_pole" title="Edit" data-i18n="[title]Edit"></i>
-                                            <i class="field_edit_done fa-solid fa-check right_menu_button" data-for="scenario_pole" title="Confirm" data-i18n="[title]Confirm"></i>
-                                            <i class="field_edit_cancel fa-solid fa-xmark right_menu_button" data-for="scenario_pole" title="Cancel" data-i18n="[title]Cancel"></i>
+
+                                            <span id="scenario_pole_controls" class="character-field-controls" style="display: contents"></span>
+
+
                                             <a href="https://docs.sillytavern.app/usage/core-concepts/characterdesign/#scenario" class="notes-link field_edit_nav" target="_blank">
                                                 <span class="fa-solid fa-circle-question note-link-span"></span>
                                             </a>
                                             <small>(<span data-token-counter="scenario_pole" data-token-permanent="true">counting...</span> <span data-i18n="tokens">tokens</span>)</small>
                                         </h4>
                                         <textarea id="scenario_pole" name="scenario" data-macros data-i18n="[placeholder](Circumstances and context of the interaction)" placeholder="(Circumstances and context of the interaction)" class="field_edit_textarea text_pole autoSetHeight" value="" autocomplete="off" form="form_create" rows="4"></textarea>
-                                        <div class="field_preview macro_preview_content mes_text" data-for="scenario_pole"></div>
+                                        <div id="scenario_pole_surface" data-preview-id="scenario_pole_preview" data-preview-class="field_preview macro_preview_content mes_text"></div>
                                     </div>
                                 </div>
                                 <label class="tab-title">
@@ -4765,14 +4761,14 @@
                                         </div>
                                         <div class="flex1">
                                             <h4 class="flex-container alignItemsBaseline">
-                                                <i class="field_maximize fa-solid fa-maximize right_menu_button" data-for="depth_prompt_prompt" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                                                <i class="field_edit_toggle fa-solid fa-pencil right_menu_button" data-for="depth_prompt_prompt" title="Edit" data-i18n="[title]Edit"></i>
-                                                <i class="field_edit_done fa-solid fa-check right_menu_button" data-for="depth_prompt_prompt" title="Confirm" data-i18n="[title]Confirm"></i>
-                                                <i class="field_edit_cancel fa-solid fa-xmark right_menu_button" data-for="depth_prompt_prompt" title="Cancel" data-i18n="[title]Cancel"></i>
+
+                                                <span id="depth_prompt_prompt_controls" class="character-field-controls" style="display: contents"></span>
+
+
                                                 <small>(<span data-token-counter="depth_prompt_prompt" data-token-permanent="true">counting...</span> <span data-i18n="tokens">tokens</span>)</small>
                                             </h4>
                                             <textarea id="depth_prompt_prompt" name="depth_prompt_prompt" data-macros class="field_edit_textarea text_pole autoSetHeight" rows="5" autocomplete="off" form="form_create" data-i18n="[placeholder](Text to be inserted in-chat @ designated depth and role)" placeholder="(Text to be inserted in-chat @ designated depth and role)"></textarea>
-                                            <div class="field_preview macro_preview_content mes_text" data-for="depth_prompt_prompt"></div>
+                                            <div id="depth_prompt_prompt_surface" data-preview-id="depth_prompt_prompt_preview" data-preview-class="field_preview macro_preview_content mes_text"></div>
                                         </div>
                                     </div>
                                 </div>
@@ -4784,10 +4780,10 @@
                                     <div id="mes_example_div" class="flex-container flexFlowColumn">
                                         <div>
                                             <h4 class="flex-container alignItemsBaseline">
-                                                <i class="field_maximize fa-solid fa-maximize right_menu_button" data-for="mes_example_textarea" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                                                <i class="field_edit_toggle fa-solid fa-pencil right_menu_button" data-for="mes_example_textarea" title="Edit" data-i18n="[title]Edit"></i>
-                                                <i class="field_edit_done fa-solid fa-check right_menu_button" data-for="mes_example_textarea" title="Confirm" data-i18n="[title]Confirm"></i>
-                                                <i class="field_edit_cancel fa-solid fa-xmark right_menu_button" data-for="mes_example_textarea" title="Cancel" data-i18n="[title]Cancel"></i>
+
+                                                <span id="mes_example_textarea_controls" class="character-field-controls" style="display: contents"></span>
+
+
                                                 <small>(<span data-token-counter="mes_example_textarea">counting...</span> <span data-i18n="tokens">tokens</span>)</small>
                                             </h4>
                                             <h5>
@@ -4798,7 +4794,7 @@
                                             </h5>
                                         </div>
                                         <textarea id="mes_example_textarea" class="field_edit_textarea flexGrow mdHotkeys autoSetHeight" name="mes_example" data-macros data-i18n="[placeholder](Examples of chat dialog. Begin each example with START on a new line.)" placeholder="(Examples of chat dialog. Begin each example with &lt;START&gt; on a new line.)" form="form_create" rows="6"></textarea>
-                                        <div class="field_preview macro_preview_content mes_text" data-for="mes_example_textarea"></div>
+                                        <div id="mes_example_textarea_surface" data-preview-id="mes_example_textarea_preview" data-preview-class="field_preview macro_preview_content mes_text"></div>
                                     </div>
                                 </div>
                             </div>
@@ -4812,7 +4808,7 @@
                             <!-- now back to normal divs for display purposes-->
                         </form>
                     </div>
-                    <div name="Group Chat Edit Panel" id="rm_group_chats_block" class="right_menu flex-container flexNoGap">
+                    <divname="Group Chat Edit Panel" id="rm_group_chats_block" class="right_menu flex-container flexNoGap">
                         <div class="inline-drawer wide100p flexFlowColumn">
                             <div id="groupControlsToggle" class="inline-drawer-toggle inline-drawer-header">
                                 <span>

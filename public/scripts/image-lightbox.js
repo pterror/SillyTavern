@@ -8,6 +8,16 @@ export function initImageLightbox(show) {
     showLightbox = show;
 }
 
+/** A locally owned text surface handles image activation before its own edit intent. */
+export function handleLightboxImage(event, within) {
+    const image = event.target instanceof Element ? event.target.closest('img') : null;
+    if (!(image instanceof HTMLImageElement) || event.defaultPrevented || handledInside(image, within)) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.type === 'click') showLightbox(image.src, image.alt || '');
+    return true;
+}
+
 /**
  * Shows a clicked image in the lightbox, unless what holds it handles the click (a link, a button). The image's
  * double-click is taken too, as its own: the clicks it is made of showed the lightbox.

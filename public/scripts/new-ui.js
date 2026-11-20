@@ -22,9 +22,9 @@ const helpOldPage = {
 };
 
 /**
- * @param {{ characterBrowser: import('/ui/entry.js').StartOptions['characterBrowser'], presets: import('/ui/entry.js').StartOptions['presets'], quietPrompt: (prompt: string) => Promise<string>, currentChat: () => ({ avatar: string } | { group: string } | null), alternatives: import('/ui/entry.js').StartOptions['alternatives'], activations: import('/ui/entry.js').StartOptions['activations'], worldbuilding: import('/ui/entry.js').StartOptions['worldbuilding'], groupLists: import('/ui/entry.js').StartOptions['groupLists'], shownCharacter: () => string | null, holdShowsKeys: () => boolean }} options
+ * @param {{ characterBrowser: import('/ui/entry.js').StartOptions['characterBrowser'], presets: import('/ui/entry.js').StartOptions['presets'], quietPrompt: (prompt: string) => Promise<string>, currentChat: () => ({ avatar: string } | { group: string } | null), alternatives: import('/ui/entry.js').StartOptions['alternatives'], activations: import('/ui/entry.js').StartOptions['activations'], worldbuilding: import('/ui/entry.js').StartOptions['worldbuilding'], groupLists: import('/ui/entry.js').StartOptions['groupLists'], characterTags: import('/ui/entry.js').StartOptions['characterTags'], characterFields: import('/ui/entry.js').StartOptions['characterFields'], shownCharacter: () => string | null, holdShowsKeys: () => boolean }} options
  */
-export function startNewUi({ quietPrompt, currentChat, alternatives, activations, worldbuilding, shownCharacter, holdShowsKeys, presets, characterBrowser, groupLists }) {
+export function startNewUi({ quietPrompt, currentChat, alternatives, activations, worldbuilding, shownCharacter, holdShowsKeys, presets, characterBrowser, groupLists, characterTags, characterFields }) {
     if (newUiStarted()) return newUi();
     const element = (/** @type {string} */ id) => {
         const found = document.getElementById(id);
@@ -39,6 +39,8 @@ export function startNewUi({ quietPrompt, currentChat, alternatives, activations
     const started = start({
         presets,
         characterBrowser,
+        characterTags,
+        characterFields,
         groupLists,
         headers: () => getRequestHeaders(),
         t: (text, key) => translate(text, key ?? null),
@@ -73,6 +75,7 @@ export function startNewUi({ quietPrompt, currentChat, alternatives, activations
         },
     });
     setNewUi(started);
+    characterFields.ready();
     const page = started;
     attachNewPage({ views: views => page.receive({ type: 'views', views }), connected: () => void page.reconnected() });
     const backgrounds = started.backgrounds;

@@ -12,17 +12,16 @@ import { FILTER_TYPES, FILTER_STATES, DEFAULT_FILTER_STATE, isFilterState, Filte
 
 import { groupCandidatesFilter, groupMembersFilter, selected_group, refreshGroupRowTags, getGroupRowTagIds, setGroupRowTagIds } from './group-chats.js';
 import { findGroupByName, groups, groupsStore } from './group-store.js';
-import { download, onlyUnique, parseJsonFile, uuidv4, flashHighlight, equalsIgnoreCaseAndAccents, includesIgnoreCaseAndAccents, removeFromArray, debounce, findChar, findCharAsync, escapeHtml } from './utils.js';
+import { download, onlyUnique, parseJsonFile, uuidv4, flashHighlight, equalsIgnoreCaseAndAccents, includesIgnoreCaseAndAccents, removeFromArray, debounce, cancelDebounce, findChar, findCharAsync, escapeHtml } from './utils.js';
 import { power_user, invalidateCharactersFuseIndex, invalidateGroupsFuseIndex, invalidateTagsFuseIndex } from './power-user.js';
 import { EntityStore, onAnyEntityStoreChange } from './entity-store.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { SlashCommand } from './slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
-import { POPUP_RESULT, POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
+import { POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { debounce_timeout } from './constants.js';
 import { INTERACTABLE_CONTROL_CLASS } from './keyboard.js';
 import { commonEnumProviders } from './slash-commands/SlashCommandCommonEnumsProvider.js';
-import { renderTemplateAsync } from './templates.js';
 import { t, translate } from './i18n.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
@@ -32,7 +31,7 @@ import { dropOldTagsCache } from './tags-cache.js';
 import { mergedTagTarget, shownTagIds, tagReadDrops, takeInMergedTags } from './tag-merges.js';
 import { beginLocalTagChange, isFetchedTagIdsCurrent, tagFetchStamp } from './tag-fetch-stamps.js';
 import { characterRepository } from './character-repository.js';
-import { newUi, newUiStarted, onceStarted } from './new-ui-page.js';
+import { newUi, newUiStarted } from './new-ui-page.js';
 import { addLooks, nameOn } from './names.js';
 import { TAG_LOOKS } from './name-holders.js';
 
@@ -45,7 +44,6 @@ export {
     printTagFilters,
     getTagsList,
     printTagList,
-    createTagMapFromList,
     importTags,
     compareTagsForSort,
     getHeldAssignedTagIds,
@@ -703,6 +701,7 @@ function removeKeyTagIds(key) {
 
 onAnyEntityStoreChange(store => {
     if (store === groupsStore) publishGroupTags();
+    if (store === charactersStore) publishCharacterTags();
     if (store === tagsStore) return;
     scheduleTagSweep();
 });
@@ -797,6 +796,7 @@ function tagIdsInUse() {
     }
     for (const state of liveAssignedLists) for (const id of state.ids) ids.add(id);
     for (const id of groupDraftTagIds()) ids.add(id);
+    for (const id of characterTagDraft) ids.add(id);
     for (const id of tagIdsBeingCreated) ids.add(id);
     for (const tagIds of unheldRowsOnScreen().values()) for (const id of tagIds) ids.add(id);
     return ids;
@@ -876,6 +876,7 @@ function rebuildTagStores() {
 
     tagsStore.onChange(() => {
         publishGroupTags();
+        publishCharacterTags();
         invalidateTagsFuseIndex();
         invalidateCharactersFuseIndex();
         invalidateGroupsFuseIndex();
@@ -1093,6 +1094,7 @@ const TAG_FIELD_REDRAWS = {
     /** @param {Tag} tag */
     name: (tag) => {
         publishGroupTags();
+        publishCharacterTags();
         $(`.tag[id="${tag.id}"] .tag_name`).filter((_, el) => !el.closest('[data-assigned-tags], [data-solid-tags]')).text(tag.name);
         for (const state of liveAssignedLists) publishAssignedTags(state);
         publishViewTagList(viewTagList);
@@ -1297,6 +1299,11 @@ async function dropTagsLocally(drops) {
         const drop = drops.find(drop => drop.id === id);
         return drop ? drop.replaceWithId ? [drop.replaceWithId] : [] : [id];
     }))];
+    characterTagDraft = [...new Set(characterTagDraft.flatMap(id => {
+        const drop = drops.find(drop => drop.id === id);
+        return drop ? drop.replaceWithId ? [drop.replaceWithId] : [] : [id];
+    }))];
+    publishCharacterTags();
     publishGroupTags();
     publishViewTagList(viewTagList);
     refreshUsedTagBars();
@@ -1964,11 +1971,6 @@ async function reindexTagAssignments() {
     }
 }
 
-function createTagMapFromList(listElement, key) {
-    const tagIds = getAssignedTagIds(listElement);
-    setKeyTagIds(key, tagIds);
-}
-
 /**
  * @param {string[]} tagIds
  * @param {boolean} sort
@@ -2412,59 +2414,23 @@ async function handleTagImport(character, { importSetting = null } = {}) {
  * @returns {Promise<string[]>} Array of strings representing the tags to import
  */
 async function showTagImportPopup(character, existingTags, newTags, folderTags) {
-    /** @type {{[key: string]: import('./popup.js').CustomPopupButton}} */
-    const importButtons = {
-        NONE: { result: 2, text: 'Import None' },
-        ALL: { result: 3, text: 'Import All' },
-        EXISTING: { result: 4, text: 'Import Existing' },
-    };
-    const buttonSettingsMap = {
-        [POPUP_RESULT.AFFIRMATIVE]: tag_import_setting.ASK,
-        [importButtons.NONE.result]: tag_import_setting.NONE,
-        [importButtons.ALL.result]: tag_import_setting.ALL,
-        [importButtons.EXISTING.result]: tag_import_setting.ONLY_EXISTING,
-    };
-
-    const popupContent = $(await renderTemplateAsync('charTagImport', { charName: character.name }));
-
-    // Print tags after popup is shown, so that events can be added
-    printTagList(popupContent.find('#import_existing_tags_list'), { tags: existingTags, tagOptions: { removable: true, removeAction: tag => removeFromArray(existingTags, tag) } });
-    printTagList(popupContent.find('#import_new_tags_list'), { tags: newTags, tagOptions: { removable: true, removeAction: tag => removeFromArray(newTags, tag) } });
-    printTagList(popupContent.find('#import_folder_tags_list'), { tags: folderTags, tagOptions: { removable: true, removeAction: tag => removeFromArray(folderTags, tag) } });
-
-    if (folderTags.length === 0) popupContent.find('#folder_tags_block').hide();
-
-    function onCloseRemember(/** @type {Popup} */ popup) {
-        if (popup.result && popup.inputResults.get('import_remember_option')) {
-            const setting = buttonSettingsMap[popup.result];
-            if (!setting) return;
-            power_user.tag_import_setting = setting;
-            $('#tag_import_setting').val(power_user.tag_import_setting);
-            saveSettingsDebounced('power_user.tag_import_setting');
-            console.log('Remembered tag import setting:', Object.entries(tag_import_setting).find(x => x[1] === setting)[0], setting);
-        }
-    }
-
-    const result = await callGenericPopup(popupContent, POPUP_TYPE.TEXT, null, {
-        wider: true, okButton: 'Import', cancelButton: true,
-        customButtons: Object.values(importButtons),
-        customInputs: [{ id: 'import_remember_option', label: 'Remember my choice', tooltip: 'Remember the chosen import option\nIf anything besides \'Cancel\' is selected, this dialog will not show up anymore.\nTo change this, go to the settings and modify "Tag Import Option".\n\nIf the "Import" option is chosen, the global setting will stay on "Ask".' }],
-        onClose: onCloseRemember,
+    const chips = list => list.map(tag => ({
+        id: tag.id, name: tag.name, thing: tag.thing, className: tag.class ?? '', title: tag.title ?? '', icon: tag.icon ?? '',
+        removable: true, inactive: false, actionable: false,
+    }));
+    const answer = await newUi().tagManager.import({
+        name: character.name, existing: chips(existingTags), fresh: chips(newTags), folders: chips(folderTags),
     });
-    if (!result) {
-        return [];
+    if (!answer) return [];
+    if (answer.remember) {
+        power_user.tag_import_setting = {
+            selected: tag_import_setting.ASK, all: tag_import_setting.ALL,
+            existing: tag_import_setting.ONLY_EXISTING, none: tag_import_setting.NONE,
+        }[answer.mode];
+        $('#tag_import_setting').val(power_user.tag_import_setting);
+        saveSettingsDebounced('power_user.tag_import_setting');
     }
-
-    switch (result) {
-        case POPUP_RESULT.AFFIRMATIVE: // Default 'Import' option where it imports all selected
-        case importButtons.ALL.result:
-            return [...existingTags, ...newTags, ...folderTags].map(t => t.name);
-        case importButtons.EXISTING.result:
-            return [...existingTags, ...folderTags].map(t => t.name);
-        case importButtons.NONE.result:
-        default:
-            return [];
-    }
+    return answer.names;
 }
 
 /**
@@ -2791,20 +2757,11 @@ function newTagWithoutOrder(tagName) {
 // Assigned lists retain the full set, including chips hidden by the display limit.
 const assignedLists = new WeakMap();
 const liveAssignedLists = new Set();
-const ASSIGNED_LIST_IDS = new Set(['tagList', 'bulkTagList', 'tags_div_preview']);
+const ASSIGNED_LIST_IDS = new Set(['bulkTagList']);
 
-export function getAssignedTagIds(element) {
+function getAssignedTagIds(element) {
     const node = $(element)[0];
     return assignedLists.get(node)?.ids.slice() ?? $(node).find('.tag[id]').map((_, tag) => tag.id).get().filter(id => tagsStore.has(id));
-}
-
-function disposeAssignedTags(element) {
-    const state = assignedLists.get(element);
-    if (!state) return;
-    state.surface.dispose();
-    liveAssignedLists.delete(state);
-    assignedLists.delete(element);
-    element.removeAttribute('data-assigned-tags');
 }
 
 function assignedAction(state, tag) {
@@ -2827,7 +2784,6 @@ function publishAssignedTags(state) {
         skipped: all.length - visible.length,
         expandable: state.element.id !== 'tags_div_preview',
     });
-    if (state.element.id === 'tagList') updateTagsDivPreview();
 }
 
 function showAssignedTags(element, printableTags, key, options) {
@@ -3667,21 +3623,72 @@ function onTagRemoveClick(event) {
     applyCharacterTagsToMessageDivs();
 }
 
-function onCharacterCreateClick() {
-    printTagList($('#tagList'), { tags: [], empty: 'always' });
+let characterTagKey = null;
+let characterTagDraft = [];
+let characterTagEpoch = 0;
+let characterTagsExpanded = false;
+
+export function selectCharacterTags(id, reset = false) {
+    if (id !== characterTagKey || reset) {
+        characterTagKey = id;
+        characterTagDraft = [];
+        characterTagsExpanded = false;
+        characterTagEpoch++;
+    }
+    publishCharacterTags();
 }
 
-export function applyTagsOnCharacterSelect(chid = null) {
-    // If we are in create window, we cannot simply redraw, as there are no real persisted tags. Grab them, and pass them in
-    if (menu_type === 'create') {
-        const currentTagIds = getAssignedTagIds('#tagList');
-        const currentTags = heldTagsForIds(currentTagIds);
-        printTagList($('#tagList'), { forEntityOrKey: undefined, tags: currentTags, tagOptions: { removable: true } });
-        return;
-    }
+export function characterTagIds() {
+    return (characterTagKey ? resolveTagIdsArray(characterTagKey) ?? [] : characterTagDraft).slice();
+}
 
-    chid = chid ?? getCurrentCharacter()?.avatar;
-    printTagList($('#tagList'), { forEntityOrKey: chid, tagOptions: { removable: true } });
+function publishCharacterTags() {
+    if (!newUiStarted()) return;
+    const all = heldTagsForIds(characterTagIds()).sort(compareTagsForSort);
+    const visible = characterTagsExpanded ? all : all.slice(0, 50);
+    newUi().characterTags.show({
+        tags: visible.map(tag => ({ id: tag.id, name: tag.name, thing: tag.thing,
+            className: tag.class ?? '', title: tag.title ?? '', icon: tag.icon ?? '',
+            removable: true, inactive: false, actionable: false,
+        })), skipped: all.length - visible.length, expandable: true,
+    }, characterTagEpoch);
+}
+
+export function characterTagsUi() {
+    return {
+        inputHost: document.getElementById('character-tag-input'),
+        listHost: document.getElementById('tagList'),
+        previewHost: document.getElementById('tags_div_preview'),
+        input: {
+            search: term => findTagSuggestions(term, characterTagIds()),
+            async choose(name) {
+                const epoch = characterTagEpoch, key = characterTagKey;
+                const [tag] = await createNewTags([name]);
+                if (!tag || epoch !== characterTagEpoch) return;
+                if (key) {
+                    if (assignTagToKey(key, tag.id)) redrawAfterTagChange([tag.id], new Set([key]));
+                    applyCharacterTagsToMessageDivs();
+                } else if (!characterTagDraft.includes(tag.id)) characterTagDraft.push(tag.id);
+                publishCharacterTags();
+            },
+            manage: () => onViewTagsListClick(),
+        },
+        tags: {
+            remove(id) {
+                if (characterTagKey) {
+                    if (unassignTagFromKey(characterTagKey, id)) redrawAfterTagChange([id], new Set([characterTagKey]));
+                    applyCharacterTagsToMessageDivs();
+                } else characterTagDraft = characterTagDraft.filter(each => each !== id);
+                publishCharacterTags();
+            },
+            expand() { characterTagsExpanded = true; publishCharacterTags(); },
+            activate() {},
+        },
+    };
+}
+
+export function applyTagsOnCharacterSelect() {
+    publishCharacterTags();
 }
 
 let groupTagKey = null;
@@ -3771,41 +3778,12 @@ export function bulkTagInputUi(choose, ids) {
     };
 }
 
-/** Mount a Solid input in the remaining character editor host. */
-function createTagInput(inputSelector, listSelector, tagListOptions = {}) {
-    return onceStarted(page => {
-        const input = document.querySelector(inputSelector);
-        if (!(input instanceof HTMLInputElement)) return () => {};
-        const host = document.createElement('span');
-        host.style.display = 'contents';
-        input.replaceWith(host);
-        const dispose = page.tagManager.input(host, {
-            id: input.id, className: input.className,
-            placeholder: input.placeholder, maxLength: input.maxLength < 0 ? undefined : input.maxLength,
-        }, {
-            search: term => findTagSuggestions(term, listSelector),
-            async choose(name) {
-                // Capture the destination before the asynchronous lookup/create, as the old input did.
-                const entityIds = getTagKey();
-                const [tag] = await createNewTags([name]);
-                if (!tag) return;
-                addTagsToEntity(tag, entityIds, { tagListSelector: listSelector, tagListOptions });
-                applyCharacterTagsToMessageDivs();
-            },
-        });
-        return () => { dispose(); disposeAssignedTags(document.querySelector(listSelector)); host.replaceWith(input); };
-    });
-}
-
 async function onViewTagsListClick() {
-    const host = document.createElement('div');
-    host.id = 'tag_view_list';
-    const reloadSoon = debounce(() => reloadViewTagList(), debounce_timeout.standard);
+    const reloadSoon = debounce(() => { if (viewTagList === state) reloadViewTagList(); }, debounce_timeout.standard);
     let state;
     let surface;
-    // Interact attaches behavior by ID after rendering, so mount once the dialog is in the document.
     const open = () => {
-        surface = newUi().tagManager.mount(host, {
+        surface = newUi().tagManager.open({
             async move(id, placement) {
                 if (viewTagList !== state) return;
                 const row = state.rows.find(row => row.id === id);
@@ -3852,8 +3830,9 @@ async function onViewTagsListClick() {
             backup: onTagsBackupClick,
             restore: onBackupRestoreClick,
             prune: onTagsPruneClick,
-            leftRows() { if (state.stale) setTimeout(refreshViewTagList, 0); },
+            leftRows() { if (state.stale) queueMicrotask(() => { if (viewTagList === state) refreshViewTagList(); }); },
         });
+        const host = surface.element;
         /** @type {ViewTagList} */
         state = {
             container: $(host.querySelector('.tag_view_list_tags')),
@@ -3871,14 +3850,13 @@ async function onViewTagsListClick() {
         watchViewTagEdges(state);
     };
     try {
-        await callGenericPopup($(host), POPUP_TYPE.TEXT, null, {
-            allowVerticalScrolling: true, wide: true, large: true,
-            onOpen: open,
-        });
+        open();
+        await surface.closed;
     } finally {
         state?.observer?.disconnect();
         if (viewTagList === state) viewTagList = null;
-        surface?.dispose();
+        cancelDebounce(reloadSoon);
+        surface?.close();
         scheduleTagSweep();
     }
 }
@@ -4018,6 +3996,7 @@ function takeInServerTagDefinitions(serverTags) {
     tagsStore.reindex();
     if (anyChanged) {
         publishGroupTags();
+        publishCharacterTags();
         invalidateTagsFuseIndex();
         invalidateCharactersFuseIndex();
         invalidateGroupsFuseIndex();
@@ -4145,16 +4124,8 @@ function compareTagsForSort(a, b, counts = null) {
  * @param {import('./popup.js').PopupOptions} [options]
  */
 async function showTagMaintenance(view, type, options = {}) {
-    const host = document.createElement('div');
-    let dispose;
-    try {
-        return await callGenericPopup($(host), type, null, {
-            ...options,
-            onOpen: () => { dispose = newUi().tagManager.maintenance(host, view); },
-        });
-    } finally {
-        dispose?.();
-    }
+    const confirmed = await newUi().tagManager.maintenance(view, type === POPUP_TYPE.CONFIRM, { ok: options.okButton, cancel: options.cancelButton });
+    return confirmed ? POPUP_RESULT.AFFIRMATIVE : POPUP_RESULT.CANCELLED;
 }
 
 /**
@@ -4414,26 +4385,15 @@ async function onTagDeleteClick(id) {
     const tag = tagsStore.get(id);
 
     if (!tag) return;
-    const host = document.createElement('div');
     let selected = null;
-    let dispose;
-    let result;
-    try {
-        result = await callGenericPopup($(host), POPUP_TYPE.CONFIRM, '', {
-            onOpen: () => {
-                dispose = newUi().tagManager.delete(host, { id, name: tag.name, thing: tag.thing }, {
-                    async search(term, cursor) {
-                        const page = await searchTagsByName(term, { cursor });
-                        return page ? { rows: page.rows.map(tag => ({ id: tag.id, name: tag.name, thing: tag.thing })), cursor: page.cursor } : null;
-                    },
-                    choose(target) { selected = target; },
-                });
-            },
-        });
-    } finally {
-        dispose?.();
-    }
-    if (result !== POPUP_RESULT.AFFIRMATIVE) return;
+    const result = await newUi().tagManager.delete({ id, name: tag.name, thing: tag.thing }, {
+        async search(term, cursor) {
+            const page = await searchTagsByName(term, { cursor });
+            return page ? { rows: page.rows.map(tag => ({ id: tag.id, name: tag.name, thing: tag.thing })), cursor: page.cursor } : null;
+        },
+        choose(target) { selected = target; },
+    });
+    if (!result) return;
     const mergeTagId = selected?.id ?? null;
     const mergeTagName = selected?.name ?? null;
     const title = t`Delete Tag`;
@@ -5569,15 +5529,6 @@ function restoreSavedTagFilters() {
     }
 }
 
-function updateTagsDivPreview() {
-    if (!newUiStarted()) return;
-    const preview = document.getElementById('tags_div_preview');
-    const source = document.getElementById('tagList');
-    if (!preview || !source) return;
-    preview.classList.toggle('tags-expanded', source.classList.contains('tags-expanded'));
-    showAssignedTags(preview, heldTagsForIds(getAssignedTagIds(source)), undefined, { empty: 'always', sort: false, tagOptions: { removable: false } });
-}
-
 /**
  * @param {string} clipPath
  * @param {number} width
@@ -5653,11 +5604,8 @@ function initTagsDrawerUnderlayClip() {
 export function initTags() {
     eventSource.on(event_types.CHARACTER_PAGE_LOADED, scheduleTagSweep);
     initTagsDrawerUnderlayClip();
-    createTagInput('#tagInput', '#tagList', { tagOptions: { removable: true } });
 
-    onceStarted(() => { updateTagsDivPreview(); return () => {}; });
 
-    $(document).on('click', '#rm_button_create', onCharacterCreateClick);
     $(document).on('click', '.tag_remove', onTagRemoveClick);
     $(document).on('mouseenter', '.tag', function () {
         const name = this.querySelector('.tag_name');

@@ -37,7 +37,7 @@ import { SlashCommand } from './slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
 import { commonEnumProviders } from './slash-commands/SlashCommandCommonEnumsProvider.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
-import { createTagMapFromList } from './tags.js';
+import { characterTagIds, saveGroupDraftTags } from './tags.js';
 import { renderTemplateAsync } from './templates.js';
 import { compressRequest } from './request-compression.js';
 import { t } from './i18n.js';
@@ -383,6 +383,7 @@ export async function convertSoloToGroupChat() {
         auto_mode_delay: DEFAULT_AUTO_MODE_DELAY,
     };
 
+    const sourceTagIds = characterTagIds();
     const createGroupResponse = await fetch('/api/groups/create', {
         method: 'POST',
         headers: getRequestHeaders(),
@@ -399,7 +400,7 @@ export async function convertSoloToGroupChat() {
     const group = holdGroup(await createGroupResponse.json());
 
     // Convert tags list and assign to group
-    createTagMapFromList('#tagList', group.id);
+    saveGroupDraftTags(group.id, sourceTagIds);
 
     // Update chars list
     await getCharacters();

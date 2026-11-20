@@ -171,7 +171,7 @@ import {
     removeEntityTags,
     onTagsChanged,
     onEntityTagsChanged,
-    getAssignedTagIds,
+    characterTagsUi, selectCharacterTags, characterTagIds,
 } from './scripts/tags.js';
 import { checkOpenRouterAuth, initSecrets, readSecretState } from './scripts/secrets.js';
 import { initAuthorsNote } from './scripts/authors-note.js';
@@ -216,7 +216,7 @@ import { chatBoxSetup } from './scripts/message-text.js';
 import { initChatEditors, loadChatEditor } from './scripts/chat-text/editors.js';
 import { initTextBoxes, textBoxesIn } from './scripts/text-box-editor.js';
 import { readerSelection, textSettingsChanged } from './scripts/chat-text/surface.js';
-import { beginEdit, blockFieldEditStart, blockWhileFieldEditing, discardFieldEdit, initCharacterFieldEditor, isFieldBeingEdited, setFieldValue } from './scripts/character-field-editor.js';
+import { beginEdit, blockFieldEditStart, blockWhileFieldEditing, discardFieldEdit, initCharacterFieldEditor, characterFieldsUi, isFieldBeingEdited, setFieldValue } from './scripts/character-field-editor.js';
 import { initCharInfoTabDimming, refreshCharInfoTabDimming } from './scripts/char-info-tab-dimming.js';
 import { pagerSelection, selectedGreetingIndex } from './scripts/greeting-pager-selection.js';
 import { initPresetManager, presetUi } from './scripts/preset-manager.js';
@@ -1319,7 +1319,7 @@ async function firstLoadInit() {
         saveScenarioField,
         saveCharacterNoteField,
         saveExampleMessagesField,
-        confirmDiscard: async (title, text) => Boolean(await Popup.show.confirm(title, text)),
+        confirmDiscard: (title, text) => newUi().characterFields.confirmDiscard(title, text),
         onEdited: (id) => {
             countCharTokensWhenShown();
             if (id === 'greeting_field') clearSameGreeting();
@@ -1378,6 +1378,8 @@ async function firstLoadInit() {
     startNewUi({
         presets: presetUi(),
         characterBrowser: characterBrowserUi(),
+        characterTags: characterTagsUi(),
+        characterFields: characterFieldsUi(),
         groupLists: groupListsUi(() => { selected_button = 'characters'; select_rm_characters(); }),
         quietPrompt: prompt => generateQuietPrompt({ quietPrompt: prompt }),
         currentChat: () => {
@@ -7295,7 +7297,8 @@ export function select_selected_character(avatar, { switchMenu = true } = {}) {
     if (character == null) {
         throw new TypeError(`select_selected_character: no character found for ${JSON.stringify(avatar)}`);
     }
-    select_rm_create({ switchMenu, show: false });
+    select_rm_create({ switchMenu, show: false, resetTags: false });
+    selectCharacterTags(character.avatar);
     switchMenu && setMenuType('character_edit');
     $('#delete_button').css('display', 'flex');
     $('#export_button').css('display', 'flex');
@@ -7380,7 +7383,8 @@ export function select_selected_character(avatar, { switchMenu = true } = {}) {
  * @param {boolean} [options.switchMenu=true] Whether to switch the menu
  * @param {boolean} [options.show=true] false: the caller fills the editor and shows it after
  */
-function select_rm_create({ switchMenu = true, show = true } = {}) {
+function select_rm_create({ switchMenu = true, show = true, resetTags = true } = {}) {
+    if (resetTags) selectCharacterTags(null, true);
     void flushCharacterFieldSaves();
     switchMenu && setMenuType('create');
 
@@ -8936,7 +8940,7 @@ async function createSaveToFormData(jsonData) {
     formData.set('creator', create_save.creator);
     formData.set('character_version', create_save.character_version);
     formData.set('tags', create_save.tags);
-    for (const tagId of getAssignedTagIds('#tagList')) {
+    for (const tagId of characterTagIds()) {
         if (tagId) formData.append('tag_ids', tagId);
     }
     formData.set('talkativeness', String(create_save.talkativeness));

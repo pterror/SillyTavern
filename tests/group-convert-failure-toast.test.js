@@ -137,7 +137,8 @@ jest.unstable_mockModule('../public/scripts/slash-commands/SlashCommandParser.js
 }));
 
 jest.unstable_mockModule('../public/scripts/tags.js', () => ({
-    createTagMapFromList: jest.fn(),
+    characterTagIds: () => [],
+    saveGroupDraftTags: jest.fn(),
 }));
 
 jest.unstable_mockModule('../public/scripts/templates.js', () => ({

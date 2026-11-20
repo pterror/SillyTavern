@@ -61,3 +61,11 @@ and ID-based removal intents. Back navigation uses the same ordered folder data,
 updates preserve the focus of surviving controls, and an empty selection removes the navigation surface.
 Explicit navigation and filter changes consume any queued search edit first, preserving typed text without letting
 the later debounce restore an old folder or tag selection.
+
+The nine character text fields use Solid controls, previews, draft recovery and editor hosts. The coordinator
+keeps authoritative values and publishes explicit editing, saving and owner snapshots. Hidden textareas mirror
+those values for existing form/export integrations; native outside writes enter through the compatibility input
+boundary. Readers and editors have explicit cleanup, and late loads cannot paint a later owner's field. Expanding
+a field relocates its existing form panel into a Solid layer, preserving the live editor and cursor; restoration
+removes the layer and returns the panel. Character tags likewise use independent draft IDs and composed input,
+assigned-list and passive-preview surfaces.
