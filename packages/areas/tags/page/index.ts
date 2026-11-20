@@ -8,3 +8,5 @@ export { TagInput } from './Input.tsx';
 export type { InputConfig, InputPorts } from './Input.tsx';
 export { AssignedTags, createAssigned } from './Assigned.tsx';
 export type { AssignedView, AssignedPorts } from './Assigned.tsx';
+export { ImportTags } from './Import.tsx';
+export type { ImportView, ImportAnswer } from './Import.tsx';

@@ -3,6 +3,7 @@ import {
     createManager,
     DeleteTag,
     Maintenance,
+    ImportTags,
     TagInput,
     AssignedTags,
     createAssigned,
@@ -12,13 +13,18 @@ import type {
     MergeTag,
     DeletePorts,
     MaintenanceView,
-    InputConfig,
+    ImportView,
+    ImportAnswer,
     InputPorts,
     AssignedPorts,
 } from '@st/tags/page';
-import { For, createSignal } from 'solid-js';
-import { ask } from '@st/page/dialog';
+import { For, createSignal, flush } from 'solid-js';
+import { elementSetup } from '@st/page/element';
+import { ask, DialogSurface } from '@st/page/dialog';
 import {
+    CharacterField,
+    CharacterFieldControls,
+    createCharacterField,
     cropGroupAvatar,
     GroupEditor,
     MissingMembers,
@@ -47,6 +53,9 @@ import type {
     GroupPorts,
     GroupEditorPorts,
     CropWidget,
+    FieldConfig,
+    FieldPorts,
+    FieldView,
     ActionPorts,
     BulkTagPorts,
     BulkTagView,
@@ -101,7 +110,7 @@ import { LookScreen, looksCompat } from '@st/looks/page';
 import { Worldbuilding, worldbuildingCompat } from '@st/worldbuilding/page';
 import type { OldPage as HelpOldPage } from '@st/help/page';
 import type { OldPage as WorldbuildingOldPage } from '@st/worldbuilding/page';
-import { render } from '@solidjs/web';
+import { render, Portal } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 
 export type StartOptions = {
@@ -116,6 +125,20 @@ export type StartOptions = {
         };
         candidates: { rows: HTMLElement; pagination: HTMLElement; filters: HTMLElement; old: GroupPorts };
         members: { rows: HTMLElement; pagination: HTMLElement; filters: HTMLElement; old: GroupPorts };
+    };
+    characterFields: {
+        hosts: FieldConfig[];
+        ports: FieldPorts;
+        ready(): void;
+        remember(panel: HTMLElement): () => void;
+        attach(element: HTMLElement): void;
+    };
+    characterTags: {
+        inputHost: HTMLElement;
+        listHost: HTMLElement;
+        previewHost: HTMLElement;
+        input: InputPorts;
+        tags: AssignedPorts;
     };
     characterBrowser: {
         bulk: HTMLElement;
@@ -202,6 +225,62 @@ export function start(options: StartOptions) {
     mount(options.characterBrowser.pagination, () => (
         <BrowserPagination browser={characterBrowser} old={options.characterBrowser.old} />
     ));
+    const characterFields = new Map<string, ReturnType<typeof createCharacterField>>();
+    for (const config of options.characterFields.hosts) {
+        const state = createCharacterField();
+        characterFields.set(config.id, state);
+        const props = { config, state, old: options.characterFields.ports };
+        mount(config.controls, () => <CharacterFieldControls {...props} />);
+        mount(config.host, () => <CharacterField {...props} />);
+    }
+    const characterTags = createAssigned();
+    const characterTagPreview = createAssigned();
+    const [characterTagSession, setCharacterTagSession] = createSignal(0);
+    mount(options.characterTags.inputHost, () => (
+        <For each={[characterTagSession()]}>
+            {() => (
+                <TagInput
+                    config={{
+                        id: 'tagInput',
+                        className: 'text_pole textarea_compact tag_input wide100p margin0',
+                        placeholder: 'Search / Create tags',
+                        maxLength: undefined,
+                    }}
+                    old={options.characterTags.input}
+                />
+            )}
+        </For>
+    ));
+    mount(options.characterTags.listHost, () => <AssignedTags list={characterTags} old={options.characterTags.tags} />);
+    mount(options.characterTags.previewHost, () => (
+        <AssignedTags list={characterTagPreview} old={{ remove() {}, expand() {}, activate() {} }} />
+    ));
+    const openDialog = (
+        title: string,
+        body: () => JSX.Element,
+        settings: { confirm?: boolean; okLabel?: string; cancelLabel?: string; wide?: boolean; large?: boolean } = {},
+    ) => {
+        const host = document.createElement('div');
+        document.body.append(host);
+        let answer: (value: boolean) => void = () => {};
+        const closed = new Promise<boolean>((resolve) => {
+            answer = resolve;
+        });
+        let finished = false;
+        const close = (value = false) => {
+            if (finished) return;
+            finished = true;
+            dispose();
+            host.remove();
+            answer(value);
+        };
+        const dispose = mount(host, () => (
+            <DialogSurface title={title} {...settings} onAnswer={close}>
+                {body()}
+            </DialogSurface>
+        ));
+        return { closed, close };
+    };
     const groupEditor = createGroupEditor();
     const groupTags = createAssigned();
     mount(options.groupLists.editor.host, () => (
@@ -499,25 +578,149 @@ export function start(options: StartOptions) {
                 ));
             },
         },
+        characterFields: {
+            show(id: string, view: FieldView) {
+                characterFields.get(id)?.show(view);
+            },
+            confirmDiscard: async (message: string, detail: string) =>
+                (await ask({ kind: 'confirm', message, detail }, options.t)) !== null,
+            expand(panel: HTMLElement, canClose: () => boolean, closed: () => void) {
+                const home = document.createElement('div');
+                home.className = 'char_info_tab_panel_placeholder tab-contents';
+                const layerHost = document.createElement('div');
+                document.body.append(layerHost);
+                let layerElement: HTMLElement | undefined;
+                let finished = false;
+                const restore = () => {
+                    if (finished) return;
+                    finished = true;
+                    const keep = options.characterFields.remember(panel);
+                    home.replaceWith(panel);
+                    panel.classList.remove('maximized');
+                    stopLayer();
+                    layerElement?.remove();
+                    layerHost.remove();
+                    stopHome();
+                    keep();
+                    closed();
+                };
+                const keep = options.characterFields.remember(panel);
+                panel.replaceWith(home);
+                panel.classList.add('maximized');
+                const stopHome = mount(home, () => (
+                    <>
+                        <div>{options.t('This field is open in the expanded editor.')}</div>
+                        <button type="button" class="menu_button menu_button_icon" onClick={restore}>
+                            {options.t('Restore')}
+                        </button>
+                    </>
+                ));
+                const stopLayer = mount(layerHost, () => (
+                    <Portal mount={document.getElementById('movingDivs') ?? document.body}>
+                        <div
+                            class="editorLayer"
+                            ref={elementSetup<HTMLElement>((element) => {
+                                layerElement = element;
+                                options.characterFields.attach(element);
+                                return focusActions.attach(element, {
+                                    cancel: () => {
+                                        if (!canClose()) return false;
+                                        restore();
+                                    },
+                                });
+                            })}
+                        >
+                            <div class="editorLayerBar">
+                                <button
+                                    type="button"
+                                    class="editorLayerClose menu_button fa-solid fa-minimize"
+                                    title={options.t('Restore')}
+                                    aria-label={options.t('Restore')}
+                                    onClick={restore}
+                                />
+                            </div>
+                            <div class="editorLayerBody">{panel}</div>
+                        </div>
+                    </Portal>
+                ));
+                keep();
+                return { close: restore };
+            },
+        },
+        characterTags: {
+            show(view: Parameters<typeof characterTags.show>[0], session: number) {
+                flush(() => setCharacterTagSession(session));
+                characterTags.show(view);
+                characterTagPreview.show({
+                    ...view,
+                    tags: view.tags.map((tag) => ({ ...tag, removable: false })),
+                    expandable: false,
+                });
+            },
+        },
         tagManager: {
+            import(view: ImportView): Promise<ImportAnswer | null> {
+                return new Promise((resolve) => {
+                    const host = document.createElement('div');
+                    document.body.append(host);
+                    let answered = false;
+                    const dispose = mount(host, () => (
+                        <ImportTags
+                            view={view}
+                            answer={(answer) => {
+                                if (answered) return;
+                                answered = true;
+                                dispose();
+                                host.remove();
+                                resolve(answer);
+                            }}
+                        />
+                    ));
+                });
+            },
             assigned(host: HTMLElement, old: AssignedPorts) {
                 const list = createAssigned();
                 const dispose = mount(host, () => <AssignedTags list={list} old={old} />);
                 return { show: list.show, dispose };
             },
-            input(host: HTMLElement, config: InputConfig, old: InputPorts) {
-                return mount(host, () => <TagInput config={config} old={old} />);
+            maintenance(view: MaintenanceView, confirm: boolean, labels: { ok?: string; cancel?: string } = {}) {
+                return openDialog(options.t('Tag maintenance'), () => <Maintenance view={view} />, {
+                    confirm,
+                    okLabel: labels.ok ?? options.t('OK'),
+                    cancelLabel: labels.cancel ?? options.t('Cancel'),
+                }).closed;
             },
-            maintenance(host: HTMLElement, view: MaintenanceView) {
-                return mount(host, () => <Maintenance view={view} />);
+            delete(tag: MergeTag, old: DeletePorts) {
+                return openDialog(options.t('Delete Tag'), () => <DeleteTag tag={tag} old={old} />, {
+                    confirm: true,
+                    okLabel: options.t('OK'),
+                    cancelLabel: options.t('Cancel'),
+                }).closed;
             },
-            delete(host: HTMLElement, tag: MergeTag, old: DeletePorts) {
-                return mount(host, () => <DeleteTag tag={tag} old={old} />);
-            },
-            mount(host: HTMLElement, old: ManagerPorts) {
+            open(old: ManagerPorts) {
                 const manager = createManager();
-                const dispose = mount(host, () => <TagManager manager={manager} old={old} />);
-                return { show: manager.show, dispose };
+                let element: HTMLDivElement | undefined;
+                const surface = openDialog(
+                    options.t('Tags'),
+                    () => (
+                        <div
+                            id="tag_view_list"
+                            ref={(el) => {
+                                element = el;
+                            }}
+                        >
+                            <TagManager manager={manager} old={old} />
+                        </div>
+                    ),
+                    { wide: true, large: true, okLabel: options.t('Close') },
+                );
+                return {
+                    ...surface,
+                    show: manager.show,
+                    get element() {
+                        return element!;
+                    },
+                };
             },
         },
         alternatives: alternativesCompat(setLook),

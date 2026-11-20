@@ -18,3 +18,5 @@ export type { GroupEditorPorts, GroupEditorView } from './GroupEditor.tsx';
 
 export { cropGroupAvatar } from './Crop.tsx';
 export type { CropWidget } from './Crop.tsx';
+export { CharacterField, CharacterFieldControls, createCharacterField } from './CharacterField.tsx';
+export type { FieldView, FieldWidget, FieldConfig, FieldPorts } from './CharacterField.tsx';

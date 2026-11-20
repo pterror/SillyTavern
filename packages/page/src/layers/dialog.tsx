@@ -2,6 +2,63 @@ import { For, Show, createSignal, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { render } from '@solidjs/web';
 
+/** A composed native dialog; the caller owns its state and resolves its result when onAnswer runs. */
+export function DialogSurface(props: {
+    title: string;
+    children: JSX.Element;
+    onAnswer: (confirmed: boolean) => void;
+    confirm?: boolean;
+    okLabel?: string;
+    cancelLabel?: string;
+    wide?: boolean;
+    large?: boolean;
+    actions?: readonly { label: string; run: () => void }[];
+}) {
+    let element: HTMLDialogElement | undefined;
+    onSettled(() => {
+        element?.showModal();
+        return () => element?.close();
+    });
+    return (
+        <dialog
+            class={['popup', { wide_dialogue_popup: props.wide === true, large_dialogue_popup: props.large === true }]}
+            aria-label={props.title}
+            ref={(el) => {
+                element = el;
+            }}
+            onCancel={(event) => {
+                event.preventDefault();
+                props.onAnswer(false);
+            }}
+        >
+            <div class="popup-body">
+                <div class="popup-content">{props.children}</div>
+                <div class="popup-controls">
+                    <button type="button" class="popup-button-ok menu_button" onClick={() => props.onAnswer(true)}>
+                        {props.okLabel ?? 'OK'}
+                    </button>
+                    <For each={props.actions}>
+                        {(action) => (
+                            <button type="button" class="popup-button-custom menu_button" onClick={action.run}>
+                                {action.label}
+                            </button>
+                        )}
+                    </For>
+                    <Show when={props.confirm === true}>
+                        <button
+                            type="button"
+                            class="popup-button-cancel menu_button"
+                            onClick={() => props.onAnswer(false)}
+                        >
+                            {props.cancelLabel ?? 'Cancel'}
+                        </button>
+                    </Show>
+                </div>
+            </div>
+        </dialog>
+    );
+}
+
 // `pick`: one of `options`, as buttons, under what `body` draws; the answer is the option's id.
 export type Question =
     | { kind: 'input'; message: string; value: string; multiline?: boolean }
