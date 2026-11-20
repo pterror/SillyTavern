@@ -69,3 +69,8 @@ boundary. Readers and editors have explicit cleanup, and late loads cannot paint
 a field relocates its existing form panel into a Solid layer, preserving the live editor and cursor; restoration
 removes the layer and returns the panel. Character tags likewise use independent draft IDs and composed input,
 assigned-list and passive-preview surfaces.
+
+Chat overrides use a composed native dialog over three local prompt states. Inline and expanded editors share those
+states; removal confirmation clears drafts and active edit sessions. Confirm returns values to the metadata owner,
+while cancellation discards them. The coordinator captures the chat and metadata identity before opening the dialog
+and rejects a result after either changes. No override template, hidden textarea or DOM scan supplies its values.

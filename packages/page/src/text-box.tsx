@@ -23,20 +23,20 @@ export type TextBoxPorts = {
 export function createTextBox(initial: string) {
     const [text, setText] = createSignal(initial);
     let value = initial;
-    let updateEditor: ((text: string) => void) | undefined;
+    const editors = new Set<(text: string) => void>();
     return {
         text,
         read: () => value,
         show(this: void, next: string) {
             value = next;
             flush(() => setText(next));
-            updateEditor?.(next);
+            for (const update of editors) update(next);
         },
         bind(update: (text: string) => void) {
-            updateEditor = update;
+            editors.add(update);
             update(value);
             return () => {
-                if (updateEditor === update) updateEditor = undefined;
+                editors.delete(update);
             };
         },
     };

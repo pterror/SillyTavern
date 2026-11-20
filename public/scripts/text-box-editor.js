@@ -1,7 +1,7 @@
 import { drawerStackChanged } from './drawer-stack.js';
 import { handleLightboxImage } from './image-lightbox.js';
-import { MacroValues } from './macro-values.js';
-import { attachActions, onceStarted } from './new-ui-page.js';
+import { MacroValues, fetchMacroValues } from './macro-values.js';
+import { attachActions, onceStarted, newUi } from './new-ui-page.js';
 import { cardTextSetup } from './message-text.js';
 import { loadChatEditor } from './chat-text/editors.js';
 import { editPosition, showText, stopText } from './chat-text/surface.js';
@@ -35,13 +35,14 @@ const valueProperty = /** @type {PropertyDescriptor} */ (Object.getOwnPropertyDe
 
 /** @type {WeakSet<HTMLTextAreaElement>} */
 const made = new WeakSet();
+const surfaces = new WeakMap();
 
 /**
  * Makes a text box of each textarea under a root that says it is one, by `data-text-box`: `notes` for text drawn as a
  * card's description is, `literal` for text drawn as written
  * @param {ParentNode} root
  */
-export function textBoxesIn(root) {
+function textBoxesIn(root) {
     const stops = [];
     for (const textarea of root.querySelectorAll('textarea[data-text-box]')) {
         if (textarea instanceof HTMLTextAreaElement) {
@@ -81,71 +82,16 @@ export function textBox(textarea) {
     textarea.addEventListener('input', ingest);
     const detach = onceStarted(ui => {
         surface = ui.textBox(host, pending, textarea.placeholder, {
+            ...promptTextPorts({ kind, placeholder: textarea.placeholder }),
             changed(text) {
                 pending = text;
                 valueProperty.set?.call(textarea, text);
                 textarea.dispatchEvent(new Event('input', { bubbles: true }));
             },
-            editAt: (event, element) => editPosition(event, element, deps.power_user.click_to_edit),
-            image: handleLightboxImage,
-            reader(element) {
-                const scope = deps.macroScope();
-                const values = new MacroValues(() => scope);
-                let round = 0, stopped = false;
-                return {
-                    show(text) {
-                        const current = ++round;
-                        element.textContent = text;
-                        void values.want(text).then(() => {
-                            if (!stopped && current === round) showText(element, text, cardTextSetup(kind, {
-                                values, person: name => deps.macroPerson(name),
-                            }));
-                        });
-                    },
-                    stop() { stopped = true; round++; stopText(element); },
-                };
-            },
-            editor(element, text, at, changed, done) {
-                const values = new MacroValues(() => deps.macroScope());
-                let stopped = false, desired = text, editor = null, detachActions = null;
-                void values.want(text);
-                void loadChatEditor().then(({ chatEditor }) => {
-                    if (stopped) return;
-                    editor = chatEditor({
-                        parent: element,
-                        setup: cardTextSetup(kind, { values, person: name => deps.macroPerson(name) }),
-                        macroValue: values.valueOf, macroValues: values, speaker: '',
-                        person: name => withFilledAbout(deps.macroPerson(name), name, values.valueOf),
-                        initial: desired, edited: changed, save: async () => {},
-                        className: 'text_box_editor macro_preview_content mes_text', placeholder: textarea.placeholder,
-                    });
-                    editor.place(Math.min(at, desired.length));
-                    editor.view.focus();
-                    detachActions = attachActions(editor.view.dom, { cancel: done });
-                    drawerStackChanged();
-                }).catch(error => {
-                    if (stopped) return;
-                    console.error('The editor could not be loaded', error);
-                    done();
-                });
-                return {
-                    update(next) {
-                        desired = next;
-                        if (editor && editor.view.state.doc.toString() !== next) {
-                            editor.view.dispatch({ changes: { from: 0, to: editor.view.state.doc.length, insert: next } });
-                        }
-                    },
-                    stop() {
-                        if (stopped) return;
-                        stopped = true;
-                        detachActions?.();
-                        editor?.stop();
-                        drawerStackChanged();
-                    },
-                };
-            },
+
         });
-        return () => { surface?.dispose(); surface = null; };
+        surfaces.set(textarea, surface);
+        return () => { surfaces.delete(textarea); surface?.dispose(); surface = null; };
     });
     return () => {
         if (disposed) return;
@@ -162,52 +108,103 @@ export function textBox(textarea) {
 }
 
 /**
- * The shared editor on a field's text, for the expanded editor: the field's value (or, for an element that is
- * contenteditable, its text) is the editor's, each edit written back as typing in the field was
- * @param {HTMLElement} field the textarea, or the contenteditable element
- * @param {{ tab?: boolean }} [options] `tab`: Tab writes a tab character
- * @returns {{ element: HTMLElement, focus: () => void, stop: () => void }}
+ * Widget ports shared by composed prompt and override surfaces; they never discover values through DOM.
+ * @param {{kind?: 'notes'|'literal', placeholder?: string, scope?: import('./macro-values.js').MacroScope, tab?: boolean, editorClass?: string}} [options]
+ * @returns {Parameters<import('/ui/entry.js').NewUi['textBox']>[3]}
  */
-export function expandedEditor(field, { tab = false } = {}) {
-    const kind = field.dataset['textBox'] === 'notes' ? 'notes' : 'literal';
-    const values = new MacroValues(() => deps.macroScope());
-    const setup = cardTextSetup(kind, { values, person: name => deps.macroPerson(name) });
-    const element = document.createElement('div');
-    element.className = 'expanded_editor';
-    const contentEditable = field.matches('[contenteditable]');
-    const text = contentEditable ? field.innerText : /** @type {HTMLTextAreaElement} */ (field).value;
-    /** @type {import('./chat-text/editor.js').ChatEditor | null} */
-    let editor = null;
-    let stopped = false;
-    void values.want(text);
-    void loadChatEditor().then(({ chatEditor, tabKeys }) => {
-        if (stopped) return;
-        editor = chatEditor({
-            parent: element,
-            setup,
-            macroValue: values.valueOf,
-            macroValues: values,
-            speaker: '',
-            person: name => withFilledAbout(deps.macroPerson(name), name, values.valueOf),
-            initial: text,
-            edited: (edited) => {
-                if (contentEditable) field.innerText = edited;
-                else /** @type {HTMLTextAreaElement} */ (field).value = edited;
-                field.dispatchEvent(new Event('input', { bubbles: true }));
-            },
-            save: async () => {},
-            className: 'expanded_editor_text macro_preview_content mes_text',
-            placeholder: field instanceof HTMLTextAreaElement ? field.placeholder : '',
-            extensions: tab ? tabKeys() : [],
-        });
-        editor.view.focus();
-    });
+export function promptTextPorts({ kind = 'literal', placeholder = '', scope = deps.macroScope(), tab = false, editorClass = 'text_box_editor macro_preview_content mes_text' } = {}) {
     return {
-        element,
-        focus: () => editor?.view.focus(),
-        stop() {
-            stopped = true;
-            editor?.stop();
+        changed() {},
+        editAt: (event, element) => editPosition(event, element, deps.power_user.click_to_edit),
+        image: handleLightboxImage,
+        reader(element) {
+            const values = new MacroValues(() => scope);
+            let round = 0, stopped = false;
+            return {
+                show(text) {
+                    const current = ++round;
+                    element.textContent = text;
+                    void values.want(text).then(() => {
+                        if (!stopped && current === round) showText(element, text, cardTextSetup(kind, {
+                            values, person: name => deps.macroPerson(name),
+                        }));
+                    });
+                },
+                stop() { stopped = true; round++; stopText(element); },
+            };
+        },
+        editor(element, text, at, changed, done) {
+            const values = new MacroValues(() => scope);
+            let stopped = false, desired = text, editor = null, detachActions = null;
+            void values.want(text);
+            void loadChatEditor().then(({ chatEditor, tabKeys }) => {
+                if (stopped) return;
+                editor = chatEditor({
+                    parent: element,
+                    setup: cardTextSetup(kind, { values, person: name => deps.macroPerson(name) }),
+                    macroValue: values.valueOf, macroValues: values, speaker: '',
+                    person: name => withFilledAbout(deps.macroPerson(name), name, values.valueOf),
+                    initial: desired, edited: changed, save: async () => {},
+                    className: editorClass, placeholder, extensions: tab ? tabKeys() : [],
+                });
+                editor.place(Math.min(at, desired.length));
+                editor.view.focus();
+                detachActions = attachActions(editor.view.dom, { cancel: done });
+                drawerStackChanged();
+            }).catch(error => {
+                if (stopped) return;
+                console.error('The editor could not be loaded', error);
+                done();
+            });
+            return {
+                update(next) {
+                    desired = next;
+                    if (editor && editor.view.state.doc.toString() !== next) {
+                        editor.view.dispatch({ changes: { from: 0, to: editor.view.state.doc.length, insert: next } });
+                    }
+                },
+                stop() {
+                    if (stopped) return;
+                    stopped = true;
+                    detachActions?.();
+                    editor?.stop();
+                    drawerStackChanged();
+                },
+            };
         },
     };
+}
+
+/**
+ * Compatibility entry for legacy expand controls; Solid owns the layer, controls and widget cleanup.
+ * @param {HTMLElement} field
+ * @param {{tab?: boolean, modal?: boolean, focus?: () => void}} [options]
+ */
+export function openExpandedText(field, { tab = false, modal = false, focus = () => {} } = {}) {
+    const contentEditable = field.matches('[contenteditable]');
+    const source = /** @type {HTMLTextAreaElement} */ (field);
+    const text = contentEditable ? field.innerText : source.value;
+    const scope = deps.macroScope();
+    const old = promptTextPorts({ kind: field.dataset.textBox === 'notes' ? 'notes' : 'literal',
+        placeholder: field instanceof HTMLTextAreaElement ? field.placeholder : '', scope, tab,
+        editorClass: 'expanded_editor_text macro_preview_content mes_text',
+    });
+    old.changed = text => {
+        if (contentEditable) field.innerText = text;
+        else source.value = text;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    return newUi().expandedText(text, old, {
+        modal,
+        state: surfaces.get(field)?.state,
+        preview: field.dataset.macros === undefined ? undefined : async text => {
+            const [preview] = await fetchMacroValues([text], scope, { all: true });
+            return preview ?? text;
+        },
+        closed() {
+            field.dispatchEvent(new Event('change', { bubbles: true }));
+            drawerStackChanged();
+            focus();
+        },
+    });
 }

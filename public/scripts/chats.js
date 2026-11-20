@@ -28,11 +28,10 @@ import {
     messageIdOf,
 } from '../script.js';
 import { drawnText, editPosition } from './chat-text/surface.js';
-import { expandedEditor } from './text-box-editor.js';
+import { openExpandedText } from './text-box-editor.js';
 import { cardTextSetup } from './message-text.js';
 import { fetchMacroValues, MacroValues } from './macro-values.js';
 import { initImageLightbox, onLightboxImageClick } from './image-lightbox.js';
-import { openEditorLayer } from './editor-layer.js';
 import { chat, chat_metadata } from './chat-state.js';
 import { getRequestHeaders } from './request-headers.js';
 import { charactersStore } from './character-store.js';
@@ -1247,36 +1246,13 @@ export function initChatUtilities() {
             return;
         }
 
-        const wrapper = document.createElement('div');
-        wrapper.classList.add('height100p', 'wide100p', 'flex-container');
-        wrapper.classList.add('flexFlowColumn', 'justifyCenter', 'alignitemscenter');
-        const expanded = expandedEditor(bro[0], { tab: Boolean(withTab) });
-        const committed = () => bro[0].dispatchEvent(new Event('change', { bubbles: true }));
-        wrapper.appendChild(expanded.element);
-
-        if (bro[0].dataset.macros !== undefined) {
-            const previewButton = document.createElement('i');
-            previewButton.className = 'macro_preview_button fa-solid fa-wand-magic-sparkles right_menu_button';
-            previewButton.dataset.for = broId;
-            previewButton.title = t`Preview with macros substituted`;
-            wrapper.insertBefore(previewButton, expanded.element);
-        }
-
-        if (this.closest('dialog:modal')) {
-            await callGenericPopup(wrapper, POPUP_TYPE.TEXT, '', { wide: true, large: true });
-            expanded.stop();
-            committed();
-            return;
-        }
-        openEditorLayer(wrapper, {
-            closeTitle: t`Restore`,
-            onClose: () => {
-                expanded.stop();
-                committed();
+        openExpandedText(bro[0], {
+            tab: Boolean(withTab), modal: Boolean(this.closest('dialog:modal')),
+            focus: () => {
                 if (bro[0].isConnected) bro[0].focus({ preventScroll: true });
+                if (document.activeElement !== bro[0] && this.isConnected) this.focus({ preventScroll: true });
             },
         });
-        expanded.focus();
     });
 
     $(document).on('click', '.macro_preview_button', async function (e) {

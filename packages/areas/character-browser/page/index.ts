@@ -20,3 +20,5 @@ export { cropGroupAvatar } from './Crop.tsx';
 export type { CropWidget } from './Crop.tsx';
 export { CharacterField, CharacterFieldControls, createCharacterField } from './CharacterField.tsx';
 export type { FieldView, FieldWidget, FieldConfig, FieldPorts } from './CharacterField.tsx';
+export { ChatOverrides } from './ChatOverrides.tsx';
+export type { Overrides, OverridePorts } from './ChatOverrides.tsx';

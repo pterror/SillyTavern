@@ -11,6 +11,8 @@
         "./context": "./src/context.ts",
         "./dialog": "./src/layers/dialog.tsx",
         "./element": "./src/element.ts",
+        "./editor-layer": "./src/editor-layer.tsx",
+        "./expanded-text": "./src/expanded-text.tsx",
         "./focus-actions": "./src/focus-actions.ts",
         "./looks": "./src/looks.ts",
         "./name": "./src/name.tsx",

@@ -8,6 +8,12 @@ unmounting a surface detaches the editor from future value updates.
 `public/scripts/text-box-editor.js` supplies the existing macro reader and CodeMirror widgets. Its textarea adapter
 preserves existing settings/form APIs: property writes and native input events publish data, reads return current
 surface data, and editor changes mirror values and emit input events for persistence. This adapter also serves group
-join templates and transient override dialogs. Disposal restores the source's value property and removes the root;
-pending widget loads and macro answers cannot paint a disposed host. Expanded legacy editors remain explicitly
-owned widgets in their existing layer adapter.
+join templates. Disposal restores the source's value property and removes the root; pending widget loads and macro
+answers cannot paint a disposed host. The widget ports also serve data-backed surfaces without a textarea.
+
+`expanded-text` owns its editor host and optional macro preview. It can share value data with an inline prompt
+without replacing that prompt's active editor. `editor-layer` composes native controls and scoped focus actions;
+expanded controls inside a modal use a nested native dialog instead. Closing either surface disposes its widget
+and pending preview work. Legacy expand controls only identify their source and provide value/change ports.
+Focus-action lookup stops at native modal boundaries, and dialog disposal restores the connected opening control,
+so Escape dismisses the preview before the editor behind it.

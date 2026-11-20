@@ -16,8 +16,14 @@ export function DialogSurface(props: {
 }) {
     let element: HTMLDialogElement | undefined;
     onSettled(() => {
+        const origin = document.activeElement;
         element?.showModal();
-        return () => element?.close();
+        return () => {
+            const active = document.activeElement;
+            const restore = active === document.body || (active !== null && element?.contains(active) === true);
+            element?.close();
+            if (restore && origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true });
+        };
     });
     return (
         <dialog

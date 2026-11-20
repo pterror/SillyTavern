@@ -22,6 +22,10 @@ import { For, createSignal, flush } from 'solid-js';
 import { elementSetup } from '@st/page/element';
 import { TextBox, createTextBox } from '@st/page/text-box';
 import type { TextBoxPorts } from '@st/page/text-box';
+import { EditorLayer } from '@st/page/editor-layer';
+import { ExpandedText } from '@st/page/expanded-text';
+import { ChatOverrides } from '@st/character-browser/page';
+import type { Overrides, OverridePorts } from '@st/character-browser/page';
 import { ask, DialogSurface } from '@st/page/dialog';
 import {
     CharacterField,
@@ -583,7 +587,80 @@ export function start(options: StartOptions) {
         textBox(host: HTMLElement, initial: string, placeholder: string, old: TextBoxPorts) {
             const state = createTextBox(initial);
             const dispose = mount(host, () => <TextBox state={state} placeholder={placeholder} old={old} />);
-            return { show: state.show, text: state.read, dispose };
+            return { show: state.show, text: state.read, state, dispose };
+        },
+        expandedText(
+            initial: string,
+            old: TextBoxPorts,
+            settings: {
+                modal: boolean;
+                preview?: (text: string) => Promise<string>;
+                state?: ReturnType<typeof createTextBox>;
+                closed(): void;
+            },
+        ) {
+            const host = document.createElement('div');
+            if (!settings.modal) host.className = 'editorLayer';
+            document.body.append(host);
+            const state = settings.state ?? createTextBox(initial);
+            let finished = false;
+            let resolve: () => void = () => {};
+            const closed = new Promise<void>((done) => {
+                resolve = done;
+            });
+            const close = () => {
+                if (finished) return;
+                finished = true;
+                dispose();
+                host.remove();
+                settings.closed();
+                resolve();
+            };
+            const body = () => <ExpandedText state={state} old={old} close={close} preview={settings.preview} />;
+            const dispose = mount(host, () =>
+                settings.modal ? (
+                    <DialogSurface
+                        title={options.t('Expand the editor')}
+                        wide
+                        large
+                        okLabel={options.t('Restore')}
+                        onAnswer={close}
+                    >
+                        {body()}
+                    </DialogSurface>
+                ) : (
+                    <EditorLayer
+                        host={host}
+                        title={options.t('Restore')}
+                        close={close}
+                        attach={(host) => options.characterFields.attach(host)}
+                    >
+                        {body()}
+                    </EditorLayer>
+                ),
+            );
+            return { close, closed };
+        },
+        chatOverrides(initial: Overrides, group: boolean, ports: OverridePorts): Promise<Overrides | null> {
+            return new Promise((resolve) => {
+                const host = document.createElement('div');
+                document.body.append(host);
+                let finished = false;
+                const dispose = mount(host, () => (
+                    <ChatOverrides
+                        initial={initial}
+                        group={group}
+                        ports={ports}
+                        answer={(answer) => {
+                            if (finished) return;
+                            finished = true;
+                            dispose();
+                            host.remove();
+                            resolve(answer);
+                        }}
+                    />
+                ));
+            });
         },
         characterFields: {
             show(id: string, view: FieldView) {
