@@ -22,6 +22,29 @@ function runSlash(page, command) {
 const panel = page => page.locator('.helpLayer');
 const activeTopic = page => page.locator('.helpLayer .helpTopic.active');
 
+test('Help registry entries open by keyboard and Ctrl+F focuses the shared search', async ({ page }) => {
+    await testSetup.awaitST({ page });
+    await awaitAppReady(page);
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await runSlash(page, '/help slash');
+    await panel(page).getByRole('searchbox', { name: 'Search slash commands', exact: true }).fill('"echo"');
+    const command = panel(page).locator('.autoComplete > button.item').filter({ has: page.locator('code.name', { hasText: /^\/echo$/ }) });
+    await command.focus(); await command.press('Enter');
+    await expect(command).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel(page).locator('.autoComplete-details h3')).toHaveText('/echo');
+    await expect(panel(page).locator('.autoComplete-details')).toContainText('Arguments');
+    await page.keyboard.press('Control+f');
+    await expect(panel(page).locator('.helpSearch')).toBeFocused();
+    await panel(page).locator('.helpTopic[data-topic="macros"]').click();
+    await panel(page).getByRole('searchbox', { name: 'Search macros', exact: true }).fill('{{user}}');
+    const macro = panel(page).locator('button.macro-item').filter({ has: page.locator('code.macro-signature', { hasText: /^\{\{user\}\}$/ }) });
+    await macro.focus(); await macro.press('Space');
+    await expect(macro).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel(page).locator('.macro-details')).toContainText('Returns');
+    await page.keyboard.press('Escape');
+    await expect(panel(page)).toHaveCount(0);
+});
+
 test.describe('Help panel', () => {
     test.beforeEach(testSetup.awaitST);
 
@@ -98,6 +121,13 @@ test.describe('Help panel', () => {
         await runSlash(page, '/help');
         const search = page.locator('.helpLayer .helpSearch');
         await expect(search).toBeVisible();
+        // APP_READY starts a saved-view refresh; finish it before attributing requests to Help search.
+        await page.evaluate(async () => {
+            const { cancelDebounce } = await import('/scripts/utils.js');
+            const { printCharacters, printCharactersDebounced } = await import('/scripts/character-list.js');
+            cancelDebounce(printCharactersDebounced);
+            await printCharacters();
+        });
         /** @type {string[]} */
         const asked = [];
         page.on('request', request => {

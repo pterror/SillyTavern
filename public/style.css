@@ -2006,6 +2006,44 @@ input[type="range"].macro-colors-hue {
     overflow: hidden;
 }
 
+:where(.helpPanel) :where(.macro-item, .autoComplete > .item) {
+    background: transparent;
+    color: inherit;
+    border: 0;
+    font: inherit;
+    text-align: left;
+    width: 100%;
+}
+
+.helpPanel :is(.macro-item, .autoComplete > .item):focus-visible {
+    outline: 2px solid var(--SmartThemeQuoteColor);
+    outline-offset: -2px;
+}
+
+.helpPanel .slashCommandBrowser .item {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 3px;
+}
+
+.helpPanel .slashCommandBrowser > .commandContainer {
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.helpPanel .slashCommandBrowser > .commandContainer > .autoComplete {
+    flex: 1 1 20em;
+    min-width: 0;
+}
+
+.helpPanel .slashCommandBrowser > .commandContainer > .autoComplete-detailsWrap {
+    position: static;
+    flex: 1 1 20em;
+    width: auto;
+    max-width: 100%;
+}
+
 .helpPanel {
     flex: 1;
     min-height: 0;

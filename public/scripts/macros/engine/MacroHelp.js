@@ -1,5 +1,4 @@
-import { MacroRegistry, MacroCategory } from './MacroRegistry.js';
-import { performFuzzySearch } from '../../power-user.js';
+import { MacroCategory } from './MacroRegistry.js';
 import { escapeRegex } from '/scripts/utils.js';
 
 /** @typedef {import('./MacroRegistry.js').MacroDefinition} MacroDefinition */
@@ -19,225 +18,11 @@ const CATEGORY_CONFIG = {
     [MacroCategory.MISC]: { label: 'Miscellaneous', order: 10 },
 };
 
-export class MacroBrowser {
-    /** @type {Map<string, MacroDefinition[]>} */
-    macrosByCategory = new Map();
-
-    /** @type {HTMLElement} */
-    dom;
-
-    /** @type {HTMLInputElement} */
-    searchInput;
-
-    /** @type {HTMLElement} */
-    detailsPanel;
-
-    /** @type {Map<string, HTMLElement>} */
-    itemMap = new Map();
-
-    /** @type {boolean} */
-    isSorted = false;
-
-    #loadMacros() {
-        this.macrosByCategory.clear();
-        const allMacros = MacroRegistry.getAllMacros({ excludeHiddenAliases: true });
-
-        for (const macro of allMacros) {
-            const category = macro.category || MacroCategory.MISC;
-            if (!this.macrosByCategory.has(category)) {
-                this.macrosByCategory.set(category, []);
-            }
-            this.macrosByCategory.get(category).push(macro);
-        }
-    }
-
-    #sortMacros() {
-        for (const [, macros] of this.macrosByCategory) {
-            macros.sort((a, b) => a.name.localeCompare(b.name));
-        }
-    }
-
-    /** @returns {string[]} */
-    #getSortedCategories() {
-        return Array.from(this.macrosByCategory.keys())
-            .sort((a, b) => getCategoryConfig(a).order - getCategoryConfig(b).order);
-    }
-
-    /**
-     * @param {HTMLElement} parent
-     * @returns {HTMLElement}
-     */
-    renderInto(parent) {
-        this.#loadMacros();
-
-        const root = document.createElement('div');
-        root.classList.add('macroBrowser');
-        this.dom = root;
-
-        const toolbar = document.createElement('div');
-        toolbar.classList.add('macro-toolbar');
-
-        const searchLabel = document.createElement('label');
-        searchLabel.classList.add('macro-search-label');
-        searchLabel.textContent = 'Search: ';
-
-        const searchInput = document.createElement('input');
-        searchInput.type = 'search';
-        searchInput.classList.add('macro-search-input', 'text_pole');
-        searchInput.placeholder = 'Search macros by name or description...';
-        searchInput.addEventListener('input', () => this.#handleSearch(searchInput.value));
-        this.searchInput = searchInput;
-        searchLabel.appendChild(searchInput);
-        toolbar.appendChild(searchLabel);
-
-        const sortBtn = document.createElement('button');
-        sortBtn.classList.add('macro-sort-btn', 'menu_button');
-        sortBtn.innerHTML = '<i class="fa-solid fa-arrow-down-a-z"></i> Sort A-Z';
-        sortBtn.title = 'Sort macros alphabetically within each category';
-        sortBtn.addEventListener('click', () => this.#toggleSort());
-        toolbar.appendChild(sortBtn);
-
-        root.appendChild(toolbar);
-
-        const container = document.createElement('div');
-        container.classList.add('macro-container');
-
-        const listPanel = document.createElement('div');
-        listPanel.classList.add('macro-list-panel');
-        this.#renderList(listPanel);
-        container.appendChild(listPanel);
-
-        const detailsPanel = document.createElement('div');
-        detailsPanel.classList.add('macro-details-panel');
-        detailsPanel.innerHTML = '<div class="macro-details-placeholder">Select a macro to view details</div>';
-        this.detailsPanel = detailsPanel;
-        container.appendChild(detailsPanel);
-
-        root.appendChild(container);
-        parent.appendChild(root);
-
-        return root;
-    }
-
-    /** @param {HTMLElement} listPanel */
-    #renderList(listPanel) {
-        listPanel.innerHTML = '';
-        this.itemMap.clear();
-
-        for (const category of this.#getSortedCategories()) {
-            const macros = this.macrosByCategory.get(category);
-            if (!macros || macros.length === 0) continue;
-
-            const categoryHeader = document.createElement('div');
-            categoryHeader.classList.add('macro-category-header');
-            categoryHeader.textContent = getCategoryConfig(category).label;
-            categoryHeader.dataset.category = category;
-            listPanel.appendChild(categoryHeader);
-
-            for (const macro of macros) {
-                const item = renderMacroItem(macro);
-                item.addEventListener('click', () => this.#showDetails(macro, item));
-                this.itemMap.set(macro.name, item);
-                listPanel.appendChild(item);
-            }
-        }
-    }
-
-    /**
-     * @param {MacroDefinition} macro
-     * @param {HTMLElement} item
-     */
-    #showDetails(macro, item) {
-        this.dom.querySelectorAll('.macro-item.selected').forEach(el => el.classList.remove('selected'));
-        item.classList.add('selected');
-
-        this.detailsPanel.innerHTML = '';
-        this.detailsPanel.appendChild(renderMacroDetails(macro));
-    }
-
-    /** @param {string} query */
-    #handleSearch(query) {
-        query = query.trim();
-
-        this.detailsPanel.innerHTML = '<div class="macro-details-placeholder">Select a macro to view details</div>';
-        this.dom.querySelectorAll('.macro-item.selected').forEach(el => el.classList.remove('selected'));
-
-        if (!query) {
-            for (const item of this.itemMap.values()) {
-                item.classList.remove('isFiltered');
-            }
-            this.dom.querySelectorAll('.macro-category-header').forEach(h => h.classList.remove('isFiltered'));
-            return;
-        }
-
-        query = query.replace(/[{}]/g, '');
-
-        const allMacros = MacroRegistry.getAllMacros();
-        const searchData = allMacros.map(macro => ({
-            name: macro.name,
-            aliases: macro.aliases?.map(a => a.alias).join(' '),
-            description: macro.description || '',
-            category: getCategoryConfig(macro.category).label,
-            argNames: macro.unnamedArgDefs.map(d => d.name).join(' '),
-            argDescriptions: macro.unnamedArgDefs.map(d => d.description || '').join(' '),
-        }));
-
-        const keys = [
-            { name: 'name', weight: 10 },
-            { name: 'aliases', weight: 1 },
-            { name: 'description', weight: 5 },
-            { name: 'category', weight: 3 },
-            { name: 'argNames', weight: 2 },
-            { name: 'argDescriptions', weight: 1 },
-        ];
-
-        const results = performFuzzySearch('macro-browser', searchData, keys, query);
-        const matchedNames = new Set(results.map(r => r.item.name));
-
-        for (const [name, item] of this.itemMap) {
-            item.classList.toggle('isFiltered', !matchedNames.has(name));
-        }
-
-        this.dom.querySelectorAll('.macro-category-header').forEach(header => {
-            if (!(header instanceof HTMLElement)) return;
-            const category = header.dataset.category;
-            const hasVisible = Array.from(this.itemMap.values())
-                .filter(item => item.dataset.macroName)
-                .some(item => {
-                    const macro = MacroRegistry.getMacro(item.dataset.macroName);
-                    return macro?.category === category && !item.classList.contains('isFiltered');
-                });
-            header.classList.toggle('isFiltered', !hasVisible);
-        });
-    }
-
-    #toggleSort() {
-        this.isSorted = !this.isSorted;
-
-        if (this.isSorted) {
-            this.#sortMacros();
-        } else {
-            this.#loadMacros();
-        }
-
-        const listPanel = this.dom.querySelector('.macro-list-panel');
-        if (!(listPanel instanceof HTMLElement)) return;
-
-        this.#renderList(listPanel);
-        if (this.searchInput?.value) {
-            this.#handleSearch(this.searchInput.value);
-        }
-
-        const sortBtn = this.dom.querySelector('.macro-sort-btn');
-        sortBtn?.classList.toggle('active', this.isSorted);
-    }
-}
-
 /**
  * @param {string} category
  * @returns {{ label: string, order: number }}
  */
-function getCategoryConfig(category) {
+export function macroHelpCategory(category) {
     return CATEGORY_CONFIG[category] ?? { label: category, order: 100 };
 }
 
@@ -309,33 +94,6 @@ function createTypeBadge(type) {
 }
 
 /**
- * List item layout: [signature] [description (shrinks)] [alias icon?] [source icon]
- * @param {MacroDefinition} macro
- * @returns {HTMLElement}
- */
-function renderMacroItem(macro) {
-    const item = document.createElement('div');
-    item.classList.add('macro-item');
-    if (macro.aliasOf) item.classList.add('isAlias');
-    item.dataset.macroName = macro.name;
-
-    const signature = document.createElement('code');
-    signature.classList.add('macro-signature');
-    signature.textContent = formatMacroSignature(macro);
-    item.appendChild(signature);
-
-    const desc = document.createElement('span');
-    desc.classList.add('macro-desc-preview');
-    desc.textContent = macro.description || '<no description>';
-    item.appendChild(desc);
-
-    const aliasIcon = createAliasIndicator(macro);
-    if (aliasIcon) item.appendChild(aliasIcon);
-
-    return item;
-}
-
-/**
  * @param {MacroDefinition} macro
  * @param {Object} [options]
  * @param {number} [options.currentArgIndex=-1] - Index of the arg currently being typed, to highlight it; -1 for none.
@@ -360,7 +118,7 @@ export function renderMacroDetails(macro, options = {}) {
     if (showCategory) {
         const categoryBadge = document.createElement('span');
         categoryBadge.classList.add('macro-category-badge');
-        categoryBadge.textContent = getCategoryConfig(macro.category).label;
+        categoryBadge.textContent = macroHelpCategory(macro.category).label;
         details.appendChild(categoryBadge);
     }
 
