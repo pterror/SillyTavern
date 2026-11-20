@@ -63,6 +63,11 @@ impl Handle {
     }
 }
 
+/// What an entry costs in a run, for counting dead space: its key and value and a little for their framing.
+pub fn entry_size(key: &[u8], val: &Val) -> u64 {
+    (key.len() + val.payload_len() + 2) as u64
+}
+
 pub fn run_name(lo: u64, hi: u64) -> String {
     format!("run-{lo:016x}-{hi:016x}.run")
 }
@@ -225,6 +230,8 @@ struct Meta {
     hi: u64,
     entries: u64,
     dels: u64,
+    held: u64,
+    dead: u64,
     levels: u32,
     top: Handle,
     min_key: Vec<u8>,
@@ -234,7 +241,7 @@ struct Meta {
 impl Meta {
     fn payload(&self) -> Vec<u8> {
         let mut b = Vec::new();
-        for v in [self.covered, self.lo, self.hi, self.entries, self.dels] {
+        for v in [self.covered, self.lo, self.hi, self.entries, self.dels, self.held, self.dead] {
             put_uvarint(&mut b, v);
         }
         put_uvarint(&mut b, u64::from(self.levels));
@@ -255,6 +262,7 @@ impl Meta {
         let mut at = 0;
         let mut next = || get_uvarint(b, &mut at).ok();
         let (covered, lo, hi, entries, dels) = (next()?, next()?, next()?, next()?, next()?);
+        let (held, dead) = (next()?, next()?);
         let levels = u32::try_from(next()?).ok()?;
         let top = Handle {
             offset: next()?,
@@ -273,6 +281,8 @@ impl Meta {
             hi,
             entries,
             dels,
+            held,
+            dead,
             levels,
             top,
             min_key,
@@ -312,6 +322,9 @@ pub struct Run {
     pub bytes: u64,
     levels: u32,
     pub dels: u64,
+    /// The `entry_size` of every entry, and of those a merge of every run would drop.
+    pub held: u64,
+    pub dead: u64,
     top: Arc<Block>,
     pub min_key: Vec<u8>,
     pub max_key: Vec<u8>,
@@ -381,6 +394,8 @@ impl Run {
             bytes,
             levels: meta.levels,
             dels: meta.dels,
+            held: meta.held,
+            dead: meta.dead,
             top: Arc::new(empty_index()),
             min_key: meta.min_key,
             max_key: meta.max_key,
@@ -975,6 +990,13 @@ impl<'a, S: Source + ?Sized + 'a> Merge<'a, S> {
     }
 
     pub fn next_entry(&mut self) -> KsResult<Option<(Vec<u8>, Val)>> {
+        Ok(self.next_counted()?.map(|(k, v, _)| (k, v)))
+    }
+
+    /// The next key, its folded value, and the `entry_size` of the entries folding it dropped that dead-space
+    /// counting counted: those under the newest entry that isn't an operand, and that entry when it is a
+    /// deletion operands fold into.
+    pub fn next_counted(&mut self) -> KsResult<Option<(Vec<u8>, Val, u64)>> {
         self.start();
         let Some(Reverse((key, first))) = self.heap.pop() else {
             return Ok(None);
@@ -995,8 +1017,19 @@ impl<'a, S: Source + ?Sized + 'a> Merge<'a, S> {
                 self.heap.push(Reverse((k.to_vec(), i)));
             }
         }
+        let dropped = match vals.iter().position(|v| !v.is_partial()) {
+            Some(j) => {
+                let folded_del = if j > 0 && vals[j] == Val::Del {
+                    entry_size(&key, &vals[j])
+                } else {
+                    0
+                };
+                folded_del + vals[j + 1..].iter().map(|v| entry_size(&key, v)).sum::<u64>()
+            }
+            None => 0,
+        };
         let v = super::val::fold(&key, vals).unwrap();
-        Ok(Some((key, v)))
+        Ok(Some((key, v, dropped)))
     }
 }
 
@@ -1073,6 +1106,8 @@ pub struct RunWriter {
     block_entries: u64,
     entries: u64,
     dels: u64,
+    held: u64,
+    dead: u64,
     min_key: Option<Vec<u8>>,
 }
 
@@ -1115,6 +1150,8 @@ impl RunWriter {
             block_entries: 0,
             entries: 0,
             dels: 0,
+            held: 0,
+            dead: 0,
             min_key: None,
         })
     }
@@ -1127,6 +1164,15 @@ impl RunWriter {
 
     pub fn entries(&self) -> u64 {
         self.entries
+    }
+
+    pub fn held(&self) -> u64 {
+        self.held
+    }
+
+    /// Records how much of what this run and older ones hold a merge of every run would drop.
+    pub fn set_dead(&mut self, bytes: u64) {
+        self.dead = bytes;
     }
 
     pub fn offset(&self) -> u64 {
@@ -1209,6 +1255,7 @@ impl RunWriter {
         self.filter.add(key);
         self.block_entries += 1;
         self.entries += 1;
+        self.held += entry_size(key, val);
         if matches!(val, Val::Del) {
             self.dels += 1;
         }
@@ -1238,6 +1285,8 @@ impl RunWriter {
             hi,
             entries: self.entries,
             dels: self.dels,
+            held: self.held,
+            dead: self.dead,
             levels: self.index.len() as u32,
             top,
             min_key: self.min_key.clone().unwrap_or_default(),

@@ -503,28 +503,17 @@ fn an_older_buffers_page_reaches_past_the_entries_a_newer_buffer_hides() {
         older.insert(&key(i), Val::Put(vec![i as u8]), 1, &mem::Readers(&[]));
     }
     newer.insert(&key(2), Val::Del, 2, &mem::Readers(&[]));
-    let mems = vec![Arc::new(RwLock::new(newer)), Arc::new(RwLock::new(older))];
     let (start, end) = (key(0), key(9));
-    let rev = buffer_pages(&mems, &start, &end, 1, None, |m, n| {
-        m.page_rev(&start, &end, n, None)
-    });
-    let mut merge = run::MergeRev::new(
-        rev.into_iter()
-            .map(|(p, _)| Box::new(run::VecSource::new(p)) as Box<dyn run::Source>)
-            .collect(),
-    );
-    let mut live = Vec::new();
-    while let Some((k, v)) = merge.next_entry().unwrap() {
-        if v.settled(&k).is_some() {
-            live.push(k);
-            break;
-        }
+    let dir = temp_dir("hidden");
+    let ks = open(&dir);
+    let layers = [Layer::Own(&newer), Layer::Own(&older)];
+    for rev in [false, true] {
+        let found = read::scan(&ks, &layers, &start, &end, 1, rev).unwrap();
+        assert_eq!(found, vec![(key(1), Val::Put(vec![1]))], "rev {rev}");
     }
-    assert_eq!(live, vec![key(1)]);
-    let fwd = buffer_pages(&mems, &start, &end, 1, None, |m, n| m.page(&start, &end, n));
-    let mut older_page_keys: Vec<_> = fwd[1].0.iter().map(|(k, _)| k.clone()).collect();
-    older_page_keys.sort();
-    assert_eq!(older_page_keys, vec![key(1), key(2)]);
+    ks.stop();
+    drop(ks);
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -796,21 +785,89 @@ fn a_scan_stops_at_a_cut_page_before_folding_a_key_an_older_buffer_holds_past_it
     }
     older.insert(&held, Val::AddMap(vec![(9, 1)]), 4, &mem::Readers(&[]));
     newer.insert(&held, Val::AddMap(vec![(9, -1)]), 5, &mem::Readers(&[]));
-    let mems = vec![Arc::new(RwLock::new(newer)), Arc::new(RwLock::new(older))];
     let (start, end) = (key(0), key(9));
-    let runs = ks.version().runs.clone();
-    let found = ks
-        .merge_scan(
-            |from, n| buffer_pages(&mems, from, &end, n, None, |m, n| m.page(from, &end, n)),
-            &runs,
-            &start,
-            &end,
-            1,
-        )
-        .unwrap();
+    let v = ks.version();
+    let mut layers = vec![Layer::Own(&newer), Layer::Own(&older)];
+    layers.extend(v.runs.iter().map(Layer::Run));
+    let found = read::scan(&ks, &layers, &start, &end, 1, false).unwrap();
     let found: Vec<_> = found.into_iter().map(|(k, v)| { let c = v.into_counts(&k); (k, c) }).collect();
     assert_eq!(found, vec![(held.clone(), Some(vec![(5, 1)]))]);
     ks.stop();
     drop(ks);
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn runs_hold_at_most_the_space_bound_over_what_a_full_merge_keeps_whatever_sizes_replace_what() {
+    let dir = temp_dir("space");
+    let ks = open_with(
+        &dir,
+        KsConfig {
+            log_bytes: 6 << 10,
+            ..SMALL
+        },
+    );
+    let mut model: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
+    let mut rng = 0x5eed_u64;
+    let mut next = || {
+        rng = rng.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = rng;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    };
+    let mut end = 0;
+    let mut settled = 0;
+    for round in 0..40u64 {
+        for _ in 0..300 {
+            let k = key(next() % 500);
+            let (v, held) = match (round / 10, next() % 10) {
+                (_, 0) => (Val::Del, None),
+                (0 | 2, _) => {
+                    let b = vec![round as u8; 1200 + (next() % 800) as usize];
+                    (Val::Put(b.clone()), Some(b))
+                }
+                _ => {
+                    let b = vec![round as u8; (next() % 8) as usize];
+                    (Val::Put(b.clone()), Some(b))
+                }
+            };
+            match held {
+                Some(b) => model.insert(k.clone(), b),
+                None => model.remove(&k),
+            };
+            end += 1;
+            wait_for_room(ks.pool());
+            ks.insert([(k, v)], Some((end, 64)));
+        }
+        if round % 3 != 2 {
+            continue;
+        }
+        ks.freeze_at(end);
+        ks.wait_flushed().unwrap();
+        ks.wait_merged();
+        let live: u64 = model
+            .iter()
+            .map(|(k, v)| run::entry_size(k, &Val::Put(v.clone())))
+            .sum();
+        let s = ks.stats();
+        assert_eq!(s.held - s.dead, live, "round {round}: what a full merge keeps");
+        assert!(
+            s.held <= SPACE_FACTOR * live,
+            "round {round}: runs hold {} for {live} live",
+            s.held
+        );
+        assert!(
+            s.run_bytes <= SPACE_FACTOR * live + live / 4 + s.runs * 4096,
+            "round {round}: {} bytes of runs for {live} live",
+            s.run_bytes
+        );
+        settled += 1;
+    }
+    assert!(settled > 10);
+    let got = ks.scan(&[7], &[8], usize::MAX).unwrap();
+    assert_eq!(got, model.into_iter().collect::<Vec<_>>());
+    ks.stop();
+    drop(ks);
+    fs::remove_dir_all(&dir).unwrap();
 }

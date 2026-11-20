@@ -4,6 +4,7 @@ pub mod exec;
 pub mod filter;
 pub mod mem;
 pub mod pool;
+pub mod read;
 pub mod run;
 pub mod val;
 
@@ -17,9 +18,8 @@ use cache::Cache;
 use exec::Activity;
 pub use mem::Mem;
 use pool::Pool;
-use run::{
-    Merge, ReadCounts, Run, RunIter, RunWriter, Source, VecSource, parse_run_name, run_name,
-};
+pub use read::Layer;
+use run::{Merge, ReadCounts, Run, RunIter, RunWriter, parse_run_name, run_name};
 use val::Val;
 
 use crate::seal::Seal;
@@ -55,8 +55,14 @@ pub type KsResult<T> = Result<T, KsError>;
 
 pub const MERGE_STEP_BYTES: usize = if cfg!(test) { 4 << 10 } else { 4 << 20 };
 
-pub const SIZE_AMP_PERCENT: u64 = 50;
-pub const DEL_PERCENT: u64 = 10;
+/// The space bound: runs hold at most this many times what a merge of every run would keep, once merges
+/// have caught up and the disk has room for them.
+///
+/// What is dead is counted as entries are flushed over older ones, and taken off as merges drop them. Operands
+/// count at the size they had when they were hidden; merges that fold them only shrink them, so the count
+/// never falls below what is dead, and a merge into the oldest run, which drops everything dead, sets it to
+/// nothing.
+pub const SPACE_FACTOR: u64 = 2;
 
 #[cfg(not(target_family = "wasm"))]
 fn free_bytes(dir: &Path) -> Option<u64> {
@@ -108,87 +114,23 @@ impl Drop for Snapshot<'_> {
     }
 }
 
-type Pages = Vec<(Vec<(Vec<u8>, Val)>, bool)>;
-
-fn buffer_pages(
-    mems: &[Arc<RwLock<Mem>>],
-    start: &[u8],
-    end: &[u8],
-    limit: usize,
-    seq: Option<u64>,
-    page: impl Fn(&Mem, usize) -> Vec<(Vec<u8>, Val)>,
-) -> Pages {
-    let mut extra = 0usize;
-    let mut pages = Vec::with_capacity(mems.len());
-    for (i, m) in mems.iter().enumerate() {
-        let m = m.read().unwrap();
-        let want = limit.saturating_add(extra);
-        let p = page(&m, want);
-        let cut = p.iter().filter(|(_, v)| *v != Val::Del).count() == want;
-        pages.push((p, cut));
-        if i + 1 < mems.len() {
-            extra = extra.saturating_add(m.count_all(start, end, seq));
-        }
-    }
-    pages
-}
-
-fn pages_bound(pages: &Pages, rev: bool) -> Option<Vec<u8>> {
-    let lasts = pages
-        .iter()
-        .filter(|(_, cut)| *cut)
-        .filter_map(|(p, _)| p.last().map(|(k, _)| k.clone()));
-    if rev { lasts.max() } else { lasts.min() }
-}
-
 impl Snapshot<'_> {
-    pub fn get_val(&self, key: &[u8]) -> KsResult<Option<Val>> {
-        let mut out = Vec::new();
-        for m in &self.version.mems {
-            if let Some(val) = m.read().unwrap().get_at(key, self.seq) {
-                let done = !val.is_partial();
-                out.push(val);
-                if done {
-                    return Ok(val::fold(key, out).and_then(|v| v.settled(key)));
-                }
-            }
-        }
-        let out = self.ks.run_values(&self.version.runs, key, out)?;
-        Ok(val::fold(key, out).and_then(|v| v.settled(key)))
+    /// The published buffers and runs as of this snapshot, newest first.
+    pub fn layers(&self) -> Vec<Layer<'_>> {
+        let mems = self.version.mems.iter().map(|m| Layer::Shared(m, Some(self.seq)));
+        mems.chain(self.version.runs.iter().map(Layer::Run)).collect()
     }
 
-    pub fn scan_vals(
-        &self,
-        start: &[u8],
-        end: &[u8],
-        limit: usize,
-    ) -> KsResult<Vec<(Vec<u8>, Val)>> {
-        let mems = &self.version.mems;
-        self.ks.merge_scan(
-            |from, n| {
-                buffer_pages(mems, from, end, n, Some(self.seq), |m, n| {
-                    m.page_at(from, end, n, self.seq)
-                })
-            },
-            &self.version.runs,
-            start,
-            end,
-            limit,
-        )
-    }
-
-    pub fn values_sorted(&self, keys: &[&[u8]]) -> KsResult<Vec<Vec<Val>>> {
-        let seq = self.seq;
+    pub fn keyspace(&self) -> &Keyspace {
         self.ks
-            .values_sorted_in(&self.version, keys, |m, k| m.get_at(k, seq))
     }
 
-    pub fn estimate(&self, start: &[u8], end: &[u8]) -> KsResult<f64> {
-        let mut n = 0.0;
-        for m in &self.version.mems {
-            n += m.read().unwrap().count(start, end, Some(self.seq)) as f64;
-        }
-        self.ks.runs_estimate(&self.version.runs, start, end, n)
+    pub fn get_val(&self, key: &[u8]) -> KsResult<Option<Val>> {
+        read::get_val(self.ks, &self.layers(), key)
+    }
+
+    pub fn scan_vals(&self, start: &[u8], end: &[u8], limit: usize) -> KsResult<Vec<(Vec<u8>, Val)>> {
+        read::scan(self.ks, &self.layers(), start, end, limit, false)
     }
 
     pub fn scan_vals_rev(
@@ -197,18 +139,16 @@ impl Snapshot<'_> {
         end: &[u8],
         limit: usize,
     ) -> KsResult<Vec<(Vec<u8>, Val)>> {
-        let mems = &self.version.mems;
-        self.ks.merge_scan_rev(
-            |to, n| {
-                buffer_pages(mems, start, to, n, Some(self.seq), |m, n| {
-                    m.page_rev(start, to, n, Some(self.seq))
-                })
-            },
-            &self.version.runs,
-            start,
-            end,
-            limit,
-        )
+        read::scan(self.ks, &self.layers(), start, end, limit, true)
+    }
+
+    pub fn values_sorted(&self, keys: &[&[u8]]) -> KsResult<Vec<Vec<Val>>> {
+        let layers = self.layers();
+        keys.iter().map(|k| read::values(self.ks, &layers, k)).collect()
+    }
+
+    pub fn estimate(&self, start: &[u8], end: &[u8]) -> KsResult<f64> {
+        read::estimate(self.ks, &self.layers(), start, end)
     }
 }
 
@@ -232,6 +172,8 @@ pub struct KsStats {
     pub buffer_bytes: u64,
     pub cache_bytes: u64,
     pub top_bytes: u64,
+    pub held: u64,
+    pub dead: u64,
 }
 
 #[derive(Default)]
@@ -262,6 +204,7 @@ struct MergeJob {
     w: RunWriter,
     tmp: PathBuf,
     bottom: bool,
+    dropped: u64,
     _slot: pool::MergeSlot,
 }
 
@@ -449,105 +392,29 @@ impl Keyspace {
         !self.version().runs.is_empty()
     }
 
+    fn latest(v: &Version) -> Vec<Layer<'_>> {
+        let mems = v.mems.iter().map(|m| Layer::Shared(m, None));
+        mems.chain(v.runs.iter().map(Layer::Run)).collect()
+    }
+
+    pub(crate) fn count_lookups(&self, n: u64) {
+        self.counters.lookups.fetch_add(n, Ordering::Relaxed);
+    }
+
     pub fn values(&self, key: &[u8]) -> KsResult<Vec<Val>> {
         let v = self.version();
-        let mut out = Vec::new();
-        for m in &v.mems {
-            if let Some(val) = m.read().unwrap().get(key) {
-                let done = !val.is_partial();
-                out.push(val);
-                if done {
-                    self.counters.lookups.fetch_add(1, Ordering::Relaxed);
-                    return Ok(out);
-                }
-            }
-        }
-        self.run_values(&v.runs, key, out)
+        read::values(self, &Keyspace::latest(&v), key)
     }
 
     pub fn values_sorted(&self, keys: &[&[u8]]) -> KsResult<Vec<Vec<Val>>> {
         let v = self.version();
-        self.values_sorted_in(&v, keys, |m, k| m.get(k))
-    }
-
-    fn values_sorted_in(
-        &self,
-        v: &Version,
-        keys: &[&[u8]],
-        get: impl Fn(&mem::Mem, &[u8]) -> Option<Val>,
-    ) -> KsResult<Vec<Vec<Val>>> {
-        let mut out: Vec<Vec<Val>> = vec![Vec::new(); keys.len()];
-        let mut done = vec![false; keys.len()];
-        for m in &v.mems {
-            let m = m.read().unwrap();
-            for (i, k) in keys.iter().enumerate() {
-                if done[i] {
-                    continue;
-                }
-                if let Some(val) = get(&m, k) {
-                    done[i] = !val.is_partial();
-                    out[i].push(val);
-                }
-            }
-        }
-        for r in &v.runs {
-            let open: Vec<usize> = (0..keys.len()).filter(|i| !done[*i]).collect();
-            if open.is_empty() {
-                break;
-            }
-            let wanted: Vec<&[u8]> = open.iter().map(|i| keys[*i]).collect();
-            for (n, val) in r
-                .get_sorted(&wanted, &self.pool.cache, &self.counts)?
-                .into_iter()
-                .enumerate()
-            {
-                if let Some(val) = val {
-                    let i = open[n];
-                    done[i] = !val.is_partial();
-                    out[i].push(val);
-                }
-            }
-        }
-        self.counters
-            .lookups
-            .fetch_add(keys.len() as u64, Ordering::Relaxed);
-        Ok(out)
-    }
-
-    fn run_values(&self, runs: &[Arc<Run>], key: &[u8], mut out: Vec<Val>) -> KsResult<Vec<Val>> {
-        self.counters.lookups.fetch_add(1, Ordering::Relaxed);
-        for r in runs {
-            if let Some(val) = r.get(key, &self.pool.cache, &self.counts)? {
-                let done = !val.is_partial();
-                out.push(val);
-                if done {
-                    return Ok(out);
-                }
-            }
-        }
-        Ok(out)
+        let layers = Keyspace::latest(&v);
+        keys.iter().map(|k| read::values(self, &layers, k)).collect()
     }
 
     pub fn estimate(&self, start: &[u8], end: &[u8]) -> KsResult<f64> {
         let v = self.version();
-        let mut n = 0.0;
-        for m in &v.mems {
-            n += m.read().unwrap().count(start, end, None) as f64;
-        }
-        self.runs_estimate(&v.runs, start, end, n)
-    }
-
-    fn runs_estimate(
-        &self,
-        runs: &[Arc<Run>],
-        start: &[u8],
-        end: &[u8],
-        mut n: f64,
-    ) -> KsResult<f64> {
-        for r in runs {
-            n += r.estimate(start, end, &self.pool.cache, &self.counts)?;
-        }
-        Ok(n)
+        read::estimate(self, &Keyspace::latest(&v), start, end)
     }
 
     pub fn get(&self, key: &[u8]) -> KsResult<Option<Vec<u8>>> {
@@ -569,20 +436,9 @@ impl Keyspace {
             .collect())
     }
 
-    pub fn scan_vals(
-        &self,
-        start: &[u8],
-        end: &[u8],
-        limit: usize,
-    ) -> KsResult<Vec<(Vec<u8>, Val)>> {
+    pub fn scan_vals(&self, start: &[u8], end: &[u8], limit: usize) -> KsResult<Vec<(Vec<u8>, Val)>> {
         let v = self.version();
-        self.merge_scan(
-            |from, n| buffer_pages(&v.mems, from, end, n, None, |m, n| m.page(from, end, n)),
-            &v.runs,
-            start,
-            end,
-            limit,
-        )
+        read::scan(self, &Keyspace::latest(&v), start, end, limit, false)
     }
 
     pub fn scan_vals_rev(
@@ -592,132 +448,7 @@ impl Keyspace {
         limit: usize,
     ) -> KsResult<Vec<(Vec<u8>, Val)>> {
         let v = self.version();
-        self.merge_scan_rev(
-            |to, n| {
-                buffer_pages(&v.mems, start, to, n, None, |m, n| {
-                    m.page_rev(start, to, n, None)
-                })
-            },
-            &v.runs,
-            start,
-            end,
-            limit,
-        )
-    }
-
-    fn merge_scan_rev(
-        &self,
-        pages: impl Fn(&[u8], usize) -> Pages,
-        runs: &[Arc<Run>],
-        start: &[u8],
-        end: &[u8],
-        limit: usize,
-    ) -> KsResult<Vec<(Vec<u8>, Val)>> {
-        let mut out = Vec::new();
-        let mut to = end.to_vec();
-        while out.len() < limit {
-            let p = pages(&to, limit - out.len());
-            let bound = pages_bound(&p, true);
-            let mut sources: Vec<Box<dyn Source>> = Vec::new();
-            for (p, _) in p {
-                sources.push(Box::new(VecSource::new(p)));
-            }
-            for r in runs {
-                if !r.may_hold(start, &to) {
-                    continue;
-                }
-                sources.push(Box::new(run::RunRevIter::new(
-                    r.clone(),
-                    &to,
-                    start,
-                    Some(&self.pool.cache),
-                    Some(&self.counts),
-                )?));
-            }
-            let mut merge = run::MergeRev::new(sources);
-            let mut ended = false;
-            while out.len() < limit {
-                if let (Some(b), Some(k)) = (bound.as_ref(), merge.next_key())
-                    && k < b.as_slice()
-                {
-                    break;
-                }
-                let Some((k, val)) = merge.next_entry()? else {
-                    ended = bound.is_none();
-                    break;
-                };
-                if k.as_slice() < start {
-                    ended = true;
-                    break;
-                }
-                if let Some(v) = val.settled(&k) {
-                    out.push((k, v));
-                }
-            }
-            match bound {
-                Some(b) if !ended => to = b,
-                _ => break,
-            }
-        }
-        Ok(out)
-    }
-
-    fn merge_scan(
-        &self,
-        pages: impl Fn(&[u8], usize) -> Pages,
-        runs: &[Arc<Run>],
-        start: &[u8],
-        end: &[u8],
-        limit: usize,
-    ) -> KsResult<Vec<(Vec<u8>, Val)>> {
-        let mut out = Vec::new();
-        let mut from = start.to_vec();
-        while out.len() < limit {
-            let p = pages(&from, limit - out.len());
-            let bound = pages_bound(&p, false);
-            let mut sources: Vec<Box<dyn Source>> = Vec::new();
-            for (p, _) in p {
-                sources.push(Box::new(VecSource::new(p)));
-            }
-            for r in runs {
-                if r.may_hold(&from, end) {
-                    sources.push(Box::new(RunIter::new(
-                        r.clone(),
-                        &from,
-                        Some(&self.pool.cache),
-                        Some(&self.counts),
-                    )?));
-                }
-            }
-            let mut merge = Merge::new(sources);
-            let mut ended = false;
-            while out.len() < limit {
-                if let (Some(b), Some(k)) = (bound.as_ref(), merge.next_key())
-                    && k > b.as_slice()
-                {
-                    break;
-                }
-                let Some((k, val)) = merge.next_entry()? else {
-                    ended = bound.is_none();
-                    break;
-                };
-                if k.as_slice() >= end {
-                    ended = true;
-                    break;
-                }
-                if let Some(v) = val.settled(&k) {
-                    out.push((k, v));
-                }
-            }
-            match bound {
-                Some(mut b) if !ended => {
-                    b.push(0);
-                    from = b;
-                }
-                _ => break,
-            }
-        }
-        Ok(out)
+        read::scan(self, &Keyspace::latest(&v), start, end, limit, true)
     }
 
     pub fn snapshot(&self) -> Snapshot<'_> {
@@ -875,14 +606,18 @@ impl Keyspace {
 
     fn flush(&self, mem: &Arc<RwLock<Mem>>) -> KsResult<()> {
         let seq = self.jobs.lock().unwrap().next_flush;
+        let older = self.version().runs.clone();
         let m = mem.read().unwrap();
         let name = run_name(seq, seq);
         let tmp = self.dir.join(name.replace(".run", ".tmp"));
         let _ = remove(&tmp);
         let mut w = RunWriter::create(&tmp, self.cfg.block_size, &self.seal)?;
+        let mut dead = 0;
         for (k, v) in m.iter() {
+            dead += self.shadows(k, &v, &older)?;
             w.add(k, &v)?;
         }
+        w.set_dead(dead);
         let (covered, full) = (m.covered, m.full);
         drop(m);
         let bytes = w.finish(covered, seq, seq)?;
@@ -909,6 +644,31 @@ impl Keyspace {
         Ok(())
     }
 
+    /// What writing `v` at `key` over `older` makes dead: the entries it hides down to the first that isn't an
+    /// operand, and a deletion itself, which only a merge into the oldest run drops. A hidden deletion was
+    /// counted when it was written.
+    fn shadows(&self, key: &[u8], v: &Val, older: &[Arc<Run>]) -> KsResult<u64> {
+        if v.is_partial() {
+            return Ok(0);
+        }
+        let mut dead = if *v == Val::Del {
+            run::entry_size(key, v)
+        } else {
+            0
+        };
+        for r in older {
+            if let Some(e) = r.get(key, &self.pool.cache, &self.counts)? {
+                if e != Val::Del {
+                    dead += run::entry_size(key, &e);
+                }
+                if !e.is_partial() {
+                    break;
+                }
+            }
+        }
+        Ok(dead)
+    }
+
     fn tier(&self, bytes: u64) -> u32 {
         let unit = self.flush_unit.load(Ordering::Relaxed).max(1) as f64;
         let t = (bytes.max(1) as f64 / unit).ln() / (self.cfg.fan_in as f64).ln();
@@ -925,20 +685,16 @@ impl Keyspace {
                 stretches.push(s);
             }
         }
+        let held: u64 = all.iter().map(|r| r.held).sum();
+        let dead: u64 = all.iter().map(|r| r.dead).sum();
         if let Some(runs) = stretches
             .first()
             .filter(|s| all.first().is_some_and(|o| o.uid == s[0].uid))
-            && runs.len() >= delta.max(2)
+            && dead > 0
+            && dead * SPACE_FACTOR >= held * (SPACE_FACTOR - 1)
+            && self.room_to_merge(runs.iter().map(|r| r.bytes).sum())
         {
-            let bottom = runs[0];
-            let newer: u64 = runs[1..].iter().map(|r| r.bytes).sum();
-            let dels: u64 = runs[1..].iter().map(|r| r.dels).sum();
-            if (newer * 100 >= bottom.bytes * SIZE_AMP_PERCENT
-                || dels * 100 >= bottom.entries * DEL_PERCENT)
-                && self.room_to_merge(bottom.bytes + newer)
-            {
-                return Some(runs.iter().map(|r| (*r).clone()).collect());
-            }
+            return Some(runs.iter().map(|r| (*r).clone()).collect());
         }
         let mut best: Option<(u32, &[&Arc<Run>])> = None;
         for runs in &stretches {
@@ -1058,6 +814,7 @@ impl Keyspace {
             w,
             tmp,
             bottom,
+            dropped: 0,
             _slot: slot,
         })
     }
@@ -1065,10 +822,14 @@ impl Keyspace {
     fn advance_merge(&self, job: &mut MergeJob) -> KsResult<bool> {
         let mut bytes = 0;
         while bytes < MERGE_STEP_BYTES {
-            let Some((k, v)) = job.merge.next_entry()? else {
+            let Some((k, v, dropped)) = job.merge.next_counted()? else {
                 return Ok(true);
             };
+            job.dropped += dropped;
             let v = if job.bottom {
+                if v == Val::Del {
+                    job.dropped += run::entry_size(&k, &v);
+                }
                 match v.bottom(&k) {
                     Some(v) => v,
                     None => continue,
@@ -1083,9 +844,18 @@ impl Keyspace {
     }
 
     fn finish_merge(&self, job: MergeJob) -> KsResult<()> {
-        let MergeJob { inputs, w, tmp, .. } = job;
+        let MergeJob {
+            inputs,
+            mut w,
+            tmp,
+            dropped,
+            bottom,
+            ..
+        } = job;
         let (lo, hi) = (inputs[0].lo, inputs.last().unwrap().hi);
         let covered = inputs.last().unwrap().covered;
+        let dead = inputs.iter().map(|r| r.dead).sum::<u64>();
+        w.set_dead(if bottom { 0 } else { dead.saturating_sub(dropped) });
         let bytes = w.finish(covered, lo, hi)?;
         let path = self.dir.join(run_name(lo, hi));
         rename(&tmp, &path)?;
@@ -1171,6 +941,8 @@ impl Keyspace {
                 .sum(),
             cache_bytes: self.pool.cache.bytes() as u64,
             top_bytes: v.runs.iter().map(|r| r.top_size() as u64).sum(),
+            held: v.runs.iter().map(|r| r.held).sum(),
+            dead: v.runs.iter().map(|r| r.dead).sum(),
         }
     }
 }
