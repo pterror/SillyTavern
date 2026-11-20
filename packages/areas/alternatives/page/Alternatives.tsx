@@ -27,13 +27,13 @@ export type OldPage = {
     /** card: the card whose greetings the list is, which the item's macros are filled in from; none for a chat's list */
     reader(
         host: HTMLElement,
-        item: { name: string; role: Item['role']; macros: Item['macros'] },
+        item: { name: string; role: Item['role']; macros: Item['macros']; written: Item['written'] },
         mesId: number | null,
         card: string | null,
     ): ShownText;
     editor(
         host: HTMLElement,
-        item: { name: string; role: Item['role']; macros: Item['macros'] },
+        item: { name: string; role: Item['role']; macros: Item['macros']; written: Item['written'] },
         mesId: number | null,
         card: string | null,
         text: string,

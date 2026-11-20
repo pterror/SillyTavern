@@ -63,12 +63,26 @@ export function topLevelMacroSpans(text) {
  * @returns {boolean}
  */
 export function isSafeMacro(macroText) {
-    const opens = [...macroText.matchAll(/\{\{/g)];
-    for (const open of opens) {
-        const name = macroName(macroText.slice(open.index + 2));
-        if (name === null || !isSafeMacroName(name)) return false;
-    }
-    return true;
+    return macroNamesIn(macroText).every(name => name !== null && isSafeMacroName(name));
+}
+
+/**
+ * @param {string} macroText
+ * @returns {(string | null)[]} the name of the macro and of each macro inside it; null for one whose name isn't plain
+ */
+function macroNamesIn(macroText) {
+    return [...macroText.matchAll(/\{\{/g)].map(open => macroName(macroText.slice(open.index + 2)));
+}
+
+const VARYING_MACRO_NAMES = new Set(['random', 'roll', 'pick', 'time', 'date', 'weekday', 'isotime', 'isodate', 'datetimeformat', 'idleduration', 'idle_duration']);
+
+/**
+ * @param {string} macroText
+ * @returns {boolean} whether its value may differ each time it is filled in from the same chat: chosen at random, or
+ *   read from the clock, by it or a macro inside it
+ */
+export function isVaryingMacro(macroText) {
+    return macroNamesIn(macroText).some(name => name !== null && (VARYING_MACRO_NAMES.has(name.toLowerCase()) || /^time_utc[-+]\d+$/i.test(name)));
 }
 
 const MENTION_ABOUT = Object.freeze({ user: '{{persona}}', char: '{{charCreatorNotes}}', charifnotgroup: '{{charCreatorNotes}}' });

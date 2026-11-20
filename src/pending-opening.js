@@ -1,5 +1,9 @@
 import { storedForm } from './chat-engine.js';
 import { openingState } from './opening-state.js';
+import { authoredContent, writtenRecordOf } from './written-messages.js';
+
+/** @type {import('./written-messages.js').MessageWriter} a message whose authorship `authoredContent` already wrote */
+const AS_AUTHORED = { origin: 'upstream' };
 
 /**
  * @typedef {object} PendingOpening
@@ -44,16 +48,22 @@ function metadataOps(metadata, state) {
  * @param {(import('./chat-engine.js').StateOp[] | null | undefined)[]} [p.changes]
  * @param {boolean} [p.regenerated]
  * @param {Record<string, any> | null} [p.opening] the opening's content in place of the one sent
+ * @param {import('./written-messages.js').MessageWriter | null} [p.writer] who the contents' texts are by; the
+ *   opening's are a person's, and what a replaced opening adds to the one sent is this writer's
  * @returns {Promise<{ ok: boolean, reason?: string, node_ids: string[] }>} the ids of the contents, the opening's left out
  */
-export async function appendUnderStart(chat, { contents, sendKeys = [], changes = [], regenerated = false, opening: replaced = null }) {
+export async function appendUnderStart(chat, { contents, sendKeys = [], changes = [], regenerated = false, opening: replaced = null, writer = null }) {
     const { store, tree, treeSpeaker, session } = chat;
     const pending = chat.opening;
     const draftSent = chat.draftSent ?? null;
     if (!pending) {
-        return store.chats.appendMessages({ tree, treeSpeaker, after: null, contents, sendKeys, changes, regenerated, actor: session.actor(), draftSent });
+        return store.chats.appendMessages({ tree, treeSpeaker, after: null, contents, sendKeys, changes, regenerated, actor: session.actor(), draftSent, writer });
     }
-    const openingContents = replaced ? [...pending.messages.slice(0, -1), storedForm(replaced)] : pending.messages;
+    const person = chat.writer?.() ?? null;
+    const continued = replaced
+        ? await authoredContent(await authoredContent(null, /** @type {Record<string, any>} */ (pending.messages.at(-1)), person), storedForm(replaced), writer)
+        : null;
+    const openingContents = continued ? [...pending.messages.slice(0, -1), continued] : pending.messages;
     const state = await store.chats.stateMap(tree, null);
     const openingChanges = openingContents.map((_, i) => (i === openingContents.length - 1 ? [...metadataOps(pending.metadata ?? null, state), ...variableOps(pending.variables, state)] : null));
     const made = await store.chats.appendMessages({
@@ -64,12 +74,13 @@ export async function appendUnderStart(chat, { contents, sendKeys = [], changes 
         regenerated,
         actor: session.actor(),
         draftSent,
+        writers: [...openingContents.map((_, i) => (continued && i === openingContents.length - 1 ? AS_AUTHORED : person)), ...contents.map(() => writer)],
     });
     if (!made.ok) return made;
     chat.opening = null;
     const openingIds = made.node_ids.slice(0, openingContents.length);
     chat.openedAt = openingIds[openingIds.length - 1];
-    openingIds.forEach((id, i) => pending.record({ ref: pending.refs[i], node_id: id }));
+    for (const [i, id] of openingIds.entries()) pending.record({ ref: pending.refs[i], node_id: id, ...await writtenRecordOf(chat, id) });
     if (pending.variables) pending.record({ ref: 'macro-variables', node_id: openingIds[openingIds.length - 1], variables: pending.variables });
     if (pending.metadata) pending.record({ ref: pending.metadata.ref, node_id: openingIds[openingIds.length - 1], integrity: session.actor().session });
     const owner = chat.groupId === null ? { avatar: chat.avatar } : { groupId: chat.groupId };

@@ -56,6 +56,7 @@ export function currentPageMacroFacts() {
  * @property {string} [group_id]
  * @property {string | null} [at]
  * @property {string} [name2]
+ * @property {string} [persona] the persona the texts were written with; none for the one the chat is with now
  */
 
 /**
@@ -136,8 +137,9 @@ export async function fetchMacroValues(macros, scope, { all = false } = {}) {
  */
 
 /**
- * The page's values of macros, by scope. A scope is the chat or card the values are filled in from and the speaker
- * (`name2`, none for the person); where the chat is read up to (`at`) is the latest when asked, not part of the scope.
+ * The page's values of macros, by scope. A scope is the chat or card the values are filled in from, the speaker
+ * (`name2`, none for the person) and the persona (none for the chat's now); where the chat is read up to (`at`) is the
+ * latest when asked, not part of the scope.
  * @type {Map<string, HeldScope>}
  */
 const held = new Map();
@@ -181,7 +183,7 @@ const named = value => (typeof value === 'string' && value !== '' ? value : null
  * @returns {string}
  */
 export function macroScopeKey(scope) {
-    return JSON.stringify([named(scope.avatar_url), named(scope.group_id), typeof scope.name2 === 'string' ? scope.name2 : null]);
+    return JSON.stringify([named(scope.avatar_url), named(scope.group_id), typeof scope.name2 === 'string' ? scope.name2 : null, named(scope.persona)]);
 }
 
 /**
@@ -234,19 +236,22 @@ function macroValuesVersion(scope) {
 }
 
 /**
- * @typedef {{ speaker: string | null, values: Record<string, string | null> }} ScopeValues the values of the macros a
- *   speaker's texts draw, as an answer carries them: for the person when the speaker is null
+ * @typedef {{ speaker: string | null, persona?: string, values: Record<string, string | null> }} ScopeValues the values
+ *   of the macros a speaker's texts draw, as an answer carries them: for the person when the speaker is null, written
+ *   with the persona, or with the chat's now when none
  */
 
 /**
  * @param {MacroScope} owner
  * @param {string | null} speaker
+ * @param {unknown} [persona]
  * @returns {MacroScope}
  */
-const speakerScope = (owner, speaker) => {
+export const speakerScope = (owner, speaker, persona = null) => {
     const rest = { ...owner };
     delete rest.name2;
-    return speaker === null ? rest : { ...rest, name2: speaker };
+    delete rest.persona;
+    return { ...rest, ...(speaker === null ? {} : { name2: speaker }), ...(named(persona) ? { persona: /** @type {string} */ (persona) } : {}) };
 };
 
 /**
@@ -259,7 +264,7 @@ export function takeMacroValues(owner, answered) {
     for (const each of answered) {
         if (!each || typeof each !== 'object' || (each.speaker !== null && typeof each.speaker !== 'string')) continue;
         const values = valuesIn(each.values);
-        if (values.length) learn(heldScope(speakerScope(owner, each.speaker)), values);
+        if (values.length) learn(heldScope(speakerScope(owner, each.speaker, each.persona)), values);
     }
 }
 
@@ -274,8 +279,8 @@ export function takeScopeMacroValues(scope, values) {
 }
 
 /**
- * @typedef {{ avatar_url?: string, group_id?: string, speaker: string | null }} HeldScopeName a scope as a request
- *   names it: its chat or card, none for neither, and its speaker
+ * @typedef {{ avatar_url?: string, group_id?: string, speaker: string | null, persona?: string }} HeldScopeName a scope
+ *   as a request names it: its chat or card, none for neither, its speaker and its persona
  */
 
 /**
@@ -292,6 +297,7 @@ export function heldMacroSources() {
             ...(avatar ? { avatar_url: avatar } : {}),
             ...(group ? { group_id: group } : {}),
             speaker: typeof entry.scope.name2 === 'string' ? entry.scope.name2 : null,
+            ...(named(entry.scope.persona) ? { persona: entry.scope.persona } : {}),
             sources: [...entry.values.keys()],
         }];
     });
@@ -305,7 +311,7 @@ export function heldMacroSources() {
 export function heldPersonMacroSources() {
     const sources = new Set();
     for (const entry of held.values()) {
-        if (typeof entry.scope.name2 !== 'string') for (const source of entry.values.keys()) sources.add(source);
+        if (typeof entry.scope.name2 !== 'string' && !named(entry.scope.persona)) for (const source of entry.values.keys()) sources.add(source);
     }
     return [...sources];
 }
@@ -323,7 +329,7 @@ export function replaceMacroValues(answered) {
     for (const each of Array.isArray(answered) ? answered : []) {
         if (!each || typeof each !== 'object' || (each.speaker !== null && typeof each.speaker !== 'string')) continue;
         const owner = { ...(named(each.avatar_url) ? { avatar_url: each.avatar_url } : {}), ...(named(each.group_id) ? { group_id: each.group_id } : {}) };
-        const scope = speakerScope(owner, each.speaker);
+        const scope = speakerScope(owner, each.speaker, each.persona);
         fresh.set(macroScopeKey(scope), { scope, values: new Map(valuesIn(each.values)) });
     }
     let any = false;

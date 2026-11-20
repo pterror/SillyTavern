@@ -2,6 +2,8 @@ import { lookChanged, state as cmState, syntaxTree, view as cmView, walk } from 
 import { macroDescription, macroPersonCard, macroPill, macroPillContent, macroTooltipAttributes } from '../macro-pill.js';
 import { withFilledAbout } from '../safe-macros.js';
 
+/** @typedef {import('../written-text.js').WrittenAt} WrittenAt */
+
 const { StateEffect, StateField } = cmState;
 const { EditorView, ViewPlugin, showTooltip } = cmView;
 
@@ -18,6 +20,24 @@ const { EditorView, ViewPlugin, showTooltip } = cmView;
 
 /**
  * @param {string} source
+ * @returns {Piece} a macro drawn as the text it is
+ */
+function writtenMacroPiece(source) {
+    const piece = {
+        same: (/** @type {Piece} */ other) => 'literal' in other && 'source' in other && other.source === source,
+        source,
+        literal: true,
+        draw() {
+            const made = document.createElement('span');
+            made.textContent = source;
+            return made;
+        },
+    };
+    return piece;
+}
+
+/**
+ * @param {string} source
  * @returns {string | undefined}
  */
 function macroNameOf(source) {
@@ -27,20 +47,25 @@ function macroNameOf(source) {
 
 /**
  * Macros drawn by their value, for reading: a value only known when sent shows what the macro is, a person their
- * name with their card on hover. A text drawn again when its values change draws its pieces again.
+ * name with their card on hover; one in text a model wrote is drawn as written. A text drawn again when its values
+ * change draws its pieces again.
  * @param {MacroValueSource} values
  * @param {(macroName: string) => MacroPerson | null} person
  * @param {import('../macro-pill.js').Translate} t
- * @returns {(source: string) => Piece}
+ * @param {WrittenAt} [written]
+ * @returns {(source: string, from: number) => Piece}
  */
-export function macroValuePieces(values, person, t) {
-    return (source) => {
+export function macroValuePieces(values, person, t, written) {
+    return (source, from) => {
+        if (written?.literal(from, from + source.length)) return writtenMacroPiece(source);
         const name = macroNameOf(source);
+        const fixed = written?.fixed(from);
         return {
-            same: other => 'source' in other && other.source === source,
+            same: other => 'source' in other && other.source === source && 'fixed' in other && other.fixed === fixed,
             source,
+            fixed,
             draw() {
-                const macro = { source, name, value: values.get(source) };
+                const macro = { source, name, value: fixed ?? values.get(source) };
                 const shownPerson = macroPillContent(macro, t).kind === 'mention' && name ? person(name) : null;
                 const pill = macroPill(macro, { t, person: shownPerson });
                 pill.classList.add('macro-value');
@@ -52,18 +77,21 @@ export function macroValuePieces(values, person, t) {
 
 /**
  * Macros drawn as pills, for editing: one token Backspace deletes whole, showing its value; one whose value didn't come
- * with the text shows what it is, unmarked. Every macro while they are shown as written is drawn as written.
+ * with the text shows what it is, unmarked. Every macro while they are shown as written is drawn as written, and so is
+ * one in text a model wrote.
  * @param {MacroValueSource} values
  * @param {(macroName: string) => MacroPerson | null} person
  * @param {import('../macro-pill.js').Translate} t
  * @param {() => boolean} asWritten whether macros are shown as written now
  * @param {(from: number) => boolean} [opened] whether the macro starting at a position is open for editing as written
+ * @param {() => WrittenAt | undefined} [written] where the text's macros are a model's or have values kept with it now
  * @returns {(source: string, from: number) => Piece | undefined}
  */
-export function macroPills(values, person, t, asWritten, opened = () => false) {
+export function macroPills(values, person, t, asWritten, opened = () => false, written = () => undefined) {
     return (source, from) => {
-        const value = values.get(source);
-        if (asWritten() || opened(from)) return undefined;
+        const at = written();
+        if (asWritten() || opened(from) || at?.literal(from, from + source.length)) return undefined;
+        const value = at?.fixed(from) ?? values.get(source);
         const name = macroNameOf(source);
         const macro = { source, name, value };
         const shownPerson = macroPillContent(macro, t).kind === 'mention' && name ? person(name) : null;
@@ -84,10 +112,11 @@ export function macroPills(values, person, t, asWritten, opened = () => false) {
  * @param {MacroValueSource} values
  * @param {(macroName: string) => MacroPerson | null} person
  * @param {import('../macro-pill.js').Translate} t
+ * @param {string | undefined} fixed the value kept with the text, in place of its scope's
  */
-function fillMacroDetails(dom, source, values, person, t) {
+function fillMacroDetails(dom, source, values, person, t, fixed) {
     const name = macroNameOf(source);
-    const macro = { source, name, value: values.get(source) };
+    const macro = { source, name, value: fixed ?? values.get(source) };
     const { kind, label, note } = macroPillContent(macro, t, true);
     const colors = macroTooltipAttributes(macro, { t, compact: true });
     for (const attribute of ['data-macro-name', 'data-macro-category']) {
@@ -128,9 +157,10 @@ function macroAtCursor(state) {
  * @param {MacroValueSource} values
  * @param {(macroName: string) => MacroPerson | null} person
  * @param {import('../macro-pill.js').Translate} t
+ * @param {() => WrittenAt | undefined} [written] as for `macroPills`; a macro in text a model wrote has no tooltip
  * @returns {import('@codemirror/state').Extension}
  */
-export function macroCursorTooltip(values, person, t) {
+export function macroCursorTooltip(values, person, t, written = () => undefined) {
     const hasFocus = StateField.define({
         create: () => false,
         update: (value, tr) => tr.effects.reduce((now, effect) => (effect.is(focused) ? effect.value : now), value),
@@ -145,10 +175,11 @@ export function macroCursorTooltip(values, person, t) {
             const macro = macroAtCursor(state);
             if (!macro) return;
             const source = state.sliceDoc(macro.from, macro.to);
-            const key = JSON.stringify([source, values.get(source)]);
+            const fixed = written()?.fixed(macro.from);
+            const key = JSON.stringify([source, values.get(source), fixed]);
             if (key === drawn) return;
             drawn = key;
-            fillMacroDetails(dom, source, values, person, t);
+            fillMacroDetails(dom, source, values, person, t, fixed);
         };
         draw(view.state);
         return { dom, update: update => draw(update.state) };
@@ -158,6 +189,7 @@ export function macroCursorTooltip(values, person, t) {
         EditorView.focusChangeEffect.of((_state, focusing) => focused.of(focusing)),
         showTooltip.compute([hasFocus, 'selection', 'doc'], (state) => {
             const macro = state.field(hasFocus) ? macroAtCursor(state) : null;
+            if (macro && written()?.literal(macro.from, macro.to)) return null;
             return macro && { pos: state.selection.main.head, above: true, strictSide: false, arrow: false, create };
         }),
     ];

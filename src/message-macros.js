@@ -1,12 +1,15 @@
 import { macrosIn, mentionAboutMacro } from '../public/scripts/safe-macros.js';
 import { chatContext } from './chat-request.js';
 import { pageFactsOf } from './macro-facts.js';
+import { messageScopeOf } from './message-scope.js';
+import { scopedMacroSources, writtenMacrosOf } from '../public/scripts/written-text.js';
 
 /**
- * The values of the macros of texts the page draws, as an answer carries them: by the speaker the texts are from, each
- * macro's source to its value, null for one only known when sent. They are the scope's (the chat or card the answer is
- * about and the speaker), not any one text's, and derived, never stored.
- * @typedef {{ speaker: string | null, values: Record<string, string | null> }} ScopeValues
+ * The values of the macros of texts the page draws, as an answer carries them: by the speaker the texts are from and
+ * the persona they were written with (none for the chat's now), each macro's source to its value, null for one only
+ * known when sent. They are the scope's (the chat or card the answer is about, the speaker and the persona), not any
+ * one text's, and derived, never stored.
+ * @typedef {{ speaker: string | null, persona?: string, values: Record<string, string | null> }} ScopeValues
  */
 
 /**
@@ -19,15 +22,10 @@ import { pageFactsOf } from './macro-facts.js';
  */
 
 /**
- * Texts the page draws and the speaker their macros are filled in for: null for the user
- * @typedef {{ texts: string[], speaker: string | null }} Shown
+ * Macros the page draws and the scope they are filled in for: the speaker (null for the user) and the persona (null
+ * for the chat's now)
+ * @typedef {{ sources: string[], speaker: string | null, persona?: string | null }} Shown
  */
-
-/**
- * @param {Record<string, any>} message
- * @returns {string | null}
- */
-const speakerOf = message => (message.is_user ? null : String(message.name ?? ''));
 
 /**
  * @param {unknown} extra
@@ -36,13 +34,20 @@ const speakerOf = message => (message.is_user ? null : String(message.name ?? ''
 const extraOf = extra => (extra && typeof extra === 'object' && !Array.isArray(extra) ? /** @type {Record<string, any>} */ (extra) : {});
 
 /**
- * @param {Record<string, any>} extra
- * @returns {string[]} the texts besides the message's own that the page draws: its reasoning and its bias
+ * @param {Record<string, any>} message
+ * @returns {Shown} the macros the page draws of a message: those a person wrote in its text whose values aren't kept
+ *   with it, and its bias's; its reasoning is the model's, drawn as written
  */
-const drawnExtras = extra => [extra.reasoning, extra.bias].filter(text => typeof text === 'string' && text !== '');
+function shownMessage(message) {
+    const bias = extraOf(message.extra).bias;
+    return {
+        sources: [...scopedMacroSources(String(message.mes ?? ''), writtenMacrosOf(message)), ...(typeof bias === 'string' ? macrosIn(bias) : [])],
+        ...messageScopeOf(message),
+    };
+}
 
 /**
- * Each text the page draws of the messages, their alternatives and the openings it is sent
+ * Each message, alternative and opening the page is sent, as the page draws its macros
  * @param {import('./message-counts.js').CountSources} sources
  * @returns {Shown[]}
  */
@@ -51,17 +56,16 @@ function shownOf({ messages = [], alternatives = [] }) {
     const shown = [];
     for (const message of messages) {
         if (!message || typeof message !== 'object') continue;
-        shown.push({ texts: [String(message.mes ?? ''), ...drawnExtras(extraOf(message.extra))], speaker: speakerOf(message) });
+        shown.push(shownMessage(message));
         if (!Array.isArray(message.swipes) || !Array.isArray(message.swipe_info)) continue;
         message.swipe_info.forEach((/** @type {any} */ info, /** @type {number} */ k) => {
             const text = message.swipes[k];
             if (!info || typeof info !== 'object' || typeof text !== 'string') return;
-            shown.push({ texts: [text, ...drawnExtras(extraOf(info.extra))], speaker: speakerOf({ ...message, ...info }) });
+            shown.push(shownMessage({ ...message, ...info, mes: text, extra: extraOf(info.extra) }));
         });
     }
     for (const alternative of alternatives) {
-        if (!alternative || typeof alternative !== 'object') continue;
-        shown.push({ texts: [String(alternative.mes ?? ''), ...drawnExtras(extraOf(alternative.extra))], speaker: speakerOf(alternative) });
+        if (alternative && typeof alternative === 'object') shown.push(shownMessage(alternative));
     }
     return shown;
 }
@@ -79,30 +83,30 @@ function withMentionAbouts(sources) {
 }
 
 /**
- * The values of the macros in texts, filled in once for each speaker
+ * The values of macros, filled in once for each scope
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {MacroOwner} owner
- * @param {{ texts: string[], speaker: string | null }[]} wanted
- * @returns {Promise<ScopeValues[]>} for each speaker with macros in its texts
+ * @param {Shown[]} wanted
+ * @returns {Promise<ScopeValues[]>} for each scope with macros
  */
 export async function scopeMacroValues(directories, owner, wanted) {
-    /** @type {Map<string | null, Set<string>>} */
-    const bySpeaker = new Map();
-    for (const { texts, speaker } of wanted) {
-        const sources = texts.flatMap(text => macrosIn(text));
+    /** @type {Map<string, { speaker: string | null, persona: string | null, sources: Set<string> }>} */
+    const byScope = new Map();
+    for (const { sources, speaker, persona = null } of wanted) {
         if (!sources.length) continue;
-        const set = bySpeaker.get(speaker) ?? new Set();
-        for (const source of withMentionAbouts(sources)) set.add(source);
-        bySpeaker.set(speaker, set);
+        const key = JSON.stringify([speaker, persona]);
+        const scope = byScope.get(key) ?? { speaker, persona, sources: new Set() };
+        for (const source of withMentionAbouts(sources)) scope.sources.add(source);
+        byScope.set(key, scope);
     }
-    if (!bySpeaker.size) return [];
+    if (!byScope.size) return [];
     const { macroValuesIn } = await import('./endpoints/macros.js');
     /** @type {ScopeValues[]} */
     const answered = [];
-    for (const [speaker, set] of bySpeaker) {
-        const list = [...set];
-        const filled = await macroValuesIn(directories, { ...owner, name2: speaker }, list);
-        answered.push({ speaker, values: Object.fromEntries(list.map((source, i) => [source, INPUT.test(source) ? null : filled[i] ?? null])) });
+    for (const { speaker, persona, sources } of byScope.values()) {
+        const list = [...sources];
+        const filled = await macroValuesIn(directories, { ...owner, name2: speaker, persona }, list);
+        answered.push({ speaker, ...(persona === null ? {} : { persona }), values: Object.fromEntries(list.map((source, i) => [source, INPUT.test(source) ? null : filled[i] ?? null])) });
     }
     return answered;
 }
@@ -153,7 +157,7 @@ export async function storedMessageMacros(request, chat, nodeIds) {
  * @returns {Promise<Record<string, string | null>>}
  */
 async function boxMacroValues(request, chat, sources) {
-    const [answered] = await scopeMacroValues(request.user.directories, chatMacroOwner(request, chat), [{ texts: sources, speaker: null }]);
+    const [answered] = await scopeMacroValues(request.user.directories, chatMacroOwner(request, chat), [{ sources, speaker: null }]);
     return answered?.values ?? {};
 }
 
@@ -182,14 +186,14 @@ const named = value => (typeof value === 'string' && value !== '' ? value : null
  * @param {import('express').Request} request
  * @param {unknown} shown the macros the page holds, as `shownMessageMacros` lists them (page): the open chat
  *   (`avatar_url` or `group_id`) with where it is read up to (`at`), and `scopes`: `[{ avatar_url?, group_id?, speaker,
- *   sources }]`
+ *   persona?, sources }]`
  * @returns {Promise<{ macro_values?: (ScopeValues & { avatar_url?: string, group_id?: string })[] }>}
  */
 export async function shownMacrosAnswer(request, shown) {
     if (!shown || typeof shown !== 'object') return {};
     const { avatar_url: openAvatar, group_id: openGroup, at, scopes } = /** @type {Record<string, unknown>} */ (shown);
     if (!Array.isArray(scopes)) return {};
-    /** @type {Map<string, { avatar: string | null, groupId: string | null, wanted: { texts: string[], speaker: string | null }[] }>} */
+    /** @type {Map<string, { avatar: string | null, groupId: string | null, wanted: Shown[] }>} */
     const byOwner = new Map();
     for (const each of scopes.slice(0, 1000)) {
         if (!each || typeof each !== 'object' || !Array.isArray(each.sources)) continue;
@@ -197,7 +201,11 @@ export async function shownMacrosAnswer(request, shown) {
         const groupId = named(each.group_id);
         const key = JSON.stringify([avatar, groupId]);
         const owner = byOwner.get(key) ?? { avatar, groupId, wanted: [] };
-        owner.wanted.push({ speaker: typeof each.speaker === 'string' ? each.speaker : null, texts: each.sources.filter((/** @type {unknown} */ source) => typeof source === 'string').slice(0, 1000) });
+        owner.wanted.push({
+            speaker: typeof each.speaker === 'string' ? each.speaker : null,
+            persona: named(each.persona),
+            sources: each.sources.filter((/** @type {unknown} */ source) => typeof source === 'string').slice(0, 1000),
+        });
         byOwner.set(key, owner);
     }
     try {
@@ -217,3 +225,4 @@ export async function shownMacrosAnswer(request, shown) {
         return {};
     }
 }
+

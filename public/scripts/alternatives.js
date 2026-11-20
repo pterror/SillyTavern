@@ -4,7 +4,8 @@ import { power_user } from './power-user.js';
 import { getTokenizerState } from './tokenizers.js';
 import { copyText, timestampToMoment } from './utils.js';
 import { alternativeEditor, alternativeReader, chatMacroValues } from './message-text.js';
-import { MacroValues, takeScopeMacroValues } from './macro-values.js';
+import { MacroValues, speakerScope, takeScopeMacroValues } from './macro-values.js';
+import { writtenMacrosFrom } from './written-text.js';
 import { isStoredNodeId } from './node-identity.js';
 import { newUi } from './new-ui-page.js';
 import { editPosition } from './chat-text/surface.js';
@@ -62,14 +63,16 @@ async function go(messageId, index) {
 }
 
 /**
- * The values of a listed alternative's macros: its speaker's in the card the list is of, or in the open chat; the item
- * came with those it draws
- * @param {{ name: string, role: string, macros: Record<string, string | null> | null }} item
+ * The values of a listed alternative's macros: its speaker's, with the persona it was written with, in the card the
+ * list is of, or in the open chat; the item came with those it draws
+ * @param {{ name: string, role: string, macros: Record<string, string | null> | null, written: { persona: string | null } | null }} item
  * @param {string | null} card
  * @returns {MacroValues}
  */
 function itemValues(item, card) {
-    const values = card === null ? chatMacroValues(item.role === 'user' ? null : item.name) : new MacroValues(() => (item.role === 'user' ? { avatar_url: card } : { avatar_url: card, name2: item.name }));
+    const speaker = item.role === 'user' ? null : item.name;
+    const persona = item.written?.persona ?? null;
+    const values = card === null ? chatMacroValues(speaker, persona) : new MacroValues(() => speakerScope({ avatar_url: card }, speaker, persona));
     takeScopeMacroValues(values.scope(), item.macros);
     return values;
 }
@@ -77,10 +80,10 @@ function itemValues(item, card) {
 /** @type {import('/ui/entry.js').StartOptions['alternatives']} */
 export const alternativesOldPage = {
     reader(host, item, _messageId, card) {
-        return alternativeReader({ host, name: item.name, isUser: item.role === 'user', values: itemValues(item, card) });
+        return alternativeReader({ host, name: item.name, isUser: item.role === 'user', values: itemValues(item, card), written: writtenMacrosFrom(item.written) });
     },
     editor(host, item, _messageId, card, text, changed) {
-        return alternativeEditor({ host, name: item.name, isUser: item.role === 'user', values: itemValues(item, card), text, changed });
+        return alternativeEditor({ host, name: item.name, isUser: item.role === 'user', values: itemValues(item, card), written: writtenMacrosFrom(item.written), text, changed });
     },
     date: value => timestampToMoment(value).format('lll'),
     tokenizer: () => getTokenizerState(),

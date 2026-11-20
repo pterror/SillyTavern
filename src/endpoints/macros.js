@@ -6,6 +6,7 @@ import { getCharacterCardFields } from '../character-card-fields.js';
 import { getChatCompletionModel } from '../chat-completion-model.js';
 import { apiTokenLimits, generationMacroFacts, readPageMacroFacts } from '../macro-facts.js';
 import { resolveSpeakers } from '../macro-scope.js';
+import { knownPersona, scopedContext } from '../message-scope.js';
 import { baseChatReplace, substituteParams } from '../macro-substitution.js';
 import { readSettingsFor, settingsContextOf } from '../settings-reads.js';
 import { resolveTextGenBackend } from '../textgen-backend-resolve.js';
@@ -64,18 +65,20 @@ export async function previewContext(request, body = request.body ?? {}, { withC
         avatar, groupId, chat,
         at: typeof body.at === 'string' && body.at !== '' ? body.at : null,
         name2: typeof body.name2 === 'string' ? body.name2 : null,
+        persona: typeof body.persona === 'string' && body.persona !== '' ? body.persona : null,
         pageFacts: body.macro_facts,
     }, { namesOnly });
 }
 
 /**
- * What macros are filled in from, for a character or group, read from the chat when one is given
+ * What macros are filled in from, for a character or group, read from the chat when one is given, in the scope of a
+ * speaker (`name2`, none for the person) and a persona (none for the one the chat is with now)
  * @param {import('../users.js').UserDirectoryList} directories
- * @param {{ avatar: string | null, groupId: string | null, chat?: import('../chat-request.js').ChatContext | null, at?: string | null, name2?: string | null, pageFacts?: unknown }} owner
+ * @param {{ avatar: string | null, groupId: string | null, chat?: import('../chat-request.js').ChatContext | null, at?: string | null, name2?: string | null, persona?: string | null, pageFacts?: unknown }} owner
  * @param {{ namesOnly?: boolean }} [options]
  * @returns {Promise<import('../macro-substitution.js').SubstituteParamsContext>}
  */
-export async function macroContextOf(directories, { avatar, groupId, chat = null, at = null, name2: speaker = null, pageFacts: facts }, { namesOnly = false } = {}) {
+export async function macroContextOf(directories, { avatar, groupId, chat = null, at = null, name2: speaker = null, persona = null, pageFacts: facts }, { namesOnly = false } = {}) {
     const speakers = await resolveSpeakers(directories, { avatar, groupId }, { namesOnly });
     const settingsContext = settingsContextOf({ avatar, groupId, chat, nodeId: at });
     const {
@@ -93,14 +96,16 @@ export async function macroContextOf(directories, { avatar, groupId, chat = null
         ...apiTokenLimits({ ...limits, oai_settings: oaiSettings }, mainApi),
     });
     const name1 = typeof username === 'string' && username !== '' ? username : 'User';
-    const name2 = typeof speaker === 'string' ? speaker : speakers.name2;
     const isGroup = groupId !== null;
-    const base = { ...macroFacts, name1, name2, isGroup, groupMembers: speakers.groupMembers, groupDisabledMembers: speakers.groupDisabledMembers, chat: messages, chatMetadata };
+    const scope = { speaker: typeof speaker === 'string' ? speaker : null, persona };
+    const own = scopedContext({ ...macroFacts, name1, name2: speakers.name2 }, scope, powerUser);
+    const personaAvatar = knownPersona(powerUser, persona) ?? userAvatar;
+    const base = { ...own, isGroup, groupMembers: speakers.groupMembers, groupDisabledMembers: speakers.groupDisabledMembers, chat: messages, chatMetadata };
     if (namesOnly) {
         const names = { ...base, name2: speakers.character?.name || undefined };
         return { ...base, model: modelOf(directories, settingsContext, mainApi, oaiSettings), characterCard: {
             creatorNotes: baseChatReplace(speakers.character?.data?.creator_notes?.trim(), names),
-            persona: baseChatReplace(powerUser.persona_data?.[userAvatar]?.description?.trim(), names),
+            persona: baseChatReplace(powerUser.persona_data?.[personaAvatar]?.description?.trim(), names),
         } };
     }
     const characterCard = await getCharacterCardFields(directories, {
@@ -108,7 +113,7 @@ export async function macroContextOf(directories, { avatar, groupId, chat = null
         groupId: groupId ?? undefined,
         preferCharacterPrompt: Boolean(powerUser.prefer_character_prompt),
         preferCharacterJailbreak: Boolean(powerUser.prefer_character_jailbreak),
-        personaDescription: powerUser.persona_data?.[userAvatar]?.description,
+        personaDescription: powerUser.persona_data?.[personaAvatar]?.description,
         chatMetadata,
         macroContext: base,
     });

@@ -48,5 +48,5 @@ test('alternatives and a message\'s other swipes are answered for their own spea
 });
 
 test('the chat box\'s text is only known when sent', async () => {
-    assert.deepEqual(await scopeMacroValues(/** @type {any} */ ({}), owner, [{ texts: ['{{input}}'], speaker: null }]), [{ speaker: null, values: { '{{input}}': null } }]);
+    assert.deepEqual(await scopeMacroValues(/** @type {any} */ ({}), owner, [{ sources: ['{{input}}'], speaker: null }]), [{ speaker: null, values: { '{{input}}': null } }]);
 });

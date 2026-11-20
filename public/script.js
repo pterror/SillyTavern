@@ -1275,7 +1275,7 @@ async function firstLoadInit() {
     addDOMPurifyHooks();
     setMacroFactsHeader(() => {
         const { chatId, firstDisplayedMessageId, isMobile, utcOffset, lastGenerationType } = pageMacroFacts();
-        return { chatId, firstDisplayedMessageId, isMobile, utcOffset, lastGenerationType };
+        return { chatId, firstDisplayedMessageId, isMobile, utcOffset, lastGenerationType, persona: user_avatar };
     });
     onMacroValuesChanged(textSettingsChanged);
     initMessageText({
@@ -3527,7 +3527,7 @@ export class StreamingProcessor {
             }
 
             if (this.messageTextDom instanceof HTMLElement) {
-                showMessageText(this.messageTextDom, chat[messageId], { fade: Boolean(power_user.stream_fade_in) });
+                showMessageText(this.messageTextDom, chat[messageId], { fade: Boolean(power_user.stream_fade_in), streamedFrom: this.type === 'continue' && processedText.startsWith(this.continueMessage) ? this.continueMessage.length : 0 });
             }
 
             const timePassed = formatGenerationTimer(this.timeStarted, currentTime, 0, this.reasoningHandler.getDuration(), this.timeToFirstToken);

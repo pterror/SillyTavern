@@ -10,6 +10,7 @@ import { recordStored } from './stored-messages.js';
  * @property {boolean} [isMobile]
  * @property {number} [utcOffset]
  * @property {string} [lastGenerationType]
+ * @property {string} [persona] the persona the page's chat is with now
  */
 
 /**
@@ -41,6 +42,7 @@ export function readPageMacroFacts(body) {
         ...(typeof facts.firstDisplayedMessageId === 'number' ? { firstDisplayedMessageId: facts.firstDisplayedMessageId } : {}),
         ...(typeof facts.isMobile === 'boolean' ? { isMobile: facts.isMobile } : {}),
         ...(typeof facts.lastGenerationType === 'string' ? { lastGenerationType: facts.lastGenerationType } : {}),
+        ...(typeof facts.persona === 'string' && facts.persona !== '' ? { persona: facts.persona } : {}),
         ...(Number.isFinite(facts.utcOffset) && Math.abs(facts.utcOffset) <= 16 * 60 ? { utcOffset: facts.utcOffset } : {}),
     };
 }

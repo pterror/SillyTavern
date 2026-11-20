@@ -47,7 +47,7 @@ export function TextSurface(props: {
     return (
         <>
             <Show when={props.state.value()} fallback={props.item.text}>
-                <For each={[JSON.stringify([props.item.name, props.item.role, props.item.macros])]}>
+                <For each={[JSON.stringify([props.item.name, props.item.role, props.item.macros, props.item.written])]}>
                     {() => {
                         const host = (<div />) as HTMLDivElement;
                         const reader = untrack(() => props.old.reader(host, props.item, props.mesId, props.card));

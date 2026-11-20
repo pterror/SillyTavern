@@ -27,6 +27,7 @@ import { createStoredCounter } from './token-count-store.js';
 import { formatMessageHistoryItem, getBiasStrings } from './prompt-line-formatting.js';
 import { appendFileAttachments } from './file-attachment-inline.js';
 import { substituteParams } from './macro-substitution.js';
+import { filledChat } from './message-scope.js';
 import { exampleBlocks } from './example-blocks.js';
 import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
 
@@ -302,11 +303,13 @@ export async function resolveChatCompletionGenerationInput(directories, {
         outlets: outletMarkers,
     };
 
-    const promptChatForMessages = promptChat.length
-        ? [{ ...promptChat[0], mes: substituteParams(promptChat[0].mes ?? '', macroContext) }, ...promptChat.slice(1)]
-        : promptChat;
+    const ownName2 = typeof groupId === 'string' && groupId !== '' ? (await resolveSpeakers(directories, { avatar: null, groupId }, { namesOnly: true })).name2 : name2;
+    const sentChat = await Promise.all(filledChat(promptChatBeforeFileInline, macroContext, powerUser, ownName2).map(async msg => ({
+        ...msg,
+        mes: await appendFileAttachments(msg.extra ?? null, msg.mes ?? '', { directories }),
+    })));
 
-    const messages = buildChatCompletionMessages(/** @type {import('./chat-completion-messages.js').ChatMessage[]} */ (promptChatForMessages), {
+    const messages = buildChatCompletionMessages(/** @type {import('./chat-completion-messages.js').ChatMessage[]} */ (sentChat), {
         isGroup, name1, name2, namesBehavior,
         currentApi: oaiSettings.chat_completion_source,
         currentModel: model ?? undefined,
@@ -341,7 +344,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         tokenHandler = new TokenHandler(createOpenAITokenCounter(resolved, tokenizerOutcome, directories, storedCounter));
     }
 
-    const chatForWI = promptChat.map(x => worldInfoGlobals.world_info_include_names ? `${x.name}: ${x.mes}` : (x.mes ?? '')).reverse();
+    const chatForWI = sentChat.map(x => worldInfoGlobals.world_info_include_names ? `${x.name}: ${x.mes}` : x.mes).reverse();
     const generationTrigger = type !== undefined && GENERATION_TYPE_TRIGGERS.includes(type) ? type : 'normal';
     const globalScanData = {
         personaDescription: withoutOutletMarkers(fields.persona),

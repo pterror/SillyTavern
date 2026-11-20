@@ -36,6 +36,8 @@ let fade;
 let lore;
 /** @type {typeof import('../public/scripts/hash-utils.js')} */
 let hashes;
+/** @type {typeof import('../public/scripts/written-text.js')} */
+let writtenText;
 
 beforeAll(async () => {
     surface = await import('../public/scripts/chat-text/surface.js');
@@ -44,6 +46,7 @@ beforeAll(async () => {
     fade = await import('../public/scripts/chat-text/fade-in.js');
     lore = await import('../public/scripts/chat-text/lore-marks.js');
     hashes = await import('../public/scripts/hash-utils.js');
+    writtenText = await import('../public/scripts/written-text.js');
 });
 
 /**
@@ -53,16 +56,17 @@ beforeAll(async () => {
 const overlayOf = ranges => ({ ranges: () => ranges, watch: () => () => undefined });
 
 /**
- * @param {{ mediaAllowed?: boolean, autoplay?: boolean, values?: Record<string, string | null>, grammar?: object }} [options]
+ * @param {{ mediaAllowed?: boolean, autoplay?: boolean, values?: Record<string, string | null>, grammar?: object, written?: import('../public/scripts/written-text.js').WrittenMacros | null }} [options]
  * @returns {import('../public/scripts/chat-text/surface.js').TextSetup}
  */
-function setup({ mediaAllowed = true, autoplay = false, values = {}, grammar = {} } = {}) {
+function setup({ mediaAllowed = true, autoplay = false, values = {}, grammar = {}, written = null } = {}) {
     return {
-        key: JSON.stringify([mediaAllowed, autoplay, values, grammar]),
+        key: JSON.stringify([mediaAllowed, autoplay, values, grammar, written]),
         grammar: { dialogueQuotes: true, ...grammar },
         html: policy.chatHtmlPolicy({ mediaAllowed: () => mediaAllowed, autoplay: () => autoplay, styleScope: '.mes_text ' }),
-        macro: macros.macroValuePieces({ get: source => values[source] }, () => null, translate),
+        macro: macros.macroValuePieces({ get: source => values[source] }, () => null, translate, writtenText.writtenAt(written)),
         macroValue: source => values[source],
+        written,
     };
 }
 
@@ -159,6 +163,16 @@ describe('chat text, read', () => {
         expect(drawn('Hi <span title="{{user}} &amp; {{char}}">x</span> ![{{char}}](a.png "{{user}}") [go]({{char}} "{{random::a::b}}")', { values })).toBe(
             '<p>Hi <span title="<b>Ann</b> &amp; Bo">x</span> <img alt="Bo" src="a.png" title="<b>Ann</b>"> <a href="Bo" title="{{random::a::b}}" target="_blank" rel="noopener">go</a></p>',
         );
+    });
+
+    test('draws the macros in text a model wrote as written, in attributes too, and one kept with the text as its value kept', () => {
+        const values = { '{{user}}': 'Ann', '{{roll:d6}}': null };
+        const text = 'Mine {{roll:d6}} <i title="{{user}}">a</i>. Model {{user}} <i title="{{user}}">b</i>.';
+        const written = { generated: [[text.indexOf('Model'), text.length]], fixed: /** @type {[number, string][]} */ ([[5, '4']]) };
+        const html = drawn(text, { values, written });
+        expect(html).toMatch(/data-macro-source="\{\{roll:d6\}\}">(<i [^>]*><\/i>)?4<\/span>/);
+        expect(html).toContain('<i title="Ann">a</i>');
+        expect(html).toContain('Model <span>{{user}}</span> <i title="{{user}}">b</i>');
     });
 
     test('draws the HTML after a comment on its line', () => {

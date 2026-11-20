@@ -4,8 +4,9 @@ import { loadChatEditor } from './chat-text/editors.js';
 import { macroValuePieces } from './chat-text/macros.js';
 import { chatHtmlPolicy } from './chat-text/policy.js';
 import { drawnText, showText, stopText, textReader } from './chat-text/surface.js';
-import { heldMacroSources, MacroValues, macroScopeKey } from './macro-values.js';
+import { heldMacroSources, MacroValues, macroScopeKey, speakerScope } from './macro-values.js';
 import { withFilledAbout } from './safe-macros.js';
+import { writtenAt, writtenMacrosOf } from './written-text.js';
 
 /**
  * @typedef {import('./chat-text/surface.js').TextSetup} TextSetup
@@ -73,14 +74,19 @@ function grammarOptions(dialogueQuotes) {
 
 /**
  * @param {string | null} speaker null for the person
+ * @param {string | null} [persona] the persona the texts were written with; null for the chat's now
  * @returns {MacroValues} the values of the macros of the open chat's texts from the speaker
  */
-export function chatMacroValues(speaker) {
-    return new MacroValues(() => {
-        const scope = page.chatScope() ?? {};
-        return speaker === null ? scope : { ...scope, name2: speaker };
-    });
+export function chatMacroValues(speaker, persona = null) {
+    return new MacroValues(() => speakerScope(page.chatScope() ?? {}, speaker, persona));
 }
+
+/**
+ * @param {ChatMessage} message
+ * @returns {MacroValues} the values of the macros of a message of the open chat: its speaker's, with the persona it
+ *   was written with
+ */
+const messageMacroValues = message => chatMacroValues(speakerOf(message), typeof message.persona === 'string' ? message.persona : null);
 
 /**
  * @param {MacroValues} values
@@ -101,24 +107,48 @@ const valuesKey = values => `${macroScopeKey(values.scope())}#${values.version()
  * @param {MacroValues} values the values of the text's macros
  * @param {Element | null} [loreIn] the message's text element, for its lore marks and the names it writes; none for
  *   text without them
+ * @param {import('./written-text.js').WrittenMacros | null} [written] who wrote the text, as its macros are drawn;
+ *   none for a text whose macros are all drawn from its scope
  * @returns {TextSetup}
  */
-function chatSetup(speaker, kind, values, loreIn = null) {
+function chatSetup(speaker, kind, values, loreIn = null, written = null) {
     const grammar = grammarOptions(true);
     const drawn = drawnValues(values);
     return {
-        key: JSON.stringify([kind, speaker, grammar, valuesKey(values)]),
+        key: JSON.stringify([kind, speaker, grammar, valuesKey(values), written]),
         grammar,
         html: MESSAGE_POLICY,
-        macro: macroValuePieces(drawn, name => withFilledAbout(page.macroPerson(name, { name: speaker ?? '' }), name, drawn.get), page.t),
+        macro: macroValuePieces(drawn, name => withFilledAbout(page.macroPerson(name, { name: speaker ?? '' }), name, drawn.get), page.t, writtenAt(written)),
         macroValue: drawn.get,
+        written,
         ...(loreIn ? { overlays: () => [page.loreMarks(loreIn, () => messageShownIn(loreIn)), page.chatLinks(loreIn, () => messageShownIn(loreIn))] } : {}),
-        now: () => chatSetup(speaker, kind, values, loreIn),
+        now: () => chatSetup(speaker, kind, values, loreIn, written),
     };
 }
 
+/** @type {import('./written-text.js').WrittenMacros} a reasoning's: the model's, its macros drawn as written */
+const MODEL_TEXT = Object.freeze({ generated: [], fixed: [], asWritten: /** @type {true} */ (true) });
+
 /** @type {WeakMap<Element, ChatMessage>} */
 const shownMessages = new WeakMap();
+
+/**
+ * @param {ChatMessage} message a message a model's reply is streaming into, with the streaming's times
+ * @param {number} from where the reply starts in its text
+ * @returns {import('./written-text.js').WrittenMacros} who wrote its text: what it held before the reply as stored,
+ *   the reply the model's
+ */
+function streamedMacros(message, from) {
+    const text = String(message.mes ?? '');
+    const before = { ...message, mes: text.slice(0, from) };
+    delete before.gen_started;
+    delete before.gen_finished;
+    const kept = writtenMacrosOf(before);
+    /** @type {[number, number][]} */
+    const generated = [...(kept?.generated ?? [])];
+    if (from < text.length) generated.push([from, text.length]);
+    return { generated, fixed: kept?.fixed ?? [] };
+}
 
 /**
  * @param {Element} element a message's text element
@@ -140,9 +170,10 @@ const isAppMessage = message => Boolean(message.is_system) && message.name === p
  * reader from the text as stored.
  * @param {Element} element the message's `.mes_text`
  * @param {ChatMessage} message
- * @param {{ fade?: boolean }} [options] fade: the text is a reply being streamed
+ * @param {{ fade?: boolean, streamedFrom?: number }} [options] fade: the text is a reply being streamed, and what it
+ *   adds fades in; streamedFrom: where the text a model is streaming into it starts, which is the model's
  */
-export function showMessageText(element, message, { fade = false } = {}) {
+export function showMessageText(element, message, { fade = false, streamedFrom } = {}) {
     const text = String(message.mes ?? '');
     if (isAppMessage(message)) {
         stopText(element);
@@ -150,7 +181,7 @@ export function showMessageText(element, message, { fade = false } = {}) {
         return;
     }
     shownMessages.set(element, message);
-    showText(element, text, chatSetup(speakerOf(message), 'message', chatMacroValues(speakerOf(message)), element), { fade });
+    showText(element, text, chatSetup(speakerOf(message), 'message', messageMacroValues(message), element, streamedFrom === undefined ? writtenMacrosOf(message) : streamedMacros(message, streamedFrom)), { fade });
 }
 
 /** @type {WeakMap<Element, { redraw: () => void }>} the editor open on a message's text or reasoning element */
@@ -191,7 +222,7 @@ export function redrawMessageText(element, message) {
  */
 export function showReasoningText(element, message, reasoning, { fade = false } = {}) {
     openEditors.get(element)?.redraw();
-    showText(element, reasoning, chatSetup(speakerOf(message), 'reasoning', chatMacroValues(speakerOf(message))), { fade });
+    showText(element, reasoning, chatSetup(speakerOf(message), 'reasoning', messageMacroValues(message), null, MODEL_TEXT), { fade });
 }
 
 /**
@@ -201,11 +232,12 @@ export function showReasoningText(element, message, reasoning, { fade = false } 
  * @param {string} options.name the speaker
  * @param {boolean} options.isUser
  * @param {MacroValues} options.values the values of its macros
+ * @param {import('./written-text.js').WrittenMacros | null} [options.written] who wrote it, as its macros are drawn
  * @param {string} options.text
  * @param {() => void} options.changed hears each edit
  * @returns {{ text: () => string, focus: (at?: number) => void, stop: () => void }}
  */
-export function alternativeEditor({ host: element, name, isUser, values, text, changed }) {
+export function alternativeEditor({ host: element, name, isUser, values, written = null, text, changed }) {
     let current = text;
     let stopped = false;
     /** @type {import('./chat-text/editor.js').ChatEditor | null} */
@@ -222,7 +254,7 @@ export function alternativeEditor({ host: element, name, isUser, values, text, c
         if (stopped) return;
         editor = chatEditor({
             parent: element,
-            setup: chatSetup(isUser ? null : name, 'alternative', values),
+            setup: chatSetup(isUser ? null : name, 'alternative', values, null, written),
             macroValue: values.valueOf,
             macroValues: values,
             speaker: isUser ? '' : name,
@@ -263,7 +295,7 @@ export function showBiasText(element, message, bias) {
         element.replaceChildren();
         return;
     }
-    showText(element, bias, chatSetup(speakerOf(message), 'bias', chatMacroValues(speakerOf(message))));
+    showText(element, bias, chatSetup(speakerOf(message), 'bias', messageMacroValues(message)));
 }
 
 /**
@@ -278,10 +310,11 @@ export function drawnMessageText(text, { name, isUser }) {
 
 /**
  * An alternative of a message drawn for the list of alternatives, the parts a search matched marked
- * @param {{ host: HTMLElement, name: string, isUser: boolean, values: MacroValues }} alternative values: the values of its macros
+ * @param {{ host: HTMLElement, name: string, isUser: boolean, values: MacroValues, written?: import('./written-text.js').WrittenMacros | null }} alternative
+ *   values: the values of its macros; written: who wrote it, as its macros are drawn
  * @returns {{ show: (text: string, matches: readonly number[] | null) => void, stop: () => void }}
  */
-export function alternativeReader({ host, name, isUser, values }) {
+export function alternativeReader({ host, name, isUser, values, written = null }) {
     /** @type {readonly number[] | null} */
     let matches = null;
     /** @type {Set<() => void>} */
@@ -300,7 +333,7 @@ export function alternativeReader({ host, name, isUser, values }) {
         },
     };
     /** @returns {TextSetup} */
-    const setupNow = () => ({ ...chatSetup(isUser ? null : name, 'alternative', values), overlays: () => [search], now: setupNow });
+    const setupNow = () => ({ ...chatSetup(isUser ? null : name, 'alternative', values, null, written), overlays: () => [search], now: setupNow });
     const shown = textReader(setupNow(), host);
     return {
         show(text, found) {
@@ -373,6 +406,7 @@ export function chatBoxSetup(values) {
  */
 export function messageEditorSetup(message, kind) {
     const speaker = speakerOf(message);
-    const values = chatMacroValues(speaker);
-    return { setup: chatSetup(speaker, kind, values), macroValue: values.valueOf, macroValues: values, speaker: speaker ?? '' };
+    const values = messageMacroValues(message);
+    const written = kind === 'message' ? writtenMacrosOf(message) : MODEL_TEXT;
+    return { setup: chatSetup(speaker, kind, values, null, written), macroValue: values.valueOf, macroValues: values, speaker: speaker ?? '' };
 }

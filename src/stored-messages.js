@@ -1,8 +1,10 @@
 import { appendUnderStart } from './pending-opening.js';
 import { storedForm } from './chat-engine.js';
 import { sanitizeUserMessageExtra } from './user-message-extra.js';
+import { writtenRecordOf } from './written-messages.js';
 
-/** @typedef {{ ref: string, node_id: string, integrity?: string | null, metadata_not_saved?: true, state?: Record<string, unknown>, variables?: { set: Record<string, unknown>, unset: string[] }, global_variables?: { set: Record<string, unknown>, unset: string[] } }} StoredMessage */
+/** @typedef {{ ref: string, node_id: string, written?: import('./written-messages.js').StoredWritten, integrity?: string | null, metadata_not_saved?: true, state?: Record<string, unknown>, variables?: { set: Record<string, unknown>, unset: string[] }, global_variables?: { set: Record<string, unknown>, unset: string[] } }} StoredMessage */
+
 
 /**
  * @param {any} body
@@ -80,9 +82,10 @@ export async function storeUserMessage(response, { chat, anchorNodeId, message, 
     const { store, tree, treeSpeaker, session } = chat;
     const contents = [storedForm(/** @type {Record<string, any>} */ (message))];
     const sendKeys = [typeof ref === 'string' ? ref : null];
+    const writer = chat.writer?.() ?? null;
     const appendResult = anchorNodeId === null
-        ? await appendUnderStart(chat, { contents, sendKeys })
-        : await store.chats.appendMessages({ tree, treeSpeaker, after: anchorNodeId, contents, sendKeys, actor: session.actor(), draftSent: chat.draftSent ?? null });
+        ? await appendUnderStart(chat, { contents, sendKeys, writer })
+        : await store.chats.appendMessages({ tree, treeSpeaker, after: anchorNodeId, contents, sendKeys, actor: session.actor(), draftSent: chat.draftSent ?? null, writer });
     const nodeId = appendResult.ok ? appendResult.node_ids?.[appendResult.node_ids.length - 1] ?? null : null;
     if (!nodeId) {
         const reason = appendResult.reason ?? 'no node was stored';
@@ -90,7 +93,7 @@ export async function storeUserMessage(response, { chat, anchorNodeId, message, 
         response.status(500).send({ error: { message: `Your message couldn't be saved (${reason}), so nothing was generated.` }, user_message_not_saved: true });
         return null;
     }
-    if (typeof ref === 'string') recordStored(response, { ref, node_id: nodeId });
+    if (typeof ref === 'string') recordStored(response, { ref, node_id: nodeId, ...await writtenRecordOf(chat, nodeId) });
     return nodeId;
 }
 

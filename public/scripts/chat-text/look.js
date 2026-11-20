@@ -15,12 +15,13 @@ import { topLevelMacroSpans } from '../safe-macros.js';
  * @typedef {object} LookOptions
  * @property {Html} html the HTML policy
  * @property {Readonly<Record<string, string>>} emojis what each shortcode draws
- * @property {(source: string) => Piece} macro the piece a macro is drawn as in reading
+ * @property {(source: string, from: number) => Piece} macro the piece a macro starting at `from` is drawn as in reading
  * @property {(source: string, from: number) => Piece | undefined} [pill] the piece a macro starting at `from` is drawn as in an
  *   editor; none draws it as written
  * @property {readonly string[]} [reasoningMarkers] the reasoning prefix and suffix, drawn as text where they are
  * @property {(source: string) => string | null | undefined} [macroValue] a macro's value from its scope, which a macro
  *   in an HTML attribute is drawn as, as text; none, or none known, draws it as written
+ * @property {() => import('../written-text.js').WrittenAt | undefined} [written] who wrote the text drawn
  */
 
 const MARK = { class: 'mark', mark: true };
@@ -130,20 +131,22 @@ function attributesWritten(node) {
 
 /**
  * An element's attributes with each macro in their values as its value, as text: an attribute can't hold a pill. A
- * macro with no value known stays as written.
+ * macro in text a model wrote, or with no value known, stays as written.
  * @param {Readonly<Record<string, string>>} attributes as written
  * @param {SyntaxNode} node the element
  * @param {Read} read
  * @param {(source: string) => string | null | undefined} macroValue
+ * @param {import('../written-text.js').WrittenAt | undefined} written
  * @returns {Record<string, string>}
  */
-function filledAttributes(attributes, node, read, macroValue) {
+function filledAttributes(attributes, node, read, macroValue, written) {
     const { from, to } = attributesWritten(node);
     const tag = read(from, to);
     /** @type {{ source: string, value: string | null }[]} */
     const macros = topLevelMacroSpans(tag).map(({ start, end }) => {
         const source = tag.slice(start, end);
-        const value = macroValue(source);
+        if (written?.literal(from + start, from + end)) return { source, value: null };
+        const value = written?.fixed(from + start) ?? macroValue(source);
         return { source, value: typeof value === 'string' ? value : null };
     });
     /** @type {Record<string, string>} */
@@ -188,7 +191,7 @@ function blockTagPiece(source) {
  * @param {LookOptions} options
  * @returns {Look}
  */
-export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers = [], macroValue }) {
+export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers = [], macroValue, written = () => undefined }) {
     /** @type {{ node: SyntaxNode, read: Read } | null} the element whose attributes the policy is asked about */
     let asking = null;
     /**
@@ -208,7 +211,7 @@ export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers =
         }
     };
     /** @type {Html} the policy, asked with the values of the macros in the element's attributes */
-    const html = (name, attributes, content) => policy(name, asking && macroValue ? filledAttributes(attributes, asking.node, asking.read, macroValue) : attributes, content);
+    const html = (name, attributes, content) => policy(name, asking && macroValue ? filledAttributes(attributes, asking.node, asking.read, macroValue, written()) : attributes, content);
     const base = Object.fromEntries(Object.entries({ ...markdownLook(html), ...gfmLook(html), ...htmlLook(html) }).map(([selector, rule]) => [selector, askingAbout(rule, about)]));
     const markers = new Set(reasoningMarkers.map(marker => marker.trim()).filter(Boolean));
     /**
@@ -278,13 +281,14 @@ export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers =
         ImageSize: MARK,
         Macro: {
             source: 'replaced',
-            piece: (node, read, surface) => (surface === 'reader' ? macro(read(node.from, node.to)) : pill?.(read(node.from, node.to), node.from)),
+            piece: (node, read, surface) => (surface === 'reader' ? macro(read(node.from, node.to), node.from) : pill?.(read(node.from, node.to), node.from)),
         },
         MacroBlockTag: {
             source: 'replaced',
             piece: (node, read, surface) => {
                 const source = read(node.from, node.to);
-                return surface === 'reader' ? blockTagPiece(source) : pill?.(source, node.from);
+                if (surface !== 'reader') return pill?.(source, node.from);
+                return written()?.literal(node.from, node.to) ? textPiece(source) : blockTagPiece(source);
             },
         },
         MacroMark: MARK,

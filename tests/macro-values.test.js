@@ -42,6 +42,25 @@ describe('the page\'s macro values', () => {
         expect(new values.MacroValues(() => ({ group_id: 'g' })).get('{{user}}')).toBeUndefined();
     });
 
+    test('a persona a text was written with is part of its scope: its values are its own, and asked and listed with it', async () => {
+        values.takeMacroValues(ada, [{ speaker: null, values: { '{{user}}': 'Me' } }, { speaker: null, persona: 'sam.png', values: { '{{user}}': 'Sam' } }]);
+        const now = new values.MacroValues(() => ada);
+        const sam = new values.MacroValues(() => ({ ...ada, persona: 'sam.png' }));
+        expect([now.get('{{user}}'), sam.get('{{user}}')]).toEqual(['Me', 'Sam']);
+        expect(values.heldMacroSources()).toEqual([
+            { avatar_url: 'Ada.png', speaker: null, sources: ['{{user}}'] },
+            { avatar_url: 'Ada.png', speaker: null, persona: 'sam.png', sources: ['{{user}}'] },
+        ]);
+        expect(values.heldPersonMacroSources()).toEqual(['{{user}}']);
+        expect(sam.read('{{char}}')).toBeUndefined();
+        await settle();
+        expect(asked[0].body).toMatchObject({ avatar_url: 'Ada.png', persona: 'sam.png', macros: ['{{char}}', '{{charCreatorNotes}}'] });
+        asked[0].answer(['Ada', '']);
+        await settle();
+        values.replaceMacroValues([{ ...ada, speaker: null, persona: 'sam.png', values: { '{{user}}': 'Samuel' } }]);
+        expect([now.get('{{user}}'), sam.get('{{user}}')]).toEqual([undefined, 'Samuel']);
+    });
+
     test('a value a drawing reads and nobody has is asked for once, with the others read in the same moment', async () => {
         const view = new values.MacroValues(() => ({ ...ada, at: 'n1', name2: 'Ada' }));
         expect(view.read('{{user}}')).toBeUndefined();

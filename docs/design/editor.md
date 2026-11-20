@@ -26,7 +26,8 @@ greetings and other alternatives, worldbuilding text, prompt manager prompts, au
 - A macro is one token: a pill showing its value, deleted whole by Backspace; `{{` opens suggestions. The reader shows
   the value without the pill styling. As the live editor's pills do now (`public/scripts/macro-pill.js`): a value only
   known when sent shows what the macro is, marked "Filled in when sent"; one that sends nothing is marked so; a person
-  shows their name, with their card on hover.
+  shows their name, with their card on hover. A macro in text a model wrote is no macro: it is drawn as the text it
+  is, with no pill (Stored text and the screen).
 
 ## Commands
 
@@ -69,7 +70,7 @@ Nothing rewrites stored text to draw or edit it.
   `\r\n` (a form post's, an imported card's) is kept as stored until it is edited, then saved with `\n`, as upstream's
   textarea saved it. A position in the stored text (where a click starts an edit) is placed in the editor's text by
   `place`. The prompt fills
-  macros in messages (`src/prompt/chat-prompt.js`), so a macro stays a macro. `{{bias}}` stays in the text as a macro
+  macros in messages (`filledChat`, `src/message-scope.js`), so a macro stays a macro. `{{bias}}` stays in the text as a macro
   that sends nothing; the prompt reads it from there, not from `extra.bias`.
 - Reasoning is split from a reply once, when it arrives, never on an edit.
 - Streaming appends nothing; the incremental parse draws an unclosed mark as unclosed.
@@ -80,19 +81,37 @@ The screen shows the stored text.
 - Hiding the reply prefix (`show_user_prompt_bias`) and the speaker name (`allow_name2_display`) goes: both hide text
   the model receives. `allow_name2_display` stays for what it also is: whether a reply keeps a leading `Name:` when
   it arrives.
-- Every macro in every text is drawn as its value (Editing and reading), not only in the first message. A value is
-  its scope's: the chat or card the text is in and the speaker it is from (none for the person), so `{{user}}` and
-  `{{char}}` in a message are what the prompt fills in for it now. Where the chat is read up to is the latest when
-  asked, not part of the scope.
+- Text a model generated is content, not a template: a macro in it is shown and sent exactly as written, as upstream
+  sends a reply. Macros are filled in only in text a person wrote as a template: card fields, greetings, the person's
+  own messages, and any message a person edited (an edit makes the text theirs, so a `{{char}}` typed into a reply is a
+  macro). Who wrote a stored message's text is one property of it, recorded by the store at the write that produces
+  the text and read by the views and the prompt alike (`public/scripts/written-text.js`, `src/written-messages.js`):
+  `extra.generated`, the ranges the model wrote. A reply, an alternative generated, a tool turn are the model's; a
+  message sent, a greeting stored, an edit saved are the person's; a continuation adds the model's range after what
+  it continues, so a continued edited message is the person's up to where the model went on. A message that records
+  none is told by the marks upstream's generation leaves (the API and model that wrote it, generation times), which is
+  how upstream's chats and messages stored before it was recorded are read: a reply is the model's, anything else
+  the person's. A write records it only where those marks would tell it wrong. A reasoning is the model's, its macros
+  text.
+- Every macro a person wrote is drawn as its value (Editing and reading), not only in the first message, and the prompt
+  fills in the same (`filledChat`, `src/message-scope.js`). A value is its scope's: the chat or card the text is in,
+  the speaker it is from (none for the person), and the persona it was written with: a person's message's own
+  (`persona`), and for a character's message the persona the chat was with when a person wrote it (a greeting stored,
+  an edit saved), recorded with it at that write. An unstored greeting, and a message that records none, is the
+  persona the chat is with now. `{{char}}` in the person's own message is the chat's own: its character's, or its
+  group's name. Where the chat is read up to is the latest when asked, not part of the scope.
 - The page holds one set of values per scope (`public/scripts/macro-values.js`), and every view of a text draws from
   it: the rendered message, its editor, its reasoning and bias, the alternatives list and its editor, card field
   previews and editors, text boxes, the chat box. A value a view draws that the page doesn't hold is asked for, with
-  the others asked in the same moment, and every text drawn in that scope is drawn again when it comes; so no view
-  can show fewer values than another for the same text and scope.
-- Answers carry values by scope, never in a message or by node (`macro_values`: `[{ speaker, values }]`, derived and
-  never stored): opening a chat, alternatives, an edit, a stored reply and the message it answered, and the openings
-  (`opening_macros`); the chat box's draft carries the person's (the draft's `macro_values`). Since no value waits for
-  a node id, none is lost when an answer comes before the page knows the node it wrote.
+  the others asked in the same moment, and every text drawn in that scope is drawn again when it comes, or when an
+  answer that replaces the page's values leaves it unanswered, to ask again; so no view can show fewer values than
+  another for the same text and scope.
+- Answers carry values by scope, never in a message or by node (`macro_values`: `[{ speaker, persona?, values }]`,
+  derived and never stored): opening a chat, alternatives, an edit, a stored reply and the message it answered, and
+  the openings (`opening_macros`); the chat box's draft carries the person's (the draft's `macro_values`). Since no
+  value waits for a node id, none is lost when an answer comes before the page knows the node it wrote. What a write
+  recorded of who wrote the texts it stored (`persona`, `extra.generated`, `extra.fixed_macros`), which the page's
+  copies lack, comes back by node: an action's `written`, and each stored message an answer names.
 - An action that may change every value (a settings change, a card field saved) lists every macro the page holds, by
   scope (`shownMessageMacros`), and is answered with their values now, which replace the page's; a scope the answer
   has none for is dropped, to be asked for again where it is drawn. A question asked before is answered into nothing.
@@ -108,8 +127,13 @@ The screen shows the stored text.
   attribute can't hold a pill, and one with no value known holds the macro as written.
 - Macros in fenced code blocks, indented code blocks and inline code use that same macro rule too. Other code stays
   literal, and macro values are inserted as text.
-- A value only known when sent (`{{random}}`, `{{roll}}`, `{{input}}`) is drawn as what it is; the prompt fills it in
-  each time it is sent, as it fills the rest.
+- A macro whose value varies each time it is filled in (chosen at random: `{{random}}`, `{{roll}}`, `{{pick}}`; or
+  read from the clock: `{{time}}`, `{{date}}` and the like) has its value chosen once, when the write that adds it
+  stores the message (sent, greeting stored, edit saved), and kept with the message beside its text
+  (`extra.fixed_macros`), never in it. The prompt and every view use that value, so the prompt is the same each time
+  it is built and the screen shows what was sent. An edit keeps the values of the varying macros its text had, matched
+  in order, and chooses only for those it adds. One stored before values were kept, and `{{input}}`, is only known
+  when sent: drawn as what it is, filled in each time the prompt is built.
 - Passes that exist only because HTML is edited as a string go: `align*` to `$$`, `&amp;` in code, removing every
   U+200B, U+FFFE as a quote, trimming the result.
 

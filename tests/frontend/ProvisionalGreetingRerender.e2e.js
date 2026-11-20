@@ -460,7 +460,7 @@ test.describe('provisional greeting follows greeting saves', () => {
     });
 });
 
-test.describe('persona switch redraws message 0', () => {
+test.describe('persona switch and message 0', () => {
     test.beforeEach(testSetup.awaitST);
     test.beforeEach(async ({ page }) => awaitAppReady(page));
 
@@ -480,7 +480,7 @@ test.describe('persona switch redraws message 0', () => {
         expect((await openingState(page)).mes).toBe('Hello {{user}}!');
     });
 
-    test('solo chat with a reply, on a stored greeting', async ({ page }) => {
+    test('solo chat with a reply, on a stored greeting: it keeps the persona it was stored with', async ({ page }) => {
         const s = stamp();
         const first = await createPersona(page, `PersonaFirst${s}`);
         const second = await createPersona(page, `PersonaSecond${s}`);
@@ -500,10 +500,10 @@ test.describe('persona switch redraws message 0', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(`Hello PersonaFirst${s}!`);
 
         await switchPersona(page, second);
-        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(`Hello PersonaSecond${s}!`);
+        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(`Hello PersonaFirst${s}!`);
     });
 
-    test('group chat whose message 0 was edited to hold a macro', async ({ page }) => {
+    test('group chat whose message 0 was edited to hold a macro: it keeps the persona it was edited with', async ({ page }) => {
         const s = stamp();
         const first = await createPersona(page, `PersonaFirst${s}`);
         const second = await createPersona(page, `PersonaSecond${s}`);
@@ -544,6 +544,6 @@ test.describe('persona switch redraws message 0', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(`Hello PersonaFirst${s}!`);
 
         await switchPersona(page, second);
-        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(`Hello PersonaSecond${s}!`);
+        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(`Hello PersonaFirst${s}!`);
     });
 });
