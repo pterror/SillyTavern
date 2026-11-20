@@ -1768,8 +1768,7 @@ export class ChatEngine {
 
     /**
      * An edit that gives a message the text of another of its alternatives (`sameAlternative`) is not stored: a
-     * `finished` one reuses that alternative, carrying the displayed continuation with it; any other is refused.
-     * A matching unstored card greeting is held by the edited opening itself.
+     * `finished` one makes the session show that alternative (`shown`), any other is refused.
      * @param {object} p
      * @param {bigint} p.tree
      * @param {Speaker | null} p.treeSpeaker
@@ -1832,21 +1831,11 @@ export class ChatEngine {
                 const speaker = await this.speakerFor(next, treeSpeaker);
                 const author = authorOf(next, speaker?.id ?? null);
                 const same = typeof next.mes === 'string' && next.mes !== now.mes && !isToolTurn(next) ? await this.sameAlternative(tree, s.parent, { text: next.mes, author }, { node: id }) : null;
-                if (same !== null && ('node' in same || edit.finished !== true || session === null)) {
+                if (same !== null) {
                     if (edit.finished !== true || session === null) {
                         refused.push({ node_id: edit.node_id, reason: 'an alternative with this text already exists', same: await this.sameNamed(tree, same) });
                     } else {
-                        const path = await this.shownPath(tree, session);
-                        const at = path?.indexOf(s.id) ?? -1;
-                        const child = path !== null && at >= 0 ? path[at + 1] : undefined;
-                        if (path !== null && child !== undefined && 'node' in same) {
-                            records.push({ kind: 'messageParent', message: child, parent: same.node, user, session });
-                            records.push(this.moveTo(session, user, s.parent, same.node)[0]);
-                            records.push(this.moveTo(session, user, same.node, child)[0]);
-                            records.push({ kind: 'pointerMove', session, user, target: path[path.length - 1] });
-                        } else {
-                            records.push(...await this.showRecords(tree, s.parent, same, user, session));
-                        }
+                        records.push(...await this.showRecords(tree, s.parent, same, user, session));
                         shown.push({ node_id: edit.node_id, same: await this.sameNamed(tree, same) });
                     }
                     continue;
