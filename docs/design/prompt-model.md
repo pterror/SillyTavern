@@ -211,8 +211,7 @@ One rule for every format, applied to the tree before rendering:
 Generation parameters are stored as `{ parameter: value }`, where the parameter is its own id (`temperature`,
 `top_p`, `presence_penalty`). What the app knows about one (label, tip, range, step, default) is a table looked up by
 that id, as data. Each backend's adapter lists the parameters it takes and their wire names.
-Adapters don't use the Vercel AI SDK: "no vercel ai sdk and just do things properly for fuck's sake" (owner,
-2026-09-14T17:30:02). A temperature exists
+A temperature exists
 once, whatever the backend; the panel shows what the current connection takes. Parameters a backend takes but the
 table doesn't know can be added per connection as `{ wire name: value }`.
 
