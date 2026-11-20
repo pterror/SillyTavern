@@ -440,7 +440,6 @@ class BulkEditOverlay {
         if (value === BulkEditOverlayState.browse) this.clearSelectedCharacters();
         else this.#selectionQueryKey = getCharacterListPageContext().queryKey;
         this.publish();
-        eventSource.emit(event_types.CHARACTER_GROUP_OVERLAY_STATE_CHANGE_AFTER, value);
     }
     get bulkTagPopupHandler() { return this.#bulkTagPopupHandler; }
     get selectedCharacters() {

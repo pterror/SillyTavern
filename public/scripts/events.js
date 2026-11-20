@@ -24,7 +24,6 @@ export const event_types = {
     CHARACTER_EDITOR_OPENED: 'character_editor_opened',
     CHARACTER_EDITED: 'character_edited',
     CHARACTER_PAGE_LOADED: 'character_page_loaded',
-    CHARACTER_GROUP_OVERLAY_STATE_CHANGE_AFTER: 'character_group_overlay_state_change_after',
     CHARACTER_MESSAGE_RENDERED: 'character_message_rendered',
     CHAT_DELETED: 'chat_deleted',
     CHAT_RENAMED: 'chat_renamed',
