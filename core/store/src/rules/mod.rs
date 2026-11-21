@@ -375,3 +375,113 @@ pub fn place(list: &Path, after: &Path, v: &Value) -> Option<(Value, Option<Enti
         k => Some((k.clone(), EntityId::from_value(field(v, after)))),
     }
 }
+
+/// Whether `cond` can only hold for an entity with component `c`.
+pub fn requires(cond: &Cond, c: &str) -> bool {
+    match cond {
+        Cond::Has(x) | Cond::Op { component: x, .. } => &**x == c,
+        Cond::Eq(f, _) | Cond::Cmp(f, _, _) | Cond::In(f, _) | Cond::To(f, _) | Cond::Words(f, _) => &*f.component == c,
+        Cond::All(cs) => cs.iter().any(|x| requires(x, c)),
+        Cond::Any(cs) => !cs.is_empty() && cs.iter().all(|x| requires(x, c)),
+        Cond::Is(_) | Cond::Not(_) => false,
+    }
+}
+
+/// The index that serves `order` for `cond`, if one does: every key on one component the condition requires, and
+/// an ordered index on the one key, or a composite one starting with the keys, all in one direction.
+pub fn served<'a>(order: &[Sort], cond: &Cond, d: &'a dyn Declared) -> Option<&'a Index> {
+    let first = order.first()?;
+    let c = &first.field.component;
+    if order.iter().any(|s| s.field.component != *c || s.desc != first.desc) || !requires(cond, c) {
+        return None;
+    }
+    let keys: Vec<&Key> = order.iter().map(|s| &s.field.key).collect();
+    d.indexes(c).iter().find(|i| match i {
+        Index::Ordered(k) => keys == [k],
+        Index::Composite(ks) => ks.len() >= keys.len() && ks.iter().zip(&keys).all(|(a, b)| a == *b),
+        _ => false,
+    })
+}
+
+/// An entity's place in an order: of the keys each side of its values gives (nil where it has none), those that
+/// come first.
+pub fn sort_keys(
+    order: &[Sort],
+    sides: &mut dyn FnMut(&str) -> Result<Vec<Value>>,
+    run: &dyn Fn(&Func, &[Value]) -> Result<Value>,
+) -> Result<Vec<Value>> {
+    let mut comps: Vec<&Name> = Vec::new();
+    for s in order {
+        if !comps.contains(&&s.field.component) {
+            comps.push(&s.field.component);
+        }
+    }
+    let mut each: Vec<Vec<Value>> = Vec::new();
+    for c in &comps {
+        let got: Vec<Value> = sides(c)?.into_iter().filter(|v| *v != Value::Nil).collect();
+        each.push(if got.is_empty() { vec![Value::Nil] } else { got });
+    }
+    let mut best: Option<Vec<Value>> = None;
+    let mut pick = vec![0usize; comps.len()];
+    loop {
+        let mut keys = Vec::new();
+        for s in order {
+            let i = comps.iter().position(|c| **c == s.field.component).unwrap();
+            let v = &each[i][pick[i]];
+            keys.push(if *v == Value::Nil {
+                Value::Nil
+            } else {
+                key_of(&s.field.key, v, run)?
+            });
+        }
+        if best
+            .as_ref()
+            .is_none_or(|b| row_cmp(order, (&keys, EntityId(0)), (b, EntityId(0))).is_lt())
+        {
+            best = Some(keys);
+        }
+        let mut i = 0;
+        loop {
+            if i == pick.len() {
+                return Ok(best.unwrap_or_default());
+            }
+            pick[i] += 1;
+            if pick[i] < each[i].len() {
+                break;
+            }
+            pick[i] = 0;
+            i += 1;
+        }
+    }
+}
+
+/// The order of two rows: by their keys in `order` (each in its direction), then by entity id.
+pub fn row_cmp(order: &[Sort], a: (&[Value], EntityId), b: (&[Value], EntityId)) -> Ord {
+    for (i, s) in order.iter().enumerate() {
+        let o = key_cmp(&a.0[i], &b.0[i]);
+        let o = if s.desc { o.reverse() } else { o };
+        if o.is_ne() {
+            return o;
+        }
+    }
+    a.1.cmp(&b.1)
+}
+
+/// A cursor for a row: its keys, then its entity id.
+pub fn row_cursor(keys: &[Value], e: EntityId) -> Cursor {
+    let mut v = keys.to_vec();
+    v.push(e.value());
+    Cursor(Value::List(v.into()))
+}
+
+/// The row a cursor names.
+pub fn cursor_row(c: &Cursor, order: &[Sort]) -> Result<(Vec<Value>, EntityId)> {
+    match &c.0 {
+        Value::List(l) if l.len() == order.len() + 1 => {
+            let e =
+                EntityId::from_value(&l[order.len()]).ok_or_else(|| Error::invalid("not a cursor of this query"))?;
+            Ok((l[..order.len()].to_vec(), e))
+        }
+        _ => Err(Error::invalid("not a cursor of this query")),
+    }
+}

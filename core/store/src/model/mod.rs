@@ -42,19 +42,6 @@ impl Declared for Decls<'_> {
     }
 }
 
-fn cursor(e: EntityId) -> Cursor {
-    Cursor(e.0.to_be_bytes().to_vec().into())
-}
-
-fn from_cursor(c: Option<&Cursor>) -> Result<Option<EntityId>> {
-    match c {
-        None => Ok(None),
-        Some(c) => <[u8; 8]>::try_from(&c.0[..])
-            .map(|b| Some(EntityId(u64::from_be_bytes(b))))
-            .map_err(|_| Error::invalid("not a cursor of this store")),
-    }
-}
-
 /// An ordered list as read at one node.
 enum ListRead<'a> {
     /// Every visible row, in order.
@@ -245,6 +232,76 @@ impl ModelStore {
 
     fn whole(&self) -> bool {
         self.scope.nodes.is_none() && self.scope.components.is_none() && self.scope.entities.is_none()
+    }
+
+    /// Up to `want` entities in `order` after the row `after`, read off the index that serves the order: each
+    /// entity at the row whose key is its own at `n` (filtered by ancestry, then checked).
+    #[allow(clippy::too_many_arguments)]
+    fn walk(
+        &self,
+        m: &Model,
+        index: &Index,
+        order: &[Sort],
+        n: NodeId,
+        after: Option<&(Vec<Value>, EntityId)>,
+        want: usize,
+        keys_of: &dyn Fn(EntityId) -> Result<Vec<Value>>,
+    ) -> Result<Vec<(Vec<Value>, EntityId)>> {
+        let c = &order[0].field.component;
+        let Some(rows) = m.idx.get(c).and_then(|ci| ci.rows.iter().find(|r| r.index == *index)) else {
+            return Ok(vec![]);
+        };
+        let composite = matches!(index, Index::Composite(_));
+        let lead = |k: &Value| -> Vec<Value> {
+            match k {
+                Value::List(l) if composite => l[..order.len()].to_vec(),
+                k => vec![k.clone()],
+            }
+        };
+        let from = match after {
+            Some(a) if !composite => Some(a.0[0].clone()),
+            Some(a) if !order[0].desc => Some(Value::List(a.0.clone().into())),
+            _ => None,
+        };
+        let bound = from.as_ref().map_or(Bound::Unbounded, Bound::Included);
+        let it: Box<dyn Iterator<Item = (Value, EntityId, NodeId)>> = if order[0].desc {
+            Box::new(rows.scan_keys_down(bound))
+        } else {
+            Box::new(rows.scan_keys(bound))
+        };
+        let mut out: Vec<(Vec<Value>, EntityId)> = Vec::new();
+        let mut seen = HashSet::new();
+        let mut group: Vec<(Vec<Value>, EntityId)> = Vec::new();
+        let mut group_key: Option<Vec<Value>> = None;
+        let flush = |group: &mut Vec<(Vec<Value>, EntityId)>, out: &mut Vec<(Vec<Value>, EntityId)>| {
+            group.sort_by_key(|g| g.1);
+            out.append(group);
+        };
+        for (k, e, x) in it {
+            let lk = lead(&k);
+            if group_key.as_ref().is_some_and(|g| *g != lk) {
+                flush(&mut group, &mut out);
+                if out.len() >= want {
+                    break;
+                }
+            }
+            group_key = Some(lk.clone());
+            if seen.contains(&e) || !m.graph.is_ancestor(x, n) {
+                continue;
+            }
+            let mine = keys_of(e)?;
+            if mine != lk {
+                continue;
+            }
+            if after.is_some_and(|(ak, ae)| rules::row_cmp(order, (&mine, e), (ak, *ae)).is_le()) {
+                continue;
+            }
+            seen.insert(e);
+            group.push((mine, e));
+        }
+        flush(&mut group, &mut out);
+        out.truncate(want);
+        Ok(out)
     }
 
     /// Entities that may match `cond` at `n`, from the indexes alone; `None` where they can't say.
@@ -901,7 +958,7 @@ impl Store for ModelStore {
             .collect()
     }
 
-    fn query(&self, node: NodeId, cond: &Cond, cursor_in: Option<&Cursor>, limit: usize) -> Result<Page> {
+    fn query(&self, node: NodeId, cond: &Cond, order: &[Sort], cursor: Option<&Cursor>, limit: usize) -> Result<Page> {
         self.need(Rights::READ)?;
         if limit == 0 {
             return Err(Error::invalid("a page holds at least one row"));
@@ -909,50 +966,90 @@ impl Store for ModelStore {
         let m = self.m.borrow();
         self.at_node(&m, node)?;
         self.cond_in(cond)?;
+        order.iter().try_for_each(|s| self.comp_in(&s.field.component))?;
         self.track(Range::Query {
             node,
             cond: cond.clone(),
         });
-        let after = from_cursor(cursor_in)?;
+        let after = cursor.map(|c| rules::cursor_row(c, order)).transpose()?;
         let v = self.view(&m);
-        let past = |e: &EntityId| after.is_none_or(|a| *e > a);
-        if rules::covered(cond, &Decls(&m)) {
+        let keys_of = |e: EntityId| -> Result<Vec<Value>> {
+            let mut sides = |c: &str| Ok(m.scoped_read(&self.scope, node, e, c, v)?.sides());
+            rules::sort_keys(order, &mut sides, &|f, a| m.call(f, a))
+        };
+        let past = |k: &[Value], e: EntityId| {
+            after
+                .as_ref()
+                .is_none_or(|(ak, ae)| rules::row_cmp(order, (k, e), (ak, *ae)).is_gt())
+        };
+        let decls = Decls(&m);
+        if rules::covered(cond, &decls) {
             let cands = match self.at {
                 None => self
                     .candidates(&m, cond, node)
                     .expect("a covered condition has candidates"),
                 Some(_) => m.ents.clone(),
             };
-            let mut rows = Vec::new();
-            let mut more = false;
-            for e in cands.into_iter().filter(past) {
+            let mut rows: Vec<(Vec<Value>, EntityId)> = Vec::new();
+            for e in cands {
                 if m.member(cond, node, e, &self.scope, v)? {
-                    if rows.len() == limit {
-                        more = true;
-                        break;
+                    let k = keys_of(e)?;
+                    if past(&k, e) {
+                        rows.push((k, e));
                     }
-                    rows.push(e);
                 }
             }
-            let next = if more { rows.last().map(|e| cursor(*e)) } else { None };
-            return Ok(Page { rows, next });
+            rows.sort_by(|a, b| rules::row_cmp(order, (&a.0, a.1), (&b.0, b.1)));
+            let next = (rows.len() > limit).then(|| rules::row_cursor(&rows[limit - 1].0, rows[limit - 1].1));
+            return Ok(Page {
+                rows: rows.into_iter().take(limit).map(|r| r.1).collect(),
+                next,
+            });
         }
-        let from_index = if self.at.is_none() {
-            self.candidates(&m, cond, node)
+        let walk: Vec<(Vec<Value>, EntityId)> = if order.is_empty() {
+            let from = after.as_ref().map(|a| a.1);
+            let source: Box<dyn Iterator<Item = EntityId>> =
+                match self.at.map_or_else(|| self.candidates(&m, cond, node), |_| None) {
+                    Some(s) => Box::new(s.into_iter()),
+                    None => Box::new(m.ents.iter().copied()),
+                };
+            source
+                .filter(|e| from.is_none_or(|f| *e > f))
+                .take(limit + 1)
+                .map(|e| (vec![], e))
+                .collect()
         } else {
-            None
-        };
-        let source: Vec<EntityId> = match from_index {
-            Some(s) => s.into_iter().filter(past).collect(),
-            None => m.ents.iter().copied().filter(past).collect(),
+            let Some(index) = rules::served(order, cond, &decls) else {
+                return Err(Error::invalid(
+                    "no index serves this order, and none covers the condition",
+                ));
+            };
+            match self.at {
+                None => self.walk(&m, index, order, node, after.as_ref(), limit + 1, &keys_of)?,
+                Some(_) => {
+                    let c = &order[0].field.component;
+                    let mut all = Vec::new();
+                    for e in &m.ents {
+                        if m.scoped_read(&self.scope, node, *e, c, v)? != Got::Absent {
+                            let k = keys_of(*e)?;
+                            if past(&k, *e) {
+                                all.push((k, *e));
+                            }
+                        }
+                    }
+                    all.sort_by(|a, b| rules::row_cmp(order, (&a.0, a.1), (&b.0, b.1)));
+                    all.truncate(limit + 1);
+                    all
+                }
+            }
         };
         let mut rows = Vec::new();
-        for e in source.iter().take(limit) {
+        for (_, e) in walk.iter().take(limit) {
             if m.member(cond, node, *e, &self.scope, v)? {
                 rows.push(*e);
             }
         }
-        let next = (source.len() > limit).then(|| cursor(source[limit - 1]));
+        let next = (walk.len() > limit).then(|| rules::row_cursor(&walk[limit - 1].0, walk[limit - 1].1));
         Ok(Page { rows, next })
     }
 

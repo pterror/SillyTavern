@@ -282,11 +282,28 @@ impl Field {
     }
 }
 
-/// Where a query's next page starts; opaque.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Cursor(pub Arc<[u8]>);
+/// One key of a query's order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sort {
+    pub field: Field,
+    pub desc: bool,
+}
 
-/// A page of a query: matching entities, each once, in an order the store chooses. With `next`, there is more.
+impl Sort {
+    pub fn asc(field: Field) -> Sort {
+        Sort { field, desc: false }
+    }
+
+    pub fn desc(field: Field) -> Sort {
+        Sort { field, desc: true }
+    }
+}
+
+/// Where a query's next page starts: the last row it gave, so writes between pages don't move it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cursor(pub Value);
+
+/// A page of a query: matching entities, each once, in the query's order. With `next`, there is more.
 /// A covered query fills every page but the last; one that isn't reads at most `limit` entities per page, so a
 /// page may come back short, or empty, with a cursor.
 #[derive(Clone, Debug, PartialEq)]
@@ -531,8 +548,12 @@ pub trait Store: Sized {
         before: Option<Position>,
         limit: usize,
     ) -> Result<Vec<Entry>>;
-    /// The entities with a component in scope at the node that `cond` holds for, a page at a time.
-    fn query(&self, node: NodeId, cond: &Cond, cursor: Option<&Cursor>, limit: usize) -> Result<Page>;
+    /// The entities with a component in scope at the node that `cond` holds for, a page at a time, in `order`: by
+    /// each key in turn (where an entity's values have sides, the keys of the side that comes first; nil where
+    /// it has none), then by entity id. A page starts after the row the cursor names, so writes between pages move nothing. A
+    /// condition no index covers needs an order an index serves ([`crate::rules::served`]), or none:
+    /// otherwise [`Error::Invalid`].
+    fn query(&self, node: NodeId, cond: &Cond, order: &[Sort], cursor: Option<&Cursor>, limit: usize) -> Result<Page>;
     /// Entries of an ordered list at the node from place `from`; an entity whose place merged branches disagree on
     /// is in it at each. Needs the component's [`Index::List`].
     fn list(&self, node: NodeId, component: &str, list: &Value, from: usize, limit: usize) -> Result<Vec<EntityId>>;
