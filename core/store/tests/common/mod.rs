@@ -33,8 +33,8 @@ impl Derived for Into<'_> {
 }
 
 impl Deriver for StoreDeriver {
-    fn derive(&self, pos: u64, record: &[u8], _: &View, out: &mut Out) -> Result<(), String> {
-        derive(pos, record, &mut Into(out))
+    fn derive(&self, pos: u64, record: &[u8], view: &View, out: &mut Out) -> Result<(), String> {
+        derive(pos, record, &ViewKeys(view), &mut Into(out))
     }
 }
 

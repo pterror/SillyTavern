@@ -97,7 +97,10 @@ enum Src {
     Set(std::collections::btree_set::IntoIter<EntityId>),
     Union(Vec<(Src, Option<EntityId>)>),
     /// Every entity some change has been made to.
-    All { at: Vec<u8>, done: bool },
+    All {
+        at: Vec<u8>,
+        done: bool,
+    },
 }
 
 fn row_tail(k: &[u8]) -> Result<(EntityId, NodeId)> {
@@ -255,7 +258,10 @@ impl Tx<'_> {
             }
             Ok(())
         };
-        let (rs, re) = (keys::K::t(keys::ROW).u(id).b(start).k(), keys::K::t(keys::ROW).u(id).b(end).k());
+        let (rs, re) = (
+            keys::K::t(keys::ROW).u(id).b(start).k(),
+            keys::K::t(keys::ROW).u(id).b(end).k(),
+        );
         let mut at = rs;
         loop {
             let batch = self.scan(&at, &re, 256, false)?;
@@ -273,7 +279,10 @@ impl Tx<'_> {
             at.push(0);
         }
         if let Some(p) = q.past {
-            let (hs, he) = (keys::K::t(keys::HIST).u(id).b(start).k(), keys::K::t(keys::HIST).u(id).b(end).k());
+            let (hs, he) = (
+                keys::K::t(keys::HIST).u(id).b(start).k(),
+                keys::K::t(keys::HIST).u(id).b(end).k(),
+            );
             let mut at = hs;
             loop {
                 let batch = self.scan(&at, &he, 256, false)?;
@@ -361,11 +370,15 @@ impl Tx<'_> {
                 .into_iter(),
             ),
             Cond::Eq(f, v) => {
-                let Some((id, comp)) = rows_for(self, f) else { return Ok(None) };
+                let Some((id, comp)) = rows_for(self, f) else {
+                    return Ok(None);
+                };
                 eq(self, id, comp, v)?
             }
             Cond::In(f, vs) => {
-                let Some((id, comp)) = rows_for(self, f) else { return Ok(None) };
+                let Some((id, comp)) = rows_for(self, f) else {
+                    return Ok(None);
+                };
                 let mut parts = Vec::new();
                 for v in vs {
                     parts.push((eq(self, id, comp, v)?, None));
@@ -373,7 +386,9 @@ impl Tx<'_> {
                 Src::Union(parts)
             }
             Cond::Cmp(f, op, v) => {
-                let Some((id, comp)) = rows_for(self, f) else { return Ok(None) };
+                let Some((id, comp)) = rows_for(self, f) else {
+                    return Ok(None);
+                };
                 let kind = value_bytes(v)[0];
                 let (lo, hi) = if comp {
                     let mut lo = vec![6u8];
@@ -435,7 +450,9 @@ impl Tx<'_> {
                     func: func.clone(),
                     arg: arg.clone(),
                 });
-                let Some(ix) = by_index(self, component, &i) else { return Ok(None) };
+                let Some(ix) = by_index(self, component, &i) else {
+                    return Ok(None);
+                };
                 self.key_src(q, ix, &value_bytes(&Value::Bool(true)), from)?
             }
             Cond::Not(_) => return Ok(None),
@@ -531,9 +548,8 @@ impl Tx<'_> {
             let mut sides = |c: &str| Ok(tx.scoped_read(q.scope, q.n, e, c, v)?.sides());
             rules::sort_keys(order, &mut sides, &|f, a| tx.call(f, a))
         };
-        let past = |k: &[Value], e: EntityId| {
-            after.is_some_and(|(ak, ae)| rules::row_cmp(order, (k, e), (ak, *ae)).is_le())
-        };
+        let past =
+            |k: &[Value], e: EntityId| after.is_some_and(|(ak, ae)| rules::row_cmp(order, (k, e), (ak, *ae)).is_le());
         let mut out: Vec<(Vec<Value>, EntityId)> = Vec::new();
         let mut seen = HashSet::new();
         if let Index::Order(o) = index {
@@ -579,7 +595,9 @@ impl Tx<'_> {
             return Ok(out);
         }
         let c = &order[0].field.component;
-        let Some(id) = self.ix_id(c, index, false) else { return Ok(vec![]) };
+        let Some(id) = self.ix_id(c, index, false) else {
+            return Ok(vec![]);
+        };
         let composite = matches!(index, Index::Composite(_));
         let desc = order[0].desc;
         let base = keys::rows(id);

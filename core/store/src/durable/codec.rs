@@ -321,7 +321,9 @@ impl<'a> R<'a> {
     }
 
     pub fn name(&mut self) -> Dec<Name> {
-        Ok(std::str::from_utf8(self.bytes()?).map_err(|_| corrupt("a name"))?.into())
+        Ok(std::str::from_utf8(self.bytes()?)
+            .map_err(|_| corrupt("a name"))?
+            .into())
     }
 
     pub fn value(&mut self) -> Dec<Value> {

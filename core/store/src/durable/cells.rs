@@ -359,7 +359,8 @@ impl Tx<'_> {
     }
 
     fn must_rec(&self, pos: u64) -> Result<Rec> {
-        self.rec(pos)?.ok_or_else(|| corrupt("a change the log names is missing"))
+        self.rec(pos)?
+            .ok_or_else(|| corrupt("a change the log names is missing"))
     }
 
     /// Writes a change's entry over `old`, keeping the counts of what each keeps right.
@@ -411,10 +412,7 @@ impl Tx<'_> {
     }
 
     pub fn version_at(&self, c: &str, at: u64) -> Result<u32> {
-        Ok(self
-            .decl_at(c, at)?
-            .and_then(|d| d.schema)
-            .map_or(0, |s| s.version))
+        Ok(self.decl_at(c, at)?.and_then(|d| d.schema).map_or(0, |s| s.version))
     }
 
     /// A stored value in the shape of the schema in force at `at`.
@@ -943,7 +941,10 @@ impl Tx<'_> {
             let mut sum = (*self.sum(r.entity)?).clone();
             match &r.comp {
                 Some(c) => {
-                    if self.scan_prefix(&keys::cell_at(r.entity, c, r.node), 1, false)?.is_empty() {
+                    if self
+                        .scan_prefix(&keys::cell_at(r.entity, c, r.node), 1, false)?
+                        .is_empty()
+                    {
                         if let Some(x) = sum.comps.iter_mut().find(|x| x.0 == *c) {
                             x.1.retain(|n| *n != r.node);
                         }
@@ -1166,7 +1167,9 @@ impl Tx<'_> {
                 None => break,
             }
         }
-        let b = self.bottom(target)?.ok_or_else(|| corrupt("a revert reaches no change"))?;
+        let b = self
+            .bottom(target)?
+            .ok_or_else(|| corrupt("a revert reaches no change"))?;
         self.rerun(pos, b)
     }
 

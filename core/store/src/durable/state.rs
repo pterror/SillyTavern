@@ -160,12 +160,12 @@ pub fn get_key(r: &mut R) -> Dec<Key> {
     })
 }
 
-fn put_field(w: &mut W, f: &Field) {
+pub fn put_field(w: &mut W, f: &Field) {
     w.name(&f.component);
     put_key(w, &f.key);
 }
 
-fn get_field(r: &mut R) -> Dec<Field> {
+pub fn get_field(r: &mut R) -> Dec<Field> {
     Ok(Field {
         component: r.name()?,
         key: get_key(r)?,

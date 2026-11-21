@@ -177,8 +177,7 @@ impl<'a> Tx<'a> {
                 (false, Some((k, _))) => (k.clone(), Bound::Excluded(hi.clone())),
                 _ => (lo.clone(), Bound::Excluded(hi.clone())),
             };
-            let mut over: Vec<(&Vec<u8>, &Option<Vec<u8>>)> =
-                self.over.range((Bound::Included(olo), ohi)).collect();
+            let mut over: Vec<(&Vec<u8>, &Option<Vec<u8>>)> = self.over.range((Bound::Included(olo), ohi)).collect();
             if rev {
                 over.reverse();
             }
@@ -251,7 +250,12 @@ impl<'a> Tx<'a> {
         Ok(())
     }
 
-    pub fn cached_node(&self, n: NodeId, key: &[u8], decode: impl Fn(&[u8]) -> Dec<GNode>) -> Result<Option<Rc<GNode>>> {
+    pub fn cached_node(
+        &self,
+        n: NodeId,
+        key: &[u8],
+        decode: impl Fn(&[u8]) -> Dec<GNode>,
+    ) -> Result<Option<Rc<GNode>>> {
         if let Some(v) = self.over.get(key) {
             return v.as_deref().map(|b| decode(b).map(Rc::new)).transpose();
         }

@@ -38,7 +38,9 @@ impl Tx<'_> {
                 always: false,
             },
             Ent::Revert { target, .. } => {
-                let Some(b) = self.bottom(*target)? else { return Ok(None) };
+                let Some(b) = self.bottom(*target)? else {
+                    return Ok(None);
+                };
                 let Some(r) = self.rec(b)? else { return Ok(None) };
                 Touch {
                     node: Some(r.node),
@@ -284,7 +286,9 @@ impl Tx<'_> {
 
     /// Reads, before a step, every live watch range the step reaches.
     pub fn probe(&self, step: &Step) -> Result<Vec<Probe>> {
-        let Step::Touch { node, entity, comp, .. } = step else { return Ok(vec![]) };
+        let Step::Touch { node, entity, comp, .. } = step else {
+            return Ok(vec![]);
+        };
         let t = Touch {
             node: *node,
             entity: *entity,
@@ -296,10 +300,14 @@ impl Tx<'_> {
         for (wi, (_, w)) in self.live.iter().enumerate() {
             for (ri, r) in w.ranges.iter().enumerate() {
                 let reached = match r {
-                    Range::Component { node, entity, component } => {
-                        t.entity.is_none_or(|e| e == *entity) && comp_ok(component) && self.reaches(&t, *node)?
+                    Range::Component {
+                        node,
+                        entity,
+                        component,
+                    } => t.entity.is_none_or(|e| e == *entity) && comp_ok(component) && self.reaches(&t, *node)?,
+                    Range::Entity { node, entity } => {
+                        t.entity.is_none_or(|e| e == *entity) && self.reaches(&t, *node)?
                     }
-                    Range::Entity { node, entity } => t.entity.is_none_or(|e| e == *entity) && self.reaches(&t, *node)?,
                     Range::Query { node, .. } | Range::List { node, .. } => self.reaches(&t, *node)?,
                     Range::Children { .. } => false,
                 };

@@ -24,7 +24,10 @@ pub struct HoldRec {
 impl HoldRec {
     fn encode(&self) -> Vec<u8> {
         let mut w = W::new();
-        w.name(&self.kind).value(&self.data).var(self.until.0).byte(self.released as u8);
+        w.name(&self.kind)
+            .value(&self.data)
+            .var(self.until.0)
+            .byte(self.released as u8);
         w.done()
     }
 
@@ -70,7 +73,9 @@ impl Tx<'_> {
     }
 
     pub fn blob_rec(&self, h: &Hash) -> Result<Option<BlobRec>> {
-        let Some(b) = self.get(&keys::blob(h))? else { return Ok(None) };
+        let Some(b) = self.get(&keys::blob(h))? else {
+            return Ok(None);
+        };
         let mut r = R::new(&b);
         Ok(Some(BlobRec {
             until: Time(r.var()?),

@@ -47,13 +47,21 @@ impl Store for Pair {
         same("parents", self.a.parents(n), self.b.parents(n))
     }
     fn children(&self, n: NodeId, after: Option<NodeId>, limit: usize) -> Result<Vec<NodeId>> {
-        same("children", self.a.children(n, after, limit), self.b.children(n, after, limit))
+        same(
+            "children",
+            self.a.children(n, after, limit),
+            self.b.children(n, after, limit),
+        )
     }
     fn entity(&self) -> Result<EntityId> {
         same("entity", self.a.entity(), self.b.entity())
     }
     fn declare(&self, c: &str, d: Decl) -> Result<Position> {
-        same(&format!("declare {c}"), self.a.declare(c, d.clone()), self.b.declare(c, d))
+        same(
+            &format!("declare {c}"),
+            self.a.declare(c, d.clone()),
+            self.b.declare(c, d),
+        )
     }
     fn apply(&self, n: NodeId, ch: Vec<Change>) -> Result<Span<Position>> {
         let what = format!("apply at {n:?} {ch:?}");
@@ -73,7 +81,11 @@ impl Store for Pair {
         same("expire", self.a.expire(now), self.b.expire(now))
     }
     fn get(&self, n: NodeId, e: EntityId, c: &str) -> Result<Got> {
-        same(&format!("get {n:?} {e:?} {c}"), self.a.get(n, e, c), self.b.get(n, e, c))
+        same(
+            &format!("get {n:?} {e:?} {c}"),
+            self.a.get(n, e, c),
+            self.b.get(n, e, c),
+        )
     }
     fn components(&self, n: NodeId, e: EntityId) -> Result<Vec<(Name, Got)>> {
         same("components", self.a.components(n, e), self.b.components(n, e))
@@ -111,7 +123,11 @@ impl Store for Pair {
         same("rank", self.a.rank(n, c, l, e), self.b.rank(n, c, l, e))
     }
     fn count(&self, n: NodeId, c: &str, l: &Value) -> Result<usize> {
-        same(&format!("count {l:?} at {n:?}"), self.a.count(n, c, l), self.b.count(n, c, l))
+        same(
+            &format!("count {l:?} at {n:?}"),
+            self.a.count(n, c, l),
+            self.b.count(n, c, l),
+        )
     }
     fn tracking(&self) -> Self {
         Pair {
@@ -139,7 +155,11 @@ impl Store for Pair {
         same("blob", self.a.blob(n, e, c, h), self.b.blob(n, e, c, h))
     }
     fn hold(&self, kind: &str, data: Value, until: Time) -> Result<HoldId> {
-        same("hold", self.a.hold(kind, data.clone(), until), self.b.hold(kind, data, until))
+        same(
+            "hold",
+            self.a.hold(kind, data.clone(), until),
+            self.b.hold(kind, data, until),
+        )
     }
     fn keep(&self, what: Kept, until: Time) -> Result<()> {
         same("keep", self.a.keep(what, until), self.b.keep(what, until))
