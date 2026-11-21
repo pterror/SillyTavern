@@ -561,7 +561,13 @@ impl WasmInstance {
             let (outcome, fuel) = match answer {
                 Answer::Task(k, task) => {
                     k.charge(task, used);
-                    let o = match k.call_now(task, refs[index], &imports[index].method, crate::runtime::Args::Values(args), None) {
+                    let o = match k.call_now(
+                        task,
+                        refs[index],
+                        &imports[index].method,
+                        crate::runtime::Args::Values(args),
+                        None,
+                    ) {
                         Ok(o) => o,
                         Err(p) => p.wait().await,
                     };

@@ -19,19 +19,30 @@ pub enum Value {
     Ref(Ref),
 }
 
-/// A reference as data: an id in the kernel's table, so holding it is holding the authority it names. Only the
-/// kernel mints one ([`Ref::from_id`]); code in a runtime can't reach the constructor, so a module can't forge one.
+/// A reference as data: an id in the kernel's table, so holding it is holding the authority it names. A reference
+/// is only made through the [`Minter`], which exists once, so no code (a module's or Rust's) can forge one.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Ref(u64);
 
 impl Ref {
-    /// For the kernel, which owns the table the id is in.
-    pub fn from_id(id: u64) -> Ref {
-        Ref(id)
-    }
-
     pub fn id(self) -> u64 {
         self.0
+    }
+}
+
+/// The one capability to make references.
+pub struct Minter(());
+
+static TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+impl Minter {
+    /// The minter, the first time it is asked for in a process; `None` after. The kernel takes it.
+    pub fn take() -> Option<Minter> {
+        (!TAKEN.swap(true, std::sync::atomic::Ordering::SeqCst)).then_some(Minter(()))
+    }
+
+    pub fn mint(&self, id: u64) -> Ref {
+        Ref(id)
     }
 }
 
@@ -117,3 +128,15 @@ impl Fail {
 }
 
 pub type Outcome = Result<Value, Fail>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_minter_is_handed_out_once() {
+        let m = Minter::take().expect("the first ask gets it");
+        assert!(Minter::take().is_none());
+        assert_eq!(m.mint(7).id(), 7);
+    }
+}

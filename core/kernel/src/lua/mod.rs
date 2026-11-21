@@ -584,7 +584,7 @@ unsafe fn read(l: *mut ffi::lua_State, sh: &Shared, idx: c_int, depth: usize) ->
                 let id = ffi::lua_tonumber(l, -1);
                 ffi::lua_settop(l, -3);
                 if is_ref {
-                    return Ok(Value::Ref(Ref::from_id(id as u64)));
+                    return Ok(Value::Ref(crate::mint(id as u64)));
                 }
                 read_table(l, sh, idx, depth)?
             }
@@ -775,14 +775,25 @@ unsafe extern "C-unwind" fn k_call(l: *mut ffi::lua_State) -> c_int {
         let Ok(method) = std::str::from_utf8(bytes(l, 2)) else {
             raise(l, "a method name is text")
         };
-        let mut args = LuaArgs { l, sh, from: 3, to: ffi::lua_gettop(l) };
+        let mut args = LuaArgs {
+            l,
+            sh,
+            from: 3,
+            to: ffi::lua_gettop(l),
+        };
         let mut counter = LuaCounter {
             l,
             sh,
             task,
             module: sh.module.get(),
         };
-        let r = sh.k.call_now(task, Ref::from_id(id), method, Args::Native(&mut args), Some(&mut counter));
+        let r = sh.k.call_now(
+            task,
+            crate::mint(id),
+            method,
+            Args::Native(&mut args),
+            Some(&mut counter),
+        );
         match r {
             Ok(Ok(v)) => {
                 ffi::lua_pushboolean(l, 1);
@@ -811,8 +822,12 @@ struct LuaArgs {
 
 impl NativeArgs for LuaArgs {
     fn values(&mut self) -> Result<Vec<Value>, Fail> {
-        unsafe { (self.from..=self.to).map(|i| read(self.l, &*self.sh, i, 0)).collect::<Result<_, _>>() }
-            .map_err(Fail::msg)
+        unsafe {
+            (self.from..=self.to)
+                .map(|i| read(self.l, &*self.sh, i, 0))
+                .collect::<Result<_, _>>()
+        }
+        .map_err(Fail::msg)
     }
 
     fn as_any(&mut self) -> &mut dyn std::any::Any {
@@ -826,8 +841,12 @@ impl LuaArgs {
     }
 
     fn scalar(&self) -> bool {
-        (self.from..=self.to)
-            .all(|i| matches!(unsafe { ffi::lua_type(self.l, i) }, ffi::LUA_TNIL | ffi::LUA_TBOOLEAN | ffi::LUA_TNUMBER))
+        (self.from..=self.to).all(|i| {
+            matches!(
+                unsafe { ffi::lua_type(self.l, i) },
+                ffi::LUA_TNIL | ffi::LUA_TBOOLEAN | ffi::LUA_TNUMBER
+            )
+        })
     }
 }
 
@@ -847,7 +866,11 @@ unsafe fn copy(
             return Err("a value nests too deep (or holds itself)".into());
         }
         ffi::luaL_checkstack(to, 4, ptr::null());
-        let idx = if idx < 0 && idx > ffi::LUA_REGISTRYINDEX { ffi::lua_gettop(from) + idx + 1 } else { idx };
+        let idx = if idx < 0 && idx > ffi::LUA_REGISTRYINDEX {
+            ffi::lua_gettop(from) + idx + 1
+        } else {
+            idx
+        };
         match ffi::lua_type(from, idx) {
             ffi::LUA_TNIL | ffi::LUA_TNONE => ffi::lua_pushnil(to),
             ffi::LUA_TBOOLEAN => ffi::lua_pushboolean(to, ffi::lua_toboolean(from, idx)),
@@ -867,7 +890,7 @@ unsafe fn copy(
                 let id = ffi::lua_tonumber(from, -1);
                 ffi::lua_settop(from, -3);
                 if is_ref {
-                    push_ref(to, to_sh, Ref::from_id(id as u64));
+                    push_ref(to, to_sh, crate::mint(id as u64));
                 } else {
                     copy_table(from, from_sh, idx, to, to_sh, depth)?;
                 }
@@ -1012,7 +1035,7 @@ unsafe extern "C-unwind" fn k_dcall(l: *mut ffi::lua_State) -> c_int {
             budget.charge_cpu(if used >= u64::MAX as f64 { u64::MAX } else { used as u64 });
             sh.base.set(c);
         }
-        let r = sh.k.call_deterministic(Ref::from_id(id), &method, &args, &budget);
+        let r = sh.k.call_deterministic(crate::mint(id), &method, &args, &budget);
         if let Some(m) = module {
             let a = counter_of(budget.cpu_left());
             set_counter(l, &m, a);
@@ -1092,7 +1115,7 @@ unsafe extern "C-unwind" fn k_start(l: *mut ffi::lua_State) -> c_int {
                 raise(l, &e)
             }
         };
-        let p = sh.k.call(task, Ref::from_id(id), method, args);
+        let p = sh.k.call(task, crate::mint(id), method, args);
         push_promise(l, sh, p);
         1
     }
@@ -1109,7 +1132,7 @@ unsafe extern "C-unwind" fn k_spawn(l: *mut ffi::lua_State) -> c_int {
             raise(l, "spawn takes a function");
         }
         let budget = if ffi::lua_type(l, 1) == ffi::LUA_TNUMBER {
-            match sh.k.budget_cell(Ref::from_id(ffi::lua_tonumber(l, 1) as u64)) {
+            match sh.k.budget_cell(crate::mint(ffi::lua_tonumber(l, 1) as u64)) {
                 Ok(b) => Some(b),
                 Err(_) => raise(l, "not a budget"),
             }
@@ -1641,7 +1664,10 @@ impl Instance for LuaInstance {
                 }
             }),
             Some(_) => None,
-            None if values.iter().all(|v| matches!(v, Value::Nil | Value::Bool(_) | Value::Num(_))) => {
+            None if values
+                .iter()
+                .all(|v| matches!(v, Value::Nil | Value::Bool(_) | Value::Num(_))) =>
+            {
                 self.scalar_call(method, values.len() as c_int, &mut missing, &mut |co, i| unsafe {
                     match &values[i as usize] {
                         Value::Bool(b) => ffi::lua_pushboolean(co, *b as c_int),
