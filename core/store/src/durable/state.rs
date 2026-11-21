@@ -114,6 +114,24 @@ pub struct Registry {
 }
 
 impl Registry {
+    /// The registry as the keyspace holds it.
+    pub fn read<K: super::disk::Keys>(k: &K) -> Dec<Registry> {
+        let mut reg = Registry::default();
+        let (s, e) = super::keys::table(super::keys::IXMETA);
+        let mut bad = None;
+        k.visit(&s, &e, false, |key, v| {
+            match (super::codec::u64_of(&key[1..9]), Ix::decode(v)) {
+                (Ok(id), Ok(x)) => {
+                    reg.ix.insert(id, x);
+                }
+                (Err(e), _) | (_, Err(e)) => bad = Some(e),
+            }
+            bad.is_none()
+        })
+        .map_err(Error::Storage)?;
+        bad.map_or(Ok(reg), Err)
+    }
+
     pub fn find(&self, kind: Kind, comp: Option<&str>, index: Option<&Index>) -> Option<u64> {
         self.ix
             .iter()

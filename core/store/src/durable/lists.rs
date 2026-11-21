@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::cells::View;
 use super::codec::{R, W, corrupt, prefix_end, u64_of, value_bytes};
+use super::disk::{Keys, Staging};
 use super::keys;
 use super::tx::Tx;
 use crate::interface::*;
@@ -149,7 +150,7 @@ pub enum ListRead {
     },
 }
 
-impl Tx<'_> {
+impl<K: Keys> Tx<'_, K> {
     pub fn list_conf(&self, c: &str) -> Result<Option<ListConf>> {
         let decls = self.decls(c)?;
         let find = |d: &Decl| {
@@ -196,7 +197,10 @@ impl Tx<'_> {
         Item::decode(&self.get(&keys::litem(elem))?.ok_or_else(|| corrupt("a list element"))?)
     }
 
-    fn new_list(&mut self, c: &str, conf: &ListConf, key: &Value, base: NodeId) -> u64 {
+    fn new_list(&mut self, c: &str, conf: &ListConf, key: &Value, base: NodeId) -> u64
+    where
+        K: Staging,
+    {
         let id = self.meta.lists;
         self.meta.lists += 1;
         let head = self.meta.elems;
@@ -235,7 +239,10 @@ impl Tx<'_> {
         })
     }
 
-    fn set_link(&mut self, elem: u64, l: usize, next: u64, span: u64) {
+    fn set_link(&mut self, elem: u64, l: usize, next: u64, span: u64)
+    where
+        K: Staging,
+    {
         let mut v = next.to_be_bytes().to_vec();
         v.extend_from_slice(&span.to_be_bytes());
         self.put(keys::llink(elem, l, self.meta.last), v);
@@ -248,7 +255,10 @@ impl Tx<'_> {
         })
     }
 
-    fn set_prev(&mut self, elem: u64, l: usize, to: u64) {
+    fn set_prev(&mut self, elem: u64, l: usize, to: u64)
+    where
+        K: Staging,
+    {
         if elem != END {
             self.put(keys::lprev(elem, l, self.meta.last), to.to_be_bytes().to_vec());
         }
@@ -261,7 +271,10 @@ impl Tx<'_> {
         })
     }
 
-    fn set_len(&mut self, list: u64, n: usize) {
+    fn set_len(&mut self, list: u64, n: usize)
+    where
+        K: Staging,
+    {
         self.put(keys::llen(list, self.meta.last), (n as u64).to_be_bytes().to_vec());
     }
 
@@ -336,7 +349,10 @@ impl Tx<'_> {
     }
 
     /// Puts `item` directly after `after` (first when `None`), now.
-    fn insert_after(&mut self, list: u64, m: &mut ListMeta, after: Option<u64>, item: Item) -> Result<u64> {
+    fn insert_after(&mut self, list: u64, m: &mut ListMeta, after: Option<u64>, item: Item) -> Result<u64>
+    where
+        K: Staging,
+    {
         let pos = match after {
             Some(a) => self.rank(m, a, u64::MAX)? as u64 + 1,
             None => 0,
@@ -371,7 +387,10 @@ impl Tx<'_> {
         Ok(slot)
     }
 
-    fn push_back(&mut self, list: u64, m: &mut ListMeta, item: Item) -> Result<u64> {
+    fn push_back(&mut self, list: u64, m: &mut ListMeta, item: Item) -> Result<u64>
+    where
+        K: Staging,
+    {
         let n = self.list_len(list, u64::MAX)?;
         let last = match n.checked_sub(1) {
             Some(k) => self.select(list, m, k, u64::MAX)?,
@@ -380,7 +399,10 @@ impl Tx<'_> {
         self.insert_after(list, m, last, item)
     }
 
-    fn remove_elem(&mut self, list: u64, m: &ListMeta, h: u64) -> Result<()> {
+    fn remove_elem(&mut self, list: u64, m: &ListMeta, h: u64) -> Result<()>
+    where
+        K: Staging,
+    {
         let pos = self.rank(m, h, u64::MAX)? as u64 + 1;
         let (update, _) = self.path_to(m, pos - 1, m.top)?;
         let mut item = self.item(h)?;
@@ -497,7 +519,10 @@ impl Tx<'_> {
     }
 
     /// Places the entity's rows at `x` where its values there put them; a row whose place is unchanged keeps it.
-    pub fn derive_list(&mut self, e: EntityId, c: &str, x: NodeId, vals: &[Value]) -> Result<()> {
+    pub fn derive_list(&mut self, e: EntityId, c: &str, x: NodeId, vals: &[Value]) -> Result<()>
+    where
+        K: Staging,
+    {
         let Some(conf) = self.list_conf(c)? else { return Ok(()) };
         let mut places: Vec<(Value, Option<EntityId>)> = Vec::new();
         for v in vals {
@@ -592,7 +617,10 @@ impl Tx<'_> {
         (0..n).map(|_| Ok((NodeId(r.var()?), r.var()?))).collect()
     }
 
-    fn set_branch(&mut self, list: u64, e: EntityId, at: &[(NodeId, u64)]) {
+    fn set_branch(&mut self, list: u64, e: EntityId, at: &[(NodeId, u64)])
+    where
+        K: Staging,
+    {
         let mut w = W::new();
         w.var(at.len() as u64);
         for (x, p) in at {
@@ -602,7 +630,10 @@ impl Tx<'_> {
     }
 
     /// Records, in each of the entity's lists, the nodes away from the base where it now has rows or changes.
-    fn mark_branch(&mut self, c: &str, e: EntityId) -> Result<()> {
+    fn mark_branch(&mut self, c: &str, e: EntityId) -> Result<()>
+    where
+        K: Staging,
+    {
         let lists: Vec<u64> = self
             .all(&keys::lofs(c, e))?
             .into_iter()
@@ -634,7 +665,10 @@ impl Tx<'_> {
 
     /// Marks the entity in every list it has had a row in to be checked by reads as of `lo` and after: what its
     /// history held from there was taken away, so its rows there may no longer be its places.
-    pub fn check_from(&mut self, e: EntityId, lo: u64) -> Result<()> {
+    pub fn check_from(&mut self, e: EntityId, lo: u64) -> Result<()>
+    where
+        K: Staging,
+    {
         let mut lists = std::collections::BTreeSet::new();
         for (k, _) in self.all(&keys::lents_all(e))? {
             lists.insert(u64_of(&k[9..17])?);
@@ -812,7 +846,10 @@ impl Tx<'_> {
     /// Takes the entity out of the history of its lists where `gone` says (by component and node): each of its
     /// rows there before now becomes a row of no entity, so nothing of it stays but its place. A row still live goes
     /// on, from now, as a new element at the same place.
-    pub fn forget_rows(&mut self, e: EntityId, gone: &dyn Fn(&Tx, &str, NodeId) -> Result<bool>) -> Result<()> {
+    pub fn forget_rows(&mut self, e: EntityId, gone: impl Fn(&Tx<'_, K>, &str, NodeId) -> Result<bool>) -> Result<()>
+    where
+        K: Staging,
+    {
         let pos = self.meta.last;
         for (k, _) in self.all(&keys::lents_all(e))? {
             let elem = u64_of(&k[k.len() - 8..])?;

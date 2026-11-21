@@ -1,0 +1,262 @@
+//! Stored values as trees of content nodes ([`st_core_value::tree`]): a change keeps each result's root node in
+//! its own entry, and every node below it once, by id, counted by what names it (roots and other nodes). A version
+//! therefore costs the nodes it changed; a node no root reaches any more goes, with what it alone named.
+//!
+//! `C | id -> count | encoding`.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use st_core_value::tree::{self, Id, Kid, Memo, Node};
+
+use super::codec::corrupt;
+use super::disk::{Keys, Staging};
+use super::keys;
+use super::tx::{Caches, Tx};
+use crate::interface::*;
+use crate::rules;
+
+/// A value as a change keeps it: its root node's encoding, and, while it was just made, the nodes below it.
+#[derive(Clone)]
+pub struct Tree {
+    pub enc: Arc<[u8]>,
+    kids: Rc<Vec<(Id, Kid)>>,
+}
+
+impl PartialEq for Tree {
+    fn eq(&self, o: &Tree) -> bool {
+        self.enc == o.enc
+    }
+}
+
+impl std::fmt::Debug for Tree {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "tree({} bytes)", self.enc.len())
+    }
+}
+
+impl Tree {
+    /// A tree read back from where it was kept: its nodes are stored.
+    pub fn stored(enc: &[u8]) -> Tree {
+        Tree {
+            enc: enc.into(),
+            kids: Rc::new(Vec::new()),
+        }
+    }
+
+    /// The blobs and holds its root names itself; those below it are counted by their nodes.
+    pub fn kept(&self, out: &mut impl FnMut(Kept)) {
+        if let Some(v) = tree::shallow(&self.enc) {
+            rules::kept_in(&v, out);
+        }
+    }
+
+    fn names(&self) -> Result<Vec<Id>> {
+        tree::names(&self.enc).ok_or_else(|| corrupt("a value's root node"))
+    }
+}
+
+/// The ids of values read back, by where their subtrees are, while the cache holds them.
+pub(super) fn ptr_of(v: &Value) -> Option<usize> {
+    match v {
+        Value::Str(s) => Some(s.as_ptr() as usize),
+        Value::Bytes(b) => Some(b.as_ptr() as usize),
+        Value::List(l) => Some(l.as_ptr() as usize),
+        Value::Map(m) => Some(Arc::as_ptr(m) as usize),
+        _ => None,
+    }
+}
+
+struct Ids<'a>(&'a std::cell::RefCell<Caches>);
+
+impl Memo for Ids<'_> {
+    fn id_of(&self, v: &Value) -> Option<Id> {
+        let c = self.0.borrow();
+        let id = *c.ids.get(&ptr_of(v)?)?;
+        c.nodes.get(&id).filter(|held| ptr_of(held) == ptr_of(v)).map(|_| id)
+    }
+}
+
+fn node_key(id: &Id) -> Vec<u8> {
+    keys::K::t(keys::CONTENT).b(id).k()
+}
+
+/// Reads nodes from the keyspace, or from `extra` first (a record's own).
+struct Fetcher<'t, 'a, K: Keys> {
+    tx: &'t Tx<'a, K>,
+    extra: Option<&'t std::collections::HashMap<Id, Arc<[u8]>>>,
+}
+
+impl<K: Keys> tree::Fetch for Fetcher<'_, '_, K> {
+    type Err = Error;
+
+    fn value(&mut self, id: &Id) -> Result<Value> {
+        if let Some(v) = self.tx.cache().borrow().nodes.get(id) {
+            return Ok(v.clone());
+        }
+        let enc = self.node(id)?;
+        let v = tree::decode(&enc, self)?;
+        self.tx.cache().borrow_mut().hold_node(*id, &v);
+        Ok(v)
+    }
+
+    fn node(&mut self, id: &Id) -> Result<Arc<[u8]>> {
+        if let Some(e) = self.extra.and_then(|x| x.get(id)) {
+            return Ok(e.clone());
+        }
+        self.tx
+            .get_with(&node_key(id), |b| b.map(|b| Arc::<[u8]>::from(&b[8..])))?
+            .ok_or_else(|| corrupt("a value's node is missing"))
+    }
+
+    fn bad(&self, what: &str) -> Error {
+        corrupt(what)
+    }
+}
+
+impl<K: Keys> Tx<'_, K> {
+    pub fn tree(&self, v: &Value) -> Tree {
+        let Node { encoding, kids } = tree::encode(v.clone(), &Ids(self.cache()));
+        Tree {
+            enc: encoding.into(),
+            kids: Rc::new(kids),
+        }
+    }
+
+    pub fn load(&self, t: &Tree) -> Result<Value> {
+        self.load_enc(&t.enc, None)
+    }
+
+    /// The value of a root node `enc`, its nodes read from `extra` first.
+    pub fn load_enc(&self, enc: &[u8], extra: Option<&std::collections::HashMap<Id, Arc<[u8]>>>) -> Result<Value> {
+        tree::decode(enc, &mut Fetcher { tx: self, extra })
+    }
+
+    /// The root encoding of `v`, with every node below it the keyspace before this write lacks, for a record
+    /// that must read without what this write stored.
+    pub fn portable(&self, v: &Value, nodes: &mut std::collections::BTreeMap<Id, Vec<u8>>) -> Result<Vec<u8>>
+    where
+        K: Staging,
+    {
+        let Node { encoding, kids } = tree::encode(v.clone(), &Ids(self.cache()));
+        let mut todo: Vec<(Id, Kid)> = kids;
+        while let Some((id, kid)) = todo.pop() {
+            if nodes.contains_key(&id)
+                || self
+                    .base()
+                    .before(&node_key(&id), |b| b.is_some())
+                    .map_err(super::tx::storage)?
+            {
+                continue;
+            }
+            let n = kid.node(&Ids(self.cache()));
+            nodes.insert(id, n.encoding);
+            todo.extend(n.kids);
+        }
+        Ok(encoding)
+    }
+}
+
+impl<K: Keys> Tx<'_, K> {
+    pub fn content_counts_hold(&self) -> Result<bool> {
+        let mut want: std::collections::HashMap<Id, u64> = std::collections::HashMap::new();
+        let mut have: std::collections::HashMap<Id, u64> = std::collections::HashMap::new();
+        for tag in [keys::CELL, keys::DELS] {
+            let (s, e) = keys::table(tag);
+            for (_, v) in self.scan(&s, &e, usize::MAX, false)? {
+                for t in super::cells::Rec::decode_stored(&v)?.trees() {
+                    for id in t.names()? {
+                        *want.entry(id).or_default() += 1;
+                    }
+                }
+            }
+        }
+        let (s, e) = keys::table(keys::CONTENT);
+        for (k, v) in self.scan(&s, &e, usize::MAX, false)? {
+            let id: Id = k[1..].try_into().map_err(|_| corrupt("a node's id"))?;
+            have.insert(id, u64::from_be_bytes(v[..8].try_into().unwrap()));
+            for c in tree::names(&v[8..]).ok_or_else(|| corrupt("a node"))? {
+                *want.entry(c).or_default() += 1;
+            }
+        }
+        Ok(want == have)
+    }
+}
+
+impl<K: Staging> Tx<'_, K> {
+    /// Counts a root's naming of the nodes below it, storing those not stored.
+    pub fn link_tree(&mut self, t: &Tree) -> Result<()> {
+        for id in t.names()? {
+            let kid = t.kids.iter().find(|k| k.0 == id).map(|k| &k.1);
+            self.link_node(id, kid)?;
+        }
+        Ok(())
+    }
+
+    /// Takes a root's naming of its nodes away.
+    pub fn unlink_tree(&mut self, t: &Tree) -> Result<()> {
+        for id in t.names()? {
+            self.unlink_node(id)?;
+        }
+        Ok(())
+    }
+
+    fn link_node(&mut self, id: Id, kid: Option<&Kid>) -> Result<()> {
+        let key = node_key(&id);
+        if let Some(mut b) = self.get(&key)? {
+            let n = u64::from_be_bytes(b[..8].try_into().unwrap()) + 1;
+            b[..8].copy_from_slice(&n.to_be_bytes());
+            self.put(key, b);
+            return Ok(());
+        }
+        let made;
+        let node = match kid {
+            Some(Kid::Made(n)) => n,
+            Some(Kid::Known(v)) => {
+                made = tree::encode(v.clone(), &Ids(self.cache()));
+                &made
+            }
+            None => return Err(corrupt("a value names a node that isn't stored")),
+        };
+        let mut b = 1u64.to_be_bytes().to_vec();
+        b.extend_from_slice(&node.encoding);
+        self.put(key, b);
+        if let Some(v) = tree::shallow(&node.encoding) {
+            let mut named = Vec::new();
+            rules::kept_in(&v, &mut |k| named.push(k));
+            for k in named {
+                self.keep_count(k, 1)?;
+            }
+        }
+        for (cid, ck) in &node.kids {
+            self.link_node(*cid, Some(ck))?;
+        }
+        Ok(())
+    }
+
+    fn unlink_node(&mut self, id: Id) -> Result<()> {
+        let key = node_key(&id);
+        let Some(mut b) = self.get(&key)? else {
+            return Err(corrupt("a value names a node that isn't stored"));
+        };
+        let n = u64::from_be_bytes(b[..8].try_into().unwrap());
+        if n > 1 {
+            b[..8].copy_from_slice(&(n - 1).to_be_bytes());
+            self.put(key, b);
+            return Ok(());
+        }
+        self.del(key);
+        let enc = &b[8..];
+        if let Some(v) = tree::shallow(enc) {
+            let mut named = Vec::new();
+            rules::kept_in(&v, &mut |k| named.push(k));
+            for k in named {
+                self.keep_count(k, -1)?;
+            }
+        }
+        for cid in tree::names(enc).ok_or_else(|| corrupt("a value's node"))? {
+            self.unlink_node(cid)?;
+        }
+        Ok(())
+    }
+}

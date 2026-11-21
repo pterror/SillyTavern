@@ -1876,6 +1876,9 @@ dependencies = [
 [[package]]
 name = "st-core-value"
 version = "0.1.0"
+dependencies = [
+ "blake3",
+]
 
 [[package]]
 name = "stable_deref_trait"

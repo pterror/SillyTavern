@@ -16,7 +16,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use st_core_engine::faults::{Fault, Faults, catch_crash};
-use st_core_store::durable::{DurableStore, Log};
+use st_core_store::durable::{DurableStore, Keys, Log};
 use st_core_store::model::ModelStore;
 use st_core_store::suite::random::Rng;
 use st_core_store::suite::toys::{Toys, f};
@@ -521,6 +521,7 @@ fn faulted(seed: u64, fault: Option<(u64, Fault)>) -> u64 {
             engine,
             dir: dir.clone(),
             temporary: false,
+            probe: std::marker::PhantomData,
         };
         let Ok(s) = DurableStore::open(log, toys.clone(), Config::default()) else {
             return;
@@ -602,7 +603,15 @@ fn a_torn_write_then_a_crash_loses_no_acknowledged_change() {
 
 /// Every entry of the keyspace.
 fn entries(log: &common::EngineLog) -> Vec<(Vec<u8>, Vec<u8>)> {
-    log.read(|k| k.scan(&[], &[255; 8], usize::MAX, false).unwrap())
+    log.read(|k| {
+        let mut out = Vec::new();
+        k.visit(&[], &[255; 8], false, |k, v| {
+            out.push((k.to_vec(), v.to_vec()));
+            true
+        })
+        .unwrap();
+        out
+    })
 }
 
 #[test]
@@ -620,6 +629,10 @@ fn a_store_reopened_derives_exactly_what_its_commits_did() {
                 )
                 .unwrap();
                 drive(&s, seed, &toys, &mut left);
+                assert!(
+                    s.content_counts_hold().unwrap(),
+                    "seed {seed}: a value node's count is off"
+                );
                 let before = entries(s.log());
                 if flushed {
                     s.log().engine.close();

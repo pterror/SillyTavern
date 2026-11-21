@@ -6,11 +6,14 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range as Span;
 use std::rc::Rc;
+use std::sync::Arc;
+
+use st_core_value::tree::Id;
 
 use super::built::Need;
 use super::cells::{self, Ent};
 use super::codec::{R, W, corrupt, u64_of, value_bytes};
-use super::disk::Staging;
+use super::disk::{Keys, Staging};
 use super::keys;
 use super::state::{self, Ix, Meta, Registry, get_index, put_index};
 use super::tx::{Caches, Tx};
@@ -141,7 +144,7 @@ impl Answer {
 }
 
 /// Whether `x` is in the nodes a scope reaches.
-fn in_nodes(tx: &Tx, scope: &Option<Vec<NodeId>>, x: NodeId) -> Result<bool> {
+fn in_nodes<K: Keys>(tx: &Tx<'_, K>, scope: &Option<Vec<NodeId>>, x: NodeId) -> Result<bool> {
     if !tx.exists(x)? {
         return Ok(false);
     }
@@ -158,12 +161,12 @@ fn in_nodes(tx: &Tx, scope: &Option<Vec<NodeId>>, x: NodeId) -> Result<bool> {
     }
 }
 
-fn settle(tx: &mut Tx, dirty: super::cells::Dirty, rewrites: super::cells::Rewrites) -> Result<()> {
+fn settle<K: Staging>(tx: &mut Tx<'_, K>, dirty: super::cells::Dirty, rewrites: super::cells::Rewrites) -> Result<()> {
     tx.derive(dirty)?;
     tx.rederive(rewrites)
 }
 
-fn mark(tx: &mut Tx, pos: u64, ent: Ent, node: NodeId, e: EntityId) {
+fn mark<K: Staging>(tx: &mut Tx<'_, K>, pos: u64, ent: Ent, node: NodeId, e: EntityId) {
     tx.put(keys::log(pos), ent.encode());
     tx.put(keys::mark(node, pos), Vec::new());
     tx.put(keys::epos(e, pos), Vec::new());
@@ -183,8 +186,11 @@ fn comp_at(b: &[u8]) -> Result<Option<Name>> {
     }
 }
 
-impl Tx<'_> {
-    pub fn perform(&mut self, op: &Op) -> Result<Answer> {
+impl<K: Keys> Tx<'_, K> {
+    pub fn perform(&mut self, op: &Op) -> Result<Answer>
+    where
+        K: Staging,
+    {
         Ok(match op {
             Op::Node { parents } => Answer::Node(op_node(self, parents)?),
             Op::Reserve { ents } => {
@@ -231,7 +237,10 @@ impl Tx<'_> {
     }
 
     /// Writes the registry entries `ids` and the counters, as the end of every commit does.
-    fn finish(&mut self, ids: &BTreeSet<u64>) {
+    fn finish(&mut self, ids: &BTreeSet<u64>)
+    where
+        K: Staging,
+    {
         for id in ids.iter().chain(&self.reg_dirty.clone()) {
             match self.reg.ix.get(id) {
                 Some(x) => {
@@ -270,17 +279,17 @@ pub struct Ran {
 /// the write has run, `record` says how long its record is, or that it needn't be written (nothing then goes to
 /// the stage), given its answer and whether it wrote an entry.
 #[allow(clippy::too_many_arguments)]
-pub fn run_write(
-    stage: &mut dyn Staging,
+pub fn run_write<S: Staging>(
+    stage: &mut S,
     start: &Start,
     run: &dyn Run,
     cache: &std::cell::RefCell<Caches>,
     live: Vec<(WatchId, super::watch::Watch)>,
     op: &Op,
     pos: u64,
-    record: impl FnOnce(&Answer, bool, &Tx) -> Option<u64>,
+    record: impl FnOnce(&Answer, bool, &Tx<'_, S>) -> Option<u64>,
 ) -> Result<Ran> {
-    let mut tx = Tx::staged(stage, start.meta.clone(), start.reg.clone(), run, start.config, cache);
+    let mut tx = Tx::new(stage, start.meta.clone(), start.reg.clone(), run, start.config, cache);
     tx.live = live;
     let answer = tx.perform(op)?;
     let len = record(&answer, tx.wrote(), &tx);
@@ -300,7 +309,7 @@ pub fn run_write(
     Ok(ran)
 }
 
-fn op_node(tx: &mut Tx, parents: &[NodeId]) -> Result<NodeId> {
+fn op_node<K: Staging>(tx: &mut Tx<'_, K>, parents: &[NodeId]) -> Result<NodeId> {
     let pos = tx.take_pos();
     let id = NodeId(tx.meta.next_node);
     tx.meta.next_node += 1;
@@ -330,12 +339,12 @@ fn op_node(tx: &mut Tx, parents: &[NodeId]) -> Result<NodeId> {
     Ok(id)
 }
 
-fn op_reserve(tx: &mut Tx, ents: u64) -> Result<()> {
+fn op_reserve<K: Staging>(tx: &mut Tx<'_, K>, ents: u64) -> Result<()> {
     tx.meta.ents = ents;
     Ok(())
 }
 
-fn op_declare(tx: &mut Tx, c: &Name, decl: &Decl) -> Result<Position> {
+fn op_declare<K: Staging>(tx: &mut Tx<'_, K>, c: &Name, decl: &Decl) -> Result<Position> {
     let step = Step::Touch {
         node: None,
         entity: None,
@@ -373,7 +382,12 @@ fn op_declare(tx: &mut Tx, c: &Name, decl: &Decl) -> Result<Position> {
     Ok(Position(pos))
 }
 
-fn op_apply(tx: &mut Tx, node: NodeId, changes: &[Change], wanted: &[Need]) -> Result<Span<Position>> {
+fn op_apply<K: Staging>(
+    tx: &mut Tx<'_, K>,
+    node: NodeId,
+    changes: &[Change],
+    wanted: &[Need],
+) -> Result<Span<Position>> {
     let start = tx.meta.last + 1;
     for ch in changes {
         let step = tx.step_of(node, ch)?;
@@ -389,8 +403,8 @@ fn op_apply(tx: &mut Tx, node: NodeId, changes: &[Change], wanted: &[Need]) -> R
     Ok(Position(start)..Position(tx.meta.last + 1))
 }
 
-fn op_squash(
-    tx: &mut Tx,
+fn op_squash<K: Staging>(
+    tx: &mut Tx<'_, K>,
     node: NodeId,
     entity: EntityId,
     c: &Name,
@@ -462,15 +476,15 @@ fn op_squash(
     Ok(Some(Position(pos)))
 }
 
-fn op_purge(
-    tx: &mut Tx,
+fn op_purge<K: Staging>(
+    tx: &mut Tx<'_, K>,
     what: &Purge,
     gone_recs: &BTreeSet<u64>,
     gone_node: Option<NodeId>,
     scope: &Option<Vec<NodeId>>,
 ) -> Result<Position> {
     let mut gone_recs = gone_recs.clone();
-    let scope_nodes = |tx: &Tx, x: NodeId| in_nodes(tx, scope, x);
+    let scope_nodes = |tx: &Tx<'_, K>, x: NodeId| in_nodes(tx, scope, x);
     let mut markers: BTreeSet<u64> = BTreeSet::new();
     let mut gone_nodes: HashSet<NodeId> = HashSet::new();
     let mut forgotten: HashSet<(EntityId, NodeId)> = HashSet::new();
@@ -560,7 +574,7 @@ fn op_purge(
     let mut forget: BTreeSet<EntityId> = ents.keys().copied().collect();
     forget.extend(held_at.iter().map(|h| h.1));
     for e in &forget {
-        let gone = |tx: &Tx, c: &str, x: NodeId| -> Result<bool> {
+        let gone = |tx: &Tx<'_, K>, c: &str, x: NodeId| -> Result<bool> {
             if gone_nodes.contains(&x) {
                 return Ok(true);
             }
@@ -569,7 +583,7 @@ fn op_purge(
             }
             Ok(!tx.cell_nodes(*e, c)?.contains(&x))
         };
-        tx.forget_rows(*e, &gone)?;
+        tx.forget_rows(*e, gone)?;
     }
     for e in ents.keys() {
         tx.drop_comps(*e)?;
@@ -582,7 +596,7 @@ fn op_purge(
     Ok(Position(pos))
 }
 
-fn op_expire(tx: &mut Tx, now: Time) -> Result<Option<Span<Position>>> {
+fn op_expire<K: Staging>(tx: &mut Tx<'_, K>, now: Time) -> Result<Option<Span<Position>>> {
     let old = tx.meta.now;
     tx.meta.now = old.max(now);
     let to = keys::K::t(keys::EXPIRING).u(tx.meta.now.0 + 1).k();
@@ -627,19 +641,19 @@ fn op_expire(tx: &mut Tx, now: Time) -> Result<Option<Span<Position>>> {
     Ok((tx.meta.last >= start).then(|| Position(start)..Position(tx.meta.last + 1)))
 }
 
-fn op_build(tx: &mut Tx, steps: usize, wanted: &[Need]) -> Result<bool> {
+fn op_build<K: Staging>(tx: &mut Tx<'_, K>, steps: usize, wanted: &[Need]) -> Result<bool> {
     let more = tx.build(steps, wanted)?;
     tx.sweep()?;
     Ok(more)
 }
 
-fn op_blob(tx: &mut Tx, bytes: &[u8], until: Time) -> Result<Hash> {
+fn op_blob<K: Staging>(tx: &mut Tx<'_, K>, bytes: &[u8], until: Time) -> Result<Hash> {
     let h = tx.put_blob(bytes, until)?;
     tx.collect()?;
     Ok(h)
 }
 
-fn op_hold(tx: &mut Tx, id: u64, kind: &str, data: &Value, until: Time) -> Result<()> {
+fn op_hold<K: Staging>(tx: &mut Tx<'_, K>, id: u64, kind: &str, data: &Value, until: Time) -> Result<()> {
     if id >= tx.meta.holds {
         tx.meta.holds = id + super::RESERVE;
     }
@@ -647,7 +661,7 @@ fn op_hold(tx: &mut Tx, id: u64, kind: &str, data: &Value, until: Time) -> Resul
     tx.collect()
 }
 
-fn op_released(tx: &mut Tx, kind: &str, hold: HoldId) -> Result<()> {
+fn op_released<K: Staging>(tx: &mut Tx<'_, K>, kind: &str, hold: HoldId) -> Result<()> {
     if tx.remove_hold(kind, hold)? {
         Ok(())
     } else {
@@ -695,7 +709,7 @@ impl Run for Facts {
 
 // ---------------------------------------------------------------- records
 
-const VERSION: u8 = 2;
+const VERSION: u8 = 3;
 
 fn put_names(w: &mut W, ns: &Option<Vec<Name>>) {
     match ns {
@@ -751,7 +765,7 @@ fn get_needs(r: &mut R) -> Result<Vec<Need>> {
         .collect()
 }
 
-fn put_change(w: &mut W, c: &Change) {
+fn put_change(w: &mut W, c: &Change, tree: &mut dyn FnMut(&Value) -> Result<Vec<u8>>) -> Result<()> {
     match c {
         Change::Write {
             entity,
@@ -766,7 +780,7 @@ fn put_change(w: &mut W, c: &Change) {
                 .name(component)
                 .path(field)
                 .bytes(&func.0)
-                .value(arg)
+                .bytes(&tree(arg)?)
                 .opt(expires.map(|t| t.0));
         }
         Change::Delete { entity } => {
@@ -776,16 +790,17 @@ fn put_change(w: &mut W, c: &Change) {
             w.byte(2).var(position.0);
         }
     }
+    Ok(())
 }
 
-fn get_change(r: &mut R) -> Result<Change> {
+fn get_change(r: &mut R, load: &dyn Fn(&[u8]) -> Result<Value>) -> Result<Change> {
     Ok(match r.byte()? {
         0 => {
             let entity = EntityId(r.var()?);
             let component = r.name()?;
             let field = r.path()?;
             let func = Func(r.bytes()?.into());
-            let arg = r.value()?;
+            let arg = load(r.bytes()?)?;
             Change::Write {
                 entity,
                 component,
@@ -912,7 +927,7 @@ fn get_cond(r: &mut R) -> Result<Cond> {
     })
 }
 
-fn put_op(w: &mut W, op: &Op) {
+fn put_op(w: &mut W, op: &Op, tree: &mut dyn FnMut(&Value) -> Result<Vec<u8>>) -> Result<()> {
     match op {
         Op::Node { parents } => {
             w.byte(0);
@@ -926,7 +941,9 @@ fn put_op(w: &mut W, op: &Op) {
         }
         Op::Apply { node, changes, wanted } => {
             w.byte(3).var(node.0).var(changes.len() as u64);
-            changes.iter().for_each(|c| put_change(w, c));
+            for c in changes {
+                put_change(w, c, tree)?;
+            }
             put_needs(w, wanted);
         }
         Op::Squash {
@@ -999,9 +1016,10 @@ fn put_op(w: &mut W, op: &Op) {
             w.byte(13);
         }
     }
+    Ok(())
 }
 
-fn get_op(r: &mut R) -> Result<Op> {
+fn get_op(r: &mut R, load: &dyn Fn(&[u8]) -> Result<Value>) -> Result<Op> {
     Ok(match r.byte()? {
         0 => Op::Node { parents: get_nodes(r)? },
         1 => Op::Reserve { ents: r.var()? },
@@ -1015,7 +1033,7 @@ fn get_op(r: &mut R) -> Result<Op> {
         3 => {
             let node = NodeId(r.var()?);
             let n = r.var()?;
-            let changes = (0..n).map(|_| get_change(r)).collect::<Result<_>>()?;
+            let changes = (0..n).map(|_| get_change(r, load)).collect::<Result<_>>()?;
             Op::Apply {
                 node,
                 changes,
@@ -1114,13 +1132,25 @@ fn get_op(r: &mut R) -> Result<Op> {
 
 /// The record of a write: the counters and registry entries it starts from where reads changed them since the last
 /// commit, the store's space bound, what each function gave, and the operation.
-pub fn record(
+///
+/// Values in it (what functions gave, changes' arguments) are root nodes; the nodes below them the keyspace before
+/// the write lacks are in it too, so it derives from itself and that keyspace.
+pub fn record<S: Staging>(
+    tx: &Tx<'_, S>,
     meta: &Meta,
     dirty: &[(u64, Option<Ix>)],
     index_space: u64,
     facts: &BTreeMap<[u8; 32], Value>,
     op: &Op,
-) -> Vec<u8> {
+) -> Result<Vec<u8>> {
+    let mut nodes = BTreeMap::new();
+    let mut body = W::new();
+    body.var(facts.len() as u64);
+    for (k, v) in facts {
+        body.0.extend_from_slice(k);
+        body.bytes(&tx.portable(v, &mut nodes)?);
+    }
+    put_op(&mut body, op, &mut |v| tx.portable(v, &mut nodes))?;
     let mut w = W::new();
     w.byte(VERSION)
         .bytes(&meta.encode())
@@ -1133,33 +1163,28 @@ pub fn record(
             Some(x) => w.byte(1).bytes(&x.encode()),
         };
     }
-    w.var(facts.len() as u64);
-    for (k, v) in facts {
-        w.0.extend_from_slice(k);
-        w.value(v);
+    w.var(nodes.len() as u64);
+    for enc in nodes.values() {
+        w.bytes(enc);
     }
-    put_op(&mut w, op);
-    w.done()
+    w.0.extend_from_slice(&body.0);
+    Ok(w.done())
 }
 
 /// Derives the record at `pos` over the keyspace before it, writing what it makes into `stage`: [`run_write`], its
 /// module functions answered from what the record kept.
-pub fn derive(pos: u64, record: &[u8], stage: &mut dyn Staging) -> std::result::Result<(), String> {
+pub fn derive<S: Staging>(pos: u64, record: &[u8], stage: &mut S) -> std::result::Result<(), String> {
     derive_in(pos, record, stage).map_err(|e| format!("a store record doesn't derive: {e:?}"))
 }
 
-fn derive_in(pos: u64, record: &[u8], stage: &mut dyn Staging) -> Result<()> {
+fn derive_in<S: Staging>(pos: u64, record: &[u8], stage: &mut S) -> Result<()> {
     let mut r = R::new(record);
     if r.byte()? != VERSION {
         return Err(corrupt("a store record of another version"));
     }
     let meta = Meta::decode(r.bytes()?)?;
     let index_space = r.var()?;
-    let mut reg = Registry::default();
-    let (s, e) = keys::table(keys::IXMETA);
-    for (k, v) in stage.scan(&s, &e, usize::MAX, false).map_err(super::tx::storage)? {
-        reg.ix.insert(u64_of(&k[1..9])?, Ix::decode(&v)?);
-    }
+    let mut reg = Registry::read(stage)?;
     let mut ids = BTreeSet::new();
     for _ in 0..r.var()? {
         let id = r.var()?;
@@ -1173,17 +1198,36 @@ fn derive_in(pos: u64, record: &[u8], stage: &mut dyn Staging) -> Result<()> {
             }
         }
     }
-    let mut facts = HashMap::new();
+    let mut nodes: HashMap<Id, Arc<[u8]>> = HashMap::new();
     for _ in 0..r.var()? {
-        let k: [u8; 32] =
-            r.b.get(r.at..r.at + 32)
-                .ok_or_else(|| corrupt("a fact"))?
-                .try_into()
-                .unwrap();
-        r.at += 32;
-        facts.insert(k, r.value()?);
+        let enc = r.bytes()?;
+        nodes.insert(st_core_value::tree::id(enc), enc.into());
     }
-    let op = get_op(&mut r)?;
+    let cache = std::cell::RefCell::new(Caches::default());
+    let (facts, op) = {
+        let none = Facts(HashMap::new());
+        let reader = Tx::new(
+            &mut *stage,
+            meta.clone(),
+            Rc::new(Registry::default()),
+            &none,
+            Config { index_space },
+            &cache,
+        );
+        let load = |enc: &[u8]| reader.load_enc(enc, Some(&nodes));
+        let mut facts = HashMap::new();
+        for _ in 0..r.var()? {
+            let k: [u8; 32] =
+                r.b.get(r.at..r.at + 32)
+                    .ok_or_else(|| corrupt("a fact"))?
+                    .try_into()
+                    .unwrap();
+            r.at += 32;
+            facts.insert(k, load(r.bytes()?)?);
+        }
+        let op = get_op(&mut r, &load)?;
+        (facts, op)
+    };
     if !r.end() {
         return Err(corrupt("a store record runs on"));
     }
@@ -1193,8 +1237,9 @@ fn derive_in(pos: u64, record: &[u8], stage: &mut dyn Staging) -> Result<()> {
         dirty: ids,
         config: Config { index_space },
     };
-    let cache = std::cell::RefCell::new(Caches::default());
     let len = record.len() as u64;
-    run_write(stage, &start, &Facts(facts), &cache, vec![], &op, pos, |_, _, _| Some(len))?;
+    run_write(stage, &start, &Facts(facts), &cache, vec![], &op, pos, |_, _, _| {
+        Some(len)
+    })?;
     Ok(())
 }

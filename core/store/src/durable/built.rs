@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 
 use super::codec::u64_of;
+use super::disk::{Keys, Staging};
 use super::keys;
 use super::query::DeclaredOnly;
 use super::state::{BuiltState, Ix, Kind};
@@ -17,14 +18,17 @@ pub type Need = (Option<Name>, Index);
 /// How many entries of dropped indexes one commit sweeps.
 const SWEEP: usize = 512;
 
-impl Tx<'_> {
+impl<K: Keys> Tx<'_, K> {
     fn find_built(&self, n: &Need) -> Option<u64> {
         self.reg.find(Kind::Built, n.0.as_deref(), Some(&n.1))
     }
 
     /// Readies what a query needs: marks the built indexes it reads as used, starts building those it lacks, and
     /// says whether all are current, and whether it started or dropped any.
-    pub fn prepare(&mut self, cond: &Cond, order: &[Sort], wanted: &mut Vec<Need>) -> Result<(bool, bool)> {
+    pub fn prepare(&mut self, cond: &Cond, order: &[Sort], wanted: &mut Vec<Need>) -> Result<(bool, bool)>
+    where
+        K: Staging,
+    {
         let needs = rules::needs(cond, order, &DeclaredOnly(self));
         self.meta.tick += 1;
         let tick = self.meta.tick;
@@ -84,7 +88,10 @@ impl Tx<'_> {
     }
 
     /// Reads up to `steps` entities into the indexes being built; true while any still is.
-    pub fn build(&mut self, steps: usize, wanted: &[Need]) -> Result<bool> {
+    pub fn build(&mut self, steps: usize, wanted: &[Need]) -> Result<bool>
+    where
+        K: Staging,
+    {
         let mut left = steps;
         while left > 0 {
             let Some(id) = self.next_to_build() else { break };
@@ -113,7 +120,10 @@ impl Tx<'_> {
     }
 
     /// Reads one entity's rows, at every node that holds rows for it, into the index `id`.
-    fn read_into(&mut self, id: u64, e: EntityId) -> Result<()> {
+    fn read_into(&mut self, id: u64, e: EntityId) -> Result<()>
+    where
+        K: Staging,
+    {
         let ix = self.reg.ix[&id].clone();
         match (&ix.comp, ix.index.as_ref().unwrap()) {
             (None, Index::Order(_)) => self.order_rows(id, e, None),
@@ -143,7 +153,10 @@ impl Tx<'_> {
 
     /// Drops built indexes until they fit the space: longest unused first, weighed by the rows writes changed in
     /// them since; never one the latest query needs. Says whether it dropped any.
-    pub fn keep_space(&mut self, wanted: &[Need]) -> bool {
+    pub fn keep_space(&mut self, wanted: &[Need]) -> bool
+    where
+        K: Staging,
+    {
         let mut dropped = false;
         while self.space_used() > self.config.index_space {
             let tick = self.meta.tick;
@@ -166,7 +179,10 @@ impl Tx<'_> {
     }
 
     /// Deletes up to a bounded number of the rows of dropped indexes.
-    pub fn sweep(&mut self) -> Result<()> {
+    pub fn sweep(&mut self) -> Result<()>
+    where
+        K: Staging,
+    {
         let mut left = SWEEP;
         let (s, e) = keys::table(keys::DROPPED);
         for (k, _) in self.scan(&s, &e, 16, false)? {

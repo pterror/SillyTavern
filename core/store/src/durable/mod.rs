@@ -10,6 +10,7 @@
 mod built;
 mod cells;
 mod codec;
+mod content;
 mod disk;
 mod graph;
 mod kept;
@@ -28,7 +29,7 @@ use std::ops::Range as Span;
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub use disk::{Keys, Log, Staging};
+pub use disk::{Fault, Keys, Log, Staging};
 pub use ops::derive;
 
 /// The length of a value in the encoding whose byte order is key order.
@@ -99,7 +100,7 @@ struct Done {
 }
 
 impl<L: Log> Shared<L> {
-    fn read<T>(&self, f: impl FnOnce(&Tx) -> Result<T>) -> Result<T> {
+    fn read<T>(&self, f: impl FnOnce(&Tx<'_, L::View<'_>>) -> Result<T>) -> Result<T> {
         let st = self.st.borrow();
         self.log.read(|keys| {
             let tx = Tx::new(
@@ -136,18 +137,47 @@ impl<L: Log> Shared<L> {
             };
             let live = self.watches.borrow().iter().map(|(id, w)| (*id, w.clone())).collect();
             let mut record = None;
-            let ran = ops::run_write(&mut stage, &start, &rec, &self.cache, live, &op, next, |answer, wrote, tx| {
-                let now = !soft || matches!(answer, Answer::Prepared(_, true, _));
-                if !wrote && (!now || (tx.reg_dirty.is_empty() && tx.meta == start.meta)) {
-                    return None;
-                }
-                let dirty: Vec<(u64, Option<Ix>)> =
-                    start.dirty.iter().map(|id| (*id, start.reg.ix.get(id).cloned())).collect();
-                let r = ops::record(&start.meta, &dirty, self.config.index_space, &rec.facts.borrow(), &op);
-                let len = r.len() as u64;
-                record = Some(r);
-                Some(len)
-            })?;
+            let mut failed = None;
+            let ran = ops::run_write(
+                &mut stage,
+                &start,
+                &rec,
+                &self.cache,
+                live,
+                &op,
+                next,
+                |answer, wrote, tx| {
+                    let now = !soft || matches!(answer, Answer::Prepared(_, true, _));
+                    if !wrote && (!now || (tx.reg_dirty.is_empty() && tx.meta == start.meta)) {
+                        return None;
+                    }
+                    let dirty: Vec<(u64, Option<Ix>)> = start
+                        .dirty
+                        .iter()
+                        .map(|id| (*id, start.reg.ix.get(id).cloned()))
+                        .collect();
+                    let r = match ops::record(
+                        tx,
+                        &start.meta,
+                        &dirty,
+                        self.config.index_space,
+                        &rec.facts.borrow(),
+                        &op,
+                    ) {
+                        Ok(r) => r,
+                        Err(e) => {
+                            failed = Some(e);
+                            return None;
+                        }
+                    };
+                    let len = r.len() as u64;
+                    record = Some(r);
+                    Some(len)
+                },
+            )?;
+            if let Some(e) = failed {
+                return Err(e);
+            }
             match record {
                 None => {
                     st.dirty.extend(ran.reg_dirty.iter().copied());
@@ -211,24 +241,14 @@ impl<L: Log> Drop for Shared<L> {
     }
 }
 
-fn opened(meta: Option<Vec<u8>>) -> Result<Meta> {
-    match meta {
-        Some(b) => Meta::decode(&b),
-        None => Ok(Meta::new()),
-    }
-}
-
 impl<L: Log> DurableStore<L> {
     /// A handle reaching everything on the store `log` holds, empty or as it was left.
     pub fn open(log: L, run: Rc<dyn Run>, config: Config) -> Result<DurableStore<L>> {
         let (meta, reg) = log.read(|keys| -> Result<_> {
-            let meta = opened(keys.get(&keys::meta("meta")).map_err(storage)?)?;
-            let mut reg = Registry::default();
-            let (s, e) = keys::table(keys::IXMETA);
-            for (k, v) in keys.scan(&s, &e, usize::MAX, false).map_err(storage)? {
-                reg.ix.insert(u64_of(&k[1..9])?, Ix::decode(&v)?);
-            }
-            Ok((meta, reg))
+            let meta = keys
+                .get(&keys::meta("meta"), |b| b.map_or(Ok(Meta::new()), Meta::decode))
+                .map_err(storage)??;
+            Ok((meta, Registry::read(keys)?))
         })?;
         let st = St {
             next_ent: meta.ents,
@@ -254,6 +274,12 @@ impl<L: Log> DurableStore<L> {
         })
     }
 
+    /// Whether every value node is stored with the count of what names it, and only while something does.
+    #[doc(hidden)]
+    pub fn content_counts_hold(&self) -> Result<bool> {
+        self.s.read(|tx| tx.content_counts_hold())
+    }
+
     /// The log the store is kept in.
     pub fn log(&self) -> &L {
         &self.s.log
@@ -267,7 +293,7 @@ impl<L: Log> DurableStore<L> {
         }
     }
 
-    fn node_in(&self, tx: &Tx, n: NodeId) -> Result<bool> {
+    fn node_in<K: Keys>(&self, tx: &Tx<'_, K>, n: NodeId) -> Result<bool> {
         let Some(g) = tx.gnode(n)? else { return Ok(false) };
         if self.at.is_some_and(|p| g.made > p) {
             return Ok(false);
@@ -285,7 +311,7 @@ impl<L: Log> DurableStore<L> {
         }
     }
 
-    fn at_node(&self, tx: &Tx, n: NodeId) -> Result<()> {
+    fn at_node<K: Keys>(&self, tx: &Tx<'_, K>, n: NodeId) -> Result<()> {
         if self.node_in(tx, n)? {
             Ok(())
         } else {
@@ -308,7 +334,7 @@ impl<L: Log> DurableStore<L> {
     }
 
     /// Whether this handle reaches `e` at `n` to write it.
-    fn writable(&self, tx: &Tx, n: NodeId, e: EntityId) -> Result<()> {
+    fn writable<K: Keys>(&self, tx: &Tx<'_, K>, n: NodeId, e: EntityId) -> Result<()> {
         if e.0 == 0 || e.0 >= self.s.st.borrow().next_ent {
             return Err(Error::NotFound);
         }
@@ -319,7 +345,7 @@ impl<L: Log> DurableStore<L> {
         }
     }
 
-    fn view(&self, tx: &Tx) -> View {
+    fn view<K: Keys>(&self, tx: &Tx<'_, K>) -> View {
         View::asof(self.at.unwrap_or(tx.meta.last))
     }
 
@@ -923,7 +949,7 @@ impl<L: Log> DurableStore<L> {
     }
 }
 
-impl Tx<'_> {
+impl<K: Keys> Tx<'_, K> {
     /// The changes that made the component's value at the node, along its ancestry, newest first, before `before`.
     fn history(
         &self,
@@ -947,8 +973,10 @@ impl Tx<'_> {
             .map(|(p, r)| {
                 let result = match (&r.how, r.result_at(v.at)) {
                     (How::Delete, _) | (_, None) => None,
-                    (_, Some((val, ver))) => Some(rules::field(&self.shape(c, val, ver, v.at)?, &r.path).clone())
-                        .filter(|x| *x != Value::Nil),
+                    (_, Some((val, ver))) => {
+                        Some(rules::field(&self.shape(c, &self.load(val)?, ver, v.at)?, &r.path).clone())
+                            .filter(|x| *x != Value::Nil)
+                    }
                 };
                 Ok(Entry {
                     position: Position(p),
@@ -957,7 +985,7 @@ impl Tx<'_> {
                         How::Func { field, func, arg } => Made::Write {
                             field: field.clone(),
                             func: func.clone(),
-                            arg: arg.clone(),
+                            arg: self.load(arg)?,
                         },
                         How::Fixed => Made::Fixed { field: r.path.clone() },
                         How::Delete => Made::Delete,
@@ -970,7 +998,10 @@ impl Tx<'_> {
     }
 
     /// Takes the components the entity no longer has a change to off its lists, and the entity once it has none.
-    fn drop_comps(&mut self, e: EntityId) -> Result<()> {
+    fn drop_comps(&mut self, e: EntityId) -> Result<()>
+    where
+        K: Staging,
+    {
         let mut sum = (*self.sum(e)?).clone();
         for (c, ns) in &sum.comps {
             if ns.is_empty() {
@@ -986,7 +1017,10 @@ impl Tx<'_> {
     }
 
     /// Deletes every row the entity had at a node that is gone, with their history.
-    fn forget_cell(&mut self, e: EntityId, x: NodeId) -> Result<()> {
+    fn forget_cell(&mut self, e: EntityId, x: NodeId) -> Result<()>
+    where
+        K: Staging,
+    {
         let ids: Vec<u64> = self.reg.ix.keys().copied().collect();
         for id in ids {
             for (k, _) in self.back(id, e, x)? {

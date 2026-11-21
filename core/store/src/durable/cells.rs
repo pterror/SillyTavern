@@ -5,6 +5,8 @@
 use std::collections::{BTreeSet, HashMap};
 
 use super::codec::{Dec, R, W, corrupt, u64_of};
+use super::content::Tree;
+use super::disk::{Keys, Staging};
 use super::keys;
 use super::tx::Tx;
 use crate::interface::*;
@@ -25,7 +27,7 @@ impl View {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum How {
-    Func { field: Path, func: Func, arg: Value },
+    Func { field: Path, func: Func, arg: Tree },
     Fixed,
     Delete,
 }
@@ -41,7 +43,7 @@ pub struct Rec {
     pub how: How,
     pub expires: Option<Time>,
     /// (from position, value, schema version it was computed under).
-    pub results: Vec<(u64, Value, u32)>,
+    pub results: Vec<(u64, Tree, u32)>,
     /// (from position, live).
     pub toggles: Vec<(u64, bool)>,
 }
@@ -80,7 +82,7 @@ pub fn live(pos: u64, toggles: &[(u64, bool)], at: u64) -> bool {
 }
 
 impl Rec {
-    pub fn result_at(&self, at: u64) -> Option<(&Value, u32)> {
+    pub fn result_at(&self, at: u64) -> Option<(&Tree, u32)> {
         self.results.iter().rev().find(|r| r.0 <= at).map(|r| (&r.1, r.2))
     }
 
@@ -101,7 +103,7 @@ impl Rec {
         w.path(&self.path);
         match &self.how {
             How::Func { field, func, arg } => {
-                w.byte(0).path(field).bytes(&func.0).value(arg);
+                w.byte(0).path(field).bytes(&func.0).bytes(&arg.enc);
             }
             How::Fixed => {
                 w.byte(1);
@@ -113,10 +115,14 @@ impl Rec {
         w.opt(self.expires.map(|t| t.0));
         w.var(self.results.len() as u64);
         for (p, v, ver) in &self.results {
-            w.var(*p).var(u64::from(*ver)).value(v);
+            w.var(*p).var(u64::from(*ver)).bytes(&v.enc);
         }
         put_toggles(&mut w, &self.toggles);
         w.done()
+    }
+
+    pub fn decode_stored(b: &[u8]) -> Dec<Rec> {
+        Rec::decode(b)
     }
 
     fn decode(b: &[u8]) -> Dec<Rec> {
@@ -135,7 +141,7 @@ impl Rec {
                 How::Func {
                     field,
                     func,
-                    arg: r.value()?,
+                    arg: Tree::stored(r.bytes()?),
                 }
             }
             1 => How::Fixed,
@@ -148,7 +154,7 @@ impl Rec {
         for _ in 0..n {
             let p = r.var()?;
             let ver = r.var()? as u32;
-            results.push((p, r.value()?, ver));
+            results.push((p, Tree::stored(r.bytes()?), ver));
         }
         Ok(Rec {
             node,
@@ -162,13 +168,19 @@ impl Rec {
         })
     }
 
-    /// The blobs and holds this change keeps: those its results and its argument name.
+    /// Its results and its argument.
+    pub fn trees(&self) -> impl Iterator<Item = &Tree> {
+        let arg = match &self.how {
+            How::Func { arg, .. } => Some(arg),
+            _ => None,
+        };
+        self.results.iter().map(|r| &r.1).chain(arg)
+    }
+
+    /// The blobs and holds this change keeps itself: those its results' and its argument's roots name.
     pub fn kept(&self, out: &mut impl FnMut(Kept)) {
-        for (_, v, _) in &self.results {
-            rules::kept_in(v, out);
-        }
-        if let How::Func { arg, .. } = &self.how {
-            rules::kept_in(arg, out);
+        for t in self.trees() {
+            t.kept(out);
         }
     }
 }
@@ -342,7 +354,7 @@ fn pos_of(k: &[u8]) -> Dec<u64> {
     u64_of(&k[k.len() - 8..])
 }
 
-impl Tx<'_> {
+impl<K: Keys> Tx<'_, K> {
     pub fn ent(&self, pos: u64) -> Result<Option<Ent>> {
         self.get(&keys::log(pos))?.map(|b| Ent::decode(&b)).transpose()
     }
@@ -364,18 +376,35 @@ impl Tx<'_> {
     }
 
     /// Writes a change's entry over `old`, keeping the counts of what each keeps right.
-    pub fn put_rec(&mut self, pos: u64, r: &Rec, old: Option<&Rec>) -> Result<()> {
-        let mut gone = Vec::new();
-        if let Some(o) = old {
-            o.kept(&mut |k| gone.push(k));
+    pub fn put_rec(&mut self, pos: u64, r: &Rec, old: Option<&Rec>) -> Result<()>
+    where
+        K: Staging,
+    {
+        let mut gone: Vec<&Tree> = old.map_or(vec![], |o| o.trees().collect());
+        let mut now: Vec<&Tree> = Vec::new();
+        for t in r.trees() {
+            match gone.iter().position(|g| *g == t) {
+                Some(i) => {
+                    gone.swap_remove(i);
+                }
+                None => now.push(t),
+            }
         }
-        let mut now = Vec::new();
-        r.kept(&mut |k| now.push(k));
-        for k in gone {
-            self.keep_count(k, -1)?;
+        for t in now {
+            self.link_tree(t)?;
+            let mut ks = Vec::new();
+            t.kept(&mut |k| ks.push(k));
+            for k in ks {
+                self.keep_count(k, 1)?;
+            }
         }
-        for k in now {
-            self.keep_count(k, 1)?;
+        for t in gone {
+            let mut ks = Vec::new();
+            t.kept(&mut |k| ks.push(k));
+            for k in ks {
+                self.keep_count(k, -1)?;
+            }
+            self.unlink_tree(t)?;
         }
         self.put(r.key(pos), r.encode());
         self.tag_entity(r.entity);
@@ -446,7 +475,10 @@ impl Tx<'_> {
         Ok(s)
     }
 
-    pub fn put_sum(&mut self, e: EntityId, s: Sum) {
+    pub fn put_sum(&mut self, e: EntityId, s: Sum)
+    where
+        K: Staging,
+    {
         if s.is_empty() {
             self.del(keys::sum(e));
         } else {
@@ -689,7 +721,7 @@ impl Tx<'_> {
                 How::Delete => out = Merged::absent(),
                 _ => {
                     let (val, ver) = r.result_at(at).ok_or_else(|| corrupt("a live change has no result"))?;
-                    let shaped = self.shape(&cx.c, val, ver, at)?;
+                    let shaped = self.shape(&cx.c, &self.load(val)?, ver, at)?;
                     out.set(&r.path, rules::field(&shaped, &r.path).clone());
                 }
             }
@@ -814,8 +846,10 @@ impl Tx<'_> {
 
     // ---------------------------------------------------------------- changing
 
-    fn compute(&self, node: NodeId, e: EntityId, c: &str, how: &How, pos: u64, at: u64) -> Result<Value> {
-        let How::Func { field, func, arg } = how else {
+    /// What the function of a change makes of the value before it at `pos`, as of `at`; `arg` its argument.
+    #[allow(clippy::too_many_arguments)]
+    fn compute(&self, node: NodeId, e: EntityId, c: &str, how: &How, arg: &Value, pos: u64, at: u64) -> Result<Value> {
+        let How::Func { field, func, .. } = how else {
             unreachable!("only functions are run")
         };
         let old = self.value(node, e, c, View { upto: pos, at })?;
@@ -841,7 +875,10 @@ impl Tx<'_> {
         Ok(out)
     }
 
-    fn insert_rec(&mut self, pos: u64, r: Rec) -> Result<()> {
+    fn insert_rec(&mut self, pos: u64, r: Rec) -> Result<()>
+    where
+        K: Staging,
+    {
         let e = r.entity;
         let mut sum = (*self.sum(e)?).clone();
         if sum.is_empty() {
@@ -893,7 +930,10 @@ impl Tx<'_> {
     }
 
     /// Removes changes from history with the reverts of them.
-    pub fn remove_recs(&mut self, ps: &BTreeSet<u64>) -> Result<()> {
+    pub fn remove_recs(&mut self, ps: &BTreeSet<u64>) -> Result<()>
+    where
+        K: Staging,
+    {
         let mut gone: BTreeSet<u64> = ps.clone();
         let mut todo: Vec<u64> = ps.iter().copied().collect();
         while let Some(p) = todo.pop() {
@@ -930,6 +970,9 @@ impl Tx<'_> {
             r.kept(&mut |k| was.push(k));
             for k in was {
                 self.keep_count(k, -1)?;
+            }
+            for t in r.trees() {
+                self.unlink_tree(t)?;
             }
             self.del(r.key(p));
             self.del(keys::epos(r.entity, p));
@@ -990,19 +1033,34 @@ impl Tx<'_> {
     }
 
     /// Applies a plan, giving where history before it was taken away.
-    pub fn apply_current(&mut self, c: &str, plan: CurrentPlan) -> Result<Option<u64>> {
+    pub fn apply_current(&mut self, c: &str, plan: CurrentPlan) -> Result<Option<u64>>
+    where
+        K: Staging,
+    {
         let (kept, drop) = plan;
         let lo = drop.iter().next().copied();
         self.remove_recs(&drop)?;
         if let Some((k, whole)) = kept {
             let ver = self.version_at(c, self.meta.last)?;
+            let whole = self.tree(&whole);
             self.fix(k, path(&[]), whole, ver)?;
         }
         Ok(lo)
     }
 
+    /// The argument of a change's function.
+    fn arg_of(&self, r: &Rec) -> Result<Value> {
+        match &r.how {
+            How::Func { arg, .. } => self.load(arg),
+            _ => Ok(Value::Nil),
+        }
+    }
+
     /// Makes the change at `k` a fixed write of `whole` at `at`, with no history of reverts.
-    pub fn fix(&mut self, k: u64, at: Path, whole: Value, version: u32) -> Result<()> {
+    pub fn fix(&mut self, k: u64, at: Path, whole: Tree, version: u32) -> Result<()>
+    where
+        K: Staging,
+    {
         if let Some(old) = self.rec(k)? {
             let mut r = old.clone();
             r.how = How::Fixed;
@@ -1026,7 +1084,10 @@ impl Tx<'_> {
         }
     }
 
-    pub fn write(&mut self, pos: u64, node: NodeId, ch: &Change) -> Result<(Dirty, Rewrites)> {
+    pub fn write(&mut self, pos: u64, node: NodeId, ch: &Change) -> Result<(Dirty, Rewrites)>
+    where
+        K: Staging,
+    {
         match ch {
             Change::Write {
                 entity,
@@ -1048,9 +1109,10 @@ impl Tx<'_> {
                 let how = How::Func {
                     field: field.clone(),
                     func: func.clone(),
-                    arg: arg.clone(),
+                    arg: self.tree(arg),
                 };
-                let v = self.compute(node, *entity, component, &how, pos, pos)?;
+                let v = self.compute(node, *entity, component, &how, arg, pos, pos)?;
+                let v = self.tree(&v);
                 let ver = self.version_at(component, pos)?;
                 self.insert_rec(
                     pos,
@@ -1122,7 +1184,10 @@ impl Tx<'_> {
         }
     }
 
-    fn set_toggles(&mut self, p: u64, add: (u64, bool)) -> Result<Option<u64>> {
+    fn set_toggles(&mut self, p: u64, add: (u64, bool)) -> Result<Option<u64>>
+    where
+        K: Staging,
+    {
         match self.ent(p)? {
             Some(Ent::Rec { .. }) => {
                 let old = self.must_rec(p)?;
@@ -1141,7 +1206,10 @@ impl Tx<'_> {
     }
 
     /// Reverts the entry at `target` from `pos`, and re-runs what read what that changed.
-    pub fn revert(&mut self, pos: u64, target: u64) -> Result<Dirty> {
+    pub fn revert(&mut self, pos: u64, target: u64) -> Result<Dirty>
+    where
+        K: Staging,
+    {
         if !matches!(self.ent(target)?, Some(Ent::Rec { .. } | Ent::Revert { .. })) || target >= pos {
             return Err(Error::invalid("only a change or a revert can be reverted"));
         }
@@ -1175,7 +1243,10 @@ impl Tx<'_> {
 
     /// Re-runs, as of `pos`, the change at `b` (when it is live again) and every live change after it that its
     /// value reaches.
-    pub fn rerun(&mut self, pos: u64, b: u64) -> Result<Dirty> {
+    pub fn rerun(&mut self, pos: u64, b: u64) -> Result<Dirty>
+    where
+        K: Staging,
+    {
         let r = self.must_rec(b)?;
         let comps: Vec<Name> = match &r.comp {
             Some(c) => vec![c.clone()],
@@ -1195,7 +1266,8 @@ impl Tx<'_> {
                 if !matches!(y.how, How::Func { .. }) || !live(p, &y.toggles, pos) {
                     continue;
                 }
-                let v = self.compute(y.node, r.entity, &c, &y.how, p, pos)?;
+                let v = self.compute(y.node, r.entity, &c, &y.how, &self.arg_of(&y)?, p, pos)?;
+                let v = self.tree(&v);
                 let ver = self.version_at(&c, pos)?;
                 if y.result_at(pos).map(|(o, over)| (o.clone(), over)) != Some((v.clone(), ver)) {
                     let mut z = y.clone();
@@ -1209,7 +1281,10 @@ impl Tx<'_> {
     }
 
     /// Recomputes every result and every revert's effect of the entity from its history alone, in position order.
-    pub fn replay_entity(&mut self, e: EntityId) -> Result<()> {
+    pub fn replay_entity(&mut self, e: EntityId) -> Result<()>
+    where
+        K: Staging,
+    {
         let ps: Vec<u64> = self
             .all(&keys::eposes(e))?
             .into_iter()
@@ -1247,7 +1322,8 @@ impl Tx<'_> {
                     let old = self.must_rec(p)?;
                     if let How::Func { .. } = old.how {
                         let c = old.comp.clone().unwrap();
-                        let v = self.compute(old.node, e, &c, &old.how, p, p)?;
+                        let v = self.compute(old.node, e, &c, &old.how, &self.arg_of(&old)?, p, p)?;
+                        let v = self.tree(&v);
                         let ver = self.version_at(&c, p)?;
                         let mut r = old.clone();
                         r.results = vec![(p, v, ver)];
@@ -1285,15 +1361,15 @@ impl Tx<'_> {
     }
 }
 
-pub struct ReadFacts<'a, 'b> {
-    pub tx: &'a Tx<'b>,
+pub struct ReadFacts<'a, 'b, K: Keys> {
+    pub tx: &'a Tx<'b, K>,
     pub n: NodeId,
     pub e: EntityId,
     pub v: View,
     pub scope: Option<&'a Scope>,
 }
 
-impl Facts for ReadFacts<'_, '_> {
+impl<K: Keys> Facts for ReadFacts<'_, '_, K> {
     fn entity(&self) -> EntityId {
         self.e
     }

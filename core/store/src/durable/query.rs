@@ -7,6 +7,7 @@ use std::collections::{BTreeSet, HashSet, VecDeque};
 
 use super::cells::View;
 use super::codec::{list_prefix, prefix_end, sort_key, u64_of, value_bytes, value_of};
+use super::disk::Keys;
 use super::keys;
 use super::rows::PRESENT;
 use super::state::Kind;
@@ -15,9 +16,9 @@ use crate::interface::*;
 use crate::rules::{self, Declared};
 
 /// The indexes a query at present may read: declared, and built and current.
-pub struct Now<'a, 'b>(pub &'a Tx<'b>);
+pub struct Now<'a, 'b, K: Keys>(pub &'a Tx<'b, K>);
 
-impl Declared for Now<'_, '_> {
+impl<K: Keys> Declared for Now<'_, '_, K> {
     fn indexes(&self, c: &str) -> Vec<Index> {
         let mut out: Vec<Index> = self
             .0
@@ -48,9 +49,9 @@ impl Declared for Now<'_, '_> {
 }
 
 /// Only the declared indexes: what a query would need built if nothing were.
-pub struct DeclaredOnly<'a, 'b>(pub &'a Tx<'b>);
+pub struct DeclaredOnly<'a, 'b, K: Keys>(pub &'a Tx<'b, K>);
 
-impl Declared for DeclaredOnly<'_, '_> {
+impl<K: Keys> Declared for DeclaredOnly<'_, '_, K> {
     fn indexes(&self, c: &str) -> Vec<Index> {
         self.0
             .decl(c)
@@ -66,9 +67,9 @@ impl Declared for DeclaredOnly<'_, '_> {
 }
 
 /// The indexes declared as of a past position.
-struct Then<'a, 'b>(&'a Tx<'b>, u64);
+struct Then<'a, 'b, K: Keys>(&'a Tx<'b, K>, u64);
 
-impl Declared for Then<'_, '_> {
+impl<K: Keys> Declared for Then<'_, '_, K> {
     fn indexes(&self, c: &str) -> Vec<Index> {
         self.0
             .decl_at(c, self.1)
@@ -110,8 +111,8 @@ fn row_tail(k: &[u8]) -> Result<(EntityId, NodeId)> {
 
 /// Reads the next rows of a key into `buf` when it is empty: current rows (their value the position they hold
 /// from), or closed ones (their key ending in the position they held from, their value the one they held until).
-fn fill(
-    tx: &Tx,
+fn fill<K: Keys>(
+    tx: &Tx<'_, K>,
     start: &mut Vec<u8>,
     end: &[u8],
     buf: &mut VecDeque<(EntityId, NodeId)>,
@@ -146,7 +147,7 @@ fn fill(
 }
 
 impl Src {
-    fn next(&mut self, tx: &Tx, n: NodeId) -> Result<Option<EntityId>> {
+    fn next<K: Keys>(&mut self, tx: &Tx<'_, K>, n: NodeId) -> Result<Option<EntityId>> {
         match self {
             Src::Key {
                 start,
@@ -221,12 +222,12 @@ pub struct Q<'s> {
 }
 
 impl Q<'_> {
-    fn view(&self, tx: &Tx) -> View {
+    fn view<K: Keys>(&self, tx: &Tx<'_, K>) -> View {
         View::asof(self.past.unwrap_or(tx.meta.last))
     }
 }
 
-impl Tx<'_> {
+impl<K: Keys> Tx<'_, K> {
     fn ix_id(&self, c: &str, i: &Index, past: bool) -> Option<u64> {
         let declared = self.reg.find(Kind::Declared, Some(c), Some(i));
         if past {
@@ -249,7 +250,7 @@ impl Tx<'_> {
     fn rows_in(&self, q: &Q, id: u64, start: &[u8], end: &[u8], from: Option<EntityId>) -> Result<BTreeSet<EntityId>> {
         let mut out = BTreeSet::new();
         let mut seen: HashSet<(EntityId, NodeId)> = HashSet::new();
-        let mut add = |tx: &Tx, e: EntityId, x: NodeId, out: &mut BTreeSet<EntityId>| -> Result<()> {
+        let mut add = |tx: &Tx<'_, K>, e: EntityId, x: NodeId, out: &mut BTreeSet<EntityId>| -> Result<()> {
             if from.is_some_and(|f| e <= f) || out.contains(&e) || !seen.insert((e, x)) {
                 return Ok(());
             }
@@ -334,7 +335,7 @@ impl Tx<'_> {
     /// `None` where they can't say.
     fn cands(&self, q: &Q, cond: &Cond, d: &dyn Declared, from: Option<EntityId>) -> Result<Option<Src>> {
         let past = q.past.is_some();
-        let rows_for = |tx: &Tx, f: &Field| -> Option<(u64, bool)> {
+        let rows_for = |tx: &Tx<'_, K>, f: &Field| -> Option<(u64, bool)> {
             d.indexes(&f.component).into_iter().find_map(|i| match &i {
                 Index::Ordered(k) if *k == f.key => tx.ix_id(&f.component, &i, past).map(|id| (id, false)),
                 Index::Composite(ks) if ks.first() == Some(&f.key) => {
@@ -343,10 +344,10 @@ impl Tx<'_> {
                 _ => None,
             })
         };
-        let by_index = |tx: &Tx, c: &str, i: &Index| -> Option<u64> {
+        let by_index = |tx: &Tx<'_, K>, c: &str, i: &Index| -> Option<u64> {
             d.indexes(c).contains(i).then(|| tx.ix_id(c, i, past)).flatten()
         };
-        let eq = |tx: &Tx, id: u64, composite: bool, v: &Value| -> Result<Src> {
+        let eq = |tx: &Tx<'_, K>, id: u64, composite: bool, v: &Value| -> Result<Src> {
             if composite {
                 let p = list_prefix(std::slice::from_ref(v));
                 Ok(Src::Set(tx.rows_in(q, id, &p, &prefix_end(&p), from)?.into_iter()))
@@ -492,7 +493,7 @@ impl Tx<'_> {
         if let Some(index) = served {
             return Ok(page(self.walk(q, &index, cond, order, after, limit + 1)?));
         }
-        let keys_of = |tx: &Tx, e: EntityId| -> Result<Vec<Value>> {
+        let keys_of = |tx: &Tx<'_, K>, e: EntityId| -> Result<Vec<Value>> {
             let mut sides = |c: &str| Ok(tx.scoped_read(q.scope, q.n, e, c, v)?.sides());
             rules::sort_keys(order, &mut sides, &|f, a| tx.call(f, a))
         };
@@ -544,7 +545,7 @@ impl Tx<'_> {
         want: usize,
     ) -> Result<Vec<(Vec<Value>, EntityId)>> {
         let v = q.view(self);
-        let keys_of = |tx: &Tx, e: EntityId| -> Result<Vec<Value>> {
+        let keys_of = |tx: &Tx<'_, K>, e: EntityId| -> Result<Vec<Value>> {
             let mut sides = |c: &str| Ok(tx.scoped_read(q.scope, q.n, e, c, v)?.sides());
             rules::sort_keys(order, &mut sides, &|f, a| tx.call(f, a))
         };

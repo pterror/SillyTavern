@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use super::codec::{Dec, R, W, u64_of};
+use super::disk::{Keys, Staging};
 use super::keys;
 use super::tx::Tx;
 use crate::interface::*;
@@ -56,7 +57,7 @@ impl GNode {
     }
 }
 
-impl Tx<'_> {
+impl<K: Keys> Tx<'_, K> {
     pub fn gnode(&self, n: NodeId) -> Result<Option<Rc<GNode>>> {
         self.cached_node(n, &keys::gnode(n), GNode::decode)
     }
@@ -149,7 +150,10 @@ impl Tx<'_> {
     }
 
     /// Makes node `id` under `parents` at position `made`, returning a merge's sides.
-    pub fn add_node(&mut self, id: NodeId, parents: &[NodeId], made: u64) -> Result<Vec<NodeId>> {
+    pub fn add_node(&mut self, id: NodeId, parents: &[NodeId], made: u64) -> Result<Vec<NodeId>>
+    where
+        K: Staging,
+    {
         let mut depth = 0;
         for p in parents {
             depth = depth.max(self.gn(*p)?.depth + 1);
@@ -250,7 +254,10 @@ impl Tx<'_> {
     }
 
     /// Removes the nodes `gone` (a node with everything under it) from the graph.
-    pub fn remove_nodes(&mut self, gone: &[NodeId]) -> Result<()> {
+    pub fn remove_nodes(&mut self, gone: &[NodeId]) -> Result<()>
+    where
+        K: Staging,
+    {
         for g in gone {
             let node = self.gn(*g)?;
             for p in &node.parents {
