@@ -19,3 +19,10 @@ mod store_binding;
 pub fn ping() -> &'static str {
     "st-engine"
 }
+
+/// Bytes the engine holds from its allocator now.
+#[cfg(not(feature = "measure"))]
+#[napi_derive::napi]
+pub fn memory_committed() -> f64 {
+    memory::committed() as f64
+}
