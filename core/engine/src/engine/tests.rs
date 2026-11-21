@@ -1,0 +1,369 @@
+use std::collections::BTreeMap;
+use std::sync::atomic::AtomicU64;
+
+use super::*;
+use crate::keyspace::val::counter_value;
+use crate::varint::{get_uvarint, put_uvarint};
+
+pub fn temp_dir(name: &str) -> PathBuf {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "st-core-engine-{}-{name}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    dir
+}
+
+pub const SMALL: Config = Config {
+    log: LogConfig {
+        block_size: 256,
+        file_target: 4096,
+    },
+    ks: KsConfig {
+        log_bytes: 2 << 10,
+        fan_in: 2,
+        block_size: 256,
+        max_frozen: 1,
+    },
+    clean_bytes: 1024,
+};
+
+/// A toy store over the engine: records set, delete or add to keys, and each key remembers the record that
+/// set it, so a record that no longer matters is released.
+pub struct Toy;
+
+pub fn set(key: &[u8], value: &[u8]) -> Vec<u8> {
+    let mut r = vec![b'S', key.len() as u8];
+    r.extend_from_slice(key);
+    r.extend_from_slice(value);
+    r
+}
+
+pub fn del(key: &[u8]) -> Vec<u8> {
+    let mut r = vec![b'D', key.len() as u8];
+    r.extend_from_slice(key);
+    r
+}
+
+pub fn add(key: &[u8], n: i8) -> Vec<u8> {
+    let mut r = vec![b'A', key.len() as u8];
+    r.extend_from_slice(key);
+    r.push(n as u8);
+    r
+}
+
+pub fn bad() -> Vec<u8> {
+    vec![b'X', 0]
+}
+
+fn prefixed(p: u8, key: &[u8]) -> Vec<u8> {
+    let mut k = vec![p];
+    k.extend_from_slice(key);
+    k
+}
+
+pub fn value_key(key: &[u8]) -> Vec<u8> {
+    prefixed(b'v', key)
+}
+
+pub fn counter_key(key: &[u8]) -> Vec<u8> {
+    prefixed(b'c', key)
+}
+
+impl Toy {
+    fn holder(view: &View, key: &[u8]) -> Result<Option<(u64, u64)>, String> {
+        let Some(b) = view.get(&prefixed(b'h', key)).map_err(|e| e.to_string())? else {
+            return Ok(None);
+        };
+        let mut at = 0;
+        let pos = get_uvarint(&b, &mut at).map_err(|_| "a holder doesn't decode")?;
+        let len = get_uvarint(&b, &mut at).map_err(|_| "a holder doesn't decode")?;
+        Ok(Some((pos, len)))
+    }
+}
+
+impl Deriver for Toy {
+    fn derive(&self, pos: u64, record: &[u8], view: &View, out: &mut Out) -> Result<(), String> {
+        let (&op, rest) = record.split_first().ok_or("an empty record")?;
+        let (&n, rest) = rest.split_first().ok_or("a record without a key")?;
+        let (key, value) = rest.split_at_checked(n as usize).ok_or("a key longer than its record")?;
+        let len = record.len() as u64;
+        match op {
+            b'S' | b'D' => {
+                if let Some((p, l)) = Toy::holder(view, key)? {
+                    out.release(p, l);
+                }
+                if op == b'S' {
+                    out.put(&value_key(key), value.to_vec());
+                    let mut h = Vec::new();
+                    put_uvarint(&mut h, pos);
+                    put_uvarint(&mut h, len);
+                    out.put(&prefixed(b'h', key), h);
+                } else {
+                    out.del(&value_key(key));
+                    out.del(&prefixed(b'h', key));
+                    out.release(pos, len);
+                }
+            }
+            b'A' => {
+                out.add(&counter_key(key), i64::from(value[0] as i8));
+                out.release(pos, len);
+            }
+            _ => return Err(format!("record {pos} isn't one the toy store knows")),
+        }
+        Ok(())
+    }
+}
+
+pub fn small_pool(seed: Option<u64>) -> Arc<Pool> {
+    match seed {
+        Some(s) => Pool::simulated(16 << 10, 64 << 10, 2, 2, s),
+        None => Pool::new(16 << 10, 64 << 10, 4, 1, 2, 2),
+    }
+}
+
+pub fn open(dir: &Path, seed: Option<u64>) -> Engine {
+    Engine::open(dir, SMALL, small_pool(seed), Arc::new(Toy)).unwrap()
+}
+
+/// What the toy store must read: values, counters, and the records not released by position.
+#[derive(Default, Clone, PartialEq, Debug)]
+pub struct Model {
+    pub values: BTreeMap<Vec<u8>, Vec<u8>>,
+    pub counters: BTreeMap<Vec<u8>, i64>,
+    pub live: BTreeMap<u64, Vec<u8>>,
+    holders: BTreeMap<Vec<u8>, u64>,
+    pub next: u64,
+}
+
+impl Model {
+    pub fn new() -> Model {
+        Model {
+            next: 1,
+            ..Model::default()
+        }
+    }
+
+    pub fn apply(&mut self, records: &[Vec<u8>]) {
+        for r in records {
+            let pos = self.next;
+            self.next += 1;
+            let key = r[2..2 + r[1] as usize].to_vec();
+            self.live.insert(pos, r.clone());
+            match r[0] {
+                b'S' | b'D' => {
+                    if let Some(p) = self.holders.remove(&key) {
+                        self.live.remove(&p);
+                    }
+                    if r[0] == b'S' {
+                        self.values.insert(key.clone(), r[2 + key.len()..].to_vec());
+                        self.holders.insert(key, pos);
+                    } else {
+                        self.values.remove(&key);
+                        self.live.remove(&pos);
+                    }
+                }
+                _ => {
+                    *self.counters.entry(key).or_default() += i64::from(r[2 + r[1] as usize] as i8);
+                    self.live.remove(&pos);
+                }
+            }
+        }
+    }
+
+    pub fn check(&self, e: &Engine, at: &str) {
+        e.view(|v| {
+            let got: BTreeMap<Vec<u8>, Vec<u8>> = v
+                .scan(b"v", Some(b"w"), usize::MAX)
+                .unwrap()
+                .into_iter()
+                .map(|(k, val)| (k[1..].to_vec(), val.into_bytes(&k)))
+                .collect();
+            assert_eq!(got, self.values, "{at}: values");
+            for (k, n) in &self.counters {
+                let got = v.get(&counter_key(k)).unwrap().and_then(|b| counter_value(&b));
+                assert_eq!(got.unwrap_or(0), *n, "{at}: counter {k:?}");
+            }
+        });
+        let got: BTreeMap<u64, Vec<u8>> = e.after(0, usize::MAX).unwrap().into_iter().collect();
+        assert_eq!(got, self.live, "{at}: records after 0");
+    }
+
+    pub fn check_reads(&self, e: &Engine, rng: &mut Rng, at: &str) {
+        for _ in 0..8 {
+            let p = 1 + rng.below(self.next);
+            assert_eq!(e.read(p).unwrap(), self.live.get(&p).cloned(), "{at}: read {p}");
+        }
+        let p = rng.below(self.next + 1);
+        let limit = 1 + rng.below(6) as usize;
+        let want: Vec<(u64, Vec<u8>)> = self
+            .live
+            .range(p + 1..)
+            .take(limit)
+            .map(|(p, r)| (*p, r.clone()))
+            .collect();
+        assert_eq!(e.after(p, limit).unwrap(), want, "{at}: after {p} limit {limit}");
+    }
+}
+
+pub struct Rng(pub u64);
+
+impl Rng {
+    pub fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+
+    pub fn below(&mut self, n: u64) -> u64 {
+        self.next() % n.max(1)
+    }
+}
+
+pub fn random_records(rng: &mut Rng, keys: u64, n: u64) -> Vec<Vec<u8>> {
+    (0..n)
+        .map(|_| {
+            let key = format!("k{}", rng.below(keys)).into_bytes();
+            match rng.below(10) {
+                0 => del(&key),
+                1 | 2 => add(&key, (rng.below(21) as i8) - 10),
+                _ => {
+                    let len = if rng.below(12) == 0 { 300 } else { rng.below(40) };
+                    set(&key, &vec![rng.below(256) as u8; len as usize])
+                }
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn records_read_back_by_position_and_their_entries_by_key() {
+    let dir = temp_dir("basic");
+    let e = open(&dir, None);
+    let mut m = Model::new();
+    for i in 0..50u8 {
+        let rs = vec![set(&[b'a' + i % 5], &[i; 7]), add(b"n", 1)];
+        assert_eq!(e.commit_wait(rs.clone()).unwrap(), m.next..m.next + 2);
+        m.apply(&rs);
+    }
+    m.check(&e, "before reopen");
+    drop(e);
+    let e = open(&dir, None);
+    m.check(&e, "after reopen");
+    assert_eq!(e.last(), m.next - 1);
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_refused_commit_writes_nothing_and_the_rest_of_its_group_goes_on() {
+    let dir = temp_dir("refused");
+    let e = open(&dir, None);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut m = Model::new();
+    for i in 0..30u8 {
+        let rs = if i % 3 == 1 {
+            vec![set(b"x", &[i]), bad(), set(b"y", &[i])]
+        } else {
+            vec![set(b"k", &[i; 300]), set(&[i], b"v")]
+        };
+        let tx = tx.clone();
+        let refused = i % 3 == 1;
+        if !refused {
+            m.apply(&rs);
+        }
+        e.commit(rs, move |r| tx.send((refused, r)).unwrap());
+    }
+    drop(tx);
+    let mut want = 1;
+    for (refused, r) in rx {
+        match r {
+            Err(EngineError::Refused(_)) => assert!(refused),
+            Ok(range) => {
+                assert!(!refused);
+                assert_eq!(range.start, want);
+                want = range.end;
+            }
+            Err(e) => panic!("{e}"),
+        }
+    }
+    m.check(&e, "after the group");
+    drop(e);
+    let e = open(&dir, None);
+    m.check(&e, "after reopen");
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_second_open_of_a_store_is_refused_while_the_first_holds_it() {
+    let dir = temp_dir("lock");
+    let e = open(&dir, None);
+    assert!(matches!(
+        Engine::open(&dir, SMALL, small_pool(None), Arc::new(Toy)),
+        Err(EngineError::InUse(_))
+    ));
+    drop(e);
+    drop(open(&dir, None));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn positions_and_records_stay_through_cleaning_and_files_cleaned_are_removed() {
+    let dir = temp_dir("clean");
+    let e = open(&dir, None);
+    let mut m = Model::new();
+    let mut rng = Rng(5);
+    for _ in 0..300 {
+        let n = 1 + rng.below(4);
+        let rs = random_records(&mut rng, 12, n);
+        e.commit_wait(rs.clone()).unwrap();
+        m.apply(&rs);
+    }
+    let before = e.stats();
+    e.keyspace().freeze_at(e.inner.durable.lock().unwrap().loc);
+    e.keyspace().wait_flushed().unwrap();
+    e.clean().unwrap();
+    let after = e.stats();
+    assert!(after.cleaned_files > 0 && after.removed_files > 0, "{after:?}");
+    assert!(after.log_file_bytes < before.log_file_bytes, "{before:?} {after:?}");
+    m.check(&e, "after cleaning");
+    for p in 1..m.next {
+        assert_eq!(e.read(p).unwrap(), m.live.get(&p).cloned(), "read {p}");
+    }
+    drop(e);
+    let e = open(&dir, None);
+    m.check(&e, "after reopen");
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_commit_of_any_size_takes_the_one_write_path_and_memory_stays_bounded() {
+    let dir = temp_dir("big");
+    let e = open(&dir, None);
+    let mut m = Model::new();
+    let mut rng = Rng(9);
+    let big: Vec<Vec<u8>> = (0..8000u32)
+        .map(|i| set(format!("b{i}").as_bytes(), &[i as u8; 24]))
+        .collect();
+    let small = random_records(&mut rng, 20, 5);
+    e.commit_wait(small.clone()).unwrap();
+    m.apply(&small);
+    let range = e.commit_wait(big.clone()).unwrap();
+    m.apply(&big);
+    assert_eq!(range.end - range.start, big.len() as u64);
+    let (active, frozen) = e.inner.pool.buffered();
+    assert!(active + frozen <= 2 * e.inner.pool.buffer_bytes as u64);
+    assert!(e.stats().ks.runs > 1);
+    m.check(&e, "after a large commit");
+    drop(e);
+    let e = open(&dir, None);
+    m.check(&e, "after reopen");
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
+}

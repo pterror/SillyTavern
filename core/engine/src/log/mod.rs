@@ -21,6 +21,7 @@ const RECORD: u8 = 0x02;
 const MOVED: u8 = 0x03;
 const CLEANED: u8 = 0x04;
 const SKIP: u8 = 0x05;
+const REMOVED: u8 = 0x06;
 pub const TRAILER_LEN: usize = 5;
 const SKIP_LEN: usize = 9;
 
@@ -62,7 +63,7 @@ pub fn max_group(cfg: &LogConfig) -> u64 {
     (1u64 << FILE_SHIFT) - cfg.file_target - cfg.block_size
 }
 
-fn block_start(block: u64, offset: u64) -> u64 {
+pub fn block_start(block: u64, offset: u64) -> u64 {
     offset - offset % block
 }
 
@@ -108,6 +109,8 @@ pub enum Item {
     },
     /// Cleaning moved what lived of `file`, whose own records had positions `lo..=hi`.
     Cleaned { file: u64, lo: u64, hi: u64 },
+    /// A cleaned file was removed.
+    Removed { file: u64 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,8 +143,8 @@ pub struct Layout {
     runs: Vec<(u64, Vec<u8>)>,
     /// The furthest byte taken for writing; nothing laid out goes below it again.
     written: u64,
-    /// The block where the last record laid out started a block's own records, for the position index.
-    block_firsts: Vec<(u64, u64)>,
+    /// The last block a record not moved started in.
+    last_first: Option<u64>,
 }
 
 #[derive(Clone, Copy)]
@@ -151,12 +154,13 @@ pub struct Mark {
     crc: u32,
     runs: usize,
     last_run: Option<usize>,
-    firsts: usize,
+    last_first: Option<u64>,
 }
 
 impl Layout {
-    /// A layout continuing after a group ended at `offset` of `file`, or a new file's when `offset` is 0.
-    pub fn new(cfg: &LogConfig, file: u64, nonce: Nonce, offset: u64) -> Layout {
+    /// A layout continuing after a group ended at `offset` of `file`, or a new file's when `offset` is 0;
+    /// `last_first` is the last block a record not moved started in.
+    pub fn new(cfg: &LogConfig, file: u64, nonce: Nonce, offset: u64, last_first: Option<u64>) -> Layout {
         let offset = offset.max(HEADER_LEN as u64);
         Layout {
             block: cfg.block_size,
@@ -167,7 +171,7 @@ impl Layout {
             crc: group_seed(&nonce, offset),
             runs: Vec::new(),
             written: offset,
-            block_firsts: Vec::new(),
+            last_first,
         }
     }
 
@@ -186,7 +190,7 @@ impl Layout {
             crc: self.crc,
             runs: self.runs.len(),
             last_run: self.runs.last().map(|r| r.1.len()),
-            firsts: self.block_firsts.len(),
+            last_first: self.last_first,
         }
     }
 
@@ -198,7 +202,7 @@ impl Layout {
             last.1.truncate(len);
         }
         (self.offset, self.prev, self.crc) = (m.offset, m.prev, m.crc);
-        self.block_firsts.truncate(m.firsts);
+        self.last_first = m.last_first;
         if self.written > self.offset {
             let to = block_start(self.block, self.written - 1) + self.block;
             let at = place(self.block, self.offset, SKIP_LEN as u64);
@@ -257,28 +261,47 @@ impl Layout {
         at
     }
 
-    /// Lays out a record; returns where it starts.
-    pub fn record(&mut self, seal: &Seal, pos: u64, moved: bool, payload: &[u8]) -> u64 {
+    /// Lays out a record; returns where it starts, and its block when it is the first record not moved to
+    /// start there.
+    pub fn record(&mut self, seal: &Seal, pos: u64, moved: bool, payload: &[u8]) -> (u64, Option<u64>) {
         let at = self.item(seal, if moved { MOVED } else { RECORD }, pos, payload);
-        let block = block_start(self.block, at);
-        if !moved && self.block_firsts.last().is_none_or(|&(b, _)| b != block) {
-            self.block_firsts.push((block, pos));
-        }
-        at
+        (at, if moved { None } else { self.first_in_block(at) })
     }
 
-    pub fn cleaned(&mut self, seal: &Seal, file: u64, lo: u64, hi: u64) {
+    /// The block of a record not moved starting at `at`, when no such record started there before.
+    pub fn first_in_block(&mut self, at: u64) -> Option<u64> {
+        let block = block_start(self.block, at);
+        (self.last_first != Some(block)).then(|| {
+            self.last_first = Some(block);
+            block
+        })
+    }
+
+    pub fn last_first(&self) -> Option<u64> {
+        self.last_first
+    }
+
+    pub fn file_start(&self) -> u64 {
+        block_start(self.block, self.offset)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.runs.is_empty() && self.written <= self.offset
+    }
+
+    /// Lays out a cleaning mark; returns where it starts.
+    pub fn cleaned(&mut self, seal: &Seal, file: u64, lo: u64, hi: u64) -> u64 {
         let mut body = Vec::new();
         for v in [file, lo, hi] {
             put_uvarint(&mut body, v);
         }
-        self.item(seal, CLEANED, 0, &body);
+        self.item(seal, CLEANED, 0, &body)
     }
 
-    /// Every block where a record laid out since the layout began, and not moved, is the first of its block's
-    /// own records, with that record's position.
-    pub fn block_firsts(&self) -> &[(u64, u64)] {
-        &self.block_firsts
+    pub fn removed(&mut self, seal: &Seal, file: u64) -> u64 {
+        let mut body = Vec::new();
+        put_uvarint(&mut body, file);
+        self.item(seal, REMOVED, 0, &body)
     }
 
     /// Ends the group with its trailer; returns where the next group starts.
@@ -294,7 +317,6 @@ impl Layout {
         self.offset = after(self.block, at, at + TRAILER_LEN as u64);
         self.prev = 0;
         self.crc = group_seed(&self.nonce, self.offset);
-        self.block_firsts.clear();
         self.offset
     }
 
@@ -309,6 +331,32 @@ impl Layout {
             self.written = self.written.max(at + b.len() as u64);
         }
         runs
+    }
+}
+
+/// Where a scan is: what it needs to go on over other bytes of the same file.
+#[derive(Debug, Clone, Copy)]
+pub struct ScanState {
+    offset: u64,
+    prev: u64,
+    crc: u32,
+    group_start: u64,
+}
+
+impl ScanState {
+    /// A scan from `at`, a block start or the end of a group.
+    pub fn at(nonce: &Nonce, at: u64) -> ScanState {
+        let offset = at.max(HEADER_LEN as u64);
+        ScanState {
+            offset,
+            prev: 0,
+            crc: group_seed(nonce, offset),
+            group_start: offset,
+        }
+    }
+
+    pub fn offset(&self) -> u64 {
+        self.offset
     }
 }
 
@@ -328,17 +376,38 @@ pub struct Scanner<'a> {
 impl<'a> Scanner<'a> {
     /// A scanner over `bytes`, which are the file's bytes from `base`, a block start, starting there.
     pub fn new(cfg: &LogConfig, seal: &'a Seal, nonce: Nonce, bytes: &'a [u8], base: u64) -> Scanner<'a> {
-        let offset = base.max(HEADER_LEN as u64);
+        Scanner::resume(cfg, seal, nonce, bytes, base, ScanState::at(&nonce, base))
+    }
+
+    /// A scanner going on from `state` over `bytes`, the file's bytes from `base`, which hold its offset.
+    pub fn resume(
+        cfg: &LogConfig,
+        seal: &'a Seal,
+        nonce: Nonce,
+        bytes: &'a [u8],
+        base: u64,
+        state: ScanState,
+    ) -> Scanner<'a> {
+        debug_assert!(base <= state.offset);
         Scanner {
             block: cfg.block_size,
             seal,
             nonce,
             bytes,
             base,
-            offset,
-            prev: 0,
-            crc: group_seed(&nonce, offset),
-            group_start: offset,
+            offset: state.offset,
+            prev: state.prev,
+            crc: state.crc,
+            group_start: state.group_start,
+        }
+    }
+
+    pub fn state(&self) -> ScanState {
+        ScanState {
+            offset: self.offset,
+            prev: self.prev,
+            crc: self.crc,
+            group_start: self.group_start,
         }
     }
 
@@ -355,7 +424,9 @@ impl<'a> Scanner<'a> {
     /// The next item at or after `offset()`, and where it started; `None` at the end of the bytes.
     pub fn step(&mut self) -> Result<Option<(u64, Found)>, ScanError> {
         let start = self.offset;
-        let i = (start - self.base) as usize;
+        let Some(i) = start.checked_sub(self.base).map(|i| i as usize) else {
+            return Ok(None);
+        };
         let Some(&tag) = self.bytes.get(i) else {
             return Ok(None);
         };
@@ -391,7 +462,7 @@ impl<'a> Scanner<'a> {
                 self.prev = 0;
                 Ok(Some((start, Found::Gap)))
             }
-            RECORD | MOVED | CLEANED => {
+            RECORD | MOVED | CLEANED | REMOVED => {
                 let mut at = i + 1;
                 let varint = |e: VarintError| match e {
                     VarintError::Incomplete => ScanError::Cut,
@@ -418,17 +489,19 @@ impl<'a> Scanner<'a> {
                 if !self.seal.open(&self.nonce, start, &aad, &mut body) {
                     return Err(damaged("an item doesn't check out"));
                 }
-                let item = if tag == CLEANED {
-                    let mut p = 0;
-                    let mut v = || get_uvarint(&body, &mut p).map_err(|_| damaged("a cleaning mark"));
-                    let (file, lo, hi) = (v()?, v()?, v()?);
-                    Item::Cleaned { file, lo, hi }
-                } else {
-                    Item::Record {
+                let mut p = 0;
+                let mut v = || get_uvarint(&body, &mut p).map_err(|_| damaged("a cleaning mark"));
+                let item = match tag {
+                    CLEANED => {
+                        let (file, lo, hi) = (v()?, v()?, v()?);
+                        Item::Cleaned { file, lo, hi }
+                    }
+                    REMOVED => Item::Removed { file: v()? },
+                    _ => Item::Record {
                         pos,
                         moved: tag == MOVED,
                         payload: body,
-                    }
+                    },
                 };
                 self.crc = crc32c::crc32c_append(self.crc, &self.bytes[i..end]);
                 self.prev = pos;
@@ -489,7 +562,7 @@ pub fn recover(
     };
     let total = bytes.len() as u64;
     if end < total
-        && let Some(after) = (end + 1..total).find(|&at| whole_group_at(cfg, seal, nonce, bytes, at))
+        && let Some(after) = (end + 1..total).find(|&at| whole_group_at(cfg, seal, nonce, bytes, 0, at))
     {
         return Err(Damage {
             groups_before: groups,
@@ -501,9 +574,10 @@ pub fn recover(
     Ok(Recovered { end, groups })
 }
 
-fn whole_group_at(cfg: &LogConfig, seal: &Seal, nonce: Nonce, bytes: &[u8], at: u64) -> bool {
+/// Whether a whole group starts at `at` of a file whose bytes from `from` are `bytes`.
+fn whole_group_at(cfg: &LogConfig, seal: &Seal, nonce: Nonce, bytes: &[u8], from: u64, at: u64) -> bool {
     let base = block_start(cfg.block_size, at);
-    let mut s = Scanner::new(cfg, seal, nonce, &bytes[base as usize..], base);
+    let mut s = Scanner::new(cfg, seal, nonce, &bytes[(base - from) as usize..], base);
     (s.offset, s.crc, s.group_start) = (at, group_seed(&nonce, at), at);
     let mut items = 0;
     loop {
@@ -514,6 +588,140 @@ fn whole_group_at(cfg: &LogConfig, seal: &Seal, nonce: Nonce, bytes: &[u8], at: 
             _ => return false,
         }
     }
+}
+
+const WINDOW: usize = 1 << 20;
+
+/// A scan over a log file, read a window at a time; a window grows to hold an item larger than it.
+pub struct FileScan<'a> {
+    cfg: LogConfig,
+    seal: &'a Seal,
+    nonce: Nonce,
+    file: &'a File,
+    len: u64,
+    buf: Vec<u8>,
+    base: u64,
+    state: ScanState,
+}
+
+impl<'a> FileScan<'a> {
+    /// A scan of `file`, `len` bytes long, whose nonce is `nonce`, from `state`.
+    pub fn new(
+        cfg: &LogConfig,
+        seal: &'a Seal,
+        nonce: Nonce,
+        file: &'a File,
+        len: u64,
+        state: ScanState,
+    ) -> FileScan<'a> {
+        FileScan {
+            cfg: *cfg,
+            seal,
+            nonce,
+            file,
+            len,
+            buf: Vec::new(),
+            base: block_start(cfg.block_size, state.offset),
+            state,
+        }
+    }
+
+    pub fn state(&self) -> ScanState {
+        self.state
+    }
+
+    pub fn nonce(&self) -> &Nonce {
+        &self.nonce
+    }
+
+    pub fn step(&mut self) -> io::Result<Result<Option<(u64, Found)>, ScanError>> {
+        loop {
+            let mut s =
+                Scanner::resume(&self.cfg, self.seal, self.nonce, &self.buf, self.base, self.state);
+            let r = s.step();
+            let end = self.base + self.buf.len() as u64;
+            match r {
+                Ok(None) | Err(ScanError::Cut) if end < self.len => {
+                    let from = block_start(self.cfg.block_size, self.state.offset);
+                    let want = if from == self.base {
+                        (self.buf.len() * 2).max(WINDOW)
+                    } else {
+                        WINDOW.max(self.buf.len())
+                    };
+                    let want = want.min((self.len - from) as usize);
+                    self.buf.resize(want, 0);
+                    let n = read_at(self.file, &mut self.buf, from)?;
+                    self.buf.truncate(n);
+                    self.base = from;
+                    if n == 0 {
+                        return Ok(Ok(None));
+                    }
+                }
+                r => {
+                    self.state = s.state();
+                    return Ok(r);
+                }
+            }
+        }
+    }
+}
+
+/// How a log file's tail stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Tail {
+    /// Whole groups end at `end`; anything past it is a torn write.
+    Whole { nonce: Nonce, end: u64, groups: u64 },
+    /// The file holds less than a header: a crash cut it as it was made.
+    Unmade,
+}
+
+/// Where a file's whole groups end, reading it a window at a time; damage before a whole group is an error.
+pub fn recover_file(cfg: &LogConfig, seal: &Seal, file: &File) -> io::Result<Result<Tail, Damage>> {
+    let len = file.metadata()?.len();
+    let nonce = match read_nonce(seal, file) {
+        Ok(n) => n,
+        Err(_) if len <= HEADER_LEN as u64 => return Ok(Ok(Tail::Unmade)),
+        Err(why) => {
+            return Ok(Err(Damage {
+                groups_before: 0,
+                damaged_from: 0,
+                damaged_to: HEADER_LEN as u64,
+                why,
+            }));
+        }
+    };
+    let mut scan = FileScan::new(cfg, seal, nonce, file, len, ScanState::at(&nonce, 0));
+    let (mut end, mut groups, mut items) = (HEADER_LEN as u64, 0, 0);
+    let damaged = loop {
+        match scan.step()? {
+            Ok(None) | Err(ScanError::Cut) => break None,
+            Ok(Some((_, Found::Item(_)))) => items += 1,
+            Ok(Some((_, Found::Gap))) => {}
+            Ok(Some((_, Found::Trailer(true)))) if items > 0 => {
+                (end, groups, items) = (scan.state().offset(), groups + 1, 0);
+            }
+            Ok(Some((at, Found::Trailer(_)))) => {
+                break Some((at, format!("at offset {at}: a trailer that doesn't check out")));
+            }
+            Err(ScanError::Damaged(why)) => break Some((scan.state().offset(), why)),
+        }
+    };
+    if let Some((at, why)) = damaged {
+        let from = block_start(cfg.block_size, at);
+        let mut rest = vec![0; (len - from) as usize];
+        let n = read_at(file, &mut rest, from)?;
+        rest.truncate(n);
+        let to = from + rest.len() as u64;
+        if let Some(after) = (at + 1..to).find(|&o| whole_group_at(cfg, seal, nonce, &rest, from, o)) {
+            return Ok(Err(Damage {
+                groups_before: groups,
+                damaged_from: end,
+                damaged_to: after,
+                why,
+            }));
+        }
+    }
+    Ok(Ok(Tail::Whole { nonce, end, groups }))
 }
 
 pub fn read_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<usize> {

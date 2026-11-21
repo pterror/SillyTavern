@@ -13,3 +13,8 @@ lz4_flex = { version = "0.11.6", default-features = false, features = ["std", "s
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 sysinfo = { version = "0.37", default-features = false, features = ["system", "disk"] }
+
+# Tests run the simulated and fault-injected workloads in debug builds; optimising them keeps the suite fast
+# while debug assertions stay on.
+[profile.dev]
+opt-level = 1

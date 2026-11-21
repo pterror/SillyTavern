@@ -221,6 +221,7 @@ pub struct Keyspace {
     merge_act: Arc<Activity>,
     merging: Mutex<Vec<MergeJob>>,
     short_of_room: AtomicBool,
+    merges_stopped: AtomicBool,
     freeze_requested: AtomicBool,
     pub counts: ReadCounts,
     counters: Counters,
@@ -233,6 +234,17 @@ pub struct Keyspace {
 struct Seqs {
     published: u64,
     readers: std::collections::BTreeMap<u64, usize>,
+}
+
+fn install_name(lo: u64, hi: u64) -> String {
+    format!("install-{lo:016x}-{hi:016x}")
+}
+
+fn parse_install_name(name: &str) -> Option<(u64, u64)> {
+    let mid = name.strip_prefix("install-")?;
+    let (lo, hi) = mid.split_once('-')?;
+    let (lo, hi) = (u64::from_str_radix(lo, 16).ok()?, u64::from_str_radix(hi, 16).ok()?);
+    (lo <= hi && install_name(lo, hi) == name).then_some((lo, hi))
 }
 
 fn sync_dir(dir: &Path) -> io::Result<()> {
@@ -267,11 +279,13 @@ impl Keyspace {
                 sync_dir(parent)?;
             }
         }
+        Keyspace::finish_installs(dir)?;
         let mut found = Vec::new();
         for entry in fs::read_dir(dir)? {
             let name = entry?.file_name();
             let Some(name) = name.to_str() else { continue };
-            if name.starts_with("run-") && name.ends_with(".tmp") {
+            let leftover = name.ends_with(".tmp") && (name.starts_with("run-") || name.starts_with("install-"));
+            if leftover || name.starts_with("pend-") {
                 remove(dir.join(name))?;
             } else if let Some(range) = parse_run_name(name) {
                 found.push(range);
@@ -336,6 +350,7 @@ impl Keyspace {
                 merge_act: activity(Keyspace::merge_step),
                 merging: Mutex::new(Vec::new()),
                 short_of_room: AtomicBool::new(false),
+                merges_stopped: AtomicBool::new(false),
                 freeze_requested: AtomicBool::new(false),
                 counts: ReadCounts::default(),
                 counters: Counters::default(),
@@ -690,6 +705,7 @@ impl Keyspace {
         if let Some(runs) = stretches
             .first()
             .filter(|s| all.first().is_some_and(|o| o.uid == s[0].uid))
+            && runs.len() >= 2
             && dead > 0
             && dead * SPACE_FACTOR >= held * (SPACE_FACTOR - 1)
             && self.room_to_merge(runs.iter().map(|r| r.bytes).sum())
@@ -741,9 +757,17 @@ impl Keyspace {
         room
     }
 
+    /// A failed merge stops merging until the keyspace is opened again: its output may be in place beside its
+    /// inputs, which an open resolves and a later merge of the inputs would not.
+    fn merge_failed(&self, e: &KsError, merging: &mut Vec<MergeJob>) {
+        eprintln!("st-core-engine: merging runs failed, so merges stop until the store is opened again: {e}");
+        self.merges_stopped.store(true, Ordering::Release);
+        Self::abandon(merging);
+    }
+
     fn merge_step(&self) -> bool {
         let mut merging = self.merging.lock().unwrap();
-        if self.jobs.lock().unwrap().stop {
+        if self.jobs.lock().unwrap().stop || self.merges_stopped.load(Ordering::Acquire) {
             Self::abandon(&mut merging);
             return false;
         }
@@ -761,8 +785,8 @@ impl Keyspace {
             match self.begin_merge(inputs, slot) {
                 Ok(job) => merging.push(job),
                 Err(e) => {
-                    eprintln!("st-engine: merging runs failed: {e}");
-                    break;
+                    self.merge_failed(&e, &mut merging);
+                    return false;
                 }
             }
         }
@@ -770,19 +794,22 @@ impl Keyspace {
             return false;
         }
         let mut job = merging.remove(0);
-        match self.advance_merge(&mut job) {
-            Ok(false) => merging.push(job),
-            Ok(true) => {
-                if let Err(e) = self.finish_merge(job) {
-                    eprintln!("st-engine: merging runs failed: {e}");
-                }
+        let done = match self.advance_merge(&mut job) {
+            Ok(false) => {
+                merging.push(job);
+                Ok(())
             }
+            Ok(true) => self.finish_merge(job),
             Err(e) => {
-                eprintln!("st-engine: merging runs failed: {e}");
                 let MergeJob { w, tmp, .. } = job;
                 drop(w);
                 let _ = remove(&tmp);
+                Err(e)
             }
+        };
+        if let Err(e) = done {
+            self.merge_failed(&e, &mut merging);
+            return false;
         }
         let busy: Vec<u64> = merging
             .iter()
@@ -888,6 +915,150 @@ impl Keyspace {
         Ok(())
     }
 
+    /// Writes `mem` as a run outside the keyspace, for a writer whose entries don't fit in memory until they
+    /// can be published; `install` publishes it.
+    pub fn spill(&self, mem: &Mem) -> KsResult<Arc<Run>> {
+        let (path, mut w) = self.spill_writer()?;
+        for (k, v) in mem.iter() {
+            w.add(k, &v)?;
+        }
+        w.finish_unsynced()?;
+        let run = Arc::new(Run::open(&path, 0, 0, &self.seal)?);
+        run.obsolete.store(true, Ordering::Release);
+        Ok(run)
+    }
+
+    /// Merges spilled runs, oldest first, into one spilled run.
+    pub fn merge_spilled(&self, runs: &[Arc<Run>]) -> KsResult<Arc<Run>> {
+        let mut sources = Vec::new();
+        for r in runs.iter().rev() {
+            sources.push(Box::new(RunIter::new(r.clone(), &[], Some(&self.pool.cache), Some(&self.counts))?));
+        }
+        let mut merge: Merge<RunIter> = Merge::new(sources);
+        let mut mem_free = self.spill_writer()?;
+        while let Some((k, v)) = merge.next_entry()? {
+            mem_free.1.add(&k, &v)?;
+        }
+        let (path, w) = mem_free;
+        w.finish_unsynced()?;
+        let run = Arc::new(Run::open(&path, 0, 0, &self.seal)?);
+        run.obsolete.store(true, Ordering::Release);
+        for r in runs {
+            r.obsolete.store(true, Ordering::Release);
+        }
+        Ok(run)
+    }
+
+    fn spill_writer(&self) -> KsResult<(PathBuf, RunWriter)> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let path = self.dir.join(format!(
+            "pend-{:016x}-{:08x}.run",
+            NEXT.fetch_add(1, Ordering::Relaxed),
+            std::process::id()
+        ));
+        let w = RunWriter::create(&path, self.cfg.block_size, &self.seal)?;
+        Ok((path, w))
+    }
+
+    /// Publishes spilled runs, oldest first, as the newest runs, covering the log to `covered`: everything
+    /// inserted before is flushed first, so they go above it. All of them are published or, after a crash,
+    /// none: a list of them is made durable before the first is renamed into place, and an open finishes
+    /// what a list names.
+    pub fn install(&self, runs: Vec<Arc<Run>>, covered: u64) -> KsResult<()> {
+        if runs.is_empty() {
+            return Ok(());
+        }
+        let end = self.write.lock().unwrap().end;
+        self.freeze_at(end);
+        self.wait_flushed()?;
+        let mut w = self.write.lock().unwrap();
+        let mut jobs = self.jobs.lock().unwrap();
+        let lo = jobs.next_flush;
+        let hi = lo + runs.len() as u64 - 1;
+        let mut names = String::new();
+        for (i, r) in runs.iter().enumerate() {
+            let seq = lo + i as u64;
+            run::restamp(&r.path, &self.seal, covered, seq, seq)?;
+            let name = r.path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            names.push_str(name);
+            names.push('\n');
+        }
+        let list = self.dir.join(install_name(lo, hi));
+        let tmp = list.with_extension("tmp");
+        let _ = remove(&tmp);
+        {
+            let f = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+            crate::log::write_at(&tmp, &f, names.as_bytes(), 0)?;
+            crate::faults::op(crate::faults::Op::Sync, &tmp)?;
+            f.sync_data()?;
+        }
+        rename(&tmp, &list)?;
+        sync_dir(&self.dir)?;
+        let mut installed = Vec::with_capacity(runs.len());
+        for (i, r) in runs.iter().enumerate() {
+            let seq = lo + i as u64;
+            let dest = self.dir.join(run_name(seq, seq));
+            rename(&r.path, &dest)?;
+            r.obsolete.store(false, Ordering::Release);
+            installed.push(dest);
+        }
+        sync_dir(&self.dir)?;
+        remove(&list)?;
+        sync_dir(&self.dir)?;
+        jobs.next_flush = hi + 1;
+        drop(jobs);
+        let mut opened = Vec::with_capacity(installed.len());
+        for (i, dest) in installed.iter().enumerate() {
+            let seq = lo + i as u64;
+            opened.push(Arc::new(Run::open(dest, seq, seq, &self.seal)?));
+        }
+        {
+            let mut version = self.version.lock().unwrap();
+            let mut all = version.runs.clone();
+            for r in opened {
+                all.insert(0, r);
+            }
+            *version = Arc::new(Version {
+                mems: version.mems.clone(),
+                runs: all,
+            });
+        }
+        w.end = w.end.max(covered);
+        drop(w);
+        self.merge_act.kick();
+        Ok(())
+    }
+
+    /// Finishes installs a crash cut short: renames what each durable list names into place.
+    fn finish_installs(dir: &Path) -> KsResult<()> {
+        for entry in fs::read_dir(dir)? {
+            let name = entry?.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let Some((lo, hi)) = parse_install_name(name) else {
+                continue;
+            };
+            let list = fs::read_to_string(dir.join(name))?;
+            let names: Vec<&str> = list.lines().collect();
+            if names.len() as u64 != hi - lo + 1 {
+                return Err(KsError::Corrupt {
+                    file: dir.join(name).display().to_string(),
+                    why: "an install list that doesn't name its runs".into(),
+                });
+            }
+            for (i, pend) in names.iter().enumerate() {
+                let from = dir.join(pend);
+                if from.exists() {
+                    let seq = lo + i as u64;
+                    rename(&from, &dir.join(run_name(seq, seq)))?;
+                }
+            }
+            sync_dir(dir)?;
+            remove(dir.join(name))?;
+            sync_dir(dir)?;
+        }
+        Ok(())
+    }
+
     pub fn dir(&self) -> &Path {
         &self.dir
     }
@@ -896,10 +1067,12 @@ impl Keyspace {
         loop {
             self.flush_act.wait_idle();
             self.merge_act.wait_idle();
-            if self.version().mems.len() == 1 && {
-                let merging = self.merging.lock().unwrap();
-                merging.is_empty() && self.pick(&[]).is_none()
-            } {
+            if self.version().mems.len() == 1
+                && (self.merges_stopped.load(Ordering::Acquire) || {
+                    let merging = self.merging.lock().unwrap();
+                    merging.is_empty() && self.pick(&[]).is_none()
+                })
+            {
                 return;
             }
             self.flush_act.kick();

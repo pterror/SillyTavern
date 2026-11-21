@@ -871,3 +871,22 @@ fn runs_hold_at_most_the_space_bound_over_what_a_full_merge_keeps_whatever_sizes
     drop(ks);
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_lone_run_of_deletions_is_kept_and_reopens() {
+    let dir = temp_dir("lone");
+    let ks = open(&dir);
+    ks.insert((0..50).map(|i| (key(i), Val::Del)), Some((1, 1)));
+    ks.freeze_at(1);
+    ks.wait_flushed().unwrap();
+    ks.wait_merged();
+    assert!(ks.stats().dead > 0);
+    ks.stop();
+    drop(ks);
+    let ks = open(&dir);
+    assert_eq!(ks.covered(), 1);
+    assert!(ks.scan(&[7], &[8], usize::MAX).unwrap().is_empty());
+    ks.stop();
+    drop(ks);
+    fs::remove_dir_all(&dir).unwrap();
+}

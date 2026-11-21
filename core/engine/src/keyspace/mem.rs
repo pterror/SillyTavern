@@ -276,6 +276,15 @@ impl Mem {
         self.bytes -= freed;
     }
 
+    /// Folds `val` into what `key` holds, for a buffer no snapshot reads.
+    pub fn fold_in(&mut self, key: &[u8], val: Val) {
+        self.insert(key, val, 1, &Readers(&[]));
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+
     pub fn get_at(&self, key: &[u8], seq: u64) -> Option<Val> {
         self.map.get(key).and_then(|s| s.at(seq)).map(Stored::val)
     }
