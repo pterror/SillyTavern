@@ -83,7 +83,7 @@ impl Inner {
     fn clean_next(&self) -> EngineResult<bool> {
         {
             let c = self.clean.lock().unwrap();
-            if c.stop || c.waiting || self.writer.lock().unwrap().failed.is_some() {
+            if c.stop || c.waiting || self.write_failed.load(Ordering::Acquire) {
                 self.clean_cv.notify_all();
                 return Ok(false);
             }

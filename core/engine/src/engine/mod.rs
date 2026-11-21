@@ -261,6 +261,9 @@ pub struct Inner {
     writer: Mutex<Writer>,
     queue: Mutex<VecDeque<Job>>,
     closed: AtomicBool,
+    /// Whether `Writer::failed` is set, for tasks that must not wait on the writer: under simulation a task runs
+    /// inside whatever wait the writer's holder is in.
+    write_failed: AtomicBool,
     write_act: Arc<Activity>,
     clean_act: Arc<Activity>,
     durable: Mutex<Durable>,
@@ -399,6 +402,7 @@ impl Engine {
                 }),
                 queue: Mutex::new(VecDeque::new()),
                 closed: AtomicBool::new(false),
+                write_failed: AtomicBool::new(false),
                 write_act: activity(Inner::write_step),
                 clean_act: activity(Inner::clean_step),
                 durable: Mutex::new(Durable::default()),
@@ -794,6 +798,7 @@ impl Inner {
                 let why = e.to_string();
                 eprintln!("st-core-engine: writing the log failed: {why}");
                 w.failed = Some(why.clone());
+                self.write_failed.store(true, Ordering::Release);
                 dones
                     .into_iter()
                     .map(|(d, _)| (d, Err(EngineError::Failed(why.clone()))))

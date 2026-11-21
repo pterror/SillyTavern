@@ -378,6 +378,48 @@ fn a_commit_of_any_size_takes_the_one_write_path_and_memory_stays_bounded() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+#[test]
+fn a_commit_that_spills_publishes_under_simulation_while_other_tasks_run_in_its_wait() {
+    let cfg = Config {
+        log: LogConfig {
+            block_size: 512,
+            file_target: 64 << 10,
+        },
+        ks: KsConfig {
+            log_bytes: 32 << 10,
+            fan_in: 2,
+            block_size: 512,
+            max_frozen: 1,
+        },
+        clean_bytes: 16 << 10,
+    };
+    for seed in crate::keyspace::exec::sim_seeds(8) {
+        let dir = temp_dir("big-sim");
+        let pool = Pool::simulated(64 << 10, 256 << 10, 2, 2, seed);
+        let e = Engine::open(&dir, cfg, pool, Arc::new(Toy), &Unlock::Plain).unwrap();
+        let mut m = Model::new();
+        let mut rng = Rng(seed);
+        for round in 0..6u32 {
+            for _ in 0..20 {
+                let small = random_records(&mut rng, 20, 5);
+                e.commit_wait(small.clone()).unwrap();
+                m.apply(&small);
+            }
+            let big: Vec<Vec<u8>> = (0..2000u32)
+                .map(|i| set(format!("b{}-{i}", round % 2).as_bytes(), &[i as u8; 40]))
+                .collect();
+            e.commit_wait(big.clone()).unwrap();
+            m.apply(&big);
+        }
+        m.check(&e, &format!("seed {seed}, after large commits"));
+        drop(e);
+        let e = Engine::open(&dir, cfg, small_pool(Some(seed)), Arc::new(Toy), &Unlock::Plain).unwrap();
+        m.check(&e, &format!("seed {seed}, after reopen"));
+        drop(e);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
 fn files_hold(dir: &Path, needle: &[u8]) -> bool {
     let mut found = false;
     for sub in ["log", "runs"] {
