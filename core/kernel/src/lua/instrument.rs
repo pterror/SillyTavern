@@ -17,6 +17,14 @@
 //! - at the top of every other loop body;
 //! - before every backward `goto`, charging the cost of the region the label is in.
 //!
+//! A call whose callee is expected (a local function, or a field or method name that functions
+//! of this chunk are defined under) gives that callee a credit: the caller's charge includes
+//! the callee's entry cost, the call stores it in `__k_x` just before the call (wrapping the
+//! last argument in `__k_gv(credit, ...)`), and the callee's entry check charges only what the
+//! credit doesn't cover and clears it. Credits are always prepaid, so a credit spent by a
+//! different function (or never spent) only shifts or overcharges cost; callees on a cycle of
+//! calls get none, so recursion is charged every round.
+//!
 //! The output is the input with text inserted: inserted text never contains a newline (except
 //! after the prelude when the source starts with a line directive, which renumbers the lines
 //! after it anyway) and no original byte is removed or moved, so LuaJIT numbers every original
@@ -129,7 +137,8 @@ fn helpers(mode: Mode) -> String {
          elseif s then n = __k_ceil((e - v) / k) else n = __k_floor((e - v) / k) + 1 end \
          if n < 1 then n = 1 end end {} return false, w end; \
          local function __k_p(x) if __k_type(x) == \"number\" and x > 0 then return x end \
-         return 0 end; ",
+         return 0 end; local __k_x = 0; local function __k_g0(c) __k_x = c end; \
+         local function __k_gv(c, ...) __k_x = c return ... end; ",
         charge("__k_m(n, w)")
     )
 }
@@ -933,6 +942,8 @@ struct Region {
     children: Vec<Child>,
     /// Callee declarations of the direct calls directly inside.
     calls: Vec<usize>,
+    /// Call sites outside the region that run once per pass over it (in a `while` condition).
+    extra_sites: Vec<usize>,
     /// Byte offset where this region's check goes.
     insert: usize,
     /// Locals declared before this offset are in scope with their value wherever this
@@ -943,8 +954,36 @@ struct Region {
 struct Func {
     body: usize,
     decl: Option<usize>,
+    /// Token index of the closing `end`.
+    end_tok: usize,
     /// For a short function with an expression body, the byte offset after the expression.
     expr_end: Option<usize>,
+}
+
+/// What a call site is expected to call.
+#[derive(Clone, Copy)]
+enum Callee<'a> {
+    /// A local, by declaration and name.
+    Local(usize, &'a str),
+    /// A global or a field or method name.
+    Name(&'a str),
+}
+
+/// Where a call site's argument list can take the credit wrapper.
+#[derive(Clone, Copy)]
+enum Wrap {
+    /// `f()`: the offset after `(`.
+    Empty(usize),
+    /// The byte range of the last argument inside `( )`.
+    Last(usize, usize),
+    /// The byte range of a string or table argument written without parentheses.
+    Bare(usize, usize),
+}
+
+struct Site<'a> {
+    region: usize,
+    callee: Callee<'a>,
+    wrap: Wrap,
 }
 
 enum Suffixed {
@@ -983,6 +1022,10 @@ struct Parser<'a> {
     gotos: Vec<Goto<'a>>,
     /// Library `__k_charge(` name token ranges and the offset after the closing `)`.
     charges: Vec<(usize, usize, usize)>,
+    sites: Vec<Site<'a>>,
+    /// Functions defined under a name: function statements (last name component), table
+    /// fields `name = function`, and `t.name = function`.
+    named: Vec<(&'a str, usize)>,
 }
 
 fn is_block_end(t: T) -> bool {
@@ -1030,6 +1073,8 @@ impl<'a> Parser<'a> {
             labels: HashMap::new(),
             gotos: Vec::new(),
             charges: Vec::new(),
+            sites: Vec::new(),
+            named: Vec::new(),
         }
     }
 
@@ -1163,6 +1208,7 @@ impl<'a> Parser<'a> {
             extra: 0,
             children: Vec::new(),
             calls: Vec::new(),
+            extra_sites: Vec::new(),
             insert,
             frontier,
         });
@@ -1190,6 +1236,7 @@ impl<'a> Parser<'a> {
         self.funcs.push(Func {
             body: 0,
             decl: None,
+            end_tok: 0,
             expr_end: None,
         });
         self.func_stack.push(0);
@@ -1266,16 +1313,17 @@ impl<'a> Parser<'a> {
             T::Function => {
                 self.advance();
                 let name = self.expect(T::Name, "<name>")?;
+                let mut last = name;
                 let mut plain = true;
                 let mut method = false;
                 while self.t() == T::Dot {
                     self.advance();
-                    self.expect(T::Name, "<name>")?;
+                    last = self.expect(T::Name, "<name>")?;
                     plain = false;
                 }
                 if self.t() == T::Colon {
                     self.advance();
-                    self.expect(T::Name, "<name>")?;
+                    last = self.expect(T::Name, "<name>")?;
                     plain = false;
                     method = true;
                 }
@@ -1286,7 +1334,8 @@ impl<'a> Parser<'a> {
                         self.decls[d].escapes = true;
                     }
                 }
-                self.func_body(None, method)?;
+                let f = self.func_body(None, method)?;
+                self.named.push((self.text(last), f));
             }
             T::Local => self.local_statement()?,
             T::Name if self.is_name("const") && matches!(self.peek_t(1), T::Name | T::Function) => {
@@ -1381,9 +1430,10 @@ impl<'a> Parser<'a> {
     fn while_statement(&mut self) -> Res<()> {
         let kw = self.advance();
         let parent = self.current_region();
-        let (cond_start, calls_before) = (self.p, self.regions[parent].calls.len());
+        let (cond_start, calls_before, sites_before) = (self.p, self.regions[parent].calls.len(), self.sites.len());
         self.expr(0)?;
         let cond_calls = self.regions[parent].calls[calls_before..].to_vec();
+        let cond_sites: Vec<usize> = (sites_before..self.sites.len()).collect();
         let cond = self.condition(cond_start, self.p);
         let cond_tokens = self.p - cond_start;
         let d = self.expect(T::Do, "do")?;
@@ -1391,6 +1441,7 @@ impl<'a> Parser<'a> {
         let body = self.loops[l].body;
         self.regions[body].extra = cond_tokens;
         self.regions[body].calls.extend(cond_calls);
+        self.regions[body].extra_sites = cond_sites;
         self.loops[l].cond = cond;
         self.block()?;
         self.end_loop_with(l, T::End, "end")
@@ -1542,7 +1593,7 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn func_body(&mut self, decl: Option<usize>, method: bool) -> Res<()> {
+    fn func_body(&mut self, decl: Option<usize>, method: bool) -> Res<usize> {
         self.enter()?;
         let lp = self.expect(T::LParen, "(")?;
         let outer_loops = std::mem::take(&mut self.loop_stack);
@@ -1550,6 +1601,7 @@ impl<'a> Parser<'a> {
         self.funcs.push(Func {
             body: 0,
             decl,
+            end_tok: 0,
             expr_end: None,
         });
         self.func_stack.push(id);
@@ -1569,11 +1621,21 @@ impl<'a> Parser<'a> {
         self.block()?;
         self.close_region();
         self.expect(T::End, "end")?;
+        self.funcs[id].end_tok = self.p - 1;
         self.close_block();
         self.func_stack.pop();
         self.loop_stack = outer_loops;
         self.leave();
-        Ok(())
+        Ok(id)
+    }
+
+    /// The function literal `function ... end` spanning the tokens from `start` to the
+    /// current position, if that is what they are.
+    fn literal_func(&self, start: usize, first_new: usize) -> Option<usize> {
+        (self.toks[start].t == T::Function
+            && first_new < self.funcs.len()
+            && self.funcs[first_new].end_tok == self.p - 1)
+            .then_some(first_new)
     }
 
     /// `|params| -> body`, `|| -> body` or (with `name`) `name -> body`, where body is
@@ -1585,6 +1647,7 @@ impl<'a> Parser<'a> {
         self.funcs.push(Func {
             body: 0,
             decl: None,
+            end_tok: 0,
             expr_end: None,
         });
         self.func_stack.push(id);
@@ -1624,7 +1687,7 @@ impl<'a> Parser<'a> {
 
     fn expr_statement(&mut self) -> Res<()> {
         let target_start = self.tok();
-        let (first, nav) = self.primary(NORES)?;
+        let (first, nav, field) = self.primary(NORES)?;
         if matches!(first, Suffixed::Call) {
             return Ok(());
         }
@@ -1689,8 +1752,13 @@ impl<'a> Parser<'a> {
             }
         }
         self.expect(T::Assign, "=")?;
-        let rhs = self.p;
+        let (rhs, first_new) = (self.p, self.funcs.len());
         self.explist()?;
+        if let ([_], Some(name)) = (&targets[..], field)
+            && let Some(f) = self.literal_func(rhs, first_new)
+        {
+            self.named.push((name, f));
+        }
         for &(t, pos) in &targets {
             if let Some(Some(d)) = t {
                 self.assign(d, pos);
@@ -1783,8 +1851,12 @@ impl<'a> Parser<'a> {
     }
 
     /// LuaJIT's `expr_primary_nav`: the kind of the last suffix and whether `?.` was used.
-    fn primary(&mut self, flags: u8) -> Res<(Suffixed, bool)> {
+    /// LuaJIT's `expr_primary_nav`: the kind of the last suffix, whether `?.` was used, and
+    /// the field name when the last suffix is `.name`.
+    fn primary(&mut self, flags: u8) -> Res<(Suffixed, bool, Option<&'a str>)> {
         let mut used_nav = false;
+        let mut callee: Option<Callee<'a>> = None;
+        let mut field = None;
         let mut kind = match self.t() {
             T::LParen => {
                 self.advance();
@@ -1796,12 +1868,16 @@ impl<'a> Parser<'a> {
                 let k = self.advance();
                 if flags & NORES == 0 && self.t() == T::Arrow {
                     self.short_func(Some(k), flags)?;
-                    return Ok((Suffixed::Other, false));
+                    return Ok((Suffixed::Other, false, None));
                 }
                 if self.lib && self.text(k) == "__k_charge" {
                     return fail(k.line, "__k_charge must be called as a statement");
                 }
                 let d = self.resolve(self.text(k));
+                callee = Some(match d {
+                    Some(d) => Callee::Local(d, self.text(k)),
+                    None => Callee::Name(self.text(k)),
+                });
                 if let Some(d) = d {
                     if matches!(self.t(), T::LParen | T::Str | T::LBrace) {
                         let r = self.current_region();
@@ -1820,6 +1896,7 @@ impl<'a> Parser<'a> {
                 self.advance();
                 nav = true;
                 used_nav = true;
+                callee = None;
             }
             match self.t() {
                 T::LBracket => {
@@ -1827,6 +1904,8 @@ impl<'a> Parser<'a> {
                     self.expr(0)?;
                     self.expect(T::RBracket, "]")?;
                     kind = Suffixed::Index;
+                    callee = None;
+                    field = None;
                 }
                 T::Colon => {
                     if flags & NOCOLON != 0 {
@@ -1836,52 +1915,87 @@ impl<'a> Parser<'a> {
                         break;
                     }
                     self.advance();
-                    self.expect(T::Name, "<name>")?;
+                    let method = self.expect(T::Name, "<name>")?;
+                    callee = Some(Callee::Name(self.text(method)));
                     if flags & NONAV == 0 && self.t() == T::Nav {
                         self.advance();
                         used_nav = true;
+                        callee = None;
                     }
-                    self.call_args()?;
+                    self.call(callee.take())?;
                     kind = Suffixed::Call;
+                    field = None;
                 }
                 T::LParen | T::Str | T::LBrace => {
-                    self.call_args()?;
+                    self.call(callee.take())?;
                     kind = Suffixed::Call;
+                    field = None;
                 }
                 T::Dot if !nav => {
                     self.advance();
-                    self.expect(T::Name, "<name>")?;
+                    let name = self.expect(T::Name, "<name>")?;
+                    callee = Some(Callee::Name(self.text(name)));
+                    field = Some(self.text(name));
                     kind = Suffixed::Index;
                 }
                 _ if nav => {
                     self.expect(T::Name, "<name>")?;
                     kind = Suffixed::Index;
+                    field = None;
                 }
                 _ => break,
             }
         }
-        Ok((kind, used_nav))
+        Ok((kind, used_nav, field))
     }
 
-    fn call_args(&mut self) -> Res<()> {
-        match self.t() {
-            T::LParen => {
-                if self.tok().line != self.toks[self.p - 1].end_line {
-                    return self.error("ambiguous syntax (function call x new statement) near '('");
-                }
-                self.advance();
-                if self.t() != T::RParen {
-                    self.explist()?;
-                }
-                self.expect(T::RParen, ")")?;
-            }
-            T::LBrace => self.table()?,
-            T::Str => {
-                self.advance();
-            }
-            _ => return self.error(format!("function arguments expected near {}", self.near())),
+    /// Call arguments, recording the call site when its callee is expected.
+    fn call(&mut self, callee: Option<Callee<'a>>) -> Res<()> {
+        let region = self.current_region();
+        let wrap = self.call_args()?;
+        if let (Some(callee), Some(wrap)) = (callee, wrap) {
+            self.sites.push(Site { region, callee, wrap });
         }
         Ok(())
+    }
+
+    /// Where the arguments can take a wrapper; a string or table argument on a later line
+    /// than the callee can't (`(` there would start a new statement).
+    fn call_args(&mut self) -> Res<Option<Wrap>> {
+        let same_line = self.tok().line == self.toks[self.p - 1].end_line;
+        Ok(match self.t() {
+            T::LParen => {
+                if !same_line {
+                    return self.error("ambiguous syntax (function call x new statement) near '('");
+                }
+                let open = self.advance();
+                if self.t() == T::RParen {
+                    self.advance();
+                    Some(Wrap::Empty(open.end))
+                } else {
+                    let mut last = self.p;
+                    self.expr(0)?;
+                    while self.t() == T::Comma {
+                        self.advance();
+                        last = self.p;
+                        self.expr(0)?;
+                    }
+                    let range = (self.toks[last].start, self.toks[self.p - 1].end);
+                    self.expect(T::RParen, ")")?;
+                    Some(Wrap::Last(range.0, range.1))
+                }
+            }
+            T::LBrace => {
+                let start = self.tok().start;
+                self.table()?;
+                same_line.then(|| Wrap::Bare(start, self.toks[self.p - 1].end))
+            }
+            T::Str => {
+                let k = self.advance();
+                same_line.then_some(Wrap::Bare(k.start, k.end))
+            }
+            _ => return self.error(format!("function arguments expected near {}", self.near())),
+        })
     }
 
     fn table(&mut self) -> Res<()> {
@@ -1896,9 +2010,13 @@ impl<'a> Parser<'a> {
                     self.expr(0)?;
                 }
                 T::Name if self.peek_t(1) == T::Assign => {
+                    let key = self.advance();
                     self.advance();
-                    self.advance();
+                    let (start, first_new) = (self.p, self.funcs.len());
                     self.expr(0)?;
+                    if let Some(f) = self.literal_func(start, first_new) {
+                        self.named.push((self.text(key), f));
+                    }
                 }
                 _ => self.expr(0)?,
             }
@@ -1960,6 +2078,10 @@ struct Charges {
 struct Analysis {
     /// Functions with an entry check.
     checked: Vec<bool>,
+    /// Credit each call site gives its callee (0: no wrapper).
+    credits: Vec<u64>,
+    /// Functions some call site credits, whose entry check takes the credit.
+    credited: Vec<bool>,
     /// Cost of one pass over each region's own code, direct calls to unchecked functions
     /// included.
     straight: Vec<u64>,
@@ -1991,41 +2113,117 @@ impl Parser<'_> {
         let cyclic = cyclic_nodes(&edges, &candidate);
         let checked: Vec<bool> = (0..n).map(|i| !candidate[i] || cyclic[i]).collect();
 
-        // Unchecked functions form a DAG under direct calls; their costs compose bottom-up.
-        let own = |r: &Region| (r.tok_end - r.tok_start - r.excluded + r.extra).max(1) as u64;
-        let mut inline: Vec<Option<u64>> = vec![None; n];
-        for root in 0..n {
-            if checked[root] || inline[root].is_some() {
-                continue;
+        // A call site credits its expected callee with that callee's entry cost, prepaid by the
+        // region holding the site; the callee charges only what the credit doesn't cover. A
+        // callee on a cycle of entries gets no credit, so a recursion charges every round.
+        let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
+        for &(name, f) in &self.named {
+            if checked[f] {
+                by_name.entry(name).or_default().push(f);
             }
+        }
+        let named = |name: &str| by_name.get(name).cloned().unwrap_or_default();
+        let expected: Vec<Vec<usize>> = self
+            .sites
+            .iter()
+            .map(|site| match site.callee {
+                Callee::Local(d, name) => match self.decls[d].func {
+                    Some(g) => {
+                        if checked[g] {
+                            vec![g]
+                        } else {
+                            Vec::new()
+                        }
+                    }
+                    None => named(name),
+                },
+                Callee::Name(name) => named(name),
+            })
+            .collect();
+        let nr = self.regions.len();
+        let mut sites_in: Vec<Vec<usize>> = vec![Vec::new(); nr];
+        for (i, site) in self.sites.iter().enumerate() {
+            sites_in[site.region].push(i);
+        }
+        for (r, region) in self.regions.iter().enumerate() {
+            sites_in[r].extend(&region.extra_sites);
+        }
+        let body = |f: usize| self.funcs[f].body;
+        let inline_callees = |r: usize| {
+            self.regions[r]
+                .calls
+                .iter()
+                .filter_map(|&d| callee(d))
+                .filter(|&g| !checked[g])
+                .map(body)
+        };
+        let mut region_edges: Vec<Vec<usize>> = vec![Vec::new(); nr];
+        for r in 0..nr {
+            region_edges[r].extend(inline_callees(r));
+            for &i in &sites_in[r] {
+                region_edges[r].extend(expected[i].iter().map(|&g| body(g)));
+            }
+        }
+        let cyclic_region = cyclic_nodes(&region_edges, &vec![true; nr]);
+        let credits_ok: Vec<bool> = expected
+            .iter()
+            .map(|cands| !cands.is_empty() && cands.iter().all(|&g| !cyclic_region[body(g)]))
+            .collect();
+        let own = |r: &Region| (r.tok_end - r.tok_start - r.excluded + r.extra).max(1) as u64;
+        let deps = |r: usize| {
+            let credited = sites_in[r]
+                .iter()
+                .filter(|&&i| credits_ok[i])
+                .flat_map(|&i| expected[i].iter().map(|&g| body(g)));
+            inline_callees(r).chain(credited).collect::<Vec<_>>()
+        };
+        let mut full: Vec<Option<u64>> = vec![None; nr];
+        for root in 0..nr {
             let mut stack = vec![(root, false)];
-            while let Some((f, expanded)) = stack.pop() {
-                if inline[f].is_some() {
+            while let Some((r, expanded)) = stack.pop() {
+                if full[r].is_some() {
                     continue;
                 }
-                let body = &self.regions[self.funcs[f].body];
-                let callees = body.calls.iter().filter_map(|&d| callee(d)).filter(|&g| !checked[g]);
-                if expanded {
-                    let total = callees.fold(own(body), |acc, g| acc.saturating_add(inline[g].unwrap_or(0)));
-                    inline[f] = Some(total);
+                if !expanded {
+                    stack.push((r, true));
+                    stack.extend(deps(r).into_iter().filter(|&d| full[d].is_none()).map(|d| (d, false)));
+                    continue;
+                }
+                let get = |r: usize| full[r].expect("dependencies first");
+                let mut total = inline_callees(r).fold(own(&self.regions[r]), |acc, b| acc.saturating_add(get(b)));
+                for &i in &sites_in[r] {
+                    if credits_ok[i] {
+                        let credit = expected[i].iter().map(|&g| get(body(g))).min().unwrap_or(0);
+                        total = total.saturating_add(credit);
+                    }
+                }
+                full[r] = Some(total);
+            }
+        }
+        let straight: Vec<u64> = full.into_iter().map(|c| c.expect("all computed")).collect();
+        let credits: Vec<u64> = (0..self.sites.len())
+            .map(|i| {
+                if credits_ok[i] {
+                    expected[i].iter().map(|&g| straight[body(g)]).min().unwrap_or(0)
                 } else {
-                    stack.push((f, true));
-                    stack.extend(callees.filter(|&g| inline[g].is_none()).map(|g| (g, false)));
+                    0
+                }
+            })
+            .collect();
+        let mut credited = vec![false; n];
+        for (i, cands) in expected.iter().enumerate() {
+            if credits_ok[i] {
+                for &g in cands {
+                    credited[g] = true;
                 }
             }
         }
-        let straight = self
-            .regions
-            .iter()
-            .map(|r| {
-                r.calls
-                    .iter()
-                    .filter_map(|&d| callee(d))
-                    .filter(|&g| !checked[g])
-                    .fold(own(r), |acc, g| acc.saturating_add(inline[g].unwrap_or(0)))
-            })
-            .collect();
-        Analysis { checked, straight }
+        Analysis {
+            checked,
+            straight,
+            credits,
+            credited,
+        }
     }
 
     fn counted(&self, l: &Loop) -> bool {
@@ -2205,9 +2403,29 @@ impl Parser<'_> {
             }
         }
 
-        let region_check = |r: usize, cost: &Cost| match &cached[r] {
-            Some(var) => format!(" local {var}={}{}", cost.render(), check(mode, var, true)),
-            None => check(mode, &cost.render(), cost.constant()),
+        let takes_credit = |r: usize| {
+            self.funcs
+                .iter()
+                .enumerate()
+                .any(|(f, func)| func.body == r && a.credited[f])
+        };
+        let region_check = |r: usize, cost: &Cost| {
+            if takes_credit(r) {
+                let (pre, v) = match &cached[r] {
+                    Some(var) => (format!(" local {var}={}", cost.render()), var.clone()),
+                    None if cost.constant() => (String::new(), cost.render()),
+                    None => (format!(" local __k_y={}", cost.render()), "__k_y".to_string()),
+                };
+                let charge = match mode {
+                    Mode::Main => format!("__k_c=__k_c-({v}-__k_x) if __k_c<0 then __k_c=__k_r(__k_c) end"),
+                    Mode::Nested => format!("__k_t({v}-__k_x)"),
+                };
+                return format!("{pre} if __k_x<{v} then {charge} end __k_x=0; ");
+            }
+            match &cached[r] {
+                Some(var) => format!(" local {var}={}{}", cost.render(), check(mode, var, true)),
+                None => check(mode, &cost.render(), cost.constant()),
+            }
         };
         let mut main_check = String::new();
         for (r, cost) in charges.region.iter().enumerate() {
@@ -2255,6 +2473,24 @@ impl Parser<'_> {
             edits.push((name_start, name_end - name_start, "__k_c=__k_c-__k_p".into()));
             edits.push((close, 0, " if __k_c<0 then __k_c=__k_r(__k_c) end ".into()));
         }
+        // After every other edit, so at a shared offset a closing `)` follows what closes
+        // inside the argument (a short function's `end`, an inner wrapper's `)`).
+        for (site, &credit) in self.sites.iter().zip(&a.credits) {
+            if credit == 0 {
+                continue;
+            }
+            match site.wrap {
+                Wrap::Empty(at) => edits.push((at, 0, format!("__k_g0({credit})"))),
+                Wrap::Last(start, end) => {
+                    edits.push((start, 0, format!("__k_gv({credit},")));
+                    edits.push((end, 0, ")".into()));
+                }
+                Wrap::Bare(start, end) => {
+                    edits.push((start, 0, format!("(__k_gv({credit},")));
+                    edits.push((end, 0, "))".into()));
+                }
+            }
+        }
         edits.sort_by_key(|(pos, _, _)| *pos);
         Ok((main_check, edits))
     }
@@ -2270,14 +2506,28 @@ impl Charges {
     }
 }
 
-/// Nodes among `include` that lie on a cycle of `edges` (Tarjan's algorithm, iterative).
+/// Nodes among `include` that lie on a cycle of `edges`.
 fn cyclic_nodes(edges: &[Vec<usize>], include: &[bool]) -> Vec<bool> {
+    let component = scc_ids(edges, include);
+    let mut size: HashMap<usize, usize> = HashMap::new();
+    for &c in component.iter().filter(|&&c| c != usize::MAX) {
+        *size.entry(c).or_default() += 1;
+    }
+    (0..edges.len())
+        .map(|v| include[v] && (size[&component[v]] > 1 || edges[v].contains(&v)))
+        .collect()
+}
+
+/// Strongly connected component of each node among `include` (`usize::MAX` for the rest),
+/// following only edges between included nodes (Tarjan's algorithm, iterative).
+fn scc_ids(edges: &[Vec<usize>], include: &[bool]) -> Vec<usize> {
     let n = edges.len();
     let mut index = vec![usize::MAX; n];
     let mut low = vec![0; n];
     let mut on_stack = vec![false; n];
     let mut stack = Vec::new();
-    let mut cyclic = vec![false; n];
+    let mut component = vec![usize::MAX; n];
+    let mut components = 0;
     let mut next = 0;
     for root in 0..n {
         if !include[root] || index[root] != usize::MAX {
@@ -2296,9 +2546,6 @@ fn cyclic_nodes(edges: &[Vec<usize>], include: &[bool]) -> Vec<bool> {
                 if !include[w] {
                     continue;
                 }
-                if w == v {
-                    cyclic[v] = true;
-                }
                 if index[w] == usize::MAX {
                     index[w] = next;
                     low[w] = next;
@@ -2315,24 +2562,19 @@ fn cyclic_nodes(edges: &[Vec<usize>], include: &[bool]) -> Vec<bool> {
                     low[parent] = low[parent].min(low[v]);
                 }
                 if low[v] == index[v] {
-                    let mut component = Vec::new();
                     while let Some(w) = stack.pop() {
                         on_stack[w] = false;
-                        component.push(w);
+                        component[w] = components;
                         if w == v {
                             break;
                         }
                     }
-                    if component.len() > 1 {
-                        for w in component {
-                            cyclic[w] = true;
-                        }
-                    }
+                    components += 1;
                 }
             }
         }
     }
-    cyclic
+    component
 }
 
 #[cfg(test)]
@@ -2808,6 +3050,49 @@ return table.concat(out, "\n")
     }
 
     #[test]
+    fn credits_keep_costs_exact() {
+        let cases: &[(&str, f64)] = &[
+            // main: local t = { } (5) function t . f ( x ) end (8) return t . f ( 1 ) , t . f ( 2 )
+            // (14), and a credit of `f`'s `return x` (2) per call site, so `f` charges nothing.
+            (
+                "local t = {} function t.f(x) return x end return t.f(1), t.f(2)",
+                27.0 + 4.0,
+            ),
+            // Two functions are defined as `f`; the sites credit the cheaper (2) and the one
+            // called, `return x + 1 + 1` (6), charges the remaining 4 per call. main adds
+            // t . f = function ( x ) end (9).
+            (
+                "local t = {} function t.f(x) return x end t.f = function(x) return x + 1 + 1 end \
+              return t.f(1), t.f(2)",
+                36.0 + 4.0 + 8.0,
+            ),
+        ];
+        for (src, expected) in cases {
+            for mode in [Mode::Main, Mode::Nested] {
+                assert_eq!(cost(src, mode), *expected, "{mode:?}: {src:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn credits_never_make_work_free() {
+        // Credits meant for a cheap method spent on an expensive one, through a C function that
+        // doesn't take them, and around mutual recursion through methods.
+        for src in [
+            "local t = {} function t.f() end local g g = function() return t.f() end t.f = g g()",
+            "local o = {} function o:m() return pcall(self.m, self) end o:m()",
+            "local a, b = {}, {} function a.f() return b.g() end function b.g() return a.f() end a.f()",
+            "local A = {} function A.f() return A.f() end A.f()",
+            "local t = {} function t.step() end function t.step2() t.step() return t.step2() end t.step2()",
+        ] {
+            for (mode, name) in [(Mode::Main, "main"), (Mode::Nested, "nested")] {
+                let got = run_with(&inst(src, mode), name, 1000.0, 1000.0, 5);
+                assert!(got.refills >= 6, "{name}: {src:?}: {}", got.out);
+            }
+        }
+    }
+
+    #[test]
     fn entry_checks_only_where_recursion_is_possible() {
         let out = main(
             "local function f(x) return x end local function g(n) if n > 0 then return g(n - 1) end end \
@@ -2816,7 +3101,8 @@ return table.concat(out, "\n")
         let f = &out[out.find("function f(x)").unwrap()..];
         assert!(f.starts_with("function f(x) return x end"), "{out}");
         let g = &out[out.find("function g(n)").unwrap()..];
-        assert!(g.starts_with("function g(n) __k_c=__k_c-"), "{out}");
+        assert!(g.starts_with("function g(n) __k_c=__k_c-13 "), "{out}");
+        assert!(out.contains("return g(n - 1)") && out.contains("g(2)"), "{out}");
         let h = &out[out.find("h = function()").unwrap() + 4..];
         assert!(h.starts_with("function() __k_c=__k_c-"), "{out}");
     }
@@ -2885,6 +3171,12 @@ return table.concat(out, "\n")
               local p, i, s, words = new(3), 0, 0, {'a', 'bb', 'ccc'} \
               while i < 2e7 do local w = words[i % 3 + 1] s = s + p:step(i % 7) + #w \
               if s > 1e9 then s = s - 1e9 end i = i + 1 end return s",
+            ),
+            (
+                "ipairs, realistic body",
+                "local t = {} for i = 1, 1000 do t[i] = {x = i, name = 'n' .. i} end local s, n = 0, 0 \
+                 for r = 1, 20000 do for _, v in ipairs(t) do if v.x % 3 == 0 then s = s + v.x * 2 \
+                 else n = n + #v.name end end end return s + n",
             ),
             (
                 "fib(32)",
