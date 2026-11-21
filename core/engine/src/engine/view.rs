@@ -21,7 +21,7 @@ fn user_range(start: &[u8], end: Option<&[u8]>) -> (Vec<u8>, Vec<u8>) {
 }
 
 /// Calls `f` with `key` as the keyspace holds the user's keys, made on the stack when it is short.
-fn with_user<T>(key: &[u8], f: impl FnOnce(&[u8]) -> T) -> T {
+pub(super) fn with_user<T>(key: &[u8], f: impl FnOnce(&[u8]) -> T) -> T {
     const SHORT: usize = 128;
     if key.len() < SHORT {
         let mut b = [0u8; SHORT];
@@ -31,6 +31,18 @@ fn with_user<T>(key: &[u8], f: impl FnOnce(&[u8]) -> T) -> T {
     } else {
         f(&keys::user(key))
     }
+}
+
+/// [`View::visit`] through `layers`.
+pub(super) fn visit_in<'a>(
+    ks: &Keyspace,
+    layers: impl Iterator<Item = Layer<'a>> + Clone,
+    start: &[u8],
+    end: &[u8],
+    rev: bool,
+    mut f: impl FnMut(&[u8], &[u8]) -> bool,
+) -> EngineResult<()> {
+    with_user(start, |s| with_user(end, |e| Ok(read::visit(ks, layers, s, e, rev, |k, v| f(&k[1..], v))?)))
 }
 
 fn strip(entries: Vec<(Vec<u8>, Val)>) -> Vec<(Vec<u8>, Val)> {
@@ -80,23 +92,13 @@ impl View<'_> {
     /// Calls `f` with the bytes `key` holds, in place; `None` when it holds nothing. `f` must not read the
     /// keyspace.
     pub fn get_in<T>(&self, key: &[u8], f: impl FnOnce(Option<&[u8]>) -> T) -> EngineResult<T> {
-        with_user(key, |k| Ok(read::get_in(self.ks, &self.layers, k, f)?))
+        with_user(key, |k| Ok(read::get_in(self.ks, self.layers.iter().copied(), k, f)?))
     }
 
     /// Calls `f` with each entry of `[start, end)` in key order (from the end when `rev`), key and bytes in place,
     /// until it returns false. `f` must not read the keyspace.
-    pub fn visit(
-        &self,
-        start: &[u8],
-        end: &[u8],
-        rev: bool,
-        mut f: impl FnMut(&[u8], &[u8]) -> bool,
-    ) -> EngineResult<()> {
-        with_user(start, |s| {
-            with_user(end, |e| {
-                Ok(read::visit(self.ks, &self.layers, s, e, rev, |k, v| f(&k[1..], v))?)
-            })
-        })
+    pub fn visit(&self, start: &[u8], end: &[u8], rev: bool, f: impl FnMut(&[u8], &[u8]) -> bool) -> EngineResult<()> {
+        visit_in(self.ks, self.layers.iter().copied(), start, end, rev, f)
     }
 
     /// About how many entries `[start, end)` holds: exact when nothing above the oldest run hides or repeats
@@ -209,6 +211,26 @@ impl Out {
         self.lay.is_empty() && self.releases.is_empty()
     }
 
+    /// Calls `f` with the bytes `key` holds in `view` with what this has written read above it, in place. `f`
+    /// must not read the keyspace.
+    pub fn get_in<T>(&self, view: &View, key: &[u8], f: impl FnOnce(Option<&[u8]>) -> T) -> EngineResult<T> {
+        let layers = self.lay.layers().chain(view.layers.iter().copied());
+        with_user(key, |k| Ok(read::get_in(view.ks, layers, k, f)?))
+    }
+
+    /// Calls `f` with each entry of `[start, end)` in `view` with what this has written read above it, as
+    /// [`View::visit`] does.
+    pub fn visit(
+        &self,
+        view: &View,
+        start: &[u8],
+        end: &[u8],
+        rev: bool,
+        f: impl FnMut(&[u8], &[u8]) -> bool,
+    ) -> EngineResult<()> {
+        visit_in(view.ks, self.lay.layers().chain(view.layers.iter().copied()), start, end, rev, f)
+    }
+
     /// `view` with what this has written read above it.
     pub fn over<'v>(&'v self, view: &View<'v>) -> View<'v> {
         let mut layers: Vec<Layer<'v>> = self.lay.layers().collect();
@@ -242,6 +264,12 @@ impl Out {
     /// Puts `value`, copied once into the buffer.
     pub fn put_slice(&mut self, key: &[u8], value: &[u8]) {
         with_user(key, |k| self.lay.mem.put_slice(k, value));
+        self.wrote();
+    }
+
+    /// Puts a value of `len` bytes, which `fill` writes where the buffer keeps them.
+    pub fn put_with(&mut self, key: &[u8], len: usize, fill: impl FnOnce(&mut [u8])) {
+        with_user(key, |k| self.lay.mem.put_with(k, len, fill));
         self.wrote();
     }
 

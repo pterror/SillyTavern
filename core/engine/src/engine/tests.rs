@@ -325,13 +325,18 @@ fn a_stage_spills_what_it_holds_and_reads_it_back() {
     let e = open(&dir, None);
     let mut st = e.stage();
     for i in 0..4000u32 {
-        st.out().put(&value_key(&i.to_be_bytes()), vec![7; 40]);
+        if i % 2 == 0 {
+            st.out().put(&value_key(&i.to_be_bytes()), vec![7; 40]);
+        } else {
+            st.out().put_with(&value_key(&i.to_be_bytes()), 40, |b| b.fill(7));
+        }
     }
     assert!(!st.out.lay.runs.is_empty(), "a stage past its budget spills");
     st.view(|v| {
         assert_eq!(v.scan(b"v", Some(b"w"), usize::MAX).unwrap().len(), 4000);
         assert_eq!(v.get(&value_key(&17u32.to_be_bytes())).unwrap(), Some(vec![7; 40]));
     });
+    stage_reads_as_its_view(&st, b"v", b"w");
     drop(st);
     drop(e);
     fs::remove_dir_all(&dir).unwrap();
@@ -364,6 +369,33 @@ fn both_ways(v: &View, start: &[u8], end: &[u8], rev: bool) {
     }
 }
 
+/// A stage's own reads of `[start, end)` hand out what its view does, and what was there before it, what its
+/// `before` view does.
+fn stage_reads_as_its_view(st: &Stage, start: &[u8], end: &[u8]) {
+    for rev in [false, true] {
+        let mut seen = Vec::new();
+        st.view(|v| {
+            v.visit(start, end, rev, |k, b| {
+                seen.push((k.to_vec(), b.to_vec()));
+                true
+            })
+        })
+        .unwrap();
+        let mut own = Vec::new();
+        st.visit(start, end, rev, |k, b| {
+            own.push((k.to_vec(), b.to_vec()));
+            true
+        })
+        .unwrap();
+        assert_eq!(own, seen, "{start:?}..{end:?} rev {rev}");
+        for (k, b) in &seen {
+            assert_eq!(st.get_in(k, |x| x.map(<[u8]>::to_vec)).unwrap().as_ref(), Some(b));
+            let was = st.before(|v| v.get_in(k, |x| x.map(<[u8]>::to_vec))).unwrap();
+            assert_eq!(st.get_before(k, |x| x.map(<[u8]>::to_vec)).unwrap(), was);
+        }
+    }
+}
+
 #[test]
 fn reads_in_place_hand_out_what_owned_reads_return() {
     let dir = temp_dir("in-place");
@@ -389,6 +421,7 @@ fn reads_in_place_hand_out_what_owned_reads_return() {
             both_ways(v, b"c", b"w", false);
             both_ways(v, b"c", b"w", true);
         });
+        stage_reads_as_its_view(&st, b"c", b"w");
     }
     drop(e);
     fs::remove_dir_all(&dir).unwrap();

@@ -191,15 +191,21 @@ impl Default for Mem {
 
 impl Mem {
     fn alloc(&mut self, b: &[u8]) -> Bytes {
-        if b.is_empty() {
+        self.alloc_with(b.len(), |to| to.copy_from_slice(b))
+    }
+
+    /// Takes `len` bytes of a chunk, written by `fill`.
+    fn alloc_with(&mut self, len: usize, fill: impl FnOnce(&mut [u8])) -> Bytes {
+        if len == 0 {
+            fill(&mut []);
             return Bytes {
                 ptr: std::ptr::NonNull::dangling().as_ptr(),
                 len: 0,
             };
         }
-        if self.used + b.len() > self.cap {
+        if self.used + len > self.cap {
             let held = self.chunks.iter().map(Vec::len).sum::<usize>();
-            let size = held.clamp(MIN_CHUNK, MAX_CHUNK).max(b.len());
+            let size = held.clamp(MIN_CHUNK, MAX_CHUNK).max(len);
             let mut chunk = vec![0u8; size];
             self.base = chunk.as_mut_ptr();
             self.chunks.push(chunk);
@@ -208,9 +214,9 @@ impl Mem {
         }
         // SAFETY: `used + len <= cap` bytes of the chunk at `base`, written nowhere else.
         let ptr = unsafe { self.base.add(self.used) };
-        unsafe { std::ptr::copy_nonoverlapping(b.as_ptr(), ptr, b.len()) };
-        self.used += b.len();
-        Bytes { ptr, len: b.len() }
+        fill(unsafe { std::slice::from_raw_parts_mut(ptr, len) });
+        self.used += len;
+        Bytes { ptr, len }
     }
 
     fn store(&mut self, v: Val) -> Stored {
@@ -373,7 +379,12 @@ impl Mem {
 
     /// Sets `key` to `value` in a buffer no snapshot reads, copying the bytes once into its chunks.
     pub fn put_slice(&mut self, key: &[u8], value: &[u8]) {
-        let b = self.alloc(value);
+        self.put_with(key, value.len(), |to| to.copy_from_slice(value));
+    }
+
+    /// Sets `key` to `len` bytes `fill` writes where the buffer keeps them, in a buffer no snapshot reads.
+    pub fn put_with(&mut self, key: &[u8], len: usize, fill: impl FnOnce(&mut [u8])) {
+        let b = self.alloc_with(len, fill);
         match self.map.get_mut(key) {
             Some(slot) => {
                 let old = std::mem::replace(&mut slot.val, Stored::Put(b));
