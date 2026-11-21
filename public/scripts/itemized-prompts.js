@@ -192,7 +192,7 @@ export async function promptItemize(itemizedPrompts, requestedMesId, { loadPrevi
 
     const popup = new Popup(template, POPUP_TYPE.TEXT);
 
-    renderCountBasis(popup.dlg.querySelector('#itemizationTokenizerName'), params.tokenizerAnswer, { omitCopyLabel: true });
+    renderCountBasis(popup.dlg.querySelector('#itemizationTokenizerName'), params.tokenizerAnswer);
 
     /** @type {HTMLElement} */
     const diffPrevPrompt = popup.dlg.querySelector('#diffPrevPrompt');

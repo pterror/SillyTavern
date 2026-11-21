@@ -327,32 +327,12 @@ describe('renderCountBasis', () => {
         expect(parent.children[2].children[0].attrs.title).toBeUndefined();
     });
 
-    test('basis fallback: the copy\'s name in parentheses, no ~', () => {
-        const { parent, counter } = makeCounter('120');
-        renderCountBasis(counter, answer('fallback'));
-        expect(layout(parent)).toEqual(['token_count_approx:', 'token_counter:120', 'token_count_basis:(Gemma / Gemini)']);
-    });
-
-    test('basis none, remote, local and no answer: nothing', () => {
-        for (const tokenizer of [answer('none'), answer('remote'), answer('local'), null, undefined]) {
+    test('basis fallback, none, remote, local and no answer: nothing', () => {
+        for (const tokenizer of [answer('fallback'), answer('none'), answer('remote'), answer('local'), null, undefined]) {
             const { parent, counter } = makeCounter('120');
             renderCountBasis(counter, tokenizer);
             expect(layout(parent)).toEqual(['token_count_approx:', 'token_counter:120', 'token_count_basis:']);
-        }
-    });
-
-    test('omitCopyLabel: a fallback copy gets no label, and unknown and failed still get ~ and the marker', () => {
-        const fallback = makeCounter('120');
-        renderCountBasis(fallback.counter, answer('fallback'), { omitCopyLabel: true });
-        expect(layout(fallback.parent)).toEqual(['token_count_approx:', 'token_counter:120', 'token_count_basis:']);
-        expect(fallback.parent.children[2].children).toHaveLength(0);
-
-        for (const basis of ['unknown', 'failed']) {
-            const { parent, counter } = makeCounter('120');
-            renderCountBasis(counter, answer(basis), { omitCopyLabel: true });
-            expect(layout(parent)).toEqual(['token_count_approx:~', 'token_counter:120', 'token_count_basis:']);
-            expect(parent.children[2].children[0].className).toBe('fa-solid fa-circle-question');
-            expect(parent.children[2].children[0].attrs.title).toBe(unknownModel);
+            expect(parent.children[2].children).toHaveLength(0);
         }
     });
 
