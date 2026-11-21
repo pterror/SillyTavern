@@ -65,7 +65,7 @@ impl Meter {
 unsafe fn caller_error(l: *mut ffi::lua_State, msg: &CStr) -> ! {
     unsafe {
         ffi::luaL_where(l, 1);
-        ffi::lua_pushstring(l, msg.as_ptr());
+        ffi::lua_pushstring_(l, msg.as_ptr());
         ffi::lua_concat(l, 2);
         ffi::lua_error(l)
     }
@@ -504,7 +504,7 @@ unsafe fn push_onecapture(ms: &MatchState, i: usize, s: *const u8, e: *const u8)
     unsafe {
         if i >= ms.level {
             if i == 0 {
-                ffi::lua_pushlstring(ms.l, s as *const c_char, e.offset_from(s) as usize);
+                ffi::lua_pushlstring_(ms.l, s as *const c_char, e.offset_from(s) as usize);
             } else {
                 ms.error(c"invalid capture index")
             }
@@ -516,7 +516,7 @@ unsafe fn push_onecapture(ms: &MatchState, i: usize, s: *const u8, e: *const u8)
             if l == CAP_POSITION {
                 ffi::lua_pushinteger(ms.l, (init.offset_from(ms.src_init) + 1) as ffi::lua_Integer);
             } else {
-                ffi::lua_pushlstring(ms.l, init as *const c_char, l as usize);
+                ffi::lua_pushlstring_(ms.l, init as *const c_char, l as usize);
             }
         }
     }
@@ -525,7 +525,7 @@ unsafe fn push_onecapture(ms: &MatchState, i: usize, s: *const u8, e: *const u8)
 unsafe fn push_captures(ms: &mut MatchState, s: *const u8, e: *const u8) -> c_int {
     unsafe {
         let nlevels = if ms.level == 0 && !s.is_null() { 1 } else { ms.level };
-        ffi::luaL_checkstack(ms.l, nlevels as c_int, c"too many captures".as_ptr());
+        ffi::luaL_checkstack_(ms.l, nlevels as c_int, c"too many captures".as_ptr());
         for i in 0..nlevels {
             push_onecapture(ms, i, s, e);
         }
@@ -737,7 +737,7 @@ unsafe extern "C-unwind" fn gmatch_batch(l: *mut ffi::lua_State) -> c_int {
         while gs.filled < gs.batch {
             let Some(n) = gmatch_next(l, gs) else { break };
             for k in (1..=n).rev() {
-                ffi::lua_rawseti(l, 2, (slot + k) as ffi::lua_Integer);
+                ffi::lua_rawseti_(l, 2, slot + k);
             }
             slot += n;
             gs.ncap = n as u32;
@@ -816,17 +816,17 @@ unsafe fn add_value(ms: &mut MatchState, b: *mut ffi::luaL_Buffer, s: *const u8,
             }
             _ => {
                 push_onecapture(ms, 0, s, e);
-                ffi::lua_gettable(l, 3);
+                ffi::lua_gettable_(l, 3);
             }
         }
         if ffi::lua_toboolean(l, -1) == 0 {
             ffi::lua_settop(l, -2);
-            ffi::lua_pushlstring(l, s as *const c_char, e.offset_from(s) as usize);
+            ffi::lua_pushlstring_(l, s as *const c_char, e.offset_from(s) as usize);
         } else if ffi::lua_isstring(l, -1) == 0 {
             ffi::luaL_where(l, 1);
-            ffi::lua_pushstring(l, c"invalid replacement value (a ".as_ptr());
-            ffi::lua_pushstring(l, ffi::luaL_typename(l, -3));
-            ffi::lua_pushstring(l, c")".as_ptr());
+            ffi::lua_pushstring_(l, c"invalid replacement value (a ".as_ptr());
+            ffi::lua_pushstring_(l, ffi::luaL_typename(l, -3));
+            ffi::lua_pushstring_(l, c")".as_ptr());
             ffi::lua_concat(l, 4);
             ffi::lua_error(l);
         }
