@@ -507,6 +507,7 @@ pub trait Store: Sized {
         before: Option<Position>,
         limit: usize,
     ) -> Result<Vec<Entry>>;
+    /// The entities with a component in scope at the node that `cond` holds for, a page at a time.
     fn query(&self, node: NodeId, cond: &Cond, cursor: Option<&Cursor>, limit: usize) -> Result<Page>;
     /// Entries of an ordered list at the node from place `from`; an entity whose place merged branches disagree on
     /// is in it at each. Needs the component's [`Index::List`].
