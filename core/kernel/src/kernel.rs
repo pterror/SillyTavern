@@ -817,17 +817,16 @@ impl KernelRef {
         args: Vec<Value>,
         module: &mut dyn FnMut(bool),
     ) -> Result<Outcome, Promise> {
-        let (queued, budget, target) = {
+        let (queued, target) = {
             let core = self.core();
             let s = core.s.borrow();
-            let Some(task) = s.tasks.get(&caller).filter(|t| t.promise.result().is_none()) else {
+            if s.tasks.get(&caller).is_none_or(|t| t.promise.result().is_some()) {
                 return Ok(Err(Fail::Cancelled));
-            };
-            let queued = s.queues.get(&r).is_some_and(|q| !q.is_empty());
-            (queued, task.budget.clone(), s.refs.get(&r).cloned())
+            }
+            (s.queues.get(&r).is_some_and(|q| !q.is_empty()), s.refs.get(&r).cloned())
         };
         if queued {
-            return Err(self.enqueue(Some(caller), r, method.into(), args, budget));
+            return Err(self.enqueue(Some(caller), r, method.into(), args, self.task_budget(caller)));
         }
         let target = match target {
             Some(Target::Forward { .. }) => self.resolve(r),
@@ -839,7 +838,7 @@ impl KernelRef {
             Ok(Target::Host(h)) => match h.call(self.clone(), caller, method, args) {
                 Reply::Now(o) => Ok(o),
                 Reply::Later(f) => {
-                    let t = self.new_task(Some(caller), budget, None);
+                    let t = self.new_task(Some(caller), self.task_budget(caller), None);
                     self.run_now(t, f)
                 }
             },
@@ -853,7 +852,7 @@ impl KernelRef {
                         _ => return Ok(Err(Fail::Gone)),
                     }
                 };
-                let t = self.new_task(Some(caller), budget, Some(i));
+                let t = self.new_task(Some(caller), self.task_budget(caller), Some(i));
                 module(true);
                 let fut = inst.call(self.clone(), t, method.into(), args);
                 let r = self.run_now(t, fut);
