@@ -108,7 +108,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
 
     /** @returns {ReturnType<typeof buildState>} */
     function buildState() {
-        return { sourceDir, lastSeenMtimeMs: new Map(), watcher: null, watchTimers: new Map() };
+        return { sourceDir, watcher: null, watchTimers: new Map() };
     }
 
     test('discovers a new recognized file and imports it through the real write path', async () => {
@@ -216,63 +216,22 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
         expect((await characters()).length).toBe(2);
     });
 
-    describe('lastSeenMtimeMs cache-miss fallback (2026-09 unbounded-memory fix: bounded LRU cache, DB fallback on a miss)', () => {
-        test('an evicted (or never-warmed) entry is still correctly skipped without re-reading the file, via the persisted local_import_mtimes fallback', async () => {
-            const filePath = writeJsonCharacterFile(sourceDir, 'ghost.json');
+    test('an unchanged file is skipped without being read again, from the stored mtime', async () => {
+        const filePath = writeJsonCharacterFile(sourceDir, 'ghost.json');
 
-            const state = buildState();
-            await localImportScan.scanDirectory(state, directories);
-            expect((await characters()).length).toBe(1);
-            expect(state.lastSeenMtimeMs.has('ghost.json')).toBe(true);
+        const state = buildState();
+        await localImportScan.scanDirectory(state, directories);
+        expect((await characters()).length).toBe(1);
 
-            state.lastSeenMtimeMs.delete('ghost.json');
+        const readFileSpy = jest.spyOn(fs.promises, 'readFile');
+        try {
+            await localImportScan.scanDirectory(buildState(), directories);
+        } finally {
+            readFileSpy.mockRestore();
+        }
 
-            const readFileSpy = jest.spyOn(fs.promises, 'readFile');
-            try {
-                await localImportScan.scanDirectory(state, directories);
-            } finally {
-                readFileSpy.mockRestore();
-            }
-
-            const sourceReads = readFileSpy.mock.calls.filter(call => call[0] === filePath);
-            expect(sourceReads.length).toBe(0);
-            expect((await characters()).length).toBe(1);
-            expect(state.lastSeenMtimeMs.get('ghost.json')).toBe(fs.statSync(filePath).mtimeMs);
-        });
-
-        test('an evicted entry for a file that changed in the meantime is still correctly re-processed, not incorrectly skipped', async () => {
-            const filePath = writeJsonCharacterFile(sourceDir, 'ghost.json', { name: 'Ghost' });
-
-            const state = buildState();
-            await localImportScan.scanDirectory(state, directories);
-            expect((await characters()).length).toBe(1);
-
-            state.lastSeenMtimeMs.delete('ghost.json');
-
-            await new Promise(resolve => setTimeout(resolve, 10));
-            fs.writeFileSync(filePath, JSON.stringify({ name: 'Ghost the Second' }));
-
-            await localImportScan.scanDirectory(state, directories);
-
-            expect((await characters()).length).toBe(2);
-        });
-
-        test('touchLastSeenMtime() enforces a hard, fixed ceiling on state.lastSeenMtimeMs regardless of how many distinct files are touched, evicting least-recently-touched first (LRU)', () => {
-            const state = buildState();
-
-            for (let i = 0; i < localImportScan.MAX_LAST_SEEN_MTIME_ENTRIES + 1; i++) {
-                localImportScan.touchLastSeenMtime(state, `file-${i}.json`, i);
-            }
-
-            expect(state.lastSeenMtimeMs.size).toBe(localImportScan.MAX_LAST_SEEN_MTIME_ENTRIES);
-            expect(state.lastSeenMtimeMs.has('file-0.json')).toBe(false);
-            expect(state.lastSeenMtimeMs.get(`file-${localImportScan.MAX_LAST_SEEN_MTIME_ENTRIES}.json`)).toBe(localImportScan.MAX_LAST_SEEN_MTIME_ENTRIES);
-
-            const sizeBeforeRetouch = state.lastSeenMtimeMs.size;
-            localImportScan.touchLastSeenMtime(state, `file-${localImportScan.MAX_LAST_SEEN_MTIME_ENTRIES}.json`, 999);
-            expect(state.lastSeenMtimeMs.size).toBe(sizeBeforeRetouch);
-            expect(state.lastSeenMtimeMs.get(`file-${localImportScan.MAX_LAST_SEEN_MTIME_ENTRIES}.json`)).toBe(999);
-        });
+        expect(readFileSpy.mock.calls.filter(call => call[0] === filePath).length).toBe(0);
+        expect((await characters()).length).toBe(1);
     });
 
     test('watcher-triggered processFile() and the start scan agree on dedup (no double-import across the two trigger paths)', async () => {
@@ -336,7 +295,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
     });
 
     test('a source directory that does not exist is skipped without throwing', async () => {
-        const missingState = { sourceDir: path.join(tempDir, 'does-not-exist'), lastSeenMtimeMs: new Map(), watcher: null, watchTimers: new Map() };
+        const missingState = { sourceDir: path.join(tempDir, 'does-not-exist'), watcher: null, watchTimers: new Map() };
         await expect(localImportScan.scanDirectory(missingState, directories)).resolves.toBeUndefined();
     });
 
@@ -516,7 +475,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
             expect(permSkipWarnings.length).toBe(1);
         });
 
-        test('the skip survives a fresh in-memory scan state (simulated server restart) - only the durable metadata-db record, not the in-memory lastSeenMtimeMs cache, is what actually stops the retry loop', async () => {
+        test('the stored skip record survives a fresh scan state (a server restart) and stops the retry', async () => {
             const lorePath = path.join(sourceDir, 'lore.json');
             fs.writeFileSync(lorePath, JSON.stringify({ entries: {} }));
 

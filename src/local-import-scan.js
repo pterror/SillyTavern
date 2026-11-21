@@ -23,26 +23,9 @@ import { importChubRelatedLorebooks } from './card-import-extras.js';
 
 const WATCH_DEBOUNCE_MS = 300;
 
-export const MAX_LAST_SEEN_MTIME_ENTRIES = 200_000;
-
-/**
- * @param {DirectoryScanState} state
- * @param {string} filename
- * @param {number} mtimeMs
- */
-export function touchLastSeenMtime(state, filename, mtimeMs) {
-    state.lastSeenMtimeMs.delete(filename);
-    if (state.lastSeenMtimeMs.size >= MAX_LAST_SEEN_MTIME_ENTRIES) {
-        const oldest = state.lastSeenMtimeMs.keys().next().value;
-        state.lastSeenMtimeMs.delete(oldest);
-    }
-    state.lastSeenMtimeMs.set(filename, mtimeMs);
-}
-
 /**
  * @typedef {object} DirectoryScanState
  * @property {string} sourceDir
- * @property {Map<string, number>} lastSeenMtimeMs
  * @property {fs.FSWatcher | { close: () => void } | null} watcher
  * @property {boolean} [watcherStarting]
  * @property {Map<string, NodeJS.Timeout>} watchTimers
@@ -103,11 +86,10 @@ async function stageFile(sourcePath) {
  * @param {number} mtimeMs
  */
 async function markProcessed(state, directories, sourcePath, filename, mtimeMs, duplicateOf = null) {
-    touchLastSeenMtime(state, filename, mtimeMs);
     try {
         await (await userStore(directories)).lib.setLocalImportMtime(sourcePath, mtimeMs, duplicateOf);
     } catch (err) {
-        console.debug(`[local-import] Failed to persist processed-mtime record for ${sourcePath} (will just be re-processed on the next restart, not incorrectly):`, err.message);
+        console.debug(`[local-import] Failed to persist processed-mtime record for ${sourcePath} (it will be processed again on the next scan):`, err.message);
     }
 }
 
@@ -119,7 +101,6 @@ async function markProcessed(state, directories, sourcePath, filename, mtimeMs, 
  * @returns {Promise<void>}
  */
 async function cleanupRemovedFile(state, directories, filename) {
-    state.lastSeenMtimeMs.delete(filename);
     const sourcePath = path.join(state.sourceDir, filename);
     try {
         await (await userStore(directories)).lib.clearLocalImportMtime(sourcePath);
@@ -234,19 +215,9 @@ async function processFileImpl(state, filename, directories, tagImportSetting = 
 
     if (!stat.isFile()) return;
 
-    let lastMtimeMs = state.lastSeenMtimeMs.get(filename);
-    if (lastMtimeMs === undefined) {
-        if (bulkMtimeHints?.has(sourcePath)) {
-            lastMtimeMs = bulkMtimeHints.get(sourcePath);
-            touchLastSeenMtime(state, filename, lastMtimeMs);
-        } else {
-            const persisted = (await (await userStore(directories)).lib.localImportMtimes([sourcePath])).get(sourcePath);
-            if (persisted !== undefined) {
-                lastMtimeMs = persisted;
-                touchLastSeenMtime(state, filename, lastMtimeMs);
-            }
-        }
-    }
+    const lastMtimeMs = bulkMtimeHints
+        ? bulkMtimeHints.get(sourcePath)
+        : (await (await userStore(directories)).lib.localImportMtimes([sourcePath])).get(sourcePath);
     if (lastMtimeMs === stat.mtimeMs) {
         return;
     }
@@ -601,7 +572,6 @@ export async function initializeLocalImportScan() {
 
     scanStates = directories.map(sourceDir => ({
         sourceDir,
-        lastSeenMtimeMs: new Map(),
         watcher: null,
         watchTimers: new Map(),
     }));
