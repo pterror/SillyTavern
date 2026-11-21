@@ -602,6 +602,7 @@ pub struct FileScan<'a> {
     buf: Vec<u8>,
     base: u64,
     state: ScanState,
+    window: usize,
 }
 
 impl<'a> FileScan<'a> {
@@ -623,7 +624,14 @@ impl<'a> FileScan<'a> {
             buf: Vec::new(),
             base: block_start(cfg.block_size, state.offset),
             state,
+            window: WINDOW,
         }
+    }
+
+    /// A scan that reads a block at a time, for reading little.
+    pub fn by_block(mut self) -> FileScan<'a> {
+        self.window = self.cfg.block_size as usize;
+        self
     }
 
     pub fn state(&self) -> ScanState {
@@ -644,9 +652,9 @@ impl<'a> FileScan<'a> {
                 Ok(None) | Err(ScanError::Cut) if end < self.len => {
                     let from = block_start(self.cfg.block_size, self.state.offset);
                     let want = if from == self.base {
-                        (self.buf.len() * 2).max(WINDOW)
+                        (self.buf.len() * 2).max(self.window)
                     } else {
-                        WINDOW.max(self.buf.len())
+                        self.window.max(self.buf.len())
                     };
                     let want = want.min((self.len - from) as usize);
                     self.buf.resize(want, 0);
