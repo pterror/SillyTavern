@@ -1,5 +1,5 @@
 //! The store's functions as toy modules on the kernel: change functions in Lua, a computed key and a condition
-//! operator in JavaScript, each run in deterministic mode under a budget, reached by the durable ids the store
+//! operator (which the store builds an index of) in JavaScript, each run in deterministic mode under a budget, reached by the durable ids the store
 //! keeps.
 
 use std::collections::HashMap;
@@ -168,12 +168,11 @@ fn a_javascript_computed_key_and_operator_answer_queries() {
         };
         s.apply(root, vec![x]).unwrap();
     }
-    let rows = |c: Cond| {
-        s.query(root, &c, &[], None, 100)
-            .unwrap()
-            .rows
-            .into_iter()
-            .collect::<Vec<_>>()
+    let rows = |c: Cond| loop {
+        match s.query(root, &c, &[], None, 100) {
+            Err(Error::NotCurrent) => while s.build(100).unwrap() {},
+            r => return r.unwrap().rows,
+        }
     };
     let mut got = rows(Cond::Eq(
         Field {

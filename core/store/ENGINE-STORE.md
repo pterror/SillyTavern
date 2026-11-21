@@ -42,8 +42,24 @@ Consequences:
 
 ## Queries
 
+- **A query reads only indexes.** Every part of a condition (module operators included, as an index of the
+  operator's answer for its argument; `not` through what it negates) and every order is served by an index, declared
+  or built. What none serves, the first query that needs it starts building (`rules::needs`), answering
+  `NotCurrent` until it is current; `Store::build` reads entities into it in bounded steps, oldest index first.
+  The engine runs those steps as background work under a budget, in its write path: a build is a run of commits of
+  derived entries, each step's rows written in one group commit, and the write path keeps rows current from the
+  first step on (rows for entities not read yet are written too; a later step rewriting them is idempotent).
+- **Built indexes are a cache with a space bound.** Their rows count against the store's `Config::index_space`;
+  past it, the one longest unused, weighed by the rows writes changed in it since that use, is dropped (its
+  entries removed by the cleaner like any dead run), never one the latest query needs nor a declared one. The engine
+  keeps, per built index, its last use and its write count since, durably, so a restart neither rebuilds nor
+  forgets what to drop next. The bound counts rows here; on the engine it is bytes, measured from the runs.
+- **An order index covers every entity**, a row at each node holding rows for any of its components, keyed by its
+  keys in that order (the direction is part of the key's comparison, so one scan gives the order, ties by entity
+  id). It is updated when any of the entity's components changes at a node above one of its rows.
 - An order is served by an ordered index on its one key, or a composite index starting with its keys, all in one
-  direction, on a component the condition requires. A condition no index covers with an order no index serves is
-  refused, since no bounded page can give that order.
+  direction, on a component the condition requires; otherwise by an order index for exactly that order.
 - A cursor is the last row read (its keys and entity id), so the next page is a range read after it, unmoved by
   writes between pages.
+- Reads as of a past position read no built index (they would need index rows by position); the model scans for
+  them, and the engine needs index rows with the positions they hold between to answer them at scale.

@@ -209,10 +209,15 @@ pub struct Schema {
 }
 
 /// Where a key comes from: a field of the (current-shape) value, or a function of it.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Key {
     Path(Path),
     Computed(Func),
+    /// A module operator's answer for one argument: what a condition with that operator is indexed by.
+    Op {
+        func: Func,
+        arg: Value,
+    },
 }
 
 /// An index a schema declares. A query can't name one: the store uses what covers it ([`crate::rules::covered`]).
@@ -223,10 +228,13 @@ pub enum Index {
     Ordered(Key),
     /// By several keys in turn: covers `=` on a prefix of them followed by `=`, `in` or a comparison on the next.
     Composite(Vec<Key>),
-    /// The ids a field holds (a list of ids, or one): covers `to`.
-    Relation(Path),
-    /// The words of a text field: covers `words`.
-    Text(Path),
+    /// The ids a key holds (a list of ids, or one): covers `to`.
+    Relation(Key),
+    /// The words of a text key: covers `words`.
+    Text(Key),
+    /// Entities in an order (their keys in it, then their ids): serves that order. The store builds one for an
+    /// order no other index serves; its keys may be on any components.
+    Order(Vec<Sort>),
     /// An ordered list: an entity is in the list named by the value at `list`, placed directly after the entity
     /// whose id is at `after` (first when there is none, last when that entity isn't in the list where the change
     /// is made). A place, once taken, holds until the entity's value at that node changes its list or `after`.
@@ -267,7 +275,7 @@ pub enum Ordering {
     Ge,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Field {
     pub component: Name,
     pub key: Key,
@@ -303,9 +311,8 @@ impl Sort {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cursor(pub Value);
 
-/// A page of a query: matching entities, each once, in the query's order. With `next`, there is more.
-/// A covered query fills every page but the last; one that isn't reads at most `limit` entities per page, so a
-/// page may come back short, or empty, with a cursor.
+/// A page of a query: matching entities, each once, in the query's order, every page full but the last. With
+/// `next`, there is more.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Page {
     pub rows: Vec<EntityId>,
@@ -467,6 +474,28 @@ pub enum Kept {
     Hold(HoldId),
 }
 
+/// How a store is set up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Config {
+    /// The rows the indexes the store builds may hold together.
+    pub index_space: u64,
+}
+
+impl Default for Config {
+    fn default() -> Config {
+        Config { index_space: u64::MAX }
+    }
+}
+
+/// An index the store built for queries: of a component's values, or an order of entities (`component` none).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Built {
+    pub component: Option<Name>,
+    pub index: Index,
+    pub rows: u64,
+    pub current: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Error {
     /// Outside the handle's scope, or not there at all; the two are never told apart.
@@ -479,6 +508,9 @@ pub enum Error {
     Conflict,
     /// The request is malformed: what it names isn't what it must be.
     Invalid(String),
+    /// A query needs an index the store is still building ([`Store::build`]); asked again once it is current,
+    /// the query answers.
+    NotCurrent,
 }
 
 impl Error {
@@ -550,10 +582,19 @@ pub trait Store: Sized {
     ) -> Result<Vec<Entry>>;
     /// The entities with a component in scope at the node that `cond` holds for, a page at a time, in `order`: by
     /// each key in turn (where an entity's values have sides, the keys of the side that comes first; nil where
-    /// it has none), then by entity id. A page starts after the row the cursor names, so writes between pages move nothing. A
-    /// condition no index covers needs an order an index serves ([`crate::rules::served`]), or none:
-    /// otherwise [`Error::Invalid`].
+    /// it has none), then by entity id. A page starts after the row the cursor names, so writes between pages move
+    /// nothing.
+    ///
+    /// A query reads only indexes. Where none covers a part of the condition, or serves the order, the store builds
+    /// one ([`crate::rules::needs`]) and answers [`Error::NotCurrent`] until it is current; from then on it keeps
+    /// it current on every write and at every branch like a declared one. Built indexes are kept within the store's
+    /// space ([`Config`]): when they need more, the one whose last use is longest ago, weighed by what keeping it
+    /// current has cost since, goes first; those the latest query needs, and declared ones, never go.
     fn query(&self, node: NodeId, cond: &Cond, order: &[Sort], cursor: Option<&Cursor>, limit: usize) -> Result<Page>;
+    /// Reads up to `steps` entities into the indexes being built, oldest first; true while any is still building.
+    fn build(&self, steps: usize) -> Result<bool>;
+    /// The indexes the store has built, and is building.
+    fn built(&self) -> Vec<Built>;
     /// Entries of an ordered list at the node from place `from`; an entity whose place merged branches disagree on
     /// is in it at each. Needs the component's [`Index::List`].
     fn list(&self, node: NodeId, component: &str, list: &Value, from: usize, limit: usize) -> Result<Vec<EntityId>>;

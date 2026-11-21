@@ -116,6 +116,15 @@ pub struct Model {
     pub holds: BTreeMap<HoldId, Hold>,
     pub now: Time,
     pub watches: BTreeMap<WatchId, Watch>,
+    pub config: Config,
+    /// The built order indexes; built indexes of a component's values are among its `idx` rows.
+    pub orders: Vec<super::index::OrderRows>,
+    /// Counts queries, for when a built index was last used.
+    pub tick: u64,
+    /// Counts the indexes started, for building the oldest first.
+    pub since: u64,
+    /// What the latest query needed built.
+    pub wanted: Vec<super::built::Need>,
 }
 
 /// The change a component keeping only its current value keeps at a node, with the whole value it fixes, and
@@ -130,7 +139,7 @@ pub fn failed(f: Fail) -> Error {
 }
 
 impl Model {
-    pub fn new(run: Rc<dyn Run>) -> Model {
+    pub fn new(run: Rc<dyn Run>, config: Config) -> Model {
         Model {
             run,
             last: 0,
@@ -151,6 +160,11 @@ impl Model {
             holds: BTreeMap::new(),
             now: Time(0),
             watches: BTreeMap::new(),
+            config,
+            orders: Vec::new(),
+            tick: 0,
+            since: 0,
+            wanted: Vec::new(),
         }
     }
 
@@ -800,6 +814,9 @@ impl Model {
                 }
             }
         }
+        for o in &self.orders {
+            ns.extend(o.nodes_of(e));
+        }
         let mut out: Vec<NodeId> = ns.into_iter().filter(|y| self.graph.is_ancestor(x, *y)).collect();
         out.push(x);
         out
@@ -837,6 +854,9 @@ impl Model {
         let call = |f: &Func, a: &[Value]| run.run(f, a).map_err(failed);
         self.idx.get_mut(c).unwrap().set_own(e, x, &vals, &call)?;
         self.derive_list(e, c, x, &vals);
+        for k in 0..self.orders.len() {
+            self.order_rows(k, e, Some(x))?;
+        }
         Ok(())
     }
 
@@ -948,6 +968,19 @@ impl Model {
         let schema = self.decl(c).and_then(|d| d.schema.clone());
         let mut fresh = CompIndex::new(schema.as_ref());
         let old = self.idx.remove(c);
+        for r in old.iter().flat_map(|o| &o.rows) {
+            if let Some(b) = &r.built
+                && !fresh.rows.iter().any(|d| d.index == r.index)
+            {
+                let mut b = b.clone();
+                if !b.current {
+                    b.done = None;
+                }
+                let mut again = super::index::Rows::new(r.index.clone());
+                again.built = Some(b);
+                fresh.rows.push(again);
+            }
+        }
         if let (Some(old), Some(new)) = (old.and_then(|o| o.list), fresh.list.as_mut())
             && old.list == new.list
             && old.after == new.after
@@ -980,7 +1013,7 @@ impl Model {
         for c in cs {
             self.reindex(&c)?;
         }
-        Ok(())
+        self.reorder_all()
     }
 
     // ---------------------------------------------------------------- blobs and holds

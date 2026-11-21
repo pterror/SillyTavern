@@ -219,6 +219,10 @@ pub fn key_of(key: &Key, v: &Value, run: &dyn Fn(&Func, &[Value]) -> Result<Valu
     match key {
         Key::Path(p) => Ok(field(v, p).clone()),
         Key::Computed(f) => run(f, std::slice::from_ref(v)),
+        Key::Op { func, arg } => match run(func, &[v.clone(), arg.clone()])? {
+            b @ Value::Bool(_) => Ok(b),
+            _ => Err(Error::Failed(Fail::msg("a condition operator must return a boolean"))),
+        },
     }
 }
 
@@ -297,16 +301,19 @@ pub fn names(cond: &Cond, out: &mut Vec<Name>) {
 }
 
 /// The indexes declared on a component, as coverage sees them.
+/// The indexes a store answers queries from: declared, and built and current.
 pub trait Declared {
-    fn indexes(&self, component: &str) -> &[Index];
+    fn indexes(&self, component: &str) -> Vec<Index>;
+    /// The orders built order indexes serve.
+    fn orders(&self) -> Vec<Vec<Sort>>;
 }
 
-/// Whether the declared indexes answer `cond` exactly, so a query reads only what matches.
+/// Whether the indexes answer `cond` exactly, so a query reads only what matches.
 ///
-/// `has` and `is` are always covered; `=`, `in` and comparisons by an ordered index on the key or a composite
-/// one starting with it; `to` by a relation index and `words` by a text index on the field; `all` when each part
-/// is covered, or is on a composite index's later key with `=` on every key before it in the same `all`; `any`
-/// when each part is. `not` and module operators never are.
+/// `has` and `is` always are; `=`, `in` and comparisons by an ordered index on the key or a composite one starting
+/// with it; `to` by a relation index and `words` by a text index on the key; a module operator by an ordered index
+/// on its answer for that argument; `all` when each part is covered, or is on a composite index's later key with
+/// `=` on every key before it in the same `all`; `any` when each part is; `not` when what it negates is.
 pub fn covered(cond: &Cond, d: &dyn Declared) -> bool {
     match cond {
         Cond::Has(_) | Cond::Is(_) => true,
@@ -315,16 +322,60 @@ pub fn covered(cond: &Cond, d: &dyn Declared) -> bool {
             Index::Composite(ks) => ks.first() == Some(&f.key),
             _ => false,
         }),
-        Cond::To(f, _) => {
-            matches!(&f.key, Key::Path(p) if d.indexes(&f.component).iter().any(|i| *i == Index::Relation(p.clone())))
-        }
-        Cond::Words(f, _) => {
-            matches!(&f.key, Key::Path(p) if d.indexes(&f.component).iter().any(|i| *i == Index::Text(p.clone())))
-        }
+        Cond::To(f, _) => d.indexes(&f.component).contains(&Index::Relation(f.key.clone())),
+        Cond::Words(f, _) => d.indexes(&f.component).contains(&Index::Text(f.key.clone())),
+        Cond::Op { component, func, arg } => d.indexes(component).contains(&Index::Ordered(Key::Op {
+            func: func.clone(),
+            arg: arg.clone(),
+        })),
         Cond::All(cs) => cs.iter().all(|c| covered(c, d) || composite_part(c, cs, d)),
         Cond::Any(cs) => cs.iter().all(|c| covered(c, d)),
-        Cond::Not(_) | Cond::Op { .. } => false,
+        Cond::Not(c) => covered(c, d),
     }
+}
+
+/// The indexes a query must have built before it can answer: for each part of the condition none covers, the
+/// index that would, and for an order none serves, an order index (on no component).
+pub fn needs(cond: &Cond, order: &[Sort], d: &dyn Declared) -> Vec<(Option<Name>, Index)> {
+    fn of(cond: &Cond, d: &dyn Declared, out: &mut Vec<(Option<Name>, Index)>) {
+        if covered(cond, d) {
+            return;
+        }
+        let mut add = |c: &Name, i: Index| {
+            let n = (Some(c.clone()), i);
+            if !out.contains(&n) {
+                out.push(n);
+            }
+        };
+        match cond {
+            Cond::Eq(f, _) | Cond::Cmp(f, _, _) | Cond::In(f, _) => add(&f.component, Index::Ordered(f.key.clone())),
+            Cond::To(f, _) => add(&f.component, Index::Relation(f.key.clone())),
+            Cond::Words(f, _) => add(&f.component, Index::Text(f.key.clone())),
+            Cond::Op { component, func, arg } => add(
+                component,
+                Index::Ordered(Key::Op {
+                    func: func.clone(),
+                    arg: arg.clone(),
+                }),
+            ),
+            Cond::All(cs) => {
+                for c in cs {
+                    if !composite_part(c, cs, d) {
+                        of(c, d, out);
+                    }
+                }
+            }
+            Cond::Any(cs) => cs.iter().for_each(|c| of(c, d, out)),
+            Cond::Not(c) => of(c, d, out),
+            Cond::Has(_) | Cond::Is(_) => {}
+        }
+    }
+    let mut out = Vec::new();
+    of(cond, d, &mut out);
+    if !order.is_empty() && served(order, cond, d).is_none() {
+        out.push((None, Index::Order(order.to_vec())));
+    }
+    out
 }
 
 fn composite_part(c: &Cond, all: &[Cond], d: &dyn Declared) -> bool {
@@ -353,17 +404,17 @@ pub fn index_keys(index: &Index, v: &Value, run: &dyn Fn(&Func, &[Value]) -> Res
                 ks.iter().map(|k| key_of(k, v, run)).collect::<Result<Vec<_>>>()?.into(),
             )]
         }
-        Index::Relation(p) => {
-            let mut v = ids(field(v, p));
+        Index::Relation(k) => {
+            let mut v = ids(&key_of(k, v, run)?);
             v.sort();
             v.dedup();
             v.into_iter().map(EntityId::value).collect()
         }
-        Index::Text(p) => match field(v, p) {
-            Value::Str(s) => words(s).into_iter().map(|w| Value::Str(w.into())).collect(),
+        Index::Text(k) => match key_of(k, v, run)? {
+            Value::Str(s) => words(&s).into_iter().map(|w| Value::Str(w.into())).collect(),
             _ => vec![],
         },
-        Index::List { .. } => vec![],
+        Index::List { .. } | Index::Order(_) => vec![],
     })
 }
 
@@ -387,20 +438,24 @@ pub fn requires(cond: &Cond, c: &str) -> bool {
     }
 }
 
-/// The index that serves `order` for `cond`, if one does: every key on one component the condition requires, and
-/// an ordered index on the one key, or a composite one starting with the keys, all in one direction.
-pub fn served<'a>(order: &[Sort], cond: &Cond, d: &'a dyn Declared) -> Option<&'a Index> {
+/// The index that serves `order` for `cond`, if one does: an order index for exactly it, or, where every key is on
+/// one component the condition requires and all go one way, an ordered index on the one key or a composite one
+/// starting with the keys.
+pub fn served(order: &[Sort], cond: &Cond, d: &dyn Declared) -> Option<Index> {
     let first = order.first()?;
     let c = &first.field.component;
-    if order.iter().any(|s| s.field.component != *c || s.desc != first.desc) || !requires(cond, c) {
-        return None;
+    if order.iter().all(|s| s.field.component == *c && s.desc == first.desc) && requires(cond, c) {
+        let keys: Vec<&Key> = order.iter().map(|s| &s.field.key).collect();
+        let found = d.indexes(c).into_iter().find(|i| match i {
+            Index::Ordered(k) => keys == [k],
+            Index::Composite(ks) => ks.len() >= keys.len() && ks.iter().zip(&keys).all(|(a, b)| a == *b),
+            _ => false,
+        });
+        if found.is_some() {
+            return found;
+        }
     }
-    let keys: Vec<&Key> = order.iter().map(|s| &s.field.key).collect();
-    d.indexes(c).iter().find(|i| match i {
-        Index::Ordered(k) => keys == [k],
-        Index::Composite(ks) => ks.len() >= keys.len() && ks.iter().zip(&keys).all(|(a, b)| a == *b),
-        _ => false,
-    })
+    d.orders().into_iter().find(|o| o == order).map(Index::Order)
 }
 
 /// An entity's place in an order: of the keys each side of its values gives (nil where it has none), those that
