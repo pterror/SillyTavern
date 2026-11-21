@@ -26,6 +26,13 @@ History a squash, a retention, an expiry or a purge took away reads as taken awa
 A purge also forgets the placement history of rows nothing of the entity is left at (they stay as rows of no
 entity, so the other rows keep their places).
 
+## Values are content trees
+
+A change's results and argument are kept as root nodes of `st_core_value::tree`: each node below a root is kept
+once, by its content id, counted by the roots and nodes naming it, and goes with the last of them. A version
+therefore costs the nodes it changed (an append to a long list, its chunk and the path above it), and a record
+holds only the nodes the keyspace before it lacks.
+
 ## Values compose per field
 
 A change owns only its field: the value at a node is its parent's with the node's own changes written over it.
