@@ -3,8 +3,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use st_core_kernel::kernel::{KernelRef, LocalFuture, TaskId};
-use st_core_kernel::runtime::Host;
+use st_core_kernel::kernel::{KernelRef, TaskId};
+use st_core_kernel::runtime::{Host, Reply};
 use st_core_kernel::value::{Fail, Outcome, Value};
 
 /// A host part that records what it is called with and answers with its first argument; `wait` answers only
@@ -33,11 +33,11 @@ impl Host for Log {
         vec!["write".into(), "wait".into(), "read".into(), "hang".into()]
     }
 
-    fn call(&self, _k: KernelRef, _task: TaskId, method: &str, args: Vec<Value>) -> LocalFuture<Outcome> {
+    fn call(&self, _k: KernelRef, _task: TaskId, method: &str, args: Vec<Value>) -> Reply {
         self.calls.borrow_mut().push((method.to_string(), args.clone()));
         let answer = args.first().cloned().unwrap_or(Value::Nil);
         match method {
-            "wait" => Box::pin(async move {
+            "wait" => Reply::Later(Box::pin(async move {
                 let mut once = false;
                 std::future::poll_fn(move |cx| {
                     if once {
@@ -50,10 +50,10 @@ impl Host for Log {
                 })
                 .await;
                 Ok(answer)
-            }),
-            "write" | "read" => Box::pin(std::future::ready(Ok(answer))),
-            "hang" => Box::pin(std::future::pending()),
-            _ => Box::pin(std::future::ready(Err(Fail::msg("no such method")))),
+            })),
+            "write" | "read" => Reply::Now(Ok(answer)),
+            "hang" => Reply::Later(Box::pin(std::future::pending())),
+            _ => Reply::Now(Err(Fail::msg("no such method"))),
         }
     }
 

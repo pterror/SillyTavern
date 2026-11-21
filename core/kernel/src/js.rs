@@ -224,6 +224,9 @@ extern "C" fn near_heap_limit(data: *mut c_void, current: usize, _initial: usize
     current * 2
 }
 
+/// The reference and method a proxy's method function calls.
+type Method = (Ref, Rc<str>);
+
 /// A call in flight, with the resolver of the promise JS holds for it.
 type Pending = (Promise, v8::Global<v8::PromiseResolver>);
 
@@ -236,6 +239,8 @@ struct Shared {
     /// Drivers to wake when promise jobs ran, since they may have settled what a driver waits on.
     wakers: RefCell<HashMap<TaskId, Waker>>,
     proxies: RefCell<HashMap<u64, v8::Global<v8::Object>>>,
+    /// What each proxy method calls, at an address that stays put for the method functions' data.
+    methods: RefCell<HashMap<(u64, Rc<str>), Box<Method>>>,
     template: RefCell<Option<v8::Global<v8::ObjectTemplate>>>,
     det_budget: RefCell<Option<Arc<BudgetCell>>>,
 }
@@ -246,8 +251,46 @@ struct IsolateState {
     refused: Arc<AtomicBool>,
 }
 
+/// An isolate entered only while it is used, so installs can be dropped in any order and a call can enter
+/// another install's isolate from inside its own.
+struct Owned(v8::OwnedIsolate);
+
+impl Owned {
+    fn lock(&mut self) -> Inside<'_> {
+        unsafe { self.0.enter() };
+        Inside(&mut self.0)
+    }
+}
+
+impl Drop for Owned {
+    fn drop(&mut self) {
+        unsafe { self.0.enter() };
+    }
+}
+
+struct Inside<'a>(&'a mut v8::OwnedIsolate);
+
+impl std::ops::Deref for Inside<'_> {
+    type Target = v8::Isolate;
+    fn deref(&self) -> &v8::Isolate {
+        self.0
+    }
+}
+
+impl std::ops::DerefMut for Inside<'_> {
+    fn deref_mut(&mut self) -> &mut v8::Isolate {
+        self.0
+    }
+}
+
+impl Drop for Inside<'_> {
+    fn drop(&mut self) {
+        unsafe { self.0.exit() };
+    }
+}
+
 struct Iso {
-    isolate: v8::SharedIsolate,
+    isolate: Owned,
     shared: Rc<Shared>,
     state: Box<IsolateState>,
     budget: Arc<BudgetCell>,
@@ -291,6 +334,7 @@ impl Iso {
             pending: RefCell::default(),
             wakers: RefCell::default(),
             proxies: RefCell::default(),
+            methods: RefCell::default(),
             template: RefCell::new(None),
             det_budget: RefCell::new(None),
         });
@@ -303,10 +347,9 @@ impl Iso {
             let g = v8::Global::new(scope, t);
             *shared.template.borrow_mut() = Some(g);
         }
-        // Isolates are entered while used, so installs can be dropped in any order.
-        let isolate = unsafe { isolate.try_into_shared() }.map_err(|_| Fail::msg("V8 refused the isolate"))?;
+        unsafe { isolate.exit() };
         Ok(Iso {
-            isolate,
+            isolate: Owned(isolate),
             shared,
             state,
             budget,
@@ -453,7 +496,12 @@ fn proxy<'s>(scope: &mut v8::PinScope<'s, '_>, sh: &Shared, r: Ref) -> Option<v8
     o.set_prototype(scope, null);
     for m in sh.k.methods(r) {
         let name = v8::String::new(scope, &m)?;
-        let data = v8::Array::new_with_elements(scope, &[id.into(), name.into()]);
+        let target = {
+            let mut ms = sh.methods.borrow_mut();
+            let b = ms.entry((r.0, m.clone())).or_insert_with(|| Box::new((r, m.clone())));
+            &**b as *const Method as *mut c_void
+        };
+        let data = v8::External::new(scope, target);
         let f = v8::Function::builder(ref_method).data(data.into()).build(scope)?;
         o.create_data_property(scope, name.into(), f.into())?;
     }
@@ -598,9 +646,9 @@ fn fail_to_js<'s>(scope: &mut v8::PinScope<'s, '_>, sh: &Shared, f: &Fail) -> v8
 /// A reference's method: a call through it.
 fn ref_method(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue<v8::Value>) {
     let sh = shared_of(scope);
-    let data: v8::Local<v8::Array> = args.data().try_into().unwrap();
-    let id = data.get_index(scope, 0).unwrap().number_value(scope).unwrap() as u64;
-    let method = data.get_index(scope, 1).unwrap().to_rust_string_lossy(scope);
+    let data: v8::Local<v8::External> = args.data().try_into().unwrap();
+    let (r, method) = unsafe { &*(data.value() as *const Method) };
+    let (id, method) = (r.0, method.clone());
     let mut vals = Vec::with_capacity(args.length() as usize);
     for i in 0..args.length() {
         match from_js(scope, &sh, args.get(i), 0) {
@@ -629,14 +677,29 @@ fn ref_method(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut
     else {
         return throw(scope, "a reference is called from a task");
     };
-    let p = sh.k.call(task, Ref(id), method.into(), vals);
     let resolver = v8::PromiseResolver::new(scope).unwrap();
     rv.set(resolver.get_promise(scope).into());
-    sh.pending
-        .borrow_mut()
-        .entry(task)
-        .or_default()
-        .push((p, v8::Global::new(scope, resolver)));
+    match sh.k.call_now(task, Ref(id), &method, vals, &mut |_| {}) {
+        Ok(Ok(v)) => match to_js(scope, &sh, &v, 0) {
+            Some(v) => {
+                resolver.resolve(scope, v);
+            }
+            None => {
+                let m = v8::String::new(scope, "the result can't be handed to JS").unwrap();
+                resolver.reject(scope, m.into());
+            }
+        },
+        Ok(Err(f)) => {
+            let e = fail_to_js(scope, &sh, &f);
+            resolver.reject(scope, e);
+        }
+        Err(p) => sh
+            .pending
+            .borrow_mut()
+            .entry(task)
+            .or_default()
+            .push((p, v8::Global::new(scope, resolver))),
+    }
 }
 
 /// What a task's code produced on one entry into V8.
@@ -767,7 +830,7 @@ impl JsInstance {
 
     /// `top`'s settled value, or `None` while it is a pending promise.
     fn settled(&self, top: &v8::Global<v8::Value>) -> Option<Result<v8::Global<v8::Value>, Fail>> {
-        let iso = self.iso.borrow_mut();
+        let mut iso = self.iso.borrow_mut();
         let mut locker = iso.isolate.lock();
         let isolate = &mut *locker;
         v8::scope_with_context!(let scope, isolate, &self.context);
@@ -790,7 +853,7 @@ impl JsInstance {
     }
 
     fn read(&self, v: &v8::Global<v8::Value>) -> Outcome {
-        let iso = self.iso.borrow_mut();
+        let mut iso = self.iso.borrow_mut();
         let mut locker = iso.isolate.lock();
         let isolate = &mut *locker;
         v8::scope_with_context!(let scope, isolate, &self.context);
@@ -828,7 +891,7 @@ impl Instance for JsInstance {
                 Entered::Terminated { .. } => return Err(Fail::Cancelled),
             };
             let top = self.settle(&k, task, top).await?;
-            let iso = self.iso.borrow_mut();
+            let mut iso = self.iso.borrow_mut();
             let mut locker = iso.isolate.lock();
             let isolate = &mut *locker;
             v8::scope_with_context!(let scope, isolate, &self.context);
@@ -854,11 +917,7 @@ impl Instance for JsInstance {
 
     fn call(self: Rc<Self>, k: KernelRef, task: TaskId, method: Rc<str>, args: Vec<Value>) -> LocalFuture<Outcome> {
         Box::pin(async move {
-            let exports = {
-                let iso = self.iso.borrow();
-                let _locker = iso.isolate.lock();
-                self.exports.borrow().clone().ok_or(Fail::Gone)?
-            };
+            let exports = self.exports.borrow().clone().ok_or(Fail::Gone)?;
             let mut missing = false;
             let entered = self.enter(&k, task, &mut |scope, sh| {
                 let o = v8::Local::new(scope, &exports);

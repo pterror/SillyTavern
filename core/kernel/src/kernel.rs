@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
 
 use crate::budget::BudgetCell;
-use crate::runtime::{Host, Instance, Runtime};
+use crate::runtime::{Host, Instance, Reply, Runtime};
 use crate::value::{Fail, Outcome, Ref, Value};
 
 pub type LocalFuture<T> = Pin<Box<dyn Future<Output = T>>>;
@@ -445,13 +445,33 @@ impl KernelRef {
     }
 
     fn start(&self, t: TaskId, fut: LocalFuture<Outcome>) {
+        if self.begin(t, fut) {
+            self.core().s.borrow_mut().ready.insert(t);
+        }
+    }
+
+    /// Gives `t` its future without making it ready, for a caller that polls it at once.
+    fn begin(&self, t: TaskId, fut: LocalFuture<Outcome>) -> bool {
         let core = self.core();
         let mut s = core.s.borrow_mut();
-        if let Some(task) = s.tasks.get_mut(&t)
-            && task.promise.result().is_none()
-        {
-            task.work = Work::Running(fut);
-            s.ready.insert(t);
+        match s.tasks.get_mut(&t) {
+            Some(task) if task.promise.result().is_none() => {
+                task.work = Work::Running(fut);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Polls a new task once, at once: its result if that finished it, else its promise.
+    fn run_now(&self, t: TaskId, fut: LocalFuture<Outcome>) -> Result<Outcome, Promise> {
+        let p = self.promise(t);
+        if self.begin(t, fut) {
+            self.poll(t);
+        }
+        match p.result() {
+            Some(o) => Ok(o),
+            None => Err(p),
         }
     }
 
@@ -769,12 +789,74 @@ impl KernelRef {
                     None => Box::pin(std::future::ready(Err(Fail::Gone))),
                 }
             }
-            Ok(Target::Host(h)) => h.call(self.clone(), t, &method, args),
+            Ok(Target::Host(h)) => match h.call(self.clone(), t, &method, args) {
+                Reply::Now(o) => Box::pin(std::future::ready(o)),
+                Reply::Later(f) => f,
+            },
             Ok(Target::Budget(b)) => Box::pin(std::future::ready(self.budget_call(&b, &method, &args))),
             Ok(Target::Forward { .. }) => unreachable!("resolve follows forwarders"),
         };
-        self.start(t, fut);
-        self.poll(t);
+        let _ = self.run_now(t, fut);
+    }
+
+    /// Calls `method` through `r` for `caller`, at once when nothing is queued through `r`: a host part that
+    /// answers at once, or a module export that runs to its end without waiting, is a direct call with no task.
+    /// Otherwise the call is a child task and its promise comes back. `module` is told just before (`true`) and
+    /// after (`false`) a module's export runs inside this call, which charges the caller's budget, so the caller
+    /// can settle what it ran first and take a fresh allowance after.
+    pub fn call_now(
+        &self,
+        caller: TaskId,
+        r: Ref,
+        method: &str,
+        args: Vec<Value>,
+        module: &mut dyn FnMut(bool),
+    ) -> Result<Outcome, Promise> {
+        let (queued, budget, target) = {
+            let core = self.core();
+            let s = core.s.borrow();
+            let Some(task) = s.tasks.get(&caller).filter(|t| t.promise.result().is_none()) else {
+                return Ok(Err(Fail::Cancelled));
+            };
+            let queued = s.queues.get(&r).is_some_and(|q| !q.is_empty());
+            (queued, task.budget.clone(), s.refs.get(&r).cloned())
+        };
+        if queued {
+            return Err(self.enqueue(Some(caller), r, method.into(), args, budget));
+        }
+        let target = match target {
+            Some(Target::Forward { .. }) => self.resolve(r),
+            Some(t) => Ok(t),
+            None => Err(Fail::Gone),
+        };
+        match target {
+            Err(f) => Ok(Err(f)),
+            Ok(Target::Host(h)) => match h.call(self.clone(), caller, method, args) {
+                Reply::Now(o) => Ok(o),
+                Reply::Later(f) => {
+                    let t = self.new_task(Some(caller), budget, None);
+                    self.run_now(t, f)
+                }
+            },
+            Ok(Target::Budget(b)) => Ok(self.budget_call(&b, method, &args)),
+            Ok(Target::Export(i)) => {
+                let inst = {
+                    let core = self.core();
+                    let s = core.s.borrow();
+                    match s.instances.get(&i) {
+                        Some(slot) if !slot.gone => slot.instance.clone(),
+                        _ => return Ok(Err(Fail::Gone)),
+                    }
+                };
+                let t = self.new_task(Some(caller), budget, Some(i));
+                module(true);
+                let fut = inst.call(self.clone(), t, method.into(), args);
+                let r = self.run_now(t, fut);
+                module(false);
+                r
+            }
+            Ok(Target::Forward { .. }) => unreachable!("resolve follows forwarders"),
+        }
     }
 
     fn budget_call(&self, b: &Arc<BudgetCell>, method: &str, args: &[Value]) -> Outcome {

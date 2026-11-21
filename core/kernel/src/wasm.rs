@@ -329,10 +329,10 @@ impl WasmInstance {
             let (outcome, fuel) = match answer {
                 Answer::Task(k, task) => {
                     k.charge(task, used);
-                    let o = k
-                        .call(task, refs[index], imports[index].method.clone(), args)
-                        .wait()
-                        .await;
+                    let o = match k.call_now(task, refs[index], &imports[index].method, args, &mut |_| {}) {
+                        Ok(o) => o,
+                        Err(p) => p.wait().await,
+                    };
                     (o, k.allowance(task))
                 }
                 Answer::Deterministic(k, budget) => {

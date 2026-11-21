@@ -32,11 +32,18 @@ pub trait Instance {
     fn call_deterministic(&self, k: KernelRef, method: &str, args: &[Value], budget: &Arc<BudgetCell>) -> Outcome;
 }
 
+/// A call's answer: there at once, or a future to wait on.
+pub enum Reply {
+    Now(Outcome),
+    Later(LocalFuture<Outcome>),
+}
+
 /// A part of the host that a reference can reach.
 pub trait Host {
     fn methods(&self) -> Vec<Rc<str>>;
 
-    fn call(&self, k: KernelRef, task: TaskId, method: &str, args: Vec<Value>) -> LocalFuture<Outcome>;
+    /// `task` is the task the call is made for.
+    fn call(&self, k: KernelRef, task: TaskId, method: &str, args: Vec<Value>) -> Reply;
 
     /// The call's result if `method` is a pure read that can run in deterministic mode; `None` if it can't.
     fn call_deterministic(&self, _method: &str, _args: &[Value]) -> Option<Outcome> {
