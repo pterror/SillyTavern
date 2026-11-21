@@ -200,60 +200,102 @@ impl Block {
         Ok(lo.checked_sub(1))
     }
 
-    fn segment(&self, i: usize) -> Result<Vec<(Vec<u8>, usize)>, String> {
+    /// Decodes the entries of restart segment `i` into `seg`: their keys one after another, and where each ends
+    /// with where its value starts; with `upto`, only as far as the first key at or above it.
+    fn segment(&self, i: usize, seg: &mut Segment, upto: Option<&[u8]>) -> Result<(), String> {
         let end = if i + 1 < self.restarts {
             self.restart(i + 1)
         } else {
             self.entries_end
         };
-        let mut out: Vec<(Vec<u8>, usize)> = Vec::with_capacity(RESTART);
-        let mut key = Vec::new();
+        seg.keys.clear();
+        seg.ends.clear();
+        let mut key = std::mem::take(&mut seg.scratch);
+        key.clear();
         let mut at = self.restart(i);
         while at < end {
             let (val_at, next) = self.decode(at, &mut key)?;
-            out.push((key.clone(), val_at));
+            seg.keys.extend_from_slice(&key);
+            seg.ends.push((seg.keys.len(), val_at));
+            if upto.is_some_and(|t| key.as_slice() >= t) {
+                break;
+            }
             at = next;
         }
-        Ok(out)
+        seg.scratch = key;
+        Ok(())
+    }
+}
+
+/// One restart segment of a block, decoded.
+#[derive(Default)]
+struct Segment {
+    keys: Vec<u8>,
+    ends: Vec<(usize, usize)>,
+    scratch: Vec<u8>,
+}
+
+impl Segment {
+    fn len(&self) -> usize {
+        self.ends.len()
+    }
+
+    fn key(&self, i: usize) -> &[u8] {
+        let from = if i == 0 { 0 } else { self.ends[i - 1].0 };
+        &self.keys[from..self.ends[i].0]
+    }
+
+    /// How many of its keys are below `target`.
+    fn below(&self, target: &[u8]) -> usize {
+        let (mut lo, mut hi) = (0, self.len());
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            if self.key(mid) < target {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        lo
     }
 }
 
 pub struct RevCursor {
     block: Arc<Block>,
     seg: usize,
-    entries: Vec<(Vec<u8>, usize)>,
+    entries: Segment,
     at: usize,
     pub valid: bool,
 }
 
 impl RevCursor {
-    fn at_segment(block: Arc<Block>, seg: Option<usize>) -> Result<RevCursor, String> {
+    fn at_segment(block: Arc<Block>, seg: Option<usize>, upto: Option<&[u8]>) -> Result<RevCursor, String> {
         let mut c = RevCursor {
             block,
             seg: 0,
-            entries: Vec::new(),
+            entries: Segment::default(),
             at: 0,
             valid: false,
         };
         if let Some(seg) = seg {
-            c.entries = c.block.segment(seg)?;
+            c.block.segment(seg, &mut c.entries, upto)?;
             c.seg = seg;
-            c.valid = !c.entries.is_empty();
+            c.valid = c.entries.len() > 0;
         }
         Ok(c)
     }
 
     pub fn last(block: Arc<Block>) -> Result<RevCursor, String> {
         let seg = block.restarts.checked_sub(1);
-        let mut c = RevCursor::at_segment(block, seg)?;
+        let mut c = RevCursor::at_segment(block, seg, None)?;
         c.at = c.entries.len().saturating_sub(1);
         Ok(c)
     }
 
     pub fn before(block: Arc<Block>, target: &[u8]) -> Result<RevCursor, String> {
         let seg = block.last_restart_below(target)?;
-        let mut c = RevCursor::at_segment(block, seg)?;
-        let n = c.entries.partition_point(|(k, _)| k.as_slice() < target);
+        let mut c = RevCursor::at_segment(block, seg, Some(target))?;
+        let n = c.entries.below(target);
         c.at = n.saturating_sub(1);
         c.valid &= n > 0;
         Ok(c)
@@ -261,16 +303,18 @@ impl RevCursor {
 
     pub fn covering(block: Arc<Block>, target: &[u8]) -> Result<RevCursor, String> {
         if block.restarts == 0 {
-            return RevCursor::at_segment(block, None);
+            return RevCursor::at_segment(block, None, None);
         }
         let seg = block.last_restart_below(target)?.unwrap_or(0);
-        let mut c = RevCursor::at_segment(block, Some(seg))?;
-        let n = c.entries.partition_point(|(k, _)| k.as_slice() < target);
+        let mut c = RevCursor::at_segment(block, Some(seg), Some(target))?;
+        let n = c.entries.below(target);
         if n < c.entries.len() {
             c.at = n;
         } else if seg + 1 < c.block.restarts {
-            let block = c.block.clone();
-            c = RevCursor::at_segment(block, Some(seg + 1))?;
+            c.seg = seg + 1;
+            c.block.segment(c.seg, &mut c.entries, Some(target))?;
+            c.at = 0;
+            c.valid = c.entries.len() > 0;
         } else {
             c.at = c.entries.len() - 1;
         }
@@ -278,15 +322,15 @@ impl RevCursor {
     }
 
     pub fn key(&self) -> &[u8] {
-        &self.entries[self.at].0
+        self.entries.key(self.at)
     }
 
     pub fn val(&self) -> Result<Val, String> {
-        self.block.value(self.entries[self.at].1)
+        self.block.value(self.entries.ends[self.at].1)
     }
 
     pub fn put_bytes(&self) -> Option<&[u8]> {
-        self.block.put_bytes(self.entries[self.at].1)
+        self.block.put_bytes(self.entries.ends[self.at].1)
     }
 
     pub fn prev(&mut self) -> Result<(), String> {
@@ -297,9 +341,9 @@ impl RevCursor {
             self.at -= 1;
         } else if self.seg > 0 {
             self.seg -= 1;
-            self.entries = self.block.segment(self.seg)?;
+            self.block.segment(self.seg, &mut self.entries, None)?;
             self.at = self.entries.len().saturating_sub(1);
-            self.valid = !self.entries.is_empty();
+            self.valid = self.entries.len() > 0;
         } else {
             self.valid = false;
         }
