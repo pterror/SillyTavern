@@ -963,6 +963,9 @@ struct Func {
     expr_end: Option<usize>,
     /// Library `__k_entry(cost)` as the first statement.
     entry: Option<Entry>,
+    /// A function literal written directly in the chunk's outermost block and called where it
+    /// is written: `(function(...) ... end)(...)`.
+    called_at_top: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -1042,12 +1045,13 @@ struct Parser<'a> {
     decl_at: HashMap<usize, usize>,
     /// Declaration each name token in an expression resolves to, by token index.
     resolved_at: HashMap<usize, usize>,
-    /// Library `local raw = ...` at the top level.
-    raw: Option<usize>,
-    /// Library top-level locals `local name = raw.a[.b]` naming a C function of
+    /// Library `local raw = ...` in a function's outermost block.
+    raws: Vec<usize>,
+    /// Library locals `local name = raw.a[.b]` beside such a `raw`, naming a C function of
     /// `NOCHECK_CALLS`, with that path.
     captures: HashMap<usize, &'static str>,
-    /// Library top-level locals `local name = <numeric literal>` (possibly negated).
+    /// Library locals `local name = <numeric literal>` (possibly negated) in a function's
+    /// outermost block.
     numeric: Vec<usize>,
     /// Functions defined under a name: function statements (last name component), table
     /// fields `name = function`, and `t.name = function`.
@@ -1102,7 +1106,7 @@ impl<'a> Parser<'a> {
             sites: Vec::new(),
             decl_at: HashMap::new(),
             resolved_at: HashMap::new(),
-            raw: None,
+            raws: Vec::new(),
             captures: HashMap::new(),
             numeric: Vec::new(),
             named: Vec::new(),
@@ -1271,6 +1275,7 @@ impl<'a> Parser<'a> {
             end_tok: 0,
             entry: None,
             expr_end: None,
+            called_at_top: false,
         });
         self.func_stack.push(0);
         self.open_block(true);
@@ -1475,7 +1480,7 @@ impl<'a> Parser<'a> {
                 self.advance();
                 self.explist()?;
             }
-            let at_top = self.cur_func() == 0 && self.block_stack.len() == 1;
+            let at_top = self.block_parent[self.cur_block()].is_none();
             let capture = if self.lib && at_top && names.len() == 1 {
                 self.raw_capture(rhs + 1)
             } else {
@@ -1493,7 +1498,7 @@ impl<'a> Parser<'a> {
                     self.numeric.push(d);
                 }
                 match capture {
-                    Some(None) => self.raw = Some(d),
+                    Some(None) => self.raws.push(d),
                     Some(Some(path)) => {
                         self.captures.insert(d, path);
                     }
@@ -1511,7 +1516,10 @@ impl<'a> Parser<'a> {
         if matches!(toks, [k] if k.t == T::Dots) {
             return Some(None);
         }
-        let raw = self.raw?;
+        let raw = self.resolve(self.text(*toks.first()?))?;
+        if !self.raws.contains(&raw) || self.decls[raw].home != self.cur_func() {
+            return None;
+        }
         let names: Vec<&str> = match toks {
             [r, d, a] if d.t == T::Dot && a.t == T::Name => vec![self.text(*r), self.text(*a)],
             [r, d, a, e, b] if d.t == T::Dot && e.t == T::Dot && a.t == T::Name && b.t == T::Name => {
@@ -1519,7 +1527,7 @@ impl<'a> Parser<'a> {
             }
             _ => return None,
         };
-        if toks[0].t != T::Name || self.resolve(names[0]) != Some(raw) {
+        if toks[0].t != T::Name {
             return None;
         }
         let path = names[1..].join(".");
@@ -1703,6 +1711,7 @@ impl<'a> Parser<'a> {
             end_tok: 0,
             entry: None,
             expr_end: None,
+            called_at_top: false,
         });
         self.func_stack.push(id);
         self.open_block(true);
@@ -1750,6 +1759,7 @@ impl<'a> Parser<'a> {
             end_tok: 0,
             entry: None,
             expr_end: None,
+            called_at_top: false,
         });
         self.func_stack.push(id);
         self.open_block(true);
@@ -1961,8 +1971,17 @@ impl<'a> Parser<'a> {
         let mut kind = match self.t() {
             T::LParen => {
                 self.advance();
+                let (start, first_new) = (self.p, self.funcs.len());
+                let at_top = self.cur_func() == 0 && self.block_stack.len() == 1;
                 self.expr(0)?;
+                let literal = self.literal_func(start, first_new);
                 self.expect(T::RParen, ")")?;
+                if let Some(f) = literal
+                    && at_top
+                    && matches!(self.t(), T::LParen | T::Str | T::LBrace)
+                {
+                    self.funcs[f].called_at_top = true;
+                }
                 Suffixed::Other
             }
             T::Name => {
@@ -2687,6 +2706,12 @@ enum Ty {
 }
 
 impl Parser<'_> {
+    /// Locals of this function's outermost block are set up once per chunk run: the chunk
+    /// itself, or a function literal at its top level called where it is written.
+    fn runs_once(&self, f: usize) -> bool {
+        f == 0 || self.funcs[f].called_at_top
+    }
+
     /// A function without an entry check must not run Lua code it doesn't contain: its body
     /// has no loops, labels, gotos or functions, calls only `NOCHECK_CALLS` (by a captured
     /// local) and `__k_charge`, indexes nothing, and applies metamethod-capable operators only
@@ -2708,7 +2733,7 @@ impl Parser<'_> {
             return v.fail("unexpected statement");
         }
         let unchanged = |d: usize| !self.decls[d].assigned;
-        if !self.raw.is_none_or(unchanged) || !self.captures.keys().all(|&d| unchanged(d)) {
+        if !self.raws.iter().all(|&d| unchanged(d)) || !self.captures.keys().all(|&d| unchanged(d)) {
             return fail(
                 self.toks[body.tok_start].line,
                 "__k_entry(false): raw or a captured C function is reassigned",
@@ -2980,7 +3005,8 @@ impl NoEntry<'_, '_> {
                 if self.p.captures.contains_key(&d) {
                     return self.fail("a C function may only be called");
                 }
-                let constant = self.p.numeric.contains(&d) && !self.p.decls[d].assigned;
+                let constant =
+                    self.p.numeric.contains(&d) && !self.p.decls[d].assigned && self.p.runs_once(self.p.decls[d].home);
                 self.types
                     .get(&d)
                     .copied()
@@ -3023,7 +3049,12 @@ impl NoEntry<'_, '_> {
 
     /// At the arguments of a call of the name at token `name`.
     fn call(&mut self, name: usize) -> Res<Ty> {
-        let path = self.p.resolved_at.get(&name).and_then(|d| self.p.captures.get(d));
+        let path = self
+            .p
+            .resolved_at
+            .get(&name)
+            .filter(|&&d| self.p.runs_once(self.p.decls[d].home))
+            .and_then(|d| self.p.captures.get(d));
         let Some(&path) = path else {
             self.i = name;
             return self.fail("calls only the listed C functions, through a captured `local x = raw.<path>`");
@@ -3791,6 +3822,23 @@ return table.concat(out, "\n")
             let library = format!("{head}{body}\nreturn lib");
             let e = instrument_with_library("return 1", &library).expect_err(body);
             assert!(e.in_library && e.message.contains(why), "{body}: {e}");
+        }
+        let wrapped = format!(
+            "local lib = (function(...)\n{head}function lib.insert(t, ...) __k_entry(false) return ins(t, ...) end\n\
+             return lib end)(...)\nreturn lib"
+        );
+        instrument_with_library("return 1", &wrapped).unwrap_or_else(|e| panic!("{e}"));
+        instrument_with_library("return 1", "local x\nlocal function f() local y local raw = ... end").unwrap();
+        for not_once in [
+            format!(
+                "local mk = function(...)\n{head}function lib.insert(t) __k_entry(false) return ins(t) end return lib end\nreturn mk(...)"
+            ),
+            ("local lib = {} function lib.f(...) local raw = ... local ins = raw.table.insert \
+                     local function g(t) __k_entry(false) return ins(t) end return g end\nreturn lib")
+                .to_string(),
+        ] {
+            let e = instrument_with_library("return 1", &not_once).expect_err(&not_once);
+            assert!(e.message.contains("C functions"), "{e}");
         }
         // Called from the module through `lib`, the function charges nothing itself: the
         // calling code's tokens cover it.
