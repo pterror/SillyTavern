@@ -8,6 +8,7 @@
 
 mod clean;
 mod keys;
+mod scrub;
 mod view;
 
 use std::collections::VecDeque;
@@ -15,9 +16,10 @@ use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 
+pub use scrub::{BackupReport, ScrubReport};
 pub use view::{Out, View};
 
 use crate::keyspace::exec::Activity;
@@ -32,6 +34,7 @@ use crate::log::{
     self, FileScan, Found, Item, Layout, LogConfig, ScanError, ScanState, Tail, location, split,
 };
 use crate::seal::{FileKind, Nonce, Seal};
+use crate::unlock::{Unlock, UnlockError};
 
 #[derive(Debug)]
 pub enum EngineError {
@@ -42,6 +45,8 @@ pub enum EngineError {
     /// A write failed earlier; nothing more is written until the engine is opened again.
     Failed(String),
     InUse(PathBuf),
+    /// The store's key wasn't unlocked: nothing, or the wrong thing, was given to unlock it.
+    Key(String),
     Closed,
 }
 
@@ -58,6 +63,7 @@ impl std::fmt::Display for EngineError {
                 write!(f, "the engine stopped after a failed write ({why}); open it again")
             }
             EngineError::InUse(dir) => write!(f, "{} is open in another process", dir.display()),
+            EngineError::Key(why) => write!(f, "the store's key: {why}"),
             EngineError::Closed => write!(f, "the engine is closed"),
         }
     }
@@ -76,6 +82,19 @@ impl From<KsError> for EngineError {
         match e {
             KsError::Io(e) => EngineError::Io(e),
             KsError::Corrupt { file, why } => EngineError::Corrupt { file, why },
+        }
+    }
+}
+
+impl From<UnlockError> for EngineError {
+    fn from(e: UnlockError) -> Self {
+        match e {
+            UnlockError::Io(e) => EngineError::Io(e),
+            UnlockError::Damaged(why) => EngineError::Corrupt {
+                file: crate::unlock::KEY_FILE.into(),
+                why,
+            },
+            e => EngineError::Key(e.to_string()),
         }
     }
 }
@@ -248,6 +267,10 @@ pub struct Inner {
     readers: Mutex<VecDeque<(u64, Reader)>>,
     clean: Mutex<clean::CleanState>,
     clean_cv: Condvar,
+    scrub_act: Arc<Activity>,
+    scrub: Mutex<scrub::ScrubState>,
+    /// Backups under way, while which no log file is removed.
+    backups: AtomicUsize,
     counters: Counters,
     me: Weak<Inner>,
     lock: Mutex<Option<DirLock>>,
@@ -329,16 +352,19 @@ struct Writing<'a> {
 }
 
 impl Engine {
-    /// Opens the store in `dir`, taking its lock, and replays what the runs don't cover.
+    /// Opens the store in `dir`, taking its lock, and replays what the runs don't cover. A store that doesn't
+    /// exist yet is made, encrypted when `unlock` gives a credential or a keystore.
     pub fn open(
         dir: &Path,
         cfg: Config,
         pool: Arc<Pool>,
         deriver: Arc<dyn Deriver>,
+        unlock: &Unlock,
     ) -> EngineResult<Engine> {
         let lock = DirLock::take(dir)?;
-        let seal = Arc::new(Seal::plain());
         let log_dir = dir.join("log");
+        let new = !log_dir.exists() && !dir.join("runs").exists();
+        let seal = Arc::new(crate::unlock::seal_for(dir, unlock, new)?);
         ensure_dir(&log_dir)?;
         let ks = Keyspace::open(&dir.join("runs"), cfg.ks, pool.clone(), seal.clone())?;
         let files = log_files(&log_dir)?;
@@ -373,6 +399,9 @@ impl Engine {
                 readers: Mutex::new(VecDeque::new()),
                 clean: Mutex::new(clean::CleanState::default()),
                 clean_cv: Condvar::new(),
+                scrub_act: activity(Inner::scrub_step),
+                scrub: Mutex::new(scrub::ScrubState::default()),
+                backups: AtomicUsize::new(0),
                 counters: Counters::default(),
                 me: me.clone(),
                 lock: Mutex::new(Some(lock)),
@@ -435,6 +464,30 @@ impl Engine {
     /// Cleans every log file queued for cleaning and removes those runs cover; returns once none is left.
     pub fn clean(&self) -> EngineResult<()> {
         self.inner.clean_all()
+    }
+
+    /// Reads back and checks every block of every run and every record of every log file, in bounded steps
+    /// on the pool, then hands `done` what it found. A scrub asked for while one runs joins it.
+    pub fn scrub(&self, done: impl FnOnce(EngineResult<ScrubReport>) + Send + 'static) {
+        self.inner.scrub(Box::new(done));
+    }
+
+    pub fn scrub_wait(&self) -> EngineResult<ScrubReport> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.scrub(move |r| drop(tx.send(r)));
+        self.inner.pool.exec.recv(&rx).unwrap_or(Err(EngineError::Closed))
+    }
+
+    /// Copies the store into `dest`, which then opens as a store; see `BackupReport` for what it copied.
+    pub fn backup(&self, dest: &Path) -> EngineResult<BackupReport> {
+        self.inner.backup(dest)
+    }
+
+    /// Seals the data key of the closed, encrypted store in `dir` with `new` in place of `old`; nothing else
+    /// is rewritten.
+    pub fn change_key(dir: &Path, old: &Unlock, new: &Unlock) -> EngineResult<()> {
+        let _lock = DirLock::take(dir)?;
+        Ok(crate::unlock::change(dir, old, new)?)
     }
 
     pub fn keyspace(&self) -> &Arc<Keyspace> {
@@ -1342,6 +1395,8 @@ impl Inner {
         self.clean.lock().unwrap().stop = true;
         self.clean_cv.notify_all();
         self.clean_act.wait_idle();
+        self.scrub_act.kick();
+        self.scrub_act.wait_idle();
         if flush && self.writer.lock().unwrap().failed.is_none() {
             let end = self.durable.lock().unwrap().loc;
             self.ks.freeze_at(end);

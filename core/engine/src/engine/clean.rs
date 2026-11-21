@@ -95,7 +95,7 @@ impl Inner {
             }
         }
         let (removable, queued) = self.clean_work()?;
-        if let Some(&file) = removable.first() {
+        if let Some(&file) = removable.first().filter(|_| self.backups.load(Ordering::Acquire) == 0) {
             self.forget_reader(file);
             let path = self.log_dir.join(log::file_name(file));
             if path.exists() {

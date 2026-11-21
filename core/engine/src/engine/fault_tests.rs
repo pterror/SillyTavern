@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use super::tests::{Model, Rng, Toy, counter_key, random_records, small_pool, temp_dir, SMALL};
+use super::tests::{Model, Rng, SMALL, Toy, counter_key, keystore, random_records, small_pool, temp_dir};
 use super::*;
 use crate::faults::{Fault, Faults};
 use crate::keyspace::val::counter_value;
@@ -44,6 +44,17 @@ struct Run {
     acked: usize,
 }
 
+/// Odd seeds run encrypted.
+fn unlock(seed: u64) -> Unlock {
+    use std::sync::OnceLock;
+    static KEYS: OnceLock<Unlock> = OnceLock::new();
+    if seed % 2 == 1 {
+        KEYS.get_or_init(keystore).clone()
+    } else {
+        Unlock::Plain
+    }
+}
+
 fn workload(dir: &Path, seed: u64, commits: usize) -> Run {
     let mut run = Run {
         states: vec![model_state(&Model::new())],
@@ -60,7 +71,7 @@ fn workload(dir: &Path, seed: u64, commits: usize) -> Run {
 fn drive(dir: &Path, seed: u64, commits: usize, run: &mut Run, leaked: &mut Option<Arc<Inner>>) {
     let mut rng = Rng(seed);
     let mut m = Model::new();
-    let Ok(e) = Engine::open(dir, SMALL, small_pool(Some(seed)), Arc::new(Toy)) else {
+    let Ok(e) = Engine::open(dir, SMALL, small_pool(Some(seed)), Arc::new(Toy), &unlock(seed)) else {
         return;
     };
     *leaked = Some(e.inner.clone());
@@ -104,7 +115,7 @@ fn drive(dir: &Path, seed: u64, commits: usize, run: &mut Run, leaked: &mut Opti
 }
 
 fn check_reopened(dir: &Path, seed: u64, run: &Run, at: &str) {
-    let e = Engine::open(dir, SMALL, small_pool(Some(seed)), Arc::new(Toy))
+    let e = Engine::open(dir, SMALL, small_pool(Some(seed)), Arc::new(Toy), &unlock(seed))
         .unwrap_or_else(|e| panic!("{at}: doesn't reopen: {e}"));
     let now = read_state(&e, &keys()).unwrap_or_else(|e| panic!("{at}: unreadable after reopen: {e}"));
     assert!(
