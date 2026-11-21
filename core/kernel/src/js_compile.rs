@@ -19,7 +19,8 @@
 //!   callbacks, stored or returned functions; async functions and generators always count),
 //!   or a local function on a cycle of direct calls among non-escaping functions. A
 //!   non-escaping function off every such cycle runs no check; its cost is added to every
-//!   direct call site instead;
+//!   direct call site instead. A non-escaping function on a cycle checks on the paths that
+//!   can call (see [`Delay`]); its call-free paths are charged at its call sites;
 //! - in a checked function, each default value and computed key in its parameter list (these
 //!   run before the body's check);
 //! - each class part that runs code: a non-identifier `extends` clause, a non-constant
@@ -87,25 +88,33 @@ use oxc_syntax::reference::ReferenceId;
 use oxc_syntax::scope::ScopeFlags;
 use oxc_syntax::symbol::{SymbolFlags, SymbolId};
 
-/// The free names a module may use: the language's intrinsics that carry no authority and
-/// observe nothing outside the module (no clock, randomness, locale, GC or shared memory).
+/// The free names a module may use: the language's standard built-ins, minus those that reach
+/// outside the module (`globalThis`), generate code (`eval`, `Function`, `WebAssembly`) or
+/// observe garbage collection or shared memory (`WeakRef`, `FinalizationRegistry`,
+/// `SharedArrayBuffer`, `Atomics`). The host removes the clock (`Date.now`, `Temporal.Now`) and
+/// `Math.random`, and fixes locale and time zone where it needs determinism.
 pub const ALLOWED: &[&str] = &[
     "AggregateError",
     "Array",
     "ArrayBuffer",
+    "AsyncDisposableStack",
     "BigInt",
     "BigInt64Array",
     "BigUint64Array",
     "Boolean",
     "DataView",
+    "Date",
+    "DisposableStack",
     "Error",
     "EvalError",
+    "Float16Array",
     "Float32Array",
     "Float64Array",
     "Infinity",
     "Int16Array",
     "Int32Array",
     "Int8Array",
+    "Intl",
     "Iterator",
     "JSON",
     "Map",
@@ -121,8 +130,10 @@ pub const ALLOWED: &[&str] = &[
     "RegExp",
     "Set",
     "String",
+    "SuppressedError",
     "Symbol",
     "SyntaxError",
+    "Temporal",
     "TypeError",
     "URIError",
     "Uint16Array",
@@ -135,11 +146,13 @@ pub const ALLOWED: &[&str] = &[
     "decodeURIComponent",
     "encodeURI",
     "encodeURIComponent",
+    "escape",
     "isFinite",
     "isNaN",
     "parseFloat",
     "parseInt",
     "undefined",
+    "unescape",
 ];
 
 /// Property keys refused statically and by `$$kk` at run time.
@@ -405,6 +418,8 @@ struct Region {
     /// Insertion order, for nesting inserts that share an offset.
     id: usize,
     tokens: u64,
+    /// For a function region with a [`Delay`]: its tokens outside the covered spans.
+    uncovered: u64,
     loops: Vec<LoopId>,
     /// Direct calls to analysed functions made from this region.
     calls: Vec<FuncId>,
@@ -426,6 +441,118 @@ struct Func {
     role: Role,
     async_or_generator: bool,
     names: Vec<SymbolId>,
+    delay: Option<Delay>,
+}
+
+/// Where a block-bodied function's entry check can go instead of its start when only direct
+/// calls reach it: before the first top-level statement that can call anything, or, when that
+/// statement is `return T ? A : B` with `T` call-free, around each of `A` and `B` that can.
+/// Every path to a call passes one of `sites`; tokens outside `covered` run unchecked and are
+/// charged by the callers instead.
+struct Delay {
+    sites: Vec<Site>,
+    covered: Vec<(u32, u32)>,
+}
+
+/// Finds code that can call or repeat: calls, `new`, tagged templates, loops, `yield`, `await`
+/// and class definitions. Nested function definitions are skipped: defining one runs nothing.
+#[derive(Default)]
+struct CallFinder {
+    found: bool,
+}
+
+impl<'a> Visit<'a> for CallFinder {
+    fn visit_call_expression(&mut self, _: &CallExpression<'a>) {
+        self.found = true;
+    }
+    fn visit_new_expression(&mut self, _: &NewExpression<'a>) {
+        self.found = true;
+    }
+    fn visit_tagged_template_expression(&mut self, _: &TaggedTemplateExpression<'a>) {
+        self.found = true;
+    }
+    fn visit_import_expression(&mut self, _: &ImportExpression<'a>) {
+        self.found = true;
+    }
+    fn visit_yield_expression(&mut self, _: &YieldExpression<'a>) {
+        self.found = true;
+    }
+    fn visit_await_expression(&mut self, _: &AwaitExpression<'a>) {
+        self.found = true;
+    }
+    fn visit_class(&mut self, _: &Class<'a>) {
+        self.found = true;
+    }
+    fn visit_for_statement(&mut self, _: &ForStatement<'a>) {
+        self.found = true;
+    }
+    fn visit_for_in_statement(&mut self, _: &ForInStatement<'a>) {
+        self.found = true;
+    }
+    fn visit_for_of_statement(&mut self, _: &ForOfStatement<'a>) {
+        self.found = true;
+    }
+    fn visit_while_statement(&mut self, _: &WhileStatement<'a>) {
+        self.found = true;
+    }
+    fn visit_do_while_statement(&mut self, _: &DoWhileStatement<'a>) {
+        self.found = true;
+    }
+    fn visit_function(&mut self, _: &Function<'a>, _: ScopeFlags) {}
+    fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {}
+}
+
+fn statement_calls(s: &Statement<'_>) -> bool {
+    let mut f = CallFinder::default();
+    f.visit_statement(s);
+    f.found
+}
+
+fn expression_calls(e: &Expression<'_>) -> bool {
+    let mut f = CallFinder::default();
+    f.visit_expression(e);
+    f.found
+}
+
+/// Sites covering every call in `e`, which is returned from: inside the branches of call-free
+/// conditionals, around the whole expression otherwise.
+fn delay_expr(e: &Expression<'_>, d: &mut Delay) {
+    if !expression_calls(e) {
+        return;
+    }
+    if let Expression::ConditionalExpression(c) = e.without_parentheses()
+        && !expression_calls(&c.test)
+    {
+        delay_expr(&c.consequent, d);
+        delay_expr(&c.alternate, d);
+        return;
+    }
+    let span = e.span();
+    d.sites.push(Site::WrapExpr(span.start, span.end));
+    d.covered.push((span.start, span.end));
+}
+
+fn delay_plan(body: &FunctionBody<'_>) -> Delay {
+    let mut d = Delay {
+        sites: Vec::new(),
+        covered: Vec::new(),
+    };
+    for stmt in &body.statements {
+        if !statement_calls(stmt) {
+            continue;
+        }
+        match stmt {
+            Statement::ReturnStatement(r) if r.argument.is_some() => {
+                delay_expr(r.argument.as_ref().expect("checked"), &mut d);
+            }
+            _ => {
+                d.sites.push(Site::Point(stmt.span().start, false));
+                d.covered.push((stmt.span().start, body.span.end));
+            }
+        }
+        break;
+    }
+    d
 }
 
 #[derive(Clone)]
@@ -647,6 +774,7 @@ impl<'s, 'a> Analyzer<'s> {
             owner,
             id,
             tokens: 0,
+            uncovered: 0,
             loops: Vec::new(),
             calls: Vec::new(),
         });
@@ -1063,6 +1191,7 @@ impl<'s, 'a> Analyzer<'s> {
             role,
             async_or_generator: ag,
             names,
+            delay: None,
         });
         self.fn_by_start.insert(start, f);
         f
@@ -1207,6 +1336,7 @@ impl<'s, 'a> Visit<'a> for Analyzer<'s> {
         };
         let site = self.body_site(body);
         let g = self.enter_function(f.span, site, declaration, role, names, f.r#async || f.generator);
+        self.funcs[g].delay = Some(delay_plan(body));
         self.function_inside(g, &f.params, |s| s.visit_function_body(body));
     }
 
@@ -1228,6 +1358,9 @@ impl<'s, 'a> Visit<'a> for Analyzer<'s> {
             }
         };
         let g = self.enter_function(a.span, site, false, role, bound.into_iter().collect(), a.r#async);
+        if let ArrowFunctionBody::FunctionBody(body) = &a.body {
+            self.funcs[g].delay = Some(delay_plan(body));
+        }
         self.function_inside(g, &a.params, |s| match &a.body {
             ArrowFunctionBody::FunctionBody(body) => s.visit_function_body(body),
             body => s.visit_expression(body.to_expression()),
@@ -1351,12 +1484,6 @@ impl<'s, 'a> Visit<'a> for Analyzer<'s> {
     }
 
     fn visit_variable_declaration(&mut self, d: &VariableDeclaration<'a>) {
-        if matches!(
-            d.kind,
-            VariableDeclarationKind::Using | VariableDeclarationKind::AwaitUsing
-        ) {
-            self.refuse(d.span.start, "using declarations are not supported");
-        }
         let lexical = matches!(d.kind, VariableDeclarationKind::Let | VariableDeclarationKind::Const)
             && self.case_stmt != Some(d.span.start);
         self.case_stmt = None;
@@ -1627,6 +1754,12 @@ impl<'s, 'a> Analyzer<'s> {
             }
             if let Some(&top) = stack.last() {
                 self.regions[top].tokens += 1;
+                if let Owner::Func(g) = self.regions[top].owner
+                    && let Some(d) = &self.funcs[g].delay
+                    && !d.covered.iter().any(|&(s, e)| (s..e).contains(&t))
+                {
+                    self.regions[top].uncovered += 1;
+                }
             }
         }
     }
@@ -1669,6 +1802,7 @@ enum FnPlan {
 struct Planner<'p, 's> {
     a: &'p Analyzer<'s>,
     must_check: Vec<bool>,
+    delayed: Vec<bool>,
     memo: Vec<Option<FnPlan>>,
     charges: Vec<Option<Cost>>,
     before: Vec<(LoopId, Cost)>,
@@ -1704,13 +1838,19 @@ impl<'s> Analyzer<'s> {
                 edges[c].push(g);
             }
         }
+        let escaping = must_check.clone();
         for (g, cyclic) in cyclic_nodes(&edges, &must_check).into_iter().enumerate() {
             must_check[g] |= cyclic;
         }
+        // A function reached only by direct calls may run its check later in its body.
+        let delayed: Vec<bool> = (0..n)
+            .map(|g| must_check[g] && !escaping[g] && self.funcs[g].delay.is_some())
+            .collect();
 
         let mut p = Planner {
             a: &self,
             must_check,
+            delayed: delayed.clone(),
             memo: vec![None; n],
             charges: vec![None; self.regions.len()],
             before: Vec::new(),
@@ -1740,6 +1880,36 @@ impl<'s> Analyzer<'s> {
             let Some(cost) = cost else { continue };
             let region = &self.regions[r];
             let text = cost.render();
+            if let Owner::Func(g) = region.owner
+                && delayed[g]
+            {
+                let d = self.funcs[g].delay.as_ref().expect("delayed functions have a plan");
+                for &site in &d.sites {
+                    let (pos, end, text) = match site {
+                        Site::WrapExpr(s, e) => (s, Some(e), expr_check(&text)),
+                        Site::Point(p, _) => (p, None, stmt_check(&text)),
+                        Site::Prelude | Site::WrapStmt(..) => unreachable!("delay sites are points or expressions"),
+                    };
+                    let len = end.map_or(region.end - region.start, |e| e - pos);
+                    inserts.push(Insert {
+                        pos,
+                        open: true,
+                        len,
+                        id: region.id,
+                        text,
+                    });
+                    if let Some(e) = end {
+                        inserts.push(Insert {
+                            pos: e,
+                            open: false,
+                            len,
+                            id: region.id,
+                            text: ")".into(),
+                        });
+                    }
+                }
+                continue;
+            }
             match region.site {
                 Site::Prelude => {
                     debug_assert_eq!(r, 0, "only the module region is charged in the prelude");
@@ -1906,6 +2076,9 @@ impl<'s> Analyzer<'s> {
 
 impl Planner<'_, '_> {
     fn inline_cost(&mut self, g: FuncId) -> u64 {
+        if self.delayed[g] {
+            return self.a.regions[self.a.funcs[g].region].uncovered;
+        }
         if self.must_check[g] {
             return 0;
         }
@@ -2559,7 +2732,13 @@ const refs = { double: (x) => x * 2, data: [3, 1, 2], tag: "refs" };
     #[test]
     fn refuses_free_names_and_assignment_to_builtins() {
         rejects("return globalThis", 1, "globalThis is not defined");
-        rejects("const x = 1;\nreturn Date.now()", 2, "Date");
+        rejects("return new WeakRef({})", 1, "WeakRef");
+        rejects("return Atomics", 1, "Atomics");
+        rejects("return WebAssembly", 1, "WebAssembly");
+        comp(
+            "return [Date, Intl, Temporal, Float16Array, DisposableStack, AsyncDisposableStack, SuppressedError, escape, unescape]",
+        );
+        rejects("const x = 1;\nreturn SharedArrayBuffer", 2, "SharedArrayBuffer");
         rejects("return typeof window", 1, "window");
         rejects("Function('return 1')", 1, "Function");
         rejects("eval('1')", 1, "eval");
@@ -2584,8 +2763,8 @@ const refs = { double: (x) => x * 2, data: [3, 1, 2], tag: "refs" };
         rejects("\n\ndebugger", 3, "debugger");
         rejects("function f() {\n  return 010\n}", 2, "");
         rejects("@dec class A {}", 1, "decorators");
+        comp("{ using x = null; await using y = null }");
         rejects("class A { accessor x = 1 }", 1, "accessor");
-        rejects("{ using x = null }", 1, "using");
         rejects("}); (function () {", 1, "");
         rejects("return 1 /*", 1, "");
         rejects("#!/bin/sh\nreturn 1", 1, "");
@@ -2659,6 +2838,9 @@ const refs = { double: (x) => x * 2, data: [3, 1, 2], tag: "refs" };
             "lbl: for (;;) { continue lbl }",
             "function a(n) { return b(n) } function b(n) { return a(n) } a(1)",
             "function f() { f() } f()",
+            "function f(n) { if (n < 0) return 0; return f(n + 1) } f(0)",
+            "function f(n) { return n < 0 ? 0 : f(n + 1) } f(0)",
+            "function f(n) { const k = n + 1; if (k < 0) return; try { f(k) } catch {} try { f(k) } catch {} } f(0)",
             "const fs = [() => fs[0]()]; fs[0]()",
             "const o = { get x() { return this.x } }; return o.x",
             "const o = { valueOf() { return o + 1 } }; return o + 1",
@@ -2803,6 +2985,13 @@ const refs = { double: (x) => x * 2, data: [3, 1, 2], tag: "refs" };
         assert_eq!(out.matches("$$kc-=").count(), 2, "{out}");
         let out = comp_body("function f() { return 1 }\nreturn [f]");
         assert_eq!(out.matches("$$kc-=").count(), 2, "{out}");
+        // A recursive function reached only by direct calls checks on the paths that call.
+        let out = comp_body("function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2) }\nreturn fib(3)");
+        assert!(out.contains("return n < 2 ? n : (($$kc-="), "{out}");
+        let out = comp_body("function f(n) { if (n < 2) return n; const m = n - 1; return f(m) + 1 }\nreturn f(3)");
+        assert!(out.contains("const m = n - 1; return (($$kc-="), "{out}");
+        let out = comp_body("function f(n) { if (n < 2) return n; f(n - 1) }\nreturn [f]");
+        assert!(out.contains("function f(n) {if(($$kc-="), "{out}");
     }
 
     #[test]

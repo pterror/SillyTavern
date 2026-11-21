@@ -49,7 +49,6 @@ fn a_module_names_only_allowed_built_ins() {
     let (_, refs) = with_log(&k);
     let refused = [
         "return { f() { return globalThis } }",
-        "return { f() { return Date.now() } }",
         "return { f() { return eval('1') } }",
         "return { f() { return Function('return this')() } }",
         "return { f() { return WebAssembly } }",
@@ -176,7 +175,7 @@ fn deterministic_calls_start_from_nothing() {
       try { Array.prototype.seen = 1 } catch (e) {}
       return {
         bump() { return ++n + ([].seen === undefined ? 100 : 0) },
-        env() { return [typeof "a".localeCompare, typeof (1).toLocaleString] },
+        env() { return ["a".localeCompare("b"), (1234.5).toLocaleString()] },
         work() { let s = 0; for (const x of [1, 2, 3]) s += x; let i = 0; while (i < 100) i++; return s + i },
         read(x) { return refs.log.read(x) },
         write(x) { return refs.log.write(x) },
@@ -187,10 +186,10 @@ fn deterministic_calls_start_from_nothing() {
     for _ in 0..3 {
         assert_eq!(k.call_deterministic(m, "bump", vec![], None), Ok(Value::Num(101.0)));
     }
-    let u = Value::str("undefined");
     assert_eq!(
         k.call_deterministic(m, "env", vec![], None),
-        Ok(Value::list(vec![u.clone(), u]))
+        Ok(Value::list(vec![Value::Num(-1.0), Value::str("1,234.5")])),
+        "locale methods use one fixed locale"
     );
     let spent = |k: &Kernel, m: Ref| {
         let b = k.budget(1_000_000, u64::MAX);
@@ -215,4 +214,70 @@ fn deterministic_calls_start_from_nothing() {
     ));
     let b = k.budget(20_000_000, u64::MAX);
     assert_eq!(k.call_deterministic(m, "spin", vec![], Some(b)), Err(Fail::Cancelled));
+}
+
+#[test]
+fn intrinsics_are_frozen_and_overriding_an_inherited_property_works() {
+    let k = Kernel::new(1);
+    let (_, refs) = with_log(&k);
+    let src = r#"
+      return {
+        over() { const o = {}; o.toString = () => "mine"; return String(o) },
+        err() { class E extends Error { constructor() { super("x"); this.name = "E" } } return String(new E()) },
+        proto() { try { Object.prototype.toString = null; return "changed" } catch (e) { return "frozen" } },
+      }"#;
+    let m = install(&k, src, refs, None).unwrap();
+    for det in [false, true] {
+        let call = |f: &str| {
+            if det {
+                k.call_deterministic(m, f, vec![], None)
+            } else {
+                call(&k, m, f, vec![])
+            }
+        };
+        assert_eq!(call("over"), Ok(Value::str("mine")));
+        assert_eq!(call("err"), Ok(Value::str("E: x")));
+        assert_eq!(call("proto"), Ok(Value::str("frozen")));
+    }
+}
+
+#[test]
+fn deterministic_date_and_intl_have_no_clock_and_one_locale_and_zone() {
+    let k = Kernel::new(1);
+    let (_, refs) = with_log(&k);
+    let src = r#"
+      return {
+        fixed() {
+          const d = new Date(Date.UTC(2020, 0, 2, 3, 4, 5));
+          return [d.getHours(), d.toString(), d.getTimezoneOffset(), new Date(2020, 0, 2).toISOString(),
+            d.toLocaleString(), new Intl.NumberFormat().format(1234.5),
+            new Intl.DateTimeFormat(undefined, { hour: "numeric" }).format(d), typeof Float16Array];
+        },
+        now() { try { Date.now(); return "clock" } catch (e) { return "no clock" } },
+        unzoned() { try { new Date("2020-01-02T03:04"); return "parsed" } catch (e) { return "refused" } },
+      }"#;
+    let m = install(&k, src, refs, None).unwrap();
+    assert_eq!(
+        k.call_deterministic(m, "fixed", vec![], None),
+        Ok(Value::list(vec![
+            Value::Num(3.0),
+            Value::str("Thu Jan 02 2020 03:04:05 GMT+0000 (Coordinated Universal Time)"),
+            Value::Num(0.0),
+            Value::str("2020-01-02T00:00:00.000Z"),
+            Value::str("1/2/2020, 3:04:05 AM"),
+            Value::str("1,234.5"),
+            Value::str("3 AM"),
+            Value::str("function"),
+        ]))
+    );
+    assert_eq!(k.call_deterministic(m, "now", vec![], None), Ok(Value::str("no clock")));
+    assert_eq!(
+        k.call_deterministic(m, "unzoned", vec![], None),
+        Ok(Value::str("refused"))
+    );
+    assert_eq!(
+        call(&k, m, "now", vec![]),
+        Ok(Value::str("clock")),
+        "a task has the clock"
+    );
 }

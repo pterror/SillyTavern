@@ -48,20 +48,149 @@ const MAX_DEPTH: usize = 200;
 const SETUP: &str = r#"(function (deterministic, names) {
   "use strict";
   const g = globalThis;
+  const { defineProperty, getOwnPropertyDescriptor, getPrototypeOf, freeze } = Object;
   delete Math.random;
   if (deterministic) {
+    // No clock, and one locale and time zone, so Date and Intl give the same answers everywhere.
+    const noClock = () => { throw new TypeError("in deterministic mode there is no clock"); };
+    const RD = g.Date, P = RD.prototype, time = P.getTime;
+    const zoned = /(?:Z|[+-]\d\d(?::?\d\d)?|GMT|UTC)\s*\)?\s*$/i, dateOnly = /^[+-]?\d{4,6}(?:-\d\d(?:-\d\d)?)?$/;
+    const parse = s => {
+      s = String(s);
+      if (!zoned.test(s) && !dateOnly.test(s.trim())) {
+        throw new TypeError("in deterministic mode a date-time string names its zone");
+      }
+      return RD.parse(s);
+    };
+    const DD = function Date(...a) {
+      if (!new.target || a.length === 0) noClock();
+      let t;
+      if (a.length === 1) {
+        const v = a[0];
+        t = typeof v === "string" ? parse(v) : v instanceof RD ? time.call(v) : v;
+      } else {
+        t = RD.UTC(...a);
+      }
+      return Reflect.construct(RD, [t], new.target);
+    };
+    DD.prototype = P;
+    DD.UTC = RD.UTC;
+    DD.parse = parse;
+    DD.now = noClock;
+    defineProperty(P, "constructor", { value: DD, writable: true, configurable: true });
+    for (const n of ["FullYear", "Month", "Date", "Day", "Hours", "Minutes", "Seconds", "Milliseconds"]) {
+      P["get" + n] = P["getUTC" + n];
+      if (n !== "Day") P["set" + n] = P["setUTC" + n];
+    }
+    P.getTimezoneOffset = function getTimezoneOffset() { return Number.isNaN(time.call(this)) ? NaN : 0; };
+    delete P.getYear;
+    delete P.setYear;
+    const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const two = n => String(n).padStart(2, "0");
+    const year = y => (y < 0 ? "-" : "") + String(Math.abs(y)).padStart(4, "0");
+    const datePart = d => `${days[d.getUTCDay()]} ${months[d.getUTCMonth()]} ${two(d.getUTCDate())} ${year(d.getUTCFullYear())}`;
+    const timePart = d => `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())} GMT+0000 (Coordinated Universal Time)`;
+    const valid = d => !Number.isNaN(time.call(d));
+    P.toString = function toString() { return valid(this) ? `${datePart(this)} ${timePart(this)}` : "Invalid Date"; };
+    P.toDateString = function toDateString() { return valid(this) ? datePart(this) : "Invalid Date"; };
+    P.toTimeString = function toTimeString() { return valid(this) ? timePart(this) : "Invalid Date"; };
+    const fix = l => (l === undefined ? "en-US" : l);
+    const utc = o => (o === undefined ? { timeZone: "UTC" } : { timeZone: "UTC", ...Object(o) });
+    for (const n of ["toLocaleString", "toLocaleDateString", "toLocaleTimeString"]) {
+      const f = P[n];
+      P[n] = { [n](l, o) { return f.call(this, fix(l), utc(o)); } }[n];
+    }
+    const Intl = g.Intl;
+    for (const name of ["Collator", "DateTimeFormat", "NumberFormat", "PluralRules", "RelativeTimeFormat",
+      "ListFormat", "DisplayNames", "Segmenter", "DurationFormat"]) {
+      const C = Intl[name];
+      if (C === undefined) continue;
+      const opts = name === "DateTimeFormat" ? utc : o => o;
+      const W = { [name]: function (l, o) {
+        return new.target ? Reflect.construct(C, [fix(l), opts(o)], new.target) : C(fix(l), opts(o));
+      } }[name];
+      W.prototype = C.prototype;
+      W.supportedLocalesOf = C.supportedLocalesOf;
+      defineProperty(C.prototype, "constructor", { value: W, writable: true, configurable: true });
+      Intl[name] = W;
+    }
+    const DTF = Intl.DateTimeFormat.prototype;
+    for (const n of ["format", "formatToParts"]) {
+      const d = getOwnPropertyDescriptor(DTF, n);
+      const original = d.get || d.value;
+      const guard = f => function (date) { if (date === undefined) noClock(); return f.call(this, date); };
+      if (d.get) defineProperty(DTF, n, { get() { const f = original.call(this); return guard(f).bind(this); }, configurable: true });
+      else DTF[n] = guard(original);
+    }
     const locale = [
       [String.prototype, ["localeCompare", "toLocaleUpperCase", "toLocaleLowerCase"]],
       [Number.prototype, ["toLocaleString"]],
       [BigInt.prototype, ["toLocaleString"]],
       [Array.prototype, ["toLocaleString"]],
-      [Object.getPrototypeOf(Uint8Array.prototype), ["toLocaleString"]],
-      [Object.prototype, ["toLocaleString"]],
+      [getPrototypeOf(Uint8Array.prototype), ["toLocaleString"]],
     ];
-    for (const [p, ns] of locale) for (const n of ns) delete p[n];
+    for (const [p, ns] of locale) {
+      for (const n of ns) {
+        const f = p[n];
+        p[n] = n === "localeCompare"
+          ? { [n](that, l, o) { return f.call(this, that, fix(l), o); } }[n]
+          : { [n](l, o) { return f.call(this, fix(l), o); } }[n];
+      }
+    }
+    if (g.Temporal) {
+      delete g.Temporal.Now;
+      for (const T of Object.values(g.Temporal)) {
+        const p = T && T.prototype;
+        if (p && Object.hasOwn(p, "toLocaleString")) {
+          const f = p.toLocaleString;
+          const zone = T === g.Temporal.Instant ? utc : x => x;
+          p.toLocaleString = { toLocaleString(l, o) { return f.call(this, fix(l), zone(o)); } }.toLocaleString;
+        }
+      }
+    }
+    g.Date = DD;
   }
   const builtins = {};
   for (const n of names) builtins[n] = g[n];
+
+  // SES's moderate override taming: these inherited properties become accessors whose setter defines an own
+  // property, so assigning one on an object that inherits it works as it does unfrozen.
+  const iteratorProto = getPrototypeOf(getPrototypeOf([][Symbol.iterator]()));
+  const all = "*";
+  const overrides = [
+    [Object.prototype, ["toString", "valueOf"]],
+    [Array.prototype, ["toString", "push", "concat", Symbol.iterator]],
+    [iteratorProto, [Symbol.iterator, "toString", "constructor", Symbol.toStringTag]],
+    [Function.prototype, ["constructor", "bind", "toString"]],
+    [Error.prototype, ["constructor", "message", "name", "toString"]],
+    [TypeError.prototype, ["constructor", "message", "name"]],
+    ...[SyntaxError, RangeError, URIError, EvalError, ReferenceError, AggregateError].map(E => [E.prototype, ["message", "name"]]),
+    [Promise.prototype, ["constructor"]],
+    [getPrototypeOf(Uint8Array.prototype), all],
+    [getPrototypeOf(function* () {}), ["constructor", "name", "toString"]],
+  ];
+  for (const [obj, props] of overrides) {
+    const keys = props === all ? Reflect.ownKeys(obj) : props;
+    for (const prop of keys) {
+      const desc = getOwnPropertyDescriptor(obj, prop);
+      if (!desc || !("value" in desc) || !desc.configurable) continue;
+      const value = desc.value;
+      defineProperty(obj, prop, {
+        enumerable: desc.enumerable,
+        configurable: false,
+        ...getOwnPropertyDescriptor({
+          get [prop]() { return value; },
+          set [prop](v) {
+            if (this === obj) throw new TypeError(`Cannot assign to read only property '${String(prop)}'`);
+            if (Object.hasOwn(this, prop)) this[prop] = v;
+            else defineProperty(this, prop, { value: v, writable: true, enumerable: true, configurable: true });
+          },
+        }, prop),
+      });
+    }
+  }
+
   // Everything a module can reach: the built-ins, and the prototypes its own syntax makes objects from.
   const roots = [...Object.values(builtins),
     async function () {}, function* () {}, async function* () {}, (function* () {})(), (async function* () {})(),
@@ -73,14 +202,14 @@ const SETUP: &str = r#"(function (deterministic, names) {
     const v = stack.pop();
     if ((typeof v !== "object" && typeof v !== "function") || v === null || seen.has(v)) continue;
     seen.add(v);
-    Object.freeze(v);
-    stack.push(Object.getPrototypeOf(v));
+    freeze(v);
+    stack.push(getPrototypeOf(v));
     for (const k of Reflect.ownKeys(v)) {
       const d = Reflect.getOwnPropertyDescriptor(v, k);
       if ("value" in d) stack.push(d.value); else stack.push(d.get, d.set);
     }
   }
-  return Object.freeze(builtins);
+  return freeze(builtins);
 })"#;
 
 static INIT: Once = Once::new();
