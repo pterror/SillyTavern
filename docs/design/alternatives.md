@@ -68,7 +68,10 @@ persona by its avatar key, any other's character by its id. Names never count: t
 name are two authors. The same rule decides when a message written to the tree is one already stored beside it.
 
 The server decides, in the request that saves the edit. When the text is another alternative's, the edit is not
-stored; a finished edit makes the session show that alternative, and the page shows the edit at once, then what the
+stored; a finished edit makes the session show that alternative, and the conversation after the edited message moves
+with it, under that alternative (its own continuations stay, as branches). A card greeting that isn't stored has no
+message to move under, so the edited opening keeps the conversation and takes that greeting. The page shows the edit
+at once, then what the
 answer says, with a notice naming the alternative; a save while typing is refused with the alternative it matches and
 the editor keeps its text unsaved, so typing through another alternative's text never moves the editor.
 
