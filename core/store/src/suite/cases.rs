@@ -8,11 +8,25 @@ use super::toys::{Toys, f};
 use crate::interface::*;
 use crate::rules;
 
-pub type Open<'a, S> = &'a dyn Fn(Rc<dyn Run>) -> S;
+pub type Open<'a, S> = &'a dyn Fn(Rc<dyn Run>, Config) -> S;
 
 fn setup<S: Store>(open: Open<S>) -> (S, Rc<Toys>) {
+    setup_with(open, Config::default())
+}
+
+fn setup_with<S: Store>(open: Open<S>, config: Config) -> (S, Rc<Toys>) {
     let toys = Rc::new(Toys::default());
-    (open(toys.clone()), toys)
+    (open(toys.clone(), config), toys)
+}
+
+/// A query's page, building what it needs first.
+fn query<S: Store>(s: &S, n: NodeId, cond: &Cond, order: &[Sort], cursor: Option<&Cursor>, limit: usize) -> Page {
+    loop {
+        match s.query(n, cond, order, cursor, limit) {
+            Err(Error::NotCurrent) => while s.build(1000).unwrap() {},
+            r => return r.unwrap(),
+        }
+    }
 }
 
 fn write(e: EntityId, c: &str, func: &str, arg: Value) -> Change {
@@ -54,7 +68,7 @@ fn all_rows<S: Store>(s: &S, n: NodeId, cond: &Cond, limit: usize) -> (BTreeSet<
     let mut sizes = Vec::new();
     let mut cursor = None;
     loop {
-        let page = s.query(n, cond, &[], cursor.as_ref(), limit).unwrap();
+        let page = query(s, n, cond, &[], cursor.as_ref(), limit);
         sizes.push(page.rows.len());
         for r in page.rows {
             assert!(rows.insert(r), "a row comes once");
@@ -502,8 +516,8 @@ pub fn every_index_kind_and_a_module_operator_answer_queries<S: Store>(open: Ope
         indexes: vec![
             Index::Ordered(k("x")),
             Index::Composite(vec![k("y"), k("x")]),
-            Index::Relation(path(&["r"])),
-            Index::Text(path(&["t"])),
+            Index::Relation(k("r")),
+            Index::Text(k("t")),
             Index::Ordered(Key::Computed(f("twice"))),
         ],
     };
@@ -568,22 +582,13 @@ pub fn every_index_kind_and_a_module_operator_answer_queries<S: Store>(open: Ope
     assert_eq!(q(Cond::Is(es[2])), ids(&[2]));
 }
 
-pub fn a_covered_query_fills_its_pages_and_an_uncovered_one_reads_a_bounded_page<S: Store>(open: Open<S>) {
+fn space<S: Store>(s: &S) -> u64 {
+    s.built().iter().map(|b| b.rows).sum()
+}
+
+pub fn a_query_no_index_serves_builds_one_in_bounded_steps_and_answers_once_it_is_current<S: Store>(open: Open<S>) {
     let (s, _) = setup(open);
     let root = s.node(&[]).unwrap();
-    let schema = Schema {
-        version: 1,
-        reads: None,
-        indexes: vec![Index::Ordered(Key::Path(path(&["x"])))],
-    };
-    s.declare(
-        "a",
-        Decl {
-            retention: Retention::Full,
-            schema: Some(schema),
-        },
-    )
-    .unwrap();
     let mut evens = BTreeSet::new();
     for i in 0..40 {
         let e = s.entity().unwrap();
@@ -594,20 +599,149 @@ pub fn a_covered_query_fills_its_pages_and_an_uncovered_one_reads_a_bounded_page
         }
     }
     let x = Field::at("a", &["x"]);
-    let (rows, sizes) = all_rows(&s, root, &Cond::Eq(x.clone(), num(0.0)), 3);
+    let even = Cond::Eq(x.clone(), num(0.0));
+    assert_eq!(
+        s.query(root, &even, &[], None, 3),
+        Err(Error::NotCurrent),
+        "not answered wrongly while building"
+    );
+    assert_eq!(
+        s.built(),
+        vec![Built {
+            component: Some("a".into()),
+            index: Index::Ordered(Key::Path(path(&["x"]))),
+            rows: 0,
+            current: false
+        }]
+    );
+    let mut steps = 0;
+    while s.build(7).unwrap() {
+        steps += 1;
+        assert_eq!(
+            s.query(root, &even, &[], None, 3),
+            Err(Error::NotCurrent),
+            "still building"
+        );
+    }
+    assert!((5..=7).contains(&steps), "40 entities, 7 a step: {steps} steps");
+    assert!(s.built()[0].current);
+    let (rows, sizes) = all_rows(&s, root, &even, 3);
     assert_eq!(rows, evens);
     assert!(
         sizes[..sizes.len() - 1].iter().all(|n| *n == 3),
-        "covered pages are full: {sizes:?}"
+        "pages are full: {sizes:?}"
     );
-    let not_odd = Cond::Not(Box::new(Cond::Eq(x, num(1.0))));
-    let (rows, sizes) = all_rows(&s, root, &not_odd, 4);
-    assert_eq!(rows, evens);
-    assert!(sizes.iter().all(|n| *n <= 4));
-    assert!(
-        sizes.len() >= 10,
-        "an uncovered query reads at most a page of entities at a time: {sizes:?}"
+    let odd = Cond::Not(Box::new(even.clone()));
+    assert_eq!(
+        all_rows(&s, root, &odd, 4).0.len(),
+        20,
+        "a negation reads the same index"
     );
+    let op = Cond::Op {
+        component: "a".into(),
+        func: f("multiple"),
+        arg: num(2.0),
+    };
+    assert_eq!(
+        s.query(root, &op, &[], None, 3),
+        Err(Error::NotCurrent),
+        "a module operator becomes a computed index"
+    );
+    assert_eq!(all_rows(&s, root, &op, 3).0, evens);
+    assert_eq!(s.built().len(), 2);
+}
+
+pub fn a_built_index_is_kept_current_on_later_writes_and_branches<S: Store>(open: Open<S>) {
+    let (s, _) = setup(open);
+    let root = s.node(&[]).unwrap();
+    let es: Vec<EntityId> = (0..6).map(|_| s.entity().unwrap()).collect();
+    for (i, e) in es.iter().enumerate() {
+        s.apply(root, vec![set(*e, "a", Value::map([("x", num(i as f64))]))])
+            .unwrap();
+    }
+    let x = Field::at("a", &["x"]);
+    let big = Cond::Cmp(x.clone(), Ordering::Ge, num(3.0));
+    let by_x = [Sort::desc(x.clone())];
+    let ordered = |n: NodeId| {
+        let mut out = Vec::new();
+        let mut c = None;
+        loop {
+            let p = query(&s, n, &big, &by_x, c.as_ref(), 2);
+            out.extend(p.rows);
+            match p.next {
+                Some(n) => c = Some(n),
+                None => return out,
+            }
+        }
+    };
+    assert_eq!(ordered(root), vec![es[5], es[4], es[3]]);
+    let branch = s.node(&[root]).unwrap();
+    s.apply(
+        branch,
+        vec![
+            set_field(es[0], "a", "x", num(9.0)),
+            set_field(es[5], "a", "x", num(1.0)),
+        ],
+    )
+    .unwrap();
+    s.apply(root, vec![set_field(es[1], "a", "x", num(4.0))]).unwrap();
+    let answer = |n: NodeId| s.query(n, &big, &by_x, None, 10).map(|p| p.rows);
+    assert_eq!(
+        answer(branch),
+        Ok(vec![es[0], es[1], es[4], es[3]]),
+        "kept at the branch, with no build"
+    );
+    assert_eq!(answer(root), Ok(vec![es[5], es[1], es[4], es[3]]), "and above it");
+    let merged = s.node(&[branch, root]).unwrap();
+    assert_eq!(answer(merged).unwrap().len(), 4);
+}
+
+pub fn built_indexes_beyond_the_space_go_least_recently_used_first_and_come_back_when_needed<S: Store>(open: Open<S>) {
+    let (s, _) = setup_with(open, Config { index_space: 15 });
+    let root = s.node(&[]).unwrap();
+    let es: Vec<EntityId> = (0..10).map(|_| s.entity().unwrap()).collect();
+    for (i, e) in es.iter().enumerate() {
+        let v = Value::map([("x", num(i as f64)), ("y", num((i % 3) as f64)), ("z", num(1.0))]);
+        s.apply(root, vec![set(*e, "a", v)]).unwrap();
+    }
+    let on = |k: &str| Cond::Eq(Field::at("a", &[k]), num(1.0));
+    let kinds = |s: &S| s.built().into_iter().map(|b| b.index).collect::<Vec<_>>();
+    let ordered = |k: &str| Index::Ordered(Key::Path(path(&[k])));
+    assert_eq!(all_rows(&s, root, &on("x"), 5).0, [es[1]].into());
+    assert_eq!(all_rows(&s, root, &on("y"), 5).0, [es[1], es[4], es[7]].into());
+    assert_eq!(
+        kinds(&s),
+        vec![ordered("y")],
+        "two of ten rows each won't fit fifteen: the older went"
+    );
+    assert!(space(&s) <= 15);
+    assert_eq!(
+        s.query(root, &on("x"), &[], None, 5),
+        Err(Error::NotCurrent),
+        "a dropped index is built again"
+    );
+    assert_eq!(all_rows(&s, root, &on("x"), 5).0, [es[1]].into());
+    assert_eq!(kinds(&s), vec![ordered("x")]);
+    let (s, _) = setup_with(open, Config { index_space: 25 });
+    let root = s.node(&[]).unwrap();
+    let es: Vec<EntityId> = (0..10).map(|_| s.entity().unwrap()).collect();
+    for (i, e) in es.iter().enumerate() {
+        let v = Value::map([("x", num(i as f64)), ("y", num(0.0)), ("z", num(0.0))]);
+        s.apply(root, vec![set(*e, "a", v)]).unwrap();
+    }
+    all_rows(&s, root, &on("x"), 5);
+    all_rows(&s, root, &on("y"), 5);
+    for e in &es[..5] {
+        s.apply(root, vec![set_field(*e, "a", "y", num(2.0))]).unwrap();
+    }
+    all_rows(&s, root, &on("z"), 5);
+    assert_eq!(
+        kinds(&s),
+        vec![ordered("x"), ordered("z")],
+        "the index writes cost most went, though used later"
+    );
+    assert_eq!(s.built().iter().filter(|b| b.current).count(), 2);
+    assert!(space(&s) <= 25);
 }
 
 pub fn queries_order_by_fields_with_cursors_that_writes_between_pages_dont_move<S: Store>(open: Open<S>) {
@@ -640,7 +774,7 @@ pub fn queries_order_by_fields_with_cursors_that_writes_between_pages_dont_move<
         let mut out = Vec::new();
         let mut cursor = None;
         loop {
-            let p = s.query(root, cond, order, cursor.as_ref(), limit).unwrap();
+            let p = query(&s, root, cond, order, cursor.as_ref(), limit);
             out.extend(p.rows);
             match p.next {
                 Some(c) => cursor = Some(c),
@@ -678,15 +812,18 @@ pub fn queries_order_by_fields_with_cursors_that_writes_between_pages_dont_move<
         by(&[4, 9, 3, 8, 2, 7, 1, 6]),
         "an order an index serves"
     );
-    assert!(
-        matches!(
-            s.query(root, &uncovered, &[Sort::asc(t)], None, 2),
-            Err(Error::Invalid(_))
-        ),
-        "an order no index serves"
+    assert_eq!(
+        s.query(root, &uncovered, &[Sort::desc(t.clone())], None, 2),
+        Err(Error::NotCurrent),
+        "no index serves it yet"
+    );
+    assert_eq!(
+        page_all(&uncovered, &[Sort::desc(t)], 2),
+        by(&[1, 2, 3, 4, 6, 7, 8, 9]),
+        "the order index the store built"
     );
 
-    let first = s.query(root, &has, &[Sort::asc(x.clone())], None, 3).unwrap();
+    let first = query(&s, root, &has, &[Sort::asc(x.clone())], None, 3);
     assert_eq!(first.rows, by(&[0, 5, 1]));
     let early = s.entity().unwrap();
     s.apply(root, vec![set(early, "a", Value::map([("x", num(-1.0))]))])
@@ -695,7 +832,7 @@ pub fn queries_order_by_fields_with_cursors_that_writes_between_pages_dont_move<
     let mut rest = Vec::new();
     let mut cursor = first.next;
     while let Some(c) = cursor {
-        let p = s.query(root, &has, &[Sort::asc(x.clone())], Some(&c), 3).unwrap();
+        let p = query(&s, root, &has, &[Sort::asc(x.clone())], Some(&c), 3);
         rest.extend(p.rows);
         cursor = p.next;
     }
@@ -1138,7 +1275,9 @@ macro_rules! store_suite {
             a_purge_removes_the_bytes_and_leaves_no_record,
             a_schema_reads_old_shapes_into_the_current_one,
             every_index_kind_and_a_module_operator_answer_queries,
-            a_covered_query_fills_its_pages_and_an_uncovered_one_reads_a_bounded_page,
+            a_query_no_index_serves_builds_one_in_bounded_steps_and_answers_once_it_is_current,
+            a_built_index_is_kept_current_on_later_writes_and_branches,
+            built_indexes_beyond_the_space_go_least_recently_used_first_and_come_back_when_needed,
             queries_order_by_fields_with_cursors_that_writes_between_pages_dont_move,
             index_rows_of_a_branch_are_seen_only_under_it,
             ordered_lists_place_after_rank_and_select_under_branching,

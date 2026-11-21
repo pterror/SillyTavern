@@ -8,7 +8,6 @@ use std::rc::Rc;
 use super::oracle::{O, Oracle};
 use super::toys::{Toys, f};
 use crate::interface::*;
-use crate::rules::{self, Declared};
 
 pub struct Rng(pub u64);
 
@@ -44,17 +43,7 @@ fn kind(r: &std::result::Result<impl Sized, Error>) -> String {
         Err(Error::Failed(_)) => "failed".into(),
         Err(Error::Conflict) => "conflict".into(),
         Err(Error::Invalid(_)) => "invalid".into(),
-    }
-}
-
-struct Decls<'a>(&'a Oracle);
-
-impl Declared for Decls<'_> {
-    fn indexes(&self, c: &str) -> &[Index] {
-        self.0
-            .decl(c)
-            .and_then(|d| d.schema.as_ref())
-            .map_or(&[], |s| &s.indexes)
+        Err(Error::NotCurrent) => "not current".into(),
     }
 }
 
@@ -67,8 +56,8 @@ fn schema_a(version: u32) -> Decl {
             reads: (version >= 2).then(|| f("reads")),
             indexes: vec![
                 Index::Ordered(k("x")),
-                Index::Text(path(&["t"])),
-                Index::Relation(path(&["r"])),
+                Index::Text(k("t")),
+                Index::Relation(k("r")),
                 Index::Composite(vec![k("y"), k("x")]),
                 Index::Ordered(Key::Computed(f("twice"))),
             ],
@@ -762,39 +751,40 @@ impl<S: Store> Run<'_, S> {
             .collect()
     }
 
-    /// Pages through a query at `n`, as of `at`, against the reference's rows in their order.
+    /// Pages through a query at `n`, as of `at`, against the reference's rows in their order, building what the
+    /// store says it must first.
     fn page_through(&mut self, h: &S, n: NodeId, at: u64) {
         let cond = self.random_cond(2);
         let order = self.random_order();
         let limit = 1 + self.rng.below(4) as usize;
-        let covered = rules::covered(&cond, &Decls(&self.o));
         let what = format!("query at {n:?} as of {at}: {cond:?} by {order:?}");
-        if !covered && !order.is_empty() && rules::served(&order, &cond, &Decls(&self.o)).is_none() {
-            assert!(
-                matches!(h.query(n, &cond, &order, None, limit), Err(Error::Invalid(_))),
-                "{}",
-                self.ctx(&what)
-            );
-            return;
-        }
         let want = self.o.ordered(&cond, &order, n, at).unwrap();
         let mut got = Vec::new();
         let mut cursor = None;
         for _ in 0..10_000 {
-            let page = h
-                .query(n, &cond, &order, cursor.as_ref(), limit)
-                .unwrap_or_else(|e| panic!("{}: {e:?}", self.ctx(&what)));
+            let page = match h.query(n, &cond, &order, cursor.as_ref(), limit) {
+                Err(Error::NotCurrent) => {
+                    let steps = 1 + self.rng.below(8) as usize;
+                    let mut rounds = 0;
+                    while self.s.build(steps).unwrap() {
+                        rounds += 1;
+                        assert!(rounds < 10_000, "{}", self.ctx("a build ends"));
+                    }
+                    continue;
+                }
+                r => r.unwrap_or_else(|e| panic!("{}: {e:?}", self.ctx(&what))),
+            };
             assert!(
                 page.rows.len() <= limit,
                 "{}",
                 self.ctx("a page holds at most its limit")
             );
-            if covered && page.next.is_some() {
+            if page.next.is_some() {
                 assert_eq!(
                     page.rows.len(),
                     limit,
                     "{}",
-                    self.ctx(&format!("a covered query fills its pages: {what}"))
+                    self.ctx(&format!("pages are full: {what}"))
                 );
             }
             got.extend(page.rows);
@@ -850,9 +840,14 @@ impl<S: Store> Run<'_, S> {
 }
 
 /// Runs `steps` random operations from `seed` on a store `open` makes, checking each against the reference.
-pub fn run<S: Store>(open: &dyn Fn(Rc<dyn crate::Run>) -> S, seed: u64, steps: u64) {
+pub fn run<S: Store>(open: &dyn Fn(Rc<dyn crate::Run>, Config) -> S, seed: u64, steps: u64) {
     let toys = Rc::new(Toys::default());
-    let s = open(toys.clone());
+    let config = if seed.is_multiple_of(3) {
+        Config { index_space: 40 }
+    } else {
+        Config::default()
+    };
+    let s = open(toys.clone(), config);
     let mut o = Oracle::new(toys.clone());
     let at = format!("seed {seed}");
     let d = Decl {

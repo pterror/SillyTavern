@@ -3,6 +3,7 @@
 //!
 //! A write runs on a copy of the state that replaces it only when every part of the write succeeded.
 
+mod built;
 mod core;
 mod graph;
 mod index;
@@ -16,11 +17,12 @@ use std::ops::Range as Span;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use self::built::Decls;
 use self::core::{Blob, Ent, Hold, How, Model, View, Watch};
 use self::index::{ListState, Rows};
 use self::skiplist::Handle;
 use crate::interface::*;
-use crate::rules::{self, Declared, KeyOrd};
+use crate::rules::{self, KeyOrd};
 
 #[derive(Clone)]
 pub struct ModelStore {
@@ -29,17 +31,6 @@ pub struct ModelStore {
     track: Option<Rc<RefCell<Vec<Range>>>>,
     /// The position a handle from [`Store::at`] reads as of.
     at: Option<u64>,
-}
-
-struct Decls<'a>(&'a Model);
-
-impl Declared for Decls<'_> {
-    fn indexes(&self, c: &str) -> &[Index] {
-        self.0
-            .decl(c)
-            .and_then(|d| d.schema.as_ref())
-            .map_or(&[], |s| &s.indexes)
-    }
 }
 
 /// An ordered list as read at one node.
@@ -145,8 +136,12 @@ fn step<T>(m: &mut Model, f: impl FnOnce(&mut Model) -> Result<T>) -> Result<T> 
 impl ModelStore {
     /// A handle on a new, empty store reaching everything.
     pub fn new(run: Rc<dyn Run>) -> ModelStore {
+        ModelStore::with(run, Config::default())
+    }
+
+    pub fn with(run: Rc<dyn Run>, config: Config) -> ModelStore {
         ModelStore {
-            m: Rc::new(RefCell::new(Model::new(run))),
+            m: Rc::new(RefCell::new(Model::new(run, config))),
             scope: Scope::all(),
             track: None,
             at: None,
@@ -246,9 +241,43 @@ impl ModelStore {
         after: Option<&(Vec<Value>, EntityId)>,
         want: usize,
         keys_of: &dyn Fn(EntityId) -> Result<Vec<Value>>,
+        keep: &dyn Fn(EntityId) -> Result<bool>,
     ) -> Result<Vec<(Vec<Value>, EntityId)>> {
+        if let Index::Order(o) = index {
+            let rows = m
+                .orders
+                .iter()
+                .find(|r| r.order == *o && r.built.current)
+                .expect("a served order is current");
+            let from = after.map(|a| rows.key(a.0.clone()));
+            let mut out = Vec::new();
+            let mut seen = HashSet::new();
+            for (sk, e, x) in rows.walk(from.as_ref()) {
+                if out.len() == want {
+                    break;
+                }
+                if seen.contains(&e) || !m.graph.is_ancestor(x, n) {
+                    continue;
+                }
+                let mine = keys_of(e)?;
+                if rows.key(mine.clone()) != *sk
+                    || after.is_some_and(|(ak, ae)| rules::row_cmp(order, (&mine, e), (ak, *ae)).is_le())
+                {
+                    continue;
+                }
+                seen.insert(e);
+                if keep(e)? {
+                    out.push((mine, e));
+                }
+            }
+            return Ok(out);
+        }
         let c = &order[0].field.component;
-        let Some(rows) = m.idx.get(c).and_then(|ci| ci.rows.iter().find(|r| r.index == *index)) else {
+        let Some(rows) = m
+            .idx
+            .get(c)
+            .and_then(|ci| ci.rows.iter().find(|r| r.index == *index && r.current()))
+        else {
             return Ok(vec![]);
         };
         let composite = matches!(index, Index::Composite(_));
@@ -297,7 +326,9 @@ impl ModelStore {
                 continue;
             }
             seen.insert(e);
-            group.push((mine, e));
+            if keep(e)? {
+                group.push((mine, e));
+            }
         }
         flush(&mut group, &mut out);
         out.truncate(want);
@@ -309,7 +340,7 @@ impl ModelStore {
         let above = |x: NodeId| m.graph.is_ancestor(x, n);
         let rows_for = |f: &Field| -> Option<(&Rows, bool)> {
             let ci = m.idx.get(&f.component)?;
-            ci.rows.iter().find_map(|r| match &r.index {
+            ci.rows.iter().filter(|r| r.current()).find_map(|r| match &r.index {
                 Index::Ordered(k) if *k == f.key => Some((r, false)),
                 Index::Composite(ks) if ks.first() == Some(&f.key) => Some((r, true)),
                 _ => None,
@@ -339,7 +370,7 @@ impl ModelStore {
             );
         };
         let same_kind = |a: &Value, b: &Value| std::mem::discriminant(a) == std::mem::discriminant(b);
-        let by_key = |c: &str, idx: &Index| m.idx.get(c)?.rows.iter().find(|r| r.index == *idx);
+        let by_key = |c: &str, idx: &Index| m.idx.get(c)?.rows.iter().find(|r| r.index == *idx && r.current());
         Some(match cond {
             Cond::Has(c) => {
                 let Some(ci) = m.idx.get(c) else {
@@ -381,8 +412,7 @@ impl ModelStore {
                 }
             }
             Cond::To(f, id) => {
-                let Key::Path(p) = &f.key else { return None };
-                let rows = by_key(&f.component, &Index::Relation(p.clone()))?;
+                let rows = by_key(&f.component, &Index::Relation(f.key.clone()))?;
                 let v = id.value();
                 rows.scan(Bound::Included(&v), |k| rules::key_cmp(k, &v).is_eq())
                     .filter(|(_, x)| above(*x))
@@ -390,8 +420,7 @@ impl ModelStore {
                     .collect()
             }
             Cond::Words(f, text) => {
-                let Key::Path(p) = &f.key else { return None };
-                let rows = by_key(&f.component, &Index::Text(p.clone()))?;
+                let rows = by_key(&f.component, &Index::Text(f.key.clone()))?;
                 match rules::words(text).into_iter().next() {
                     Some(w) => {
                         let v = Value::Str(w.into());
@@ -422,7 +451,21 @@ impl ModelStore {
                 }
                 acc
             }
-            Cond::Not(_) | Cond::Op { .. } => return None,
+            Cond::Op { component, func, arg } => {
+                let rows = by_key(
+                    component,
+                    &Index::Ordered(Key::Op {
+                        func: func.clone(),
+                        arg: arg.clone(),
+                    }),
+                )?;
+                let yes = Value::Bool(true);
+                rows.scan(Bound::Included(&yes), |k| rules::key_cmp(k, &yes).is_eq())
+                    .filter(|(_, x)| above(*x))
+                    .map(|(e, _)| e)
+                    .collect()
+            }
+            Cond::Not(_) => return None,
         })
     }
 }
@@ -652,6 +695,7 @@ impl Store for ModelStore {
                 })?;
             }
             m.collect();
+            m.keep_space();
             Ok(Position(start)..Position(m.last + 1))
         })
     }
@@ -963,14 +1007,20 @@ impl Store for ModelStore {
         if limit == 0 {
             return Err(Error::invalid("a page holds at least one row"));
         }
-        let m = self.m.borrow();
-        self.at_node(&m, node)?;
-        self.cond_in(cond)?;
-        order.iter().try_for_each(|s| self.comp_in(&s.field.component))?;
+        {
+            let m = self.m.borrow();
+            self.at_node(&m, node)?;
+            self.cond_in(cond)?;
+            order.iter().try_for_each(|s| self.comp_in(&s.field.component))?;
+        }
         self.track(Range::Query {
             node,
             cond: cond.clone(),
         });
+        if self.at.is_none() && !self.m.borrow_mut().prepare(cond, order) {
+            return Err(Error::NotCurrent);
+        }
+        let m = self.m.borrow();
         let after = cursor.map(|c| rules::cursor_row(c, order)).transpose()?;
         let v = self.view(&m);
         let keys_of = |e: EntityId| -> Result<Vec<Value>> {
@@ -982,75 +1032,55 @@ impl Store for ModelStore {
                 .as_ref()
                 .is_none_or(|(ak, ae)| rules::row_cmp(order, (k, e), (ak, *ae)).is_gt())
         };
+        let member = |e: EntityId| m.member(cond, node, e, &self.scope, v);
         let decls = Decls(&m);
-        if rules::covered(cond, &decls) {
-            let cands = match self.at {
-                None => self
-                    .candidates(&m, cond, node)
-                    .expect("a covered condition has candidates"),
-                Some(_) => m.ents.clone(),
-            };
-            let mut rows: Vec<(Vec<Value>, EntityId)> = Vec::new();
-            for e in cands {
-                if m.member(cond, node, e, &self.scope, v)? {
-                    let k = keys_of(e)?;
-                    if past(&k, e) {
-                        rows.push((k, e));
-                    }
-                }
-            }
-            rows.sort_by(|a, b| rules::row_cmp(order, (&a.0, a.1), (&b.0, b.1)));
+        let page = |rows: Vec<(Vec<Value>, EntityId)>| {
             let next = (rows.len() > limit).then(|| rules::row_cursor(&rows[limit - 1].0, rows[limit - 1].1));
-            return Ok(Page {
+            Page {
                 rows: rows.into_iter().take(limit).map(|r| r.1).collect(),
                 next,
-            });
-        }
-        let walk: Vec<(Vec<Value>, EntityId)> = if order.is_empty() {
-            let from = after.as_ref().map(|a| a.1);
-            let source: Box<dyn Iterator<Item = EntityId>> =
-                match self.at.map_or_else(|| self.candidates(&m, cond, node), |_| None) {
-                    Some(s) => Box::new(s.into_iter()),
-                    None => Box::new(m.ents.iter().copied()),
-                };
-            source
-                .filter(|e| from.is_none_or(|f| *e > f))
-                .take(limit + 1)
-                .map(|e| (vec![], e))
-                .collect()
-        } else {
-            let Some(index) = rules::served(order, cond, &decls) else {
-                return Err(Error::invalid(
-                    "no index serves this order, and none covers the condition",
-                ));
-            };
-            match self.at {
-                None => self.walk(&m, index, order, node, after.as_ref(), limit + 1, &keys_of)?,
-                Some(_) => {
-                    let c = &order[0].field.component;
-                    let mut all = Vec::new();
-                    for e in &m.ents {
-                        if m.scoped_read(&self.scope, node, *e, c, v)? != Got::Absent {
-                            let k = keys_of(*e)?;
-                            if past(&k, *e) {
-                                all.push((k, *e));
-                            }
-                        }
-                    }
-                    all.sort_by(|a, b| rules::row_cmp(order, (&a.0, a.1), (&b.0, b.1)));
-                    all.truncate(limit + 1);
-                    all
-                }
             }
         };
-        let mut rows = Vec::new();
-        for (_, e) in walk.iter().take(limit) {
-            if m.member(cond, node, *e, &self.scope, v)? {
-                rows.push(*e);
+        let served = if self.at.is_none() {
+            rules::served(order, cond, &decls)
+        } else {
+            None
+        };
+        if let Some(index) = served {
+            return Ok(page(self.walk(
+                &m,
+                &index,
+                order,
+                node,
+                after.as_ref(),
+                limit + 1,
+                &keys_of,
+                &member,
+            )?));
+        }
+        let cands = match self.at {
+            None => self.candidates(&m, cond, node).unwrap_or_else(|| m.ents.clone()),
+            Some(_) => m.ents.clone(),
+        };
+        let mut rows: Vec<(Vec<Value>, EntityId)> = Vec::new();
+        for e in cands {
+            if member(e)? {
+                let k = keys_of(e)?;
+                if past(&k, e) {
+                    rows.push((k, e));
+                }
             }
         }
-        let next = (walk.len() > limit).then(|| rules::row_cursor(&walk[limit - 1].0, walk[limit - 1].1));
-        Ok(Page { rows, next })
+        rows.sort_by(|a, b| rules::row_cmp(order, (&a.0, a.1), (&b.0, b.1)));
+        Ok(page(rows))
+    }
+
+    fn build(&self, steps: usize) -> Result<bool> {
+        self.transact(|m| m.build(steps))
+    }
+
+    fn built(&self) -> Vec<Built> {
+        self.m.borrow().built_list()
     }
 
     fn list(&self, node: NodeId, component: &str, list: &Value, from: usize, limit: usize) -> Result<Vec<EntityId>> {
