@@ -108,10 +108,9 @@ export function showTokenizerWarnings(warnings) {
 
 /**
  * @param {Element|JQuery} countElement
- * @param {{ name?: string, basis?: string, messages?: { unknownModel?: string } }|null|undefined} tokenizer
- * @param {{ omitCopyLabel?: boolean }} [options]
+ * @param {{ basis?: string, messages?: { unknownModel?: string } }|null|undefined} tokenizer
  */
-export function renderCountBasis(countElement, tokenizer, { omitCopyLabel = false } = {}) {
+export function renderCountBasis(countElement, tokenizer) {
     const count = $(countElement);
 
     let approx = count.prev('span.token_count_approx');
@@ -128,9 +127,7 @@ export function renderCountBasis(countElement, tokenizer, { omitCopyLabel = fals
     const estimated = tokenizer?.basis === 'unknown' || tokenizer?.basis === 'failed';
     approx.text(estimated ? '~' : '');
     basis.empty();
-    if (tokenizer?.basis === 'fallback' && !omitCopyLabel) {
-        basis.text(`(${tokenizer.name})`);
-    } else if (estimated) {
+    if (estimated) {
         const marker = $('<i class="fa-solid fa-circle-question"></i>');
         const title = tokenizer.messages?.unknownModel;
         if (typeof title === 'string') {
