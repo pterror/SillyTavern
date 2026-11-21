@@ -7,8 +7,9 @@
 //! running. The module's chunk runs in an environment holding a fixed set of the standard library and its
 //! references; text is the only thing it loads, through the same instrumentation.
 //!
-//! A task is a coroutine. Calling a reference yields the call to the kernel, through any coroutines the module
-//! made, and resumes with its result. Deterministic calls run in a second state of the install that never runs
+//! A task is a coroutine. A call through a reference is a direct call into the kernel; only when it has to wait
+//! does the task yield its promise to the kernel, through any coroutines the module made, and resume with the
+//! result. Deterministic calls run in a second state of the install that never runs
 //! anything else: each call re-runs the module's chunk in a fresh environment, with the collector stopped (so
 //! weak tables and finalizers can't observe it), iteration in a canonical order, no text showing an address and
 //! no random numbers, so the result depends only on the source, the arguments and the reads.
@@ -113,6 +114,8 @@ struct Shared {
     me: RefCell<std::rc::Weak<LuaInstance>>,
     tramp: Cell<c_int>,
     thunk: Cell<*mut c_void>,
+    /// The running module's counter accessors, once its chunk has run.
+    module: Cell<Option<Module>>,
 }
 
 /// One `lua_State` with its allocator and the kernel's side of it.
@@ -249,6 +252,7 @@ impl State {
             me: RefCell::new(std::rc::Weak::new()),
             tramp: Cell::new(0),
             thunk: Cell::new(ptr::null_mut()),
+            module: Cell::new(None),
         });
         let st = State { l, alloc, shared };
         st.setup()
@@ -286,7 +290,8 @@ impl State {
                 return;
             }
             ffi::lua_createtable(l, 0, 8);
-            let fns: [(&CStr, ffi::lua_CFunction); 6] = [
+            let fns: [(&CStr, ffi::lua_CFunction); 7] = [
+                (c"call", k_call),
                 (c"refill", k_refill),
                 (c"dcall", k_dcall),
                 (c"start", k_start),
@@ -386,26 +391,35 @@ impl State {
     }
 
     fn set_counter(&self, m: &Module, v: f64) {
-        unsafe {
-            reg_get(self.l, m.set);
-            ffi::lua_pushnumber(self.l, v);
-            ffi::lua_setupvalue(self.l, -2, 1);
-            ffi::lua_settop(self.l, -2);
-        }
+        unsafe { set_counter(self.l, m, v) }
     }
 
     fn counter(&self, m: &Module) -> f64 {
-        unsafe {
-            reg_get(self.l, m.get);
-            ffi::lua_getupvalue(self.l, -1, 1);
-            let v = ffi::lua_tonumber(self.l, -1);
-            ffi::lua_settop(self.l, -3);
-            v
-        }
+        unsafe { counter(self.l, m) }
     }
 
     fn unref(&self, slot: c_int) {
         unsafe { ffi::luaL_unref(self.l, ffi::LUA_REGISTRYINDEX, slot) };
+    }
+}
+
+/// Sets the module's fuel counter, using `l`'s stack (any thread of the state).
+unsafe fn set_counter(l: *mut ffi::lua_State, m: &Module, v: f64) {
+    unsafe {
+        reg_get(l, m.set);
+        ffi::lua_pushnumber(l, v);
+        ffi::lua_setupvalue(l, -2, 1);
+        ffi::lua_settop(l, -2);
+    }
+}
+
+unsafe fn counter(l: *mut ffi::lua_State, m: &Module) -> f64 {
+    unsafe {
+        reg_get(l, m.get);
+        ffi::lua_getupvalue(l, -1, 1);
+        let v = ffi::lua_tonumber(l, -1);
+        ffi::lua_settop(l, -3);
+        v
     }
 }
 
@@ -658,6 +672,54 @@ unsafe fn args_from(l: *mut ffi::lua_State, sh: &Shared, from: c_int) -> Result<
     }
 }
 
+/// `call(id, method, ...)`: a call through a reference from a task. Returns `true, value` or `false, error` when
+/// it finished at once, or `nil, promise` when it waits.
+unsafe extern "C-unwind" fn k_call(l: *mut ffi::lua_State) -> c_int {
+    unsafe {
+        let sh = shared(l);
+        let Some(task) = sh.current.get() else {
+            raise(l, "a reference is called from a task")
+        };
+        let id = ffi::lua_tonumber(l, 1) as u64;
+        let Ok(method) = std::str::from_utf8(bytes(l, 2)) else {
+            raise(l, "a method name is text")
+        };
+        let args = match args_from(l, sh, 3) {
+            Ok(a) => a,
+            Err(e) => raise(l, &e),
+        };
+        let module = sh.module.get();
+        let mut settle = |before: bool| {
+            let Some(m) = module else { return };
+            if before {
+                let used = (sh.base.get() - counter(l, &m)).max(0.0);
+                sh.k.charge(task, if used >= u64::MAX as f64 { u64::MAX } else { used as u64 });
+            } else {
+                let a = counter_of(sh.k.allowance(task));
+                sh.current.set(Some(task));
+                sh.base.set(a);
+                set_counter(l, &m, a);
+            }
+        };
+        let r = sh.k.call_now(task, Ref(id), method, args, &mut settle);
+        match r {
+            Ok(Ok(v)) => {
+                ffi::lua_pushboolean(l, 1);
+                push(l, sh, &v, 0);
+            }
+            Ok(Err(f)) => {
+                ffi::lua_pushboolean(l, 0);
+                fail_value(l, sh, &f);
+            }
+            Err(p) => {
+                ffi::lua_pushnil(l);
+                push_promise(l, sh, p);
+            }
+        }
+        2
+    }
+}
+
 /// `dcall(id, method, ...)`: a call through a reference in deterministic mode.
 unsafe extern "C-unwind" fn k_dcall(l: *mut ffi::lua_State) -> c_int {
     unsafe {
@@ -904,7 +966,6 @@ impl Finished {
 /// What a resumed task asked for.
 enum Ask {
     Done(Result<Finished, Fail>),
-    Call(Ref, Rc<str>, Vec<Value>),
     Await(Promise),
 }
 
@@ -967,7 +1028,6 @@ impl LuaInstance {
             let ask = unsafe { self.ask(co, status, keep) };
             let outcome = match ask {
                 Ask::Done(o) => return o,
-                Ask::Call(r, method, args) => k.call(task, r, method, args).wait().await,
                 Ask::Await(p) => p.wait().await,
             };
             let sh = &*st.shared;
@@ -1028,19 +1088,9 @@ impl LuaInstance {
                         ffi::lua_settop(co, 0);
                         return Ask::Done(Err(Fail::msg("a task waits only on a call or a promise")));
                     }
-                    let op = bytes(co, 2).to_vec();
-                    let ask = if op == b"call" {
-                        let id = ffi::lua_tonumber(co, 3) as u64;
-                        let method: Rc<str> = String::from_utf8_lossy(bytes(co, 4)).into();
-                        match args_from(co, sh, 5) {
-                            Ok(args) => Ask::Call(Ref(id), method, args),
-                            Err(e) => Ask::Done(Err(Fail::msg(e))),
-                        }
-                    } else {
-                        match promise_at(co, sh, 3) {
-                            Some(p) => Ask::Await(p),
-                            None => Ask::Done(Err(Fail::msg("await takes a promise"))),
-                        }
+                    let ask = match promise_at(co, sh, 3) {
+                        Some(p) => Ask::Await(p),
+                        None => Ask::Done(Err(Fail::msg("await takes a promise"))),
                     };
                     ffi::lua_settop(co, 0);
                     ask
@@ -1077,6 +1127,7 @@ impl Instance for LuaInstance {
             let m = self.state.start_module(chunk)?;
             self.state.unref(chunk);
             self.module.set(Some(m));
+            self.state.shared.module.set(Some(m));
             *self.refs.borrow_mut() = refs.clone();
             let sh = &*self.state.shared;
             let (co, n) = self.coroutine(&mut |co| unsafe {

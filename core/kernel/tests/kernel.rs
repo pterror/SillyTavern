@@ -28,6 +28,7 @@ fn interleaving(seed: u64) -> Vec<String> {
         async run(name) {
           const r = name === "a" ? refs.a : refs.b;
           await Promise.all([0, 1, 2, 3].map(i => r.wait(name + i)));
+          for (const i of [0, 1, 2, 3]) await r.wait(name + "+" + i);
         },
       }"#;
     let m = install(&k, src, Value::map([("a", Value::Ref(a)), ("b", Value::Ref(b))]));
@@ -47,7 +48,10 @@ fn a_seed_fixes_the_interleaving_and_one_reference_keeps_its_order() {
         assert_eq!(run, interleaving(seed), "seed {seed} replays");
         for name in ["a", "b"] {
             let mine: Vec<&String> = run.iter().filter(|e| e.contains(&format!("\"{name}"))).collect();
-            let expected: Vec<String> = (0..4).map(|i| format!("wait \"{name}{i}\"")).collect();
+            let expected: Vec<String> = (0..4)
+                .map(|i| format!("wait \"{name}{i}\""))
+                .chain((0..4).map(|i| format!("wait \"{name}+{i}\"")))
+                .collect();
             assert_eq!(
                 mine,
                 expected.iter().collect::<Vec<_>>(),

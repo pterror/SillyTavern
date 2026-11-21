@@ -24,6 +24,13 @@ end
 
 local function readonly() error("a reference can't be written to", 2) end
 
+-- K.call answers at once (true, value / false, error), or hands back a promise to wait on.
+local function answered(ok, v)
+  if ok then return v end
+  if ok == nil then return settle(raw_yield(SENT, "await", v)) end
+  error(v, 0)
+end
+
 local function make_ref(id, methods)
   local p = proxies[id]
   if p then return p end
@@ -33,7 +40,7 @@ local function make_ref(id, methods)
     if det then
       index[m] = function(_, ...) return K.dcall(id, m, ...) end
     else
-      index[m] = function(_, ...) return settle(raw_yield(SENT, "call", id, m, ...)) end
+      index[m] = function(_, ...) return answered(K.call(id, m, ...)) end
     end
   end
   p = setmetatable({}, { __index = index, __newindex = readonly, __metatable = "reference" })

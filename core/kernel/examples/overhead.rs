@@ -5,9 +5,9 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use st_core_kernel::js::Js;
-use st_core_kernel::kernel::{Kernel, KernelRef, LocalFuture, TaskId};
+use st_core_kernel::kernel::{Kernel, KernelRef, TaskId};
 use st_core_kernel::lua::Lua;
-use st_core_kernel::runtime::{Host, Runtime};
+use st_core_kernel::runtime::{Host, Reply, Runtime};
 use st_core_kernel::value::{Outcome, Ref, Value};
 use st_core_kernel::wasm::Wasm;
 
@@ -19,8 +19,8 @@ impl Host for Echo {
         vec!["echo".into()]
     }
 
-    fn call(&self, _k: KernelRef, _t: TaskId, _m: &str, args: Vec<Value>) -> LocalFuture<Outcome> {
-        Box::pin(std::future::ready(Ok(args.into_iter().next().unwrap_or(Value::Nil))))
+    fn call(&self, _k: KernelRef, _t: TaskId, _m: &str, args: Vec<Value>) -> Reply {
+        Reply::Now(Ok(args.into_iter().next().unwrap_or(Value::Nil)))
     }
 
     fn call_deterministic(&self, _m: &str, args: &[Value]) -> Option<Outcome> {
@@ -106,6 +106,47 @@ const WAT: &str = r#"(module
       (br_if $l (f64.lt (local.get $i) (local.get $n))))
     (local.get $s)))"#;
 
+/// A C function called from a Lua loop in a bare LuaJIT state: the runtime's own cost of a host call.
+fn raw_lua(n: u32) -> f64 {
+    use mlua_sys as ffi;
+    unsafe extern "C-unwind" fn echo(l: *mut ffi::lua_State) -> std::ffi::c_int {
+        unsafe { ffi::lua_settop(l, 1) };
+        1
+    }
+    unsafe {
+        let l = ffi::luaL_newstate();
+        ffi::luaL_openlibs(l);
+        ffi::lua_pushcfunction(l, echo);
+        ffi::lua_setglobal(l, c"echo".as_ptr());
+        let src = c"local f, n = echo, ... local s = 0 for i = 1, n do s = s + f(i) end return s";
+        let t = best(|| {
+            ffi::luaL_loadstring(l, src.as_ptr());
+            ffi::lua_pushnumber(l, n as f64);
+            let t = Instant::now();
+            ffi::lua_call(l, 1, 1);
+            ffi::lua_settop(l, 0);
+            t.elapsed().as_nanos() as f64 / n as f64
+        });
+        ffi::lua_close(l);
+        t
+    }
+}
+
+/// A host function called from a wasm loop in a bare wasmtime store.
+fn raw_wasm(n: u32) -> f64 {
+    let engine = wasmtime::Engine::default();
+    let module = wasmtime::Module::new(&engine, WAT).unwrap();
+    let mut store = wasmtime::Store::new(&engine, ());
+    let echo = wasmtime::Func::wrap(&mut store, |x: f64| x);
+    let inst = wasmtime::Instance::new(&mut store, &module, &[echo.into()]).unwrap();
+    let calls = inst.get_typed_func::<f64, f64>(&mut store, "calls").unwrap();
+    best(|| {
+        let t = Instant::now();
+        calls.call(&mut store, n as f64).unwrap();
+        t.elapsed().as_nanos() as f64 / n as f64
+    })
+}
+
 fn main() {
     let k = Kernel::new(1);
     let echo = k.host(Rc::new(Echo));
@@ -125,6 +166,12 @@ fn main() {
         per_call(&k, lua, "plain", 10_000_000),
         per_call(&k, js, "plain", 10_000_000),
         per_call(&k, wasm, "plain", 10_000_000),
+    );
+    row(
+        "bare runtime -> host fn",
+        raw_lua(10_000_000),
+        f64::NAN,
+        raw_wasm(10_000_000),
     );
     row(
         "module -> host ref",
