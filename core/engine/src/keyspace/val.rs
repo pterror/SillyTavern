@@ -3,6 +3,9 @@ use crate::varint::{get_uvarint, put_uvarint};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Val {
     Put(Vec<u8>),
+    /// A value as `Put` holds it, with a rank: runs keep the largest rank under each index entry, so a read
+    /// can pass over blocks whose ranks are all below what it wants.
+    Ranked(u32, Vec<u8>),
     Del,
     Add(i64),
     Max(u64),
@@ -556,6 +559,10 @@ impl Val {
             }
             (Val::AddMap(n), Val::Del) => counts_stored(add_onto(key, &n, Vec::new())),
             (Val::AddMap(n), Val::Counts(p)) => Val::Counts(add_onto(key, &n, p.clone())),
+            (v, Val::Ranked(..)) if v.is_partial() => {
+                debug_assert!(false, "an operand over a ranked value at key {key:?}");
+                v
+            }
             (v @ Val::AddMap(_), Val::Map(_) | Val::MaxMap(_))
             | (v @ (Val::Map(_) | Val::MaxMap(_)), Val::AddMap(_) | Val::Counts(_)) => {
                 debug_assert!(false, "an AddMap and another map at one key {key:?}");
@@ -641,9 +648,16 @@ impl Val {
         }
     }
 
+    pub fn rank(&self) -> Option<u32> {
+        match self {
+            Val::Ranked(r, _) => Some(*r),
+            _ => None,
+        }
+    }
+
     pub fn into_bytes(self, key: &[u8]) -> Vec<u8> {
         match self {
-            Val::Put(b) => b,
+            Val::Put(b) | Val::Ranked(_, b) => b,
             Val::Map(p) => map_bytes(&p),
             Val::Counts(p) => count_bytes(&p),
             v => v.resolved(key).unwrap_or_default(),
@@ -652,7 +666,7 @@ impl Val {
 
     pub fn resolved(self, key: &[u8]) -> Option<Vec<u8>> {
         match self.bottom(key)? {
-            Val::Put(b) => Some(b),
+            Val::Put(b) | Val::Ranked(_, b) => Some(b),
             _ => unreachable!(),
         }
     }
@@ -660,6 +674,7 @@ impl Val {
     pub fn payload_len(&self) -> usize {
         match self {
             Val::Put(b) => b.len(),
+            Val::Ranked(r, b) => crate::varint::uvarint_len(u64::from(*r)) + b.len(),
             Val::Del => 0,
             Val::Add(d) => crate::varint::uvarint_len(zigzag(*d)),
             Val::Max(m) => crate::varint::uvarint_len(*m),
@@ -673,6 +688,12 @@ impl Val {
         match self {
             Val::Put(b) => {
                 put_uvarint(out, (b.len() as u64) << 3);
+                out.extend_from_slice(b);
+            }
+            Val::Ranked(r, b) => {
+                let len = crate::varint::uvarint_len(u64::from(*r)) + b.len();
+                put_uvarint(out, ((len as u64) << 3) | 7);
+                put_uvarint(out, u64::from(*r));
                 out.extend_from_slice(b);
             }
             Val::Del => put_uvarint(out, 1),
@@ -725,6 +746,11 @@ impl Val {
             5 => map_pairs(payload).map(Val::MaxMap),
             6 => map_counts(payload)
                 .map(|p| Val::AddMap(p.into_iter().map(|(s, z)| (s, unzigzag(z))).collect())),
+            7 => {
+                let mut p = 0;
+                let r = u32::try_from(get_uvarint(payload, &mut p).ok()?).ok()?;
+                Some(Val::Ranked(r, payload[p..].to_vec()))
+            }
             _ => None,
         }
     }
@@ -901,6 +927,8 @@ mod tests {
             Val::Max(u64::MAX),
             Val::Map(vec![(0, 1), (7, 0), (1 << 20, u32::MAX)]),
             Val::Map(Vec::new()),
+            Val::Ranked(0, Vec::new()),
+            Val::Ranked(u32::MAX, b"ranked".to_vec()),
             Val::Map((0..300).map(|i| (i * 16 + 3, i % 5 + 1)).collect()),
             Val::Map((0..300).map(|i| (i * i, (i * 7) % 3)).collect()),
             Val::MaxMap(vec![(0, 2), (9, 70000)]),

@@ -59,6 +59,7 @@ impl Borrow<[u8]> for Bytes {
 
 enum Stored {
     Put(Bytes),
+    Ranked(u32, Bytes),
     Del,
     Add(i64),
     Max(u64),
@@ -71,6 +72,7 @@ impl Stored {
     fn val(&self) -> Val {
         match self {
             Stored::Put(b) => Val::Put(b.get().to_vec()),
+            Stored::Ranked(r, b) => Val::Ranked(*r, b.get().to_vec()),
             Stored::Del => Val::Del,
             Stored::Add(n) => Val::Add(*n),
             Stored::Max(n) => Val::Max(*n),
@@ -151,6 +153,7 @@ impl Mem {
     fn store(&mut self, v: Val) -> Stored {
         match v {
             Val::Put(b) => Stored::Put(self.alloc(&b)),
+            Val::Ranked(r, b) => Stored::Ranked(r, self.alloc(&b)),
             Val::Del => Stored::Del,
             Val::Add(n) => Stored::Add(n),
             Val::Max(n) => Stored::Max(n),

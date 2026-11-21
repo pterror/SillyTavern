@@ -206,3 +206,76 @@ pub fn scan(
     }
     Ok(out)
 }
+
+/// The entries of `[start, end)` through every layer in key order, for reads that pass over what ranks too
+/// low: `bound` says how high a rank the entries up to some key can have.
+pub struct Ranked<'a> {
+    merge: Merge<'a>,
+    end: Vec<u8>,
+}
+
+impl<'a> Ranked<'a> {
+    pub fn new(ks: &'a Keyspace, layers: &[Layer], start: &[u8], end: &[u8]) -> KsResult<Ranked<'a>> {
+        let mut sources: Vec<Box<dyn Source + 'a>> = Vec::new();
+        for l in layers {
+            match l {
+                Layer::Run(r) if r.may_hold(start, end) => sources.push(Box::new(RunIter::new(
+                    (*r).clone(),
+                    start,
+                    Some(ks.cache()),
+                    Some(&ks.counts),
+                )?)),
+                Layer::Run(_) => {}
+                l => {
+                    let page = l
+                        .with(|m, seq| match seq {
+                            Some(s) => m.page_at(start, end, usize::MAX, s),
+                            None => m.page(start, end, usize::MAX),
+                        })
+                        .unwrap_or_default();
+                    sources.push(Box::new(VecSource::new(page)));
+                }
+            }
+        }
+        Ok(Ranked {
+            merge: Merge::new(sources),
+            end: end.to_vec(),
+        })
+    }
+
+    /// The next key some layer holds, live or not.
+    pub fn peek(&mut self) -> Option<&[u8]> {
+        let end = &self.end;
+        self.merge.next_key().filter(|k| *k < end.as_slice())
+    }
+
+    /// The next live entry, settled.
+    pub fn next_entry(&mut self) -> KsResult<Option<(Vec<u8>, Val)>> {
+        loop {
+            if self.peek().is_none() {
+                return Ok(None);
+            }
+            let Some((k, v)) = self.merge.next_entry()? else {
+                return Ok(None);
+            };
+            if let Some(v) = v.settled(&k) {
+                return Ok(Some((k, v)));
+            }
+        }
+    }
+
+    pub fn seek(&mut self, key: &[u8]) -> KsResult<()> {
+        self.merge.seek(key)
+    }
+
+    /// The largest rank an entry from here up to and including the returned key can have; `None` when a
+    /// layer can't tell.
+    pub fn bound(&mut self) -> Option<(Option<u32>, Vec<u8>)> {
+        self.merge.bound()
+    }
+
+    /// The furthest key up to which no entry from here ranks above `max`; `None` when that can't be told.
+    pub fn reach(&mut self, max: u32) -> KsResult<Option<Vec<u8>>> {
+        self.merge.reach(max)
+    }
+}

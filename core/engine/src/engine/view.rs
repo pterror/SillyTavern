@@ -1,6 +1,6 @@
 use super::keys;
 use super::{EngineError, EngineResult};
-use crate::keyspace::read::{self, Layer};
+use crate::keyspace::read::{self, Layer, Ranked};
 use crate::keyspace::val::Val;
 use crate::keyspace::Keyspace;
 
@@ -69,6 +69,13 @@ impl View<'_> {
         Ok(read::estimate(self.ks, &self.layers, &s, &e)?)
     }
 
+    /// The entries of `[start, end)` as a cursor that can pass over keys ranking too low.
+    pub fn ranked(&self, start: &[u8], end: &[u8]) -> EngineResult<RankedScan<'_>> {
+        Ok(RankedScan {
+            inner: Ranked::new(self.ks, &self.layers, &keys::user(start), &keys::user(end))?,
+        })
+    }
+
     pub(super) fn sys_get(&self, key: &[u8]) -> EngineResult<Option<Val>> {
         Ok(read::get_val(self.ks, &self.layers, key)?)
     }
@@ -96,6 +103,46 @@ impl View<'_> {
     }
 }
 
+/// A cursor over a range of the user's keys, in key order, that knows how high ranks can go ahead of it.
+pub struct RankedScan<'a> {
+    inner: Ranked<'a>,
+}
+
+impl RankedScan<'_> {
+    /// The next live entry, settled.
+    pub fn next_entry(&mut self) -> EngineResult<Option<(Vec<u8>, Val)>> {
+        Ok(self.inner.next_entry()?.map(|(mut k, v)| {
+            k.remove(0);
+            (k, v)
+        }))
+    }
+
+    /// Goes on from the first key at or after `key`.
+    pub fn seek(&mut self, key: &[u8]) -> EngineResult<()> {
+        Ok(self.inner.seek(&keys::user(key))?)
+    }
+
+    /// The furthest key up to which no entry from here ranks above `max`; `None` when that can't be told.
+    pub fn reach(&mut self, max: u32) -> EngineResult<Option<Vec<u8>>> {
+        Ok(self.inner.reach(max)?.and_then(|mut k| {
+            (k.first() == Some(&keys::USER)).then(|| {
+                k.remove(0);
+                k
+            })
+        }))
+    }
+
+    /// The largest rank an entry from here up to and including the returned key can have; `None` when that
+    /// can't be told.
+    pub fn bound(&mut self) -> Option<(Option<u32>, Vec<u8>)> {
+        let (r, mut k) = self.inner.bound()?;
+        (k.first() == Some(&keys::USER)).then(|| {
+            k.remove(0);
+            (r, k)
+        })
+    }
+}
+
 /// What deriving one record writes: entries of the derived keyspace, and records it no longer needs.
 #[derive(Default)]
 pub struct Out {
@@ -104,8 +151,22 @@ pub struct Out {
 }
 
 impl Out {
+    /// How many entries were written.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty() && self.releases.is_empty()
+    }
+
     pub fn put(&mut self, key: &[u8], value: Vec<u8>) {
         self.entries.push((keys::user(key), Val::Put(value)));
+    }
+
+    /// Puts a value with a rank: see `Val::Ranked`.
+    pub fn put_ranked(&mut self, key: &[u8], rank: u32, value: Vec<u8>) {
+        self.entries.push((keys::user(key), Val::Ranked(rank, value)));
     }
 
     pub fn del(&mut self, key: &[u8]) {

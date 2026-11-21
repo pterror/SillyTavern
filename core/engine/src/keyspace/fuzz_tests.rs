@@ -73,7 +73,11 @@ fn pairs(rng: &mut Rng, wide: bool) -> Vec<(u32, u32)> {
 }
 
 fn gen_val(rng: &mut Rng) -> Val {
-    match rng.below(8) {
+    match rng.below(9) {
+        8 => Val::Ranked(
+            rng.next() as u32 >> rng.below(32),
+            (0..rng.below(40)).map(|_| rng.next() as u8).collect(),
+        ),
         0 => Val::Put((0..rng.below(80)).map(|_| rng.next() as u8).collect()),
         1 => Val::Del,
         2 => Val::Add(rng.next() as i64 >> rng.below(64)),
@@ -339,7 +343,11 @@ fn fuzz_runs_read_back_and_damaged_ones_never_panic() {
             it.advance().unwrap();
         }
         assert!(it.key().is_none());
-        let blocks = run.blocks().unwrap();
+        let mut walk = super::run::BlockWalk::new(run.clone()).unwrap();
+        let mut blocks = Vec::new();
+        while let Some(b) = walk.step().unwrap() {
+            blocks.push(b);
+        }
         read_run(run.clone(), &mut rng, &keys);
         for _ in 0..4 {
             let mut d = bytes.clone();

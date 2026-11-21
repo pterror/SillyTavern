@@ -5,5 +5,6 @@ pub mod lock;
 pub mod log;
 pub mod memory;
 pub mod seal;
+pub mod text;
 pub mod unlock;
 pub mod varint;

@@ -7,8 +7,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use super::{EngineError, EngineResult, Inner, log_files, sync_dir};
-use crate::keyspace::run::{Handle, Run, parse_run_name};
+use super::{EngineError, EngineResult, Inner, last_log_file, sync_dir};
+use crate::keyspace::run::{BlockWalk, Run, parse_run_name};
 use crate::lock::DirLock;
 use crate::log::{self, FileScan, Found, ScanError, ScanState, split};
 use crate::seal::Nonce;
@@ -32,9 +32,10 @@ type ScrubDone = Box<dyn FnOnce(EngineResult<ScrubReport>) + Send>;
 
 pub(super) struct Pass {
     runs: Vec<Arc<Run>>,
-    blocks: Option<Vec<(Handle, u8)>>,
-    block: usize,
-    files: Vec<u64>,
+    walk: Option<BlockWalk>,
+    /// The next log file to read, and the last.
+    file: u64,
+    last: Option<u64>,
     /// The durable end, which the tail file is read to and no further.
     end: u64,
     scan: Option<(Nonce, ScanState)>,
@@ -62,15 +63,15 @@ impl Inner {
             Some(p) => p.dones.push(done),
             None => {
                 let runs = self.ks.version().runs.clone();
-                let files = match log_files(&self.log_dir) {
+                let last = match last_log_file(&self.log_dir) {
                     Ok(f) => f,
                     Err(e) => return done(Err(e.into())),
                 };
                 s.pass = Some(Pass {
                     runs,
-                    blocks: None,
-                    block: 0,
-                    files,
+                    walk: None,
+                    file: 0,
+                    last,
                     end: self.durable.lock().unwrap().loc,
                     scan: None,
                     report: ScrubReport::default(),
@@ -123,10 +124,13 @@ impl Inner {
         while bytes < STEP_BYTES {
             if let Some(run) = p.runs.first().cloned() {
                 let name = run.path.display().to_string();
-                if p.blocks.is_none() {
+                if p.walk.is_none() {
                     p.report.runs += 1;
-                    match self.check_run_summary(&run).and_then(|()| Ok(run.blocks()?)) {
-                        Ok(b) => p.blocks = Some(b),
+                    match self
+                        .check_run_summary(&run)
+                        .and_then(|()| Ok(BlockWalk::new(run.clone())?))
+                    {
+                        Ok(w) => p.walk = Some(w),
                         Err(e) => {
                             p.report.damaged.push((name, e.to_string()));
                             p.runs.remove(0);
@@ -134,31 +138,33 @@ impl Inner {
                         }
                     }
                 }
-                let blocks = p.blocks.as_ref().unwrap();
-                let Some(&(h, kind)) = blocks.get(p.block) else {
-                    p.report.bytes += run.bytes;
-                    (p.blocks, p.block) = (None, 0);
-                    p.runs.remove(0);
-                    continue;
-                };
-                p.block += 1;
-                bytes += h.len;
-                p.report.blocks += 1;
-                if let Err(e) = run.check_block(h, kind) {
-                    p.report.damaged.push((name, e.to_string()));
-                    (p.blocks, p.block) = (None, 0);
-                    p.runs.remove(0);
+                match p.walk.as_mut().unwrap().step() {
+                    Ok(Some((h, _))) => {
+                        bytes += h.len;
+                        p.report.blocks += 1;
+                    }
+                    Ok(None) => {
+                        p.report.bytes += run.bytes;
+                        p.walk = None;
+                        p.runs.remove(0);
+                    }
+                    Err(e) => {
+                        p.report.damaged.push((name, e.to_string()));
+                        p.walk = None;
+                        p.runs.remove(0);
+                    }
                 }
                 continue;
             }
-            let Some(&file) = p.files.first() else {
+            let file = p.file;
+            if p.last.is_none_or(|l| file > l) {
                 return Ok(false);
-            };
+            }
             let path = self.log_dir.join(log::file_name(file));
             let handle = match File::open(&path) {
                 Ok(h) => h,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                    p.files.remove(0);
+                    p.file += 1;
                     continue;
                 }
                 Err(e) => return Err(e.into()),
@@ -177,7 +183,7 @@ impl Inner {
                     }
                     Err(why) => {
                         p.report.damaged.push((path.display().to_string(), why));
-                        p.files.remove(0);
+                        p.file += 1;
                         continue;
                     }
                 },
@@ -213,7 +219,7 @@ impl Inner {
             p.report.bytes += read;
             if finished {
                 p.scan = None;
-                p.files.remove(0);
+                p.file += 1;
             } else {
                 p.scan = Some((nonce, scan.state()));
             }
@@ -241,7 +247,6 @@ impl Inner {
         let _lock = DirLock::take(dest)?;
         let runs = self.ks.version().runs.clone();
         let end = self.durable.lock().unwrap().loc;
-        let files = log_files(&self.log_dir)?;
         let mut report = BackupReport::default();
         let (dest_runs, dest_log) = (dest.join("runs"), dest.join("log"));
         for d in [&dest_runs, &dest_log] {
@@ -263,22 +268,23 @@ impl Inner {
                 continue;
             }
             self.check_run_summary(run)?;
-            for (h, kind) in run.blocks()? {
-                run.check_block(h, kind)?;
-            }
+            let mut walk = BlockWalk::new(run.clone())?;
+            while walk.step()?.is_some() {}
             let _ = fs::remove_file(&to);
             report.copied += copy_from(&run.path, &to, 0, None)?;
         }
-        report.removed += remove_others(&dest_runs, &names, |n| parse_run_name(n).is_some())?;
+        report.removed += remove_others(&dest_runs, |n| parse_run_name(n).is_some() && !names.iter().any(|k| k == n))?;
         let (end_file, end_offset) = split(end);
-        let mut names = Vec::new();
-        for file in files.into_iter().filter(|&f| f <= end_file) {
+        for file in 0..=end_file {
             let name = std::ffi::OsString::from(log::file_name(file));
             let from = self.log_dir.join(&name);
             let to = dest_log.join(&name);
-            let len = fs::metadata(&from)?.len();
+            let len = match fs::metadata(&from) {
+                Ok(m) => m.len(),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e.into()),
+            };
             let upto = if file == end_file { len.min(end_offset) } else { len };
-            names.push(name);
             report.files += 1;
             let kept = if same_start(&from, &to)? {
                 fs::metadata(&to)?.len().min(upto)
@@ -289,7 +295,9 @@ impl Inner {
             report.kept += kept;
             report.copied += copy_from(&from, &to, kept, Some(upto))?;
         }
-        report.removed += remove_others(&dest_log, &names, |n| log::parse_file_name(n).is_some())?;
+        report.removed += remove_others(&dest_log, |n| {
+            log::parse_file_name(n).is_some_and(|f| f > end_file || !self.log_dir.join(n).exists())
+        })?;
         sync_dir(&dest_runs)?;
         sync_dir(&dest_log)?;
         sync_dir(dest)?;
@@ -353,11 +361,12 @@ fn copy_from(from: &Path, to: &Path, at: u64, upto: Option<u64>) -> io::Result<u
     Ok(end - at)
 }
 
-fn remove_others(dir: &Path, keep: &[std::ffi::OsString], ours: impl Fn(&str) -> bool) -> io::Result<u64> {
+/// Removes the files of `dir` that `stale` names.
+fn remove_others(dir: &Path, stale: impl Fn(&str) -> bool) -> io::Result<u64> {
     let mut removed = 0;
     for e in fs::read_dir(dir)? {
         let name = e?.file_name();
-        if name.to_str().is_some_and(&ours) && !keep.contains(&name) {
+        if name.to_str().is_some_and(&stale) {
             crate::faults::op(crate::faults::Op::Remove, &dir.join(&name))?;
             fs::remove_file(dir.join(&name))?;
             removed += 1;

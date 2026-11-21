@@ -23,9 +23,9 @@ pub(super) struct CleanState {
 }
 
 impl Inner {
-    /// Cleaned files runs now cover past their cleaning, and queued files runs cover all of: a replay derives
-    /// what follows the runs from the log, so what it reads must still be there.
-    fn clean_work(&self) -> EngineResult<(Vec<u64>, Vec<u64>)> {
+    /// The first cleaned file runs now cover past its cleaning, and the first queued file runs cover all of:
+    /// a replay derives what follows the runs from the log, so what it reads must still be there.
+    fn clean_work(&self) -> EngineResult<(Option<u64>, Option<u64>)> {
         let snap = self.ks.snapshot();
         let view = View {
             ks: &self.ks,
@@ -33,22 +33,16 @@ impl Inner {
         };
         let covered = self.ks.covered();
         let (from, to) = keys::gones();
-        let mut removable = Vec::new();
-        for (k, v) in view.sys_scan(&from, &to, usize::MAX, false)? {
-            let file = keys::file_of_key(&k).ok_or_else(super::corrupt_index)?;
-            let mark = keys::loc_of(&v, &k).ok_or_else(super::corrupt_index)?;
-            if covered > mark {
-                removable.push(file);
-            }
-        }
+        let removable = first_where(&view, &from, &to, |k, v| {
+            let file = keys::file_of_key(k).ok_or_else(super::corrupt_index)?;
+            let mark = keys::loc_of(v, k).ok_or_else(super::corrupt_index)?;
+            Ok((covered > mark).then_some(file))
+        })?;
         let (from, to) = keys::queue();
-        let mut queued = Vec::new();
-        for (k, _) in view.sys_scan(&from, &to, usize::MAX, false)? {
-            let file = keys::file_of_key(&k).ok_or_else(super::corrupt_index)?;
-            if file < log::split(covered).0 {
-                queued.push(file);
-            }
-        }
+        let queued = first_where(&view, &from, &to, |k, _| {
+            let file = keys::file_of_key(k).ok_or_else(super::corrupt_index)?;
+            Ok((file < log::split(covered).0).then_some(file))
+        })?;
         Ok((removable, queued))
     }
 
@@ -95,7 +89,7 @@ impl Inner {
             }
         }
         let (removable, queued) = self.clean_work()?;
-        if let Some(&file) = removable.first().filter(|_| self.backups.load(Ordering::Acquire) == 0) {
+        if let Some(file) = removable.filter(|_| self.backups.load(Ordering::Acquire) == 0) {
             self.forget_reader(file);
             let path = self.log_dir.join(log::file_name(file));
             if path.exists() {
@@ -115,7 +109,7 @@ impl Inner {
         let mut cleaning = match cleaning {
             Some(c) => c,
             None => {
-                let Some(&file) = queued.first() else {
+                let Some(file) = queued else {
                     self.clean_cv.notify_all();
                     return Ok(false);
                 };
@@ -213,7 +207,7 @@ impl Inner {
                 };
                 !view.sys_scan(&from, &to, 1, false)?.is_empty()
             };
-            if removable.is_empty() && queued.is_empty() {
+            if removable.is_none() && queued.is_none() {
                 if !pending {
                     return Ok(());
                 }
@@ -224,6 +218,32 @@ impl Inner {
             let c = self.clean.lock().unwrap();
             self.clean_act.kick();
             drop(self.pool.exec.wait(&self.clean, &self.clean_cv, c));
+        }
+    }
+}
+
+/// The first of `[from, to)` `pick` picks, read a page at a time.
+fn first_where(
+    view: &View,
+    from: &[u8],
+    to: &[u8],
+    pick: impl Fn(&[u8], &crate::keyspace::val::Val) -> EngineResult<Option<u64>>,
+) -> EngineResult<Option<u64>> {
+    const PAGE: usize = 64;
+    let mut at = from.to_vec();
+    loop {
+        let page = view.sys_scan(&at, to, PAGE, false)?;
+        for (k, v) in &page {
+            if let Some(f) = pick(k, v)? {
+                return Ok(Some(f));
+            }
+        }
+        match page.last() {
+            Some((k, _)) if page.len() == PAGE => {
+                at = k.clone();
+                at.push(0);
+            }
+            _ => return Ok(None),
         }
     }
 }

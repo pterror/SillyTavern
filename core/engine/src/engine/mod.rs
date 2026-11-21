@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 
 pub use scrub::{BackupReport, ScrubReport};
-pub use view::{Out, View};
+pub use view::{Out, RankedScan, View};
 
 use crate::keyspace::exec::Activity;
 use crate::keyspace::mem::Mem;
@@ -299,15 +299,21 @@ fn ensure_dir(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn log_files(dir: &Path) -> io::Result<Vec<u64>> {
-    let mut files = Vec::new();
+/// Calls `each` with every log file's index and length, in no order.
+fn each_log_file(dir: &Path, mut each: impl FnMut(u64, u64)) -> io::Result<()> {
     for e in fs::read_dir(dir)? {
-        if let Some(f) = e?.file_name().to_str().and_then(log::parse_file_name) {
-            files.push(f);
+        let e = e?;
+        if let Some(f) = e.file_name().to_str().and_then(log::parse_file_name) {
+            each(f, e.metadata()?.len());
         }
     }
-    files.sort_unstable();
-    Ok(files)
+    Ok(())
+}
+
+fn last_log_file(dir: &Path) -> io::Result<Option<u64>> {
+    let mut last = None;
+    each_log_file(dir, |f, _| last = last.max(Some(f)))?;
+    Ok(last)
 }
 
 struct EngineHooks(Weak<Inner>);
@@ -367,8 +373,8 @@ impl Engine {
         let seal = Arc::new(crate::unlock::seal_for(dir, unlock, new)?);
         ensure_dir(&log_dir)?;
         let ks = Keyspace::open(&dir.join("runs"), cfg.ks, pool.clone(), seal.clone())?;
-        let files = log_files(&log_dir)?;
-        if let Some(&last) = files.last() {
+        let last = last_log_file(&log_dir)?;
+        if let Some(last) = last {
             recover_tail(&cfg.log, &seal, &log_dir, last)?;
         }
         let inner = Arc::new_cyclic(|me: &Weak<Inner>| {
@@ -387,7 +393,7 @@ impl Engine {
                 deriver,
                 writer: Mutex::new(Writer {
                     tail: None,
-                    next_file: files.last().map_or(0, |f| f + 1),
+                    next_file: last.map_or(0, |f| f + 1),
                     next_pos: 1,
                     failed: None,
                 }),
@@ -706,33 +712,63 @@ impl Inner {
         native: (u64, u64),
         mark: u64,
     ) -> Result<(), JobError> {
-        let mut dels = Vec::new();
-        {
-            let view = self.view(lay, below);
-            let (from, to) = keys::released_in(file);
-            for (k, _) in view.sys_scan(&from, &to, usize::MAX, false)? {
-                let pos = keys::released_pos(&k).ok_or_else(corrupt_index)?;
-                if let Some(loc) = view.sys_loc(&keys::moved(pos))?
-                    && split(loc).0 == file
-                {
-                    dels.push(keys::moved(pos));
-                }
-                dels.push(k);
+        let (from, to) = keys::released_in(file);
+        self.delete_pages(lay, below, &from, &to, |view, k, dels| {
+            let pos = keys::released_pos(k).ok_or_else(corrupt_index)?;
+            if let Some(loc) = view.sys_loc(&keys::moved(pos))?
+                && split(loc).0 == file
+            {
+                dels.push(keys::moved(pos));
             }
-            let (lo, hi) = native;
-            if lo <= hi {
-                for (k, _) in view.sys_scan(&keys::native(lo), &keys::native(hi + 1), usize::MAX, false)? {
-                    dels.push(k);
-                }
-            }
-        }
-        for k in dels {
-            lay.put(k, Val::Del);
+            Ok(())
+        })?;
+        let (lo, hi) = native;
+        if lo <= hi {
+            self.delete_pages(lay, below, &keys::native(lo), &keys::native(hi + 1), |_, _, _| Ok(()))?;
         }
         lay.put(keys::account(file), Val::Del);
         lay.put(keys::queued(file), Val::Del);
         lay.put(keys::gone(file), Val::Put(keys::loc_bytes(mark)));
         Ok(())
+    }
+
+    /// Deletes every key of `[from, to)` a page at a time, and what `also` adds for each.
+    fn delete_pages(
+        &self,
+        lay: &mut Layered,
+        below: Below,
+        from: &[u8],
+        to: &[u8],
+        also: impl Fn(&View, &[u8], &mut Vec<Vec<u8>>) -> EngineResult<()>,
+    ) -> Result<(), JobError> {
+        const PAGE: usize = 1024;
+        let mut at = from.to_vec();
+        loop {
+            let mut dels = Vec::new();
+            let more = {
+                let view = self.view(lay, below);
+                let page = view.sys_scan(&at, to, PAGE, false)?;
+                for (k, _) in &page {
+                    also(&view, k, &mut dels)?;
+                    dels.push(k.clone());
+                }
+                match page.last() {
+                    Some((k, _)) if page.len() == PAGE => {
+                        at = k.clone();
+                        at.push(0);
+                        true
+                    }
+                    _ => false,
+                }
+            };
+            for k in dels {
+                lay.put(k, Val::Del);
+            }
+            self.spill_if_full(lay)?;
+            if !more {
+                return Ok(());
+            }
+        }
     }
 
     fn write_step(&self) -> bool {
@@ -1027,12 +1063,14 @@ impl Inner {
             loc: covered,
             last_pos: next_pos - 1,
         };
-        for file in log_files(&self.log_dir)? {
-            if file < from_file {
-                continue;
-            }
+        let last = last_log_file(&self.log_dir)?;
+        for file in from_file..=last.unwrap_or(0) {
             let path = self.log_dir.join(log::file_name(file));
-            let handle = File::open(&path)?;
+            let handle = match File::open(&path) {
+                Ok(h) => h,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e.into()),
+            };
             let len = handle.metadata()?.len();
             let nonce = log::read_nonce(&self.seal, &handle).map_err(|why| EngineError::Corrupt {
                 file: path.display().to_string(),
@@ -1362,12 +1400,10 @@ impl Inner {
     fn stats(&self) -> EngineStats {
         let c = &self.counters;
         let (mut log_files_n, mut log_file_bytes) = (0, 0);
-        if let Ok(files) = log_files(&self.log_dir) {
-            for f in files {
-                log_files_n += 1;
-                log_file_bytes += fs::metadata(self.log_dir.join(log::file_name(f))).map_or(0, |m| m.len());
-            }
-        }
+        let _ = each_log_file(&self.log_dir, |_, len| {
+            log_files_n += 1;
+            log_file_bytes += len;
+        });
         EngineStats {
             groups: c.groups.load(Ordering::Relaxed),
             log_bytes: c.log_bytes.load(Ordering::Relaxed),
