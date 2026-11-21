@@ -1,6 +1,6 @@
 # Ordered lists
 
-How a message's alternatives, a tree's openings, and the sources of a world relation keep an order of their own
+How a message's swipes, a tree's openings, and the sources of a world relation keep an order of their own
 (`engine/src/store/order.rs`). Fractional positions are not used: "fractional is fucking unacceptable" (owner,
 2026-11-12). A position placed again and again at one spot grows without bound, and renumbering neighbours is write
 amplification.
@@ -37,12 +37,12 @@ is.
 - Where a message goes is a record of its own, `messagePlace (message, after | first, group)`. Order is an operation in
   the log like every other change:
   - a generated reply, or a swipe added, goes last;
-  - **save as new alternative** goes directly after the alternative it was made from, before any made from it earlier;
-  - **a move** among alternatives (the list's drag) is a place;
+  - **save as new swipe** goes directly after the swipe it was made from, before any made from it earlier;
+  - **a move** among swipes (the list's drag) is a place;
   - **a graft** goes directly after the message it is put above, which then moves under it;
   - **a cut** puts what it moves up where the cut message was.
 - An edit changes no order. Upstream imports append in their array order.
-- The alternatives list opens at the current one's place, and a typed number is a select; none of these reads the
+- The swipe list opens at the current one's place, and a typed number is a select; none of these reads the
   whole list.
 
 ## Openings and card greetings
@@ -62,7 +62,7 @@ members.
   rules.
 - **An edited greeting keeps its place**: an in-chat edit of a card greeting stores an opening right after it, and the
   card greeting is offered again right before it. Editing a stored opening keeps its node and place.
-- **Duplicates follow their origin**: an alternative added to an opening, or a duplicate of it, goes directly after it.
+- **Duplicates follow their origin**: a swipe added to an opening, or a duplicate of it, goes directly after it.
 
 Stores from before this format are converted once by `scripts/convert-message-order.mjs` with the server stopped; a
 store without the mark is refused at start.

@@ -8,7 +8,7 @@ Model agreed with the owner (2026-11-02); built (2026-11-16). The owner's ask: "
 - An entry is a tip: the message where a line of the conversation ends, shown as that message (chat, message, when).
 - Tips that branch off the same split point are one group: the most recent shows as the entry, the others fold under it
   ("+16 other tries from message 9").
-- Alternatives of the last message with nothing after them are not tips; the alternatives list shows them. A swipe,
+- Swipes of the last message with nothing after them are not tips; the swipe list shows them. A swipe,
   or a switch between replies of one message, leaves no tip.
 - The current position is the top entry. Entries are ordered by the latest activity under them.
 - For one chat, its entries; for all chats, every chat's entries merged by time.

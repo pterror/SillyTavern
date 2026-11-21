@@ -1,7 +1,7 @@
 # Editor
 
 One editor component for every text field that goes into the prompt: card fields, messages, reasoning, the chat box,
-greetings and other alternatives, worldbuilding text, prompt manager prompts, notes, persona description.
+greetings and other swipes, worldbuilding text, prompt manager prompts, notes, persona description.
 
 ## Model
 

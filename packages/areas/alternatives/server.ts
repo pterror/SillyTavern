@@ -366,9 +366,9 @@ export function alternativesArea(ports: Ports) {
             'alternatives.move': async (context, { nodeId, side, target }) => {
                 const look = lookOf(context);
                 if (!look || !('message' in look.target))
-                    return { refused: 'Only a message’s alternatives can be reordered.' };
+                    return { refused: 'Only a message’s swipes can be reordered.' };
                 const at = look.items.findIndex((item) => item.nodeId === target);
-                if (at < 0 || nodeId === target) return { refused: 'Alternative not found.' };
+                if (at < 0 || nodeId === target) return { refused: 'Swipe not found.' };
                 const above = look.items
                     .slice(0, at)
                     .reverse()

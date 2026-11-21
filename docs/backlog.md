@@ -81,7 +81,7 @@
   (prior art: ~/git/lee-app, ~/git/cyoa, ~/git/pteraworld/src/games); too many affordances. Every area held to UX
   principles as a whole, not to a list; among them, no unnecessary mouse travel, clicks or steps, no clutter, nothing
   to memorise, no condescending wording. One area at a time, each to the owner, after worldbuilding.
-- UI consistency: every piece (the alternatives modal most of all) is built its own way; one component library
+- UI consistency: every piece (the swipe list most of all) is built its own way; one component library
   (interact) and one design system. The expanded editor is a modal: "bring the modal back, sidebar drawer is
   unacceptable" (owner, 2026-10-02).
 - All UI text uses normal names, the conventional ones apps use ("just normal names please just like the rest of the ui", owner, 11-14). Text written under the old project CLAUDE.md's "clear to a layperson" rule reads as if the user were a toddler; every such label, hint and message is rewritten to normal UI wording.
@@ -95,7 +95,7 @@
 - Search: filter pills; keyboard use; `"a b c"` vs `name:"a b c"`; repeated searches cached (LRU).
 - Search history for every search box (owner, 2026-11-16): Up/Down and a dropdown on focus bring past searches back,
   each deletable; saved searches and the character list's saved views are one thing, in every search box; a screen to
-  manage it all. Each message's alternatives have their own history, and a card's greetings one separate from any
+  manage it all. Each message's swipes have their own history, and a card's greetings one separate from any
   chat's first message. Built on interact's new core. Proposed, not answered: recorded on Enter or on acting on a
   result, a repeat moves to the top, no limit, kept with the account, recording can be paused.
 - Arbitrary layout instead of movingUI: any action can be given a control (button, shortcut, gesture, placement).
@@ -143,10 +143,10 @@
 
 - New character creates a blank character on the server straight away, so nothing on the page stands in for a
   character that doesn't exist yet (owner, 2026-11-11).
-- Jump to a swipe / show a greeting in the chat, in the alternatives list and outside it.
+- Jump to a swipe / show a greeting in the chat, in the swipe list and outside it.
 - Greetings: an in-chat greeting equal to a card greeting links back to it, so editing the card's updates the chat and
   an edit in the chat can be applied to the card; editing a greeting in the chat twice with no message after it
-  doesn't keep the first edit as a separate alternative; arrows on an in-chat greeting step through the card's
+  doesn't keep the first edit as a separate swipe; arrows on an in-chat greeting step through the card's
   greetings, skipping edits. Optionally keep when each was created and edited, maybe its history (needs design).
   Greeting summaries / taglines ("think a tagline but for greetings", owner, 2026-09-19); where stored is not decided.
 - Macros in character info resolve against the wrong character: in the create form the editors' scope is empty, so
@@ -176,7 +176,7 @@
 
 - One editor component for every area and every text field that goes into the prompt (`docs/design/editor.md`); there
   are three today: the chat text editor (`public/scripts/chat-text/`), worldbuilding's CodeMirror
-  (`packages/areas/worldbuilding/page/Text.tsx`) and the alternatives list's textareas. "we need a consistent
+  (`packages/areas/worldbuilding/page/Text.tsx`) and the swipe list's textareas. "we need a consistent
   component" (owner, 2026-11-11).
 - The chat box and reasoning editors sit outside chat's text classes, so chat's rules don't reach them. Decided: one
   class for message text's styles, separate from the box (`docs/design/editor.md`).

@@ -202,7 +202,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
 
         await expect.poll(() => shownTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[1], `Fine ${s}`]);
         expect((await message(page, 2)).swipe_id).toBe(1);
-        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as alternative 2');
+        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 2');
         await expectNoWarnings(page);
         expect(await storedAlternatives(page, first)).toEqual(replies);
 
@@ -227,7 +227,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
         await page.waitForTimeout(500);
         await expect(page.locator('.mes_editor .cm-content')).toHaveText(replies[1]);
         expect((await message(page, 2)).node_id).toBe(first);
-        expect(await notices(page)).not.toContain('same as alternative');
+        expect(await notices(page)).not.toContain('same as swipe');
         expect(await storedAlternatives(page, first)).toEqual(replies);
 
         const spaced = `${replies[1]} `;
@@ -237,7 +237,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
         await done(page, 2);
         await expect.poll(() => storedAlternatives(page, first), { timeout: 10000 }).toEqual([spaced, replies[1]]);
         expect((await message(page, 2)).node_id).toBe(first);
-        expect(await notices(page)).not.toContain('same as alternative');
+        expect(await notices(page)).not.toContain('same as swipe');
         await expectNoWarnings(page);
 
         const again = answerOf(page, '/api/chats/message/edit');
@@ -245,7 +245,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
         expect((await again).status()).toBe(409);
         await done(page, 2);
         await expect.poll(() => shownTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[1], `Fine ${s}`]);
-        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as alternative 2');
+        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 2');
         expect(await storedAlternatives(page, first)).toEqual([spaced, replies[1]]);
         await expectNoWarnings(page);
     });
@@ -267,7 +267,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
         await asked.locator('.mes_edit_done').click({ force: true });
         await expect.poll(() => shownTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[0]]);
         expect((await message(page, 1)).node_id).toBe(question);
-        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as alternative 1');
+        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 1');
         expect(await storedAlternatives(page, question)).toEqual(['How far is it?']);
 
         await page.locator('#chat .mes[mesid="2"] .mes_edit').click();
@@ -275,7 +275,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
         await page.locator('#chat .mes[mesid="2"] .mes_edit_duplicate').click({ force: true });
         await expect.poll(() => shownTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[1], `Fine ${s}`]);
         await expect(page.locator('.mes_editor .cm-content')).toHaveCount(0);
-        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as alternative 2');
+        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 2');
         expect(await storedAlternatives(page, first)).toEqual(replies);
         await expectNoWarnings(page);
     });
@@ -298,7 +298,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
         await done(page, 0);
         await expect.poll(async () => (await message(page, 0)).node_id, { timeout: 10000 }).toBe(ownNode);
         expect((await message(page, 0)).swipe_id).toBe(1);
-        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as alternative 2');
+        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 2');
 
         await showOpening(page, 0);
         await startEdit(page, 0, g[2]);
@@ -306,7 +306,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
         await expect.poll(async () => (await message(page, 0)).swipe_id, { timeout: 10000 }).toBe(3);
         expect((await message(page, 0)).mes).toBe(g[2]);
         expect((await message(page, 0)).node_id.startsWith('card:')).toBe(true);
-        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as alternative 4');
+        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 4');
         expect(await openings(page, avatar)).toEqual([
             { stored: false, mes: g[0] }, { stored: true, mes: own }, { stored: false, mes: g[1] }, { stored: false, mes: g[2] },
         ]);
@@ -335,7 +335,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
         await startEdit(page, 0, `Own ${s}`);
         await done(page, 0);
         await expect.poll(async () => (await message(page, 0)).swipe_id, { timeout: 10000 }).toBe(1);
-        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as alternative 2');
+        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 2');
         expect(await openings(page, avatar)).toEqual([
             { stored: false, mes: g[0] }, { stored: true, mes: `Own ${s}` }, { stored: false, mes: g[1] }, { stored: true, mes: `Other ${s}` }, { stored: false, mes: g[2] },
         ]);
@@ -346,7 +346,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
         await done(page, 0);
         await expect.poll(async () => (await message(page, 0)).swipe_id, { timeout: 10000 }).toBe(2);
         expect((await message(page, 0)).node_id.startsWith('card:')).toBe(true);
-        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as alternative 3');
+        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 3');
         expect(await openings(page, avatar)).toEqual([
             { stored: false, mes: g[0] }, { stored: true, mes: `Own ${s}` }, { stored: false, mes: g[1] }, { stored: true, mes: `Other ${s}` }, { stored: false, mes: g[2] },
         ]);
@@ -366,7 +366,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
         await page.waitForTimeout(500);
         await expect(page.locator('.mes_editor .cm-content')).toHaveText(g[1]);
         expect((await message(page, 0)).swipe_id).toBe(0);
-        expect(await notices(page)).not.toContain('same as alternative');
+        expect(await notices(page)).not.toContain('same as swipe');
         expect(await openings(page, avatar)).toEqual([{ stored: false, mes: g[0] }, { stored: false, mes: g[1] }]);
 
         const stored = answerOf(page, '/api/chats/message/select');
@@ -376,7 +376,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
         await expect.poll(() => openings(page, avatar), { timeout: 10000 }).toEqual([
             { stored: false, mes: g[0] }, { stored: true, mes: `${g[1]}!` }, { stored: false, mes: g[1] },
         ]);
-        expect(await notices(page)).not.toContain('same as alternative');
+        expect(await notices(page)).not.toContain('same as swipe');
         await expectNoWarnings(page);
     });
     test('a message by another persona with the same name and text is another alternative: the edit stays', async ({ page }) => {
@@ -404,7 +404,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
         await expect.poll(() => storedAlternatives(page, question), { timeout: 10000 }).toEqual([other, other]);
         expect((await message(page, 1)).node_id).toBe(question);
         expect(await shownTexts(page)).toEqual([`Hello ${s}`, other, `Two days ${s}`]);
-        expect(await notices(page)).not.toContain('same as alternative');
+        expect(await notices(page)).not.toContain('same as swipe');
         await expectNoWarnings(page);
     });
 
@@ -419,7 +419,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
             { stored: false, mes: g[0] }, { stored: true, mes: `${g[0]} ` }, { stored: false, mes: g[1] },
         ]);
         expect((await message(page, 0)).swipes).toEqual([g[0], `${g[0]} `, g[1]]);
-        expect(await notices(page)).not.toContain('same as alternative');
+        expect(await notices(page)).not.toContain('same as swipe');
         await expectNoWarnings(page);
     });
 });

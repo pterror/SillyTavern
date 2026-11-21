@@ -2074,7 +2074,7 @@ async function sendTextareaMessage(pressed) {
 
     const lastIndex = chat.length - 1;
     if (lastIndex >= 0 && lastIndex === Number(this_edit_mes_id) && isComposedSlot(chat[lastIndex])) {
-        toastr.warning(t`Press Done to keep the new alternative, or cancel it, first.`, t`Not sent`);
+        toastr.warning(t`Press Done to keep the new swipe, or cancel it, first.`, t`Not sent`);
         notSent();
         return;
     }
@@ -11176,7 +11176,7 @@ jQuery(async function () {
         }
 
         if (!message?.node_id) {
-            toastr.info(t`This chat does not support alternatives.`);
+            toastr.info(t`This chat does not support swipes.`);
             return;
         }
 
@@ -11193,7 +11193,7 @@ jQuery(async function () {
         }
 
         if (!created) {
-            toastr.error(t`Could not create the alternative.`);
+            toastr.error(t`Could not create the swipe.`);
             return;
         }
         if (typeof created === 'object') {

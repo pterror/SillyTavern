@@ -436,7 +436,7 @@ function Dialog(props: {
     const remove = async (index: number) => {
         if (props.old.confirmRemove()) {
             const answer = await ask(
-                { kind: 'confirm', message: t('Delete alternative #${0}?').replace('${0}', String(index + 1)) },
+                { kind: 'confirm', message: t('Delete swipe #${0}?').replace('${0}', String(index + 1)) },
                 t,
             );
             if (answer === null || !active) return;
@@ -587,7 +587,7 @@ function Dialog(props: {
     };
     onSettled(() => {
         if (!scroller) return;
-        const category = t('Alternatives');
+        const category = t('Swipes');
         const moving = (id: string, label: string, key: string, place: Parameters<typeof keyMove>[0]) => ({
             id,
             label,
@@ -607,8 +607,7 @@ function Dialog(props: {
         );
     });
 
-    const title = () =>
-        greetingsList ? t('Greetings') : props.look.title !== '' ? props.look.title : t('Alternatives');
+    const title = () => (greetingsList ? t('Greetings') : props.look.title !== '' ? props.look.title : t('Swipes'));
     const counted = () => {
         const one = total() === 1;
         const words = greetingsList
@@ -616,8 +615,8 @@ function Dialog(props: {
                 ? t('${0} greeting')
                 : t('${0} greetings')
             : one
-              ? t('${0} alternative')
-              : t('${0} alternatives');
+              ? t('${0} swipe')
+              : t('${0} swipes');
         return words.replace('${0}', total().toLocaleString());
     };
 

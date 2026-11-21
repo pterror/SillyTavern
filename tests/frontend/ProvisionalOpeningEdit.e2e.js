@@ -295,7 +295,7 @@ test.describe('editing the opening to a card greeting\'s text', () => {
         await editOpening(page, g[1]);
         await expect.poll(async () => (await opening(page)).swipes, { timeout: 10000 }).toEqual(g);
         expect((await opening(page)).mes).toBe(g[1]);
-        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as alternative 2');
+        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 2');
         expect((await opening(page)).node_id.startsWith('card:')).toBe(true);
         expect(await storedOpenings(page, avatar)).toEqual([
             { stored: false, mes: g[0] },
@@ -315,7 +315,7 @@ test.describe('editing the opening to a card greeting\'s text', () => {
         await expect.poll(async () => (await opening(page)).node_id.startsWith('card:'), { timeout: 10000 }).toBe(true);
         expect((await opening(page)).mes).toBe(g[1]);
         expect((await opening(page)).swipes).toEqual([g[0], `Own ${s}`, g[1], g[2]]);
-        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as alternative 3');
+        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 3');
         expect(await storedOpenings(page, avatar)).toEqual([
             { stored: false, mes: g[0] },
             { stored: true, mes: `Own ${s}` },
