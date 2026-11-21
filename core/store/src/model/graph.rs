@@ -23,6 +23,7 @@ struct GNode {
 #[derive(Clone, Default)]
 pub struct Graph {
     nodes: HashMap<NodeId, GNode>,
+    merges: Vec<NodeId>,
 }
 
 impl Graph {
@@ -51,6 +52,9 @@ impl Graph {
         for p in parents {
             self.nodes.get_mut(p).unwrap().children.push(id);
         }
+        if parents.len() > 1 {
+            self.merges.push(id);
+        }
         self.nodes.insert(
             id,
             GNode {
@@ -70,6 +74,11 @@ impl Graph {
 
     pub fn children(&self, n: NodeId) -> &[NodeId] {
         &self.nodes[&n].children
+    }
+
+    /// Every node with more than one parent, in the order they were made.
+    pub fn merges(&self) -> &[NodeId] {
+        &self.merges
     }
 
     pub fn depth(&self, n: NodeId) -> u32 {
@@ -154,6 +163,7 @@ impl Graph {
         for g in &gone {
             self.nodes.remove(g);
         }
+        self.merges.retain(|m| !set.contains(m));
         gone
     }
 }

@@ -12,7 +12,7 @@ use std::sync::Arc;
 use super::graph::Graph;
 use super::index::CompIndex;
 use crate::interface::*;
-use crate::rules::{self, Facts, KeyOrd};
+use crate::rules::{self, Facts, KeyOrd, Merged};
 
 /// Which changes a read sees: those before `upto`, live and with their results as of `at`.
 #[derive(Clone, Copy, Debug)]
@@ -40,6 +40,8 @@ pub struct Rec {
     pub entity: EntityId,
     /// `None` for an entity's delete.
     pub comp: Option<Name>,
+    /// Where in the component it writes; empty for the whole of it (and for a delete).
+    pub path: Path,
     pub how: How,
     pub expires: Option<Time>,
     /// (from position, value, schema version it was computed under).
@@ -113,6 +115,10 @@ pub struct Model {
     pub now: Time,
     pub watches: BTreeMap<WatchId, Watch>,
 }
+
+/// The change a component keeping only its current value keeps at a node, with the whole value it fixes, and
+/// the changes it drops.
+pub type CurrentPlan = (Option<(u64, Value)>, BTreeSet<u64>);
 
 /// What one step changed: (entity, component or every one, node).
 pub type Dirty = Vec<(EntityId, Option<Name>, NodeId)>;
@@ -201,36 +207,19 @@ impl Model {
         }
     }
 
-    /// The live change deciding the entity's own value of `c` at `x`, if `x` has one.
-    pub fn own_rec(&self, e: EntityId, c: &str, x: NodeId, v: View) -> Option<u64> {
-        let key = (e, Name::from(c));
-        let a = self.cells.get(&key).and_then(|m| m.get(&x));
+    /// The live changes at `x` to the entity's `c` (its writes and its deletes) in `v`, in position order.
+    pub fn own_changes(&self, e: EntityId, c: &str, x: NodeId, v: View) -> Vec<u64> {
+        let a = self.cells.get(&(e, Name::from(c))).and_then(|m| m.get(&x));
         let d = self.dels.get(&e).and_then(|m| m.get(&x));
-        let mut best: Option<u64> = None;
-        for list in [a, d].into_iter().flatten() {
-            for &p in list.iter().rev() {
-                if p < v.upto && self.ent_live(p, v.at) {
-                    if best.is_none_or(|b| p > b) {
-                        best = Some(p);
-                    }
-                    break;
-                }
-            }
-        }
-        best
-    }
-
-    /// The entity's own value of `c` at `x` as stored: `Some(None)` where `x`'s change leaves it absent.
-    pub fn own(&self, e: EntityId, c: &str, x: NodeId, v: View) -> Option<Option<(Value, u32)>> {
-        let p = self.own_rec(e, c, x, v)?;
-        let r = self.rec(p).unwrap();
-        Some(match r.how {
-            How::Delete => None,
-            _ => r
-                .result_at(v.at)
-                .filter(|(v, _)| **v != Value::Nil)
-                .map(|(v, ver)| (v.clone(), ver)),
-        })
+        let mut out: Vec<u64> = [a, d]
+            .into_iter()
+            .flatten()
+            .flatten()
+            .copied()
+            .filter(|p| *p < v.upto && self.ent_live(*p, v.at))
+            .collect();
+        out.sort();
+        out
     }
 
     pub fn change_nodes(&self, e: EntityId, c: &str) -> BTreeSet<NodeId> {
@@ -245,51 +234,127 @@ impl Model {
         s
     }
 
-    /// The heads of the entity's `c` at `n`, by node id, with their stored values.
-    pub fn heads(&self, n: NodeId, e: EntityId, c: &str, v: View) -> Vec<(NodeId, Option<(Value, u32)>)> {
-        let mut cands: Vec<(NodeId, Option<(Value, u32)>)> = self
-            .change_nodes(e, c)
-            .into_iter()
-            .filter(|&x| self.graph.is_ancestor(x, n))
-            .filter_map(|x| self.own(e, c, x, v).map(|o| (x, o)))
-            .collect();
-        cands.sort_by_key(|(x, _)| std::cmp::Reverse(self.graph.depth(*x)));
-        let mut heads: Vec<(NodeId, Option<(Value, u32)>)> = Vec::new();
-        for (x, o) in cands {
-            if !heads.iter().any(|(h, _)| self.graph.is_ancestor(x, *h)) {
-                heads.push((x, o));
+    /// Whether the value at `x` is made there: by a change of its own, or by a merge.
+    fn decides(&self, e: EntityId, c: &str, x: NodeId, v: View) -> bool {
+        self.graph.parents(x).len() > 1 || !self.own_changes(e, c, x, v).is_empty()
+    }
+
+    /// The entity's `c` at `n`: what its parents give (merged at a merge), with the node's own changes written over
+    /// it in order, each at its path.
+    pub fn value(&self, n: NodeId, e: EntityId, c: &str, v: View) -> Result<Merged> {
+        self.value_in(n, e, c, v, &mut HashMap::new())
+    }
+
+    fn value_in(&self, n: NodeId, e: EntityId, c: &str, v: View, memo: &mut HashMap<NodeId, Merged>) -> Result<Merged> {
+        if let Some(m) = memo.get(&n) {
+            return Ok(m.clone());
+        }
+        let out = if self.decides(e, c, n, v) {
+            self.compose(n, e, c, v, memo)?
+        } else {
+            let mut above: Vec<NodeId> = self
+                .change_nodes(e, c)
+                .into_iter()
+                .chain(self.graph.merges().iter().copied())
+                .filter(|x| *x != n && self.graph.is_ancestor(*x, n) && self.decides(e, c, *x, v))
+                .collect();
+            above.sort_by_key(|x| std::cmp::Reverse(self.graph.depth(*x)));
+            match above.first() {
+                Some(m) => self.value_in(*m, e, c, v, memo)?,
+                None => Merged::absent(),
+            }
+        };
+        memo.insert(n, out.clone());
+        Ok(out)
+    }
+
+    fn compose(&self, n: NodeId, e: EntityId, c: &str, v: View, memo: &mut HashMap<NodeId, Merged>) -> Result<Merged> {
+        let ps = self.graph.parents(n).to_vec();
+        let mut out = match ps.len() {
+            0 => Merged::absent(),
+            1 => self.value_in(ps[0], e, c, v, memo)?,
+            _ => {
+                let vals = ps
+                    .iter()
+                    .map(|p| self.value_in(*p, e, c, v, memo))
+                    .collect::<Result<Vec<_>>>()?;
+                let shared = |x: NodeId| ps.iter().all(|q| self.graph.is_ancestor(x, *q));
+                let mut touched = vec![Vec::new(); ps.len()];
+                for x in self.change_nodes(e, c) {
+                    if shared(x) {
+                        continue;
+                    }
+                    for (i, p) in ps.iter().enumerate() {
+                        if self.graph.is_ancestor(x, *p) {
+                            for q in self.own_changes(e, c, x, v) {
+                                touched[i].push(self.rec(q).unwrap().path.clone());
+                            }
+                        }
+                    }
+                }
+                rules::merge(&vals, &touched)
+            }
+        };
+        for p in self.own_changes(e, c, n, v) {
+            let r = self.rec(p).unwrap();
+            match r.how {
+                How::Delete => out = Merged::absent(),
+                _ => {
+                    let (val, ver) = r.result_at(v.at).unwrap();
+                    let shaped = self.shape(c, val, ver, v.at)?;
+                    out.set(&r.path, rules::field(&shaped, &r.path).clone());
+                }
             }
         }
-        heads.sort_by_key(|h| h.0);
-        heads
+        Ok(out)
     }
 
     pub fn read(&self, n: NodeId, e: EntityId, c: &str, v: View) -> Result<Got> {
-        let mut sides: Vec<Value> = Vec::new();
-        for (_, o) in self.heads(n, e, c, v) {
-            let s = match o {
-                Some((val, ver)) => self.shape(c, &val, ver, v.at)?,
-                None => Value::Nil,
-            };
-            if !sides.contains(&s) {
-                sides.push(s);
+        Ok(self.value(n, e, c, v)?.got())
+    }
+
+    /// The entity's value of `c` at `x` once per side, where `x` holds rows for it: where its own changes or a merge
+    /// make a value no parent has. Empty where it holds none.
+    pub fn row_values(&self, e: EntityId, c: &str, x: NodeId) -> Result<Vec<Value>> {
+        let v = self.now_view();
+        if !self.graph.exists(x) || !self.decides(e, c, x, v) {
+            return Ok(vec![]);
+        }
+        let mine = self.value(x, e, c, v)?;
+        let ps = self.graph.parents(x);
+        if self.own_changes(e, c, x, v).is_empty() {
+            for p in ps {
+                if self.value(*p, e, c, v)? == mine {
+                    return Ok(vec![]);
+                }
             }
         }
-        Ok(match sides.len() {
-            0 => Got::Absent,
-            1 if sides[0] == Value::Nil => Got::Absent,
-            1 => Got::One(sides.pop().unwrap()),
-            _ => Got::Sides(sides),
+        Ok(if mine.got() == Got::Absent {
+            vec![]
+        } else {
+            mine.variants()
         })
     }
 
-    /// The entity's own value of `c` at `x` in the current shape.
-    pub fn own_shaped(&self, e: EntityId, c: &str, x: NodeId) -> Result<Option<Value>> {
-        let v = self.now_view();
-        match self.own(e, c, x, v) {
-            Some(Some((val, ver))) => Ok(Some(self.shape(c, &val, ver, v.at)?)),
-            _ => Ok(None),
+    /// Where the entity is placed in the lists of `c` at `n`: each distinct (list, after) its sides give.
+    pub fn places(
+        &self,
+        e: EntityId,
+        c: &str,
+        n: NodeId,
+        lp: &Path,
+        ap: &Path,
+    ) -> Result<Vec<(KeyOrd, Option<EntityId>)>> {
+        let mut out: Vec<(KeyOrd, Option<EntityId>)> = Vec::new();
+        for s in self.value(n, e, c, self.now_view())?.variants() {
+            if let Some((k, a)) = rules::place(lp, ap, &s) {
+                let p = (KeyOrd(k), a);
+                if !out.contains(&p) {
+                    out.push(p);
+                }
+            }
         }
+        Ok(out)
     }
 
     pub fn present(&self, n: NodeId, e: EntityId, scope: Option<&Scope>, v: View) -> Result<bool> {
@@ -359,26 +424,22 @@ impl Model {
         let How::Func { field, func, arg } = how else {
             unreachable!("only functions are run")
         };
-        let old = self.read(node, e, c, View { upto: pos, at })?;
+        let old = self.value(node, e, c, View { upto: pos, at })?;
+        if old.inside_conflict(field) {
+            return Err(Error::Conflict);
+        }
+        let sides = old.sides_at(field);
+        let args = match &sides[..] {
+            [one] => vec![one.clone(), arg.clone()],
+            _ => vec![Value::Nil, arg.clone(), Value::List(sides.clone().into())],
+        };
+        let r = self.call(func, &args)?;
         let out = if field.is_empty() {
-            let args = match &old {
-                Got::Absent => vec![Value::Nil, arg.clone()],
-                Got::One(v) => vec![v.clone(), arg.clone()],
-                Got::Sides(s) => vec![Value::Nil, arg.clone(), Value::List(s.clone().into())],
-            };
-            self.call(func, &args)?
+            r
+        } else if old.value == Value::Nil && r == Value::Nil {
+            Value::Nil
         } else {
-            let base = match &old {
-                Got::Sides(_) => return Err(Error::Conflict),
-                Got::One(v) => v.clone(),
-                Got::Absent => Value::Nil,
-            };
-            let r = self.call(func, &[rules::field(&base, field).clone(), arg.clone()])?;
-            if base == Value::Nil && r == Value::Nil {
-                Value::Nil
-            } else {
-                rules::with_field(&base, field, r)?
-            }
+            rules::with_field(&old.value, field, r)?
         };
         if rules::has_ref(&out) {
             return Err(Error::invalid("a stored value can't hold a reference"));
@@ -443,30 +504,55 @@ impl Model {
         }
     }
 
-    /// Drops every change to `c` at `x` but the one deciding its value there, which becomes fixed.
-    pub fn keep_current(&mut self, e: EntityId, c: &Name, x: NodeId) {
+    /// What keeping only the current value of `c` at `x` keeps: the latest live change there, made a fixed write
+    /// of the whole value at `x` (none where a delete is latest), and the changes it drops.
+    pub fn current_plan(&self, e: EntityId, c: &Name, x: NodeId) -> Result<CurrentPlan> {
         let Some(list) = self.cells.get(&(e, c.clone())).and_then(|m| m.get(&x)).cloned() else {
-            return;
+            return Ok((None, BTreeSet::new()));
         };
-        let keep = self.own_rec(e, c, x, self.now_view());
-        let keep = keep.filter(|p| list.contains(p));
-        let drop: BTreeSet<u64> = list.iter().copied().filter(|p| Some(*p) != keep).collect();
+        let v = self.now_view();
+        let keep = self
+            .own_changes(e, c, x, v)
+            .last()
+            .copied()
+            .filter(|p| list.contains(p));
+        let kept = match keep {
+            Some(k) => {
+                let m = self.value(x, e, c, v)?;
+                if !m.conflicts.is_empty() {
+                    return Err(Error::Conflict);
+                }
+                Some((k, m.value))
+            }
+            None => None,
+        };
+        Ok((kept, list.iter().copied().filter(|p| Some(*p) != keep).collect()))
+    }
+
+    pub fn apply_current(&mut self, c: &Name, plan: CurrentPlan) {
+        let (kept, drop) = plan;
         self.remove_recs(&drop);
-        if let Some(k) = keep {
-            self.fix(k);
+        if let Some((k, whole)) = kept {
+            self.fix(k, path(&[]), whole, self.version_at(c, self.last));
         }
+    }
+
+    pub fn keep_current(&mut self, e: EntityId, c: &Name, x: NodeId) -> Result<()> {
+        let plan = self.current_plan(e, c, x)?;
+        self.apply_current(c, plan);
+        Ok(())
     }
 
     pub fn is_live(&self, p: u64) -> bool {
         self.ent_live(p, self.last)
     }
 
-    /// Makes the live change at `k` fixed at its current result, with no history of reverts.
-    pub fn fix(&mut self, k: u64) {
+    /// Makes the change at `k` a fixed write of `whole` at `at`, with no history of reverts.
+    pub fn fix(&mut self, k: u64, at: Path, whole: Value, version: u32) {
         if let Some(Ent::Rec(r)) = self.log.get_mut(&k) {
-            let (v, ver) = r.result_at(u64::MAX).map(|(v, ver)| (v.clone(), ver)).unwrap();
             r.how = How::Fixed;
-            r.results = vec![(k, v, ver)];
+            r.path = at;
+            r.results = vec![(k, whole, version)];
             r.toggles.clear();
         }
         self.remove_recs(&self.reverts_of(k));
@@ -506,13 +592,13 @@ impl Model {
                 };
                 let v = self.compute(node, *entity, component, &how, pos, pos)?;
                 let ver = self.version_at(component, pos);
-                let how = if ret == Retention::Full { how } else { How::Fixed };
                 self.insert_rec(
                     pos,
                     Rec {
                         node,
                         entity: *entity,
                         comp: Some(component.clone()),
+                        path: field.clone(),
                         how,
                         expires: *expires,
                         results: vec![(pos, v, ver)],
@@ -520,7 +606,7 @@ impl Model {
                     },
                 );
                 if ret != Retention::Full {
-                    self.keep_current(*entity, component, node);
+                    self.keep_current(*entity, component, node)?;
                 }
                 Ok(vec![(*entity, Some(component.clone()), node)])
             }
@@ -531,6 +617,7 @@ impl Model {
                         node,
                         entity: *entity,
                         comp: None,
+                        path: path(&[]),
                         how: How::Delete,
                         expires: None,
                         results: vec![],
@@ -540,7 +627,7 @@ impl Model {
                 let cs: Vec<Name> = self.comps_of.get(entity).into_iter().flatten().cloned().collect();
                 for c in cs {
                     if self.retention(&c) != Retention::Full {
-                        self.keep_current(*entity, &c, node);
+                        self.keep_current(*entity, &c, node)?;
                     }
                 }
                 Ok(vec![(*entity, None, node)])
@@ -700,16 +787,35 @@ impl Model {
 
     // ---------------------------------------------------------------- what is derived
 
+    /// The nodes whose rows for the entity's `c` a change at `x` may change: `x` and every node under it that
+    /// holds rows or may come to (its changes, merges, and the rows it has).
+    fn reached(&self, e: EntityId, c: &Name, x: NodeId) -> Vec<NodeId> {
+        let mut ns: BTreeSet<NodeId> = self.change_nodes(e, c);
+        ns.extend(self.graph.merges().iter().copied());
+        if let Some(ci) = self.idx.get(c) {
+            ns.extend(ci.presence.get(&e).into_iter().flatten().copied());
+            if let Some(l) = &ci.list {
+                for st in l.by_key.values() {
+                    ns.extend(st.by_ent.get(&e).into_iter().flatten().map(|r| r.0));
+                }
+            }
+        }
+        let mut out: Vec<NodeId> = ns.into_iter().filter(|y| self.graph.is_ancestor(x, *y)).collect();
+        out.push(x);
+        out
+    }
+
     /// Brings the indexes of what changed up to date, in (node, entity) order.
     pub fn derive(&mut self, mut dirty: Dirty) -> Result<()> {
         let mut cells: Vec<(NodeId, EntityId, Name)> = Vec::new();
         for (e, c, x) in dirty.drain(..) {
-            match c {
-                Some(c) => cells.push((x, e, c)),
-                None => {
-                    for c in self.comps_of.get(&e).into_iter().flatten() {
-                        cells.push((x, e, c.clone()));
-                    }
+            let cs: Vec<Name> = match c {
+                Some(c) => vec![c],
+                None => self.comps_of.get(&e).into_iter().flatten().cloned().collect(),
+            };
+            for c in cs {
+                for y in self.reached(e, &c, x) {
+                    cells.push((y, e, c.clone()));
                 }
             }
         }
@@ -726,29 +832,36 @@ impl Model {
             let schema = self.decl(c).and_then(|d| d.schema.clone());
             self.idx.insert(c.clone(), CompIndex::new(schema.as_ref()));
         }
-        let v = if self.graph.exists(x) {
-            self.own_shaped(e, c, x)?
-        } else {
-            None
-        };
+        let vals = self.row_values(e, c, x)?;
         let run = self.run.clone();
         let call = |f: &Func, a: &[Value]| run.run(f, a).map_err(failed);
-        self.idx.get_mut(c).unwrap().set_own(e, x, v.as_ref(), &call)?;
-        self.derive_list(e, c, x, v.as_ref());
+        self.idx.get_mut(c).unwrap().set_own(e, x, &vals, &call)?;
+        self.derive_list(e, c, x, &vals);
         Ok(())
     }
 
-    fn derive_list(&mut self, e: EntityId, c: &Name, x: NodeId, v: Option<&Value>) {
+    fn derive_list(&mut self, e: EntityId, c: &Name, x: NodeId, vals: &[Value]) {
         let Some(lists) = self.idx.get(c).and_then(|i| i.list.as_ref()) else {
             return;
         };
-        let place = v
-            .and_then(|v| rules::place(&lists.list, &lists.after, v))
-            .map(|(k, a)| (KeyOrd(k), a));
-        let old = lists.rows_of.get(&(e, x)).map(|r| (r.key.clone(), r.after));
-        if old != place {
+        let mut places: Vec<(KeyOrd, Option<EntityId>)> = Vec::new();
+        for v in vals {
+            if let Some((k, a)) = rules::place(&lists.list, &lists.after, v)
+                && !places.contains(&(KeyOrd(k.clone()), a))
+            {
+                places.push((KeyOrd(k), a));
+            }
+        }
+        let old: Vec<(KeyOrd, Option<EntityId>)> = lists
+            .rows_of
+            .get(&(e, x))
+            .into_iter()
+            .flatten()
+            .map(|r| (r.key.clone(), r.after))
+            .collect();
+        if old != places {
             self.idx.get_mut(c).unwrap().list.as_mut().unwrap().remove(e, x);
-            if let Some((k, a)) = place {
+            for (k, a) in places {
                 let h = a.and_then(|a| self.anchor_row(c, &k, a, x));
                 let at_end = a.is_some() && h.is_none();
                 self.idx
@@ -763,13 +876,48 @@ impl Model {
         self.mark_branch(e, c);
     }
 
+    /// The rows of the entity in the lists of `c` it is in at `n`: for each place it has there, of its rows with
+    /// that place at or above `n`, those no other such row is under, the first.
+    pub fn visible(&self, c: &str, e: EntityId, n: NodeId) -> Result<Vec<(KeyOrd, super::skiplist::Handle)>> {
+        let Some(lists) = self.idx.get(c).and_then(|i| i.list.as_ref()) else {
+            return Ok(vec![]);
+        };
+        let mut out = Vec::new();
+        for (k, a) in self.places(e, c, n, &lists.list, &lists.after)? {
+            let Some(st) = lists.by_key.get(&k) else { continue };
+            let cands: Vec<(NodeId, super::skiplist::Handle)> = st
+                .by_ent
+                .get(&e)
+                .into_iter()
+                .flatten()
+                .copied()
+                .filter(|(x, h)| {
+                    self.graph.is_ancestor(*x, n)
+                        && lists.rows_of[&(e, *x)]
+                            .iter()
+                            .any(|r| r.h == *h && r.key == k && r.after == a)
+                })
+                .collect();
+            let top = cands
+                .iter()
+                .filter(|(x, _)| !cands.iter().any(|(y, _)| y != x && self.graph.is_ancestor(*x, *y)))
+                .map(|(_, h)| *h)
+                .min_by_key(|h| st.skip.rank(*h));
+            if let Some(h) = top {
+                out.push((k, h));
+            }
+        }
+        Ok(out)
+    }
+
     /// The first row in list `k` of entity `a` as it is at `x`.
     pub fn anchor_row(&self, c: &str, k: &KeyOrd, a: EntityId, x: NodeId) -> Option<super::skiplist::Handle> {
-        let lists = self.idx.get(c)?.list.as_ref()?;
-        let st = lists.by_key.get(k)?;
-        self.heads(x, a, c, self.now_view())
-            .iter()
-            .filter_map(|(hn, _)| lists.rows_of.get(&(a, *hn)).filter(|r| r.key == *k).map(|r| r.h))
+        let st = self.idx.get(c)?.list.as_ref()?.by_key.get(k)?;
+        self.visible(c, a, x)
+            .ok()?
+            .into_iter()
+            .filter(|(rk, _)| rk == k)
+            .map(|r| r.1)
             .min_by_key(|h| st.skip.rank(*h))
     }
 
@@ -780,7 +928,7 @@ impl Model {
         for k in lists.lists_of.get(&e).into_iter().flatten() {
             let st = lists.by_key.get_mut(k).unwrap();
             let rows = &st.by_ent[&e];
-            let branch = rows.keys().any(|x| *x != st.base) || nodes.iter().any(|x| *x != st.base);
+            let branch = rows.iter().any(|r| r.0 != st.base) || nodes.iter().any(|x| *x != st.base);
             if branch {
                 st.branch.insert(e);
             } else {
@@ -805,6 +953,8 @@ impl Model {
         for ((e, cc), m) in &self.cells {
             if cc == c {
                 cells.extend(m.keys().map(|x| (*x, *e)));
+                cells.extend(self.dels.get(e).into_iter().flatten().map(|(x, _)| (*x, *e)));
+                cells.extend(self.graph.merges().iter().map(|x| (*x, *e)));
             }
         }
         if let Some(l) = self.idx[c].list.as_ref() {
