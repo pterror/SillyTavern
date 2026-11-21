@@ -104,7 +104,7 @@ function ensureMigrated(directories) {
 /**
  * @param {Record<string, any>} settings
  * @param {string[]} dottedPaths
- * @returns {Record<string, unknown>}
+ * @returns {Record<string, unknown>} each path's value keyed by the path as given: `'a.b'` is read as `result['a.b']`, not `result.a.b`
  */
 export function valuesAtPaths(settings, dottedPaths) {
     /** @type {Record<string, unknown>} */
@@ -153,7 +153,7 @@ export function readAllSettingsAsJson(directories) {
 /**
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {string[]} dottedPaths
- * @returns {Record<string, unknown>}
+ * @returns {Record<string, unknown>} each path's value keyed by the path as given: `'a.b'` is read as `result['a.b']`, not `result.a.b`
  */
 export function readSettingsAtPaths(directories, dottedPaths) {
     const document = documentOf(directories);
