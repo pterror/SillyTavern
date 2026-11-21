@@ -118,10 +118,10 @@ fn peak(dir: &Path, n: u64) -> usize {
 const BUFFER: usize = 256 << 10;
 const CACHE: usize = 256 << 10;
 
-/// The pool's two buffers' worth and its cache, and 12 MiB for run writers' 1 MiB write buffers, one for each
-/// merge, flush and spill slot, the log's 1 MiB write chunk and read window, cleaning's batches, and the
-/// blocks of every run a merge or a read has open at once.
-const BOUND: usize = 2 * BUFFER + CACHE + (12 << 20);
+/// The pool's two buffers' worth and its cache, and 6 MiB: a 1 MiB write buffer for each of the pool's two
+/// merges, the flush and a spill, the log's 1 MiB write chunk and read window, cleaning's batches, and the
+/// blocks every open run and iterator holds.
+const BOUND: usize = 2 * BUFFER + CACHE + (6 << 20);
 
 #[test]
 fn memory_at_its_peak_stays_within_the_engine_s_constants_whatever_the_records_held() {

@@ -57,7 +57,7 @@ impl Slots {
                 .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
                 .is_ok()
         });
-        got.then_some(Slot(self))
+        got.then(|| Slot(self))
     }
 }
 
@@ -187,5 +187,24 @@ impl Pool {
 
     pub(super) fn flush_slot(&self, a: &Arc<Activity>) -> Option<Slot<'_>> {
         self.flushes.take(a)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slot_asked_for_and_not_given_adds_none() {
+        let pool = Pool::simulated(1 << 10, 1 << 10, 1, 1, 1);
+        let a = Activity::new(&pool.exec);
+        let held = pool.merge_slot(&a).expect("the one slot");
+        for _ in 0..5 {
+            assert!(pool.merge_slot(&a).is_none());
+        }
+        drop(held);
+        let again = pool.merge_slot(&a).expect("the slot back");
+        assert!(pool.merge_slot(&a).is_none());
+        drop(again);
     }
 }
