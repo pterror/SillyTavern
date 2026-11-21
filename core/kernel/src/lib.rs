@@ -6,5 +6,5 @@ pub mod js_compile;
 pub mod kernel;
 pub mod lua;
 pub mod runtime;
-pub mod value;
+pub use st_core_value as value;
 pub mod wasm;

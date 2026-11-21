@@ -532,7 +532,7 @@ unsafe fn push(l: *mut ffi::lua_State, sh: &Shared, v: &Value, depth: usize) {
 unsafe fn push_ref(l: *mut ffi::lua_State, sh: &Shared, r: Ref) {
     unsafe {
         reg_get(l, sh.proxies.get());
-        ffi::lua_rawgeti(l, -1, r.0 as _);
+        ffi::lua_rawgeti(l, -1, r.id() as _);
         if ffi::lua_type(l, -1) == ffi::LUA_TTABLE {
             ffi::lua_remove(l, -2);
             return;
@@ -540,7 +540,7 @@ unsafe fn push_ref(l: *mut ffi::lua_State, sh: &Shared, r: Ref) {
         ffi::lua_settop(l, -3);
         let methods = sh.k.methods(r);
         reg_get(l, sh.make_ref.get());
-        ffi::lua_pushnumber(l, r.0 as f64);
+        ffi::lua_pushnumber(l, r.id() as f64);
         ffi::lua_createtable(l, methods.len() as c_int, 0);
         for (i, m) in methods.iter().enumerate() {
             ffi::lua_pushlstring(l, m.as_ptr() as *const c_char, m.len());
@@ -584,7 +584,7 @@ unsafe fn read(l: *mut ffi::lua_State, sh: &Shared, idx: c_int, depth: usize) ->
                 let id = ffi::lua_tonumber(l, -1);
                 ffi::lua_settop(l, -3);
                 if is_ref {
-                    return Ok(Value::Ref(Ref(id as u64)));
+                    return Ok(Value::Ref(Ref::from_id(id as u64)));
                 }
                 read_table(l, sh, idx, depth)?
             }
@@ -782,7 +782,7 @@ unsafe extern "C-unwind" fn k_call(l: *mut ffi::lua_State) -> c_int {
             task,
             module: sh.module.get(),
         };
-        let r = sh.k.call_now(task, Ref(id), method, Args::Native(&mut args), Some(&mut counter));
+        let r = sh.k.call_now(task, Ref::from_id(id), method, Args::Native(&mut args), Some(&mut counter));
         match r {
             Ok(Ok(v)) => {
                 ffi::lua_pushboolean(l, 1);
@@ -867,7 +867,7 @@ unsafe fn copy(
                 let id = ffi::lua_tonumber(from, -1);
                 ffi::lua_settop(from, -3);
                 if is_ref {
-                    push_ref(to, to_sh, Ref(id as u64));
+                    push_ref(to, to_sh, Ref::from_id(id as u64));
                 } else {
                     copy_table(from, from_sh, idx, to, to_sh, depth)?;
                 }
@@ -1012,7 +1012,7 @@ unsafe extern "C-unwind" fn k_dcall(l: *mut ffi::lua_State) -> c_int {
             budget.charge_cpu(if used >= u64::MAX as f64 { u64::MAX } else { used as u64 });
             sh.base.set(c);
         }
-        let r = sh.k.call_deterministic(Ref(id), &method, &args, &budget);
+        let r = sh.k.call_deterministic(Ref::from_id(id), &method, &args, &budget);
         if let Some(m) = module {
             let a = counter_of(budget.cpu_left());
             set_counter(l, &m, a);
@@ -1092,7 +1092,7 @@ unsafe extern "C-unwind" fn k_start(l: *mut ffi::lua_State) -> c_int {
                 raise(l, &e)
             }
         };
-        let p = sh.k.call(task, Ref(id), method, args);
+        let p = sh.k.call(task, Ref::from_id(id), method, args);
         push_promise(l, sh, p);
         1
     }
@@ -1109,7 +1109,7 @@ unsafe extern "C-unwind" fn k_spawn(l: *mut ffi::lua_State) -> c_int {
             raise(l, "spawn takes a function");
         }
         let budget = if ffi::lua_type(l, 1) == ffi::LUA_TNUMBER {
-            match sh.k.budget_cell(Ref(ffi::lua_tonumber(l, 1) as u64)) {
+            match sh.k.budget_cell(Ref::from_id(ffi::lua_tonumber(l, 1) as u64)) {
                 Ok(b) => Some(b),
                 Err(_) => raise(l, "not a budget"),
             }
