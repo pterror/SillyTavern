@@ -1,0 +1,10 @@
+[package]
+name = "st-core-kernel"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0"
+description = "Runs modules holding only the references they were given, in pluggable runtimes."
+
+[dependencies]
+wasmtime = { version = "51.0.0", default-features = false, features = ["runtime", "cranelift", "async", "wat", "std", "pooling-allocator"] }
