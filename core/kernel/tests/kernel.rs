@@ -222,7 +222,15 @@ fn values_copied_between_lua_states_match_values_read_and_pushed() {
     let expected = Value::list(vec![
         Value::map([
             ("bytes", Value::Bytes(vec![255, 0].into())),
-            ("list", Value::list(vec![Value::Num(1.0), Value::Num(2.0), Value::str("x"), Value::Bool(true)])),
+            (
+                "list",
+                Value::list(vec![
+                    Value::Num(1.0),
+                    Value::Num(2.0),
+                    Value::str("x"),
+                    Value::Bool(true),
+                ]),
+            ),
             ("nested", Value::map([("deep", Value::list(vec![Value::Num(3.0)]))])),
             ("text", Value::str("héllo")),
         ]),

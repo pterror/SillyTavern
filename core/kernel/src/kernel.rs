@@ -291,6 +291,7 @@ impl Drop for Kernel {
 
 impl Kernel {
     pub fn new(seed: u64) -> Kernel {
+        crate::take_minter();
         Kernel {
             core: Rc::new(Core {
                 s: RefCell::new(State {
@@ -400,7 +401,7 @@ impl KernelRef {
     fn add_ref(&self, t: Target) -> Ref {
         let core = self.core();
         let mut s = core.s.borrow_mut();
-        let r = Ref::from_id(s.id());
+        let r = crate::mint(s.id());
         s.refs.insert(r, t);
         r
     }
@@ -487,7 +488,7 @@ impl KernelRef {
                     return Err(Fail::Gone);
                 }
                 slot.exports = exports;
-                let r = Ref::from_id(s.id());
+                let r = crate::mint(s.id());
                 s.refs.insert(r, Target::Export(id));
                 r
             };
@@ -1006,10 +1007,15 @@ impl KernelRef {
         };
         match target {
             Err(f) => Ok(Err(f)),
-            Ok(Target::Host(h)) => match h.call(self.clone(), caller, method, match args.into_values() {
-                Ok(a) => a,
-                Err(f) => return Ok(Err(f)),
-            }) {
+            Ok(Target::Host(h)) => match h.call(
+                self.clone(),
+                caller,
+                method,
+                match args.into_values() {
+                    Ok(a) => a,
+                    Err(f) => return Ok(Err(f)),
+                },
+            ) {
                 Reply::Now(o) => Ok(o),
                 Reply::Later(f) => {
                     let t = self.new_task(Some(caller), self.task_budget(caller), None);

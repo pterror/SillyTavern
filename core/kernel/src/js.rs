@@ -796,7 +796,7 @@ fn ref_of(scope: &mut v8::PinScope, sh: &Shared, o: v8::Local<v8::Object>) -> Op
         .borrow()
         .get(&id)
         .is_some_and(|g| v8::Local::new(scope, g).strict_equals(o.into()));
-    same.then_some(Ref::from_id(id))
+    same.then_some(crate::mint(id))
 }
 
 /// Reads a JS value as plain data and references.
@@ -935,7 +935,7 @@ fn ref_method(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut
         let c = counter(scope, &sh);
         budget.charge_cpu(spent(sh.base.get() - c));
         sh.base.set(c);
-        let r = sh.k.call_deterministic(Ref::from_id(id), &method, &vals, &budget);
+        let r = sh.k.call_deterministic(crate::mint(id), &method, &vals, &budget);
         set_counter(scope, &sh, counter_of(budget.cpu_left()));
         match r {
             Ok(v) => match to_js(scope, &sh, &v, 0) {
@@ -965,9 +965,9 @@ fn ref_method(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut
                 sh: &sh,
                 task: owner,
             };
-            sh.k.call_now(task, Ref::from_id(id), &method, Args::Values(vals), Some(&mut c))
+            sh.k.call_now(task, crate::mint(id), &method, Args::Values(vals), Some(&mut c))
         }
-        None => sh.k.call_now(task, Ref::from_id(id), &method, Args::Values(vals), None),
+        None => sh.k.call_now(task, crate::mint(id), &method, Args::Values(vals), None),
     };
     match r {
         Ok(Ok(v)) => match to_js(scope, &sh, &v, 0) {
