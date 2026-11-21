@@ -28,6 +28,8 @@ pub const DROPPED: u8 = 0x19;
 pub const MARK: u8 = 0x1a;
 pub const ENT: u8 = 0x1b;
 pub const SUM: u8 = 0x1c;
+pub const EMERGE: u8 = 0x1d;
+pub const EVENT: u8 = 0x1e;
 pub const LID: u8 = 0x20;
 pub const LMETA: u8 = 0x21;
 pub const LITEM: u8 = 0x22;
@@ -177,11 +179,24 @@ pub fn backs_of(id: u64, e: EntityId) -> Vec<u8> {
 pub fn backs(id: u64) -> Vec<u8> {
     K::t(BACK).u(id).k()
 }
-pub fn rhist(id: u64, e: EntityId, x: NodeId, from: u64, key: &[u8]) -> Vec<u8> {
-    K::t(RHIST).u(id).u(e.0).u(x.0).u(from).b(key).k()
+/// A closed row by its cell and the position it held until, so the rows a rewrite from a position closed after it
+/// are one range.
+pub fn rhist(id: u64, e: EntityId, x: NodeId, to: u64, from: u64, key: &[u8]) -> Vec<u8> {
+    K::t(RHIST).u(id).u(e.0).u(x.0).u(to).u(from).b(key).k()
 }
 pub fn rhists(id: u64, e: EntityId, x: NodeId) -> Vec<u8> {
     K::t(RHIST).u(id).u(e.0).u(x.0).k()
+}
+/// A position the value of the entity's `c` (every component's, for none) may change at: one of its changes', their
+/// toggles' or their results'. It may name a position whose change is gone.
+pub fn event(e: EntityId, c: Option<&str>, t: u64) -> Vec<u8> {
+    K::t(EVENT).u(e.0).on(c).u(t).k()
+}
+pub fn events(e: EntityId, c: Option<&str>) -> Vec<u8> {
+    K::t(EVENT).u(e.0).on(c).k()
+}
+pub fn events_all(e: EntityId) -> Vec<u8> {
+    K::t(EVENT).u(e.0).k()
 }
 pub fn xcell(x: NodeId, e: EntityId) -> Vec<u8> {
     K::t(XCELL).u(x.0).u(e.0).k()
@@ -189,12 +204,26 @@ pub fn xcell(x: NodeId, e: EntityId) -> Vec<u8> {
 pub fn xcells(x: NodeId) -> Vec<u8> {
     K::t(XCELL).u(x.0).k()
 }
+pub fn exnodes(e: EntityId) -> Vec<u8> {
+    K::t(EXNODE).u(e.0).k()
+}
 pub fn exnode(e: EntityId, x: NodeId) -> Vec<u8> {
     K::t(EXNODE).u(e.0).u(x.0).k()
 }
 /// What changes an entity has: per component, the nodes with changes to it; and the nodes with deletes of it.
 pub fn sum(e: EntityId) -> Vec<u8> {
     K::t(SUM).u(e.0).k()
+}
+/// A merge with a side where the entity has a change to `c` (a delete of it, for none): the merges whose rows
+/// for it a change of it may change.
+pub fn emerge(e: EntityId, c: Option<&str>, m: NodeId) -> Vec<u8> {
+    K::t(EMERGE).u(e.0).on(c).u(m.0).k()
+}
+pub fn emerges(e: EntityId, c: Option<&str>) -> Vec<u8> {
+    K::t(EMERGE).u(e.0).on(c).k()
+}
+pub fn emerges_all(e: EntityId) -> Vec<u8> {
+    K::t(EMERGE).u(e.0).k()
 }
 /// An entity some change has been made to.
 pub fn ent(e: EntityId) -> Vec<u8> {

@@ -1011,6 +1011,8 @@ impl<K: Keys> Tx<'_, K> {
         sum.comps.retain(|c| !c.1.is_empty());
         if sum.is_empty() {
             self.del(keys::ent(e));
+            self.del_prefix(&keys::emerges_all(e))?;
+            self.del_prefix(&keys::events_all(e))?;
         }
         self.put_sum(e, sum);
         Ok(())
@@ -1029,8 +1031,8 @@ impl<K: Keys> Tx<'_, K> {
             self.del(keys::back(id, e, x));
             let prefix = keys::rhists(id, e, x);
             for (k, _) in self.all(&prefix)? {
-                let from = u64_of(&k[prefix.len()..prefix.len() + 8])?;
-                let key = k[prefix.len() + 8..].to_vec();
+                let from = u64_of(&k[prefix.len() + 8..prefix.len() + 16])?;
+                let key = k[prefix.len() + 16..].to_vec();
                 self.del(keys::hist(id, &key, e, x, from));
                 self.del(k);
             }

@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::cells::{Dirty, Rewrites, View};
-use super::codec::{Enc, R, Sink, W, corrupt, sort_key, u64_of, value_bytes};
+use super::codec::{Enc, R, Sink, W, corrupt, prefix_end, sort_key, u64_of, value_bytes};
 use super::disk::{Keys, Staging};
 use super::keys;
 use super::state::{BuiltState, Ix, Kind};
@@ -124,8 +124,7 @@ impl<K: Keys> Tx<'_, K> {
             }
             self.del(keys::row(id, k, e, x));
             if hist && *from < pos {
-                self.put(keys::hist(id, k, e, x, *from), &pos.to_be_bytes());
-                self.put(keys::rhist(id, e, x, *from, k), &pos.to_be_bytes());
+                self.close_row(id, e, x, k, *from, pos);
             }
         }
         for k in &new {
@@ -247,11 +246,7 @@ impl<K: Keys> Tx<'_, K> {
     /// rows or may come to (its changes, the merges where a change of it meets another side, and its rows).
     pub fn reached(&mut self, e: EntityId, c: &str, x: NodeId) -> Result<Vec<NodeId>> {
         let mut ns: BTreeSet<NodeId> = self.cell_nodes(e, c)?.into_iter().collect();
-        let mut beside: BTreeSet<NodeId> = BTreeSet::new();
-        for s in ns.iter().copied().chain([x]) {
-            beside.extend(self.merges_beside(s)?);
-        }
-        ns.extend(beside);
+        ns.extend(self.merges_of(e, c)?);
         let pid = self.presence_id(c);
         ns.extend(self.row_nodes(pid, e)?);
         ns.extend(self.list_row_nodes(c, e)?);
@@ -320,27 +315,47 @@ impl<K: Keys> Tx<'_, K> {
     /// Every node that holds or held rows for the entity's `c`, or may come to.
     fn history_nodes(&mut self, e: EntityId, c: &str) -> Result<Vec<NodeId>> {
         let mut ns: BTreeSet<NodeId> = self.cell_nodes(e, c)?.into_iter().collect();
-        let mut beside = BTreeSet::new();
-        for s in &ns {
-            beside.extend(self.merges_beside(*s)?);
-        }
-        ns.extend(beside);
-        let pid = self.presence_id(c);
-        ns.extend(self.row_nodes(pid, e)?);
-        for (k, _) in self.all(&keys::backs_of(pid, e))? {
-            ns.insert(node_at_end(&k)?);
-        }
-        let prefix = keys::K::t(keys::RHIST).u(pid).u(e.0).k();
+        ns.extend(self.merges_of(e, c)?);
+        let prefix = keys::exnodes(e);
         for (k, _) in self.all(&prefix)? {
-            ns.insert(NodeId(u64_of(&k[prefix.len()..prefix.len() + 8])?));
+            ns.insert(node_at_end(&k)?);
         }
         Ok(ns.into_iter().collect())
     }
 
+    /// Up to `limit` positions from `from` on the value of the entity's `c` may change at, in order: its changes',
+    /// toggles' and results' (some may be of changes gone), and the component's declarations'.
+    fn events_from(&self, e: EntityId, c: &str, from: u64, limit: usize) -> Result<Vec<u64>> {
+        let mut out: Vec<u64> = Vec::new();
+        let mut upto = u64::MAX;
+        for prefix in [keys::events(e, Some(c)), keys::events(e, None)] {
+            let mut start = prefix.clone();
+            start.extend_from_slice(&from.to_be_bytes());
+            let mut got = Vec::new();
+            self.visit(&start, &prefix_end(&prefix), false, |k, _| {
+                got.push(u64_of(&k[k.len() - 8..]));
+                got.len() < limit
+            })?;
+            let got: Vec<u64> = got.into_iter().collect::<Result<_>>()?;
+            if got.len() == limit {
+                upto = upto.min(*got.last().unwrap());
+            }
+            out.extend(got);
+        }
+        out.extend(self.decls(c)?.iter().map(|d| d.0).filter(|p| *p >= from));
+        out.retain(|p| *p <= upto);
+        out.sort();
+        out.dedup();
+        Ok(out)
+    }
+
+    /// Makes the rows' history of the entity's `c` again from `lo` on, from what it reads as of each position its
+    /// value may change at, holding only the rows of one value at a time.
     fn rederive_cell(&mut self, e: EntityId, c: &str, lo: u64) -> Result<()>
     where
         K: Staging,
     {
+        const BATCH: usize = 256;
         let pid = self.presence_id(c);
         let mut ids: Vec<(u64, Option<Index>)> = vec![(pid, None)];
         for (id, x) in self.reg.of(c) {
@@ -348,7 +363,6 @@ impl<K: Keys> Tx<'_, K> {
                 ids.push((id, x.index.clone()));
             }
         }
-        let events: Vec<u64> = self.events(e, c)?.into_iter().filter(|p| *p >= lo).collect();
         let decls = self.decls(c)?;
         let declared_at = |i: &Index, t: u64| {
             decls
@@ -361,42 +375,75 @@ impl<K: Keys> Tx<'_, K> {
         let now = self.meta.last;
         for y in self.history_nodes(e, c)? {
             let made = self.gnode(y)?.map(|g| g.made);
-            let mut ts: BTreeSet<u64> = events.iter().copied().collect();
-            ts.insert(lo);
-            if let Some(m) = made
-                && m >= lo
-            {
-                ts.insert(m);
+            let mut open: Vec<BTreeMap<Vec<u8>, u64>> = Vec::with_capacity(ids.len());
+            for (id, _) in &ids {
+                open.push(self.cut_history(*id, e, y, lo)?);
             }
-            let mut want: Vec<BTreeMap<Vec<u8>, u64>> = vec![BTreeMap::new(); ids.len()];
-            let mut closed: Vec<Vec<(Vec<u8>, u64, u64)>> = vec![vec![]; ids.len()];
-            for &t in ts.iter().filter(|t| **t <= now) {
-                let vals = if made.is_some() {
-                    self.row_values_at(e, c, y, View::asof(t))?
-                } else {
-                    vec![]
-                };
-                for (i, (_, index)) in ids.iter().enumerate() {
-                    let ks: BTreeSet<Vec<u8>> = match index {
-                        None if !vals.is_empty() => [PRESENT.to_vec()].into(),
-                        None => BTreeSet::new(),
-                        Some(ix) if declared_at(ix, t) => self.keys_for(ix, &vals)?.into_iter().collect(),
-                        Some(_) => BTreeSet::new(),
+            let mut first = true;
+            let mut next = lo;
+            'times: loop {
+                let mut ts = self.events_from(e, c, next, BATCH)?;
+                let more = ts.len() >= BATCH;
+                if first {
+                    ts.push(lo);
+                }
+                if let Some(m) = made
+                    && m >= next
+                    && (!more || ts.last().is_some_and(|l| m <= *l))
+                {
+                    ts.push(m);
+                }
+                ts.sort();
+                ts.dedup();
+                for &t in &ts {
+                    if t > now {
+                        break 'times;
+                    }
+                    let vals = if made.is_some() {
+                        self.row_values_at(e, c, y, View::asof(t))?
+                    } else {
+                        vec![]
                     };
-                    let open = &mut want[i];
-                    let gone: Vec<Vec<u8>> = open.keys().filter(|k| !ks.contains(*k)).cloned().collect();
-                    for k in gone {
-                        let from = open.remove(&k).unwrap();
-                        closed[i].push((k, from, t));
+                    for (i, (id, index)) in ids.iter().enumerate() {
+                        let ks: BTreeSet<Vec<u8>> = match index {
+                            None if !vals.is_empty() => [PRESENT.to_vec()].into(),
+                            None => BTreeSet::new(),
+                            Some(ix) if declared_at(ix, t) => self.keys_for(ix, &vals)?.into_iter().collect(),
+                            Some(_) => BTreeSet::new(),
+                        };
+                        let gone: Vec<Vec<u8>> = open[i].keys().filter(|k| !ks.contains(*k)).cloned().collect();
+                        for k in gone {
+                            let from = open[i].remove(&k).unwrap();
+                            if first || from < t {
+                                self.close_row(*id, e, y, &k, from, t);
+                            }
+                        }
+                        if first {
+                            open[i].retain(|k, _| ks.contains(k));
+                        }
+                        for k in ks {
+                            open[i].entry(k).or_insert(t);
+                        }
                     }
-                    for k in ks {
-                        open.entry(k).or_insert(t);
-                    }
+                    first = false;
+                }
+                match ts.last() {
+                    Some(l) if more => next = l + 1,
+                    _ => break,
                 }
             }
             for (i, (id, _)) in ids.iter().enumerate() {
-                self.rewrite_history(*id, e, y, lo, &want[i], &closed[i])?;
+                let back: Back = std::mem::take(&mut open[i]).into_iter().collect();
+                for (k, from) in &back {
+                    self.put(keys::row(*id, k, e, y), &from.to_be_bytes());
+                }
+                if !back.is_empty() {
+                    self.put_enc(keys::back(*id, e, y), &Backs(&back));
+                    self.put(keys::xcell(y, e), &[]);
+                    self.put(keys::exnode(e, y), &[]);
+                }
             }
+            self.tag_entity(e);
         }
         for y in self.history_nodes(e, c)? {
             self.derive_cell(e, c, y)?;
@@ -404,80 +451,50 @@ impl<K: Keys> Tx<'_, K> {
         self.check_from(e, lo)
     }
 
-    /// Replaces the rows' history of the cell from `lo` on with the intervals `closed` and the rows `open`.
-    fn rewrite_history(
-        &mut self,
-        id: u64,
-        e: EntityId,
-        y: NodeId,
-        lo: u64,
-        open: &BTreeMap<Vec<u8>, u64>,
-        closed: &[(Vec<u8>, u64, u64)],
-    ) -> Result<()>
+    /// Takes away the rows' history of the cell in index `id` from `lo` on, giving the rows that held at `lo` from
+    /// before it, each with the position it held from.
+    fn cut_history(&mut self, id: u64, e: EntityId, y: NodeId, lo: u64) -> Result<BTreeMap<Vec<u8>, u64>>
     where
         K: Staging,
     {
-        let mut spans: Vec<(Vec<u8>, u64, u64)> = Vec::new();
+        let mut earlier = BTreeMap::new();
         let prefix = keys::rhists(id, e, y);
-        for (k, v) in self.all(&prefix)? {
-            let from = u64_of(&k[prefix.len()..prefix.len() + 8])?;
-            let key = k[prefix.len() + 8..].to_vec();
-            let to = u64_of(&v)?;
-            if to > lo {
-                self.del(k.clone());
-                self.del(keys::hist(id, &key, e, y, from));
-                spans.push((key, from, to));
+        let mut start = prefix.clone();
+        start.extend_from_slice(&(lo + 1).to_be_bytes());
+        let mut closed = Vec::new();
+        self.visit(&start, &prefix_end(&prefix), false, |k, _| {
+            closed.push(k.to_vec());
+            true
+        })?;
+        for k in closed {
+            let at = prefix.len();
+            let from = u64_of(&k[at + 8..at + 16])?;
+            let key = k[at + 16..].to_vec();
+            self.del(keys::hist(id, &key, e, y, from));
+            self.del(k);
+            if from < lo {
+                earlier.insert(key, from);
             }
         }
         for (k, from) in self.back(id, e, y)? {
             self.del(keys::row(id, &k, e, y));
-            spans.push((k, from, u64::MAX));
-        }
-        self.del(keys::back(id, e, y));
-        let mut earlier: BTreeMap<Vec<u8>, u64> = BTreeMap::new();
-        for (k, from, _) in spans {
             if from < lo {
                 earlier.insert(k, from);
             }
         }
-        let close = |tx: &mut Self, k: &[u8], from: u64, to: u64| {
-            if from < to {
-                tx.put(keys::hist(id, k, e, y, from), &to.to_be_bytes());
-                tx.put(keys::rhist(id, e, y, from, k), &to.to_be_bytes());
-            }
-        };
-        let starts_at_lo =
-            |k: &Vec<u8>| closed.iter().any(|(ck, f, _)| ck == k && *f == lo) || open.get(k) == Some(&lo);
-        for (k, from) in &earlier {
-            if !starts_at_lo(k) {
-                close(self, k, *from, lo);
-            }
+        self.del(keys::back(id, e, y));
+        Ok(earlier)
+    }
+
+    /// Keeps a row of index `id` that held from `from` until `to` as closed.
+    fn close_row(&mut self, id: u64, e: EntityId, y: NodeId, k: &[u8], from: u64, to: u64)
+    where
+        K: Staging,
+    {
+        if from < to {
+            self.put(keys::hist(id, k, e, y, from), &to.to_be_bytes());
+            self.put(keys::rhist(id, e, y, to, from, k), &to.to_be_bytes());
         }
-        for (k, from, to) in closed {
-            let from = if *from == lo {
-                *earlier.get(k).unwrap_or(from)
-            } else {
-                *from
-            };
-            close(self, k, from, *to);
-        }
-        let mut back: Back = Vec::new();
-        for (k, from) in open {
-            let from = if *from == lo {
-                *earlier.get(k).unwrap_or(from)
-            } else {
-                *from
-            };
-            self.put(keys::row(id, k, e, y), &from.to_be_bytes());
-            back.push((k.clone(), from));
-        }
-        if !back.is_empty() {
-            self.put_enc(keys::back(id, e, y), &Backs(&back));
-            self.put(keys::xcell(y, e), &[]);
-            self.put(keys::exnode(e, y), &[]);
-        }
-        self.tag_entity(e);
-        Ok(())
     }
 
     /// Every cell of `c` that holds rows, or may: each entity's changes, the merges beside them, its rows and its
@@ -493,11 +510,7 @@ impl<K: Keys> Tx<'_, K> {
         let pid = self.presence_id(c);
         for e in ents {
             let mut ns: BTreeSet<NodeId> = self.cell_nodes(e, c)?.into_iter().collect();
-            let mut beside = BTreeSet::new();
-            for s in &ns {
-                beside.extend(self.merges_beside(*s)?);
-            }
-            ns.extend(beside);
+            ns.extend(self.merges_of(e, c)?);
             ns.extend(self.row_nodes(pid, e)?);
             ns.extend(self.list_row_nodes(c, e)?);
             out.extend(ns.into_iter().map(|x| (x, e)));
