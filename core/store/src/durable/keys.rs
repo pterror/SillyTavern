@@ -39,6 +39,10 @@ pub const LROWS: u8 = 0x27;
 pub const LOF: u8 = 0x28;
 pub const LBRANCH: u8 = 0x29;
 pub const LANON: u8 = 0x2a;
+pub const LNEXT: u8 = 0x2b;
+pub const LPNOW: u8 = 0x2c;
+pub const LLNOW: u8 = 0x2d;
+pub const LBNODE: u8 = 0x2e;
 pub const BLOB: u8 = 0x30;
 pub const BLOBREF: u8 = 0x31;
 pub const BLOBUNTIL: u8 = 0x32;
@@ -253,11 +257,29 @@ pub fn lof(c: &str, e: EntityId, list: u64) -> Vec<u8> {
 pub fn lofs(c: &str, e: EntityId) -> Vec<u8> {
     K::t(LOF).n(c).u(e.0).k()
 }
-pub fn lbranch(list: u64, e: EntityId) -> Vec<u8> {
-    K::t(LBRANCH).u(list).u(e.0).k()
+/// An entity with a row or a change at `x` away from the list's base, or rewritten history there.
+pub fn lbranch(list: u64, x: NodeId, e: EntityId) -> Vec<u8> {
+    K::t(LBRANCH).u(list).u(x.0).u(e.0).k()
 }
-pub fn lbranches(list: u64) -> Vec<u8> {
-    K::t(LBRANCH).u(list).k()
+pub fn lbranches(list: u64, x: NodeId) -> Vec<u8> {
+    K::t(LBRANCH).u(list).u(x.0).k()
+}
+/// A node some entity of the list has a mark at.
+pub fn lbnode(list: u64, x: NodeId) -> Vec<u8> {
+    K::t(LBNODE).u(list).u(x.0).k()
+}
+pub fn lbnodes(list: u64) -> Vec<u8> {
+    K::t(LBNODE).u(list).k()
+}
+/// An element's link at a level now; [`llink`] keeps each link from the position it was set at.
+pub fn lnext(elem: u64, level: usize) -> Vec<u8> {
+    K::t(LNEXT).u(elem).u(level as u64).k()
+}
+pub fn lpnow(elem: u64, level: usize) -> Vec<u8> {
+    K::t(LPNOW).u(elem).u(level as u64).k()
+}
+pub fn llnow(list: u64) -> Vec<u8> {
+    K::t(LLNOW).u(list).k()
 }
 pub fn lanon(list: u64, elem: u64) -> Vec<u8> {
     K::t(LANON).u(list).u(elem).k()

@@ -1,11 +1,15 @@
-//! Ordered lists: a counted skip list per list, kept in the keyspace with every link versioned by the position it
-//! was set at, so a list reads as it was placed at any position, by the same O(log n) walks as now.
+//! Ordered lists: a counted skip list per list, kept in the keyspace. Each link is kept as it is now (`LNEXT`,
+//! `LPNOW`, `LLNOW`), read by one point read, and from every position it was set at (`LLINK`, `LPREV`, `LLEN`), so a
+//! list reads as it was placed at any position, by the same O(log n) walks.
 //!
-//! An element's height is fixed from its row alone (as the model's), each level links to the next element with
-//! the span to it and back to the previous one. A row is an entity's place at the node that placed it; a read at
-//! a node shows, for each entity, its rows there as [`Tx::visible`] picks them. A read checks an entity only where
-//! it has a row or a change away from the list's first node (its "base") above the read's node, or its history
-//! was rewritten; the rest read as placed.
+//! An element's height is fixed from its row alone (as the model's); each level links to the next element with
+//! the span to it and the base elements in that span (those placed at the list's first node, its "base"), and back
+//! to the previous one, each with the other element's height. A row is an entity's place at the node that placed
+//! it; a read at a node shows, for each entity, its rows there as [`Tx::visible`] picks them. A read under the base
+//! counts base elements, and checks only the entities marked (`LBRANCH`, by node) at a node above the read's: an
+//! entity with a row or a change away from the base there, or whose history was rewritten. The rest read as
+//! placed, base rows shown and other rows not, so a page costs a walk to its start and its entries, whatever the
+//! list holds away from the base.
 
 use std::collections::{HashMap, HashSet};
 
@@ -40,6 +44,69 @@ pub struct Item {
     pub height: usize,
     pub ins: u64,
     pub rem: Option<u64>,
+    /// Whether it was placed at the list's base; base counts count it by this for as long as it is in the list.
+    pub base: bool,
+}
+
+/// A link from an element at one level: the next element and its height, the places to it, and the base
+/// elements among them (it included).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Link {
+    next: u64,
+    height: usize,
+    span: u64,
+    bspan: u64,
+}
+
+impl Link {
+    fn encode(&self) -> [u8; 25] {
+        let mut b = [0u8; 25];
+        b[..8].copy_from_slice(&self.next.to_be_bytes());
+        b[8] = self.height as u8;
+        b[9..17].copy_from_slice(&self.span.to_be_bytes());
+        b[17..].copy_from_slice(&self.bspan.to_be_bytes());
+        b
+    }
+
+    fn decode(b: &[u8]) -> Result<Link> {
+        if b.len() != 25 {
+            return Err(corrupt("a list link"));
+        }
+        Ok(Link {
+            next: u64_of(&b[..8])?,
+            height: b[8] as usize,
+            span: u64_of(&b[9..17])?,
+            bspan: u64_of(&b[17..])?,
+        })
+    }
+}
+
+fn encode_prev(prev: u64, height: usize) -> [u8; 9] {
+    let mut b = [0u8; 9];
+    b[..8].copy_from_slice(&prev.to_be_bytes());
+    b[8] = height as u8;
+    b
+}
+
+fn decode_prev(b: &[u8]) -> Result<(u64, usize)> {
+    if b.len() != 9 {
+        return Err(corrupt("a list's back link"));
+    }
+    Ok((u64_of(&b[..8])?, b[8] as usize))
+}
+
+fn encode_len(all: u64, base: u64) -> [u8; 16] {
+    let mut b = [0u8; 16];
+    b[..8].copy_from_slice(&all.to_be_bytes());
+    b[8..].copy_from_slice(&base.to_be_bytes());
+    b
+}
+
+fn decode_len(b: &[u8]) -> Result<(u64, u64)> {
+    if b.len() != 16 {
+        return Err(corrupt("a list's length"));
+    }
+    Ok((u64_of(&b[..8])?, u64_of(&b[8..])?))
 }
 
 impl Item {
@@ -54,7 +121,8 @@ impl Item {
             .opt(self.after.map(|a| a.0))
             .var(self.height as u64)
             .var(self.ins)
-            .opt(self.rem);
+            .opt(self.rem)
+            .byte(self.base as u8);
     }
 
     fn decode(b: &[u8]) -> Result<Item> {
@@ -67,6 +135,7 @@ impl Item {
             height: r.var()? as usize,
             ins: r.var()?,
             rem: r.opt()?,
+            base: r.byte()? != 0,
         })
     }
 }
@@ -148,16 +217,29 @@ fn decode_rows(b: &[u8]) -> Result<Vec<CellRow>> {
         .collect()
 }
 
+/// An element a read under the base places otherwise than its base count does: a base element it hides, or
+/// another it shows; with its place in the whole list (from 1) and the base elements before it.
+#[derive(Clone, Copy, Debug)]
+pub struct Special {
+    place: u64,
+    base_before: u64,
+    elem: u64,
+    shown: bool,
+}
+
 /// A list as read at one node.
 pub enum ListRead {
     /// Every visible element, in order.
     Rows(Vec<(EntityId, u64)>),
-    /// The elements of the list but those hidden, as of `at`.
+    /// The base elements but those of `specials` hidden, and the other elements of `specials` shown, as of `at`.
     Skip {
         list: u64,
         meta: ListMeta,
         at: u64,
-        hidden_set: HashSet<u64>,
+        /// In list order.
+        specials: Vec<Special>,
+        /// The visible elements of the entities the read checks, and of the rest their base elements.
+        checked: HashMap<EntityId, Vec<u64>>,
     },
 }
 
@@ -191,13 +273,12 @@ impl<K: Keys> Tx<'_, K> {
     }
 
     fn list_id(&self, c: &str, conf: &ListConf, key: &Value) -> Result<Option<u64>> {
-        self.get(&keys::lid(c, conf.since, &value_bytes(key)))?
-            .map(|b| u64_of(&b))
-            .transpose()
+        self.get_with(&keys::lid(c, conf.since, &value_bytes(key)), |b| b.map(u64_of).transpose())?
     }
 
     fn list_meta(&self, list: u64) -> Result<ListMeta> {
-        ListMeta::decode(&self.get(&keys::lmeta(list))?.ok_or_else(|| corrupt("a list's meta"))?)
+        self.get_with(&keys::lmeta(list), |b| b.map(ListMeta::decode).transpose())??
+            .ok_or_else(|| corrupt("a list's meta"))
     }
 
     pub fn item_node(&self, elem: u64) -> Result<NodeId> {
@@ -205,7 +286,8 @@ impl<K: Keys> Tx<'_, K> {
     }
 
     fn item(&self, elem: u64) -> Result<Item> {
-        Item::decode(&self.get(&keys::litem(elem))?.ok_or_else(|| corrupt("a list element"))?)
+        self.get_with(&keys::litem(elem), |b| b.map(Item::decode).transpose())??
+            .ok_or_else(|| corrupt("a list element"))
     }
 
     fn new_list(&mut self, c: &str, conf: &ListConf, key: &Value, base: NodeId) -> u64
@@ -228,135 +310,178 @@ impl<K: Keys> Tx<'_, K> {
         id
     }
 
-    fn versioned(&self, prefix: Vec<u8>, at: u64) -> Result<Option<Vec<u8>>> {
-        let end = if at == u64::MAX {
-            prefix_end(&prefix)
+    /// The newest of the entries under `prefix` set at or before `at`.
+    fn versioned<T>(&self, prefix: Vec<u8>, at: u64, decode: impl FnOnce(&[u8]) -> Result<T>) -> Result<Option<T>> {
+        let mut end = prefix.clone();
+        end.extend_from_slice(&(at + 1).to_be_bytes());
+        let mut out = None;
+        self.visit(&prefix, &end, true, |_, v| {
+            out = Some(v.to_vec());
+            false
+        })?;
+        out.map(|v| decode(&v)).transpose()
+    }
+
+    /// Whether `at` reads the list as it is now.
+    fn now(&self, at: u64) -> bool {
+        at >= self.meta.last
+    }
+
+    fn link(&self, elem: u64, l: usize, at: u64) -> Result<Link> {
+        let found = if self.now(at) {
+            self.get_with(&keys::lnext(elem, l), |b| b.map(Link::decode).transpose())??
         } else {
-            let mut e = prefix.clone();
-            e.extend_from_slice(&(at + 1).to_be_bytes());
-            e
+            self.versioned(keys::llinks(elem, l), at, Link::decode)?
         };
-        Ok(self.last_in(&prefix, &end)?.map(|kv| kv.1))
+        Ok(found.unwrap_or_default())
     }
 
-    fn link(&self, elem: u64, l: usize, at: u64) -> Result<(u64, u64)> {
-        Ok(match self.versioned(keys::llinks(elem, l), at)? {
-            Some(b) => {
-                let mut i = 0;
-                let n = super::codec::get_u64(&b, &mut i)?;
-                (n, super::codec::get_u64(&b, &mut i)?)
-            }
-            None => (END, 0),
-        })
-    }
-
-    fn set_link(&mut self, elem: u64, l: usize, next: u64, span: u64)
+    fn set_link(&mut self, elem: u64, l: usize, link: Link)
     where
         K: Staging,
     {
-        let mut v = next.to_be_bytes().to_vec();
-        v.extend_from_slice(&span.to_be_bytes());
-        self.put(keys::llink(elem, l, self.meta.last), &v);
+        let b = link.encode();
+        self.put(keys::lnext(elem, l), &b);
+        self.put(keys::llink(elem, l, self.meta.last), &b);
     }
 
-    fn prev(&self, elem: u64, l: usize, at: u64) -> Result<u64> {
-        Ok(match self.versioned(keys::lprevs(elem, l), at)? {
-            Some(b) => u64_of(&b)?,
-            None => END,
-        })
+    fn prev(&self, elem: u64, l: usize, at: u64) -> Result<(u64, usize)> {
+        let found = if self.now(at) {
+            self.get_with(&keys::lpnow(elem, l), |b| b.map(decode_prev).transpose())??
+        } else {
+            self.versioned(keys::lprevs(elem, l), at, decode_prev)?
+        };
+        Ok(found.unwrap_or((END, 0)))
     }
 
-    fn set_prev(&mut self, elem: u64, l: usize, to: u64)
+    fn set_prev(&mut self, elem: u64, l: usize, to: u64, height: usize)
     where
         K: Staging,
     {
         if elem != END {
-            self.put(keys::lprev(elem, l, self.meta.last), &to.to_be_bytes());
+            let b = encode_prev(to, height);
+            self.put(keys::lpnow(elem, l), &b);
+            self.put(keys::lprev(elem, l, self.meta.last), &b);
         }
     }
 
-    pub fn list_len(&self, list: u64, at: u64) -> Result<usize> {
-        Ok(match self.versioned(keys::llens(list), at)? {
-            Some(b) => u64_of(&b)? as usize,
-            None => 0,
-        })
+    /// How many elements the list holds as of `at`, and how many of them are base elements.
+    fn lens(&self, list: u64, at: u64) -> Result<(u64, u64)> {
+        let found = if self.now(at) {
+            self.get_with(&keys::llnow(list), |b| b.map(decode_len).transpose())??
+        } else {
+            self.versioned(keys::llens(list), at, decode_len)?
+        };
+        Ok(found.unwrap_or((0, 0)))
     }
 
-    fn set_len(&mut self, list: u64, n: usize)
+    fn set_lens(&mut self, list: u64, all: u64, base: u64)
     where
         K: Staging,
     {
-        self.put(keys::llen(list, self.meta.last), &(n as u64).to_be_bytes());
+        let b = encode_len(all, base);
+        self.put(keys::llnow(list), &b);
+        self.put(keys::llen(list, self.meta.last), &b);
     }
 
-    fn elem_height(&self, m: &ListMeta, elem: u64) -> Result<usize> {
-        if elem == m.head {
-            return Ok(LEVELS);
-        }
-        Ok(self.item(elem)?.height)
-    }
-
-    /// The element's place, from 0.
-    pub fn rank(&self, m: &ListMeta, h: u64, at: u64) -> Result<usize> {
-        let mut r = 0;
-        let mut cur = h;
-        loop {
-            let l = self.elem_height(m, cur)? - 1;
-            let p = self.prev(cur, l, at)?;
-            r += self.link(p, l, at)?.1 as usize;
-            if p == m.head {
-                return Ok(r - 1);
+    /// The element's place (the head is 0, the first element 1), and the base elements up to it, it included.
+    fn place(&self, m: &ListMeta, h: u64, height: usize, at: u64) -> Result<(u64, u64)> {
+        let (mut place, mut base) = (0, 0);
+        let (mut cur, mut ch) = (h, height);
+        while cur != m.head {
+            let l = ch - 1;
+            let (p, ph) = self.prev(cur, l, at)?;
+            if p == END {
+                return Err(corrupt("a list element has no element before it"));
             }
-            cur = p;
+            let link = self.link(p, l, at)?;
+            place += link.span;
+            base += link.bspan;
+            (cur, ch) = (p, ph);
         }
+        Ok((place, base))
     }
 
-    /// The element at place `k`.
-    pub fn select(&self, list: u64, m: &ListMeta, k: usize, at: u64) -> Result<Option<u64>> {
-        if k >= self.list_len(list, at)? {
+    /// The element at place `k` from 0, counting every element, or base elements only.
+    fn select(&self, list: u64, m: &ListMeta, k: u64, base: bool, at: u64) -> Result<Option<(u64, u64)>> {
+        let (all, bases) = self.lens(list, at)?;
+        if k >= if base { bases } else { all } {
             return Ok(None);
         }
-        let target = (k + 1) as u64;
-        let mut cur = m.head;
-        let mut pos = 0;
+        let target = k + 1;
+        let (mut cur, mut pos, mut place) = (m.head, 0, 0);
         for l in (0..m.top).rev() {
             loop {
-                let (nx, span) = self.link(cur, l, at)?;
-                if nx == END || pos + span > target {
+                let link = self.link(cur, l, at)?;
+                let step = if base { link.bspan } else { link.span };
+                if link.next == END || pos + step >= target {
                     break;
                 }
-                pos += span;
-                cur = nx;
+                pos += step;
+                place += link.span;
+                cur = link.next;
             }
         }
-        Ok(Some(cur))
+        let link = self.link(cur, 0, at)?;
+        Ok(Some((link.next, place + link.span)))
     }
 
     pub fn after(&self, h: u64, at: u64) -> Result<Option<u64>> {
-        let n = self.link(h, 0, at)?.0;
+        let n = self.link(h, 0, at)?.next;
         Ok((n != END).then_some(n))
     }
 
-    /// For place `pos` (the head is 0, the first element 1): at each level, the last element at or before it and
-    /// its place.
-    fn path_to(&self, m: &ListMeta, pos: u64, levels: usize) -> Result<(Vec<u64>, Vec<u64>)> {
-        let mut update = vec![m.head; levels];
-        let mut at_pos = vec![0; levels];
-        let mut cur = m.head;
-        let mut p = 0;
-        for l in (0..levels).rev() {
-            loop {
-                let (nx, span) = self.link(cur, l, u64::MAX)?;
-                if nx == END || p + span > pos {
-                    break;
+    /// The first base element after the element `h` at place `place`, with its place.
+    fn next_base(&self, h: u64, place: u64, at: u64) -> Result<Option<(u64, u64)>> {
+        let (mut cur, mut place, mut l) = (h, place, 0);
+        loop {
+            let link = self.link(cur, l, at)?;
+            if link.next == END || link.bspan > 0 {
+                if l == 0 {
+                    return Ok((link.next != END).then_some((link.next, place + link.span)));
                 }
-                p += span;
-                cur = nx;
+                l -= 1;
+                continue;
             }
-            update[l] = cur;
-            at_pos[l] = p;
+            place += link.span;
+            cur = link.next;
+            l = (l + 1).min(link.height - 1);
         }
-        Ok((update, at_pos))
+    }
+
+    /// For an element going directly after `after` (the head when `None`): at each level below `levels`, the
+    /// last element at or before it there, with its height, its place and the base elements up to it.
+    fn path_after(&self, m: &ListMeta, after: Option<u64>, levels: usize) -> Result<Vec<(u64, usize, u64, u64)>> {
+        let (start, sh) = match after {
+            None => (m.head, LEVELS),
+            Some(a) => (a, self.item(a)?.height),
+        };
+        let mut path = Vec::with_capacity(levels);
+        let (mut cur, mut ch, mut back, mut bback) = (start, sh, 0, 0);
+        let mut l = 0;
+        loop {
+            while cur != m.head && ch <= l {
+                let (p, ph) = self.prev(cur, l - 1, u64::MAX)?;
+                if p == END {
+                    return Err(corrupt("a list element has no element before it"));
+                }
+                let link = self.link(p, l - 1, u64::MAX)?;
+                back += link.span;
+                bback += link.bspan;
+                (cur, ch) = (p, ph);
+            }
+            if l < levels {
+                path.push((cur, ch, back, bback));
+            }
+            if cur == m.head && l + 1 >= levels {
+                break;
+            }
+            l += 1;
+        }
+        Ok(path
+            .into_iter()
+            .map(|(u, uh, b, bb)| (u, uh, back - b, bback - bb))
+            .collect())
     }
 
     /// Puts `item` directly after `after` (first when `None`), now.
@@ -364,33 +489,54 @@ impl<K: Keys> Tx<'_, K> {
     where
         K: Staging,
     {
-        let pos = match after {
-            Some(a) => self.rank(m, a, u64::MAX)? as u64 + 1,
-            None => 0,
-        };
         let h = item.height;
+        let is_base = item.base as u64;
         let levels = m.top.max(h);
-        let (update, at_pos) = self.path_to(m, pos, levels)?;
+        let path = self.path_after(m, after, levels)?;
+        let (place, base) = (path[0].2 + 1, path[0].3 + is_base);
         let slot = self.meta.elems;
         self.meta.elems += 1;
         self.put_enc(keys::litem(slot), &item);
-        let new_pos = pos + 1;
-        for l in 0..levels {
-            let u = update[l];
-            let (nx, old_span) = self.link(u, l, u64::MAX)?;
+        for (l, &(u, uh, up, ub)) in path.iter().enumerate() {
+            let old = self.link(u, l, u64::MAX)?;
             if l < h {
-                let before = new_pos - at_pos[l];
-                let span = if nx == END { 0 } else { old_span + 1 - before };
-                self.set_link(slot, l, nx, span);
-                self.set_prev(nx, l, slot);
-                self.set_link(u, l, slot, before);
-                self.set_prev(slot, l, u);
-            } else if nx != END {
-                self.set_link(u, l, nx, old_span + 1);
+                let mine = if old.next == END {
+                    Link::default()
+                } else {
+                    Link {
+                        next: old.next,
+                        height: old.height,
+                        span: up + old.span + 1 - place,
+                        bspan: ub + old.bspan + is_base - base,
+                    }
+                };
+                self.set_link(slot, l, mine);
+                self.set_prev(old.next, l, slot, h);
+                self.set_link(
+                    u,
+                    l,
+                    Link {
+                        next: slot,
+                        height: h,
+                        span: place - up,
+                        bspan: base - ub,
+                    },
+                );
+                self.set_prev(slot, l, u, uh);
+            } else if old.next != END {
+                self.set_link(
+                    u,
+                    l,
+                    Link {
+                        span: old.span + 1,
+                        bspan: old.bspan + is_base,
+                        ..old
+                    },
+                );
             }
         }
-        let n = self.list_len(list, u64::MAX)?;
-        self.set_len(list, n + 1);
+        let (n, b) = self.lens(list, u64::MAX)?;
+        self.set_lens(list, n + 1, b + is_base);
         if h > m.top {
             m.top = h;
             self.put_enc(keys::lmeta(list), m);
@@ -402,9 +548,9 @@ impl<K: Keys> Tx<'_, K> {
     where
         K: Staging,
     {
-        let n = self.list_len(list, u64::MAX)?;
+        let n = self.lens(list, u64::MAX)?.0;
         let last = match n.checked_sub(1) {
-            Some(k) => self.select(list, m, k, u64::MAX)?,
+            Some(k) => self.select(list, m, k, false, u64::MAX)?.map(|s| s.0),
             None => None,
         };
         self.insert_after(list, m, last, item)
@@ -414,21 +560,47 @@ impl<K: Keys> Tx<'_, K> {
     where
         K: Staging,
     {
-        let pos = self.rank(m, h, u64::MAX)? as u64 + 1;
-        let (update, _) = self.path_to(m, pos - 1, m.top)?;
         let mut item = self.item(h)?;
-        for (l, &u) in update.iter().enumerate() {
-            let (unx, us) = self.link(u, l, u64::MAX)?;
+        let is_base = item.base as u64;
+        let mut cur = (h, item.height);
+        for l in 0..m.top {
+            while cur.0 != m.head && cur.1 <= l {
+                cur = self.prev(cur.0, l - 1, u64::MAX)?;
+            }
             if l < item.height {
-                let (nx, s) = self.link(h, l, u64::MAX)?;
-                self.set_link(u, l, nx, if nx == END { 0 } else { us + s - 1 });
-                self.set_prev(nx, l, u);
-            } else if unx != END {
-                self.set_link(u, l, unx, us - 1);
+                let (u, uh) = self.prev(h, l, u64::MAX)?;
+                let ul = self.link(u, l, u64::MAX)?;
+                let hl = self.link(h, l, u64::MAX)?;
+                let joined = if hl.next == END {
+                    Link::default()
+                } else {
+                    Link {
+                        next: hl.next,
+                        height: hl.height,
+                        span: ul.span + hl.span - 1,
+                        bspan: ul.bspan + hl.bspan - is_base,
+                    }
+                };
+                self.set_link(u, l, joined);
+                self.set_prev(hl.next, l, u, uh);
+                cur = (u, uh);
+            } else {
+                let ul = self.link(cur.0, l, u64::MAX)?;
+                if ul.next != END {
+                    self.set_link(
+                        cur.0,
+                        l,
+                        Link {
+                            span: ul.span - 1,
+                            bspan: ul.bspan - is_base,
+                            ..ul
+                        },
+                    );
+                }
             }
         }
-        let n = self.list_len(list, u64::MAX)?;
-        self.set_len(list, n - 1);
+        let (n, b) = self.lens(list, u64::MAX)?;
+        self.set_lens(list, n - 1, b - is_base);
         item.rem = Some(self.meta.last);
         self.put_enc(keys::litem(h), &item);
         Ok(())
@@ -457,9 +629,15 @@ impl<K: Keys> Tx<'_, K> {
 
     /// The elements of the entity in `list` live as of `at`.
     fn elems_of(&self, list: u64, e: EntityId, at: u64) -> Result<Vec<(u64, Item)>> {
+        let mut elems = Vec::new();
+        let prefix = keys::lents(list, e);
+        self.visit(&prefix, &prefix_end(&prefix), false, |k, _| {
+            elems.push(u64_of(&k[k.len() - 8..]));
+            true
+        })?;
         let mut out = Vec::new();
-        for (k, _) in self.all(&keys::lents(list, e))? {
-            let elem = u64_of(&k[k.len() - 8..])?;
+        for elem in elems {
+            let elem = elem?;
             let item = self.item(elem)?;
             if item.live_at(at) {
                 out.push((elem, item));
@@ -477,33 +655,33 @@ impl<K: Keys> Tx<'_, K> {
                 continue;
             };
             let m = self.list_meta(list)?;
-            let mut cands: Vec<(NodeId, u64)> = Vec::new();
+            let mut cands: Vec<(NodeId, u64, usize)> = Vec::new();
             for (elem, item) in self.elems_of(list, e, v.at)? {
                 if item.after == a && self.is_ancestor(item.node, n)? {
-                    cands.push((item.node, elem));
+                    cands.push((item.node, elem, item.height));
                 }
             }
-            let mut tops: Vec<u64> = Vec::new();
-            for (x, h) in &cands {
+            let mut tops: Vec<(u64, usize)> = Vec::new();
+            for (x, h, height) in &cands {
                 let mut under = false;
-                for (y, _) in &cands {
+                for (y, _, _) in &cands {
                     if y != x && self.is_ancestor(*x, *y)? {
                         under = true;
                         break;
                     }
                 }
                 if !under {
-                    tops.push(*h);
+                    tops.push((*h, *height));
                 }
             }
-            let mut best: Option<(usize, u64)> = None;
-            if let [h] = tops[..] {
+            let mut best: Option<(u64, u64)> = None;
+            if let [(h, _)] = tops[..] {
                 best = Some((0, h));
             } else {
-                for h in tops {
-                    let r = self.rank(&m, h, v.at)?;
-                    if best.is_none_or(|b| r < b.0) {
-                        best = Some((r, h));
+                for (h, height) in tops {
+                    let p = self.place(&m, h, height, v.at)?.0;
+                    if best.is_none_or(|b| p < b.0) {
+                        best = Some((p, h));
                     }
                 }
             }
@@ -523,10 +701,8 @@ impl<K: Keys> Tx<'_, K> {
     }
 
     fn cell_rows(&self, c: &str, e: EntityId, x: NodeId) -> Result<Vec<CellRow>> {
-        match self.get(&keys::lrows(c, e, x))? {
-            Some(b) => decode_rows(&b),
-            None => Ok(vec![]),
-        }
+        self.get_with(&keys::lrows(c, e, x), |b| b.map(decode_rows).transpose())?
+            .map(Option::unwrap_or_default)
     }
 
     /// Places the entity's rows at `x` where its values there put them; a row whose place is unchanged keeps it.
@@ -573,6 +749,7 @@ impl<K: Keys> Tx<'_, K> {
                     None => None,
                 };
                 let at_end = a.is_some() && anchor.is_none();
+                let mut m = self.list_meta(list)?;
                 let item = Item {
                     list,
                     entity: e,
@@ -581,8 +758,8 @@ impl<K: Keys> Tx<'_, K> {
                     height: height(e, x),
                     ins: pos,
                     rem: None,
+                    base: x == m.base,
                 };
-                let mut m = self.list_meta(list)?;
                 let h = if at_end {
                     self.push_back(list, &mut m, item)?
                 } else {
@@ -605,42 +782,40 @@ impl<K: Keys> Tx<'_, K> {
     /// The first row in `list` of entity `a` as it is at `x`.
     fn anchor_row(&self, conf: &ListConf, c: &str, list: u64, a: EntityId, x: NodeId) -> Result<Option<u64>> {
         let m = self.list_meta(list)?;
-        let mut best: Option<(usize, u64)> = None;
-        for (l, h) in self.visible(conf, c, a, x, self.now_view())? {
-            if l == list {
-                let r = self.rank(&m, h, u64::MAX)?;
-                if best.is_none_or(|b| r < b.0) {
-                    best = Some((r, h));
-                }
+        let shown: Vec<u64> = self
+            .visible(conf, c, a, x, self.now_view())?
+            .into_iter()
+            .filter(|r| r.0 == list)
+            .map(|r| r.1)
+            .collect();
+        if let [h] = shown[..] {
+            return Ok(Some(h));
+        }
+        let mut best: Option<(u64, u64)> = None;
+        for h in shown {
+            let p = self.place(&m, h, self.item(h)?.height, u64::MAX)?.0;
+            if best.is_none_or(|b| p < b.0) {
+                best = Some((p, h));
             }
         }
         Ok(best.map(|b| b.1))
     }
 
-    /// Where the entity left a list's base: each node with a row or a change of it away from the base (or the base
-    /// itself, where its history was rewritten), with the position from which reads under it must check its rows.
-    fn branch_of(&self, list: u64, e: EntityId) -> Result<Vec<(NodeId, u64)>> {
-        let Some(b) = self.get(&keys::lbranch(list, e))? else {
-            return Ok(vec![]);
-        };
-        let mut r = R::new(&b);
-        let n = r.var()?;
-        (0..n).map(|_| Ok((NodeId(r.var()?), r.var()?))).collect()
-    }
-
-    fn set_branch(&mut self, list: u64, e: EntityId, at: &[(NodeId, u64)])
+    /// Marks `e` at `x` in `list` from `from`, keeping an earlier mark.
+    fn mark(&mut self, list: u64, x: NodeId, e: EntityId, from: u64) -> Result<()>
     where
         K: Staging,
     {
-        let mut w = W::new();
-        w.var(at.len() as u64);
-        for (x, p) in at {
-            w.var(x.0).var(*p);
+        let key = keys::lbranch(list, x, e);
+        let had = self.get_with(&key, |b| b.map(u64_of).transpose())??;
+        if had.is_none_or(|p| from < p) {
+            self.put(key, &from.to_be_bytes());
+            self.put(keys::lbnode(list, x), &[]);
         }
-        self.put(keys::lbranch(list, e), &w.done());
+        Ok(())
     }
 
-    /// Records, in each of the entity's lists, the nodes away from the base where it now has rows or changes.
+    /// Marks, in each of the entity's lists, the nodes away from the base where it now has rows or changes.
     fn mark_branch(&mut self, c: &str, e: EntityId) -> Result<()>
     where
         K: Staging,
@@ -653,22 +828,16 @@ impl<K: Keys> Tx<'_, K> {
         if lists.is_empty() {
             return Ok(());
         }
-        let nodes = self.cell_nodes(e, c)?;
+        let mut away = self.cell_nodes(e, c)?;
+        away.extend(self.list_row_nodes(c, e)?);
+        away.sort();
+        away.dedup();
         for list in lists {
-            let m = self.list_meta(list)?;
-            let mut at = self.branch_of(list, e)?;
-            let mut away: Vec<NodeId> = self.elems_of(list, e, u64::MAX)?.iter().map(|(_, i)| i.node).collect();
-            away.extend(nodes.iter().copied());
-            away.sort();
-            away.dedup();
-            let before = at.len();
-            for x in away {
-                if x != m.base && !at.iter().any(|a| a.0 == x) {
-                    at.push((x, self.meta.last));
+            let base = self.list_meta(list)?.base;
+            for &x in &away {
+                if x != base {
+                    self.mark(list, x, e, self.meta.last)?;
                 }
-            }
-            if at.len() > before {
-                self.set_branch(list, e, &at);
             }
         }
         Ok(())
@@ -686,14 +855,45 @@ impl<K: Keys> Tx<'_, K> {
         }
         for list in lists {
             let base = self.list_meta(list)?.base;
-            let mut at = self.branch_of(list, e)?;
-            match at.iter_mut().find(|a| a.0 == base) {
-                Some(a) => a.1 = a.1.min(lo),
-                None => at.push((base, lo)),
-            }
-            self.set_branch(list, e, &at);
+            self.mark(list, base, e, lo)?;
         }
         Ok(())
+    }
+
+    /// The entities a read at `n` as of `at` checks in `list`: those marked at a node at or above `n` by then.
+    fn checked(&self, list: u64, n: NodeId, at: u64) -> Result<Vec<EntityId>> {
+        let mut nodes = Vec::new();
+        let prefix = keys::lbnodes(list);
+        self.visit(&prefix, &prefix_end(&prefix), false, |k, _| {
+            nodes.push(u64_of(&k[k.len() - 8..]).map(NodeId));
+            true
+        })?;
+        let mut out = Vec::new();
+        for x in nodes {
+            let x = x?;
+            if !self.is_ancestor(x, n)? {
+                continue;
+            }
+            let prefix = keys::lbranches(list, x);
+            let mut bad = None;
+            self.visit(&prefix, &prefix_end(&prefix), false, |k, v| {
+                match (u64_of(&k[k.len() - 8..]), u64_of(v)) {
+                    (Ok(e), Ok(p)) => {
+                        if p <= at {
+                            out.push(EntityId(e));
+                        }
+                    }
+                    (Err(e), _) | (_, Err(e)) => bad = Some(e),
+                }
+                bad.is_none()
+            })?;
+            if let Some(e) = bad {
+                return Err(e);
+            }
+        }
+        out.sort();
+        out.dedup();
+        Ok(out)
     }
 
     /// List `key` of `c` at `n` as `scope` reads it as of `at`.
@@ -736,121 +936,153 @@ impl<K: Keys> Tx<'_, K> {
             }
             return Ok(Some(ListRead::Rows(rows)));
         }
-        let mut hidden_set = HashSet::new();
-        for (k, b) in self.all(&keys::lbranches(list))? {
-            let mut r = R::new(&b);
-            let mut reaches = false;
-            for _ in 0..r.var()? {
-                let (x, p) = (NodeId(r.var()?), r.var()?);
-                if p <= at && self.is_ancestor(x, n)? {
-                    reaches = true;
-                    break;
-                }
-            }
-            let e = EntityId(u64_of(&k[k.len() - 8..])?);
-            if !reaches {
-                for (h, item) in self.elems_of(list, e, at)? {
-                    if item.node != m.base {
-                        hidden_set.insert(h);
-                    }
-                }
-                continue;
-            }
+        let mut specials = Vec::new();
+        let mut checked = HashMap::new();
+        let mut special = |tx: &Self, elem: u64, item: &Item, shows: bool| -> Result<()> {
+            let (place, upto) = tx.place(&m, elem, item.height, at)?;
+            specials.push(Special {
+                place,
+                base_before: upto - item.base as u64,
+                elem,
+                shown: shows,
+            });
+            Ok(())
+        };
+        for e in self.checked(list, n, at)? {
             let hs = shown(e)?;
-            for (h, _) in self.elems_of(list, e, at)? {
-                if !hs.contains(&h) {
-                    hidden_set.insert(h);
+            for (h, item) in self.elems_of(list, e, at)? {
+                match (hs.contains(&h), item.base) {
+                    (true, false) => special(self, h, &item, true)?,
+                    (false, true) => special(self, h, &item, false)?,
+                    _ => {}
+                }
+            }
+            checked.insert(e, hs.into_iter().collect());
+        }
+        if !self.now(at) {
+            for (k, _) in self.all(&keys::lanons(list))? {
+                let h = u64_of(&k[k.len() - 8..])?;
+                let item = self.item(h)?;
+                if item.base && item.live_at(at) {
+                    special(self, h, &item, false)?;
                 }
             }
         }
-        for (k, _) in self.all(&keys::lanons(list))? {
-            let h = u64_of(&k[k.len() - 8..])?;
-            if self.item(h)?.live_at(at) {
-                hidden_set.insert(h);
-            }
-        }
+        specials.sort_by_key(|s| s.place);
         Ok(Some(ListRead::Skip {
             list,
             meta: m,
             at,
-            hidden_set,
+            specials,
+            checked,
         }))
     }
 
-    /// The places in the whole list of the hidden elements, in order.
-    fn hidden_ranks(&self, meta: &ListMeta, at: u64, hidden: &HashSet<u64>) -> Result<Vec<usize>> {
-        let mut out = Vec::new();
-        for h in hidden {
-            out.push(self.rank(meta, *h, at)?);
+    pub fn list_page(&self, read: &ListRead, from: usize, limit: usize) -> Result<Vec<EntityId>> {
+        let ListRead::Skip {
+            list,
+            meta,
+            at,
+            specials,
+            ..
+        } = read
+        else {
+            let ListRead::Rows(rows) = read else { unreachable!() };
+            return Ok(rows.iter().skip(from).take(limit).map(|r| r.0).collect());
+        };
+        let (g, at) = (from as u64, *at);
+        let (mut hidden, mut extra) = (0u64, 0u64);
+        let mut first: Option<Special> = None;
+        for s in specials {
+            let before = s.base_before + extra - hidden;
+            if g < before {
+                break;
+            }
+            if s.shown {
+                if g == before {
+                    first = Some(*s);
+                    break;
+                }
+                extra += 1;
+            } else {
+                hidden += 1;
+            }
         }
-        out.sort();
+        let mut base = match first {
+            Some(s) => self.next_base(s.elem, s.place, at)?,
+            None => self.select(*list, meta, g + hidden - extra, true, at)?,
+        };
+        let start = match (first, base) {
+            (Some(s), _) => s.place,
+            (None, Some((_, p))) => p,
+            (None, None) => u64::MAX,
+        };
+        let hidden_set: HashSet<u64> = specials.iter().filter(|s| !s.shown).map(|s| s.elem).collect();
+        let mut shown = specials.iter().filter(|s| s.shown && s.place >= start).peekable();
+        let mut out = Vec::new();
+        while out.len() < limit {
+            let next_shown = match (shown.peek(), base) {
+                (Some(s), Some((_, p))) => s.place < p,
+                (Some(_), None) => true,
+                (None, Some(_)) => false,
+                (None, None) => break,
+            };
+            if next_shown {
+                let s = shown.next().unwrap();
+                out.push(self.item(s.elem)?.entity);
+                continue;
+            }
+            let (h, p) = base.unwrap();
+            if !hidden_set.contains(&h) {
+                out.push(self.item(h)?.entity);
+            }
+            base = self.next_base(h, p, at)?;
+        }
         Ok(out)
     }
 
-    pub fn list_page(&self, read: &ListRead, from: usize, limit: usize) -> Result<Vec<EntityId>> {
-        Ok(match read {
-            ListRead::Rows(rows) => rows.iter().skip(from).take(limit).map(|r| r.0).collect(),
-            ListRead::Skip {
-                list,
-                meta,
-                at,
-                hidden_set,
-            } => {
-                let hidden = self.hidden_ranks(meta, *at, hidden_set)?;
-                let mut g = from;
-                for r in &hidden {
-                    if *r <= g {
-                        g += 1;
-                    } else {
-                        break;
-                    }
-                }
-                let mut out = Vec::new();
-                let mut cur = self.select(*list, meta, g, *at)?;
-                while let Some(h) = cur {
-                    if out.len() == limit {
-                        break;
-                    }
-                    if !hidden_set.contains(&h) {
-                        out.push(self.item(h)?.entity);
-                    }
-                    cur = self.after(h, *at)?;
-                }
-                out
-            }
-        })
-    }
-
     pub fn list_rank(&self, read: &ListRead, e: EntityId) -> Result<Option<usize>> {
-        Ok(match read {
-            ListRead::Rows(rows) => rows.iter().position(|r| r.0 == e),
-            ListRead::Skip {
-                list,
-                meta,
-                at,
-                hidden_set,
-            } => {
-                let hidden = self.hidden_ranks(meta, *at, hidden_set)?;
-                let mut best = None;
-                for (h, _) in self.elems_of(*list, e, *at)? {
-                    if hidden_set.contains(&h) {
-                        continue;
-                    }
-                    let r = self.rank(meta, h, *at)?;
-                    let r = r - hidden.partition_point(|x| *x < r);
-                    best = Some(best.map_or(r, |b: usize| b.min(r)));
-                }
-                best
-            }
-        })
+        let ListRead::Skip {
+            list,
+            meta,
+            at,
+            specials,
+            checked,
+        } = read
+        else {
+            let ListRead::Rows(rows) = read else { unreachable!() };
+            return Ok(rows.iter().position(|r| r.0 == e));
+        };
+        let elems: Vec<(u64, Item)> = match checked.get(&e) {
+            Some(hs) => hs.iter().map(|h| Ok((*h, self.item(*h)?))).collect::<Result<_>>()?,
+            None => self
+                .elems_of(*list, e, *at)?
+                .into_iter()
+                .filter(|(_, i)| i.base)
+                .collect(),
+        };
+        let mut best: Option<u64> = None;
+        for (h, item) in elems {
+            let (place, upto) = self.place(meta, h, item.height, *at)?;
+            let before = upto - item.base as u64;
+            let hidden = specials.iter().filter(|s| !s.shown && s.place < place).count() as u64;
+            let extra = specials.iter().filter(|s| s.shown && s.place < place).count() as u64;
+            let r = before - hidden + extra;
+            best = Some(best.map_or(r, |b| b.min(r)));
+        }
+        Ok(best.map(|b| b as usize))
     }
 
     pub fn list_count(&self, read: &ListRead) -> Result<usize> {
         Ok(match read {
             ListRead::Rows(rows) => rows.len(),
             ListRead::Skip {
-                list, at, hidden_set, ..
-            } => self.list_len(*list, *at)? - hidden_set.len(),
+                list, at, specials, ..
+            } => {
+                let base = self.lens(*list, *at)?.1;
+                let shown = specials.iter().filter(|s| s.shown).count() as u64;
+                (base + shown - (specials.len() as u64 - shown)) as usize
+            }
         })
     }
 
