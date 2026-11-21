@@ -54,13 +54,14 @@ fn payload(rng: &mut Rng, pos: u64) -> Vec<u8> {
 /// Groups laid out into one file: the items of each, in order.
 fn write_groups(seal: &Seal, rng: &mut Rng, groups: usize) -> (File, Vec<Vec<Item>>) {
     let mut f = File::new(seal);
-    let mut l = Layout::new(&CFG, 0, f.nonce, 0);
+    let mut l = Layout::new(&CFG, 0, f.nonce, 0, None);
     let mut pos = 1;
     let mut want = Vec::new();
     for _ in 0..groups {
         let mut items = Vec::new();
         for _ in 0..1 + rng.below(6) {
-            let item = match rng.below(10) {
+            let item = match rng.below(12) {
+                11 => Item::Removed { file: rng.below(9) },
                 0 => {
                     let file = rng.below(9);
                     Item::Cleaned {
@@ -87,7 +88,12 @@ fn write_groups(seal: &Seal, rng: &mut Rng, groups: usize) -> (File, Vec<Vec<Ite
                 Item::Record { pos, moved, payload } => {
                     l.record(seal, *pos, *moved, payload);
                 }
-                Item::Cleaned { file, lo, hi } => l.cleaned(seal, *file, *lo, *hi),
+                Item::Cleaned { file, lo, hi } => {
+                    l.cleaned(seal, *file, *lo, *hi);
+                }
+                Item::Removed { file } => {
+                    l.removed(seal, *file);
+                }
             }
             items.push(item);
         }
@@ -169,7 +175,7 @@ fn damage_before_whole_groups_is_reported_and_damage_in_the_last_group_is_a_torn
 fn a_group_taken_back_after_its_bytes_were_written_leaves_a_skip_and_nothing_else() {
     let seal = Seal::plain();
     let mut f = File::new(&seal);
-    let mut l = Layout::new(&CFG, 0, f.nonce, 0);
+    let mut l = Layout::new(&CFG, 0, f.nonce, 0, None);
     l.record(&seal, 1, false, b"kept");
     let mark = l.mark();
     for pos in 2..40 {
@@ -187,7 +193,7 @@ fn a_group_taken_back_after_its_bytes_were_written_leaves_a_skip_and_nothing_els
         payload: p.to_vec(),
     };
     assert_eq!(got, vec![vec![rec(1, b"kept"), rec(2, b"after")]]);
-    let mut l2 = Layout::new(&CFG, 0, f.nonce, 0);
+    let mut l2 = Layout::new(&CFG, 0, f.nonce, 0, None);
     l2.record(&seal, 1, false, b"x");
     let m = l2.mark();
     l2.record(&seal, 2, false, b"y");
@@ -231,22 +237,24 @@ fn a_block_read_alone_yields_the_records_that_start_in_it() {
 fn the_position_index_names_each_block_s_first_own_record() {
     let seal = Seal::plain();
     let f = File::new(&seal);
-    let mut l = Layout::new(&CFG, 0, f.nonce, 0);
+    let mut l = Layout::new(&CFG, 0, f.nonce, 0, None);
     let mut at = Vec::new();
     for pos in 1..60 {
         if pos % 7 == 0 {
             l.record(&seal, pos - 5, true, &[0; 20]);
         }
-        at.push((pos, l.record(&seal, pos, false, &[1; 25])));
-    }
-    let mut want: Vec<(u64, u64)> = Vec::new();
-    for (pos, off) in at {
-        let b = off - off % CFG.block_size;
-        if want.last().is_none_or(|w| w.0 != b) {
-            want.push((b, pos));
+        let (off, first) = l.record(&seal, pos, false, &[1; 25]);
+        at.push((pos, off, first));
+        if pos % 11 == 0 {
+            l.close();
         }
     }
-    assert_eq!(l.block_firsts(), want.as_slice());
+    let mut last = None;
+    for (pos, off, first) in at {
+        let b = off - off % CFG.block_size;
+        assert_eq!(first, (last != Some(b)).then_some(b), "position {pos}");
+        last = Some(b);
+    }
 }
 
 #[test]

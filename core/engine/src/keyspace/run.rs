@@ -1297,15 +1297,26 @@ impl RunWriter {
         self.write(&f)
     }
 
-    pub fn finish(mut self, covered: u64, lo: u64, hi: u64) -> io::Result<u64> {
+    pub fn finish(self, covered: u64, lo: u64, hi: u64) -> io::Result<u64> {
+        self.finish_file(covered, lo, hi, true)
+    }
+
+    /// Finishes a run that is synced later, when it is published.
+    pub fn finish_unsynced(self) -> io::Result<u64> {
+        self.finish_file(0, 0, 0, false)
+    }
+
+    fn finish_file(mut self, covered: u64, lo: u64, hi: u64, sync: bool) -> io::Result<u64> {
         self.close(covered, lo, hi)?;
         match self.out {
             RunOut::File(out) => {
                 let file = out.into_inner().map_err(|e| e.into_error())?;
-                if let Some(path) = &self.path {
-                    crate::faults::op(crate::faults::Op::Sync, path)?;
+                if sync {
+                    if let Some(path) = &self.path {
+                        crate::faults::op(crate::faults::Op::Sync, path)?;
+                    }
+                    file.sync_data()?
                 }
-                file.sync_data()?
             }
             RunOut::Memory(_) => return Err(io::Error::other("a run in memory has no file")),
         }

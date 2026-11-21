@@ -1,3 +1,4 @@
+pub mod engine;
 pub mod faults;
 pub mod keyspace;
 pub mod lock;

@@ -1,0 +1,1368 @@
+//! The engine: the record log and the derived keyspace under one commit path.
+//!
+//! A commit's records get positions and are laid out in the log; a deriver the caller hands in turns each into
+//! entries of the keyspace, reading what came before it. The commits waiting when a write starts go out as one
+//! group, synced once; the group's entries are published after it is durable. Replay after a crash derives the
+//! log past what the runs cover with the same code. Every entry is a function of the log, so a store opened
+//! twice from one log reads the same.
+
+mod clean;
+mod keys;
+mod view;
+
+use std::collections::VecDeque;
+use std::fs::{self, File, OpenOptions};
+use std::io;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, Weak};
+
+pub use view::{Out, View};
+
+use crate::keyspace::exec::Activity;
+use crate::keyspace::mem::Mem;
+use crate::keyspace::pool::Pool;
+use crate::keyspace::read::Layer;
+use crate::keyspace::run::Run;
+use crate::keyspace::val::Val;
+use crate::keyspace::{Hooks, KsConfig, KsError, Keyspace, Snapshot};
+use crate::lock::{DirLock, LockError};
+use crate::log::{
+    self, FileScan, Found, Item, Layout, LogConfig, ScanError, ScanState, Tail, location, split,
+};
+use crate::seal::{FileKind, Nonce, Seal};
+
+#[derive(Debug)]
+pub enum EngineError {
+    Io(io::Error),
+    Corrupt { file: String, why: String },
+    /// The deriver refused a commit; nothing of it was written.
+    Refused(String),
+    /// A write failed earlier; nothing more is written until the engine is opened again.
+    Failed(String),
+    InUse(PathBuf),
+    Closed,
+}
+
+impl std::fmt::Display for EngineError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            EngineError::Io(e) => write!(f, "engine I/O error: {e}"),
+            EngineError::Corrupt { file, why } => write!(
+                f,
+                "{file} is damaged: {why}. Nothing was changed; the store won't open until it is repaired"
+            ),
+            EngineError::Refused(why) => write!(f, "commit refused: {why}"),
+            EngineError::Failed(why) => {
+                write!(f, "the engine stopped after a failed write ({why}); open it again")
+            }
+            EngineError::InUse(dir) => write!(f, "{} is open in another process", dir.display()),
+            EngineError::Closed => write!(f, "the engine is closed"),
+        }
+    }
+}
+
+impl std::error::Error for EngineError {}
+
+impl From<io::Error> for EngineError {
+    fn from(e: io::Error) -> Self {
+        EngineError::Io(e)
+    }
+}
+
+impl From<KsError> for EngineError {
+    fn from(e: KsError) -> Self {
+        match e {
+            KsError::Io(e) => EngineError::Io(e),
+            KsError::Corrupt { file, why } => EngineError::Corrupt { file, why },
+        }
+    }
+}
+
+impl From<LockError> for EngineError {
+    fn from(e: LockError) -> Self {
+        match e {
+            LockError::InUse(dir) => EngineError::InUse(dir),
+            LockError::Io(e) => EngineError::Io(e),
+        }
+    }
+}
+
+pub type EngineResult<T> = Result<T, EngineError>;
+
+/// Turns each record into entries of the derived keyspace. The engine calls it once for every record at
+/// commit and again for those a replay reads, with what the keyspace held before that record each time, so it
+/// must derive from its arguments alone.
+pub trait Deriver: Send + Sync + 'static {
+    fn derive(&self, pos: u64, record: &[u8], view: &View, out: &mut Out) -> Result<(), String>;
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Config {
+    pub log: LogConfig,
+    pub ks: KsConfig,
+    /// How many bytes of records one step of cleaning moves.
+    pub clean_bytes: u64,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            log: LogConfig::default(),
+            ks: KsConfig {
+                log_bytes: 64 << 20,
+                fan_in: 4,
+                block_size: 4 << 10,
+                max_frozen: 2,
+            },
+            clean_bytes: 1 << 20,
+        }
+    }
+}
+
+/// Bytes a group lays out before they go to its file, unsynced.
+const WRITE_CHUNK: usize = 1 << 20;
+
+type Done = Box<dyn FnOnce(EngineResult<Range<u64>>) + Send>;
+type Records = Box<dyn Iterator<Item = Vec<u8>> + Send>;
+
+pub(crate) struct Moving {
+    offset: u64,
+    pos: u64,
+    moved: bool,
+    payload: Vec<u8>,
+}
+
+enum Work {
+    Commit(Records),
+    /// Records of `file` to move to the log's end, those still current; `last` holds the positions of the
+    /// file's own records once these are its last.
+    Relocate {
+        file: u64,
+        records: Vec<Moving>,
+        last: Option<(u64, u64)>,
+    },
+    Remove(u64),
+}
+
+struct Job {
+    work: Work,
+    done: Done,
+}
+
+/// Entries one writer holds unpublished: a buffer, and the runs it spilled, oldest first.
+#[derive(Default)]
+struct Layered {
+    mem: Mem,
+    runs: Vec<Arc<Run>>,
+}
+
+impl Layered {
+    fn put(&mut self, k: Vec<u8>, v: Val) {
+        self.mem.fold_in(&k, v);
+    }
+
+    fn is_empty(&self) -> bool {
+        self.mem.is_empty() && self.runs.is_empty()
+    }
+}
+
+struct TailFile {
+    file: u64,
+    path: PathBuf,
+    handle: File,
+    nonce: Nonce,
+    offset: u64,
+    last_first: Option<u64>,
+}
+
+struct Writer {
+    tail: Option<TailFile>,
+    next_file: u64,
+    next_pos: u64,
+    failed: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Durable {
+    loc: u64,
+    last_pos: u64,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct EngineStats {
+    pub groups: u64,
+    pub log_bytes: u64,
+    pub records: u64,
+    pub replayed: u64,
+    pub moved: u64,
+    pub moved_bytes: u64,
+    pub cleaned_files: u64,
+    pub removed_files: u64,
+    pub log_files: u64,
+    pub log_file_bytes: u64,
+    pub ks: crate::keyspace::KsStats,
+}
+
+#[derive(Default)]
+struct Counters {
+    groups: AtomicU64,
+    log_bytes: AtomicU64,
+    records: AtomicU64,
+    replayed: AtomicU64,
+    moved: AtomicU64,
+    moved_bytes: AtomicU64,
+    cleaned_files: AtomicU64,
+    removed_files: AtomicU64,
+}
+
+const READERS: usize = 8;
+
+/// An open log file and its nonce.
+type Reader = Arc<(File, Nonce)>;
+
+/// Records with their positions.
+pub type Positioned = Vec<(u64, Vec<u8>)>;
+
+/// What a writer reads below its own entries: its group's, and what is published.
+#[derive(Clone, Copy)]
+struct Below<'a> {
+    group: &'a Layered,
+    snap: &'a Snapshot<'a>,
+}
+
+pub struct Inner {
+    log_dir: PathBuf,
+    cfg: Config,
+    seal: Arc<Seal>,
+    pool: Arc<Pool>,
+    ks: Arc<Keyspace>,
+    deriver: Arc<dyn Deriver>,
+    writer: Mutex<Writer>,
+    queue: Mutex<VecDeque<Job>>,
+    closed: AtomicBool,
+    write_act: Arc<Activity>,
+    clean_act: Arc<Activity>,
+    durable: Mutex<Durable>,
+    readers: Mutex<VecDeque<(u64, Reader)>>,
+    clean: Mutex<clean::CleanState>,
+    clean_cv: Condvar,
+    counters: Counters,
+    me: Weak<Inner>,
+    lock: Mutex<Option<DirLock>>,
+}
+
+pub struct Engine {
+    inner: Arc<Inner>,
+}
+
+fn sync_dir(dir: &Path) -> io::Result<()> {
+    crate::faults::op(crate::faults::Op::SyncDir, dir)?;
+    #[cfg(not(windows))]
+    File::open(dir)?.sync_all()?;
+    #[cfg(windows)]
+    let _ = dir;
+    Ok(())
+}
+
+fn ensure_dir(dir: &Path) -> io::Result<()> {
+    if !dir.exists() {
+        fs::create_dir_all(dir)?;
+        if let Some(parent) = dir.parent() {
+            sync_dir(parent)?;
+        }
+    }
+    Ok(())
+}
+
+fn log_files(dir: &Path) -> io::Result<Vec<u64>> {
+    let mut files = Vec::new();
+    for e in fs::read_dir(dir)? {
+        if let Some(f) = e?.file_name().to_str().and_then(log::parse_file_name) {
+            files.push(f);
+        }
+    }
+    files.sort_unstable();
+    Ok(files)
+}
+
+struct EngineHooks(Weak<Inner>);
+
+impl Hooks for EngineHooks {
+    fn flushed(&self, _: &Keyspace) {
+        if let Some(i) = self.0.upgrade() {
+            i.clean_act.kick();
+        }
+    }
+}
+
+enum JobError {
+    Refused(String),
+    Fail(EngineError),
+}
+
+impl From<EngineError> for JobError {
+    fn from(e: EngineError) -> Self {
+        JobError::Fail(e)
+    }
+}
+
+impl From<KsError> for JobError {
+    fn from(e: KsError) -> Self {
+        JobError::Fail(e.into())
+    }
+}
+
+impl From<io::Error> for JobError {
+    fn from(e: io::Error) -> Self {
+        JobError::Fail(e.into())
+    }
+}
+
+/// Where a write of one group is, between its records.
+struct Writing<'a> {
+    layout: Layout,
+    tail: &'a mut TailFile,
+    snap: &'a Snapshot<'a>,
+    group: Layered,
+}
+
+impl Engine {
+    /// Opens the store in `dir`, taking its lock, and replays what the runs don't cover.
+    pub fn open(
+        dir: &Path,
+        cfg: Config,
+        pool: Arc<Pool>,
+        deriver: Arc<dyn Deriver>,
+    ) -> EngineResult<Engine> {
+        let lock = DirLock::take(dir)?;
+        let seal = Arc::new(Seal::plain());
+        let log_dir = dir.join("log");
+        ensure_dir(&log_dir)?;
+        let ks = Keyspace::open(&dir.join("runs"), cfg.ks, pool.clone(), seal.clone())?;
+        let files = log_files(&log_dir)?;
+        if let Some(&last) = files.last() {
+            recover_tail(&cfg.log, &seal, &log_dir, last)?;
+        }
+        let inner = Arc::new_cyclic(|me: &Weak<Inner>| {
+            let activity = |step: fn(&Inner) -> bool| {
+                let a = Activity::new(&pool.exec);
+                let me = me.clone();
+                a.set_step(Box::new(move || me.upgrade().is_some_and(|i| step(&i))));
+                a
+            };
+            Inner {
+                log_dir: log_dir.clone(),
+                cfg,
+                seal: seal.clone(),
+                pool: pool.clone(),
+                ks: ks.clone(),
+                deriver,
+                writer: Mutex::new(Writer {
+                    tail: None,
+                    next_file: files.last().map_or(0, |f| f + 1),
+                    next_pos: 1,
+                    failed: None,
+                }),
+                queue: Mutex::new(VecDeque::new()),
+                closed: AtomicBool::new(false),
+                write_act: activity(Inner::write_step),
+                clean_act: activity(Inner::clean_step),
+                durable: Mutex::new(Durable::default()),
+                readers: Mutex::new(VecDeque::new()),
+                clean: Mutex::new(clean::CleanState::default()),
+                clean_cv: Condvar::new(),
+                counters: Counters::default(),
+                me: me.clone(),
+                lock: Mutex::new(Some(lock)),
+            }
+        });
+        inner.replay()?;
+        ks.start(Box::new(EngineHooks(Arc::downgrade(&inner))))?;
+        inner.clean_act.kick();
+        Ok(Engine { inner })
+    }
+
+    /// Appends `records` as one commit: each gets the next position and is derived in turn. `done` gets their
+    /// positions once all are durable and their entries published, or why none were written.
+    pub fn commit<I>(&self, records: I, done: impl FnOnce(EngineResult<Range<u64>>) + Send + 'static)
+    where
+        I: IntoIterator<Item = Vec<u8>>,
+        I::IntoIter: Send + 'static,
+    {
+        self.inner.submit(Job {
+            work: Work::Commit(Box::new(records.into_iter())),
+            done: Box::new(done),
+        });
+    }
+
+    pub fn commit_wait(&self, records: Vec<Vec<u8>>) -> EngineResult<Range<u64>> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.commit(records, move |r| drop(tx.send(r)));
+        self.inner.pool.exec.recv(&rx).unwrap_or(Err(EngineError::Closed))
+    }
+
+    /// Reads the derived keyspace as published now.
+    pub fn view<T>(&self, f: impl FnOnce(&View) -> T) -> T {
+        let snap = self.inner.ks.snapshot();
+        let view = View {
+            ks: &self.inner.ks,
+            layers: snap.layers(),
+        };
+        f(&view)
+    }
+
+    /// The record at `pos`; `None` when no record has it or it was released.
+    pub fn read(&self, pos: u64) -> EngineResult<Option<Vec<u8>>> {
+        self.inner.read(pos)
+    }
+
+    /// Up to `limit` records after `pos` in position order, released ones left out.
+    pub fn after(&self, pos: u64, limit: usize) -> EngineResult<Positioned> {
+        self.inner.after(pos, limit)
+    }
+
+    /// The last position durable and published.
+    pub fn last(&self) -> u64 {
+        self.inner.durable.lock().unwrap().last_pos
+    }
+
+    pub fn stats(&self) -> EngineStats {
+        self.inner.stats()
+    }
+
+    /// Cleans every log file queued for cleaning and removes those runs cover; returns once none is left.
+    pub fn clean(&self) -> EngineResult<()> {
+        self.inner.clean_all()
+    }
+
+    pub fn keyspace(&self) -> &Arc<Keyspace> {
+        &self.inner.ks
+    }
+
+    /// Flushes what is buffered so runs cover the whole log, then stops.
+    pub fn close(&self) {
+        self.inner.shut(true);
+    }
+
+    /// Stops without flushing, as a crash would leave the files.
+    pub fn abandon(&self) {
+        self.inner.shut(false);
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.inner.shut(true);
+    }
+}
+
+fn recover_tail(cfg: &LogConfig, seal: &Seal, dir: &Path, file: u64) -> EngineResult<()> {
+    let path = dir.join(log::file_name(file));
+    let handle = OpenOptions::new().read(true).write(true).open(&path)?;
+    match log::recover_file(cfg, seal, &handle)? {
+        Ok(Tail::Unmade) => {
+            drop(handle);
+            crate::faults::op(crate::faults::Op::Remove, &path)?;
+            fs::remove_file(&path)?;
+            sync_dir(dir)?;
+        }
+        Ok(Tail::Whole { end, .. }) => {
+            if handle.metadata()?.len() > end {
+                crate::faults::set_len(&path, end)?;
+                handle.set_len(end)?;
+                crate::faults::op(crate::faults::Op::Sync, &path)?;
+                handle.sync_data()?;
+            }
+        }
+        Err(d) => {
+            return Err(EngineError::Corrupt {
+                file: path.display().to_string(),
+                why: format!(
+                    "bytes {}..{}, after its first {} groups, hold no whole group ({}), but whole groups follow",
+                    d.damaged_from, d.damaged_to, d.groups_before, d.why
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
+impl Inner {
+    fn submit(&self, job: Job) {
+        if self.closed.load(Ordering::Acquire) {
+            return (job.done)(Err(EngineError::Closed));
+        }
+        self.queue.lock().unwrap().push_back(job);
+        self.write_act.kick();
+    }
+
+    fn spill_budget(&self) -> usize {
+        (self.pool.buffer_bytes / 4).max(1)
+    }
+
+    fn view<'a>(&'a self, lay: &'a Layered, below: Below<'a>) -> View<'a> {
+        let mut layers = vec![Layer::Own(&lay.mem)];
+        layers.extend(lay.runs.iter().rev().map(Layer::Run));
+        layers.push(Layer::Own(&below.group.mem));
+        layers.extend(below.group.runs.iter().rev().map(Layer::Run));
+        layers.extend(below.snap.layers());
+        View {
+            ks: &self.ks,
+            layers,
+        }
+    }
+
+    fn spill_if_full(&self, lay: &mut Layered) -> EngineResult<()> {
+        if lay.mem.bytes() > self.spill_budget() {
+            lay.runs.push(self.ks.spill(&lay.mem)?);
+            lay.mem = Mem::default();
+            self.merge_spilled(&mut lay.runs)?;
+        }
+        Ok(())
+    }
+
+    /// Keeps a writer's spilled runs few, as the keyspace keeps its own: whenever the newest `fan_in` of them
+    /// are of one tier, they become one run of the next.
+    fn merge_spilled(&self, runs: &mut Vec<Arc<Run>>) -> EngineResult<()> {
+        let fan_in = self.cfg.ks.fan_in.max(2);
+        let unit = self.spill_budget() as f64;
+        let tier = |r: &Arc<Run>| ((r.bytes as f64 / unit).max(1.0).ln() / (fan_in as f64).ln()).floor() as u32;
+        while runs.len() >= fan_in {
+            let newest = &runs[runs.len() - fan_in..];
+            if !newest.iter().all(|r| tier(r) == tier(&newest[0])) {
+                break;
+            }
+            let merged = self.ks.merge_spilled(newest)?;
+            runs.truncate(runs.len() - fan_in);
+            runs.push(merged);
+        }
+        Ok(())
+    }
+
+    /// Takes what one job wrote into its group, above what the group held.
+    fn absorb(&self, group: &mut Layered, lay: Layered) -> EngineResult<()> {
+        if lay.runs.is_empty() {
+            for (k, v) in lay.mem.iter() {
+                group.mem.fold_in(k, v);
+            }
+        } else {
+            if !group.mem.is_empty() {
+                group.runs.push(self.ks.spill(&group.mem)?);
+            }
+            group.runs.extend(lay.runs);
+            group.mem = lay.mem;
+            self.merge_spilled(&mut group.runs)?;
+        }
+        self.spill_if_full(group)
+    }
+
+    /// The entries a record not moved derives, beside the user's: its block in the position index when it is
+    /// the first there, and its bytes in its file's account.
+    fn derive_record(
+        &self,
+        lay: &mut Layered,
+        below: Below,
+        at: (u64, u64, Option<u64>),
+        pos: u64,
+        record: &[u8],
+        next_pos: u64,
+    ) -> Result<(), JobError> {
+        let (file, _, first) = at;
+        if let Some(block) = first {
+            lay.put(keys::native(pos), Val::Put(keys::loc_bytes(location(file, block))));
+        }
+        lay.put(keys::account(file), Val::AddMap(vec![(keys::TOTAL, record.len() as i64)]));
+        lay.put(keys::last(), Val::Max(pos));
+        let mut out = Out::default();
+        {
+            let view = self.view(lay, below);
+            self.deriver
+                .derive(pos, record, &view, &mut out)
+                .map_err(JobError::Refused)?;
+        }
+        for (k, v) in out.entries {
+            lay.put(k, v);
+        }
+        for (rpos, len) in out.releases {
+            self.release(lay, below, rpos, len, next_pos)?;
+        }
+        Ok(())
+    }
+
+    /// The log file a record is in now, by the position index.
+    fn file_of(&self, view: &View, pos: u64) -> EngineResult<Option<u64>> {
+        if let Some(loc) = view.sys_loc(&keys::moved(pos))? {
+            return Ok(Some(split(loc).0));
+        }
+        let found = view.sys_scan(&keys::native(0), &keys::native(pos + 1), 1, true)?;
+        Ok(match found.first() {
+            Some((k, v)) => Some(split(keys::loc_of(v, k).ok_or_else(corrupt_index)?).0),
+            None => None,
+        })
+    }
+
+    fn release(
+        &self,
+        lay: &mut Layered,
+        below: Below,
+        pos: u64,
+        len: u64,
+        next_pos: u64,
+    ) -> Result<(), JobError> {
+        if pos == 0 || pos >= next_pos {
+            return Err(JobError::Refused(format!("position {pos} was never given")));
+        }
+        let (file, account) = {
+            let view = self.view(lay, below);
+            let Some(file) = self.file_of(&view, pos)? else {
+                return Err(JobError::Refused(format!("position {pos} has no record")));
+            };
+            if view.sys_get(&keys::released(file, pos))?.is_some() {
+                return Err(JobError::Refused(format!("position {pos} was released already")));
+            }
+            let account = view
+                .sys_get(&keys::account(file))?
+                .and_then(|v| v.into_counts(&keys::account(file)))
+                .unwrap_or_default();
+            (file, account)
+        };
+        let slot = |s: u32| account.iter().find(|p| p.0 == s).map_or(0, |p| p.1);
+        let (total, released) = (slot(keys::TOTAL), slot(keys::RELEASED_BYTES) + len);
+        lay.put(keys::released(file, pos), Val::Put(Vec::new()));
+        lay.put(keys::account(file), Val::AddMap(vec![(keys::RELEASED_BYTES, len as i64)]));
+        if released * 2 >= total {
+            lay.put(keys::queued(file), Val::Put(Vec::new()));
+        }
+        Ok(())
+    }
+
+    fn moved_here(&self, lay: &mut Layered, file: u64, at: u64, pos: u64, len: usize) {
+        lay.put(keys::moved(pos), Val::Put(keys::loc_bytes(location(file, at))));
+        lay.put(keys::account(file), Val::AddMap(vec![(keys::TOTAL, len as i64)]));
+    }
+
+    /// What a cleaning mark derives: the cleaned file's releases, accounts and own blocks of the position index
+    /// go, and it waits to be removed once runs cover the mark at `mark`.
+    fn cleaned(
+        &self,
+        lay: &mut Layered,
+        below: Below,
+        file: u64,
+        native: (u64, u64),
+        mark: u64,
+    ) -> Result<(), JobError> {
+        let mut dels = Vec::new();
+        {
+            let view = self.view(lay, below);
+            let (from, to) = keys::released_in(file);
+            for (k, _) in view.sys_scan(&from, &to, usize::MAX, false)? {
+                let pos = keys::released_pos(&k).ok_or_else(corrupt_index)?;
+                if let Some(loc) = view.sys_loc(&keys::moved(pos))?
+                    && split(loc).0 == file
+                {
+                    dels.push(keys::moved(pos));
+                }
+                dels.push(k);
+            }
+            let (lo, hi) = native;
+            if lo <= hi {
+                for (k, _) in view.sys_scan(&keys::native(lo), &keys::native(hi + 1), usize::MAX, false)? {
+                    dels.push(k);
+                }
+            }
+        }
+        for k in dels {
+            lay.put(k, Val::Del);
+        }
+        lay.put(keys::account(file), Val::Del);
+        lay.put(keys::queued(file), Val::Del);
+        lay.put(keys::gone(file), Val::Put(keys::loc_bytes(mark)));
+        Ok(())
+    }
+
+    fn write_step(&self) -> bool {
+        if !self.pool.room_or_wait(&self.write_act) {
+            return false;
+        }
+        let jobs: Vec<Job> = self.queue.lock().unwrap().drain(..).collect();
+        if jobs.is_empty() {
+            return false;
+        }
+        let mut w = self.writer.lock().unwrap();
+        if let Some(why) = &w.failed {
+            let why = why.clone();
+            drop(w);
+            for j in jobs {
+                (j.done)(Err(EngineError::Failed(why.clone())));
+            }
+            return true;
+        }
+        let dones = match self.write_group(&mut w, jobs) {
+            Ok(dones) => dones,
+            Err((e, dones)) => {
+                let why = e.to_string();
+                eprintln!("st-core-engine: writing the log failed: {why}");
+                w.failed = Some(why.clone());
+                dones
+                    .into_iter()
+                    .map(|(d, _)| (d, Err(EngineError::Failed(why.clone()))))
+                    .collect()
+            }
+        };
+        drop(w);
+        for (d, r) in dones {
+            d(r);
+        }
+        !self.queue.lock().unwrap().is_empty()
+    }
+
+    fn new_tail(&self, w: &mut Writer) -> EngineResult<TailFile> {
+        let file = w.next_file;
+        w.next_file += 1;
+        let path = self.log_dir.join(log::file_name(file));
+        let handle = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        sync_dir(&self.log_dir)?;
+        let (nonce, header) = self.seal.header(FileKind::Log)?;
+        log::write_at(&path, &handle, &header, 0)?;
+        crate::faults::op(crate::faults::Op::Sync, &path)?;
+        handle.sync_data()?;
+        Ok(TailFile {
+            file,
+            path,
+            handle,
+            nonce,
+            offset: 0,
+            last_first: None,
+        })
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn write_group(
+        &self,
+        w: &mut Writer,
+        jobs: Vec<Job>,
+    ) -> Result<Vec<(Done, EngineResult<Range<u64>>)>, (EngineError, Vec<(Done, EngineResult<Range<u64>>)>)>
+    {
+        let mut dones: Vec<(Done, EngineResult<Range<u64>>)> = Vec::new();
+        let mut jobs = jobs.into_iter();
+        let fail = |e: EngineError, mut dones: Vec<(Done, _)>, rest: std::vec::IntoIter<Job>| {
+            dones.extend(rest.map(|j| (j.done, Err(EngineError::Closed))));
+            Err((e, dones))
+        };
+        if w.tail.as_ref().is_none_or(|t| t.offset >= self.cfg.log.file_target) {
+            match self.new_tail(w) {
+                Ok(t) => w.tail = Some(t),
+                Err(e) => return fail(e, dones, jobs),
+            }
+        }
+        let snap = self.ks.snapshot();
+        let mut next_pos = w.next_pos;
+        let tail = w.tail.as_mut().unwrap();
+        let layout = Layout::new(&self.cfg.log, tail.file, tail.nonce, tail.offset, tail.last_first);
+        let mut g = Writing {
+            layout,
+            tail,
+            snap: &snap,
+            group: Layered::default(),
+        };
+        let start = g.layout.offset();
+        for job in jobs.by_ref() {
+            let mark = g.layout.mark();
+            let first = next_pos;
+            let mut lay = Layered::default();
+            let r = self.run_job(&mut g, &mut lay, job.work, &mut next_pos, start);
+            match r {
+                Ok(range) => {
+                    if let Err(e) = self.absorb(&mut g.group, lay) {
+                        dones.push((job.done, Err(EngineError::Closed)));
+                        return fail(e, dones, jobs);
+                    }
+                    dones.push((job.done, Ok(range)));
+                }
+                Err(JobError::Refused(why)) => {
+                    g.layout.restore(mark);
+                    next_pos = first;
+                    dones.push((job.done, Err(EngineError::Refused(why))));
+                }
+                Err(JobError::Fail(e)) => {
+                    dones.push((job.done, Err(EngineError::Closed)));
+                    return fail(e, dones, jobs);
+                }
+            }
+        }
+        if g.layout.is_empty() {
+            return Ok(dones);
+        }
+        let end = g.layout.close();
+        let runs = g.layout.take();
+        let bytes = end - start;
+        let written = (|| -> EngineResult<()> {
+            for (at, b) in runs {
+                log::write_at(&g.tail.path, &g.tail.handle, &b, at)?;
+            }
+            crate::faults::op(crate::faults::Op::Sync, &g.tail.path)?;
+            g.tail.handle.sync_data()?;
+            Ok(())
+        })();
+        if let Err(e) = written {
+            return Err((e, dones));
+        }
+        let end_loc = location(g.tail.file, end);
+        g.tail.offset = end;
+        g.tail.last_first = g.layout.last_first();
+        *self.durable.lock().unwrap() = Durable {
+            loc: end_loc,
+            last_pos: next_pos - 1,
+        };
+        w.next_pos = next_pos;
+        let group = std::mem::take(&mut g.group);
+        drop(snap);
+        if let Err(e) = self.publish(group, end_loc, bytes) {
+            return Err((e, dones));
+        }
+        self.counters.groups.fetch_add(1, Ordering::Relaxed);
+        self.counters.log_bytes.fetch_add(bytes, Ordering::Relaxed);
+        Ok(dones)
+    }
+
+    fn publish(&self, group: Layered, end_loc: u64, bytes: u64) -> EngineResult<()> {
+        if group.runs.is_empty() {
+            self.ks.insert(
+                group.mem.iter().map(|(k, v)| (k.to_vec(), v)),
+                Some((end_loc, bytes)),
+            );
+        } else {
+            let mut runs = group.runs;
+            if !group.mem.is_empty() {
+                runs.push(self.ks.spill(&group.mem)?);
+            }
+            self.ks.install(runs, end_loc)?;
+        }
+        Ok(())
+    }
+
+    /// Writes out what a group laid out once it holds enough, so a group of any size keeps little in memory.
+    fn write_some(&self, g: &mut Writing) -> EngineResult<()> {
+        if g.layout.pending_bytes() >= WRITE_CHUNK {
+            for (at, b) in g.layout.take() {
+                log::write_at(&g.tail.path, &g.tail.handle, &b, at)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn check_size(&self, g: &Writing, start: u64) -> Result<(), JobError> {
+        let size = g.layout.offset() - start;
+        if size > log::max_group(&self.cfg.log) {
+            return Err(JobError::Refused(format!(
+                "a group of {size} bytes is larger than a log file can hold"
+            )));
+        }
+        Ok(())
+    }
+
+    fn run_job(
+        &self,
+        g: &mut Writing,
+        lay: &mut Layered,
+        work: Work,
+        next_pos: &mut u64,
+        start: u64,
+    ) -> Result<Range<u64>, JobError> {
+        let first = *next_pos;
+        match work {
+            Work::Commit(records) => {
+                for record in records {
+                    let pos = *next_pos;
+                    *next_pos += 1;
+                    let (at, block) = g.layout.record(&self.seal, pos, false, &record);
+                    let below = Below {
+                        group: &g.group,
+                        snap: g.snap,
+                    };
+                    self.derive_record(
+                        lay,
+                        below,
+                        (g.layout.file, at, block),
+                        pos,
+                        &record,
+                        *next_pos,
+                    )?;
+                    self.counters.records.fetch_add(1, Ordering::Relaxed);
+                    self.check_size(g, start)?;
+                    self.spill_if_full(lay)?;
+                    self.write_some(g)?;
+                }
+                Ok(first..*next_pos)
+            }
+            Work::Relocate {
+                file,
+                records,
+                last,
+            } => {
+                for m in records {
+                    let current = {
+                        let below = Below {
+                            group: &g.group,
+                            snap: g.snap,
+                        };
+                        let view = self.view(lay, below);
+                        let here = view.sys_loc(&keys::moved(m.pos))?;
+                        let current = if m.moved {
+                            here == Some(location(file, m.offset))
+                        } else {
+                            here.is_none()
+                        };
+                        current && view.sys_get(&keys::released(file, m.pos))?.is_none()
+                    };
+                    if !current {
+                        continue;
+                    }
+                    let (at, _) = g.layout.record(&self.seal, m.pos, true, &m.payload);
+                    self.moved_here(lay, g.layout.file, at, m.pos, m.payload.len());
+                    self.counters.moved.fetch_add(1, Ordering::Relaxed);
+                    self.counters
+                        .moved_bytes
+                        .fetch_add(m.payload.len() as u64, Ordering::Relaxed);
+                    self.check_size(g, start)?;
+                    self.spill_if_full(lay)?;
+                    self.write_some(g)?;
+                }
+                if let Some(native) = last {
+                    let at = g.layout.cleaned(&self.seal, file, native.0, native.1);
+                    let mark = location(g.layout.file, at);
+                    let below = Below {
+                        group: &g.group,
+                        snap: g.snap,
+                    };
+                    self.cleaned(lay, below, file, native, mark)?;
+                    self.counters.cleaned_files.fetch_add(1, Ordering::Relaxed);
+                }
+                Ok(first..first)
+            }
+            Work::Remove(file) => {
+                g.layout.removed(&self.seal, file);
+                lay.put(keys::gone(file), Val::Del);
+                Ok(first..first)
+            }
+        }
+    }
+
+    /// Derives every whole group of the log past what the runs cover, as its commit did.
+    fn replay(&self) -> EngineResult<()> {
+        let covered = self.ks.covered();
+        let (from_file, from_offset) = split(covered);
+        let mut next_pos = {
+            let snap = self.ks.snapshot();
+            let view = View {
+                ks: &self.ks,
+                layers: snap.layers(),
+            };
+            view.sys_get(&keys::last())?
+                .and_then(|v| v.resolved(&keys::last()))
+                .and_then(|b| crate::keyspace::val::max_value(&b))
+                .unwrap_or(0)
+                + 1
+        };
+        let mut durable = Durable {
+            loc: covered,
+            last_pos: next_pos - 1,
+        };
+        for file in log_files(&self.log_dir)? {
+            if file < from_file {
+                continue;
+            }
+            let path = self.log_dir.join(log::file_name(file));
+            let handle = File::open(&path)?;
+            let len = handle.metadata()?.len();
+            let nonce = log::read_nonce(&self.seal, &handle).map_err(|why| EngineError::Corrupt {
+                file: path.display().to_string(),
+                why,
+            })?;
+            let at = if file == from_file { from_offset } else { 0 };
+            let mut last_first = if at > 0 {
+                self.first_before(&handle, len, nonce, at)?
+            } else {
+                None
+            };
+            let mut scan = FileScan::new(&self.cfg.log, &self.seal, nonce, &handle, len, ScanState::at(&nonce, at));
+            let mut lay = Layered::default();
+            let mut group_bytes = 0u64;
+            let group_start = scan.state().offset();
+            let mut start = group_start;
+            let corrupt = |why: String| EngineError::Corrupt {
+                file: path.display().to_string(),
+                why,
+            };
+            loop {
+                let step = scan.step()?;
+                let (at, found) = match step {
+                    Ok(Some(f)) => f,
+                    Ok(None) => break,
+                    Err(ScanError::Cut) => return Err(corrupt("a group cut short before the log's end".into())),
+                    Err(ScanError::Damaged(why)) => return Err(corrupt(why)),
+                };
+                let empty = Layered::default();
+                let snap = self.ks.snapshot();
+                let r = match found {
+                    Found::Gap => Ok(()),
+                    Found::Trailer(false) => return Err(corrupt(format!("a trailer at {at} doesn't check out"))),
+                    Found::Trailer(true) => {
+                        drop(snap);
+                        let end = scan.state().offset();
+                        group_bytes += end - start;
+                        let group = std::mem::take(&mut lay);
+                        let end_loc = location(file, end);
+                        self.publish(group, end_loc, end - start)?;
+                        start = end;
+                        durable = Durable {
+                            loc: end_loc,
+                            last_pos: next_pos - 1,
+                        };
+                        continue;
+                    }
+                    Found::Item(Item::Record {
+                        pos,
+                        moved: false,
+                        payload,
+                    }) => {
+                        let block = log::block_start(self.cfg.log.block_size, at);
+                        let first = (last_first != Some(block)).then_some(block);
+                        last_first = Some(block);
+                        next_pos = next_pos.max(pos + 1);
+                        self.counters.replayed.fetch_add(1, Ordering::Relaxed);
+                        let below = Below {
+                            group: &empty,
+                            snap: &snap,
+                        };
+                        self.derive_record(&mut lay, below, (file, at, first), pos, &payload, next_pos)
+                    }
+                    Found::Item(Item::Record {
+                        pos,
+                        moved: true,
+                        payload,
+                    }) => {
+                        self.moved_here(&mut lay, file, at, pos, payload.len());
+                        Ok(())
+                    }
+                    Found::Item(Item::Cleaned { file: f, lo, hi }) => {
+                        let below = Below {
+                            group: &empty,
+                            snap: &snap,
+                        };
+                        self.cleaned(&mut lay, below, f, (lo, hi), location(file, at))
+                    }
+                    Found::Item(Item::Removed { file: f }) => {
+                        lay.put(keys::gone(f), Val::Del);
+                        Ok(())
+                    }
+                };
+                drop(snap);
+                match r {
+                    Ok(()) => {}
+                    Err(JobError::Refused(why)) => {
+                        return Err(corrupt(format!(
+                            "the deriver refuses a record it took at commit, at offset {at}: {why}"
+                        )));
+                    }
+                    Err(JobError::Fail(e)) => return Err(e),
+                }
+                self.spill_if_full(&mut lay)?;
+            }
+            if !lay.is_empty() {
+                return Err(corrupt("a group without its trailer before the log's end".into()));
+            }
+            let _ = group_bytes;
+        }
+        let mut w = self.writer.lock().unwrap();
+        w.next_pos = next_pos;
+        *self.durable.lock().unwrap() = durable;
+        Ok(())
+    }
+
+    /// The last block before `at` of a file where a record not moved starts, when it is `at`'s own block.
+    fn first_before(&self, handle: &File, len: u64, nonce: Nonce, at: u64) -> EngineResult<Option<u64>> {
+        let block = log::block_start(self.cfg.log.block_size, at);
+        let mut scan = FileScan::new(&self.cfg.log, &self.seal, nonce, handle, len, ScanState::at(&nonce, block));
+        while scan.state().offset() < at {
+            match scan.step()? {
+                Ok(Some((o, Found::Item(Item::Record { moved: false, .. })))) if o < at => {
+                    return Ok(Some(block));
+                }
+                Ok(Some(_)) => {}
+                _ => break,
+            }
+        }
+        Ok(None)
+    }
+
+    fn reader(&self, file: u64) -> EngineResult<Option<Reader>> {
+        let mut readers = self.readers.lock().unwrap();
+        if let Some(i) = readers.iter().position(|(f, _)| *f == file) {
+            let r = readers.remove(i).unwrap();
+            readers.push_back(r.clone());
+            return Ok(Some(r.1));
+        }
+        let path = self.log_dir.join(log::file_name(file));
+        let handle = match File::open(&path) {
+            Ok(h) => h,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let nonce = log::read_nonce(&self.seal, &handle).map_err(|why| EngineError::Corrupt {
+            file: path.display().to_string(),
+            why,
+        })?;
+        let r = Arc::new((handle, nonce));
+        if readers.len() == READERS {
+            readers.pop_front();
+        }
+        readers.push_back((file, r.clone()));
+        Ok(Some(r))
+    }
+
+    fn forget_reader(&self, file: u64) {
+        self.readers.lock().unwrap().retain(|(f, _)| *f != file);
+    }
+
+    /// The records starting in the block at `block` of `file`, each checked; `None` when the file is gone.
+    fn block_records(&self, file: u64, block: u64) -> EngineResult<Option<Vec<(u64, Item)>>> {
+        let Some(r) = self.reader(file)? else {
+            return Ok(None);
+        };
+        let (handle, nonce) = &*r;
+        let len = handle.metadata()?.len();
+        let mut scan = FileScan::new(&self.cfg.log, &self.seal, *nonce, handle, len, ScanState::at(nonce, block));
+        let mut out = Vec::new();
+        let end = block + self.cfg.log.block_size;
+        while scan.state().offset() < end {
+            match scan.step()? {
+                Ok(Some((at, Found::Item(i)))) => out.push((at, i)),
+                Ok(Some(_)) => {}
+                Ok(None) => break,
+                Err(e) => {
+                    return Err(EngineError::Corrupt {
+                        file: self.log_dir.join(log::file_name(file)).display().to_string(),
+                        why: format!("{e:?}"),
+                    });
+                }
+            }
+        }
+        Ok(Some(out))
+    }
+
+    fn read(&self, pos: u64) -> EngineResult<Option<Vec<u8>>> {
+        loop {
+            match self.try_read(pos)? {
+                Some(r) => return Ok(r),
+                None => continue,
+            }
+        }
+    }
+
+    /// The record at `pos`, or `None` when a file the index named was removed while reading, which a fresh
+    /// read finds moved.
+    fn try_read(&self, pos: u64) -> EngineResult<Option<Option<Vec<u8>>>> {
+        let snap = self.ks.snapshot();
+        let view = View {
+            ks: &self.ks,
+            layers: snap.layers(),
+        };
+        let (file, block, moved) = match view.sys_loc(&keys::moved(pos))? {
+            Some(loc) => {
+                let (f, o) = split(loc);
+                (f, log::block_start(self.cfg.log.block_size, o), true)
+            }
+            None => {
+                let found = view.sys_scan(&keys::native(0), &keys::native(pos + 1), 1, true)?;
+                let Some((k, v)) = found.first() else {
+                    return Ok(Some(None));
+                };
+                let (f, o) = split(keys::loc_of(v, k).ok_or_else(corrupt_index)?);
+                (f, o, false)
+            }
+        };
+        if view.sys_get(&keys::released(file, pos))?.is_some() {
+            return Ok(Some(None));
+        }
+        let Some(items) = self.block_records(file, block)? else {
+            return Ok(None);
+        };
+        Ok(Some(items.into_iter().find_map(|(_, i)| match i {
+            Item::Record {
+                pos: p,
+                moved: m,
+                payload,
+            } if p == pos && m == moved => Some(payload),
+            _ => None,
+        })))
+    }
+
+    fn after(&self, pos: u64, limit: usize) -> EngineResult<Positioned> {
+        loop {
+            if let Some(r) = self.try_after(pos, limit)? {
+                return Ok(r);
+            }
+        }
+    }
+
+    /// Merges the records the position index names in blocks, in position order, with those it names as
+    /// moved; a record named both ways was moved, and its block holds an old copy.
+    fn try_after(&self, pos: u64, limit: usize) -> EngineResult<Option<Positioned>> {
+        let snap = self.ks.snapshot();
+        let view = View {
+            ks: &self.ks,
+            layers: snap.layers(),
+        };
+        let from = pos.saturating_add(1);
+        let mut native_from = match view
+            .sys_scan(&keys::native(0), &keys::native(from.saturating_add(1)), 1, true)?
+            .first()
+        {
+            Some((k, _)) => k.clone(),
+            None => keys::native(from),
+        };
+        let mut moved_from = keys::moved(from);
+        let page = limit.clamp(1, 256);
+        let mut natives: VecDeque<(u64, u64, Vec<u8>)> = VecDeque::new();
+        let mut moves: VecDeque<(u64, u64)> = VecDeque::new();
+        let (mut natives_done, mut moves_done) = (false, false);
+        let mut out = Vec::new();
+        while out.len() < limit {
+            while natives.is_empty() && !natives_done {
+                let Some((k, v)) = view
+                    .sys_scan(&native_from, &keys::native(u64::MAX), 1, false)?
+                    .pop()
+                else {
+                    natives_done = true;
+                    break;
+                };
+                let first = keys::native_pos(&k).ok_or_else(corrupt_index)?;
+                let (file, block) = split(keys::loc_of(&v, &k).ok_or_else(corrupt_index)?);
+                let Some(items) = self.block_records(file, block)? else {
+                    return Ok(None);
+                };
+                for (_, i) in items {
+                    if let Item::Record {
+                        pos: p,
+                        moved: false,
+                        payload,
+                    } = i
+                        && p >= from.max(first)
+                    {
+                        natives.push_back((p, file, payload));
+                    }
+                }
+                native_from = keys::native(first + 1);
+            }
+            if moves.is_empty() && !moves_done {
+                let found = view.sys_scan(&moved_from, &keys::moved(u64::MAX), page, false)?;
+                moves_done = found.len() < page;
+                for (k, v) in found {
+                    let p = keys::moved_pos(&k).ok_or_else(corrupt_index)?;
+                    moves.push_back((p, keys::loc_of(&v, &k).ok_or_else(corrupt_index)?));
+                    moved_from = keys::moved(p + 1);
+                }
+            }
+            let take_moved = match (natives.front().map(|n| n.0), moves.front().map(|m| m.0)) {
+                (None, None) => break,
+                (Some(_), None) => false,
+                (None, Some(_)) => true,
+                (Some(n), Some(m)) => {
+                    if n == m {
+                        natives.pop_front();
+                    }
+                    m <= n
+                }
+            };
+            let (p, file, payload) = if take_moved {
+                let (p, loc) = moves.pop_front().unwrap();
+                let (file, offset) = split(loc);
+                let block = log::block_start(self.cfg.log.block_size, offset);
+                let Some(items) = self.block_records(file, block)? else {
+                    return Ok(None);
+                };
+                let payload = items
+                    .into_iter()
+                    .find_map(|(at, i)| match i {
+                        Item::Record { pos: q, payload, .. } if q == p && at == offset => Some(payload),
+                        _ => None,
+                    })
+                    .ok_or_else(corrupt_index)?;
+                (p, file, payload)
+            } else {
+                natives.pop_front().unwrap()
+            };
+            if view.sys_get(&keys::released(file, p))?.is_none() {
+                out.push((p, payload));
+            }
+        }
+        Ok(Some(out))
+    }
+
+    fn stats(&self) -> EngineStats {
+        let c = &self.counters;
+        let (mut log_files_n, mut log_file_bytes) = (0, 0);
+        if let Ok(files) = log_files(&self.log_dir) {
+            for f in files {
+                log_files_n += 1;
+                log_file_bytes += fs::metadata(self.log_dir.join(log::file_name(f))).map_or(0, |m| m.len());
+            }
+        }
+        EngineStats {
+            groups: c.groups.load(Ordering::Relaxed),
+            log_bytes: c.log_bytes.load(Ordering::Relaxed),
+            records: c.records.load(Ordering::Relaxed),
+            replayed: c.replayed.load(Ordering::Relaxed),
+            moved: c.moved.load(Ordering::Relaxed),
+            moved_bytes: c.moved_bytes.load(Ordering::Relaxed),
+            cleaned_files: c.cleaned_files.load(Ordering::Relaxed),
+            removed_files: c.removed_files.load(Ordering::Relaxed),
+            log_files: log_files_n,
+            log_file_bytes,
+            ks: self.ks.stats(),
+        }
+    }
+
+    fn shut(&self, flush: bool) {
+        if self.closed.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        self.write_act.wait_idle();
+        let queued: Vec<Job> = self.queue.lock().unwrap().drain(..).collect();
+        for j in queued {
+            (j.done)(Err(EngineError::Closed));
+        }
+        self.clean.lock().unwrap().stop = true;
+        self.clean_cv.notify_all();
+        self.clean_act.wait_idle();
+        if flush && self.writer.lock().unwrap().failed.is_none() {
+            let end = self.durable.lock().unwrap().loc;
+            self.ks.freeze_at(end);
+            let _ = self.ks.wait_flushed();
+        }
+        self.ks.stop();
+        self.lock.lock().unwrap().take();
+    }
+}
+
+fn corrupt_index() -> EngineError {
+    EngineError::Corrupt {
+        file: "derived keyspace".into(),
+        why: "the position index doesn't decode".into(),
+    }
+}
+
+
+#[cfg(test)]
+pub(crate) mod tests;
+#[cfg(test)]
+mod model_tests;
+#[cfg(test)]
+mod fault_tests;
