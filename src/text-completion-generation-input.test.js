@@ -4,10 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { write as writeCard } from './character-card-parser.js';
-import { setConfigFilePath } from './util.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', 'config.yaml'));
 
 const { resolveTextCompletionGenerationInput, promptTokenBudget } = await import('./text-completion-generation-input.js');
 const { importWorldInfoFromRaw } = await import('./endpoints/worldinfo.js');

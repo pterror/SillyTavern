@@ -4,22 +4,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import yaml from 'yaml';
-
-import { setConfigFilePath } from './util.js';
-
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const configPath = path.join(root, 'config.yaml');
 const fixturesDir = path.join(root, 'tests', 'fixtures', 'tokenizer-reference');
 
 const args = process.argv.slice(2);
 const dataRootIndex = args.indexOf('--dataRoot');
-const dataRoot = path.resolve(root, dataRootIndex !== -1
-    ? args[dataRootIndex + 1]
-    : yaml.parse(fs.readFileSync(configPath, 'utf8')).dataRoot);
-
-setConfigFilePath(configPath);
-globalThis.DATA_ROOT = dataRoot;
+if (dataRootIndex !== -1) {
+    globalThis.DATA_ROOT = path.resolve(root, args[dataRootIndex + 1]);
+}
+const dataRoot = globalThis.DATA_ROOT;
 
 const { encodeTextByLocalTokenizerType } = await import('./endpoints/tokenizers.js');
 const { loadPinnedTokenizer } = await import('./tokenizer-loader.js');

@@ -143,8 +143,6 @@ describe('the page syncs only the characters and groups it holds', () => {
 
     beforeAll(async () => {
         jest.resetModules();
-        const { setConfigFilePath } = await import('../src/util.js');
-        setConfigFilePath(path.join(originalCwd, '..', 'default', 'config.yaml'));
 
         fixture = await import('./converted-user.fixture.js');
         const { router } = await import('../src/endpoints/characters.js');

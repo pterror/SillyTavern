@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from '@jest/globals';
-import path from 'node:path';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
@@ -7,8 +6,6 @@ let user;
 let greetingList;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     user = await (await import('./converted-user.fixture.js')).emptyUser('st-greeting-items-test-');
     globalThis.DATA_ROOT = user.dataRoot;
     greetingList = await import('../src/greeting-list.js');

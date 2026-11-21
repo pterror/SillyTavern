@@ -26,8 +26,6 @@ let directories;
 let library;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     oracle = await oldStoreOracle('library-engine', 'character-metadata-db.js', () => directories);
     metadataDb = oracle.store;
     lib = await import('../src/library-engine.js');

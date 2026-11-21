@@ -20,8 +20,6 @@ const originalCwd = process.cwd();
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     await import('../src/fetch-patch.js');
 
     characters = await import('../src/endpoints/characters.js');

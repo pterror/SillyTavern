@@ -1,12 +1,7 @@
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { ZAI_ENDPOINT, POLLINATIONS_ENDPOINT, MINIMAX_ENDPOINT } from './constants.js';
-import { setConfigFilePath } from './util.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', 'config.yaml'));
 
 const { createGenerationParameters } = await import('./chat-completion-generation-data.js');
 

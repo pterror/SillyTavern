@@ -2,10 +2,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, tes
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import process from 'node:process';
 import { Buffer } from 'node:buffer';
 
-const originalCwd = process.cwd();
 const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'st-stored-bytes-server-'));
 
 jest.unstable_mockModule('../src/server-directory.js', () => ({
@@ -30,8 +28,6 @@ let server;
 let baseUrl = '';
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(originalCwd, '..', 'default', 'config.yaml'));
     cardParser = await import('../src/character-card-parser.js');
     avatars = await import('../src/character-avatars.js');
     contentManager = await import('../src/endpoints/content-manager.js');

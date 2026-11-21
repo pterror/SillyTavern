@@ -29,8 +29,6 @@ let baseUrl;
 let directories;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(originalCwd, '..', 'default', 'config.yaml'));
 
     ({ router } = await import('../src/endpoints/characters.js'));
     avatars = await import('../src/character-avatars.js');

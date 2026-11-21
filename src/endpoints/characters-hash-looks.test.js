@@ -1,12 +1,6 @@
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
-import { setConfigFilePath } from '../util.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', '..', 'config.yaml'));
 
 const { serializeQueryHashesBinary } = await import('./characters.js');
 const { deserializeQueryHashesBinary } = await import('../../public/scripts/query-hashes-binary.js');

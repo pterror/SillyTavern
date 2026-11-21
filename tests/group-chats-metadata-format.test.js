@@ -7,8 +7,6 @@ import os from 'node:os';
 let groups;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
 
     groups = await import('../src/endpoints/groups.js');
 });

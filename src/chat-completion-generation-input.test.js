@@ -7,10 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { write as writeCard } from './character-card-parser.js';
 import './fetch-patch.js';
 import { Jimp, JimpMime } from './jimp.js';
-import { setConfigFilePath } from './util.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', 'config.yaml'));
 
 const { resolveChatCompletionGenerationInput } = await import('./chat-completion-generation-input.js');
 const { importWorldInfoFromRaw } = await import('./endpoints/worldinfo.js');

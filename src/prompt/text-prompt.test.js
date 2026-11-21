@@ -7,10 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 import { write as writeCardIntoPng } from '../character-card-parser.js';
 import { worldInfoGlobalsOf } from '../../public/scripts/world-info-globals.js';
-import { setConfigFilePath } from '../util.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', '..', 'config.yaml'));
 const { buildTextCompletionPrompt } = await import('./text-prompt.js');
 const { PromptOverBudgetError } = await import('./model.js');
 const stores = await import('../user-stores.js');

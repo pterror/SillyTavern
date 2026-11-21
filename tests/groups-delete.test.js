@@ -1,9 +1,7 @@
 import { describe, test, expect, beforeAll, afterAll } from '@jest/globals';
-import path from 'node:path';
 
 import express from 'express';
 
-import { setConfigFilePath } from '../src/util.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').convertedUser>>} */
 let user;
@@ -13,7 +11,6 @@ let base = '';
 const GROUP = '1700000000001';
 
 beforeAll(async () => {
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     user = await (await import('./converted-user.fixture.js')).convertedUser('groups-delete-');
     const { router } = await import('../src/endpoints/groups.js');
     const app = express();

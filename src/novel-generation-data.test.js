@@ -1,11 +1,5 @@
 import assert from 'node:assert';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-import { setConfigFilePath } from './util.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', 'config.yaml'));
 
 const { tokenizers } = await import('./tokenizer-resolve.js');
 const {

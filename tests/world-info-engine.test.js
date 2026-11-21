@@ -20,8 +20,6 @@ let library;
 let books;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     lib = await import('../src/library-engine.js');
     hashUtils = await import('../public/scripts/hash-utils.js');
     const { loadEngine } = await import('../engine/load.js');

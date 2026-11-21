@@ -15,8 +15,6 @@ let directories;
 const originalCwd = process.cwd();
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(originalCwd, '..', 'default', 'config.yaml'));
     process.chdir(path.resolve(originalCwd, '..'));
 
     const { router: userFilesRouter } = await import('../src/users.js');

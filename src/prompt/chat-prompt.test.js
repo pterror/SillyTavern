@@ -1,12 +1,7 @@
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
-import { setConfigFilePath } from '../util.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', '..', 'config.yaml'));
 const { buildChatCompletionPrompt } = await import('./chat-prompt.js');
 const { TokenHandler } = await import('./chat-message.js');
 const { positionedEntries } = await import('./injections.js');

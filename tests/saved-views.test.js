@@ -1,5 +1,4 @@
 import { describe, test, expect, jest, beforeAll, afterAll, beforeEach, afterEach } from '@jest/globals';
-import path from 'node:path';
 
 /** @type {typeof import('../src/saved-views.js')} */
 let savedViews;
@@ -18,8 +17,6 @@ async function makeUser() {
 }
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     savedViews = await import('../src/saved-views.js');
     fixture = await import('./converted-user.fixture.js');
     const { router } = await import('../src/endpoints/views.js');

@@ -21,6 +21,7 @@
         "ts"
     ],
     "setupFiles": [
-        "<rootDir>/util/session-header.js"
+        "<rootDir>/util/session-header.js",
+        "<rootDir>/util/jest-data-root.js"
     ]
 }

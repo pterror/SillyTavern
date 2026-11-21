@@ -1,5 +1,4 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from '@jest/globals';
-import path from 'node:path';
 import { Buffer } from 'node:buffer';
 
 const BLANK_PNG = Buffer.from(
@@ -22,8 +21,6 @@ let server;
 let baseUrl;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
 
     ({ router } = await import('../src/endpoints/characters.js'));
     ({ write: writeCard } = await import('../src/character-card-parser.js'));

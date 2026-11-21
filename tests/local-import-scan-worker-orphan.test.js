@@ -26,8 +26,6 @@ const BLANK_PNG = Buffer.from(
 );
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(originalCwd, '..', 'default', 'config.yaml'));
     process.chdir(path.resolve(originalCwd, '..'));
 
     localImportScan = await import('../src/local-import-scan.js');

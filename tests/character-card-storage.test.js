@@ -1,9 +1,6 @@
 /* eslint jest/expect-expect: ["warn", { "assertFunctionNames": ["expect", "expectLossless"] }] */
 import { describe, test, expect, jest } from '@jest/globals';
-import path from 'node:path';
-import { setConfigFilePath } from '../src/util.js';
 
-setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
 const { getCharaCardV2 } = await import('../src/character-card-normalize.js');
 import { splitCard, assembleCard, canonicalCardHash, canonicalJson, cardWithStoredFav, nameText } from '../src/character-card-storage.js';
 

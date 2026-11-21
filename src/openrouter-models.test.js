@@ -2,15 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { mock } from 'node:test';
 
 import express from 'express';
 
-import { setConfigFilePath } from './util.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', 'config.yaml'));
 
 const MODELS_URL = 'https://openrouter.ai/api/v1/models';
 

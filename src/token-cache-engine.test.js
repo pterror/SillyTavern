@@ -6,7 +6,6 @@ import { after, test } from 'node:test';
 
 import { loadEngine } from '../engine/load.js';
 
-(await import('./util.js')).setConfigFilePath(path.join(import.meta.dirname, '..', 'default', 'config.yaml'));
 const { LAST_USED_GRANULARITY_MS: DAY, tokenKeyHash, TOKEN_KEY_KINDS } = await import('./token-count-store.js');
 const { TokenCache } = await import('./token-cache-engine.js');
 

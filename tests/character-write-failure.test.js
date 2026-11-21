@@ -17,8 +17,6 @@ let uploadsDir;
 const originalCwd = process.cwd();
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     await import('../src/fetch-patch.js');
 
     characters = await import('../src/endpoints/characters.js');

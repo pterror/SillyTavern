@@ -6,10 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mock } from 'node:test';
 
-import { setConfigFilePath } from './util.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', 'config.yaml'));
 
 const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'st-tokenizer-sources-'));
 globalThis.DATA_ROOT = dataRoot;

@@ -5,11 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { setConfigFilePath } from './util.js';
 import { USER_DIRECTORY_TEMPLATE } from './constants.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(here, '..', 'config.yaml'));
 
 const { setStoreEngine, closeUserStores } = await import('./user-stores.js');
 const settingsStore = await import('./settings-store.js');

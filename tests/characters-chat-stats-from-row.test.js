@@ -18,8 +18,6 @@ let baseUrl;
 let directories;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(originalCwd, '..', 'default', 'config.yaml'));
 
     fixture = await import('./converted-user.fixture.js');
     const { router } = await import('../src/endpoints/characters.js');

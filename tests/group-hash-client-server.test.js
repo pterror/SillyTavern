@@ -1,5 +1,4 @@
 import { describe, test, expect, jest, beforeAll, afterAll, beforeEach, afterEach } from '@jest/globals';
-import path from 'node:path';
 import { groupContentFingerprint } from '../public/scripts/hash-utils.js';
 import { installBrowserStorage } from './util/browser-storage.js';
 
@@ -63,8 +62,6 @@ let baseUrl;
 const realFetch = globalThis.fetch;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
 
     fixture = await import('./converted-user.fixture.js');
     stores = await import('../src/user-stores.js');

@@ -7,10 +7,8 @@ import { test } from 'node:test';
 import express from 'express';
 
 import { write as writeCard } from '../character-card-parser.js';
-import { setConfigFilePath } from '../util.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', '..', 'config.yaml'));
 
 const { router: charactersRouter } = await import('./characters.js');
 const { SESSION_HEADER } = await import('../request-session.js');

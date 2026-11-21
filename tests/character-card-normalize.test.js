@@ -1,8 +1,5 @@
 import { describe, test, expect } from '@jest/globals';
-import path from 'node:path';
-import { setConfigFilePath } from '../src/util.js';
 
-setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
 const { unsetPrivateFields } = await import('../src/character-card-normalize.js');
 
 describe('unsetPrivateFields', () => {

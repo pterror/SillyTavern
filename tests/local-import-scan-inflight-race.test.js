@@ -26,8 +26,6 @@ let fixture;
 let cardParser;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(originalCwd, '..', 'default', 'config.yaml'));
     process.chdir(path.resolve(originalCwd, '..'));
 
     fixture = await import('./converted-user.fixture.js');

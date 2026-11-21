@@ -2,14 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import express from 'express';
 
-import { setConfigFilePath } from './util.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', 'default', 'config.yaml'));
 
 const { keepOldStatsFile, STATS_BACKUP_FILE } = await import('./old-stats-file.js');
 const { ui } = await import('./ui-wiring.js');

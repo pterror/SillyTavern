@@ -1,7 +1,6 @@
 import { describe, test, expect } from '@jest/globals';
 import { EventEmitter } from 'node:events';
 import { ReadableStream } from 'node:stream/web';
-import path from 'node:path';
 
 import {
     FRAME_SENTINEL,
@@ -506,8 +505,6 @@ describe('warnings control frame', () => {
     ];
 
     async function runForward(res, extraArgs) {
-        const { setConfigFilePath } = await import('../src/util.js');
-        setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
         const { forwardAndPersistCompactStream } = await import('../src/endpoints/backends/text-completions.js');
         await forwardAndPersistCompactStream(fakeCompletionsUpstream(['Hello']), res, null, json => json?.choices?.[0]?.text, null, ...extraArgs);
     }

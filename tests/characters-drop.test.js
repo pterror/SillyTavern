@@ -4,7 +4,6 @@ import path from 'node:path';
 
 import express from 'express';
 
-import { setConfigFilePath } from '../src/util.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').convertedUser>>} */
 let user;
@@ -19,7 +18,6 @@ let base = '';
 const watches = [];
 
 beforeAll(async () => {
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     user = await (await import('./converted-user.fixture.js')).convertedUser('characters-drop-');
     characters = await import('../src/endpoints/characters.js');
     codes = await import('../src/library-codes.js');

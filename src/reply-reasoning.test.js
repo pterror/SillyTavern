@@ -1,12 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-import { setConfigFilePath } from './util.js';
-
-setConfigFilePath(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'config.yaml'));
 
 const { cleanUpReply, trimToEndSentence } = await import('./reply-cleanup.js');
 const { finishReply, splitReasoningBlock, noteReplyReasoning, noteReplyText, extractReasoningFromData, extractReasoningSignatureFromData } = await import('./reply-reasoning.js');

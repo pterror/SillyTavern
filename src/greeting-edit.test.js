@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { setConfigFilePath } from './util.js';
 import { hashGreetingText } from './greeting-ops.js';
 import { HASH, TYPE } from './library-codes.js';
 import { calculateDataSize } from './character-shallow.js';
 import { openingGreetingEdit } from '../public/scripts/opening-greeting-edit.js';
 import { openingView } from '../public/scripts/opening-view.js';
 
-setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 const { openingState, greetingOpeningEdit } = await import('./opening-state.js');
 const actor = { user: 'u', session: '0190a1b2-0000-7000-8000-0000000000b1' };
 const card = (first = 'Hello', alternatives = []) => JSON.stringify({ name: 'Cara', spec: 'chara_card_v2', spec_version: '2.0', data: {

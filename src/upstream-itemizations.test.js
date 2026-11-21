@@ -5,10 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
 import { write as writeCard } from './character-card-parser.js';
-import { setConfigFilePath } from './util.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', 'config.yaml'));
 
 const { importUpstreamData, MAP_FILE } = await import('./upstream-import.js');
 const { importUpstreamItemizations, fromUpstream } = await import('./upstream-itemizations.js');

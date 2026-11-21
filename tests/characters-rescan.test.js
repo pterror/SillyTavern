@@ -2,13 +2,11 @@ import { describe, test, expect, beforeAll, afterAll } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { setConfigFilePath } from '../src/util.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').convertedUser>>} */
 let user;
 
 beforeAll(async () => {
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     user = await (await import('./converted-user.fixture.js')).convertedUser('characters-rescan-');
 });
 

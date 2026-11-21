@@ -12,8 +12,6 @@ let codes;
 const made = [];
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     const engine = (await import('../engine/load.js')).loadEngine().binding;
     stores = await import('../src/user-stores.js');
     codes = await import('../src/library-codes.js');
@@ -40,8 +38,6 @@ const REPO = path.resolve('..');
 function inOwnProcess(data, body) {
     const module = `
         import path from 'node:path';
-        const { setConfigFilePath } = await import(${JSON.stringify(`${REPO}/src/util.js`)});
-        setConfigFilePath(${JSON.stringify(`${REPO}/default/config.yaml`)});
         const engine = (await import(${JSON.stringify(`${REPO}/engine/load.js`)})).loadEngine().binding;
         const stores = await import(${JSON.stringify(`${REPO}/src/user-stores.js`)});
         const codes = await import(${JSON.stringify(`${REPO}/src/library-codes.js`)});

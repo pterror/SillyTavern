@@ -10,10 +10,8 @@ import express from 'express';
 
 import { write as writeCard } from './character-card-parser.js';
 import './fetch-patch.js';
-import { setConfigFilePath } from './util.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', 'config.yaml'));
 
 const { applyPageWrites } = await import('./page-writes.js');
 const { chatContext } = await import('./chat-request.js');

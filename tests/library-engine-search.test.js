@@ -13,8 +13,6 @@ let tempDir;
 let library;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     lib = await import('../src/library-engine.js');
     engine = (await import('../engine/load.js')).loadEngine().binding;
 });

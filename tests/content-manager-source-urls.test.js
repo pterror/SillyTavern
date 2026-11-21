@@ -9,8 +9,6 @@ const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'st-content-manager-ur
 jest.unstable_mockModule('../src/server-directory.js', () => ({ serverDirectory: fixtureRoot }));
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     globalThis.DATA_ROOT = fixtureRoot;
     contentManager = await import('../src/endpoints/content-manager.js');
 });
