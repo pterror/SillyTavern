@@ -27,15 +27,84 @@ const END: u8 = 0;
 /// Starts each entry of a map, so an entry sorts after the end.
 const ENTRY: u8 = 1;
 
+/// Where an encoding goes: a buffer, its length counted, or the bytes the stage keeps it in.
+pub trait Sink {
+    fn put(&mut self, b: &[u8]);
+    fn byte(&mut self, b: u8) {
+        self.put(&[b]);
+    }
+}
+
+impl Sink for Vec<u8> {
+    #[inline]
+    fn put(&mut self, b: &[u8]) {
+        self.extend_from_slice(b);
+    }
+    #[inline]
+    fn byte(&mut self, b: u8) {
+        self.push(b);
+    }
+}
+
+/// Counts what an encoding writes.
+pub struct Count(pub usize);
+
+impl Sink for Count {
+    #[inline]
+    fn put(&mut self, b: &[u8]) {
+        self.0 += b.len();
+    }
+    #[inline]
+    fn byte(&mut self, _: u8) {
+        self.0 += 1;
+    }
+}
+
+/// Writes an encoding into bytes as long as [`Count`] made it.
+pub struct Fill<'a>(pub &'a mut [u8], pub usize);
+
+impl Sink for Fill<'_> {
+    #[inline]
+    fn put(&mut self, b: &[u8]) {
+        self.0[self.1..self.1 + b.len()].copy_from_slice(b);
+        self.1 += b.len();
+    }
+    #[inline]
+    fn byte(&mut self, b: u8) {
+        self.0[self.1] = b;
+        self.1 += 1;
+    }
+}
+
+/// What the store writes as one value of the keyspace, encoded where the stage keeps it.
+pub trait Enc {
+    fn enc<S: Sink>(&self, w: &mut W<S>);
+
+    fn len(&self) -> usize {
+        let mut w = W(Count(0));
+        self.enc(&mut w);
+        w.0.0
+    }
+
+    fn to_vec(&self) -> Vec<u8> {
+        let mut w = W::new();
+        self.enc(&mut w);
+        w.done()
+    }
+}
+
 /// Bytes with every 0 written as `0 255`, then `0 0`: order-preserving and prefix-free.
-pub fn put_esc(out: &mut Vec<u8>, b: &[u8]) {
-    for &x in b {
-        out.push(x);
+pub fn put_esc<S: Sink>(out: &mut S, b: &[u8]) {
+    let mut from = 0;
+    for (i, &x) in b.iter().enumerate() {
         if x == 0 {
-            out.push(255);
+            out.put(&b[from..=i]);
+            out.byte(255);
+            from = i + 1;
         }
     }
-    out.extend_from_slice(&[0, 0]);
+    out.put(&b[from..]);
+    out.put(&[0, 0]);
 }
 
 pub fn get_esc(b: &[u8], at: &mut usize) -> Dec<Vec<u8>> {
@@ -72,41 +141,41 @@ fn bits_num(b: u64) -> f64 {
 
 /// A value in key order: by kind, then numbers by IEEE total order, text and bytes by bytes, lists and maps element
 /// by element, shorter first.
-pub fn put_value(out: &mut Vec<u8>, v: &Value) {
+pub fn put_value<S: Sink>(out: &mut S, v: &Value) {
     match v {
-        Value::Nil => out.push(NIL),
-        Value::Bool(b) => out.extend_from_slice(&[BOOL, *b as u8]),
+        Value::Nil => out.byte(NIL),
+        Value::Bool(b) => out.put(&[BOOL, *b as u8]),
         Value::Num(n) => {
-            out.push(NUM);
-            out.extend_from_slice(&num_bits(*n).to_be_bytes());
+            out.byte(NUM);
+            out.put(&num_bits(*n).to_be_bytes());
         }
         Value::Str(s) => {
-            out.push(STR);
+            out.byte(STR);
             put_esc(out, s.as_bytes());
         }
         Value::Bytes(b) => {
-            out.push(BYTES);
+            out.byte(BYTES);
             put_esc(out, b);
         }
         Value::List(l) => {
-            out.push(LIST);
+            out.byte(LIST);
             for x in l.iter() {
                 put_value(out, x);
             }
-            out.push(END);
+            out.byte(END);
         }
         Value::Map(m) => {
-            out.push(MAP);
+            out.byte(MAP);
             for (k, x) in m.iter() {
-                out.push(ENTRY);
+                out.byte(ENTRY);
                 put_esc(out, k.as_bytes());
                 put_value(out, x);
             }
-            out.push(END);
+            out.byte(END);
         }
         Value::Ref(r) => {
-            out.push(REF);
-            out.extend_from_slice(&r.id().to_be_bytes());
+            out.byte(REF);
+            out.put(&r.id().to_be_bytes());
         }
     }
 }
@@ -220,30 +289,42 @@ pub fn u64_of(b: &[u8]) -> Dec<u64> {
 
 /// Writes the compact encodings of the store's records.
 #[derive(Default)]
-pub struct W(pub Vec<u8>);
+pub struct W<S: Sink = Vec<u8>>(pub S);
 
 impl W {
     pub fn new() -> W {
         W(Vec::new())
     }
 
+    pub fn done(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.0)
+    }
+}
+
+impl<S: Sink> W<S> {
     pub fn var(&mut self, mut v: u64) -> &mut Self {
         while v >= 0x80 {
-            self.0.push((v as u8) | 0x80);
+            self.0.byte((v as u8) | 0x80);
             v >>= 7;
         }
-        self.0.push(v as u8);
+        self.0.byte(v as u8);
         self
     }
 
     pub fn byte(&mut self, b: u8) -> &mut Self {
-        self.0.push(b);
+        self.0.byte(b);
+        self
+    }
+
+    /// Bytes as they are, with no length: for the last field of an encoding, or one of a known length.
+    pub fn raw(&mut self, b: &[u8]) -> &mut Self {
+        self.0.put(b);
         self
     }
 
     pub fn bytes(&mut self, b: &[u8]) -> &mut Self {
         self.var(b.len() as u64);
-        self.0.extend_from_slice(b);
+        self.0.put(b);
         self
     }
 
@@ -269,10 +350,6 @@ impl W {
             None => self.byte(0),
             Some(x) => self.byte(1).var(x),
         }
-    }
-
-    pub fn done(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.0)
     }
 }
 

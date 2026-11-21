@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use super::codec::{Dec, R, W, u64_of};
+use super::codec::{Dec, Enc, R, Sink, W, u64_of};
 use super::disk::{Keys, Staging};
 use super::keys;
 use super::tx::Tx;
@@ -23,8 +23,7 @@ pub struct GNode {
 }
 
 impl GNode {
-    fn encode(&self) -> Vec<u8> {
-        let mut w = W::new();
+    fn write<S: Sink>(&self, w: &mut W<S>) {
         w.var(self.parents.len() as u64);
         self.parents.iter().for_each(|p| {
             w.var(p.0);
@@ -35,7 +34,6 @@ impl GNode {
             w.var(p.0);
         });
         w.opt(self.merge.map(|m| m.0)).var(self.made);
-        w.done()
     }
 
     fn decode(b: &[u8]) -> Dec<GNode> {
@@ -54,6 +52,24 @@ impl GNode {
             merge: r.opt()?.map(NodeId),
             made: r.var()?,
         })
+    }
+}
+
+impl Enc for GNode {
+    fn enc<S: Sink>(&self, w: &mut W<S>) {
+        self.write(w);
+    }
+}
+
+/// A merge's sides, as its entry keeps them.
+struct Nodes<'a>(&'a [NodeId]);
+
+impl Enc for Nodes<'_> {
+    fn enc<S: Sink>(&self, w: &mut W<S>) {
+        w.var(self.0.len() as u64);
+        for n in self.0 {
+            w.var(n.0);
+        }
     }
 }
 
@@ -185,21 +201,18 @@ impl<K: Keys> Tx<'_, K> {
             merge,
             made,
         };
-        self.put(keys::gnode(id), g.encode());
+        self.put_enc(keys::gnode(id), &g);
         for p in parents {
-            self.put(keys::kid(*p, id), Vec::new());
+            self.put(keys::kid(*p, id), &[]);
         }
         if parents.len() < 2 {
             return Ok(vec![]);
         }
         let sides = self.sides_of(parents)?;
-        let mut w = W::new();
-        w.var(sides.len() as u64);
         for s in &sides {
-            w.var(s.0);
-            self.put(keys::side(*s, id), Vec::new());
+            self.put(keys::side(*s, id), &[]);
         }
-        self.put(keys::merge(id), w.done());
+        self.put_enc(keys::merge(id), &Nodes(&sides));
         Ok(sides)
     }
 

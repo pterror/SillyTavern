@@ -19,6 +19,8 @@ use st_core_store::{Config, Run};
 
 /// What a store's adapters to the engine note of each call; `Quiet` notes nothing and compiles to nothing.
 pub trait Probe {
+    /// Whether it notes what a put writes, which it then needs in a buffer of its own.
+    const PUTS: bool = false;
     fn get(_key: &[u8]) {}
     fn visit(_start: &[u8], _end: &[u8], _rev: bool) {}
     fn put(_key: &[u8], _value: &[u8]) {}
@@ -58,6 +60,7 @@ fn note(c: impl FnOnce() -> Call) {
 }
 
 impl Probe for Counted {
+    const PUTS: bool = true;
     fn get(key: &[u8]) {
         GETS.fetch_add(1, Ordering::Relaxed);
         note(|| Call::Get(key.to_vec()));
@@ -95,7 +98,7 @@ pub fn replay_direct(engine: &Engine, calls: &[Call], stage: bool) -> u64 {
     for c in calls {
         match c {
             Call::Get(k) if stage => {
-                st.view(|v| v.get_in(k, |b| b.map(|b| touch(&mut acc, b))).unwrap());
+                st.get_in(k, |b| b.map(|b| touch(&mut acc, b))).unwrap();
             }
             Call::Get(k) => {
                 engine.view(|v| v.get_in(k, |b| b.map(|b| touch(&mut acc, b))).unwrap());
@@ -107,7 +110,7 @@ pub fn replay_direct(engine: &Engine, calls: &[Call], stage: bool) -> u64 {
                     true
                 };
                 if stage {
-                    st.view(|v| v.visit(s, e, *rev, &mut each)).unwrap();
+                    st.visit(s, e, *rev, &mut each).unwrap();
                 } else {
                     engine.view(|v| v.visit(s, e, *rev, &mut each)).unwrap();
                 }
@@ -176,11 +179,10 @@ pub fn replay_deriving(engine: &Engine, calls: &[Call], through: bool) -> u64 {
             for c in calls {
                 match c {
                     Call::Get(k) => {
-                        out.over(view).get_in(k, |b| b.map(|b| touch(&mut acc, b))).unwrap();
+                        out.get_in(view, k, |b| b.map(|b| touch(&mut acc, b))).unwrap();
                     }
                     Call::Visit(s, e, rev) => out
-                        .over(view)
-                        .visit(s, e, *rev, |k, b| {
+                        .visit(view, s, e, *rev, |k, b| {
                             touch(&mut acc, k);
                             touch(&mut acc, b);
                             true
@@ -206,15 +208,12 @@ struct Over<'a, 'b> {
 impl Keys for Over<'_, '_> {
     #[inline]
     fn get<T>(&self, key: &[u8], f: impl FnOnce(Option<&[u8]>) -> T) -> Result<T, Fault> {
-        self.out.over(self.view).get_in(key, f).map_err(|e| e.to_string())
+        self.out.get_in(self.view, key, f).map_err(|e| e.to_string())
     }
 
     #[inline]
     fn visit(&self, start: &[u8], end: &[u8], rev: bool, f: impl FnMut(&[u8], &[u8]) -> bool) -> Result<(), Fault> {
-        self.out
-            .over(self.view)
-            .visit(start, end, rev, f)
-            .map_err(|e| e.to_string())
+        self.out.visit(self.view, start, end, rev, f).map_err(|e| e.to_string())
     }
 }
 
@@ -224,8 +223,8 @@ impl Staging for Over<'_, '_> {
         self.view.get_in(key, f).map_err(|e| e.to_string())
     }
     #[inline]
-    fn put(&mut self, key: &[u8], value: &[u8]) {
-        self.out.put_slice(key, value);
+    fn put_with(&mut self, key: &[u8], len: usize, fill: impl FnOnce(&mut [u8])) {
+        self.out.put_with(key, len, fill);
     }
     #[inline]
     fn del(&mut self, key: &[u8]) {
@@ -267,25 +266,31 @@ impl<P: Probe> Keys for EngineStage<P> {
     #[inline]
     fn get<T>(&self, key: &[u8], f: impl FnOnce(Option<&[u8]>) -> T) -> Result<T, Fault> {
         P::get(key);
-        self.0.view(|v| v.get_in(key, f)).map_err(|e| e.to_string())
+        self.0.get_in(key, f).map_err(|e| e.to_string())
     }
 
     #[inline]
     fn visit(&self, start: &[u8], end: &[u8], rev: bool, f: impl FnMut(&[u8], &[u8]) -> bool) -> Result<(), Fault> {
         P::visit(start, end, rev);
-        self.0.view(|v| v.visit(start, end, rev, f)).map_err(|e| e.to_string())
+        self.0.visit(start, end, rev, f).map_err(|e| e.to_string())
     }
 }
 
 impl<P: Probe> Staging for EngineStage<P> {
     #[inline]
     fn before<T>(&self, key: &[u8], f: impl FnOnce(Option<&[u8]>) -> T) -> Result<T, Fault> {
-        self.0.before(|v| v.get_in(key, f)).map_err(|e| e.to_string())
+        self.0.get_before(key, f).map_err(|e| e.to_string())
     }
     #[inline]
-    fn put(&mut self, key: &[u8], value: &[u8]) {
-        P::put(key, value);
-        self.0.out().put_slice(key, value);
+    fn put_with(&mut self, key: &[u8], len: usize, fill: impl FnOnce(&mut [u8])) {
+        if P::PUTS {
+            let mut v = vec![0; len];
+            fill(&mut v);
+            P::put(key, &v);
+            self.0.out().put_slice(key, &v);
+        } else {
+            self.0.out().put_with(key, len, fill);
+        }
     }
     #[inline]
     fn del(&mut self, key: &[u8]) {

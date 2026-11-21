@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use super::codec::{Dec, R, W, corrupt};
+use super::codec::{Dec, Enc, R, Sink, W, corrupt};
 use crate::interface::*;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -37,8 +37,7 @@ impl Meta {
         }
     }
 
-    pub fn encode(&self) -> Vec<u8> {
-        let mut w = W::new();
+    pub fn write<S: Sink>(&self, w: &mut W<S>) {
         for v in [
             self.last,
             self.next_node,
@@ -54,7 +53,6 @@ impl Meta {
         ] {
             w.var(v);
         }
-        w.done()
     }
 
     pub fn decode(b: &[u8]) -> Dec<Meta> {
@@ -152,7 +150,7 @@ impl Registry {
     }
 }
 
-pub fn put_key(w: &mut W, k: &Key) {
+pub fn put_key<S: Sink>(w: &mut W<S>, k: &Key) {
     match k {
         Key::Path(p) => {
             w.byte(0).path(p);
@@ -178,7 +176,7 @@ pub fn get_key(r: &mut R) -> Dec<Key> {
     })
 }
 
-pub fn put_field(w: &mut W, f: &Field) {
+pub fn put_field<S: Sink>(w: &mut W<S>, f: &Field) {
     w.name(&f.component);
     put_key(w, &f.key);
 }
@@ -190,7 +188,7 @@ pub fn get_field(r: &mut R) -> Dec<Field> {
     })
 }
 
-pub fn put_index(w: &mut W, i: &Index) {
+pub fn put_index<S: Sink>(w: &mut W<S>, i: &Index) {
     match i {
         Index::Ordered(k) => {
             w.byte(0);
@@ -251,8 +249,7 @@ pub fn get_index(r: &mut R) -> Dec<Index> {
 }
 
 impl Ix {
-    pub fn encode(&self) -> Vec<u8> {
-        let mut w = W::new();
+    pub fn write<S: Sink>(&self, w: &mut W<S>) {
         w.byte(match self.kind {
             Kind::Presence => 0,
             Kind::Declared => 1,
@@ -268,7 +265,7 @@ impl Ix {
             }
             Some(i) => {
                 w.byte(1);
-                put_index(&mut w, i);
+                put_index(w, i);
             }
         }
         match &self.built {
@@ -285,7 +282,6 @@ impl Ix {
                     .var(b.bytes);
             }
         }
-        w.done()
     }
 
     pub fn decode(b: &[u8]) -> Dec<Ix> {
@@ -324,8 +320,28 @@ impl Ix {
     }
 }
 
-pub fn encode_decl(d: &Decl) -> Vec<u8> {
-    let mut w = W::new();
+/// A declaration, as its entry keeps it.
+pub struct DeclEntry<'a>(pub &'a Decl);
+
+impl Enc for DeclEntry<'_> {
+    fn enc<S: Sink>(&self, w: &mut W<S>) {
+        encode_decl(self.0, w);
+    }
+}
+
+impl Enc for Meta {
+    fn enc<S: Sink>(&self, w: &mut W<S>) {
+        self.write(w);
+    }
+}
+
+impl Enc for Ix {
+    fn enc<S: Sink>(&self, w: &mut W<S>) {
+        self.write(w);
+    }
+}
+
+fn encode_decl<S: Sink>(d: &Decl, w: &mut W<S>) {
     w.byte(match d.retention {
         Retention::Full => 0,
         Retention::Current => 1,
@@ -343,11 +359,10 @@ pub fn encode_decl(d: &Decl) -> Vec<u8> {
             };
             w.var(s.indexes.len() as u64);
             for i in &s.indexes {
-                put_index(&mut w, i);
+                put_index(w, i);
             }
         }
     }
-    w.done()
 }
 
 pub fn decode_decl(b: &[u8]) -> Dec<Decl> {

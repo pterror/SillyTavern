@@ -12,7 +12,7 @@ use st_core_value::tree::Id;
 
 use super::built::Need;
 use super::cells::{self, Ent};
-use super::codec::{R, W, corrupt, u64_of, value_bytes};
+use super::codec::{Enc, R, W, corrupt, u64_of, value_bytes};
 use super::disk::{Keys, Staging};
 use super::keys;
 use super::state::{self, Ix, Meta, Registry, get_index, put_index};
@@ -167,9 +167,9 @@ fn settle<K: Staging>(tx: &mut Tx<'_, K>, dirty: super::cells::Dirty, rewrites: 
 }
 
 fn mark<K: Staging>(tx: &mut Tx<'_, K>, pos: u64, ent: Ent, node: NodeId, e: EntityId) {
-    tx.put(keys::log(pos), ent.encode());
-    tx.put(keys::mark(node, pos), Vec::new());
-    tx.put(keys::epos(e, pos), Vec::new());
+    tx.put_enc(keys::log(pos), &ent);
+    tx.put(keys::mark(node, pos), &[]);
+    tx.put(keys::epos(e, pos), &[]);
 }
 
 fn comp_at(b: &[u8]) -> Result<Option<Name>> {
@@ -244,13 +244,14 @@ impl<K: Keys> Tx<'_, K> {
         for id in ids.iter().chain(&self.reg_dirty.clone()) {
             match self.reg.ix.get(id) {
                 Some(x) => {
-                    let b = x.encode();
-                    self.put(keys::ixmeta(*id), b);
+                    let x = x.clone();
+                    self.put_enc(keys::ixmeta(*id), &x);
                 }
                 None => self.del(keys::ixmeta(*id)),
             }
         }
-        self.put(keys::meta("meta"), self.meta.encode());
+        let meta = self.meta.clone();
+        self.put_enc(keys::meta("meta"), &meta);
     }
 }
 
@@ -314,13 +315,12 @@ fn op_node<K: Staging>(tx: &mut Tx<'_, K>, parents: &[NodeId]) -> Result<NodeId>
     let id = NodeId(tx.meta.next_node);
     tx.meta.next_node += 1;
     let sides = tx.add_node(id, parents, pos)?;
-    tx.put(
+    tx.put_enc(
         keys::log(pos),
-        Ent::Node {
+        &Ent::Node {
             id,
             parents: parents.to_vec(),
-        }
-        .encode(),
+        },
     );
     if parents.len() > 1 {
         let mut dirty = Vec::new();
@@ -353,8 +353,8 @@ fn op_declare<K: Staging>(tx: &mut Tx<'_, K>, c: &Name, decl: &Decl) -> Result<P
     let probes = tx.probe(&step)?;
     let pos = tx.take_pos();
     let full = decl.retention == Retention::Full;
-    tx.put(keys::decl(c, pos), state::encode_decl(decl));
-    tx.put(keys::log(pos), Ent::Declare(c.clone()).encode());
+    tx.put_enc(keys::decl(c, pos), &state::DeclEntry(decl));
+    tx.put_enc(keys::log(pos), &Ent::Declare(c.clone()));
     tx.declared = true;
     let mut rewrites = Vec::new();
     if !full {
@@ -558,7 +558,7 @@ fn op_purge<K: Staging>(
         tx.replay_entity(*e)?;
     }
     let pos = tx.take_pos();
-    tx.put(keys::log(pos), Ent::Reset.encode());
+    tx.put_enc(keys::log(pos), &Ent::Reset);
     tx.report(&Step::Reset, vec![], pos)?;
     for (x, e) in &held_at {
         for c in tx.comps_of(*e)? {
@@ -937,7 +937,7 @@ fn put_op(w: &mut W, op: &Op, tree: &mut dyn FnMut(&Value) -> Result<Vec<u8>>) -
             w.byte(1).var(*ents);
         }
         Op::Declare { c, decl } => {
-            w.byte(2).name(c).bytes(&state::encode_decl(decl));
+            w.byte(2).name(c).bytes(&state::DeclEntry(decl).to_vec());
         }
         Op::Apply { node, changes, wanted } => {
             w.byte(3).var(node.0).var(changes.len() as u64);
@@ -1153,14 +1153,14 @@ pub fn record<S: Staging>(
     put_op(&mut body, op, &mut |v| tx.portable(v, &mut nodes))?;
     let mut w = W::new();
     w.byte(VERSION)
-        .bytes(&meta.encode())
+        .bytes(&meta.to_vec())
         .var(index_space)
         .var(dirty.len() as u64);
     for (id, ix) in dirty {
         w.var(*id);
         match ix {
             None => w.byte(0),
-            Some(x) => w.byte(1).bytes(&x.encode()),
+            Some(x) => w.byte(1).bytes(&x.to_vec()),
         };
     }
     w.var(nodes.len() as u64);

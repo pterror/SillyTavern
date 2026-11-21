@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::cells::{Dirty, Rewrites, View};
-use super::codec::{R, W, corrupt, sort_key, u64_of, value_bytes};
+use super::codec::{Enc, R, Sink, W, corrupt, sort_key, u64_of, value_bytes};
 use super::disk::{Keys, Staging};
 use super::keys;
 use super::state::{BuiltState, Ix, Kind};
@@ -23,13 +23,16 @@ pub const PRESENT: &[u8] = &[1];
 /// The current rows of a cell in one index: each key with the position it holds from.
 pub type Back = Vec<(Vec<u8>, u64)>;
 
-fn encode_back(b: &Back) -> Vec<u8> {
-    let mut w = W::new();
-    w.var(b.len() as u64);
-    for (k, f) in b {
-        w.bytes(k).var(*f);
+/// A cell's current rows, as their entry keeps them.
+struct Backs<'a>(&'a Back);
+
+impl Enc for Backs<'_> {
+    fn enc<S: Sink>(&self, w: &mut W<S>) {
+        w.var(self.0.len() as u64);
+        for (k, f) in self.0 {
+            w.bytes(k).var(*f);
+        }
     }
-    w.done()
 }
 
 fn decode_back(b: &[u8]) -> Result<Back> {
@@ -121,22 +124,22 @@ impl<K: Keys> Tx<'_, K> {
             }
             self.del(keys::row(id, k, e, x));
             if hist && *from < pos {
-                self.put(keys::hist(id, k, e, x, *from), pos.to_be_bytes().to_vec());
-                self.put(keys::rhist(id, e, x, *from, k), pos.to_be_bytes().to_vec());
+                self.put(keys::hist(id, k, e, x, *from), &pos.to_be_bytes());
+                self.put(keys::rhist(id, e, x, *from, k), &pos.to_be_bytes());
             }
         }
         for k in &new {
             if !old.iter().any(|(o, _)| o == k) {
-                self.put(keys::row(id, k, e, x), pos.to_be_bytes().to_vec());
+                self.put(keys::row(id, k, e, x), &pos.to_be_bytes());
                 back.push((k.clone(), pos));
             }
         }
         if back.is_empty() {
             self.del(keys::back(id, e, x));
         } else {
-            self.put(keys::back(id, e, x), encode_back(&back));
-            self.put(keys::xcell(x, e), Vec::new());
-            self.put(keys::exnode(e, x), Vec::new());
+            self.put_enc(keys::back(id, e, x), &Backs(&back));
+            self.put(keys::xcell(x, e), &[]);
+            self.put(keys::exnode(e, x), &[]);
         }
         if let Some(b) = self.registry().ix.get_mut(&id).and_then(|i| i.built.as_mut()) {
             b.writes += 1;
@@ -439,8 +442,8 @@ impl<K: Keys> Tx<'_, K> {
         }
         let close = |tx: &mut Self, k: &[u8], from: u64, to: u64| {
             if from < to {
-                tx.put(keys::hist(id, k, e, y, from), to.to_be_bytes().to_vec());
-                tx.put(keys::rhist(id, e, y, from, k), to.to_be_bytes().to_vec());
+                tx.put(keys::hist(id, k, e, y, from), &to.to_be_bytes());
+                tx.put(keys::rhist(id, e, y, from, k), &to.to_be_bytes());
             }
         };
         let starts_at_lo =
@@ -465,13 +468,13 @@ impl<K: Keys> Tx<'_, K> {
             } else {
                 *from
             };
-            self.put(keys::row(id, k, e, y), from.to_be_bytes().to_vec());
+            self.put(keys::row(id, k, e, y), &from.to_be_bytes());
             back.push((k.clone(), from));
         }
         if !back.is_empty() {
-            self.put(keys::back(id, e, y), encode_back(&back));
-            self.put(keys::xcell(y, e), Vec::new());
-            self.put(keys::exnode(e, y), Vec::new());
+            self.put_enc(keys::back(id, e, y), &Backs(&back));
+            self.put(keys::xcell(y, e), &[]);
+            self.put(keys::exnode(e, y), &[]);
         }
         self.tag_entity(e);
         Ok(())
@@ -552,7 +555,7 @@ impl<K: Keys> Tx<'_, K> {
     {
         self.registry().ix.remove(&id);
         self.reg_dirty.insert(id);
-        self.put(keys::dropped(id), Vec::new());
+        self.put(keys::dropped(id), &[]);
     }
 
     pub fn built_state(&self, id: u64) -> Option<&BuiltState> {
