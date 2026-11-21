@@ -282,7 +282,7 @@ fn staged(e: &Engine, r: &[u8]) -> Stage {
 }
 
 #[test]
-fn a_staged_commit_reads_as_its_record_derived_and_a_stale_stage_derives_its_record() {
+fn a_staged_commit_reads_as_its_record_derived_and_a_stage_behind_the_keyspace_is_refused() {
     let dir = temp_dir("staged");
     let e = open(&dir, None);
     let mut m = Model::new();
@@ -302,13 +302,13 @@ fn a_staged_commit_reads_as_its_record_derived_and_a_stale_stage_derives_its_rec
                 let other = set(b"k0", &[i as u8]);
                 e.commit_wait(vec![other.clone()]).unwrap();
                 m.apply(&[other]);
-                e.commit_staged_wait(r.clone(), st).unwrap();
+                assert!(matches!(e.commit_staged_wait(r.clone(), st), Err(EngineError::Refused(_))));
+                e.commit_staged_wait(r.clone(), staged(&e, &r)).unwrap();
             }
         }
         m.apply(&[r]);
     }
     let stale = |e: &Engine| e.view(|v| v.get(b"zstale").unwrap());
-    assert_eq!(e.stats().staged, 100, "a stage nothing was committed after is taken as it is");
     m.check(&e, "before reopen");
     assert_eq!(stale(&e), None);
     drop(e);

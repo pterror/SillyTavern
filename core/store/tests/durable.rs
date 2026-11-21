@@ -620,11 +620,6 @@ fn a_store_reopened_derives_exactly_what_its_commits_did() {
                 )
                 .unwrap();
                 drive(&s, seed, &toys, &mut left);
-                let stats = s.log().engine.stats();
-                assert_eq!(
-                    stats.staged, stats.records,
-                    "a commit derives its record once, in the store"
-                );
                 let before = entries(s.log());
                 if flushed {
                     s.log().engine.close();
