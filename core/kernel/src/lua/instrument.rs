@@ -178,7 +178,8 @@ pub fn instrument(source: &str, mode: Mode) -> Result<String, InstrumentError> {
 /// [`instrument`]; a line directive before the library gives it chunk name `library` and
 /// numbers its lines from 1. In the library only, `__k_entry(expr)` as the first statement of
 /// a function body replaces that function's entry check with one charge of its entry cost plus
-/// `expr`, and the statement `__k_charge(expr)` charges `expr` (in both, a negative, NaN or
+/// `expr`; `__k_entry(false)` removes the entry check (accepted only for bodies that can't run
+/// Lua code they don't contain; see `check_no_entry`); and the statement `__k_charge(expr)` charges `expr` (in both, a negative, NaN or
 /// non-number cost charges nothing).
 pub fn instrument_with_library(module: &str, library: &str) -> Result<String, InstrumentError> {
     let m = Unit::analyze(module, Mode::Main, false)?;
@@ -960,9 +961,18 @@ struct Func {
     end_tok: usize,
     /// For a short function with an expression body, the byte offset after the expression.
     expr_end: Option<usize>,
-    /// Library `__k_entry(cost)` as the first statement: the name token range and the offset
-    /// after the closing `)`.
-    entry: Option<(usize, usize, usize)>,
+    /// Library `__k_entry(cost)` as the first statement.
+    entry: Option<Entry>,
+}
+
+#[derive(Clone, Copy)]
+struct Entry {
+    name_start: usize,
+    name_end: usize,
+    /// The offset after the closing `)`.
+    close: usize,
+    /// `__k_entry(false)`: no entry check at all.
+    none: bool,
 }
 
 /// What a call site is expected to call.
@@ -1028,6 +1038,17 @@ struct Parser<'a> {
     /// Library `__k_charge(` name token ranges and the offset after the closing `)`.
     charges: Vec<(usize, usize, usize)>,
     sites: Vec<Site<'a>>,
+    /// Declaration of each declaring name, by its byte offset.
+    decl_at: HashMap<usize, usize>,
+    /// Declaration each name token in an expression resolves to, by token index.
+    resolved_at: HashMap<usize, usize>,
+    /// Library `local raw = ...` at the top level.
+    raw: Option<usize>,
+    /// Library top-level locals `local name = raw.a[.b]` naming a C function of
+    /// `NOCHECK_CALLS`, with that path.
+    captures: HashMap<usize, &'static str>,
+    /// Library top-level locals `local name = <numeric literal>` (possibly negated).
+    numeric: Vec<usize>,
     /// Functions defined under a name: function statements (last name component), table
     /// fields `name = function`, and `t.name = function`.
     named: Vec<(&'a str, usize)>,
@@ -1079,6 +1100,11 @@ impl<'a> Parser<'a> {
             gotos: Vec::new(),
             charges: Vec::new(),
             sites: Vec::new(),
+            decl_at: HashMap::new(),
+            resolved_at: HashMap::new(),
+            raw: None,
+            captures: HashMap::new(),
+            numeric: Vec::new(),
             named: Vec::new(),
         }
     }
@@ -1170,6 +1196,7 @@ impl<'a> Parser<'a> {
 
     fn declare(&mut self, name: &'a str, pos: usize) -> usize {
         let id = self.decls.len();
+        self.decl_at.insert(pos, id);
         let home = self.cur_func();
         self.decls.push(Decl {
             pos,
@@ -1414,9 +1441,15 @@ impl<'a> Parser<'a> {
                     return self.error("__k_entry must be called as `__k_entry(cost)`");
                 }
                 self.advance();
+                let none = self.t() == T::False && self.peek_t(1) == T::RParen;
                 self.expr(0)?;
                 let close = self.expect(T::RParen, ")")?;
-                self.funcs[f].entry = Some((name.start, name.end, close.end));
+                self.funcs[f].entry = Some(Entry {
+                    name_start: name.start,
+                    name_end: name.end,
+                    close: close.end,
+                    none,
+                });
             }
             _ => self.expr_statement()?,
         }
@@ -1437,15 +1470,60 @@ impl<'a> Parser<'a> {
                 self.advance();
                 names.push(self.expect(T::Name, "<name>")?);
             }
+            let rhs = self.p;
             if self.t() == T::Assign {
                 self.advance();
                 self.explist()?;
             }
+            let at_top = self.cur_func() == 0 && self.block_stack.len() == 1;
+            let capture = if self.lib && at_top && names.len() == 1 {
+                self.raw_capture(rhs + 1)
+            } else {
+                None
+            };
+            let value = &self.toks[(rhs + 1).min(self.p)..self.p];
+            let numeric = self.lib
+                && at_top
+                && names.len() == 1
+                && (matches!(value, [n] if n.t == T::Number)
+                    || matches!(value, [m, n] if m.t == T::Minus && n.t == T::Number));
             for n in names {
-                self.declare(self.text(n), n.start);
+                let d = self.declare(self.text(n), n.start);
+                if numeric {
+                    self.numeric.push(d);
+                }
+                match capture {
+                    Some(None) => self.raw = Some(d),
+                    Some(Some(path)) => {
+                        self.captures.insert(d, path);
+                    }
+                    None => {}
+                }
             }
         }
         Ok(())
+    }
+
+    /// For the expression from token `start` to the current position: `Some(None)` if it is
+    /// `...`, `Some(Some(path))` if it is `raw.a` or `raw.a.b` naming one of `NOCHECK_CALLS`.
+    fn raw_capture(&self, start: usize) -> Option<Option<&'static str>> {
+        let toks = &self.toks[start.min(self.p)..self.p];
+        if matches!(toks, [k] if k.t == T::Dots) {
+            return Some(None);
+        }
+        let raw = self.raw?;
+        let names: Vec<&str> = match toks {
+            [r, d, a] if d.t == T::Dot && a.t == T::Name => vec![self.text(*r), self.text(*a)],
+            [r, d, a, e, b] if d.t == T::Dot && e.t == T::Dot && a.t == T::Name && b.t == T::Name => {
+                vec![self.text(*r), self.text(*a), self.text(*b)]
+            }
+            _ => return None,
+        };
+        if toks[0].t != T::Name || self.resolve(names[0]) != Some(raw) {
+            return None;
+        }
+        let path = names[1..].join(".");
+        NOCHECK_CALLS.iter().find(|&&(p, _)| p == path).map(|&(p, _)| Some(p))
     }
 
     fn while_statement(&mut self) -> Res<()> {
@@ -1897,6 +1975,9 @@ impl<'a> Parser<'a> {
                     return fail(k.line, format!("{} must be called as a statement", self.text(k)));
                 }
                 let d = self.resolve(self.text(k));
+                if let Some(d) = d {
+                    self.resolved_at.insert(self.p - 1, d);
+                }
                 callee = Some(match d {
                     Some(d) => Callee::Local(d, self.text(k)),
                     None => Callee::Name(self.text(k)),
@@ -2382,6 +2463,11 @@ impl Parser<'_> {
 
     /// The check for the top level and the edits to the source.
     fn plan(&self, mode: Mode) -> Res<(String, Vec<Edit>)> {
+        for (f, func) in self.funcs.iter().enumerate() {
+            if func.entry.is_some_and(|e| e.none) {
+                self.check_no_entry(f)?;
+            }
+        }
         let a = self.analysis();
         let mut charges = Charges::sink(self);
         let main = self.region_cost(&a, 0, Some(0), &mut charges);
@@ -2458,7 +2544,23 @@ impl Parser<'_> {
                 main_check = region_check(0, cost);
                 continue;
             }
-            if let Some((name_start, name_end, close)) = self.funcs.iter().find(|f| f.body == r).and_then(|f| f.entry) {
+            if let Some(Entry {
+                none: true,
+                name_start,
+                name_end,
+                ..
+            }) = self.funcs.iter().find(|f| f.body == r).and_then(|f| f.entry)
+            {
+                edits.push((name_start, name_end - name_start, "__k_p".into()));
+                continue;
+            }
+            if let Some(Entry {
+                name_start,
+                name_end,
+                close,
+                ..
+            }) = self.funcs.iter().find(|f| f.body == r).and_then(|f| f.entry)
+            {
                 let v = match &cached[r] {
                     Some(var) => {
                         edits.push((self.regions[r].insert, 0, format!(" local {var}={} ", cost.render())));
@@ -2510,7 +2612,21 @@ impl Parser<'_> {
             .iter()
             .filter(|f| charges.region[f.body].is_none())
             .filter_map(|f| f.entry);
-        for (name_start, name_end, close) in self.charges.iter().copied().chain(unchecked_entries) {
+        for Entry {
+            name_start,
+            name_end,
+            close,
+            none,
+        } in unchecked_entries
+        {
+            if none {
+                edits.push((name_start, name_end - name_start, "__k_p".into()));
+            } else {
+                edits.push((name_start, name_end - name_start, "__k_c=__k_c-__k_p".into()));
+                edits.push((close, 0, " if __k_c<0 then __k_c=__k_r(__k_c) end ".into()));
+            }
+        }
+        for &(name_start, name_end, close) in &self.charges {
             edits.push((name_start, name_end - name_start, "__k_c=__k_c-__k_p".into()));
             edits.push((close, 0, " if __k_c<0 then __k_c=__k_r(__k_c) end ".into()));
         }
@@ -2534,6 +2650,405 @@ impl Parser<'_> {
         }
         edits.sort_by_key(|(pos, _, _)| *pos);
         Ok((main_check, edits))
+    }
+}
+
+/// The C functions a `__k_entry(false)` function may call (as `raw.<path>` captured in a
+/// library top-level local), with the type of their first result. None calls back into Lua:
+/// they coerce numbers and strings, raise on other types without consulting `__tostring` or
+/// `__index`, and touch tables with raw access.
+const NOCHECK_CALLS: &[(&str, Ty)] = &[
+    ("table.insert", Ty::Nil),
+    ("table.remove", Ty::Any),
+    ("table.maxn", Ty::Num),
+    ("table.concat", Ty::Str),
+    ("unpack", Ty::Any),
+    ("select", Ty::Any),
+    ("tonumber", Ty::Num),
+    ("string.sub", Ty::Str),
+    ("string.byte", Ty::Num),
+    ("string.upper", Ty::Str),
+    ("string.lower", Ty::Str),
+    ("string.reverse", Ty::Str),
+    ("string.rep", Ty::Str),
+    ("type", Ty::Str),
+];
+
+/// What a value in a `__k_entry(false)` body is known to be (library top-level locals set
+/// once from a numeric literal and never assigned are numbers). `Num` also covers the `nil` that
+/// `tonumber` and `string.byte` can return: arithmetic on it raises without a metamethod.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ty {
+    Num,
+    Str,
+    Bool,
+    Nil,
+    Any,
+}
+
+impl Parser<'_> {
+    /// A function without an entry check must not run Lua code it doesn't contain: its body
+    /// has no loops, labels, gotos or functions, calls only `NOCHECK_CALLS` (by a captured
+    /// local) and `__k_charge`, indexes nothing, and applies metamethod-capable operators only
+    /// to values known to be numbers (arithmetic, bitwise, unary minus), numbers or strings
+    /// (`..`, both of one kind for `<` `<=` `>` `>=`), and to at most one unknown operand
+    /// for `==` `~=`. `#` takes any operand: tables (5.1 mode) and strings have raw lengths;
+    /// only userdata and cdata can carry `__len`.
+    fn check_no_entry(&self, f: usize) -> Res<()> {
+        let body = &self.regions[self.funcs[f].body];
+        let mut v = NoEntry {
+            p: self,
+            f,
+            i: body.tok_start + 4,
+            end: body.tok_end,
+            types: HashMap::new(),
+        };
+        v.block()?;
+        if v.i != v.end {
+            return v.fail("unexpected statement");
+        }
+        let unchanged = |d: usize| !self.decls[d].assigned;
+        if !self.raw.is_none_or(unchanged) || !self.captures.keys().all(|&d| unchanged(d)) {
+            return fail(
+                self.toks[body.tok_start].line,
+                "__k_entry(false): raw or a captured C function is reassigned",
+            );
+        }
+        Ok(())
+    }
+}
+
+/// Checks a `__k_entry(false)` body token by token (see `check_no_entry`).
+struct NoEntry<'p, 'a> {
+    p: &'p Parser<'a>,
+    f: usize,
+    i: usize,
+    end: usize,
+    /// Types of the body's own locals.
+    types: HashMap<usize, Ty>,
+}
+
+impl NoEntry<'_, '_> {
+    fn t(&self) -> T {
+        if self.i < self.end {
+            self.p.toks[self.i].t
+        } else {
+            T::Eof
+        }
+    }
+
+    fn fail<X>(&self, what: &str) -> Res<X> {
+        let k = self.p.toks[self.i.min(self.end)];
+        fail(k.line, format!("__k_entry(false): {what} near '{}'", self.p.text(k)))
+    }
+
+    fn eat(&mut self, t: T) -> Res<()> {
+        if self.t() != t {
+            return self.fail("unexpected token");
+        }
+        self.i += 1;
+        Ok(())
+    }
+
+    fn block(&mut self) -> Res<()> {
+        while !matches!(self.t(), T::End | T::Else | T::Elseif | T::Eof) {
+            self.statement()?;
+        }
+        Ok(())
+    }
+
+    fn statement(&mut self) -> Res<()> {
+        let k = self.p.toks[self.i];
+        match k.t {
+            T::Semi => self.i += 1,
+            T::Local => {
+                self.i += 1;
+                let mut names = Vec::new();
+                loop {
+                    if self.t() != T::Name {
+                        return self.fail("only local variables may be declared");
+                    }
+                    names.push(self.p.decl_at[&self.p.toks[self.i].start]);
+                    self.i += 1;
+                    if self.t() != T::Comma {
+                        break;
+                    }
+                    self.i += 1;
+                }
+                let types = if self.t() == T::Assign {
+                    self.i += 1;
+                    self.explist()?
+                } else {
+                    Vec::new()
+                };
+                for (n, d) in names.into_iter().enumerate() {
+                    self.types.insert(
+                        d,
+                        types
+                            .get(n)
+                            .copied()
+                            .unwrap_or(if types.is_empty() { Ty::Nil } else { Ty::Any }),
+                    );
+                }
+            }
+            T::Return => {
+                self.i += 1;
+                if !matches!(self.t(), T::End | T::Else | T::Elseif | T::Eof | T::Semi) {
+                    self.explist()?;
+                }
+            }
+            T::If => {
+                self.i += 1;
+                self.expr()?;
+                self.eat(T::Then)?;
+                self.block()?;
+                while self.t() == T::Elseif {
+                    self.i += 1;
+                    self.expr()?;
+                    self.eat(T::Then)?;
+                    self.block()?;
+                }
+                if self.t() == T::Else {
+                    self.i += 1;
+                    self.block()?;
+                }
+                self.eat(T::End)?;
+            }
+            T::Do => {
+                self.i += 1;
+                self.block()?;
+                self.eat(T::End)?;
+            }
+            T::Name if self.p.text(k) == "__k_charge" => {
+                self.i += 1;
+                self.eat(T::LParen)?;
+                self.expr()?;
+                self.eat(T::RParen)?;
+            }
+            T::Name => {
+                if matches!(
+                    self.p.toks.get(self.i + 1).map(|t| t.t),
+                    Some(T::LParen | T::Str | T::LBrace)
+                ) {
+                    self.i += 1;
+                    self.call(self.i - 1)?;
+                    return Ok(());
+                }
+                let mut targets = Vec::new();
+                loop {
+                    let Some(&d) = self.p.resolved_at.get(&self.i) else {
+                        return self.fail("only the function's own locals may be assigned");
+                    };
+                    if self.p.decls[d].home != self.f || self.p.toks[self.i].t != T::Name {
+                        return self.fail("only the function's own locals may be assigned");
+                    }
+                    targets.push(d);
+                    self.i += 1;
+                    if self.t() != T::Comma {
+                        break;
+                    }
+                    self.i += 1;
+                }
+                self.eat(T::Assign)?;
+                let types = self.explist()?;
+                for (n, d) in targets.into_iter().enumerate() {
+                    let new = types.get(n).copied().unwrap_or(Ty::Any);
+                    let old = self.types.get(&d).copied().unwrap_or(Ty::Any);
+                    self.types.insert(d, if old == new { old } else { Ty::Any });
+                }
+            }
+            _ => return self.fail("statement not allowed"),
+        }
+        Ok(())
+    }
+
+    fn explist(&mut self) -> Res<Vec<Ty>> {
+        let mut types = vec![self.expr()?];
+        while self.t() == T::Comma {
+            self.i += 1;
+            types.push(self.expr()?);
+        }
+        Ok(types)
+    }
+
+    fn expr(&mut self) -> Res<Ty> {
+        let a = self.binary(0)?;
+        if self.t() == T::Question {
+            self.i += 1;
+            let b = self.expr()?;
+            self.eat(T::Colon)?;
+            let c = self.expr()?;
+            return Ok(if b == c { b } else { Ty::Any });
+        }
+        Ok(a)
+    }
+
+    fn binary(&mut self, limit: u8) -> Res<Ty> {
+        let mut ty = match self.t() {
+            op @ (T::Not | T::Bang | T::Minus | T::Hash | T::Tilde) => {
+                self.i += 1;
+                let operand = self.binary(UNARY_PRIORITY)?;
+                match op {
+                    T::Not | T::Bang => Ty::Bool,
+                    T::Hash => Ty::Num,
+                    _ if operand == Ty::Num => Ty::Num,
+                    _ => return self.fail("unary operator on a value not known to be a number"),
+                }
+            }
+            _ => self.simple()?,
+        };
+        while let Some((left, right)) = binop(self.t()) {
+            if left <= limit {
+                break;
+            }
+            let op = self.t();
+            self.i += 1;
+            let rhs = self.binary(right)?;
+            ty = match op {
+                T::And | T::AndAnd | T::Or | T::OrOr | T::Coal => {
+                    if ty == rhs {
+                        ty
+                    } else {
+                        Ty::Any
+                    }
+                }
+                T::Eq | T::Ne | T::NeBang if ty != Ty::Any || rhs != Ty::Any => Ty::Bool,
+                T::Lt | T::Le | T::Gt | T::Ge if ty == rhs && matches!(ty, Ty::Num | Ty::Str) => Ty::Bool,
+                T::Concat if matches!(ty, Ty::Num | Ty::Str) && matches!(rhs, Ty::Num | Ty::Str) => Ty::Str,
+                T::Plus
+                | T::Minus
+                | T::Star
+                | T::Slash
+                | T::Percent
+                | T::Caret
+                | T::Amp
+                | T::Pipe
+                | T::Tilde
+                | T::Shl
+                | T::Shr
+                | T::Sar
+                    if ty == Ty::Num && rhs == Ty::Num =>
+                {
+                    Ty::Num
+                }
+                _ => return self.fail("operator may call a metamethod (operand types not known)"),
+            };
+        }
+        Ok(ty)
+    }
+
+    fn no_suffix(&self) -> Res<()> {
+        if matches!(
+            self.t(),
+            T::Dot | T::LBracket | T::Colon | T::LParen | T::Str | T::LBrace | T::Nav
+        ) {
+            return self.fail("indexing and calls of results are not allowed");
+        }
+        Ok(())
+    }
+
+    fn simple(&mut self) -> Res<Ty> {
+        let k = self.p.toks[self.i];
+        let ty = match k.t {
+            T::Number => Ty::Num,
+            T::Str => Ty::Str,
+            T::Nil => Ty::Nil,
+            T::True | T::False => Ty::Bool,
+            T::Dots => Ty::Any,
+            T::LBrace => {
+                self.table()?;
+                return Ok(Ty::Any);
+            }
+            T::LParen => {
+                self.i += 1;
+                let ty = self.expr()?;
+                self.eat(T::RParen)?;
+                self.no_suffix()?;
+                return Ok(ty);
+            }
+            T::Name => {
+                if matches!(
+                    self.p.toks.get(self.i + 1).map(|t| t.t),
+                    Some(T::LParen | T::Str | T::LBrace)
+                ) {
+                    self.i += 1;
+                    return self.call(self.i - 1);
+                }
+                let Some(&d) = self.p.resolved_at.get(&self.i) else {
+                    return self.fail("globals are not allowed");
+                };
+                if self.p.captures.contains_key(&d) {
+                    return self.fail("a C function may only be called");
+                }
+                let constant = self.p.numeric.contains(&d) && !self.p.decls[d].assigned;
+                self.types
+                    .get(&d)
+                    .copied()
+                    .unwrap_or(if constant { Ty::Num } else { Ty::Any })
+            }
+            _ => return self.fail("expression not allowed"),
+        };
+        self.i += 1;
+        self.no_suffix()?;
+        Ok(ty)
+    }
+
+    fn table(&mut self) -> Res<()> {
+        self.eat(T::LBrace)?;
+        while self.t() != T::RBrace {
+            match self.t() {
+                T::LBracket => {
+                    self.i += 1;
+                    self.expr()?;
+                    self.eat(T::RBracket)?;
+                    self.eat(T::Assign)?;
+                    self.expr()?;
+                }
+                T::Name if self.p.toks.get(self.i + 1).map(|t| t.t) == Some(T::Assign) => {
+                    self.i += 2;
+                    self.expr()?;
+                }
+                _ => {
+                    self.expr()?;
+                }
+            }
+            if matches!(self.t(), T::Comma | T::Semi) {
+                self.i += 1;
+            } else {
+                break;
+            }
+        }
+        self.eat(T::RBrace)
+    }
+
+    /// At the arguments of a call of the name at token `name`.
+    fn call(&mut self, name: usize) -> Res<Ty> {
+        let path = self.p.resolved_at.get(&name).and_then(|d| self.p.captures.get(d));
+        let Some(&path) = path else {
+            self.i = name;
+            return self.fail("calls only the listed C functions, through a captured `local x = raw.<path>`");
+        };
+        let mut count = false;
+        match self.t() {
+            T::LParen => {
+                self.i += 1;
+                if self.t() != T::RParen {
+                    count = path == "select"
+                        && self.t() == T::Str
+                        && matches!(self.p.text(self.p.toks[self.i]), "'#'" | "\"#\"");
+                    self.explist()?;
+                }
+                self.eat(T::RParen)?;
+            }
+            T::Str => self.i += 1,
+            _ => self.table()?,
+        }
+        self.no_suffix()?;
+        let ty = NOCHECK_CALLS
+            .iter()
+            .find(|(p, _)| *p == path)
+            .map_or(Ty::Any, |&(_, ty)| ty);
+        Ok(if count { Ty::Num } else { ty })
     }
 }
 
@@ -2658,7 +3173,7 @@ mod tests {
     /// Loads SRC as chunk "mod" and runs it. `orig` calls the chunk itself; `main`, `nested`
     /// and `lib` follow the loader contracts with a counter starting at START and a refill
     /// that adds ALLOW and raises once called more than MAXREFILL times or when ALLOW can't
-    /// cover the debt. `lib` also calls `lib(string)` and then its result's `probe`.
+    /// cover the debt. `lib` also calls `lib(_G)` and then its result's `probe`.
     const HARNESS: &str = r##"
 local out = {}
 local function emit(...)
@@ -2692,7 +3207,7 @@ local t0 = os.clock()
 emit(pcall(body, "a1", "a2"))
 local dt = os.clock() - t0
 if MODE == "lib" then
-  local ok, l = pcall(lib, string)
+  local ok, l = pcall(lib, _G)
   if ok then emit(pcall(l.probe)) else emit(false, l) end
 end
 emit("REFILLS", refills)
@@ -3213,6 +3728,79 @@ return table.concat(out, "\n")
             2.0 + 29.0 + 17.0 + 16.0 + 7.0 + 70.0,
             "{text}"
         );
+    }
+
+    #[test]
+    fn library_functions_without_entry_checks() {
+        let head = "local raw = ...\nlocal insert, rep, sub, select, tonumber = raw.table.insert, nil, nil, nil, nil\n\
+                    local ins = raw.table.insert\nlocal rep = raw.string.rep\nlocal sub = raw.string.sub\n\
+                    local sel = raw.select\nlocal num = raw.tonumber\nlocal ty = raw.type\nlocal K = 8\n\
+                    local N = -2\nlocal M = 2 M = 3\nlocal lib = {}\n";
+        let ok = [
+            "function lib.insert(t, ...) __k_entry(false) return ins(t, ...) end",
+            "function lib.rep(s, n, sep) __k_entry(false) __k_charge(#s * num(n)) return rep(s, n, sep) end",
+            "function lib.kind(x) __k_entry(false) __k_charge(K * 2 + N) return ty(x) == 'table' end",
+            "function lib.f(s, a, b) __k_entry(false) local n = sel('#', a, b) if n > 1 and s ~= nil then \
+             return sub(s, 1, n) .. '!' elseif not a then return {n, s} else local x = n + 1 x = x * 2 return x end end",
+        ];
+        for body in ok {
+            let library = format!("{head}{body}\nreturn lib");
+            let text = instrument_with_library("return 1", &library).unwrap_or_else(|e| panic!("{e}: {body}"));
+            assert!(text.contains("__k_p(false)"), "{text}");
+        }
+        let refused = [
+            (
+                "function lib.f(t) __k_entry(false) for i = 1, 2 do end end",
+                "statement not allowed",
+            ),
+            (
+                "function lib.f(t) __k_entry(false) while t do end end",
+                "statement not allowed",
+            ),
+            (
+                "function lib.f(t) __k_entry(false) ::a:: goto a end",
+                "statement not allowed",
+            ),
+            ("function lib.f(t) __k_entry(false) return t.x end", "indexing"),
+            ("function lib.f(t) __k_entry(false) return t:m() end", "indexing"),
+            ("function lib.f(t) __k_entry(false) return lib.g(t) end", "indexing"),
+            ("function lib.f(t) __k_entry(false) return print(t) end", "C functions"),
+            ("function lib.f(t) __k_entry(false) return lib(t) end", "C functions"),
+            (
+                "function lib.f(s, n) __k_entry(false) __k_charge(#s * n) end",
+                "metamethod",
+            ),
+            ("function lib.f(a) __k_entry(false) return -a end", "unary operator"),
+            ("function lib.f(a, b) __k_entry(false) return a == b end", "metamethod"),
+            ("function lib.f(a) __k_entry(false) return a .. 'x' end", "metamethod"),
+            ("function lib.f(a) __k_entry(false) return '1' + 1 end", "metamethod"),
+            (
+                "function lib.f(a) __k_entry(false) return function() end end",
+                "expression not allowed",
+            ),
+            ("function lib.f(a) __k_entry(false) return ins end", "only be called"),
+            ("function lib.f(a) __k_entry(false) return undefined end", "globals"),
+            ("function lib.f(a) __k_entry(false) lib = a end", "own locals"),
+            (
+                "function lib.f(a) __k_entry(false) return ins(a) end ins = print",
+                "reassigned",
+            ),
+            ("function lib.f(a) __k_entry(false) __k_charge(M * 2) end", "metamethod"),
+        ];
+        for (body, why) in refused {
+            let library = format!("{head}{body}\nreturn lib");
+            let e = instrument_with_library("return 1", &library).expect_err(body);
+            assert!(e.in_library && e.message.contains(why), "{body}: {e}");
+        }
+        // Called from the module through `lib`, the function charges nothing itself: the
+        // calling code's tokens cover it.
+        let library = format!(
+            "{head}function lib.probe() return lib.insert({{}}, 1) end\n\
+                               function lib.insert(t, ...) __k_entry(false) return ins(t, ...) end\nreturn lib"
+        );
+        let text = instrument_with_library("return 1", &library).unwrap();
+        let got = run_with(&text, "lib", 1e6, 0.0, 0);
+        assert_eq!(got.out, "true\t1\ntrue\n", "{text}");
     }
 
     /// Median and spread over `runs` fresh states each, alternating original and instrumented.
