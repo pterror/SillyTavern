@@ -1,5 +1,5 @@
 use std::io;
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "faults")))]
 use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -9,25 +9,25 @@ pub enum Op {
     Remove,
 }
 
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "faults")))]
 #[inline(always)]
 pub fn op(_: Op, _: &Path) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "faults")))]
 #[inline(always)]
 pub fn write(_: &Path, _: u64, _: usize) -> io::Result<Option<usize>> {
     Ok(None)
 }
 
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "faults")))]
 #[inline(always)]
 pub fn rename(_: &Path, _: &Path) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "faults")))]
 #[inline(always)]
 pub fn set_len(_: &Path, _: u64) -> io::Result<()> {
     Ok(())
@@ -37,10 +37,10 @@ pub fn torn() -> io::Error {
     io::Error::other("injected: a write torn part way")
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "faults"))]
 pub use sim::*;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "faults"))]
 mod sim {
     use std::collections::BTreeMap;
     use std::io;
