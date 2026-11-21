@@ -99,11 +99,11 @@ async function startPacedBackend({ count = 30, delayMs = 60, format, finalJson =
                 }
             });
             if (nonStream) {
-                setTimeout(() => {
-                    if (state.closedEarly) return;
+                const reply = setTimeout(() => {
                     state.finished = true;
                     json(finalJson);
                 }, count * delayMs);
+                res.on('close', () => clearTimeout(reply));
                 return;
             }
             res.writeHead(200, { 'Content-Type': 'text/event-stream' });

@@ -11,7 +11,6 @@ let hashUtils;
 /** @type {any} */
 let engine;
 /** @type {Record<string, any>} */
-const engines = {};
 /** @type {any} */
 let directories;
 /** @type {import('../src/library-engine.js').LibraryEngine} */
@@ -22,9 +21,6 @@ let books;
 beforeAll(async () => {
     lib = await import('../src/library-engine.js');
     hashUtils = await import('../public/scripts/hash-utils.js');
-    const { loadEngine } = await import('../engine/load.js');
-    engines.native = loadEngine().binding;
-    engines.wasm = loadEngine({ platform: null }).binding;
 });
 
 beforeEach(async () => {
@@ -181,9 +177,14 @@ function modelApply(book, entryChanges, fieldChanges) {
     return json({ ok: true, entries, deleted, fields, conflicts, unreachedLoops: [] });
 }
 
-describe.each(['native', 'wasm'])('%s', (kind) => {
-    beforeAll(() => {
-        engine = engines[kind];
+/**
+ * The world info engine's tests on one engine build; each build is a test file of its own, so they run side by side.
+ * @param {'native' | 'wasm'} kind
+ */
+export function worldInfoEngineTests(kind) {
+    beforeAll(async () => {
+        const { loadEngine } = await import('../engine/load.js');
+        engine = (kind === 'native' ? loadEngine() : loadEngine({ platform: null })).binding;
     });
 
     describe('world books against a model of the routes', () => {
@@ -717,4 +718,4 @@ describe.each(['native', 'wasm'])('%s', (kind) => {
             }
         }, 120_000);
     });
-});
+}
