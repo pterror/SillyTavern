@@ -101,14 +101,23 @@ const fakeCountTokens = async (messages) => JSON.stringify(messages).length;
     assert.strictEqual(arr2, before);
 }
 
-async function makeJpegDataUrl(width, height, { noise = false } = {}) {
+/**
+ * @param {number} width
+ * @param {number} height
+ * @param {{ paddedTo?: number }} [options] paddedTo: the file's least size in bytes, reached with comment segments
+ */
+async function makeJpegDataUrl(width, height, { paddedTo = 0 } = {}) {
     const image = new Jimp({ width, height, color: 0xffffffff });
-    if (noise) {
-        for (let i = 0; i < image.bitmap.data.length; i++) {
-            image.bitmap.data[i] = Math.floor(Math.random() * 256);
-        }
+    let buffer = await image.getBuffer(JimpMime.jpeg, { quality: 90, jpegColorSpace: 'ycbcr' });
+    const comments = [];
+    // A COM segment (FF FE) holds at most 65533 bytes after its two-byte length.
+    for (let missing = paddedTo - buffer.length; missing > 0; missing -= 65537) {
+        const segment = Buffer.alloc(65537, 0x20);
+        segment.writeUInt16BE(0xfffe, 0);
+        segment.writeUInt16BE(65535, 2);
+        comments.push(segment);
     }
-    const buffer = await image.getBuffer(JimpMime.jpeg, { quality: 90, jpegColorSpace: 'ycbcr' });
+    if (comments.length > 0) buffer = Buffer.concat([buffer.subarray(0, 2), ...comments, buffer.subarray(2)]);
     return `data:image/jpeg;base64,${buffer.toString('base64')}`;
 }
 
@@ -193,7 +202,7 @@ async function makeJpegDataUrl(width, height, { noise = false } = {}) {
     const passthrough = await msg.compressImage(smallDataUrl, { chatCompletionSource: 'openai' });
     assert.equal(passthrough, smallDataUrl, 'safe MIME + non-allowlisted source is untouched');
 
-    const bigDataUrl = await makeJpegDataUrl(2200, 1100, { noise: true });
+    const bigDataUrl = await makeJpegDataUrl(2200, 1100, { paddedTo: 2 * 1024 * 1024 + 1 });
     const bigBytes = Buffer.byteLength(bigDataUrl.split(',')[1], 'base64');
     assert.ok(bigBytes > 2 * 1024 * 1024, 'test fixture must actually exceed the 2MB threshold');
     const resized = await msg.compressImage(bigDataUrl, { chatCompletionSource: 'openrouter' });

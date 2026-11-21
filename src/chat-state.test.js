@@ -11,7 +11,11 @@ const { ChatEngine } = await import('./chat-engine.js');
 const { baselineAfter, baselineOf, metadataChanges, replaceInPlace } = await import('../public/scripts/state-sync.js');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chat-state-test-'));
-after(() => fs.rmSync(root, { recursive: true, force: true }));
+const stores = [];
+after(async () => {
+    for (const store of stores) await store.close();
+    fs.rmSync(root, { recursive: true, force: true });
+});
 
 const cara = { id: 1n, name: 'Cara', avatar: 'cara.png' };
 const people = {
@@ -26,6 +30,7 @@ const greeting = { name: 'Cara', is_user: false, is_system: false, send_date: '2
 let n = 0;
 async function open(engine) {
     const store = await engine.Store.open(path.join(root, `engine-${n++}`));
+    stores.push(store);
     const chats = await ChatEngine.open(store, people);
     let clock = 1_760_090_000_000;
     chats.now = () => (clock += 1000);
