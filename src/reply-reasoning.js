@@ -73,7 +73,7 @@ export async function readReplyFinishSettings(directories, { mainApi, source = n
     return {
         mainApi,
         source,
-        showThoughts: settings.oai_settings?.show_thoughts !== false,
+        showThoughts: settings['oai_settings.show_thoughts'] !== false,
         hiddenReasoningModel: mainApi === 'openai' && typeof model === 'string' && HIDDEN_REASONING_MODELS.some(name => model.startsWith(name)),
         autoParse: Boolean(reasoning.auto_parse),
         prefix,

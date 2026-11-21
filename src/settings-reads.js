@@ -13,7 +13,7 @@ import { settingsDocumentOf } from './settings-documents.js';
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {SettingsContext} context
  * @param {string[]} paths
- * @returns {Record<string, any>}
+ * @returns {Record<string, any>} each path's value keyed by the path as given: `'a.b'` is read as `result['a.b']`, not `result.a.b`
  */
 export function readSettingsFor(directories, context, paths) {
     const document = settingsDocumentOf(directories);
@@ -24,7 +24,7 @@ export function readSettingsFor(directories, context, paths) {
 /**
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {string[]} paths
- * @returns {Record<string, any>}
+ * @returns {Record<string, any>} each path's value keyed by the path as given: `'a.b'` is read as `result['a.b']`, not `result.a.b`
  */
 export function readUserSettings(directories, paths) {
     const document = settingsDocumentOf(directories);

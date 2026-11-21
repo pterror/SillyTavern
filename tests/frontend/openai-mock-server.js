@@ -1,10 +1,12 @@
 import http from 'node:http';
 
 /**
- * @param {{ model?: string, reply?: string, models?: object[] }} [options]
+ * @param {{ model?: string, reply?: string, reasoning?: string, models?: object[] }} [options] `reasoning` is answered as the
+ *   reply's `reasoning_content`
  * @returns {Promise<{ url: string, log: { url: string, body: any }[], close: () => Promise<void> }>}
  */
-export function startOpenAICompat({ model = 'mock-chat-model', reply = 'Mock reply.', models = [{ id: model, object: 'model' }] } = {}) {
+export function startOpenAICompat({ model = 'mock-chat-model', reply = 'Mock reply.', reasoning = '', models = [{ id: model, object: 'model' }] } = {}) {
+    const thought = reasoning ? { reasoning_content: reasoning } : {};
     /** @type {{ url: string, body: any }[]} */
     const log = [];
     const server = http.createServer((req, res) => {
@@ -22,12 +24,12 @@ export function startOpenAICompat({ model = 'mock-chat-model', reply = 'Mock rep
             if (path.endsWith('/chat/completions')) {
                 if (/** @type {any} */ (body).stream) {
                     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-                    res.write(`data: ${JSON.stringify({ id: 'mock', object: 'chat.completion.chunk', model, choices: [{ index: 0, delta: { role: 'assistant', content: reply }, finish_reason: null }] })}\n\n`);
+                    res.write(`data: ${JSON.stringify({ id: 'mock', object: 'chat.completion.chunk', model, choices: [{ index: 0, delta: { role: 'assistant', ...thought, content: reply }, finish_reason: null }] })}\n\n`);
                     res.write(`data: ${JSON.stringify({ id: 'mock', object: 'chat.completion.chunk', model, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\n`);
                     return res.end('data: [DONE]\n\n');
                 }
                 res.writeHead(200, { 'Content-Type': 'application/json' });
-                return res.end(JSON.stringify({ id: 'mock', object: 'chat.completion', model, choices: [{ index: 0, message: { role: 'assistant', content: reply }, finish_reason: 'stop' }] }));
+                return res.end(JSON.stringify({ id: 'mock', object: 'chat.completion', model, choices: [{ index: 0, message: { role: 'assistant', ...thought, content: reply }, finish_reason: 'stop' }] }));
             }
             res.writeHead(404, { 'Content-Type': 'application/json' });
             res.end('{}');
