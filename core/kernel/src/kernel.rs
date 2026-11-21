@@ -80,6 +80,14 @@ impl Promise {
         })
     }
 
+    /// Wakes `w` when the promise resolves.
+    pub fn watch(&self, w: &Waker) {
+        let mut ws = self.0.wakers.borrow_mut();
+        if !ws.iter().any(|x| x.will_wake(w)) {
+            ws.push(w.clone());
+        }
+    }
+
     pub fn same(&self, other: &Promise) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
     }
