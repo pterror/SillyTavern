@@ -8,6 +8,9 @@
 -- calling the C matcher on a tiny input that fails the same way. A tail call keeps the caller's frame and call
 -- site, which is where LuaJIT takes the position and name from. Loops that can stop early are `while` loops,
 -- because a numeric `for` is charged its whole trip count on entry.
+--
+-- Where the host provides `raw.native` (native.rs), pattern matching runs there; where it doesn't, in the Lua
+-- matcher below. Either way LuaJIT's own functions are used where their work is known to be small or linear.
 local raw = ...
 
 local rs, rt, rmath = raw.string, raw.table, raw.math
@@ -18,6 +21,20 @@ local tostring, tonumber, type, error, select, unpack = raw.tostring, raw.tonumb
   raw.select, raw.unpack
 local rawget, rawset, next, pcall = raw.rawget, raw.rawset, raw.next, raw.pcall
 local floor = rmath.floor
+-- Native versions (native.rs), where the host has them: they take checked arguments and the fuel charged for
+-- them up front, and must be tail-called so their errors carry the caller's position.
+local native = raw.native or {}
+local nfind, ngsub, nplainfind = native.find, native.gsub, native.plainfind
+local ngmatch, ngmatch_step, ngmatch_fill, ngmatch_batch = native.gmatch, native.gmatch_step, native.gmatch_fill,
+  native.gmatch_batch
+-- Fuel charged before each native call; the native code charges any work beyond it itself.
+local PREPAID = 64
+-- Work, in units, small enough to leave uncharged: a fast path takes it when it can see cheaply that the work is
+-- at most this.
+local SMALL = 256
+-- Subject lengths up to which LuaJIT's own find and match, gmatch, and gsub with a replacement string are used for
+-- a linear pattern (linear_pattern): there they are faster than the native versions, whose calls cost more.
+local C_LINEAR, C_LINEAR_GMATCH, C_GSUB = 64, 4096, 256
 
 local INT_MIN = -2147483648
 -- LJ_MAX_STR: a longer result raises "not enough memory" before any work is done.
@@ -143,8 +160,9 @@ local function finish(ok, ...)
   return raise((...))
 end
 
--- Match states: s, slen; p, plen (the pattern up to its first NUL, as the C matcher reads it); level, depth;
--- ci[k], cl[k]: capture k's start and length (or CAP_*). Positions are 1-based; slen + 1 is the end.
+-- Match states: s, slen; p, plen (the pattern up to its first NUL, as the C matcher reads it); level;
+-- ci[k], cl[k]: capture k's start and length (or CAP_*); fk, fa, fb, fc: domatch's frames. Positions are 1-based;
+-- slen + 1 is the end.
 local pool, npool = {}, 0
 
 local function acquire(s, p, plen)
@@ -154,7 +172,7 @@ local function acquire(s, p, plen)
     pool[npool] = nil
     npool = npool - 1
   else
-    ms = { ci = {}, cl = {} }
+    ms = { ci = {}, cl = {}, fk = {}, fa = {}, fb = {}, fc = {} }
   end
   ms.s, ms.slen, ms.p, ms.plen = s, #s, p, plen
   return ms
@@ -297,8 +315,8 @@ special = function(ms, si, pi, nc)
   return si + len, pi + 2
 end
 
-local max_expand
-max_expand = function(ms, si, pi, ep)
+-- How many bytes from si the single-character class at pi (ending at ep) matches in a row.
+local function expansion(ms, si, pi, ep)
   local s, slen = ms.s, ms.slen
   local i = 0
   local pc = byte(ms.p, pi)
@@ -318,129 +336,153 @@ max_expand = function(ms, si, pi, ep)
   else
     while si + i <= slen and byte(s, si + i) == pc do i = i + 1 end
   end
-  while i >= 0 do
-    local r = domatch(ms, si + i, ep + 1)
-    if r then return r end
-    i = i - 1
-  end
-  return nil
+  return i
 end
 
-local min_expand
-min_expand = function(ms, si, pi, ep)
-  local s, slen = ms.s, ms.slen
-  while true do
-    local r = domatch(ms, si, ep + 1)
-    if r then return r end
-    if si <= slen and singlematch(ms, byte(s, si), pi, ep) then
-      si = si + 1
-    else
-      return nil
-    end
-  end
-end
+-- Backtracking frames, one for each call the C matcher would have in progress below the current one; the C
+-- matcher's depth is the number of frames plus one. K_OPEN and K_CLOSE undo a capture's start or end when what
+-- follows fails; K_OPT ('?') resumes after the item without it; K_MAX ('*' and '+') retries with one byte fewer;
+-- K_MIN ('-') retries with one byte more. Fields: fa, fb, fc per frame.
+local K_OPEN, K_CLOSE, K_OPT, K_MAX, K_MIN = 1, 2, 3, 4, 5
 
-local start_capture
-start_capture = function(ms, si, pi, what)
-  local level = ms.level
-  if level >= MAXCAPTURES then fail(E_CAPN) end
-  level = level + 1
-  ms.ci[level] = si
-  ms.cl[level] = what
-  ms.level = level
-  local r = domatch(ms, si, pi)
-  if not r then ms.level = ms.level - 1 end
-  return r
-end
-
-local end_capture
-end_capture = function(ms, si, pi)
-  local cl = ms.cl
-  local l = ms.level
-  while l >= 1 and cl[l] ~= CAP_UNFINISHED do l = l - 1 end
-  if l < 1 then fail(E_PATC) end
-  cl[l] = si - ms.ci[l]
-  local r = domatch(ms, si, pi)
-  if not r then cl[l] = CAP_UNFINISHED end
-  return r
-end
-
--- The end of a match of the pattern from pi at si, or nil.
+-- The end of a match of the pattern from pi at si, or nil: lib_string.c's match, with its recursion kept on
+-- an explicit stack and the same order of attempts, so results, limits and errors are the same.
 domatch = function(ms, si, pi)
-  local depth = ms.depth + 1
-  if depth > MAX_XLEVEL then fail(E_PATX) end
-  ms.depth = depth
   local s, p, slen, plen = ms.s, ms.p, ms.slen, ms.plen
-  local res
+  local ci, cl = ms.ci, ms.cl
+  local fk, fa, fb, fc = ms.fk, ms.fa, ms.fb, ms.fc
+  local h = 0
   while true do
-    local pc = pi <= plen and byte(p, pi) or 0
-    if pc == 0 then
-      res = si
-      break
-    elseif pc == 40 then
-      if pi < plen and byte(p, pi + 1) == 41 then
-        res = start_capture(ms, si, pi + 2, CAP_POSITION)
-      else
-        res = start_capture(ms, si, pi + 1, CAP_UNFINISHED)
-      end
-      break
-    elseif pc == 41 then
-      res = end_capture(ms, si, pi + 1)
-      break
-    elseif pc == 36 and pi == plen then
-      if si == slen + 1 then res = si end
-      break
-    end
-    local nc = pc == 37 and pi < plen and byte(p, pi + 1)
-    if nc and (nc == 98 or nc == 102 or (nc >= 48 and nc <= 57)) then
-      si, pi = special(ms, si, pi, nc)
-      if not si then break end
-    else
-      local ep
-      if pc == 91 then ep = bracketend(ms, pi) else ep = itemend(ms, pi, pc) end
-      local m = false
-      if si <= slen then
-        local c = byte(s, si)
-        if pc == 46 then
-          m = true
-        elseif nc then
-          local t = CLASS[nc]
-          if t then m = t[c] else m = nc == c end
-        elseif pc == 91 then
-          m = matchbracketclass(ms, c, pi, ep - 1)
+    local ok = false
+    while true do
+      local pc = pi <= plen and byte(p, pi) or 0
+      if pc == 0 then
+        ok = true
+        break
+      elseif pc == 40 then
+        local level = ms.level
+        if level >= MAXCAPTURES then fail(E_CAPN) end
+        if h + 2 > MAX_XLEVEL then fail(E_PATX) end
+        level = level + 1
+        ms.level = level
+        ci[level] = si
+        if pi < plen and byte(p, pi + 1) == 41 then
+          cl[level] = CAP_POSITION
+          pi = pi + 2
         else
-          m = pc == c
+          cl[level] = CAP_UNFINISHED
+          pi = pi + 1
         end
-      end
-      local epc = ep <= plen and byte(p, ep) or 0
-      if epc == 63 then
-        if m then
-          local r = domatch(ms, si + 1, ep + 1)
-          if r then
-            res = r
+        h = h + 1
+        fk[h] = K_OPEN
+      elseif pc == 41 then
+        local l = ms.level
+        while l >= 1 and cl[l] ~= CAP_UNFINISHED do l = l - 1 end
+        if l < 1 then fail(E_PATC) end
+        cl[l] = si - ci[l]
+        if h + 2 > MAX_XLEVEL then fail(E_PATX) end
+        h = h + 1
+        fk[h], fa[h] = K_CLOSE, l
+        pi = pi + 1
+      elseif pc == 36 and pi == plen then
+        ok = si == slen + 1
+        break
+      else
+        local nc = pc == 37 and pi < plen and byte(p, pi + 1)
+        if nc and (nc == 98 or nc == 102 or (nc >= 48 and nc <= 57)) then
+          si, pi = special(ms, si, pi, nc)
+          if not si then break end
+        else
+          local ep
+          if pc == 91 then ep = bracketend(ms, pi) else ep = itemend(ms, pi, pc) end
+          local m = false
+          if si <= slen then
+            local c = byte(s, si)
+            if pc == 46 then
+              m = true
+            elseif nc then
+              local t = CLASS[nc]
+              if t then m = t[c] else m = nc == c end
+            elseif pc == 91 then
+              m = matchbracketclass(ms, c, pi, ep - 1)
+            else
+              m = pc == c
+            end
+          end
+          local epc = ep <= plen and byte(p, ep) or 0
+          if epc == 63 then
+            if m then
+              if h + 2 > MAX_XLEVEL then fail(E_PATX) end
+              h = h + 1
+              fk[h], fa[h], fb[h] = K_OPT, si, ep + 1
+              si = si + 1
+            end
+            pi = ep + 1
+          elseif epc == 42 or epc == 43 then
+            if epc == 43 then
+              if not m then break end
+              si = si + 1
+            end
+            local i = expansion(ms, si, pi, ep)
+            if h + 2 > MAX_XLEVEL then fail(E_PATX) end
+            h = h + 1
+            fk[h], fa[h], fb[h], fc[h] = K_MAX, si, ep + 1, i
+            si = si + i
+            pi = ep + 1
+          elseif epc == 45 then
+            if h + 2 > MAX_XLEVEL then fail(E_PATX) end
+            h = h + 1
+            fk[h], fa[h], fb[h], fc[h] = K_MIN, si, pi, ep
+            pi = ep + 1
+          elseif m then
+            si = si + 1
+            pi = ep
+          else
             break
           end
         end
-        pi = ep + 1
-      elseif epc == 42 then
-        res = max_expand(ms, si, pi, ep)
-        break
-      elseif epc == 43 then
-        if m then res = max_expand(ms, si + 1, pi, ep) end
-        break
-      elseif epc == 45 then
-        res = min_expand(ms, si, pi, ep)
-        break
-      elseif m then
-        si = si + 1
-        pi = ep
-      else
-        break
       end
     end
+    if ok then return si end
+    local resumed = false
+    while h > 0 do
+      local k = fk[h]
+      if k == K_OPEN then
+        ms.level = ms.level - 1
+        h = h - 1
+      elseif k == K_CLOSE then
+        cl[fa[h]] = CAP_UNFINISHED
+        h = h - 1
+      elseif k == K_OPT then
+        si, pi = fa[h], fb[h]
+        h = h - 1
+        resumed = true
+        break
+      elseif k == K_MAX then
+        local i = fc[h]
+        if i == 0 then
+          h = h - 1
+        else
+          i = i - 1
+          fc[h] = i
+          si, pi = fa[h] + i, fb[h]
+          resumed = true
+          break
+        end
+      else
+        local at = fa[h]
+        if at <= slen and singlematch(ms, byte(s, at), fb[h], fc[h]) then
+          at = at + 1
+          fa[h] = at
+          si, pi = at, fc[h] + 1
+          resumed = true
+          break
+        end
+        h = h - 1
+      end
+    end
+    if not resumed then return nil end
   end
-  ms.depth = ms.depth - 1
-  return res
 end
 
 -- Capture k (1-based) of a match spanning [si, ei); with no captures, capture 1 is the whole match.
@@ -543,12 +585,6 @@ plainfind = function(s, p, st)
   local slen, plen = #s, #p
   if plen > slen - st then return nil end
   if plen == 0 then return st + 1 end
-  -- lj_str_find (memchr, then memcmp at each hit) does at most this much work; when that is small it is used.
-  local worst = (slen - st) * plen
-  if worst <= 256 then
-    __k_charge(worst)
-    return (rfind(s, p, st + 1, true))
-  end
   local c1 = sub(p, 1, 1)
   if plen == 1 then return skipto(s, st + 1, c1) end
   local links
@@ -578,8 +614,7 @@ plainfind = function(s, p, st)
 end
 
 -- lj_str_haspattern: whether p has one of ^$*+?.([%- anywhere.
-local SPECIAL, SPECIALS = {}, { "%", ".", "*", "+", "(", "[", "^", "$", "?", "-" }
-for k = 1, 10 do SPECIAL[byte(SPECIALS[k])] = true end
+local SPECIALS = { "%", ".", "*", "+", "(", "[", "^", "$", "?", "-" }
 local haspattern_long
 haspattern_long = function(p)
   __k_charge(10 * #p)
@@ -589,13 +624,68 @@ haspattern_long = function(p)
   return false
 end
 
+-- Short patterns' answers are kept (at most 256 of them, then the cache starts over), since a pattern is usually
+-- a constant used many times. Hit or miss runs the same code apart from C calls, so the charge is the same.
+local HASPAT, nhaspat = {}, 0
 local function haspattern(p)
-  local n = #p
-  if n > 16 then return haspattern_long(p) end
-  for k = 1, n do
-    if SPECIAL[byte(p, k)] then return true end
+  local h = HASPAT[p]
+  if h == nil then
+    if #p > 32 then return haspattern_long(p) end
+    h = rfind(p, "[%^%$%*%+%?%.%(%[%%%-]") ~= nil
+    if nhaspat >= 256 then HASPAT, nhaspat = {}, 0 end
+    HASPAT[p] = h
+    nhaspat = nhaspat + 1
   end
-  return false
+  return h
+end
+
+-- Whether (true, or CAPTURE) the pattern is one item (a byte, '.', a %-class or a bracket class without '%' or ']' in it), with at
+-- most one quantifier, at most one capture around it, and optionally anchored. LuaJIT's matcher does work linear
+-- in the subject for such a pattern, without backtracking, whatever the subject; so where it is the faster one its
+-- C functions are used directly for them. Cached like haspattern, and loop-free, so the charge doesn't depend on
+-- the cache.
+local SAFE, nsafe = {}, 0
+-- linear_pattern's result for a pattern with a capture.
+local CAPTURE = 2
+local NOT_ITEM = {}
+for k = 1, 11 do NOT_ITEM[byte("^$*+?()[]%-", k)] = true end
+local function linear_pattern(p)
+  local r = SAFE[p]
+  if r == nil then
+    r = false
+    local n = #p
+    if n <= 32 and not rfind(p, "\0", 1, true) then
+      local i = 1
+      if byte(p, 1) == 94 then i = 2 end
+      local capture = byte(p, i) == 40 and byte(p, i + 1) ~= 41
+      if capture then i = i + 1 end
+      local c = byte(p, i)
+      local e
+      if c == 46 then
+        e = i + 1
+      elseif c == 37 then
+        local d = byte(p, i + 1)
+        if d and not (d == 98 or d == 102 or (d >= 48 and d <= 57)) then e = i + 2 end
+      elseif c == 91 then
+        local class = rmatch(p, "^%[%^?[^%]%%]+%]", i)
+        if class then e = i + #class end
+      elseif c and not NOT_ITEM[c] then
+        e = i + 1
+      end
+      if e then
+        local q = byte(p, e)
+        if q == 42 or q == 43 or q == 45 or q == 63 then e = e + 1 end
+        if capture then
+          if byte(p, e) == 41 then e = e + 1 else e = nil end
+        end
+        r = e == n + 1 and (capture and CAPTURE or true)
+      end
+    end
+    if nsafe >= 256 then SAFE, nsafe = {}, 0 end
+    SAFE[p] = r
+    nsafe = nsafe + 1
+  end
+  return r
 end
 
 local function pattern_find(isfind, s, p, st)
@@ -612,7 +702,7 @@ local function pattern_find(isfind, s, p, st)
       si = skipto(s, si, probe)
       if not si then break end
     end
-    ms.level, ms.depth = 0, 0
+    ms.level = 0
     local e = domatch(ms, si, pi)
     if e then
       local n = ms.level
@@ -622,6 +712,17 @@ local function pattern_find(isfind, s, p, st)
         __k_charge(e - si)
         return sub(s, si, e - 1)
       end
+      if n == 1 then
+        local a = getcap(ms, 1, si, e)
+        release(ms)
+        if isfind then return si, e - 1, a end
+        return a
+      elseif n == 2 then
+        local a, b = getcap(ms, 1, si, e), getcap(ms, 2, si, e)
+        release(ms)
+        if isfind then return si, e - 1, a, b end
+        return a, b
+      end
       if isfind then return done(ms, si, e - 1, caps(ms, 1, n, nil, nil)) end
       return done(ms, caps(ms, 1, n, si, e))
     end
@@ -630,6 +731,34 @@ local function pattern_find(isfind, s, p, st)
   end
   release(ms)
   return nil
+end
+
+-- LuaJIT's plain search for a needle of at most 8 bytes: memchr, then a compare at each hit, so at most 8 units of
+-- work per byte scanned, charged once it is known (one call's work is bounded by the subject's length).
+local function cplain(s, p, st)
+  local a, b = rfind(s, p, st + 1, true)
+  local w = ((a or #s + 1) - st) * #p
+  if w > SMALL then __k_charge(w) end
+  if a then return a, b end
+  return nil
+end
+
+-- LuaJIT's find for a linear pattern: its work is at most the subject's length (and, anchored, the match's),
+-- charged once it is known. Such a pattern can't raise an error.
+local function clinear_find(s, p, kind)
+  local a, b, c = rfind(s, p)
+  local w = b or #s
+  if w > SMALL then __k_charge(w) end
+  if not a then return nil end
+  if kind == CAPTURE then return a, b, c end
+  return a, b
+end
+
+local function clinear_match(s, p)
+  local r = rmatch(s, p)
+  local n = #s
+  if n > SMALL then __k_charge(n) end
+  return r
 end
 
 -- str_find_aux; `...` are the caller's arguments.
@@ -651,15 +780,64 @@ local function find_aux(isfind, ...)
   if st < 0 then st = 0 end
   if st > slen then st = slen end
   if isfind and (select(4, ...) or not haspattern(p)) then
+    local plen = #p
+    local worst = (slen - st) * plen
+    -- LuaJIT's own plain search (memchr, then a compare at each hit) does at most `worst` work, and the JIT
+    -- compiles a call to it; when that is small it is used.
+    if worst <= SMALL then return rfind(s, p, st + 1, true) end
+    if plen <= 8 then return cplain(s, p, st) end
+    if nplainfind then
+      __k_charge(PREPAID)
+      return nplainfind(s, p, st, PREPAID)
+    end
     local q = plainfind(s, p, st)
-    if q then return q, q + #p - 1 end
+    if q then return q, q + plen - 1 end
     return nil
+  end
+  if nfind then
+    __k_charge(PREPAID)
+    return nfind(s, p, st, isfind, PREPAID)
   end
   return finish(pcall(pattern_find, isfind, s, p, st))
 end
 
-local function find(...) return find_aux(true, ...) end
-local function match(...) return find_aux(false, ...) end
+-- The common case, strings and no init, without find_aux's conversions.
+local function find(...)
+  local s, p, init = ...
+  if init == nil and type(s) == "string" and type(p) == "string" then
+    if select(4, ...) or not haspattern(p) then
+      local plen = #p
+      if #s * plen <= SMALL then return rfind(s, p, 1, true) end
+      if plen <= 8 then return cplain(s, p, 0) end
+    else
+      local kind = linear_pattern(p)
+      if kind then
+        if #s <= C_LINEAR then return rfind(s, p) end
+        if byte(p, 1) == 94 then return clinear_find(s, p, kind) end
+      end
+      if nfind then
+        __k_charge(PREPAID)
+        return nfind(s, p, 0, true, PREPAID)
+      end
+    end
+  end
+  return find_aux(true, ...)
+end
+
+local function match(...)
+  local s, p, init = ...
+  if init == nil and type(s) == "string" and type(p) == "string" then
+    if linear_pattern(p) then
+      if #s <= C_LINEAR then return rmatch(s, p) end
+      if byte(p, 1) == 94 then return clinear_match(s, p) end
+    end
+    if nfind then
+      __k_charge(PREPAID)
+      return nfind(s, p, 0, false, PREPAID)
+    end
+  end
+  return find_aux(false, ...)
+end
 
 -- st: the subject, the pattern and the 0-based position the next search starts from.
 local function gmatch_step(st)
@@ -673,7 +851,7 @@ local function gmatch_step(st)
       si = skipto(s, si, probe)
       if not si then break end
     end
-    ms.level, ms.depth = 0, 0
+    ms.level = 0
     local e = domatch(ms, si, 1)
     if e then
       local pos = e - 1
@@ -684,6 +862,15 @@ local function gmatch_step(st)
         __k_charge(e - si)
         return sub(s, si, e - 1)
       end
+      if ms.level == 1 then
+        local a = getcap(ms, 1, si, e)
+        release(ms)
+        return a
+      elseif ms.level == 2 then
+        local a, b = getcap(ms, 1, si, e), getcap(ms, 2, si, e)
+        release(ms)
+        return a, b
+      end
       return done(ms, caps(ms, 1, ms.level, si, e))
     end
     si = si + 1
@@ -692,13 +879,48 @@ local function gmatch_step(st)
   release(ms)
 end
 
+-- Matches are found in batches, so most iterations don't leave compiled code; see native.rs.
+local function native_gmatch(s, p)
+  __k_charge(PREPAID)
+  local st = ngmatch(s, p, PREPAID)
+  local buf, i, n, nc = {}, 0, 0, 1
+  return function()
+    if i >= n then
+      i = 0
+      n, nc = ngmatch_fill(st, buf, ngmatch_batch)
+      if n < 0 then
+        n = 0
+        return ngmatch_step(st, s, p)
+      end
+      if n == 0 then return end
+    end
+    local j = i * nc
+    i = i + 1
+    if nc == 1 then return buf[j + 1] end
+    if nc == 2 then return buf[j + 1], buf[j + 2] end
+    return unpack(buf, j + 1, j + nc)
+  end
+end
+
+local function lua_gmatch(s, p)
+  local plen = cstrlen(p)
+  local st = { s = s, p = p, plen = plen, pos = 0, probe = firstitem(p, plen, 1) }
+  return function() return finish(pcall(gmatch_step, st)) end
+end
+
+-- Closures are made in functions of their own: a function that makes one isn't compiled by the JIT.
 local function gmatch(...)
   local s, p = ...
   s, p = argstr(s), argstr(p)
   if not (s and p) then return rgmatch(...) end
-  local plen = cstrlen(p)
-  local st = { s = s, p = p, plen = plen, pos = 0, probe = firstitem(p, plen, 1) }
-  return function() return finish(pcall(gmatch_step, st)) end
+  -- The whole iteration's work is charged up front, as LuaJIT's iterator can't charge as it goes.
+  if #s <= C_LINEAR_GMATCH and linear_pattern(p) then
+    local n = #s
+    if n > SMALL then __k_charge(n) end
+    return rgmatch(s, p)
+  end
+  if ngmatch then return native_gmatch(s, p) end
+  return lua_gmatch(s, p)
 end
 
 -- A replacement string as a list of literal strings and capture numbers (0 for the whole match, else k for %k).
@@ -793,7 +1015,7 @@ local function gsub_impl(src, p, tr, repl, max_s)
     if probe then
       si = skipto(src, si, probe) or slen + 1
     end
-    ms.level, ms.depth = 0, 0
+    ms.level = 0
     local e = domatch(ms, si, pi)
     if e then
       n = n + 1
@@ -831,8 +1053,32 @@ local function gsub_impl(src, p, tr, repl, max_s)
   return rconcat(out, "", 1, outn), n
 end
 
+-- LuaJIT's gsub for a linear pattern and a replacement string: no backtracking and no calls out, so the work is
+-- the subject's length plus the output's, charged once known. On an error the call is repeated, unprotected, so
+-- the error is LuaJIT's own.
+local function cgsub(srclen, ...)
+  local ok, r, n = pcall(rgsub, ...)
+  if not ok then return rgsub(...) end
+  local w = #r + srclen
+  if w > SMALL then __k_charge(w) end
+  return r, n
+end
+
 local function gsub(...)
   local src, p, repl, max_n = ...
+  if max_n == nil and type(src) == "string" and type(p) == "string" then
+    local tr = type(repl)
+    local n = #src
+    if tr == "string" and n <= C_GSUB and linear_pattern(p) then
+      -- Each match's output is at most #repl copies of at most n bytes, and there are at most n + 1 matches.
+      if (n + 1) * (n + 1) * #repl <= 4 * SMALL then return rgsub(...) end
+      return cgsub(n, ...)
+    end
+    if ngsub and (tr == "function" or tr == "table" or tr == "string") then
+      __k_charge(PREPAID)
+      return ngsub(src, p, repl, n + 1, PREPAID)
+    end
+  end
   src, p = argstr(src), argstr(p)
   local tr = type(repl)
   local max_s
@@ -845,12 +1091,16 @@ local function gsub(...)
   if not (src and p and max_s and (tr == "string" or tr == "number" or tr == "function" or tr == "table")) then
     return rgsub(...)
   end
+  if tr == "string" and #src <= C_GSUB and linear_pattern(p) then return cgsub(#src, ...) end
+  if ngsub then
+    __k_charge(PREPAID)
+    return ngsub(src, p, repl, max_s, PREPAID)
+  end
   return finish(pcall(gsub_impl, src, p, tr, repl, max_s))
 end
 
 -- -- Wrappers charging C work up front ---------------------------------------------------------------------------
 
--- string.sub and string.byte's range: the length of s[i..j] after LuaJIT's index adjustment.
 -- The length of s[i..j] after LuaJIT's index adjustment for string.sub and string.byte; i and j are int32.
 local function range(len, i, j)
   if j < 0 then j = j + len + 1 elseif j > len then j = len end
@@ -882,6 +1132,7 @@ end
 
 local function ssub(...)
   local s, i, j = ...
+  if type(s) == "string" and #s <= SMALL then return sub(...) end
   if j == nil then j = -1 end
   if type(s) == "string" and type(i) == "number" and type(j) == "number" and int32(i) and int32(j) then
     __k_charge(range(#s, i, j))
@@ -893,8 +1144,8 @@ end
 
 local function sbyte(...)
   local s, i, j = ...
+  if j == nil or type(s) == "string" and #s <= SMALL then return byte(...) end
   if i == nil then i = 1 end
-  if j == nil then j = i end
   local n
   if type(s) == "string" and type(i) == "number" and type(j) == "number" and int32(i) and int32(j) then
     n = range(#s, i, j)
@@ -908,12 +1159,16 @@ end
 local function linear(f)
   return function(...)
     local s = ...
-    if type(s) == "string" then __k_charge(#s) end
+    if type(s) == "string" then
+      local n = #s
+      if n > SMALL then __k_charge(n) end
+    end
     return f(...)
   end
 end
 
-local function srep(...)
+local srep_slow
+srep_slow = function(...)
   local s, n, sep = ...
   s, n = argstr(s), argnum(n)
   local seplen = 0
@@ -937,6 +1192,14 @@ local function srep(...)
     end
   end
   return rrep(...)
+end
+
+local function srep(...)
+  local s, n, sep = ...
+  if type(s) == "string" and type(n) == "number" and n * (#s + (type(sep) == "string" and #sep or 0)) <= SMALL then
+    return rrep(...)
+  end
+  return srep_slow(...)
 end
 
 -- lj_strfmt_parse's conversions: 1 integer or number, 3 string, 4 quoted string, 5 char, 6 pointer.
@@ -1001,7 +1264,44 @@ end
 -- Charges the output size before formatting. A %s or %q argument that isn't a string or number is converted
 -- here, calling its __tostring once as LuaJIT does, so the C function sees only text. The scan stops where the C
 -- function will raise an error.
+local sformat_slow
+
+-- With at most four arguments, none of which can have a __tostring, the work is bounded by the format's and the
+-- strings' lengths plus a constant per argument: each argument is converted at most once, and width and precision
+-- are at most 99.
 local function sformat(...)
+  local fmt, a, b, c, d = ...
+  local n = select("#", ...)
+  if type(fmt) == "string" and n <= 5 then
+    local cost = #fmt + 128 * n
+    local ok = true
+    if n > 1 then
+      local t = type(a)
+      if t == "string" then cost = cost + #a elseif t == "table" or t == "userdata" or t == "cdata" then ok = false end
+      if n > 2 then
+        t = type(b)
+        if t == "string" then cost = cost + #b elseif t == "table" or t == "userdata" or t == "cdata" then ok = false end
+        if n > 3 then
+          t = type(c)
+          if t == "string" then cost = cost + #c elseif t == "table" or t == "userdata" or t == "cdata" then ok = false end
+          if n > 4 then
+            t = type(d)
+            if t == "string" then cost = cost + #d elseif t == "table" or t == "userdata" or t == "cdata" then
+              ok = false
+            end
+          end
+        end
+      end
+    end
+    if ok then
+      if cost > SMALL then __k_charge(cost) end
+      return rformat(...)
+    end
+  end
+  return sformat_slow(...)
+end
+
+sformat_slow = function(...)
   local fmt = argstr((...))
   if not fmt then return rformat(...) end
   local nargs = select("#", ...)
@@ -1044,7 +1344,27 @@ local function sformat(...)
   return rformat(...)
 end
 
+local concat_slow
+
+-- For a whole sequence the work is one visit per element plus the bytes copied, so it is charged once the
+-- result's length is known; one call's work is bounded by the memory cap. On an error the call is repeated
+-- unprotected, so the error is LuaJIT's own.
 local function concat(...)
+  local t, sep, i, j = ...
+  if type(t) == "table" and i == nil and j == nil and (sep == nil or type(sep) == "string") then
+    local n = #t
+    local ok, r = pcall(rconcat, t, sep)
+    __k_charge(n)
+    if ok then
+      __k_charge(#r)
+      return r
+    end
+    return rconcat(...)
+  end
+  return concat_slow(...)
+end
+
+concat_slow = function(...)
   local t, sep, i, j = ...
   if type(t) ~= "table" then return rconcat(...) end
   local seplen = 0
@@ -1080,7 +1400,7 @@ local function insert(...)
     pos = argnum(pos)
     if pos then
       local shift = #t + 1 - toint32(pos)
-      if shift > 0 then __k_charge(shift) end
+      if shift > SMALL then __k_charge(shift) end
     end
   end
   return rinsert(...)
@@ -1088,10 +1408,10 @@ end
 
 local function remove(...)
   local t, pos = ...
-  if type(t) == "table" and pos ~= nil then
+  if pos ~= nil and type(t) == "table" then
     pos = argnum(pos)
     local len = #t
-    if pos and pos >= 1 and pos <= len then __k_charge(len - pos + 1) end
+    if pos and pos >= 1 and pos <= len - SMALL then __k_charge(len - pos + 1) end
   end
   return rremove(...)
 end
@@ -1099,20 +1419,19 @@ end
 local function move(...)
   local a1, f, e = ...
   f, e = argnum(f), argnum(e)
-  if type(a1) == "table" and f and e and e >= f then __k_charge(floor(e - f) + 1) end
+  if type(a1) == "table" and f and e and e - f >= SMALL then __k_charge(floor(e - f) + 1) end
   return rmove(...)
 end
 
+-- LuaJIT's maxn scans the table's array part from its end and then the hash part, whose allocated sizes Lua can't
+-- see; #t stands in for them.
 local function maxn(...)
   local t = ...
-  if type(t) ~= "table" then return rmaxn(...) end
-  local m = 0
-  local k = next(t)
-  while k ~= nil do
-    if type(k) == "number" and k > m then m = k end
-    k = next(t, k)
+  if type(t) == "table" then
+    local n = #t
+    if n > SMALL then __k_charge(n) end
   end
-  return m
+  return rmaxn(...)
 end
 
 local function sunpack(...)
@@ -1121,8 +1440,11 @@ local function sunpack(...)
     if i == nil then i = 1 else i = argnum(i) end
     if j == nil then j = #t else j = argnum(j) end
     if i and j then
-      local n = toint32(j) - toint32(i) + 1
-      if n > 0 and n <= MAX_RESULTS then __k_charge(n) end
+      local n = j - i
+      if n >= SMALL then
+        n = toint32(j) - toint32(i) + 1
+        if n <= MAX_RESULTS then __k_charge(n) end
+      end
     end
   end
   return unpack(...)
@@ -1130,8 +1452,10 @@ end
 
 local function sselect(...)
   local n = ...
-  if type(n) == "number" then
-    local count = select("#", ...) - 1
+  if n == "#" then return select("#", ...) - 1 end
+  local count = select("#", ...)
+  if count > SMALL and type(n) == "number" then
+    count = count - 1
     n = toint32(n)
     if n < 0 then n = -n else n = count - n + 1 end
     if n > 0 and n <= count then __k_charge(n) end
@@ -1141,15 +1465,18 @@ end
 
 local function stonumber(...)
   local s = ...
-  if type(s) == "string" then __k_charge(#s) end
+  if type(s) == "string" then
+    local n = #s
+    if n > SMALL then __k_charge(n) end
+  end
   return tonumber(...)
 end
 
 -- -- table.sort -----------------------------------------------------------------------------------------------
 
--- A stable bottom-up merge sort: O(n log n) comparisons whatever the comparator does, charged through its
--- counted loops. An inconsistent comparator gives some permutation of the elements, never an error. The
--- elements are read with rawget and written back with rawset only once sorting has finished.
+-- A stable bottom-up merge sort (insertion sort up to 8 elements): O(n log n) comparisons whatever the comparator
+-- does, charged through its loops. An inconsistent comparator gives some permutation of the elements, never an
+-- error. Elements are read with rawget and written with rawset; above 8 elements, only once sorting has finished.
 
 -- The text before "attempt to compare" in an error raised by the comparison in lt_other: LuaJIT's C sort raises
 -- comparison errors without a position, so this prefix is removed.
@@ -1184,6 +1511,28 @@ local function sort(...)
   local n = #t
   if comp ~= nil and type(comp) ~= "function" then return rsort(...) end
   if not comp then comp = false end
+  if n <= 8 then
+    -- Insertion sort, in place: stable, and at most 28 comparisons.
+    for k = 2, n do
+      local v = rawget(t, k)
+      local m = k - 1
+      while m >= 1 do
+        local u = rawget(t, m)
+        local tv = type(v)
+        local less
+        if comp or tv ~= type(u) or (tv ~= "number" and tv ~= "string") then
+          less = lt_slow(comp, v, u)
+        else
+          less = v < u
+        end
+        if not less then break end
+        rawset(t, m + 1, u)
+        m = m - 1
+      end
+      rawset(t, m + 1, v)
+    end
+    return
+  end
   local a, b = {}, {}
   for k = 1, n do a[k] = rawget(t, k) end
   local width = 1
