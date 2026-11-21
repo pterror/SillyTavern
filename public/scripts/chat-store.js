@@ -613,7 +613,7 @@ export async function followSameAlternative(mesId, shown) {
  * @param {number} place the alternative's number, as the swipe counter shows it
  */
 function _noticeSameAlternative(place) {
-    toastr.info(t`The text is the same as alternative ${place}, so the message shows that one.`, t`Same as alternative ${place}`);
+    toastr.info(t`The text is the same as swipe ${place}, so the message shows that one.`, t`Same as swipe ${place}`);
 }
 
 /**

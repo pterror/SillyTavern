@@ -124,7 +124,7 @@ export const alternativesOldPage = {
 export function openAlternatives(messageId, at) {
     const message = chat[messageId];
     if (!canOpenSwipePickerForMessage(messageId)) {
-        toastr.info(t`This message has no other alternatives yet.`);
+        toastr.info(t`This message has no other swipes yet.`);
         return;
     }
     const opening = messageId === 0;
@@ -151,7 +151,7 @@ export function initSwipePicker() {
             const number = Number(value);
             const message = chat[messageId];
             if (!message || !Number.isInteger(number) || number < 1 || number > (message.swipes?.length ?? 1)) {
-                toastr.warning(t`No such alternative.`);
+                toastr.warning(t`No such swipe.`);
                 return '';
             }
             const why = cantGo(messageId);
@@ -171,11 +171,11 @@ export function initSwipePicker() {
         ],
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({
-                description: 'Which alternative (its number, from 1)',
+                description: 'Which swipe (its number, from 1)',
                 typeList: [ARGUMENT_TYPE.NUMBER],
                 isRequired: true,
             }),
         ],
-        helpString: 'The chat goes to that alternative (swipe) of a message, as Go in its list of alternatives does.',
+        helpString: 'The chat goes to that swipe of a message, as Go in its list of swipes does.',
     }));
 }

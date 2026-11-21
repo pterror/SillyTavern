@@ -237,7 +237,7 @@ test.describe('a switch to an alternative the server didn\'t save says why', () 
 
         const answer = await swipeTo(page, 2, 0);
         expect(answer).toMatchObject({ status: 409, body: { ok: false, reason: 'unknown node' } });
-        await expect(notSaved(page)).toContainText('The switch to this alternative wasn\'t saved, because the alternative was deleted. The message is back as it was.');
+        await expect(notSaved(page)).toContainText('The switch to this swipe wasn\'t saved, because the swipe was deleted. The message is back as it was.');
         expect(await shown(page, 2)).toEqual({ mes: `second ${s}`, swipe_id: 1 });
     });
 
@@ -249,7 +249,7 @@ test.describe('a switch to an alternative the server didn\'t save says why', () 
         await page.route('**/api/chats/openings/choose', route => route.abort('connectionrefused'));
 
         await swipeTo(page, 0, 1, { answered: false });
-        await expect(notSaved(page)).toContainText('The switch to this alternative wasn\'t saved, because the server couldn\'t be reached. The message is back as it was.');
+        await expect(notSaved(page)).toContainText('The switch to this swipe wasn\'t saved, because the server couldn\'t be reached. The message is back as it was.');
         await expect.poll(() => shown(page, 0)).toEqual({ mes: g[0], swipe_id: 0 });
     });
 });

@@ -66,7 +66,7 @@ export function TextSurface(props: {
                             } catch {
                                 failed = true;
                                 queueMicrotask(() => {
-                                    if (alive) setError(t('This alternative could not be drawn.'));
+                                    if (alive) setError(t('This swipe could not be drawn.'));
                                 });
                             }
                         });

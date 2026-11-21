@@ -48,14 +48,14 @@ function noticeSwitchNotSaved(why) {
  * @returns {string}
  */
 function switchNotSavedText(why) {
-    if ('unreachable' in why) return t`The switch to this alternative wasn't saved, because the server couldn't be reached. The message is back as it was.`;
+    if ('unreachable' in why) return t`The switch to this swipe wasn't saved, because the server couldn't be reached. The message is back as it was.`;
     switch (why.refused) {
         case 'the greeting changed': return t`The switch to this greeting wasn't saved, because its text was changed elsewhere since this page showed it. The message is back as it was; reopen the chat to see the greeting as it is now.`;
         case 'no such greeting': return t`The switch to this greeting wasn't saved, because the greeting was deleted from the character's card. The message is back as it was.`;
         case 'not in this chat': return t`The switch to this greeting wasn't saved, because its character is no longer in this chat. The message is back as it was.`;
-        case 'unknown node': return t`The switch to this alternative wasn't saved, because the alternative was deleted. The message is back as it was.`;
-        case 'unknown chat': return t`The switch to this alternative wasn't saved, because this chat was deleted. The message is back as it was.`;
-        default: return t`The switch to this alternative wasn't saved, because the server ran into an error; its console has the details. The message is back as it was.`;
+        case 'unknown node': return t`The switch to this swipe wasn't saved, because the swipe was deleted. The message is back as it was.`;
+        case 'unknown chat': return t`The switch to this swipe wasn't saved, because this chat was deleted. The message is back as it was.`;
+        default: return t`The switch to this swipe wasn't saved, because the server ran into an error; its console has the details. The message is back as it was.`;
     }
 }
 

@@ -264,7 +264,7 @@ export function alternativeEditor({ host: element, name, isUser, values, written
             },
             save: async () => {},
             className: 'alternative-editor-text mes_text',
-            label: page.t`Alternative`,
+            label: page.t`Swipe`,
         });
         placed();
     });
