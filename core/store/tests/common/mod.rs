@@ -8,63 +8,110 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use st_core_engine::engine::{self, Deriver, Engine, Out, View};
+use st_core_engine::engine::{self, Deriver, Engine, Out, Stage, View};
 use st_core_engine::keyspace::KsConfig;
 use st_core_engine::keyspace::pool::Pool;
 use st_core_engine::log::LogConfig;
 use st_core_engine::unlock::Unlock;
-use st_core_store::durable::{Derived, DurableStore, Keys, Log, derive};
+use st_core_store::durable::{DurableStore, Keys, Log, Staging, derive};
 use st_core_store::{Config, Run};
 
 pub struct StoreDeriver;
 
-struct Into<'a>(&'a mut Out);
+/// A view with what one record's deriving wrote read above it.
+struct Over<'a, 'b> {
+    view: &'a View<'b>,
+    out: &'a mut Out,
+}
 
-impl Derived for Into<'_> {
+impl Keys for Over<'_, '_> {
+    fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, String> {
+        get(&self.out.over(self.view), key)
+    }
+
+    fn scan(&self, start: &[u8], end: &[u8], limit: usize, rev: bool) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
+        scan(&self.out.over(self.view), start, end, limit, rev)
+    }
+}
+
+impl Staging for Over<'_, '_> {
     fn put(&mut self, key: &[u8], value: Vec<u8>) {
-        self.0.put(key, value);
+        self.out.put(key, value);
     }
     fn del(&mut self, key: &[u8]) {
-        self.0.del(key);
+        self.out.del(key);
     }
     fn release(&mut self, pos: u64, len: u64) {
-        self.0.release(pos, len);
+        self.out.release(pos, len);
     }
 }
 
 impl Deriver for StoreDeriver {
     fn derive(&self, pos: u64, record: &[u8], view: &View, out: &mut Out) -> Result<(), String> {
-        derive(pos, record, &ViewKeys(view), &mut Into(out))
+        derive(pos, record, &mut Over { view, out })
     }
 }
-
-struct ViewKeys<'a, 'b>(&'a View<'b>);
 
 /// How many gets and scans the store has made of the engine.
 pub static GETS: AtomicU64 = AtomicU64::new(0);
 pub static SCANS: AtomicU64 = AtomicU64::new(0);
 
+fn get(view: &View, key: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    GETS.fetch_add(1, Ordering::Relaxed);
+    view.get(key).map_err(|e| e.to_string())
+}
+
+fn scan(view: &View, start: &[u8], end: &[u8], limit: usize, rev: bool) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
+    SCANS.fetch_add(1, Ordering::Relaxed);
+    let got = if rev {
+        view.scan_rev(start, Some(end), limit)
+    } else {
+        view.scan(start, Some(end), limit)
+    };
+    Ok(got
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|(k, v)| {
+            let b = v.into_bytes(&k);
+            (k, b)
+        })
+        .collect())
+}
+
+struct ViewKeys<'a, 'b>(&'a View<'b>);
+
 impl Keys for ViewKeys<'_, '_> {
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, String> {
-        GETS.fetch_add(1, Ordering::Relaxed);
-        self.0.get(key).map_err(|e| e.to_string())
+        get(self.0, key)
     }
 
     fn scan(&self, start: &[u8], end: &[u8], limit: usize, rev: bool) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
-        SCANS.fetch_add(1, Ordering::Relaxed);
-        let got = if rev {
-            self.0.scan_rev(start, Some(end), limit)
-        } else {
-            self.0.scan(start, Some(end), limit)
-        };
-        Ok(got
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .map(|(k, v)| {
-                let b = v.into_bytes(&k);
-                (k, b)
-            })
-            .collect())
+        scan(self.0, start, end, limit, rev)
+    }
+}
+
+/// The engine's stage of a commit, as the store writes on it.
+pub struct EngineStage(Stage);
+
+impl Keys for EngineStage {
+    fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, String> {
+        self.0.view(|v| get(v, key))
+    }
+
+    fn scan(&self, start: &[u8], end: &[u8], limit: usize, rev: bool) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
+        self.0.view(|v| scan(v, start, end, limit, rev))
+    }
+}
+
+impl Staging for EngineStage {
+    fn put(&mut self, key: &[u8], value: Vec<u8>) {
+        self.0.out().put(key, value);
+    }
+    fn del(&mut self, key: &[u8]) {
+        self.0.out().del(key);
+    }
+    fn release(&mut self, pos: u64, len: u64) {
+        self.0.out().release(pos, len);
     }
 }
 
@@ -76,8 +123,21 @@ pub struct EngineLog {
 }
 
 impl Log for EngineLog {
-    fn commit(&self, records: Vec<Vec<u8>>) -> Result<(), String> {
-        self.engine.commit_wait(records).map(|_| ()).map_err(|e| e.to_string())
+    type Stage = EngineStage;
+
+    fn stage(&self) -> EngineStage {
+        EngineStage(self.engine.stage())
+    }
+
+    fn next(stage: &EngineStage) -> u64 {
+        stage.0.next()
+    }
+
+    fn commit(&self, record: Vec<u8>, stage: EngineStage) -> Result<(), String> {
+        self.engine
+            .commit_staged_wait(record, stage.0)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 
     fn read<T>(&self, f: impl FnOnce(&dyn Keys) -> T) -> T {

@@ -7,7 +7,7 @@ use std::ops::Bound;
 use std::rc::Rc;
 
 use super::codec::{Dec, prefix_end};
-use super::disk::{Entries, Keys};
+use super::disk::{Entries, Keys, Staging};
 use super::graph::GNode;
 use super::state::{Meta, Registry};
 use crate::interface::*;
@@ -24,6 +24,8 @@ const DECL_CACHE: usize = 1 << 10;
 const BATCH: usize = 256;
 /// The bytes of snapshot reads one operation remembers; past it, it forgets them all.
 const READ_CACHE: usize = 8 << 20;
+/// The bytes of entries an operation holds before it hands them to its stage.
+const HELD: usize = 4 << 20;
 /// The entities' summaries and composed values one operation remembers; past it, it forgets them all.
 pub const MEMO: usize = 1 << 12;
 
@@ -53,9 +55,34 @@ pub fn storage(e: String) -> Error {
     Error::Storage(e)
 }
 
+/// What an operation reads under its own entries: a snapshot, or the stage a write derives on.
+enum Base<'a> {
+    Read(&'a dyn Keys),
+    Stage(RefCell<&'a mut dyn Staging>),
+}
+
+impl Base<'_> {
+    fn get(&self, key: &[u8]) -> std::result::Result<Option<Vec<u8>>, String> {
+        match self {
+            Base::Read(k) => k.get(key),
+            Base::Stage(s) => s.borrow().get(key),
+        }
+    }
+
+    fn scan(&self, start: &[u8], end: &[u8], limit: usize, rev: bool) -> std::result::Result<Entries, String> {
+        match self {
+            Base::Read(k) => k.scan(start, end, limit, rev),
+            Base::Stage(s) => s.borrow().scan(start, end, limit, rev),
+        }
+    }
+}
+
 pub struct Tx<'a> {
-    base: &'a dyn Keys,
+    base: Base<'a>,
     over: BTreeMap<Vec<u8>, Option<Vec<u8>>>,
+    held: usize,
+    /// Whether some of its entries went to the stage: the shared caches may then be behind it.
+    handed: bool,
     /// Tags of the records this commit writes: see [`super::disk::records`].
     pub tags: BTreeSet<Vec<u8>>,
     pub releases: BTreeSet<(u64, u64)>,
@@ -81,8 +108,32 @@ pub struct Tx<'a> {
 }
 
 impl<'a> Tx<'a> {
+    /// An operation that only reads, on a snapshot.
     pub fn new(
         base: &'a dyn Keys,
+        meta: Meta,
+        reg: Rc<Registry>,
+        run: &'a dyn Run,
+        config: Config,
+        cache: &'a RefCell<Caches>,
+    ) -> Tx<'a> {
+        Tx::on(Base::Read(base), meta, reg, run, config, cache)
+    }
+
+    /// An operation that writes, on the stage its record derives on.
+    pub fn staged(
+        stage: &'a mut dyn Staging,
+        meta: Meta,
+        reg: Rc<Registry>,
+        run: &'a dyn Run,
+        config: Config,
+        cache: &'a RefCell<Caches>,
+    ) -> Tx<'a> {
+        Tx::on(Base::Stage(RefCell::new(stage)), meta, reg, run, config, cache)
+    }
+
+    fn on(
+        base: Base<'a>,
         meta: Meta,
         reg: Rc<Registry>,
         run: &'a dyn Run,
@@ -92,6 +143,8 @@ impl<'a> Tx<'a> {
         Tx {
             base,
             over: BTreeMap::new(),
+            held: 0,
+            handed: false,
             tags: BTreeSet::new(),
             releases: BTreeSet::new(),
             meta,
@@ -146,21 +199,60 @@ impl<'a> Tx<'a> {
     }
 
     pub fn put(&mut self, key: Vec<u8>, value: Vec<u8>) {
+        self.held += key.len() + value.len();
         self.over.insert(key, Some(value));
-        self.values.get_mut().clear();
+        self.wrote_one();
     }
 
     pub fn del(&mut self, key: Vec<u8>) {
+        self.held += key.len();
         self.over.insert(key, None);
+        self.wrote_one();
+    }
+
+    fn wrote_one(&mut self) {
         self.values.get_mut().clear();
+        if self.held > HELD {
+            self.hand_over();
+        }
+    }
+
+    /// Hands what it holds to its stage, when it has one.
+    fn hand_over(&mut self) {
+        let Base::Stage(s) = &self.base else { return };
+        let mut s = s.borrow_mut();
+        for (k, v) in std::mem::take(&mut self.over) {
+            match v {
+                Some(v) => s.put(&k, v),
+                None => s.del(&k),
+            }
+        }
+        self.held = 0;
+        self.handed = true;
+        *self.read.get_mut() = Read::default();
     }
 
     pub fn wrote(&self) -> bool {
-        !self.over.is_empty()
+        self.handed || !self.over.is_empty()
     }
 
-    pub fn into_entries(self) -> BTreeMap<Vec<u8>, Option<Vec<u8>>> {
-        self.over
+    /// Ends the write of the record at `pos`, `len` bytes long: its entries, its tags and the records it
+    /// released go to its stage.
+    pub fn settle(mut self, pos: u64, len: u64) {
+        for t in std::mem::take(&mut self.tags) {
+            let mut k = t;
+            k.extend_from_slice(&pos.to_be_bytes());
+            self.put(k, len.to_be_bytes().to_vec());
+        }
+        self.hand_over();
+        let releases = std::mem::take(&mut self.releases);
+        if let Base::Stage(s) = &self.base {
+            let mut s = s.borrow_mut();
+            for (p, l) in releases {
+                s.put(&super::keys::released(p), Vec::new());
+                s.release(p, l);
+            }
+        }
     }
 
     /// Up to `limit` live entries of `[start, end)`, from the end when `rev`, this operation's writes over the
@@ -259,6 +351,9 @@ impl<'a> Tx<'a> {
         if let Some(v) = self.over.get(key) {
             return v.as_deref().map(|b| decode(b).map(Rc::new)).transpose();
         }
+        if self.handed {
+            return self.get(key)?.map(|b| decode(&b).map(Rc::new)).transpose();
+        }
         if let Some(g) = self.cache.borrow().graph.get(&n) {
             return Ok(Some(g.clone()));
         }
@@ -277,7 +372,7 @@ impl<'a> Tx<'a> {
     /// The component's declarations, each from the position it was made at.
     pub fn decls(&self, c: &str) -> Result<Rc<Vec<(u64, Decl)>>> {
         let prefix = super::keys::decls(c);
-        let mine = self.over.range(prefix.clone()..prefix_end(&prefix)).next().is_some();
+        let mine = self.handed || self.over.range(prefix.clone()..prefix_end(&prefix)).next().is_some();
         if !mine && let Some(d) = self.cache.borrow().decls.get(c) {
             return Ok(d.clone());
         }

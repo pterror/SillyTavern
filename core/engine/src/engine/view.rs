@@ -1,5 +1,7 @@
+use std::sync::Arc;
+
 use super::keys;
-use super::{EngineError, EngineResult};
+use super::{EngineError, EngineResult, Layered};
 use crate::keyspace::read::{self, Layer, Ranked};
 use crate::keyspace::val::Val;
 use crate::keyspace::Keyspace;
@@ -143,59 +145,93 @@ impl RankedScan<'_> {
     }
 }
 
-/// What deriving one record writes: entries of the derived keyspace, and records it no longer needs.
+/// What deriving one record writes: entries of the derived keyspace, and records it no longer needs. Its entries
+/// spill to runs as a commit's do, so a record of any size derives in bounded memory.
 #[derive(Default)]
 pub struct Out {
-    pub(super) entries: Vec<(Vec<u8>, Val)>,
+    pub(super) lay: Layered,
     pub(super) releases: Vec<(u64, u64)>,
+    writes: usize,
+    spill: Option<Arc<Keyspace>>,
+    /// Why a spill failed: the commit fails with it.
+    pub(super) failed: Option<EngineError>,
 }
 
 impl Out {
+    pub(super) fn spilling(ks: Arc<Keyspace>) -> Out {
+        Out {
+            spill: Some(ks),
+            ..Out::default()
+        }
+    }
+
     /// How many entries were written.
     pub fn len(&self) -> usize {
-        self.entries.len()
+        self.writes
     }
 
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty() && self.releases.is_empty()
+        self.lay.is_empty() && self.releases.is_empty()
+    }
+
+    /// `view` with what this has written read above it.
+    pub fn over<'v>(&'v self, view: &View<'v>) -> View<'v> {
+        let mut layers: Vec<Layer<'v>> = self.lay.layers().collect();
+        layers.extend(view.layers.iter().map(|l| match l {
+            Layer::Own(m) => Layer::Own(m),
+            Layer::Shared(m, s) => Layer::Shared(m, *s),
+            Layer::Run(r) => Layer::Run(r),
+        }));
+        View { ks: view.ks, layers }
+    }
+
+    fn push(&mut self, key: &[u8], v: Val) {
+        self.lay.put(keys::user(key), v);
+        self.writes += 1;
+        if let Some(ks) = &self.spill
+            && self.failed.is_none()
+            && let Err(e) = self.lay.spill_if_full(ks)
+        {
+            self.failed = Some(e);
+        }
     }
 
     pub fn put(&mut self, key: &[u8], value: Vec<u8>) {
-        self.entries.push((keys::user(key), Val::Put(value)));
+        self.push(key, Val::Put(value));
     }
 
     /// Puts a value with a rank: see `Val::Ranked`.
     pub fn put_ranked(&mut self, key: &[u8], rank: u32, value: Vec<u8>) {
-        self.entries.push((keys::user(key), Val::Ranked(rank, value)));
+        self.push(key, Val::Ranked(rank, value));
     }
 
     pub fn del(&mut self, key: &[u8]) {
-        self.entries.push((keys::user(key), Val::Del));
+        self.push(key, Val::Del);
     }
 
     /// Adds to a counter, which reads as `val::counter_value` of its bytes.
     pub fn add(&mut self, key: &[u8], n: i64) {
-        self.entries.push((keys::user(key), Val::Add(n)));
+        self.push(key, Val::Add(n));
     }
 
     /// Raises a maximum, which reads as `val::max_value` of its bytes.
     pub fn max(&mut self, key: &[u8], n: u64) {
-        self.entries.push((keys::user(key), Val::Max(n)));
+        self.push(key, Val::Max(n));
     }
 
     /// Sets slots of a map of `u32` to `u32`; a slot set to 0 is removed.
     pub fn map(&mut self, key: &[u8], slots: Vec<(u32, u32)>) {
-        self.entries.push((keys::user(key), Val::Map(slots)));
+        self.push(key, Val::Map(slots));
     }
 
     /// Raises slots of a map of `u32` to `u32`.
     pub fn max_map(&mut self, key: &[u8], slots: Vec<(u32, u32)>) {
-        self.entries.push((keys::user(key), Val::MaxMap(slots)));
+        self.push(key, Val::MaxMap(slots));
     }
 
     /// Adds to slots of a map of `u32` to counts; a count must stay at or above 0.
     pub fn add_map(&mut self, key: &[u8], slots: Vec<(u32, i64)>) {
-        self.entries.push((keys::user(key), Val::AddMap(slots)));
+        self.push(key, Val::AddMap(slots));
     }
 
     /// Releases the record at `pos`, whose bytes were `len` long: nothing reads it again, and cleaning drops

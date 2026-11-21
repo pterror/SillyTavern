@@ -2,9 +2,10 @@
 //! them ([`Log`]). What it holds in memory is bounded by constants (caches, the registry of indexes) and by the
 //! operation running (its own entries until they are committed).
 //!
-//! A write runs in a [`Tx`]: what it reads is what it wrote over the snapshot it started from, and the entries it
-//! derives (values with their history, index rows with the positions they hold between, list placements, counts)
-//! go to the log as one commit only when every part of it succeeded. A read runs on a snapshot.
+//! A write runs in a [`Tx`] on a stage: what it reads is what it wrote over the snapshot the stage was made on, and
+//! the entries it derives (values with their history, index rows with the positions they hold between, list
+//! placements, counts) go to the stage, which spills what memory can't hold, and to the log with its record as one
+//! commit only when every part of it succeeded. A read runs on a snapshot.
 
 mod built;
 mod cells;
@@ -27,7 +28,7 @@ use std::ops::Range as Span;
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub use disk::{Derived, Keys, Log};
+pub use disk::{Keys, Log, Staging};
 pub use ops::derive;
 
 /// The length of a value in the encoding whose byte order is key order.
@@ -113,10 +114,13 @@ impl<L: Log> Shared<L> {
         })
     }
 
-    /// Runs a write and commits its record, all or none. A write that wrote no entry and says it needn't be
-    /// written now (a query's use of a built index) keeps its counters and registry in memory, for the next record.
+    /// Runs a write on a stage and commits its record with what it derived there, all or none. A write that
+    /// wrote no entry and says it needn't be written now (a query's use of a built index) keeps its counters and
+    /// registry in memory, for the next record.
     fn op(&self, op: Op) -> Result<Answer> {
         let soft = matches!(op, Op::Prepare { .. });
+        let mut stage = self.log.stage();
+        let next = L::next(&stage);
         let (answer, out) = {
             let mut st = self.st.borrow_mut();
             let st = &mut *st;
@@ -124,17 +128,23 @@ impl<L: Log> Shared<L> {
                 inner: &*self.run,
                 facts: RefCell::new(BTreeMap::new()),
             };
-            self.log.read(|keys| -> Result<_> {
-                let mut tx = Tx::new(keys, st.meta.clone(), st.reg.clone(), &rec, self.config, &self.cache);
-                tx.live = self.watches.borrow().iter().map(|(id, w)| (*id, w.clone())).collect();
-                let answer = tx.perform(&op)?;
-                let now = !soft || matches!(answer, Answer::Prepared(_, true, _));
-                if !tx.wrote() && (!now || (tx.reg_dirty.is_empty() && tx.meta == st.meta)) {
-                    st.dirty.extend(tx.reg_dirty.iter().copied());
-                    st.meta = tx.meta;
-                    st.reg = tx.reg;
-                    return Ok((answer, None));
-                }
+            let mut tx = Tx::staged(
+                &mut stage,
+                st.meta.clone(),
+                st.reg.clone(),
+                &rec,
+                self.config,
+                &self.cache,
+            );
+            tx.live = self.watches.borrow().iter().map(|(id, w)| (*id, w.clone())).collect();
+            let answer = tx.perform(&op)?;
+            let now = !soft || matches!(answer, Answer::Prepared(_, true, _));
+            if !tx.wrote() && (!now || (tx.reg_dirty.is_empty() && tx.meta == st.meta)) {
+                st.dirty.extend(tx.reg_dirty.iter().copied());
+                st.meta = tx.meta;
+                st.reg = tx.reg;
+                (answer, None)
+            } else {
                 let dirty: Vec<(u64, Option<Ix>)> =
                     st.dirty.iter().map(|id| (*id, st.reg.ix.get(id).cloned())).collect();
                 let record = ops::record(&st.meta, &dirty, self.config.index_space, &rec.facts.borrow(), &op);
@@ -144,13 +154,17 @@ impl<L: Log> Shared<L> {
                     clear_graph: tx.cleared_graph,
                     clear_decls: tx.declared,
                 };
-                Ok((answer, Some((record, done, std::mem::take(&mut tx.emitted)))))
-            })?
+                let emitted = std::mem::take(&mut tx.emitted);
+                let ids = st.dirty.clone();
+                tx.finish(&ids);
+                tx.settle(next, record.len() as u64);
+                (answer, Some((record, done, emitted)))
+            }
         };
         let Some((record, done, emitted)) = out else {
             return Ok(answer);
         };
-        self.log.commit(vec![record]).map_err(storage)?;
+        self.log.commit(record, stage).map_err(storage)?;
         let old_last = {
             let mut st = self.st.borrow_mut();
             let old = st.meta.last;

@@ -152,6 +152,37 @@ impl Snapshot<'_> {
     }
 }
 
+/// A snapshot that owns its hold on the keyspace, so it can outlive the borrow that made it.
+pub struct Pinned {
+    ks: Arc<Keyspace>,
+    version: Arc<Version>,
+    seq: u64,
+}
+
+impl Drop for Pinned {
+    fn drop(&mut self) {
+        let mut seqs = self.ks.seqs.lock().unwrap();
+        if let std::collections::btree_map::Entry::Occupied(mut e) = seqs.readers.entry(self.seq) {
+            *e.get_mut() -= 1;
+            if *e.get() == 0 {
+                e.remove();
+            }
+        }
+    }
+}
+
+impl Pinned {
+    /// The published buffers and runs as of this snapshot, newest first.
+    pub fn layers(&self) -> Vec<Layer<'_>> {
+        let mems = self.version.mems.iter().map(|m| Layer::Shared(m, Some(self.seq)));
+        mems.chain(self.version.runs.iter().map(Layer::Run)).collect()
+    }
+
+    pub fn keyspace(&self) -> &Arc<Keyspace> {
+        &self.ks
+    }
+}
+
 pub trait Hooks: Send + Sync {
     fn flushed(&self, ks: &Keyspace);
 }
@@ -474,6 +505,19 @@ impl Keyspace {
         drop(seqs);
         Snapshot {
             ks: self,
+            version,
+            seq,
+        }
+    }
+
+    pub fn pin(self: &Arc<Self>) -> Pinned {
+        let mut seqs = self.seqs.lock().unwrap();
+        let seq = seqs.published;
+        *seqs.readers.entry(seq).or_default() += 1;
+        let version = self.version();
+        drop(seqs);
+        Pinned {
+            ks: self.clone(),
             version,
             seq,
         }

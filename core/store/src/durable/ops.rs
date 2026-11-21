@@ -1,7 +1,7 @@
 //! A write as the log keeps it: the operation, its inputs resolved against the handle that made it, and what each
-//! module function it called gave. The store runs it to answer; the engine's deriver runs the same code again on the
-//! state before it, with a [`Run`] that answers from those results alone, and writes what it derives. So nothing
-//! derived is in the log, and a replay derives exactly what the commit did.
+//! module function it called gave. The store runs it once, on the stage its commit derives on, to answer and to
+//! derive; a replay runs the same code on the state before it, with a [`Run`] that answers from those results
+//! alone. So nothing derived is in the log, and a replay derives exactly what the commit did.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range as Span;
@@ -10,7 +10,7 @@ use std::rc::Rc;
 use super::built::Need;
 use super::cells::{self, Ent};
 use super::codec::{R, W, corrupt, u64_of, value_bytes};
-use super::disk::{Derived, Keys};
+use super::disk::Staging;
 use super::keys;
 use super::state::{self, Ix, Meta, Registry, get_index, put_index};
 use super::tx::{Caches, Tx};
@@ -1087,12 +1087,12 @@ pub fn record(
     w.done()
 }
 
-/// The entries the record at `pos` derives, from the record and the keyspace before it.
-pub fn derive(pos: u64, record: &[u8], view: &dyn Keys, out: &mut dyn Derived) -> std::result::Result<(), String> {
-    derive_in(pos, record, view, out).map_err(|e| format!("a store record doesn't derive: {e:?}"))
+/// Derives the record at `pos` over the keyspace before it, writing what it makes into `stage`.
+pub fn derive(pos: u64, record: &[u8], stage: &mut dyn Staging) -> std::result::Result<(), String> {
+    derive_in(pos, record, stage).map_err(|e| format!("a store record doesn't derive: {e:?}"))
 }
 
-fn derive_in(pos: u64, record: &[u8], view: &dyn Keys, out: &mut dyn Derived) -> Result<()> {
+fn derive_in(pos: u64, record: &[u8], stage: &mut dyn Staging) -> Result<()> {
     let mut r = R::new(record);
     if r.byte()? != VERSION {
         return Err(corrupt("a store record of another version"));
@@ -1101,7 +1101,7 @@ fn derive_in(pos: u64, record: &[u8], view: &dyn Keys, out: &mut dyn Derived) ->
     let index_space = r.var()?;
     let mut reg = Registry::default();
     let (s, e) = keys::table(keys::IXMETA);
-    for (k, v) in view.scan(&s, &e, usize::MAX, false).map_err(super::tx::storage)? {
+    for (k, v) in stage.scan(&s, &e, usize::MAX, false).map_err(super::tx::storage)? {
         reg.ix.insert(u64_of(&k[1..9])?, Ix::decode(&v)?);
     }
     let mut ids = BTreeSet::new();
@@ -1134,23 +1134,9 @@ fn derive_in(pos: u64, record: &[u8], view: &dyn Keys, out: &mut dyn Derived) ->
     let run = Facts(facts);
     let cache = std::cell::RefCell::new(Caches::default());
     let config = Config { index_space };
-    let mut tx = Tx::new(view, meta, Rc::new(reg), &run, config, &cache);
+    let mut tx = Tx::staged(stage, meta, Rc::new(reg), &run, config, &cache);
     tx.perform(&op)?;
     tx.finish(&ids);
-    for t in std::mem::take(&mut tx.tags) {
-        let mut k = t;
-        k.extend_from_slice(&pos.to_be_bytes());
-        out.put(&k, (record.len() as u64).to_be_bytes().to_vec());
-    }
-    for (p, l) in std::mem::take(&mut tx.releases) {
-        out.put(&keys::released(p), Vec::new());
-        out.release(p, l);
-    }
-    for (k, v) in tx.into_entries() {
-        match v {
-            Some(v) => out.put(&k, v),
-            None => out.del(&k),
-        }
-    }
+    tx.settle(pos, record.len() as u64);
     Ok(())
 }
