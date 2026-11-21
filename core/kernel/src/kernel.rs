@@ -400,7 +400,7 @@ impl KernelRef {
     fn add_ref(&self, t: Target) -> Ref {
         let core = self.core();
         let mut s = core.s.borrow_mut();
-        let r = Ref(s.id());
+        let r = Ref::from_id(s.id());
         s.refs.insert(r, t);
         r
     }
@@ -487,7 +487,7 @@ impl KernelRef {
                     return Err(Fail::Gone);
                 }
                 slot.exports = exports;
-                let r = Ref(s.id());
+                let r = Ref::from_id(s.id());
                 s.refs.insert(r, Target::Export(id));
                 r
             };

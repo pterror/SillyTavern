@@ -1618,9 +1618,14 @@ dependencies = [
  "oxc_semantic",
  "oxc_span",
  "oxc_syntax",
+ "st-core-value",
  "v8",
  "wasmtime",
 ]
+
+[[package]]
+name = "st-core-value"
+version = "0.1.0"
 
 [[package]]
 name = "stable_deref_trait"

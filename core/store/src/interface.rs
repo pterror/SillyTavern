@@ -30,7 +30,7 @@ use std::fmt;
 use std::ops::Range as Span;
 use std::sync::Arc;
 
-pub use st_core_kernel::value::{Fail, Outcome, Value};
+pub use st_core_value::{Fail, Outcome, Value};
 
 /// A place in the store's log.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]

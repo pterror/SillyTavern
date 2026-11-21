@@ -759,12 +759,12 @@ fn to_js<'s>(
 }
 
 fn proxy<'s>(scope: &mut v8::PinScope<'s, '_>, sh: &Shared, r: Ref) -> Option<v8::Local<'s, v8::Object>> {
-    if let Some(g) = sh.proxies.borrow().get(&r.0) {
+    if let Some(g) = sh.proxies.borrow().get(&r.id()) {
         return Some(v8::Local::new(scope, g));
     }
     let t = sh.template.borrow().as_ref().map(|t| v8::Local::new(scope, t))?;
     let o = t.new_instance(scope)?;
-    let id = v8::Number::new(scope, r.0 as f64);
+    let id = v8::Number::new(scope, r.id() as f64);
     o.set_internal_field(0, id.into());
     let null = v8::null(scope).into();
     o.set_prototype(scope, null);
@@ -780,7 +780,7 @@ fn proxy<'s>(scope: &mut v8::PinScope<'s, '_>, sh: &Shared, r: Ref) -> Option<v8
         o.create_data_property(scope, name.into(), f.into())?;
     }
     o.set_integrity_level(scope, v8::IntegrityLevel::Frozen)?;
-    sh.proxies.borrow_mut().insert(r.0, v8::Global::new(scope, o));
+    sh.proxies.borrow_mut().insert(r.id(), v8::Global::new(scope, o));
     Some(o)
 }
 
@@ -796,7 +796,7 @@ fn ref_of(scope: &mut v8::PinScope, sh: &Shared, o: v8::Local<v8::Object>) -> Op
         .borrow()
         .get(&id)
         .is_some_and(|g| v8::Local::new(scope, g).strict_equals(o.into()));
-    same.then_some(Ref(id))
+    same.then_some(Ref::from_id(id))
 }
 
 /// Reads a JS value as plain data and references.
@@ -922,7 +922,7 @@ fn ref_method(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut
     let sh = shared_of(scope);
     let data: v8::Local<v8::External> = args.data().try_into().unwrap();
     let (r, method) = unsafe { &*(data.value() as *const Method) };
-    let (id, method) = (r.0, method.clone());
+    let (id, method) = (r.id(), method.clone());
     let mut vals = Vec::with_capacity(args.length() as usize);
     for i in 0..args.length() {
         match from_js(scope, &sh, args.get(i), 0) {
@@ -935,7 +935,7 @@ fn ref_method(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut
         let c = counter(scope, &sh);
         budget.charge_cpu(spent(sh.base.get() - c));
         sh.base.set(c);
-        let r = sh.k.call_deterministic(Ref(id), &method, &vals, &budget);
+        let r = sh.k.call_deterministic(Ref::from_id(id), &method, &vals, &budget);
         set_counter(scope, &sh, counter_of(budget.cpu_left()));
         match r {
             Ok(v) => match to_js(scope, &sh, &v, 0) {
@@ -965,9 +965,9 @@ fn ref_method(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut
                 sh: &sh,
                 task: owner,
             };
-            sh.k.call_now(task, Ref(id), &method, Args::Values(vals), Some(&mut c))
+            sh.k.call_now(task, Ref::from_id(id), &method, Args::Values(vals), Some(&mut c))
         }
-        None => sh.k.call_now(task, Ref(id), &method, Args::Values(vals), None),
+        None => sh.k.call_now(task, Ref::from_id(id), &method, Args::Values(vals), None),
     };
     match r {
         Ok(Ok(v)) => match to_js(scope, &sh, &v, 0) {

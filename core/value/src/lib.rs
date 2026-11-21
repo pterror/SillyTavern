@@ -19,9 +19,21 @@ pub enum Value {
     Ref(Ref),
 }
 
-/// A reference as data. Only the kernel makes one, so holding it is holding the authority it names.
+/// A reference as data: an id in the kernel's table, so holding it is holding the authority it names. Only the
+/// kernel mints one ([`Ref::from_id`]); code in a runtime can't reach the constructor, so a module can't forge one.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Ref(pub(crate) u64);
+pub struct Ref(u64);
+
+impl Ref {
+    /// For the kernel, which owns the table the id is in.
+    pub fn from_id(id: u64) -> Ref {
+        Ref(id)
+    }
+
+    pub fn id(self) -> u64 {
+        self.0
+    }
+}
 
 impl fmt::Debug for Ref {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
