@@ -49,8 +49,21 @@ fn an_import_it_was_not_handed_refuses_the_install() {
         install(&k, COUNTER, Value::map([]), None),
         Err(Fail::Error(_))
     ));
-    let wasi = r#"(module (import "wasi_snapshot_preview1" "fd_write" (func (param i32 i32 i32 i32) (result i32))))"#;
-    assert!(matches!(install(&k, wasi, Value::map([]), None), Err(Fail::Error(_))));
+    let log = Value::map([("log", Value::Ref(k.host(Log::new())))]);
+    let refused = [
+        r#"(module (import "wasi_snapshot_preview1" "fd_write" (func (param i32 i32 i32 i32) (result i32))))"#,
+        r#"(module (import "env" "memory" (memory 1)))"#,
+        r#"(module (import "refs" "log" (memory 1)))"#,
+        r#"(module (import "refs" "log.write" (global i32)))"#,
+        r#"(module (import "refs" "log.write" (func (param externref))))"#,
+        r#"(module (import "refs" "nothing.write" (func (param f64) (result f64))))"#,
+    ];
+    for wat in refused {
+        assert!(
+            matches!(install(&k, wat, log.clone(), None), Err(Fail::Error(_))),
+            "{wat}"
+        );
+    }
 }
 
 #[test]

@@ -90,6 +90,7 @@ fn a_reference_can_be_neither_changed_nor_forged() {
     assert_eq!(
         call(&k, m, "extra", vec![]),
         Ok(Value::list(vec![
+            Value::str("hang"),
             Value::str("read"),
             Value::str("wait"),
             Value::str("write")

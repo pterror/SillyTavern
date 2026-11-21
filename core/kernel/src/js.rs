@@ -74,7 +74,6 @@ static INIT: Once = Once::new();
 
 fn init_v8() {
     INIT.call_once(|| {
-        v8::V8::set_flags_from_string("--no-expose-wasm --no-harmony-sharedarraybuffer");
         let platform = v8::new_default_platform(0, false).make_shared();
         v8::V8::initialize_platform(platform);
         v8::V8::initialize();
@@ -213,6 +212,11 @@ const AB_VTABLE: v8::RustAllocatorVtable<Buffers> = v8::RustAllocatorVtable {
     drop: ab_drop,
 };
 
+/// Wasm memory is allocated outside the array buffer allocator, so modules get none.
+unsafe extern "C" fn no_wasm(_: v8::Local<v8::Context>, _: v8::Local<v8::String>) -> bool {
+    false
+}
+
 extern "C" fn near_heap_limit(data: *mut c_void, current: usize, _initial: usize) -> usize {
     let iso = unsafe { &*(data as *const IsolateState) };
     iso.refused.store(true, Ordering::SeqCst);
@@ -275,6 +279,7 @@ impl Iso {
             .array_buffer_allocator(allocator);
         let mut isolate = v8::Isolate::new(params);
         isolate.set_microtasks_policy(v8::MicrotasksPolicy::Explicit);
+        isolate.set_allow_wasm_code_generation_callback(no_wasm);
         let state = Box::new(IsolateState {
             handle: isolate.thread_safe_handle(),
             refused,
