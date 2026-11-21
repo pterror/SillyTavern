@@ -307,6 +307,7 @@ impl RevCursor {
     }
 }
 
+#[derive(Clone)]
 pub struct Cursor {
     block: Arc<Block>,
     next: usize,

@@ -24,18 +24,20 @@ pub struct Handle {
     pub len: u64,
 }
 
-/// An index entry's value: where its child block is, how many entries are under it, and for an entry of the
-/// lowest index level the filter of its data block.
+/// An index entry's value: where its child block is, how many entries are under it, the largest rank of a
+/// ranked value under it, and for an entry of the lowest index level the filter of its data block.
 struct Child<'a> {
     at: Handle,
     entries: u64,
+    rank: Option<u32>,
     filter: &'a [u8],
 }
 
-fn put_child(out: &mut Vec<u8>, at: Handle, entries: u64) {
+fn put_child(out: &mut Vec<u8>, at: Handle, entries: u64, rank: Option<u32>) {
     put_uvarint(out, at.offset);
     put_uvarint(out, at.len);
     put_uvarint(out, entries);
+    put_uvarint(out, rank.map_or(0, |r| u64::from(r) + 1));
 }
 
 impl Child<'_> {
@@ -44,9 +46,14 @@ impl Child<'_> {
         let offset = get_uvarint(b, &mut at).ok()?;
         let len = get_uvarint(b, &mut at).ok()?;
         let entries = get_uvarint(b, &mut at).ok()?;
+        let rank = match get_uvarint(b, &mut at).ok()? {
+            0 => None,
+            r => Some(u32::try_from(r - 1).ok()?),
+        };
         Some(Child {
             at: Handle { offset, len },
             entries,
+            rank,
             filter: &b[at..],
         })
     }
@@ -460,45 +467,10 @@ impl Run {
         Ok(block)
     }
 
-    /// Every block's handle in file order, for checking each one.
-    pub fn blocks(&self) -> KsResult<Vec<(Handle, u8)>> {
-        let mut out = Vec::new();
-        let mut level = vec![self.top.clone()];
-        for depth in (0..self.levels).rev() {
-            let kind = if depth == 0 { KIND_DATA } else { KIND_INDEX };
-            let mut below = Vec::new();
-            for b in &level {
-                for (_, h) in self.children(b.clone())? {
-                    out.push((h, kind));
-                    if depth > 0 {
-                        below.push(self.read_block(h, kind, None, None)?);
-                    }
-                }
-            }
-            level = below;
-        }
-        out.sort_by_key(|(h, _)| h.offset);
-        Ok(out)
-    }
-
-    pub fn check_block(&self, h: Handle, kind: u8) -> KsResult<()> {
-        self.read_block(h, kind, None, None).map(drop)
-    }
-
     fn child(&self, c: &Cursor) -> KsResult<Handle> {
         c.put_bytes()
             .and_then(Handle::from_bytes)
             .ok_or_else(|| self.corrupt("index entry isn't a handle".into()))
-    }
-
-    fn children(&self, b: Arc<Block>) -> KsResult<Vec<(Vec<u8>, Handle)>> {
-        let mut out = Vec::new();
-        let mut c = Cursor::first(b).map_err(|e| self.corrupt(e))?;
-        while c.valid {
-            out.push((c.key.clone(), self.child(&c)?));
-            c.advance().map_err(|e| self.corrupt(e))?;
-        }
-        Ok(out)
     }
 
     /// How many of the run's entries have keys below `key`, read through one block per level.
@@ -616,6 +588,48 @@ impl Run {
     }
 }
 
+/// A walk through every block of a run under its top block, each read and checked as the walk reaches it:
+/// an index block before the blocks under it. It holds one block per level.
+pub struct BlockWalk {
+    run: Arc<Run>,
+    stack: Vec<Cursor>,
+}
+
+impl BlockWalk {
+    pub fn new(run: Arc<Run>) -> KsResult<BlockWalk> {
+        let top = Cursor::first(run.top.clone()).map_err(|e| run.corrupt(e))?;
+        Ok(BlockWalk {
+            run,
+            stack: vec![top],
+        })
+    }
+
+    pub fn step(&mut self) -> KsResult<Option<(Handle, u8)>> {
+        loop {
+            let Some(c) = self.stack.last_mut() else {
+                return Ok(None);
+            };
+            if !c.valid {
+                self.stack.pop();
+                if let Some(p) = self.stack.last_mut() {
+                    p.advance().map_err(|e| self.run.corrupt(e))?;
+                }
+                continue;
+            }
+            let h = self.run.child(c)?;
+            let level = self.run.levels as usize - self.stack.len();
+            if level == 0 {
+                self.run.read_block(h, KIND_DATA, None, None)?;
+                self.stack.last_mut().unwrap().advance().map_err(|e| self.run.corrupt(e))?;
+                return Ok(Some((h, KIND_DATA)));
+            }
+            let b = self.run.read_block(h, KIND_INDEX, None, None)?;
+            self.stack.push(Cursor::first(b).map_err(|e| self.run.corrupt(e))?);
+            return Ok(Some((h, KIND_INDEX)));
+        }
+    }
+}
+
 #[cfg(test)]
 impl Run {
     /// Damages the content of the block at `h` in `bytes`, a copy of this run's file, and seals it again, so
@@ -646,6 +660,19 @@ pub trait Source {
     fn key(&self) -> Option<&[u8]>;
     fn val(&self) -> KsResult<Val>;
     fn advance(&mut self) -> KsResult<()>;
+
+    /// The largest rank this source can still hold up to and including some key, and that key; `None` when
+    /// the source can't tell.
+    fn bound(&self) -> Option<(Option<u32>, &[u8])> {
+        None
+    }
+
+    /// The furthest key up to which nothing this source still holds ranks above `max`; `None` when the
+    /// source can't tell or its next entries may.
+    fn reach(&self, max: u32) -> KsResult<Option<Vec<u8>>> {
+        let _ = max;
+        Ok(None)
+    }
 
     fn seek(&mut self, target: &[u8]) -> KsResult<()> {
         while self.key().is_some_and(|k| k < target) {
@@ -712,6 +739,38 @@ impl<'a> RunIter<'a> {
 }
 
 impl Source for RunIter<'_> {
+    fn reach(&self, max: u32) -> KsResult<Option<Vec<u8>>> {
+        let leaf = self.run.levels as usize - 1;
+        let mut reached = None;
+        for level in (0..=leaf).rev() {
+            let Some(c) = self.path.get(level).filter(|c| c.valid) else {
+                return Ok(reached);
+            };
+            let mut c = c.clone();
+            if level < leaf {
+                c.advance().map_err(|e| self.run.corrupt(e))?;
+            }
+            while c.valid {
+                let child = c
+                    .put_bytes()
+                    .and_then(Child::parse)
+                    .ok_or_else(|| self.run.corrupt("index entry isn't a handle".into()))?;
+                if child.rank.is_some_and(|r| r > max) {
+                    return Ok(reached);
+                }
+                reached = Some(c.key.clone());
+                c.advance().map_err(|e| self.run.corrupt(e))?;
+            }
+        }
+        Ok(reached)
+    }
+
+    fn bound(&self) -> Option<(Option<u32>, &[u8])> {
+        let leaf = self.path.get(self.run.levels as usize - 1).filter(|c| c.valid)?;
+        let child = leaf.put_bytes().and_then(Child::parse)?;
+        Some((child.rank, leaf.key.as_slice()))
+    }
+
     fn key(&self) -> Option<&[u8]> {
         self.path
             .last()
@@ -913,15 +972,43 @@ impl<'a> MergeRev<'a> {
 pub struct VecSource {
     entries: Vec<(Vec<u8>, Val)>,
     at: usize,
+    /// The largest rank from each entry on.
+    ranks: Vec<Option<u32>>,
 }
 
 impl VecSource {
     pub fn new(entries: Vec<(Vec<u8>, Val)>) -> VecSource {
-        VecSource { entries, at: 0 }
+        let mut ranks = vec![None; entries.len()];
+        let mut max = None;
+        for (i, (_, v)) in entries.iter().enumerate().rev() {
+            max = max.max(v.rank());
+            ranks[i] = max;
+        }
+        VecSource {
+            entries,
+            at: 0,
+            ranks,
+        }
     }
 }
 
 impl Source for VecSource {
+    fn reach(&self, max: u32) -> KsResult<Option<Vec<u8>>> {
+        let mut reached = None;
+        for (k, v) in &self.entries[self.at.min(self.entries.len())..] {
+            if v.rank().is_some_and(|r| r > max) {
+                break;
+            }
+            reached = Some(k);
+        }
+        Ok(reached.cloned())
+    }
+
+    fn bound(&self) -> Option<(Option<u32>, &[u8])> {
+        let last = self.entries.last()?;
+        (self.at < self.entries.len()).then(|| (self.ranks[self.at], last.0.as_slice()))
+    }
+
     fn key(&self) -> Option<&[u8]> {
         self.entries.get(self.at).map(|(k, _)| k.as_slice())
     }
@@ -987,6 +1074,43 @@ impl<'a, S: Source + ?Sized + 'a> Merge<'a, S> {
     pub fn next_key(&mut self) -> Option<&[u8]> {
         self.start();
         self.heap.peek().map(|Reverse((k, _))| k.as_slice())
+    }
+
+    /// The largest rank any source can still hold up to and including the returned key: the smallest key
+    /// any source bounds itself to. `None` when a source can't tell.
+    pub fn bound(&mut self) -> Option<(Option<u32>, Vec<u8>)> {
+        self.start();
+        let mut rank = None;
+        let mut upto: Option<&[u8]> = None;
+        for s in &self.sources {
+            if s.key().is_none() {
+                continue;
+            }
+            let (r, k) = s.bound()?;
+            rank = rank.max(r);
+            upto = Some(upto.map_or(k, |u| u.min(k)));
+        }
+        Some((rank, upto?.to_vec()))
+    }
+
+    /// The furthest key up to which no source still holds an entry ranked above `max`: the nearest any
+    /// source reaches. `None` when a source can't tell.
+    pub fn reach(&mut self, max: u32) -> KsResult<Option<Vec<u8>>> {
+        self.start();
+        let mut upto: Option<Vec<u8>> = None;
+        for s in &self.sources {
+            if s.key().is_none() {
+                continue;
+            }
+            let Some(k) = s.reach(max)? else {
+                return Ok(None);
+            };
+            upto = Some(match upto {
+                Some(u) if u <= k => u,
+                _ => k,
+            });
+        }
+        Ok(upto)
     }
 
     pub fn next_entry(&mut self) -> KsResult<Option<(Vec<u8>, Val)>> {
@@ -1102,8 +1226,9 @@ pub struct RunWriter {
     block_size: usize,
     data: BlockBuilder,
     filter: FilterBuilder,
-    index: Vec<(BlockBuilder, u64)>,
+    index: Vec<(BlockBuilder, u64, Option<u32>)>,
     block_entries: u64,
+    block_rank: Option<u32>,
     entries: u64,
     dels: u64,
     held: u64,
@@ -1148,6 +1273,7 @@ impl RunWriter {
             filter: FilterBuilder::default(),
             index: Vec::new(),
             block_entries: 0,
+            block_rank: None,
             entries: 0,
             dels: 0,
             held: 0,
@@ -1207,17 +1333,25 @@ impl RunWriter {
         Ok(h)
     }
 
-    fn push_index(&mut self, level: usize, key: &[u8], value: Vec<u8>, entries: u64) -> io::Result<()> {
+    fn push_index(
+        &mut self,
+        level: usize,
+        key: &[u8],
+        value: Vec<u8>,
+        entries: u64,
+        rank: Option<u32>,
+    ) -> io::Result<()> {
         if self.index.len() == level {
-            self.index.push((BlockBuilder::default(), 0));
+            self.index.push((BlockBuilder::default(), 0, None));
         }
         let b = &self.index[level].0;
         if b.len() >= 2 && b.size() + key.len() + value.len() + 16 > self.block_size {
             self.flush_index(level)?;
         }
-        let (b, under) = &mut self.index[level];
+        let (b, under, max) = &mut self.index[level];
         b.add(key, &Val::Put(value));
         *under += entries;
+        *max = (*max).max(rank);
         Ok(())
     }
 
@@ -1225,21 +1359,23 @@ impl RunWriter {
         let last = self.index[level].0.last_key().to_vec();
         let payload = self.index[level].0.finish(KIND_INDEX);
         let entries = std::mem::take(&mut self.index[level].1);
+        let rank = self.index[level].2.take();
         let h = self.write_block(payload)?;
         let mut v = Vec::new();
-        put_child(&mut v, h, entries);
-        self.push_index(level + 1, &last, v, entries)
+        put_child(&mut v, h, entries, rank);
+        self.push_index(level + 1, &last, v, entries, rank)
     }
 
     fn flush_data(&mut self) -> io::Result<()> {
         let last = self.data.last_key().to_vec();
         let payload = self.data.finish(KIND_DATA);
         let entries = std::mem::take(&mut self.block_entries);
+        let rank = self.block_rank.take();
         let h = self.write_block(payload)?;
         let mut v = Vec::new();
-        put_child(&mut v, h, entries);
+        put_child(&mut v, h, entries, rank);
         self.filter.finish(&mut v);
-        self.push_index(0, &last, v, entries)
+        self.push_index(0, &last, v, entries, rank)
     }
 
     pub fn add(&mut self, key: &[u8], val: &Val) -> io::Result<()> {
@@ -1254,6 +1390,7 @@ impl RunWriter {
         self.data.add(key, val);
         self.filter.add(key);
         self.block_entries += 1;
+        self.block_rank = self.block_rank.max(val.rank());
         self.entries += 1;
         self.held += entry_size(key, val);
         if matches!(val, Val::Del) {
@@ -1268,7 +1405,7 @@ impl RunWriter {
             self.flush_data()?;
         }
         if self.index.is_empty() {
-            self.index.push((BlockBuilder::default(), 0));
+            self.index.push((BlockBuilder::default(), 0, None));
         }
         let mut level = 0;
         while level + 1 < self.index.len() {
