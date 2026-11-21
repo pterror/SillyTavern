@@ -24,8 +24,11 @@
 //!   run before the body's check);
 //! - each class part that runs code: a non-identifier `extends` clause, a non-constant
 //!   computed key, a static block, and each field initializer;
-//! - the top of every `while`, `do`, `for-in`, `for-of` and `for` body, unless the `for` is
-//!   counted;
+//! - once before each induction `while`, charging trips × body cost when its variable and
+//!   limit are numbers at entry and the trip count is finite, and otherwise checking every
+//!   pass (a loop-invariant flag decides);
+//! - the top of every other `while`, `do`, `for-in`, `for-of` and `for` body, unless the `for`
+//!   is counted;
 //! - once before each counted `for`, charging trips × body cost; counted loops nested in it
 //!   whose bounds already hold their value where the enclosing charge is evaluated fold into
 //!   that one charge.
@@ -37,6 +40,13 @@
 //! own function assigned only outside the loop in that function's own code), `i` assigned
 //! nowhere but STEP, and nothing in the body can leave the loop early (`return`, `throw`,
 //! `yield`, or `break`/`continue` to a statement outside it).
+//!
+//! A `while (v OP e)` is an induction loop when OP is one of `<`, `<=`, `>`, `>=` (either
+//! operand order), `v` is a binding of the loop's own function, the body's top level holds
+//! exactly one `v++`, `v--`, `v += K` or `v -= K` (K a numeric literal) and every other
+//! assignment to `v` is in that function's own code outside the loop, `e` is a numeric literal,
+//! an allowed built-in or a binding that is never assigned, and nothing in the body leaves it
+//! or skips the rest of a pass (`break`, `continue`, `return`, `throw`, `yield`).
 //!
 //! Any unbounded run must pass checks in proportion: every loop pass is checked or charged in
 //! advance, and an unbounded chain of function entries either enters a checked function or
@@ -196,6 +206,10 @@ const PARSE_SUFFIX: &str = "\n})";
 ///
 /// `$$km(n, w)`: `n * w`, except that zero passes cost zero even when `w` is `Infinity`, so a
 /// cost is never NaN.
+///
+/// `$$kh(v, e, k, o, w)`: for `while (v OP e)` stepping `v` by `k`, charges `w` per pass and
+/// returns `false` when `v` and `e` are numbers and the pass count is finite; otherwise
+/// charges nothing and returns `true`, and the loop is checked every pass.
 const HELPERS: &str = "const $$kf=$$kb.Math.floor,$$ko=$$kb.Reflect.ownKeys,$$kT=$$kb.TypeError,$$kP=$$kb.Symbol.toPrimitive,\
 $$kq=k=>{if(k===\"__proto__\"||k===\"__defineGetter__\"||k===\"__defineSetter__\"||k===\"__lookupGetter__\"||\
 k===\"__lookupSetter__\")throw new $$kT(\"property key \"+k+\" is not allowed\");return k},\
@@ -209,7 +223,9 @@ if(x===\"bigint\"){if(y!==\"bigint\")return 1/0;let k;if(u)k=s>0?1n:-1n;else if(
 if(o>1)k=-k;if(k<=0n)return 1/0;return Number((o<2?b-a:a-b)/k)*(1+2**-50)+2}\
 if(x!==\"number\")return 1/0;if(typeof s!==\"number\")return 1;b=Number(b);const k=o<2?s:-s;if(!(k>0))return 1/0;\
 const p=a<0?-a:a,q=b<0?-b:b,e=((p>q?p:q)+k)*2**-53;if(!(k>e))return 1/0;return $$kf(((o<2?b-a:a-b)+2*e)/(k-e))+1},\
-$$km=(n,w)=>{if(n===0)return 0;n*=w;return n===n?n:1/0};";
+$$km=(n,w)=>{if(n===0)return 0;n*=w;return n===n?n:1/0},\
+$$kh=(v,e,k,o,w)=>{if(typeof v!==\"number\"||typeof e!==\"number\")return true;const n=$$kn(v,e,k,o,0);\
+if(n===1/0)return true;if(($$kc-=$$km(n,w))<0)$$kc=$$kr($$kc);return false};";
 
 fn prelude() -> String {
     let names = ALLOWED.join(",");
@@ -443,7 +459,21 @@ struct Loop {
     id: usize,
     body: RegionId,
     counted: Option<Counted>,
+    /// A `while` whose shape fits induction; see [`Analyzer::induction`].
+    induction: Option<Induction>,
     exits_early: bool,
+    /// A `continue` targets this loop.
+    continued: bool,
+}
+
+/// `while (v OP limit)` whose body's top level steps `v` once, unconditionally.
+struct Induction {
+    var: SymbolId,
+    var_text: String,
+    limit: Bound,
+    step: String,
+    op: u8,
+    step_ref: ReferenceId,
 }
 
 /// A function-like context, for deciding whether a binding is initialized wherever a charge
@@ -740,6 +770,9 @@ impl<'s, 'a> Analyzer<'s> {
             (Jump::Block(_), None) => false,
         });
         let Some(t) = target else { return };
+        if let (false, Jump::Loop(l, _)) = (is_break, &self.jumps[t]) {
+            self.loops[*l].continued = true;
+        }
         let leaves_target = is_break && matches!(self.jumps[t], Jump::Loop(..));
         let from = if leaves_target { t } else { t + 1 };
         for j in &self.jumps[from..] {
@@ -877,6 +910,94 @@ impl<'s, 'a> Analyzer<'s> {
         })
     }
 
+    fn induction_shape(&self, w: &WhileStatement<'a>) -> Option<Induction> {
+        let Expression::BinaryExpression(test) = w.test.without_parentheses() else {
+            return None;
+        };
+        let op = match test.operator {
+            BinaryOperator::LessThan => 0,
+            BinaryOperator::LessEqualThan => 1,
+            BinaryOperator::GreaterThan => 2,
+            BinaryOperator::GreaterEqualThan => 3,
+            _ => return None,
+        };
+        let top: &[Statement<'a>] = match &w.body {
+            Statement::BlockStatement(b) => &b.body,
+            body => std::slice::from_ref(body),
+        };
+        [(&test.left, &test.right, op), (&test.right, &test.left, op ^ 2)]
+            .into_iter()
+            .find_map(|(v, limit, op)| self.induction_with(v, limit, op, top))
+    }
+
+    fn induction_with(
+        &self,
+        v: &Expression<'a>,
+        limit: &Expression<'a>,
+        op: u8,
+        top: &[Statement<'a>],
+    ) -> Option<Induction> {
+        let Expression::Identifier(v) = v.without_parentheses() else {
+            return None;
+        };
+        let var = self.resolve(v)?;
+        let numeric = |t: &str| !t.starts_with(['"', '\'']) && !t.ends_with('n');
+        let limit = match self.bound(limit)? {
+            Bound::Lit(t) if !numeric(&t) => return None,
+            Bound::Sym(s, _) if s == var => return None,
+            b => b,
+        };
+        let is_var = |i: &IdentifierReference<'a>| self.resolve(i) == Some(var);
+        let mut steps = top.iter().filter_map(|st| {
+            let Statement::ExpressionStatement(es) = st else {
+                return None;
+            };
+            match es.expression.without_parentheses() {
+                Expression::UpdateExpression(u) => match &u.argument {
+                    SimpleAssignmentTarget::AssignmentTargetIdentifier(i) if is_var(i) => {
+                        let step = if u.operator == UpdateOperator::Increment {
+                            "1"
+                        } else {
+                            "-1"
+                        };
+                        Some((step.to_string(), i.reference_id.get()?))
+                    }
+                    _ => None,
+                },
+                Expression::AssignmentExpression(a) => {
+                    let AssignmentTarget::AssignmentTargetIdentifier(i) = &a.left else {
+                        return None;
+                    };
+                    let Some(Bound::Lit(k)) = self.bound(&a.right).filter(|_| is_var(i)) else {
+                        return None;
+                    };
+                    if !numeric(&k) {
+                        return None;
+                    }
+                    let step = match a.operator {
+                        AssignmentOperator::Addition => k,
+                        AssignmentOperator::Subtraction => format!("-({k})"),
+                        _ => return None,
+                    };
+                    Some((step, i.reference_id.get()?))
+                }
+                _ => None,
+            }
+        });
+        let (step, step_ref) = steps.next()?;
+        if steps.next().is_some() {
+            return None;
+        }
+        Some(Induction {
+            var,
+            var_text: v.name.to_string(),
+            limit,
+            step,
+            op,
+            step_ref,
+        })
+    }
+
     /// Opens a loop: its jump entry and its body region, which spans `region_start..end`.
     fn begin_loop(&mut self, stmt_start: u32, region_start: u32, end: u32, body: &Statement<'a>) -> LoopId {
         let (outer_start, labels) = self
@@ -903,7 +1024,9 @@ impl<'s, 'a> Analyzer<'s> {
             id,
             body: body_region,
             counted: None,
+            induction: None,
             exits_early: false,
+            continued: false,
         });
         self.regions[self.region].loops.push(l);
         self.jumps.push(Jump::Loop(l, labels));
@@ -1338,6 +1461,7 @@ impl<'s, 'a> Visit<'a> for Analyzer<'s> {
 
     fn visit_while_statement(&mut self, w: &WhileStatement<'a>) {
         let l = self.begin_loop(w.span.start, w.span.start, w.span.end, &w.body);
+        self.loops[l].induction = self.induction_shape(w);
         let saved = self.region;
         self.region = self.loops[l].body;
         self.visit_expression(&w.test);
@@ -1548,6 +1672,8 @@ struct Planner<'p, 's> {
     memo: Vec<Option<FnPlan>>,
     charges: Vec<Option<Cost>>,
     before: Vec<(LoopId, Cost)>,
+    /// Induction `while` loops with their per-pass cost, evaluated at the loop's start.
+    induction: Vec<(LoopId, Cost)>,
 }
 
 impl<'s> Analyzer<'s> {
@@ -1588,6 +1714,7 @@ impl<'s> Analyzer<'s> {
             memo: vec![None; n],
             charges: vec![None; self.regions.len()],
             before: Vec::new(),
+            induction: Vec::new(),
         };
         let main = p.region_cost(0, Some((self.regions[0].frontier, self.regions[0].ctx)));
         p.charges[0] = Some(main);
@@ -1600,7 +1727,12 @@ impl<'s> Analyzer<'s> {
                 p.charges[r] = Some(c);
             }
         }
-        let Planner { charges, before, .. } = p;
+        let Planner {
+            charges,
+            before,
+            induction,
+            ..
+        } = p;
 
         let mut inserts = std::mem::take(&mut self.inserts);
         let mut main = String::new();
@@ -1608,39 +1740,12 @@ impl<'s> Analyzer<'s> {
             let Some(cost) = cost else { continue };
             let region = &self.regions[r];
             let text = cost.render();
-            let len = region.end - region.start;
             match region.site {
                 Site::Prelude => {
                     debug_assert_eq!(r, 0, "only the module region is charged in the prelude");
                     main = stmt_check(&text);
                 }
-                Site::Point(pos, after_directive) => {
-                    let semi = if after_directive { ";" } else { "" };
-                    inserts.push(Insert {
-                        pos,
-                        open: true,
-                        len,
-                        id: region.id,
-                        text: format!("{semi}{}", stmt_check(&text)),
-                    });
-                }
-                Site::WrapStmt(s, e) => {
-                    let len = e - s;
-                    inserts.push(Insert {
-                        pos: s,
-                        open: true,
-                        len,
-                        id: region.id,
-                        text: format!("{{{}", stmt_check(&text)),
-                    });
-                    inserts.push(Insert {
-                        pos: e,
-                        open: false,
-                        len,
-                        id: region.id,
-                        text: "}".into(),
-                    });
-                }
+                Site::Point(..) | Site::WrapStmt(..) => statement_at(&mut inserts, region, stmt_check(&text)),
                 Site::WrapExpr(s, e) => {
                     let len = e - s;
                     inserts.push(Insert {
@@ -1659,6 +1764,36 @@ impl<'s> Analyzer<'s> {
                     });
                 }
             }
+        }
+        for (l, cost) in induction {
+            let lp = &self.loops[l];
+            let ind = self.induction(lp).expect("planned as induction");
+            let (w, g) = (format!("$$kw{l}"), format!("$$kg{l}"));
+            let len = lp.end - lp.outer_start;
+            let text = format!(
+                "{{const {w}={},{g}=$$kh({},{},{},{},{w});",
+                cost.render(),
+                ind.var_text,
+                ind.limit.text(),
+                ind.step,
+                ind.op
+            );
+            inserts.push(Insert {
+                pos: lp.outer_start,
+                open: true,
+                len,
+                id: lp.id,
+                text,
+            });
+            inserts.push(Insert {
+                pos: lp.end,
+                open: false,
+                len,
+                id: lp.id,
+                text: "}".into(),
+            });
+            let check = format!("if({g}&&($$kc-={w})<0)$$kc=$$kr($$kc);");
+            statement_at(&mut inserts, &self.regions[lp.body], check);
         }
         for (l, cost) in before {
             let lp = &self.loops[l];
@@ -1713,6 +1848,29 @@ impl<'s> Analyzer<'s> {
                     .is_some_and(|&(pos, ctx)| ctx == l.ctx && !(l.outer_start..l.end).contains(&pos))
         });
         (own && writes_outside && self.scoping.symbol_redeclarations(s).is_empty()).then_some(c)
+    }
+
+    /// The `while` can be charged once at entry: nothing in it leaves or skips the rest of its
+    /// body, `v` is a binding of the loop's own function changed during the loop only by the
+    /// step (every other assignment is in that function's own code outside the loop), and the
+    /// limit never changes.
+    fn induction<'l>(&self, l: &'l Loop) -> Option<&'l Induction> {
+        let ind = l.induction.as_ref().filter(|_| !l.exits_early && !l.continued)?;
+        let own = matches!(self.sym_info.get(&ind.var),
+            Some(SymInfo::Param(x) | SymInfo::Lexical { ctx: x, .. } | SymInfo::Var(x)) if *x == l.ctx);
+        let writes_ok = self.scoping.get_resolved_reference_ids(ind.var).iter().all(|r| {
+            *r == ind.step_ref
+                || !self.scoping.get_reference(*r).is_write()
+                || self
+                    .ref_pos
+                    .get(r)
+                    .is_some_and(|&(pos, ctx)| ctx == l.ctx && !(l.outer_start..l.end).contains(&pos))
+        });
+        let limit_ok = match ind.limit {
+            Bound::Sym(s, _) => self.unchanging(s),
+            Bound::Lit(_) | Bound::Builtin(_) => true,
+        };
+        (own && writes_ok && limit_ok && self.scoping.symbol_redeclarations(ind.var).is_empty()).then_some(ind)
     }
 
     /// `c` is `x` or nested in it; with `lexical`, no function declaration lies between.
@@ -1816,6 +1974,10 @@ impl Planner<'_, '_> {
                         },
                     ));
                 }
+                None if a.induction(lp).is_some() => {
+                    let inner = self.region_cost(body, Some((lp.outer_start, region.ctx)));
+                    self.induction.push((l, inner));
+                }
                 None => {
                     let inner = self.region_cost(body, Some((a.regions[body].frontier, a.regions[body].ctx)));
                     self.charges[body] = Some(inner);
@@ -1823,6 +1985,40 @@ impl Planner<'_, '_> {
             }
         }
         cost
+    }
+}
+
+/// Writes `stmt` at a statement site: after a block's `{` (or a directive), or in braces put
+/// around a single-statement loop body.
+fn statement_at(inserts: &mut Vec<Insert>, region: &Region, stmt: String) {
+    match region.site {
+        Site::Point(pos, after_directive) => {
+            let semi = if after_directive { ";" } else { "" };
+            inserts.push(Insert {
+                pos,
+                open: true,
+                len: region.end - region.start,
+                id: region.id,
+                text: format!("{semi}{stmt}"),
+            });
+        }
+        Site::WrapStmt(s, e) => {
+            inserts.push(Insert {
+                pos: s,
+                open: true,
+                len: e - s,
+                id: region.id,
+                text: format!("{{{stmt}"),
+            });
+            inserts.push(Insert {
+                pos: e,
+                open: false,
+                len: e - s,
+                id: region.id,
+                text: "}".into(),
+            });
+        }
+        Site::Prelude | Site::WrapExpr(..) => unreachable!("loop and block regions have statement sites"),
     }
 }
 
@@ -2180,6 +2376,13 @@ const refs = { double: (x) => x * 2, data: [3, 1, 2], tag: "refs" };
         compile(src).unwrap_or_else(|e| panic!("{e} in {src:?}"))
     }
 
+    /// The compiled module's body: the source with its insertions, without the prelude.
+    fn comp_body(src: &str) -> String {
+        let out = comp(src);
+        let at = out.find("async function(refs){\"use strict\";").unwrap();
+        out[at..].to_string()
+    }
+
     fn job<'j>(src: &'j str, mode: &'static str) -> Job<'j> {
         Job {
             src,
@@ -2479,7 +2682,7 @@ const refs = { double: (x) => x * 2, data: [3, 1, 2], tag: "refs" };
     #[test]
     fn nested_counted_loops_charge_once_up_front() {
         let src = "let s = 0; for (let i = 0; i < 1e9; i++) for (let j = 0; j < 1e9; j++) {} return s";
-        let out = comp(src);
+        let out = comp_body(src);
         let after = &out[out.find("for (let i").unwrap()..];
         assert!(!after.contains("$$kc-="), "{out}");
         let run = run_compiled(src, 0.0, 1.0, 0);
@@ -2493,13 +2696,72 @@ const refs = { double: (x) => x * 2, data: [3, 1, 2], tag: "refs" };
         assert_eq!(run.refills, 0);
         let spent = 1e9 - run.counter.unwrap();
         assert!(spent > 10000.0 * 5.0 && spent < 10000.0 * 20.0, "{spent}");
-        let out = comp("a: for (let j = 0; j < 2; j++) for (let i = 0; i < 10; i++) { continue a }");
+        let out = comp_body("a: for (let j = 0; j < 2; j++) for (let i = 0; i < 10; i++) { continue a }");
         assert!(out.contains("$$kn(0,2,") && !out.contains("$$kn(0,10,"), "{out}");
     }
 
     #[test]
+    fn induction_while_loops_charge_once_at_entry() {
+        for (src, passes) in [
+            ("let i = 0, n = 0; while (i < 1000) { n++; i++ } return n", 1000.0),
+            ("let i = 1000, n = 0; while (i > 0) { i -= 3; n++ } return n", 334.0),
+            (
+                "let i = 0, n = 0; const e = 50; while (e >= i) { n++; i += 0.5 } return n",
+                101.0,
+            ),
+            (
+                "function f(v) { let n = 0; while (v <= 20) { v++; n++ } return n } return f(0)",
+                21.0,
+            ),
+        ] {
+            let out = comp_body(src);
+            assert!(out.contains("$$kh("), "{src}: {out}");
+            let run = run_compiled(src, 1e9, 1e9, 0);
+            assert_eq!(
+                run.value.as_deref().map(|v| v.parse::<f64>().unwrap()),
+                Some(passes),
+                "{src}: {run:?}"
+            );
+            let spent = 1e9 - run.counter.unwrap();
+            assert!(spent >= passes * 5.0 && spent < passes * 20.0 + 200.0, "{src}: {spent}");
+            // Charged up front: with budget for the module's entry but not the loop, the first
+            // pass (which would throw a TypeError) never runs.
+            let run = run_compiled(&src.replace("n++", "n++, refs.tag.x.y"), 100.0, 0.0, 0);
+            assert_eq!(run.error.as_deref(), Some("Error: budget exhausted"), "{src}: {run:?}");
+            assert_eq!(run.refills, 1, "{src}: {run:?}");
+        }
+        // Not numbers at entry, or a step that can't reach the limit: checked every pass.
+        let run = run_compiled(
+            "let i = '0', n = 0; while (i < 1000) { n++; i++ } return n",
+            1e9,
+            1e9,
+            0,
+        );
+        assert_eq!(run.value.as_deref(), Some("1000"));
+        exhausts("let i = 0; while (i < 10) { i-- }");
+        exhausts("let i = 0; while (i < Infinity) { i++ }");
+        exhausts("let i = { valueOf() { return 0 } }; while (i < 10) {}");
+        for src in [
+            "let i = 0; while (i < 10) { if (i) i++ }",
+            "let i = 0; while (i < 10) { i++; i++ }",
+            "let i = 0; while (i < 10) { i++; if (i) break }",
+            "let i = 0; while (i < 10) { i++; if (i) continue }",
+            "let i = 0; while (i < 10) { i++; if (i) return }",
+            "let i = 0; const g = () => { i = 0 }; while (i < 10) { i++; g() }",
+            "let i = 0, n = 10; n = 5; while (i < n) { i++ }",
+            "let i = 0; while (i++ < 10) {}",
+            "let i = 0; while (i < 10) { i += '1' }",
+            "function* g() { let i = 0; while (i < 10) { i++; yield i } }",
+            "let i = 0; a: while (i < 10) { i++; for (;;) continue a }",
+        ] {
+            let out = comp_body(src);
+            assert!(!out.contains("$$kh("), "{src} charged at entry: {out}");
+        }
+    }
+
+    #[test]
     fn dependent_inner_loop_charges_per_outer_pass() {
-        let out = comp("let s = 0; for (let i = 0; i < 10; i++) for (let j = 0; j < i; j++) s++; return s");
+        let out = comp_body("let s = 0; for (let i = 0; i < 10; i++) for (let j = 0; j < i; j++) s++; return s");
         let inner = &out[out.find("for (let j").unwrap() - 60..];
         assert!(inner.contains("$$kn(0,i,1,0,1)"), "{out}");
     }
@@ -2517,7 +2779,7 @@ const refs = { double: (x) => x * 2, data: [3, 1, 2], tag: "refs" };
             "const a = [1]; for (let i = 0; i < a.length; i++) {}",
             "function* g() { for (let i = 0; i < 10; i++) yield i }",
         ] {
-            let out = comp(src);
+            let out = comp_body(src);
             assert!(!out.contains("$$kn("), "{src:?} counted: {out}");
         }
         for src in [
@@ -2528,18 +2790,18 @@ const refs = { double: (x) => x * 2, data: [3, 1, 2], tag: "refs" };
             "for (let i = 0; i < 10; i++) { const f = () => { return 1 } }",
             "async function f() { for (let i = 0; i < 10; i++) await i }",
         ] {
-            let out = comp(src);
+            let out = comp_body(src);
             assert!(out.contains("$$kn("), "{src:?} not counted: {out}");
         }
     }
 
     #[test]
     fn function_checks_only_where_recursion_is_possible() {
-        let out = comp("function sq(x) { return x * x }\nconst h = (x) => x + 1\nreturn sq(2) + h(3)");
+        let out = comp_body("function sq(x) { return x * x }\nconst h = (x) => x + 1\nreturn sq(2) + h(3)");
         assert_eq!(out.matches("$$kc-=").count(), 1, "{out}");
-        let out = comp("function f(n) { return n ? f(n - 1) : 0 }\nreturn f(3)");
+        let out = comp_body("function f(n) { return n ? f(n - 1) : 0 }\nreturn f(3)");
         assert_eq!(out.matches("$$kc-=").count(), 2, "{out}");
-        let out = comp("function f() { return 1 }\nreturn [f]");
+        let out = comp_body("function f() { return 1 }\nreturn [f]");
         assert_eq!(out.matches("$$kc-=").count(), 2, "{out}");
     }
 
