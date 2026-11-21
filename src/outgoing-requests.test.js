@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import dns from 'node:dns';
 import http from 'node:http';
 import { after, before, test } from 'node:test';
 
@@ -28,11 +29,21 @@ after(async () => {
     await new Promise(resolve => server.close(() => resolve(undefined)));
 });
 
+const UNRESOLVABLE = 'unresolvable.invalid';
+
+/** @type {typeof dns.lookup} */
+const resolve = /** @type {any} */ ((hostname, options, callback) => {
+    if (hostname !== UNRESOLVABLE) return dns.lookup(hostname, options, callback);
+    const error = Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), { code: 'ENOTFOUND', hostname });
+    process.nextTick(() => callback(error, undefined, undefined));
+});
+
 /**
  * @param {Partial<import('./outgoing-requests.js').PrivateRequestFilterSettings>} filter
  */
 function filterOn(filter = {}) {
     initOutgoingRequests({
+        resolve,
         enableKeepAlive: false,
         privateRequestFilter: { listen: false, enabled: true, privateAddressWhitelist: [], logBlocked: false, logAllowed: false, allowUnresolvedHosts: false, ...filter },
         requestProxy: { enabled: false, url: '', bypass: [] },
@@ -66,9 +77,11 @@ test('a whitelisted private address is reached', async () => {
 
 test('an unresolvable host is refused unless allowed', async () => {
     filterOn();
-    assert.match(await refusal('http://unresolvable.invalid/'), /Unable to resolve host: unresolvable\.invalid/);
+    assert.match(await refusal(`http://${UNRESOLVABLE}/`), /Unable to resolve host: unresolvable\.invalid/);
     filterOn({ allowUnresolvedHosts: true });
-    assert.doesNotMatch(await refusal('http://unresolvable.invalid/'), /Unable to resolve host/);
+    const passedThrough = await refusal(`http://${UNRESOLVABLE}/`);
+    assert.doesNotMatch(passedThrough, /Unable to resolve host/);
+    assert.match(passedThrough, /ENOTFOUND/, 'the resolver\'s own failure is what the request fails with');
 });
 
 test('with the filter off, a private address is reached', async () => {

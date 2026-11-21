@@ -230,11 +230,14 @@ async function runResumeCase({ avatar, ownerId, userMessage, expectedText, start
         assert.ok(generationId, 'a real X-Generation-Id header was sent for this raw-action stream, required for resume');
 
         const reader = res.body.getReader();
-        const { value: firstChunk, done: firstDone } = await reader.read();
-        assert.ok(!firstDone && firstChunk && firstChunk.length > 0, 'a real first chunk was received before disconnecting - proves the stream was genuinely underway');
-        bytesReceived += firstChunk.length;
-        applyEvents(decoder.push(firstChunk));
-        assert.ok(text.length > 0 && expectedText.startsWith(text), 'the first real chunk decoded to a real prefix of the expected text');
+        // Control frames (the prompt summary) can come before the first text.
+        while (text.length === 0) {
+            const { value: chunk, done } = await reader.read();
+            assert.ok(!done && chunk && chunk.length > 0, 'a real chunk was received before disconnecting - proves the stream was genuinely underway');
+            bytesReceived += chunk.length;
+            applyEvents(decoder.push(chunk));
+        }
+        assert.ok(expectedText.startsWith(text), 'the first text decoded to a real prefix of the expected text');
         assert.ok(text.length < expectedText.length, 'the backend has more content still to send - the drop below is genuinely mid-generation, not after the fact');
 
         controller.abort();
