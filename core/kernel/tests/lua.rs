@@ -378,10 +378,20 @@ fn deterministic_calls_replay() {
         assert!(k.call_deterministic(m, "order", vec![], Some(b)).is_ok());
         1_000_000 - k.budget_left(b).unwrap().0
     };
+    // Each Lua state hashes strings with its own random seed, so tables iterate in a different raw order in each.
+    for seed in 0..8 {
+        let k2 = Kernel::new(seed);
+        let (_, refs2) = with_log(&k2);
+        let m2 = install(&k2, DET, refs2, None).unwrap();
+        assert_eq!(spent(&k, m), spent(&k2, m2));
+        assert_eq!(
+            k.call_deterministic(m, "order", vec![], None),
+            k2.call_deterministic(m2, "order", vec![], None)
+        );
+    }
     let k2 = Kernel::new(99);
     let (_, refs2) = with_log(&k2);
     let m2 = install(&k2, DET, refs2, None).unwrap();
-    assert_eq!(spent(&k, m), spent(&k2, m2));
     assert_eq!(
         k.call_deterministic(m, "order", vec![], None),
         k2.call_deterministic(m2, "order", vec![], None)
@@ -390,15 +400,27 @@ fn deterministic_calls_replay() {
     assert_eq!(k.call_deterministic(m, "spin", vec![], Some(b)), Err(Fail::Cancelled));
 }
 
-/// Fuel is counted in the module's own code; LuaJIT's C library runs uncounted. Pattern matching backtracks
-/// without bound (this one takes seconds at 26, hours at 40), so a budget can't stop it until it returns.
+/// LuaJIT's C library would run uncounted; the kernel's Lua library in its place charges what it does.
 #[test]
-#[ignore = "open: string patterns (and table.sort's quicksort) run in C, where no check can be inserted"]
-fn fuel_stops_runaway_pattern_matching() {
+fn fuel_stops_runaway_work_in_the_library() {
     let k = Kernel::new(1);
-    let src = r#"return { find = function(n) return string.find(("a"):rep(n), ("a?"):rep(n) .. ("a"):rep(n)) end }"#;
+    let src = r#"
+      local M = {}
+      function M.find(n) return string.find(("a"):rep(n), ("a?"):rep(n) .. ("a"):rep(n)) end
+      function M.method(n) local s = ("a"):rep(n) return s:match(("a?"):rep(n) .. ("a"):rep(n)) end
+      function M.gsub(n) return (("a"):rep(1e6)):gsub(".-.-.-b", "") end
+      function M.plain() local s = ("a"):rep(1e6) return s:find(("a"):rep(5e5) .. "b", 1, true) end
+      function M.sort() local t = {} for i = 1, 1e6 do t[i] = (i * 7919) % 1e6 end table.sort(t) end
+      function M.rep() return #("ab"):rep(1e8) end
+      function M.concat() local t = {} for i = 1, 1e5 do t[i] = "x" end local s = 0 for i = 1, 100 do s = s + #table.concat(t) end return s end
+      function M.ok() return ("abc"):find("b") end
+      return M"#;
     let m = install(&k, src, Value::map([]), None).unwrap();
-    let b = k.budget(1_000_000, u64::MAX);
-    let p = k.call(m, "find", vec![Value::Num(40.0)], Some(b));
-    assert_eq!(k.block_on(&p), Some(Err(Fail::Cancelled)));
+    for f in ["find", "method", "gsub", "plain", "sort", "rep", "concat"] {
+        let b = k.budget(1_000_000, u64::MAX);
+        let p = k.call(m, f, vec![Value::Num(40.0)], Some(b));
+        assert_eq!(k.block_on(&p), Some(Err(Fail::Cancelled)), "{f}");
+    }
+    let p = k.call(m, "ok", vec![], None);
+    assert_eq!(k.block_on(&p), Some(Ok(Value::Num(2.0))));
 }

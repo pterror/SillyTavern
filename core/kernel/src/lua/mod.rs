@@ -4,15 +4,19 @@
 //! budget (the JIT's machine code, the one allocation LuaJIT makes outside it, is capped by `maxmcode` and taken
 //! up front). A module's source is instrumented (`instrument`) so that it charges fuel to a counter it can't
 //! name; the kernel sets the counter from the running task's allowance and settles it when the task stops
-//! running. The module's chunk runs in an environment holding a fixed set of the standard library and its
-//! references; text is the only thing it loads, through the same instrumentation.
+//! running. The library functions whose C code would do uncounted work (patterns, sorting, and those whose work
+//! grows with their arguments) are replaced by `lib.lua`, instrumented into the same chunk so it charges the
+//! same counter, in the real string and table tables so method calls reach it too. The module's chunk runs in
+//! an environment holding a fixed set of the standard library and its references; text is the only thing it
+//! loads, through the same instrumentation.
 //!
 //! A task is a coroutine. A call through a reference is a direct call into the kernel; only when it has to wait
 //! does the task yield its promise to the kernel, through any coroutines the module made, and resume with the
-//! result. Deterministic calls run in a second state of the install that never runs
-//! anything else: each call re-runs the module's chunk in a fresh environment, with the collector stopped (so
-//! weak tables and finalizers can't observe it), iteration in a canonical order, no text showing an address and
-//! no random numbers, so the result depends only on the source, the arguments and the reads.
+//! result. Deterministic calls run in a second state of the install that never runs anything else, its library
+//! extended by `det.lua`: the chunk runs there once, and each call runs the module's body again in a fresh
+//! environment, with the collector stopped (so weak tables and finalizers can't observe it), iteration in a
+//! canonical order, no text showing an address and no random numbers, so the result and the fuel spent depend
+//! only on the source, the arguments and the reads.
 
 pub mod instrument;
 
@@ -31,6 +35,14 @@ use crate::runtime::{Instance, Runtime};
 use crate::value::{Fail, Outcome, Ref, Value};
 
 const PRELUDE: &str = include_str!("kernel.lua");
+/// LuaJIT's library functions whose work a budget must see, in Lua, charged like module code.
+const LIBRARY: &str = include_str!("lib.lua");
+/// Deterministic mode's additions to the library, run after it with `lib` holding its result.
+const DET_LIBRARY: &str = include_str!("det.lua");
+
+fn det_library() -> String {
+    format!("local lib = (function(...)\n{LIBRARY}\nend)(...)\n{DET_LIBRARY}")
+}
 /// The cap on the JIT's machine code per state, in KiB; taken from the install's budget at load.
 const MAX_MCODE_KB: u64 = 512;
 /// The largest allowance the counter holds exactly.
@@ -114,6 +126,8 @@ struct Shared {
     me: RefCell<std::rc::Weak<LuaInstance>>,
     tramp: Cell<c_int>,
     thunk: Cell<*mut c_void>,
+    raw: Cell<c_int>,
+    install: Cell<c_int>,
     /// The running module's counter accessors, once its chunk has run.
     module: Cell<Option<Module>>,
 }
@@ -253,6 +267,8 @@ impl State {
             tramp: Cell::new(0),
             thunk: Cell::new(ptr::null_mut()),
             module: Cell::new(None),
+            raw: Cell::new(0),
+            install: Cell::new(0),
         });
         let st = State { l, alloc, shared };
         st.setup()
@@ -318,6 +334,8 @@ impl State {
             self.shared.proxies.set(slot(c"proxies"));
             self.shared.make_ref.set(slot(c"make_ref"));
             self.shared.make_env.set(slot(c"make_env"));
+            self.shared.raw.set(slot(c"raw"));
+            self.shared.install.set(slot(c"install"));
             ffi::lua_settop(l, -2);
             ffi::lua_createtable(l, 0, 2);
             ffi::lua_pushlightuserdata(l, sh);
@@ -367,7 +385,7 @@ impl State {
         }
     }
 
-    /// Runs the chunk's prelude: leaves `get`, `set`, `body` in the registry and `body`'s fresh environment set.
+    /// Runs the chunk's prelude and puts its library in place; leaves `get`, `set`, `body` in the registry.
     fn start_module(&self, chunk: c_int) -> Result<Module, Fail> {
         let sh = &*self.shared as *const Shared as *mut c_void;
         let mut out = None;
@@ -375,19 +393,41 @@ impl State {
             reg_get(l, chunk);
             ffi::lua_pushlightuserdata(l, sh);
             ffi::lua_pushcclosure(l, k_refill, 1);
-            ffi::lua_call(l, 1, 3);
-            reg_get(l, self.shared.make_env.get());
-            ffi::lua_pushvalue(l, -4);
-            ffi::lua_pushvalue(l, -4);
-            ffi::lua_call(l, 2, 1);
-            ffi::lua_setfenv(l, -2);
+            ffi::lua_call(l, 1, 4);
+            // The library's own top level is the kernel's fixed setup, not the module's work.
+            ffi::lua_pushvalue(l, -3);
+            ffi::lua_pushnumber(l, MAX_COUNTER);
+            ffi::lua_call(l, 1, 0);
+            reg_get(l, self.shared.install.get());
+            ffi::lua_pushvalue(l, -2);
+            reg_get(l, self.shared.raw.get());
+            ffi::lua_call(l, 1, 1);
+            ffi::lua_call(l, 1, 0);
+            ffi::lua_settop(l, -2);
             let body = ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX);
             let set = ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX);
             let get = ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX);
             out = Some(Module { get, set, body });
         })
         .map_err(|e| self.fault(e))?;
-        Ok(out.unwrap())
+        let m = out.unwrap();
+        self.shared.module.set(Some(m));
+        Ok(m)
+    }
+
+    /// Gives `m`'s body a fresh environment; the one it had is left on `l`'s stack.
+    unsafe fn fresh_env(&self, l: *mut ffi::lua_State, m: &Module) {
+        unsafe {
+            reg_get(l, m.body);
+            ffi::lua_getfenv(l, -1);
+            ffi::lua_insert(l, -2);
+            reg_get(l, self.shared.make_env.get());
+            reg_get(l, m.get);
+            reg_get(l, m.set);
+            ffi::lua_call(l, 2, 1);
+            ffi::lua_setfenv(l, -2);
+            ffi::lua_settop(l, -2);
+        }
     }
 
     fn set_counter(&self, m: &Module, v: f64) {
@@ -734,9 +774,20 @@ unsafe extern "C-unwind" fn k_dcall(l: *mut ffi::lua_State) -> c_int {
             }
         };
         let budget = sh.det_budget.borrow().clone().unwrap_or_else(BudgetCell::unlimited);
-        let saved = sh.base.get();
+        // The callee may run in this state too, on the same counter: settle before, start afresh after.
+        let module = sh.module.get();
+        if let Some(m) = module {
+            let c = counter(l, &m);
+            let used = (sh.base.get() - c).max(0.0);
+            budget.charge_cpu(if used >= u64::MAX as f64 { u64::MAX } else { used as u64 });
+            sh.base.set(c);
+        }
         let r = sh.k.call_deterministic(Ref(id), &method, &args, &budget);
-        sh.base.set(saved);
+        if let Some(m) = module {
+            let a = counter_of(budget.cpu_left());
+            set_counter(l, &m, a);
+            sh.base.set(a);
+        }
         *sh.det_budget.borrow_mut() = Some(budget);
         drop((method, args));
         match r {
@@ -912,12 +963,13 @@ unsafe extern "C-unwind" fn k_load(l: *mut ffi::lua_State) -> c_int {
 pub struct LuaInstance {
     id: InstanceId,
     budget: Arc<BudgetCell>,
+    source: String,
     text: String,
     state: State,
     module: Cell<Option<Module>>,
     exports: Cell<c_int>,
     refs: RefCell<Value>,
-    det: RefCell<Option<Rc<(State, c_int)>>>,
+    det: RefCell<Option<Rc<(State, Module)>>>,
     det_depth: Cell<u32>,
 }
 
@@ -930,11 +982,12 @@ impl Runtime for Lua {
         budget: Arc<BudgetCell>,
     ) -> Result<Rc<dyn Instance>, Fail> {
         let src = std::str::from_utf8(source).map_err(|_| Fail::msg("Lua source is text"))?;
-        let text = instrument::instrument(src, instrument::Mode::Main).map_err(|e| Fail::msg(format!("{e}")))?;
+        let text = instrument::instrument_with_library(src, LIBRARY).map_err(|e| Fail::msg(format!("{e}")))?;
         let state = State::new(k, budget.clone(), false)?;
         let inst = Rc::new(LuaInstance {
             id,
             budget,
+            source: src.to_string(),
             text,
             state,
             module: Cell::new(None),
@@ -1126,8 +1179,12 @@ impl Instance for LuaInstance {
             let chunk = self.state.load_chunk(&self.text, "module")?;
             let m = self.state.start_module(chunk)?;
             self.state.unref(chunk);
+            protect(self.state.l, &self.state.shared, 0, &mut |l| unsafe {
+                self.state.fresh_env(l, &m);
+                ffi::lua_settop(l, -2);
+            })
+            .map_err(|e| self.state.fault(e))?;
             self.module.set(Some(m));
-            self.state.shared.module.set(Some(m));
             *self.refs.borrow_mut() = refs.clone();
             let sh = &*self.state.shared;
             let (co, n) = self.coroutine(&mut |co| unsafe {
@@ -1193,7 +1250,7 @@ impl Instance for LuaInstance {
 
     fn call_deterministic(&self, k: KernelRef, method: &str, args: &[Value], budget: &Arc<BudgetCell>) -> Outcome {
         let det = self.det_state(&k)?;
-        let (st, chunk) = (&det.0, det.1);
+        let (st, m) = (&det.0, det.1);
         let sh = &*st.shared;
         let l = st.l;
         if self.det_depth.get() == 0 {
@@ -1201,7 +1258,7 @@ impl Instance for LuaInstance {
         }
         self.det_depth.set(self.det_depth.get() + 1);
         let saved = (sh.det_budget.replace(Some(budget.clone())), sh.base.get());
-        let r = self.run_deterministic(st, chunk, method, args, budget);
+        let r = self.run_deterministic(st, &m, method, args, budget);
         *sh.det_budget.borrow_mut() = saved.0;
         sh.base.set(saved.1);
         self.det_depth.set(self.det_depth.get() - 1);
@@ -1220,13 +1277,19 @@ impl Instance for LuaInstance {
 }
 
 impl LuaInstance {
-    fn det_state(&self, k: &KernelRef) -> Result<Rc<(State, c_int)>, Fail> {
+    /// The install's deterministic state: the chunk runs once there; each call runs its body again in a fresh
+    /// environment, so module state starts from nothing while the library is made once.
+    fn det_state(&self, k: &KernelRef) -> Result<Rc<(State, Module)>, Fail> {
         if let Some(d) = self.det.borrow().as_ref() {
             return Ok(d.clone());
         }
         let st = State::new(k, self.budget.clone(), true)?;
-        let chunk = st.load_chunk(&self.text, "module")?;
-        let d = Rc::new((st, chunk));
+        let text =
+            instrument::instrument_with_library(&self.source, &det_library()).map_err(|e| Fail::msg(format!("{e}")))?;
+        let chunk = st.load_chunk(&text, "module")?;
+        let m = st.start_module(chunk)?;
+        st.unref(chunk);
+        let d = Rc::new((st, m));
         *self.det.borrow_mut() = Some(d.clone());
         Ok(d)
     }
@@ -1234,22 +1297,28 @@ impl LuaInstance {
     fn run_deterministic(
         &self,
         st: &State,
-        chunk: c_int,
+        m: &Module,
         method: &str,
         args: &[Value],
         budget: &Arc<BudgetCell>,
     ) -> Outcome {
         let sh = &*st.shared;
-        let m = st.start_module(chunk)?;
+        let top = unsafe { ffi::lua_gettop(st.l) };
         let start = counter_of(budget.cpu_left());
-        st.set_counter(&m, start);
+        st.set_counter(m, start);
         sh.base.set(start);
         let refs = self.refs.borrow().clone();
         let mut out: Outcome = Err(Fail::msg("the call didn't run"));
         let ran = protect(st.l, sh, 0, &mut |l| unsafe {
+            st.fresh_env(l, m);
             reg_get(l, m.body);
             push(l, sh, &refs, 0);
-            if ffi::lua_pcall(l, 1, 1, 0) != 0 {
+            let status = ffi::lua_pcall(l, 1, 1, 0);
+            reg_get(l, m.body);
+            ffi::lua_pushvalue(l, 1);
+            ffi::lua_setfenv(l, -2);
+            ffi::lua_settop(l, -2);
+            if status != 0 {
                 out = Err(Fail::Error(read_error(l, sh)));
                 return;
             }
@@ -1272,12 +1341,9 @@ impl LuaInstance {
             }
             out = read(l, sh, -1, 0).map_err(Fail::msg);
         });
-        unsafe { ffi::lua_settop(st.l, 0) };
-        let used = (sh.base.get() - st.counter(&m)).max(0.0);
+        unsafe { ffi::lua_settop(st.l, top) };
+        let used = (sh.base.get() - st.counter(m)).max(0.0);
         budget.charge_cpu(if used >= u64::MAX as f64 { u64::MAX } else { used as u64 });
-        for slot in [m.get, m.set, m.body] {
-            st.unref(slot);
-        }
         if let Err(e) = ran {
             return Err(st.fault(e));
         }
