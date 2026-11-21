@@ -268,6 +268,75 @@ fn records_read_back_by_position_and_their_entries_by_key() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A record staged as its committer derives it: the toy's deriver run on the stage's view.
+fn staged(e: &Engine, r: &[u8]) -> Stage {
+    let mut st = e.stage();
+    let next = st.next();
+    let Stage { pin, out, .. } = &mut st;
+    let view = View {
+        ks: pin.keyspace(),
+        layers: pin.layers(),
+    };
+    Toy.derive(next, r, &view, out).unwrap();
+    st
+}
+
+#[test]
+fn a_staged_commit_reads_as_its_record_derived_and_a_stale_stage_derives_its_record() {
+    let dir = temp_dir("staged");
+    let e = open(&dir, None);
+    let mut m = Model::new();
+    let mut rng = Rng(3);
+    for (i, r) in random_records(&mut rng, 12, 300).into_iter().enumerate() {
+        match i % 3 {
+            0 => {
+                e.commit_wait(vec![r.clone()]).unwrap();
+            }
+            1 => {
+                let st = staged(&e, &r);
+                assert_eq!(e.commit_staged_wait(r.clone(), st).unwrap(), m.next..m.next + 1);
+            }
+            _ => {
+                let mut st = staged(&e, &r);
+                st.out().put(b"zstale", b"what a stage made before another commit".to_vec());
+                let other = set(b"k0", &[i as u8]);
+                e.commit_wait(vec![other.clone()]).unwrap();
+                m.apply(&[other]);
+                e.commit_staged_wait(r.clone(), st).unwrap();
+            }
+        }
+        m.apply(&[r]);
+    }
+    let stale = |e: &Engine| e.view(|v| v.get(b"zstale").unwrap());
+    assert_eq!(e.stats().staged, 100, "a stage nothing was committed after is taken as it is");
+    m.check(&e, "before reopen");
+    assert_eq!(stale(&e), None);
+    drop(e);
+    let e = open(&dir, None);
+    m.check(&e, "after reopen");
+    assert_eq!(stale(&e), None);
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_stage_spills_what_it_holds_and_reads_it_back() {
+    let dir = temp_dir("stage-spill");
+    let e = open(&dir, None);
+    let mut st = e.stage();
+    for i in 0..4000u32 {
+        st.out().put(&value_key(&i.to_be_bytes()), vec![7; 40]);
+    }
+    assert!(!st.out.lay.runs.is_empty(), "a stage past its budget spills");
+    st.view(|v| {
+        assert_eq!(v.scan(b"v", Some(b"w"), usize::MAX).unwrap().len(), 4000);
+        assert_eq!(v.get(&value_key(&17u32.to_be_bytes())).unwrap(), Some(vec![7; 40]));
+    });
+    drop(st);
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn a_refused_commit_writes_nothing_and_the_rest_of_its_group_goes_on() {
     let dir = temp_dir("refused");

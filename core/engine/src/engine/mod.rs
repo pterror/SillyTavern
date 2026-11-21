@@ -155,6 +155,7 @@ pub(crate) struct Moving {
 
 enum Work {
     Commit(Records),
+    Staged(Vec<u8>, Box<Stage>),
     /// Records of `file` to move to the log's end, those still current; `last` holds the positions of the
     /// file's own records once these are its last.
     Relocate {
@@ -185,6 +186,100 @@ impl Layered {
     fn is_empty(&self) -> bool {
         self.mem.is_empty() && self.runs.is_empty()
     }
+
+    /// Its layers, newest first.
+    fn layers(&self) -> impl Iterator<Item = Layer<'_>> {
+        std::iter::once(Layer::Own(&self.mem)).chain(self.runs.iter().rev().map(Layer::Run))
+    }
+
+    fn spill_if_full(&mut self, ks: &Keyspace) -> EngineResult<()> {
+        if self.mem.bytes() > spill_budget(ks) {
+            self.runs.push(ks.spill(&self.mem)?);
+            self.mem = Mem::default();
+            merge_spilled(ks, &mut self.runs)?;
+        }
+        Ok(())
+    }
+
+    /// Takes `lay` in, above what it holds.
+    fn absorb(&mut self, ks: &Keyspace, lay: Layered) -> EngineResult<()> {
+        if lay.runs.is_empty() {
+            for (k, v) in lay.mem.iter() {
+                self.mem.fold_in(k, v);
+            }
+        } else {
+            if !self.mem.is_empty() {
+                self.runs.push(ks.spill(&self.mem)?);
+            }
+            self.runs.extend(lay.runs);
+            self.mem = lay.mem;
+            merge_spilled(ks, &mut self.runs)?;
+        }
+        self.spill_if_full(ks)
+    }
+}
+
+/// The bytes a writer buffers before it spills them to a run.
+fn spill_budget(ks: &Keyspace) -> usize {
+    (ks.pool().buffer_bytes / 4).max(1)
+}
+
+/// Keeps a writer's spilled runs few, as the keyspace keeps its own: whenever the newest `fan_in` of them are of
+/// one tier, they become one run of the next.
+fn merge_spilled(ks: &Keyspace, runs: &mut Vec<Arc<Run>>) -> EngineResult<()> {
+    let fan_in = ks.config().fan_in.max(2);
+    let unit = spill_budget(ks) as f64;
+    let tier = |r: &Arc<Run>| ((r.bytes as f64 / unit).max(1.0).ln() / (fan_in as f64).ln()).floor() as u32;
+    while runs.len() >= fan_in {
+        let newest = &runs[runs.len() - fan_in..];
+        if !newest.iter().all(|r| tier(r) == tier(&newest[0])) {
+            break;
+        }
+        let merged = ks.merge_spilled(newest)?;
+        runs.truncate(runs.len() - fan_in);
+        runs.push(merged);
+    }
+    Ok(())
+}
+
+/// The last position whose record `view` holds what it derived.
+fn last_derived(view: &View) -> EngineResult<u64> {
+    Ok(view
+        .sys_get(&keys::last())?
+        .and_then(|v| v.resolved(&keys::last()))
+        .and_then(|b| crate::keyspace::val::max_value(&b))
+        .unwrap_or(0))
+}
+
+/// What one commit will derive, made by its committer before it commits: entries over the keyspace as published
+/// when the stage was made. The engine takes them in place of deriving the commit's record when nothing was
+/// derived between; otherwise it derives the record, so the deriver must derive from the record what the stage
+/// holds.
+pub struct Stage {
+    pin: crate::keyspace::Pinned,
+    out: Out,
+    base: u64,
+}
+
+impl Stage {
+    /// Reads the keyspace as it was published when the stage was made, under what the stage holds.
+    pub fn view<T>(&self, f: impl FnOnce(&View) -> T) -> T {
+        let mut layers: Vec<Layer> = self.out.lay.layers().collect();
+        layers.extend(self.pin.layers());
+        f(&View {
+            ks: self.pin.keyspace(),
+            layers,
+        })
+    }
+
+    pub fn out(&mut self) -> &mut Out {
+        &mut self.out
+    }
+
+    /// The position the staged record gets.
+    pub fn next(&self) -> u64 {
+        self.base + 1
+    }
 }
 
 struct TailFile {
@@ -214,6 +309,8 @@ pub struct EngineStats {
     pub groups: u64,
     pub log_bytes: u64,
     pub records: u64,
+    /// Of `records`, those committed with what their committer derived.
+    pub staged: u64,
     pub replayed: u64,
     pub moved: u64,
     pub moved_bytes: u64,
@@ -229,6 +326,7 @@ struct Counters {
     groups: AtomicU64,
     log_bytes: AtomicU64,
     records: AtomicU64,
+    staged: AtomicU64,
     replayed: AtomicU64,
     moved: AtomicU64,
     moved_bytes: AtomicU64,
@@ -442,6 +540,43 @@ impl Engine {
         self.inner.pool.exec.recv(&rx).unwrap_or(Err(EngineError::Closed))
     }
 
+    /// A stage over the keyspace as published now, for a commit of one record whose entries its committer
+    /// derives itself.
+    pub fn stage(&self) -> Stage {
+        let pin = self.inner.ks.pin();
+        let base = {
+            let view = View {
+                ks: &self.inner.ks,
+                layers: pin.layers(),
+            };
+            last_derived(&view)
+        };
+        Stage {
+            pin,
+            out: Out::spilling(self.inner.ks.clone()),
+            base: base.unwrap_or(u64::MAX),
+        }
+    }
+
+    /// Appends `record` as one commit, with the entries `stage` holds as what it derives; see [`Stage`].
+    pub fn commit_staged(
+        &self,
+        record: Vec<u8>,
+        stage: Stage,
+        done: impl FnOnce(EngineResult<Range<u64>>) + Send + 'static,
+    ) {
+        self.inner.submit(Job {
+            work: Work::Staged(record, Box::new(stage)),
+            done: Box::new(done),
+        });
+    }
+
+    pub fn commit_staged_wait(&self, record: Vec<u8>, stage: Stage) -> EngineResult<Range<u64>> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.commit_staged(record, stage, move |r| drop(tx.send(r)));
+        self.inner.pool.exec.recv(&rx).unwrap_or(Err(EngineError::Closed))
+    }
+
     /// Reads the derived keyspace as published now.
     pub fn view<T>(&self, f: impl FnOnce(&View) -> T) -> T {
         let snap = self.inner.ks.snapshot();
@@ -561,15 +696,9 @@ impl Inner {
         self.write_act.kick();
     }
 
-    fn spill_budget(&self) -> usize {
-        (self.pool.buffer_bytes / 4).max(1)
-    }
-
     fn view<'a>(&'a self, lay: &'a Layered, below: Below<'a>) -> View<'a> {
-        let mut layers = vec![Layer::Own(&lay.mem)];
-        layers.extend(lay.runs.iter().rev().map(Layer::Run));
-        layers.push(Layer::Own(&below.group.mem));
-        layers.extend(below.group.runs.iter().rev().map(Layer::Run));
+        let mut layers: Vec<Layer> = lay.layers().collect();
+        layers.extend(below.group.layers());
         layers.extend(below.snap.layers());
         View {
             ks: &self.ks,
@@ -578,47 +707,7 @@ impl Inner {
     }
 
     fn spill_if_full(&self, lay: &mut Layered) -> EngineResult<()> {
-        if lay.mem.bytes() > self.spill_budget() {
-            lay.runs.push(self.ks.spill(&lay.mem)?);
-            lay.mem = Mem::default();
-            self.merge_spilled(&mut lay.runs)?;
-        }
-        Ok(())
-    }
-
-    /// Keeps a writer's spilled runs few, as the keyspace keeps its own: whenever the newest `fan_in` of them
-    /// are of one tier, they become one run of the next.
-    fn merge_spilled(&self, runs: &mut Vec<Arc<Run>>) -> EngineResult<()> {
-        let fan_in = self.cfg.ks.fan_in.max(2);
-        let unit = self.spill_budget() as f64;
-        let tier = |r: &Arc<Run>| ((r.bytes as f64 / unit).max(1.0).ln() / (fan_in as f64).ln()).floor() as u32;
-        while runs.len() >= fan_in {
-            let newest = &runs[runs.len() - fan_in..];
-            if !newest.iter().all(|r| tier(r) == tier(&newest[0])) {
-                break;
-            }
-            let merged = self.ks.merge_spilled(newest)?;
-            runs.truncate(runs.len() - fan_in);
-            runs.push(merged);
-        }
-        Ok(())
-    }
-
-    /// Takes what one job wrote into its group, above what the group held.
-    fn absorb(&self, group: &mut Layered, lay: Layered) -> EngineResult<()> {
-        if lay.runs.is_empty() {
-            for (k, v) in lay.mem.iter() {
-                group.mem.fold_in(k, v);
-            }
-        } else {
-            if !group.mem.is_empty() {
-                group.runs.push(self.ks.spill(&group.mem)?);
-            }
-            group.runs.extend(lay.runs);
-            group.mem = lay.mem;
-            self.merge_spilled(&mut group.runs)?;
-        }
-        self.spill_if_full(group)
+        lay.spill_if_full(&self.ks)
     }
 
     /// The entries a record not moved derives, beside the user's: its block in the position index when it is
@@ -632,22 +721,33 @@ impl Inner {
         record: &[u8],
         next_pos: u64,
     ) -> Result<(), JobError> {
+        let mut out = Out::spilling(self.ks.clone());
+        let derived = {
+            let view = self.view(lay, below);
+            self.deriver.derive(pos, record, &view, &mut out)
+        };
+        if let Some(e) = out.failed.take() {
+            return Err(JobError::Fail(e));
+        }
+        derived.map_err(JobError::Refused)?;
+        self.place_record(lay, at, pos, record);
+        self.take_out(lay, below, out, next_pos)
+    }
+
+    /// The engine's own entries of a record not moved: its block in the position index when it is the first
+    /// there, and its bytes in its file's account.
+    fn place_record(&self, lay: &mut Layered, at: (u64, u64, Option<u64>), pos: u64, record: &[u8]) {
         let (file, _, first) = at;
         if let Some(block) = first {
             lay.put(keys::native(pos), Val::Put(keys::loc_bytes(location(file, block))));
         }
         lay.put(keys::account(file), Val::AddMap(vec![(keys::TOTAL, record.len() as i64)]));
         lay.put(keys::last(), Val::Max(pos));
-        let mut out = Out::default();
-        {
-            let view = self.view(lay, below);
-            self.deriver
-                .derive(pos, record, &view, &mut out)
-                .map_err(JobError::Refused)?;
-        }
-        for (k, v) in out.entries {
-            lay.put(k, v);
-        }
+    }
+
+    /// Takes in what deriving a record wrote.
+    fn take_out(&self, lay: &mut Layered, below: Below, out: Out, next_pos: u64) -> Result<(), JobError> {
+        lay.absorb(&self.ks, out.lay)?;
         for (rpos, len) in out.releases {
             self.release(lay, below, rpos, len, next_pos)?;
         }
@@ -873,7 +973,7 @@ impl Inner {
             let r = self.run_job(&mut g, &mut lay, job.work, &mut next_pos, start);
             match r {
                 Ok(range) => {
-                    if let Err(e) = self.absorb(&mut g.group, lay) {
+                    if let Err(e) = g.group.absorb(&self.ks, lay) {
                         dones.push((job.done, Err(EngineError::Closed)));
                         return fail(e, dones, jobs);
                     }
@@ -995,6 +1095,33 @@ impl Inner {
                 }
                 Ok(first..*next_pos)
             }
+            Work::Staged(record, stage) => {
+                let Stage { pin, mut out, base } = *stage;
+                drop(pin);
+                if let Some(e) = out.failed.take() {
+                    return Err(JobError::Fail(e));
+                }
+                let pos = *next_pos;
+                *next_pos += 1;
+                let (at, block) = g.layout.record(&self.seal, pos, false, &record);
+                let below = Below {
+                    group: &g.group,
+                    snap: g.snap,
+                };
+                let at = (g.layout.file, at, block);
+                if last_derived(&self.view(lay, below))? == base {
+                    self.place_record(lay, at, pos, &record);
+                    self.take_out(lay, below, out, *next_pos)?;
+                    self.counters.staged.fetch_add(1, Ordering::Relaxed);
+                } else {
+                    self.derive_record(lay, below, at, pos, &record, *next_pos)?;
+                }
+                self.counters.records.fetch_add(1, Ordering::Relaxed);
+                self.check_size(g, start)?;
+                self.spill_if_full(lay)?;
+                self.write_some(g)?;
+                Ok(first..*next_pos)
+            }
             Work::Relocate {
                 file,
                 records,
@@ -1058,11 +1185,7 @@ impl Inner {
                 ks: &self.ks,
                 layers: snap.layers(),
             };
-            view.sys_get(&keys::last())?
-                .and_then(|v| v.resolved(&keys::last()))
-                .and_then(|b| crate::keyspace::val::max_value(&b))
-                .unwrap_or(0)
-                + 1
+            last_derived(&view)? + 1
         };
         let mut durable = Durable {
             loc: covered,
@@ -1415,6 +1538,7 @@ impl Inner {
             groups: c.groups.load(Ordering::Relaxed),
             log_bytes: c.log_bytes.load(Ordering::Relaxed),
             records: c.records.load(Ordering::Relaxed),
+            staged: c.staged.load(Ordering::Relaxed),
             replayed: c.replayed.load(Ordering::Relaxed),
             moved: c.moved.load(Ordering::Relaxed),
             moved_bytes: c.moved_bytes.load(Ordering::Relaxed),
