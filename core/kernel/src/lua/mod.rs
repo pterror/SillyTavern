@@ -32,7 +32,7 @@ use mlua_sys as ffi;
 
 use crate::budget::BudgetCell;
 use crate::kernel::{InstanceId, KernelRef, LocalFuture, Promise, TaskId};
-use crate::runtime::{Counter, Fuel, Instance, Runtime, Started};
+use crate::runtime::{Args, Counter, Fuel, Instance, NativeArgs, Runtime, Started};
 use crate::value::{Fail, Outcome, Ref, Value};
 
 const PRELUDE: &str = include_str!("kernel.lua");
@@ -775,17 +775,14 @@ unsafe extern "C-unwind" fn k_call(l: *mut ffi::lua_State) -> c_int {
         let Ok(method) = std::str::from_utf8(bytes(l, 2)) else {
             raise(l, "a method name is text")
         };
-        let args = match args_from(l, sh, 3) {
-            Ok(a) => a,
-            Err(e) => raise(l, &e),
-        };
+        let mut args = LuaArgs { l, sh, from: 3, to: ffi::lua_gettop(l) };
         let mut counter = LuaCounter {
             l,
             sh,
             task,
             module: sh.module.get(),
         };
-        let r = sh.k.call_now(task, Ref(id), method, args, Some(&mut counter));
+        let r = sh.k.call_now(task, Ref(id), method, Args::Native(&mut args), Some(&mut counter));
         match r {
             Ok(Ok(v)) => {
                 ffi::lua_pushboolean(l, 1);
@@ -801,6 +798,146 @@ unsafe extern "C-unwind" fn k_call(l: *mut ffi::lua_State) -> c_int {
             }
         }
         2
+    }
+}
+
+/// A call's arguments on the calling Lua stack, `from..=to`; a Lua callee copies them straight across.
+struct LuaArgs {
+    l: *mut ffi::lua_State,
+    sh: *const Shared,
+    from: c_int,
+    to: c_int,
+}
+
+impl NativeArgs for LuaArgs {
+    fn values(&mut self) -> Result<Vec<Value>, Fail> {
+        unsafe { (self.from..=self.to).map(|i| read(self.l, &*self.sh, i, 0)).collect::<Result<_, _>>() }
+            .map_err(Fail::msg)
+    }
+
+    fn as_any(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+}
+
+impl LuaArgs {
+    fn len(&self) -> c_int {
+        (self.to - self.from + 1).max(0)
+    }
+
+    fn scalar(&self) -> bool {
+        (self.from..=self.to)
+            .all(|i| matches!(unsafe { ffi::lua_type(self.l, i) }, ffi::LUA_TNIL | ffi::LUA_TBOOLEAN | ffi::LUA_TNUMBER))
+    }
+}
+
+/// Copies the value at `idx` on `from` (a state with `from_sh`) onto `to` (with `to_sh`) as plain data and
+/// references, with the same refusals as `read`: what reading it as a value and pushing that would give. Called
+/// in protected mode on `to`.
+unsafe fn copy(
+    from: *mut ffi::lua_State,
+    from_sh: &Shared,
+    idx: c_int,
+    to: *mut ffi::lua_State,
+    to_sh: &Shared,
+    depth: usize,
+) -> Result<(), String> {
+    unsafe {
+        if depth > MAX_DEPTH {
+            return Err("a value nests too deep (or holds itself)".into());
+        }
+        ffi::luaL_checkstack(to, 4, ptr::null());
+        let idx = if idx < 0 && idx > ffi::LUA_REGISTRYINDEX { ffi::lua_gettop(from) + idx + 1 } else { idx };
+        match ffi::lua_type(from, idx) {
+            ffi::LUA_TNIL | ffi::LUA_TNONE => ffi::lua_pushnil(to),
+            ffi::LUA_TBOOLEAN => ffi::lua_pushboolean(to, ffi::lua_toboolean(from, idx)),
+            ffi::LUA_TNUMBER => ffi::lua_pushnumber(to, ffi::lua_tonumber(from, idx)),
+            ffi::LUA_TSTRING => {
+                let b = bytes(from, idx);
+                ffi::lua_pushlstring(to, b.as_ptr() as *const c_char, b.len());
+            }
+            ffi::LUA_TTABLE => {
+                if ffi::lua_checkstack(from, 4) == 0 {
+                    return Err("a value nests too deep".into());
+                }
+                reg_get(from, from_sh.ids.get());
+                ffi::lua_pushvalue(from, idx);
+                ffi::lua_rawget(from, -2);
+                let is_ref = ffi::lua_type(from, -1) == ffi::LUA_TNUMBER;
+                let id = ffi::lua_tonumber(from, -1);
+                ffi::lua_settop(from, -3);
+                if is_ref {
+                    push_ref(to, to_sh, Ref(id as u64));
+                } else {
+                    copy_table(from, from_sh, idx, to, to_sh, depth)?;
+                }
+            }
+            t => {
+                let name = CStr::from_ptr(ffi::lua_typename(from, t)).to_string_lossy();
+                return Err(format!("a {name} is not plain data"));
+            }
+        }
+        Ok(())
+    }
+}
+
+unsafe fn copy_table(
+    from: *mut ffi::lua_State,
+    from_sh: &Shared,
+    idx: c_int,
+    to: *mut ffi::lua_State,
+    to_sh: &Shared,
+    depth: usize,
+) -> Result<(), String> {
+    unsafe {
+        let n = ffi::lua_objlen(from, idx);
+        let mut count = 0usize;
+        let mut list = true;
+        ffi::lua_pushnil(from);
+        while ffi::lua_next(from, idx) != 0 {
+            count += 1;
+            if ffi::lua_type(from, -2) != ffi::LUA_TNUMBER {
+                list = false;
+            } else {
+                let k = ffi::lua_tonumber(from, -2);
+                if k.fract() != 0.0 || k < 1.0 || k > n as f64 {
+                    list = false;
+                }
+            }
+            ffi::lua_settop(from, -2);
+        }
+        if list && count == n && n > 0 {
+            ffi::lua_createtable(to, n as c_int, 0);
+            for i in 1..=n {
+                ffi::lua_rawgeti(from, idx, i as _);
+                let r = copy(from, from_sh, -1, to, to_sh, depth + 1);
+                ffi::lua_settop(from, -2);
+                r?;
+                ffi::lua_rawseti(to, -2, i as _);
+            }
+            return Ok(());
+        }
+        ffi::lua_createtable(to, 0, count as c_int);
+        ffi::lua_pushnil(from);
+        while ffi::lua_next(from, idx) != 0 {
+            if ffi::lua_type(from, -2) != ffi::LUA_TSTRING {
+                ffi::lua_settop(from, -3);
+                return Err("a table that isn't a list is keyed by strings".into());
+            }
+            let key = bytes(from, -2);
+            if std::str::from_utf8(key).is_err() {
+                ffi::lua_settop(from, -3);
+                return Err("a key must be text".into());
+            }
+            ffi::lua_pushlstring(to, key.as_ptr() as *const c_char, key.len());
+            if let Err(e) = copy(from, from_sh, -1, to, to_sh, depth + 1) {
+                ffi::lua_settop(from, -3);
+                return Err(e);
+            }
+            ffi::lua_rawset(to, -3);
+            ffi::lua_settop(from, -2);
+        }
+        Ok(())
     }
 }
 
@@ -1339,12 +1476,17 @@ impl LuaInstance {
         }
     }
 
-    /// The common call, made without a protected call: an idle coroutine, a known export, and arguments that
-    /// are numbers, booleans or nil, none of which allocates (an idle coroutine's stack holds them). `None`
-    /// when the call isn't that.
-    fn scalar_call(&self, method: &str, args: &[Value], missing: &mut bool) -> Option<(c_int, c_int)> {
-        let scalar = |v: &Value| matches!(v, Value::Nil | Value::Bool(_) | Value::Num(_));
-        if args.len() >= 16 || !args.iter().all(scalar) {
+    /// The common call, made without a protected call: an idle coroutine, a known export, and `n` arguments that
+    /// are numbers, booleans or nil (pushed by `push_arg`), none of which allocates (an idle coroutine's stack
+    /// holds them). `None` when the call isn't that.
+    fn scalar_call(
+        &self,
+        method: &str,
+        n: c_int,
+        missing: &mut bool,
+        push_arg: &mut dyn FnMut(*mut ffi::lua_State, c_int),
+    ) -> Option<(c_int, c_int)> {
+        if n >= 16 {
             return None;
         }
         let key = *self.keys.borrow().get(method)?;
@@ -1360,15 +1502,11 @@ impl LuaInstance {
             if ffi::lua_type(co, -1) != ffi::LUA_TFUNCTION {
                 *missing = true;
             }
-            for a in args {
-                match a {
-                    Value::Bool(b) => ffi::lua_pushboolean(co, *b as c_int),
-                    Value::Num(n) => ffi::lua_pushnumber(co, *n),
-                    _ => ffi::lua_pushnil(co),
-                }
+            for i in 0..n {
+                push_arg(co, i);
             }
         }
-        Some((slot, args.len() as c_int))
+        Some((slot, n))
     }
 
     /// Makes a coroutine in the registry with a function and its arguments on its stack: `push_f` pushes them
@@ -1461,7 +1599,7 @@ impl Instance for LuaInstance {
     }
 
     fn call(self: Rc<Self>, k: KernelRef, task: TaskId, method: Rc<str>, args: Vec<Value>) -> LocalFuture<Outcome> {
-        match self.call_now(k, task, &method, args, None) {
+        match self.call_now(k, task, &method, Args::Values(args), None) {
             Started::Done(o) => Box::pin(std::future::ready(o)),
             Started::Waiting(f) => f,
         }
@@ -1472,26 +1610,75 @@ impl Instance for LuaInstance {
         k: KernelRef,
         task: TaskId,
         method: &str,
-        args: Vec<Value>,
+        args: Args,
         fuel: Option<&mut Fuel>,
     ) -> Started {
         let sh = &*self.state.shared;
         let exports = self.exports.get();
         let mut missing = false;
-        let made = match self.scalar_call(method, &args, &mut missing) {
+        let mut lua = None;
+        let values = match args {
+            Args::Native(n) => match n.as_any().downcast_mut::<LuaArgs>() {
+                Some(la) => {
+                    lua = Some(LuaArgs { ..*la });
+                    Vec::new()
+                }
+                None => match n.values() {
+                    Ok(v) => v,
+                    Err(f) => return Started::Done(Err(f)),
+                },
+            },
+            Args::Values(v) => v,
+        };
+        let mut copied = Ok(());
+        let quick = match &lua {
+            Some(la) if la.scalar() => self.scalar_call(method, la.len(), &mut missing, &mut |co, i| unsafe {
+                let at = la.from + i;
+                match ffi::lua_type(la.l, at) {
+                    ffi::LUA_TBOOLEAN => ffi::lua_pushboolean(co, ffi::lua_toboolean(la.l, at)),
+                    ffi::LUA_TNUMBER => ffi::lua_pushnumber(co, ffi::lua_tonumber(la.l, at)),
+                    _ => ffi::lua_pushnil(co),
+                }
+            }),
+            Some(_) => None,
+            None if values.iter().all(|v| matches!(v, Value::Nil | Value::Bool(_) | Value::Num(_))) => {
+                self.scalar_call(method, values.len() as c_int, &mut missing, &mut |co, i| unsafe {
+                    match &values[i as usize] {
+                        Value::Bool(b) => ffi::lua_pushboolean(co, *b as c_int),
+                        Value::Num(n) => ffi::lua_pushnumber(co, *n),
+                        _ => ffi::lua_pushnil(co),
+                    }
+                })
+            }
+            None => None,
+        };
+        let made = match quick {
             Some(made) => Ok(made),
-            None => self.coroutine(&mut |co| unsafe {
-                reg_get(co, exports);
-                ffi::lua_pushlstring(co, method.as_ptr() as *const c_char, method.len());
-                ffi::lua_rawget(co, -2);
-                ffi::lua_remove(co, -2);
-                if ffi::lua_type(co, -1) != ffi::LUA_TFUNCTION {
+            None => self.coroutine(&mut |l| unsafe {
+                reg_get(l, exports);
+                ffi::lua_pushlstring(l, method.as_ptr() as *const c_char, method.len());
+                ffi::lua_rawget(l, -2);
+                ffi::lua_remove(l, -2);
+                if ffi::lua_type(l, -1) != ffi::LUA_TFUNCTION {
                     missing = true;
                 }
-                for a in &args {
-                    push(co, sh, a, 0);
+                match &lua {
+                    Some(la) => {
+                        for i in la.from..=la.to {
+                            if let Err(e) = copy(la.l, &*la.sh, i, l, sh, 0) {
+                                copied = Err(e);
+                                ffi::lua_pushnil(l);
+                            }
+                        }
+                        la.len()
+                    }
+                    None => {
+                        for a in &values {
+                            push(l, sh, a, 0);
+                        }
+                        values.len() as c_int
+                    }
                 }
-                args.len() as c_int
             }),
         };
         let (co, n) = match made {
@@ -1499,6 +1686,9 @@ impl Instance for LuaInstance {
             Err(f) => return Started::Done(Err(f)),
         };
         let slot = Slot(self.clone(), co, Cell::new(false));
+        if let Err(e) = copied {
+            return Started::Done(Err(Fail::msg(e)));
+        }
         if missing {
             return Started::Done(Err(Fail::msg(format!("the module has no export {method}"))));
         }

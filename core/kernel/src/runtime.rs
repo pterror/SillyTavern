@@ -36,11 +36,14 @@ pub trait Instance {
         k: KernelRef,
         task: TaskId,
         method: &str,
-        args: Vec<Value>,
+        args: Args,
         fuel: Option<&mut Fuel>,
     ) -> Started {
         let _ = fuel;
-        Started::Waiting(self.call(k, task, method.into(), args))
+        match args.into_values() {
+            Ok(args) => Started::Waiting(self.call(k, task, method.into(), args)),
+            Err(f) => Started::Done(Err(f)),
+        }
     }
 
     /// Runs export `method` to completion in deterministic mode, on state no other call has touched, charging
@@ -68,6 +71,28 @@ pub trait Counter {
     fn settle(&mut self);
     /// After it: take a fresh allowance.
     fn refresh(&mut self);
+}
+
+/// A call's arguments: values, or still where the caller's runtime holds them, for a callee of the same kind
+/// to copy across directly rather than through values.
+pub enum Args<'a> {
+    Values(Vec<Value>),
+    Native(&'a mut dyn NativeArgs),
+}
+
+/// Arguments in a runtime's own representation.
+pub trait NativeArgs {
+    fn values(&mut self) -> Result<Vec<Value>, Fail>;
+    fn as_any(&mut self) -> &mut dyn std::any::Any;
+}
+
+impl Args<'_> {
+    pub fn into_values(self) -> Result<Vec<Value>, Fail> {
+        match self {
+            Args::Values(v) => Ok(v),
+            Args::Native(n) => n.values(),
+        }
+    }
 }
 
 /// How far a call run at once got.

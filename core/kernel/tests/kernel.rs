@@ -154,6 +154,12 @@ const CALLER: &str = r#"
   local refs = ...
   return {
     via = function(m, n) return refs.callee[m](refs.callee, n) end,
+    shapes = function()
+      local r = refs.callee:echo({ list = { 1, 2, "x", true }, text = "héllo", bytes = "\255\0", nested = { deep = { 3 } } })
+      local ok, err = pcall(function() return refs.callee:echo(function() end) end)
+      local ok2, err2 = pcall(function() return refs.callee:echo({ [{}] = 1 }) end)
+      return { r, ok, err, ok2, err2, refs.callee:echo(refs.callee) == refs.callee }
+    end,
   }
 "#;
 
@@ -161,6 +167,7 @@ const CALLEE: &str = r#"
   local refs = ...
   return {
     spin = function() while true do end end,
+    echo = function(x) return x end,
     work = function(n) local s = 0 for i = 1, n do s = s + i end local j = 0 while j < n do j = j + 1 end return s end,
     later = function(n) refs.log:wait(n) return refs.log:hang() end,
   }
@@ -204,6 +211,28 @@ fn a_direct_call_runs_on_its_callers_budget() {
     let own = k2.budget(u64::MAX - 1, u64::MAX);
     let (caller2, _) = lua_pair(&k2, Some(own));
     assert_eq!(spent(&k, caller), spent(&k2, caller2));
+}
+
+#[test]
+fn values_copied_between_lua_states_match_values_read_and_pushed() {
+    let k = Kernel::new(2);
+    let (caller, _) = lua_pair(&k, None);
+    let p = k.call(caller, "shapes", vec![], None);
+    let got = k.block_on(&p).unwrap().unwrap();
+    let expected = Value::list(vec![
+        Value::map([
+            ("bytes", Value::Bytes(vec![255, 0].into())),
+            ("list", Value::list(vec![Value::Num(1.0), Value::Num(2.0), Value::str("x"), Value::Bool(true)])),
+            ("nested", Value::map([("deep", Value::list(vec![Value::Num(3.0)]))])),
+            ("text", Value::str("héllo")),
+        ]),
+        Value::Bool(false),
+        Value::str("a function is not plain data"),
+        Value::Bool(false),
+        Value::str("a table that isn't a list is keyed by strings"),
+        Value::Bool(true),
+    ]);
+    assert_eq!(got, expected);
 }
 
 #[test]
