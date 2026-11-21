@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
 
 use crate::budget::BudgetCell;
-use crate::runtime::{Counter, Host, Instance, Reply, Runtime, Started};
+use crate::runtime::{Args, Counter, Host, Instance, Reply, Runtime, Started};
 use crate::value::{Fail, Outcome, Ref, Value};
 
 pub type LocalFuture<T> = Pin<Box<dyn Future<Output = T>>>;
@@ -982,7 +982,7 @@ impl KernelRef {
         caller: TaskId,
         r: Ref,
         method: &str,
-        args: Vec<Value>,
+        args: Args,
         counter: Option<&mut dyn Counter>,
     ) -> Result<Outcome, Promise> {
         let (queued, target) = {
@@ -994,7 +994,10 @@ impl KernelRef {
             (s.queues.get(&r).is_some_and(|q| !q.is_empty()), s.refs.get(&r).cloned())
         };
         if queued {
-            return Err(self.enqueue(Some(caller), r, method.into(), args, self.task_budget(caller)));
+            return match args.into_values() {
+                Ok(args) => Err(self.enqueue(Some(caller), r, method.into(), args, self.task_budget(caller))),
+                Err(f) => Ok(Err(f)),
+            };
         }
         let target = match target {
             Some(Target::Forward { .. }) => self.resolve(r),
@@ -1003,14 +1006,20 @@ impl KernelRef {
         };
         match target {
             Err(f) => Ok(Err(f)),
-            Ok(Target::Host(h)) => match h.call(self.clone(), caller, method, args) {
+            Ok(Target::Host(h)) => match h.call(self.clone(), caller, method, match args.into_values() {
+                Ok(a) => a,
+                Err(f) => return Ok(Err(f)),
+            }) {
                 Reply::Now(o) => Ok(o),
                 Reply::Later(f) => {
                     let t = self.new_task(Some(caller), self.task_budget(caller), None);
                     self.run_now(t, self.promise(t), f)
                 }
             },
-            Ok(Target::Budget(b)) => Ok(self.budget_call(&b, method, &args)),
+            Ok(Target::Budget(b)) => Ok(match args.into_values() {
+                Ok(args) => self.budget_call(&b, method, &args),
+                Err(f) => Err(f),
+            }),
             Ok(Target::Export(i)) => {
                 let (inst, t, handoff, bounded) = {
                     let core = self.core();

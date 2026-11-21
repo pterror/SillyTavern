@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 
 use crate::budget::BudgetCell;
 use crate::kernel::{InstanceId, KernelRef, LocalFuture, Promise, TaskId};
-use crate::runtime::{Counter, Fuel, Instance, Runtime, Started};
+use crate::runtime::{Args, Counter, Fuel, Instance, Runtime, Started};
 use crate::value::{Fail, Outcome, Ref, Value};
 
 /// The watchdog's time per unit of fuel: a generous ceiling, since the checks stop module code long before.
@@ -965,9 +965,9 @@ fn ref_method(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut
                 sh: &sh,
                 task: owner,
             };
-            sh.k.call_now(task, Ref(id), &method, vals, Some(&mut c))
+            sh.k.call_now(task, Ref(id), &method, Args::Values(vals), Some(&mut c))
         }
-        None => sh.k.call_now(task, Ref(id), &method, vals, None),
+        None => sh.k.call_now(task, Ref(id), &method, Args::Values(vals), None),
     };
     match r {
         Ok(Ok(v)) => match to_js(scope, &sh, &v, 0) {
@@ -1315,7 +1315,7 @@ impl Instance for JsInstance {
     }
 
     fn call(self: Rc<Self>, k: KernelRef, task: TaskId, method: Rc<str>, args: Vec<Value>) -> LocalFuture<Outcome> {
-        match self.call_now(k, task, &method, args, None) {
+        match self.call_now(k, task, &method, Args::Values(args), None) {
             Started::Done(o) => Box::pin(std::future::ready(o)),
             Started::Waiting(f) => f,
         }
@@ -1326,9 +1326,13 @@ impl Instance for JsInstance {
         k: KernelRef,
         task: TaskId,
         method: &str,
-        args: Vec<Value>,
+        args: Args,
         fuel: Option<&mut Fuel>,
     ) -> Started {
+        let args = match args.into_values() {
+            Ok(a) => a,
+            Err(f) => return Started::Done(Err(f)),
+        };
         let Some(exports) = self.exports.borrow().clone() else {
             return Started::Done(Err(Fail::Gone));
         };
