@@ -1180,7 +1180,8 @@ impl Inner {
     /// The last block before `at` of a file where a record not moved starts, when it is `at`'s own block.
     fn first_before(&self, handle: &File, len: u64, nonce: Nonce, at: u64) -> EngineResult<Option<u64>> {
         let block = log::block_start(self.cfg.log.block_size, at);
-        let mut scan = FileScan::new(&self.cfg.log, &self.seal, nonce, handle, len, ScanState::at(&nonce, block));
+        let mut scan =
+            FileScan::new(&self.cfg.log, &self.seal, nonce, handle, len, ScanState::at(&nonce, block)).by_block();
         while scan.state().offset() < at {
             match scan.step()? {
                 Ok(Some((o, Found::Item(Item::Record { moved: false, .. })))) if o < at => {
@@ -1229,7 +1230,8 @@ impl Inner {
         };
         let (handle, nonce) = &*r;
         let len = handle.metadata()?.len();
-        let mut scan = FileScan::new(&self.cfg.log, &self.seal, *nonce, handle, len, ScanState::at(nonce, block));
+        let mut scan =
+            FileScan::new(&self.cfg.log, &self.seal, *nonce, handle, len, ScanState::at(nonce, block)).by_block();
         let mut out = Vec::new();
         let end = block + self.cfg.log.block_size;
         while scan.state().offset() < end {

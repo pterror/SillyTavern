@@ -340,6 +340,7 @@ fn positions_and_records_stay_through_cleaning_and_files_cleaned_are_removed() {
     let after = e.stats();
     assert!(after.cleaned_files > 0 && after.removed_files > 0, "{after:?}");
     assert!(after.log_file_bytes < before.log_file_bytes, "{before:?} {after:?}");
+
     m.check(&e, "after cleaning");
     for p in 1..m.next {
         assert_eq!(e.read(p).unwrap(), m.live.get(&p).cloned(), "read {p}");
@@ -494,4 +495,36 @@ fn a_backup_opens_as_the_store_and_a_second_copies_only_what_changed() {
         fs::remove_dir_all(&dir).unwrap();
         fs::remove_dir_all(&dest).unwrap();
     }
+}
+
+#[test]
+fn cleaning_keeps_the_log_within_twice_what_lives_in_it_and_the_file_being_written() {
+    let dir = temp_dir("log-space");
+    let e = open(&dir, None);
+    let mut m = Model::new();
+    for round in 0..12u64 {
+        for i in 0..100u64 {
+            let key = format!("k{:03}", (i * 7 + round * 31) % 300).into_bytes();
+            let rs = vec![set(&key, &[round as u8; 20])];
+            e.commit_wait(rs.clone()).unwrap();
+            m.apply(&rs);
+        }
+        e.keyspace().freeze_at(e.inner.durable.lock().unwrap().loc);
+        e.keyspace().wait_flushed().unwrap();
+        e.clean().unwrap();
+        let s = e.stats();
+        let framed = |r: &Vec<u8>| r.len() as u64 + 12;
+        let live: u64 = m.live.values().map(framed).sum();
+        let blocks = |b: u64| b.div_ceil(SMALL.log.block_size) * SMALL.log.block_size;
+        let bound = 2 * blocks(live) + 2 * SMALL.log.file_target + s.log_files * 2 * SMALL.log.block_size;
+        assert!(
+            s.log_file_bytes <= bound,
+            "round {round}: {} bytes of log in {} files for {live} live",
+            s.log_file_bytes,
+            s.log_files
+        );
+    }
+    m.check(&e, "the end");
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
 }
