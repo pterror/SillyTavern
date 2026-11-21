@@ -38,8 +38,9 @@ const REF: u8 = 8;
 const VREF: u8 = 9;
 const LIST_TREE: u8 = 10;
 const MAP_TREE: u8 = 11;
-/// A chunk of a tree's entries.
-const PART: u8 = 12;
+/// A chunk of a list's or a map's tree.
+const LIST_PART: u8 = 12;
+const MAP_PART: u8 = 13;
 
 pub fn id(encoding: &[u8]) -> Id {
     *blake3::hash(encoding).as_bytes()
@@ -198,6 +199,7 @@ type Kids = Vec<(Id, Kid)>;
 type Entry = (Vec<u8>, Kids);
 
 fn chunked(flat: u8, tree: u8, entries: Vec<Entry>) -> Node {
+    let part = if flat == LIST { LIST_PART } else { MAP_PART };
     let (bytes, kids): (Vec<Vec<u8>>, Vec<Kids>) = entries.into_iter().unzip();
     let ends = cuts(&bytes);
     let group = |tag: u8, bytes: &[Vec<u8>], kids: Vec<Kids>| {
@@ -216,7 +218,7 @@ fn chunked(flat: u8, tree: u8, entries: Vec<Entry>) -> Node {
     let mut kids = kids.into_iter();
     let mut from = 0;
     for &end in &ends {
-        let n = group(PART, &bytes[from..end], kids.by_ref().take(end - from).collect());
+        let n = group(part, &bytes[from..end], kids.by_ref().take(end - from).collect());
         level.push((id(&n.encoding), n));
         from = end;
     }
@@ -314,7 +316,7 @@ impl<F: Fetch> Names for Fetching<'_, F> {
         let enc = self.0.node(id)?;
         let mut r = Rd { b: &enc, at: 0 };
         match r.byte() {
-            Some(PART) => read_entries(&mut r, map, self, out),
+            Some(LIST_PART | MAP_PART) => read_entries(&mut r, map, self, out),
             Some(t) if t == LIST_TREE || t == MAP_TREE => read_tree(&mut r, map, self, out),
             _ => Err(self.0.bad("a node of a tree")),
         }
@@ -405,10 +407,10 @@ fn read_value<N: Names>(r: &mut Rd, n: &mut N) -> Result<Value, N::Err> {
             n.value(&i)?
         }
         VREF => return Err(n.bad("a reference, which only the kernel's minter makes")),
-        LIST | MAP | LIST_TREE | MAP_TREE => {
-            let map = tag == MAP || tag == MAP_TREE;
+        LIST | MAP | LIST_TREE | MAP_TREE | LIST_PART | MAP_PART => {
+            let map = matches!(tag, MAP | MAP_TREE | MAP_PART);
             let mut out = Vec::new();
-            if tag == LIST || tag == MAP {
+            if matches!(tag, LIST | MAP | LIST_PART | MAP_PART) {
                 read_entries(r, map, n, &mut out)?;
             } else {
                 read_tree(r, map, n, &mut out)?;
@@ -430,14 +432,14 @@ pub fn decode<F: Fetch>(encoding: &[u8], f: &mut F) -> Result<Value, F::Err> {
     Ok(v)
 }
 
-/// What a node's encoding holds itself: each node it names reads as nil, each tree as empty. `None` when it
-/// doesn't decode.
+/// What a node's encoding holds itself: each node it names reads as nil, each tree as empty, a chunk as the list or
+/// map of its entries. `None` when it doesn't decode.
 pub fn shallow(encoding: &[u8]) -> Option<Value> {
     let mut r = Rd { b: encoding, at: 0 };
     read_value(&mut r, &mut Shallow).ok()
 }
 
-/// The ids a node's encoding names. `None` when it doesn't decode, or is a chunk: see [`part_names`].
+/// The ids a node's encoding names. `None` when it doesn't decode.
 pub fn names(encoding: &[u8]) -> Option<Vec<Id>> {
     let mut out = Vec::new();
     let mut r = Rd { b: encoding, at: 0 };
@@ -456,9 +458,9 @@ fn names_in(r: &mut Rd, out: &mut Vec<Id>) -> Option<()> {
             r.take(len)?;
         }
         REF => out.push(r.id()?),
-        t @ (LIST | MAP) => {
+        t @ (LIST | MAP | LIST_PART | MAP_PART) => {
             for _ in 0..r.var()? {
-                if t == MAP {
+                if t == MAP || t == MAP_PART {
                     let len = r.var()? as usize;
                     r.take(len)?;
                 }
@@ -473,24 +475,6 @@ fn names_in(r: &mut Rd, out: &mut Vec<Id>) -> Option<()> {
         _ => return None,
     }
     Some(())
-}
-
-/// The ids the node `encoding` names, where it may be a chunk of a map's (`map`) or a list's tree: a chunk's
-/// entries don't say which.
-pub fn part_names(encoding: &[u8], map: bool) -> Option<Vec<Id>> {
-    let mut out = Vec::new();
-    let mut r = Rd { b: encoding, at: 0 };
-    if r.byte()? != PART {
-        return names(encoding);
-    }
-    for _ in 0..r.var()? {
-        if map {
-            let len = r.var()? as usize;
-            r.take(len)?;
-        }
-        names_in(&mut r, &mut out)?;
-    }
-    Some(out)
 }
 
 #[cfg(test)]

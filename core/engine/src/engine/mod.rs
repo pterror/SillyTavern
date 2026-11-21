@@ -273,6 +273,14 @@ impl Stage {
         })
     }
 
+    /// Reads the keyspace as it was published when the stage was made, without what the stage holds.
+    pub fn before<T>(&self, f: impl FnOnce(&View) -> T) -> T {
+        f(&View {
+            ks: self.pin.keyspace(),
+            layers: self.pin.layers(),
+        })
+    }
+
     pub fn out(&mut self) -> &mut Out {
         &mut self.out
     }
