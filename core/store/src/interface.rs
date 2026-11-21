@@ -477,7 +477,7 @@ pub enum Kept {
 /// How a store is set up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Config {
-    /// The rows the indexes the store builds may hold together.
+    /// The bytes the indexes the store builds may hold together, each row counted as [`crate::rules::row_bytes`].
     pub index_space: u64,
 }
 
@@ -492,7 +492,8 @@ impl Default for Config {
 pub struct Built {
     pub component: Option<Name>,
     pub index: Index,
-    pub rows: u64,
+    /// What its rows take, by [`crate::rules::row_bytes`].
+    pub bytes: u64,
     pub current: bool,
 }
 
@@ -508,6 +509,9 @@ pub enum Error {
     Conflict,
     /// The request is malformed: what it names isn't what it must be.
     Invalid(String),
+    /// The storage under the store failed; nothing of the operation was written, and a store may refuse every
+    /// write after it until it is opened again.
+    Storage(String),
     /// A query needs an index the store is still building ([`Store::build`]); asked again once it is current,
     /// the query answers.
     NotCurrent,

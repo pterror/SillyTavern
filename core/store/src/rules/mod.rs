@@ -124,6 +124,12 @@ impl std::cmp::Ord for KeyOrd {
     }
 }
 
+/// The bytes an index row takes: its key (several keys of an order one after another), in the encoding whose byte
+/// order is key order, and its entity's and node's ids.
+pub fn row_bytes(keys: &[Value]) -> u64 {
+    keys.iter().map(|k| crate::durable::value_len(k)).sum::<u64>() + 16
+}
+
 /// A comparison holds only between two booleans, two numbers (never NaN), two texts or two byte strings.
 pub fn compare(a: &Value, op: Ordering, b: &Value) -> bool {
     let o = match (a, b) {

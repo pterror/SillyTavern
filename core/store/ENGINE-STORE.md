@@ -53,7 +53,7 @@ Consequences:
   past it, the one longest unused, weighed by the rows writes changed in it since that use, is dropped (its
   entries removed by the cleaner like any dead run), never one the latest query needs nor a declared one. The engine
   keeps, per built index, its last use and its write count since, durably, so a restart neither rebuilds nor
-  forgets what to drop next. The bound counts rows here; on the engine it is bytes, measured from the runs.
+  forgets what to drop next. The bound is bytes, each row counted as `rules::row_bytes` (its key in the order-preserving encoding and its ids), the same in every store.
 - **An order index covers every entity**, a row at each node holding rows for any of its components, keyed by its
   keys in that order (the direction is part of the key's comparison, so one scan gives the order, ties by entity
   id). It is updated when any of the entity's components changes at a node above one of its rows.

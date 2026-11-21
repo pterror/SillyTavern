@@ -41,7 +41,7 @@ fn steps() -> u64 {
 }
 
 fn storage_failed(e: &Error) -> bool {
-    matches!(e, Error::Failed(Fail::Error(Value::Str(s))) if s.starts_with("the store's storage"))
+    matches!(e, Error::Storage(_))
 }
 
 fn schema_a(version: u32) -> Decl {

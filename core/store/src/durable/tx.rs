@@ -50,7 +50,7 @@ impl Read {
 pub type ValueAt = (NodeId, EntityId, Name, u64, u64);
 
 pub fn storage(e: String) -> Error {
-    Error::Failed(Fail::Error(Value::str(&format!("the store's storage failed: {e}"))))
+    Error::Storage(e)
 }
 
 pub struct Tx<'a> {

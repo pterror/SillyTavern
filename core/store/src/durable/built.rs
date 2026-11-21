@@ -47,7 +47,7 @@ impl Tx<'_> {
                         since: self.meta.since,
                         used: tick,
                         writes: 0,
-                        rows: 0,
+                        bytes: 0,
                     };
                     self.new_ix(Ix {
                         kind: Kind::Built,
@@ -133,7 +133,7 @@ impl Tx<'_> {
     }
 
     fn space_used(&self) -> u64 {
-        self.reg.ix.values().filter_map(|x| x.built.as_ref()).map(|b| b.rows).sum()
+        self.reg.ix.values().filter_map(|x| x.built.as_ref()).map(|b| b.bytes).sum()
     }
 
     /// Drops built indexes until they fit the space: longest unused first, weighed by the rows writes changed in
@@ -190,7 +190,7 @@ impl Tx<'_> {
                 x.built.as_ref().map(|b| Built {
                     component: x.comp.clone(),
                     index: x.index.clone().unwrap(),
-                    rows: b.rows,
+                    bytes: b.bytes,
                     current: b.current,
                 })
             })

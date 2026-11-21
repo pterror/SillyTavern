@@ -28,6 +28,11 @@ use std::sync::Arc;
 
 pub use disk::{Derived, Keys, Log, derive};
 
+/// The length of a value in the encoding whose byte order is key order.
+pub(crate) fn value_len(v: &Value) -> u64 {
+    codec::value_bytes(v).len() as u64
+}
+
 use self::built::Need;
 use self::cells::{Ent, How, View};
 use self::codec::u64_of;
