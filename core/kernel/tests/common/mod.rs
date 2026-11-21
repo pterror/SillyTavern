@@ -8,7 +8,7 @@ use st_core_kernel::runtime::Host;
 use st_core_kernel::value::{Fail, Outcome, Value};
 
 /// A host part that records what it is called with and answers with its first argument; `wait` answers only
-/// after the scheduler has run something else, so calls overlap.
+/// after the scheduler has run something else, so calls overlap; `hang` never answers.
 #[derive(Default)]
 pub struct Log {
     pub calls: RefCell<Vec<(String, Vec<Value>)>>,
@@ -30,7 +30,7 @@ impl Log {
 
 impl Host for Log {
     fn methods(&self) -> Vec<Rc<str>> {
-        vec!["write".into(), "wait".into(), "read".into()]
+        vec!["write".into(), "wait".into(), "read".into(), "hang".into()]
     }
 
     fn call(&self, _k: KernelRef, _task: TaskId, method: &str, args: Vec<Value>) -> LocalFuture<Outcome> {
@@ -52,6 +52,7 @@ impl Host for Log {
                 Ok(answer)
             }),
             "write" | "read" => Box::pin(std::future::ready(Ok(answer))),
+            "hang" => Box::pin(std::future::pending()),
             _ => Box::pin(std::future::ready(Err(Fail::msg("no such method")))),
         }
     }
