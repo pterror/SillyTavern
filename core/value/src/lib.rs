@@ -3,6 +3,8 @@
 //! Subtrees are shared by count, so a value handed from one host part to another, or kept by the kernel while a
 //! call is queued, is never copied. A runtime with its own heap builds its own values from this tree directly.
 
+pub mod tree;
+
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;

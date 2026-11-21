@@ -7,3 +7,4 @@ license = "AGPL-3.0"
 description = "What passes between the core's parts and modules: a tree of plain data whose leaves may be references."
 
 [dependencies]
+blake3 = "1.8.3"
