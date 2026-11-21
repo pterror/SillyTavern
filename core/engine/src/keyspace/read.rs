@@ -3,10 +3,10 @@
 
 use std::sync::{Arc, RwLock};
 
-use super::mem::Mem;
+use super::mem::{self, Mem, Ref};
 use super::run::{Merge, MergeRev, Run, RunIter, RunRevIter, Source, VecSource};
 use super::val::{self, Val};
-use super::{KsResult, Keyspace};
+use super::{KsError, KsResult, Keyspace};
 
 pub enum Layer<'a> {
     /// A buffer only its owner writes.
@@ -277,5 +277,199 @@ impl<'a> Ranked<'a> {
     /// The furthest key up to which no entry from here ranks above `max`; `None` when that can't be told.
     pub fn reach(&mut self, max: u32) -> KsResult<Option<Vec<u8>>> {
         self.merge.reach(max)
+    }
+}
+
+/// Calls `f` with the bytes `key` holds, in place where a buffer or a block holds them as they read; `None` when
+/// it holds nothing. `f` must not read the keyspace: it runs holding the published buffers' locks.
+pub fn get_in<T>(ks: &Keyspace, layers: &[Layer], key: &[u8], f: impl FnOnce(Option<&[u8]>) -> T) -> KsResult<T> {
+    /// What a layer holds for the key, but bytes, which are handed to `f` where they are.
+    enum Hit {
+        Missing,
+        Del,
+        Operand,
+    }
+    let of = |r: Option<Ref>| match r {
+        None => Hit::Missing,
+        Some(Ref::Del) => Hit::Del,
+        Some(_) => Hit::Operand,
+    };
+    for l in layers {
+        let hit = match l {
+            Layer::Own(m) => match m.get_ref(key, None) {
+                Some(Ref::Bytes(b)) => {
+                    ks.count_lookups(1);
+                    return Ok(f(Some(b)));
+                }
+                r => of(r),
+            },
+            Layer::Shared(m, seq) => {
+                let g = m.read().unwrap();
+                match g.get_ref(key, *seq) {
+                    Some(Ref::Bytes(b)) => {
+                        ks.count_lookups(1);
+                        return Ok(f(Some(b)));
+                    }
+                    r => of(r),
+                }
+            }
+            Layer::Run(r) => match r.locate(key, ks.cache(), &ks.counts)? {
+                None => Hit::Missing,
+                Some((block, at)) => {
+                    if let Some(b) = block.put_bytes(at) {
+                        ks.count_lookups(1);
+                        return Ok(f(Some(b)));
+                    }
+                    match block.value(at).map_err(|e| KsError::Corrupt {
+                        file: r.path.display().to_string(),
+                        why: e,
+                    })? {
+                        Val::Del => Hit::Del,
+                        Val::Ranked(_, b) => {
+                            ks.count_lookups(1);
+                            return Ok(f(Some(&b)));
+                        }
+                        _ => Hit::Operand,
+                    }
+                }
+            },
+        };
+        match hit {
+            Hit::Missing => continue,
+            Hit::Del => {
+                ks.count_lookups(1);
+                return Ok(f(None));
+            }
+            Hit::Operand => break,
+        }
+    }
+    let v = get_val(ks, layers, key)?.and_then(|v| v.resolved(key));
+    Ok(f(v.as_deref()))
+}
+
+enum Src<'a> {
+    Mem(mem::Cursor<'a>),
+    Run(Box<dyn Source + 'a>),
+}
+
+impl<'a> Src<'a> {
+    fn key(&self) -> Option<&[u8]> {
+        match self {
+            Src::Mem(c) => c.key(),
+            Src::Run(r) => r.key(),
+        }
+    }
+
+    fn advance(&mut self) -> KsResult<()> {
+        match self {
+            Src::Mem(c) => {
+                c.advance();
+                Ok(())
+            }
+            Src::Run(r) => r.advance(),
+        }
+    }
+}
+
+/// Calls `f` with each live entry of `[start, end)` in key order (from the end when `rev`), its bytes in place
+/// where a buffer or a block holds them as they read, until `f` returns false. `f` must not read the keyspace: it
+/// runs holding the published buffers' locks.
+pub fn visit(
+    ks: &Keyspace,
+    layers: &[Layer],
+    start: &[u8],
+    end: &[u8],
+    rev: bool,
+    mut f: impl FnMut(&[u8], &[u8]) -> bool,
+) -> KsResult<()> {
+    let guards: Vec<Option<std::sync::RwLockReadGuard<Mem>>> = layers
+        .iter()
+        .map(|l| match l {
+            Layer::Shared(m, _) => Some(m.read().unwrap()),
+            _ => None,
+        })
+        .collect();
+    let mut srcs: Vec<Src> = Vec::with_capacity(layers.len());
+    for (l, g) in layers.iter().zip(&guards) {
+        match l {
+            Layer::Own(m) => srcs.push(Src::Mem(m.cursor(start, end, rev, None))),
+            Layer::Shared(_, seq) => srcs.push(Src::Mem(g.as_ref().unwrap().cursor(start, end, rev, *seq))),
+            Layer::Run(r) if r.may_hold(start, end) => srcs.push(Src::Run(if rev {
+                Box::new(RunRevIter::new((*r).clone(), end, start, Some(ks.cache()), Some(&ks.counts))?)
+            } else {
+                Box::new(RunIter::new((*r).clone(), start, Some(ks.cache()), Some(&ks.counts))?)
+            })),
+            Layer::Run(_) => {}
+        }
+    }
+    let mut at: Vec<usize> = Vec::with_capacity(srcs.len());
+    loop {
+        at.clear();
+        let mut best: Option<&[u8]> = None;
+        for (i, s) in srcs.iter().enumerate() {
+            let Some(k) = s.key() else { continue };
+            let k: &[u8] = k;
+            let better = match best {
+                None => true,
+                Some(b) => {
+                    if rev {
+                        k > b
+                    } else {
+                        k < b
+                    }
+                }
+            };
+            if better {
+                best = Some(k);
+                at.clear();
+                at.push(i);
+            } else if best == Some(k) {
+                at.push(i);
+            }
+        }
+        let Some(key) = best else { return Ok(()) };
+        if (!rev && key >= end) || (rev && key < start) {
+            return Ok(());
+        }
+        let newest = at[0];
+        let go = {
+            let bytes = match &srcs[newest] {
+                Src::Mem(c) => match c.entry().unwrap().1 {
+                    Ref::Bytes(b) => Some(Ok(b)),
+                    Ref::Del => None,
+                    Ref::Operand => Some(Err(())),
+                },
+                Src::Run(r) => match r.put_bytes() {
+                    Some(b) => Some(Ok(b)),
+                    None => match r.val()? {
+                        Val::Del => None,
+                        _ => Some(Err(())),
+                    },
+                },
+            };
+            match bytes {
+                None => true,
+                Some(Ok(b)) => f(key, b),
+                Some(Err(())) => {
+                    let mut vals = Vec::with_capacity(at.len());
+                    for &i in &at {
+                        vals.push(match &srcs[i] {
+                            Src::Mem(c) => c.val().unwrap(),
+                            Src::Run(r) => r.val()?,
+                        });
+                    }
+                    match val::fold(key, vals).and_then(|v| v.settled(key)).and_then(|v| v.resolved(key)) {
+                        Some(b) => f(key, &b),
+                        None => true,
+                    }
+                }
+            }
+        };
+        if !go {
+            return Ok(());
+        }
+        for &i in &at {
+            srcs[i].advance()?;
+        }
     }
 }

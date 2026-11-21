@@ -337,6 +337,63 @@ fn a_stage_spills_what_it_holds_and_reads_it_back() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Every entry of `[start, end)` as `scan` reads it and as `visit` hands it out, which must be the same.
+fn both_ways(v: &View, start: &[u8], end: &[u8], rev: bool) {
+    let scanned: Vec<(Vec<u8>, Vec<u8>)> = if rev {
+        v.scan_rev(start, Some(end), usize::MAX)
+    } else {
+        v.scan(start, Some(end), usize::MAX)
+    }
+    .unwrap()
+    .into_iter()
+    .map(|(k, val)| {
+        let b = val.into_bytes(&k);
+        (k, b)
+    })
+    .collect();
+    let mut visited = Vec::new();
+    v.visit(start, end, rev, |k, b| {
+        visited.push((k.to_vec(), b.to_vec()));
+        true
+    })
+    .unwrap();
+    assert_eq!(visited, scanned, "{start:?}..{end:?} rev {rev}");
+    for (k, b) in &scanned {
+        assert_eq!(v.get_in(k, |x| x.map(<[u8]>::to_vec)).unwrap().as_ref(), Some(b));
+        assert_eq!(v.get(k).unwrap().as_ref(), Some(b));
+    }
+}
+
+#[test]
+fn reads_in_place_hand_out_what_owned_reads_return() {
+    let dir = temp_dir("in-place");
+    let e = open(&dir, None);
+    let mut rng = Rng(11);
+    for round in 0..6 {
+        for r in random_records(&mut rng, 40, 200) {
+            e.commit_wait(vec![r]).unwrap();
+        }
+        e.view(|v| {
+            for (s, t) in [(&b"c"[..], &b"w"[..]), (b"ck2", b"v"), (b"v", b"vk3")] {
+                both_ways(v, s, t, false);
+                both_ways(v, s, t, true);
+            }
+            assert!(v.get_in(b"absent", |x| x.is_none()).unwrap());
+        });
+        let mut st = e.stage();
+        for i in 0..50u8 {
+            st.out().put_slice(&value_key(&[b'k', b'0' + i % 10]), &[round, i]);
+            st.out().del(&value_key(&[b'k', b'1', i]));
+        }
+        st.view(|v| {
+            both_ways(v, b"c", b"w", false);
+            both_ways(v, b"c", b"w", true);
+        });
+    }
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn a_refused_commit_writes_nothing_and_the_rest_of_its_group_goes_on() {
     let dir = temp_dir("refused");

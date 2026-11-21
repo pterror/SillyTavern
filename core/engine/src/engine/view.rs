@@ -20,6 +20,19 @@ fn user_range(start: &[u8], end: Option<&[u8]>) -> (Vec<u8>, Vec<u8>) {
     )
 }
 
+/// Calls `f` with `key` as the keyspace holds the user's keys, made on the stack when it is short.
+fn with_user<T>(key: &[u8], f: impl FnOnce(&[u8]) -> T) -> T {
+    const SHORT: usize = 128;
+    if key.len() < SHORT {
+        let mut b = [0u8; SHORT];
+        b[0] = keys::USER;
+        b[1..=key.len()].copy_from_slice(key);
+        f(&b[..=key.len()])
+    } else {
+        f(&keys::user(key))
+    }
+}
+
 fn strip(entries: Vec<(Vec<u8>, Val)>) -> Vec<(Vec<u8>, Val)> {
     entries
         .into_iter()
@@ -62,6 +75,28 @@ impl View<'_> {
     ) -> EngineResult<Vec<(Vec<u8>, Val)>> {
         let (s, e) = user_range(start, end);
         Ok(strip(self.sys_scan(&s, &e, limit, true)?))
+    }
+
+    /// Calls `f` with the bytes `key` holds, in place; `None` when it holds nothing. `f` must not read the
+    /// keyspace.
+    pub fn get_in<T>(&self, key: &[u8], f: impl FnOnce(Option<&[u8]>) -> T) -> EngineResult<T> {
+        with_user(key, |k| Ok(read::get_in(self.ks, &self.layers, k, f)?))
+    }
+
+    /// Calls `f` with each entry of `[start, end)` in key order (from the end when `rev`), key and bytes in place,
+    /// until it returns false. `f` must not read the keyspace.
+    pub fn visit(
+        &self,
+        start: &[u8],
+        end: &[u8],
+        rev: bool,
+        mut f: impl FnMut(&[u8], &[u8]) -> bool,
+    ) -> EngineResult<()> {
+        with_user(start, |s| {
+            with_user(end, |e| {
+                Ok(read::visit(self.ks, &self.layers, s, e, rev, |k, v| f(&k[1..], v))?)
+            })
+        })
     }
 
     /// About how many entries `[start, end)` holds: exact when nothing above the oldest run hides or repeats
@@ -186,7 +221,11 @@ impl Out {
     }
 
     fn push(&mut self, key: &[u8], v: Val) {
-        self.lay.put(keys::user(key), v);
+        with_user(key, |k| self.lay.mem.fold_in(k, v));
+        self.wrote();
+    }
+
+    fn wrote(&mut self) {
         self.writes += 1;
         if let Some(ks) = &self.spill
             && self.failed.is_none()
@@ -198,6 +237,12 @@ impl Out {
 
     pub fn put(&mut self, key: &[u8], value: Vec<u8>) {
         self.push(key, Val::Put(value));
+    }
+
+    /// Puts `value`, copied once into the buffer.
+    pub fn put_slice(&mut self, key: &[u8], value: &[u8]) {
+        with_user(key, |k| self.lay.mem.put_slice(k, value));
+        self.wrote();
     }
 
     /// Puts a value with a rank: see `Val::Ranked`.

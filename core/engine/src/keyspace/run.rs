@@ -555,6 +555,14 @@ impl Run {
     }
 
     pub fn get(&self, key: &[u8], cache: &Cache, counts: &ReadCounts) -> KsResult<Option<Val>> {
+        match self.locate(key, cache, counts)? {
+            Some((block, at)) => Ok(Some(block.value(at).map_err(|e| self.corrupt(e))?)),
+            None => Ok(None),
+        }
+    }
+
+    /// The data block holding `key` and where in it the key's entry is.
+    pub fn locate(&self, key: &[u8], cache: &Cache, counts: &ReadCounts) -> KsResult<Option<(Arc<Block>, usize)>> {
         if !self.may_hold_key(key) {
             return Ok(None);
         }
@@ -579,9 +587,7 @@ impl Run {
                 block = self.read_block(h, kind, Some(cache), Some(counts))?;
             }
             match block.seek_at_least(key, k).map_err(|e| self.corrupt(e))? {
-                Some(at) if k.as_slice() == key => {
-                    Ok(Some(block.value(at).map_err(|e| self.corrupt(e))?))
-                }
+                Some(at) if k.as_slice() == key => Ok(Some((block, at))),
                 _ => Ok(None),
             }
         })
@@ -659,6 +665,10 @@ thread_local! {
 pub trait Source {
     fn key(&self) -> Option<&[u8]>;
     fn val(&self) -> KsResult<Val>;
+    /// The current entry's bytes in place, when it is a put.
+    fn put_bytes(&self) -> Option<&[u8]> {
+        None
+    }
     fn advance(&mut self) -> KsResult<()>;
 
     /// The largest rank this source can still hold up to and including some key, and that key; `None` when
@@ -786,6 +796,10 @@ impl Source for RunIter<'_> {
             .map_err(|e| self.run.corrupt(e))
     }
 
+    fn put_bytes(&self) -> Option<&[u8]> {
+        self.path.last()?.put_bytes()
+    }
+
     fn advance(&mut self) -> KsResult<()> {
         let Some(c) = self.path.last_mut() else {
             return Ok(());
@@ -901,6 +915,10 @@ impl Source for RunRevIter<'_> {
             .unwrap()
             .val()
             .map_err(|e| self.run.corrupt(e))
+    }
+
+    fn put_bytes(&self) -> Option<&[u8]> {
+        self.path.last()?.put_bytes()
     }
 
     fn advance(&mut self) -> KsResult<()> {

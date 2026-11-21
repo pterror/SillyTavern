@@ -83,6 +83,63 @@ impl Stored {
     }
 }
 
+/// What a buffer holds for a key, borrowed: bytes (a put's, a ranked put's), a deletion, or an operand that must
+/// fold with what is below it.
+#[derive(Clone, Copy)]
+pub enum Ref<'a> {
+    Bytes(&'a [u8]),
+    Del,
+    Operand,
+}
+
+impl Stored {
+    fn as_ref(&self) -> Ref<'_> {
+        match self {
+            Stored::Put(b) | Stored::Ranked(_, b) => Ref::Bytes(b.get()),
+            Stored::Del => Ref::Del,
+            _ => Ref::Operand,
+        }
+    }
+}
+
+/// A buffer's entries of a range in key order, or from the end, as of a sequence or as they are now.
+pub struct Cursor<'a> {
+    range: std::collections::btree_map::Range<'a, Bytes, Slot>,
+    rev: bool,
+    seq: Option<u64>,
+    head: Option<(&'a [u8], &'a Stored)>,
+}
+
+impl<'a> Cursor<'a> {
+    pub fn key(&self) -> Option<&'a [u8]> {
+        self.head.map(|h| h.0)
+    }
+
+    pub fn entry(&self) -> Option<(&'a [u8], Ref<'a>)> {
+        self.head.map(|(k, v)| (k, v.as_ref()))
+    }
+
+    /// The current entry's value, owned.
+    pub fn val(&self) -> Option<Val> {
+        self.head.map(|h| h.1.val())
+    }
+
+    pub fn advance(&mut self) {
+        self.head = loop {
+            let next = if self.rev { self.range.next_back() } else { self.range.next() };
+            let Some((k, slot)) = next else { break None };
+            let v = match self.seq {
+                Some(s) => match slot.at(s) {
+                    Some(v) => v,
+                    None => continue,
+                },
+                None => &slot.val,
+            };
+            break Some((k.get(), v));
+        };
+    }
+}
+
 struct Slot {
     seq: u64,
     val: Stored,
@@ -134,6 +191,12 @@ impl Default for Mem {
 
 impl Mem {
     fn alloc(&mut self, b: &[u8]) -> Bytes {
+        if b.is_empty() {
+            return Bytes {
+                ptr: std::ptr::NonNull::dangling().as_ptr(),
+                len: 0,
+            };
+        }
         if self.used + b.len() > self.cap {
             let held = self.chunks.iter().map(Vec::len).sum::<usize>();
             let size = held.clamp(MIN_CHUNK, MAX_CHUNK).max(b.len());
@@ -286,6 +349,54 @@ impl Mem {
 
     pub fn is_empty(&self) -> bool {
         self.map.is_empty()
+    }
+
+    /// What `key` holds as of `seq` (now when `None`), borrowed.
+    pub fn get_ref(&self, key: &[u8], seq: Option<u64>) -> Option<Ref<'_>> {
+        let slot = self.map.get(key)?;
+        match seq {
+            Some(s) => slot.at(s).map(Stored::as_ref),
+            None => Some(slot.val.as_ref()),
+        }
+    }
+
+    pub fn cursor<'a>(&'a self, start: &[u8], end: &[u8], rev: bool, seq: Option<u64>) -> Cursor<'a> {
+        let mut c = Cursor {
+            range: self.map.range::<[u8], _>((Bound::Included(start), Bound::Excluded(end))),
+            rev,
+            seq,
+            head: None,
+        };
+        c.advance();
+        c
+    }
+
+    /// Sets `key` to `value` in a buffer no snapshot reads, copying the bytes once into its chunks.
+    pub fn put_slice(&mut self, key: &[u8], value: &[u8]) {
+        let b = self.alloc(value);
+        match self.map.get_mut(key) {
+            Some(slot) => {
+                let old = std::mem::replace(&mut slot.val, Stored::Put(b));
+                slot.seq = 1;
+                match old {
+                    Stored::Map(p) | Stored::MaxMap(p) => self.bytes -= p.capacity() * 8,
+                    Stored::AddMap(p) => self.bytes -= p.capacity() * 16,
+                    _ => {}
+                }
+            }
+            None => {
+                let k = self.alloc(key);
+                self.map.insert(
+                    k,
+                    Slot {
+                        seq: 1,
+                        val: Stored::Put(b),
+                        older: Vec::new(),
+                    },
+                );
+                self.bytes += ENTRY_OVERHEAD;
+            }
+        }
     }
 
     pub fn get_at(&self, key: &[u8], seq: u64) -> Option<Val> {
