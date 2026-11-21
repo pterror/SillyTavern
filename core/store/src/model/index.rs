@@ -52,6 +52,7 @@ pub struct Rows {
     pub built: Option<Built>,
     keys: BTreeSet<(KeyOrd, EntityId, NodeId)>,
     back: HashMap<(EntityId, NodeId), Vec<KeyOrd>>,
+    bytes: u64,
 }
 
 impl Rows {
@@ -61,11 +62,12 @@ impl Rows {
             built: None,
             keys: BTreeSet::new(),
             back: HashMap::new(),
+            bytes: 0,
         }
     }
 
-    pub fn len(&self) -> u64 {
-        self.keys.len() as u64
+    pub fn bytes(&self) -> u64 {
+        self.bytes
     }
 
     /// Whether queries may read it: declared, or built and current.
@@ -82,12 +84,14 @@ impl Rows {
             b.writes += 1;
         }
         for k in self.back.remove(&(e, x)).unwrap_or_default() {
+            self.bytes -= rules::row_bytes(std::slice::from_ref(&k.0));
             self.keys.remove(&(k, e, x));
         }
         if keys.is_empty() {
             return;
         }
         for k in &keys {
+            self.bytes += rules::row_bytes(std::slice::from_ref(&k.0));
             self.keys.insert((k.clone(), e, x));
         }
         self.back.insert((e, x), keys);
@@ -409,6 +413,7 @@ pub struct OrderRows {
     pub built: Built,
     keys: BTreeSet<(SortKey, EntityId, NodeId)>,
     back: HashMap<(EntityId, NodeId), SortKey>,
+    bytes: u64,
 }
 
 impl OrderRows {
@@ -418,11 +423,12 @@ impl OrderRows {
             built,
             keys: BTreeSet::new(),
             back: HashMap::new(),
+            bytes: 0,
         }
     }
 
-    pub fn len(&self) -> u64 {
-        self.keys.len() as u64
+    pub fn bytes(&self) -> u64 {
+        self.bytes
     }
 
     pub fn key(&self, keys: Vec<Value>) -> SortKey {
@@ -439,9 +445,11 @@ impl OrderRows {
         }
         self.built.writes += 1;
         if let Some(old) = self.back.remove(&(e, x)) {
+            self.bytes -= rules::row_bytes(&old.keys);
             self.keys.remove(&(old, e, x));
         }
         if let Some(k) = k {
+            self.bytes += rules::row_bytes(&k.keys);
             self.keys.insert((k.clone(), e, x));
             self.back.insert((e, x), k);
         }
@@ -463,5 +471,6 @@ impl OrderRows {
     pub fn clear(&mut self) {
         self.keys.clear();
         self.back.clear();
+        self.bytes = 0;
     }
 }

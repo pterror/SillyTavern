@@ -136,7 +136,9 @@ impl Tx<'_> {
         }
         if let Some(b) = self.registry().ix.get_mut(&id).and_then(|i| i.built.as_mut()) {
             b.writes += 1;
-            b.rows = (b.rows + new.len() as u64).saturating_sub(old.len() as u64);
+            let size = |k: &[u8]| k.len() as u64 + 16;
+            b.bytes = (b.bytes + new.iter().map(|k| size(k)).sum::<u64>())
+                .saturating_sub(old.iter().map(|k| size(&k.0)).sum::<u64>());
             self.reg_dirty.insert(id);
         }
         self.tag_entity(e);

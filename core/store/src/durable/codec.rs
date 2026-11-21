@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::interface::*;
 
 pub fn corrupt(what: &str) -> Error {
-    Error::Failed(Fail::Error(Value::str(&format!("the store's storage is damaged: {what}"))))
+    Error::Storage(format!("the store's storage is damaged: {what}"))
 }
 
 pub type Dec<T> = std::result::Result<T, Error>;

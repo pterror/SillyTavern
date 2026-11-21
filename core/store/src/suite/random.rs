@@ -44,6 +44,7 @@ fn kind(r: &std::result::Result<impl Sized, Error>) -> String {
         Err(Error::Conflict) => "conflict".into(),
         Err(Error::Invalid(_)) => "invalid".into(),
         Err(Error::NotCurrent) => "not current".into(),
+        Err(Error::Storage(_)) => "storage".into(),
     }
 }
 
@@ -843,7 +844,7 @@ impl<S: Store> Run<'_, S> {
 pub fn run<S: Store>(open: &dyn Fn(Rc<dyn crate::Run>, Config) -> S, seed: u64, steps: u64) {
     let toys = Rc::new(Toys::default());
     let config = if seed.is_multiple_of(3) {
-        Config { index_space: 40 }
+        Config { index_space: 1500 }
     } else {
         Config::default()
     };

@@ -271,9 +271,9 @@ impl Model {
             .values()
             .flat_map(|ci| &ci.rows)
             .filter(|r| r.built.is_some())
-            .map(|r| r.len())
+            .map(|r| r.bytes())
             .sum();
-        comps + self.orders.iter().map(|o| o.len()).sum::<u64>()
+        comps + self.orders.iter().map(|o| o.bytes()).sum::<u64>()
     }
 
     /// Drops built indexes until they fit the space: longest unused first, weighed by the rows writes changed in
@@ -322,7 +322,7 @@ impl Model {
                     out.push(crate::interface::Built {
                         component: Some(c.clone()),
                         index: r.index.clone(),
-                        rows: r.len(),
+                        bytes: r.bytes(),
                         current: b.current,
                     });
                 }
@@ -332,7 +332,7 @@ impl Model {
             out.push(crate::interface::Built {
                 component: None,
                 index: Index::Order(o.order.clone()),
-                rows: o.len(),
+                bytes: o.bytes(),
                 current: o.built.current,
             });
         }

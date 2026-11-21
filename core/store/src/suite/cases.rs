@@ -583,7 +583,7 @@ pub fn every_index_kind_and_a_module_operator_answer_queries<S: Store>(open: Ope
 }
 
 fn space<S: Store>(s: &S) -> u64 {
-    s.built().iter().map(|b| b.rows).sum()
+    s.built().iter().map(|b| b.bytes).sum()
 }
 
 pub fn a_query_no_index_serves_builds_one_in_bounded_steps_and_answers_once_it_is_current<S: Store>(open: Open<S>) {
@@ -610,7 +610,7 @@ pub fn a_query_no_index_serves_builds_one_in_bounded_steps_and_answers_once_it_i
         vec![Built {
             component: Some("a".into()),
             index: Index::Ordered(Key::Path(path(&["x"]))),
-            rows: 0,
+            bytes: 0,
             current: false
         }]
     );
@@ -697,7 +697,8 @@ pub fn a_built_index_is_kept_current_on_later_writes_and_branches<S: Store>(open
 }
 
 pub fn built_indexes_beyond_the_space_go_least_recently_used_first_and_come_back_when_needed<S: Store>(open: Open<S>) {
-    let (s, _) = setup_with(open, Config { index_space: 15 });
+    let row = rules::row_bytes(&[Value::Num(0.0)]);
+    let (s, _) = setup_with(open, Config { index_space: 15 * row });
     let root = s.node(&[]).unwrap();
     let es: Vec<EntityId> = (0..10).map(|_| s.entity().unwrap()).collect();
     for (i, e) in es.iter().enumerate() {
@@ -714,7 +715,7 @@ pub fn built_indexes_beyond_the_space_go_least_recently_used_first_and_come_back
         vec![ordered("y")],
         "two of ten rows each won't fit fifteen: the older went"
     );
-    assert!(space(&s) <= 15);
+    assert!(space(&s) <= 15 * row);
     assert_eq!(
         s.query(root, &on("x"), &[], None, 5),
         Err(Error::NotCurrent),
@@ -722,7 +723,7 @@ pub fn built_indexes_beyond_the_space_go_least_recently_used_first_and_come_back
     );
     assert_eq!(all_rows(&s, root, &on("x"), 5).0, [es[1]].into());
     assert_eq!(kinds(&s), vec![ordered("x")]);
-    let (s, _) = setup_with(open, Config { index_space: 25 });
+    let (s, _) = setup_with(open, Config { index_space: 25 * row });
     let root = s.node(&[]).unwrap();
     let es: Vec<EntityId> = (0..10).map(|_| s.entity().unwrap()).collect();
     for (i, e) in es.iter().enumerate() {
@@ -741,7 +742,7 @@ pub fn built_indexes_beyond_the_space_go_least_recently_used_first_and_come_back
         "the index writes cost most went, though used later"
     );
     assert_eq!(s.built().iter().filter(|b| b.current).count(), 2);
-    assert!(space(&s) <= 25);
+    assert!(space(&s) <= 25 * row);
 }
 
 pub fn queries_order_by_fields_with_cursors_that_writes_between_pages_dont_move<S: Store>(open: Open<S>) {

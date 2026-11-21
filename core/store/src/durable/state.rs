@@ -94,7 +94,8 @@ pub struct BuiltState {
     pub used: u64,
     /// The rows writes changed in it since it was last used.
     pub writes: u64,
-    pub rows: u64,
+    /// What its rows take, by `rules::row_bytes`.
+    pub bytes: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -263,7 +264,7 @@ impl Ix {
                     .var(b.since)
                     .var(b.used)
                     .var(b.writes)
-                    .var(b.rows);
+                    .var(b.bytes);
             }
         }
         w.done()
@@ -293,7 +294,7 @@ impl Ix {
                 since: r.var()?,
                 used: r.var()?,
                 writes: r.var()?,
-                rows: r.var()?,
+                bytes: r.var()?,
             }),
         };
         Ok(Ix {
