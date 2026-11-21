@@ -96,15 +96,16 @@ impl CompIndex {
         c
     }
 
-    /// Sets the rows for the entity's own value at node `x` (in the current shape; `None` when absent).
+    /// Sets the rows the entity has at node `x`: one set of keys per side of its value there, in the current
+    /// shape (none where `x` holds no rows for it).
     pub fn set_own(
         &mut self,
         e: EntityId,
         x: NodeId,
-        v: Option<&Value>,
+        vals: &[Value],
         run: &dyn Fn(&Func, &[Value]) -> Result<Value>,
     ) -> Result<()> {
-        match v {
+        match vals.first() {
             Some(_) => {
                 self.presence.entry(e).or_default().insert(x);
             }
@@ -118,10 +119,14 @@ impl CompIndex {
             }
         }
         for r in &mut self.rows {
-            let keys = match v {
-                Some(v) => rules::index_keys(&r.index, v, run)?,
-                None => vec![],
-            };
+            let mut keys: Vec<Value> = Vec::new();
+            for v in vals {
+                for k in rules::index_keys(&r.index, v, run)? {
+                    if !keys.contains(&k) {
+                        keys.push(k);
+                    }
+                }
+            }
             r.set(e, x, keys);
         }
         Ok(())
@@ -141,7 +146,7 @@ pub struct ListState {
     pub skip: SkipList<(EntityId, NodeId)>,
     /// The node of the list's first row: its rows are the base, the others branch rows.
     pub base: NodeId,
-    pub by_ent: BTreeMap<EntityId, BTreeMap<NodeId, Handle>>,
+    pub by_ent: BTreeMap<EntityId, Vec<(NodeId, Handle)>>,
     /// Entities with a branch row, or with a base row and a change of theirs at another node.
     pub branch: BTreeSet<EntityId>,
 }
@@ -151,7 +156,7 @@ pub struct Lists {
     pub list: Path,
     pub after: Path,
     pub by_key: BTreeMap<KeyOrd, ListState>,
-    pub rows_of: HashMap<(EntityId, NodeId), RowAt>,
+    pub rows_of: HashMap<(EntityId, NodeId), Vec<RowAt>>,
     pub lists_of: HashMap<EntityId, BTreeSet<KeyOrd>>,
 }
 
@@ -170,19 +175,21 @@ impl Lists {
         }
     }
 
+    /// Removes every row of the entity at `x`.
     pub fn remove(&mut self, e: EntityId, x: NodeId) {
-        let Some(r) = self.rows_of.remove(&(e, x)) else { return };
-        let l = self.by_key.get_mut(&r.key).unwrap();
-        l.skip.remove(r.h);
-        let mine = l.by_ent.get_mut(&e).unwrap();
-        mine.remove(&x);
-        if mine.is_empty() {
-            l.by_ent.remove(&e);
-            l.branch.remove(&e);
-            let ls = self.lists_of.get_mut(&e).unwrap();
-            ls.remove(&r.key);
-            if ls.is_empty() {
-                self.lists_of.remove(&e);
+        for r in self.rows_of.remove(&(e, x)).unwrap_or_default() {
+            let l = self.by_key.get_mut(&r.key).unwrap();
+            l.skip.remove(r.h);
+            let mine = l.by_ent.get_mut(&e).unwrap();
+            mine.retain(|(_, h)| *h != r.h);
+            if mine.is_empty() {
+                l.by_ent.remove(&e);
+                l.branch.remove(&e);
+                let ls = self.lists_of.get_mut(&e).unwrap();
+                ls.remove(&r.key);
+                if ls.is_empty() {
+                    self.lists_of.remove(&e);
+                }
             }
         }
     }
@@ -209,8 +216,8 @@ impl Lists {
         } else {
             l.skip.insert_after(after_h, row_id(e, x), (e, x))
         };
-        l.by_ent.entry(e).or_default().insert(x, h);
+        l.by_ent.entry(e).or_default().push((x, h));
         self.lists_of.entry(e).or_default().insert(key.clone());
-        self.rows_of.insert((e, x), RowAt { key, after, h });
+        self.rows_of.entry((e, x)).or_default().push(RowAt { key, after, h });
     }
 }

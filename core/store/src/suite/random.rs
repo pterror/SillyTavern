@@ -204,7 +204,7 @@ impl<S: Store> Run<'_, S> {
             0..=11 => {
                 let parents = if self.rng.chance(4) {
                     vec![]
-                } else if self.rng.chance(20) && self.nodes.len() > 1 {
+                } else if self.rng.chance(35) && self.nodes.len() > 1 {
                     let a = self.node();
                     let b = self.node();
                     if a == b { vec![a] } else { vec![a, b] }
@@ -582,6 +582,12 @@ impl<S: Store> Run<'_, S> {
                         match r {
                             Range::Entity { node, entity } =>
                                 format!("{:?} parents {:?}", self.s.components(*node, *entity), self.o.nodes),
+                            Range::List { node, component, list } => format!(
+                                "{:?}, recently {:?}, nodes {:?}",
+                                self.s.list(*node, component, list, 0, 100),
+                                self.o.log.range(self.o.last().saturating_sub(2)..).collect::<Vec<_>>(),
+                                self.o.nodes
+                            ),
                             _ => String::new(),
                         },
                         match r {

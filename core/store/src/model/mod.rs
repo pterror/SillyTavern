@@ -10,7 +10,7 @@ mod skiplist;
 mod watch;
 
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Bound;
 use std::ops::Range as Span;
 use std::rc::Rc;
@@ -73,12 +73,27 @@ fn list_read<'a>(scope: &Scope, m: &'a Model, c: &str, key: &Value, n: NodeId) -
         return Ok(None);
     };
     let v = m.now_view();
-    let heads = |e: EntityId| -> HashSet<NodeId> { m.heads(n, e, c, v).into_iter().map(|h| h.0).collect() };
+    let k = KeyOrd(key.clone());
+    let shown = |e: EntityId| -> Result<HashSet<Handle>> {
+        Ok(m.visible(c, e, n)?
+            .into_iter()
+            .filter(|r| r.0 == k)
+            .map(|r| r.1)
+            .collect())
+    };
     if scope.entities.is_some() || !m.graph.is_ancestor(st.base, n) {
+        let mut seen: HashMap<EntityId, HashSet<Handle>> = HashMap::new();
         let mut rows = Vec::new();
         for h in st.skip.iter() {
-            let (e, x) = *st.skip.get(h);
-            if heads(e).contains(&x) && m.entity_in(scope, n, e, v)? {
+            let (e, _) = *st.skip.get(h);
+            if let std::collections::hash_map::Entry::Vacant(slot) = seen.entry(e) {
+                slot.insert(if m.entity_in(scope, n, e, v)? {
+                    shown(e)?
+                } else {
+                    HashSet::new()
+                });
+            }
+            if seen[&e].contains(&h) {
                 rows.push((e, h));
             }
         }
@@ -86,9 +101,9 @@ fn list_read<'a>(scope: &Scope, m: &'a Model, c: &str, key: &Value, n: NodeId) -
     }
     let mut hidden_set = HashSet::new();
     for e in &st.branch {
-        let hs = heads(*e);
-        for (x, h) in &st.by_ent[e] {
-            if !hs.contains(x) {
+        let hs = shown(*e)?;
+        for (_, h) in &st.by_ent[e] {
+            if !hs.contains(h) {
                 hidden_set.insert(*h);
             }
         }
@@ -401,6 +416,10 @@ impl Store for ModelStore {
                         parents: parents.to_vec(),
                     },
                 );
+                if parents.len() > 1 {
+                    let ents: Vec<EntityId> = m.ents.iter().copied().collect();
+                    m.derive(ents.into_iter().map(|e| (e, None, id)).collect())?;
+                }
                 Ok(id)
             })
         })
@@ -473,8 +492,12 @@ impl Store for ModelStore {
                         .filter(|((_, cc), _)| *cc == c)
                         .flat_map(|((e, _), xs)| xs.keys().map(|x| (*e, *x)))
                         .collect();
-                    for (e, x) in cells {
-                        m.keep_current(e, &c, x);
+                    let plans = cells
+                        .iter()
+                        .map(|(e, x)| m.current_plan(*e, &c, *x))
+                        .collect::<Result<Vec<_>>>()?;
+                    for plan in plans {
+                        m.apply_current(&c, plan);
                     }
                 }
                 m.reindex(&c)?;
@@ -565,10 +588,24 @@ impl Store for ModelStore {
             }
             step(m, |m| {
                 let keep = run.iter().copied().filter(|p| m.is_live(*p)).max();
+                let mut paths: Vec<Path> = run
+                    .iter()
+                    .filter(|p| m.is_live(**p))
+                    .map(|p| m.rec(*p).unwrap().path.clone())
+                    .collect();
+                paths.dedup();
+                if paths.len() > 1 {
+                    return Err(Error::invalid("a run squashes when its changes write one field"));
+                }
+                let fixed = keep.map(|k| {
+                    let r = m.rec(k).unwrap();
+                    let (whole, ver) = r.result_at(u64::MAX).unwrap();
+                    (k, r.path.clone(), whole.clone(), ver)
+                });
                 let drop: BTreeSet<u64> = run.iter().copied().filter(|p| Some(*p) != keep).collect();
                 m.remove_recs(&drop);
-                if let Some(k) = keep {
-                    m.fix(k);
+                if let Some((k, at, whole, ver)) = fixed {
+                    m.fix(k, at, whole, ver);
                 }
                 let pos = m.take_pos();
                 m.log.insert(
@@ -760,9 +797,10 @@ impl Store for ModelStore {
         ps.into_iter()
             .map(|p| {
                 let r = m.rec(p).unwrap();
-                let result = match r.result_at(v.at) {
-                    Some((val, ver)) if *val != Value::Nil => Some(m.shape(component, val, ver, v.at)?),
-                    _ => None,
+                let result = match (&r.how, r.result_at(v.at)) {
+                    (How::Delete, _) | (_, None) => None,
+                    (_, Some((val, ver))) => Some(rules::field(&m.shape(component, val, ver, v.at)?, &r.path).clone())
+                        .filter(|x| *x != Value::Nil),
                 };
                 Ok(Entry {
                     position: Position(p),
@@ -773,7 +811,7 @@ impl Store for ModelStore {
                             func: func.clone(),
                             arg: arg.clone(),
                         },
-                        How::Fixed => Made::Fixed,
+                        How::Fixed => Made::Fixed { field: r.path.clone() },
                         How::Delete => Made::Delete,
                     },
                     result,
@@ -882,7 +920,8 @@ impl Store for ModelStore {
             None => None,
             Some(ListRead::Rows(rows)) => rows.iter().position(|r| r.0 == entity),
             Some(ListRead::Skip { st, hidden, hidden_set }) => st.by_ent.get(&entity).and_then(|rows| {
-                rows.values()
+                rows.iter()
+                    .map(|r| &r.1)
                     .filter(|h| !hidden_set.contains(h))
                     .map(|h| {
                         let r = st.skip.rank(*h);

@@ -136,6 +136,71 @@ pub fn merged_branches_that_disagree_read_as_every_side_until_a_change_settles_i
     );
 }
 
+pub fn changes_to_different_fields_merge_and_a_conflict_is_per_field<S: Store>(open: Open<S>) {
+    let (s, _) = setup(open);
+    let root = s.node(&[]).unwrap();
+    let e = s.entity().unwrap();
+    let m = |a: f64, b: f64| Value::map([("a", num(a)), ("b", num(b))]);
+    s.apply(root, vec![set(e, "x", m(0.0, 0.0))]).unwrap();
+    let left = s.node(&[root]).unwrap();
+    let right = s.node(&[root]).unwrap();
+    let other = s.node(&[root]).unwrap();
+    s.apply(left, vec![set_field(e, "x", "a", num(1.0))]).unwrap();
+    s.apply(right, vec![set_field(e, "x", "b", num(2.0))]).unwrap();
+    s.apply(other, vec![set_field(e, "x", "a", num(3.0))]).unwrap();
+    let both = s.node(&[left, right]).unwrap();
+    assert_eq!(s.get(both, e, "x").unwrap(), one(m(1.0, 2.0)), "different fields merge");
+    let clash = s.node(&[left, other]).unwrap();
+    let a_sides = (path(&["a"]), vec![num(1.0), num(3.0)]);
+    let fields = |b: f64| Got::Fields {
+        value: Value::map([("b", num(b))]),
+        conflicts: vec![a_sides.clone()],
+    };
+    assert_eq!(s.get(clash, e, "x").unwrap(), fields(0.0));
+    let a = Field::at("x", &["a"]);
+    assert_eq!(
+        all_rows(&s, clash, &Cond::Eq(a.clone(), num(3.0)), 10).0,
+        [e].into(),
+        "a condition holds on any side"
+    );
+    s.apply(clash, vec![set_field(e, "x", "b", num(7.0))]).unwrap();
+    assert_eq!(
+        s.get(clash, e, "x").unwrap(),
+        fields(7.0),
+        "a change to another field leaves the conflict"
+    );
+    s.apply(root, vec![set_field(e, "x", "b", num(5.0))]).unwrap();
+    assert_eq!(
+        s.get(left, e, "x").unwrap(),
+        one(m(1.0, 5.0)),
+        "a field change above shows where only other fields changed"
+    );
+    s.apply(
+        clash,
+        vec![Change::Write {
+            entity: e,
+            component: "x".into(),
+            field: path(&["a"]),
+            func: f("pick"),
+            arg: num(1.0),
+            expires: None,
+        }],
+    )
+    .unwrap();
+    assert_eq!(
+        s.get(clash, e, "x").unwrap(),
+        one(m(3.0, 7.0)),
+        "a change to the field settles it"
+    );
+    let whole = s.node(&[root]).unwrap();
+    s.apply(whole, vec![set(e, "x", m(9.0, 9.0))]).unwrap();
+    let wide = s.node(&[whole, right]).unwrap();
+    assert!(
+        matches!(s.get(wide, e, "x").unwrap(), Got::Sides(_)),
+        "a field against a whole write disagrees whole"
+    );
+}
+
 pub fn a_write_is_applied_all_or_none<S: Store>(open: Open<S>) {
     let (s, _) = setup(open);
     let root = s.node(&[]).unwrap();
@@ -260,7 +325,7 @@ pub fn a_squash_makes_a_run_one_change_and_changes_no_read<S: Store>(open: Open<
     );
     let h = s.history(root, e, "t", None, 10).unwrap();
     assert_eq!(h.len(), 1);
-    assert_eq!((h[0].position, &h[0].made), (last, &Made::Fixed));
+    assert_eq!((h[0].position, &h[0].made), (last, &Made::Fixed { field: path(&[]) }));
     assert_eq!(
         s.squash(root, e, "t", first, last).unwrap(),
         None,
@@ -927,6 +992,7 @@ macro_rules! store_suite {
         $crate::store_suite!(@cases $open;
             a_value_holds_at_its_node_and_under_it_on_that_branch_only,
             merged_branches_that_disagree_read_as_every_side_until_a_change_settles_it,
+            changes_to_different_fields_merge_and_a_conflict_is_per_field,
             a_write_is_applied_all_or_none,
             results_are_kept_and_reads_run_no_change_function,
             a_revert_re_runs_the_changes_after_it,

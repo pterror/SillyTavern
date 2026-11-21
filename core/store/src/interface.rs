@@ -2,12 +2,17 @@
 //!
 //! # History
 //!
-//! Nodes form a graph; a node may have several parents (a merge). A change is written at a node and holds at that
-//! node and under it. The value of a component at node `n` comes from the **heads**: of the nodes at or above `n`
-//! that hold a live change to it, those with no other such node between them and `n`. At a head, the value is the
-//! result of its latest live change (an entity's delete counts as a change to each of its components, with no
-//! value). One head gives one value; several heads that disagree give every side ([`Got::Sides`], ordered by the
-//! head's node id, equal values once) until a change at or under the merge settles it.
+//! Nodes form a graph; a node may have several parents (a merge). A change writes a component, or one field of it,
+//! at a node; it holds at that node and under it. The value at node `n` is what its parent gives (its parents merged,
+//! at a merge), with the changes made at `n` written over it in position order, each at its field (an entity's
+//! delete removes each of its components).
+//!
+//! At a merge, what each parent's side changed since the history all parents share is what can disagree, and only
+//! at the fields it changed: changes to different fields merge, and where sides changed the same field (or one
+//! changed a field inside what another wrote whole) to different values, that part keeps every side
+//! ([`Got::Fields`], or [`Got::Sides`] for the whole value, sides by parent order, equal values once) until a change
+//! at or under the merge writes it. A field change inside a part that disagrees is refused ([`Error::Conflict`]); a
+//! change that writes the whole part is given every side.
 //!
 //! A change's result is its change function run on the value at its node just before its position, so a revert,
 //! or a purge, re-runs every later change that read what it took away. A change whose result is fixed (a squashed
@@ -141,17 +146,29 @@ pub enum Change {
 pub enum Got {
     Absent,
     One(Value),
-    /// Merged branches disagree: each side, nil for an absent one.
+    /// Merged branches disagree on the whole value: each side, nil for an absent one.
     Sides(Vec<Value>),
+    /// Merged branches disagree on parts of the value: what they agree on, without those parts, and each part's
+    /// sides (nil for an absent one), by path.
+    Fields {
+        value: Value,
+        conflicts: Vec<(Path, Vec<Value>)>,
+    },
 }
 
 impl Got {
-    /// Every side; none when absent.
+    /// The whole value once for each side (where parts disagree, the k-th takes each part's k-th side); none when
+    /// absent.
     pub fn sides(&self) -> Vec<Value> {
         match self {
             Got::Absent => vec![],
             Got::One(v) => vec![v.clone()],
             Got::Sides(s) => s.clone(),
+            Got::Fields { value, conflicts } => crate::rules::Merged {
+                value: value.clone(),
+                conflicts: conflicts.clone(),
+            }
+            .variants(),
         }
     }
 
@@ -169,7 +186,7 @@ pub enum Retention {
     /// Every change is kept, and can be reverted.
     #[default]
     Full,
-    /// A node keeps only its latest value; a change's result is fixed when it is made.
+    /// A node keeps only its latest value, whole: a change leaves one fixed write of the value at the node.
     Current,
     /// As `Current`, and each value is removed by [`Store::expire`] once its time has passed.
     Expiring,
@@ -356,7 +373,7 @@ pub struct Entry {
     pub position: Position,
     pub node: NodeId,
     pub made: Made,
-    /// The value the change left at its node.
+    /// What the change wrote at its field (the whole value, for a change to all of it); none for a removal.
     pub result: Option<Value>,
     pub reverted: bool,
 }
@@ -368,8 +385,11 @@ pub enum Made {
         func: Func,
         arg: Value,
     },
-    /// A squashed run, or a component that keeps only its current value.
-    Fixed,
+    /// A squashed run (at the field its changes wrote), or the whole value of a component keeping only its current
+    /// one.
+    Fixed {
+        field: Path,
+    },
     Delete,
 }
 
@@ -477,8 +497,8 @@ pub trait Store: Sized {
 
     /// Applies the changes at `node` in order, all or none.
     fn apply(&self, node: NodeId, changes: Vec<Change>) -> Result<Span<Position>>;
-    /// Makes the live changes to the component at the node from `from` to `to` one change at the position of the
-    /// last, its result fixed. Reverted changes in the run, and their reverts, go. No value anything reads changes:
+    /// Makes the live changes to the component at the node from `from` to `to`, which must write one field (or all
+    /// of it), one change at the position of the last, its result fixed. Reverted changes in the run, and their reverts, go. No value anything reads changes:
     /// changes that read a value the run took away keep their results. Fewer than two changes in the run: `None`.
     fn squash(
         &self,

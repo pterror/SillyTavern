@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use crate::interface::*;
-use crate::rules::{self, Facts, KeyOrd};
+use crate::rules::{self, Facts, KeyOrd, Merged};
 
 #[derive(Clone, Debug)]
 pub enum O {
@@ -60,17 +60,21 @@ pub struct Oracle {
     pub next_entity: u64,
     pub now: Time,
     /// Each list's rows in order, and each row's place.
-    pub lists: BTreeMap<(Name, KeyOrd), Vec<(EntityId, NodeId)>>,
-    pub places: BTreeMap<(Name, EntityId, NodeId), (KeyOrd, Option<EntityId>)>,
+    pub lists: BTreeMap<(Name, KeyOrd), Vec<Row>>,
+    pub places: BTreeMap<(Name, EntityId, NodeId), Vec<Place>>,
     /// Results a squash keeps although the history they were computed from is gone: per write, the squash's
     /// position and the write's results over time up to it.
     pinned: HashMap<u64, (u64, Vec<(u64, Stored)>)>,
     memo: RefCell<HashMap<(u64, u64), Result<Stored>>>,
 }
 
+/// A list row: the entity, the node it was placed at, and the entity it was placed after.
+type Row = (EntityId, NodeId, Option<EntityId>);
+/// A place in a list: the list, and the entity it goes after.
+type Place = (KeyOrd, Option<EntityId>);
+type Positions = BTreeSet<u64>;
 /// A stored result and the schema version it was computed under.
 type Stored = (Value, u32);
-type Own = Option<Option<Stored>>;
 
 impl Oracle {
     pub fn new(run: Rc<dyn Run>) -> Oracle {
@@ -241,96 +245,176 @@ impl Oracle {
         upto: u64,
         at: u64,
     ) -> Result<Value> {
-        let old = self.read(node, e, c, upto, at)?;
-        if field.is_empty() {
-            return self.call(
-                func,
-                &match old {
-                    Got::Absent => vec![Value::Nil, arg.clone()],
-                    Got::One(v) => vec![v, arg.clone()],
-                    Got::Sides(s) => vec![Value::Nil, arg.clone(), Value::List(s.into())],
-                },
-            );
+        let old = self.value(node, e, c, upto, at)?;
+        if old
+            .conflicts
+            .iter()
+            .any(|(q, _)| rules::within(field, q) && q.len() < field.len())
+        {
+            return Err(Error::Conflict);
         }
-        let base = match old {
-            Got::Sides(_) => return Err(Error::Conflict),
-            Got::One(v) => v,
-            Got::Absent => Value::Nil,
+        let sides = old.sides_at(field);
+        let r = if sides.len() == 1 {
+            self.call(func, &[sides[0].clone(), arg.clone()])?
+        } else {
+            self.call(func, &[Value::Nil, arg.clone(), Value::List(sides.into())])?
         };
-        let r = self.call(func, &[rules::field(&base, field).clone(), arg.clone()])?;
-        if base == Value::Nil && r == Value::Nil {
+        if field.is_empty() {
+            Ok(r)
+        } else if old.value == Value::Nil && r == Value::Nil {
             Ok(Value::Nil)
         } else {
-            rules::with_field(&base, field, r)
+            rules::with_field(&old.value, field, r)
         }
     }
 
-    /// The live change deciding the entity's own value of `c` at `x`.
-    fn own_pos(&self, e: EntityId, c: &str, x: NodeId, upto: u64, at: u64) -> Option<u64> {
-        self.log.range(..upto).rev().find_map(|(p, o)| {
-            let mine = match o {
-                O::Write { node, entity, comp, .. } => *node == x && *entity == e && &**comp == c,
-                O::Delete { node, entity } => *node == x && *entity == e,
-                _ => false,
-            };
-            (mine && self.active(*p, at)).then_some(*p)
-        })
+    /// The live writes and deletes at `x` of the entity's `c`, before `upto`, live as of `at`, in order.
+    fn own_list(&self, e: EntityId, c: &str, x: NodeId, upto: u64, at: u64) -> Vec<u64> {
+        self.log
+            .range(..upto)
+            .filter(|(p, o)| {
+                let mine = match o {
+                    O::Write { node, entity, comp, .. } => *node == x && *entity == e && &**comp == c,
+                    O::Delete { node, entity } => *node == x && *entity == e,
+                    _ => false,
+                };
+                mine && self.active(**p, at)
+            })
+            .map(|(p, _)| *p)
+            .collect()
     }
 
-    pub fn own(&self, e: EntityId, c: &str, x: NodeId, upto: u64, at: u64) -> Result<Own> {
-        let Some(p) = self.own_pos(e, c, x, upto, at) else {
-            return Ok(None);
+    pub fn value(&self, n: NodeId, e: EntityId, c: &str, upto: u64, at: u64) -> Result<Merged> {
+        self.value_in(n, e, c, upto, at, &mut HashMap::new())
+    }
+
+    fn value_in(
+        &self,
+        n: NodeId,
+        e: EntityId,
+        c: &str,
+        upto: u64,
+        at: u64,
+        memo: &mut HashMap<NodeId, Merged>,
+    ) -> Result<Merged> {
+        if let Some(m) = memo.get(&n) {
+            return Ok(m.clone());
+        }
+        let ps = self.nodes[&n].clone();
+        let mut out = match ps.len() {
+            0 => Merged::absent(),
+            1 => self.value_in(ps[0], e, c, upto, at, memo)?,
+            _ => {
+                let mut vals = Vec::new();
+                for p in &ps {
+                    vals.push(self.value_in(*p, e, c, upto, at, memo)?);
+                }
+                let ancs: Vec<BTreeSet<NodeId>> = ps.iter().map(|p| self.ancestors(*p)).collect();
+                let touched: Vec<Vec<Path>> = ancs
+                    .iter()
+                    .map(|a| {
+                        a.iter()
+                            .filter(|x| !ancs.iter().all(|b| b.contains(x)))
+                            .flat_map(|x| self.own_list(e, c, *x, upto, at))
+                            .map(|p| self.path_of(p))
+                            .collect()
+                    })
+                    .collect();
+                rules::merge(&vals, &touched)
+            }
         };
-        Ok(Some(match &self.log[&p] {
-            O::Delete { .. } => None,
-            _ => Some(self.result(p, at)?).filter(|(v, _)| *v != Value::Nil),
-        }))
+        for p in self.own_list(e, c, n, upto, at) {
+            match &self.log[&p] {
+                O::Delete { .. } => out = Merged::absent(),
+                O::Write { field, .. } => {
+                    let (v, ver) = self.result(p, at)?;
+                    let v = self.shape(c, v, ver, at)?;
+                    out.set(field, rules::field(&v, field).clone());
+                }
+                _ => unreachable!(),
+            }
+        }
+        memo.insert(n, out.clone());
+        Ok(out)
+    }
+
+    fn path_of(&self, p: u64) -> Path {
+        match &self.log[&p] {
+            O::Write { field, .. } => field.clone(),
+            _ => path(&[]),
+        }
     }
 
     pub fn read(&self, n: NodeId, e: EntityId, c: &str, upto: u64, at: u64) -> Result<Got> {
-        let anc = self.ancestors(n);
-        let mut cands = Vec::new();
-        for x in &anc {
-            if let Some(o) = self.own(e, c, *x, upto, at)? {
-                cands.push((*x, o));
+        Ok(self.value(n, e, c, upto, at)?.got())
+    }
+
+    /// The entity's value of `c` at `x` once per side where `x` holds rows for it: its own changes, or a merge
+    /// whose value no parent has.
+    pub fn row_values(&self, e: EntityId, c: &str, x: NodeId) -> Result<Vec<Value>> {
+        let at = self.last();
+        let mine = self.value(x, e, c, at + 1, at)?;
+        let ps = &self.nodes[&x];
+        let own = !self.own_list(e, c, x, at + 1, at).is_empty();
+        if !own {
+            if ps.len() < 2 {
+                return Ok(vec![]);
+            }
+            for p in ps {
+                if self.value(*p, e, c, at + 1, at)? == mine {
+                    return Ok(vec![]);
+                }
             }
         }
-        let heads: Vec<_> = cands
-            .iter()
-            .filter(|(x, _)| !cands.iter().any(|(y, _)| y != x && self.is_anc(*x, *y)))
-            .cloned()
-            .collect();
-        let mut sides = Vec::new();
-        for (_, o) in heads {
-            let v = match o {
-                None => Value::Nil,
-                Some((v, ver)) => self.shape(c, v, ver, at)?,
-            };
-            if !sides.contains(&v) {
-                sides.push(v);
-            }
-        }
-        Ok(match sides.len() {
-            0 => Got::Absent,
-            1 if sides[0] == Value::Nil => Got::Absent,
-            1 => Got::One(sides.pop().unwrap()),
-            _ => Got::Sides(sides),
+        Ok(if mine.got() == Got::Absent {
+            vec![]
+        } else {
+            mine.variants()
         })
     }
 
-    pub fn head_nodes(&self, n: NodeId, e: EntityId, c: &str) -> Result<BTreeSet<NodeId>> {
-        let at = self.last();
-        let mut cands = Vec::new();
-        for x in self.ancestors(n) {
-            if self.own(e, c, x, at + 1, at)?.is_some() {
-                cands.push(x);
+    fn places_of(&self, vals: &[Value], c: &str) -> Vec<(KeyOrd, Option<EntityId>)> {
+        let Some((lp, ap)) = self.list_paths(c) else {
+            return vec![];
+        };
+        let mut out = Vec::new();
+        for v in vals {
+            if let Some((k, a)) = rules::place(&lp, &ap, v) {
+                let p = (KeyOrd(k), a);
+                if !out.contains(&p) {
+                    out.push(p);
+                }
             }
         }
-        Ok(cands
-            .iter()
-            .copied()
-            .filter(|x| !cands.iter().any(|y| y != x && self.is_anc(*x, *y)))
-            .collect())
+        out
+    }
+
+    /// The rows the entity shows in the lists of `c` at `n`, as (list, index in it).
+    pub fn visible(&self, n: NodeId, e: EntityId, c: &str) -> Result<Vec<(KeyOrd, usize)>> {
+        let at = self.last();
+        let vals = self.value(n, e, c, at + 1, at)?.variants();
+        let anc = self.ancestors(n);
+        let mut out = Vec::new();
+        for (k, a) in self.places_of(&vals, c) {
+            let Some(seq) = self.lists.get(&(c.into(), k.clone())) else {
+                continue;
+            };
+            let cands: Vec<(usize, NodeId)> = seq
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r.0 == e && r.2 == a && anc.contains(&r.1))
+                .map(|(i, r)| (i, r.1))
+                .collect();
+            if let Some(i) = cands
+                .iter()
+                .filter(|(_, x)| !cands.iter().any(|(_, y)| y != x && self.is_anc(*x, *y)))
+                .map(|(i, _)| *i)
+                .min()
+            {
+                out.push((k, i));
+            }
+        }
+        Ok(out)
     }
 
     fn shape(&self, c: &str, v: Value, ver: u32, at: u64) -> Result<Value> {
@@ -423,7 +507,7 @@ impl Oracle {
                     ..
                 } if *entity == e && &**comp == c => {
                     let made = if fixed.is_some() {
-                        Made::Fixed
+                        Made::Fixed { field: field.clone() }
                     } else {
                         Made::Write {
                             field: field.clone(),
@@ -432,11 +516,7 @@ impl Oracle {
                         }
                     };
                     let (v, ver) = self.result(*p, at)?;
-                    let v = if v == Value::Nil {
-                        None
-                    } else {
-                        Some(self.shape(c, v, ver, at)?)
-                    };
+                    let v = Some(rules::field(&self.shape(c, v, ver, at)?, field).clone()).filter(|v| *v != Value::Nil);
                     (*node, made, v)
                 }
                 O::Delete { node, entity } if *entity == e => (*node, Made::Delete, None),
@@ -456,13 +536,16 @@ impl Oracle {
     }
 
     pub fn list(&self, n: NodeId, c: &str, key: &Value) -> Result<Vec<EntityId>> {
-        let mut out = Vec::new();
-        for (e, x) in self.lists.get(&(c.into(), KeyOrd(key.clone()))).into_iter().flatten() {
-            if self.head_nodes(n, *e, c)?.contains(x) {
-                out.push(*e);
-            }
+        let k = KeyOrd(key.clone());
+        let Some(seq) = self.lists.get(&(c.into(), k.clone())) else {
+            return Ok(vec![]);
+        };
+        let mut shown = BTreeSet::new();
+        let es: BTreeSet<EntityId> = seq.iter().map(|r| r.0).collect();
+        for e in es {
+            shown.extend(self.visible(n, e, c)?.into_iter().filter(|r| r.0 == k).map(|r| r.1));
         }
-        Ok(out)
+        Ok(shown.into_iter().map(|i| seq[i].0).collect())
     }
 
     /// The log as it concerns `e`, for a failure's message.
@@ -493,6 +576,9 @@ impl Oracle {
                 parents: parents.to_vec(),
             },
         );
+        if parents.len() > 1 {
+            self.relist().expect("the toy functions don't fail on reads");
+        }
     }
 
     fn remove(&mut self, ps: &BTreeSet<u64>) {
@@ -515,11 +601,11 @@ impl Oracle {
         self.forget();
     }
 
-    fn fix(&mut self, k: u64) -> Result<()> {
-        let at = self.last();
-        let r = self.result(k, at)?;
-        if let Some(O::Write { fixed, .. }) = self.log.get_mut(&k) {
-            *fixed = Some(r);
+    /// Makes the write at `k` fixed at `field` with `whole`, and drops the reverts of it.
+    fn fix(&mut self, k: u64, at: Path, whole: Stored) {
+        if let Some(O::Write { fixed, field, .. }) = self.log.get_mut(&k) {
+            *fixed = Some(whole);
+            *field = at;
         }
         let reverts: BTreeSet<u64> = self
             .log
@@ -528,10 +614,11 @@ impl Oracle {
             .map(|(p, _)| *p)
             .collect();
         self.remove(&reverts);
-        Ok(())
     }
 
-    fn keep_current(&mut self, e: EntityId, c: &str, x: NodeId) -> Result<()> {
+    /// What keeping only the current value of `c` at `x` keeps (the latest live write there, as the whole value at
+    /// `x`), and what it drops.
+    fn current_plan(&self, e: EntityId, c: &str, x: NodeId) -> Result<(Option<(u64, Stored)>, Positions)> {
         let at = self.last();
         let mine: Vec<u64> = self
             .log
@@ -541,11 +628,30 @@ impl Oracle {
             )
             .map(|(p, _)| *p)
             .collect();
-        let keep = self.own_pos(e, c, x, at + 1, at).filter(|p| mine.contains(p));
-        if let Some(k) = keep {
-            self.fix(k)?;
+        let keep = self
+            .own_list(e, c, x, at + 1, at)
+            .last()
+            .copied()
+            .filter(|p| mine.contains(p));
+        let kept = match keep {
+            Some(k) => {
+                let v = self.value(x, e, c, at + 1, at)?;
+                if !v.conflicts.is_empty() {
+                    return Err(Error::Conflict);
+                }
+                Some((k, (v.value, self.version_at(c, at))))
+            }
+            None => None,
+        };
+        Ok((kept, mine.into_iter().filter(|p| Some(*p) != keep).collect()))
+    }
+
+    fn keep_current(&mut self, e: EntityId, c: &str, x: NodeId) -> Result<()> {
+        let (kept, drop) = self.current_plan(e, c, x)?;
+        if let Some((k, whole)) = kept {
+            self.fix(k, path(&[]), whole);
         }
-        self.remove(&mine.into_iter().filter(|p| Some(*p) != keep).collect());
+        self.remove(&drop);
         Ok(())
     }
 
@@ -564,9 +670,7 @@ impl Oracle {
                 if (ret == Retention::Expiring) != expires.is_some() {
                     return Err(Error::invalid("expiry"));
                 }
-                let v = self.compute(node, *entity, component, field, func, arg, pos, pos)?;
-                let ver = self.version_at(component, pos);
-                let fixed = (ret != Retention::Full).then(|| (v.clone(), ver));
+                self.compute(node, *entity, component, field, func, arg, pos, pos)?;
                 self.log.insert(
                     pos,
                     O::Write {
@@ -577,7 +681,7 @@ impl Oracle {
                         func: func.clone(),
                         arg: arg.clone(),
                         expires: *expires,
-                        fixed,
+                        fixed: None,
                     },
                 );
                 if ret != Retention::Full {
@@ -659,32 +763,16 @@ impl Oracle {
                     _ => None,
                 })
                 .collect();
-            let at = self.last();
-            let mut keeps = Vec::new();
+            let plans = cells
+                .into_iter()
+                .map(|(e, x)| self.current_plan(e, c, x))
+                .collect::<Result<Vec<_>>>()?;
             let mut drop = BTreeSet::new();
-            for (e, x) in cells {
-                let mine: Vec<u64> = self
-                    .log
-                    .iter()
-                    .filter(|(_, o)| matches!(o, O::Write { node, entity, comp, .. } if *node == x && *entity == e && &**comp == c))
-                    .map(|(p, _)| *p)
-                    .collect();
-                let keep = self.own_pos(e, c, x, at + 1, at).filter(|p| mine.contains(p));
-                if let Some(k) = keep {
-                    keeps.push((k, self.result(k, at)?));
+            for (kept, d) in plans {
+                if let Some((k, whole)) = kept {
+                    self.fix(k, path(&[]), whole);
                 }
-                drop.extend(mine.into_iter().filter(|p| Some(*p) != keep));
-            }
-            for (k, r) in &keeps {
-                if let Some(O::Write { fixed, .. }) = self.log.get_mut(k) {
-                    *fixed = Some(r.clone());
-                }
-                drop.extend(
-                    self.log
-                        .iter()
-                        .filter(|(_, o)| matches!(o, O::Revert { target } if target == k))
-                        .map(|(p, _)| *p),
-                );
+                drop.extend(d);
             }
             self.remove(&drop);
         }
@@ -725,6 +813,15 @@ impl Oracle {
             return Ok(false);
         }
         let at = self.last();
+        let mut paths: Vec<Path> = run
+            .iter()
+            .filter(|p| self.active(**p, at))
+            .map(|p| self.path_of(*p))
+            .collect();
+        paths.dedup();
+        if paths.len() > 1 {
+            return Err(Error::invalid("a run squashes when its changes write one field"));
+        }
         let readers: Vec<u64> = self
             .log
             .iter()
@@ -754,7 +851,9 @@ impl Oracle {
         }
         let keep = run.iter().copied().filter(|p| self.active(*p, at)).max();
         if let Some(k) = keep {
-            self.fix(k)?;
+            let whole = self.result(k, at)?;
+            let at_path = self.path_of(k);
+            self.fix(k, at_path, whole);
         }
         self.remove(&run.into_iter().filter(|p| Some(*p) != keep).collect());
         self.log.insert(
@@ -858,7 +957,6 @@ impl Oracle {
 
     /// Brings every list's rows up to date with the values, in (node, entity) order.
     fn relist(&mut self) -> Result<()> {
-        let at = self.last();
         let cs: BTreeSet<Name> = self
             .log
             .values()
@@ -868,20 +966,18 @@ impl Oracle {
             })
             .collect();
         for c in cs {
-            let Some((lp, ap)) = self.list_paths(&c) else {
+            if self.list_paths(&c).is_none() {
                 self.lists.retain(|(lc, _), _| *lc != c);
                 self.places.retain(|(lc, _, _), _| *lc != c);
                 continue;
-            };
-            let mut now: BTreeMap<(NodeId, EntityId), (KeyOrd, Option<EntityId>)> = BTreeMap::new();
+            }
+            let mut now: BTreeMap<(NodeId, EntityId), Vec<Place>> = BTreeMap::new();
             for x in self.nodes.keys() {
                 for e in 1..self.next_entity {
                     let e = EntityId(e);
-                    if let Some(Some((v, ver))) = self.own(e, &c, *x, at + 1, at)? {
-                        let v = self.shape(&c, v, ver, at)?;
-                        if let Some((k, a)) = rules::place(&lp, &ap, &v) {
-                            now.insert((*x, e), (KeyOrd(k), a));
-                        }
+                    let places = self.places_of(&self.row_values(e, &c, *x)?, &c);
+                    if !places.is_empty() {
+                        now.insert((*x, e), places);
                     }
                 }
             }
@@ -893,31 +989,36 @@ impl Oracle {
                     .map(|(_, e, x)| (*x, *e)),
             );
             for (x, e) in cells {
-                let new = now.get(&(x, e)).cloned();
-                let old = self.places.get(&(c.clone(), e, x)).cloned();
+                let new = now.get(&(x, e)).cloned().unwrap_or_default();
+                let old = self.places.get(&(c.clone(), e, x)).cloned().unwrap_or_default();
                 if new == old {
                     continue;
                 }
-                if let Some((k, _)) = old {
-                    self.places.remove(&(c.clone(), e, x));
-                    self.lists.get_mut(&(c.clone(), k)).unwrap().retain(|r| *r != (e, x));
+                for (k, _) in &old {
+                    self.lists
+                        .get_mut(&(c.clone(), k.clone()))
+                        .unwrap()
+                        .retain(|r| (r.0, r.1) != (e, x));
                 }
-                if let Some((k, a)) = new {
+                self.places.remove(&(c.clone(), e, x));
+                for (k, a) in &new {
                     let anchor = match a {
-                        Some(a) => {
-                            let heads = self.head_nodes(x, a, &c)?;
-                            let seq = self.lists.get(&(c.clone(), k.clone()));
-                            Some(seq.and_then(|s| s.iter().position(|(re, rx)| *re == a && heads.contains(rx))))
-                        }
+                        Some(a) => Some(
+                            self.visible(x, *a, &c)?
+                                .into_iter()
+                                .filter(|r| r.0 == *k)
+                                .map(|r| r.1)
+                                .min(),
+                        ),
                         None => None,
                     };
                     let seq = self.lists.entry((c.clone(), k.clone())).or_default();
                     match anchor {
-                        None => seq.insert(0, (e, x)),
-                        Some(None) => seq.push((e, x)),
-                        Some(Some(i)) => seq.insert(i + 1, (e, x)),
+                        None => seq.insert(0, (e, x, *a)),
+                        Some(None) => seq.push((e, x, *a)),
+                        Some(Some(i)) => seq.insert(i + 1, (e, x, *a)),
                     }
-                    self.places.insert((c.clone(), e, x), (k, a));
+                    self.places.entry((c.clone(), e, x)).or_default().push((k.clone(), *a));
                 }
             }
         }

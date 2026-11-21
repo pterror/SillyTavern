@@ -7,6 +7,9 @@ use std::sync::Arc;
 
 use crate::interface::*;
 
+mod merge;
+pub use merge::*;
+
 /// Whether a scope's component names reach `name`.
 pub fn covers(names: &Option<Vec<Name>>, name: &str) -> bool {
     match names {
