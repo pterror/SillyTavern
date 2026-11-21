@@ -729,6 +729,8 @@ async function generateOnce(type, options = {}, pendingSends = []) {
 
     const promptReasoning = new PromptReasoning();
     const continued = isContinue ? chat[chat.length - 1] : undefined;
+    // The server answers a continue with only the new text; what is shown and returned is this text followed by it
+    const continuedText = continued?.mes ?? '';
     if (continued) {
         promptReasoning.addToMessage(continued.mes ?? '', reasoningOf(continued.extra), true, continued.extra?.reasoning_duration ?? null);
     }
@@ -777,16 +779,17 @@ async function generateOnce(type, options = {}, pendingSends = []) {
         connection = answer.connection;
 
         if (answer.stream && type !== 'quiet') {
-            streamingProcessor = new StreamingProcessor(type, force_name2 === true, generation_started, '', promptReasoning, connection);
+            streamingProcessor = new StreamingProcessor(type, force_name2 === true, generation_started, continuedText, promptReasoning, connection);
             if (isContinue) {
                 streamingProcessor.firstMessageText = '';
             }
             streamingProcessor.generator = answer.stream;
 
             hideSwipeButtons();
-            const getMessage = await streamingProcessor.generate();
+            const streamed = await streamingProcessor.generate();
+            const getMessage = continuedText + streamed;
             const messageChunk = cleanUpMessage({
-                getMessage: getMessage,
+                getMessage: streamed,
                 isImpersonate: isImpersonate,
                 isContinue: isContinue,
                 displayIncompleteSentences: false,
@@ -894,7 +897,7 @@ async function generateOnce(type, options = {}, pendingSends = []) {
 
         const displayIncomplete = type === 'quiet' && quietToLoud !== true;
         getMessage = cleanUpMessage({
-            getMessage: getMessage,
+            getMessage: continuedText + getMessage,
             isImpersonate: isImpersonate,
             isContinue: isContinue,
             displayIncompleteSentences: displayIncomplete,
@@ -917,7 +920,7 @@ async function generateOnce(type, options = {}, pendingSends = []) {
             }
             takeChatLinks(data.assistant_links ?? storedReply?.links);
 
-            parseAndSaveLogprobs(data, '', connection);
+            parseAndSaveLogprobs(data, continuedText, connection);
             if (isStoredNodeId(data.assistant_node_id)) {
                 _stampAssistantNodeId(data.assistant_node_id);
             } else {
