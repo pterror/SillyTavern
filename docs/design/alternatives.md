@@ -69,10 +69,11 @@ name are two authors. The same rule decides when a message written to the tree i
 
 The server decides, in the request that saves the edit. When the text is another swipe's, the edit is not
 stored; a finished edit makes the session show that swipe, and the conversation after the edited message moves
-with it, under that swipe (its own continuations stay, as branches). A card greeting that isn't stored has no
-message to move under, so the edited opening keeps the conversation and takes that greeting. The page shows the edit
-at once, then what the
-answer says, with a notice naming the swipe; a save while typing is refused with the swipe it matches and
+with it, under that swipe (its own continuations stay, as branches; bookmarks keep their messages). The edited message
+keeps its own text and stays a swipe. A card greeting that isn't stored is stored as the opening that holds it (its
+greeting id, its exact text, so it is offered once) when there is a conversation to move under it; with none, the
+session just shows the card greeting and nothing is stored. The page shows the edit at once, then what the answer says,
+with a notice naming the swipe; a save while typing is refused with the swipe it matches and
 the editor keeps its text unsaved, so typing through another swipe's text never moves the editor.
 
 ## A group chat's first message

@@ -1488,6 +1488,34 @@ export class ChatEngine {
     }
 
     /**
+     * Records that store a card greeting no stored opening holds as the opening that holds it: its exact text, linked
+     * by its id, spoken by its character, first in its greeting's group
+     * @param {bigint} tree
+     * @param {Speaker | null} treeSpeaker
+     * @param {GreetingRef} greeting
+     * @param {bigint} user
+     * @param {bigint} session
+     * @param {object[]} records where the records go
+     * @returns {Promise<bigint>} the stored opening
+     */
+    async storedGreeting(tree, treeSpeaker, greeting, user, session, records) {
+        const card = await this.cardGreetings(tree);
+        const k = ChatEngine.greetingAt(card, greeting);
+        if (k < 0) throw new Error(`no greeting ${greeting.id} of character ${greeting.card}`);
+        const given = storedForm(card.greetings[k]);
+        const linked = { ...given, extra: { ...given.extra, greeting_id: greeting.id, greeting_hash: hashGreetingText(given.mes) } };
+        const content = await authoredContent(null, linked, null);
+        const speaker = await this.speakerFor(content, treeSpeaker);
+        const greetings = ChatEngine.treeGreetings(card);
+        const id = this.next.message++;
+        const time = this.now();
+        records.push(...messageRecords(id, this.encoded(content, time, speaker), { parent: null, owner: tree, time, session, user, sendKey: null }));
+        this.keyNew(records, id);
+        records.push(...await this.rootPlacement(tree, id, content, speaker?.id ?? null, greetings, user, session, false));
+        return id;
+    }
+
+    /**
      * For an alternative typed but not stored yet, `content`, under `after` (null: a first message, typed over the card
      * greeting it names, if any): makes the session show the alternative with its text, when there is one; with
      * `typing`, the session stays where it is.
@@ -1768,8 +1796,9 @@ export class ChatEngine {
 
     /**
      * An edit that gives a message the text of another of its alternatives (`sameAlternative`) is not stored: a
-     * `finished` one reuses that alternative, carrying the displayed continuation with it; any other is refused.
-     * A matching unstored card greeting is held by the edited opening itself.
+     * `finished` one makes the session show that alternative, and the message after the edited one on the shown path
+     * moves under it; any other is refused. A matching card greeting no stored opening holds is stored first when there
+     * is something to move under it.
      * @param {object} p
      * @param {bigint} p.tree
      * @param {Speaker | null} p.treeSpeaker
@@ -1791,8 +1820,8 @@ export class ChatEngine {
             const decoded = new Map((await this.decoded([...stored.values()])).map((d, i) => [[...stored.keys()][i], d]));
             let applied = 0;
             const refused = [];
-            /** @type {{ node_id: string, same: { node_id: string } | { greeting_id: number, avatar?: string } }[]} */
-            const shown = [];
+            /** @type {{ node_id: string, same: SameAlternative }[]} */
+            const went = [];
             const roots = new Set();
             for (const [i, edit] of edits.entries()) {
                 const id = ids[i];
@@ -1832,23 +1861,25 @@ export class ChatEngine {
                 const speaker = await this.speakerFor(next, treeSpeaker);
                 const author = authorOf(next, speaker?.id ?? null);
                 const same = typeof next.mes === 'string' && next.mes !== now.mes && !isToolTurn(next) ? await this.sameAlternative(tree, s.parent, { text: next.mes, author }, { node: id }) : null;
-                if (same !== null && ('node' in same || edit.finished !== true || session === null)) {
+                if (same !== null) {
                     if (edit.finished !== true || session === null) {
                         refused.push({ node_id: edit.node_id, reason: 'an alternative with this text already exists', same: await this.sameNamed(tree, same) });
-                    } else {
-                        const path = await this.shownPath(tree, session);
-                        const at = path?.indexOf(s.id) ?? -1;
-                        const child = path !== null && at >= 0 ? path[at + 1] : undefined;
-                        if (path !== null && child !== undefined && 'node' in same) {
-                            records.push({ kind: 'messageParent', message: child, parent: same.node, user, session });
-                            records.push(this.moveTo(session, user, s.parent, same.node)[0]);
-                            records.push(this.moveTo(session, user, same.node, child)[0]);
-                            records.push({ kind: 'pointerMove', session, user, target: path[path.length - 1] });
-                        } else {
-                            records.push(...await this.showRecords(tree, s.parent, same, user, session));
-                        }
-                        shown.push({ node_id: edit.node_id, same: await this.sameNamed(tree, same) });
+                        continue;
                     }
+                    const path = await this.shownPath(tree, session);
+                    const at = path?.indexOf(s.id) ?? -1;
+                    const child = path !== null && at >= 0 ? path[at + 1] : undefined;
+                    if (path === null || child === undefined) {
+                        records.push(...await this.showRecords(tree, s.parent, same, user, session));
+                        went.push({ node_id: edit.node_id, same });
+                        continue;
+                    }
+                    const target = 'node' in same ? same.node : await this.storedGreeting(tree, treeSpeaker, same.greeting, user, session, records);
+                    records.push({ kind: 'messageParent', message: child, parent: target, user, session });
+                    records.push(this.moveTo(session, user, s.parent, target)[0]);
+                    records.push(this.moveTo(session, user, target, child)[0]);
+                    records.push({ kind: 'pointerMove', session, user, target: path[path.length - 1] });
+                    went.push({ node_id: edit.node_id, same: { node: target } });
                     continue;
                 }
                 await recordProduced();
@@ -1884,6 +1915,7 @@ export class ChatEngine {
                         to_group: String(afterPlaces[i].group), to_place: Number(afterPlaces[i].place),
                         alternative: { ...alternativeEntry(this.externalId(after.get(id)), messages[i], !!after.get(id).itemized), is_system: !!messages[i].is_system } })) };
             }
+            const shown = await Promise.all(went.map(async w => ({ node_id: w.node_id, same: await this.sameNamed(tree, w.same) })));
             return { ok: true, applied, refused, shown, ...(opening_edit ? { opening_edit } : {}) };
         }));
     }
