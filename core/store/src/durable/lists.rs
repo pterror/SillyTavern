@@ -75,7 +75,11 @@ impl Item {
 impl ListMeta {
     fn encode(&self) -> Vec<u8> {
         let mut w = W::new();
-        w.name(&self.comp).value(&self.key).var(self.base.0).var(self.head).var(self.top as u64);
+        w.name(&self.comp)
+            .value(&self.key)
+            .var(self.base.0)
+            .var(self.head)
+            .var(self.top as u64);
         w.done()
     }
 
@@ -398,13 +402,18 @@ impl Tx<'_> {
     }
 
     /// Where the entity is placed in the lists of `c` at `n`: each distinct (list, after) its sides give.
-    pub fn places(&self, conf: &ListConf, e: EntityId, c: &str, n: NodeId, v: View) -> Result<Vec<(Value, Option<EntityId>)>> {
+    pub fn places(
+        &self,
+        conf: &ListConf,
+        e: EntityId,
+        c: &str,
+        n: NodeId,
+        v: View,
+    ) -> Result<Vec<(Value, Option<EntityId>)>> {
         let mut out: Vec<(Value, Option<EntityId>)> = Vec::new();
         for s in self.value(n, e, c, v)?.variants() {
             if let Some((k, a)) = rules::place(&conf.list, &conf.after, &s) {
-                let same = out
-                    .iter()
-                    .any(|(ok, oa)| rules::key_cmp(ok, &k).is_eq() && *oa == a);
+                let same = out.iter().any(|(ok, oa)| rules::key_cmp(ok, &k).is_eq() && *oa == a);
                 if !same {
                     out.push((k, a));
                 }
@@ -431,7 +440,9 @@ impl Tx<'_> {
     pub fn visible(&self, conf: &ListConf, c: &str, e: EntityId, n: NodeId, v: View) -> Result<Vec<(u64, u64)>> {
         let mut out = Vec::new();
         for (k, a) in self.places(conf, e, c, n, v)? {
-            let Some(list) = self.list_id(c, conf, &k)? else { continue };
+            let Some(list) = self.list_id(c, conf, &k)? else {
+                continue;
+            };
             let m = self.list_meta(list)?;
             let mut cands: Vec<(NodeId, u64)> = Vec::new();
             for (elem, item) in self.elems_of(list, e, v.at)? {
@@ -573,7 +584,9 @@ impl Tx<'_> {
     /// Where the entity left a list's base: each node with a row or a change of it away from the base (or the base
     /// itself, where its history was rewritten), with the position from which reads under it must check its rows.
     fn branch_of(&self, list: u64, e: EntityId) -> Result<Vec<(NodeId, u64)>> {
-        let Some(b) = self.get(&keys::lbranch(list, e))? else { return Ok(vec![]) };
+        let Some(b) = self.get(&keys::lbranch(list, e))? else {
+            return Ok(vec![]);
+        };
         let mut r = R::new(&b);
         let n = r.var()?;
         (0..n).map(|_| Ok((NodeId(r.var()?), r.var()?))).collect()
@@ -790,7 +803,9 @@ impl Tx<'_> {
     pub fn list_count(&self, read: &ListRead) -> Result<usize> {
         Ok(match read {
             ListRead::Rows(rows) => rows.len(),
-            ListRead::Skip { list, at, hidden_set, .. } => self.list_len(*list, *at)? - hidden_set.len(),
+            ListRead::Skip {
+                list, at, hidden_set, ..
+            } => self.list_len(*list, *at)? - hidden_set.len(),
         })
     }
 

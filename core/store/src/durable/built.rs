@@ -133,7 +133,12 @@ impl Tx<'_> {
     }
 
     fn space_used(&self) -> u64 {
-        self.reg.ix.values().filter_map(|x| x.built.as_ref()).map(|b| b.bytes).sum()
+        self.reg
+            .ix
+            .values()
+            .filter_map(|x| x.built.as_ref())
+            .map(|b| b.bytes)
+            .sum()
     }
 
     /// Drops built indexes until they fit the space: longest unused first, weighed by the rows writes changed in

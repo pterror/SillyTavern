@@ -1,0 +1,1156 @@
+//! A write as the log keeps it: the operation, its inputs resolved against the handle that made it, and what each
+//! module function it called gave. The store runs it to answer; the engine's deriver runs the same code again on the
+//! state before it, with a [`Run`] that answers from those results alone, and writes what it derives. So nothing
+//! derived is in the log, and a replay derives exactly what the commit did.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ops::Range as Span;
+use std::rc::Rc;
+
+use super::built::Need;
+use super::cells::{self, Ent};
+use super::codec::{R, W, corrupt, u64_of, value_bytes};
+use super::disk::{Derived, Keys};
+use super::keys;
+use super::state::{self, Ix, Meta, Registry, get_index, put_index};
+use super::tx::{Caches, Tx};
+use super::watch::Step;
+use crate::interface::*;
+
+/// A write, with everything it reads of the handle that made it.
+#[derive(Clone, Debug)]
+pub enum Op {
+    Node {
+        parents: Vec<NodeId>,
+    },
+    Reserve {
+        ents: u64,
+    },
+    Declare {
+        c: Name,
+        decl: Decl,
+    },
+    Apply {
+        node: NodeId,
+        changes: Vec<Change>,
+        wanted: Vec<Need>,
+    },
+    Squash {
+        node: NodeId,
+        entity: EntityId,
+        c: Name,
+        from: Position,
+        to: Position,
+    },
+    Purge {
+        what: Purge,
+        gone: BTreeSet<u64>,
+        node: Option<NodeId>,
+        scope: Option<Vec<NodeId>>,
+    },
+    Expire {
+        now: Time,
+    },
+    Prepare {
+        cond: Cond,
+        order: Vec<Sort>,
+    },
+    Build {
+        steps: usize,
+        wanted: Vec<Need>,
+    },
+    Blob {
+        bytes: Vec<u8>,
+        until: Time,
+    },
+    Hold {
+        id: u64,
+        kind: Name,
+        data: Value,
+        until: Time,
+    },
+    Keep {
+        what: Kept,
+        until: Time,
+        comps: Option<Vec<Name>>,
+    },
+    Released {
+        kind: Name,
+        hold: HoldId,
+    },
+    /// Writes only what reads changed of the registry and counters.
+    Flush,
+}
+
+pub enum Answer {
+    Node(NodeId),
+    Pos(Position),
+    OptPos(Option<Position>),
+    Span(Span<Position>),
+    OptSpan(Option<Span<Position>>),
+    Flag(bool),
+    Hash(Hash),
+    /// Whether the query's indexes are current, whether it started or dropped any, and what it needs.
+    Prepared(bool, bool, Vec<Need>),
+    Unit,
+}
+
+impl Answer {
+    pub fn node(self) -> NodeId {
+        match self {
+            Answer::Node(n) => n,
+            _ => unreachable!("an operation's answer"),
+        }
+    }
+    pub fn pos(self) -> Position {
+        match self {
+            Answer::Pos(p) => p,
+            _ => unreachable!("an operation's answer"),
+        }
+    }
+    pub fn opt_pos(self) -> Option<Position> {
+        match self {
+            Answer::OptPos(p) => p,
+            _ => unreachable!("an operation's answer"),
+        }
+    }
+    pub fn span(self) -> Span<Position> {
+        match self {
+            Answer::Span(s) => s,
+            _ => unreachable!("an operation's answer"),
+        }
+    }
+    pub fn opt_span(self) -> Option<Span<Position>> {
+        match self {
+            Answer::OptSpan(s) => s,
+            _ => unreachable!("an operation's answer"),
+        }
+    }
+    pub fn flag(self) -> bool {
+        match self {
+            Answer::Flag(b) => b,
+            _ => unreachable!("an operation's answer"),
+        }
+    }
+    pub fn hash(self) -> Hash {
+        match self {
+            Answer::Hash(h) => h,
+            _ => unreachable!("an operation's answer"),
+        }
+    }
+}
+
+/// Whether `x` is in the nodes a scope reaches.
+fn in_nodes(tx: &Tx, scope: &Option<Vec<NodeId>>, x: NodeId) -> Result<bool> {
+    if !tx.exists(x)? {
+        return Ok(false);
+    }
+    match scope {
+        None => Ok(true),
+        Some(roots) => {
+            for r in roots {
+                if tx.is_ancestor(*r, x)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+    }
+}
+
+fn settle(tx: &mut Tx, dirty: super::cells::Dirty, rewrites: super::cells::Rewrites) -> Result<()> {
+    tx.derive(dirty)?;
+    tx.rederive(rewrites)
+}
+
+fn mark(tx: &mut Tx, pos: u64, ent: Ent, node: NodeId, e: EntityId) {
+    tx.put(keys::log(pos), ent.encode());
+    tx.put(keys::mark(node, pos), Vec::new());
+    tx.put(keys::epos(e, pos), Vec::new());
+}
+
+fn comp_at(b: &[u8]) -> Result<Option<Name>> {
+    match b.first() {
+        Some(0) => Ok(None),
+        Some(1) => {
+            let mut at = 1;
+            let n = super::codec::get_esc(b, &mut at)?;
+            Ok(Some(Name::from(
+                std::str::from_utf8(&n).map_err(|_| corrupt("a name"))?,
+            )))
+        }
+        _ => Err(corrupt("a cell's component")),
+    }
+}
+
+impl Tx<'_> {
+    pub fn perform(&mut self, op: &Op) -> Result<Answer> {
+        Ok(match op {
+            Op::Node { parents } => Answer::Node(op_node(self, parents)?),
+            Op::Reserve { ents } => {
+                op_reserve(self, *ents)?;
+                Answer::Unit
+            }
+            Op::Declare { c, decl } => Answer::Pos(op_declare(self, c, decl)?),
+            Op::Apply { node, changes, wanted } => Answer::Span(op_apply(self, *node, changes, wanted)?),
+            Op::Squash {
+                node,
+                entity,
+                c,
+                from,
+                to,
+            } => Answer::OptPos(op_squash(self, *node, *entity, c, *from, *to)?),
+            Op::Purge {
+                what,
+                gone,
+                node,
+                scope,
+            } => Answer::Pos(op_purge(self, what, gone, *node, scope)?),
+            Op::Expire { now } => Answer::OptSpan(op_expire(self, *now)?),
+            Op::Prepare { cond, order } => {
+                let mut wanted = Vec::new();
+                let (ready, changed) = self.prepare(cond, order, &mut wanted)?;
+                Answer::Prepared(ready, changed, wanted)
+            }
+            Op::Build { steps, wanted } => Answer::Flag(op_build(self, *steps, wanted)?),
+            Op::Blob { bytes, until } => Answer::Hash(op_blob(self, bytes, *until)?),
+            Op::Hold { id, kind, data, until } => {
+                op_hold(self, *id, kind, data, *until)?;
+                Answer::Unit
+            }
+            Op::Keep { what, until, comps } => {
+                self.keep_until(*what, *until, comps)?;
+                Answer::Unit
+            }
+            Op::Released { kind, hold } => {
+                op_released(self, kind, *hold)?;
+                Answer::Unit
+            }
+            Op::Flush => Answer::Unit,
+        })
+    }
+
+    /// Writes the registry entries `ids` and the counters, as the end of every commit does.
+    pub fn finish(&mut self, ids: &BTreeSet<u64>) {
+        for id in ids.iter().chain(&self.reg_dirty.clone()) {
+            match self.reg.ix.get(id) {
+                Some(x) => {
+                    let b = x.encode();
+                    self.put(keys::ixmeta(*id), b);
+                }
+                None => self.del(keys::ixmeta(*id)),
+            }
+        }
+        self.put(keys::meta("meta"), self.meta.encode());
+    }
+}
+
+fn op_node(tx: &mut Tx, parents: &[NodeId]) -> Result<NodeId> {
+    let pos = tx.take_pos();
+    let id = NodeId(tx.meta.next_node);
+    tx.meta.next_node += 1;
+    let sides = tx.add_node(id, parents, pos)?;
+    tx.put(
+        keys::log(pos),
+        Ent::Node {
+            id,
+            parents: parents.to_vec(),
+        }
+        .encode(),
+    );
+    if parents.len() > 1 {
+        let mut dirty = Vec::new();
+        for s in sides {
+            for (k, _) in tx.all(&keys::nodecells(s))? {
+                let prefix = keys::nodecells(s).len();
+                let e = EntityId(u64_of(&k[prefix..prefix + 8])?);
+                dirty.push((e, comp_at(&k[prefix + 8..])?, id));
+            }
+        }
+        dirty.sort();
+        dirty.dedup();
+        tx.derive(dirty)?;
+    }
+    tx.report(&Step::Node(parents.to_vec()), vec![], pos)?;
+    Ok(id)
+}
+
+fn op_reserve(tx: &mut Tx, ents: u64) -> Result<()> {
+    tx.meta.ents = ents;
+    Ok(())
+}
+
+fn op_declare(tx: &mut Tx, c: &Name, decl: &Decl) -> Result<Position> {
+    let step = Step::Touch {
+        node: None,
+        entity: None,
+        comp: Some(c.clone()),
+    };
+    let probes = tx.probe(&step)?;
+    let pos = tx.take_pos();
+    let full = decl.retention == Retention::Full;
+    tx.put(keys::decl(c, pos), state::encode_decl(decl));
+    tx.put(keys::log(pos), Ent::Declare(c.clone()).encode());
+    tx.declared = true;
+    let mut rewrites = Vec::new();
+    if !full {
+        let mut cells = Vec::new();
+        for (k, _) in tx.all(&keys::compes(c))? {
+            let e = EntityId(u64_of(&k[k.len() - 8..])?);
+            for x in tx.sum(e)?.nodes(c) {
+                cells.push((e, *x));
+            }
+        }
+        let mut plans = Vec::new();
+        for (e, x) in &cells {
+            plans.push((*e, tx.current_plan(*e, c, *x)?));
+        }
+        for (e, plan) in plans {
+            if let Some(lo) = tx.apply_current(c, plan)? {
+                rewrites.push((e, Some(c.clone()), lo));
+            }
+        }
+    }
+    tx.reindex(c)?;
+    tx.rederive(rewrites)?;
+    tx.report(&step, probes, pos)?;
+    tx.collect()?;
+    Ok(Position(pos))
+}
+
+fn op_apply(tx: &mut Tx, node: NodeId, changes: &[Change], wanted: &[Need]) -> Result<Span<Position>> {
+    let start = tx.meta.last + 1;
+    for ch in changes {
+        let step = tx.step_of(node, ch)?;
+        let probes = tx.probe(&step)?;
+        let pos = tx.take_pos();
+        let (dirty, rewrites) = tx.write(pos, node, ch)?;
+        settle(tx, dirty, rewrites)?;
+        tx.report(&step, probes, pos)?;
+    }
+    tx.collect()?;
+    tx.keep_space(wanted);
+    tx.sweep()?;
+    Ok(Position(start)..Position(tx.meta.last + 1))
+}
+
+fn op_squash(
+    tx: &mut Tx,
+    node: NodeId,
+    entity: EntityId,
+    c: &Name,
+    from: Position,
+    to: Position,
+) -> Result<Option<Position>> {
+    let within = |p: &u64| (from.0..=to.0).contains(p);
+    if tx.dels_at(entity, node)?.iter().any(|d| within(&d.0)) {
+        return Err(Error::invalid("a delete of the entity lies in the run"));
+    }
+    let run: Vec<(u64, cells::Rec)> = tx
+        .writes_at(entity, c, node)?
+        .into_iter()
+        .filter(|w| within(&w.0))
+        .collect();
+    if run.len() < 2 {
+        return Ok(None);
+    }
+    let mut keep = None;
+    let mut paths: Vec<Path> = Vec::new();
+    for (p, r) in &run {
+        if tx.is_live(*p)? {
+            keep = Some(*p);
+            paths.push(r.path.clone());
+        }
+    }
+    paths.dedup();
+    if paths.len() > 1 {
+        return Err(Error::invalid("a run squashes when its changes write one field"));
+    }
+    let fixed = match keep {
+        Some(k) => {
+            let r = tx.rec(k)?.unwrap();
+            let (whole, ver) = r.result_at(u64::MAX).unwrap();
+            Some((k, r.path.clone(), whole.clone(), ver))
+        }
+        None => None,
+    };
+    let step = Step::Touch {
+        node: Some(node),
+        entity: Some(entity),
+        comp: Some(c.clone()),
+    };
+    let probes = tx.probe(&step)?;
+    let drop: BTreeSet<u64> = run.iter().map(|r| r.0).filter(|p| Some(*p) != keep).collect();
+    tx.remove_recs(&drop)?;
+    if let Some((k, at, whole, ver)) = fixed {
+        tx.fix(k, at, whole, ver)?;
+    }
+    let pos = tx.take_pos();
+    mark(
+        tx,
+        pos,
+        Ent::Squash {
+            node,
+            entity,
+            comp: c.clone(),
+        },
+        node,
+        entity,
+    );
+    settle(
+        tx,
+        vec![(entity, Some(c.clone()), node)],
+        vec![(entity, Some(c.clone()), run[0].0)],
+    )?;
+    tx.report(&step, probes, pos)?;
+    tx.collect()?;
+    Ok(Some(Position(pos)))
+}
+
+fn op_purge(
+    tx: &mut Tx,
+    what: &Purge,
+    gone_recs: &BTreeSet<u64>,
+    gone_node: Option<NodeId>,
+    scope: &Option<Vec<NodeId>>,
+) -> Result<Position> {
+    let mut gone_recs = gone_recs.clone();
+    let scope_nodes = |tx: &Tx, x: NodeId| in_nodes(tx, scope, x);
+    let mut markers: BTreeSet<u64> = BTreeSet::new();
+    let mut gone_nodes: HashSet<NodeId> = HashSet::new();
+    let mut forgotten: HashSet<(EntityId, NodeId)> = HashSet::new();
+    let mut ents: BTreeMap<EntityId, u64> = BTreeMap::new();
+    if let Purge::Entity(e) = &what {
+        for (k, _) in tx.all(&keys::lents_all(*e))? {
+            let elem = u64_of(&k[k.len() - 8..])?;
+            let node = tx.item_node(elem)?;
+            if scope_nodes(tx, node)? {
+                forgotten.insert((*e, node));
+            }
+        }
+        for (k, _) in tx.all(&keys::eposes(*e))? {
+            let p = u64_of(&k[k.len() - 8..])?;
+            if let Some(Ent::Squash { node, .. } | Ent::Expired { node, .. }) = tx.ent(p)?
+                && scope_nodes(tx, node)?
+            {
+                markers.insert(p);
+            }
+        }
+    }
+    let mut under = Vec::new();
+    if let Some(n) = gone_node {
+        under = tx.under(n)?;
+        for x in &under {
+            gone_nodes.insert(*x);
+            for (k, _) in tx.all(&keys::nodecells(*x))? {
+                let prefix = keys::nodecells(*x).len();
+                let e = EntityId(u64_of(&k[prefix..prefix + 8])?);
+                let ps = match comp_at(&k[prefix + 8..])? {
+                    Some(c) => tx.writes_at(e, &c, *x)?,
+                    None => tx.dels_at(e, *x)?,
+                };
+                gone_recs.extend(ps.into_iter().map(|w| w.0));
+            }
+            for (k, _) in tx.all(&keys::marks(*x))? {
+                markers.insert(u64_of(&k[k.len() - 8..])?);
+            }
+            markers.insert(tx.made(*x)?);
+        }
+    }
+    for p in &gone_recs {
+        if let Some(r) = tx.rec(*p)? {
+            forgotten.insert((r.entity, r.node));
+            let lo = ents.entry(r.entity).or_insert(*p);
+            *lo = (*lo).min(*p);
+        }
+    }
+    if let Purge::Entity(e) = &what {
+        ents.entry(*e).or_insert(u64::MAX);
+    }
+    let mut held_at: Vec<(NodeId, EntityId)> = Vec::new();
+    for x in &under {
+        for (k, _) in tx.all(&keys::xcells(*x))? {
+            held_at.push((*x, EntityId(u64_of(&k[k.len() - 8..])?)));
+        }
+    }
+    tx.remove_recs(&gone_recs)?;
+    for p in &markers {
+        if let Some(Ent::Squash { node, entity, .. } | Ent::Expired { node, entity, .. }) = tx.ent(*p)? {
+            tx.del(keys::mark(node, *p));
+            tx.del(keys::epos(entity, *p));
+        }
+        tx.del(keys::log(*p));
+    }
+    if !under.is_empty() {
+        tx.remove_nodes(&under)?;
+        tx.cleared_graph = true;
+    }
+    for e in ents.keys() {
+        tx.replay_entity(*e)?;
+    }
+    let pos = tx.take_pos();
+    tx.put(keys::log(pos), Ent::Reset.encode());
+    tx.report(&Step::Reset, vec![], pos)?;
+    for (x, e) in &held_at {
+        for c in tx.comps_of(*e)? {
+            tx.derive_cell(*e, &c, *x)?;
+        }
+        tx.forget_cell(*e, *x)?;
+    }
+    let mut rewrites = Vec::new();
+    for (e, lo) in &ents {
+        rewrites.push((*e, None, (*lo).min(pos)));
+    }
+    tx.rederive(rewrites)?;
+    let mut forget: BTreeSet<EntityId> = ents.keys().copied().collect();
+    forget.extend(held_at.iter().map(|h| h.1));
+    for e in &forget {
+        let gone = |tx: &Tx, c: &str, x: NodeId| -> Result<bool> {
+            if gone_nodes.contains(&x) {
+                return Ok(true);
+            }
+            if !forgotten.contains(&(*e, x)) {
+                return Ok(false);
+            }
+            Ok(!tx.cell_nodes(*e, c)?.contains(&x))
+        };
+        tx.forget_rows(*e, &gone)?;
+    }
+    for e in ents.keys() {
+        tx.drop_comps(*e)?;
+        for (k, v) in tx.all(&keys::recent(*e))? {
+            tx.release_record(u64_of(&k[k.len() - 8..])?, u64_of(&v)?)?;
+            tx.del(k);
+        }
+    }
+    tx.collect()?;
+    Ok(Position(pos))
+}
+
+fn op_expire(tx: &mut Tx, now: Time) -> Result<Option<Span<Position>>> {
+    let old = tx.meta.now;
+    tx.meta.now = old.max(now);
+    let to = keys::K::t(keys::EXPIRING).u(tx.meta.now.0 + 1).k();
+    let mut due: Vec<u64> = Vec::new();
+    for (k, _) in tx.scan(&[keys::EXPIRING], &to, usize::MAX, false)? {
+        due.push(u64_of(&k[9..17])?);
+    }
+    due.sort();
+    let start = tx.meta.last + 1;
+    for p in due {
+        let Some(r) = tx.rec(p)? else { continue };
+        let comp = r.comp.clone().unwrap();
+        let step = Step::Touch {
+            node: Some(r.node),
+            entity: Some(r.entity),
+            comp: Some(comp.clone()),
+        };
+        let probes = tx.probe(&step)?;
+        tx.remove_recs(&[p].into())?;
+        let pos = tx.take_pos();
+        mark(
+            tx,
+            pos,
+            Ent::Expired {
+                node: r.node,
+                entity: r.entity,
+                comp: comp.clone(),
+            },
+            r.node,
+            r.entity,
+        );
+        settle(
+            tx,
+            vec![(r.entity, Some(comp.clone()), r.node)],
+            vec![(r.entity, Some(comp), p)],
+        )?;
+        tx.report(&step, probes, pos)?;
+    }
+    let now = tx.meta.now;
+    tx.passed(old, now)?;
+    tx.collect()?;
+    Ok((tx.meta.last >= start).then(|| Position(start)..Position(tx.meta.last + 1)))
+}
+
+fn op_build(tx: &mut Tx, steps: usize, wanted: &[Need]) -> Result<bool> {
+    let more = tx.build(steps, wanted)?;
+    tx.sweep()?;
+    Ok(more)
+}
+
+fn op_blob(tx: &mut Tx, bytes: &[u8], until: Time) -> Result<Hash> {
+    let h = tx.put_blob(bytes, until)?;
+    tx.collect()?;
+    Ok(h)
+}
+
+fn op_hold(tx: &mut Tx, id: u64, kind: &str, data: &Value, until: Time) -> Result<()> {
+    if id >= tx.meta.holds {
+        tx.meta.holds = id + super::RESERVE;
+    }
+    tx.new_hold(HoldId(id), kind, data.clone(), until)?;
+    tx.collect()
+}
+
+fn op_released(tx: &mut Tx, kind: &str, hold: HoldId) -> Result<()> {
+    if tx.remove_hold(kind, hold)? {
+        Ok(())
+    } else {
+        Err(Error::NotFound)
+    }
+}
+
+// ---------------------------------------------------------------- what functions gave
+
+fn fact_key(func: &Func, args: &[Value]) -> [u8; 32] {
+    let mut h = blake3::Hasher::new();
+    h.update(&(func.0.len() as u64).to_be_bytes());
+    h.update(&func.0);
+    for a in args {
+        h.update(&value_bytes(a));
+    }
+    *h.finalize().as_bytes()
+}
+
+/// Runs functions through `inner`, keeping what each call gave.
+pub struct Recording<'a> {
+    pub inner: &'a dyn Run,
+    pub facts: std::cell::RefCell<BTreeMap<[u8; 32], Value>>,
+}
+
+impl Run for Recording<'_> {
+    fn run(&self, func: &Func, args: &[Value]) -> Outcome {
+        let out = self.inner.run(func, args)?;
+        self.facts.borrow_mut().insert(fact_key(func, args), out.clone());
+        Ok(out)
+    }
+}
+
+/// Answers each call from what the commit kept of it.
+struct Facts(HashMap<[u8; 32], Value>);
+
+impl Run for Facts {
+    fn run(&self, func: &Func, args: &[Value]) -> Outcome {
+        self.0
+            .get(&fact_key(func, args))
+            .cloned()
+            .ok_or_else(|| Fail::msg(format!("a store record lacks what {func:?} gave")))
+    }
+}
+
+// ---------------------------------------------------------------- records
+
+const VERSION: u8 = 2;
+
+fn put_names(w: &mut W, ns: &Option<Vec<Name>>) {
+    match ns {
+        None => {
+            w.byte(0);
+        }
+        Some(ns) => {
+            w.byte(1).var(ns.len() as u64);
+            ns.iter().for_each(|n| {
+                w.name(n);
+            });
+        }
+    }
+}
+
+fn get_names(r: &mut R) -> Result<Option<Vec<Name>>> {
+    Ok(match r.byte()? {
+        0 => None,
+        _ => {
+            let n = r.var()?;
+            Some((0..n).map(|_| r.name()).collect::<Result<_>>()?)
+        }
+    })
+}
+
+fn put_nodes(w: &mut W, ns: &[NodeId]) {
+    w.var(ns.len() as u64);
+    ns.iter().for_each(|n| {
+        w.var(n.0);
+    });
+}
+
+fn get_nodes(r: &mut R) -> Result<Vec<NodeId>> {
+    let n = r.var()?;
+    (0..n).map(|_| r.var().map(NodeId)).collect()
+}
+
+fn put_needs(w: &mut W, ns: &[Need]) {
+    w.var(ns.len() as u64);
+    for (c, i) in ns {
+        put_names(w, &c.clone().map(|c| vec![c]));
+        put_index(w, i);
+    }
+}
+
+fn get_needs(r: &mut R) -> Result<Vec<Need>> {
+    let n = r.var()?;
+    (0..n)
+        .map(|_| {
+            let c = get_names(r)?.and_then(|v| v.into_iter().next());
+            Ok((c, get_index(r)?))
+        })
+        .collect()
+}
+
+fn put_change(w: &mut W, c: &Change) {
+    match c {
+        Change::Write {
+            entity,
+            component,
+            field,
+            func,
+            arg,
+            expires,
+        } => {
+            w.byte(0)
+                .var(entity.0)
+                .name(component)
+                .path(field)
+                .bytes(&func.0)
+                .value(arg)
+                .opt(expires.map(|t| t.0));
+        }
+        Change::Delete { entity } => {
+            w.byte(1).var(entity.0);
+        }
+        Change::Revert { position } => {
+            w.byte(2).var(position.0);
+        }
+    }
+}
+
+fn get_change(r: &mut R) -> Result<Change> {
+    Ok(match r.byte()? {
+        0 => {
+            let entity = EntityId(r.var()?);
+            let component = r.name()?;
+            let field = r.path()?;
+            let func = Func(r.bytes()?.into());
+            let arg = r.value()?;
+            Change::Write {
+                entity,
+                component,
+                field,
+                func,
+                arg,
+                expires: r.opt()?.map(Time),
+            }
+        }
+        1 => Change::Delete {
+            entity: EntityId(r.var()?),
+        },
+        2 => Change::Revert {
+            position: Position(r.var()?),
+        },
+        _ => return Err(corrupt("a change")),
+    })
+}
+
+fn put_cond(w: &mut W, c: &Cond) {
+    match c {
+        Cond::Has(n) => {
+            w.byte(0).name(n);
+        }
+        Cond::Is(e) => {
+            w.byte(1).var(e.0);
+        }
+        Cond::Eq(f, v) => {
+            w.byte(2);
+            state::put_field(w, f);
+            w.value(v);
+        }
+        Cond::Cmp(f, o, v) => {
+            w.byte(3);
+            state::put_field(w, f);
+            w.byte(match o {
+                Ordering::Lt => 0,
+                Ordering::Le => 1,
+                Ordering::Gt => 2,
+                Ordering::Ge => 3,
+            })
+            .value(v);
+        }
+        Cond::In(f, vs) => {
+            w.byte(4);
+            state::put_field(w, f);
+            w.var(vs.len() as u64);
+            vs.iter().for_each(|v| {
+                w.value(v);
+            });
+        }
+        Cond::To(f, e) => {
+            w.byte(5);
+            state::put_field(w, f);
+            w.var(e.0);
+        }
+        Cond::Words(f, t) => {
+            w.byte(6);
+            state::put_field(w, f);
+            w.name(t);
+        }
+        Cond::All(cs) | Cond::Any(cs) => {
+            w.byte(if matches!(c, Cond::All(_)) { 7 } else { 8 })
+                .var(cs.len() as u64);
+            cs.iter().for_each(|c| put_cond(w, c));
+        }
+        Cond::Not(c) => {
+            w.byte(9);
+            put_cond(w, c);
+        }
+        Cond::Op { component, func, arg } => {
+            w.byte(10).name(component).bytes(&func.0).value(arg);
+        }
+    }
+}
+
+fn get_cond(r: &mut R) -> Result<Cond> {
+    Ok(match r.byte()? {
+        0 => Cond::Has(r.name()?),
+        1 => Cond::Is(EntityId(r.var()?)),
+        2 => {
+            let f = state::get_field(r)?;
+            Cond::Eq(f, r.value()?)
+        }
+        3 => {
+            let f = state::get_field(r)?;
+            let o = match r.byte()? {
+                0 => Ordering::Lt,
+                1 => Ordering::Le,
+                2 => Ordering::Gt,
+                _ => Ordering::Ge,
+            };
+            Cond::Cmp(f, o, r.value()?)
+        }
+        4 => {
+            let f = state::get_field(r)?;
+            let n = r.var()?;
+            Cond::In(f, (0..n).map(|_| r.value()).collect::<Result<_>>()?)
+        }
+        5 => {
+            let f = state::get_field(r)?;
+            Cond::To(f, EntityId(r.var()?))
+        }
+        6 => {
+            let f = state::get_field(r)?;
+            Cond::Words(f, r.name()?.to_string())
+        }
+        t @ (7 | 8) => {
+            let n = r.var()?;
+            let cs = (0..n).map(|_| get_cond(r)).collect::<Result<_>>()?;
+            if t == 7 { Cond::All(cs) } else { Cond::Any(cs) }
+        }
+        9 => Cond::Not(Box::new(get_cond(r)?)),
+        10 => {
+            let component = r.name()?;
+            let func = Func(r.bytes()?.into());
+            Cond::Op {
+                component,
+                func,
+                arg: r.value()?,
+            }
+        }
+        _ => return Err(corrupt("a condition")),
+    })
+}
+
+fn put_op(w: &mut W, op: &Op) {
+    match op {
+        Op::Node { parents } => {
+            w.byte(0);
+            put_nodes(w, parents);
+        }
+        Op::Reserve { ents } => {
+            w.byte(1).var(*ents);
+        }
+        Op::Declare { c, decl } => {
+            w.byte(2).name(c).bytes(&state::encode_decl(decl));
+        }
+        Op::Apply { node, changes, wanted } => {
+            w.byte(3).var(node.0).var(changes.len() as u64);
+            changes.iter().for_each(|c| put_change(w, c));
+            put_needs(w, wanted);
+        }
+        Op::Squash {
+            node,
+            entity,
+            c,
+            from,
+            to,
+        } => {
+            w.byte(4).var(node.0).var(entity.0).name(c).var(from.0).var(to.0);
+        }
+        Op::Purge {
+            what,
+            gone,
+            node,
+            scope,
+        } => {
+            w.byte(5);
+            match what {
+                Purge::Change(p) => w.byte(0).var(p.0),
+                Purge::Entity(e) => w.byte(1).var(e.0),
+                Purge::Node(n) => w.byte(2).var(n.0),
+            };
+            w.var(gone.len() as u64);
+            gone.iter().for_each(|p| {
+                w.var(*p);
+            });
+            w.opt(node.map(|n| n.0));
+            match scope {
+                None => {
+                    w.byte(0);
+                }
+                Some(ns) => {
+                    w.byte(1);
+                    put_nodes(w, ns);
+                }
+            }
+        }
+        Op::Expire { now } => {
+            w.byte(6).var(now.0);
+        }
+        Op::Prepare { cond, order } => {
+            w.byte(7);
+            put_cond(w, cond);
+            put_index(w, &Index::Order(order.clone()));
+        }
+        Op::Build { steps, wanted } => {
+            w.byte(8).var(*steps as u64);
+            put_needs(w, wanted);
+        }
+        Op::Blob { bytes, until } => {
+            w.byte(9).bytes(bytes).var(until.0);
+        }
+        Op::Hold { id, kind, data, until } => {
+            w.byte(10).var(*id).name(kind).value(data).var(until.0);
+        }
+        Op::Keep { what, until, comps } => {
+            w.byte(11);
+            match what {
+                Kept::Blob(h) => w.byte(0).bytes(&h.0),
+                Kept::Hold(h) => w.byte(1).var(h.0),
+            };
+            w.var(until.0);
+            put_names(w, comps);
+        }
+        Op::Released { kind, hold } => {
+            w.byte(12).name(kind).var(hold.0);
+        }
+        Op::Flush => {
+            w.byte(13);
+        }
+    }
+}
+
+fn get_op(r: &mut R) -> Result<Op> {
+    Ok(match r.byte()? {
+        0 => Op::Node { parents: get_nodes(r)? },
+        1 => Op::Reserve { ents: r.var()? },
+        2 => {
+            let c = r.name()?;
+            Op::Declare {
+                c,
+                decl: state::decode_decl(r.bytes()?)?,
+            }
+        }
+        3 => {
+            let node = NodeId(r.var()?);
+            let n = r.var()?;
+            let changes = (0..n).map(|_| get_change(r)).collect::<Result<_>>()?;
+            Op::Apply {
+                node,
+                changes,
+                wanted: get_needs(r)?,
+            }
+        }
+        4 => {
+            let node = NodeId(r.var()?);
+            let entity = EntityId(r.var()?);
+            let c = r.name()?;
+            let from = Position(r.var()?);
+            Op::Squash {
+                node,
+                entity,
+                c,
+                from,
+                to: Position(r.var()?),
+            }
+        }
+        5 => {
+            let what = match r.byte()? {
+                0 => Purge::Change(Position(r.var()?)),
+                1 => Purge::Entity(EntityId(r.var()?)),
+                _ => Purge::Node(NodeId(r.var()?)),
+            };
+            let n = r.var()?;
+            let gone = (0..n).map(|_| r.var()).collect::<Result<_>>()?;
+            let node = r.opt()?.map(NodeId);
+            let scope = match r.byte()? {
+                0 => None,
+                _ => Some(get_nodes(r)?),
+            };
+            Op::Purge {
+                what,
+                gone,
+                node,
+                scope,
+            }
+        }
+        6 => Op::Expire { now: Time(r.var()?) },
+        7 => {
+            let cond = get_cond(r)?;
+            let Index::Order(order) = get_index(r)? else {
+                return Err(corrupt("an order"));
+            };
+            Op::Prepare { cond, order }
+        }
+        8 => {
+            let steps = r.var()? as usize;
+            Op::Build {
+                steps,
+                wanted: get_needs(r)?,
+            }
+        }
+        9 => {
+            let bytes = r.bytes()?.to_vec();
+            Op::Blob {
+                bytes,
+                until: Time(r.var()?),
+            }
+        }
+        10 => {
+            let id = r.var()?;
+            let kind = r.name()?;
+            let data = r.value()?;
+            Op::Hold {
+                id,
+                kind,
+                data,
+                until: Time(r.var()?),
+            }
+        }
+        11 => {
+            let what = match r.byte()? {
+                0 => Kept::Blob(Hash(r.bytes()?.try_into().map_err(|_| corrupt("a hash"))?)),
+                _ => Kept::Hold(HoldId(r.var()?)),
+            };
+            let until = Time(r.var()?);
+            Op::Keep {
+                what,
+                until,
+                comps: get_names(r)?,
+            }
+        }
+        12 => {
+            let kind = r.name()?;
+            Op::Released {
+                kind,
+                hold: HoldId(r.var()?),
+            }
+        }
+        13 => Op::Flush,
+        _ => return Err(corrupt("an operation")),
+    })
+}
+
+/// The record of a write: the counters and registry entries it starts from where reads changed them since the last
+/// commit, the store's space bound, what each function gave, and the operation.
+pub fn record(
+    meta: &Meta,
+    dirty: &[(u64, Option<Ix>)],
+    index_space: u64,
+    facts: &BTreeMap<[u8; 32], Value>,
+    op: &Op,
+) -> Vec<u8> {
+    let mut w = W::new();
+    w.byte(VERSION)
+        .bytes(&meta.encode())
+        .var(index_space)
+        .var(dirty.len() as u64);
+    for (id, ix) in dirty {
+        w.var(*id);
+        match ix {
+            None => w.byte(0),
+            Some(x) => w.byte(1).bytes(&x.encode()),
+        };
+    }
+    w.var(facts.len() as u64);
+    for (k, v) in facts {
+        w.0.extend_from_slice(k);
+        w.value(v);
+    }
+    put_op(&mut w, op);
+    w.done()
+}
+
+/// The entries the record at `pos` derives, from the record and the keyspace before it.
+pub fn derive(pos: u64, record: &[u8], view: &dyn Keys, out: &mut dyn Derived) -> std::result::Result<(), String> {
+    derive_in(pos, record, view, out).map_err(|e| format!("a store record doesn't derive: {e:?}"))
+}
+
+fn derive_in(pos: u64, record: &[u8], view: &dyn Keys, out: &mut dyn Derived) -> Result<()> {
+    let mut r = R::new(record);
+    if r.byte()? != VERSION {
+        return Err(corrupt("a store record of another version"));
+    }
+    let meta = Meta::decode(r.bytes()?)?;
+    let index_space = r.var()?;
+    let mut reg = Registry::default();
+    let (s, e) = keys::table(keys::IXMETA);
+    for (k, v) in view.scan(&s, &e, usize::MAX, false).map_err(super::tx::storage)? {
+        reg.ix.insert(u64_of(&k[1..9])?, Ix::decode(&v)?);
+    }
+    let mut ids = BTreeSet::new();
+    for _ in 0..r.var()? {
+        let id = r.var()?;
+        ids.insert(id);
+        match r.byte()? {
+            0 => {
+                reg.ix.remove(&id);
+            }
+            _ => {
+                reg.ix.insert(id, Ix::decode(r.bytes()?)?);
+            }
+        }
+    }
+    let mut facts = HashMap::new();
+    for _ in 0..r.var()? {
+        let k: [u8; 32] =
+            r.b.get(r.at..r.at + 32)
+                .ok_or_else(|| corrupt("a fact"))?
+                .try_into()
+                .unwrap();
+        r.at += 32;
+        facts.insert(k, r.value()?);
+    }
+    let op = get_op(&mut r)?;
+    if !r.end() {
+        return Err(corrupt("a store record runs on"));
+    }
+    let run = Facts(facts);
+    let cache = std::cell::RefCell::new(Caches::default());
+    let config = Config { index_space };
+    let mut tx = Tx::new(view, meta, Rc::new(reg), &run, config, &cache);
+    tx.perform(&op)?;
+    tx.finish(&ids);
+    for t in std::mem::take(&mut tx.tags) {
+        let mut k = t;
+        k.extend_from_slice(&pos.to_be_bytes());
+        out.put(&k, (record.len() as u64).to_be_bytes().to_vec());
+    }
+    for (p, l) in std::mem::take(&mut tx.releases) {
+        out.put(&keys::released(p), Vec::new());
+        out.release(p, l);
+    }
+    for (k, v) in tx.into_entries() {
+        match v {
+            Some(v) => out.put(&k, v),
+            None => out.del(&k),
+        }
+    }
+    Ok(())
+}

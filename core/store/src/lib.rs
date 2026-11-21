@@ -5,8 +5,8 @@
 //! [`durable::Log`] it needs. [`suite`] is the test suite every store must pass: targeted cases, and seeded random
 //! operations checked against a simple reference.
 
-mod interface;
 pub mod durable;
+mod interface;
 pub mod model;
 pub mod rules;
 pub mod suite;

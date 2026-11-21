@@ -132,11 +132,19 @@ fn change(rng: &mut Rng, w: &World) -> Change {
     let (field, func, arg) = match c {
         "a" => match rng.below(3) {
             0 => (path(&["x"]), "add", n),
-            1 => (path(&["t"]), "set", Value::str(rng.pick(&["red", "blue sky", "deep red sea"]))),
+            1 => (
+                path(&["t"]),
+                "set",
+                Value::str(rng.pick(&["red", "blue sky", "deep red sea"])),
+            ),
             _ => (
                 path(&[]),
                 "set",
-                Value::map([("x", n), ("y", Value::Num(rng.below(2) as f64)), ("t", Value::str("red"))]),
+                Value::map([
+                    ("x", n),
+                    ("y", Value::Num(rng.below(2) as f64)),
+                    ("t", Value::str("red")),
+                ]),
             ),
         },
         "l" => {
@@ -146,12 +154,8 @@ fn change(rng: &mut Rng, w: &World) -> Change {
             }
             (path(&[]), "set", Value::map(m))
         }
-        "b" if rng.chance(20) && !w.blobs.is_empty() => {
-            (path(&[]), "set", rules::blob_value(*rng.pick(&w.blobs)))
-        }
-        "c" if rng.chance(20) && !w.holds.is_empty() => {
-            (path(&[]), "set", rules::hold_value(*rng.pick(&w.holds)))
-        }
+        "b" if rng.chance(20) && !w.blobs.is_empty() => (path(&[]), "set", rules::blob_value(*rng.pick(&w.blobs))),
+        "c" if rng.chance(20) && !w.holds.is_empty() => (path(&[]), "set", rules::hold_value(*rng.pick(&w.holds))),
         _ => (path(&[]), *rng.pick(&["add", "append", "set"]), n),
     };
     Change::Write {
@@ -172,10 +176,19 @@ fn op(rng: &mut Rng, w: &World) -> Op {
             Op::Node(if rng.chance(30) && a != b { vec![a, b] } else { vec![a] })
         }
         10..=14 => Op::Entity,
-        15..=69 => Op::Apply(*rng.pick(&w.nodes), (0..1 + rng.below(3)).map(|_| change(rng, w)).collect()),
+        15..=69 => Op::Apply(
+            *rng.pick(&w.nodes),
+            (0..1 + rng.below(3)).map(|_| change(rng, w)).collect(),
+        ),
         70..=73 if !w.writes.is_empty() => {
             let (p, n, e, c) = rng.pick(&w.writes).clone();
-            let to = w.writes.iter().filter(|x| x.1 == n && x.2 == e && x.3 == c).map(|x| x.0).max().unwrap();
+            let to = w
+                .writes
+                .iter()
+                .filter(|x| x.1 == n && x.2 == e && x.3 == c)
+                .map(|x| x.0)
+                .max()
+                .unwrap();
             Op::Squash(n, e, c, Position(p), Position(to))
         }
         74 => Op::Purge(match rng.below(3) {
@@ -282,7 +295,11 @@ fn dump<S: Store>(s: &S, w: &World) -> String {
     let max_node = w.nodes.iter().map(|n| n.0).max().unwrap_or(0) + 2;
     let ents: BTreeSet<EntityId> = w.ents.iter().copied().collect();
     for n in (1..=max_node).map(NodeId) {
-        out += &format!("{n:?} parents {:?} children {:?}\n", s.parents(n), s.children(n, None, 1000));
+        out += &format!(
+            "{n:?} parents {:?} children {:?}\n",
+            s.parents(n),
+            s.children(n, None, 1000)
+        );
         if s.parents(n).is_err() {
             continue;
         }
@@ -294,13 +311,20 @@ fn dump<S: Store>(s: &S, w: &World) -> String {
         }
         for k in 0..2 {
             let k = Value::Num(k as f64);
-            out += &format!("  list {k:?} {:?} {:?}\n", s.list(n, "l", &k, 0, 1000), s.count(n, "l", &k));
+            out += &format!(
+                "  list {k:?} {:?} {:?}\n",
+                s.list(n, "l", &k, 0, 1000),
+                s.count(n, "l", &k)
+            );
         }
         let x = Field::at("a", &["x"]);
         for (c, o) in [
             (Cond::Has("a".into()), vec![]),
             (Cond::Eq(x.clone(), Value::Num(1.0)), vec![]),
-            (Cond::Cmp(x.clone(), Ordering::Lt, Value::Num(3.0)), vec![Sort::desc(x.clone())]),
+            (
+                Cond::Cmp(x.clone(), Ordering::Lt, Value::Num(3.0)),
+                vec![Sort::desc(x.clone())],
+            ),
             (Cond::Words(Field::at("a", &["t"]), "red".into()), vec![]),
             (Cond::Has("l".into()), vec![Sort::asc(x)]),
         ] {
@@ -424,8 +448,12 @@ fn copy_dir(from: &Path, to: &Path) {
 /// on each model it reads as, until it reads as one alone. Ids handed out before reopening are never handed out again, so the store's next ids are not the
 /// model's: going on makes no entity or hold.
 fn check_reopened(dir: &Path, seed: u64, toys: &Rc<Toys>, left: Option<Left>, at: &str) {
-    let s = DurableStore::open(common::open_at(dir, common::SMALL, Some(seed), true), toys.clone(), Config::default())
-        .unwrap_or_else(|e| panic!("{at}: doesn't reopen: {e:?}"));
+    let s = DurableStore::open(
+        common::open_at(dir, common::SMALL, Some(seed), true),
+        toys.clone(),
+        Config::default(),
+    )
+    .unwrap_or_else(|e| panic!("{at}: doesn't reopen: {e:?}"));
     let Some(mut l) = left else { return };
     let now = dump(&s, &l.world);
     let acked = dump(&l.acked, &l.world);
@@ -448,7 +476,10 @@ fn check_reopened(dir: &Path, seed: u64, toys: &Rc<Toys>, left: Option<Left>, at
             continue;
         }
         let got = run(&s, &o).map_err(|e| format!("{e:?}"));
-        let wants: Vec<_> = models.iter().map(|m| run(m, &o).map_err(|e| format!("{e:?}"))).collect();
+        let wants: Vec<_> = models
+            .iter()
+            .map(|m| run(m, &o).map_err(|e| format!("{e:?}")))
+            .collect();
         let first = wants[0].clone();
         let mut kept = Vec::new();
         for (m, w) in models.into_iter().zip(wants) {
@@ -457,7 +488,10 @@ fn check_reopened(dir: &Path, seed: u64, toys: &Rc<Toys>, left: Option<Left>, at
             }
         }
         models = kept;
-        assert!(!models.is_empty(), "{at}: after reopening, step {i}: {o:?}: {got:?}, not {first:?}");
+        assert!(
+            !models.is_empty(),
+            "{at}: after reopening, step {i}: {o:?}: {got:?}, not {first:?}"
+        );
         if let Ok(out) = &got {
             learn(&mut l.world, &o, out, &models[0]);
         }
@@ -480,13 +514,17 @@ fn faulted(seed: u64, fault: Option<(u64, Fault)>) -> u64 {
     let mut left = None;
     let mut store: Option<ManuallyDrop<Engine>> = None;
     let ran = catch_crash(std::panic::AssertUnwindSafe(|| {
-        let Ok(engine) = common::open_engine(&dir, common::SMALL, Some(seed)) else { return };
+        let Ok(engine) = common::open_engine(&dir, common::SMALL, Some(seed)) else {
+            return;
+        };
         let log = common::EngineLog {
             engine,
             dir: dir.clone(),
             temporary: false,
         };
-        let Ok(s) = DurableStore::open(log, toys.clone(), Config::default()) else { return };
+        let Ok(s) = DurableStore::open(log, toys.clone(), Config::default()) else {
+            return;
+        };
         let s = store.insert(ManuallyDrop::new(s));
         drive(s, seed, &toys, &mut left);
     }));
@@ -575,8 +613,12 @@ fn a_store_reopened_derives_exactly_what_its_commits_did() {
             let dir = common::temp_dir("reopen");
             let mut left = None;
             let before = {
-                let s = DurableStore::open(common::open_at(&dir, common::SMALL, None, false), toys.clone(), Config::default())
-                    .unwrap();
+                let s = DurableStore::open(
+                    common::open_at(&dir, common::SMALL, None, false),
+                    toys.clone(),
+                    Config::default(),
+                )
+                .unwrap();
                 drive(&s, seed, &toys, &mut left);
                 let before = entries(s.log());
                 if flushed {

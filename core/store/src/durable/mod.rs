@@ -11,9 +11,10 @@ mod cells;
 mod codec;
 mod disk;
 mod graph;
-mod keys;
 mod kept;
+mod keys;
 mod lists;
+mod ops;
 mod query;
 mod rows;
 mod state;
@@ -21,12 +22,13 @@ mod tx;
 mod watch;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range as Span;
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub use disk::{Derived, Keys, Log, derive};
+pub use disk::{Derived, Keys, Log};
+pub use ops::derive;
 
 /// The length of a value in the encoding whose byte order is key order.
 pub(crate) fn value_len(v: &Value) -> u64 {
@@ -34,19 +36,18 @@ pub(crate) fn value_len(v: &Value) -> u64 {
 }
 
 use self::built::Need;
-use self::cells::{Ent, How, View};
+use self::cells::{How, View};
 use self::codec::u64_of;
+use self::ops::{Answer, Op};
 use self::query::Q;
 use self::state::{Ix, Meta, Registry};
 use self::tx::{Caches, Tx, storage};
-use self::watch::{Step, Watch};
+use self::watch::Watch;
 use crate::interface::*;
 use crate::rules;
 
 /// Entity and hold ids are reserved this many at a time, so handing one out rarely writes.
 const RESERVE: u64 = 1024;
-/// The size a commit's records are cut at.
-const RECORD: usize = 256 << 10;
 
 struct St {
     meta: Meta,
@@ -100,59 +101,56 @@ impl<L: Log> Shared<L> {
     fn read<T>(&self, f: impl FnOnce(&Tx) -> Result<T>) -> Result<T> {
         let st = self.st.borrow();
         self.log.read(|keys| {
-            let tx = Tx::new(keys, st.meta.clone(), st.reg.clone(), &*self.run, self.config, &self.cache);
+            let tx = Tx::new(
+                keys,
+                st.meta.clone(),
+                st.reg.clone(),
+                &*self.run,
+                self.config,
+                &self.cache,
+            );
             f(&tx)
         })
     }
 
-    /// Runs `f` on a transaction and commits what it wrote, all or none.
-    fn write<T>(&self, f: impl FnOnce(&mut Tx) -> Result<T>) -> Result<T> {
-        self.exec(|tx| f(tx).map(|t| (t, true)))
-    }
-
-    /// Runs `f` on a transaction. What it wrote is committed, all or none; when it wrote no entry and says it
-    /// needn't be written now, its counters and registry are kept in memory and written with the next commit.
-    fn exec<T>(&self, f: impl FnOnce(&mut Tx) -> Result<(T, bool)>) -> Result<T> {
-        let (t, out) = {
+    /// Runs a write and commits its record, all or none. A write that wrote no entry and says it needn't be
+    /// written now (a query's use of a built index) keeps its counters and registry in memory, for the next record.
+    fn op(&self, op: Op) -> Result<Answer> {
+        let soft = matches!(op, Op::Prepare { .. });
+        let (answer, out) = {
             let mut st = self.st.borrow_mut();
             let st = &mut *st;
+            let rec = ops::Recording {
+                inner: &*self.run,
+                facts: RefCell::new(BTreeMap::new()),
+            };
             self.log.read(|keys| -> Result<_> {
-                let mut tx = Tx::new(keys, st.meta.clone(), st.reg.clone(), &*self.run, self.config, &self.cache);
+                let mut tx = Tx::new(keys, st.meta.clone(), st.reg.clone(), &rec, self.config, &self.cache);
                 tx.live = self.watches.borrow().iter().map(|(id, w)| (*id, w.clone())).collect();
-                let (t, now) = f(&mut tx)?;
+                let answer = tx.perform(&op)?;
+                let now = !soft || matches!(answer, Answer::Prepared(_, true, _));
                 if !tx.wrote() && (!now || (tx.reg_dirty.is_empty() && tx.meta == st.meta)) {
                     st.dirty.extend(tx.reg_dirty.iter().copied());
                     st.meta = tx.meta;
                     st.reg = tx.reg;
-                    return Ok((t, None));
+                    return Ok((answer, None));
                 }
-                for id in tx.reg_dirty.clone().iter().chain(&st.dirty) {
-                    match tx.reg.ix.get(id) {
-                        Some(x) => {
-                            let b = x.encode();
-                            tx.put(keys::ixmeta(*id), b);
-                        }
-                        None => tx.del(keys::ixmeta(*id)),
-                    }
-                }
-                tx.put(keys::meta("meta"), tx.meta.encode());
+                let dirty: Vec<(u64, Option<Ix>)> =
+                    st.dirty.iter().map(|id| (*id, st.reg.ix.get(id).cloned())).collect();
+                let record = ops::record(&st.meta, &dirty, self.config.index_space, &rec.facts.borrow(), &op);
                 let done = Done {
                     meta: tx.meta.clone(),
                     reg: tx.reg.clone(),
                     clear_graph: tx.cleared_graph,
                     clear_decls: tx.declared,
                 };
-                let tags: Vec<Vec<u8>> = std::mem::take(&mut tx.tags).into_iter().collect();
-                let releases: Vec<(u64, u64)> = std::mem::take(&mut tx.releases).into_iter().collect();
-                let emitted = std::mem::take(&mut tx.emitted);
-                Ok((t, Some((tx.into_entries(), tags, releases, done, emitted))))
+                Ok((answer, Some((record, done, std::mem::take(&mut tx.emitted)))))
             })?
         };
-        let Some((entries, tags, releases, done, emitted)) = out else {
-            return Ok(t);
+        let Some((record, done, emitted)) = out else {
+            return Ok(answer);
         };
-        let records = disk::records(entries, &tags, &releases, RECORD);
-        self.log.commit(records).map_err(storage)?;
+        self.log.commit(vec![record]).map_err(storage)?;
         let old_last = {
             let mut st = self.st.borrow_mut();
             let old = st.meta.last;
@@ -182,14 +180,14 @@ impl<L: Log> Shared<L> {
                 w.upto = last;
             }
         }
-        Ok(t)
+        Ok(answer)
     }
 }
 
 impl<L: Log> Drop for Shared<L> {
     fn drop(&mut self) {
         if !self.st.borrow().dirty.is_empty() {
-            let _ = self.write(|_| Ok(()));
+            let _ = self.op(Op::Flush);
         }
     }
 }
@@ -269,7 +267,11 @@ impl<L: Log> DurableStore<L> {
     }
 
     fn at_node(&self, tx: &Tx, n: NodeId) -> Result<()> {
-        if self.node_in(tx, n)? { Ok(()) } else { Err(Error::NotFound) }
+        if self.node_in(tx, n)? {
+            Ok(())
+        } else {
+            Err(Error::NotFound)
+        }
     }
 
     fn comp_in(&self, c: &str) -> Result<()> {
@@ -321,18 +323,6 @@ impl<L: Log> DurableStore<L> {
             None => self.scope.components.is_none(),
         })
     }
-}
-
-/// The steps of a write: what changed, and where history before them was taken away.
-fn settle(tx: &mut Tx, dirty: cells::Dirty, rewrites: cells::Rewrites) -> Result<()> {
-    tx.derive(dirty)?;
-    tx.rederive(rewrites)
-}
-
-fn mark(tx: &mut Tx, pos: u64, ent: Ent, node: NodeId, e: EntityId) {
-    tx.put(keys::log(pos), ent.encode());
-    tx.put(keys::mark(node, pos), Vec::new());
-    tx.put(keys::epos(e, pos), Vec::new());
 }
 
 impl<L: Log> Store for DurableStore<L> {
@@ -405,35 +395,11 @@ impl<L: Log> Store for DurableStore<L> {
             }
             Ok(())
         })?;
-        self.s.write(|tx| {
-            let pos = tx.take_pos();
-            let id = NodeId(tx.meta.next_node);
-            tx.meta.next_node += 1;
-            let sides = tx.add_node(id, parents, pos)?;
-            tx.put(
-                keys::log(pos),
-                Ent::Node {
-                    id,
-                    parents: parents.to_vec(),
-                }
-                .encode(),
-            );
-            if parents.len() > 1 {
-                let mut dirty = Vec::new();
-                for s in sides {
-                    for (k, _) in tx.all(&keys::nodecells(s))? {
-                        let prefix = keys::nodecells(s).len();
-                        let e = EntityId(u64_of(&k[prefix..prefix + 8])?);
-                        dirty.push((e, comp_at(&k[prefix + 8..])?, id));
-                    }
-                }
-                dirty.sort();
-                dirty.dedup();
-                tx.derive(dirty)?;
-            }
-            tx.report(&Step::Node(parents.to_vec()), vec![], pos)?;
-            Ok(id)
-        })
+        self.s
+            .op(Op::Node {
+                parents: parents.to_vec(),
+            })
+            .map(|a| a.node())
     }
 
     fn parents(&self, node: NodeId) -> Result<Vec<NodeId>> {
@@ -483,10 +449,7 @@ impl<L: Log> Store for DurableStore<L> {
             (e, st.next_ent > st.meta.ents)
         };
         if reserve {
-            let r = self.s.write(|tx| {
-                tx.meta.ents = e + RESERVE;
-                Ok(())
-            });
+            let r = self.s.op(Op::Reserve { ents: e + RESERVE }).map(|_| ());
             if let Err(err) = r {
                 self.s.st.borrow_mut().next_ent = e;
                 return Err(err);
@@ -513,43 +476,12 @@ impl<L: Log> Store for DurableStore<L> {
             }
             Ok(())
         })?;
-        self.s.write(|tx| {
-            let step = Step::Touch {
-                node: None,
-                entity: None,
-                comp: Some(c.clone()),
-            };
-            let probes = tx.probe(&step)?;
-            let pos = tx.take_pos();
-            let full = decl.retention == Retention::Full;
-            tx.put(keys::decl(&c, pos), state::encode_decl(&decl));
-            tx.put(keys::log(pos), Ent::Declare(c.clone()).encode());
-            tx.declared = true;
-            let mut rewrites = Vec::new();
-            if !full {
-                let mut cells = Vec::new();
-                for (k, _) in tx.all(&keys::compes(&c))? {
-                    let e = EntityId(u64_of(&k[k.len() - 8..])?);
-                    for x in tx.sum(e)?.nodes(&c) {
-                        cells.push((e, *x));
-                    }
-                }
-                let mut plans = Vec::new();
-                for (e, x) in &cells {
-                    plans.push((*e, tx.current_plan(*e, &c, *x)?));
-                }
-                for (e, plan) in plans {
-                    if let Some(lo) = tx.apply_current(&c, plan)? {
-                        rewrites.push((e, Some(c.clone()), lo));
-                    }
-                }
-            }
-            tx.reindex(&c)?;
-            tx.rederive(rewrites)?;
-            tx.report(&step, probes, pos)?;
-            tx.collect()?;
-            Ok(Position(pos))
-        })
+        self.s
+            .op(Op::Declare {
+                c: c.clone(),
+                decl: decl.clone(),
+            })
+            .map(|a| a.pos())
     }
 
     fn apply(&self, node: NodeId, changes: Vec<Change>) -> Result<Span<Position>> {
@@ -584,21 +516,13 @@ impl<L: Log> Store for DurableStore<L> {
             Ok(())
         })?;
         let wanted = self.s.st.borrow().wanted.clone();
-        self.s.write(|tx| {
-            let start = tx.meta.last + 1;
-            for ch in &changes {
-                let step = tx.step_of(node, ch)?;
-                let probes = tx.probe(&step)?;
-                let pos = tx.take_pos();
-                let (dirty, rewrites) = tx.write(pos, node, ch)?;
-                settle(tx, dirty, rewrites)?;
-                tx.report(&step, probes, pos)?;
-            }
-            tx.collect()?;
-            tx.keep_space(&wanted);
-            tx.sweep()?;
-            Ok(Position(start)..Position(tx.meta.last + 1))
-        })
+        self.s
+            .op(Op::Apply {
+                node,
+                changes: changes.clone(),
+                wanted: wanted.clone(),
+            })
+            .map(|a| a.span())
     }
 
     fn squash(
@@ -616,76 +540,20 @@ impl<L: Log> Store for DurableStore<L> {
             self.writable(tx, node, entity)
         })?;
         let c: Name = component.into();
-        self.s.write(|tx| {
-            let within = |p: &u64| (from.0..=to.0).contains(p);
-            if tx.dels_at(entity, node)?.iter().any(|d| within(&d.0)) {
-                return Err(Error::invalid("a delete of the entity lies in the run"));
-            }
-            let run: Vec<(u64, cells::Rec)> = tx
-                .writes_at(entity, &c, node)?
-                .into_iter()
-                .filter(|w| within(&w.0))
-                .collect();
-            if run.len() < 2 {
-                return Ok(None);
-            }
-            let mut keep = None;
-            let mut paths: Vec<Path> = Vec::new();
-            for (p, r) in &run {
-                if tx.is_live(*p)? {
-                    keep = Some(*p);
-                    paths.push(r.path.clone());
-                }
-            }
-            paths.dedup();
-            if paths.len() > 1 {
-                return Err(Error::invalid("a run squashes when its changes write one field"));
-            }
-            let fixed = match keep {
-                Some(k) => {
-                    let r = tx.rec(k)?.unwrap();
-                    let (whole, ver) = r.result_at(u64::MAX).unwrap();
-                    Some((k, r.path.clone(), whole.clone(), ver))
-                }
-                None => None,
-            };
-            let step = Step::Touch {
-                node: Some(node),
-                entity: Some(entity),
-                comp: Some(c.clone()),
-            };
-            let probes = tx.probe(&step)?;
-            let drop: BTreeSet<u64> = run.iter().map(|r| r.0).filter(|p| Some(*p) != keep).collect();
-            tx.remove_recs(&drop)?;
-            if let Some((k, at, whole, ver)) = fixed {
-                tx.fix(k, at, whole, ver)?;
-            }
-            let pos = tx.take_pos();
-            mark(
-                tx,
-                pos,
-                Ent::Squash {
-                    node,
-                    entity,
-                    comp: c.clone(),
-                },
+        self.s
+            .op(Op::Squash {
                 node,
                 entity,
-            );
-            settle(
-                tx,
-                vec![(entity, Some(c.clone()), node)],
-                vec![(entity, Some(c.clone()), run[0].0)],
-            )?;
-            tx.report(&step, probes, pos)?;
-            tx.collect()?;
-            Ok(Some(Position(pos)))
-        })
+                c: c.clone(),
+                from,
+                to,
+            })
+            .map(|a| a.opt_pos())
     }
 
     fn purge(&self, what: Purge) -> Result<Position> {
         self.need(Rights::REWRITE)?;
-        let (mut gone_recs, gone_node) = self.s.read(|tx| {
+        let (gone_recs, gone_node) = self.s.read(|tx| {
             let mut gone = BTreeSet::new();
             let mut node = None;
             match &what {
@@ -718,168 +586,21 @@ impl<L: Log> Store for DurableStore<L> {
             }
             Ok((gone, node))
         })?;
-        let scope_nodes = |tx: &Tx, x: NodeId| self.node_in(tx, x);
-        self.s.write(|tx| {
-            let mut markers: BTreeSet<u64> = BTreeSet::new();
-            let mut gone_nodes: HashSet<NodeId> = HashSet::new();
-            let mut forgotten: HashSet<(EntityId, NodeId)> = HashSet::new();
-            let mut ents: BTreeMap<EntityId, u64> = BTreeMap::new();
-            if let Purge::Entity(e) = &what {
-                for (k, _) in tx.all(&keys::lents_all(*e))? {
-                    let elem = u64_of(&k[k.len() - 8..])?;
-                    let node = tx.item_node(elem)?;
-                    if scope_nodes(tx, node)? {
-                        forgotten.insert((*e, node));
-                    }
-                }
-                for (k, _) in tx.all(&keys::eposes(*e))? {
-                    let p = u64_of(&k[k.len() - 8..])?;
-                    if let Some(Ent::Squash { node, .. } | Ent::Expired { node, .. }) = tx.ent(p)?
-                        && scope_nodes(tx, node)?
-                    {
-                        markers.insert(p);
-                    }
-                }
-            }
-            let mut under = Vec::new();
-            if let Some(n) = gone_node {
-                under = tx.under(n)?;
-                for x in &under {
-                    gone_nodes.insert(*x);
-                    for (k, _) in tx.all(&keys::nodecells(*x))? {
-                        let prefix = keys::nodecells(*x).len();
-                        let e = EntityId(u64_of(&k[prefix..prefix + 8])?);
-                        let ps = match comp_at(&k[prefix + 8..])? {
-                            Some(c) => tx.writes_at(e, &c, *x)?,
-                            None => tx.dels_at(e, *x)?,
-                        };
-                        gone_recs.extend(ps.into_iter().map(|w| w.0));
-                    }
-                    for (k, _) in tx.all(&keys::marks(*x))? {
-                        markers.insert(u64_of(&k[k.len() - 8..])?);
-                    }
-                    markers.insert(tx.made(*x)?);
-                }
-            }
-            for p in &gone_recs {
-                if let Some(r) = tx.rec(*p)? {
-                    forgotten.insert((r.entity, r.node));
-                    let lo = ents.entry(r.entity).or_insert(*p);
-                    *lo = (*lo).min(*p);
-                }
-            }
-            if let Purge::Entity(e) = &what {
-                ents.entry(*e).or_insert(u64::MAX);
-            }
-            let mut held_at: Vec<(NodeId, EntityId)> = Vec::new();
-            for x in &under {
-                for (k, _) in tx.all(&keys::xcells(*x))? {
-                    held_at.push((*x, EntityId(u64_of(&k[k.len() - 8..])?)));
-                }
-            }
-            tx.remove_recs(&gone_recs)?;
-            for p in &markers {
-                if let Some(Ent::Squash { node, entity, .. } | Ent::Expired { node, entity, .. }) = tx.ent(*p)? {
-                    tx.del(keys::mark(node, *p));
-                    tx.del(keys::epos(entity, *p));
-                }
-                tx.del(keys::log(*p));
-            }
-            if !under.is_empty() {
-                tx.remove_nodes(&under)?;
-                tx.cleared_graph = true;
-            }
-            for e in ents.keys() {
-                tx.replay_entity(*e)?;
-            }
-            let pos = tx.take_pos();
-            tx.put(keys::log(pos), Ent::Reset.encode());
-            tx.report(&Step::Reset, vec![], pos)?;
-            for (x, e) in &held_at {
-                for c in tx.comps_of(*e)? {
-                    tx.derive_cell(*e, &c, *x)?;
-                }
-                tx.forget_cell(*e, *x)?;
-            }
-            let mut rewrites = Vec::new();
-            for (e, lo) in &ents {
-                rewrites.push((*e, None, (*lo).min(pos)));
-            }
-            tx.rederive(rewrites)?;
-            let mut forget: BTreeSet<EntityId> = ents.keys().copied().collect();
-            forget.extend(held_at.iter().map(|h| h.1));
-            for e in &forget {
-                let gone = |tx: &Tx, c: &str, x: NodeId| -> Result<bool> {
-                    if gone_nodes.contains(&x) {
-                        return Ok(true);
-                    }
-                    if !forgotten.contains(&(*e, x)) {
-                        return Ok(false);
-                    }
-                    Ok(!tx.cell_nodes(*e, c)?.contains(&x))
-                };
-                tx.forget_rows(*e, &gone)?;
-            }
-            for e in ents.keys() {
-                tx.drop_comps(*e)?;
-                for (k, v) in tx.all(&keys::recent(*e))? {
-                    tx.release_record(u64_of(&k[k.len() - 8..])?, u64_of(&v)?)?;
-                    tx.del(k);
-                }
-            }
-            tx.collect()?;
-            Ok(Position(pos))
-        })
+        self.s
+            .op(Op::Purge {
+                what: what.clone(),
+                gone: gone_recs.clone(),
+                node: gone_node,
+                scope: self.scope.nodes.clone(),
+            })
+            .map(|a| a.pos())
     }
 
     fn expire(&self, now: Time) -> Result<Option<Span<Position>>> {
         if !self.whole() || self.scope.rights != Rights::ALL {
             return Err(Error::Denied);
         }
-        self.s.write(|tx| {
-            let old = tx.meta.now;
-            tx.meta.now = old.max(now);
-            let to = keys::K::t(keys::EXPIRING).u(tx.meta.now.0 + 1).k();
-            let mut due: Vec<u64> = Vec::new();
-            for (k, _) in tx.scan(&[keys::EXPIRING], &to, usize::MAX, false)? {
-                due.push(u64_of(&k[9..17])?);
-            }
-            due.sort();
-            let start = tx.meta.last + 1;
-            for p in due {
-                let Some(r) = tx.rec(p)? else { continue };
-                let comp = r.comp.clone().unwrap();
-                let step = Step::Touch {
-                    node: Some(r.node),
-                    entity: Some(r.entity),
-                    comp: Some(comp.clone()),
-                };
-                let probes = tx.probe(&step)?;
-                tx.remove_recs(&[p].into())?;
-                let pos = tx.take_pos();
-                mark(
-                    tx,
-                    pos,
-                    Ent::Expired {
-                        node: r.node,
-                        entity: r.entity,
-                        comp: comp.clone(),
-                    },
-                    r.node,
-                    r.entity,
-                );
-                settle(
-                    tx,
-                    vec![(r.entity, Some(comp.clone()), r.node)],
-                    vec![(r.entity, Some(comp), p)],
-                )?;
-                tx.report(&step, probes, pos)?;
-            }
-            let now = tx.meta.now;
-            tx.passed(old, now)?;
-            tx.collect()?;
-            Ok((tx.meta.last >= start).then(|| Position(start)..Position(tx.meta.last + 1)))
-        })
+        self.s.op(Op::Expire { now }).map(|a| a.opt_span())
     }
 
     fn get(&self, node: NodeId, entity: EntityId, component: &str) -> Result<Got> {
@@ -956,11 +677,12 @@ impl<L: Log> Store for DurableStore<L> {
 
     fn build(&self, steps: usize) -> Result<bool> {
         let wanted = self.s.st.borrow().wanted.clone();
-        self.s.write(|tx| {
-            let more = tx.build(steps, &wanted)?;
-            tx.sweep()?;
-            Ok(more)
-        })
+        self.s
+            .op(Op::Build {
+                steps,
+                wanted: wanted.clone(),
+            })
+            .map(|a| a.flag())
     }
 
     fn built(&self) -> Vec<Built> {
@@ -1089,11 +811,12 @@ impl<L: Log> Store for DurableStore<L> {
 
     fn put_blob(&self, bytes: &[u8], until: Time) -> Result<Hash> {
         self.need(Rights::WRITE)?;
-        self.s.write(|tx| {
-            let h = tx.put_blob(bytes, until)?;
-            tx.collect()?;
-            Ok(h)
-        })
+        self.s
+            .op(Op::Blob {
+                bytes: bytes.to_vec(),
+                until,
+            })
+            .map(|a| a.hash())
     }
 
     fn blob(&self, node: NodeId, entity: EntityId, component: &str, hash: Hash) -> Result<Option<Arc<[u8]>>> {
@@ -1120,13 +843,15 @@ impl<L: Log> Store for DurableStore<L> {
             st.next_hold += 1;
             id
         };
-        let r = self.s.write(|tx| {
-            if id >= tx.meta.holds {
-                tx.meta.holds = id + RESERVE;
-            }
-            tx.new_hold(HoldId(id), kind, data, until)?;
-            tx.collect()
-        });
+        let r = self
+            .s
+            .op(Op::Hold {
+                id,
+                kind: kind.into(),
+                data: data.clone(),
+                until,
+            })
+            .map(|_| ());
         if let Err(e) = r {
             self.s.st.borrow_mut().next_hold = id;
             return Err(e);
@@ -1136,7 +861,13 @@ impl<L: Log> Store for DurableStore<L> {
 
     fn keep(&self, what: Kept, until: Time) -> Result<()> {
         self.need(Rights::WRITE)?;
-        self.s.write(|tx| tx.keep_until(what, until, &self.scope.components))
+        self.s
+            .op(Op::Keep {
+                what,
+                until,
+                comps: self.scope.components.clone(),
+            })
+            .map(|_| ())
     }
 
     fn releases(&self, kind: &str) -> Result<Vec<(HoldId, Value)>> {
@@ -1148,13 +879,12 @@ impl<L: Log> Store for DurableStore<L> {
     fn released(&self, kind: &str, hold: HoldId) -> Result<()> {
         self.need(Rights::WRITE)?;
         self.comp_in(kind)?;
-        self.s.write(|tx| {
-            if tx.remove_hold(kind, hold)? {
-                Ok(())
-            } else {
-                Err(Error::NotFound)
-            }
-        })
+        self.s
+            .op(Op::Released {
+                kind: kind.into(),
+                hold,
+            })
+            .map(|_| ())
     }
 }
 
@@ -1162,27 +892,15 @@ impl<L: Log> DurableStore<L> {
     /// Readies a query's indexes: marks those it reads used and starts building those it lacks. A start or a drop
     /// is written at once, a use with the next write.
     fn prepare(&self, cond: &Cond, order: &[Sort]) -> Result<bool> {
-        let mut wanted = Vec::new();
-        let ready = self.s.exec(|tx| {
-            let (ready, changed) = tx.prepare(cond, order, &mut wanted)?;
-            Ok((ready, changed))
-        })?;
+        let Answer::Prepared(ready, _, wanted) = self.s.op(Op::Prepare {
+            cond: cond.clone(),
+            order: order.to_vec(),
+        })?
+        else {
+            unreachable!("a query's preparing answers what it prepared")
+        };
         self.s.st.borrow_mut().wanted = wanted;
         Ok(ready)
-    }
-}
-
-fn comp_at(b: &[u8]) -> Result<Option<Name>> {
-    match b.first() {
-        Some(0) => Ok(None),
-        Some(1) => {
-            let mut at = 1;
-            let n = codec::get_esc(b, &mut at)?;
-            Ok(Some(Name::from(
-                std::str::from_utf8(&n).map_err(|_| codec::corrupt("a name"))?,
-            )))
-        }
-        _ => Err(codec::corrupt("a cell's component")),
     }
 }
 
@@ -1210,9 +928,8 @@ impl Tx<'_> {
             .map(|(p, r)| {
                 let result = match (&r.how, r.result_at(v.at)) {
                     (How::Delete, _) | (_, None) => None,
-                    (_, Some((val, ver))) => {
-                        Some(rules::field(&self.shape(c, val, ver, v.at)?, &r.path).clone()).filter(|x| *x != Value::Nil)
-                    }
+                    (_, Some((val, ver))) => Some(rules::field(&self.shape(c, val, ver, v.at)?, &r.path).clone())
+                        .filter(|x| *x != Value::Nil),
                 };
                 Ok(Entry {
                     position: Position(p),

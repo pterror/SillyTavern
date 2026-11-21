@@ -157,7 +157,11 @@ impl Tx<'_> {
     pub fn derive_cell(&mut self, e: EntityId, c: &str, x: NodeId) -> Result<()> {
         let vals = self.row_values(e, c, x)?;
         let pid = self.presence_id(c);
-        let present = if vals.is_empty() { vec![] } else { vec![PRESENT.to_vec()] };
+        let present = if vals.is_empty() {
+            vec![]
+        } else {
+            vec![PRESENT.to_vec()]
+        };
         self.set_rows(pid, e, x, present, true)?;
         for (id, index, kind) in self.comp_indexes(c)? {
             let keys = self.keys_for(&index, &vals)?;
@@ -417,21 +421,28 @@ impl Tx<'_> {
                 tx.put(keys::rhist(id, e, y, from, k), to.to_be_bytes().to_vec());
             }
         };
-        let starts_at_lo = |k: &Vec<u8>| {
-            closed.iter().any(|(ck, f, _)| ck == k && *f == lo) || open.get(k) == Some(&lo)
-        };
+        let starts_at_lo =
+            |k: &Vec<u8>| closed.iter().any(|(ck, f, _)| ck == k && *f == lo) || open.get(k) == Some(&lo);
         for (k, from) in &earlier {
             if !starts_at_lo(k) {
                 close(self, k, *from, lo);
             }
         }
         for (k, from, to) in closed {
-            let from = if *from == lo { *earlier.get(k).unwrap_or(from) } else { *from };
+            let from = if *from == lo {
+                *earlier.get(k).unwrap_or(from)
+            } else {
+                *from
+            };
             close(self, k, from, *to);
         }
         let mut back: Back = Vec::new();
         for (k, from) in open {
-            let from = if *from == lo { *earlier.get(k).unwrap_or(from) } else { *from };
+            let from = if *from == lo {
+                *earlier.get(k).unwrap_or(from)
+            } else {
+                *from
+            };
             self.put(keys::row(id, k, e, y), from.to_be_bytes().to_vec());
             back.push((k.clone(), from));
         }
@@ -472,16 +483,11 @@ impl Tx<'_> {
 
     /// Makes every row of `c` again from its current values, closing the rows of declared indexes it no longer has.
     pub fn reindex(&mut self, c: &str) -> Result<()> {
-        let declared: Vec<Index> = self
-            .decl(c)?
-            .and_then(|d| d.schema)
-            .map_or(vec![], |s| s.indexes);
+        let declared: Vec<Index> = self.decl(c)?.and_then(|d| d.schema).map_or(vec![], |s| s.indexes);
         let stale: Vec<u64> = self
             .reg
             .of(c)
-            .filter(|(_, x)| {
-                x.kind == Kind::Declared && !x.index.as_ref().is_some_and(|i| declared.contains(i))
-            })
+            .filter(|(_, x)| x.kind == Kind::Declared && !x.index.as_ref().is_some_and(|i| declared.contains(i)))
             .map(|(id, _)| id)
             .collect();
         for id in stale {

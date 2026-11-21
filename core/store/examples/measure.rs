@@ -177,7 +177,8 @@ fn main() {
     let pick = |rng: &mut Rng| ents[rng.below(n) as usize];
     time("a commit of one field change", 2000, |_| {
         let e = pick(&mut rng);
-        s.apply(root, vec![set(e, "m", &["x"], Value::Num(rng.below(1000) as f64))]).unwrap();
+        s.apply(root, vec![set(e, "m", &["x"], Value::Num(rng.below(1000) as f64))])
+            .unwrap();
     });
     time("a commit of 16 field changes", 200, |_| {
         let ch = (0..16)
@@ -220,9 +221,14 @@ fn main() {
         s.query(root, &w, &[], None, 20).unwrap();
     });
     let x = Field::at("m", &["x"]);
-    time("query: has m, by x descending (ordered index), page of 20", 2000, |_| {
-        s.query(root, &Cond::Has("m".into()), &[Sort::desc(x.clone())], None, 20).unwrap();
-    });
+    time(
+        "query: has m, by x descending (ordered index), page of 20",
+        2000,
+        |_| {
+            s.query(root, &Cond::Has("m".into()), &[Sort::desc(x.clone())], None, 20)
+                .unwrap();
+        },
+    );
     time("query: a chat's messages with x below 500, page of 20", 500, |_| {
         let c = Cond::All(vec![
             Cond::Eq(chat.clone(), Value::Num(rng.below(CHATS) as f64)),
@@ -237,7 +243,8 @@ fn main() {
         s.count(root, "m", &Value::Num(rng.below(CHATS) as f64)).unwrap();
     });
     time("list: 20 entries from the middle of a chat", 2000, |_| {
-        s.list(root, "m", &Value::Num(rng.below(CHATS) as f64), len / 2, 20).unwrap();
+        s.list(root, "m", &Value::Num(rng.below(CHATS) as f64), len / 2, 20)
+            .unwrap();
     });
     time("list: rank of a message in its chat", 2000, |_| {
         let e = pick(&mut rng);
@@ -254,7 +261,8 @@ fn main() {
         then.query(root, &c, &[], None, 20).unwrap();
     });
     time("as of a past position: 20 entries of a chat's list", 500, |_| {
-        then.list(root, "m", &Value::Num(rng.below(CHATS) as f64), 10, 20).unwrap();
+        then.list(root, "m", &Value::Num(rng.below(CHATS) as f64), 10, 20)
+            .unwrap();
     });
     let y = Cond::Eq(Field::at("m", &["y"]), Value::Num(3.0));
     assert_eq!(s.query(root, &y, &[], None, 20), Err(Error::NotCurrent));
