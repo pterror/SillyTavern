@@ -7,6 +7,9 @@
 
 use std::io;
 
+use chacha20poly1305::aead::{AeadInPlace, KeyInit};
+use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+
 pub const NONCE_LEN: usize = 16;
 pub const HEADER_LEN: usize = 32;
 const MAGIC: &[u8; 6] = b"stcore";
@@ -21,23 +24,39 @@ pub enum FileKind {
 
 pub type Nonce = [u8; NONCE_LEN];
 
+/// How every unit is checked: a crc32c, or authenticated encryption with the store's data key.
 pub struct Seal {
-    #[allow(dead_code)]
-    key: Option<[u8; 32]>,
+    cipher: Option<XChaCha20Poly1305>,
+}
+
+const TAG: usize = 16;
+
+fn xnonce(nonce: &Nonce, at: u64) -> XNonce {
+    let mut n = [0u8; 24];
+    n[..NONCE_LEN].copy_from_slice(nonce);
+    n[NONCE_LEN..].copy_from_slice(&at.to_le_bytes());
+    XNonce::from(n)
 }
 
 impl Seal {
     pub fn plain() -> Seal {
-        Seal { key: None }
+        Seal { cipher: None }
+    }
+
+    /// A seal encrypting with `key`, the store's data key.
+    pub fn encrypted(key: &[u8; 32]) -> Seal {
+        Seal {
+            cipher: Some(XChaCha20Poly1305::new(key.into())),
+        }
     }
 
     pub fn is_encrypted(&self) -> bool {
-        self.key.is_some()
+        self.cipher.is_some()
     }
 
     /// Bytes a sealed unit adds to what it holds.
     pub fn overhead(&self) -> usize {
-        4
+        if self.is_encrypted() { TAG } else { 4 }
     }
 
     fn seed(nonce: &Nonce, at: u64) -> u32 {
@@ -50,12 +69,20 @@ impl Seal {
     /// Seals `data` in place as the unit at offset `at` of the file with `nonce`; `aad` is checked with it but
     /// neither stored nor hidden.
     pub fn seal(&self, nonce: &Nonce, at: u64, aad: &[u8], data: &mut Vec<u8>) {
+        if let Some(c) = &self.cipher {
+            c.encrypt_in_place(&xnonce(nonce, at), aad, data)
+                .expect("a unit is far below what XChaCha20-Poly1305 can seal");
+            return;
+        }
         let crc = crc32c::crc32c_append(crc32c::crc32c_append(Seal::seed(nonce, at), aad), data);
         data.extend_from_slice(&crc.to_le_bytes());
     }
 
     /// Checks and opens a unit `seal` made; on success `data` holds what was sealed.
     pub fn open(&self, nonce: &Nonce, at: u64, aad: &[u8], data: &mut Vec<u8>) -> bool {
+        if let Some(c) = &self.cipher {
+            return c.decrypt_in_place(&xnonce(nonce, at), aad, data).is_ok();
+        }
         let Some(body) = data.len().checked_sub(4) else {
             return false;
         };
@@ -113,7 +140,19 @@ mod tests {
 
     #[test]
     fn a_unit_opens_only_in_its_own_file_and_place() {
-        let seal = Seal::plain();
+        for seal in [Seal::plain(), Seal::encrypted(&[7; 32])] {
+            one_seal(seal);
+        }
+        let (n, _) = Seal::plain().header(FileKind::Run).unwrap();
+        let mut unit = b"secret".to_vec();
+        Seal::encrypted(&[7; 32]).seal(&n, 0, b"", &mut unit);
+        assert!(!unit.windows(6).any(|w| w == b"secret"));
+        assert!(!Seal::encrypted(&[8; 32]).open(&n, 0, b"", &mut unit.clone()));
+        let (_, h) = Seal::encrypted(&[7; 32]).header(FileKind::Log).unwrap();
+        assert!(Seal::plain().read_header(FileKind::Log, &h).is_err());
+    }
+
+    fn one_seal(seal: Seal) {
         let (n, h) = seal.header(FileKind::Run).unwrap();
         assert_eq!(seal.read_header(FileKind::Run, &h), Ok(n));
         assert!(seal.read_header(FileKind::Log, &h).is_err());
@@ -131,6 +170,9 @@ mod tests {
         }
         assert!(seal.open(&n, 4096, b"k", &mut unit));
         assert_eq!(unit, b"some bytes");
+        let mut empty = Vec::new();
+        seal.seal(&n, 9, &[], &mut empty);
+        assert!(seal.open(&n, 9, &[], &mut empty) && empty.is_empty());
         for i in 0..HEADER_LEN {
             let mut d = h;
             d[i] ^= 1;

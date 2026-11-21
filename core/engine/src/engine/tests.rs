@@ -125,7 +125,16 @@ pub fn small_pool(seed: Option<u64>) -> Arc<Pool> {
 }
 
 pub fn open(dir: &Path, seed: Option<u64>) -> Engine {
-    Engine::open(dir, SMALL, small_pool(seed), Arc::new(Toy)).unwrap()
+    open_with(dir, seed, &Unlock::Plain)
+}
+
+pub fn open_with(dir: &Path, seed: Option<u64>, unlock: &Unlock) -> Engine {
+    Engine::open(dir, SMALL, small_pool(seed), Arc::new(Toy), unlock).unwrap()
+}
+
+/// Encrypted with a key a keystore in memory holds, for tests that open a store often.
+pub fn keystore() -> Unlock {
+    Unlock::Keystore(Arc::new(crate::unlock::tests::Memory::default()))
 }
 
 /// What the toy store must read: values, counters, and the records not released by position.
@@ -304,7 +313,7 @@ fn a_second_open_of_a_store_is_refused_while_the_first_holds_it() {
     let dir = temp_dir("lock");
     let e = open(&dir, None);
     assert!(matches!(
-        Engine::open(&dir, SMALL, small_pool(None), Arc::new(Toy)),
+        Engine::open(&dir, SMALL, small_pool(None), Arc::new(Toy), &Unlock::Plain),
         Err(EngineError::InUse(_))
     ));
     drop(e);
@@ -366,4 +375,123 @@ fn a_commit_of_any_size_takes_the_one_write_path_and_memory_stays_bounded() {
     m.check(&e, "after reopen");
     drop(e);
     fs::remove_dir_all(&dir).unwrap();
+}
+
+fn files_hold(dir: &Path, needle: &[u8]) -> bool {
+    let mut found = false;
+    for sub in ["log", "runs"] {
+        for e in fs::read_dir(dir.join(sub)).unwrap() {
+            let b = fs::read(e.unwrap().path()).unwrap();
+            found |= b.windows(needle.len()).any(|w| w == needle);
+        }
+    }
+    found
+}
+
+#[test]
+fn an_encrypted_store_reads_as_a_plain_one_and_its_files_hold_none_of_it() {
+    let needle = b"a plainly visible sentence";
+    for encrypted in [false, true] {
+        let dir = temp_dir("encrypted");
+        let pw = Unlock::Credential(b"open sesame".to_vec());
+        let unlock = if encrypted { pw.clone() } else { Unlock::Plain };
+        let e = open_with(&dir, None, &unlock);
+        let mut m = Model::new();
+        for i in 0..40u8 {
+            let rs = vec![set(&[b'k', i % 7], needle), add(needle, 1)];
+            e.commit_wait(rs.clone()).unwrap();
+            m.apply(&rs);
+        }
+        drop(e);
+        assert_eq!(files_hold(&dir, needle), !encrypted, "encrypted {encrypted}");
+        if encrypted {
+            for wrong in [Unlock::Plain, Unlock::Credential(b"open says me".to_vec())] {
+                assert!(matches!(
+                    Engine::open(&dir, SMALL, small_pool(None), Arc::new(Toy), &wrong),
+                    Err(EngineError::Key(_))
+                ));
+            }
+            let ks = keystore();
+            Engine::change_key(&dir, &pw, &ks).unwrap();
+            let e = open_with(&dir, None, &ks);
+            m.check(&e, "with the key moved to a keystore");
+            drop(e);
+        } else {
+            assert!(matches!(
+                Engine::open(&dir, SMALL, small_pool(None), Arc::new(Toy), &pw),
+                Err(EngineError::Key(_))
+            ));
+            let e = open(&dir, None);
+            m.check(&e, "plain");
+            drop(e);
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[test]
+fn a_scrub_reads_everything_back_and_names_each_damaged_file() {
+    let dir = temp_dir("scrub");
+    let e = open(&dir, None);
+    let mut rng = Rng(21);
+    for _ in 0..150 {
+        let n = 1 + rng.below(4);
+        e.commit_wait(random_records(&mut rng, 30, n)).unwrap();
+    }
+    e.keyspace().freeze_at(e.inner.durable.lock().unwrap().loc);
+    e.keyspace().wait_flushed().unwrap();
+    let clean = e.scrub_wait().unwrap();
+    assert!(clean.damaged.is_empty(), "{clean:?}");
+    assert!(clean.runs > 0 && clean.blocks > 0 && clean.log_files > 0 && clean.records >= 150, "{clean:?}");
+    let run = e.keyspace().version().runs[0].path.clone();
+    let log = dir.join("log").join(log::file_name(0));
+    for p in [&run, &log] {
+        let mut b = fs::read(p).unwrap();
+        let at = b.len() / 2;
+        b[at] ^= 0x40;
+        fs::write(p, &b).unwrap();
+    }
+    let found = e.scrub_wait().unwrap();
+    let names: Vec<&str> = found.damaged.iter().map(|(f, _)| f.as_str()).collect();
+    assert!(names.contains(&run.display().to_string().as_str()), "{found:?}");
+    assert!(names.contains(&log.display().to_string().as_str()), "{found:?}");
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_backup_opens_as_the_store_and_a_second_copies_only_what_changed() {
+    for unlock in [Unlock::Plain, keystore()] {
+        let (dir, dest) = (temp_dir("backed"), temp_dir("backup"));
+        let e = open_with(&dir, None, &unlock);
+        let mut m = Model::new();
+        let mut rng = Rng(33);
+        let mut commit = |e: &Engine, m: &mut Model, n: u64| {
+            for _ in 0..n {
+                let k = 1 + rng.below(4);
+                let rs = random_records(&mut rng, 25, k);
+                e.commit_wait(rs.clone()).unwrap();
+                m.apply(&rs);
+            }
+        };
+        commit(&e, &mut m, 120);
+        e.keyspace().freeze_at(e.inner.durable.lock().unwrap().loc);
+        e.keyspace().wait_flushed().unwrap();
+        let first = e.backup(&dest).unwrap();
+        assert!(first.copied > 0 && first.kept == 0, "{first:?}");
+        commit(&e, &mut m, 3);
+        let second = e.backup(&dest).unwrap();
+        assert!(second.kept > second.copied, "{second:?}");
+        commit(&e, &mut m, 60);
+        e.clean().unwrap();
+        e.backup(&dest).unwrap();
+        let copy = open_with(&dest, None, &unlock);
+        m.check(&copy, "the backup");
+        assert_eq!(copy.scrub_wait().unwrap().damaged, Vec::new());
+        drop(copy);
+        m.check(&e, "the store after its backup");
+        drop(e);
+        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&dest).unwrap();
+    }
 }

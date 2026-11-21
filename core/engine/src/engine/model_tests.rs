@@ -1,4 +1,4 @@
-use super::tests::{Model, Rng, add, bad, open, random_records, set, temp_dir};
+use super::tests::{Model, Rng, add, bad, keystore, open_with, random_records, set, temp_dir};
 use super::*;
 
 fn seeds() -> Vec<u64> {
@@ -53,6 +53,8 @@ fn run_seed(seed: u64, steps: u64, sim: bool) -> u64 {
     let mut rng = Rng(seed);
     let keys = 4 + rng.below(40);
     let pool_seed = sim.then_some(seed ^ 0x5eed);
+    let unlock = if seed % 2 == 1 { keystore() } else { Unlock::Plain };
+    let open = |dir: &Path, seed| open_with(dir, seed, &unlock);
     let mut e = open(&dir, pool_seed);
     let mut m = Model::new();
     let mut sim_steps = 0;
