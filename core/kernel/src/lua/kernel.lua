@@ -24,7 +24,7 @@ local raw = {
   string = shallow(string), table = shallow(table), math = shallow(math), tostring = tostring, tonumber = tonumber,
   type = type, error = error, select = select, unpack = unpack, setmetatable = setmetatable,
   getmetatable = getmetatable, rawget = rawget, rawset = rawset, rawequal = rawequal, next = next, pcall = pcall,
-  pairs = pairs,
+  pairs = pairs, native = K.native,
 }
 
 local ids = setmetatable({}, { __mode = "k" })

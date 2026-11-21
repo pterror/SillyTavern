@@ -19,6 +19,7 @@
 //! only on the source, the arguments and the reads.
 
 pub mod instrument;
+mod native;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
@@ -322,6 +323,13 @@ impl State {
             }
             ffi::lua_pushboolean(l, self.shared.det as c_int);
             ffi::lua_setfield(l, -2, c"deterministic".as_ptr());
+            ffi::lua_createtable(l, 0, native::FUNCTIONS.len() as c_int);
+            for (name, f) in native::FUNCTIONS {
+                ffi::lua_pushlightuserdata(l, sh);
+                ffi::lua_pushcclosure(l, *f, 1);
+                ffi::lua_setfield(l, -2, name.as_ptr());
+            }
+            ffi::lua_setfield(l, -2, c"native".as_ptr());
             ffi::lua_call(l, 1, 1);
             let slot = |field: &CStr| {
                 ffi::lua_getfield(l, -1, field.as_ptr());
@@ -676,6 +684,19 @@ unsafe extern "C-unwind" fn k_refill(l: *mut ffi::lua_State) -> c_int {
     unsafe {
         let sh = shared(l);
         let c = ffi::lua_tonumber(l, 1);
+        match refilled(sh, c) {
+            Some(n) => {
+                ffi::lua_pushnumber(l, n);
+                1
+            }
+            None => raise(l, "the budget is spent"),
+        }
+    }
+}
+
+/// Settles a counter that ran below zero at `c`: the new allowance, or `None` when the budget is spent.
+fn refilled(sh: &Shared, c: f64) -> Option<f64> {
+    {
         let used = (sh.base.get() - c).max(0.0);
         let used = if used >= u64::MAX as f64 { u64::MAX } else { used as u64 };
         let next = if sh.det {
@@ -693,14 +714,34 @@ unsafe extern "C-unwind" fn k_refill(l: *mut ffi::lua_State) -> c_int {
         match next {
             Some(n) if n > 0.0 => {
                 sh.base.set(n);
-                ffi::lua_pushnumber(l, n);
-                1
+                Some(n)
             }
             _ => {
                 sh.base.set(c);
-                raise(l, "the budget is spent")
+                None
             }
         }
+    }
+}
+
+/// Charges `units` of fuel to the running module from a native library function (a closure made with the
+/// state's `Shared` as its first upvalue), as a check in its code would; raises when the budget is spent.
+/// Nothing with a destructor may be live in the caller's frame.
+pub(crate) unsafe fn charge(l: *mut ffi::lua_State, units: f64) {
+    unsafe {
+        let sh = shared(l);
+        let Some(m) = sh.module.get() else { return };
+        let mut c = counter(l, &m) - units.max(0.0);
+        if c < 0.0 {
+            match refilled(sh, c) {
+                Some(n) => c = n,
+                None => {
+                    set_counter(l, &m, c);
+                    raise(l, "the budget is spent")
+                }
+            }
+        }
+        set_counter(l, &m, c);
     }
 }
 
