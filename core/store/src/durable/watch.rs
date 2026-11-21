@@ -4,6 +4,7 @@
 
 use super::cells::{Ent, View};
 use super::codec::u64_of;
+use super::disk::Keys;
 use super::keys;
 use super::tx::Tx;
 use crate::interface::*;
@@ -28,7 +29,7 @@ struct Touch {
     always: bool,
 }
 
-impl Tx<'_> {
+impl<K: Keys> Tx<'_, K> {
     fn touch(&self, ent: &Ent) -> Result<Option<Touch>> {
         Ok(Some(match ent {
             Ent::Rec { entity, comp, node } => Touch {
@@ -220,7 +221,7 @@ pub struct Probe {
     before: Result<Read>,
 }
 
-impl Tx<'_> {
+impl<K: Keys> Tx<'_, K> {
     /// The touch of a change about to be applied.
     pub fn step_of(&self, node: NodeId, ch: &Change) -> Result<Step> {
         Ok(match ch {

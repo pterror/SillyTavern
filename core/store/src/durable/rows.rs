@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::cells::{Dirty, Rewrites, View};
 use super::codec::{R, W, corrupt, sort_key, u64_of, value_bytes};
+use super::disk::{Keys, Staging};
 use super::keys;
 use super::state::{BuiltState, Ix, Kind};
 use super::tx::Tx;
@@ -41,7 +42,7 @@ pub fn node_at_end(k: &[u8]) -> Result<NodeId> {
     u64_of(&k[k.len() - 8..]).map(NodeId)
 }
 
-impl Tx<'_> {
+impl<K: Keys> Tx<'_, K> {
     pub fn new_ix(&mut self, ix: Ix) -> u64 {
         let id = self.meta.idxs;
         self.meta.idxs += 1;
@@ -101,7 +102,10 @@ impl Tx<'_> {
     }
 
     /// Sets the rows the entity has at `x` in index `id` from this position on.
-    pub fn set_rows(&mut self, id: u64, e: EntityId, x: NodeId, mut new: Vec<Vec<u8>>, hist: bool) -> Result<()> {
+    pub fn set_rows(&mut self, id: u64, e: EntityId, x: NodeId, mut new: Vec<Vec<u8>>, hist: bool) -> Result<()>
+    where
+        K: Staging,
+    {
         new.sort();
         new.dedup();
         let old = self.back(id, e, x)?;
@@ -154,7 +158,10 @@ impl Tx<'_> {
     }
 
     /// Sets the rows of the entity's `c` at `x` in every index, list and order, from what it holds there now.
-    pub fn derive_cell(&mut self, e: EntityId, c: &str, x: NodeId) -> Result<()> {
+    pub fn derive_cell(&mut self, e: EntityId, c: &str, x: NodeId) -> Result<()>
+    where
+        K: Staging,
+    {
         let vals = self.row_values(e, c, x)?;
         let pid = self.presence_id(c);
         let present = if vals.is_empty() {
@@ -186,7 +193,10 @@ impl Tx<'_> {
     }
 
     /// Sets the entity's rows in order index `o`, at `only` or at every node that may hold one.
-    pub fn order_rows(&mut self, o: u64, e: EntityId, only: Option<NodeId>) -> Result<()> {
+    pub fn order_rows(&mut self, o: u64, e: EntityId, only: Option<NodeId>) -> Result<()>
+    where
+        K: Staging,
+    {
         let Some(Index::Order(order)) = self.reg.ix.get(&o).and_then(|i| i.index.clone()) else {
             return Err(corrupt("an order index without an order"));
         };
@@ -257,7 +267,10 @@ impl Tx<'_> {
     }
 
     /// Brings the rows of what changed up to date, in (node, entity) order.
-    pub fn derive(&mut self, dirty: Dirty) -> Result<()> {
+    pub fn derive(&mut self, dirty: Dirty) -> Result<()>
+    where
+        K: Staging,
+    {
         let mut cells: Vec<(NodeId, EntityId, Name)> = Vec::new();
         for (e, c, x) in dirty {
             let cs: Vec<Name> = match c {
@@ -280,7 +293,10 @@ impl Tx<'_> {
 
     /// Rows of history `rewrites` took away: each entity's component reads anew as of every position from the
     /// rewrite's on, and its rows' history from there is made again from what it reads.
-    pub fn rederive(&mut self, rewrites: Rewrites) -> Result<()> {
+    pub fn rederive(&mut self, rewrites: Rewrites) -> Result<()>
+    where
+        K: Staging,
+    {
         let mut todo: BTreeMap<(EntityId, Name), u64> = BTreeMap::new();
         for (e, c, lo) in rewrites {
             let cs = match c {
@@ -318,7 +334,10 @@ impl Tx<'_> {
         Ok(ns.into_iter().collect())
     }
 
-    fn rederive_cell(&mut self, e: EntityId, c: &str, lo: u64) -> Result<()> {
+    fn rederive_cell(&mut self, e: EntityId, c: &str, lo: u64) -> Result<()>
+    where
+        K: Staging,
+    {
         let pid = self.presence_id(c);
         let mut ids: Vec<(u64, Option<Index>)> = vec![(pid, None)];
         for (id, x) in self.reg.of(c) {
@@ -391,7 +410,10 @@ impl Tx<'_> {
         lo: u64,
         open: &BTreeMap<Vec<u8>, u64>,
         closed: &[(Vec<u8>, u64, u64)],
-    ) -> Result<()> {
+    ) -> Result<()>
+    where
+        K: Staging,
+    {
         let mut spans: Vec<(Vec<u8>, u64, u64)> = Vec::new();
         let prefix = keys::rhists(id, e, y);
         for (k, v) in self.all(&prefix)? {
@@ -482,7 +504,10 @@ impl Tx<'_> {
     }
 
     /// Makes every row of `c` again from its current values, closing the rows of declared indexes it no longer has.
-    pub fn reindex(&mut self, c: &str) -> Result<()> {
+    pub fn reindex(&mut self, c: &str) -> Result<()>
+    where
+        K: Staging,
+    {
         let declared: Vec<Index> = self.decl(c)?.and_then(|d| d.schema).map_or(vec![], |s| s.indexes);
         let stale: Vec<u64> = self
             .reg
@@ -521,7 +546,10 @@ impl Tx<'_> {
     }
 
     /// Takes a built index out of the registry; its rows are swept in bounded steps.
-    pub fn drop_ix(&mut self, id: u64) {
+    pub fn drop_ix(&mut self, id: u64)
+    where
+        K: Staging,
+    {
         self.registry().ix.remove(&id);
         self.reg_dirty.insert(id);
         self.put(keys::dropped(id), Vec::new());

@@ -50,6 +50,7 @@ pub const EXPIRING: u8 = 0x37;
 pub const RECENT: u8 = 0x40;
 pub const RELEASED: u8 = 0x41;
 pub const BLOBREC: u8 = 0x42;
+pub const CONTENT: u8 = 0x50;
 
 pub struct K(pub Vec<u8>);
 

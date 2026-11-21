@@ -5,7 +5,10 @@
 #[path = "../tests/common/mod.rs"]
 mod common;
 
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::rc::Rc;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
 use st_core_engine::engine;
@@ -18,6 +21,31 @@ use st_core_store::*;
 
 const CHATS: u64 = 100;
 const WORDS: [&str; 8] = ["alpha", "beta", "gamma", "delta", "kappa", "omega", "sigma", "theta"];
+
+struct Counting;
+
+static ALLOCS: AtomicU64 = AtomicU64::new(0);
+static ALLOC_BYTES: AtomicU64 = AtomicU64::new(0);
+
+// SAFETY: forwards to the system allocator, only counting.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        ALLOCS.fetch_add(1, Relaxed);
+        ALLOC_BYTES.fetch_add(l.size() as u64, Relaxed);
+        unsafe { System.alloc(l) }
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        unsafe { System.dealloc(p, l) }
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
+        ALLOCS.fetch_add(1, Relaxed);
+        ALLOC_BYTES.fetch_add(n as u64, Relaxed);
+        unsafe { System.realloc(p, l, n) }
+    }
+}
+
+#[global_allocator]
+static COUNTING: Counting = Counting;
 
 fn rss() -> String {
     let s = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
@@ -37,10 +65,9 @@ fn du(dir: &std::path::Path) -> u64 {
     n
 }
 
-/// Times `n` runs of `f`, printing the mean and the 99th percentile, and the engine reads each made.
-fn time(what: &str, n: usize, mut f: impl FnMut(usize)) {
-    use std::sync::atomic::Ordering::Relaxed;
-    let (g, sc) = (common::GETS.load(Relaxed), common::SCANS.load(Relaxed));
+/// Times `n` runs of `f`: the mean, the 99th percentile, and the allocations each made.
+fn time(what: &str, n: usize, mut f: impl FnMut(usize)) -> Duration {
+    let (a, ab) = (ALLOCS.load(Relaxed), ALLOC_BYTES.load(Relaxed));
     let mut ts: Vec<Duration> = (0..n)
         .map(|i| {
             let t = Instant::now();
@@ -50,14 +77,51 @@ fn time(what: &str, n: usize, mut f: impl FnMut(usize)) {
         .collect();
     ts.sort();
     let mean = ts.iter().sum::<Duration>() / n as u32;
-    let reads = |a: &std::sync::atomic::AtomicU64, b| (a.load(Relaxed) - b) as f64 / n as f64;
+    let per = |x: &AtomicU64, b| (x.load(Relaxed) - b) as f64 / n as f64;
     println!(
-        "{what:<58} mean {:>10.1?}  p99 {:>10.1?}  gets {:>6.1} scans {:>6.1}",
+        "{what:<58} mean {:>10.1?}  p99 {:>10.1?}  allocs {:>8.1} ({:>9.0} B)",
         mean,
         ts[n * 99 / 100],
-        reads(&common::GETS, g),
-        reads(&common::SCANS, sc)
+        per(&ALLOCS, a),
+        per(&ALLOC_BYTES, ab)
     );
+    mean
+}
+
+/// The same engine work done through the store's interface and directly, alternately, timed and counted apart.
+fn boundary(
+    what: &str,
+    traces: &[Vec<common::Call>],
+    through: impl Fn(&[common::Call]) -> u64,
+    direct: impl Fn(&[common::Call]) -> u64,
+) {
+    let reads: usize = traces
+        .iter()
+        .map(|t| {
+            t.iter()
+                .filter(|c| matches!(c, common::Call::Get(_) | common::Call::Visit(..)))
+                .count()
+        })
+        .sum();
+    let writes: usize = traces.iter().map(|t| t.len()).sum::<usize>() - reads;
+    println!(
+        "{what}: {:.1} reads and {:.1} writes of the engine each",
+        reads as f64 / traces.len() as f64,
+        writes as f64 / traces.len() as f64
+    );
+    for round in 0..2 {
+        let a = time(&format!("  round {round}: through the interface"), traces.len(), |i| {
+            std::hint::black_box(through(&traces[i]));
+        });
+        let b = time(&format!("  round {round}: called directly"), traces.len(), |i| {
+            std::hint::black_box(direct(&traces[i]));
+        });
+        assert_eq!(
+            traces.iter().map(|t| through(t)).collect::<Vec<_>>(),
+            traces.iter().map(|t| direct(t)).collect::<Vec<_>>()
+        );
+        let _ = (a, b);
+    }
 }
 
 fn message(i: u64, after: Option<EntityId>) -> Value {
@@ -106,10 +170,11 @@ fn main() {
         &Unlock::Plain,
     )
     .unwrap();
-    let log = common::EngineLog {
+    let log = common::EngineLog::<common::Quiet> {
         engine: e,
         dir: dir.clone(),
         temporary: false,
+        probe: std::marker::PhantomData,
     };
     let toys = Rc::new(Toys::default());
     let s = DurableStore::open(log, toys, Config::default()).unwrap();
@@ -171,7 +236,40 @@ fn main() {
         el.as_secs_f64() * 1e6 / n as f64,
         n as f64 / el.as_secs_f64()
     );
-    println!("store on disk {} MiB; memory {}", du(&dir) >> 20, rss());
+    let disk = du(&dir);
+    println!(
+        "store on disk {} MiB, {} B an entity; memory {}",
+        disk >> 20,
+        disk / n,
+        rss()
+    );
+
+    let chain = s.entity().unwrap();
+    let append = |k: u64| Change::Write {
+        entity: chain,
+        component: "chain".into(),
+        field: path(&[]),
+        func: f("append"),
+        arg: message(k, None),
+        expires: None,
+    };
+    let before = du(&dir);
+    let mut half = 0;
+    let t = Instant::now();
+    for k in 0..4000 {
+        s.apply(root, vec![append(k)]).unwrap();
+        if k == 1999 {
+            half = du(&dir);
+        }
+    }
+    let end = du(&dir);
+    println!(
+        "{:<58} {:>10.1?} total; the first 2000 took {} B each on disk, the next 2000 {} B each",
+        "append 4000 messages to one list, one commit each",
+        t.elapsed(),
+        half.saturating_sub(before) / 2000,
+        end.saturating_sub(half) / 2000
+    );
 
     let mut rng = Rng(7);
     let pick = |rng: &mut Rng| ents[rng.below(n) as usize];
@@ -280,4 +378,64 @@ fn main() {
         s.query(root, &y, &[], None, 20).unwrap();
     });
     println!("store on disk {} MiB; memory {}", du(&dir) >> 20, rss());
+
+    drop(then);
+    drop(s);
+    let pool = Pool::new(64 << 20, 256 << 20, 8, 1, 2, 2);
+    let e = engine::Engine::open(
+        &dir,
+        engine::Config::default(),
+        pool,
+        std::sync::Arc::new(common::StoreDeriver),
+        &Unlock::Plain,
+    )
+    .unwrap();
+    let log = common::EngineLog::<common::Counted> {
+        engine: e,
+        dir: dir.clone(),
+        temporary: false,
+        probe: std::marker::PhantomData,
+    };
+    let s = DurableStore::open(log, Rc::new(Toys::default()), Config::default()).unwrap();
+    println!("\nthe boundary: the engine work each store call made, through the interface and called directly");
+    let engine = &s.log().engine;
+    let gets: Vec<_> = (0..2000)
+        .map(|_| common::traced(|| s.get(root, pick(&mut rng), "m").unwrap()).1)
+        .collect();
+    let view = |t: &[common::Call]| common::replay_through(engine, t, false);
+    let view_direct = |t: &[common::Call]| common::replay_direct(engine, t, false);
+    boundary("get a message", &gets, view, view_direct);
+    let pages: Vec<_> = (0..500)
+        .map(|_| {
+            let c = Cond::Eq(chat.clone(), Value::Num(rng.below(CHATS) as f64));
+            common::traced(|| s.query(root, &c, &[], None, 20).unwrap()).1
+        })
+        .collect();
+    boundary("query: messages of a chat, first page of 20", &pages, view, view_direct);
+    let lists: Vec<_> = (0..500)
+        .map(|_| {
+            let key = Value::Num(rng.below(CHATS) as f64);
+            common::traced(|| s.list(root, "m", &key, len / 2, 20).unwrap()).1
+        })
+        .collect();
+    boundary("list: 20 entries from the middle of a chat", &lists, view, view_direct);
+    let commits: Vec<_> = (0..500)
+        .map(|_| {
+            let e = pick(&mut rng);
+            let ch = vec![set(e, "m", &["x"], Value::Num(rng.below(1000) as f64))];
+            common::traced(|| s.apply(root, ch).unwrap()).1
+        })
+        .collect();
+    boundary(
+        "a commit of one field change, on its stage",
+        &commits,
+        |t| common::replay_through(engine, t, true),
+        |t| common::replay_direct(engine, t, true),
+    );
+    boundary(
+        "the same commit's deriving, as a replay does it",
+        &commits,
+        |t| common::replay_deriving(engine, t, true),
+        |t| common::replay_deriving(engine, t, false),
+    );
 }

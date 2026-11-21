@@ -3,6 +3,7 @@
 //! clock passed.
 
 use super::codec::{R, W, corrupt, u64_of};
+use super::disk::{Keys, Staging};
 use super::keys;
 use super::tx::Tx;
 use crate::interface::*;
@@ -49,8 +50,11 @@ fn count_key(k: Kept) -> Vec<u8> {
     }
 }
 
-impl Tx<'_> {
-    pub fn keep_count(&mut self, k: Kept, delta: i64) -> Result<()> {
+impl<K: Keys> Tx<'_, K> {
+    pub fn keep_count(&mut self, k: Kept, delta: i64) -> Result<()>
+    where
+        K: Staging,
+    {
         let key = count_key(k);
         let n = match self.get(&key)? {
             Some(b) => u64_of(&b)? as i64,
@@ -83,14 +87,20 @@ impl Tx<'_> {
         }))
     }
 
-    fn put_blob_rec(&mut self, h: &Hash, until: Time, bytes: &[u8]) {
+    fn put_blob_rec(&mut self, h: &Hash, until: Time, bytes: &[u8])
+    where
+        K: Staging,
+    {
         let mut w = W::new();
         w.var(until.0).bytes(bytes);
         self.put(keys::blob(h), w.done());
         self.put(keys::blobuntil(until, h), Vec::new());
     }
 
-    pub fn put_blob(&mut self, bytes: &[u8], until: Time) -> Result<Hash> {
+    pub fn put_blob(&mut self, bytes: &[u8], until: Time) -> Result<Hash>
+    where
+        K: Staging,
+    {
         let h = rules::hash(bytes);
         match self.blob_rec(&h)? {
             Some(b) => {
@@ -112,11 +122,17 @@ impl Tx<'_> {
         self.get(&keys::hold(h))?.map(|b| HoldRec::decode(&b)).transpose()
     }
 
-    fn put_hold_rec(&mut self, h: HoldId, r: &HoldRec) {
+    fn put_hold_rec(&mut self, h: HoldId, r: &HoldRec)
+    where
+        K: Staging,
+    {
         self.put(keys::hold(h), r.encode());
     }
 
-    pub fn new_hold(&mut self, h: HoldId, kind: &str, data: Value, until: Time) -> Result<()> {
+    pub fn new_hold(&mut self, h: HoldId, kind: &str, data: Value, until: Time) -> Result<()>
+    where
+        K: Staging,
+    {
         let mut named = Vec::new();
         rules::kept_in(&data, &mut |k| {
             if let Kept::Blob(_) = k {
@@ -138,7 +154,10 @@ impl Tx<'_> {
         Ok(())
     }
 
-    pub fn keep_until(&mut self, what: Kept, until: Time, components: &Option<Vec<Name>>) -> Result<()> {
+    pub fn keep_until(&mut self, what: Kept, until: Time, components: &Option<Vec<Name>>) -> Result<()>
+    where
+        K: Staging,
+    {
         match what {
             Kept::Blob(h) => {
                 if let Some(b) = self.blob_rec(&h)?
@@ -165,7 +184,10 @@ impl Tx<'_> {
     }
 
     /// Takes a released hold off its kind's list, and out of the store.
-    pub fn remove_hold(&mut self, kind: &str, h: HoldId) -> Result<bool> {
+    pub fn remove_hold(&mut self, kind: &str, h: HoldId) -> Result<bool>
+    where
+        K: Staging,
+    {
         let Some(x) = self.hold_rec(h)? else { return Ok(false) };
         if !x.released || &*x.kind != kind {
             return Ok(false);
@@ -215,7 +237,10 @@ impl Tx<'_> {
 
     /// Deletes blobs nothing keeps, and puts holds nothing keeps on their kind's release list, of those a step left
     /// unnamed or whose lease passed.
-    pub fn collect(&mut self) -> Result<()> {
+    pub fn collect(&mut self) -> Result<()>
+    where
+        K: Staging,
+    {
         let now = self.meta.now;
         let mut todo = std::mem::take(&mut self.unkept);
         todo.sort_by_key(|k| match k {
