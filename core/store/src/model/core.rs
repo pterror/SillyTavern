@@ -102,6 +102,8 @@ pub struct Model {
     pub next_entity: u64,
     pub next_hold: u64,
     pub next_watch: u64,
+    /// The last number given a row a purge left with no entity.
+    pub next_anon: u64,
     pub graph: Graph,
     pub log: BTreeMap<u64, Ent>,
     pub decls: HashMap<Name, Vec<(u64, Decl)>>,
@@ -136,6 +138,7 @@ impl Model {
             next_entity: 1,
             next_hold: 1,
             next_watch: 1,
+            next_anon: 0,
             graph: Graph::default(),
             log: BTreeMap::new(),
             decls: HashMap::new(),
@@ -337,16 +340,13 @@ impl Model {
     }
 
     /// Where the entity is placed in the lists of `c` at `n`: each distinct (list, after) its sides give.
-    pub fn places(
-        &self,
-        e: EntityId,
-        c: &str,
-        n: NodeId,
-        lp: &Path,
-        ap: &Path,
-    ) -> Result<Vec<(KeyOrd, Option<EntityId>)>> {
+    pub fn places(&self, e: EntityId, c: &str, n: NodeId, v: View) -> Result<Vec<(KeyOrd, Option<EntityId>)>> {
+        let Some(lists) = self.idx.get(c).and_then(|i| i.list.as_ref()) else {
+            return Ok(vec![]);
+        };
+        let (lp, ap) = (&lists.list, &lists.after);
         let mut out: Vec<(KeyOrd, Option<EntityId>)> = Vec::new();
-        for s in self.value(n, e, c, self.now_view())?.variants() {
+        for s in self.value(n, e, c, v)?.variants() {
             if let Some((k, a)) = rules::place(lp, ap, &s) {
                 let p = (KeyOrd(k), a);
                 if !out.contains(&p) {
@@ -860,7 +860,13 @@ impl Model {
             .map(|r| (r.key.clone(), r.after))
             .collect();
         if old != places {
-            self.idx.get_mut(c).unwrap().list.as_mut().unwrap().remove(e, x);
+            self.idx
+                .get_mut(c)
+                .unwrap()
+                .list
+                .as_mut()
+                .unwrap()
+                .remove(e, x, self.last);
             for (k, a) in places {
                 let h = a.and_then(|a| self.anchor_row(c, &k, a, x));
                 let at_end = a.is_some() && h.is_none();
@@ -870,7 +876,7 @@ impl Model {
                     .list
                     .as_mut()
                     .unwrap()
-                    .insert(e, x, k, a, h, at_end);
+                    .insert(e, x, k, a, h, at_end, self.last);
             }
         }
         self.mark_branch(e, c);
@@ -883,7 +889,7 @@ impl Model {
             return Ok(vec![]);
         };
         let mut out = Vec::new();
-        for (k, a) in self.places(e, c, n, &lists.list, &lists.after)? {
+        for (k, a) in self.places(e, c, n, self.now_view())? {
             let Some(st) = lists.by_key.get(&k) else { continue };
             let cands: Vec<(NodeId, super::skiplist::Handle)> = st
                 .by_ent
@@ -1040,5 +1046,40 @@ impl Facts for ReadFacts<'_> {
 
     fn run(&self, f: &Func, args: &[Value]) -> Result<Value> {
         self.m.call(f, args)
+    }
+}
+
+impl Model {
+    /// List `key` of `c` at `n` as of `v`, from the history of its rows: the rows [`Model::visible`] would pick
+    /// among the rows there were then, by their index in the list then.
+    pub fn list_at(&self, c: &str, key: &KeyOrd, n: NodeId, v: View) -> Result<Vec<(EntityId, usize)>> {
+        let Some(lists) = self.idx.get(c).and_then(|i| i.list.as_ref()) else {
+            return Ok(vec![]);
+        };
+        let rows = lists.rows_at(key, v.at);
+        let mut shown: BTreeSet<usize> = BTreeSet::new();
+        let es: BTreeSet<EntityId> = rows.iter().map(|r| r.0).filter(|e| e.0 != 0).collect();
+        for e in es {
+            for (k, a) in self.places(e, c, n, v)? {
+                if k != *key {
+                    continue;
+                }
+                let cands: Vec<(usize, NodeId)> = rows
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, r)| r.0 == e && r.2 == a && self.graph.is_ancestor(r.1, n))
+                    .map(|(i, r)| (i, r.1))
+                    .collect();
+                if let Some(i) = cands
+                    .iter()
+                    .filter(|(_, x)| !cands.iter().any(|(_, y)| y != x && self.graph.is_ancestor(*x, *y)))
+                    .map(|(i, _)| *i)
+                    .min()
+                {
+                    shown.insert(i);
+                }
+            }
+        }
+        Ok(shown.into_iter().map(|i| (rows[i].0, i)).collect())
     }
 }

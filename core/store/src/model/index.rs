@@ -143,12 +143,29 @@ pub struct RowAt {
 
 #[derive(Clone)]
 pub struct ListState {
-    pub skip: SkipList<(EntityId, NodeId)>,
+    pub skip: SkipList<Row>,
     /// The node of the list's first row: its rows are the base, the others branch rows.
     pub base: NodeId,
     pub by_ent: BTreeMap<EntityId, Vec<(NodeId, Handle)>>,
     /// Entities with a branch row, or with a base row and a change of theirs at another node.
     pub branch: BTreeSet<EntityId>,
+}
+
+/// A row: its entity, the node that placed it, and the entity it was placed after.
+pub type Row = (EntityId, NodeId, Option<EntityId>);
+
+/// What happened to a list's rows, so it can be read as of any position.
+#[derive(Clone, Debug)]
+pub enum ListOp {
+    /// A row put directly after `after` (first when none, last when `end`).
+    Insert {
+        row: Row,
+        after: Option<Row>,
+        end: bool,
+    },
+    Remove {
+        row: Row,
+    },
 }
 
 #[derive(Clone)]
@@ -158,6 +175,8 @@ pub struct Lists {
     pub by_key: BTreeMap<KeyOrd, ListState>,
     pub rows_of: HashMap<(EntityId, NodeId), Vec<RowAt>>,
     pub lists_of: HashMap<EntityId, BTreeSet<KeyOrd>>,
+    /// Every insert and remove, with the position it was made at.
+    pub ops: Vec<(u64, KeyOrd, ListOp)>,
 }
 
 pub fn row_id(e: EntityId, x: NodeId) -> u64 {
@@ -172,13 +191,16 @@ impl Lists {
             by_key: BTreeMap::new(),
             rows_of: HashMap::new(),
             lists_of: HashMap::new(),
+            ops: Vec::new(),
         }
     }
 
-    /// Removes every row of the entity at `x`.
-    pub fn remove(&mut self, e: EntityId, x: NodeId) {
+    /// Removes every row of the entity at `x`, at position `pos`.
+    pub fn remove(&mut self, e: EntityId, x: NodeId, pos: u64) {
         for r in self.rows_of.remove(&(e, x)).unwrap_or_default() {
             let l = self.by_key.get_mut(&r.key).unwrap();
+            self.ops
+                .push((pos, r.key.clone(), ListOp::Remove { row: *l.skip.get(r.h) }));
             l.skip.remove(r.h);
             let mine = l.by_ent.get_mut(&e).unwrap();
             mine.retain(|(_, h)| *h != r.h);
@@ -195,7 +217,8 @@ impl Lists {
     }
 
     /// Puts the entity's row at `x` in list `key` directly after `after_h` (first when `None`, last when
-    /// `at_end`).
+    /// `at_end`), at position `pos`.
+    #[allow(clippy::too_many_arguments)]
     pub fn insert(
         &mut self,
         e: EntityId,
@@ -204,6 +227,7 @@ impl Lists {
         after: Option<EntityId>,
         after_h: Option<Handle>,
         at_end: bool,
+        pos: u64,
     ) {
         let l = self.by_key.entry(key.clone()).or_insert_with(|| ListState {
             skip: SkipList::new(),
@@ -211,13 +235,69 @@ impl Lists {
             by_ent: BTreeMap::new(),
             branch: BTreeSet::new(),
         });
+        let row = (e, x, after);
+        let op = ListOp::Insert {
+            row,
+            after: after_h.map(|h| *l.skip.get(h)),
+            end: at_end,
+        };
+        self.ops.push((pos, key.clone(), op));
         let h = if at_end {
-            l.skip.push_back(row_id(e, x), (e, x))
+            l.skip.push_back(row_id(e, x), row)
         } else {
-            l.skip.insert_after(after_h, row_id(e, x), (e, x))
+            l.skip.insert_after(after_h, row_id(e, x), row)
         };
         l.by_ent.entry(e).or_default().push((x, h));
         self.lists_of.entry(e).or_default().insert(key.clone());
         self.rows_of.entry((e, x)).or_default().push(RowAt { key, after, h });
+    }
+}
+
+impl Lists {
+    /// List `key`'s rows as of `at`, in order.
+    pub fn rows_at(&self, key: &KeyOrd, at: u64) -> Vec<Row> {
+        let mut out: Vec<Row> = Vec::new();
+        for (_, k, op) in self.ops.iter().take_while(|o| o.0 <= at) {
+            if k != key {
+                continue;
+            }
+            match op {
+                ListOp::Insert { row, after, end } => {
+                    let i = match (after, end) {
+                        (_, true) => out.len(),
+                        (None, false) => 0,
+                        (Some(a), false) => out.iter().position(|r| r == a).map_or(out.len(), |i| i + 1),
+                    };
+                    out.insert(i, *row);
+                }
+                ListOp::Remove { row } => out.retain(|r| r != row),
+            }
+        }
+        out
+    }
+
+    /// Replaces, in the history of every list before `before`, each row `gone` names with a row of no entity, so
+    /// nothing of it stays but its place.
+    pub fn forget(&mut self, gone: impl Fn(EntityId, NodeId) -> bool, before: u64, next: &mut u64) {
+        let mut map: HashMap<Row, Row> = HashMap::new();
+        let mut anon = |r: &mut Row| {
+            if r.0 != EntityId(0) && gone(r.0, r.1) {
+                *r = *map.entry(*r).or_insert_with(|| {
+                    *next += 1;
+                    (EntityId(0), NodeId(*next), None)
+                });
+            }
+        };
+        for (_, _, op) in self.ops.iter_mut().take_while(|o| o.0 < before) {
+            match op {
+                ListOp::Insert { row, after, .. } => {
+                    anon(row);
+                    if let Some(a) = after {
+                        anon(a);
+                    }
+                }
+                ListOp::Remove { row } => anon(row),
+            }
+        }
     }
 }
