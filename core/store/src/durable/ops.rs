@@ -333,6 +333,9 @@ fn op_node<K: Staging>(tx: &mut Tx<'_, K>, parents: &[NodeId]) -> Result<NodeId>
         }
         dirty.sort();
         dirty.dedup();
+        for (e, c, m) in &dirty {
+            tx.put(keys::emerge(*e, c.as_deref(), *m), &[]);
+        }
         tx.derive(dirty)?;
     }
     tx.report(&Step::Node(parents.to_vec()), vec![], pos)?;

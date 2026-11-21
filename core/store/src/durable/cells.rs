@@ -400,6 +400,17 @@ impl<K: Keys> Tx<'_, K> {
             }
             self.unlink_tree(t)?;
         }
+        let had = |t: u64| {
+            old.is_some_and(|o| t == pos || o.toggles.iter().any(|x| x.0 == t) || o.results.iter().any(|x| x.0 == t))
+        };
+        let times: BTreeSet<u64> = std::iter::once(pos)
+            .chain(r.toggles.iter().map(|t| t.0))
+            .chain(r.results.iter().map(|t| t.0))
+            .filter(|t| !had(*t))
+            .collect();
+        for t in times {
+            self.put(keys::event(r.entity, r.comp.as_deref(), t), &[]);
+        }
         self.put_enc(r.key(pos), r);
         self.tag_entity(r.entity);
         Ok(())
@@ -483,6 +494,18 @@ impl<K: Keys> Tx<'_, K> {
             sums.clear();
         }
         sums.insert(e, std::rc::Rc::new(s));
+    }
+
+    /// The merges beside a node where the entity has a change to `c` or a delete: some may hold rows of it.
+    pub fn merges_of(&self, e: EntityId, c: &str) -> Result<Vec<NodeId>> {
+        let mut out = Vec::new();
+        for prefix in [keys::emerges(e, Some(c)), keys::emerges(e, None)] {
+            self.visit(&prefix, &super::codec::prefix_end(&prefix), false, |k, _| {
+                out.push(u64_of(&k[k.len() - 8..]).map(NodeId));
+                true
+            })?;
+        }
+        out.into_iter().collect()
     }
 
     /// The nodes with changes to the entity's `c`, or deletes of it.
@@ -892,12 +915,18 @@ impl<K: Keys> Tx<'_, K> {
                 if let Err(i) = ns.binary_search(&r.node) {
                     ns.insert(i, r.node);
                     self.put(keys::nodecell(r.node, e, Some(c)), &[]);
+                    for m in self.merges_beside(r.node)? {
+                        self.put(keys::emerge(e, Some(c), m), &[]);
+                    }
                 }
             }
             None => {
                 if let Err(i) = sum.dels.binary_search(&r.node) {
                     sum.dels.insert(i, r.node);
                     self.put(keys::nodecell(r.node, e, None), &[]);
+                    for m in self.merges_beside(r.node)? {
+                        self.put(keys::emerge(e, None, m), &[]);
+                    }
                 }
             }
         }
@@ -1328,27 +1357,6 @@ impl<K: Keys> Tx<'_, K> {
             }
         }
         Ok(())
-    }
-
-    /// Every position the value of the entity's `c` anywhere may change at: its changes', their toggles' and
-    /// their results', and the component's declarations'.
-    pub fn events(&self, e: EntityId, c: &str) -> Result<BTreeSet<u64>> {
-        let mut out = BTreeSet::new();
-        let mut add = |p: u64, r: &Rec| {
-            out.insert(p);
-            out.extend(r.toggles.iter().map(|t| t.0));
-            out.extend(r.results.iter().map(|t| t.0));
-        };
-        for x in self.cell_nodes(e, c)? {
-            for (p, r) in self.writes_at(e, c, x)? {
-                add(p, &r);
-            }
-            for (p, r) in self.dels_at(e, x)? {
-                add(p, &r);
-            }
-        }
-        out.extend(self.decls(c)?.iter().map(|d| d.0));
-        Ok(out)
     }
 }
 
