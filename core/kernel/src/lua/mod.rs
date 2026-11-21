@@ -32,7 +32,7 @@ use mlua_sys as ffi;
 
 use crate::budget::BudgetCell;
 use crate::kernel::{InstanceId, KernelRef, LocalFuture, Promise, TaskId};
-use crate::runtime::{Instance, Runtime};
+use crate::runtime::{Instance, Runtime, Started};
 use crate::value::{Fail, Outcome, Ref, Value};
 
 const PRELUDE: &str = include_str!("kernel.lua");
@@ -138,7 +138,12 @@ struct State {
     l: *mut ffi::lua_State,
     alloc: Box<Alloc>,
     shared: Box<Shared>,
+    /// Registry slots of coroutines that finished normally, to run the next call on instead of a new one.
+    idle: RefCell<Vec<c_int>>,
 }
+
+/// Idle coroutines kept per state.
+const IDLE_COROUTINES: usize = 64;
 
 impl Drop for State {
     fn drop(&mut self) {
@@ -271,7 +276,12 @@ impl State {
             raw: Cell::new(0),
             install: Cell::new(0),
         });
-        let st = State { l, alloc, shared };
+        let st = State {
+            l,
+            alloc,
+            shared,
+            idle: RefCell::new(Vec::new()),
+        };
         st.setup()
             .map_err(|e| Fail::msg(format!("setting up a Lua state: {e}")))?;
         Ok(st)
@@ -1009,6 +1019,8 @@ pub struct LuaInstance {
     state: State,
     module: Cell<Option<Module>>,
     exports: Cell<c_int>,
+    /// Each export's name as a Lua string, by registry slot, so a call looks it up without making one.
+    keys: RefCell<HashMap<Rc<str>, c_int>>,
     refs: RefCell<Value>,
     det: RefCell<Option<Rc<(State, Module)>>>,
     det_depth: Cell<u32>,
@@ -1033,6 +1045,7 @@ impl Runtime for Lua {
             state,
             module: Cell::new(None),
             exports: Cell::new(0),
+            keys: RefCell::new(HashMap::new()),
             refs: RefCell::new(Value::Nil),
             det: RefCell::new(None),
             det_depth: Cell::new(0),
@@ -1063,13 +1076,27 @@ enum Ask {
     Await(Promise),
 }
 
-/// Unrefs a coroutine's registry slot when its task ends, however it ends.
-struct Slot<'a>(&'a State, c_int);
+/// Gives a coroutine's registry slot back when its task ends, however it ends: to the idle pool when it
+/// finished normally (its stack is empty and it can run another function), else to the registry.
+struct Slot(Rc<LuaInstance>, c_int, Cell<bool>);
 
-impl Drop for Slot<'_> {
+impl Drop for Slot {
     fn drop(&mut self) {
-        self.0.unref(self.1);
+        let st = &self.0.state;
+        let mut idle = st.idle.borrow_mut();
+        if self.2.get() && idle.len() < IDLE_COROUTINES {
+            idle.push(self.1);
+        } else {
+            drop(idle);
+            st.unref(self.1);
+        }
     }
+}
+
+/// Where a resumed coroutine stopped: finished, or waiting on a promise.
+enum Step {
+    Done(Result<Finished, Fail>),
+    Wait(Promise),
 }
 
 impl LuaInstance {
@@ -1087,71 +1114,105 @@ impl LuaInstance {
         nargs: c_int,
         keep: bool,
     ) -> Result<Finished, Fail> {
-        let st = &self.state;
-        let _slot = Slot(st, co_slot);
-        let co = unsafe {
-            reg_get(st.l, co_slot);
-            let co = ffi::lua_tothread(st.l, -1);
-            ffi::lua_settop(st.l, -2);
-            co
-        };
-        let m = self.module();
-        let mut nargs = nargs;
+        let slot = Slot(self.clone(), co_slot, Cell::new(false));
+        match self.step(&k, task, &slot, nargs, keep) {
+            Step::Done(o) => o,
+            Step::Wait(p) => self.wait_from(k, task, slot, p, keep).await,
+        }
+    }
+
+    /// Carries a coroutine on after it stopped to wait on `p`.
+    async fn wait_from(
+        &self,
+        k: KernelRef,
+        task: TaskId,
+        slot: Slot,
+        p: Promise,
+        keep: bool,
+    ) -> Result<Finished, Fail> {
+        let mut p = p;
         loop {
-            if k.cancelled(task) {
-                return Err(Fail::Cancelled);
+            let outcome = p.wait().await;
+            let nargs = self.answer(&k, &slot, &outcome)?;
+            match self.step(&k, task, &slot, nargs, keep) {
+                Step::Done(o) => return o,
+                Step::Wait(next) => p = next,
             }
-            let allowance = counter_of(k.allowance(task));
-            if allowance <= 0.0 {
-                return Err(Fail::Cancelled);
+        }
+    }
+
+    fn thread(&self, slot: &Slot) -> *mut ffi::lua_State {
+        unsafe {
+            reg_get(self.state.l, slot.1);
+            let co = ffi::lua_tothread(self.state.l, -1);
+            ffi::lua_settop(self.state.l, -2);
+            co
+        }
+    }
+
+    /// Resumes the coroutine with `nargs` values on its stack, as `task`, until it finishes or waits.
+    fn step(&self, k: &KernelRef, task: TaskId, slot: &Slot, nargs: c_int, keep: bool) -> Step {
+        let st = &self.state;
+        let co = self.thread(slot);
+        let m = self.module();
+        let allowance = counter_of(k.allowance(task));
+        if allowance <= 0.0 {
+            return Step::Done(Err(Fail::Cancelled));
+        }
+        st.set_counter(&m, allowance);
+        st.shared.base.set(allowance);
+        let prev = st.shared.current.replace(Some(task));
+        let status = unsafe { ffi::lua_resume_(co, nargs) };
+        st.shared.current.set(prev);
+        let used = (st.shared.base.get() - st.counter(&m)).max(0.0);
+        let stopped = k.charge(task, if used >= u64::MAX as f64 { u64::MAX } else { used as u64 });
+        if st.alloc.refused.get() {
+            k.fail_instance(self.id);
+            return Step::Done(Err(Fail::Gone));
+        }
+        if stopped || k.cancelled(task) {
+            return Step::Done(Err(Fail::Cancelled));
+        }
+        match unsafe { self.ask(co, status, keep) } {
+            Ask::Done(o) => {
+                slot.2.set(status == 0);
+                Step::Done(o)
             }
-            st.set_counter(&m, allowance);
-            st.shared.base.set(allowance);
-            let prev = st.shared.current.replace(Some(task));
-            let status = unsafe { ffi::lua_resume_(co, nargs) };
-            st.shared.current.set(prev);
-            let used = (st.shared.base.get() - st.counter(&m)).max(0.0);
-            k.charge(task, if used >= u64::MAX as f64 { u64::MAX } else { used as u64 });
+            Ask::Await(p) => Step::Wait(p),
+        }
+    }
+
+    /// Puts a waited-on outcome on the coroutine's stack as `true, value` or `false, failure`.
+    fn answer(&self, k: &KernelRef, slot: &Slot, outcome: &Outcome) -> Result<c_int, Fail> {
+        let st = &self.state;
+        let co = self.thread(slot);
+        let sh = &*st.shared;
+        let pushed = protect(st.l, sh, 0, &mut |l| unsafe {
+            match outcome {
+                Ok(v) => {
+                    ffi::lua_pushboolean(l, 1);
+                    push(l, sh, v, 0);
+                }
+                Err(f) => {
+                    ffi::lua_pushboolean(l, 0);
+                    fail_value(l, sh, f);
+                }
+            }
+        });
+        if pushed.is_ok() {
+            unsafe { ffi::lua_xmove(st.l, co, 2) };
+        } else {
             if st.alloc.refused.get() {
                 k.fail_instance(self.id);
                 return Err(Fail::Gone);
             }
-            if k.cancelled(task) {
-                return Err(Fail::Cancelled);
+            unsafe {
+                ffi::lua_settop(co, 0);
+                ffi::lua_pushboolean(co, 0);
+                ffi::lua_pushstring(co, c"the result can't be handed to Lua".as_ptr());
             }
-            let ask = unsafe { self.ask(co, status, keep) };
-            let outcome = match ask {
-                Ask::Done(o) => return o,
-                Ask::Await(p) => p.wait().await,
-            };
-            let sh = &*st.shared;
-            let pushed = protect(st.l, sh, 0, &mut |l| unsafe {
-                match &outcome {
-                    Ok(v) => {
-                        ffi::lua_pushboolean(l, 1);
-                        push(l, sh, v, 0);
-                    }
-                    Err(f) => {
-                        ffi::lua_pushboolean(l, 0);
-                        fail_value(l, sh, f);
-                    }
-                }
-            });
-            if pushed.is_ok() {
-                unsafe { ffi::lua_xmove(st.l, co, 2) };
-            } else {
-                if st.alloc.refused.get() {
-                    k.fail_instance(self.id);
-                    return Err(Fail::Gone);
-                }
-                unsafe {
-                    ffi::lua_settop(co, 0);
-                    ffi::lua_pushboolean(co, 0);
-                    ffi::lua_pushstring(co, c"the result can't be handed to Lua".as_ptr());
-                }
-            }
-            nargs = 2;
         }
+        Ok(2)
     }
 
     unsafe fn ask(&self, co: *mut ffi::lua_State, status: c_int, keep: bool) -> Ask {
@@ -1198,16 +1259,63 @@ impl LuaInstance {
         }
     }
 
+    /// The common call, made without a protected call: an idle coroutine, a known export, and arguments that
+    /// are numbers, booleans or nil, none of which allocates (an idle coroutine's stack holds them). `None`
+    /// when the call isn't that.
+    fn scalar_call(&self, method: &str, args: &[Value], missing: &mut bool) -> Option<(c_int, c_int)> {
+        let scalar = |v: &Value| matches!(v, Value::Nil | Value::Bool(_) | Value::Num(_));
+        if args.len() >= 16 || !args.iter().all(scalar) {
+            return None;
+        }
+        let key = *self.keys.borrow().get(method)?;
+        let slot = self.state.idle.borrow_mut().pop()?;
+        unsafe {
+            reg_get(self.state.l, slot);
+            let co = ffi::lua_tothread(self.state.l, -1);
+            ffi::lua_settop(self.state.l, -2);
+            reg_get(co, self.exports.get());
+            reg_get(co, key);
+            ffi::lua_rawget(co, -2);
+            ffi::lua_remove(co, -2);
+            if ffi::lua_type(co, -1) != ffi::LUA_TFUNCTION {
+                *missing = true;
+            }
+            for a in args {
+                match a {
+                    Value::Bool(b) => ffi::lua_pushboolean(co, *b as c_int),
+                    Value::Num(n) => ffi::lua_pushnumber(co, *n),
+                    _ => ffi::lua_pushnil(co),
+                }
+            }
+        }
+        Some((slot, args.len() as c_int))
+    }
+
     /// Makes a coroutine in the registry with a function and its arguments on its stack: `push_f` pushes them
     /// and returns how many arguments it pushed.
     fn coroutine(&self, push_f: &mut dyn FnMut(*mut ffi::lua_State) -> c_int) -> Result<(c_int, c_int), Fail> {
         let mut out = (0, 0);
+        let reuse = self.state.idle.borrow_mut().pop();
         protect(self.state.l, &self.state.shared, 0, &mut |l| unsafe {
-            let co = ffi::lua_newthread(l);
+            let co = match reuse {
+                Some(slot) => {
+                    reg_get(l, slot);
+                    ffi::lua_tothread(l, -1)
+                }
+                None => ffi::lua_newthread(l),
+            };
             let n = push_f(l);
             ffi::luaL_checkstack(co, n + 1, ptr::null());
             ffi::lua_xmove(l, co, n + 1);
-            out = (ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX), n);
+            ffi::lua_settop(l, -2);
+            out = (
+                reuse.unwrap_or_else(|| {
+                    ffi::lua_pushthread(co);
+                    ffi::lua_xmove(co, l, 1);
+                    ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX)
+                }),
+                n,
+            );
         })
         .map_err(|e| self.state.fault(e))?;
         Ok(out)
@@ -1259,16 +1367,33 @@ impl Instance for LuaInstance {
             }
             names.sort();
             self.exports.set(slot);
+            let mut keys = HashMap::new();
+            protect(l, &self.state.shared, 0, &mut |l| unsafe {
+                for n in &names {
+                    ffi::lua_pushlstring(l, n.as_ptr() as *const c_char, n.len());
+                    keys.insert(n.clone(), ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX));
+                }
+            })
+            .map_err(|e| self.state.fault(e))?;
+            *self.keys.borrow_mut() = keys;
             Ok(names)
         })
     }
 
     fn call(self: Rc<Self>, k: KernelRef, task: TaskId, method: Rc<str>, args: Vec<Value>) -> LocalFuture<Outcome> {
-        Box::pin(async move {
-            let sh = &*self.state.shared;
-            let exports = self.exports.get();
-            let mut missing = false;
-            let (co, n) = self.coroutine(&mut |co| unsafe {
+        match self.call_now(k, task, &method, args) {
+            Started::Done(o) => Box::pin(std::future::ready(o)),
+            Started::Waiting(f) => f,
+        }
+    }
+
+    fn call_now(self: Rc<Self>, k: KernelRef, task: TaskId, method: &str, args: Vec<Value>) -> Started {
+        let sh = &*self.state.shared;
+        let exports = self.exports.get();
+        let mut missing = false;
+        let made = match self.scalar_call(method, &args, &mut missing) {
+            Some(made) => Ok(made),
+            None => self.coroutine(&mut |co| unsafe {
                 reg_get(co, exports);
                 ffi::lua_pushlstring(co, method.as_ptr() as *const c_char, method.len());
                 ffi::lua_rawget(co, -2);
@@ -1280,13 +1405,22 @@ impl Instance for LuaInstance {
                     push(co, sh, a, 0);
                 }
                 args.len() as c_int
-            })?;
-            if missing {
-                self.state.unref(co);
-                return Err(Fail::msg(format!("the module has no export {method}")));
-            }
-            self.drive(k, task, co, n, false).await.map(Finished::value)
-        })
+            }),
+        };
+        let (co, n) = match made {
+            Ok(x) => x,
+            Err(f) => return Started::Done(Err(f)),
+        };
+        let slot = Slot(self.clone(), co, Cell::new(false));
+        if missing {
+            return Started::Done(Err(Fail::msg(format!("the module has no export {method}"))));
+        }
+        match self.step(&k, task, &slot, n, false) {
+            Step::Done(o) => Started::Done(o.map(Finished::value)),
+            Step::Wait(p) => Started::Waiting(Box::pin(async move {
+                self.wait_from(k, task, slot, p, false).await.map(Finished::value)
+            })),
+        }
     }
 
     fn call_deterministic(&self, k: KernelRef, method: &str, args: &[Value], budget: &Arc<BudgetCell>) -> Outcome {

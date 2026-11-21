@@ -27,9 +27,21 @@ pub trait Instance {
     /// `KernelRef::charge` and stops when the task is cancelled.
     fn call(self: Rc<Self>, k: KernelRef, task: TaskId, method: Rc<str>, args: Vec<Value>) -> LocalFuture<Outcome>;
 
+    /// Runs export `method` as task `task` at once, inside the caller's call, until it finishes or must wait:
+    /// its outcome, or the future that carries it on from there.
+    fn call_now(self: Rc<Self>, k: KernelRef, task: TaskId, method: &str, args: Vec<Value>) -> Started {
+        Started::Waiting(self.call(k, task, method.into(), args))
+    }
+
     /// Runs export `method` to completion in deterministic mode, on state no other call has touched, charging
     /// `budget`.
     fn call_deterministic(&self, k: KernelRef, method: &str, args: &[Value], budget: &Arc<BudgetCell>) -> Outcome;
+}
+
+/// How far a call run at once got.
+pub enum Started {
+    Done(Outcome),
+    Waiting(LocalFuture<Outcome>),
 }
 
 /// A call's answer: there at once, or a future to wait on.
