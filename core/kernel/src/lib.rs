@@ -3,6 +3,7 @@
 pub mod budget;
 pub mod js;
 pub mod kernel;
+pub mod lua;
 pub mod runtime;
 pub mod value;
 pub mod wasm;

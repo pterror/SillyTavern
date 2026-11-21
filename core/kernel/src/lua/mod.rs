@@ -1,0 +1,1238 @@
+//! The Lua runtime: stock LuaJIT 2.1 with the JIT on, in LuaJIT's dialect without FFI.
+//!
+//! Each install gets its own `lua_State`, made with an allocator that takes every byte from the install's
+//! budget (the JIT's machine code, the one allocation LuaJIT makes outside it, is capped by `maxmcode` and taken
+//! up front). A module's source is instrumented (`instrument`) so that it charges fuel to a counter it can't
+//! name; the kernel sets the counter from the running task's allowance and settles it when the task stops
+//! running. The module's chunk runs in an environment holding a fixed set of the standard library and its
+//! references; text is the only thing it loads, through the same instrumentation.
+//!
+//! A task is a coroutine. Calling a reference yields the call to the kernel, through any coroutines the module
+//! made, and resumes with its result. Deterministic calls run in a second state of the install that never runs
+//! anything else: each call re-runs the module's chunk in a fresh environment, with the collector stopped (so
+//! weak tables and finalizers can't observe it), iteration in a canonical order, no text showing an address and
+//! no random numbers, so the result depends only on the source, the arguments and the reads.
+
+pub mod instrument;
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap};
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::ptr;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use mlua_sys as ffi;
+
+use crate::budget::BudgetCell;
+use crate::kernel::{InstanceId, KernelRef, LocalFuture, Promise, TaskId};
+use crate::runtime::{Instance, Runtime};
+use crate::value::{Fail, Outcome, Ref, Value};
+
+const PRELUDE: &str = include_str!("kernel.lua");
+/// The cap on the JIT's machine code per state, in KiB; taken from the install's budget at load.
+const MAX_MCODE_KB: u64 = 512;
+/// The largest allowance the counter holds exactly.
+const MAX_COUNTER: f64 = 9_007_199_254_740_992.0;
+/// Nesting a value may have before it is refused (cycles end here too).
+const MAX_DEPTH: usize = 200;
+
+unsafe extern "C-unwind" {
+    #[link_name = "luaL_loadbufferx"]
+    fn loadbufferx(
+        L: *mut ffi::lua_State,
+        buf: *const c_char,
+        sz: usize,
+        name: *const c_char,
+        mode: *const c_char,
+    ) -> c_int;
+}
+
+pub struct Lua;
+
+/// The allocator's state: what the state holds, taken from `budget`.
+struct Alloc {
+    budget: Arc<BudgetCell>,
+    refused: Cell<bool>,
+}
+
+unsafe extern "C" fn alloc(ud: *mut c_void, p: *mut c_void, osize: usize, nsize: usize) -> *mut c_void {
+    let a = unsafe { &*(ud as *const Alloc) };
+    let old = if p.is_null() { 0 } else { osize };
+    if nsize == 0 {
+        if !p.is_null() {
+            unsafe { libc_free(p) };
+            a.budget.give_mem(old as u64);
+        }
+        return ptr::null_mut();
+    }
+    if nsize > old && !a.budget.take_mem((nsize - old) as u64) {
+        a.refused.set(true);
+        return ptr::null_mut();
+    }
+    let q = unsafe { libc_realloc(p, nsize) };
+    if q.is_null() {
+        if nsize > old {
+            a.budget.give_mem((nsize - old) as u64);
+        }
+        return ptr::null_mut();
+    }
+    if nsize < old {
+        a.budget.give_mem((old - nsize) as u64);
+    }
+    q
+}
+
+unsafe extern "C" {
+    #[link_name = "realloc"]
+    fn libc_realloc(p: *mut c_void, size: usize) -> *mut c_void;
+    #[link_name = "free"]
+    fn libc_free(p: *mut c_void);
+}
+
+/// What the kernel's C functions in a state reach, through their upvalue.
+struct Shared {
+    k: KernelRef,
+    det: bool,
+    /// The task running now, for normal states; charges go to it.
+    current: Cell<Option<TaskId>>,
+    /// The counter's value when charges were last settled.
+    base: Cell<f64>,
+    /// The budget deterministic calls charge, while one runs.
+    det_budget: RefCell<Option<Arc<BudgetCell>>>,
+    promises: RefCell<HashMap<u64, Promise>>,
+    next_promise: Cell<u64>,
+    /// Registry slots of the prelude's values.
+    sent: Cell<*const c_void>,
+    ids: Cell<c_int>,
+    proxies: Cell<c_int>,
+    make_ref: Cell<c_int>,
+    make_env: Cell<c_int>,
+    promise_mt: Cell<c_int>,
+    /// The instance this state belongs to, for the tasks its code spawns.
+    me: RefCell<std::rc::Weak<LuaInstance>>,
+    tramp: Cell<c_int>,
+    thunk: Cell<*mut c_void>,
+}
+
+/// One `lua_State` with its allocator and the kernel's side of it.
+struct State {
+    l: *mut ffi::lua_State,
+    alloc: Box<Alloc>,
+    shared: Box<Shared>,
+}
+
+impl Drop for State {
+    fn drop(&mut self) {
+        unsafe { ffi::lua_close(self.l) };
+        self.alloc.budget.give_mem(MAX_MCODE_KB << 10);
+    }
+}
+
+fn shared<'a>(l: *mut ffi::lua_State) -> &'a Shared {
+    unsafe { &*(ffi::lua_touserdata(l, ffi::lua_upvalueindex(1)) as *const Shared) }
+}
+
+/// Raises `msg` as a Lua error. Nothing with a destructor may be live in the caller's frame.
+unsafe fn raise(l: *mut ffi::lua_State, msg: &str) -> ! {
+    unsafe {
+        ffi::lua_pushlstring(l, msg.as_ptr() as *const c_char, msg.len());
+        ffi::lua_error(l)
+    }
+}
+
+/// Runs `f` on `l` in protected mode, so an error the API raises (out of memory) lands here instead of
+/// aborting. `f` sees the top `nargs` values as its stack; what it leaves there is left on `l` when it returns.
+/// The trampoline is made once per state (making one allocates), so starting a protected call can't fail.
+fn protect(
+    l: *mut ffi::lua_State,
+    sh: &Shared,
+    nargs: c_int,
+    f: &mut dyn FnMut(*mut ffi::lua_State),
+) -> Result<(), String> {
+    let mut f = f;
+    let saved = sh.thunk.replace(&mut f as *mut _ as *mut c_void);
+    let status = unsafe {
+        reg_get(l, sh.tramp.get());
+        ffi::lua_insert(l, -1 - nargs);
+        ffi::lua_pcall(l, nargs, ffi::LUA_MULTRET, 0)
+    };
+    sh.thunk.set(saved);
+    if status == 0 {
+        Ok(())
+    } else {
+        let e = unsafe { tostr(l, -1) }.unwrap_or_else(|| "a Lua error".into());
+        unsafe { ffi::lua_settop(l, -2) };
+        Err(e)
+    }
+}
+
+unsafe extern "C-unwind" fn k_tramp(l: *mut ffi::lua_State) -> c_int {
+    unsafe {
+        let sh = shared(l);
+        let f = &mut *(sh.thunk.get() as *mut &mut dyn FnMut(*mut ffi::lua_State));
+        f(l);
+        ffi::lua_gettop(l)
+    }
+}
+
+/// As `protect`, for setting a state up before its trampoline exists.
+fn protect_setup(l: *mut ffi::lua_State, f: &mut dyn FnMut(*mut ffi::lua_State)) -> Result<(), String> {
+    unsafe extern "C-unwind" fn tramp(l: *mut ffi::lua_State) -> c_int {
+        let f = unsafe { &mut *(ffi::lua_touserdata(l, 1) as *mut &mut dyn FnMut(*mut ffi::lua_State)) };
+        unsafe { ffi::lua_remove(l, 1) };
+        f(l);
+        0
+    }
+    let mut f = f;
+    let status = unsafe { ffi::lua_cpcall(l, tramp, &mut f as *mut _ as *mut c_void) };
+    if status == 0 {
+        Ok(())
+    } else {
+        let e = unsafe { tostr(l, -1) }.unwrap_or_else(|| "a Lua error".into());
+        unsafe { ffi::lua_settop(l, -2) };
+        Err(e)
+    }
+}
+
+unsafe fn tostr(l: *mut ffi::lua_State, idx: c_int) -> Option<String> {
+    unsafe {
+        if ffi::lua_type(l, idx) != ffi::LUA_TSTRING {
+            return None;
+        }
+        let mut n = 0;
+        let p = ffi::lua_tolstring(l, idx, &mut n);
+        Some(String::from_utf8_lossy(std::slice::from_raw_parts(p as *const u8, n)).into_owned())
+    }
+}
+
+unsafe fn bytes<'a>(l: *mut ffi::lua_State, idx: c_int) -> &'a [u8] {
+    unsafe {
+        let mut n = 0;
+        let p = ffi::lua_tolstring(l, idx, &mut n);
+        std::slice::from_raw_parts(p as *const u8, n)
+    }
+}
+
+fn reg_get(l: *mut ffi::lua_State, slot: c_int) {
+    unsafe { ffi::lua_rawgeti(l, ffi::LUA_REGISTRYINDEX, slot as _) };
+}
+
+impl State {
+    fn new(k: &KernelRef, budget: Arc<BudgetCell>, det: bool) -> Result<State, Fail> {
+        if !budget.take_mem(MAX_MCODE_KB << 10) {
+            return Err(Fail::msg("the install's memory budget can't hold a Lua state"));
+        }
+        let alloc = Box::new(Alloc {
+            budget,
+            refused: Cell::new(false),
+        });
+        let l = unsafe { ffi::lua_newstate(alloc_fn(), &*alloc as *const Alloc as *mut c_void) };
+        if l.is_null() {
+            alloc.budget.give_mem(MAX_MCODE_KB << 10);
+            return Err(Fail::msg("the install's memory budget can't hold a Lua state"));
+        }
+        let shared = Box::new(Shared {
+            k: k.clone(),
+            det,
+            current: Cell::new(None),
+            base: Cell::new(0.0),
+            det_budget: RefCell::new(None),
+            promises: RefCell::new(HashMap::new()),
+            next_promise: Cell::new(0),
+            sent: Cell::new(ptr::null()),
+            ids: Cell::new(0),
+            proxies: Cell::new(0),
+            make_ref: Cell::new(0),
+            make_env: Cell::new(0),
+            promise_mt: Cell::new(0),
+            me: RefCell::new(std::rc::Weak::new()),
+            tramp: Cell::new(0),
+            thunk: Cell::new(ptr::null_mut()),
+        });
+        let st = State { l, alloc, shared };
+        st.setup()
+            .map_err(|e| Fail::msg(format!("setting up a Lua state: {e}")))?;
+        Ok(st)
+    }
+
+    fn setup(&self) -> Result<(), String> {
+        let sh = &*self.shared as *const Shared as *mut c_void;
+        let mut err = None;
+        protect_setup(self.l, &mut |l| unsafe {
+            for open in [
+                ffi::luaopen_base,
+                ffi::luaopen_table,
+                ffi::luaopen_string,
+                ffi::luaopen_math,
+                ffi::luaopen_bit,
+                ffi::luaopen_jit,
+            ] {
+                ffi::lua_pushcfunction(l, open);
+                ffi::lua_call(l, 0, 0);
+            }
+            let cfg = format!("jit.opt.start('maxmcode={MAX_MCODE_KB}', 'sizemcode=64') jit = nil package = nil");
+            ffi::luaL_loadbuffer(l, cfg.as_ptr() as *const c_char, cfg.len(), c"=kernel".as_ptr());
+            ffi::lua_call(l, 0, 0);
+            if loadbufferx(
+                l,
+                PRELUDE.as_ptr() as *const c_char,
+                PRELUDE.len(),
+                c"=kernel".as_ptr(),
+                c"t".as_ptr(),
+            ) != 0
+            {
+                err = tostr(l, -1);
+                return;
+            }
+            ffi::lua_createtable(l, 0, 8);
+            let fns: [(&CStr, ffi::lua_CFunction); 6] = [
+                (c"refill", k_refill),
+                (c"dcall", k_dcall),
+                (c"start", k_start),
+                (c"spawn", k_spawn),
+                (c"cancel", k_cancel),
+                (c"load", k_load),
+            ];
+            for (name, f) in fns {
+                ffi::lua_pushlightuserdata(l, sh);
+                ffi::lua_pushcclosure(l, f, 1);
+                ffi::lua_setfield(l, -2, name.as_ptr());
+            }
+            ffi::lua_pushboolean(l, self.shared.det as c_int);
+            ffi::lua_setfield(l, -2, c"deterministic".as_ptr());
+            ffi::lua_call(l, 1, 1);
+            let slot = |field: &CStr| {
+                ffi::lua_getfield(l, -1, field.as_ptr());
+                ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX)
+            };
+            ffi::lua_getfield(l, -1, c"sent".as_ptr());
+            self.shared.sent.set(ffi::lua_topointer(l, -1));
+            ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX);
+            self.shared.ids.set(slot(c"ids"));
+            self.shared.proxies.set(slot(c"proxies"));
+            self.shared.make_ref.set(slot(c"make_ref"));
+            self.shared.make_env.set(slot(c"make_env"));
+            ffi::lua_settop(l, -2);
+            ffi::lua_createtable(l, 0, 2);
+            ffi::lua_pushlightuserdata(l, sh);
+            ffi::lua_pushcclosure(l, k_promise_gc, 1);
+            ffi::lua_setfield(l, -2, c"__gc".as_ptr());
+            ffi::lua_pushstring(l, c"promise".as_ptr());
+            ffi::lua_setfield(l, -2, c"__metatable".as_ptr());
+            self.shared.promise_mt.set(ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX));
+            ffi::lua_pushlightuserdata(l, sh);
+            ffi::lua_pushcclosure(l, k_tramp, 1);
+            self.shared.tramp.set(ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX));
+        })?;
+        match err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+
+    /// Loads instrumented text as a chunk and leaves it in the registry.
+    fn load_chunk(&self, text: &str, name: &str) -> Result<c_int, Fail> {
+        let mut out = Err(Fail::msg("loading the module"));
+        let cname = CString::new(format!("={name}")).unwrap();
+        protect(self.l, &self.shared, 0, &mut |l| unsafe {
+            if loadbufferx(
+                l,
+                text.as_ptr() as *const c_char,
+                text.len(),
+                cname.as_ptr(),
+                c"t".as_ptr(),
+            ) != 0
+            {
+                out = Err(Fail::msg(tostr(l, -1).unwrap_or_default()));
+                ffi::lua_settop(l, -2);
+                return;
+            }
+            out = Ok(ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX));
+        })
+        .map_err(|e| self.fault(e))?;
+        out
+    }
+
+    fn fault(&self, e: String) -> Fail {
+        if self.alloc.refused.get() {
+            Fail::Gone
+        } else {
+            Fail::msg(e)
+        }
+    }
+
+    /// Runs the chunk's prelude: leaves `get`, `set`, `body` in the registry and `body`'s fresh environment set.
+    fn start_module(&self, chunk: c_int) -> Result<Module, Fail> {
+        let sh = &*self.shared as *const Shared as *mut c_void;
+        let mut out = None;
+        protect(self.l, &self.shared, 0, &mut |l| unsafe {
+            reg_get(l, chunk);
+            ffi::lua_pushlightuserdata(l, sh);
+            ffi::lua_pushcclosure(l, k_refill, 1);
+            ffi::lua_call(l, 1, 3);
+            reg_get(l, self.shared.make_env.get());
+            ffi::lua_pushvalue(l, -4);
+            ffi::lua_pushvalue(l, -4);
+            ffi::lua_call(l, 2, 1);
+            ffi::lua_setfenv(l, -2);
+            let body = ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX);
+            let set = ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX);
+            let get = ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX);
+            out = Some(Module { get, set, body });
+        })
+        .map_err(|e| self.fault(e))?;
+        Ok(out.unwrap())
+    }
+
+    fn set_counter(&self, m: &Module, v: f64) {
+        unsafe {
+            reg_get(self.l, m.set);
+            ffi::lua_pushnumber(self.l, v);
+            ffi::lua_setupvalue(self.l, -2, 1);
+            ffi::lua_settop(self.l, -2);
+        }
+    }
+
+    fn counter(&self, m: &Module) -> f64 {
+        unsafe {
+            reg_get(self.l, m.get);
+            ffi::lua_getupvalue(self.l, -1, 1);
+            let v = ffi::lua_tonumber(self.l, -1);
+            ffi::lua_settop(self.l, -3);
+            v
+        }
+    }
+
+    fn unref(&self, slot: c_int) {
+        unsafe { ffi::luaL_unref(self.l, ffi::LUA_REGISTRYINDEX, slot) };
+    }
+}
+
+fn alloc_fn() -> ffi::lua_Alloc {
+    alloc
+}
+
+#[derive(Clone, Copy)]
+struct Module {
+    get: c_int,
+    set: c_int,
+    body: c_int,
+}
+
+/// Pushes `v` onto `l`'s stack. Called in protected mode.
+unsafe fn push(l: *mut ffi::lua_State, sh: &Shared, v: &Value, depth: usize) {
+    unsafe {
+        if depth > MAX_DEPTH {
+            raise(l, "a value nests too deep");
+        }
+        ffi::luaL_checkstack(l, 4, ptr::null());
+        match v {
+            Value::Nil => ffi::lua_pushnil(l),
+            Value::Bool(b) => ffi::lua_pushboolean(l, *b as c_int),
+            Value::Num(n) => ffi::lua_pushnumber(l, *n),
+            Value::Str(s) => {
+                ffi::lua_pushlstring(l, s.as_ptr() as *const c_char, s.len());
+            }
+            Value::Bytes(b) => {
+                ffi::lua_pushlstring(l, b.as_ptr() as *const c_char, b.len());
+            }
+            Value::List(items) => {
+                ffi::lua_createtable(l, items.len() as c_int, 0);
+                for (i, x) in items.iter().enumerate() {
+                    push(l, sh, x, depth + 1);
+                    ffi::lua_rawseti(l, -2, (i + 1) as _);
+                }
+            }
+            Value::Map(m) => {
+                ffi::lua_createtable(l, 0, m.len() as c_int);
+                for (key, x) in m.iter() {
+                    ffi::lua_pushlstring(l, key.as_ptr() as *const c_char, key.len());
+                    push(l, sh, x, depth + 1);
+                    ffi::lua_rawset(l, -3);
+                }
+            }
+            Value::Ref(r) => push_ref(l, sh, *r),
+        }
+    }
+}
+
+unsafe fn push_ref(l: *mut ffi::lua_State, sh: &Shared, r: Ref) {
+    unsafe {
+        reg_get(l, sh.proxies.get());
+        ffi::lua_rawgeti(l, -1, r.0 as _);
+        if ffi::lua_type(l, -1) == ffi::LUA_TTABLE {
+            ffi::lua_remove(l, -2);
+            return;
+        }
+        ffi::lua_settop(l, -3);
+        let methods = sh.k.methods(r);
+        reg_get(l, sh.make_ref.get());
+        ffi::lua_pushnumber(l, r.0 as f64);
+        ffi::lua_createtable(l, methods.len() as c_int, 0);
+        for (i, m) in methods.iter().enumerate() {
+            ffi::lua_pushlstring(l, m.as_ptr() as *const c_char, m.len());
+            ffi::lua_rawseti(l, -2, (i + 1) as _);
+        }
+        drop(methods);
+        ffi::lua_call(l, 2, 1);
+    }
+}
+
+/// Reads the value at `idx` as plain data and references.
+unsafe fn read(l: *mut ffi::lua_State, sh: &Shared, idx: c_int, depth: usize) -> Result<Value, String> {
+    unsafe {
+        if depth > MAX_DEPTH {
+            return Err("a value nests too deep (or holds itself)".into());
+        }
+        let idx = if idx < 0 && idx > ffi::LUA_REGISTRYINDEX {
+            ffi::lua_gettop(l) + idx + 1
+        } else {
+            idx
+        };
+        Ok(match ffi::lua_type(l, idx) {
+            ffi::LUA_TNIL | ffi::LUA_TNONE => Value::Nil,
+            ffi::LUA_TBOOLEAN => Value::Bool(ffi::lua_toboolean(l, idx) != 0),
+            ffi::LUA_TNUMBER => Value::Num(ffi::lua_tonumber(l, idx)),
+            ffi::LUA_TSTRING => {
+                let b = bytes(l, idx);
+                match std::str::from_utf8(b) {
+                    Ok(s) => Value::Str(s.into()),
+                    Err(_) => Value::Bytes(b.into()),
+                }
+            }
+            ffi::LUA_TTABLE => {
+                if ffi::lua_checkstack(l, 4) == 0 {
+                    return Err("a value nests too deep".into());
+                }
+                reg_get(l, sh.ids.get());
+                ffi::lua_pushvalue(l, idx);
+                ffi::lua_rawget(l, -2);
+                let is_ref = ffi::lua_type(l, -1) == ffi::LUA_TNUMBER;
+                let id = ffi::lua_tonumber(l, -1);
+                ffi::lua_settop(l, -3);
+                if is_ref {
+                    return Ok(Value::Ref(Ref(id as u64)));
+                }
+                read_table(l, sh, idx, depth)?
+            }
+            t => {
+                let name = CStr::from_ptr(ffi::lua_typename(l, t)).to_string_lossy();
+                return Err(format!("a {name} is not plain data"));
+            }
+        })
+    }
+}
+
+unsafe fn read_table(l: *mut ffi::lua_State, sh: &Shared, idx: c_int, depth: usize) -> Result<Value, String> {
+    unsafe {
+        let n = ffi::lua_objlen(l, idx);
+        let mut count = 0usize;
+        let mut list = true;
+        ffi::lua_pushnil(l);
+        while ffi::lua_next(l, idx) != 0 {
+            count += 1;
+            if ffi::lua_type(l, -2) != ffi::LUA_TNUMBER {
+                list = false;
+            } else {
+                let k = ffi::lua_tonumber(l, -2);
+                if k.fract() != 0.0 || k < 1.0 || k > n as f64 {
+                    list = false;
+                }
+            }
+            ffi::lua_settop(l, -2);
+        }
+        if list && count == n && n > 0 {
+            let mut items = Vec::with_capacity(n);
+            for i in 1..=n {
+                ffi::lua_rawgeti(l, idx, i as _);
+                let v = read(l, sh, -1, depth + 1);
+                ffi::lua_settop(l, -2);
+                items.push(v?);
+            }
+            return Ok(Value::List(items.into()));
+        }
+        let mut map = BTreeMap::new();
+        ffi::lua_pushnil(l);
+        while ffi::lua_next(l, idx) != 0 {
+            if ffi::lua_type(l, -2) != ffi::LUA_TSTRING {
+                ffi::lua_settop(l, -3);
+                return Err("a table that isn't a list is keyed by strings".into());
+            }
+            let key = match std::str::from_utf8(bytes(l, -2)) {
+                Ok(k) => Arc::<str>::from(k),
+                Err(_) => {
+                    ffi::lua_settop(l, -3);
+                    return Err("a key must be text".into());
+                }
+            };
+            match read(l, sh, -1, depth + 1) {
+                Ok(v) => {
+                    map.insert(key, v);
+                }
+                Err(e) => {
+                    ffi::lua_settop(l, -3);
+                    return Err(e);
+                }
+            }
+            ffi::lua_settop(l, -2);
+        }
+        Ok(Value::Map(Arc::new(map)))
+    }
+}
+
+/// Reads the error value at the top as a failure's value.
+unsafe fn read_error(l: *mut ffi::lua_State, sh: &Shared) -> Value {
+    unsafe {
+        match read(l, sh, -1, 0) {
+            Ok(v) => v,
+            Err(_) => {
+                let t = CStr::from_ptr(ffi::lua_typename(l, ffi::lua_type(l, -1)))
+                    .to_string_lossy()
+                    .into_owned();
+                Value::Str(format!("a {t} was raised").into())
+            }
+        }
+    }
+}
+
+unsafe fn fail_value(l: *mut ffi::lua_State, sh: &Shared, f: &Fail) {
+    unsafe {
+        match f {
+            Fail::Gone => {
+                ffi::lua_pushstring(l, c"gone".as_ptr());
+            }
+            Fail::Cancelled => {
+                ffi::lua_pushstring(l, c"cancelled".as_ptr());
+            }
+            Fail::Revoked => {
+                ffi::lua_pushstring(l, c"revoked".as_ptr());
+            }
+            Fail::Error(v) => push(l, sh, v, 0),
+        }
+    }
+}
+
+fn counter_of(allowance: u64) -> f64 {
+    (allowance as f64).min(MAX_COUNTER)
+}
+
+/// `refill(counter)`: settles what ran since the last settlement and hands out the task's new allowance.
+unsafe extern "C-unwind" fn k_refill(l: *mut ffi::lua_State) -> c_int {
+    unsafe {
+        let sh = shared(l);
+        let c = ffi::lua_tonumber(l, 1);
+        let used = (sh.base.get() - c).max(0.0);
+        let used = if used >= u64::MAX as f64 { u64::MAX } else { used as u64 };
+        let next = if sh.det {
+            let b = sh.det_budget.borrow().clone();
+            match b {
+                Some(b) if !b.charge_cpu(used) => Some(counter_of(b.cpu_left())),
+                _ => None,
+            }
+        } else {
+            match sh.current.get() {
+                Some(t) if !sh.k.charge(t, used) => Some(counter_of(sh.k.allowance(t))),
+                _ => None,
+            }
+        };
+        match next {
+            Some(n) if n > 0.0 => {
+                sh.base.set(n);
+                ffi::lua_pushnumber(l, n);
+                1
+            }
+            _ => {
+                sh.base.set(c);
+                raise(l, "the budget is spent")
+            }
+        }
+    }
+}
+
+/// Collects arguments `from..=top` as values.
+unsafe fn args_from(l: *mut ffi::lua_State, sh: &Shared, from: c_int) -> Result<Vec<Value>, String> {
+    unsafe {
+        let top = ffi::lua_gettop(l);
+        (from..=top).map(|i| read(l, sh, i, 0)).collect()
+    }
+}
+
+/// `dcall(id, method, ...)`: a call through a reference in deterministic mode.
+unsafe extern "C-unwind" fn k_dcall(l: *mut ffi::lua_State) -> c_int {
+    unsafe {
+        let sh = shared(l);
+        let id = ffi::lua_tonumber(l, 1) as u64;
+        let method = String::from_utf8_lossy(bytes(l, 2)).into_owned();
+        let args = match args_from(l, sh, 3) {
+            Ok(a) => a,
+            Err(e) => {
+                drop(method);
+                raise(l, &e)
+            }
+        };
+        let budget = sh.det_budget.borrow().clone().unwrap_or_else(BudgetCell::unlimited);
+        let saved = sh.base.get();
+        let r = sh.k.call_deterministic(Ref(id), &method, &args, &budget);
+        sh.base.set(saved);
+        *sh.det_budget.borrow_mut() = Some(budget);
+        drop((method, args));
+        match r {
+            Ok(v) => {
+                push(l, sh, &v, 0);
+                1
+            }
+            Err(f) => {
+                fail_value(l, sh, &f);
+                drop(f);
+                ffi::lua_error(l)
+            }
+        }
+    }
+}
+
+unsafe fn push_promise(l: *mut ffi::lua_State, sh: &Shared, p: Promise) -> u64 {
+    unsafe {
+        let id = sh.next_promise.get() + 1;
+        sh.next_promise.set(id);
+        sh.promises.borrow_mut().insert(id, p);
+        let ud = ffi::lua_newuserdata(l, 8) as *mut u64;
+        *ud = id;
+        reg_get(l, sh.promise_mt.get());
+        ffi::lua_setmetatable(l, -2);
+        id
+    }
+}
+
+unsafe fn promise_at(l: *mut ffi::lua_State, sh: &Shared, idx: c_int) -> Option<Promise> {
+    unsafe {
+        if ffi::lua_type(l, idx) != ffi::LUA_TUSERDATA || ffi::lua_getmetatable(l, idx) == 0 {
+            return None;
+        }
+        reg_get(l, sh.promise_mt.get());
+        let ok = ffi::lua_rawequal(l, -1, -2) != 0;
+        ffi::lua_settop(l, -3);
+        if !ok {
+            return None;
+        }
+        let id = *(ffi::lua_touserdata(l, idx) as *const u64);
+        sh.promises.borrow().get(&id).cloned()
+    }
+}
+
+unsafe extern "C-unwind" fn k_promise_gc(l: *mut ffi::lua_State) -> c_int {
+    unsafe {
+        let sh = shared(l);
+        let id = *(ffi::lua_touserdata(l, 1) as *const u64);
+        let p = sh.promises.borrow_mut().remove(&id);
+        drop(p);
+        0
+    }
+}
+
+/// `start(id, method, ...)`: a call that doesn't wait; returns its promise.
+unsafe extern "C-unwind" fn k_start(l: *mut ffi::lua_State) -> c_int {
+    unsafe {
+        let sh = shared(l);
+        let Some(task) = sh.current.get() else {
+            raise(l, "start runs inside a task")
+        };
+        if ffi::lua_type(l, 2) != ffi::LUA_TSTRING {
+            raise(l, "start takes a reference and a method name");
+        }
+        let id = ffi::lua_tonumber(l, 1) as u64;
+        let method: Rc<str> = String::from_utf8_lossy(bytes(l, 2)).into();
+        let args = match args_from(l, sh, 3) {
+            Ok(a) => a,
+            Err(e) => {
+                drop(method);
+                raise(l, &e)
+            }
+        };
+        let p = sh.k.call(task, Ref(id), method, args);
+        push_promise(l, sh, p);
+        1
+    }
+}
+
+/// `spawn(budget id or nil, f, ...)`: runs `f(...)` as a child task in this instance; returns its promise.
+unsafe extern "C-unwind" fn k_spawn(l: *mut ffi::lua_State) -> c_int {
+    unsafe {
+        let sh = shared(l);
+        let Some(task) = sh.current.get() else {
+            raise(l, "spawn runs inside a task")
+        };
+        if ffi::lua_type(l, 2) != ffi::LUA_TFUNCTION {
+            raise(l, "spawn takes a function");
+        }
+        let budget = if ffi::lua_type(l, 1) == ffi::LUA_TNUMBER {
+            match sh.k.budget_cell(Ref(ffi::lua_tonumber(l, 1) as u64)) {
+                Ok(b) => Some(b),
+                Err(_) => raise(l, "not a budget"),
+            }
+        } else {
+            None
+        };
+        let n = ffi::lua_gettop(l) - 2;
+        let co = ffi::lua_newthread(l);
+        ffi::lua_insert(l, 2);
+        ffi::lua_xmove(l, co, n + 1);
+        let co_slot = ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX);
+        let Some(inst) = sh.me.borrow().upgrade() else {
+            raise(l, "the instance is gone")
+        };
+        let k = sh.k.clone();
+        let p = sh.k.spawn(task, budget, move |t| {
+            Box::pin(async move { inst.drive(k, t, co_slot, n, false).await.map(Finished::value) })
+        });
+        push_promise(l, sh, p);
+        1
+    }
+}
+
+unsafe extern "C-unwind" fn k_cancel(l: *mut ffi::lua_State) -> c_int {
+    unsafe {
+        let sh = shared(l);
+        let Some(p) = promise_at(l, sh, 1) else {
+            raise(l, "cancel takes a promise")
+        };
+        if let Some(t) = p.task() {
+            sh.k.cancel(t, Fail::Cancelled);
+        }
+        0
+    }
+}
+
+/// `load(text, name, env, tick)`: instruments `text` to charge through `tick`, loads it as text, and returns it
+/// as a function running in `env`; or nil and the error.
+unsafe extern "C-unwind" fn k_load(l: *mut ffi::lua_State) -> c_int {
+    unsafe {
+        let src = String::from_utf8_lossy(bytes(l, 1)).into_owned();
+        let name = if ffi::lua_type(l, 2) == ffi::LUA_TSTRING {
+            format!("={}", String::from_utf8_lossy(bytes(l, 2)))
+        } else {
+            "=load".to_string()
+        };
+        let text = match instrument::instrument(&src, instrument::Mode::Nested) {
+            Ok(t) => t,
+            Err(e) => {
+                let msg = format!("{e}");
+                drop((src, name));
+                ffi::lua_pushnil(l);
+                ffi::lua_pushlstring(l, msg.as_ptr() as *const c_char, msg.len());
+                drop(msg);
+                return 2;
+            }
+        };
+        drop(src);
+        let cname = CString::new(name).unwrap_or_default();
+        let status = loadbufferx(
+            l,
+            text.as_ptr() as *const c_char,
+            text.len(),
+            cname.as_ptr(),
+            c"t".as_ptr(),
+        );
+        drop((text, cname));
+        if status != 0 {
+            ffi::lua_pushnil(l);
+            ffi::lua_insert(l, -2);
+            return 2;
+        }
+        ffi::lua_pushvalue(l, 4);
+        ffi::lua_call(l, 1, 1);
+        ffi::lua_pushvalue(l, 3);
+        ffi::lua_setfenv(l, -2);
+        1
+    }
+}
+
+pub struct LuaInstance {
+    id: InstanceId,
+    budget: Arc<BudgetCell>,
+    text: String,
+    state: State,
+    module: Cell<Option<Module>>,
+    exports: Cell<c_int>,
+    refs: RefCell<Value>,
+    det: RefCell<Option<Rc<(State, c_int)>>>,
+    det_depth: Cell<u32>,
+}
+
+impl Runtime for Lua {
+    fn load(
+        &self,
+        k: &KernelRef,
+        id: InstanceId,
+        source: &[u8],
+        budget: Arc<BudgetCell>,
+    ) -> Result<Rc<dyn Instance>, Fail> {
+        let src = std::str::from_utf8(source).map_err(|_| Fail::msg("Lua source is text"))?;
+        let text = instrument::instrument(src, instrument::Mode::Main).map_err(|e| Fail::msg(format!("{e}")))?;
+        let state = State::new(k, budget.clone(), false)?;
+        let inst = Rc::new(LuaInstance {
+            id,
+            budget,
+            text,
+            state,
+            module: Cell::new(None),
+            exports: Cell::new(0),
+            refs: RefCell::new(Value::Nil),
+            det: RefCell::new(None),
+            det_depth: Cell::new(0),
+        });
+        *inst.state.shared.me.borrow_mut() = Rc::downgrade(&inst);
+        Ok(inst)
+    }
+}
+
+/// How a task ended: with a value, or (for the top level) with its first result kept in the registry.
+enum Finished {
+    Value(Value),
+    Kept(c_int),
+}
+
+impl Finished {
+    fn value(self) -> Value {
+        match self {
+            Finished::Value(v) => v,
+            Finished::Kept(_) => Value::Nil,
+        }
+    }
+}
+
+/// What a resumed task asked for.
+enum Ask {
+    Done(Result<Finished, Fail>),
+    Call(Ref, Rc<str>, Vec<Value>),
+    Await(Promise),
+}
+
+/// Unrefs a coroutine's registry slot when its task ends, however it ends.
+struct Slot<'a>(&'a State, c_int);
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        self.0.unref(self.1);
+    }
+}
+
+impl LuaInstance {
+    fn module(&self) -> Module {
+        self.module.get().expect("the module was started")
+    }
+
+    /// Runs the coroutine in registry slot `co` until it finishes, answering its calls and awaits. `nargs`
+    /// values are already on its stack for the first resume.
+    async fn drive(
+        self: Rc<Self>,
+        k: KernelRef,
+        task: TaskId,
+        co_slot: c_int,
+        nargs: c_int,
+        keep: bool,
+    ) -> Result<Finished, Fail> {
+        let st = &self.state;
+        let _slot = Slot(st, co_slot);
+        let co = unsafe {
+            reg_get(st.l, co_slot);
+            let co = ffi::lua_tothread(st.l, -1);
+            ffi::lua_settop(st.l, -2);
+            co
+        };
+        let m = self.module();
+        let mut nargs = nargs;
+        loop {
+            if k.cancelled(task) {
+                return Err(Fail::Cancelled);
+            }
+            let allowance = counter_of(k.allowance(task));
+            if allowance <= 0.0 {
+                return Err(Fail::Cancelled);
+            }
+            st.set_counter(&m, allowance);
+            st.shared.base.set(allowance);
+            let prev = st.shared.current.replace(Some(task));
+            let status = unsafe { ffi::lua_resume_(co, nargs) };
+            st.shared.current.set(prev);
+            let used = (st.shared.base.get() - st.counter(&m)).max(0.0);
+            k.charge(task, if used >= u64::MAX as f64 { u64::MAX } else { used as u64 });
+            if st.alloc.refused.get() {
+                k.fail_instance(self.id);
+                return Err(Fail::Gone);
+            }
+            if k.cancelled(task) {
+                return Err(Fail::Cancelled);
+            }
+            let ask = unsafe { self.ask(co, status, keep) };
+            let outcome = match ask {
+                Ask::Done(o) => return o,
+                Ask::Call(r, method, args) => k.call(task, r, method, args).wait().await,
+                Ask::Await(p) => p.wait().await,
+            };
+            let sh = &*st.shared;
+            let pushed = protect(st.l, sh, 0, &mut |l| unsafe {
+                match &outcome {
+                    Ok(v) => {
+                        ffi::lua_pushboolean(l, 1);
+                        push(l, sh, v, 0);
+                    }
+                    Err(f) => {
+                        ffi::lua_pushboolean(l, 0);
+                        fail_value(l, sh, f);
+                    }
+                }
+            });
+            if pushed.is_ok() {
+                unsafe { ffi::lua_xmove(st.l, co, 2) };
+            } else {
+                if st.alloc.refused.get() {
+                    k.fail_instance(self.id);
+                    return Err(Fail::Gone);
+                }
+                unsafe {
+                    ffi::lua_settop(co, 0);
+                    ffi::lua_pushboolean(co, 0);
+                    ffi::lua_pushstring(co, c"the result can't be handed to Lua".as_ptr());
+                }
+            }
+            nargs = 2;
+        }
+    }
+
+    unsafe fn ask(&self, co: *mut ffi::lua_State, status: c_int, keep: bool) -> Ask {
+        unsafe {
+            let sh = &*self.state.shared;
+            match status {
+                0 if keep => {
+                    ffi::lua_settop(co, 1);
+                    ffi::lua_xmove(co, self.state.l, 1);
+                    let mut slot = 0;
+                    let r = protect(self.state.l, sh, 1, &mut |l| {
+                        slot = ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX)
+                    });
+                    Ask::Done(r.map(|_| Finished::Kept(slot)).map_err(|e| self.state.fault(e)))
+                }
+                0 => {
+                    let r = if ffi::lua_gettop(co) == 0 {
+                        Ok(Value::Nil)
+                    } else {
+                        read(co, sh, 1, 0).map_err(Fail::msg)
+                    };
+                    ffi::lua_settop(co, 0);
+                    Ask::Done(r.map(Finished::Value))
+                }
+                ffi::LUA_YIELD => {
+                    let n = ffi::lua_gettop(co);
+                    if n < 2 || ffi::lua_topointer(co, 1) != sh.sent.get() {
+                        ffi::lua_settop(co, 0);
+                        return Ask::Done(Err(Fail::msg("a task waits only on a call or a promise")));
+                    }
+                    let op = bytes(co, 2).to_vec();
+                    let ask = if op == b"call" {
+                        let id = ffi::lua_tonumber(co, 3) as u64;
+                        let method: Rc<str> = String::from_utf8_lossy(bytes(co, 4)).into();
+                        match args_from(co, sh, 5) {
+                            Ok(args) => Ask::Call(Ref(id), method, args),
+                            Err(e) => Ask::Done(Err(Fail::msg(e))),
+                        }
+                    } else {
+                        match promise_at(co, sh, 3) {
+                            Some(p) => Ask::Await(p),
+                            None => Ask::Done(Err(Fail::msg("await takes a promise"))),
+                        }
+                    };
+                    ffi::lua_settop(co, 0);
+                    ask
+                }
+                _ => {
+                    let e = read_error(co, sh);
+                    ffi::lua_settop(co, 0);
+                    Ask::Done(Err(Fail::Error(e)))
+                }
+            }
+        }
+    }
+
+    /// Makes a coroutine in the registry with a function and its arguments on its stack: `push_f` pushes them
+    /// and returns how many arguments it pushed.
+    fn coroutine(&self, push_f: &mut dyn FnMut(*mut ffi::lua_State) -> c_int) -> Result<(c_int, c_int), Fail> {
+        let mut out = (0, 0);
+        protect(self.state.l, &self.state.shared, 0, &mut |l| unsafe {
+            let co = ffi::lua_newthread(l);
+            let n = push_f(l);
+            ffi::luaL_checkstack(co, n + 1, ptr::null());
+            ffi::lua_xmove(l, co, n + 1);
+            out = (ffi::luaL_ref(l, ffi::LUA_REGISTRYINDEX), n);
+        })
+        .map_err(|e| self.state.fault(e))?;
+        Ok(out)
+    }
+}
+
+impl Instance for LuaInstance {
+    fn init(self: Rc<Self>, k: KernelRef, task: TaskId, refs: Value) -> LocalFuture<Result<Vec<Rc<str>>, Fail>> {
+        Box::pin(async move {
+            let chunk = self.state.load_chunk(&self.text, "module")?;
+            let m = self.state.start_module(chunk)?;
+            self.state.unref(chunk);
+            self.module.set(Some(m));
+            *self.refs.borrow_mut() = refs.clone();
+            let sh = &*self.state.shared;
+            let (co, n) = self.coroutine(&mut |co| unsafe {
+                reg_get(co, m.body);
+                push(co, sh, &refs, 0);
+                1
+            })?;
+            let Finished::Kept(slot) = self.clone().drive(k, task, co, n, true).await? else {
+                unreachable!("the top level's result is kept")
+            };
+            let l = self.state.l;
+            let mut names = Vec::new();
+            let mut is_table = false;
+            unsafe {
+                reg_get(l, slot);
+                if ffi::lua_type(l, -1) == ffi::LUA_TTABLE {
+                    is_table = true;
+                    ffi::lua_pushnil(l);
+                    while ffi::lua_next(l, -2) != 0 {
+                        if ffi::lua_type(l, -2) == ffi::LUA_TSTRING && ffi::lua_type(l, -1) == ffi::LUA_TFUNCTION {
+                            names.push(Rc::<str>::from(String::from_utf8_lossy(bytes(l, -2)).as_ref()));
+                        }
+                        ffi::lua_settop(l, -2);
+                    }
+                }
+                ffi::lua_settop(l, -2);
+            }
+            if !is_table {
+                self.state.unref(slot);
+                return Err(Fail::msg("a module's top level returns a table of functions"));
+            }
+            names.sort();
+            self.exports.set(slot);
+            Ok(names)
+        })
+    }
+
+    fn call(self: Rc<Self>, k: KernelRef, task: TaskId, method: Rc<str>, args: Vec<Value>) -> LocalFuture<Outcome> {
+        Box::pin(async move {
+            let sh = &*self.state.shared;
+            let exports = self.exports.get();
+            let mut missing = false;
+            let (co, n) = self.coroutine(&mut |co| unsafe {
+                reg_get(co, exports);
+                ffi::lua_pushlstring(co, method.as_ptr() as *const c_char, method.len());
+                ffi::lua_rawget(co, -2);
+                ffi::lua_remove(co, -2);
+                if ffi::lua_type(co, -1) != ffi::LUA_TFUNCTION {
+                    missing = true;
+                }
+                for a in &args {
+                    push(co, sh, a, 0);
+                }
+                args.len() as c_int
+            })?;
+            if missing {
+                self.state.unref(co);
+                return Err(Fail::msg(format!("the module has no export {method}")));
+            }
+            self.drive(k, task, co, n, false).await.map(Finished::value)
+        })
+    }
+
+    fn call_deterministic(&self, k: KernelRef, method: &str, args: &[Value], budget: &Arc<BudgetCell>) -> Outcome {
+        let det = self.det_state(&k)?;
+        let (st, chunk) = (&det.0, det.1);
+        let sh = &*st.shared;
+        let l = st.l;
+        if self.det_depth.get() == 0 {
+            unsafe { ffi::lua_gc(l, ffi::LUA_GCSTOP, 0) };
+        }
+        self.det_depth.set(self.det_depth.get() + 1);
+        let saved = (sh.det_budget.replace(Some(budget.clone())), sh.base.get());
+        let r = self.run_deterministic(st, chunk, method, args, budget);
+        *sh.det_budget.borrow_mut() = saved.0;
+        sh.base.set(saved.1);
+        self.det_depth.set(self.det_depth.get() - 1);
+        if self.det_depth.get() == 0 {
+            unsafe {
+                ffi::lua_gc(l, ffi::LUA_GCRESTART, 0);
+                ffi::lua_gc(l, ffi::LUA_GCSTEP, 0);
+            }
+        }
+        if st.alloc.refused.get() {
+            k.fail_instance(self.id);
+            return Err(Fail::Gone);
+        }
+        r
+    }
+}
+
+impl LuaInstance {
+    fn det_state(&self, k: &KernelRef) -> Result<Rc<(State, c_int)>, Fail> {
+        if let Some(d) = self.det.borrow().as_ref() {
+            return Ok(d.clone());
+        }
+        let st = State::new(k, self.budget.clone(), true)?;
+        let chunk = st.load_chunk(&self.text, "module")?;
+        let d = Rc::new((st, chunk));
+        *self.det.borrow_mut() = Some(d.clone());
+        Ok(d)
+    }
+
+    fn run_deterministic(
+        &self,
+        st: &State,
+        chunk: c_int,
+        method: &str,
+        args: &[Value],
+        budget: &Arc<BudgetCell>,
+    ) -> Outcome {
+        let sh = &*st.shared;
+        let m = st.start_module(chunk)?;
+        let start = counter_of(budget.cpu_left());
+        st.set_counter(&m, start);
+        sh.base.set(start);
+        let refs = self.refs.borrow().clone();
+        let mut out: Outcome = Err(Fail::msg("the call didn't run"));
+        let ran = protect(st.l, sh, 0, &mut |l| unsafe {
+            reg_get(l, m.body);
+            push(l, sh, &refs, 0);
+            if ffi::lua_pcall(l, 1, 1, 0) != 0 {
+                out = Err(Fail::Error(read_error(l, sh)));
+                return;
+            }
+            if ffi::lua_type(l, -1) != ffi::LUA_TTABLE {
+                out = Err(Fail::msg("a module's top level returns a table of functions"));
+                return;
+            }
+            ffi::lua_pushlstring(l, method.as_ptr() as *const c_char, method.len());
+            ffi::lua_rawget(l, -2);
+            if ffi::lua_type(l, -1) != ffi::LUA_TFUNCTION {
+                out = Err(Fail::msg(format!("the module has no export {method}")));
+                return;
+            }
+            for a in args {
+                push(l, sh, a, 0);
+            }
+            if ffi::lua_pcall(l, args.len() as c_int, 1, 0) != 0 {
+                out = Err(Fail::Error(read_error(l, sh)));
+                return;
+            }
+            out = read(l, sh, -1, 0).map_err(Fail::msg);
+        });
+        unsafe { ffi::lua_settop(st.l, 0) };
+        let used = (sh.base.get() - st.counter(&m)).max(0.0);
+        budget.charge_cpu(if used >= u64::MAX as f64 { u64::MAX } else { used as u64 });
+        for slot in [m.get, m.set, m.body] {
+            st.unref(slot);
+        }
+        if let Err(e) = ran {
+            return Err(st.fault(e));
+        }
+        if out.is_err() && budget.cpu_out() {
+            return Err(Fail::Cancelled);
+        }
+        out
+    }
+}
