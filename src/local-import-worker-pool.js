@@ -8,6 +8,8 @@ const WORKER_MODULE_PATH = fileURLToPath(new URL('./local-import-worker.js', imp
 
 const DEFAULT_POOL_SIZE_CAP = 16;
 
+const WORKER_IDLE_MS = 30_000;
+
 /**
  * @typedef {object} WorkerPoolTask
  * @property {number} id
@@ -20,10 +22,19 @@ const DEFAULT_POOL_SIZE_CAP = 16;
  * @typedef {object} PoolWorkerSlot
  * @property {Worker} worker
  * @property {WorkerPoolTask | null} currentTask
+ * @property {NodeJS.Timeout | null} idleTimer
  */
 
 export class LocalImportWorkerPool {
-    constructor(size) {
+    /**
+     * Workers start when a task needs one and stop after `idleMs` without work.
+     * @param {number} size Most workers at once.
+     * @param {{ workerPath?: string, idleMs?: number }} [options]
+     */
+    constructor(size, { workerPath = WORKER_MODULE_PATH, idleMs = WORKER_IDLE_MS } = {}) {
+        this.size = Math.max(1, size);
+        this.workerPath = workerPath;
+        this.idleMs = idleMs;
         /** @type {PoolWorkerSlot[]} */
         this.slots = [];
         /** @type {WorkerPoolTask[]} */
@@ -32,16 +43,15 @@ export class LocalImportWorkerPool {
         this.taskArgsById = new Map();
         this.nextId = 0;
         this.disposed = false;
-        for (let i = 0; i < size; i++) {
-            this.slots.push(this._spawnSlot());
-        }
     }
 
     _spawnSlot() {
-        const worker = new Worker(WORKER_MODULE_PATH, { workerData: { configFilePath: getConfigFilePath() }, stdout: true, stderr: true });
+        const worker = new Worker(this.workerPath, { workerData: { configFilePath: getConfigFilePath() }, stdout: true, stderr: true });
         worker.stdout.on('data', chunk => process.stdout.write(chunk));
         worker.stderr.on('data', chunk => process.stderr.write(chunk));
-        const slot = { worker, currentTask: null };
+        /** @type {PoolWorkerSlot} */
+        const slot = { worker, currentTask: null, idleTimer: null };
+        this.slots.push(slot);
 
         worker.on('message', (result) => {
             const task = slot.currentTask;
@@ -66,27 +76,55 @@ export class LocalImportWorkerPool {
             const task = slot.currentTask;
             slot.currentTask = null;
             if (task) task.reject(err);
-            if (this.disposed) return;
-            const index = this.slots.indexOf(slot);
-            try {
-                worker.terminate();
-            } catch { /* already gone */ }
-            if (index !== -1) {
-                this.slots[index] = this._spawnSlot();
-                this._pump(this.slots[index]);
-            }
+            this._remove(slot);
+            if (!this.disposed) this._dispatch();
         });
 
         return slot;
     }
 
+    /**
+     * @param {PoolWorkerSlot} slot
+     */
+    _remove(slot) {
+        if (slot.idleTimer) clearTimeout(slot.idleTimer);
+        const index = this.slots.indexOf(slot);
+        if (index !== -1) this.slots.splice(index, 1);
+        slot.worker.terminate().catch(() => {});
+    }
+
+    /**
+     * Gives the next pending task to an idle worker, or to a new one while under the size.
+     */
+    _dispatch() {
+        if (this.disposed || this.pending.length === 0) return;
+        const idle = this.slots.find(s => !s.currentTask);
+        if (idle) {
+            this._pump(idle);
+        } else if (this.slots.length < this.size) {
+            this._pump(this._spawnSlot());
+        }
+    }
+
+    /**
+     * @param {PoolWorkerSlot} slot
+     */
     _pump(slot) {
         if (slot.currentTask || this.disposed) return;
+        if (slot.idleTimer) {
+            clearTimeout(slot.idleTimer);
+            slot.idleTimer = null;
+        }
         const task = this.pending.shift();
-        if (!task) return;
+        if (!task) {
+            slot.idleTimer = setTimeout(() => {
+                if (!slot.currentTask) this._remove(slot);
+            }, this.idleMs);
+            slot.idleTimer.unref();
+            return;
+        }
         slot.currentTask = task;
-        const args = this.taskArgsById.get(task.id);
-        slot.worker.postMessage(args);
+        slot.worker.postMessage(this.taskArgsById.get(task.id));
     }
 
     /**
@@ -126,13 +164,8 @@ export class LocalImportWorkerPool {
                 },
                 reject,
             };
-            const idleSlot = this.slots.find(s => !s.currentTask);
-            if (idleSlot) {
-                idleSlot.currentTask = task;
-                idleSlot.worker.postMessage(this.taskArgsById.get(id));
-            } else {
-                this.pending.push(task);
-            }
+            this.pending.push(task);
+            this._dispatch();
         });
     }
 
@@ -167,6 +200,7 @@ export class LocalImportWorkerPool {
         }
         this.pending = [];
         await Promise.all(this.slots.map(slot => {
+            if (slot.idleTimer) clearTimeout(slot.idleTimer);
             if (slot.currentTask) {
                 slot.currentTask.reject(new Error('local-import worker pool disposed while this task was in flight'));
             }
