@@ -16,7 +16,7 @@ use std::ops::Range as Span;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use self::core::{Blob, Ent, Hold, How, Model, Watch};
+use self::core::{Blob, Ent, Hold, How, Model, View, Watch};
 use self::index::{ListState, Rows};
 use self::skiplist::Handle;
 use crate::interface::*;
@@ -27,6 +27,8 @@ pub struct ModelStore {
     m: Rc<RefCell<Model>>,
     scope: Scope,
     track: Option<Rc<RefCell<Vec<Range>>>>,
+    /// The position a handle from [`Store::at`] reads as of.
+    at: Option<u64>,
 }
 
 struct Decls<'a>(&'a Model);
@@ -65,15 +67,32 @@ enum ListRead<'a> {
     },
 }
 
-fn list_read<'a>(scope: &Scope, m: &'a Model, c: &str, key: &Value, n: NodeId) -> Result<Option<ListRead<'a>>> {
+fn list_read<'a>(
+    scope: &Scope,
+    m: &'a Model,
+    c: &str,
+    key: &Value,
+    n: NodeId,
+    at: Option<u64>,
+) -> Result<Option<ListRead<'a>>> {
     let Some(lists) = m.idx.get(c).and_then(|i| i.list.as_ref()) else {
         return Err(Error::invalid("the component has no list index"));
     };
     let Some(st) = lists.by_key.get(&KeyOrd(key.clone())) else {
         return Ok(None);
     };
-    let v = m.now_view();
     let k = KeyOrd(key.clone());
+    if let Some(p) = at {
+        let v = View::asof(p);
+        let mut rows = Vec::new();
+        for (e, i) in m.list_at(c, &k, n, v)? {
+            if m.entity_in(scope, n, e, v)? {
+                rows.push((e, i));
+            }
+        }
+        return Ok(Some(ListRead::Rows(rows)));
+    }
+    let v = m.now_view();
     let shown = |e: EntityId| -> Result<HashSet<Handle>> {
         Ok(m.visible(c, e, n)?
             .into_iter()
@@ -85,7 +104,7 @@ fn list_read<'a>(scope: &Scope, m: &'a Model, c: &str, key: &Value, n: NodeId) -
         let mut seen: HashMap<EntityId, HashSet<Handle>> = HashMap::new();
         let mut rows = Vec::new();
         for h in st.skip.iter() {
-            let (e, _) = *st.skip.get(h);
+            let (e, _, _) = *st.skip.get(h);
             if let std::collections::hash_map::Entry::Vacant(slot) = seen.entry(e) {
                 slot.insert(if m.entity_in(scope, n, e, v)? {
                     shown(e)?
@@ -115,7 +134,7 @@ fn list_read<'a>(scope: &Scope, m: &'a Model, c: &str, key: &Value, n: NodeId) -
 
 /// Every entry of the list at `n`, as `scope` reads it.
 fn list_all(m: &Model, scope: &Scope, n: NodeId, c: &str, key: &Value) -> Result<Vec<EntityId>> {
-    Ok(match list_read(scope, m, c, key, n)? {
+    Ok(match list_read(scope, m, c, key, n, None)? {
         None => vec![],
         Some(ListRead::Rows(rows)) => rows.iter().map(|r| r.0).collect(),
         Some(ListRead::Skip { st, hidden_set, .. }) => st
@@ -143,11 +162,12 @@ impl ModelStore {
             m: Rc::new(RefCell::new(Model::new(run))),
             scope: Scope::all(),
             track: None,
+            at: None,
         }
     }
 
     fn need(&self, r: Rights) -> Result<()> {
-        if self.scope.rights.has(r) {
+        if self.scope.rights.has(r) && (self.at.is_none() || r == Rights::READ) {
             Ok(())
         } else {
             Err(Error::Denied)
@@ -156,10 +176,15 @@ impl ModelStore {
 
     fn node_in(&self, m: &Model, n: NodeId) -> bool {
         m.graph.exists(n)
+            && self.at.is_none_or(|p| m.graph.made(n) <= p)
             && match &self.scope.nodes {
                 None => true,
                 Some(roots) => roots.iter().any(|r| m.graph.is_ancestor(*r, n)),
             }
+    }
+
+    fn view(&self, m: &Model) -> View {
+        View::asof(self.at.unwrap_or(m.last))
     }
 
     fn at_node(&self, m: &Model, n: NodeId) -> Result<()> {
@@ -382,11 +407,27 @@ impl Store for ModelStore {
             m: self.m.clone(),
             scope: s,
             track: None,
+            at: self.at,
         })
     }
 
     fn position(&self) -> Position {
-        Position(self.m.borrow().last)
+        Position(self.at.unwrap_or(self.m.borrow().last))
+    }
+
+    fn at(&self, position: Position) -> Result<ModelStore> {
+        let last = self.position().0;
+        if position.0 > last {
+            return Err(Error::invalid(
+                "a store can't be read as of a position it hasn't reached",
+            ));
+        }
+        Ok(ModelStore {
+            m: self.m.clone(),
+            scope: self.scope.clone(),
+            track: None,
+            at: Some(position.0),
+        })
     }
 
     fn node(&self, parents: &[NodeId]) -> Result<NodeId> {
@@ -408,7 +449,7 @@ impl Store for ModelStore {
                 let pos = m.take_pos();
                 let id = NodeId(m.next_node);
                 m.next_node += 1;
-                m.graph.add(id, parents);
+                m.graph.add(id, parents, pos);
                 m.log.insert(
                     pos,
                     Ent::Node {
@@ -442,7 +483,13 @@ impl Store for ModelStore {
         let m = self.m.borrow();
         self.at_node(&m, node)?;
         self.track(Range::Children { node });
-        let cs = m.graph.children(node);
+        let cs: Vec<NodeId> = m
+            .graph
+            .children(node)
+            .iter()
+            .copied()
+            .filter(|c| self.node_in(&m, *c))
+            .collect();
         let from = match after {
             None => 0,
             Some(a) => cs.iter().position(|c| *c == a).ok_or(Error::NotFound)? + 1,
@@ -661,8 +708,21 @@ impl Store for ModelStore {
         drop(m0);
         self.transact(|m| {
             let mut markers: Vec<u64> = Vec::new();
+            let mut gone_nodes: HashSet<NodeId> = HashSet::new();
+            let mut forgotten: HashSet<(EntityId, NodeId)> = HashSet::new();
+            if let Purge::Entity(e) = &what {
+                for ci in m.idx.values() {
+                    for (_, _, op) in ci.list.iter().flat_map(|l| &l.ops) {
+                        let (index::ListOp::Insert { row, .. } | index::ListOp::Remove { row }) = op;
+                        if row.0 == *e && self.node_in(m, row.1) {
+                            forgotten.insert((row.0, row.1));
+                        }
+                    }
+                }
+            }
             if let Some(n) = gone_node {
                 let nodes: HashSet<NodeId> = m.graph.under(n).into_iter().collect();
+                gone_nodes = nodes.clone();
                 for (p, ent) in &m.log {
                     match ent {
                         Ent::Rec(r) if nodes.contains(&r.node) => {
@@ -687,15 +747,31 @@ impl Store for ModelStore {
                     }
                 }
             }
+            forgotten.extend(gone_recs.iter().filter_map(|p| m.rec(*p)).map(|r| (r.entity, r.node)));
             m.remove_recs(&gone_recs);
             for p in markers {
                 m.log.remove(&p);
             }
             m.rebuild_maps();
             m.replay()?;
-            m.reindex_all()?;
             let pos = m.take_pos();
             m.log.insert(pos, Ent::Reset);
+            m.reindex_all()?;
+            let mut next = m.next_anon;
+            let comps: Vec<Name> = m.idx.keys().cloned().collect();
+            for c in comps {
+                let left: HashSet<(EntityId, NodeId)> = forgotten
+                    .iter()
+                    .copied()
+                    .filter(|(e, x)| m.change_nodes(*e, &c).contains(x))
+                    .collect();
+                if let Some(l) = &mut m.idx.get_mut(&c).unwrap().list {
+                    let gone =
+                        |e, x| (forgotten.contains(&(e, x)) && !left.contains(&(e, x))) || gone_nodes.contains(&x);
+                    l.forget(gone, pos, &mut next);
+                }
+            }
+            m.next_anon = next;
             m.reset(pos);
             m.collect();
             Ok(Position(pos))
@@ -748,7 +824,7 @@ impl Store for ModelStore {
             entity,
             component: component.into(),
         });
-        m.scoped_read(&self.scope, node, entity, component, m.now_view())
+        m.scoped_read(&self.scope, node, entity, component, self.view(&m))
     }
 
     fn components(&self, node: NodeId, entity: EntityId) -> Result<Vec<(Name, Got)>> {
@@ -756,7 +832,7 @@ impl Store for ModelStore {
         let m = self.m.borrow();
         self.at_node(&m, node)?;
         self.track(Range::Entity { node, entity });
-        let v = m.now_view();
+        let v = self.view(&m);
         if !m.entity_in(&self.scope, node, entity, v)? {
             return Ok(vec![]);
         }
@@ -779,7 +855,7 @@ impl Store for ModelStore {
             entity,
             component: component.into(),
         });
-        let v = m.now_view();
+        let v = self.view(&m);
         if !rules::covers(&self.scope.components, component) || !m.entity_in(&self.scope, node, entity, v)? {
             return Ok(vec![]);
         }
@@ -788,7 +864,11 @@ impl Store for ModelStore {
         for map in [cell, m.dels.get(&entity)].into_iter().flatten() {
             for (x, l) in map {
                 if m.graph.is_ancestor(*x, node) {
-                    ps.extend(l.iter().copied().filter(|p| before.is_none_or(|b| *p < b.0)));
+                    ps.extend(
+                        l.iter()
+                            .copied()
+                            .filter(|p| before.is_none_or(|b| *p < b.0) && *p <= v.at),
+                    );
                 }
             }
         }
@@ -815,7 +895,7 @@ impl Store for ModelStore {
                         How::Delete => Made::Delete,
                     },
                     result,
-                    reverted: !r.toggles.last().is_none_or(|t| t.1),
+                    reverted: !r.toggles.iter().rev().find(|t| t.0 <= v.at).is_none_or(|t| t.1),
                 })
             })
             .collect()
@@ -834,12 +914,15 @@ impl Store for ModelStore {
             cond: cond.clone(),
         });
         let after = from_cursor(cursor_in)?;
-        let v = m.now_view();
+        let v = self.view(&m);
         let past = |e: &EntityId| after.is_none_or(|a| *e > a);
         if rules::covered(cond, &Decls(&m)) {
-            let cands = self
-                .candidates(&m, cond, node)
-                .expect("a covered condition has candidates");
+            let cands = match self.at {
+                None => self
+                    .candidates(&m, cond, node)
+                    .expect("a covered condition has candidates"),
+                Some(_) => m.ents.clone(),
+            };
             let mut rows = Vec::new();
             let mut more = false;
             for e in cands.into_iter().filter(past) {
@@ -854,7 +937,12 @@ impl Store for ModelStore {
             let next = if more { rows.last().map(|e| cursor(*e)) } else { None };
             return Ok(Page { rows, next });
         }
-        let source: Vec<EntityId> = match self.candidates(&m, cond, node) {
+        let from_index = if self.at.is_none() {
+            self.candidates(&m, cond, node)
+        } else {
+            None
+        };
+        let source: Vec<EntityId> = match from_index {
             Some(s) => s.into_iter().filter(past).collect(),
             None => m.ents.iter().copied().filter(past).collect(),
         };
@@ -878,7 +966,7 @@ impl Store for ModelStore {
             component: component.into(),
             list: list.clone(),
         });
-        Ok(match list_read(&self.scope, &m, component, list, node)? {
+        Ok(match list_read(&self.scope, &m, component, list, node, self.at)? {
             None => vec![],
             Some(ListRead::Rows(rows)) => rows.iter().skip(from).take(limit).map(|r| r.0).collect(),
             Some(ListRead::Skip { st, hidden, hidden_set }) => {
@@ -916,7 +1004,7 @@ impl Store for ModelStore {
             component: component.into(),
             list: list.clone(),
         });
-        Ok(match list_read(&self.scope, &m, component, list, node)? {
+        Ok(match list_read(&self.scope, &m, component, list, node, self.at)? {
             None => None,
             Some(ListRead::Rows(rows)) => rows.iter().position(|r| r.0 == entity),
             Some(ListRead::Skip { st, hidden, hidden_set }) => st.by_ent.get(&entity).and_then(|rows| {
@@ -942,7 +1030,7 @@ impl Store for ModelStore {
             component: component.into(),
             list: list.clone(),
         });
-        Ok(match list_read(&self.scope, &m, component, list, node)? {
+        Ok(match list_read(&self.scope, &m, component, list, node, self.at)? {
             None => 0,
             Some(ListRead::Rows(rows)) => rows.len(),
             Some(ListRead::Skip { st, hidden, .. }) => st.skip.len() - hidden.len(),
@@ -954,6 +1042,7 @@ impl Store for ModelStore {
             m: self.m.clone(),
             scope: self.scope.clone(),
             track: Some(Rc::new(RefCell::new(Vec::new()))),
+            at: self.at,
         }
     }
 

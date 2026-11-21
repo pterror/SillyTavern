@@ -479,8 +479,12 @@ pub trait Store: Sized {
     fn scope(&self) -> &Scope;
     /// A handle on the same store with a narrower scope.
     fn narrow(&self, n: Narrow) -> Result<Self>;
-    /// The last position written; every read is as of it.
+    /// The position every read through this handle is as of: the last written, or the one [`Store::at`] gave.
     fn position(&self) -> Position;
+    /// A handle with this one's scope reading the store as of `position`, which it can't write through. History a
+    /// squash, a retention, an expiry or a purge took away reads as taken away; an ordered list reads its rows as
+    /// they were placed then.
+    fn at(&self, position: Position) -> Result<Self>;
 
     /// A new node under `parents` (none: a new root, for a handle on every node).
     fn node(&self, parents: &[NodeId]) -> Result<NodeId>;

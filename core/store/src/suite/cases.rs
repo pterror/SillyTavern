@@ -788,6 +788,45 @@ pub fn watches_report_from_a_position_on<S: Store>(open: Open<S>) {
     assert_eq!(s.events(q), Err(Error::NotFound));
 }
 
+pub fn reads_as_of_a_past_position_see_the_store_as_it_was<S: Store>(open: Open<S>) {
+    let (s, _) = setup(open);
+    let root = s.node(&[]).unwrap();
+    let e = s.entity().unwrap();
+    let p1 = s.apply(root, vec![set(e, "a", num(1.0))]).unwrap().start;
+    let child = s.node(&[root]).unwrap();
+    s.apply(root, vec![set(e, "a", num(2.0))]).unwrap();
+    s.apply(root, vec![Change::Revert { position: p1 }]).unwrap();
+    let then = s.at(p1).unwrap();
+    assert_eq!(then.position(), p1);
+    assert_eq!(then.get(root, e, "a").unwrap(), one(num(1.0)));
+    assert_eq!(
+        then.history(root, e, "a", None, 10).unwrap().len(),
+        1,
+        "later changes aren't there yet"
+    );
+    assert!(
+        !then.history(root, e, "a", None, 10).unwrap()[0].reverted,
+        "nor the revert"
+    );
+    assert_eq!(
+        then.get(child, e, "a"),
+        Err(Error::NotFound),
+        "a node made later isn't there"
+    );
+    assert_eq!(then.children(root, None, 10).unwrap(), vec![]);
+    assert_eq!(
+        all_rows(&then, root, &Cond::Eq(Field::at("a", &[]), num(1.0)), 5).0,
+        [e].into()
+    );
+    assert_eq!(
+        then.apply(root, vec![set(e, "a", num(3.0))]),
+        Err(Error::Denied),
+        "the past isn't written"
+    );
+    assert!(matches!(s.at(Position(s.position().0 + 1)), Err(Error::Invalid(_))));
+    assert_eq!(s.get(root, e, "a").unwrap(), one(num(2.0)));
+}
+
 pub fn a_tracked_read_returns_the_ranges_it_read<S: Store>(open: Open<S>) {
     let (s, _) = setup(open);
     let root = s.node(&[]).unwrap();
@@ -1007,6 +1046,7 @@ macro_rules! store_suite {
             index_rows_of_a_branch_are_seen_only_under_it,
             ordered_lists_place_after_rank_and_select_under_branching,
             watches_report_from_a_position_on,
+            reads_as_of_a_past_position_see_the_store_as_it_was,
             a_tracked_read_returns_the_ranges_it_read,
             blobs_and_holds_live_while_a_kept_value_names_them_or_a_lease_lasts,
             a_scope_reaches_only_what_it_covers

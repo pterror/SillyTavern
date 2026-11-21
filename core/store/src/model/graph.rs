@@ -18,6 +18,8 @@ struct GNode {
     fdepth: u32,
     jumps: Vec<NodeId>,
     merge: Option<NodeId>,
+    /// The position it was made at.
+    made: u64,
 }
 
 #[derive(Clone, Default)]
@@ -31,7 +33,7 @@ impl Graph {
         self.nodes.contains_key(&n)
     }
 
-    pub fn add(&mut self, id: NodeId, parents: &[NodeId]) {
+    pub fn add(&mut self, id: NodeId, parents: &[NodeId], made: u64) {
         let first = parents.first().map(|p| &self.nodes[p]);
         let depth = parents.iter().map(|p| self.nodes[p].depth + 1).max().unwrap_or(0);
         let fdepth = first.map_or(0, |p| p.fdepth + 1);
@@ -64,8 +66,13 @@ impl Graph {
                 fdepth,
                 jumps,
                 merge,
+                made,
             },
         );
+    }
+
+    pub fn made(&self, n: NodeId) -> u64 {
+        self.nodes[&n].made
     }
 
     pub fn parents(&self, n: NodeId) -> &[NodeId] {

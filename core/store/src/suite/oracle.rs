@@ -60,7 +60,9 @@ pub struct Oracle {
     pub next_entity: u64,
     pub now: Time,
     /// Each list's rows in order, and each row's place.
-    pub lists: BTreeMap<(Name, KeyOrd), Vec<Row>>,
+    pub lists: Lists,
+    /// The lists after each position that changed them.
+    pub list_snaps: BTreeMap<u64, Lists>,
     pub places: BTreeMap<(Name, EntityId, NodeId), Vec<Place>>,
     /// Results a squash keeps although the history they were computed from is gone: per write, the squash's
     /// position and the write's results over time up to it.
@@ -73,6 +75,7 @@ type Row = (EntityId, NodeId, Option<EntityId>);
 /// A place in a list: the list, and the entity it goes after.
 type Place = (KeyOrd, Option<EntityId>);
 type Positions = BTreeSet<u64>;
+type Lists = BTreeMap<(Name, KeyOrd), Vec<Row>>;
 /// A stored result and the schema version it was computed under.
 type Stored = (Value, u32);
 
@@ -85,6 +88,7 @@ impl Oracle {
             next_entity: 1,
             now: Time(0),
             lists: BTreeMap::new(),
+            list_snaps: BTreeMap::new(),
             places: BTreeMap::new(),
             pinned: HashMap::new(),
             memo: RefCell::default(),
@@ -391,12 +395,15 @@ impl Oracle {
 
     /// The rows the entity shows in the lists of `c` at `n`, as (list, index in it).
     pub fn visible(&self, n: NodeId, e: EntityId, c: &str) -> Result<Vec<(KeyOrd, usize)>> {
-        let at = self.last();
+        self.visible_in(n, e, c, self.last(), &self.lists)
+    }
+
+    fn visible_in(&self, n: NodeId, e: EntityId, c: &str, at: u64, lists: &Lists) -> Result<Vec<(KeyOrd, usize)>> {
         let vals = self.value(n, e, c, at + 1, at)?.variants();
         let anc = self.ancestors(n);
         let mut out = Vec::new();
         for (k, a) in self.places_of(&vals, c) {
-            let Some(seq) = self.lists.get(&(c.into(), k.clone())) else {
+            let Some(seq) = lists.get(&(c.into(), k.clone())) else {
                 continue;
             };
             let cands: Vec<(usize, NodeId)> = seq
@@ -487,11 +494,11 @@ impl Oracle {
         c: &str,
         before: Option<Position>,
         limit: usize,
+        at: u64,
     ) -> Result<Vec<Entry>> {
         let anc = self.ancestors(n);
-        let at = self.last();
         let mut out = Vec::new();
-        for (p, o) in self.log.iter().rev() {
+        for (p, o) in self.log.range(..=at).rev() {
             if before.is_some_and(|b| *p >= b.0) || out.len() == limit {
                 continue;
             }
@@ -536,14 +543,26 @@ impl Oracle {
     }
 
     pub fn list(&self, n: NodeId, c: &str, key: &Value) -> Result<Vec<EntityId>> {
+        self.list_at(n, c, key, self.last())
+    }
+
+    /// The list as of `at`: its rows as they were then, each entity shown at the rows its value then picks.
+    pub fn list_at(&self, n: NodeId, c: &str, key: &Value, at: u64) -> Result<Vec<EntityId>> {
         let k = KeyOrd(key.clone());
-        let Some(seq) = self.lists.get(&(c.into(), k.clone())) else {
+        let empty = Lists::new();
+        let lists = self.list_snaps.range(..=at).next_back().map_or(&empty, |s| s.1);
+        let Some(seq) = lists.get(&(c.into(), k.clone())) else {
             return Ok(vec![]);
         };
         let mut shown = BTreeSet::new();
         let es: BTreeSet<EntityId> = seq.iter().map(|r| r.0).collect();
         for e in es {
-            shown.extend(self.visible(n, e, c)?.into_iter().filter(|r| r.0 == k).map(|r| r.1));
+            shown.extend(
+                self.visible_in(n, e, c, at, lists)?
+                    .into_iter()
+                    .filter(|r| r.0 == k)
+                    .map(|r| r.1),
+            );
         }
         Ok(shown.into_iter().map(|i| seq[i].0).collect())
     }
@@ -909,7 +928,46 @@ impl Oracle {
                 self.nodes.retain(|x, _| !under.contains(x));
             }
         }
+        let mut forgotten: BTreeSet<(EntityId, NodeId)> = BTreeSet::new();
+        for p in &gone {
+            if let Some(O::Write { node, entity, .. } | O::Delete { node, entity }) = self.log.get(p) {
+                forgotten.insert((*entity, *node));
+            }
+        }
+        let alive = self.nodes.clone();
+        let purged_entity = match what {
+            Purge::Entity(e) => Some(*e),
+            _ => None,
+        };
         self.remove(&gone);
+        let kept: BTreeSet<(Name, EntityId, NodeId)> = self
+            .log
+            .values()
+            .filter_map(|o| match o {
+                O::Write { node, entity, comp, .. } if forgotten.contains(&(*entity, *node)) => {
+                    Some((comp.clone(), *entity, *node))
+                }
+                _ => None,
+            })
+            .collect();
+        let deleted: BTreeSet<(EntityId, NodeId)> = self
+            .log
+            .values()
+            .filter_map(|o| match o {
+                O::Delete { node, entity } => Some((*entity, *node)),
+                _ => None,
+            })
+            .collect();
+        for lists in self.list_snaps.values_mut() {
+            for ((c, _), seq) in lists.iter_mut() {
+                seq.retain(|r| {
+                    let left = kept.contains(&(c.clone(), r.0, r.1)) || deleted.contains(&(r.0, r.1));
+                    !(forgotten.contains(&(r.0, r.1)) && !left)
+                        && alive.contains_key(&r.1)
+                        && Some(r.0) != purged_entity
+                });
+            }
+        }
         self.pinned.clear();
         let at = self.last();
         let ws: Vec<u64> = self
@@ -1021,6 +1079,9 @@ impl Oracle {
                     self.places.entry((c.clone(), e, x)).or_default().push((k.clone(), *a));
                 }
             }
+        }
+        if self.list_snaps.values().next_back() != Some(&self.lists) {
+            self.list_snaps.insert(self.last(), self.lists.clone());
         }
         Ok(())
     }

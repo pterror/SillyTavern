@@ -438,10 +438,7 @@ impl<S: Store> Run<'_, S> {
                 let rows: Vec<_> = ms.iter().map(|e| (e, self.o.components(*node, *e, at).ok())).collect();
                 format!("{rows:?}")
             }
-            Range::List { node, component, list } => {
-                assert_eq!(at, self.o.last(), "lists are read now only");
-                format!("{:?}", self.o.list(*node, component, list))
-            }
+            Range::List { node, component, list } => format!("{:?}", self.o.list_at(*node, component, list, at)),
         }
     }
 
@@ -488,7 +485,7 @@ impl<S: Store> Run<'_, S> {
         let ranges = t.ranges();
         assert_eq!(ranges, vec![range.clone()], "{}", self.ctx("a tracked read's ranges"));
         let now = self.o.last();
-        let since = if !matches!(range, Range::List { .. }) && self.rng.chance(40) {
+        let since = if self.rng.chance(40) {
             self.rng.below(now + 1)
         } else {
             now
@@ -637,7 +634,7 @@ impl<S: Store> Run<'_, S> {
         let limit = 1 + self.rng.below(6) as usize;
         assert_eq!(
             self.s.history(n, e, c, before, limit),
-            self.o.history(n, e, c, before, limit),
+            self.o.history(n, e, c, before, limit, at),
             "{}",
             self.ctx(&format!("history {n:?} {e:?} {c} before {before:?}"))
         );
@@ -660,6 +657,107 @@ impl<S: Store> Run<'_, S> {
         assert_eq!(ps, want, "{}", self.ctx("parents"));
         self.check_query();
         self.check_list();
+    }
+
+    /// Reads through a handle as of a past position, against the reference as of it.
+    fn check_past(&mut self) {
+        let now = self.o.last();
+        let p = self.rng.below(now + 1);
+        let h = self.s.at(Position(p)).unwrap();
+        assert_eq!(h.position(), Position(p));
+        let made: Vec<NodeId> = self
+            .o
+            .log
+            .iter()
+            .filter_map(|(q, o)| match o {
+                O::Node { id, .. } if self.o.nodes.contains_key(id) => Some((*q, *id)),
+                _ => None,
+            })
+            .filter(|(q, _)| *q <= p)
+            .map(|(_, id)| id)
+            .collect();
+        if let Some(later) = self.nodes.iter().find(|n| !made.contains(n)) {
+            assert_eq!(
+                h.get(*later, self.ents[0], "a"),
+                Err(Error::NotFound),
+                "{}",
+                self.ctx("a node made later")
+            );
+        }
+        if made.is_empty() {
+            return;
+        }
+        let at = format!("as of {p}");
+        let n = *self.rng.pick(&made);
+        let e = self.entity();
+        let c = *self.rng.pick(&["a", "b", "c", "l", "e"]);
+        assert_eq!(
+            h.get(n, e, c),
+            self.o.read(n, e, c, p + 1, p),
+            "{}",
+            self.ctx(&format!("{at}: get {n:?} {e:?} {c}"))
+        );
+        assert_eq!(
+            h.components(n, e),
+            self.o.components(n, e, p),
+            "{}",
+            self.ctx(&format!("{at}: components"))
+        );
+        assert_eq!(
+            h.history(n, e, c, None, 5),
+            self.o.history(n, e, c, None, 5, p),
+            "{}",
+            self.ctx(&format!("{at}: history {n:?} {e:?} {c}"))
+        );
+        assert_eq!(
+            h.children(n, None, 1000).unwrap(),
+            self.o.children(n, p),
+            "{}",
+            self.ctx(&format!("{at}: children"))
+        );
+        let cond = self.random_cond(2);
+        let limit = 1 + self.rng.below(4) as usize;
+        let mut got = BTreeSet::new();
+        let mut cursor = None;
+        loop {
+            let page = h.query(n, &cond, cursor.as_ref(), limit).unwrap();
+            got.extend(page.rows);
+            match page.next {
+                Some(c) => cursor = Some(c),
+                None => break,
+            }
+        }
+        assert_eq!(
+            got,
+            self.o.members(&cond, n, p).unwrap(),
+            "{}",
+            self.ctx(&format!("{at}: query {cond:?}"))
+        );
+        if self.o.list_paths("l").is_some() {
+            let k = Value::Num(self.rng.below(2) as f64);
+            let want = self.o.list_at(n, "l", &k, p).unwrap();
+            assert_eq!(
+                h.list(n, "l", &k, 0, 1000).unwrap(),
+                want,
+                "{}",
+                self.ctx(&format!("{at}: list {k:?} at {n:?}"))
+            );
+            assert_eq!(h.count(n, "l", &k).unwrap(), want.len());
+        }
+        let write = Change::Write {
+            entity: e,
+            component: "a".into(),
+            field: path(&[]),
+            func: f("set"),
+            arg: Value::Nil,
+            expires: None,
+        };
+        assert_eq!(
+            h.apply(n, vec![write]),
+            Err(Error::Denied),
+            "{}",
+            self.ctx("a past handle can't write")
+        );
     }
 
     fn check_query(&mut self) {
@@ -775,6 +873,9 @@ pub fn run<S: Store>(open: &dyn Fn(Rc<dyn crate::Run>) -> S, seed: u64, steps: u
         r.poll();
         if r.rng.chance(35) {
             r.check_reads();
+        }
+        if r.rng.chance(15) {
+            r.check_past();
         }
     }
     r.check_reads();
