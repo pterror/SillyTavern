@@ -89,7 +89,7 @@ return {
   async peer(n) { let s = 0; for (let i = 1; i <= n; i++) s += await refs.peer.id(i); return s },
 }"#;
 
-const WAT: &str = r#"(module
+const CORE_WAT: &str = r#"(module
   (import "refs" "echo.echo" (func $echo (param f64) (result f64)))
   (func $plain (param f64) (result f64) (local.get 0))
   (func (export "id") (param f64) (result f64) (local.get 0))
@@ -105,6 +105,30 @@ const WAT: &str = r#"(module
       (local.set $s (f64.add (local.get $s) (call $echo (local.get $i))))
       (br_if $l (f64.lt (local.get $i) (local.get $n))))
     (local.get $s)))"#;
+
+const WAT: &str = r#"(component
+  (import "echo" (instance $echo (export "echo" (func (param "x" f64) (result f64)))))
+  (core func $echo (canon lower (func $echo "echo")))
+  (core module $M
+    (import "echo" "echo" (func $echo (param f64) (result f64)))
+  (func $plain (param f64) (result f64) (local.get 0))
+  (func (export "id") (param f64) (result f64) (local.get 0))
+  (func (export "plain") (param $n f64) (result f64) (local $i f64) (local $s f64)
+    (loop $l
+      (local.set $i (f64.add (local.get $i) (f64.const 1)))
+      (local.set $s (f64.add (local.get $s) (call $plain (local.get $i))))
+      (br_if $l (f64.lt (local.get $i) (local.get $n))))
+    (local.get $s))
+  (func (export "calls") (param $n f64) (result f64) (local $i f64) (local $s f64)
+    (loop $l
+      (local.set $i (f64.add (local.get $i) (f64.const 1)))
+      (local.set $s (f64.add (local.get $s) (call $echo (local.get $i))))
+      (br_if $l (f64.lt (local.get $i) (local.get $n))))
+    (local.get $s)))
+  (core instance $m (instantiate $M (with "echo" (instance (export "echo" (func $echo))))))
+  (func (export "id") (param "x" f64) (result f64) (canon lift (core func $m "id")))
+  (func (export "plain") (param "n" f64) (result f64) (canon lift (core func $m "plain")))
+  (func (export "calls") (param "n" f64) (result f64) (canon lift (core func $m "calls"))))"#;
 
 /// A C function called from a Lua loop in a bare LuaJIT state: the runtime's own cost of a host call.
 fn raw_lua(n: u32) -> f64 {
@@ -135,7 +159,7 @@ fn raw_lua(n: u32) -> f64 {
 /// A host function called from a wasm loop in a bare wasmtime store.
 fn raw_wasm(n: u32) -> f64 {
     let engine = wasmtime::Engine::default();
-    let module = wasmtime::Module::new(&engine, WAT).unwrap();
+    let module = wasmtime::Module::new(&engine, CORE_WAT).unwrap();
     let mut store = wasmtime::Store::new(&engine, ());
     let echo = wasmtime::Func::wrap(&mut store, |x: f64| x);
     let inst = wasmtime::Instance::new(&mut store, &module, &[echo.into()]).unwrap();
