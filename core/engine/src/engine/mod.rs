@@ -1,7 +1,8 @@
 //! The engine: the record log and the derived keyspace under one commit path.
 //!
 //! A commit's records get positions and are laid out in the log; a deriver the caller hands in turns each into
-//! entries of the keyspace, reading what came before it. The commits waiting when a write starts go out as one
+//! entries of the keyspace, reading what came before it, or the committer hands in what its record derives on a
+//! [`Stage`]. The commits waiting when a write starts go out as one
 //! group, synced once; the group's entries are published after it is durable. Replay after a crash derives the
 //! log past what the runs cover with the same code. Every entry is a function of the log, so a store opened
 //! twice from one log reads the same.
@@ -110,9 +111,9 @@ impl From<LockError> for EngineError {
 
 pub type EngineResult<T> = Result<T, EngineError>;
 
-/// Turns each record into entries of the derived keyspace. The engine calls it once for every record at
-/// commit and again for those a replay reads, with what the keyspace held before that record each time, so it
-/// must derive from its arguments alone.
+/// Turns each record into entries of the derived keyspace. The engine calls it for every record of a
+/// [`Engine::commit`] at commit, and for every record a replay reads (a staged one too), with what the keyspace held
+/// before that record each time, so it must derive from its arguments alone.
 pub trait Deriver: Send + Sync + 'static {
     fn derive(&self, pos: u64, record: &[u8], view: &View, out: &mut Out) -> Result<(), String>;
 }
@@ -251,10 +252,10 @@ fn last_derived(view: &View) -> EngineResult<u64> {
         .unwrap_or(0))
 }
 
-/// What one commit will derive, made by its committer before it commits: entries over the keyspace as published
-/// when the stage was made. The engine takes them in place of deriving the commit's record when nothing was
-/// derived between; otherwise it derives the record, so the deriver must derive from the record what the stage
-/// holds.
+/// What one commit derives, made by its committer: entries over the keyspace as published when the stage was made.
+/// The engine takes them as what the commit's record derives, without deriving it, and refuses the commit when a
+/// record was derived since the stage was made; a replay derives the record, so the deriver must make from it what
+/// the stage held.
 pub struct Stage {
     pin: crate::keyspace::Pinned,
     out: Out,
@@ -309,8 +310,6 @@ pub struct EngineStats {
     pub groups: u64,
     pub log_bytes: u64,
     pub records: u64,
-    /// Of `records`, those committed with what their committer derived.
-    pub staged: u64,
     pub replayed: u64,
     pub moved: u64,
     pub moved_bytes: u64,
@@ -326,7 +325,6 @@ struct Counters {
     groups: AtomicU64,
     log_bytes: AtomicU64,
     records: AtomicU64,
-    staged: AtomicU64,
     replayed: AtomicU64,
     moved: AtomicU64,
     moved_bytes: AtomicU64,
@@ -710,8 +708,7 @@ impl Inner {
         lay.spill_if_full(&self.ks)
     }
 
-    /// The entries a record not moved derives, beside the user's: its block in the position index when it is
-    /// the first there, and its bytes in its file's account.
+    /// What the deriver makes of a record not moved, and the engine's own entries of it.
     fn derive_record(
         &self,
         lay: &mut Layered,
@@ -1109,13 +1106,13 @@ impl Inner {
                     snap: g.snap,
                 };
                 let at = (g.layout.file, at, block);
-                if last_derived(&self.view(lay, below))? == base {
-                    self.place_record(lay, at, pos, &record);
-                    self.take_out(lay, below, out, *next_pos)?;
-                    self.counters.staged.fetch_add(1, Ordering::Relaxed);
-                } else {
-                    self.derive_record(lay, below, at, pos, &record, *next_pos)?;
+                if last_derived(&self.view(lay, below))? != base {
+                    return Err(JobError::Refused(format!(
+                        "the stage is of the keyspace through position {base}, and more was derived since"
+                    )));
                 }
+                self.place_record(lay, at, pos, &record);
+                self.take_out(lay, below, out, *next_pos)?;
                 self.counters.records.fetch_add(1, Ordering::Relaxed);
                 self.check_size(g, start)?;
                 self.spill_if_full(lay)?;
@@ -1538,7 +1535,6 @@ impl Inner {
             groups: c.groups.load(Ordering::Relaxed),
             log_bytes: c.log_bytes.load(Ordering::Relaxed),
             records: c.records.load(Ordering::Relaxed),
-            staged: c.staged.load(Ordering::Relaxed),
             replayed: c.replayed.load(Ordering::Relaxed),
             moved: c.moved.load(Ordering::Relaxed),
             moved_bytes: c.moved_bytes.load(Ordering::Relaxed),

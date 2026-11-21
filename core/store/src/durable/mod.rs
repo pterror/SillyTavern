@@ -128,37 +128,42 @@ impl<L: Log> Shared<L> {
                 inner: &*self.run,
                 facts: RefCell::new(BTreeMap::new()),
             };
-            let mut tx = Tx::staged(
-                &mut stage,
-                st.meta.clone(),
-                st.reg.clone(),
-                &rec,
-                self.config,
-                &self.cache,
-            );
-            tx.live = self.watches.borrow().iter().map(|(id, w)| (*id, w.clone())).collect();
-            let answer = tx.perform(&op)?;
-            let now = !soft || matches!(answer, Answer::Prepared(_, true, _));
-            if !tx.wrote() && (!now || (tx.reg_dirty.is_empty() && tx.meta == st.meta)) {
-                st.dirty.extend(tx.reg_dirty.iter().copied());
-                st.meta = tx.meta;
-                st.reg = tx.reg;
-                (answer, None)
-            } else {
+            let start = ops::Start {
+                meta: st.meta.clone(),
+                reg: st.reg.clone(),
+                dirty: st.dirty.clone(),
+                config: self.config,
+            };
+            let live = self.watches.borrow().iter().map(|(id, w)| (*id, w.clone())).collect();
+            let mut record = None;
+            let ran = ops::run_write(&mut stage, &start, &rec, &self.cache, live, &op, next, |answer, wrote, tx| {
+                let now = !soft || matches!(answer, Answer::Prepared(_, true, _));
+                if !wrote && (!now || (tx.reg_dirty.is_empty() && tx.meta == start.meta)) {
+                    return None;
+                }
                 let dirty: Vec<(u64, Option<Ix>)> =
-                    st.dirty.iter().map(|id| (*id, st.reg.ix.get(id).cloned())).collect();
-                let record = ops::record(&st.meta, &dirty, self.config.index_space, &rec.facts.borrow(), &op);
-                let done = Done {
-                    meta: tx.meta.clone(),
-                    reg: tx.reg.clone(),
-                    clear_graph: tx.cleared_graph,
-                    clear_decls: tx.declared,
-                };
-                let emitted = std::mem::take(&mut tx.emitted);
-                let ids = st.dirty.clone();
-                tx.finish(&ids);
-                tx.settle(next, record.len() as u64);
-                (answer, Some((record, done, emitted)))
+                    start.dirty.iter().map(|id| (*id, start.reg.ix.get(id).cloned())).collect();
+                let r = ops::record(&start.meta, &dirty, self.config.index_space, &rec.facts.borrow(), &op);
+                let len = r.len() as u64;
+                record = Some(r);
+                Some(len)
+            })?;
+            match record {
+                None => {
+                    st.dirty.extend(ran.reg_dirty.iter().copied());
+                    st.meta = ran.meta;
+                    st.reg = ran.reg;
+                    (ran.answer, None)
+                }
+                Some(record) => {
+                    let done = Done {
+                        meta: ran.meta,
+                        reg: ran.reg,
+                        clear_graph: ran.cleared_graph,
+                        clear_decls: ran.declared,
+                    };
+                    (ran.answer, Some((record, done, ran.emitted)))
+                }
             }
         };
         let Some((record, done, emitted)) = out else {

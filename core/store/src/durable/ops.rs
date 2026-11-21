@@ -231,7 +231,7 @@ impl Tx<'_> {
     }
 
     /// Writes the registry entries `ids` and the counters, as the end of every commit does.
-    pub fn finish(&mut self, ids: &BTreeSet<u64>) {
+    fn finish(&mut self, ids: &BTreeSet<u64>) {
         for id in ids.iter().chain(&self.reg_dirty.clone()) {
             match self.reg.ix.get(id) {
                 Some(x) => {
@@ -243,6 +243,61 @@ impl Tx<'_> {
         }
         self.put(keys::meta("meta"), self.meta.encode());
     }
+}
+
+/// What a write starts from: the counters and registry it reads, and the registry entries reads changed since the
+/// last record, which it writes.
+pub struct Start {
+    pub meta: Meta,
+    pub reg: Rc<Registry>,
+    pub dirty: BTreeSet<u64>,
+    pub config: Config,
+}
+
+/// What a write left besides its entries.
+pub struct Ran {
+    pub answer: Answer,
+    pub meta: Meta,
+    pub reg: Rc<Registry>,
+    pub reg_dirty: BTreeSet<u64>,
+    pub cleared_graph: bool,
+    pub declared: bool,
+    pub emitted: Vec<(WatchId, Event)>,
+}
+
+/// The store's one derivation: runs the write `op` from `start` on `stage`, as the record at `pos`, calling module
+/// functions through `run`. A commit runs it with the modules, a replay with what the record kept of them. Once
+/// the write has run, `record` says how long its record is, or that it needn't be written (nothing then goes to
+/// the stage), given its answer and whether it wrote an entry.
+#[allow(clippy::too_many_arguments)]
+pub fn run_write(
+    stage: &mut dyn Staging,
+    start: &Start,
+    run: &dyn Run,
+    cache: &std::cell::RefCell<Caches>,
+    live: Vec<(WatchId, super::watch::Watch)>,
+    op: &Op,
+    pos: u64,
+    record: impl FnOnce(&Answer, bool, &Tx) -> Option<u64>,
+) -> Result<Ran> {
+    let mut tx = Tx::staged(stage, start.meta.clone(), start.reg.clone(), run, start.config, cache);
+    tx.live = live;
+    let answer = tx.perform(op)?;
+    let len = record(&answer, tx.wrote(), &tx);
+    let ran = Ran {
+        answer,
+        meta: tx.meta.clone(),
+        reg: tx.reg.clone(),
+        reg_dirty: tx.reg_dirty.clone(),
+        cleared_graph: tx.cleared_graph,
+        declared: tx.declared,
+        emitted: std::mem::take(&mut tx.emitted),
+    };
+    if let Some(len) = len {
+        tx.finish(&start.dirty);
+        tx.settle(pos, len);
+    }
+    Ok(ran)
 }
 
 fn op_node(tx: &mut Tx, parents: &[NodeId]) -> Result<NodeId> {
@@ -1087,7 +1142,8 @@ pub fn record(
     w.done()
 }
 
-/// Derives the record at `pos` over the keyspace before it, writing what it makes into `stage`.
+/// Derives the record at `pos` over the keyspace before it, writing what it makes into `stage`: [`run_write`], its
+/// module functions answered from what the record kept.
 pub fn derive(pos: u64, record: &[u8], stage: &mut dyn Staging) -> std::result::Result<(), String> {
     derive_in(pos, record, stage).map_err(|e| format!("a store record doesn't derive: {e:?}"))
 }
@@ -1131,12 +1187,14 @@ fn derive_in(pos: u64, record: &[u8], stage: &mut dyn Staging) -> Result<()> {
     if !r.end() {
         return Err(corrupt("a store record runs on"));
     }
-    let run = Facts(facts);
+    let start = Start {
+        meta,
+        reg: Rc::new(reg),
+        dirty: ids,
+        config: Config { index_space },
+    };
     let cache = std::cell::RefCell::new(Caches::default());
-    let config = Config { index_space };
-    let mut tx = Tx::staged(stage, meta, Rc::new(reg), &run, config, &cache);
-    tx.perform(&op)?;
-    tx.finish(&ids);
-    tx.settle(pos, record.len() as u64);
+    let len = record.len() as u64;
+    run_write(stage, &start, &Facts(facts), &cache, vec![], &op, pos, |_, _, _| Some(len))?;
     Ok(())
 }
