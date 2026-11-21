@@ -205,8 +205,9 @@ export function showText(container, text, setup, { fade = false } = {}) {
     let held = shown.get(container);
     if (!held || held.key !== setup.key) {
         held?.reader.stop();
-        const fader = fadeIn();
-        const made = { key: setup.key, reader: readerOf(setup, [fader, ...(setup.overlays?.() ?? [])]), fade: fader, text: '' };
+        // Text the container already shows doesn't fade in again in a new reader
+        const fader = held?.fade ?? fadeIn();
+        const made = { key: setup.key, reader: readerOf(setup, [fader, ...(setup.overlays?.() ?? [])]), fade: fader, text: held?.text ?? '' };
         redraws.set(made.reader.element, () => {
             const next = setup.now?.();
             if (next && next.key !== made.key && shown.get(container) === made) showText(container, made.text, next);

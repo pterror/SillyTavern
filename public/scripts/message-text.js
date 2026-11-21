@@ -136,7 +136,7 @@ const shownMessages = new WeakMap();
  * @param {ChatMessage} message a message a model's reply is streaming into, with the streaming's times
  * @param {number} from where the reply starts in its text
  * @returns {import('./written-text.js').WrittenMacros} who wrote its text: what it held before the reply as stored,
- *   the reply the model's
+ *   the reply the model's, as the open-ended range `[from, Infinity)`, the same for every piece the stream adds
  */
 function streamedMacros(message, from) {
     const text = String(message.mes ?? '');
@@ -145,8 +145,7 @@ function streamedMacros(message, from) {
     delete before.gen_finished;
     const kept = writtenMacrosOf(before);
     /** @type {[number, number][]} */
-    const generated = [...(kept?.generated ?? [])];
-    if (from < text.length) generated.push([from, text.length]);
+    const generated = [...(kept?.generated ?? []), [from, Infinity]];
     return { generated, fixed: kept?.fixed ?? [] };
 }
 
