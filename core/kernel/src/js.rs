@@ -240,7 +240,7 @@ struct Shared {
     wakers: RefCell<HashMap<TaskId, Waker>>,
     proxies: RefCell<HashMap<u64, v8::Global<v8::Object>>>,
     /// What each proxy method calls, at an address that stays put for the method functions' data.
-    methods: RefCell<HashMap<(u64, Rc<str>), Box<Method>>>,
+    methods: RefCell<HashMap<Method, Box<Method>>>,
     template: RefCell<Option<v8::Global<v8::ObjectTemplate>>>,
     det_budget: RefCell<Option<Arc<BudgetCell>>>,
 }
@@ -498,7 +498,7 @@ fn proxy<'s>(scope: &mut v8::PinScope<'s, '_>, sh: &Shared, r: Ref) -> Option<v8
         let name = v8::String::new(scope, &m)?;
         let target = {
             let mut ms = sh.methods.borrow_mut();
-            let b = ms.entry((r.0, m.clone())).or_insert_with(|| Box::new((r, m.clone())));
+            let b = ms.entry((r, m.clone())).or_insert_with(|| Box::new((r, m.clone())));
             &**b as *const Method as *mut c_void
         };
         let data = v8::External::new(scope, target);

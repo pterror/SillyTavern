@@ -678,6 +678,11 @@ impl KernelRef {
 
     /// Marks an instance failed: its tasks fail with `Gone`, and so does every later call to it.
     pub fn fail_instance(&self, i: InstanceId) {
+        self.fail_instance_sparing(i, None)
+    }
+
+    /// As `fail_instance`, leaving `spare` (the task whose failure failed it) to end with its own outcome.
+    pub fn fail_instance_sparing(&self, i: InstanceId, spare: Option<TaskId>) {
         let victims: Vec<TaskId> = {
             let core = self.core();
             let mut s = core.s.borrow_mut();
@@ -686,7 +691,7 @@ impl KernelRef {
             }
             s.tasks
                 .iter()
-                .filter(|(_, t)| t.instance == Some(i) && t.promise.result().is_none())
+                .filter(|(id, t)| t.instance == Some(i) && t.promise.result().is_none() && Some(**id) != spare)
                 .map(|(id, _)| *id)
                 .collect()
         };

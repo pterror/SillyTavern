@@ -58,6 +58,10 @@ impl Host for Log {
     }
 
     fn call_deterministic(&self, method: &str, args: &[Value]) -> Option<Outcome> {
-        (method == "read").then(|| Ok(Value::Num(args.first().and_then(Value::as_num).unwrap_or(0.0) * 2.0)))
+        (method == "read").then(|| match args.first() {
+            Some(Value::Num(n)) => Ok(Value::Num(n * 2.0)),
+            Some(v) => Ok(v.clone()),
+            None => Ok(Value::Nil),
+        })
     }
 }
