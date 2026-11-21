@@ -2,10 +2,11 @@
 //! the wire sends a subtree as.
 //!
 //! A node's encoding is its value with every child list or map whose own encoding is longer than an id, and every
-//! text or bytes longer than [`LEAF_BYTES`], written as that child's id; a node's id is the hash of its encoding. A list or map whose entries make more than one chunk is a tree of
-//! chunks: a chunk ends after an entry whose hash says so, or once it reaches [`CHUNK_BYTES`]. The same entries
-//! therefore make the same chunks wherever they stand, and a version changing a few entries of a long list makes
-//! new only the chunks holding them and the path above.
+//! text or bytes longer than [`LEAF_BYTES`], written as that child's id; a node's id is the hash of its encoding. A
+//! list or map whose entries take more than [`CHUNK_BYTES`] is a tree of chunks: a chunk ends after an entry whose
+//! hash says so once it holds a quarter of that, or once it reaches it. The same entries therefore make the same
+//! chunks wherever they stand, a value of one chunk reads as one node, and a version changing a few entries of a
+//! long list makes new only the chunks holding them and the path above.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -16,9 +17,11 @@ pub type Id = [u8; 32];
 
 pub const ID_LEN: usize = 32;
 
-/// The bytes past which a chunk ends whatever its entries' hashes.
+/// The bytes past which a chunk ends whatever its entries' hashes; a list or map taking no more is one node.
 pub const CHUNK_BYTES: usize = 1024;
-/// A chunk ends after an entry whose hash has these low bits all set: chunks average 8 entries.
+/// The bytes a chunk holds before an entry's hash may end it.
+const MIN_CHUNK_BYTES: usize = CHUNK_BYTES / 4;
+/// A chunk ends after an entry whose hash has these low bits all set, once it holds `MIN_CHUNK_BYTES`.
 const CUT: u64 = 7;
 /// Text and bytes are a node of their own only past this many bytes of encoding, so a short one (a blob's hash)
 /// reads with what holds it.
@@ -178,15 +181,18 @@ fn child(v: &Value, memo: &dyn Memo, out: &mut Vec<u8>, kids: &mut Vec<(Id, Kid)
     }
 }
 
-/// Where the entries' chunks end: after each entry the rule cuts at, and after the last.
+/// Where the entries' chunks end: after the last, and, when they take more than [`CHUNK_BYTES`] together, after
+/// each entry the hash rule cuts at once its chunk holds [`MIN_CHUNK_BYTES`], or once it reaches `CHUNK_BYTES`.
 fn cuts(entries: &[Vec<u8>]) -> Vec<usize> {
     let mut out = Vec::new();
-    let mut bytes = 0;
-    for (i, e) in entries.iter().enumerate() {
-        bytes += e.len();
-        if fnv(e) & CUT == CUT || bytes >= CHUNK_BYTES {
-            out.push(i + 1);
-            bytes = 0;
+    if entries.iter().map(Vec::len).sum::<usize>() > CHUNK_BYTES {
+        let mut bytes = 0;
+        for (i, e) in entries.iter().enumerate() {
+            bytes += e.len();
+            if (bytes >= MIN_CHUNK_BYTES && fnv(e) & CUT == CUT) || bytes >= CHUNK_BYTES {
+                out.push(i + 1);
+                bytes = 0;
+            }
         }
     }
     if out.last() != Some(&entries.len()) {
@@ -578,6 +584,20 @@ mod tests {
             bytes * 10 < half * 25,
             "1000 appends keep {half} bytes, 2000 keep {bytes}"
         );
+    }
+
+    #[test]
+    fn a_list_or_map_of_one_chunk_is_one_node() {
+        for i in 0..2000 {
+            let n = encode(msg(i), &NoMemo);
+            assert!(n.kids.is_empty(), "message {i} is {} nodes", 1 + n.kids.len());
+        }
+        let long = encode(Value::list((0..200).map(msg).collect()), &NoMemo);
+        assert!(long.kids.len() > 1);
+        for (_, k) in long.kids {
+            let chunk = k.node(&NoMemo);
+            assert!(chunk.encoding.len() >= MIN_CHUNK_BYTES || chunk.kids.len() > 1);
+        }
     }
 
     #[test]
