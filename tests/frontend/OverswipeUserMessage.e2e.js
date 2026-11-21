@@ -75,6 +75,20 @@ function storedAlternatives(page, nodeId) {
     }, nodeId);
 }
 
+/**
+ * The first message's swipes, as the page reads them
+ * @param {import('@playwright/test').Page} page
+ * @param {string} avatar
+ */
+function openings(page, avatar) {
+    return page.evaluate(async (avatar) => {
+        // @ts-ignore
+        const context = stTest.context();
+        const response = await fetch('/api/chats/openings', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, offset: 0, limit: 100 }) });
+        return (await response.json()).alternatives.map((/** @type {any} */ a) => ({ stored: a.node_id != null, mes: a.mes }));
+    }, avatar);
+}
+
 function storedPath(page, avatar) {
     return page.evaluate(async (avatar) => {
         // @ts-ignore
@@ -177,12 +191,10 @@ test.describe('overswiping a user message', () => {
 
     test('the opening: Done stores a new opening and leaves the first as it was', async ({ page }) => {
         const { avatar } = await chatWithQuestion(page);
-        // @ts-ignore
-        const opening = await page.evaluate(() => stTest.context().chat[0].node_id);
         const message = await overswipeAndWrite(page, 0, 'Welcome back.');
-        expect(await storedAlternatives(page, opening)).toEqual(['Hello there.']);
+        expect(await openings(page, avatar)).toEqual([{ stored: true, mes: 'Hello there.' }]);
         await message.locator('.mes_edit_done').click({ force: true });
-        await expect.poll(() => storedAlternatives(page, opening)).toEqual(['Hello there.', 'Welcome back.']);
+        await expect.poll(() => openings(page, avatar)).toEqual([{ stored: true, mes: 'Hello there.' }, { stored: true, mes: 'Welcome back.' }]);
         await expect.poll(() => shown(page, 0)).toEqual({ chat: ['Welcome back.'], counter: '2/2' });
         expect(await storedPath(page, avatar)).toEqual(['Welcome back.']);
         await expectNoWarnings(page);
