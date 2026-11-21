@@ -1,0 +1,307 @@
+//! Where each thing the store keeps lives in the keyspace. Numbers are big-endian and names escaped, so each table
+//! sorts as its reads need; index keys are value encodings, prefix-free, so they need no escaping.
+
+use super::codec::{put_esc, put_u64};
+use crate::interface::*;
+
+pub const META: u8 = 0x01;
+pub const DECL: u8 = 0x02;
+pub const GNODE: u8 = 0x03;
+pub const KIDS: u8 = 0x04;
+pub const MERGES: u8 = 0x05;
+pub const SIDE: u8 = 0x06;
+pub const LOG: u8 = 0x07;
+pub const CELL: u8 = 0x08;
+pub const DELS: u8 = 0x09;
+pub const NODECELL: u8 = 0x0c;
+pub const COMPE: u8 = 0x0e;
+pub const EPOS: u8 = 0x0f;
+pub const REVS: u8 = 0x10;
+pub const IXMETA: u8 = 0x12;
+pub const ROW: u8 = 0x13;
+pub const HIST: u8 = 0x14;
+pub const BACK: u8 = 0x15;
+pub const RHIST: u8 = 0x16;
+pub const XCELL: u8 = 0x17;
+pub const EXNODE: u8 = 0x18;
+pub const DROPPED: u8 = 0x19;
+pub const MARK: u8 = 0x1a;
+pub const ENT: u8 = 0x1b;
+pub const SUM: u8 = 0x1c;
+pub const LID: u8 = 0x20;
+pub const LMETA: u8 = 0x21;
+pub const LITEM: u8 = 0x22;
+pub const LLINK: u8 = 0x23;
+pub const LPREV: u8 = 0x24;
+pub const LLEN: u8 = 0x25;
+pub const LENT: u8 = 0x26;
+pub const LROWS: u8 = 0x27;
+pub const LOF: u8 = 0x28;
+pub const LBRANCH: u8 = 0x29;
+pub const LANON: u8 = 0x2a;
+pub const BLOB: u8 = 0x30;
+pub const BLOBREF: u8 = 0x31;
+pub const BLOBUNTIL: u8 = 0x32;
+pub const HOLD: u8 = 0x33;
+pub const HOLDREF: u8 = 0x34;
+pub const HOLDUNTIL: u8 = 0x35;
+pub const HOLDREL: u8 = 0x36;
+pub const EXPIRING: u8 = 0x37;
+pub const RECENT: u8 = 0x40;
+pub const RELEASED: u8 = 0x41;
+pub const BLOBREC: u8 = 0x42;
+
+pub struct K(pub Vec<u8>);
+
+impl K {
+    pub fn t(tag: u8) -> K {
+        K(vec![tag])
+    }
+    pub fn u(mut self, v: u64) -> K {
+        put_u64(&mut self.0, v);
+        self
+    }
+    pub fn n(mut self, name: &str) -> K {
+        put_esc(&mut self.0, name.as_bytes());
+        self
+    }
+    pub fn b(mut self, b: &[u8]) -> K {
+        self.0.extend_from_slice(b);
+        self
+    }
+    /// A component's name, or none (an entity's delete, or an order index on no component).
+    pub fn on(mut self, c: Option<&str>) -> K {
+        match c {
+            None => self.0.push(0),
+            Some(c) => {
+                self.0.push(1);
+                put_esc(&mut self.0, c.as_bytes());
+            }
+        }
+        self
+    }
+    pub fn k(self) -> Vec<u8> {
+        self.0
+    }
+}
+
+pub fn meta(name: &str) -> Vec<u8> {
+    K::t(META).n(name).k()
+}
+pub fn decl(c: &str, pos: u64) -> Vec<u8> {
+    K::t(DECL).n(c).u(pos).k()
+}
+pub fn decls(c: &str) -> Vec<u8> {
+    K::t(DECL).n(c).k()
+}
+pub fn gnode(n: NodeId) -> Vec<u8> {
+    K::t(GNODE).u(n.0).k()
+}
+pub fn kid(n: NodeId, c: NodeId) -> Vec<u8> {
+    K::t(KIDS).u(n.0).u(c.0).k()
+}
+pub fn kids(n: NodeId) -> Vec<u8> {
+    K::t(KIDS).u(n.0).k()
+}
+pub fn merge(n: NodeId) -> Vec<u8> {
+    K::t(MERGES).u(n.0).k()
+}
+pub fn side(s: NodeId, m: NodeId) -> Vec<u8> {
+    K::t(SIDE).u(s.0).u(m.0).k()
+}
+pub fn sides(s: NodeId) -> Vec<u8> {
+    K::t(SIDE).u(s.0).k()
+}
+pub fn log(pos: u64) -> Vec<u8> {
+    K::t(LOG).u(pos).k()
+}
+pub fn cell(e: EntityId, c: &str, x: NodeId, pos: u64) -> Vec<u8> {
+    K::t(CELL).u(e.0).n(c).u(x.0).u(pos).k()
+}
+pub fn cell_at(e: EntityId, c: &str, x: NodeId) -> Vec<u8> {
+    K::t(CELL).u(e.0).n(c).u(x.0).k()
+}
+pub fn del(e: EntityId, x: NodeId, pos: u64) -> Vec<u8> {
+    K::t(DELS).u(e.0).u(x.0).u(pos).k()
+}
+pub fn dels_at(e: EntityId, x: NodeId) -> Vec<u8> {
+    K::t(DELS).u(e.0).u(x.0).k()
+}
+pub fn nodecell(x: NodeId, e: EntityId, c: Option<&str>) -> Vec<u8> {
+    K::t(NODECELL).u(x.0).u(e.0).on(c).k()
+}
+pub fn nodecells(x: NodeId) -> Vec<u8> {
+    K::t(NODECELL).u(x.0).k()
+}
+pub fn compe(c: &str, e: EntityId) -> Vec<u8> {
+    K::t(COMPE).n(c).u(e.0).k()
+}
+pub fn compes(c: &str) -> Vec<u8> {
+    K::t(COMPE).n(c).k()
+}
+pub fn epos(e: EntityId, pos: u64) -> Vec<u8> {
+    K::t(EPOS).u(e.0).u(pos).k()
+}
+pub fn eposes(e: EntityId) -> Vec<u8> {
+    K::t(EPOS).u(e.0).k()
+}
+pub fn rev(target: u64, r: u64) -> Vec<u8> {
+    K::t(REVS).u(target).u(r).k()
+}
+pub fn revs(target: u64) -> Vec<u8> {
+    K::t(REVS).u(target).k()
+}
+pub fn ixmeta(id: u64) -> Vec<u8> {
+    K::t(IXMETA).u(id).k()
+}
+pub fn row(id: u64, key: &[u8], e: EntityId, x: NodeId) -> Vec<u8> {
+    K::t(ROW).u(id).b(key).u(e.0).u(x.0).k()
+}
+pub fn rows(id: u64) -> Vec<u8> {
+    K::t(ROW).u(id).k()
+}
+pub fn hist(id: u64, key: &[u8], e: EntityId, x: NodeId, from: u64) -> Vec<u8> {
+    K::t(HIST).u(id).b(key).u(e.0).u(x.0).u(from).k()
+}
+pub fn back(id: u64, e: EntityId, x: NodeId) -> Vec<u8> {
+    K::t(BACK).u(id).u(e.0).u(x.0).k()
+}
+pub fn backs_of(id: u64, e: EntityId) -> Vec<u8> {
+    K::t(BACK).u(id).u(e.0).k()
+}
+pub fn backs(id: u64) -> Vec<u8> {
+    K::t(BACK).u(id).k()
+}
+pub fn rhist(id: u64, e: EntityId, x: NodeId, from: u64, key: &[u8]) -> Vec<u8> {
+    K::t(RHIST).u(id).u(e.0).u(x.0).u(from).b(key).k()
+}
+pub fn rhists(id: u64, e: EntityId, x: NodeId) -> Vec<u8> {
+    K::t(RHIST).u(id).u(e.0).u(x.0).k()
+}
+pub fn xcell(x: NodeId, e: EntityId) -> Vec<u8> {
+    K::t(XCELL).u(x.0).u(e.0).k()
+}
+pub fn xcells(x: NodeId) -> Vec<u8> {
+    K::t(XCELL).u(x.0).k()
+}
+pub fn exnode(e: EntityId, x: NodeId) -> Vec<u8> {
+    K::t(EXNODE).u(e.0).u(x.0).k()
+}
+/// What changes an entity has: per component, the nodes with changes to it; and the nodes with deletes of it.
+pub fn sum(e: EntityId) -> Vec<u8> {
+    K::t(SUM).u(e.0).k()
+}
+/// An entity some change has been made to.
+pub fn ent(e: EntityId) -> Vec<u8> {
+    K::t(ENT).u(e.0).k()
+}
+pub fn mark(x: NodeId, pos: u64) -> Vec<u8> {
+    K::t(MARK).u(x.0).u(pos).k()
+}
+pub fn marks(x: NodeId) -> Vec<u8> {
+    K::t(MARK).u(x.0).k()
+}
+pub fn dropped(id: u64) -> Vec<u8> {
+    K::t(DROPPED).u(id).k()
+}
+pub fn lid(c: &str, generation: u64, key: &[u8]) -> Vec<u8> {
+    K::t(LID).n(c).u(generation).b(key).k()
+}
+pub fn lmeta(list: u64) -> Vec<u8> {
+    K::t(LMETA).u(list).k()
+}
+pub fn litem(elem: u64) -> Vec<u8> {
+    K::t(LITEM).u(elem).k()
+}
+pub fn llink(elem: u64, level: usize, pos: u64) -> Vec<u8> {
+    K::t(LLINK).u(elem).u(level as u64).u(pos).k()
+}
+pub fn llinks(elem: u64, level: usize) -> Vec<u8> {
+    K::t(LLINK).u(elem).u(level as u64).k()
+}
+pub fn lprev(elem: u64, level: usize, pos: u64) -> Vec<u8> {
+    K::t(LPREV).u(elem).u(level as u64).u(pos).k()
+}
+pub fn lprevs(elem: u64, level: usize) -> Vec<u8> {
+    K::t(LPREV).u(elem).u(level as u64).k()
+}
+pub fn llen(list: u64, pos: u64) -> Vec<u8> {
+    K::t(LLEN).u(list).u(pos).k()
+}
+pub fn llens(list: u64) -> Vec<u8> {
+    K::t(LLEN).u(list).k()
+}
+pub fn lent(list: u64, e: EntityId, elem: u64) -> Vec<u8> {
+    K::t(LENT).u(e.0).u(list).u(elem).k()
+}
+pub fn lents(list: u64, e: EntityId) -> Vec<u8> {
+    K::t(LENT).u(e.0).u(list).k()
+}
+pub fn lents_all(e: EntityId) -> Vec<u8> {
+    K::t(LENT).u(e.0).k()
+}
+pub fn lrows(c: &str, e: EntityId, x: NodeId) -> Vec<u8> {
+    K::t(LROWS).n(c).u(e.0).u(x.0).k()
+}
+pub fn lrows_of(c: &str, e: EntityId) -> Vec<u8> {
+    K::t(LROWS).n(c).u(e.0).k()
+}
+pub fn lof(c: &str, e: EntityId, list: u64) -> Vec<u8> {
+    K::t(LOF).n(c).u(e.0).u(list).k()
+}
+pub fn lofs(c: &str, e: EntityId) -> Vec<u8> {
+    K::t(LOF).n(c).u(e.0).k()
+}
+pub fn lbranch(list: u64, e: EntityId) -> Vec<u8> {
+    K::t(LBRANCH).u(list).u(e.0).k()
+}
+pub fn lbranches(list: u64) -> Vec<u8> {
+    K::t(LBRANCH).u(list).k()
+}
+pub fn lanon(list: u64, elem: u64) -> Vec<u8> {
+    K::t(LANON).u(list).u(elem).k()
+}
+pub fn lanons(list: u64) -> Vec<u8> {
+    K::t(LANON).u(list).k()
+}
+pub fn blob(h: &Hash) -> Vec<u8> {
+    K::t(BLOB).b(&h.0).k()
+}
+pub fn blobref(h: &Hash) -> Vec<u8> {
+    K::t(BLOBREF).b(&h.0).k()
+}
+pub fn blobuntil(t: Time, h: &Hash) -> Vec<u8> {
+    K::t(BLOBUNTIL).u(t.0).b(&h.0).k()
+}
+pub fn hold(h: HoldId) -> Vec<u8> {
+    K::t(HOLD).u(h.0).k()
+}
+pub fn holdref(h: HoldId) -> Vec<u8> {
+    K::t(HOLDREF).u(h.0).k()
+}
+pub fn holduntil(t: Time, h: HoldId) -> Vec<u8> {
+    K::t(HOLDUNTIL).u(t.0).u(h.0).k()
+}
+pub fn holdrel(kind: &str, h: HoldId) -> Vec<u8> {
+    K::t(HOLDREL).n(kind).u(h.0).k()
+}
+pub fn holdrels(kind: &str) -> Vec<u8> {
+    K::t(HOLDREL).n(kind).k()
+}
+pub fn expiring(t: Time, pos: u64) -> Vec<u8> {
+    K::t(EXPIRING).u(t.0).u(pos).k()
+}
+/// The tag naming the records that wrote what an entity holds.
+pub fn recent(e: EntityId) -> Vec<u8> {
+    K::t(RECENT).u(e.0).k()
+}
+pub fn released(pos: u64) -> Vec<u8> {
+    K::t(RELEASED).u(pos).k()
+}
+/// The tag naming the record that holds a blob's bytes.
+pub fn blobrec(h: &Hash) -> Vec<u8> {
+    K::t(BLOBREC).b(&h.0).k()
+}
+pub fn table(tag: u8) -> (Vec<u8>, Vec<u8>) {
+    (vec![tag], vec![tag + 1])
+}

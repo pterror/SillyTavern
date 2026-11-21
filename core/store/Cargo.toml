@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 license = "AGPL-3.0"
-description = "Everything with history, under capability scopes: the store's interface, an in-memory model of it, and the suite every store must pass."
+description = "Everything with history, under capability scopes: the store's interface, an in-memory model of it, the store on the engine, and the suite every store must pass."
 
 [dependencies]
 st-core-value = { path = "../value" }
@@ -12,6 +12,7 @@ blake3 = "1.8.3"
 
 [dev-dependencies]
 st-core-kernel = { path = "../kernel" }
+st-core-engine = { path = "../engine", features = ["faults"] }
 
 [profile.dev]
 opt-level = 1
