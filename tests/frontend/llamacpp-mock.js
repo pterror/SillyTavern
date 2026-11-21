@@ -11,6 +11,8 @@ import { openCharacterManagementDrawer } from './frontent-test-utils.js';
  */
 
 /**
+ * `/completion` answers as llama.cpp's does: the content is only the tokens generated after the prompt (`reply(n)` for
+ * the nth completion), and the final answer carries the prompt as `prompt`.
  * @param {{ model?: string, reply?: (n: number) => string, delayMs?: number, pieceDelayMs?: number }} [options]
  * @returns {Promise<{ url: string, log: { url: string, body: any }[], state: LlamaCppMockState, close: () => Promise<void> }>}
  */
@@ -60,11 +62,11 @@ export function startLlamaCpp({ model = 'mock-llamacpp-model', reply = n => `Moc
                                 if (i > 0) await new Promise(resolve => setTimeout(resolve, pieceDelayMs));
                                 res.write(`data: ${JSON.stringify({ content: piece, stop: false })}\n\n`);
                             }
-                            res.end(`data: ${JSON.stringify({ content: '', stop: true })}\n\n`);
+                            res.end(`data: ${JSON.stringify({ content: '', stop: true, prompt: body.prompt })}\n\n`);
                         })();
                         return;
                     }
-                    json({ content: text, stop: true, model, tokens_predicted: 4, tokens_evaluated: 10 });
+                    json({ content: text, stop: true, model, prompt: body.prompt, tokens_predicted: 4, tokens_evaluated: 10 });
                 }, delayMs);
                 return;
             }
