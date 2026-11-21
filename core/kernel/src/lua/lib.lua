@@ -14,12 +14,24 @@
 local raw = ...
 
 local rs, rt, rmath = raw.string, raw.table, raw.math
-local byte, char, sub, rfind, rmatch, rgsub, rgmatch = rs.byte, rs.char, rs.sub, rs.find, rs.match, rs.gsub, rs.gmatch
-local rformat, rrep, rlower, rupper, rreverse = rs.format, rs.rep, rs.lower, rs.upper, rs.reverse
-local rconcat, rinsert, rremove, rmove, rmaxn, rsort = rt.concat, rt.insert, rt.remove, rt.move, rt.maxn, rt.sort
-local tostring, tonumber, type, error, select, unpack = raw.tostring, raw.tonumber, raw.type, raw.error,
-  raw.select, raw.unpack
+local char, rfind, rmatch, rgsub, rgmatch = rs.char, rs.find, rs.match, rs.gsub, rs.gmatch
+local rformat, rconcat, rmove, rsort = rs.format, rt.concat, rt.move, rt.sort
+local tostring, error = raw.tostring, raw.error
 local rawget, rawset, next, pcall = raw.rawget, raw.rawset, raw.next, raw.pcall
+-- One per local, from `raw` directly: the form a body without an entry check may call (see the wrappers below).
+local byte = raw.string.byte
+local sub = raw.string.sub
+local rrep = raw.string.rep
+local rupper = raw.string.upper
+local rlower = raw.string.lower
+local rreverse = raw.string.reverse
+local rinsert = raw.table.insert
+local rremove = raw.table.remove
+local rmaxn = raw.table.maxn
+local type = raw.type
+local tonumber = raw.tonumber
+local select = raw.select
+local unpack = raw.unpack
 local floor = rmath.floor
 -- Native versions (native.rs), where the host has them: they take checked arguments and the fuel charged for
 -- them up front, and must be tail-called so their errors carry the caller's position.
@@ -35,12 +47,22 @@ local SMALL = 256
 -- Subject lengths up to which LuaJIT's own find and match, gmatch, and gsub with a replacement string are used for
 -- a linear pattern (linear_pattern): there they are faster than the native versions, whose calls cost more.
 local C_LINEAR, C_LINEAR_GMATCH, C_GSUB = 64, 4096, 256
+-- The largest up-front charge for which LuaJIT's gmatch is used on a pattern that isn't linear (gmatch_bound).
+local GMATCH_CAP = 4096
+
+-- Functions on rare paths, called through this table: the instrumenter folds the cost of a function called by
+-- name into each caller's charge, whether or not the call happens, but charges one called through an index
+-- expression on its own entry.
+local cold = {}
+local FIND_AUX, CONCAT_SLOW, SFORMAT_SLOW, GSUB_SLOW, CGSUB, NATIVE_GMATCH, LUA_GMATCH = 1, 2, 3, 4, 5, 6, 7
 
 local INT_MIN = -2147483648
 -- LJ_MAX_STR: a longer result raises "not enough memory" before any work is done.
 local MAX_STR = 2147483392
 -- LUAI_MAXCSTACK: unpack and string.byte refuse to return more values than this.
 local MAX_RESULTS = 8000
+-- The longest text LuaJIT gives a number (%.14g).
+local NUMLEN = 24
 
 -- lj_lib_checkint: (int32_t) of a double, which on x86-64 truncates and gives INT_MIN when out of range.
 local function toint32(n)
@@ -762,7 +784,7 @@ local function clinear_match(s, p)
 end
 
 -- str_find_aux; `...` are the caller's arguments.
-local function find_aux(isfind, ...)
+cold[FIND_AUX] = function(isfind, ...)
   local s, p, init = ...
   s, p = argstr(s), argstr(p)
   if init == nil then
@@ -821,7 +843,7 @@ local function find(...)
       end
     end
   end
-  return find_aux(true, ...)
+  return cold[FIND_AUX](true, ...)
 end
 
 local function match(...)
@@ -836,7 +858,7 @@ local function match(...)
       return nfind(s, p, 0, false, PREPAID)
     end
   end
-  return find_aux(false, ...)
+  return cold[FIND_AUX](false, ...)
 end
 
 -- st: the subject, the pattern and the 0-based position the next search starts from.
@@ -880,8 +902,8 @@ local function gmatch_step(st)
 end
 
 -- Matches are found in batches, so most iterations don't leave compiled code; see native.rs.
-local function native_gmatch(s, p)
-  __k_charge(PREPAID)
+cold[NATIVE_GMATCH] = function(s, p)
+  __k_entry(PREPAID)
   local st = ngmatch(s, p, PREPAID)
   local buf, i, n, nc = {}, 0, 0, 1
   return function()
@@ -902,10 +924,34 @@ local function native_gmatch(s, p)
   end
 end
 
-local function lua_gmatch(s, p)
+cold[LUA_GMATCH] = function(s, p)
   local plen = cstrlen(p)
   local st = { s = s, p = p, plen = plen, pos = 0, probe = firstitem(p, plen, 1) }
   return function() return finish(pcall(gmatch_step, st)) end
+end
+
+-- An upper bound on the work of LuaJIT's whole gmatch iteration of p over a subject of n bytes, or nil when p
+-- isn't covered (longer than 32 bytes, or with %b or a back-reference). Each start position is tried at most
+-- once; from one, each '*', '+' or '-' item chooses among at most n + 1 lengths and each '?' between two, each
+-- complete choice costs at most #p + 1 item tests, and counting a run (at most n bytes) happens at most once per
+-- choice of the earlier items, which the count of choices for the later ones covers. The quantifier characters are
+-- counted wherever they appear, which only raises the bound. Cached like linear_pattern, and loop-free.
+local GMB, ngmb = {}, 0
+local function gmatch_bound(p, n)
+  local c = GMB[p]
+  if c == nil then
+    c = false
+    if #p <= 32 and not rfind(p, "%%[b1-9]") then
+      local _, star = rgsub(p, "[%*%+%-]", "")
+      local _, opt = rgsub(p, "%?", "")
+      c = { star, opt }
+    end
+    if ngmb >= 256 then GMB, ngmb = {}, 0 end
+    GMB[p] = c
+    ngmb = ngmb + 1
+  end
+  if not c then return nil end
+  return (n + 1) ^ (c[1] + 1) * 2 ^ c[2] * (#p + 1)
 end
 
 -- Closures are made in functions of their own: a function that makes one isn't compiled by the JIT.
@@ -919,8 +965,17 @@ local function gmatch(...)
     if n > SMALL then __k_charge(n) end
     return rgmatch(s, p)
   end
-  if ngmatch then return native_gmatch(s, p) end
-  return lua_gmatch(s, p)
+  -- On short subjects LuaJIT's iterator is used when its worst case is small, and charged up front: a new
+  -- iterator per call costs more there than the matching (see cold[NATIVE_GMATCH]).
+  if #s <= 64 then
+    local b = gmatch_bound(p, #s)
+    if b and b <= GMATCH_CAP then
+      __k_charge(b)
+      return rgmatch(s, p)
+    end
+  end
+  if ngmatch then return cold[NATIVE_GMATCH](s, p) end
+  return cold[LUA_GMATCH](s, p)
 end
 
 -- A replacement string as a list of literal strings and capture numbers (0 for the whole match, else k for %k).
@@ -1056,7 +1111,7 @@ end
 -- LuaJIT's gsub for a linear pattern and a replacement string: no backtracking and no calls out, so the work is
 -- the subject's length plus the output's, charged once known. On an error the call is repeated, unprotected, so
 -- the error is LuaJIT's own.
-local function cgsub(srclen, ...)
+cold[CGSUB] = function(srclen, ...)
   local ok, r, n = pcall(rgsub, ...)
   if not ok then return rgsub(...) end
   local w = #r + srclen
@@ -1065,6 +1120,7 @@ local function cgsub(srclen, ...)
 end
 
 local function gsub(...)
+  __k_entry(PREPAID)
   local src, p, repl, max_n = ...
   if max_n == nil and type(src) == "string" and type(p) == "string" then
     local tr = type(repl)
@@ -1072,13 +1128,17 @@ local function gsub(...)
     if tr == "string" and n <= C_GSUB and linear_pattern(p) then
       -- Each match's output is at most #repl copies of at most n bytes, and there are at most n + 1 matches.
       if (n + 1) * (n + 1) * #repl <= 4 * SMALL then return rgsub(...) end
-      return cgsub(n, ...)
+      return cold[CGSUB](n, ...)
     end
     if ngsub and (tr == "function" or tr == "table" or tr == "string") then
-      __k_charge(PREPAID)
       return ngsub(src, p, repl, n + 1, PREPAID)
     end
   end
+  return cold[GSUB_SLOW](...)
+end
+
+cold[GSUB_SLOW] = function(...)
+  local src, p, repl, max_n = ...
   src, p = argstr(src), argstr(p)
   local tr = type(repl)
   local max_s
@@ -1091,9 +1151,8 @@ local function gsub(...)
   if not (src and p and max_s and (tr == "string" or tr == "number" or tr == "function" or tr == "table")) then
     return rgsub(...)
   end
-  if tr == "string" and #src <= C_GSUB and linear_pattern(p) then return cgsub(#src, ...) end
+  if tr == "string" and #src <= C_GSUB and linear_pattern(p) then return cold[CGSUB](#src, ...) end
   if ngsub then
-    __k_charge(PREPAID)
     return ngsub(src, p, repl, max_s, PREPAID)
   end
   return finish(pcall(gsub_impl, src, p, tr, repl, max_s))
@@ -1101,105 +1160,113 @@ end
 
 -- -- Wrappers charging C work up front ---------------------------------------------------------------------------
 
--- The length of s[i..j] after LuaJIT's index adjustment for string.sub and string.byte; i and j are int32.
-local function range(len, i, j)
-  if j < 0 then j = j + len + 1 elseif j > len then j = len end
-  if i < 0 then i = i + len + 1 end
-  if i < 1 then i = 1 end
-  if j < i then return 0 end
-  return j - i + 1
-end
-
-local function int32(n) return n % 1 == 0 and n < 2147483648 and n >= INT_MIN end
-
--- The length of the slice string.sub (j defaulting to -1) or string.byte (j defaulting to i) returns, or nil
--- where LuaJIT raises an argument error.
-local slice_slow
-slice_slow = function(isbyte, s, i, j)
-  s = argstr(s)
-  if i == nil and isbyte then i = 1 else i = argnum(i) end
-  if not (s and i) then return nil end
-  i = toint32(i)
-  if j == nil then
-    if isbyte then j = i else j = -1 end
-  else
-    j = argnum(j)
-    if not j then return nil end
-    j = toint32(j)
-  end
-  return range(#s, i, j)
-end
+-- These wrappers have no entry check (`__k_entry(false)`): their own work is a few constant-time operations, paid
+-- by the caller's call, and the C work is charged when it can be large. The instrumenter accepts such a body only
+-- if it can't run Lua code it doesn't contain, so the int32 conversions (lj_lib_checkint: truncate, INT_MIN when
+-- out of range or NaN) and slice lengths are written out in each.
 
 local function ssub(...)
+  __k_entry(false)
   local s, i, j = ...
-  if type(s) == "string" and #s <= SMALL then return sub(...) end
-  if j == nil then j = -1 end
-  if type(s) == "string" and type(i) == "number" and type(j) == "number" and int32(i) and int32(j) then
-    __k_charge(range(#s, i, j))
-  else
-    __k_charge(slice_slow(false, ...))
+  if type(s) == "string" then
+    local n = #s
+    if n > SMALL then
+      local a = tonumber(i)
+      local b = -1
+      if j ~= nil then b = tonumber(j) end
+      if a ~= nil and b ~= nil then
+        if a ~= a or a >= 2147483648 or a < INT_MIN then a = INT_MIN elseif a >= 0 then a = a - a % 1 else a = a + (-a) % 1 end
+        if b ~= b or b >= 2147483648 or b < INT_MIN then b = INT_MIN elseif b >= 0 then b = b - b % 1 else b = b + (-b) % 1 end
+        if b < 0 then b = b + n + 1 elseif b > n then b = n end
+        if a < 0 then a = a + n + 1 end
+        if a < 1 then a = 1 end
+        if b >= a then __k_charge(b - a + 1) end
+      end
+    end
   end
   return sub(...)
 end
 
 local function sbyte(...)
+  __k_entry(false)
   local s, i, j = ...
-  if j == nil or type(s) == "string" and #s <= SMALL then return byte(...) end
-  if i == nil then i = 1 end
-  local n
-  if type(s) == "string" and type(i) == "number" and type(j) == "number" and int32(i) and int32(j) then
-    n = range(#s, i, j)
-  else
-    n = slice_slow(true, ...)
+  if j ~= nil and type(s) == "string" then
+    local n = #s
+    if n > SMALL then
+      local a = 1
+      if i ~= nil then a = tonumber(i) end
+      local b = tonumber(j)
+      if a ~= nil and b ~= nil then
+        if a ~= a or a >= 2147483648 or a < INT_MIN then a = INT_MIN elseif a >= 0 then a = a - a % 1 else a = a + (-a) % 1 end
+        if b ~= b or b >= 2147483648 or b < INT_MIN then b = INT_MIN elseif b >= 0 then b = b - b % 1 else b = b + (-b) % 1 end
+        if b < 0 then b = b + n + 1 elseif b > n then b = n end
+        if a < 0 then a = a + n + 1 end
+        if a < 1 then a = 1 end
+        if b >= a and b - a < MAX_RESULTS then __k_charge(b - a + 1) end
+      end
+    end
   end
-  if n and n <= MAX_RESULTS then __k_charge(n) end
   return byte(...)
 end
 
-local function linear(f)
-  return function(...)
-    local s = ...
-    if type(s) == "string" then
-      local n = #s
-      if n > SMALL then __k_charge(n) end
-    end
-    return f(...)
+local function supper(...)
+  __k_entry(false)
+  local s = ...
+  if type(s) == "string" then
+    local n = #s
+    if n > SMALL then __k_charge(n) end
   end
+  return rupper(...)
 end
 
-local srep_slow
-srep_slow = function(...)
-  local s, n, sep = ...
-  s, n = argstr(s), argnum(n)
-  local seplen = 0
-  if sep ~= nil then
-    sep = argstr(sep)
-    if sep then seplen = #sep else s = nil end
+local function slower(...)
+  __k_entry(false)
+  local s = ...
+  if type(s) == "string" then
+    local n = #s
+    if n > SMALL then __k_charge(n) end
   end
-  if s and n then
-    n = toint32(n)
-    local len = #s
-    if n > 0 then
-      -- lj_buf_putstr_rep fails before copying when the repeated part is too long.
-      local total
-      if sep and n > 1 then
-        local tail = (n - 1) * (len + seplen)
-        if tail <= MAX_STR then total = len + tail end
-      elseif n * len <= MAX_STR then
-        total = n * len
+  return rlower(...)
+end
+
+local function sreverse(...)
+  __k_entry(false)
+  local s = ...
+  if type(s) == "string" then
+    local n = #s
+    if n > SMALL then __k_charge(n) end
+  end
+  return rreverse(...)
+end
+
+-- lj_buf_putstr_rep fails before copying when the repeated part is longer than MAX_STR, so that isn't charged. A
+-- number argument's text is at most NUMLEN bytes.
+local function srep(...)
+  __k_entry(false)
+  local s, k, sep = ...
+  local ts = type(s)
+  if ts == "string" or ts == "number" then
+    local len = NUMLEN
+    if ts == "string" then len = #s end
+    local n = tonumber(k)
+    if n ~= nil then
+      if n ~= n or n >= 2147483648 or n < INT_MIN then n = INT_MIN elseif n >= 0 then n = n - n % 1 else n = n + (-n) % 1 end
+      if n > 0 then
+        local total = 0
+        local tsep = type(sep)
+        if (tsep == "string" or tsep == "number") and n > 1 then
+          local seplen = NUMLEN
+          if tsep == "string" then seplen = #sep end
+          local tail = (n - 1) * (len + seplen)
+          if tail <= MAX_STR then total = len + tail end
+        elseif n * len <= MAX_STR then
+          total = n * len
+        end
+        if total > SMALL then __k_charge(total) end
       end
-      if total then __k_charge(total) end
     end
   end
   return rrep(...)
-end
-
-local function srep(...)
-  local s, n, sep = ...
-  if type(s) == "string" and type(n) == "number" and n * (#s + (type(sep) == "string" and #sep or 0)) <= SMALL then
-    return rrep(...)
-  end
-  return srep_slow(...)
 end
 
 -- lj_strfmt_parse's conversions: 1 integer or number, 3 string, 4 quoted string, 5 char, 6 pointer.
@@ -1264,7 +1331,6 @@ end
 -- Charges the output size before formatting. A %s or %q argument that isn't a string or number is converted
 -- here, calling its __tostring once as LuaJIT does, so the C function sees only text. The scan stops where the C
 -- function will raise an error.
-local sformat_slow
 
 -- With at most four arguments, none of which can have a __tostring, the work is bounded by the format's and the
 -- strings' lengths plus a constant per argument: each argument is converted at most once, and width and precision
@@ -1298,10 +1364,10 @@ local function sformat(...)
       return rformat(...)
     end
   end
-  return sformat_slow(...)
+  return cold[SFORMAT_SLOW](...)
 end
 
-sformat_slow = function(...)
+cold[SFORMAT_SLOW] = function(...)
   local fmt = argstr((...))
   if not fmt then return rformat(...) end
   local nargs = select("#", ...)
@@ -1344,7 +1410,6 @@ sformat_slow = function(...)
   return rformat(...)
 end
 
-local concat_slow
 
 -- For a whole sequence the work is one visit per element plus the bytes copied, so it is charged once the
 -- result's length is known; one call's work is bounded by the memory cap. On an error the call is repeated
@@ -1361,10 +1426,10 @@ local function concat(...)
     end
     return rconcat(...)
   end
-  return concat_slow(...)
+  return cold[CONCAT_SLOW](...)
 end
 
-concat_slow = function(...)
+cold[CONCAT_SLOW] = function(...)
   local t, sep, i, j = ...
   if type(t) ~= "table" then return rconcat(...) end
   local seplen = 0
@@ -1395,23 +1460,30 @@ concat_slow = function(...)
 end
 
 local function insert(...)
-  local t, pos = ...
-  if select("#", ...) == 3 and type(t) == "table" then
-    pos = argnum(pos)
-    if pos then
-      local shift = #t + 1 - toint32(pos)
-      if shift > SMALL then __k_charge(shift) end
+  __k_entry(false)
+  if select("#", ...) == 3 then
+    local t, pos = ...
+    if type(t) == "table" then
+      local p = tonumber(pos)
+      if p ~= nil then
+        if p ~= p or p >= 2147483648 or p < INT_MIN then p = INT_MIN end
+        local shift = #t + 1 - p
+        if shift > SMALL then __k_charge(shift) end
+      end
     end
   end
   return rinsert(...)
 end
 
 local function remove(...)
+  __k_entry(false)
   local t, pos = ...
   if pos ~= nil and type(t) == "table" then
-    pos = argnum(pos)
-    local len = #t
-    if pos and pos >= 1 and pos <= len - SMALL then __k_charge(len - pos + 1) end
+    local p = tonumber(pos)
+    if p ~= nil then
+      local len = #t
+      if p >= 1 and p <= len - SMALL then __k_charge(len - p + 1) end
+    end
   end
   return rremove(...)
 end
@@ -1426,6 +1498,7 @@ end
 -- LuaJIT's maxn scans the table's array part from its end and then the hash part, whose allocated sizes Lua can't
 -- see; #t stands in for them.
 local function maxn(...)
+  __k_entry(false)
   local t = ...
   if type(t) == "table" then
     local n = #t
@@ -1435,35 +1508,30 @@ local function maxn(...)
 end
 
 local function sunpack(...)
+  __k_entry(false)
   local t, i, j = ...
   if type(t) == "table" then
-    if i == nil then i = 1 else i = argnum(i) end
-    if j == nil then j = #t else j = argnum(j) end
-    if i and j then
-      local n = j - i
-      if n >= SMALL then
-        n = toint32(j) - toint32(i) + 1
-        if n <= MAX_RESULTS then __k_charge(n) end
-      end
+    local a = 1
+    if i ~= nil then a = tonumber(i) end
+    local b = #t
+    if j ~= nil then b = tonumber(j) end
+    if a ~= nil and b ~= nil then
+      local n = b - a
+      if n >= SMALL and n < MAX_RESULTS then __k_charge(n + 1) end
     end
   end
   return unpack(...)
 end
 
 local function sselect(...)
-  local n = ...
-  if n == "#" then return select("#", ...) - 1 end
-  local count = select("#", ...)
-  if count > SMALL and type(n) == "number" then
-    count = count - 1
-    n = toint32(n)
-    if n < 0 then n = -n else n = count - n + 1 end
-    if n > 0 and n <= count then __k_charge(n) end
-  end
+  __k_entry(false)
+  local c = tonumber(select("#", ...))
+  if c > SMALL then __k_charge(c) end
   return select(...)
 end
 
 local function stonumber(...)
+  __k_entry(false)
   local s = ...
   if type(s) == "string" then
     local n = #s
@@ -1571,7 +1639,7 @@ end
 return {
   string = {
     find = find, match = match, gmatch = gmatch, gsub = gsub, rep = srep, format = sformat, sub = ssub,
-    byte = sbyte, upper = linear(rupper), lower = linear(rlower), reverse = linear(rreverse),
+    byte = sbyte, upper = supper, lower = slower, reverse = sreverse,
   },
   table = { concat = concat, insert = insert, remove = remove, move = rmove and move or nil, maxn = maxn, sort = sort },
   unpack = sunpack,
