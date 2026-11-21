@@ -1285,6 +1285,38 @@ export class ChatEngine {
     }
 
     /**
+     * A new message as it is written to the tree: a first message linked to a card greeting of its character by its
+     * text (`linkedToCard`), with who wrote its text (`authoredContent`)
+     * @param {bigint} tree
+     * @param {bigint | null} parent null for a first message
+     * @param {Record<string, any>} given
+     * @param {Speaker | null} treeSpeaker
+     * @param {TreeGreeting[]} greetings the tree's card greetings; read only for a first message
+     * @param {import('./written-messages.js').MessageWriter | null} writer
+     */
+    async writtenContent(tree, parent, given, treeSpeaker, greetings, writer) {
+        const linked = parent === null ? linkedToCard(given, greetings, openingCard(tree, (await this.speakerFor(given, treeSpeaker))?.id ?? null)) : given;
+        return authoredContent(null, linked, writer);
+    }
+
+    /**
+     * Records that store a new message, without its place among its alternatives
+     * @param {object[]} records where the records go
+     * @param {bigint} tree
+     * @param {bigint | null} parent
+     * @param {Record<string, any>} content as written (`writtenContent`)
+     * @param {Speaker | null} speaker
+     * @param {{ time: number, session: bigint | null, user: bigint, sendKey: Buffer | null }} at
+     * @returns {bigint} the new message
+     */
+    newMessageRecords(records, tree, parent, content, speaker, { time, session, user, sendKey }) {
+        const id = this.next.message++;
+        records.push(...messageRecords(id, this.encoded(content, time, speaker), { parent, owner: tree, time, session, user, sendKey }));
+        this.keyNew(records, id);
+        return id;
+    }
+
+    /**
      * @param {object} p
      * @param {bigint} p.tree
      * @param {Speaker | null} p.treeSpeaker
@@ -1337,7 +1369,7 @@ export class ChatEngine {
                     state = null;
                     continue;
                 }
-                const content = await authoredContent(null, cursor === null ? linkedToCard(given, greetings, openingCard(tree, (await this.speakerFor(given, treeSpeaker))?.id ?? null)) : given, writers[i] ?? writer);
+                const content = await this.writtenContent(tree, cursor, given, treeSpeaker, greetings, writers[i] ?? writer);
                 state ??= await this.stateMap(tree, cursor);
                 const produced = producedChanges(changes[i], state);
                 const speaker = await this.speakerFor(content, treeSpeaker);
@@ -1349,10 +1381,8 @@ export class ChatEngine {
                     state = null;
                     continue;
                 }
-                const id = this.next.message++;
                 const time = now + i;
-                records.push(...messageRecords(id, this.encoded(content, time, speaker), { parent: cursor, owner: tree, time, session, user, sendKey: key }));
-                this.keyNew(records, id);
+                const id = this.newMessageRecords(records, tree, cursor, content, speaker, { time, session, user, sendKey: key });
                 if (i === 0 && after === null && 'last' in place) records.push(...await this.rootPlacement(tree, id, content, speaker?.id ?? null, greetings, user, session, false));
                 else if (i === 0) records.push(...placed(id));
                 for (const c of produced) {
@@ -1488,29 +1518,26 @@ export class ChatEngine {
     }
 
     /**
-     * Records that store a card greeting no stored opening holds as the opening that holds it: its exact text, linked
-     * by its id, spoken by its character, first in its greeting's group
+     * Records that store a card greeting no stored opening holds as the opening that holds it, written as a first
+     * message the page sends with that greeting's content is (`writtenContent`) and placed as `appendMessages` places it
      * @param {bigint} tree
      * @param {Speaker | null} treeSpeaker
      * @param {GreetingRef} greeting
      * @param {bigint} user
      * @param {bigint} session
+     * @param {import('./written-messages.js').MessageWriter | null} writer
      * @param {object[]} records where the records go
      * @returns {Promise<bigint>} the stored opening
      */
-    async storedGreeting(tree, treeSpeaker, greeting, user, session, records) {
+    async storedGreeting(tree, treeSpeaker, greeting, user, session, writer, records) {
         const card = await this.cardGreetings(tree);
         const k = ChatEngine.greetingAt(card, greeting);
         if (k < 0) throw new Error(`no greeting ${greeting.id} of character ${greeting.card}`);
         const given = storedForm(card.greetings[k]);
-        const linked = { ...given, extra: { ...given.extra, greeting_id: greeting.id, greeting_hash: hashGreetingText(given.mes) } };
-        const content = await authoredContent(null, linked, null);
-        const speaker = await this.speakerFor(content, treeSpeaker);
         const greetings = ChatEngine.treeGreetings(card);
-        const id = this.next.message++;
-        const time = this.now();
-        records.push(...messageRecords(id, this.encoded(content, time, speaker), { parent: null, owner: tree, time, session, user, sendKey: null }));
-        this.keyNew(records, id);
+        const content = await this.writtenContent(tree, null, { ...given, extra: { ...given.extra, greeting_id: greeting.id } }, treeSpeaker, greetings, writer);
+        const speaker = await this.speakerFor(content, treeSpeaker);
+        const id = this.newMessageRecords(records, tree, null, content, speaker, { time: this.now(), session, user, sendKey: null });
         records.push(...await this.rootPlacement(tree, id, content, speaker?.id ?? null, greetings, user, session, false));
         return id;
     }
@@ -1874,7 +1901,7 @@ export class ChatEngine {
                         went.push({ node_id: edit.node_id, same });
                         continue;
                     }
-                    const target = 'node' in same ? same.node : await this.storedGreeting(tree, treeSpeaker, same.greeting, user, session, records);
+                    const target = 'node' in same ? same.node : await this.storedGreeting(tree, treeSpeaker, same.greeting, user, session, writer, records);
                     records.push({ kind: 'messageParent', message: child, parent: target, user, session });
                     records.push(this.moveTo(session, user, s.parent, target)[0]);
                     records.push(this.moveTo(session, user, target, child)[0]);
