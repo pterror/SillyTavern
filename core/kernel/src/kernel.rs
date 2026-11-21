@@ -6,15 +6,16 @@
 //! of the kernel's state is held while a runtime or a host part runs, so either may call back into the kernel.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::future::Future;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::pin::Pin;
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
 
 use crate::budget::BudgetCell;
-use crate::runtime::{Host, Instance, Reply, Runtime};
+use crate::runtime::{Host, Instance, Reply, Runtime, Started};
 use crate::value::{Fail, Outcome, Ref, Value};
 
 pub type LocalFuture<T> = Pin<Box<dyn Future<Output = T>>>;
@@ -124,7 +125,7 @@ enum Work {
 
 struct Task {
     parent: Option<TaskId>,
-    children: BTreeSet<TaskId>,
+    children: Vec<TaskId>,
     work: Work,
     promise: Promise,
     budget: Arc<BudgetCell>,
@@ -139,14 +140,36 @@ struct InstanceSlot {
     gone: bool,
 }
 
+/// Hashes the kernel's ids, which are already unique counters, as themselves.
+#[derive(Default)]
+struct IdHasher(u64);
+
+impl Hasher for IdHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.0 = self.0.rotate_left(8) ^ *b as u64;
+        }
+    }
+
+    fn write_u64(&mut self, n: u64) {
+        self.0 = n.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+}
+
+type IdMap<K, V> = HashMap<K, V, BuildHasherDefault<IdHasher>>;
+
 struct State {
     rng: u64,
     next: u64,
-    tasks: BTreeMap<TaskId, Task>,
+    tasks: IdMap<TaskId, Task>,
     ready: BTreeSet<TaskId>,
-    refs: BTreeMap<Ref, Target>,
+    refs: IdMap<Ref, Target>,
     queues: BTreeMap<Ref, VecDeque<TaskId>>,
-    instances: BTreeMap<InstanceId, InstanceSlot>,
+    instances: IdMap<InstanceId, InstanceSlot>,
     graveyard: Vec<LocalFuture<Outcome>>,
     current: Option<TaskId>,
 }
@@ -215,11 +238,11 @@ impl Kernel {
                 s: RefCell::new(State {
                     rng: seed,
                     next: 0,
-                    tasks: BTreeMap::new(),
+                    tasks: IdMap::default(),
                     ready: BTreeSet::new(),
-                    refs: BTreeMap::new(),
+                    refs: IdMap::default(),
                     queues: BTreeMap::new(),
-                    instances: BTreeMap::new(),
+                    instances: IdMap::default(),
                     graveyard: Vec::new(),
                     current: None,
                 }),
@@ -423,7 +446,7 @@ impl KernelRef {
             id,
             Task {
                 parent,
-                children: BTreeSet::new(),
+                children: Vec::new(),
                 work: Work::Done,
                 promise: Promise::new(Some(id)),
                 budget,
@@ -433,7 +456,7 @@ impl KernelRef {
         if let Some(p) = parent
             && let Some(pt) = s.tasks.get_mut(&p)
         {
-            pt.children.insert(id);
+            pt.children.push(id);
         }
         id
     }
@@ -463,9 +486,15 @@ impl KernelRef {
         }
     }
 
-    /// Polls a new task once, at once: its result if that finished it, else its promise.
-    fn run_now(&self, t: TaskId, fut: LocalFuture<Outcome>) -> Result<Outcome, Promise> {
-        let p = self.promise(t);
+    /// Ends a task, whose promise is `p`, that ran to its end without a future.
+    fn finish(&self, t: TaskId, p: &Promise, o: Outcome) -> Outcome {
+        p.resolve(o);
+        self.reap(t);
+        p.result().expect("just resolved")
+    }
+
+    /// Polls a new task, whose promise is `p`, once, at once: its result if that finished it, else its promise.
+    fn run_now(&self, t: TaskId, p: Promise, fut: LocalFuture<Outcome>) -> Result<Outcome, Promise> {
         if self.begin(t, fut) {
             self.poll(t);
         }
@@ -601,8 +630,9 @@ impl KernelRef {
             s.tasks.remove(&t);
             if let Some(p) = at
                 && let Some(pt) = s.tasks.get_mut(&p)
+                && let Some(i) = pt.children.iter().rposition(|c| *c == t)
             {
-                pt.children.remove(&t);
+                pt.children.swap_remove(i);
             }
         }
     }
@@ -654,7 +684,7 @@ impl KernelRef {
 
     /// Stops every task whose budget, or whose instance's budget, is within one of `spent`.
     fn stop_spent(&self, spent: &[Arc<BudgetCell>]) {
-        let victims: Vec<TaskId> = {
+        let mut victims: Vec<TaskId> = {
             let core = self.core();
             let s = core.s.borrow();
             s.tasks
@@ -671,6 +701,7 @@ impl KernelRef {
                 .map(|(id, _)| *id)
                 .collect()
         };
+        victims.sort();
         for v in victims {
             self.cancel(v, Fail::Cancelled);
         }
@@ -683,7 +714,7 @@ impl KernelRef {
 
     /// As `fail_instance`, leaving `spare` (the task whose failure failed it) to end with its own outcome.
     pub fn fail_instance_sparing(&self, i: InstanceId, spare: Option<TaskId>) {
-        let victims: Vec<TaskId> = {
+        let mut victims: Vec<TaskId> = {
             let core = self.core();
             let mut s = core.s.borrow_mut();
             if let Some(slot) = s.instances.get_mut(&i) {
@@ -695,6 +726,7 @@ impl KernelRef {
                 .map(|(id, _)| *id)
                 .collect()
         };
+        victims.sort();
         for v in victims {
             self.cancel(v, Fail::Gone);
         }
@@ -762,12 +794,12 @@ impl KernelRef {
     }
 
     fn start_call(&self, t: TaskId) {
-        let (through, method, args) = {
+        let (through, method, args, promise) = {
             let core = self.core();
             let mut s = core.s.borrow_mut();
             let Some(task) = s.tasks.get_mut(&t) else { return };
             match std::mem::replace(&mut task.work, Work::Done) {
-                Work::Call { through, method, args } => (through, method, args),
+                Work::Call { through, method, args } => (through, method, args, task.promise.clone()),
                 other => {
                     task.work = other;
                     return;
@@ -801,7 +833,7 @@ impl KernelRef {
             Ok(Target::Budget(b)) => Box::pin(std::future::ready(self.budget_call(&b, &method, &args))),
             Ok(Target::Forward { .. }) => unreachable!("resolve follows forwarders"),
         };
-        let _ = self.run_now(t, fut);
+        let _ = self.run_now(t, promise, fut);
     }
 
     /// Calls `method` through `r` for `caller`, at once when nothing is queued through `r`: a host part that
@@ -839,7 +871,7 @@ impl KernelRef {
                 Reply::Now(o) => Ok(o),
                 Reply::Later(f) => {
                     let t = self.new_task(Some(caller), self.task_budget(caller), None);
-                    self.run_now(t, f)
+                    self.run_now(t, self.promise(t), f)
                 }
             },
             Ok(Target::Budget(b)) => Ok(self.budget_call(&b, method, &args)),
@@ -853,9 +885,12 @@ impl KernelRef {
                     }
                 };
                 let t = self.new_task(Some(caller), self.task_budget(caller), Some(i));
+                let p = self.promise(t);
                 module(true);
-                let fut = inst.call(self.clone(), t, method.into(), args);
-                let r = self.run_now(t, fut);
+                let r = match inst.call_now(self.clone(), t, method, args) {
+                    Started::Done(o) => Ok(self.finish(t, &p, o)),
+                    Started::Waiting(f) => self.run_now(t, p, f),
+                };
                 module(false);
                 r
             }

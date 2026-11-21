@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 
 use crate::budget::BudgetCell;
 use crate::kernel::{InstanceId, KernelRef, LocalFuture, Promise, TaskId};
-use crate::runtime::{Instance, Runtime};
+use crate::runtime::{Instance, Runtime, Started};
 use crate::value::{Fail, Outcome, Ref, Value};
 
 /// The watchdog's time per unit of fuel: a generous ceiling, since the checks stop module code long before.
@@ -393,6 +393,15 @@ struct Shared {
 struct IsolateState {
     handle: v8::IsolateHandle,
     refused: Arc<AtomicBool>,
+    /// Set by each collection: the heap's size is settled with the budget only after one, since reading the
+    /// heap's statistics costs more than a call. Between collections the heap grows by at most the young
+    /// generation, and the isolate's heap limit holds regardless.
+    collected: AtomicBool,
+}
+
+unsafe extern "C" fn gc_epilogue(_: v8::UnsafeRawIsolatePtr, _: v8::GCType, _: v8::GCCallbackFlags, data: *mut c_void) {
+    let state = unsafe { &*(data as *const IsolateState) };
+    state.collected.store(true, Ordering::Relaxed);
 }
 
 /// An isolate entered only while it is used, so installs can be dropped in any order and a call can enter
@@ -470,8 +479,14 @@ impl Iso {
         let state = Box::new(IsolateState {
             handle: isolate.thread_safe_handle(),
             refused,
+            collected: AtomicBool::new(true),
         });
         isolate.add_near_heap_limit_callback(near_heap_limit, &*state as *const IsolateState as *mut c_void);
+        isolate.add_gc_epilogue_callback(
+            gc_epilogue,
+            &*state as *const IsolateState as *mut c_void,
+            v8::GCType::kGCTypeAll,
+        );
         let shared = Rc::new(Shared {
             k: k.clone(),
             det,
@@ -510,6 +525,9 @@ impl Iso {
 
     /// Charges the heap's size to the budget; false when the budget refuses.
     fn settle_heap(&mut self) -> bool {
+        if !self.state.collected.swap(false, Ordering::Relaxed) {
+            return true;
+        }
         let used = self.isolate.lock().get_heap_statistics().total_physical_size() as u64;
         let had = self.charged.get();
         if used > had {
@@ -980,9 +998,13 @@ fn ref_method(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut
 
 /// What a task's code produced on one entry into V8.
 enum Entered {
+    /// What the entry produced, already read as a value: a settled result, asked for with `read`.
+    Read(Outcome),
     Value(v8::Global<v8::Value>),
     Threw(Value),
-    Terminated { in_jobs: bool },
+    Terminated {
+        in_jobs: bool,
+    },
 }
 
 impl JsInstance {
@@ -992,6 +1014,7 @@ impl JsInstance {
         &self,
         k: &KernelRef,
         task: TaskId,
+        read: bool,
         f: &mut dyn for<'s> FnMut(&mut v8::PinScope<'s, '_>, &Shared) -> Option<v8::Local<'s, v8::Value>>,
     ) -> Result<Entered, Fail> {
         let mut iso = self.iso.borrow_mut();
@@ -1026,6 +1049,26 @@ impl JsInstance {
                 tc.perform_microtask_checkpoint();
                 in_jobs = fired.load(Ordering::SeqCst) || iso_refused(&iso_state);
             }
+            let out = match out {
+                Entered::Value(g) if read && !in_jobs && !tc.has_terminated() => {
+                    let v = v8::Local::new(tc, &g);
+                    match v8::Local::<v8::Promise>::try_from(v) {
+                        Err(_) => Entered::Read(from_js(tc, &sh, v, 0).map_err(Fail::msg)),
+                        Ok(p) => match p.state() {
+                            v8::PromiseState::Pending => Entered::Value(g),
+                            v8::PromiseState::Fulfilled => {
+                                let r = p.result(tc);
+                                Entered::Read(from_js(tc, &sh, r, 0).map_err(Fail::msg))
+                            }
+                            v8::PromiseState::Rejected => {
+                                let r = p.result(tc);
+                                Entered::Read(Err(Fail::Error(thrown(tc, &sh, r))))
+                            }
+                        },
+                    }
+                }
+                o => o,
+            };
             let used = if tc.has_terminated() {
                 0.0
             } else {
@@ -1096,7 +1139,7 @@ impl JsInstance {
             .await;
             let (p, resolver) = ready;
             let outcome = p.result().unwrap();
-            let entered = self.enter(k, task, &mut |scope, sh| {
+            let entered = self.enter(k, task, false, &mut |scope, sh| {
                 let r = v8::Local::new(scope, &resolver);
                 match &outcome {
                     Ok(v) => match to_js(scope, sh, v, 0) {
@@ -1182,7 +1225,7 @@ impl Instance for JsInstance {
                 }
             }
             let body = body.ok_or_else(|| Fail::msg("the compiled module doesn't start"))?;
-            let entered = self.enter(&k, task, &mut |scope, sh| {
+            let entered = self.enter(&k, task, false, &mut |scope, sh| {
                 let f = v8::Local::new(scope, &body);
                 let refs = to_js(scope, sh, &refs, 0)?;
                 let recv = v8::undefined(scope).into();
@@ -1192,6 +1235,7 @@ impl Instance for JsInstance {
                 Entered::Value(v) => v,
                 Entered::Threw(e) => return Err(Fail::Error(e)),
                 Entered::Terminated { .. } => return Err(Fail::Cancelled),
+                Entered::Read(_) => unreachable!("init's entry doesn't read"),
             };
             let top = self.settle(&k, task, top).await?;
             let mut iso = self.iso.borrow_mut();
@@ -1219,35 +1263,44 @@ impl Instance for JsInstance {
     }
 
     fn call(self: Rc<Self>, k: KernelRef, task: TaskId, method: Rc<str>, args: Vec<Value>) -> LocalFuture<Outcome> {
-        Box::pin(async move {
-            let exports = self.exports.borrow().clone().ok_or(Fail::Gone)?;
-            let mut missing = false;
-            let entered = self.enter(&k, task, &mut |scope, sh| {
-                let o = v8::Local::new(scope, &exports);
-                let key = v8::String::new(scope, &method)?;
-                let f = o.get(scope, key.into())?;
-                let Ok(f) = v8::Local::<v8::Function>::try_from(f) else {
-                    missing = true;
-                    return Some(v8::undefined(scope).into());
-                };
-                let mut vals = Vec::with_capacity(args.len());
-                for a in &args {
-                    vals.push(to_js(scope, sh, a, 0)?);
-                }
-                f.call(scope, o.into(), &vals)
-            })?;
-            if missing {
-                return Err(Fail::msg(format!("the module has no export {method}")));
+        match self.call_now(k, task, &method, args) {
+            Started::Done(o) => Box::pin(std::future::ready(o)),
+            Started::Waiting(f) => f,
+        }
+    }
+
+    fn call_now(self: Rc<Self>, k: KernelRef, task: TaskId, method: &str, args: Vec<Value>) -> Started {
+        let Some(exports) = self.exports.borrow().clone() else {
+            return Started::Done(Err(Fail::Gone));
+        };
+        let mut missing = false;
+        let entered = self.enter(&k, task, true, &mut |scope, sh| {
+            let o = v8::Local::new(scope, &exports);
+            let key = v8::String::new(scope, method)?;
+            let f = o.get(scope, key.into())?;
+            let Ok(f) = v8::Local::<v8::Function>::try_from(f) else {
+                missing = true;
+                return Some(v8::undefined(scope).into());
+            };
+            let mut vals = Vec::with_capacity(args.len());
+            for a in &args {
+                vals.push(to_js(scope, sh, a, 0)?);
             }
-            match entered {
-                Entered::Value(v) => {
-                    let v = self.settle(&k, task, v).await?;
-                    self.read(&v)
-                }
-                Entered::Threw(e) => Err(Fail::Error(e)),
-                Entered::Terminated { .. } => Err(Fail::Cancelled),
-            }
-        })
+            f.call(scope, o.into(), &vals)
+        });
+        if missing {
+            return Started::Done(Err(Fail::msg(format!("the module has no export {method}"))));
+        }
+        match entered {
+            Err(f) => Started::Done(Err(f)),
+            Ok(Entered::Read(o)) => Started::Done(o),
+            Ok(Entered::Threw(e)) => Started::Done(Err(Fail::Error(e))),
+            Ok(Entered::Terminated { .. }) => Started::Done(Err(Fail::Cancelled)),
+            Ok(Entered::Value(v)) => Started::Waiting(Box::pin(async move {
+                let v = self.settle(&k, task, v).await?;
+                self.read(&v)
+            })),
+        }
     }
 
     fn call_deterministic(&self, k: KernelRef, method: &str, args: &[Value], budget: &Arc<BudgetCell>) -> Outcome {
