@@ -8,6 +8,7 @@ use super::run::{Merge, MergeRev, Run, RunIter, RunRevIter, Source, VecSource};
 use super::val::{self, Val};
 use super::{KsError, KsResult, Keyspace};
 
+#[derive(Clone, Copy)]
 pub enum Layer<'a> {
     /// A buffer only its owner writes.
     Own(&'a Mem),
@@ -35,6 +36,10 @@ fn mem_get(m: &Mem, seq: Option<u64>, key: &[u8]) -> Option<Val> {
 
 /// Every value `key` holds in `layers` down to the first that isn't an operand, newest first.
 pub fn values(ks: &Keyspace, layers: &[Layer], key: &[u8]) -> KsResult<Vec<Val>> {
+    values_in(ks, layers.iter().copied(), key)
+}
+
+fn values_in<'a>(ks: &Keyspace, layers: impl Iterator<Item = Layer<'a>>, key: &[u8]) -> KsResult<Vec<Val>> {
     let mut out = Vec::new();
     for l in layers {
         let v = match l {
@@ -282,7 +287,12 @@ impl<'a> Ranked<'a> {
 
 /// Calls `f` with the bytes `key` holds, in place where a buffer or a block holds them as they read; `None` when
 /// it holds nothing. `f` must not read the keyspace: it runs holding the published buffers' locks.
-pub fn get_in<T>(ks: &Keyspace, layers: &[Layer], key: &[u8], f: impl FnOnce(Option<&[u8]>) -> T) -> KsResult<T> {
+pub fn get_in<'a, T>(
+    ks: &Keyspace,
+    layers: impl Iterator<Item = Layer<'a>> + Clone,
+    key: &[u8],
+    f: impl FnOnce(Option<&[u8]>) -> T,
+) -> KsResult<T> {
     /// What a layer holds for the key, but bytes, which are handed to `f` where they are.
     enum Hit {
         Missing,
@@ -294,7 +304,7 @@ pub fn get_in<T>(ks: &Keyspace, layers: &[Layer], key: &[u8], f: impl FnOnce(Opt
         Some(Ref::Del) => Hit::Del,
         Some(_) => Hit::Operand,
     };
-    for l in layers {
+    for l in layers.clone() {
         let hit = match l {
             Layer::Own(m) => match m.get_ref(key, None) {
                 Some(Ref::Bytes(b)) => {
@@ -305,7 +315,7 @@ pub fn get_in<T>(ks: &Keyspace, layers: &[Layer], key: &[u8], f: impl FnOnce(Opt
             },
             Layer::Shared(m, seq) => {
                 let g = m.read().unwrap();
-                match g.get_ref(key, *seq) {
+                match g.get_ref(key, seq) {
                     Some(Ref::Bytes(b)) => {
                         ks.count_lookups(1);
                         return Ok(f(Some(b)));
@@ -343,7 +353,9 @@ pub fn get_in<T>(ks: &Keyspace, layers: &[Layer], key: &[u8], f: impl FnOnce(Opt
             Hit::Operand => break,
         }
     }
-    let v = get_val(ks, layers, key)?.and_then(|v| v.resolved(key));
+    let v = val::fold(key, values_in(ks, layers, key)?)
+        .and_then(|v| v.settled(key))
+        .and_then(|v| v.resolved(key));
     Ok(f(v.as_deref()))
 }
 
@@ -374,26 +386,26 @@ impl<'a> Src<'a> {
 /// Calls `f` with each live entry of `[start, end)` in key order (from the end when `rev`), its bytes in place
 /// where a buffer or a block holds them as they read, until `f` returns false. `f` must not read the keyspace: it
 /// runs holding the published buffers' locks.
-pub fn visit(
+pub fn visit<'a>(
     ks: &Keyspace,
-    layers: &[Layer],
+    layers: impl Iterator<Item = Layer<'a>> + Clone,
     start: &[u8],
     end: &[u8],
     rev: bool,
     mut f: impl FnMut(&[u8], &[u8]) -> bool,
 ) -> KsResult<()> {
     let guards: Vec<Option<std::sync::RwLockReadGuard<Mem>>> = layers
-        .iter()
+        .clone()
         .map(|l| match l {
             Layer::Shared(m, _) => Some(m.read().unwrap()),
             _ => None,
         })
         .collect();
-    let mut srcs: Vec<Src> = Vec::with_capacity(layers.len());
-    for (l, g) in layers.iter().zip(&guards) {
+    let mut srcs: Vec<Src> = Vec::with_capacity(guards.len());
+    for (l, g) in layers.zip(&guards) {
         match l {
             Layer::Own(m) => srcs.push(Src::Mem(m.cursor(start, end, rev, None))),
-            Layer::Shared(_, seq) => srcs.push(Src::Mem(g.as_ref().unwrap().cursor(start, end, rev, *seq))),
+            Layer::Shared(_, seq) => srcs.push(Src::Mem(g.as_ref().unwrap().cursor(start, end, rev, seq))),
             Layer::Run(r) if r.may_hold(start, end) => srcs.push(Src::Run(if rev {
                 Box::new(RunRevIter::new((*r).clone(), end, start, Some(ks.cache()), Some(&ks.counts))?)
             } else {

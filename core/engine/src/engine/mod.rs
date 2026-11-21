@@ -189,7 +189,7 @@ impl Layered {
     }
 
     /// Its layers, newest first.
-    fn layers(&self) -> impl Iterator<Item = Layer<'_>> {
+    fn layers(&self) -> impl Iterator<Item = Layer<'_>> + Clone {
         std::iter::once(Layer::Own(&self.mem)).chain(self.runs.iter().rev().map(Layer::Run))
     }
 
@@ -279,6 +279,27 @@ impl Stage {
             ks: self.pin.keyspace(),
             layers: self.pin.layers(),
         })
+    }
+
+    /// Calls `f` with the bytes `key` holds on the stage, in place: what the stage wrote, or else what the
+    /// keyspace held when the stage was made. `f` must not read the keyspace.
+    pub fn get_in<T>(&self, key: &[u8], f: impl FnOnce(Option<&[u8]>) -> T) -> EngineResult<T> {
+        let ks = self.pin.keyspace();
+        view::with_user(key, |k| {
+            Ok(crate::keyspace::read::get_in(ks, self.out.lay.layers().chain(self.pin.layer_iter()), k, f)?)
+        })
+    }
+
+    /// Calls `f` with each entry of `[start, end)` on the stage in key order (from the end when `rev`), in place,
+    /// until it returns false. `f` must not read the keyspace.
+    pub fn visit(&self, start: &[u8], end: &[u8], rev: bool, f: impl FnMut(&[u8], &[u8]) -> bool) -> EngineResult<()> {
+        view::visit_in(self.pin.keyspace(), self.out.lay.layers().chain(self.pin.layer_iter()), start, end, rev, f)
+    }
+
+    /// Calls `f` with the bytes `key` held when the stage was made, in place.
+    pub fn get_before<T>(&self, key: &[u8], f: impl FnOnce(Option<&[u8]>) -> T) -> EngineResult<T> {
+        let ks = self.pin.keyspace();
+        view::with_user(key, |k| Ok(crate::keyspace::read::get_in(ks, self.pin.layer_iter(), k, f)?))
     }
 
     pub fn out(&mut self) -> &mut Out {

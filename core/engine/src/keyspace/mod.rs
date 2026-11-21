@@ -174,8 +174,14 @@ impl Drop for Pinned {
 impl Pinned {
     /// The published buffers and runs as of this snapshot, newest first.
     pub fn layers(&self) -> Vec<Layer<'_>> {
-        let mems = self.version.mems.iter().map(|m| Layer::Shared(m, Some(self.seq)));
-        mems.chain(self.version.runs.iter().map(Layer::Run)).collect()
+        self.layer_iter().collect()
+    }
+
+    /// [`Pinned::layers`], made as they are read.
+    pub fn layer_iter(&self) -> impl Iterator<Item = Layer<'_>> + Clone {
+        let seq = self.seq;
+        let mems = self.version.mems.iter().map(move |m| Layer::Shared(m, Some(seq)));
+        mems.chain(self.version.runs.iter().map(Layer::Run))
     }
 
     pub fn keyspace(&self) -> &Arc<Keyspace> {
