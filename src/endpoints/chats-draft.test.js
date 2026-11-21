@@ -8,10 +8,8 @@ import express from 'express';
 
 import { write as writeCard } from '../character-card-parser.js';
 import '../fetch-patch.js';
-import { setConfigFilePath } from '../util.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', '..', 'config.yaml'));
 
 const { router } = await import('./chats.js');
 const { writeAllSettings } = await import('../settings-store.js');

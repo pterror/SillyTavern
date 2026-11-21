@@ -34,7 +34,7 @@ function closeE2ERunRoot(runRoot) {
         const keptRoot = fs.mkdtempSync(path.join(realTmpdir(), 'st-e2e-kept-'));
         const lines = keep.map(root => {
             const destination = path.join(keptRoot, path.basename(root));
-            fs.renameSync(root, destination);
+            fs.cpSync(root, destination, { recursive: true });
             const failedPath = path.join(destination, FAILED_MARKER);
             const why = fs.existsSync(failedPath)
                 ? fs.readFileSync(failedPath, 'utf8').trim().split('\n').map(line => `    ${line}`).join('\n')

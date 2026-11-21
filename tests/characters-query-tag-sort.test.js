@@ -1,5 +1,4 @@
 import { describe, test, expect, jest, beforeAll, beforeEach, afterEach } from '@jest/globals';
-import path from 'node:path';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
@@ -10,8 +9,6 @@ let TYPE;
 let directories;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     fixture = await import('./converted-user.fixture.js');
     ({ TYPE } = await import('../src/library-codes.js'));
 });

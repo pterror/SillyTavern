@@ -1,5 +1,4 @@
 import { describe, test, expect, beforeAll, beforeEach, afterEach, jest } from '@jest/globals';
-import path from 'node:path';
 import { storedTagDefinitions, storedTagLook } from './tag-store-reads.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
@@ -12,8 +11,6 @@ let contentManager;
 const ST_DEFAULT_ID = '1345561466591';
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     fixture = await import('./converted-user.fixture.js');
     contentManager = await import('../src/endpoints/content-manager.js');
 });

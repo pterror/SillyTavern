@@ -1,12 +1,6 @@
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { after, test } from 'node:test';
 
-import { setConfigFilePath } from './util.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', 'config.yaml'));
 
 const { emptyUser } = await import('../tests/converted-user.fixture.js');
 const { writeAllSettings } = await import('./settings-store.js');

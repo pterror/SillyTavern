@@ -21,8 +21,6 @@ let directories;
 const originalCwd = process.cwd();
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
 
     ({ router, readCardContent } = await import('../src/endpoints/characters.js'));
     fixture = await import('./converted-user.fixture.js');

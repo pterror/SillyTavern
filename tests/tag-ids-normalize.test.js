@@ -49,8 +49,6 @@ const originalCwd = process.cwd();
 let directories;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(originalCwd, '..', 'default', 'config.yaml'));
 
     fixture = await import('./converted-user.fixture.js');
     characterCache = await import('../public/scripts/character-cache.js');

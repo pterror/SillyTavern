@@ -25,8 +25,6 @@ let directories;
 const originalCwd = process.cwd();
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
 
     characters = await import('../src/endpoints/characters.js');
     cardParser = await import('../src/character-card-parser.js');

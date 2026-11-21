@@ -44,8 +44,6 @@ function withFav(target, value) {
 }
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(originalCwd, '..', 'default', 'config.yaml'));
 
     fixture = await import('./converted-user.fixture.js');
     ({ TYPE } = await import('../src/library-codes.js'));

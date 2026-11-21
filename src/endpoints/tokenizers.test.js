@@ -6,10 +6,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 import { mock } from 'node:test';
 
-import { setConfigFilePath } from '../util.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', '..', 'config.yaml'));
 
 const canMockModelMap = typeof mock.module === 'function';
 /** @type {string[]} */

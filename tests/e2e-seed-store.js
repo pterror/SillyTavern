@@ -1,16 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-import { setConfigFilePath } from '../src/util.js';
 import { USER_DIRECTORY_TEMPLATE } from '../src/constants.js';
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataRoot = process.argv[2];
 if (!dataRoot) throw new Error('usage: node e2e-seed-store.js <dataRoot>');
 const handle = 'default-user';
 
-setConfigFilePath(path.join(repoRoot, 'default', 'config.yaml'));
 const engine = (await import('../engine/load.js')).loadEngine().binding;
 const stores = await import('../src/user-stores.js');
 stores.setStoreEngine(() => engine);

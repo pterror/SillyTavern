@@ -63,8 +63,6 @@ const OLD_DEFINITION_READS = ['createTagDefinition', 'deleteTagDefinition', 'get
 const ENGINE_DEFINITION_READS = ['create', 'delete', 'byIds', 'query', 'findByNames', 'changes'];
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     oracle = await oldStoreOracle('library-engine-tags', 'character-metadata-db.js', () => directories);
     metadataDb = answeringWithout(oracle.store, OLD_DEFINITION_READS, withoutDefinitionKeys(['color', 'color2']));
     lib = await import('../src/library-engine.js');

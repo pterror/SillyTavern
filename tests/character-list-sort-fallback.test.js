@@ -123,8 +123,6 @@ let queryRequests;
 let warnings;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(originalCwd, '..', 'default', 'config.yaml'));
 
     fixture = await import('./converted-user.fixture.js');
     cardParser = await import('../src/character-card-parser.js');

@@ -20,9 +20,6 @@ beforeAll(async () => {
     fs.mkdirSync(path.join(tempDir, 'backups'), { recursive: true });
     directories = { root: tempDir, backups: path.join(tempDir, 'backups') };
 
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
-
     ({ getStringHash } = await import('../public/scripts/hash-utils.js'));
     settingsStore = await import('../src/settings-store.js');
     ({ router } = await import('../src/endpoints/settings.js'));

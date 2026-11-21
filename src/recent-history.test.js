@@ -7,10 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 import express from 'express';
 
-import { setConfigFilePath } from './util.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', 'default', 'config.yaml'));
 
 const { ui } = await import('./ui-wiring.js');
 const stores = await import('./user-stores.js');

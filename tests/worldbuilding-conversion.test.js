@@ -12,8 +12,6 @@ let engine;
 const made = [];
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     engine = (await import('../engine/load.js')).loadEngine().binding;
     stores = await import('../src/user-stores.js');
     stores.setStoreEngine(() => engine);

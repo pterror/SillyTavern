@@ -1,5 +1,4 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from '@jest/globals';
-import path from 'node:path';
 import { groupDigestFavHash } from '../public/scripts/hash-utils.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
@@ -38,8 +37,6 @@ function withFav(target, value) {
 }
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
 
     fixture = await import('./converted-user.fixture.js');
     ({ TYPE } = await import('../src/library-codes.js'));

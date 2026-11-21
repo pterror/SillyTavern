@@ -14,8 +14,6 @@ let directories;
 const SIX_IN_ORDER = ['AliChat', 'Boostyle', 'OpenAI', 'Plain Text', 'PList', 'W++'];
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     fixture = await import('./converted-user.fixture.js');
     ({ storedTagDefinitions } = await import('./tag-store-reads.js'));
 });

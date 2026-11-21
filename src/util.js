@@ -30,6 +30,26 @@ let CACHED_CONFIG = null;
 let CONFIG_PATH = null;
 
 /**
+ * Set in a test run (tests/util/temp-run-root.js): the run's root, whose `config.yaml` is the run's config. The run may
+ * use no other config but one under its root or the shipped defaults.
+ */
+const TEST_RUN_ROOT = process.env.ST_TEST_RUN_ROOT ? path.resolve(process.env.ST_TEST_RUN_ROOT) : null;
+const DEFAULT_CONFIG_PATH = path.join(serverDirectory, 'default', 'config.yaml');
+
+/**
+ * @param {string} configFilePath resolved path
+ */
+function assertConfigInTestRun(configFilePath) {
+    if (TEST_RUN_ROOT === null || configFilePath === DEFAULT_CONFIG_PATH) {
+        return;
+    }
+    const relative = path.relative(TEST_RUN_ROOT, configFilePath);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) {
+        throw new Error(`A test run's config must be under its run root ${TEST_RUN_ROOT}, not ${configFilePath}`);
+    }
+}
+
+/**
  * Converts a configuration key to an environment variable key.
  * @param {string} key Configuration key
  * @returns {string} Environment variable key
@@ -45,14 +65,16 @@ export function setConfigFilePath(configFilePath) {
     if (CONFIG_PATH !== null) {
         console.error(color.red('Config file path already set. Please restart the server to change the config file path.'));
     }
-    CONFIG_PATH = path.resolve(configFilePath);
+    const resolved = path.resolve(configFilePath);
+    assertConfigInTestRun(resolved);
+    CONFIG_PATH = resolved;
 }
 
 /**
  * @returns {string | null}
  */
 export function getConfigFilePath() {
-    return CONFIG_PATH;
+    return CONFIG_PATH ?? (TEST_RUN_ROOT === null ? null : path.join(TEST_RUN_ROOT, 'config.yaml'));
 }
 
 /**
@@ -60,7 +82,8 @@ export function getConfigFilePath() {
  * @returns {object} Config object
  */
 export function getConfig() {
-    if (CONFIG_PATH === null) {
+    const configPath = getConfigFilePath();
+    if (configPath === null) {
         console.trace();
         console.error(color.red('No config file path set. Please set the config file path using setConfigFilePath().'));
         process.exit(1);
@@ -68,14 +91,14 @@ export function getConfig() {
     if (CACHED_CONFIG) {
         return CACHED_CONFIG;
     }
-    if (!fs.existsSync(CONFIG_PATH)) {
+    if (!fs.existsSync(configPath)) {
         console.error(color.red('No config file found. Please create a config.yaml file. The default config file can be found in the /default folder.'));
         console.error(color.red('The program will now exit.'));
         process.exit(1);
     }
 
     try {
-        const config = yaml.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+        const config = yaml.parse(fs.readFileSync(configPath, 'utf8'));
         CACHED_CONFIG = config;
         return config;
     } catch (error) {

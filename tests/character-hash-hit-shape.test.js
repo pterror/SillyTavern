@@ -151,9 +151,6 @@ describe.each([false, true])('lazyLoadCharacters=%p', (lazy) => {
         process.env.SILLYTAVERN_PERFORMANCE_LAZYLOADCHARACTERS = String(lazy);
         jest.resetModules();
 
-        const { setConfigFilePath } = await import('../src/util.js');
-        setConfigFilePath(path.join(originalCwd, '..', 'default', 'config.yaml'));
-
         const fixture = await import('./converted-user.fixture.js');
         const stores = await import('../src/user-stores.js');
         const { router } = await import('../src/endpoints/characters.js');

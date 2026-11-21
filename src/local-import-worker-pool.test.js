@@ -3,12 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-import { setConfigFilePath } from './util.js';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(here, '..', 'default', 'config.yaml'));
 const { LocalImportWorkerPool } = await import('./local-import-worker-pool.js');
 
 const workerPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'import-pool-')), 'worker.mjs');

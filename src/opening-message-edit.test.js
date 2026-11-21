@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { setConfigFilePath } from './util.js';
 import { openingMessageEdit } from '../public/scripts/opening-message-edit.js';
 import { openingView } from '../public/scripts/opening-view.js';
 
-setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 const { openingState } = await import('./opening-state.js');
 const actor = { user: 'u', session: '0190a1b2-0000-7000-8000-0000000000b1' };
 const nodeId = alt => `greeting:${alt.greeting.avatar}:${alt.greeting.id}:${alt.greeting.hash}`;

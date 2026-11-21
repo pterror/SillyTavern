@@ -1,5 +1,4 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from '@jest/globals';
-import path from 'node:path';
 import { NO_LOOKS } from './tag-store-reads.js';
 
 jest.setTimeout(60000);
@@ -21,8 +20,6 @@ let baseUrl;
 let directories;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     fixture = await import('./converted-user.fixture.js');
     ({ TYPE } = await import('../src/library-codes.js'));
     ({ tagNameKey } = await import('../public/scripts/hash-utils.js'));

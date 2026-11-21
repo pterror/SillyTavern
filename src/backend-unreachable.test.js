@@ -1,13 +1,7 @@
 import assert from 'node:assert/strict';
 import net from 'node:net';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
-import { setConfigFilePath } from './util.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', 'default', 'config.yaml'));
 
 const { TEXTGEN_TYPES } = await import('./constants.js');
 const { fetchLlamaCppProps } = await import('./llamacpp-props.js');

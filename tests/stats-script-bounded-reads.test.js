@@ -1,5 +1,4 @@
 import { describe, test, expect, jest, beforeAll, afterAll } from '@jest/globals';
-import path from 'node:path';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
@@ -13,8 +12,6 @@ let output;
 const CHARACTER_COUNT = 12;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     const fixture = await import('./converted-user.fixture.js');
     user = await fixture.emptyUser('st-stats-script-');
     globalThis.DATA_ROOT = user.dataRoot;

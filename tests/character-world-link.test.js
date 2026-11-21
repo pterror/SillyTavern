@@ -1,10 +1,7 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from '@jest/globals';
-import path from 'node:path';
 
-import { setConfigFilePath } from '../src/util.js';
 import { character_world_link, resolveCharacterWorldLink } from '../public/scripts/character-world-link.js';
 
-setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
 
 /** @type {typeof import('../src/world-info-files.js')} */
 let worldInfoFiles;

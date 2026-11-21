@@ -1,5 +1,4 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from '@jest/globals';
-import path from 'node:path';
 import { A_THING, NO_LOOKS, storedTagDefinitions, storedTagLook, tagCounts } from './tag-store-reads.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
@@ -15,8 +14,6 @@ let baseUrl;
 let directories;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
 
     fixture = await import('./converted-user.fixture.js');
     hashUtils = await import('../public/scripts/hash-utils.js');

@@ -1,6 +1,5 @@
 import { test, expect, beforeAll, afterAll } from '@jest/globals';
 import http from 'node:http';
-import path from 'node:path';
 import zlib from 'node:zlib';
 
 /** @type {import('node:http').Server} */
@@ -11,8 +10,6 @@ let user;
 let previousDataRoot;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
 
     user = await (await import('./converted-user.fixture.js')).emptyUser('st-sse-compression-test-');
     previousDataRoot = globalThis.DATA_ROOT;

@@ -7,8 +7,6 @@ import path from 'node:path';
 let chats;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     chats = await import('../src/endpoints/chats.js');
 });
 

@@ -1,5 +1,4 @@
 import { beforeAll, afterAll, beforeEach, afterEach, describe, test, expect } from '@jest/globals';
-import path from 'node:path';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
@@ -11,8 +10,6 @@ let baseUrl;
 let tab = '';
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     fixture = await import('./converted-user.fixture.js');
     const chats = await import('../src/endpoints/chats.js');
     const express = (await import('express')).default;

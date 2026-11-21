@@ -1,5 +1,4 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from '@jest/globals';
-import path from 'node:path';
 import { storedTagDefinitions } from './tag-store-reads.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
@@ -11,8 +10,6 @@ let server;
 let baseUrl;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     fixture = await import('./converted-user.fixture.js');
     const { router } = await import('../src/endpoints/tags.js');
     const express = (await import('express')).default;
@@ -129,6 +126,8 @@ describe('POST /api/tags/reorder', () => {
 
     test('answers queued true and writes no tag at once; the pass then orders them', async () => {
         await seedOrdered(['c', 'a', 'b']);
+        // The pass otherwise starts on the reorder and may write before the next request.
+        await user.store.lib.tags.stopPass();
         const before = (await post('manifest', {})).body.changesSeq;
         expect(await post('reorder', { id: 'c', before: 'a', mode: 'alphabetical' })).toEqual({ status: 200, body: { result: 'ok', refused: [], queued: true } });
         expect((await post('manifest', {})).body.changesSeq).toBe(before);

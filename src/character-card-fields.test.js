@@ -4,10 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { write as writeCard } from './character-card-parser.js';
-import { setConfigFilePath } from './util.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', 'config.yaml'));
 const { getCharacterCardFields, getGroupCharacterDepthPrompts } = await import('./character-card-fields.js');
 
 const { convertedUser, writeLibraryCard } = await import('../tests/converted-user.fixture.js');

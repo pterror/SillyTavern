@@ -113,8 +113,6 @@ async function post(url, body = {}) {
 }
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     await import('../src/fetch-patch.js');
     process.chdir(path.resolve(originalCwd, '..'));
     fixture = await import('./converted-user.fixture.js');

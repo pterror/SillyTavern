@@ -10,8 +10,6 @@ let isDuplicateBackup;
 
 beforeAll(async () => {
     globalThis.DATA_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'st-settings-backup-latest-test-'));
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     const { getUserDirectories } = await import('../src/users.js');
     backupsDir = getUserDirectories(handle).backups;
     fs.mkdirSync(backupsDir, { recursive: true });

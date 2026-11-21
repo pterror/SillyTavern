@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { setConfigFilePath } from '../src/util.js';
 import { USER_DIRECTORY_TEMPLATE } from '../src/constants.js';
 
 /** @type {any} */
@@ -14,7 +13,6 @@ let libMod;
 const cleanups = [];
 
 beforeAll(async () => {
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     engine = (await import('../engine/load.js')).loadEngine().binding;
     libMod = await import('../src/library-engine.js');
 });

@@ -6,7 +6,6 @@ import { after, test } from 'node:test';
 
 import { loadEngine } from '../engine/load.js';
 
-(await import('./util.js')).setConfigFilePath(path.join(import.meta.dirname, '..', 'default', 'config.yaml'));
 const { LibraryEngine } = await import('./library-engine.js');
 const { ChatEngine } = await import('./chat-engine.js');
 const { libraryPeople } = await import('./chat-people.js');

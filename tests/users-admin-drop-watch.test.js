@@ -6,7 +6,6 @@ import path from 'node:path';
 import express from 'express';
 import storage from 'node-persist';
 
-import { setConfigFilePath } from '../src/util.js';
 
 /** @type {string} */
 let dataRoot;
@@ -18,7 +17,6 @@ let base = '';
 let stores;
 
 beforeAll(async () => {
-    setConfigFilePath(path.join(cwd, '..', 'default', 'config.yaml'));
     stores = await import('../src/user-stores.js');
     const engine = (await import('../engine/load.js')).loadEngine().binding;
     stores.setStoreEngine(() => engine);

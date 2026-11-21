@@ -1,10 +1,5 @@
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-import { setConfigFilePath } from '../util.js';
-
-setConfigFilePath(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'default', 'config.yaml'));
 
 const { resolveWorldInfoCandidates, world_info_insertion_strategy, EMBEDDED_WORLD_NAME } = await import('./candidate-resolution.js');
 const { importWorldInfoFromRaw } = await import('../endpoints/worldinfo.js');

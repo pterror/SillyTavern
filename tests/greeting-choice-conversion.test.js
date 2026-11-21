@@ -5,8 +5,6 @@ import path from 'node:path';
 let user;
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     user = await (await import('./converted-user.fixture.js')).emptyUser('st-greeting-choice-conversion-test-');
     globalThis.DATA_ROOT = user.dataRoot;
 });

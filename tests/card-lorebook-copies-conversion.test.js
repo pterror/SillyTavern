@@ -12,8 +12,6 @@ let codes;
 const made = [];
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     const engine = (await import('../engine/load.js')).loadEngine().binding;
     stores = await import('../src/user-stores.js');
     codes = await import('../src/library-codes.js');

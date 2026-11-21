@@ -1,14 +1,8 @@
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import express from 'express';
 import { after, test } from 'node:test';
 
-import { setConfigFilePath } from '../util.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', '..', 'config.yaml'));
 
 const { router: groupsRouter } = await import('./groups.js');
 

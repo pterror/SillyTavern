@@ -1,9 +1,7 @@
 import { describe, test, expect, beforeAll, afterAll } from '@jest/globals';
-import path from 'node:path';
 
 import express from 'express';
 
-import { setConfigFilePath } from '../src/util.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').convertedUser>>} */
 let user;
@@ -15,7 +13,6 @@ let base = '';
 const SESSION = '0190a1b2-0000-7000-8000-00000000c0de';
 
 beforeAll(async () => {
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
     fixture = await import('./converted-user.fixture.js');
     user = await fixture.convertedUser('chats-search-');
     const { router } = await import('../src/endpoints/chats.js');

@@ -1,15 +1,9 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { mock, test, after } from 'node:test';
 
 import express from 'express';
 
-import { setConfigFilePath } from '../util.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-setConfigFilePath(path.join(__dirname, '..', '..', 'config.yaml'));
 
 let fakeUrl = null;
 /** @type {{ status: number, body: any }} */

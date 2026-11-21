@@ -11,8 +11,6 @@ let previousDataRoot;
 const originalCwd = process.cwd();
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
 
     user = await (await import('./converted-user.fixture.js')).convertedUser('st-greeting-openings-test-');
     previousDataRoot = globalThis.DATA_ROOT;

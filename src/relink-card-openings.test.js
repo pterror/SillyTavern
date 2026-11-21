@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { setConfigFilePath } from './util.js';
 import { hashGreetingText } from './greeting-ops.js';
 
-setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 
 test('editing the card to match a chat opening collapses the counter and retains the continuation', async () => {
     const { emptyUser } = await import('../tests/converted-user.fixture.js');

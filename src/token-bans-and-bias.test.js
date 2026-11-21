@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { getCustomTokenBans, calculateLogitBias } from './token-bans-and-bias.js';
-import { setConfigFilePath } from './util.js';
 
 const fakeEncode = (text) => Array.from(text).map(c => c.charCodeAt(0));
 
@@ -139,8 +136,6 @@ const fakeEncode = (text) => Array.from(text).map(c => c.charCodeAt(0));
 console.log('token-bans-and-bias.test.js: all assertions passed');
 
 try {
-    const __dirname = path.dirname(fileURLToPath(import.meta.url));
-    setConfigFilePath(path.join(__dirname, '..', 'config.yaml'));
     const { encodeTextByLocalTokenizerType } = await import('./endpoints/tokenizers.js');
     const ids = await encodeTextByLocalTokenizerType('gpt2', 'Hello world');
     assert.ok(Array.isArray(ids));

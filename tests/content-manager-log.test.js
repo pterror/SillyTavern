@@ -13,8 +13,6 @@ jest.unstable_mockModule('../src/server-directory.js', () => ({
 }));
 
 beforeAll(async () => {
-    const { setConfigFilePath } = await import('../src/util.js');
-    setConfigFilePath(path.join(process.cwd(), '..', 'default', 'config.yaml'));
 
     globalThis.DATA_ROOT = fixtureRoot;
 
