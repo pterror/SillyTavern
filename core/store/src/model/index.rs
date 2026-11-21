@@ -65,6 +65,29 @@ impl Rows {
             .map(|(_, e, x)| (*e, *x))
     }
 
+    /// Every row from `from` up, with its key.
+    pub fn scan_keys<'a>(&'a self, from: Bound<&Value>) -> impl Iterator<Item = (Value, EntityId, NodeId)> + 'a {
+        let lo = match from {
+            Bound::Included(v) => Bound::Included((KeyOrd(v.clone()), EntityId(0), NodeId(0))),
+            _ => Bound::Unbounded,
+        };
+        self.keys
+            .range((lo, Bound::Unbounded))
+            .map(|(k, e, x)| (k.0.clone(), *e, *x))
+    }
+
+    /// Every row from `to` down, with its key.
+    pub fn scan_keys_down<'a>(&'a self, to: Bound<&Value>) -> impl Iterator<Item = (Value, EntityId, NodeId)> + 'a {
+        let hi = match to {
+            Bound::Included(v) => Bound::Included((KeyOrd(v.clone()), EntityId(u64::MAX), NodeId(u64::MAX))),
+            _ => Bound::Unbounded,
+        };
+        self.keys
+            .range((Bound::Unbounded, hi))
+            .rev()
+            .map(|(k, e, x)| (k.0.clone(), *e, *x))
+    }
+
     /// The rows below `to` back to where `go` stops holding, descending.
     pub fn scan_down<'a>(
         &'a self,

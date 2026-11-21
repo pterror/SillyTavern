@@ -169,7 +169,7 @@ fn a_javascript_computed_key_and_operator_answer_queries() {
         s.apply(root, vec![x]).unwrap();
     }
     let rows = |c: Cond| {
-        s.query(root, &c, None, 100)
+        s.query(root, &c, &[], None, 100)
             .unwrap()
             .rows
             .into_iter()

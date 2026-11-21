@@ -477,6 +477,17 @@ impl Oracle {
         Ok(out)
     }
 
+    /// A query's rows as of `at`, in `order`.
+    pub fn ordered(&self, cond: &Cond, order: &[Sort], n: NodeId, at: u64) -> Result<Vec<EntityId>> {
+        let mut rows = Vec::new();
+        for e in self.members(cond, n, at)? {
+            let mut sides = |c: &str| Ok(self.read(n, e, c, at + 1, at)?.sides());
+            rows.push((rules::sort_keys(order, &mut sides, &|f, a| self.call(f, a))?, e));
+        }
+        rows.sort_by(|a, b| rules::row_cmp(order, (&a.0, a.1), (&b.0, b.1)));
+        Ok(rows.into_iter().map(|r| r.1).collect())
+    }
+
     pub fn children(&self, n: NodeId, at: u64) -> Vec<NodeId> {
         self.log
             .range(..=at)

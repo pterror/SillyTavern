@@ -466,7 +466,7 @@ impl<S: Store> Run<'_, S> {
             }
             3 => {
                 let cond = self.random_cond(1);
-                let _ = t.query(n, &cond, None, 10);
+                let _ = t.query(n, &cond, &[], None, 10);
                 Range::Query { node: n, cond }
             }
             _ => {
@@ -715,24 +715,7 @@ impl<S: Store> Run<'_, S> {
             "{}",
             self.ctx(&format!("{at}: children"))
         );
-        let cond = self.random_cond(2);
-        let limit = 1 + self.rng.below(4) as usize;
-        let mut got = BTreeSet::new();
-        let mut cursor = None;
-        loop {
-            let page = h.query(n, &cond, cursor.as_ref(), limit).unwrap();
-            got.extend(page.rows);
-            match page.next {
-                Some(c) => cursor = Some(c),
-                None => break,
-            }
-        }
-        assert_eq!(
-            got,
-            self.o.members(&cond, n, p).unwrap(),
-            "{}",
-            self.ctx(&format!("{at}: query {cond:?}"))
-        );
+        self.page_through(&h, n, p);
         if self.o.list_paths("l").is_some() {
             let k = Value::Num(self.rng.below(2) as f64);
             let want = self.o.list_at(n, "l", &k, p).unwrap();
@@ -760,19 +743,47 @@ impl<S: Store> Run<'_, S> {
         );
     }
 
-    fn check_query(&mut self) {
-        let n = self.node();
+    fn random_order(&mut self) -> Vec<Sort> {
+        let keys = [
+            Field::at("a", &["x"]),
+            Field::at("a", &["y"]),
+            Field::at("a", &["t"]),
+            Field {
+                component: "a".into(),
+                key: Key::Computed(f("twice")),
+            },
+        ];
+        let desc = self.rng.chance(50);
+        (0..self.rng.below(3))
+            .map(|_| Sort {
+                field: self.rng.pick(&keys).clone(),
+                desc: if self.rng.chance(80) { desc } else { !desc },
+            })
+            .collect()
+    }
+
+    /// Pages through a query at `n`, as of `at`, against the reference's rows in their order.
+    fn page_through(&mut self, h: &S, n: NodeId, at: u64) {
         let cond = self.random_cond(2);
+        let order = self.random_order();
         let limit = 1 + self.rng.below(4) as usize;
         let covered = rules::covered(&cond, &Decls(&self.o));
-        let want = self.o.members(&cond, n, self.o.last()).unwrap();
+        let what = format!("query at {n:?} as of {at}: {cond:?} by {order:?}");
+        if !covered && !order.is_empty() && rules::served(&order, &cond, &Decls(&self.o)).is_none() {
+            assert!(
+                matches!(h.query(n, &cond, &order, None, limit), Err(Error::Invalid(_))),
+                "{}",
+                self.ctx(&what)
+            );
+            return;
+        }
+        let want = self.o.ordered(&cond, &order, n, at).unwrap();
         let mut got = Vec::new();
         let mut cursor = None;
         for _ in 0..10_000 {
-            let page = self
-                .s
-                .query(n, &cond, cursor.as_ref(), limit)
-                .unwrap_or_else(|e| panic!("{}: {e:?}", self.ctx("query")));
+            let page = h
+                .query(n, &cond, &order, cursor.as_ref(), limit)
+                .unwrap_or_else(|e| panic!("{}: {e:?}", self.ctx(&what)));
             assert!(
                 page.rows.len() <= limit,
                 "{}",
@@ -783,7 +794,7 @@ impl<S: Store> Run<'_, S> {
                     page.rows.len(),
                     limit,
                     "{}",
-                    self.ctx(&format!("a covered query fills its pages: {cond:?}"))
+                    self.ctx(&format!("a covered query fills its pages: {what}"))
                 );
             }
             got.extend(page.rows);
@@ -792,14 +803,13 @@ impl<S: Store> Run<'_, S> {
                 None => break,
             }
         }
-        let set: BTreeSet<EntityId> = got.iter().copied().collect();
-        assert_eq!(
-            set.len(),
-            got.len(),
-            "{}",
-            self.ctx(&format!("each row once: {cond:?}"))
-        );
-        assert_eq!(set, want, "{}", self.ctx(&format!("query at {n:?}: {cond:?}")));
+        assert_eq!(got, want, "{}", self.ctx(&what));
+    }
+
+    fn check_query(&mut self) {
+        let n = self.node();
+        let s = self.s.tracking();
+        self.page_through(&s, n, self.o.last());
     }
 
     fn check_list(&mut self) {

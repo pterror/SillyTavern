@@ -54,7 +54,7 @@ fn all_rows<S: Store>(s: &S, n: NodeId, cond: &Cond, limit: usize) -> (BTreeSet<
     let mut sizes = Vec::new();
     let mut cursor = None;
     loop {
-        let page = s.query(n, cond, cursor.as_ref(), limit).unwrap();
+        let page = s.query(n, cond, &[], cursor.as_ref(), limit).unwrap();
         sizes.push(page.rows.len());
         for r in page.rows {
             assert!(rows.insert(r), "a row comes once");
@@ -610,6 +610,102 @@ pub fn a_covered_query_fills_its_pages_and_an_uncovered_one_reads_a_bounded_page
     );
 }
 
+pub fn queries_order_by_fields_with_cursors_that_writes_between_pages_dont_move<S: Store>(open: Open<S>) {
+    let (s, _) = setup(open);
+    let root = s.node(&[]).unwrap();
+    let k = |p: &str| Key::Path(path(&[p]));
+    let schema = Schema {
+        version: 1,
+        reads: None,
+        indexes: vec![Index::Ordered(k("x")), Index::Composite(vec![k("y"), k("x")])],
+    };
+    s.declare(
+        "a",
+        Decl {
+            retention: Retention::Full,
+            schema: Some(schema),
+        },
+    )
+    .unwrap();
+    let es: Vec<EntityId> = (0..10).map(|_| s.entity().unwrap()).collect();
+    for (i, e) in es.iter().enumerate() {
+        let v = Value::map([
+            ("x", num((i % 5) as f64)),
+            ("y", num((i % 2) as f64)),
+            ("t", Value::str(&format!("{}", 9 - i))),
+        ]);
+        s.apply(root, vec![set(*e, "a", v)]).unwrap();
+    }
+    let page_all = |cond: &Cond, order: &[Sort], limit: usize| {
+        let mut out = Vec::new();
+        let mut cursor = None;
+        loop {
+            let p = s.query(root, cond, order, cursor.as_ref(), limit).unwrap();
+            out.extend(p.rows);
+            match p.next {
+                Some(c) => cursor = Some(c),
+                None => return out,
+            }
+        }
+    };
+    let by = |idx: &[usize]| idx.iter().map(|i| es[*i]).collect::<Vec<_>>();
+    let x = Field::at("a", &["x"]);
+    let y = Field::at("a", &["y"]);
+    let has = Cond::Has("a".into());
+    assert_eq!(
+        page_all(&has, &[Sort::asc(x.clone())], 3),
+        by(&[0, 5, 1, 6, 2, 7, 3, 8, 4, 9]),
+        "ties by entity id"
+    );
+    assert_eq!(
+        page_all(&has, &[Sort::desc(x.clone())], 4),
+        by(&[4, 9, 3, 8, 2, 7, 1, 6, 0, 5])
+    );
+    assert_eq!(
+        page_all(&has, &[Sort::asc(y.clone()), Sort::asc(x.clone())], 3),
+        by(&[0, 6, 2, 8, 4, 5, 1, 7, 3, 9]),
+        "several keys, served by a composite index"
+    );
+    let t = Field::at("a", &["t"]);
+    assert_eq!(
+        page_all(&has, &[Sort::asc(t.clone())], 3),
+        by(&[9, 8, 7, 6, 5, 4, 3, 2, 1, 0]),
+        "a covered condition orders by any key"
+    );
+    let uncovered = Cond::All(vec![has.clone(), Cond::Not(Box::new(Cond::Eq(x.clone(), num(0.0))))]);
+    assert_eq!(
+        page_all(&uncovered, &[Sort::desc(x.clone())], 2),
+        by(&[4, 9, 3, 8, 2, 7, 1, 6]),
+        "an order an index serves"
+    );
+    assert!(
+        matches!(
+            s.query(root, &uncovered, &[Sort::asc(t)], None, 2),
+            Err(Error::Invalid(_))
+        ),
+        "an order no index serves"
+    );
+
+    let first = s.query(root, &has, &[Sort::asc(x.clone())], None, 3).unwrap();
+    assert_eq!(first.rows, by(&[0, 5, 1]));
+    let early = s.entity().unwrap();
+    s.apply(root, vec![set(early, "a", Value::map([("x", num(-1.0))]))])
+        .unwrap();
+    s.apply(root, vec![set_field(es[6], "a", "x", num(9.0))]).unwrap();
+    let mut rest = Vec::new();
+    let mut cursor = first.next;
+    while let Some(c) = cursor {
+        let p = s.query(root, &has, &[Sort::asc(x.clone())], Some(&c), 3).unwrap();
+        rest.extend(p.rows);
+        cursor = p.next;
+    }
+    assert_eq!(
+        rest,
+        by(&[2, 7, 3, 8, 4, 9, 6]),
+        "the next page starts after the row the cursor names"
+    );
+}
+
 pub fn index_rows_of_a_branch_are_seen_only_under_it<S: Store>(open: Open<S>) {
     let (s, _) = setup(open);
     let root = s.node(&[]).unwrap();
@@ -835,7 +931,7 @@ pub fn a_tracked_read_returns_the_ranges_it_read<S: Store>(open: Open<S>) {
     let t = s.tracking();
     let cond = Cond::Has("a".into());
     t.get(root, e, "a").unwrap();
-    t.query(root, &cond, None, 10).unwrap();
+    t.query(root, &cond, &[], None, 10).unwrap();
     t.get(root, e, "a").unwrap();
     let ranges = t.ranges();
     assert_eq!(
@@ -960,7 +1056,7 @@ pub fn a_scope_reaches_only_what_it_covers<S: Store>(open: Open<S>) {
     assert_eq!(n.apply(mine, vec![set(e, "other", num(0.0))]), Err(Error::NotFound));
     assert_eq!(n.apply(mine, vec![Change::Delete { entity: e }]), Err(Error::Denied));
     assert_eq!(
-        n.query(mine, &Cond::Has("other".into()), None, 10),
+        n.query(mine, &Cond::Has("other".into()), &[], None, 10),
         Err(Error::NotFound)
     );
     assert_eq!(all_rows(&n, mine, &Cond::Has("app.a".into()), 10).0, [e].into());
@@ -1043,6 +1139,7 @@ macro_rules! store_suite {
             a_schema_reads_old_shapes_into_the_current_one,
             every_index_kind_and_a_module_operator_answer_queries,
             a_covered_query_fills_its_pages_and_an_uncovered_one_reads_a_bounded_page,
+            queries_order_by_fields_with_cursors_that_writes_between_pages_dont_move,
             index_rows_of_a_branch_are_seen_only_under_it,
             ordered_lists_place_after_rank_and_select_under_branching,
             watches_report_from_a_position_on,
