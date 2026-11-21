@@ -1,20 +1,24 @@
 //! The JavaScript runtime: V8, one isolate per install.
 //!
-//! A module's source is the body of a function taking `refs`; it returns its exports (an object of functions),
-//! or a promise of them. A reference is a frozen object with no prototype whose methods call through it; in a
-//! task a call returns a promise, in deterministic mode its value. Modules see the language and nothing of a
-//! host: no `WebAssembly`, shared memory or `console`, no `Math.random`, no current time; `import()` is refused.
+//! A module's source is compiled at install (`js_compile`): every free name must be an allowed built-in, the
+//! module becomes a function receiving the built-ins and its references as parameters, non-constant computed keys
+//! are guarded, and fuel is charged in source units by checks written into it — the same scheme as Lua, so a
+//! runaway task stops inside its own code and its fuel is deterministic. The realm is locked down once: the
+//! built-ins (and every intrinsic reachable from them or from the language's own syntax) are frozen, code
+//! generation from strings is off, and `Math.random` is gone. A reference is a frozen object with no prototype
+//! whose methods call through it; in a task a call returns a promise, in deterministic mode its value.
 //!
 //! A task is whatever runs on behalf of one export call. Each call into V8 sets the continuation-preserved
-//! embedder data to the task, so a reference called from code after an `await` is charged to the task that
-//! awaited. CPU is time converted to fuel at `JS_FUEL_PER_MS`; a watchdog thread terminates execution when a
-//! task's allowance runs out. A termination that happens while promise jobs run discards every queued job, so
-//! then the instance fails, since the jobs of other tasks may have been lost; one inside a task's own call stops
-//! only that task.
+//! embedder data to the task, so a reference called from code after an `await` is made for the task that
+//! awaited; the fuel spent in one entry is charged to the task that entered. A watchdog thread is kept as a
+//! backstop for work no check sees (a built-in such as a backtracking regular expression): it terminates
+//! execution at `BACKSTOP_NS_PER_FUEL` per unit of the allowance. A termination while promise jobs run discards
+//! every queued job, so then the instance fails; one inside a task's own call stops only that task.
 //!
 //! Memory: the isolate's heap limit is the install's budget, the heap's size is charged to it after each entry,
-//! and array buffers are allocated from it. Deterministic calls run in a second isolate of the install, in a new
-//! context each time, without `Date`, `Intl`, the locale methods, `WeakRef` or `FinalizationRegistry`.
+//! and array buffers are allocated from it. Deterministic calls run in a second isolate of the install whose
+//! realm also lacks `Intl`'s locale methods; each call runs the compiled module again, so its state starts from
+//! nothing, in the same frozen realm.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
@@ -30,21 +34,22 @@ use crate::kernel::{InstanceId, KernelRef, LocalFuture, Promise, TaskId};
 use crate::runtime::{Instance, Runtime};
 use crate::value::{Fail, Outcome, Ref, Value};
 
-/// Fuel charged per millisecond of V8 running: one per nanosecond.
-pub const JS_FUEL_PER_MS: u64 = 1_000_000;
+/// The watchdog's time per unit of fuel: a generous ceiling, since the checks stop module code long before.
+pub const BACKSTOP_NS_PER_FUEL: u64 = 100;
+/// The largest slice of allowance the counter is given at once: V8 keeps a number below 2^30 unboxed, and a boxed
+/// counter makes every check allocate. A check that runs it out asks for the next slice.
+const MAX_COUNTER: f64 = ((1 << 30) - 1) as f64;
 /// The heap a V8 isolate needs before it runs anything.
 const MIN_HEAP: u64 = 8 << 20;
 /// V8's own ceiling on a heap.
 const MAX_HEAP: u64 = 4 << 30;
 const MAX_DEPTH: usize = 200;
 
-const SETUP: &str = r#"(function (deterministic) {
+const SETUP: &str = r#"(function (deterministic, names) {
   "use strict";
   const g = globalThis;
-  for (const name of ["SharedArrayBuffer", "Atomics", "WebAssembly", "console"]) delete g[name];
   delete Math.random;
   if (deterministic) {
-    for (const name of ["Date", "Intl", "WeakRef", "FinalizationRegistry"]) delete g[name];
     const locale = [
       [String.prototype, ["localeCompare", "toLocaleUpperCase", "toLocaleLowerCase"]],
       [Number.prototype, ["toLocaleString"]],
@@ -53,21 +58,29 @@ const SETUP: &str = r#"(function (deterministic) {
       [Object.getPrototypeOf(Uint8Array.prototype), ["toLocaleString"]],
       [Object.prototype, ["toLocaleString"]],
     ];
-    for (const [p, names] of locale) for (const n of names) delete p[n];
-  } else {
-    const RealDate = g.Date;
-    const now = () => { throw new TypeError("the current time is not available; it is a reference"); };
-    const SafeDate = function Date(...a) {
-      if (!new.target || a.length === 0) now();
-      return Reflect.construct(RealDate, a, new.target);
-    };
-    SafeDate.prototype = RealDate.prototype;
-    SafeDate.UTC = RealDate.UTC;
-    SafeDate.parse = RealDate.parse;
-    SafeDate.now = now;
-    Object.defineProperty(RealDate.prototype, "constructor", { value: SafeDate, writable: true, configurable: true });
-    g.Date = SafeDate;
+    for (const [p, ns] of locale) for (const n of ns) delete p[n];
   }
+  const builtins = {};
+  for (const n of names) builtins[n] = g[n];
+  // Everything a module can reach: the built-ins, and the prototypes its own syntax makes objects from.
+  const roots = [...Object.values(builtins),
+    async function () {}, function* () {}, async function* () {}, (function* () {})(), (async function* () {})(),
+    [][Symbol.iterator](), new Map().entries(), new Set().values(), ""[Symbol.iterator](),
+    /a/[Symbol.matchAll]("a"), Promise.resolve(), (() => arguments)];
+  const seen = new Set();
+  const stack = roots;
+  while (stack.length) {
+    const v = stack.pop();
+    if ((typeof v !== "object" && typeof v !== "function") || v === null || seen.has(v)) continue;
+    seen.add(v);
+    Object.freeze(v);
+    stack.push(Object.getPrototypeOf(v));
+    for (const k of Reflect.ownKeys(v)) {
+      const d = Reflect.getOwnPropertyDescriptor(v, k);
+      if ("value" in d) stack.push(d.value); else stack.push(d.get, d.set);
+    }
+  }
+  return Object.freeze(builtins);
 })"#;
 
 static INIT: Once = Once::new();
@@ -139,7 +152,7 @@ impl Armed {
             *n += 1;
             *n
         };
-        let at = Instant::now() + Duration::from_nanos(fuel.saturating_mul(1_000_000) / JS_FUEL_PER_MS);
+        let at = Instant::now() + Duration::from_nanos(fuel.saturating_mul(BACKSTOP_NS_PER_FUEL));
         w.slots.lock().unwrap().insert(id, (at, handle, fired));
         w.changed.notify_one();
         Some(Armed(id))
@@ -150,10 +163,6 @@ impl Drop for Armed {
     fn drop(&mut self) {
         watchdog().slots.lock().unwrap().remove(&self.0);
     }
-}
-
-fn fuel_of(d: Duration) -> u64 {
-    (d.as_nanos() as u64).saturating_mul(JS_FUEL_PER_MS) / 1_000_000
 }
 
 /// Array buffers' memory, taken from the install's budget.
@@ -243,6 +252,12 @@ struct Shared {
     methods: RefCell<HashMap<Method, Box<Method>>>,
     template: RefCell<Option<v8::Global<v8::ObjectTemplate>>>,
     det_budget: RefCell<Option<Arc<BudgetCell>>>,
+    /// The running module's counter accessors.
+    counter: RefCell<Option<(v8::Global<v8::Function>, v8::Global<v8::Function>)>>,
+    /// The counter's value when charges were last settled.
+    base: Cell<f64>,
+    /// The task whose entry is running, which its fuel is charged to.
+    current: Cell<Option<TaskId>>,
 }
 
 /// The parts of an isolate the near-heap-limit callback and the watchdog reach, from any thread.
@@ -337,6 +352,9 @@ impl Iso {
             methods: RefCell::default(),
             template: RefCell::new(None),
             det_budget: RefCell::new(None),
+            counter: RefCell::new(None),
+            base: Cell::new(0.0),
+            current: Cell::new(None),
         });
         isolate.set_slot(shared.clone());
         {
@@ -380,22 +398,127 @@ impl Iso {
         self.state.refused.load(Ordering::SeqCst)
     }
 
-    /// Makes a context with the kernel's setup run in it.
-    fn context(&mut self, det: bool) -> Result<v8::Global<v8::Context>, Fail> {
+    /// Makes the locked-down realm and compiles the module in it: the context, the frozen built-ins, and the
+    /// module's function `F` (see `js_compile`).
+    fn realm(&mut self, det: bool, compiled: &str) -> Result<Realm, Fail> {
         let mut locker = self.isolate.lock();
         let isolate = &mut *locker;
         v8::scope!(let scope, isolate);
         let ctx = v8::Context::new(scope, Default::default());
         let scope = &mut v8::ContextScope::new(scope, ctx);
+        ctx.set_allow_generation_from_strings(false);
+        let setup = || Fail::msg("the JS setup");
         let src = v8::String::new(scope, SETUP).unwrap();
         let f = v8::Script::compile(scope, src, None)
             .and_then(|s| s.run(scope))
-            .ok_or_else(|| Fail::msg("the JS setup"))?;
-        let f: v8::Local<v8::Function> = f.try_into().map_err(|_| Fail::msg("the JS setup"))?;
+            .ok_or_else(setup)?;
+        let f: v8::Local<v8::Function> = f.try_into().map_err(|_| setup())?;
+        let names: Vec<v8::Local<v8::Value>> = crate::js_compile::ALLOWED
+            .iter()
+            .map(|n| v8::String::new(scope, n).unwrap().into())
+            .collect();
+        let names = v8::Array::new_with_elements(scope, &names);
         let recv = v8::undefined(scope).into();
-        let arg = v8::Boolean::new(scope, det).into();
-        f.call(scope, recv, &[arg]).ok_or_else(|| Fail::msg("the JS setup"))?;
-        Ok(v8::Global::new(scope, ctx))
+        let det = v8::Boolean::new(scope, det).into();
+        let builtins = f.call(scope, recv, &[det, names.into()]).ok_or_else(setup)?;
+        v8::tc_scope!(let tc, scope);
+        let src = v8::String::new(tc, compiled).ok_or_else(|| Fail::msg("the module is too large"))?;
+        let name = v8::String::new(tc, "module").unwrap();
+        let origin = v8::ScriptOrigin::new(tc, name.into(), 0, 0, false, 0, None, false, false, false, None);
+        let module = v8::Script::compile(tc, src, Some(&origin)).and_then(|s| s.run(tc));
+        let Some(module) = module.and_then(|m| v8::Local::<v8::Function>::try_from(m).ok()) else {
+            let e = tc.exception().map(|e| e.to_rust_string_lossy(tc)).unwrap_or_default();
+            return Err(Fail::msg(format!("the compiled module doesn't load: {e}")));
+        };
+        Ok(Realm {
+            context: v8::Global::new(tc, ctx),
+            builtins: v8::Global::new(tc, builtins),
+            module: v8::Global::new(tc, module),
+        })
+    }
+}
+
+/// A locked-down realm with a module compiled in it.
+struct Realm {
+    context: v8::Global<v8::Context>,
+    builtins: v8::Global<v8::Value>,
+    module: v8::Global<v8::Function>,
+}
+
+/// Runs the compiled module's `F`: a fresh module state, whose counter accessors go to `sh`; returns its body.
+fn start<'s>(scope: &mut v8::PinScope<'s, '_>, sh: &Shared, realm: &Realm) -> Option<v8::Local<'s, v8::Function>> {
+    let f = v8::Local::new(scope, &realm.module);
+    let builtins = v8::Local::new(scope, &realm.builtins);
+    let refill = v8::Function::new(scope, js_refill)?;
+    let recv = v8::undefined(scope).into();
+    let parts = f.call(scope, recv, &[builtins, refill.into()])?;
+    let parts: v8::Local<v8::Array> = parts.try_into().ok()?;
+    let part = |scope: &mut v8::PinScope<'s, '_>, i| -> Option<v8::Local<'s, v8::Function>> {
+        parts.get_index(scope, i)?.try_into().ok()
+    };
+    let (get, set, body) = (part(scope, 0)?, part(scope, 1)?, part(scope, 2)?);
+    *sh.counter.borrow_mut() = Some((v8::Global::new(scope, get), v8::Global::new(scope, set)));
+    Some(body)
+}
+
+fn counter(scope: &mut v8::PinScope, sh: &Shared) -> f64 {
+    let get = sh.counter.borrow().as_ref().map(|(g, _)| g.clone());
+    let Some(get) = get else { return 0.0 };
+    let get = v8::Local::new(scope, &get);
+    let recv = v8::undefined(scope).into();
+    get.call(scope, recv, &[])
+        .and_then(|v| v.number_value(scope))
+        .unwrap_or(0.0)
+}
+
+fn set_counter(scope: &mut v8::PinScope, sh: &Shared, v: f64) {
+    let set = sh.counter.borrow().as_ref().map(|(_, s)| s.clone());
+    let Some(set) = set else { return };
+    let set = v8::Local::new(scope, &set);
+    let recv = v8::undefined(scope).into();
+    let v = v8::Number::new(scope, v).into();
+    set.call(scope, recv, &[v]);
+    sh.base.set(v.number_value(scope).unwrap_or(0.0));
+}
+
+fn counter_of(allowance: u64) -> f64 {
+    (allowance as f64).min(MAX_COUNTER)
+}
+
+fn spent(used: f64) -> u64 {
+    if used >= u64::MAX as f64 {
+        u64::MAX
+    } else {
+        used.max(0.0) as u64
+    }
+}
+
+/// `refill(counter)`: settles what ran since the last settlement and hands out the new allowance.
+fn js_refill(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut rv: v8::ReturnValue<v8::Value>) {
+    let sh = shared_of(scope);
+    let c = args.get(0).number_value(scope).unwrap_or(f64::NEG_INFINITY);
+    let used = spent(sh.base.get() - c);
+    let next = if sh.det {
+        let b = sh.det_budget.borrow().clone();
+        match b {
+            Some(b) if !b.charge_cpu(used) => Some(counter_of(b.cpu_left())),
+            _ => None,
+        }
+    } else {
+        match sh.current.get() {
+            Some(t) if !sh.k.charge(t, used) => Some(counter_of(sh.k.allowance(t))),
+            _ => None,
+        }
+    };
+    match next {
+        Some(n) if n > 0.0 => {
+            sh.base.set(n);
+            rv.set(v8::Number::new(scope, n).into());
+        }
+        _ => {
+            sh.base.set(c);
+            throw(scope, "the budget is spent");
+        }
     }
 }
 
@@ -412,12 +535,13 @@ pub struct Js;
 pub struct JsInstance {
     id: InstanceId,
     budget: Arc<BudgetCell>,
-    source: String,
+    compiled: String,
     iso: RefCell<Iso>,
+    realm: Realm,
     context: v8::Global<v8::Context>,
     exports: RefCell<Option<v8::Global<v8::Object>>>,
     refs: RefCell<Value>,
-    det: RefCell<Option<Iso>>,
+    det: RefCell<Option<(Iso, Realm)>>,
 }
 
 impl Runtime for Js {
@@ -428,14 +552,17 @@ impl Runtime for Js {
         source: &[u8],
         budget: Arc<BudgetCell>,
     ) -> Result<Rc<dyn Instance>, Fail> {
-        let source = String::from_utf8(source.to_vec()).map_err(|_| Fail::msg("JS source is text"))?;
+        let source = std::str::from_utf8(source).map_err(|_| Fail::msg("JS source is text"))?;
+        let compiled = crate::js_compile::compile(source).map_err(|e| Fail::msg(format!("{e}")))?;
         let mut iso = Iso::new(k, budget.clone(), false)?;
-        let context = iso.context(false)?;
+        let realm = iso.realm(false, &compiled)?;
+        let context = realm.context.clone();
         Ok(Rc::new(JsInstance {
             id,
             budget,
-            source,
+            compiled,
             iso: RefCell::new(iso),
+            realm,
             context,
             exports: RefCell::new(None),
             refs: RefCell::new(Value::Nil),
@@ -658,7 +785,12 @@ fn ref_method(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut
     }
     if sh.det {
         let budget = sh.det_budget.borrow().clone().unwrap_or_else(BudgetCell::unlimited);
-        match sh.k.call_deterministic(Ref(id), &method, &vals, &budget) {
+        let c = counter(scope, &sh);
+        budget.charge_cpu(spent(sh.base.get() - c));
+        sh.base.set(c);
+        let r = sh.k.call_deterministic(Ref(id), &method, &vals, &budget);
+        set_counter(scope, &sh, counter_of(budget.cpu_left()));
+        match r {
             Ok(v) => match to_js(scope, &sh, &v, 0) {
                 Some(v) => rv.set(v),
                 None => throw(scope, "the result can't be handed to JS"),
@@ -679,7 +811,22 @@ fn ref_method(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut
     };
     let resolver = v8::PromiseResolver::new(scope).unwrap();
     rv.set(resolver.get_promise(scope).into());
-    match sh.k.call_now(task, Ref(id), &method, vals, &mut |_| {}) {
+    let r = {
+        let owner = sh.current.get();
+        let mut settle = |before: bool| {
+            let Some(t) = owner else { return };
+            if before {
+                let c = counter(scope, &sh);
+                sh.k.charge(t, spent(sh.base.get() - c));
+                sh.base.set(c);
+            } else {
+                sh.current.set(Some(t));
+                set_counter(scope, &sh, counter_of(sh.k.allowance(t)));
+            }
+        };
+        sh.k.call_now(task, Ref(id), &method, vals, &mut settle)
+    };
+    match r {
         Ok(Ok(v)) => match to_js(scope, &sh, &v, 0) {
             Some(v) => {
                 resolver.resolve(scope, v);
@@ -710,7 +857,8 @@ enum Entered {
 }
 
 impl JsInstance {
-    /// Enters the instance's context as `task`, runs `f`, then the promise jobs, and charges the time.
+    /// Enters the instance's context as `task` with the counter set from its allowance, runs `f`, then the
+    /// promise jobs, and charges the fuel spent.
     fn enter(
         &self,
         k: &KernelRef,
@@ -719,17 +867,22 @@ impl JsInstance {
     ) -> Result<Entered, Fail> {
         let mut iso = self.iso.borrow_mut();
         let sh = iso.shared();
+        let allowance = k.allowance(task);
+        if allowance == 0 {
+            return Err(Fail::Cancelled);
+        }
         let fired = Arc::new(AtomicBool::new(false));
-        let armed = Armed::arm(iso.state.handle.clone(), k.allowance(task), fired.clone());
-        let start = Instant::now();
+        let armed = Armed::arm(iso.state.handle.clone(), allowance, fired.clone());
         let mut in_jobs = false;
         let iso_state = iso.state.refused.clone();
-        let out = {
+        let prev = sh.current.replace(Some(task));
+        let (out, used) = {
             let mut locker = iso.isolate.lock();
             let isolate = &mut *locker;
             v8::scope_with_context!(let scope, isolate, &self.context);
             let id = v8::Number::new(scope, task.0 as f64);
             scope.set_continuation_preserved_embedder_data(id.into());
+            set_counter(scope, &sh, counter_of(allowance));
             v8::tc_scope!(let tc, scope);
             let r = f(tc, &sh);
             let out = if let Some(v) = r {
@@ -744,14 +897,23 @@ impl JsInstance {
                 tc.perform_microtask_checkpoint();
                 in_jobs = fired.load(Ordering::SeqCst) || iso_refused(&iso_state);
             }
+            let used = if tc.has_terminated() {
+                0.0
+            } else {
+                sh.base.get() - counter(tc, &sh)
+            };
             let undefined = v8::undefined(tc).into();
             tc.set_continuation_preserved_embedder_data(undefined);
-            if in_jobs {
-                Entered::Terminated { in_jobs: true }
-            } else {
-                out
-            }
+            (
+                if in_jobs {
+                    Entered::Terminated { in_jobs: true }
+                } else {
+                    out
+                },
+                used,
+            )
         };
+        sh.current.set(prev);
         drop(armed);
         let terminated = fired.load(Ordering::SeqCst) || iso.refused();
         if terminated {
@@ -762,14 +924,14 @@ impl JsInstance {
         for w in sh.wakers.borrow().values() {
             w.wake_by_ref();
         }
-        let elapsed = fuel_of(start.elapsed());
         if !heap_ok || self.iso.borrow().refused() || matches!(out, Entered::Terminated { in_jobs: true }) {
             k.fail_instance(self.id);
             return Err(Fail::Gone);
         }
-        k.charge(task, elapsed);
+        let stopped = k.charge(task, if terminated { allowance } else { spent(used) });
         match out {
             Entered::Terminated { .. } => Err(Fail::Cancelled),
+            _ if stopped => Err(Fail::Cancelled),
             o => Ok(o),
         }
     }
@@ -878,9 +1040,21 @@ impl Instance for JsInstance {
     fn init(self: Rc<Self>, k: KernelRef, task: TaskId, refs: Value) -> LocalFuture<Result<Vec<Rc<str>>, Fail>> {
         Box::pin(async move {
             *self.refs.borrow_mut() = refs.clone();
-            let source = self.source.clone();
+            let realm = &self.realm;
+            let mut body = None;
+            {
+                let mut iso = self.iso.borrow_mut();
+                let sh = iso.shared();
+                let mut locker = iso.isolate.lock();
+                let isolate = &mut *locker;
+                v8::scope_with_context!(let scope, isolate, &self.context);
+                if let Some(b) = start(scope, &sh, realm) {
+                    body = Some(v8::Global::new(scope, b));
+                }
+            }
+            let body = body.ok_or_else(|| Fail::msg("the compiled module doesn't start"))?;
             let entered = self.enter(&k, task, &mut |scope, sh| {
-                let f = compile(scope, &source)?;
+                let f = v8::Local::new(scope, &body);
                 let refs = to_js(scope, sh, &refs, 0)?;
                 let recv = v8::undefined(scope).into();
                 f.call(scope, recv, &[refs])
@@ -953,36 +1127,63 @@ impl Instance for JsInstance {
             .try_borrow_mut()
             .map_err(|_| Fail::msg("a JS module's deterministic call can't re-enter it"))?;
         if det.is_none() {
-            *det = Some(Iso::new(&k, self.budget.clone(), true)?);
+            let mut iso = Iso::new(&k, self.budget.clone(), true)?;
+            let realm = iso.realm(true, &self.compiled)?;
+            *det = Some((iso, realm));
         }
-        let iso = det.as_mut().unwrap();
-        let ctx = iso.context(true)?;
+        let (iso, realm) = det.as_mut().unwrap();
         let sh = iso.shared();
         *sh.det_budget.borrow_mut() = Some(budget.clone());
+        let allowance = budget.cpu_left();
         let fired = Arc::new(AtomicBool::new(false));
-        let armed = Armed::arm(iso.state.handle.clone(), budget.cpu_left(), fired.clone());
-        let start = Instant::now();
+        let armed = Armed::arm(iso.state.handle.clone(), allowance, fired.clone());
         let refs = self.refs.borrow().clone();
-        let out = {
+        let (out, used) = {
             let mut locker = iso.isolate.lock();
             let isolate = &mut *locker;
-            v8::scope_with_context!(let scope, isolate, &ctx);
+            v8::scope_with_context!(let scope, isolate, &realm.context);
             v8::tc_scope!(let tc, scope);
             let r = (|| {
-                let f = compile(tc, &self.source)?;
+                let body = start(tc, &sh, realm)?;
+                set_counter(tc, &sh, counter_of(allowance));
                 let refs = to_js(tc, &sh, &refs, 0)?;
                 let recv = v8::undefined(tc).into();
-                let o = f.call(tc, recv, &[refs])?.to_object(tc)?;
+                let exports = body.call(tc, recv, &[refs])?;
+                tc.perform_microtask_checkpoint();
+                let exports: v8::Local<v8::Promise> = exports.try_into().ok()?;
+                if exports.state() != v8::PromiseState::Fulfilled {
+                    if exports.state() == v8::PromiseState::Rejected {
+                        let e = exports.result(tc);
+                        tc.throw_exception(e);
+                    }
+                    return None;
+                }
+                let o = exports.result(tc).to_object(tc)?;
                 let key = v8::String::new(tc, method)?;
                 let f: v8::Local<v8::Function> = o.get(tc, key.into())?.try_into().ok()?;
                 let mut vals = Vec::with_capacity(args.len());
                 for a in args {
                     vals.push(to_js(tc, &sh, a, 0)?);
                 }
-                f.call(tc, o.into(), &vals)
+                let v = f.call(tc, o.into(), &vals)?;
+                tc.perform_microtask_checkpoint();
+                match v8::Local::<v8::Promise>::try_from(v) {
+                    Ok(p) if p.state() == v8::PromiseState::Fulfilled => Some(p.result(tc)),
+                    Ok(p) if p.state() == v8::PromiseState::Rejected => {
+                        let e = p.result(tc);
+                        tc.throw_exception(e);
+                        None
+                    }
+                    Ok(_) => {
+                        let m = v8::String::new(tc, "a deterministic call can't wait").unwrap();
+                        let e = v8::Exception::error(tc, m);
+                        tc.throw_exception(e);
+                        None
+                    }
+                    Err(_) => Some(v),
+                }
             })();
-            match r {
-                Some(v) if v.is_promise() => Err(Fail::msg("a deterministic call returns a value, not a promise")),
+            let out = match r {
                 Some(v) => from_js(tc, &sh, v, 0).map_err(Fail::msg),
                 None if tc.has_terminated() => Err(Fail::Cancelled),
                 None => Err(Fail::Error(
@@ -990,49 +1191,28 @@ impl Instance for JsInstance {
                         .map(|e| thrown(tc, &sh, e))
                         .unwrap_or_else(|| Value::str("the module has no such export")),
                 )),
-            }
+            };
+            let used = if tc.has_terminated() {
+                allowance as f64
+            } else {
+                sh.base.get() - counter(tc, &sh)
+            };
+            (out, used)
         };
         drop(armed);
         if fired.load(Ordering::SeqCst) || iso.refused() {
             iso.state.handle.cancel_terminate_execution();
         }
         *sh.det_budget.borrow_mut() = None;
-        sh.proxies.borrow_mut().clear();
-        drop(ctx);
-        budget.charge_cpu(fuel_of(start.elapsed()));
+        budget.charge_cpu(spent(used));
         if !iso.settle_heap() || iso.refused() {
             drop(det);
             k.fail_instance(self.id);
             return Err(Fail::Gone);
         }
+        if out.is_err() && budget.cpu_out() {
+            return Err(Fail::Cancelled);
+        }
         out
     }
-}
-
-fn compile<'s>(scope: &mut v8::PinScope<'s, '_>, source: &str) -> Option<v8::Local<'s, v8::Function>> {
-    let src = v8::String::new(scope, source)?;
-    let origin_name = v8::String::new(scope, "module")?;
-    let origin = v8::ScriptOrigin::new(
-        scope,
-        origin_name.into(),
-        0,
-        0,
-        false,
-        0,
-        None,
-        false,
-        false,
-        false,
-        None,
-    );
-    let mut source = v8::script_compiler::Source::new(src, Some(&origin));
-    let arg = v8::String::new(scope, "refs")?;
-    v8::script_compiler::compile_function(
-        scope,
-        &mut source,
-        &[arg],
-        &[],
-        v8::script_compiler::CompileOptions::NoCompileOptions,
-        v8::script_compiler::NoCacheReason::NoReason,
-    )
 }

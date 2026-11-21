@@ -2,6 +2,7 @@
 
 pub mod budget;
 pub mod js;
+pub mod js_compile;
 pub mod kernel;
 pub mod lua;
 pub mod runtime;
