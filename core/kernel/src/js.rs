@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 
 use crate::budget::BudgetCell;
 use crate::kernel::{InstanceId, KernelRef, LocalFuture, Promise, TaskId};
-use crate::runtime::{Instance, Runtime, Started};
+use crate::runtime::{Counter, Fuel, Instance, Runtime, Started};
 use crate::value::{Fail, Outcome, Ref, Value};
 
 /// The watchdog's time per unit of fuel: a generous ceiling, since the checks stop module code long before.
@@ -958,20 +958,16 @@ fn ref_method(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut
     };
     let resolver = v8::PromiseResolver::new(scope).unwrap();
     rv.set(resolver.get_promise(scope).into());
-    let r = {
-        let owner = sh.current.get();
-        let mut settle = |before: bool| {
-            let Some(t) = owner else { return };
-            if before {
-                let c = counter(scope, &sh);
-                sh.k.charge(t, spent(sh.base.get() - c));
-                sh.base.set(c);
-            } else {
-                sh.current.set(Some(t));
-                set_counter(scope, &sh, counter_of(sh.k.allowance(t)));
-            }
-        };
-        sh.k.call_now(task, Ref(id), &method, vals, &mut settle)
+    let r = match sh.current.get() {
+        Some(owner) => {
+            let mut c = JsCounter {
+                scope: &mut *scope,
+                sh: &sh,
+                task: owner,
+            };
+            sh.k.call_now(task, Ref(id), &method, vals, Some(&mut c))
+        }
+        None => sh.k.call_now(task, Ref(id), &method, vals, None),
     };
     match r {
         Ok(Ok(v)) => match to_js(scope, &sh, &v, 0) {
@@ -996,6 +992,40 @@ fn ref_method(scope: &mut v8::PinScope, args: v8::FunctionCallbackArguments, mut
     }
 }
 
+/// The entering task's counter, from inside a call its code makes.
+struct JsCounter<'a, 's, 'i> {
+    scope: &'a mut v8::PinScope<'s, 'i>,
+    sh: &'a Shared,
+    task: TaskId,
+}
+
+impl Counter for JsCounter<'_, '_, '_> {
+    fn take(&mut self) -> Fuel {
+        Fuel {
+            counter: counter(self.scope, self.sh),
+            base: self.sh.base.get(),
+            bounded: true,
+        }
+    }
+
+    fn give(&mut self, fuel: Fuel) {
+        self.sh.current.set(Some(self.task));
+        set_counter(self.scope, self.sh, fuel.counter);
+        self.sh.base.set(fuel.base);
+    }
+
+    fn settle(&mut self) {
+        let c = counter(self.scope, self.sh);
+        self.sh.k.charge(self.task, spent(self.sh.base.get() - c));
+        self.sh.base.set(c);
+    }
+
+    fn refresh(&mut self) {
+        self.sh.current.set(Some(self.task));
+        set_counter(self.scope, self.sh, counter_of(self.sh.k.allowance(self.task)));
+    }
+}
+
 /// What a task's code produced on one entry into V8.
 enum Entered {
     /// What the entry produced, already read as a value: a settled result, asked for with `read`.
@@ -1015,26 +1045,38 @@ impl JsInstance {
         k: &KernelRef,
         task: TaskId,
         read: bool,
+        fuel: Option<&mut Fuel>,
         f: &mut dyn for<'s> FnMut(&mut v8::PinScope<'s, '_>, &Shared) -> Option<v8::Local<'s, v8::Value>>,
     ) -> Result<Entered, Fail> {
         let mut iso = self.iso.borrow_mut();
         let sh = iso.shared();
-        let allowance = k.allowance(task);
-        if allowance == 0 {
-            return Err(Fail::Cancelled);
-        }
+        let (start, base, allowance) = match &fuel {
+            Some(f) => (
+                f.counter,
+                f.base,
+                if f.bounded { f.counter.max(0.0) as u64 } else { u64::MAX },
+            ),
+            None => {
+                let a = k.allowance(task);
+                if a == 0 {
+                    return Err(Fail::Cancelled);
+                }
+                (counter_of(a), counter_of(a), a)
+            }
+        };
         let fired = Arc::new(AtomicBool::new(false));
         let armed = Armed::arm(iso.state.handle.clone(), allowance, fired.clone());
         let mut in_jobs = false;
         let iso_state = iso.state.refused.clone();
         let prev = sh.current.replace(Some(task));
-        let (out, used) = {
+        let (out, left) = {
             let mut locker = iso.isolate.lock();
             let isolate = &mut *locker;
             v8::scope_with_context!(let scope, isolate, &self.context);
             let id = v8::Number::new(scope, task.0 as f64);
             scope.set_continuation_preserved_embedder_data(id.into());
-            set_counter(scope, &sh, counter_of(allowance));
+            set_counter(scope, &sh, start);
+            sh.base.set(base);
             v8::tc_scope!(let tc, scope);
             let r = f(tc, &sh);
             let out = if let Some(v) = r {
@@ -1069,10 +1111,10 @@ impl JsInstance {
                 }
                 o => o,
             };
-            let used = if tc.has_terminated() {
-                0.0
+            let left = if tc.has_terminated() {
+                sh.base.get()
             } else {
-                sh.base.get() - counter(tc, &sh)
+                counter(tc, &sh)
             };
             let undefined = v8::undefined(tc).into();
             tc.set_continuation_preserved_embedder_data(undefined);
@@ -1082,9 +1124,19 @@ impl JsInstance {
                 } else {
                     out
                 },
-                used,
+                left,
             )
         };
+        let mut used = sh.base.get() - left;
+        if let Some(f) = fuel {
+            f.counter = left;
+            if matches!(out, Entered::Value(_)) {
+                f.base = left;
+            } else {
+                f.base = sh.base.get();
+                used = 0.0;
+            }
+        }
         sh.current.set(prev);
         drop(armed);
         let terminated = fired.load(Ordering::SeqCst) || iso.refused();
@@ -1100,7 +1152,7 @@ impl JsInstance {
             k.fail_instance(self.id);
             return Err(Fail::Gone);
         }
-        let stopped = k.charge(task, if terminated { allowance } else { spent(used) });
+        let stopped = (terminated || used > 0.0) && k.charge(task, if terminated { allowance } else { spent(used) });
         match out {
             Entered::Terminated { .. } => Err(Fail::Cancelled),
             _ if stopped => Err(Fail::Cancelled),
@@ -1139,7 +1191,7 @@ impl JsInstance {
             .await;
             let (p, resolver) = ready;
             let outcome = p.result().unwrap();
-            let entered = self.enter(k, task, false, &mut |scope, sh| {
+            let entered = self.enter(k, task, false, None, &mut |scope, sh| {
                 let r = v8::Local::new(scope, &resolver);
                 match &outcome {
                     Ok(v) => match to_js(scope, sh, v, 0) {
@@ -1225,7 +1277,7 @@ impl Instance for JsInstance {
                 }
             }
             let body = body.ok_or_else(|| Fail::msg("the compiled module doesn't start"))?;
-            let entered = self.enter(&k, task, false, &mut |scope, sh| {
+            let entered = self.enter(&k, task, false, None, &mut |scope, sh| {
                 let f = v8::Local::new(scope, &body);
                 let refs = to_js(scope, sh, &refs, 0)?;
                 let recv = v8::undefined(scope).into();
@@ -1263,18 +1315,25 @@ impl Instance for JsInstance {
     }
 
     fn call(self: Rc<Self>, k: KernelRef, task: TaskId, method: Rc<str>, args: Vec<Value>) -> LocalFuture<Outcome> {
-        match self.call_now(k, task, &method, args) {
+        match self.call_now(k, task, &method, args, None) {
             Started::Done(o) => Box::pin(std::future::ready(o)),
             Started::Waiting(f) => f,
         }
     }
 
-    fn call_now(self: Rc<Self>, k: KernelRef, task: TaskId, method: &str, args: Vec<Value>) -> Started {
+    fn call_now(
+        self: Rc<Self>,
+        k: KernelRef,
+        task: TaskId,
+        method: &str,
+        args: Vec<Value>,
+        fuel: Option<&mut Fuel>,
+    ) -> Started {
         let Some(exports) = self.exports.borrow().clone() else {
             return Started::Done(Err(Fail::Gone));
         };
         let mut missing = false;
-        let entered = self.enter(&k, task, true, &mut |scope, sh| {
+        let entered = self.enter(&k, task, true, fuel, &mut |scope, sh| {
             let o = v8::Local::new(scope, &exports);
             let key = v8::String::new(scope, method)?;
             let f = o.get(scope, key.into())?;

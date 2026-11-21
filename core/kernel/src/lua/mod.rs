@@ -32,7 +32,7 @@ use mlua_sys as ffi;
 
 use crate::budget::BudgetCell;
 use crate::kernel::{InstanceId, KernelRef, LocalFuture, Promise, TaskId};
-use crate::runtime::{Instance, Runtime, Started};
+use crate::runtime::{Counter, Fuel, Instance, Runtime, Started};
 use crate::value::{Fail, Outcome, Ref, Value};
 
 const PRELUDE: &str = include_str!("kernel.lua");
@@ -779,20 +779,13 @@ unsafe extern "C-unwind" fn k_call(l: *mut ffi::lua_State) -> c_int {
             Ok(a) => a,
             Err(e) => raise(l, &e),
         };
-        let module = sh.module.get();
-        let mut settle = |before: bool| {
-            let Some(m) = module else { return };
-            if before {
-                let used = (sh.base.get() - counter(l, &m)).max(0.0);
-                sh.k.charge(task, if used >= u64::MAX as f64 { u64::MAX } else { used as u64 });
-            } else {
-                let a = counter_of(sh.k.allowance(task));
-                sh.current.set(Some(task));
-                sh.base.set(a);
-                set_counter(l, &m, a);
-            }
+        let mut counter = LuaCounter {
+            l,
+            sh,
+            task,
+            module: sh.module.get(),
         };
-        let r = sh.k.call_now(task, Ref(id), method, args, &mut settle);
+        let r = sh.k.call_now(task, Ref(id), method, args, Some(&mut counter));
         match r {
             Ok(Ok(v)) => {
                 ffi::lua_pushboolean(l, 1);
@@ -808,6 +801,55 @@ unsafe extern "C-unwind" fn k_call(l: *mut ffi::lua_State) -> c_int {
             }
         }
         2
+    }
+}
+
+/// A task's counter, from inside a call it makes.
+struct LuaCounter<'a> {
+    l: *mut ffi::lua_State,
+    sh: &'a Shared,
+    task: TaskId,
+    module: Option<Module>,
+}
+
+impl Counter for LuaCounter<'_> {
+    fn take(&mut self) -> Fuel {
+        let counter = match &self.module {
+            Some(m) => unsafe { counter(self.l, m) },
+            None => MAX_COUNTER,
+        };
+        Fuel {
+            counter,
+            base: self.sh.base.get(),
+            bounded: true,
+        }
+    }
+
+    fn give(&mut self, fuel: Fuel) {
+        self.sh.current.set(Some(self.task));
+        self.sh.base.set(fuel.base);
+        if let Some(m) = &self.module {
+            unsafe { set_counter(self.l, m, fuel.counter) };
+        }
+    }
+
+    fn settle(&mut self) {
+        let Some(m) = &self.module else { return };
+        let c = unsafe { counter(self.l, m) };
+        let used = (self.sh.base.get() - c).max(0.0);
+        self.sh
+            .k
+            .charge(self.task, if used >= u64::MAX as f64 { u64::MAX } else { used as u64 });
+        self.sh.base.set(c);
+    }
+
+    fn refresh(&mut self) {
+        let a = counter_of(self.sh.k.allowance(self.task));
+        self.give(Fuel {
+            counter: a,
+            base: a,
+            bounded: true,
+        });
     }
 }
 
@@ -1115,7 +1157,7 @@ impl LuaInstance {
         keep: bool,
     ) -> Result<Finished, Fail> {
         let slot = Slot(self.clone(), co_slot, Cell::new(false));
-        match self.step(&k, task, &slot, nargs, keep) {
+        match self.step(&k, task, &slot, nargs, keep, None) {
             Step::Done(o) => o,
             Step::Wait(p) => self.wait_from(k, task, slot, p, keep).await,
         }
@@ -1134,7 +1176,7 @@ impl LuaInstance {
         loop {
             let outcome = p.wait().await;
             let nargs = self.answer(&k, &slot, &outcome)?;
-            match self.step(&k, task, &slot, nargs, keep) {
+            match self.step(&k, task, &slot, nargs, keep, None) {
                 Step::Done(o) => return o,
                 Step::Wait(next) => p = next,
             }
@@ -1151,21 +1193,59 @@ impl LuaInstance {
     }
 
     /// Resumes the coroutine with `nargs` values on its stack, as `task`, until it finishes or waits.
-    fn step(&self, k: &KernelRef, task: TaskId, slot: &Slot, nargs: c_int, keep: bool) -> Step {
+    /// With `fuel` the coroutine runs on the caller's counter and leaves it there (see `Instance::call_now`).
+    fn step(
+        &self,
+        k: &KernelRef,
+        task: TaskId,
+        slot: &Slot,
+        nargs: c_int,
+        keep: bool,
+        fuel: Option<&mut Fuel>,
+    ) -> Step {
         let st = &self.state;
         let co = self.thread(slot);
         let m = self.module();
-        let allowance = counter_of(k.allowance(task));
-        if allowance <= 0.0 {
-            return Step::Done(Err(Fail::Cancelled));
-        }
-        st.set_counter(&m, allowance);
-        st.shared.base.set(allowance);
+        let (counter, base) = match &fuel {
+            Some(f) => (f.counter, f.base),
+            None => {
+                let a = counter_of(k.allowance(task));
+                if a <= 0.0 {
+                    return Step::Done(Err(Fail::Cancelled));
+                }
+                (a, a)
+            }
+        };
+        st.set_counter(&m, counter);
+        st.shared.base.set(base);
         let prev = st.shared.current.replace(Some(task));
         let status = unsafe { ffi::lua_resume_(co, nargs) };
         st.shared.current.set(prev);
-        let used = (st.shared.base.get() - st.counter(&m)).max(0.0);
-        let stopped = k.charge(task, if used >= u64::MAX as f64 { u64::MAX } else { used as u64 });
+        let left = st.counter(&m);
+        let unsettled = (st.shared.base.get() - left).max(0.0);
+        let charge = |k: &KernelRef| {
+            k.charge(
+                task,
+                if unsettled >= u64::MAX as f64 {
+                    u64::MAX
+                } else {
+                    unsettled as u64
+                },
+            )
+        };
+        let stopped = match fuel {
+            Some(f) if status == 0 || status > ffi::LUA_YIELD => {
+                f.counter = left;
+                f.base = st.shared.base.get();
+                false
+            }
+            Some(f) => {
+                f.counter = left;
+                f.base = left;
+                charge(k)
+            }
+            None => charge(k),
+        };
         if st.alloc.refused.get() {
             k.fail_instance(self.id);
             return Step::Done(Err(Fail::Gone));
@@ -1381,13 +1461,20 @@ impl Instance for LuaInstance {
     }
 
     fn call(self: Rc<Self>, k: KernelRef, task: TaskId, method: Rc<str>, args: Vec<Value>) -> LocalFuture<Outcome> {
-        match self.call_now(k, task, &method, args) {
+        match self.call_now(k, task, &method, args, None) {
             Started::Done(o) => Box::pin(std::future::ready(o)),
             Started::Waiting(f) => f,
         }
     }
 
-    fn call_now(self: Rc<Self>, k: KernelRef, task: TaskId, method: &str, args: Vec<Value>) -> Started {
+    fn call_now(
+        self: Rc<Self>,
+        k: KernelRef,
+        task: TaskId,
+        method: &str,
+        args: Vec<Value>,
+        fuel: Option<&mut Fuel>,
+    ) -> Started {
         let sh = &*self.state.shared;
         let exports = self.exports.get();
         let mut missing = false;
@@ -1415,7 +1502,7 @@ impl Instance for LuaInstance {
         if missing {
             return Started::Done(Err(Fail::msg(format!("the module has no export {method}"))));
         }
-        match self.step(&k, task, &slot, n, false) {
+        match self.step(&k, task, &slot, n, false, fuel) {
             Step::Done(o) => Started::Done(o.map(Finished::value)),
             Step::Wait(p) => Started::Waiting(Box::pin(async move {
                 self.wait_from(k, task, slot, p, false).await.map(Finished::value)
