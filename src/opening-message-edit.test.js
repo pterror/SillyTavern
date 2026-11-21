@@ -39,6 +39,14 @@ test('stored opening edit deltas match fresh projections without rebuilding the 
                     edits: [{ node_id: sent.node_ids[0], patch: { mes: text }, finished: true }] });
             } finally { chats.openingAlternatives = alternatives; }
             assert.equal(result.refused.length, 0);
+            if (result.shown.length) {
+                assert.equal(result.opening_edit, undefined);
+                state = await openingState({ store: user.store, tree, actor });
+                const reshown = openingView(state, page);
+                assert.equal(reshown.kind, 'show');
+                first = reshown.message;
+                continue;
+            }
             if (!result.opening_edit) continue;
             assert.ok(result.opening_edit.groups.length <= 2);
             assert.equal(JSON.stringify(result.opening_edit).includes('Unused'), false);

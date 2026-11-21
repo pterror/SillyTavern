@@ -323,4 +323,51 @@ test.describe('editing the opening to a card greeting\'s text', () => {
             { stored: false, mes: g[2] },
         ]);
     });
+
+    test('a stored opening with a conversation after it, edited to a card greeting\'s text, stores that greeting once and the conversation goes under it', async ({ page }) => {
+        const s = stamp();
+        const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
+        const own = `Own ${s}`;
+        const avatar = await createCharacter(page, `DedupeCarried-${s}`, g);
+        await openCharacter(page, avatar);
+        await editOpening(page, own);
+        await expect.poll(async () => (await opening(page)).swipes, { timeout: 10000 }).toEqual([g[0], own, g[1], g[2]]);
+        const ownNode = (await opening(page)).node_id;
+        const conversation = [`How far is it? ${s}`, `Two days ${s}`];
+        await page.evaluate(async ({ avatar, ownNode, conversation }) => {
+            // @ts-ignore
+            const context = stTest.context();
+            const messages = conversation.map((mes, i) => ({ name: i === 0 ? 'User' : 'Bot', is_user: i === 0, mes, send_date: new Date().toISOString(), extra: {} }));
+            const response = await fetch('/api/chats/message/append', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, after_node_id: ownNode, messages }) });
+            if (!response.ok) throw new Error(`append failed: ${response.status}`);
+            const { openCharacterChat, getCurrentChatId } = await import('/script.js');
+            await openCharacterChat(getCurrentChatId());
+        }, { avatar, ownNode, conversation });
+        await expect(page.locator('#chat .mes')).toHaveCount(3, { timeout: 10000 });
+        // @ts-ignore
+        const texts = () => page.evaluate(() => stTest.context().chat.map(m => m.mes));
+
+        const first = page.locator('#chat .mes[mesid="0"]');
+        await first.locator('.mes_edit').dispatchEvent('click');
+        await page.locator('.mes_editor .cm-content').fill(g[1]);
+        await first.locator('.mes_edit_done').dispatchEvent('click');
+        await expect.poll(async () => (await opening(page)).node_id, { timeout: 10000 }).not.toBe(ownNode);
+        const held = (await opening(page)).node_id;
+        expect(held.startsWith('card:')).toBe(false);
+        await expect.poll(texts, { timeout: 10000 }).toEqual([g[1], ...conversation]);
+        expect((await opening(page)).swipes).toEqual([g[0], own, g[1], g[2]]);
+        await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 3');
+        expect(await storedOpenings(page, avatar)).toEqual([
+            { stored: false, mes: g[0] },
+            { stored: true, mes: own },
+            { stored: true, mes: g[1] },
+            { stored: false, mes: g[2] },
+        ]);
+
+        await page.reload();
+        await testSetup.awaitST({ page });
+        await openCharacter(page, avatar);
+        await expect.poll(texts, { timeout: 10000 }).toEqual([g[1], ...conversation]);
+        expect((await opening(page)).node_id).toBe(held);
+    });
 });
