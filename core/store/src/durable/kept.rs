@@ -2,7 +2,7 @@
 //! history, and for blobs every hold's data), so collecting checks only what a step left unnamed and what the
 //! clock passed.
 
-use super::codec::{R, W, corrupt, u64_of};
+use super::codec::{Enc, R, Sink, W, corrupt, u64_of};
 use super::disk::{Keys, Staging};
 use super::keys;
 use super::tx::Tx;
@@ -23,13 +23,11 @@ pub struct HoldRec {
 }
 
 impl HoldRec {
-    fn encode(&self) -> Vec<u8> {
-        let mut w = W::new();
+    fn write<S: Sink>(&self, w: &mut W<S>) {
         w.name(&self.kind)
             .value(&self.data)
             .var(self.until.0)
             .byte(self.released as u8);
-        w.done()
     }
 
     fn decode(b: &[u8]) -> Result<HoldRec> {
@@ -40,6 +38,21 @@ impl HoldRec {
             until: Time(r.var()?),
             released: r.byte()? != 0,
         })
+    }
+}
+
+impl Enc for HoldRec {
+    fn enc<S: Sink>(&self, w: &mut W<S>) {
+        self.write(w);
+    }
+}
+
+/// A blob's entry: its lease and its bytes.
+struct BlobEntry<'a>(Time, &'a [u8]);
+
+impl Enc for BlobEntry<'_> {
+    fn enc<S: Sink>(&self, w: &mut W<S>) {
+        w.var(self.0.0).bytes(self.1);
     }
 }
 
@@ -67,7 +80,7 @@ impl<K: Keys> Tx<'_, K> {
             self.del(key);
             self.unkept.push(k);
         } else {
-            self.put(key, (n as u64).to_be_bytes().to_vec());
+            self.put(key, &(n as u64).to_be_bytes());
         }
         Ok(())
     }
@@ -91,10 +104,8 @@ impl<K: Keys> Tx<'_, K> {
     where
         K: Staging,
     {
-        let mut w = W::new();
-        w.var(until.0).bytes(bytes);
-        self.put(keys::blob(h), w.done());
-        self.put(keys::blobuntil(until, h), Vec::new());
+        self.put_enc(keys::blob(h), &BlobEntry(until, bytes));
+        self.put(keys::blobuntil(until, h), &[]);
     }
 
     pub fn put_blob(&mut self, bytes: &[u8], until: Time) -> Result<Hash>
@@ -126,7 +137,7 @@ impl<K: Keys> Tx<'_, K> {
     where
         K: Staging,
     {
-        self.put(keys::hold(h), r.encode());
+        self.put_enc(keys::hold(h), r);
     }
 
     pub fn new_hold(&mut self, h: HoldId, kind: &str, data: Value, until: Time) -> Result<()>
@@ -149,7 +160,7 @@ impl<K: Keys> Tx<'_, K> {
             released: false,
         };
         self.put_hold_rec(h, &r);
-        self.put(keys::holduntil(until, h), Vec::new());
+        self.put(keys::holduntil(until, h), &[]);
         self.unkept.push(Kept::Hold(h));
         Ok(())
     }
@@ -175,7 +186,7 @@ impl<K: Keys> Tx<'_, K> {
                 {
                     self.del(keys::holduntil(x.until, h));
                     x.until = until;
-                    self.put(keys::holduntil(until, h), Vec::new());
+                    self.put(keys::holduntil(until, h), &[]);
                     self.put_hold_rec(h, &x);
                 }
             }
@@ -259,7 +270,7 @@ impl<K: Keys> Tx<'_, K> {
                         && x.until <= now
                     {
                         x.released = true;
-                        self.put(keys::holdrel(&x.kind, h), Vec::new());
+                        self.put(keys::holdrel(&x.kind, h), &[]);
                         self.put_hold_rec(h, &x);
                     }
                 }

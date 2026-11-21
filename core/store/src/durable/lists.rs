@@ -10,7 +10,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::cells::View;
-use super::codec::{R, W, corrupt, prefix_end, u64_of, value_bytes};
+use super::codec::{Enc, R, Sink, W, corrupt, prefix_end, u64_of, value_bytes};
 use super::disk::{Keys, Staging};
 use super::keys;
 use super::tx::Tx;
@@ -47,8 +47,7 @@ impl Item {
         self.ins <= at && self.rem.is_none_or(|r| r > at)
     }
 
-    fn encode(&self) -> Vec<u8> {
-        let mut w = W::new();
+    fn write<S: Sink>(&self, w: &mut W<S>) {
         w.var(self.list)
             .var(self.entity.0)
             .var(self.node.0)
@@ -56,7 +55,6 @@ impl Item {
             .var(self.height as u64)
             .var(self.ins)
             .opt(self.rem);
-        w.done()
     }
 
     fn decode(b: &[u8]) -> Result<Item> {
@@ -74,14 +72,12 @@ impl Item {
 }
 
 impl ListMeta {
-    fn encode(&self) -> Vec<u8> {
-        let mut w = W::new();
+    fn write<S: Sink>(&self, w: &mut W<S>) {
         w.name(&self.comp)
             .value(&self.key)
             .var(self.base.0)
             .var(self.head)
             .var(self.top as u64);
-        w.done()
     }
 
     fn decode(b: &[u8]) -> Result<ListMeta> {
@@ -120,13 +116,28 @@ pub struct ListConf {
 /// A row of an entity in a cell: its list, the entity it goes after, and its element.
 type CellRow = (u64, Option<EntityId>, u64);
 
-fn encode_rows(rows: &[CellRow]) -> Vec<u8> {
-    let mut w = W::new();
-    w.var(rows.len() as u64);
-    for (l, a, h) in rows {
-        w.var(*l).opt(a.map(|a| a.0)).var(*h);
+/// An entity's rows in a cell, as their entry keeps them.
+struct Rows<'a>(&'a [CellRow]);
+
+impl Enc for Rows<'_> {
+    fn enc<S: Sink>(&self, w: &mut W<S>) {
+        w.var(self.0.len() as u64);
+        for (l, a, h) in self.0 {
+            w.var(*l).opt(a.map(|a| a.0)).var(*h);
+        }
     }
-    w.done()
+}
+
+impl Enc for Item {
+    fn enc<S: Sink>(&self, w: &mut W<S>) {
+        self.write(w);
+    }
+}
+
+impl Enc for ListMeta {
+    fn enc<S: Sink>(&self, w: &mut W<S>) {
+        self.write(w);
+    }
 }
 
 fn decode_rows(b: &[u8]) -> Result<Vec<CellRow>> {
@@ -205,7 +216,7 @@ impl<K: Keys> Tx<'_, K> {
         self.meta.lists += 1;
         let head = self.meta.elems;
         self.meta.elems += 1;
-        self.put(keys::lid(c, conf.since, &value_bytes(key)), id.to_be_bytes().to_vec());
+        self.put(keys::lid(c, conf.since, &value_bytes(key)), &id.to_be_bytes());
         let meta = ListMeta {
             comp: c.into(),
             key: key.clone(),
@@ -213,7 +224,7 @@ impl<K: Keys> Tx<'_, K> {
             head,
             top: 0,
         };
-        self.put(keys::lmeta(id), meta.encode());
+        self.put_enc(keys::lmeta(id), &meta);
         id
     }
 
@@ -245,7 +256,7 @@ impl<K: Keys> Tx<'_, K> {
     {
         let mut v = next.to_be_bytes().to_vec();
         v.extend_from_slice(&span.to_be_bytes());
-        self.put(keys::llink(elem, l, self.meta.last), v);
+        self.put(keys::llink(elem, l, self.meta.last), &v);
     }
 
     fn prev(&self, elem: u64, l: usize, at: u64) -> Result<u64> {
@@ -260,7 +271,7 @@ impl<K: Keys> Tx<'_, K> {
         K: Staging,
     {
         if elem != END {
-            self.put(keys::lprev(elem, l, self.meta.last), to.to_be_bytes().to_vec());
+            self.put(keys::lprev(elem, l, self.meta.last), &to.to_be_bytes());
         }
     }
 
@@ -275,7 +286,7 @@ impl<K: Keys> Tx<'_, K> {
     where
         K: Staging,
     {
-        self.put(keys::llen(list, self.meta.last), (n as u64).to_be_bytes().to_vec());
+        self.put(keys::llen(list, self.meta.last), &(n as u64).to_be_bytes());
     }
 
     fn elem_height(&self, m: &ListMeta, elem: u64) -> Result<usize> {
@@ -362,7 +373,7 @@ impl<K: Keys> Tx<'_, K> {
         let (update, at_pos) = self.path_to(m, pos, levels)?;
         let slot = self.meta.elems;
         self.meta.elems += 1;
-        self.put(keys::litem(slot), item.encode());
+        self.put_enc(keys::litem(slot), &item);
         let new_pos = pos + 1;
         for l in 0..levels {
             let u = update[l];
@@ -382,7 +393,7 @@ impl<K: Keys> Tx<'_, K> {
         self.set_len(list, n + 1);
         if h > m.top {
             m.top = h;
-            self.put(keys::lmeta(list), m.encode());
+            self.put_enc(keys::lmeta(list), m);
         }
         Ok(slot)
     }
@@ -419,7 +430,7 @@ impl<K: Keys> Tx<'_, K> {
         let n = self.list_len(list, u64::MAX)?;
         self.set_len(list, n - 1);
         item.rem = Some(self.meta.last);
-        self.put(keys::litem(h), item.encode());
+        self.put_enc(keys::litem(h), &item);
         Ok(())
     }
 
@@ -577,14 +588,14 @@ impl<K: Keys> Tx<'_, K> {
                 } else {
                     self.insert_after(list, &mut m, anchor, item)?
                 };
-                self.put(keys::lent(list, e, h), Vec::new());
-                self.put(keys::lof(c, e, list), Vec::new());
+                self.put(keys::lent(list, e, h), &[]);
+                self.put(keys::lof(c, e, list), &[]);
                 rows.push((list, a, h));
             }
             if rows.is_empty() {
                 self.del(keys::lrows(c, e, x));
             } else {
-                self.put(keys::lrows(c, e, x), encode_rows(&rows));
+                self.put_enc(keys::lrows(c, e, x), &Rows(&rows));
             }
             self.tag_entity(e);
         }
@@ -626,7 +637,7 @@ impl<K: Keys> Tx<'_, K> {
         for (x, p) in at {
             w.var(x.0).var(*p);
         }
-        self.put(keys::lbranch(list, e), w.done());
+        self.put(keys::lbranch(list, e), &w.done());
     }
 
     /// Records, in each of the entity's lists, the nodes away from the base where it now has rows or changes.
@@ -865,21 +876,21 @@ impl<K: Keys> Tx<'_, K> {
                 let h = self.insert_after(list, &mut m, Some(elem), again)?;
                 self.remove_elem(list, &m, elem)?;
                 item = self.item(elem)?;
-                self.put(keys::lent(list, e, h), Vec::new());
+                self.put(keys::lent(list, e, h), &[]);
                 let comp = m.comp.clone();
                 let rows: Vec<CellRow> = self
                     .cell_rows(&comp, e, item.node)?
                     .into_iter()
                     .map(|(l, a, x)| (l, a, if x == elem { h } else { x }))
                     .collect();
-                self.put(keys::lrows(&comp, e, item.node), encode_rows(&rows));
+                self.put_enc(keys::lrows(&comp, e, item.node), &Rows(&rows));
             }
             self.meta.anon += 1;
-            self.put(keys::lanon(item.list, elem), Vec::new());
+            self.put(keys::lanon(item.list, elem), &[]);
             item.entity = EntityId(0);
             item.node = NodeId(self.meta.anon);
             item.after = None;
-            self.put(keys::litem(elem), item.encode());
+            self.put_enc(keys::litem(elem), &item);
             self.del(k);
         }
         Ok(())

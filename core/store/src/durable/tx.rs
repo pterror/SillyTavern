@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-use super::codec::{Dec, prefix_end};
+use super::codec::{Dec, Enc, Fill, W, prefix_end};
 use super::disk::{Keys, Staging};
 use super::graph::GNode;
 use super::keys;
@@ -44,41 +44,6 @@ const DECL_CACHE: usize = 1 << 10;
 /// The entities' summaries and composed values one operation remembers; past it, it forgets them all.
 pub const MEMO: usize = 1 << 12;
 
-/// Reads one operation remembers; past this many bytes of them, it forgets them all.
-const READ_CACHE: usize = 8 << 20;
-/// The ranges it remembers at most.
-const SCANS: usize = 256;
-
-type Entries = Vec<(Vec<u8>, Vec<u8>)>;
-/// A range read: from where, to where, its limit, whether from the end, and what it held.
-type Scan = (Vec<u8>, Vec<u8>, usize, bool, Entries);
-
-/// What an operation read, kept so it reads each once; a write forgets what it may have changed.
-#[derive(Default)]
-struct Read {
-    gets: HashMap<Vec<u8>, Option<Vec<u8>>>,
-    scans: Vec<Scan>,
-    bytes: usize,
-}
-
-impl Read {
-    fn room(&mut self, n: usize) {
-        self.bytes += n;
-        if self.bytes > READ_CACHE || self.scans.len() >= SCANS {
-            self.gets.clear();
-            self.scans.clear();
-            self.bytes = n;
-        }
-    }
-
-    /// Forgets what a write of `key` may have changed.
-    fn wrote(&mut self, key: &[u8]) {
-        self.gets.remove(key);
-        self.scans
-            .retain(|(s, e, ..)| !(s.as_slice() <= key && key < e.as_slice()));
-    }
-}
-
 /// A component's value at a node, of an entity, as of a view's `upto` and `at`.
 pub type ValueAt = (NodeId, EntityId, Name, u64, u64);
 
@@ -88,7 +53,6 @@ pub fn storage(e: String) -> Error {
 
 pub struct Tx<'a, K: Keys> {
     base: &'a mut K,
-    read: RefCell<Read>,
     wrote: bool,
     /// Whether it wrote graph nodes or declarations, which the shared caches then may not hold as it reads them.
     wrote_graph: bool,
@@ -127,7 +91,6 @@ impl<'a, K: Keys> Tx<'a, K> {
     ) -> Tx<'a, K> {
         Tx {
             base,
-            read: RefCell::new(Read::default()),
             wrote: false,
             wrote_graph: false,
             wrote_decls: false,
@@ -163,21 +126,11 @@ impl<'a, K: Keys> Tx<'a, K> {
 
     /// Calls `f` with the bytes `key` holds, in place. `f` must not read the keyspace.
     pub fn get_with<T>(&self, key: &[u8], f: impl FnOnce(Option<&[u8]>) -> T) -> Result<T> {
-        if let Some(v) = self.read.borrow().gets.get(key) {
-            return Ok(f(v.as_deref()));
-        }
         self.base.get(key, f).map_err(storage)
     }
 
     pub fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>> {
-        if let Some(v) = self.read.borrow().gets.get(key) {
-            return Ok(v.clone());
-        }
-        let v = self.base.get(key, |b| b.map(<[u8]>::to_vec)).map_err(storage)?;
-        let mut r = self.read.borrow_mut();
-        r.room(key.len() + v.as_ref().map_or(0, Vec::len));
-        r.gets.insert(key.to_vec(), v.clone());
-        Ok(v)
+        self.get_with(key, |b| b.map(<[u8]>::to_vec))
     }
 
     pub fn has(&self, key: &[u8]) -> Result<bool> {
@@ -196,26 +149,19 @@ impl<'a, K: Keys> Tx<'a, K> {
 
     fn wrote_key(&mut self, key: &[u8]) {
         self.wrote = true;
-        self.read.get_mut().wrote(key);
         match key.first() {
             Some(&keys::GNODE) => self.wrote_graph = true,
             Some(&keys::DECL) => self.wrote_decls = true,
             _ => {}
         }
-        self.values.get_mut().clear();
+        let values = self.values.get_mut();
+        if !values.is_empty() {
+            values.clear();
+        }
     }
 
     /// Up to `limit` entries of `[start, end)`, from the end when `rev`.
     pub fn scan(&self, start: &[u8], end: &[u8], limit: usize, rev: bool) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
-        if let Some(hit) = self
-            .read
-            .borrow()
-            .scans
-            .iter()
-            .find(|(s, e, l, r, _)| s.as_slice() == start && e.as_slice() == end && *l == limit && *r == rev)
-        {
-            return Ok(hit.4.clone());
-        }
         let mut out = Vec::new();
         if limit > 0 {
             self.visit(start, end, rev, |k, v| {
@@ -223,9 +169,6 @@ impl<'a, K: Keys> Tx<'a, K> {
                 out.len() < limit
             })?;
         }
-        let mut r = self.read.borrow_mut();
-        r.room(out.iter().map(|(a, b)| a.len() + b.len()).sum::<usize>() + start.len() + end.len());
-        r.scans.push((start.to_vec(), end.to_vec(), limit, rev, out.clone()));
         Ok(out)
     }
 
@@ -320,8 +263,19 @@ impl<'a, K: Keys> Tx<'a, K> {
 }
 
 impl<K: Staging> Tx<'_, K> {
-    pub fn put(&mut self, key: Vec<u8>, value: Vec<u8>) {
-        self.base.put(&key, &value);
+    pub fn put(&mut self, key: Vec<u8>, value: &[u8]) {
+        self.base.put(&key, value);
+        self.wrote_key(&key);
+    }
+
+    /// Puts `value`, encoded where the stage keeps it.
+    pub fn put_enc(&mut self, key: Vec<u8>, value: &impl Enc) {
+        let len = value.len();
+        self.base.put_with(&key, len, |b| {
+            let mut w = W(Fill(b, 0));
+            value.enc(&mut w);
+            debug_assert_eq!(w.0.1, len, "an encoding writes what it counted");
+        });
         self.wrote_key(&key);
     }
 
@@ -344,7 +298,7 @@ impl<K: Staging> Tx<'_, K> {
         for t in std::mem::take(&mut self.tags) {
             let mut k = t;
             k.extend_from_slice(&pos.to_be_bytes());
-            self.put(k, len.to_be_bytes().to_vec());
+            self.put(k, &len.to_be_bytes());
         }
         for (p, l) in std::mem::take(&mut self.releases) {
             self.base.put(&keys::released(p), &[]);

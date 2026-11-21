@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use st_core_value::tree::{self, Id, Kid, Memo, Node};
 
-use super::codec::corrupt;
+use super::codec::{Enc, Sink, W, corrupt};
 use super::disk::{Keys, Staging};
 use super::keys;
 use super::tx::{Caches, Tx};
@@ -74,6 +74,15 @@ impl Memo for Ids<'_> {
         let c = self.0.borrow();
         let id = *c.ids.get(&ptr_of(v)?)?;
         c.nodes.get(&id).filter(|held| ptr_of(held) == ptr_of(v)).map(|_| id)
+    }
+}
+
+/// A node's entry: the count of what names it, and its encoding.
+struct Counted<'a>(u64, &'a [u8]);
+
+impl Enc for Counted<'_> {
+    fn enc<S: Sink>(&self, w: &mut W<S>) {
+        w.raw(&self.0.to_be_bytes()).raw(self.1);
     }
 }
 
@@ -206,7 +215,7 @@ impl<K: Staging> Tx<'_, K> {
         if let Some(mut b) = self.get(&key)? {
             let n = u64::from_be_bytes(b[..8].try_into().unwrap()) + 1;
             b[..8].copy_from_slice(&n.to_be_bytes());
-            self.put(key, b);
+            self.put(key, &b);
             return Ok(());
         }
         let made;
@@ -218,9 +227,7 @@ impl<K: Staging> Tx<'_, K> {
             }
             None => return Err(corrupt("a value names a node that isn't stored")),
         };
-        let mut b = 1u64.to_be_bytes().to_vec();
-        b.extend_from_slice(&node.encoding);
-        self.put(key, b);
+        self.put_enc(key, &Counted(1, &node.encoding));
         if let Some(v) = tree::shallow(&node.encoding) {
             let mut named = Vec::new();
             rules::kept_in(&v, &mut |k| named.push(k));
@@ -242,7 +249,7 @@ impl<K: Staging> Tx<'_, K> {
         let n = u64::from_be_bytes(b[..8].try_into().unwrap());
         if n > 1 {
             b[..8].copy_from_slice(&(n - 1).to_be_bytes());
-            self.put(key, b);
+            self.put(key, &b);
             return Ok(());
         }
         self.del(key);

@@ -21,7 +21,11 @@ pub trait Keys {
 pub trait Staging: Keys {
     /// Calls `f` with the bytes `key` held before anything was written on this stage.
     fn before<T>(&self, key: &[u8], f: impl FnOnce(Option<&[u8]>) -> T) -> Result<T, Fault>;
-    fn put(&mut self, key: &[u8], value: &[u8]);
+    /// Puts a value of `len` bytes, which `fill` writes where the stage keeps them.
+    fn put_with(&mut self, key: &[u8], len: usize, fill: impl FnOnce(&mut [u8]));
+    fn put(&mut self, key: &[u8], value: &[u8]) {
+        self.put_with(key, value.len(), |b| b.copy_from_slice(value));
+    }
     fn del(&mut self, key: &[u8]);
     /// Releases the record at `pos`, `len` bytes long: nothing reads it again.
     fn release(&mut self, pos: u64, len: u64);

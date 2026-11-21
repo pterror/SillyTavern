@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use super::codec::{Dec, R, W, corrupt, u64_of};
+use super::codec::{Dec, Enc, R, Sink, W, corrupt, u64_of};
 use super::content::Tree;
 use super::disk::{Keys, Staging};
 use super::keys;
@@ -93,8 +93,7 @@ impl Rec {
         }
     }
 
-    fn encode(&self) -> Vec<u8> {
-        let mut w = W::new();
+    fn write<S: Sink>(&self, w: &mut W<S>) {
         w.var(self.node.0).var(self.entity.0);
         match &self.comp {
             None => w.byte(0),
@@ -117,8 +116,7 @@ impl Rec {
         for (p, v, ver) in &self.results {
             w.var(*p).var(u64::from(*ver)).bytes(&v.enc);
         }
-        put_toggles(&mut w, &self.toggles);
-        w.done()
+        put_toggles(w, &self.toggles);
     }
 
     pub fn decode_stored(b: &[u8]) -> Dec<Rec> {
@@ -185,7 +183,7 @@ impl Rec {
     }
 }
 
-fn put_toggles(w: &mut W, t: &[(u64, bool)]) {
+fn put_toggles<S: Sink>(w: &mut W<S>, t: &[(u64, bool)]) {
     w.var(t.len() as u64);
     for (p, l) in t {
         w.var(*p).byte(*l as u8);
@@ -198,8 +196,7 @@ fn get_toggles(r: &mut R) -> Dec<Vec<(u64, bool)>> {
 }
 
 impl Ent {
-    pub fn encode(&self) -> Vec<u8> {
-        let mut w = W::new();
+    pub fn write<S: Sink>(&self, w: &mut W<S>) {
         match self {
             Ent::Rec { entity, comp, node } => {
                 w.byte(0).var(entity.0).var(node.0);
@@ -210,7 +207,7 @@ impl Ent {
             }
             Ent::Revert { target, toggles } => {
                 w.byte(1).var(*target);
-                put_toggles(&mut w, toggles);
+                put_toggles(w, toggles);
             }
             Ent::Node { id, parents } => {
                 w.byte(2).var(id.0).var(parents.len() as u64);
@@ -231,7 +228,6 @@ impl Ent {
                 w.byte(6);
             }
         }
-        w.done()
     }
 
     pub fn decode(b: &[u8]) -> Dec<Ent> {
@@ -288,8 +284,7 @@ pub struct Sum {
 }
 
 impl Sum {
-    fn encode(&self) -> Vec<u8> {
-        let mut w = W::new();
+    fn write<S: Sink>(&self, w: &mut W<S>) {
         w.var(self.comps.len() as u64);
         for (c, ns) in &self.comps {
             w.name(c).var(ns.len() as u64);
@@ -301,7 +296,6 @@ impl Sum {
         self.dels.iter().for_each(|n| {
             w.var(n.0);
         });
-        w.done()
     }
 
     fn decode(b: &[u8]) -> Dec<Sum> {
@@ -406,7 +400,7 @@ impl<K: Keys> Tx<'_, K> {
             }
             self.unlink_tree(t)?;
         }
-        self.put(r.key(pos), r.encode());
+        self.put_enc(r.key(pos), r);
         self.tag_entity(r.entity);
         Ok(())
     }
@@ -482,7 +476,7 @@ impl<K: Keys> Tx<'_, K> {
         if s.is_empty() {
             self.del(keys::sum(e));
         } else {
-            self.put(keys::sum(e), s.encode());
+            self.put_enc(keys::sum(e), &s);
         }
         let mut sums = self.sums.borrow_mut();
         if sums.len() >= super::tx::MEMO {
@@ -882,7 +876,7 @@ impl<K: Keys> Tx<'_, K> {
         let e = r.entity;
         let mut sum = (*self.sum(e)?).clone();
         if sum.is_empty() {
-            self.put(keys::ent(e), Vec::new());
+            self.put(keys::ent(e), &[]);
         }
         match &r.comp {
             Some(c) => {
@@ -890,36 +884,35 @@ impl<K: Keys> Tx<'_, K> {
                     Ok(i) => i,
                     Err(i) => {
                         sum.comps.insert(i, (c.clone(), vec![]));
-                        self.put(keys::compe(c, e), Vec::new());
+                        self.put(keys::compe(c, e), &[]);
                         i
                     }
                 };
                 let ns = &mut sum.comps[at].1;
                 if let Err(i) = ns.binary_search(&r.node) {
                     ns.insert(i, r.node);
-                    self.put(keys::nodecell(r.node, e, Some(c)), Vec::new());
+                    self.put(keys::nodecell(r.node, e, Some(c)), &[]);
                 }
             }
             None => {
                 if let Err(i) = sum.dels.binary_search(&r.node) {
                     sum.dels.insert(i, r.node);
-                    self.put(keys::nodecell(r.node, e, None), Vec::new());
+                    self.put(keys::nodecell(r.node, e, None), &[]);
                 }
             }
         }
         self.put_sum(e, sum);
         if let Some(t) = r.expires {
-            self.put(keys::expiring(t, pos), Vec::new());
+            self.put(keys::expiring(t, pos), &[]);
         }
-        self.put(keys::epos(e, pos), Vec::new());
-        self.put(
+        self.put(keys::epos(e, pos), &[]);
+        self.put_enc(
             keys::log(pos),
-            Ent::Rec {
+            &Ent::Rec {
                 entity: e,
                 comp: r.comp.clone(),
                 node: r.node,
-            }
-            .encode(),
+            },
         );
         self.put_rec(pos, &r, None)
     }
@@ -1168,16 +1161,15 @@ impl<K: Keys> Tx<'_, K> {
                     Some(b) => self.must_rec(b)?.entity,
                     None => return Err(Error::invalid("only a change or a revert can be reverted")),
                 };
-                self.put(
+                self.put_enc(
                     keys::log(pos),
-                    Ent::Revert {
+                    &Ent::Revert {
                         target,
                         toggles: vec![],
-                    }
-                    .encode(),
+                    },
                 );
-                self.put(keys::rev(target, pos), Vec::new());
-                self.put(keys::epos(entity, pos), Vec::new());
+                self.put(keys::rev(target, pos), &[]);
+                self.put(keys::epos(entity, pos), &[]);
                 self.tag_entity(entity);
                 Ok((self.revert(pos, target)?, vec![]))
             }
@@ -1198,7 +1190,7 @@ impl<K: Keys> Tx<'_, K> {
             }
             Some(Ent::Revert { target, mut toggles }) => {
                 toggles.push(add);
-                self.put(keys::log(p), Ent::Revert { target, toggles }.encode());
+                self.put_enc(keys::log(p), &Ent::Revert { target, toggles });
                 Ok(Some(target))
             }
             _ => Err(corrupt("a revert's target is no change")),
@@ -1304,13 +1296,12 @@ impl<K: Keys> Tx<'_, K> {
                     }
                 }
                 Some(Ent::Revert { target, toggles }) if !toggles.is_empty() => {
-                    self.put(
+                    self.put_enc(
                         keys::log(*p),
-                        Ent::Revert {
+                        &Ent::Revert {
                             target,
                             toggles: vec![],
-                        }
-                        .encode(),
+                        },
                     );
                 }
                 _ => {}
@@ -1383,5 +1374,23 @@ impl<K: Keys> Facts for ReadFacts<'_, '_, K> {
 
     fn run(&self, f: &Func, args: &[Value]) -> Result<Value> {
         self.tx.call(f, args)
+    }
+}
+
+impl Enc for Rec {
+    fn enc<S: Sink>(&self, w: &mut W<S>) {
+        self.write(w);
+    }
+}
+
+impl Enc for Ent {
+    fn enc<S: Sink>(&self, w: &mut W<S>) {
+        self.write(w);
+    }
+}
+
+impl Enc for Sum {
+    fn enc<S: Sink>(&self, w: &mut W<S>) {
+        self.write(w);
     }
 }
