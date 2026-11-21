@@ -3,6 +3,8 @@ import { substituteParams } from './macro-substitution.js';
 import { cleanUpReply } from './reply-cleanup.js';
 import { readSettingsFor, settingsContextOf } from './settings-reads.js';
 import { ReasoningType, reasoningOf, withReasoning } from '../public/scripts/reasoning-block.js';
+import { continuedText } from '../public/scripts/continued-text.js';
+import { chatCompletionSettingsWithDefaults } from '../public/scripts/chat-completion-defaults.js';
 
 export { ReasoningType };
 
@@ -20,6 +22,7 @@ const HIDDEN_REASONING_MODELS = ['gpt-4.5', 'o1', 'o3', 'gemini-2.0-flash-thinki
  * @property {string} promptPrefix
  * @property {boolean} trimSpaces
  * @property {string} replyBias
+ * @property {string} continuePostfix what a continue's new text is joined onto the message's text with; '' but for chat completion
  * @property {{name1: string, name2: string}} macroContext
  * @property {string} api
  * @property {string|null|Promise<string|null>} model
@@ -39,7 +42,7 @@ const HIDDEN_REASONING_MODELS = ['gpt-4.5', 'o1', 'o3', 'gemini-2.0-flash-thinki
  * @returns {Promise<ReplyFinishSettings>}
  */
 export async function readReplyFinishSettings(directories, { mainApi, source = null, model = null, avatar = null, groupId = null, name1 = '', name2 = '' }) {
-    const paths = ['power_user', 'oai_settings.show_thoughts'];
+    const paths = ['power_user', 'oai_settings.show_thoughts', 'oai_settings.continue_postfix'];
     /** @type {any} */
     const settings = readSettingsFor(directories, settingsContextOf({ avatar, groupId }), paths);
     const powerUser = settings.power_user ?? {};
@@ -78,6 +81,7 @@ export async function readReplyFinishSettings(directories, { mainApi, source = n
         promptPrefix: substituteParams(prefix, macroContext),
         trimSpaces: powerUser.trim_spaces !== false,
         replyBias: userPromptBias.length ? substituteParams(userPromptBias, macroContext) : '',
+        continuePostfix: mainApi === 'openai' ? String(chatCompletionSettingsWithDefaults({ continue_postfix: settings['oai_settings.continue_postfix'] }).continue_postfix ?? '') : '',
         macroContext,
         api: mainApi === 'openai' ? (source || 'openai') : mainApi === 'textgenerationwebui' ? (source === 'ooba' ? 'textgenerationwebui' : String(source ?? '')) : mainApi,
         model,
@@ -312,7 +316,7 @@ export function finishReply(pending, generatedText, answer = {}) {
     const continuedPrefix = pending.isContinue ? continuedReasoningPrefix(pending) : '';
     let mes;
     if (pending.finish) {
-        const oldText = pending.isContinue && typeof pending.anchorContent?.mes === 'string' ? pending.anchorContent.mes : '';
+        const oldText = pending.isContinue ? continuedText(typeof pending.anchorContent?.mes === 'string' ? pending.anchorContent.mes : '', settings.continuePostfix ?? '') : '';
         mes = continuedPrefix + cleanUpReply(oldText + generatedText, settings, {
             isContinue: Boolean(pending.isContinue),
             lastIsUser: Boolean(pending.isContinue && pending.anchorContent?.is_user),

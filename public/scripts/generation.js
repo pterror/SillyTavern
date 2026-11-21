@@ -26,6 +26,8 @@ import { user_avatar } from './personas.js';
 import { generatedTextFiltered, playMessageSound, power_user } from './power-user.js';
 import { extractReasoningFromData, extractReasoningSignatureFromData, markServerFinishedReply, PromptReasoning } from './reasoning.js';
 import { reasoningOf } from './reasoning-block.js';
+import { continuedText as joinedOnto } from './continued-text.js';
+import { oai_settings } from './chat-completion-settings.js';
 import { takeStoredReply } from './llamacpp-compact-stream.js';
 import { ToolManager } from './tool-calling.js';
 import { REPLY_NOT_SAVED_EVENT, REPLY_STORED_EVENT } from './tokenizer-notices.js';
@@ -729,8 +731,6 @@ async function generateOnce(type, options = {}, pendingSends = []) {
 
     const promptReasoning = new PromptReasoning();
     const continued = isContinue ? chat[chat.length - 1] : undefined;
-    // The server answers a continue with only the new text; what is shown and returned is this text followed by it
-    const continuedText = continued?.mes ?? '';
     if (continued) {
         promptReasoning.addToMessage(continued.mes ?? '', reasoningOf(continued.extra), true, continued.extra?.reasoning_duration ?? null);
     }
@@ -777,6 +777,8 @@ async function generateOnce(type, options = {}, pendingSends = []) {
 
         const answer = await sendCarryingSettings(action, abortController.signal);
         connection = answer.connection;
+        // The server answers a continue with only the new text; what is shown and returned is this text followed by it
+        continuedText = joinedOnto(continued?.mes ?? '', connection === 'openai' ? oai_settings.continue_postfix : '');
 
         if (answer.stream && type !== 'quiet') {
             streamingProcessor = new StreamingProcessor(type, force_name2 === true, generation_started, continuedText, promptReasoning, connection);
@@ -856,6 +858,7 @@ async function generateOnce(type, options = {}, pendingSends = []) {
 
     /** @type {string} */
     let connection = '';
+    let continuedText = '';
     return finishGenerating().then(onSuccess, onError);
 
     /**
