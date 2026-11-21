@@ -9,10 +9,23 @@ local raw_yield, raw_resume, raw_create = coroutine.yield, coroutine.resume, cor
 local raw_status, raw_running = coroutine.status, coroutine.running
 local rawequal, rawget, rawset, select, error, type = rawequal, rawget, rawset, select, error, type
 local getmetatable, setmetatable, next, pairs, tostring = getmetatable, setmetatable, next, pairs, tostring
-local sort, format, gmatch, unpack, floor = table.sort, string.format, string.gmatch, unpack, math.floor
 
 string.dump = nil
 getmetatable("").__metatable = "string"
+
+local function shallow(t)
+  local c = {}
+  for k, v in next, t do c[k] = v end
+  return c
+end
+
+-- The library's own originals, before anything replaces them.
+local raw = {
+  string = shallow(string), table = shallow(table), math = shallow(math), tostring = tostring, tonumber = tonumber,
+  type = type, error = error, select = select, unpack = unpack, setmetatable = setmetatable,
+  getmetatable = getmetatable, rawget = rawget, rawset = rawset, rawequal = rawequal, next = next, pcall = pcall,
+  pairs = pairs,
+}
 
 local ids = setmetatable({}, { __mode = "k" })
 local proxies = setmetatable({}, { __mode = "v" })
@@ -50,6 +63,7 @@ local function make_ref(id, methods)
 end
 
 local function is_ref(t) return ids[t] ~= nil end
+raw.is_ref = is_ref
 
 local function ref_id(r, what)
   local id = ids[r]
@@ -90,98 +104,22 @@ end
 
 local function safe_getmetatable(v) return getmetatable(v) end
 
--- Deterministic mode: iteration in a canonical order, and no text that shows an address.
-local rank = { number = 1, string = 2, boolean = 3 }
-
-local function key_less(a, b)
-  local ta, tb = type(a), type(b)
-  if ta ~= tb then return rank[ta] < rank[tb] end
-  if ta == "boolean" then return (not a) and b end
-  return a < b
-end
-
-local function canonical_keys(t)
-  local ks, n = {}, 0
-  local k = next(t)
-  while k ~= nil do
-    if rank[type(k)] == nil then
-      error("in deterministic mode only tables keyed by numbers, strings and booleans can be iterated", 3)
+-- Puts the budgeted library in place of LuaJIT's own functions, in the real tables (so method calls on strings
+-- reach it too) before any environment copies them.
+local function install(lib)
+  for name, t in next, lib do
+    if type(t) == "function" then
+      if raw[name] == nil then error("the library replaces only library functions") end
+      _G[name] = t
+    elseif name == "string" or name == "table" then
+      local into = name == "string" and string or table
+      for k, f in next, t do into[k] = f end
+    else
+      error("the library replaces only library functions")
     end
-    n = n + 1
-    ks[n] = k
-    k = next(t, k)
-  end
-  sort(ks, key_less)
-  return ks, n
-end
-
-local function det_pairs(t)
-  if type(t) ~= "table" then error("bad argument #1 to 'pairs' (table expected, got " .. type(t) .. ")", 2) end
-  local ks, n = canonical_keys(t)
-  local i = 0
-  return function()
-    while i < n do
-      i = i + 1
-      local k = ks[i]
-      local v = rawget(t, k)
-      if v ~= nil then return k, v end
-    end
-    return nil
-  end, t, nil
-end
-
-local function det_next(t, k)
-  if type(t) ~= "table" then error("bad argument #1 to 'next' (table expected, got " .. type(t) .. ")", 2) end
-  local ks, n = canonical_keys(t)
-  local at = 0
-  if k ~= nil then
-    local a, b = 1, n
-    while a <= b do
-      local mid = floor((a + b) / 2)
-      if rawequal(ks[mid], k) then
-        at = mid
-        break
-      end
-      if key_less(ks[mid], k) then a = mid + 1 else b = mid - 1 end
-    end
-    if at == 0 then error("invalid key to 'next'", 2) end
-  end
-  for i = at + 1, n do
-    local v = rawget(t, ks[i])
-    if v ~= nil then return ks[i], v end
-  end
-  return nil
-end
-
-local function det_tostring(v)
-  local ty = type(v)
-  if ty == "table" or ty == "userdata" then
-    if is_ref(v) then return "reference" end
-    local mt = getmetatable(v)
-    if type(mt) == "table" and rawget(mt, "__tostring") ~= nil then return tostring(v) end
-    return ty
-  elseif ty == "function" or ty == "thread" then
-    return ty
-  end
-  return tostring(v)
-end
-
-if det then
-  string.format = function(fmt, ...)
-    if type(fmt) == "string" then
-      for conv in gmatch(fmt, "%%[-+ #0]*%d*%.?%d*(.)") do
-        if conv == "p" then error("in deterministic mode '%p' has no fixed text", 2) end
-      end
-    end
-    local n = select("#", ...)
-    local args = { ... }
-    for i = 1, n do
-      local ty = type(args[i])
-      if ty == "table" or ty == "function" or ty == "thread" or ty == "userdata" then args[i] = det_tostring(args[i]) end
-    end
-    return format(fmt, unpack(args, 1, n))
   end
 end
+
 
 local function copy(t, skip)
   local c = {}
@@ -219,9 +157,7 @@ local function make_env(get, set)
     return K.load(s, name, env, tick)
   end
   for i = 1, #base do env[base[i]] = _G[base[i]] end
-  env.tostring = det and det_tostring or tostring
-  env.pairs = det and det_pairs or pairs
-  env.next = det and det_next or next
+  env.tostring, env.pairs, env.next = _G.tostring, _G.pairs, _G.next
   env.rawget, env.rawset = safe_rawget, safe_rawset
   env.getmetatable, env.setmetatable = safe_getmetatable, safe_setmetatable
   env.load, env.loadstring = load, load
@@ -237,4 +173,6 @@ local function make_env(get, set)
   return env
 end
 
-return { sent = SENT, ids = ids, proxies = proxies, make_ref = make_ref, make_env = make_env }
+return {
+  sent = SENT, ids = ids, proxies = proxies, make_ref = make_ref, make_env = make_env, raw = raw, install = install,
+}
