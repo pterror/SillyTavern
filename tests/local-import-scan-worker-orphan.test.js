@@ -79,7 +79,7 @@ describe('local-import-scan: a build-time throw does not permanently orphan a wo
 
     test('a well-formed file scanned in a LATER pass still gets imported, not left hanging forever', async () => {
         writeMalformedPngCharacterFile(sourceDir, 'malformed.png');
-        const state = { sourceDir, lastSeenMtimeMs: new Map(), watcher: null, watchTimers: new Map() };
+        const state = { sourceDir, watcher: null, watchTimers: new Map() };
         await localImportScan.scanDirectory(state, directories);
         expect(await characterCount()).toBe(0);
 

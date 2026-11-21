@@ -71,9 +71,9 @@ describe('local-import-scan: concurrent processFile() calls for the SAME filenam
         localImportScan.disposeLocalImportScan();
     });
 
-    /** @returns {{ sourceDir: string, lastSeenMtimeMs: Map<string, number>, watcher: null, watchTimers: Map<string, NodeJS.Timeout> }} */
+    /** @returns {{ sourceDir: string, watcher: null, watchTimers: Map<string, NodeJS.Timeout> }} */
     function buildState() {
-        return { sourceDir, lastSeenMtimeMs: new Map(), watcher: null, watchTimers: new Map() };
+        return { sourceDir, watcher: null, watchTimers: new Map() };
     }
 
     test('two concurrent scanDirectory() passes over a file that is ALREADY a duplicate only process it once, not once per pass', async () => {
