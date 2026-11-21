@@ -1114,7 +1114,9 @@ async function run() {
         fakeBackend.server.close();
 
         assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
-        assert.deepEqual(data, { choices: [{ message: { role: 'assistant', content: 'I think you should go north.' } }] }, 'the generated text still reaches the client unmodified');
+        const { prompt_summary: promptSummary, ...body } = data;
+        assert.deepEqual(body, { choices: [{ message: { role: 'assistant', content: 'I think you should go north.' } }] }, 'the generated text still reaches the client unmodified');
+        assert.equal(typeof promptSummary?.itemization?.total, 'number', 'the counts of the prompt sent come with it');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
         assert.equal(branchAfter.messages.length, messageCountBefore, 'no message (user or assistant) was appended for is_impersonate: true');
@@ -1142,7 +1144,9 @@ async function run() {
         fakeBackend.server.close();
 
         assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
-        assert.deepEqual(data, { choices: [{ message: { role: 'assistant', content: 'Meta/background result.' } }] }, 'the generated text still reaches the client unmodified');
+        const { prompt_summary: promptSummary, ...body } = data;
+        assert.deepEqual(body, { choices: [{ message: { role: 'assistant', content: 'Meta/background result.' } }] }, 'the generated text still reaches the client unmodified');
+        assert.equal(typeof promptSummary?.itemization?.total, 'number', 'the counts of the prompt sent come with it');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
         assert.equal(branchAfter.messages.length, messageCountBefore, 'no message (user or assistant) was appended for type: \'quiet\'');
@@ -1242,7 +1246,7 @@ async function run() {
 
         const fakeBackend = await startFakeBackend((_req, res) => {
             res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: ' there was a brave adventurer.' } }] }));
+            res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'there was a brave adventurer.' } }] }));
         });
         pointBackendAt(fakeBackend.url);
 
@@ -1254,13 +1258,13 @@ async function run() {
         fakeBackend.server.close();
 
         assert.equal(status, 200, 'the (unchanged) response is forwarded to the client');
-        assert.equal(data.choices?.[0]?.message?.content, ' there was a brave adventurer.', 'the generated text still reaches the client unmodified');
+        assert.equal(data.choices?.[0]?.message?.content, 'there was a brave adventurer.', 'the generated text still reaches the client unmodified');
         assert.equal(typeof data.assistant_node_id, 'string', 'the node persistAssistantReply() wrote is echoed back so the client can mark it clean instead of re-persisting it itself');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, continueBranch);
         assert.equal(branchAfter.messages.length, messageCountBefore, 'no new node (user or assistant) was created - continue only edits the existing leaf');
         assert.equal(branchAfter.branch.leaf_id, leafBefore, 'the SAME node is still the leaf - editMessage() edits in place, it does not reparent/replace the node');
-        assert.equal(branchAfter.messages[branchAfter.messages.length - 1].mes, 'Once upon a time, there was a brave adventurer.', 'the stored text is now oldText + newText, on the same node, at the same position');
+        assert.equal(branchAfter.messages[branchAfter.messages.length - 1].mes, 'Once upon a time, there was a brave adventurer.', 'the stored text is now oldText, the continue postfix and newText, on the same node, at the same position');
         assert.equal(branchAfter.messages[branchAfter.messages.length - 1].name, 'Rex');
         assert.equal(branchAfter.messages[branchAfter.messages.length - 1].is_user, false);
     }
@@ -1279,7 +1283,7 @@ async function run() {
 
         const fakeBackend = await startFakeBackend((_req, res) => {
             res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: ' And elves too.' } }] }));
+            res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'And elves too.' } }] }));
         });
         pointBackendAt(fakeBackend.url);
 
@@ -1515,7 +1519,7 @@ async function run() {
         const leafBefore = branchBefore.branch.leaf_id;
         const messageCountBefore = branchBefore.messages.length;
 
-        const fakeBackend = await startFakeSseBackend([' there was ', 'a brave, ', 'streamed adventurer.']);
+        const fakeBackend = await startFakeSseBackend(['there was ', 'a brave, ', 'streamed adventurer.']);
         pointBackendAt(fakeBackend.url);
 
         const app = buildTestApp();
@@ -1591,7 +1595,8 @@ async function run() {
 
         assert.equal(status, 200);
         {
-            const { assistant_node_id, assistant_message, assistant_links, ...rest } = data;
+            const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+            assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
             assert.deepEqual(assistant_links.messages[assistant_node_id]?.links, [], 'the reply\'s links come with it');
             assert.deepEqual(rest, { choices: [{ message: { content: claudeContent[0].text ?? '' } }], content: claudeContent }, 'the client-facing reply shape is exactly this function\'s own pre-existing (unmodified) content[0]-only wrapping');
             const storedReply = assistant_message;
@@ -1776,7 +1781,8 @@ async function run() {
 
         assert.equal(status, 200);
         {
-            const { assistant_node_id, assistant_message, assistant_links, ...rest } = data;
+            const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+            assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
             assert.ok(assistant_links?.messages[assistant_node_id], 'the reply\'s links come with it');
             assert.equal(typeof assistant_message?.mes, 'string', 'the stored reply is sent with the answer');
             assert.deepEqual(rest, mistralBody, 'the client-facing response body is byte-for-byte/structurally identical to what the fake backend sent - unchanged from before this task');
@@ -1848,7 +1854,8 @@ async function run() {
 
         assert.equal(status, 200);
         {
-            const { assistant_node_id, assistant_message, assistant_links, ...rest } = data;
+            const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+            assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
             assert.ok(assistant_links?.messages[assistant_node_id], 'the reply\'s links come with it');
             assert.equal(typeof assistant_message?.mes, 'string', 'the stored reply is sent with the answer');
             assert.deepEqual(rest, deepseekBody, 'the client-facing response body is byte-for-byte/structurally identical to what the fake backend sent - unchanged from before this task');
@@ -1930,7 +1937,8 @@ async function run() {
 
         assert.equal(status, 200);
         {
-            const { assistant_node_id, assistant_message, assistant_links, ...rest } = data;
+            const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+            assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
             assert.ok(assistant_links?.messages[assistant_node_id], 'the reply\'s links come with it');
             assert.equal(typeof assistant_message?.mes, 'string', 'the stored reply is sent with the answer');
             assert.deepEqual(rest, xaiBody, 'the client-facing response body is byte-for-byte/structurally identical to what the fake backend sent - unchanged from before this task');
@@ -2004,7 +2012,8 @@ async function run() {
 
             assert.equal(status, 200);
             {
-                const { assistant_node_id, assistant_message, assistant_links, ...rest } = data;
+                const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+                assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
                 assert.ok(assistant_links?.messages[assistant_node_id], 'the reply\'s links come with it');
                 assert.equal(typeof assistant_message?.mes, 'string', 'the stored reply is sent with the answer');
                 assert.deepEqual(rest, ai21Body, 'the client-facing response body is byte-for-byte/structurally identical to what the fake backend sent - unchanged from before this task');
@@ -2111,7 +2120,8 @@ async function run() {
 
             assert.equal(status, 200);
             {
-                const { assistant_node_id, assistant_message, assistant_links, ...rest } = data;
+                const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+                assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
                 assert.ok(assistant_links?.messages[assistant_node_id], 'the reply\'s links come with it');
                 assert.equal(typeof assistant_message?.mes, 'string', 'the stored reply is sent with the answer');
                 assert.deepEqual(rest, cohereBody, 'the client-facing response body is byte-for-byte/structurally identical to what the fake backend sent - unchanged from before this task');
@@ -2198,7 +2208,8 @@ async function run() {
 
             assert.equal(status, 200);
             {
-                const { assistant_node_id, assistant_message, assistant_links, ...rest } = data;
+                const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+                assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
                 assert.ok(assistant_links?.messages[assistant_node_id], 'the reply\'s links come with it');
                 assert.equal(typeof assistant_message?.mes, 'string', 'the stored reply is sent with the answer');
                 assert.deepEqual(rest, aimlapiBody, 'the client-facing response body is byte-for-byte/structurally identical to what the fake backend sent - unchanged from before this task');
@@ -2272,7 +2283,8 @@ async function run() {
 
             assert.equal(status, 200);
             {
-                const { assistant_node_id, assistant_message, assistant_links, ...rest } = data;
+                const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+                assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
                 assert.ok(assistant_links?.messages[assistant_node_id], 'the reply\'s links come with it');
                 assert.equal(typeof assistant_message?.mes, 'string', 'the stored reply is sent with the answer');
                 assert.deepEqual(rest, chutesBody, 'the client-facing response body is byte-for-byte/structurally identical to what the fake backend sent - unchanged from before this task');
@@ -2346,7 +2358,8 @@ async function run() {
 
             assert.equal(status, 200);
             {
-                const { assistant_node_id, assistant_message, assistant_links, ...rest } = data;
+                const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+                assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
                 assert.ok(assistant_links?.messages[assistant_node_id], 'the reply\'s links come with it');
                 assert.equal(typeof assistant_message?.mes, 'string', 'the stored reply is sent with the answer');
                 assert.deepEqual(rest, minimaxBody, 'the client-facing response body is byte-for-byte/structurally identical to what the fake backend sent - unchanged from before this task');
@@ -2420,7 +2433,8 @@ async function run() {
 
             assert.equal(status, 200);
             {
-                const { assistant_node_id, assistant_message, assistant_links, ...rest } = data;
+                const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+                assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
                 assert.ok(assistant_links?.messages[assistant_node_id], 'the reply\'s links come with it');
                 assert.equal(typeof assistant_message?.mes, 'string', 'the stored reply is sent with the answer');
                 assert.deepEqual(rest, electronhubBody, 'the client-facing response body is byte-for-byte/structurally identical to what the fake backend sent - unchanged from before this task');
@@ -2494,7 +2508,8 @@ async function run() {
 
         assert.equal(status, 200);
         {
-            const { assistant_node_id, assistant_message, assistant_links, ...rest } = data;
+            const { assistant_node_id, assistant_message, assistant_links, prompt_summary, ...rest } = data;
+            assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'the counts of the prompt sent come with the reply');
             assert.ok(assistant_links?.messages[assistant_node_id], 'the reply\'s links come with it');
             assert.equal(typeof assistant_message?.mes, 'string', 'the stored reply is sent with the answer');
             assert.deepEqual(rest, azureBody, 'the client-facing response body is byte-for-byte/structurally identical to what the fake backend sent - unchanged from before this task');
@@ -3350,8 +3365,10 @@ async function run() {
                     const { bodyBytes } = await postGenerateStream(buildTestApp(), body);
                     const decoder = new CompactStreamDecoder();
                     const events = [...decoder.push(new Uint8Array(bodyBytes)), ...decoder.flush()];
-                    assert.ok('control' in events[0] && events[0].control.stored, `the first frame is the stored control frame: ${JSON.stringify(events[0])}`);
-                    stored = events[0].control.stored;
+                    const leading = events.slice(0, events.findIndex(event => !('control' in event)));
+                    const storedFrame = leading.find(event => event.control.stored);
+                    assert.ok(storedFrame, `the stored control frame comes before the reply: ${JSON.stringify(events.slice(0, 3))}`);
+                    stored = storedFrame.control.stored;
                 } else {
                     stored = (await postGenerate(buildTestApp(), body)).data.stored;
                 }

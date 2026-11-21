@@ -45,9 +45,10 @@ const privateIpRanges = [
  * Builds the connector that refuses connections to private addresses outside the whitelist. The address checked is
  * the one connected to, so a hostname can't resolve to a public address for the check and a private one after.
  * @param {PrivateRequestFilterSettings} settings
+ * @param {typeof dns.lookup} [resolve] Resolves a hostname to the addresses checked and connected to.
  * @returns {{ connect: import('undici').buildConnector.connector, allowed: Readonly<import('ip-matching').IPMatch[]> }}
  */
-export function privateAddressConnector({ privateAddressWhitelist, logBlocked, logAllowed, allowUnresolvedHosts }) {
+export function privateAddressConnector({ privateAddressWhitelist, logBlocked, logAllowed, allowUnresolvedHosts }, resolve = dns.lookup) {
     const logEntryWarning = (entry, message) => `${color.red('Warning')}: Ignoring invalid private whitelist entry ${color.yellow(entry)} - ${message}`;
     const whitelist = Array.isArray(privateAddressWhitelist) ? privateAddressWhitelist : [];
     const allowed = Object.freeze(filterValidIpPatterns(whitelist, logEntryWarning).map(pattern => ipMatch.getMatch(pattern)));
@@ -69,7 +70,7 @@ export function privateAddressConnector({ privateAddressWhitelist, logBlocked, l
 
     /** @type {typeof dns.lookup} */
     const lookup = /** @type {any} */ ((hostname, options, callback) => {
-        dns.lookup(hostname, options, (error, address, family) => {
+        resolve(hostname, options, (error, address, family) => {
             if (error) {
                 if (allowUnresolvedHosts) return callback(error, address, family);
                 const message = `Unable to resolve host: ${hostname}. Set privateAddressWhitelist.allowUnresolvedHosts to true to bypass this check.`;
@@ -103,15 +104,16 @@ export function privateAddressConnector({ privateAddressWhitelist, logBlocked, l
  * @param {boolean} settings.enableKeepAlive
  * @param {PrivateRequestFilterSettings} settings.privateRequestFilter
  * @param {RequestProxySettings} settings.requestProxy
+ * @param {typeof dns.lookup} [settings.resolve] Resolves the hostnames the private request filter checks.
  * @returns {import('undici').Dispatcher} The dispatcher set.
  */
-export function initOutgoingRequests({ enableKeepAlive, privateRequestFilter, requestProxy }) {
+export function initOutgoingRequests({ enableKeepAlive, privateRequestFilter, requestProxy, resolve = dns.lookup }) {
     /** @type {import('undici').Agent.Options} */
     const options = { headersTimeout: 0, bodyTimeout: 0 };
     if (!enableKeepAlive) options.pipelining = 0;
 
     if (privateRequestFilter.enabled) {
-        const { connect, allowed } = privateAddressConnector(privateRequestFilter);
+        const { connect, allowed } = privateAddressConnector(privateRequestFilter, resolve);
         options.connect = connect;
         console.info();
         console.info(color.green(FILTER_LOG_HEADER), 'Enabled');
