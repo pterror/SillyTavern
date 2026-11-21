@@ -61,6 +61,11 @@ impl BudgetCell {
             .unwrap_or(0)
     }
 
+    /// Whether no budget in the chain limits CPU.
+    pub fn cpu_unlimited(&self) -> bool {
+        self.chain().all(|b| b.cpu_limit == UNLIMITED)
+    }
+
     pub fn cpu_out(&self) -> bool {
         self.cpu_left() == 0
     }

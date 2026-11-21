@@ -149,3 +149,80 @@ fn calls_fail_with_revoked_and_gone() {
     assert_eq!(log.entries(), vec!["write 1"]);
     let _: Rc<Log> = log;
 }
+
+const CALLER: &str = r#"
+  local refs = ...
+  return {
+    via = function(m, n) return refs.callee[m](refs.callee, n) end,
+  }
+"#;
+
+const CALLEE: &str = r#"
+  local refs = ...
+  return {
+    spin = function() while true do end end,
+    work = function(n) local s = 0 for i = 1, n do s = s + i end local j = 0 while j < n do j = j + 1 end return s end,
+    later = function(n) refs.log:wait(n) return refs.log:hang() end,
+  }
+"#;
+
+fn lua_pair(k: &Kernel, callee_budget: Option<Ref>) -> (Ref, Ref) {
+    let log = k.host(Log::new());
+    let install = |src: &str, refs: Value, budget| {
+        let p = k.install(&st_core_kernel::lua::Lua, src.as_bytes(), refs, budget);
+        k.block_on(&p).unwrap().unwrap().as_ref().unwrap()
+    };
+    let callee = install(CALLEE, Value::map([("log", Value::Ref(log))]), callee_budget);
+    let caller = install(CALLER, Value::map([("callee", Value::Ref(callee))]), None);
+    (caller, callee)
+}
+
+#[test]
+fn a_direct_call_runs_on_its_callers_budget() {
+    let k = Kernel::new(2);
+    let (caller, callee) = lua_pair(&k, None);
+    let b = k.budget(5_000_000, u64::MAX);
+    let p = k.call(caller, "via", vec![Value::str("spin"), Value::Nil], Some(b));
+    assert_eq!(k.block_on(&p), Some(Err(Fail::Cancelled)));
+    assert_eq!(k.budget_left(b).unwrap().0, 0);
+    let p = k.call(callee, "work", vec![Value::Num(3.0)], None);
+    assert_eq!(
+        k.block_on(&p),
+        Some(Ok(Value::Num(6.0))),
+        "the callee outlives the stop"
+    );
+
+    // The fuel a direct call spends is the same whether the callee runs on the caller's counter or, having a
+    // budget of its own, settles its own.
+    let spent = |k: &Kernel, caller: Ref| {
+        let b = k.budget(10_000_000, u64::MAX);
+        let p = k.call(caller, "via", vec![Value::str("work"), Value::Num(1000.0)], Some(b));
+        assert_eq!(k.block_on(&p), Some(Ok(Value::Num(500500.0))));
+        10_000_000 - k.budget_left(b).unwrap().0
+    };
+    let k2 = Kernel::new(2);
+    let own = k2.budget(u64::MAX - 1, u64::MAX);
+    let (caller2, _) = lua_pair(&k2, Some(own));
+    assert_eq!(spent(&k, caller), spent(&k2, caller2));
+}
+
+#[test]
+fn a_direct_callee_that_waits_becomes_a_task_under_its_caller() {
+    let k = Kernel::new(4);
+    let (caller, _) = lua_pair(&k, None);
+    let p = k.call(caller, "via", vec![Value::str("later"), Value::Num(1.0)], None);
+    k.run();
+    assert_eq!(p.result(), None);
+    assert!(
+        k.live_tasks() >= 3,
+        "the call, the callee become a task, and its hanging call"
+    );
+    k.cancel(&p);
+    k.run();
+    assert_eq!(p.result(), Some(Err(Fail::Cancelled)));
+    assert_eq!(
+        k.live_tasks(),
+        0,
+        "cancelling the caller reached the callee's waiting call"
+    );
+}

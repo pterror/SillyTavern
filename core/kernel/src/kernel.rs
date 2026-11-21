@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
 
 use crate::budget::BudgetCell;
-use crate::runtime::{Host, Instance, Reply, Runtime, Started};
+use crate::runtime::{Counter, Host, Instance, Reply, Runtime, Started};
 use crate::value::{Fail, Outcome, Ref, Value};
 
 pub type LocalFuture<T> = Pin<Box<dyn Future<Output = T>>>;
@@ -172,9 +172,67 @@ struct State {
     instances: IdMap<InstanceId, InstanceSlot>,
     graveyard: Vec<LocalFuture<Outcome>>,
     current: Option<TaskId>,
+    /// Exports running at once inside their caller's call, innermost last. A frame stands in for the task the
+    /// call would be, and becomes one only if the callee has to wait.
+    frames: Vec<Frame>,
+}
+
+struct Frame {
+    id: TaskId,
+    caller: TaskId,
+    instance: InstanceId,
+    budget: Arc<BudgetCell>,
+    /// Tasks started under the frame (calls and spawns that wait); they go to the caller if the frame ends.
+    children: Vec<TaskId>,
+    ended: Option<Fail>,
 }
 
 impl State {
+    fn frame(&self, t: TaskId) -> Option<&Frame> {
+        self.frames.iter().rev().find(|f| f.id == t)
+    }
+
+    fn frame_mut(&mut self, t: TaskId) -> Option<&mut Frame> {
+        self.frames.iter_mut().rev().find(|f| f.id == t)
+    }
+
+    /// Whether `t`, a task or a frame, has ended (or its caller has, for a frame).
+    fn ended(&self, mut t: TaskId) -> bool {
+        loop {
+            if let Some(task) = self.tasks.get(&t) {
+                return task.promise.result().is_some();
+            }
+            match self.frame(t) {
+                Some(f) if f.ended.is_none() => t = f.caller,
+                _ => return true,
+            }
+        }
+    }
+
+    /// The budget and instance `t`, a task or a frame, charges.
+    fn charges(&self, t: TaskId) -> Option<(&Arc<BudgetCell>, Option<InstanceId>)> {
+        match self.tasks.get(&t) {
+            Some(task) => Some((&task.budget, task.instance)),
+            None => self.frame(t).map(|f| (&f.budget, Some(f.instance))),
+        }
+    }
+
+    fn parent(&self, t: TaskId) -> Option<TaskId> {
+        match self.tasks.get(&t) {
+            Some(task) => task.parent,
+            None => self.frame(t).map(|f| f.caller),
+        }
+    }
+
+    /// Records `child` under `parent`, a task or a frame.
+    fn adopt(&mut self, parent: TaskId, child: TaskId) {
+        if let Some(pt) = self.tasks.get_mut(&parent) {
+            pt.children.push(child);
+        } else if let Some(f) = self.frame_mut(parent) {
+            f.children.push(child);
+        }
+    }
+
     fn id(&mut self) -> u64 {
         self.next += 1;
         self.next
@@ -245,6 +303,7 @@ impl Kernel {
                     instances: IdMap::default(),
                     graveyard: Vec::new(),
                     current: None,
+                    frames: Vec::new(),
                 }),
                 woken: Arc::new(Mutex::new(Vec::new())),
             }),
@@ -453,10 +512,8 @@ impl KernelRef {
                 instance,
             },
         );
-        if let Some(p) = parent
-            && let Some(pt) = s.tasks.get_mut(&p)
-        {
-            pt.children.push(id);
+        if let Some(p) = parent {
+            s.adopt(p, id);
         }
         id
     }
@@ -486,11 +543,60 @@ impl KernelRef {
         }
     }
 
-    /// Ends a task, whose promise is `p`, that ran to its end without a future.
-    fn finish(&self, t: TaskId, p: &Promise, o: Outcome) -> Outcome {
-        p.resolve(o);
-        self.reap(t);
-        p.result().expect("just resolved")
+    /// Ends the innermost frame, `t`: a callee that finished leaves no task, and what it started goes to its
+    /// caller; one that waits becomes the task `t`, under its caller.
+    fn end_frame(&self, t: TaskId, caller: TaskId, started: Started) -> Result<Outcome, Promise> {
+        let core = self.core();
+        let frame = {
+            let mut s = core.s.borrow_mut();
+            let at = s
+                .frames
+                .iter()
+                .rposition(|f| f.id == t)
+                .expect("the frame is on the stack");
+            s.frames.remove(at)
+        };
+        match started {
+            Started::Done(o) => {
+                let mut s = core.s.borrow_mut();
+                for c in frame.children {
+                    if let Some(task) = s.tasks.get_mut(&c) {
+                        task.parent = Some(caller);
+                        s.adopt(caller, c);
+                    }
+                }
+                Ok(match frame.ended {
+                    Some(f) => Err(f),
+                    None => o,
+                })
+            }
+            Started::Waiting(f) => {
+                let promise = Promise::new(Some(t));
+                {
+                    let mut s = core.s.borrow_mut();
+                    let children: Vec<TaskId> =
+                        frame.children.into_iter().filter(|c| s.tasks.contains_key(c)).collect();
+                    s.tasks.insert(
+                        t,
+                        Task {
+                            parent: Some(caller),
+                            children,
+                            work: Work::Done,
+                            promise: promise.clone(),
+                            budget: frame.budget,
+                            instance: Some(frame.instance),
+                        },
+                    );
+                    s.adopt(caller, t);
+                }
+                if let Some(fail) = frame.ended {
+                    self.cancel(t, fail.clone());
+                    drop(f);
+                    return Ok(Err(fail));
+                }
+                self.run_now(t, promise, f)
+            }
+        }
     }
 
     /// Polls a new task, whose promise is `p`, once, at once: its result if that finished it, else its promise.
@@ -507,9 +613,8 @@ impl KernelRef {
     pub fn task_budget(&self, t: TaskId) -> Arc<BudgetCell> {
         let core = self.core();
         let s = core.s.borrow();
-        s.tasks
-            .get(&t)
-            .map(|t| t.budget.clone())
+        s.charges(t)
+            .map(|(b, _)| b.clone())
             .unwrap_or_else(|| BudgetCell::root(0, 0))
     }
 
@@ -568,8 +673,10 @@ impl KernelRef {
         let (instance, pb) = {
             let core = self.core();
             let s = core.s.borrow();
-            let p = &s.tasks[&parent];
-            (p.instance, p.budget.clone())
+            let Some((b, i)) = s.charges(parent) else {
+                return Promise::ready(Err(Fail::Cancelled));
+            };
+            (i, b.clone())
         };
         let t = self.new_task(Some(parent), budget.unwrap_or(pb), instance);
         self.start(t, fut(t));
@@ -579,7 +686,7 @@ impl KernelRef {
     pub fn cancelled(&self, t: TaskId) -> bool {
         let core = self.core();
         let s = core.s.borrow();
-        s.tasks.get(&t).is_none_or(|t| t.promise.result().is_some())
+        s.ended(t)
     }
 
     /// Cancels `t` and every task under it, failing each with `fail`.
@@ -592,6 +699,17 @@ impl KernelRef {
             let mut stack = vec![t];
             while let Some(t) = stack.pop() {
                 order.push(t);
+                for f in s
+                    .frames
+                    .iter_mut()
+                    .filter(|f| (f.caller == t || f.id == t) && f.ended.is_none())
+                {
+                    f.ended = Some(fail.clone());
+                    if f.id != t {
+                        stack.push(f.id);
+                    }
+                    stack.extend(f.children.iter().copied());
+                }
                 let Some(task) = s.tasks.get_mut(&t) else { continue };
                 stack.extend(task.children.iter().copied());
                 let work = std::mem::replace(&mut task.work, Work::Done);
@@ -641,12 +759,14 @@ impl KernelRef {
     pub fn allowance(&self, t: TaskId) -> u64 {
         let core = self.core();
         let s = core.s.borrow();
-        let Some(task) = s.tasks.get(&t) else { return 0 };
-        if task.promise.result().is_some() {
+        if s.ended(t) {
             return 0;
         }
-        let mut left = task.budget.cpu_left();
-        if let Some(i) = task.instance.and_then(|i| s.instances.get(&i)) {
+        let Some((budget, instance)) = s.charges(t) else {
+            return 0;
+        };
+        let mut left = budget.cpu_left();
+        if let Some(i) = instance.and_then(|i| s.instances.get(&i)) {
             left = left.min(i.budget.cpu_left());
         }
         left
@@ -658,17 +778,15 @@ impl KernelRef {
         let spent = {
             let core = self.core();
             let s = core.s.borrow();
-            let Some(task) = s.tasks.get(&t) else { return true };
+            let Some((budget, instance)) = s.charges(t) else {
+                return true;
+            };
             let mut spent = Vec::new();
-            if task.budget.charge_cpu(fuel) {
-                spent.push(task.budget.clone());
+            if budget.charge_cpu(fuel) {
+                spent.push(budget.clone());
             }
-            let ib = task
-                .instance
-                .and_then(|i| s.instances.get(&i))
-                .map(|i| i.budget.clone());
-            if let Some(ib) = &ib
-                && !Arc::ptr_eq(ib, &task.budget)
+            if let Some(ib) = instance.and_then(|i| s.instances.get(&i)).map(|i| &i.budget)
+                && !Arc::ptr_eq(ib, budget)
                 && ib.charge_cpu(fuel)
             {
                 spent.push(ib.clone());
@@ -699,6 +817,16 @@ impl KernelRef {
                     })
                 })
                 .map(|(id, _)| *id)
+                .chain(
+                    s.frames
+                        .iter()
+                        .filter(|f| {
+                            spent.iter().any(|b| {
+                                f.budget.within(b) || s.instances.get(&f.instance).is_some_and(|i| i.budget.within(b))
+                            })
+                        })
+                        .map(|f| f.id),
+                )
                 .collect()
         };
         victims.sort();
@@ -724,6 +852,12 @@ impl KernelRef {
                 .iter()
                 .filter(|(id, t)| t.instance == Some(i) && t.promise.result().is_none() && Some(**id) != spare)
                 .map(|(id, _)| *id)
+                .chain(
+                    s.frames
+                        .iter()
+                        .filter(|f| f.instance == i && Some(f.id) != spare)
+                        .map(|f| f.id),
+                )
                 .collect()
         };
         victims.sort();
@@ -748,7 +882,7 @@ impl KernelRef {
             if x == ancestor {
                 return true;
             }
-            at = s.tasks.get(&x).and_then(|t| t.parent);
+            at = s.parent(x);
         }
         false
     }
@@ -838,21 +972,23 @@ impl KernelRef {
 
     /// Calls `method` through `r` for `caller`, at once when nothing is queued through `r`: a host part that
     /// answers at once, or a module export that runs to its end without waiting, is a direct call with no task.
-    /// Otherwise the call is a child task and its promise comes back. `module` is told just before (`true`) and
-    /// after (`false`) a module's export runs inside this call, which charges the caller's budget, so the caller
-    /// can settle what it ran first and take a fresh allowance after.
+    /// Otherwise the call is a child task and its promise comes back.
+    ///
+    /// A module export run at once charges the caller's budget. When neither side's install has a CPU budget of
+    /// its own, the callee runs on the caller's `counter` and leaves it there; otherwise the caller settles its
+    /// counter before and takes a fresh allowance after.
     pub fn call_now(
         &self,
         caller: TaskId,
         r: Ref,
         method: &str,
         args: Vec<Value>,
-        module: &mut dyn FnMut(bool),
+        counter: Option<&mut dyn Counter>,
     ) -> Result<Outcome, Promise> {
         let (queued, target) = {
             let core = self.core();
             let s = core.s.borrow();
-            if s.tasks.get(&caller).is_none_or(|t| t.promise.result().is_some()) {
+            if s.ended(caller) {
                 return Ok(Err(Fail::Cancelled));
             }
             (s.queues.get(&r).is_some_and(|q| !q.is_empty()), s.refs.get(&r).cloned())
@@ -876,23 +1012,53 @@ impl KernelRef {
             },
             Ok(Target::Budget(b)) => Ok(self.budget_call(&b, method, &args)),
             Ok(Target::Export(i)) => {
-                let inst = {
+                let (inst, t, handoff, bounded) = {
                     let core = self.core();
-                    let s = core.s.borrow();
-                    match s.instances.get(&i) {
+                    let mut s = core.s.borrow_mut();
+                    let inst = match s.instances.get(&i) {
                         Some(slot) if !slot.gone => slot.instance.clone(),
                         _ => return Ok(Err(Fail::Gone)),
+                    };
+                    let Some((budget, from)) = s.charges(caller).map(|(b, i)| (b.clone(), i)) else {
+                        return Ok(Err(Fail::Cancelled));
+                    };
+                    let own = |i: Option<InstanceId>| {
+                        i.and_then(|i| s.instances.get(&i))
+                            .is_some_and(|i| !i.budget.cpu_unlimited())
+                    };
+                    let handoff = counter.is_some() && !own(from) && !own(Some(i));
+                    let bounded = !budget.cpu_unlimited();
+                    let t = TaskId(s.id());
+                    s.frames.push(Frame {
+                        id: t,
+                        caller,
+                        instance: i,
+                        budget,
+                        children: Vec::new(),
+                        ended: None,
+                    });
+                    (inst, t, handoff, bounded)
+                };
+                match counter {
+                    Some(c) if handoff => {
+                        let mut fuel = c.take();
+                        fuel.bounded = bounded;
+                        let started = inst.call_now(self.clone(), t, method, args, Some(&mut fuel));
+                        c.give(fuel);
+                        self.end_frame(t, caller, started)
                     }
-                };
-                let t = self.new_task(Some(caller), self.task_budget(caller), Some(i));
-                let p = self.promise(t);
-                module(true);
-                let r = match inst.call_now(self.clone(), t, method, args) {
-                    Started::Done(o) => Ok(self.finish(t, &p, o)),
-                    Started::Waiting(f) => self.run_now(t, p, f),
-                };
-                module(false);
-                r
+                    Some(c) => {
+                        c.settle();
+                        let started = inst.call_now(self.clone(), t, method, args, None);
+                        let r = self.end_frame(t, caller, started);
+                        c.refresh();
+                        r
+                    }
+                    None => {
+                        let started = inst.call_now(self.clone(), t, method, args, None);
+                        self.end_frame(t, caller, started)
+                    }
+                }
             }
             Ok(Target::Forward { .. }) => unreachable!("resolve follows forwarders"),
         }

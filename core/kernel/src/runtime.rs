@@ -29,13 +29,45 @@ pub trait Instance {
 
     /// Runs export `method` as task `task` at once, inside the caller's call, until it finishes or must wait:
     /// its outcome, or the future that carries it on from there.
-    fn call_now(self: Rc<Self>, k: KernelRef, task: TaskId, method: &str, args: Vec<Value>) -> Started {
+    /// With `fuel`, the callee runs on its caller's counter: it starts from `fuel`, charges nothing that stays
+    /// within it, and leaves its counter there when it returns (settling it with the kernel first when it waits).
+    fn call_now(
+        self: Rc<Self>,
+        k: KernelRef,
+        task: TaskId,
+        method: &str,
+        args: Vec<Value>,
+        fuel: Option<&mut Fuel>,
+    ) -> Started {
+        let _ = fuel;
         Started::Waiting(self.call(k, task, method.into(), args))
     }
 
     /// Runs export `method` to completion in deterministic mode, on state no other call has touched, charging
     /// `budget`.
     fn call_deterministic(&self, k: KernelRef, method: &str, args: &[Value], budget: &Arc<BudgetCell>) -> Outcome;
+}
+
+/// A fuel counter handed from a caller to a callee that runs at once: the counter's value, and its value when
+/// charges were last settled with the kernel (what ran since is `base - counter`). `bounded` says whether the
+/// budget behind it has a limit at all.
+#[derive(Clone, Copy, Debug)]
+pub struct Fuel {
+    pub counter: f64,
+    pub base: f64,
+    pub bounded: bool,
+}
+
+/// A caller's fuel counter, as a direct call to a module export uses it.
+pub trait Counter {
+    /// The counter, for the callee to run on.
+    fn take(&mut self) -> Fuel;
+    /// The callee's counter back.
+    fn give(&mut self, fuel: Fuel);
+    /// Before a callee that settles with the kernel itself: settle what the caller ran.
+    fn settle(&mut self);
+    /// After it: take a fresh allowance.
+    fn refresh(&mut self);
 }
 
 /// How far a call run at once got.
