@@ -176,8 +176,10 @@ pub fn instrument(source: &str, mode: Mode) -> Result<String, InstrumentError> {
 /// `lib` is a function holding `library`, instrumented and charging the same counter as `body`.
 /// The library follows the module in the chunk, so the module's lines are numbered as in
 /// [`instrument`]; a line directive before the library gives it chunk name `library` and
-/// numbers its lines from 1. In the library only, the statement `__k_charge(expr)` charges
-/// `expr` (a negative, NaN or non-number cost charges nothing).
+/// numbers its lines from 1. In the library only, `__k_entry(expr)` as the first statement of
+/// a function body replaces that function's entry check with one charge of its entry cost plus
+/// `expr`, and the statement `__k_charge(expr)` charges `expr` (in both, a negative, NaN or
+/// non-number cost charges nothing).
 pub fn instrument_with_library(module: &str, library: &str) -> Result<String, InstrumentError> {
     let m = Unit::analyze(module, Mode::Main, false)?;
     let library = library.strip_prefix('\u{feff}').unwrap_or(library);
@@ -400,7 +402,7 @@ struct Lexer<'a> {
     i: usize,
     line: u32,
     toks: Vec<Tok>,
-    /// Library source: the name `__k_charge` is allowed.
+    /// Library source: the names `__k_charge` and `__k_entry` are allowed.
     lib: bool,
 }
 
@@ -514,7 +516,7 @@ impl Lexer<'_> {
                     let w = &self.s[start..self.i];
                     match keyword(w) {
                         Some(k) => k,
-                        None if w.starts_with(b"__k_") && !(self.lib && w == b"__k_charge") => {
+                        None if w.starts_with(b"__k_") && !(self.lib && (w == b"__k_charge" || w == b"__k_entry")) => {
                             return self.fail(format!(
                                 "identifier '{}' uses the reserved prefix __k_",
                                 String::from_utf8_lossy(w)
@@ -958,6 +960,9 @@ struct Func {
     end_tok: usize,
     /// For a short function with an expression body, the byte offset after the expression.
     expr_end: Option<usize>,
+    /// Library `__k_entry(cost)` as the first statement: the name token range and the offset
+    /// after the closing `)`.
+    entry: Option<(usize, usize, usize)>,
 }
 
 /// What a call site is expected to call.
@@ -1237,6 +1242,7 @@ impl<'a> Parser<'a> {
             body: 0,
             decl: None,
             end_tok: 0,
+            entry: None,
             expr_end: None,
         });
         self.func_stack.push(0);
@@ -1396,6 +1402,21 @@ impl<'a> Parser<'a> {
                 self.expr(0)?;
                 let close = self.expect(T::RParen, ")")?;
                 self.charges.push((name.start, name.end, close.end));
+            }
+            T::Name if self.lib && self.is_name("__k_entry") => {
+                let f = self.cur_func();
+                let body = self.funcs[f].body;
+                if f == 0 || self.current_region() != body || self.p != self.regions[body].tok_start {
+                    return self.error("__k_entry must be the first statement of a function body");
+                }
+                let name = self.advance();
+                if self.t() != T::LParen || self.tok().line != name.end_line {
+                    return self.error("__k_entry must be called as `__k_entry(cost)`");
+                }
+                self.advance();
+                self.expr(0)?;
+                let close = self.expect(T::RParen, ")")?;
+                self.funcs[f].entry = Some((name.start, name.end, close.end));
             }
             _ => self.expr_statement()?,
         }
@@ -1602,6 +1623,7 @@ impl<'a> Parser<'a> {
             body: 0,
             decl,
             end_tok: 0,
+            entry: None,
             expr_end: None,
         });
         self.func_stack.push(id);
@@ -1648,6 +1670,7 @@ impl<'a> Parser<'a> {
             body: 0,
             decl: None,
             end_tok: 0,
+            entry: None,
             expr_end: None,
         });
         self.func_stack.push(id);
@@ -1870,8 +1893,8 @@ impl<'a> Parser<'a> {
                     self.short_func(Some(k), flags)?;
                     return Ok((Suffixed::Other, false, None));
                 }
-                if self.lib && self.text(k) == "__k_charge" {
-                    return fail(k.line, "__k_charge must be called as a statement");
+                if self.lib && matches!(self.text(k), "__k_charge" | "__k_entry") {
+                    return fail(k.line, format!("{} must be called as a statement", self.text(k)));
                 }
                 let d = self.resolve(self.text(k));
                 callee = Some(match d {
@@ -2117,8 +2140,9 @@ impl Parser<'_> {
         // region holding the site; the callee charges only what the credit doesn't cover. A
         // callee on a cycle of entries gets no credit, so a recursion charges every round.
         let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
+        let creditable = |f: usize| checked[f] && self.funcs[f].entry.is_none();
         for &(name, f) in &self.named {
-            if checked[f] {
+            if creditable(f) {
                 by_name.entry(name).or_default().push(f);
             }
         }
@@ -2129,7 +2153,7 @@ impl Parser<'_> {
             .map(|site| match site.callee {
                 Callee::Local(d, name) => match self.decls[d].func {
                     Some(g) => {
-                        if checked[g] {
+                        if creditable(g) {
                             vec![g]
                         } else {
                             Vec::new()
@@ -2434,6 +2458,18 @@ impl Parser<'_> {
                 main_check = region_check(0, cost);
                 continue;
             }
+            if let Some((name_start, name_end, close)) = self.funcs.iter().find(|f| f.body == r).and_then(|f| f.entry) {
+                let v = match &cached[r] {
+                    Some(var) => {
+                        edits.push((self.regions[r].insert, 0, format!(" local {var}={} ", cost.render())));
+                        var.clone()
+                    }
+                    None => cost.render(),
+                };
+                edits.push((name_start, name_end - name_start, format!("__k_c=__k_c-({v})-__k_p")));
+                edits.push((close, 0, " if __k_c<0 then __k_c=__k_r(__k_c) end ".into()));
+                continue;
+            }
             let text = region_check(r, cost);
             match self.funcs.iter().find(|f| f.body == r && f.expr_end.is_some()) {
                 Some(f) => {
@@ -2469,7 +2505,12 @@ impl Parser<'_> {
             ));
             edits.push((lp.end_pos, 0, " end ".into()));
         }
-        for &(name_start, name_end, close) in &self.charges {
+        let unchecked_entries = self
+            .funcs
+            .iter()
+            .filter(|f| charges.region[f.body].is_none())
+            .filter_map(|f| f.entry);
+        for (name_start, name_end, close) in self.charges.iter().copied().chain(unchecked_entries) {
             edits.push((name_start, name_end - name_start, "__k_c=__k_c-__k_p".into()));
             edits.push((close, 0, " if __k_c<0 then __k_c=__k_r(__k_c) end ".into()));
         }
@@ -3132,6 +3173,46 @@ return table.concat(out, "\n")
         assert!(e.in_library && e.message.contains("reserved prefix"), "{e}");
         let e = instrument_with_library(module, "local y = __k_charge").unwrap_err();
         assert!(e.in_library && e.message.contains("statement"), "{e}");
+        for bad in [
+            "__k_entry(1)",
+            "local function f() local x = 1 __k_entry(1) end",
+            "local function f() do __k_entry(1) end end",
+        ] {
+            let e = instrument_with_library(module, bad).unwrap_err();
+            assert!(e.in_library && e.message.contains("first statement"), "{bad}: {e}");
+        }
+        assert!(
+            instrument("local function f() __k_entry(1) end", Mode::Main)
+                .unwrap_err()
+                .message
+                .contains("reserved prefix")
+        );
+    }
+
+    #[test]
+    fn library_entry_marker_charges_once() {
+        let library = "local lib = {}\nfunction lib.run(n)\n  __k_entry(n * 10)\n  for i = 1, n do end\n  return n\nend\n\
+                       local function g(n) __k_entry(-1) return n end\nfunction lib.probe() return g(lib.run(7)) end\n\
+                       return lib";
+        let text = instrument_with_library("return 1", library).unwrap();
+        // One charge: the entry cost (16, with the loop folded in) plus the author's cost.
+        assert!(
+            text.contains("function lib.run(n)\n  __k_c=__k_c-(16+__k_m(__k_n(1,n,1),1))-__k_p(n * 10) if"),
+            "{text}"
+        );
+        // `g` is only called directly, so its callers charge its cost and its marker charges
+        // only the author's cost.
+        assert!(text.contains("local function g(n) __k_c=__k_c-__k_p(-1) if"), "{text}");
+        let got = run_with(&text, "lib", 1e6, 0.0, 0);
+        assert_eq!(got.out, "true\t1\ntrue\t7\n", "{text}");
+        // module: return 1 (2); library top level: local lib = { } (5) function lib . run ( n )
+        // end (8) local function g ( n ) end (7) function lib . probe ( ) end (7) return lib (2);
+        // probe: return g ( lib . run ( 7 ) ) (10) + g's code (7); run: 16 + 7 trips × 1 + 70.
+        assert_eq!(
+            1e6 - got.counter.unwrap(),
+            2.0 + 29.0 + 17.0 + 16.0 + 7.0 + 70.0,
+            "{text}"
+        );
     }
 
     /// Median and spread over `runs` fresh states each, alternating original and instrumented.
