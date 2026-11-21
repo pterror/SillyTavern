@@ -44,31 +44,49 @@ fn calls_reach_the_reference_it_was_handed() {
 }
 
 #[test]
-fn the_global_scope_holds_only_the_language() {
+fn a_module_names_only_allowed_built_ins() {
     let k = Kernel::new(1);
     let (_, refs) = with_log(&k);
+    let refused = [
+        "return { f() { return globalThis } }",
+        "return { f() { return Date.now() } }",
+        "return { f() { return eval('1') } }",
+        "return { f() { return Function('return this')() } }",
+        "return { f() { return WebAssembly } }",
+        "return { f() { console.log(1) } }",
+        "return { f() { return process } }",
+        "return { async f() { return await import('fs') } }",
+        "Math = {}; return {}",
+        "with (refs) {} return {}",
+        "return { f(o) { return o.__proto__ } }",
+    ];
+    for src in refused {
+        let p = k.install(&Js, src.as_bytes(), refs.clone(), None);
+        assert!(matches!(k.block_on(&p), Some(Err(Fail::Error(_)))), "{src}");
+    }
     let src = r#"
       return {
-        globals() { return Object.getOwnPropertyNames(globalThis).filter(n => ["WebAssembly", "SharedArrayBuffer", "Atomics", "console", "require", "process", "Deno"].includes(n)) },
         random() { return typeof Math.random },
-        now() { try { Date.now(); return "time" } catch (e) { return "no time" } },
-        newDate() { try { new Date(); return "time" } catch (e) { return "no time" } },
-        fixedDate() { return new Date(0).getTime() },
-        realDate() { return Object.getPrototypeOf(new Date(0)).constructor === Date },
-        async imports() { try { await import("fs"); return "imported" } catch (e) { return "refused" } },
-        evalGlobal() { return Object.getOwnPropertyNames((0, eval)("this")).includes("WebAssembly") },
-        functionGlobal() { return typeof Function("return this")().WebAssembly },
+        codegen() { try { (() => {}).constructor("return this")(); return "ran" } catch (e) { return "refused" } },
+        asyncCodegen() { try { (async () => {}).constructor("return 1"); return "ran" } catch (e) { return "refused" } },
+        frozen() { try { Array.prototype.x = 1; return "changed" } catch (e) { return "frozen" } },
+        syntaxFrozen() { try { Object.getPrototypeOf(function* () {}).x = 1; return "changed" } catch (e) { return "frozen" } },
+        key(k) { const o = {}; try { return typeof o[k] } catch (e) { return "refused" } },
       }"#;
     let m = install(&k, src, refs, None).unwrap();
-    assert_eq!(call(&k, m, "globals", vec![]), Ok(Value::list(vec![])));
     assert_eq!(call(&k, m, "random", vec![]), Ok(Value::str("undefined")));
-    assert_eq!(call(&k, m, "now", vec![]), Ok(Value::str("no time")));
-    assert_eq!(call(&k, m, "newDate", vec![]), Ok(Value::str("no time")));
-    assert_eq!(call(&k, m, "fixedDate", vec![]), Ok(Value::Num(0.0)));
-    assert_eq!(call(&k, m, "realDate", vec![]), Ok(Value::Bool(true)));
-    assert_eq!(call(&k, m, "imports", vec![]), Ok(Value::str("refused")));
-    assert_eq!(call(&k, m, "evalGlobal", vec![]), Ok(Value::Bool(false)));
-    assert_eq!(call(&k, m, "functionGlobal", vec![]), Ok(Value::str("undefined")));
+    assert_eq!(call(&k, m, "codegen", vec![]), Ok(Value::str("refused")));
+    assert_eq!(call(&k, m, "asyncCodegen", vec![]), Ok(Value::str("refused")));
+    assert_eq!(call(&k, m, "frozen", vec![]), Ok(Value::str("frozen")));
+    assert_eq!(call(&k, m, "syntaxFrozen", vec![]), Ok(Value::str("frozen")));
+    assert_eq!(
+        call(&k, m, "key", vec![Value::str("__proto__")]),
+        Ok(Value::str("refused"))
+    );
+    assert_eq!(
+        call(&k, m, "key", vec![Value::str("toString")]),
+        Ok(Value::str("function"))
+    );
 }
 
 #[test]
@@ -107,26 +125,31 @@ fn a_reference_can_be_neither_changed_nor_forged() {
 }
 
 #[test]
-fn the_watchdog_stops_a_loop_and_spends_the_budget() {
+fn fuel_stops_a_loop_inside_the_tasks_own_code() {
     let k = Kernel::new(1);
     let (_, refs) = with_log(&k);
-    let m = install(&k, "return { spin() { for (;;) {} }, async spinLater() { await refs.log.write(1); for (;;) {} }, ok() { return 1 } }", refs, None).unwrap();
-    let b = k.budget(20_000_000, u64::MAX);
-    let p = k.call(m, "spin", vec![], Some(b));
-    assert_eq!(k.block_on(&p), Some(Err(Fail::Cancelled)));
-    assert_eq!(k.budget_left(b).unwrap().0, 0);
-    assert_eq!(
-        call(&k, m, "ok", vec![]),
-        Ok(Value::Num(1.0)),
-        "a stop inside a task's own call leaves the instance"
-    );
-    let b = k.budget(20_000_000, u64::MAX);
-    let p = k.call(m, "spinLater", vec![], Some(b));
-    assert_eq!(
-        k.block_on(&p),
-        Some(Err(Fail::Gone)),
-        "a stop while promise jobs run fails the instance"
-    );
+    let src = r#"
+      const catchy = () => { for (;;) { try { for (;;) {} } catch (e) {} } };
+      return {
+        spin() { for (;;) {} },
+        async spinLater() { await refs.log.write(1); for (;;) {} },
+        recurse() { const f = n => (n > 0 ? f(n - 1) + f(n - 1) : 1); return f(40) },
+        catchy,
+        regex() { return /(a+)+$/.test("a".repeat(40) + "b") },
+        ok() { return 1 },
+      }"#;
+    let m = install(&k, src, refs, None).unwrap();
+    for f in ["spin", "spinLater", "recurse", "catchy", "regex"] {
+        let b = k.budget(2_000_000, u64::MAX);
+        let p = k.call(m, f, vec![], Some(b));
+        assert_eq!(k.block_on(&p), Some(Err(Fail::Cancelled)), "{f}");
+        assert_eq!(k.budget_left(b).unwrap().0, 0, "{f}");
+        assert_eq!(
+            call(&k, m, "ok", vec![]),
+            Ok(Value::Num(1.0)),
+            "the instance outlives {f}"
+        );
+    }
 }
 
 #[test]
@@ -150,10 +173,11 @@ fn deterministic_calls_start_from_nothing() {
     let (_, refs) = with_log(&k);
     let src = r#"
       let n = 0;
-      globalThis.seen = (globalThis.seen || 0) + 1;
+      try { Array.prototype.seen = 1 } catch (e) {}
       return {
-        bump() { return ++n + globalThis.seen * 100 },
-        env() { return [typeof Date, typeof Intl, typeof WeakRef, typeof FinalizationRegistry, typeof "a".localeCompare] },
+        bump() { return ++n + ([].seen === undefined ? 100 : 0) },
+        env() { return [typeof "a".localeCompare, typeof (1).toLocaleString] },
+        work() { let s = 0; for (const x of [1, 2, 3]) s += x; let i = 0; while (i < 100) i++; return s + i },
         read(x) { return refs.log.read(x) },
         write(x) { return refs.log.write(x) },
         spin() { for (;;) {} },
@@ -166,7 +190,20 @@ fn deterministic_calls_start_from_nothing() {
     let u = Value::str("undefined");
     assert_eq!(
         k.call_deterministic(m, "env", vec![], None),
-        Ok(Value::list(vec![u.clone(), u.clone(), u.clone(), u.clone(), u]))
+        Ok(Value::list(vec![u.clone(), u]))
+    );
+    let spent = |k: &Kernel, m: Ref| {
+        let b = k.budget(1_000_000, u64::MAX);
+        assert_eq!(k.call_deterministic(m, "work", vec![], Some(b)), Ok(Value::Num(106.0)));
+        1_000_000 - k.budget_left(b).unwrap().0
+    };
+    let k2 = Kernel::new(9);
+    let (_, refs2) = with_log(&k2);
+    let m2 = install(&k2, src, refs2, None).unwrap();
+    assert_eq!(
+        spent(&k, m),
+        spent(&k2, m2),
+        "fuel is counted in source units, so it replays"
     );
     assert_eq!(
         k.call_deterministic(m, "read", vec![Value::Num(4.0)], None),
