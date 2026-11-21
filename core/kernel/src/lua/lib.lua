@@ -64,6 +64,9 @@ local MAX_RESULTS = 8000
 -- The longest text LuaJIT gives a number (%.14g).
 local NUMLEN = 24
 
+-- Whether n is an integer in int32 range, which lj_lib_checkint passes on unchanged.
+local function int32(n) return n % 1 == 0 and n < 2147483648 and n >= INT_MIN end
+
 -- lj_lib_checkint: (int32_t) of a double, which on x86-64 truncates and gives INT_MIN when out of range.
 local function toint32(n)
   if n ~= n then return INT_MIN end
@@ -1488,10 +1491,24 @@ local function remove(...)
   return rremove(...)
 end
 
+-- LuaJIT's table.move (LJLIB_LUA in lib_table.c), for tables and int32 integer bounds: the same loops, whose table
+-- accesses genlibbc.lua compiles to raw ones, here charged by the instrumenter as counted loops. Any other
+-- arguments go to the original, for its exact conversions and errors.
 local function move(...)
-  local a1, f, e = ...
-  f, e = argnum(f), argnum(e)
-  if type(a1) == "table" and f and e and e - f >= SMALL then __k_charge(floor(e - f) + 1) end
+  local a1, f, e, t, a2 = ...
+  if type(a1) == "table" and type(f) == "number" and type(e) == "number" and type(t) == "number"
+    and (a2 == nil or type(a2) == "table") and int32(f) and int32(e) and int32(t) and int32(t - f) and int32(t + e - f) then
+    if a2 == nil then a2 = a1 end
+    if e >= f then
+      local d = t - f
+      if t > e or t <= f or a2 ~= a1 then
+        for i = f, e do rawset(a2, i + d, rawget(a1, i)) end
+      else
+        for i = e, f, -1 do rawset(a2, i + d, rawget(a1, i)) end
+      end
+    end
+    return a2
+  end
   return rmove(...)
 end
 
