@@ -51,12 +51,12 @@ export type OldPage = {
     editAt(event: MouseEvent, rendered: HTMLElement): number | null;
 };
 
-export type Look = { target: Target; mesId: number | null; title: string; at?: number };
+export type OpenedList = { target: Target; mesId: number | null; title: string; at?: number };
 
 const keyOf = (target: Target) => JSON.stringify(target);
 const FIRST_ROWS = 40;
 
-export function Swipes(props: { look: Look | null; old: OldPage; onClose: () => void }) {
+export function Swipes(props: { openedList: OpenedList | null; old: OldPage; onClose: () => void }) {
     const { client } = useUi();
     const views = {
         list: client.view<ListView>(LIST_VIEW),
@@ -65,8 +65,10 @@ export function Swipes(props: { look: Look | null; old: OldPage; onClose: () => 
     };
     const seen = createSeen();
     return (
-        <Show when={props.look} keyed>
-            {(look) => <Dialog look={look} old={props.old} onClose={props.onClose} views={views} seen={seen} />}
+        <Show when={props.openedList} keyed>
+            {(openedList) => (
+                <Dialog openedList={openedList} old={props.old} onClose={props.onClose} views={views} seen={seen} />
+            )}
         </Show>
     );
 }
@@ -89,7 +91,7 @@ const idle: (work: (deadline: { timeRemaining(): number }) => void) => void =
           };
 
 function Dialog(props: {
-    look: Look;
+    openedList: OpenedList;
     old: OldPage;
     onClose: () => void;
     views: {
@@ -104,10 +106,10 @@ function Dialog(props: {
     onCleanup(() => {
         active = false;
     });
-    const key = keyOf(props.look.target);
-    const greetingsList = 'greetings' in props.look.target;
-    const valuesCard = 'greetings' in props.look.target ? props.look.target.greetings : null;
-    const mesId = props.look.mesId;
+    const key = keyOf(props.openedList.target);
+    const greetingsList = 'greetings' in props.openedList.target;
+    const valuesCard = 'greetings' in props.openedList.target ? props.openedList.target.greetings : null;
+    const mesId = props.openedList.mesId;
 
     const isOurs = (list: ListView | undefined) => !!list?.target && keyOf(list.target) === key;
     const [seen, setSeen] = createSignal<Seen | null>(null);
@@ -148,9 +150,11 @@ function Dialog(props: {
 
     const [opened, setOpened] = createSignal(false);
     const open = () =>
-        void client.send('swipes.open', { target: props.look.target, tokenizer: props.old.tokenizer() }).then(() => {
-            if (active) setOpened(true);
-        });
+        void client
+            .send('swipes.open', { target: props.openedList.target, tokenizer: props.old.tokenizer() })
+            .then(() => {
+                if (active) setOpened(true);
+            });
     open();
     createEffect(
         () => opened() && props.views.list()?.target === null,
@@ -289,7 +293,7 @@ function Dialog(props: {
     let placed = false;
     const [reach, setReach] = createSignal(FIRST_ROWS / 2);
     const mounted = createMemo(() => {
-        const at = untrack(() => props.look.at ?? current() ?? 0);
+        const at = untrack(() => props.openedList.at ?? current() ?? 0);
         const within = reach();
         return within >= total() ? items() : items().filter((item) => Math.abs(item.index - at) <= within);
     });
@@ -303,7 +307,7 @@ function Dialog(props: {
         requestAnimationFrame(widen);
     };
     createEffect(
-        () => [items().length, props.look.at ?? current() ?? 0] as const,
+        () => [items().length, props.openedList.at ?? current() ?? 0] as const,
         ([count, at]) => {
             if (placed || count === 0) return;
             placed = true;
@@ -375,7 +379,7 @@ function Dialog(props: {
         return found === null ? total() : Object.keys(found).length;
     };
 
-    const [picked, setPicked] = createSignal<number | null>(props.look.at ?? null);
+    const [picked, setPicked] = createSignal<number | null>(props.openedList.at ?? null);
     const selected = () => picked() ?? current();
     const select = (text: string) => {
         const n = Number.parseInt(text, 10);
@@ -425,7 +429,7 @@ function Dialog(props: {
         const card = item.card === null ? undefined : cardOf(item.card.avatar);
         return card !== undefined && card.defaultPosition !== null && card.ids[card.defaultPosition] === item.card!.id;
     };
-    const reorders = 'message' in props.look.target;
+    const reorders = 'message' in props.openedList.target;
     const canReorder = (item: Item) => isCardRow(item) || (reorders && item.nodeId !== null);
     // a card orders its own greetings: a card row moves among its card's rows only
     const reordersWith = (item: Item, other: Item) =>
@@ -603,7 +607,8 @@ function Dialog(props: {
         );
     });
 
-    const title = () => (greetingsList ? t('Greetings') : props.look.title !== '' ? props.look.title : t('Swipes'));
+    const title = () =>
+        greetingsList ? t('Greetings') : props.openedList.title !== '' ? props.openedList.title : t('Swipes');
     const counted = () => {
         const one = total() === 1;
         const words = greetingsList

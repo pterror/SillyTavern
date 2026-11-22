@@ -81,7 +81,7 @@ const gaps = EditorView.decorations.compute(['doc'], (state) => {
     return builder.finish();
 });
 
-const look: Extension = EditorView.theme({
+const editorTheme: Extension = EditorView.theme({
     '&': { fontSize: 'inherit' },
     '&.cm-focused': { outline: 'none' },
     '.cm-scroller': { fontFamily: 'inherit', lineHeight: 'inherit', overflow: 'visible' },
@@ -292,7 +292,7 @@ function Editor(props: {
                     EditorView.contentAttributes.of({ 'aria-label': props.label }),
                     linked,
                     gaps,
-                    look,
+                    editorTheme,
                     EditorView.updateListener.of((update) => {
                         if (!update.docChanged || update.transactions.some((tr) => tr.annotation(fromServer) === true))
                             return;

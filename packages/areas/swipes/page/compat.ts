@@ -1,17 +1,17 @@
 import type { Setter } from 'solid-js';
-import type { Look } from './Swipes.tsx';
+import type { OpenedList } from './Swipes.tsx';
 
-export function swipesCompat(setLook: Setter<Look | null>) {
+export function swipesCompat(setOpenedList: Setter<OpenedList | null>) {
     return {
         openMessage(mesId: number, node: string | null, title: string, at?: number) {
             const target = node === null ? { firstMessage: true as const } : { message: node };
-            setLook({ target, mesId, title, ...(at === undefined ? {} : { at }) });
+            setOpenedList({ target, mesId, title, ...(at === undefined ? {} : { at }) });
         },
         openGreetings(avatar: string, title: string) {
-            setLook({ target: { greetings: avatar }, mesId: null, title });
+            setOpenedList({ target: { greetings: avatar }, mesId: null, title });
         },
         close() {
-            setLook(null);
+            setOpenedList(null);
         },
     };
 }

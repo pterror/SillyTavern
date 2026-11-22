@@ -34,7 +34,7 @@ function mount() {
         rename: vi.fn(async () => {}),
         folder: vi.fn(async () => {}),
         hide: vi.fn(async () => {}),
-        look: vi.fn(async () => {}),
+        openNameStyle: vi.fn(async () => {}),
         remove: vi.fn(async () => {}),
         create: vi.fn(async () => {}),
         backup: vi.fn(),

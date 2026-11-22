@@ -156,20 +156,24 @@ function wheelStep(field: FieldState, input: HTMLInputElement, event: WheelEvent
 export function Slider(props: {
     field: FieldState;
     counterId: string;
-    look?: 'block' | 'neo' | 'neo-wide';
+    variant?: 'block' | 'neo' | 'neo-wide';
     unlocked?: boolean;
 }) {
     return (
         <Show
             when={props.field.zen()}
-            fallback={<PlainSlider field={props.field} counterId={props.counterId} look={props.look} />}
+            fallback={<PlainSlider field={props.field} counterId={props.counterId} variant={props.variant} />}
         >
             <ZenSlider field={props.field} unlocked={props.unlocked === true} />
         </Show>
     );
 }
 
-function PlainSlider(props: { field: FieldState; counterId: string; look: 'block' | 'neo' | 'neo-wide' | undefined }) {
+function PlainSlider(props: {
+    field: FieldState;
+    counterId: string;
+    variant: 'block' | 'neo' | 'neo-wide' | undefined;
+}) {
     const field = () => props.field;
     const send = (input: HTMLInputElement) =>
         void field().set(Number(input.value), () => (input.value = String(field().number())));
@@ -187,7 +191,7 @@ function PlainSlider(props: { field: FieldState; counterId: string; look: 'block
     );
     return (
         <Show
-            when={props.look === 'neo' || props.look === 'neo-wide'}
+            when={props.variant === 'neo' || props.variant === 'neo-wide'}
             fallback={<BlockSlider field={props.field} counterId={props.counterId} />}
         >
             <input
@@ -198,7 +202,7 @@ function PlainSlider(props: { field: FieldState; counterId: string; look: 'block
                 disabled={field().disabled()}
                 onChange={(event) => send(event.currentTarget)}
             />
-            <Show when={props.look === 'neo-wide'} fallback={counter()}>
+            <Show when={props.variant === 'neo-wide'} fallback={counter()}>
                 <div data-randomization-disabled="true" class="wide100p">
                     {counter()}
                 </div>

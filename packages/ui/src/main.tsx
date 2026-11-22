@@ -74,7 +74,7 @@ import type { ChatOwner, ViewPush } from '@st/protocol';
 
 export type { ViewFrame } from '@st/protocol';
 export { SERVER_OWNED } from '@st/settings/page';
-export { TRIGGER_MARK_CLASS, TRIGGER_MARK_EARLIER_CLASS } from '@st/protocol/looks';
+export { TRIGGER_MARK_CLASS, TRIGGER_MARK_EARLIER_CLASS } from '@st/protocol/name-styles';
 export * from '@st/occlusion';
 import { createClient } from '@st/page/client';
 import { createCommands } from '@st/page/commands';
@@ -82,11 +82,11 @@ import type { BindingStorage, Command } from '@st/page/commands';
 import { commandSurfaces } from '@st/page/command-surfaces';
 import { createFocusActions } from '@st/page/focus-actions';
 import type { Anchor } from '@st/page/command-surfaces';
-import { documentLookSheet } from '@st/page/looks';
+import { documentNameStyleSheet } from '@st/page/name-styles';
 import { hostPopoversInModals } from '@st/page/popover';
 import { inlineName, nameElement } from '@st/page/name';
-import { RENDERED_VIEW } from '@st/protocol/looks';
-import type { Declaration, LookState } from '@st/protocol/looks';
+import { RENDERED_VIEW } from '@st/protocol/name-styles';
+import type { Declaration, NameStyleState } from '@st/protocol/name-styles';
 import { UiProvider } from '@st/page/context';
 import type { Ui } from '@st/page/context';
 import { AnimationOption, BackgroundLayer, Backgrounds, backgroundsCompat } from '@st/backgrounds/page';
@@ -106,15 +106,15 @@ import {
 } from '@st/settings/page';
 import type { Support } from '@st/settings/page';
 import { Swipes, swipesCompat } from '@st/swipes/page';
-import type { Look, OldPage } from '@st/swipes/page';
+import type { OpenedList, OldPage } from '@st/swipes/page';
 import { Activations, activationsCompat } from '@st/activations/page';
-import type { Look as ActivationsLook, OldPage as ActivationsOldPage } from '@st/activations/page';
+import type { OpenedPanel, OldPage as ActivationsOldPage } from '@st/activations/page';
 import { UsageStats } from '@st/usage-stats/page';
 import type { Buttons as UsageStatsButtons, OldPage as UsageStatsOldPage } from '@st/usage-stats/page';
 import { Help, helpCompat } from '@st/help/page';
 import { RecentHistory, recentHistoryCompat } from '@st/recent-history/page';
 import type { OldPage as RecentHistoryOldPage } from '@st/recent-history/page';
-import { LookScreen, looksCompat } from '@st/looks/page';
+import { NameStyleScreen, nameStylesCompat } from '@st/name-styles/page';
 import { Worldbuilding, worldbuildingCompat } from '@st/worldbuilding/page';
 import type { OldPage as HelpOldPage } from '@st/help/page';
 import type { OldPage as WorldbuildingOldPage } from '@st/worldbuilding/page';
@@ -194,8 +194,8 @@ export type StartOptions = {
 
 export function start(options: StartOptions) {
     hostPopoversInModals(document);
-    const looks = documentLookSheet(document);
-    const client = createClient({ headers: options.headers, looks });
+    const nameStyleSheet = documentNameStyleSheet(document);
+    const client = createClient({ headers: options.headers, nameStyleSheet });
     // Brings the trigger mark's rules, which every chat draws.
     client.view(RENDERED_VIEW);
     const commands = createCommands();
@@ -375,17 +375,19 @@ export function start(options: StartOptions) {
     mount(tgSamplers, () => <TgSamplers />);
     mount(tgCfg, () => <TgCfg />);
 
-    const [look, setLook] = createSignal<Look | null>(null);
+    const [openedList, setOpenedList] = createSignal<OpenedList | null>(null);
     const swipesHost = document.createElement('div');
     document.body.append(swipesHost);
-    mount(swipesHost, () => <Swipes look={look()} old={options.swipes} onClose={() => setLook(null)} />);
+    mount(swipesHost, () => (
+        <Swipes openedList={openedList()} old={options.swipes} onClose={() => setOpenedList(null)} />
+    ));
 
-    const [activationsLook, setActivationsLook] = createSignal<ActivationsLook | null>(null);
-    const activations = activationsCompat(client, setActivationsLook);
+    const [openedPanel, setOpenedPanel] = createSignal<OpenedPanel | null>(null);
+    const activations = activationsCompat(client, setOpenedPanel);
     const activationsHost = document.createElement('div');
     document.body.append(activationsHost);
     mount(activationsHost, () => (
-        <Activations look={activationsLook()} old={options.activations} onClose={() => activations.close()} />
+        <Activations openedPanel={openedPanel()} old={options.activations} onClose={() => activations.close()} />
     ));
 
     const usageStatsHost = document.createElement('div');
@@ -408,9 +410,9 @@ export function start(options: StartOptions) {
     document.body.append(chatCardHost);
     mount(chatCardHost, () => <worldbuilding.ChatCard />);
 
-    const lookHost = document.createElement('div');
-    document.body.append(lookHost);
-    mount(lookHost, () => <LookScreen />);
+    const nameStyleHost = document.createElement('div');
+    document.body.append(nameStyleHost);
+    mount(nameStyleHost, () => <NameStyleScreen />);
 
     const help = helpCompat(client);
     const helpHost = document.createElement('div');
@@ -843,7 +845,7 @@ export function start(options: StartOptions) {
                 };
             },
         },
-        swipes: swipesCompat(setLook),
+        swipes: swipesCompat(setOpenedList),
         activations,
         worldbuilding,
         help: {
@@ -853,19 +855,24 @@ export function start(options: StartOptions) {
         names: {
             element: nameElement,
             inline: inlineName,
-            set: looks.set,
-            add: looks.add,
-            drop: looks.drop,
+            set: nameStyleSheet.set,
+            add: nameStyleSheet.add,
+            drop: nameStyleSheet.drop,
         },
-        looks: {
-            ...looksCompat(client),
+        nameStyles: {
+            ...nameStylesCompat(client),
             setDeclarations: async (
                 level: { theme: true } | { thing: string },
-                state: LookState,
+                state: NameStyleState,
                 set: Declaration[],
                 reset: string[],
             ): Promise<string | null> => {
-                const declarationsChange = await client.send('looks.setDeclarations', { level, state, set, reset });
+                const declarationsChange = await client.send('nameStyles.setDeclarations', {
+                    level,
+                    state,
+                    set,
+                    reset,
+                });
                 return declarationsChange.ok ? null : declarationsChange.error;
             },
         },

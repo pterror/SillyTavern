@@ -102,7 +102,7 @@ test('renders names and triggers with shared-key counts', () => {
     expect([...(names?.querySelectorAll('.wb-key') ?? [])].map((key) => key.getAttribute('aria-label'))).toEqual([
         '“Ilse Varro”, name',
     ]);
-    expect(names?.querySelector('.named-name.look-7')?.textContent).toBe('Ilse Varro');
+    expect(names?.querySelector('.named-name.name-style-7')?.textContent).toBe('Ilse Varro');
     expect(triggers?.querySelector('.wb-keys-label')?.textContent).toBe('Triggers');
     expect([...(triggers?.querySelectorAll('.wb-key') ?? [])].map((key) => key.getAttribute('aria-label'))).toEqual([
         '“ledger”, trigger',

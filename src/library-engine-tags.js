@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { tagEntityTypeOf } from './group-id.js';
-import { FIELD, LOOK_FIELD, TAG_KEY_PREFIX, TYPE } from './library-codes.js';
-import { TAG_COLOR_FIELDS, tagLookWritten, withoutTagColors } from './tag-looks.js';
+import { FIELD, NAME_STYLE_FIELD, TAG_KEY_PREFIX, TYPE } from './library-codes.js';
+import { TAG_COLOR_FIELDS, tagNameStyleForWrite, withoutTagColors } from './tag-name-styles.js';
 import { DEFAULT_TAG_NAMES, moveImportedSettingsFile, readSettingsTagsSource } from './settings-tags-source.js';
 import { legacySettingsPath, settingsDirPath } from './settings-store.js';
 import { compareNameKeys, tagDerivedColumns, valuesAfter, valuesBefore } from './tag-order.js';
@@ -1344,8 +1344,8 @@ export class LibraryTags extends EventEmitter {
                 const queued = Object.hasOwn(patch, 'sort_order') && !batch.settled;
                 const { sort_order: patchedOrder, ...rest } = patch;
                 const merged = { ...old, ...(queued ? rest : patch), id: existing.key };
-                const [entity] = await this.lib.entities([existing.id], { fields: [LOOK_FIELD, ...TAG_COLOR_FIELDS], lists: [] });
-                if (JSON.stringify(withoutTagColors(merged)) !== JSON.stringify(old) || tagLookWritten(entity, merged).changed) definitions.updatedTagIds.push(existing.key);
+                const [entity] = await this.lib.entities([existing.id], { fields: [NAME_STYLE_FIELD, ...TAG_COLOR_FIELDS], lists: [] });
+                if (JSON.stringify(withoutTagColors(merged)) !== JSON.stringify(old) || tagNameStyleForWrite(entity, merged).changed) definitions.updatedTagIds.push(existing.key);
                 const names = [oldKey, typeof merged.name === 'string' ? tagNameKey(merged.name) : ''];
                 return { tag: merged, names, ...(queued ? { queue: patchedOrder } : {}), bump: orderOf(patch) };
             }

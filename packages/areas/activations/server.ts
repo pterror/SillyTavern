@@ -2,11 +2,11 @@ import { actions, PREVIEW_VIEW, VIEW } from './protocol.ts';
 import type { Cut, Label, PanelView, PanelEntry } from './protocol.ts';
 import { defineArea } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
-import type { Looks } from '@st/protocol/looks';
+import type { NameStyles } from '@st/protocol/name-styles';
 
 export type Ports = {
     panel(user: User, message: string): Promise<{ entries: PanelEntry[]; cut: Cut[] } | null>;
-    looksOf(context: ViewContext, view: string, things: string[]): Promise<Looks>;
+    nameStylesOf(context: ViewContext, view: string, things: string[]): Promise<NameStyles>;
 };
 
 const thingsOf = (labels: Label[]): string[] => labels.flatMap((label) => (label.thing === null ? [] : [label.thing]));
@@ -24,7 +24,7 @@ export function activationsArea(ports: Ports) {
             const entries = panel?.entries ?? [];
             const cut = panel?.cut ?? [];
             const things = thingsOf([...entries, ...cut].flatMap((e) => [e.label, e.world]));
-            return { message, entries, cut, looks: await ports.looksOf(context, view, things) };
+            return { message, entries, cut, nameStyles: await ports.nameStylesOf(context, view, things) };
         };
 
     return defineArea({

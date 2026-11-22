@@ -179,7 +179,7 @@ function targetsOf(mark, view) {
  */
 async function preview(reply) {
     const view = await newUi().activations.preview(reply);
-    if (view) newUi().names.set('activation-preview', view.looks);
+    if (view) newUi().names.set('activation-preview', view.nameStyles);
     return view;
 }
 

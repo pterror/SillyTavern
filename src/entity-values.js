@@ -1,4 +1,4 @@
-import { LOOK_FIELD, STATEMENT_PREFIX } from './library-codes.js';
+import { NAME_STYLE_FIELD, STATEMENT_PREFIX } from './library-codes.js';
 import { textEdit } from './text-edit.js';
 
 /**
@@ -24,9 +24,9 @@ export function withoutStatements(entity) {
  * @param {T} entity
  * @returns {T}
  */
-export function withoutLook(entity) {
+export function withoutNameStyle(entity) {
     if (!entity) return entity;
-    return { ...entity, values: entity.values.filter(v => v.field !== LOOK_FIELD) };
+    return { ...entity, values: entity.values.filter(v => v.field !== NAME_STYLE_FIELD) };
 }
 
 export function itemField(list, item) {

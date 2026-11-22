@@ -1,15 +1,15 @@
 import { Show } from 'solid-js';
 import {
-    LOOK_SELECTED_ATTRIBUTE,
+    NAME_STYLE_SELECTED_ATTRIBUTE,
     NAME_BOX_CLASS,
     NAME_INLINE_CLASS,
     NAME_PICTURE_CLASS,
     NAME_PICTURE_PROPERTY,
-    lookBoxClass,
+    nameStyleBoxClass,
     nameClass,
     namePictureClass,
-} from '@st/protocol/looks';
-import type { Named } from '@st/protocol/looks';
+} from '@st/protocol/name-styles';
+import type { Named } from '@st/protocol/name-styles';
 
 export { nameClass };
 export type { Named };
@@ -17,7 +17,7 @@ export type { Named };
 // `picture`: the thing's small picture where this place draws it beside the name (its look says on which sides).
 export type NameOptions = { picture?: string | null; selected?: boolean };
 
-const boxClass = (thing: string) => `${NAME_BOX_CLASS} ${lookBoxClass(thing)}`;
+const boxClass = (thing: string) => `${NAME_BOX_CLASS} ${nameStyleBoxClass(thing)}`;
 const pictureClass = (side: 'before' | 'after') => `${NAME_PICTURE_CLASS} ${namePictureClass(side)}`;
 // The thing's own picture, which its look may crop or draw another image in place of.
 const pictureStyle = (src: string) => `${NAME_PICTURE_PROPERTY}: url(${JSON.stringify(src)})`;
@@ -34,7 +34,7 @@ export function Name(props: { named: Named } & NameOptions) {
             <span
                 class={nameClass(props.named)}
                 data-thing={props.named.thing}
-                {...{ [LOOK_SELECTED_ATTRIBUTE]: props.selected === true ? '' : undefined }}
+                {...{ [NAME_STYLE_SELECTED_ATTRIBUTE]: props.selected === true ? '' : undefined }}
             >
                 {props.named.text}
             </span>
@@ -56,7 +56,7 @@ export function nameElement(named: Named, options: NameOptions = {}, document = 
     const name = document.createElement('span');
     name.className = nameClass(named);
     name.dataset['thing'] = named.thing;
-    if (options.selected === true) name.setAttribute(LOOK_SELECTED_ATTRIBUTE, '');
+    if (options.selected === true) name.setAttribute(NAME_STYLE_SELECTED_ATTRIBUTE, '');
     name.textContent = named.text;
     if (options.picture !== undefined && options.picture !== null && options.picture !== '')
         box.append(picture('before'), name, picture('after'));

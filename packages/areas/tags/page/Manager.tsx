@@ -99,9 +99,9 @@ function TagRow(props: { row: Row; old: ManagerPorts; reorder: Reorder }) {
             <Show when={props.row.thing !== undefined}>
                 <button
                     type="button"
-                    class="tag_view_look fa-solid fa-wand-magic-sparkles right_menu_button"
+                    class="tag_view_name_style fa-solid fa-wand-magic-sparkles right_menu_button"
                     title={t("How this tag's name looks")}
-                    onClick={() => void props.old.look(props.row.id)}
+                    onClick={() => void props.old.openNameStyle(props.row.id)}
                 />
             </Show>
             <div

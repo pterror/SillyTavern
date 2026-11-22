@@ -12,17 +12,17 @@ import { presetPorts } from './preset-ui-ports.js';
 import { swipesArea } from '@st/swipes/server';
 import { activationsArea } from '@st/activations/server';
 import { worldbuildingArea } from '@st/worldbuilding/server';
-import { looksArea } from '@st/looks/server';
-import { RENDERED_VIEW } from '@st/looks/protocol';
-import { lookImageUrl } from '@st/looks/look';
+import { nameStylesArea } from '@st/name-styles/server';
+import { RENDERED_VIEW } from '@st/name-styles/protocol';
+import { storedImageUrl } from '@st/name-styles/name-style';
 import { usageStatsArea } from '@st/usage-stats/server';
 import { VIEW as USAGE_STATS_VIEW } from '@st/usage-stats/protocol';
 import { STATS_BACKUP_FILE } from './old-stats-file.js';
 import { helpArea } from '@st/help/server';
 import { recentHistoryArea } from '@st/recent-history/server';
 import { VIEW as RECENT_HISTORY_VIEW } from '@st/recent-history/protocol';
-import { looksPorts } from './looks-store.js';
-import { chatReadsBook, resolveChatLinkLooks } from './chat-links.js';
+import { nameStylesPorts } from './name-styles-store.js';
+import { chatReadsBook, resolveChatLinkNameStyles } from './chat-links.js';
 import { sessionHeaderOf } from './request-session.js';
 import { References } from './world-info/references.js';
 import { entrySettingsOf, worldbuildingEntryPorts } from './world-info/worldbuilding-entries.js';
@@ -42,7 +42,7 @@ import { readUserSettings } from './settings-reads.js';
 
 import { onUserStoreOpened, userStore } from './user-stores.js';
 import { TYPE } from './library-engine.js';
-import { LOOK_FIELD } from './library-codes.js';
+import { NAME_STYLE_FIELD } from './library-codes.js';
 import { clientRelativePath, humanizedDateTime } from './util.js';
 import { createFolder, deleteFolder, readFolders, retargetCovers, updateFolder } from './background-folders.js';
 import { backgroundOf, changeBackgroundFolders, imageThumbnails, imagesOf, removeImage, renameImage, userImageKey, writeBackground, writeUserImage } from './image-entities.js';
@@ -535,7 +535,7 @@ const whereOf = sources => sources.flatMap(s => {
 
 /** @type {import('@st/activations/server').Ports} */
 const activationsPorts = {
-    looksOf: (context, view, things) => looks.looksOf(context, view, things),
+    nameStylesOf: (context, view, things) => nameStyles.nameStylesOf(context, view, things),
     async panel(user, message) {
         const store = await userStore(directoriesOf(user), user.handle);
         const record = await resolvedActivations(store, message);
@@ -607,12 +607,12 @@ onUserStoreOpened(({ events, root, handle }) => {
     });
     // A look written by a write of its thing's own (a tag restored with upstream's colors, a world imported) reaches
     // every tab as the looks area's edits do.
-    let looksQueued = false;
+    let nameStylesQueued = false;
     events.on('commit', (/** @type {any[]} */ records) => {
-        if (looksQueued || !records.some(r => r?.field === LOOK_FIELD)) return;
-        looksQueued = true;
+        if (nameStylesQueued || !records.some(r => r?.field === NAME_STYLE_FIELD)) return;
+        nameStylesQueued = true;
         setImmediate(() => {
-            looksQueued = false;
+            nameStylesQueued = false;
             ui.changed(user, [RENDERED_VIEW]).catch(error => console.error('Pushing the looks drawn failed.', error));
         });
     });
@@ -709,12 +709,12 @@ const usageStats = usageStatsArea({
     },
 });
 
-export const looks = looksArea(looksPorts({ libOf }));
-resolveChatLinkLooks((context, scope, things, o) => looks.looksOf(context, scope, things, o));
+export const nameStyles = nameStylesArea(nameStylesPorts({ libOf }));
+resolveChatLinkNameStyles((context, scope, things, o) => nameStyles.nameStylesOf(context, scope, things, o));
 
 /** @type {import('@st/worldbuilding/server').Ports} */
 const worldbuildingPorts = {
-    looksOf: looks.looksOf,
+    nameStylesOf: nameStyles.nameStylesOf,
     ...worldbuildingWorldPorts({
         libOf,
         async booksChanged(user, change) {
@@ -762,7 +762,7 @@ const worldbuildingPorts = {
             keys: entryPage.keys,
             settings: /** @type {import('@st/worldbuilding/protocol').EntrySettings} */ (settings),
             label: entryPage.label,
-            picture: entryPage.picture === null ? null : lookImageUrl(entryPage.picture),
+            picture: entryPage.picture === null ? null : storedImageUrl(entryPage.picture),
             relations: entryPage.relations.slice(0, limits.relations),
             moreRelations: Math.max(0, entryPage.relations.length - limits.relations),
             text: entryPage.text,
@@ -847,7 +847,7 @@ const presetScopeOf = async context => ({
     range: settings.tabRange(context.session),
 });
 
-export const ui = createUi([backgroundsArea(backgroundPorts), settings, presetsArea({ ...presetPorts, scopeOf: presetScopeOf }), swipesArea(swipesPorts), activationsArea(activationsPorts), worldbuildingArea(worldbuildingPorts), looks.area, usageStats.area, helpArea(), recentHistory.area], {
+export const ui = createUi([backgroundsArea(backgroundPorts), settings, presetsArea({ ...presetPorts, scopeOf: presetScopeOf }), swipesArea(swipesPorts), activationsArea(activationsPorts), worldbuildingArea(worldbuildingPorts), nameStyles.area, usageStats.area, helpArea(), recentHistory.area], {
     userOf: request => (request.user ? uiUser(request) : null),
     async chatOf(user, owner) {
         const store = await userStore(directoriesOf(user), user.handle);
@@ -863,13 +863,13 @@ export const ui = createUi([backgroundsArea(backgroundPorts), settings, presetsA
  * @param {string} scope
  * @param {(string | bigint | null | undefined)[]} things
  * @param {{ adding?: boolean }} [o] more of what the scope draws, kept with what it drew
- * @returns {Promise<import('@st/protocol/looks').Looks>}
+ * @returns {Promise<import('@st/protocol/name-styles').NameStyles>}
  */
-export async function pageLooks(request, scope, things, { adding = false } = {}) {
+export async function pageNameStyles(request, scope, things, { adding = false } = {}) {
     const session = sessionHeaderOf(request);
     const thingIds = [...new Set(things.filter(t => t !== null && t !== undefined).map(String))];
     if (!request.user || session === undefined || session === 'none') return { styles: {}, things: {} };
-    return looks.looksOf({ user: uiUser(request), session, chat: null }, scope, thingIds, { adding });
+    return nameStyles.nameStylesOf({ user: uiUser(request), session, chat: null }, scope, thingIds, { adding });
 }
 
 /**

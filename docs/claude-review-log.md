@@ -61,7 +61,7 @@ The agent reported the whole piece built and its touched tests passing. Decision
 
 **Status:** Candidate architectural workaround, not a confirmed defect.
 
-**Evidence:** L4 report, same transcript and line as 001, proposal 5: the page makes an extra request at startup because the server never sends `looks.rendered` on its own.
+**Evidence:** L4 report, same transcript and line as 001, proposal 5: the page makes an extra request at startup because the server never sends `nameStyles.rendered` on its own.
 
 **Concern:** The report explains why the extra request makes the feature work, but does not establish why that delivery design is appropriate. This may be a missing part of the startup answer being handled locally.
 
@@ -167,7 +167,7 @@ Current candidate: `packs/schedules.lua:324` (`advance`) interprets movement, ca
 **Reproduction method:** Read the actual module, remove import/export declarations, and evaluate with stubbed request headers/look callbacks, fetch, and IntersectionObserver. Drive its public functions and observer callback; allow queued microtasks to run. This tests the module's own state transitions, with no server or private runtime files.
 
 1. Observe message `m1`; fetch returns HTTP 503; call `linkWhenSeen('m1', element)` again. Result: one request, only one observation, and `linksOf('m1') === null`. The observer removed its observation, `askWanted` left the id in `asked`, and `linkWhenSeen` refuses ids in `asked`. The same path exists when fetch throws. It remains blocked until external replacement clears the state; it is not merely waiting for a retry.
-2. Begin a request for an old-chat node and hold its response. Call `takeChatLinks(newChatLinks, {replace:true})`; then resolve the old response successfully. Result: the old node is reinserted and its looks passed to `addLooks`. Replacement clears collections but does not invalidate in-flight work. The request has no generation/session identity checked before applying its result. Node identity could prevent a wrong node rendering in some cases; it does not prevent stale state being accepted.
+2. Begin a request for an old-chat node and hold its response. Call `takeChatLinks(newChatLinks, {replace:true})`; then resolve the old response successfully. Result: the old node is reinserted and its looks passed to `addNameStyles`. Replacement clears collections but does not invalidate in-flight work. The request has no generation/session identity checked before applying its result. Node identity could prevent a wrong node rendering in some cases; it does not prevent stale state being accepted.
 
 **Structural diagnosis:** Several collections and flags encode a request lifecycle implicitly. Failure and replacement are not complete transitions of that lifecycle. The missing invariant is that only a request belonging to the current chat/link generation may apply, and an unsuccessful request must not remain recorded as actively requested. This diagnosis is more precise than saying the function is long or the page has too much state.
 

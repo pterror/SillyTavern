@@ -4,15 +4,15 @@ import { LIST_EXTRA_PATHS, cardListValues } from './card-list-values.js';
 import { calculateDataSize } from './character-shallow.js';
 import { parseCreateDateToEpochMs } from './util.js';
 import { tagDerivedColumns } from './tag-order.js';
-import { TAG_COLOR_KEYS, tagLookWritten } from './tag-looks.js';
+import { TAG_COLOR_KEYS, tagNameStyleForWrite } from './tag-name-styles.js';
 import { LibraryTags } from './library-engine-tags.js';
 import { hashGreetingText } from './greeting-ops.js';
 import { textEdit, wtf8Length } from './text-edit.js';
-import { itemField, pushAll, storedValues, valueRecords, withoutLook, withoutStatements } from './entity-values.js';
+import { itemField, pushAll, storedValues, valueRecords, withoutNameStyle, withoutStatements } from './entity-values.js';
 import { GREETING_LIST, collapseGreetings, removedGreetings, greetingModelOf, greetingRecords, greetingTextsOf, hasSameGreetings, matchedGreetings } from './greeting-items.js';
 import { SPACE, actorIds } from './actor-ids.js';
 import { LINKS, characterLinks, linkList, linkListRecords } from './character-links.js';
-import { FIELD, HASH, LOOK_FIELD, NAME_HISTORY, STATEMENT_PREFIX, TAG_KEY_PREFIX, TYPE, renameItem, renamesOf } from './library-codes.js';
+import { FIELD, HASH, NAME_STYLE_FIELD, NAME_HISTORY, STATEMENT_PREFIX, TAG_KEY_PREFIX, TYPE, renameItem, renamesOf } from './library-codes.js';
 import { assignThumbnails, cropOf, thumbnailsOf } from './thumbnail-urls.js';
 import { imageThumbnails, userImageKey } from './image-entities.js';
 import { avatarRefString } from './avatar-refs.js';
@@ -205,7 +205,7 @@ export function cardParts(entity) {
     const { values, lists } = storedValues(entity);
     for (const [field, v] of values) {
         if (typeof field === 'string') {
-            if (field.startsWith(STATEMENT_PREFIX) || field === LOOK_FIELD) continue;
+            if (field.startsWith(STATEMENT_PREFIX) || field === NAME_STYLE_FIELD) continue;
             if (field.startsWith(EXTENSION_PREFIX)) parts.extensions.push({ key: field.slice(EXTENSION_PREFIX.length), value: /** @type {string} */ (v.json) });
             else parts.extra.push({ path: field, value: v.json === '' ? null : /** @type {string} */ (v.json) });
             continue;
@@ -262,7 +262,7 @@ function groupRecords(id, stored, group) {
     const records = [];
     const fav = normalizeFav(group.fav);
     if (stored ? stored.fav !== fav : fav) records.push({ kind: 'fav', entity: id, fav });
-    records.push(...valueRecords(id, withoutLook(withoutStatements(stored)), groupValues(group)));
+    records.push(...valueRecords(id, withoutNameStyle(withoutStatements(stored)), groupValues(group)));
     return records;
 }
 
@@ -549,7 +549,7 @@ export class LibraryEngine {
             const byId = greetingRecords(id, stored, model);
             next.lists.delete(GREETING_LIST);
             for (const [field, value] of byId.values) next.values.set(field, value);
-            records.push(...valueRecords(id, withoutGreetingItems(withoutLook(withoutStatements(stored))), next));
+            records.push(...valueRecords(id, withoutGreetingItems(withoutNameStyle(withoutStatements(stored))), next));
             records.push(...byId.records);
             for (const greeting of removedGreetings(stored, model)) {
                 if (await this.store.chatQuery('draft', { tree: id, greeting }) !== null) records.push({ kind: 'draftValue', tree: id, greeting, text: '' });
@@ -1126,7 +1126,7 @@ export class LibraryEngine {
     async tagRecords(tag) {
         const stored = await this.entity(TYPE.tag, tag.id);
         const id = stored ? stored.id : this.nextId++;
-        const { look, changed, rejected } = tagLookWritten(stored, tag);
+        const { nameStyle, changed, rejected } = tagNameStyleForWrite(stored, tag);
         /** @type {Map<number | string, { text?: string, json?: string }>} */
         const values = new Map();
         for (const [k, v] of Object.entries(tag)) {
@@ -1135,8 +1135,8 @@ export class LibraryEngine {
             values.set(field, typeof v === 'string' && typeof field === 'number' ? { text: v } : { json: JSON.stringify(v) });
         }
         values.set(FIELD.defined, { json: '' });
-        const records = valueRecords(id, withoutLook(stored), { values, lists: new Map() });
-        if (changed) records.push({ kind: 'jsonValue', entity: id, field: LOOK_FIELD, json: JSON.stringify(look) });
+        const records = valueRecords(id, withoutNameStyle(stored), { values, lists: new Map() });
+        if (changed) records.push({ kind: 'jsonValue', entity: id, field: NAME_STYLE_FIELD, json: JSON.stringify(nameStyle) });
         const marker = records.findIndex(r => /** @type {any} */ (r).field === FIELD.defined);
         const order = tagDerivedColumns(tag).sortOrder;
         if ((stored?.tagOrder ?? null) !== order) {

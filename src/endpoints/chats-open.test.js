@@ -262,19 +262,19 @@ test('returns the character\'s styles again after a style edit', async () => {
     const opened = await open({ avatar_url: 'Looked.png' }, tab);
     assert.equal(opened.status, 200);
     const [thing] = await user.store.lib.ids(TYPE.character, ['Looked.png']);
-    assert.deepEqual(Object.keys(opened.body.looks.things), [String(thing)]);
-    assert.deepEqual(opened.body.looks.styles[opened.body.looks.things[String(thing)]], { layers: {}, picture: { before: false, after: false, crop: null, image: null }, note: null, fonts: [] });
+    assert.deepEqual(Object.keys(opened.body.nameStyles.things), [String(thing)]);
+    assert.deepEqual(opened.body.nameStyles.styles[opened.body.nameStyles.things[String(thing)]], { layers: {}, picture: { before: false, after: false, crop: null, image: null }, note: null, fonts: [] });
 
-    const { looks } = await import('../ui-wiring.js');
+    const { nameStyles } = await import('../ui-wiring.js');
     const uiUser = { handle: 'u', directories };
     const context = { user: uiUser, session: tab, chat: null, upload: null };
-    const edit = await looks.area.actions['looks.setDeclarations'](context, { level: { thing: String(thing) }, state: 'rest', set: [{ property: 'color', value: 'teal' }], reset: [] });
-    assert.deepEqual(edit.changed, ['looks.look', 'looks.rendered']);
-    const renderedView = await looks.area.views['looks.rendered'](context);
-    assert.deepEqual(renderedView.looks.styles[renderedView.looks.things[String(thing)]].layers.rest, [{ property: 'color', value: 'teal' }]);
+    const edit = await nameStyles.area.actions['nameStyles.setDeclarations'](context, { level: { thing: String(thing) }, state: 'rest', set: [{ property: 'color', value: 'teal' }], reset: [] });
+    assert.deepEqual(edit.changed, ['nameStyles.nameStyle', 'nameStyles.rendered']);
+    const renderedView = await nameStyles.area.views['nameStyles.rendered'](context);
+    assert.deepEqual(renderedView.nameStyles.styles[renderedView.nameStyles.things[String(thing)]].layers.rest, [{ property: 'color', value: 'teal' }]);
 
     const untabbed = await open({ avatar_url: 'Looked.png' });
-    assert.deepEqual(untabbed.body.looks, { styles: {}, things: {} });
+    assert.deepEqual(untabbed.body.nameStyles, { styles: {}, things: {} });
 });
 
 test('opens a new group chat with every member\'s greetings as swipes', async () => {

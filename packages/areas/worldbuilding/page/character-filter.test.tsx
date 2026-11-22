@@ -39,7 +39,7 @@ test("renders a filter's tag by its thing or its key", () => {
     expect(chips.map((chip) => chip.textContent)).toEqual(['Tag: Rogue', 'Tag: gone-key']);
     const name = chips[0]?.querySelector('.named');
     expect(name?.getAttribute('data-thing')).toBe('42');
-    expect(name?.classList.contains('look-42')).toBe(true);
+    expect(name?.classList.contains('name-style-42')).toBe(true);
     expect(chips[1]?.querySelector('.named')).toBeNull();
     dispose();
     host.remove();

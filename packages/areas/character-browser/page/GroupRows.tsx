@@ -47,7 +47,7 @@ function GroupRow(props: { row: Row; old: GroupPorts }) {
     return (
         <div
             class={[
-                'group_member look-scope',
+                'group_member name-style-scope',
                 {
                     is_fav: props.row.favorite,
                     disabled: props.row.member?.disabled,

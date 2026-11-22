@@ -8,17 +8,17 @@ import { ask } from '@st/page/dialog';
 import { Name } from '@st/page/name';
 import { float, inTopLayer } from '@st/page/popover';
 import {
-    LOOK_SCOPE_CLASS,
-    LOOK_SHOWS_MESSAGE_POINTED_CLASS,
-    LOOK_SHOWS_WORD_POINTED_CLASS,
-    LOOK_STATES,
+    NAME_STYLE_SCOPE_CLASS,
+    NAME_STYLE_FORCE_MESSAGE_HOVER_CLASS,
+    NAME_STYLE_FORCE_WORD_HOVER_CLASS,
+    NAME_STYLE_STATES,
     TRIGGER_MARK_CLASS,
     cropCss,
-    lookClass,
-} from '@st/protocol/looks';
-import type { Declaration, LookState, MarkState, MarkStyle, PictureCrop } from '@st/protocol/looks';
-import { LOOK_VIEW } from '../protocol.ts';
-import type { LevelItem, LookView, EffectiveDeclaration } from '../protocol.ts';
+    nameStyleClass,
+} from '@st/protocol/name-styles';
+import type { Declaration, NameStyleState, MarkState, MarkStyle, PictureCrop } from '@st/protocol/name-styles';
+import { NAME_STYLE_VIEW } from '../protocol.ts';
+import type { LevelItem, NameStyleView, EffectiveDeclaration } from '../protocol.ts';
 import {
     CONTROLLED,
     EFFECTS,
@@ -36,11 +36,11 @@ import {
 } from './effects.ts';
 import type { Controls, EffectId, Layer, Motion } from './effects.ts';
 
-type Open = Extract<LookView, { thing: string }>;
+type Open = Extract<NameStyleView, { thing: string }>;
 
 type Panel = EffectId | 'css' | 'mark';
 
-export const STATE_LABELS: Record<LookState, string> = {
+export const STATE_LABELS: Record<NameStyleState, string> = {
     rest: 'Normal',
     messagePointed: 'Message hover',
     wordPointed: 'Word hover or focus',
@@ -78,11 +78,11 @@ const GLYPH_INK = 'currentColor';
 const DEFAULT_CROP: PictureCrop = { x: 0.28, y: 0.12, width: 0.44, height: 0.44 };
 
 // The classes that show a state's layers as if it were on: a state shows the layers below it too.
-export function stateClasses(state: LookState): Record<string, boolean> {
-    const at = LOOK_STATES.indexOf(state);
+export function stateClasses(state: NameStyleState): Record<string, boolean> {
+    const at = NAME_STYLE_STATES.indexOf(state);
     return {
-        [LOOK_SHOWS_MESSAGE_POINTED_CLASS]: at >= LOOK_STATES.indexOf('messagePointed'),
-        [LOOK_SHOWS_WORD_POINTED_CLASS]: at >= LOOK_STATES.indexOf('wordPointed'),
+        [NAME_STYLE_FORCE_MESSAGE_HOVER_CLASS]: at >= NAME_STYLE_STATES.indexOf('messagePointed'),
+        [NAME_STYLE_FORCE_WORD_HOVER_CLASS]: at >= NAME_STYLE_STATES.indexOf('wordPointed'),
     };
 }
 
@@ -106,7 +106,7 @@ const layerOf = (declarations: readonly EffectiveDeclaration[]): Map<string, str
 // else the thing itself.
 export function supplierOf(
     id: EffectId,
-    state: LookState,
+    state: NameStyleState,
     declarations: readonly EffectiveDeclaration[],
     thingLevel: number,
 ): number {
@@ -124,19 +124,19 @@ const resolveColor = (color: string): string | null => {
 const hex = (color: string, fallback: string) =>
     /^currentcolor$/i.test(color.trim()) ? fallback : (hexOf(color, resolveColor) ?? fallback);
 
-// The view this tab holds once `looks.open` has answered it; reading it never opens it on its own.
+// The view this tab holds once `nameStyles.open` has answered it; reading it never opens it on its own.
 const loadedView = <T,>(read: () => T | undefined, version: () => number): Accessor<T | undefined> =>
     createMemo(() => (version() > 0 ? read() : undefined));
 
-export function LookScreen() {
+export function NameStyleScreen() {
     const { client } = useUi();
     const view = loadedView(
-        () => client.view<LookView>(LOOK_VIEW)(),
-        () => client.version(LOOK_VIEW),
+        () => client.view<NameStyleView>(NAME_STYLE_VIEW)(),
+        () => client.version(NAME_STYLE_VIEW),
     );
     const open = (): Open | null => {
-        const lookView = view();
-        return lookView !== undefined && lookView.thing !== null ? lookView : null;
+        const nameStyleView = view();
+        return nameStyleView !== undefined && nameStyleView.thing !== null ? nameStyleView : null;
     };
     return (
         <Show when={open()}>
@@ -156,7 +156,7 @@ export function LookScreen() {
 
 function Screen(props: { view: Open }) {
     const { client, commands, focusActions, t } = useUi();
-    const [state, setState] = createSignal<LookState>('rest');
+    const [state, setState] = createSignal<NameStyleState>('rest');
     const [panel, setPanel] = createSignal<Panel | null>(null);
     const [draft, setDraft] = createSignal<Declaration[] | null>(null);
     const thingLevel = () => props.view.levels.length - 1;
@@ -165,7 +165,7 @@ function Screen(props: { view: Open }) {
     const layer = (): Layer => layerOf(stateDeclarations());
     const families = () => new Map(props.view.fonts.map((f) => [f.id, f.family]));
     const send = (type: string, payload: unknown, file?: File) => client.send(type, payload, file);
-    const close = () => void send('looks.close', {});
+    const close = () => void send('nameStyles.close', {});
 
     const writeEffect = async <K extends EffectId>(id: K, next: Controls[K]) => {
         const at = supplierOf(id, state(), stateDeclarations(), thingLevel());
@@ -175,7 +175,7 @@ function Screen(props: { view: Open }) {
         const neutral = cleared.filter((p) => !reset.includes(p)).map((property) => ({ property, value: NEUTRAL }));
         const level = props.view.levels[at]?.level;
         if (!level) return;
-        await send('looks.setDeclarations', { level, state: state(), set: [...neutral, ...set], reset });
+        await send('nameStyles.setDeclarations', { level, state: state(), set: [...neutral, ...set], reset });
         setDraft(null);
     };
     const preview = <K extends EffectId>(id: K, next: Controls[K]) => setDraft(declareEffect(id, next, layer()));
@@ -184,7 +184,7 @@ function Screen(props: { view: Open }) {
         const declarations = draft();
         if (declarations === null) return '';
         const body = styleText(renderedDeclarations(declarations, families()));
-        return `.look-draft .${lookClass(props.view.thing)} { ${body} }`;
+        return `.name-style-draft .${nameStyleClass(props.view.thing)} { ${body} }`;
     };
 
     let screen: HTMLDivElement | undefined;
@@ -201,7 +201,7 @@ function Screen(props: { view: Open }) {
         const unregister = commands.register(
             [
                 {
-                    id: 'looks.back',
+                    id: 'nameStyles.back',
                     hidden: true,
                     label: t('Back'),
                     category: t('Look'),
@@ -226,24 +226,24 @@ function Screen(props: { view: Open }) {
                 screen = element;
                 topLayer(element);
             }}
-            class="look-screen"
+            class="name-style-screen"
             role="dialog"
             aria-label={t('Look')}
         >
             <style>{draftCss()}</style>
-            <div class="look-hd">
-                <button type="button" class="look-back" onClick={close}>
-                    <svg class="look-ic" viewBox="0 0 24 24" aria-hidden="true">
+            <div class="name-style-hd">
+                <button type="button" class="name-style-back" onClick={close}>
+                    <svg class="name-style-ic" viewBox="0 0 24 24" aria-hidden="true">
                         <path d="M15 6l-6 6 6 6" />
                     </svg>
                     {name()}
                 </button>
-                <div class="look-hdt">{t('Look')}</div>
+                <div class="name-style-hdt">{t('Look')}</div>
             </div>
-            <div class="look-body">
+            <div class="name-style-body">
                 <Stage view={props.view} state={state()} />
-                <div class="look-states" role="radiogroup" aria-label={t('State')}>
-                    <For each={LOOK_STATES}>
+                <div class="name-style-states" role="radiogroup" aria-label={t('State')}>
+                    <For each={NAME_STYLE_STATES}>
                         {(each) => (
                             <button
                                 type="button"
@@ -252,22 +252,22 @@ function Screen(props: { view: Open }) {
                                 aria-label={t(STATE_LABELS[each])}
                                 title={t(STATE_LABELS[each])}
                                 class={[
-                                    `look-sth look-sth-${each}`,
-                                    { 'look-sel': state() === each, 'look-draft': state() === each },
+                                    `name-style-sth name-style-sth-${each}`,
+                                    { 'name-style-sel': state() === each, 'name-style-draft': state() === each },
                                 ]}
                                 onClick={() => {
                                     setDraft(null);
                                     setState(each);
                                 }}
                             >
-                                <span class={['look-stl', stateClasses(each)]}>
-                                    <span class="look-std" aria-hidden="true" />
-                                    <span class="look-stw">
+                                <span class={['name-style-stl', stateClasses(each)]}>
+                                    <span class="name-style-std" aria-hidden="true" />
+                                    <span class="name-style-stw">
                                         <Name named={props.view.named} selected={each === 'selected'} />
                                     </span>
-                                    <span class="look-stx" aria-hidden="true" />
+                                    <span class="name-style-stx" aria-hidden="true" />
                                 </span>
-                                <svg class="look-cur" viewBox="0 0 16 16" aria-hidden="true">
+                                <svg class="name-style-cur" viewBox="0 0 16 16" aria-hidden="true">
                                     <path d="M3 2l9 6.5-4 .8 2.4 4.6-1.8.9-2.4-4.6L3 13z" />
                                 </svg>
                             </button>
@@ -275,7 +275,11 @@ function Screen(props: { view: Open }) {
                     </For>
                 </div>
                 <Uses view={props.view} />
-                <div class="look-tbar" role="toolbar" aria-label={`${t('Name look')}: ${t(STATE_LABELS[state()])}`}>
+                <div
+                    class="name-style-tbar"
+                    role="toolbar"
+                    aria-label={`${t('Name look')}: ${t(STATE_LABELS[state()])}`}
+                >
                     <For each={EFFECTS}>
                         {(id) => (
                             <Tool
@@ -296,14 +300,14 @@ function Screen(props: { view: Open }) {
                     </For>
                     <button
                         type="button"
-                        class={['look-tool look-csst', { 'look-open': panel() === 'css' }]}
+                        class={['name-style-tool name-style-csst', { 'name-style-open': panel() === 'css' }]}
                         aria-label="CSS"
                         title="CSS"
                         aria-expanded={panel() === 'css' ? 'true' : 'false'}
                         onClick={() => setPanel(panel() === 'css' ? null : 'css')}
                     >
                         <svg
-                            class="look-ic"
+                            class="name-style-ic"
                             style={{ width: '20px', height: '20px' }}
                             viewBox="0 0 24 24"
                             aria-hidden="true"
@@ -314,7 +318,7 @@ function Screen(props: { view: Open }) {
                 </div>
                 <Show when={panel()}>
                     {(open) => (
-                        <div class="look-edw">
+                        <div class="name-style-edw">
                             <Switch>
                                 <Match when={open() === 'css'}>
                                     <CssPanel view={props.view} state={state()} />
@@ -356,13 +360,13 @@ function smallPictureStyle(view: Open): string | undefined {
 
 const pictureUrl = (view: Open): string | null => view.picture.own ?? view.picture.image;
 
-function Stage(props: { view: Open; state: LookState }) {
+function Stage(props: { view: Open; state: NameStyleState }) {
     const { client, t } = useUi();
     const [pop, setPop] = createSignal<'before' | 'after' | null>(null);
     const thing = () => ({ thing: props.view.thing });
     const placed = (side: 'before' | 'after') => props.view.placement[side]?.value === true;
     const moving = () =>
-        LOOK_STATES.some((state) =>
+        NAME_STYLE_STATES.some((state) =>
             props.view.effectiveDeclarations[state].some((d) => d.property === 'animation-name'),
         );
     const choose = async (): Promise<File | null> =>
@@ -381,7 +385,7 @@ function Stage(props: { view: Open; state: LookState }) {
     const slot = (side: 'before' | 'after') => (
         <button
             type="button"
-            class={['look-slot', { 'look-on': placed(side) }]}
+            class={['name-style-slot', { 'name-style-on': placed(side) }]}
             aria-pressed={placed(side) ? 'true' : 'false'}
             aria-label={`${side === 'before' ? t('Picture before name') : t('Picture after name')}: ${props.view.named.text}`}
             onClick={() =>
@@ -393,10 +397,10 @@ function Stage(props: { view: Open; state: LookState }) {
                     if (pictureUrl(props.view) === null) {
                         const file = await choose();
                         if (!file) return;
-                        const sent = await client.send('looks.uploadPicture', thing(), file);
+                        const sent = await client.send('nameStyles.uploadPicture', thing(), file);
                         if (!sent.ok) return;
                     }
-                    await client.send('looks.setPicture', {
+                    await client.send('nameStyles.setPicture', {
                         level: thing(),
                         before: side === 'before' ? true : null,
                         after: side === 'after' ? true : null,
@@ -404,17 +408,17 @@ function Stage(props: { view: Open; state: LookState }) {
                 })()
             }
         >
-            <span class="look-slp" style={smallPictureStyle(props.view)} aria-hidden="true" />
+            <span class="name-style-slp" style={smallPictureStyle(props.view)} aria-hidden="true" />
         </button>
     );
     return (
-        <div class="look-stage1">
-            <div class={['look-rd look-big1 look-draft', stateClasses(props.state)]}>
-                <div class="look-big">
+        <div class="name-style-stage1">
+            <div class={['name-style-rd name-style-big1 name-style-draft', stateClasses(props.state)]}>
+                <div class="name-style-big">
                     <NoteInput view={props.view} />
-                    <div class="look-nline">
+                    <div class="name-style-nline">
                         {slot('before')}
-                        <span class={LOOK_SCOPE_CLASS}>
+                        <span class={NAME_STYLE_SCOPE_CLASS}>
                             <Name named={props.view.named} selected={props.state === 'selected'} />
                         </span>
                         {slot('after')}
@@ -426,16 +430,16 @@ function Stage(props: { view: Open; state: LookState }) {
                     )}
                 </Show>
                 <Show when={moving()}>
-                    <span class="look-still look-still-frame" title={t('Reduced motion')}>
+                    <span class="name-style-still name-style-still-frame" title={t('Reduced motion')}>
                         <svg
-                            class="look-ic"
+                            class="name-style-ic"
                             style={{ width: '13px', height: '13px' }}
                             viewBox="0 0 24 24"
                             aria-hidden="true"
                         >
                             <path d="M9 6v12M15 6v12" />
                         </svg>
-                        <span class="look-still">
+                        <span class="name-style-still">
                             <Name named={props.view.named} />
                         </span>
                     </span>
@@ -450,14 +454,14 @@ function NoteInput(props: { view: Open }) {
     const note = () => props.view.placement.note?.value ?? '';
     return (
         <input
-            class="look-notein"
+            class="name-style-notein"
             value={note()}
             placeholder={t('Note')}
             aria-label={`${t('Note above name')}: ${props.view.named.text}`}
             onChange={(event) => {
                 const next = event.currentTarget.value.trim();
                 if (next === note()) return;
-                void client.send('looks.setNote', {
+                void client.send('nameStyles.setNote', {
                     level: { thing: props.view.thing },
                     note: next === '' ? null : next,
                 });
@@ -507,15 +511,15 @@ function PicturePop(props: {
             window.removeEventListener('pointermove', move);
             window.removeEventListener('pointerup', up);
             const done = moved();
-            if (done) void client.send('looks.cropPicture', { ...thing(), crop: done }).then(() => setMoved(null));
+            if (done) void client.send('nameStyles.cropPicture', { ...thing(), crop: done }).then(() => setMoved(null));
         };
         window.addEventListener('pointermove', move);
         window.addEventListener('pointerup', up);
     };
     return (
-        <div class="st-floating look-hpop" role="dialog" aria-label={t('Name picture')} ref={(el) => (box = el)}>
+        <div class="st-floating name-style-hpop" role="dialog" aria-label={t('Name picture')} ref={(el) => (box = el)}>
             <span
-                class="look-hbig"
+                class="name-style-hbig"
                 style={url() === null ? undefined : { 'background-image': `url("${url() ?? ''}")` }}
                 aria-hidden="true"
             >
@@ -523,7 +527,7 @@ function PicturePop(props: {
                     {(cropBox) => (
                         <span
                             ref={(el) => (frame = el)}
-                            class="look-hframe"
+                            class="name-style-hframe"
                             style={{
                                 left: `${cropBox().x * 100}%`,
                                 top: `${cropBox().y * 100}%`,
@@ -535,11 +539,11 @@ function PicturePop(props: {
                     )}
                 </Show>
             </span>
-            <div class="look-hopts">
+            <div class="name-style-hopts">
                 <button
                     type="button"
                     class={['menu_button margin0 whitespacenowrap', { active: whole() }]}
-                    onClick={() => void client.send('looks.useOwnPicture', thing())}
+                    onClick={() => void client.send('nameStyles.useOwnPicture', thing())}
                 >
                     {t('Full image')}
                 </button>
@@ -548,7 +552,7 @@ function PicturePop(props: {
                     class={['menu_button margin0 whitespacenowrap', { active: props.view.picture.crop !== null }]}
                     onClick={() => {
                         if (props.view.picture.crop === null)
-                            void client.send('looks.cropPicture', { ...thing(), crop: DEFAULT_CROP });
+                            void client.send('nameStyles.cropPicture', { ...thing(), crop: DEFAULT_CROP });
                     }}
                 >
                     {t('Crop')}
@@ -558,7 +562,7 @@ function PicturePop(props: {
                     onClick={() =>
                         void (async () => {
                             const file = await props.onChoose();
-                            if (file) await client.send('looks.uploadPicture', thing(), file);
+                            if (file) await client.send('nameStyles.uploadPicture', thing(), file);
                         })()
                     }
                 >
@@ -566,10 +570,10 @@ function PicturePop(props: {
                 </button>
                 <button
                     type="button"
-                    class="menu_button margin0 whitespacenowrap look-danger"
+                    class="menu_button margin0 whitespacenowrap name-style-danger"
                     onClick={() => {
                         props.onClose();
-                        void client.send('looks.setPicture', {
+                        void client.send('nameStyles.setPicture', {
                             level: thing(),
                             before: props.side === 'before' ? false : null,
                             after: props.side === 'after' ? false : null,
@@ -593,22 +597,22 @@ function Uses(props: { view: Open }) {
         setAdding(false);
         const name = await ask({ kind: 'input', message: t('Shared look name'), value: '' }, t);
         if (name === null) return;
-        await client.send('looks.makeShared', { name, world, usedBy: props.view.thing });
+        await client.send('nameStyles.makeShared', { name, world, usedBy: props.view.thing });
     };
     return (
-        <div class="look-uses">
-            <span class="look-ul">{t('Shared looks')}</span>
+        <div class="name-style-uses">
+            <span class="name-style-ul">{t('Shared looks')}</span>
             <For each={props.view.uses}>
                 {(used) => (
-                    <span class="tag look-uchip">
+                    <span class="tag name-style-uchip">
                         {used.name ?? t('Deleted shared look')}
-                        <span class="look-uat">{at(used.world)}</span>
+                        <span class="name-style-uat">{at(used.world)}</span>
                         <button
                             type="button"
-                            class="look-ux"
+                            class="name-style-ux"
                             aria-label={`${t('Remove')} ${used.name ?? ''}`}
                             onClick={() =>
-                                void client.send('looks.stopUsing', { thing: props.view.thing, shared: used.id })
+                                void client.send('nameStyles.stopUsing', { thing: props.view.thing, shared: used.id })
                             }
                         >
                             ×
@@ -618,7 +622,7 @@ function Uses(props: { view: Open }) {
             </For>
             <button
                 type="button"
-                class="menu_button margin0 whitespacenowrap look-uadd"
+                class="menu_button margin0 whitespacenowrap name-style-uadd"
                 ref={(el) => (plus = el)}
                 aria-expanded={adding() ? 'true' : 'false'}
                 onClick={() => setAdding(!adding())}
@@ -626,7 +630,7 @@ function Uses(props: { view: Open }) {
                 {t('+ Shared look')}
             </button>
             <Show when={adding()}>
-                <SharedLookMenu opener={() => plus} onClose={() => setAdding(false)}>
+                <SharedNameStyleMenu opener={() => plus} onClose={() => setAdding(false)}>
                     <For each={offered()}>
                         {(item) => (
                             <button
@@ -635,7 +639,7 @@ function Uses(props: { view: Open }) {
                                 class="list-group-item"
                                 onClick={() => {
                                     setAdding(false);
-                                    void client.send('looks.use', {
+                                    void client.send('nameStyles.use', {
                                         thing: props.view.thing,
                                         shared: item.id,
                                         before: null,
@@ -643,7 +647,7 @@ function Uses(props: { view: Open }) {
                                 }}
                             >
                                 {item.name}
-                                <span class="look-uat">{at(item.world)}</span>
+                                <span class="name-style-uat">{at(item.world)}</span>
                             </button>
                         )}
                     </For>
@@ -652,7 +656,7 @@ function Uses(props: { view: Open }) {
                             <button
                                 type="button"
                                 role="menuitem"
-                                class="list-group-item look-unew"
+                                class="list-group-item name-style-unew"
                                 onClick={() => void makeNew(world())}
                             >
                                 {t('New for this world…')}
@@ -662,22 +666,26 @@ function Uses(props: { view: Open }) {
                     <button
                         type="button"
                         role="menuitem"
-                        class="list-group-item look-unew"
+                        class="list-group-item name-style-unew"
                         onClick={() => void makeNew(null)}
                     >
                         {t('New for all worlds…')}
                     </button>
-                </SharedLookMenu>
+                </SharedNameStyleMenu>
             </Show>
         </div>
     );
 }
 
-function SharedLookMenu(props: { opener: () => HTMLElement | undefined; onClose: () => void; children: JSX.Element }) {
+function SharedNameStyleMenu(props: {
+    opener: () => HTMLElement | undefined;
+    onClose: () => void;
+    children: JSX.Element;
+}) {
     let menu: HTMLDivElement | undefined;
     float(() => menu, { anchor: props.opener, close: props.onClose, also: () => [props.opener()] });
     return (
-        <div class="list-group look-upop" role="menu" ref={(el) => (menu = el)}>
+        <div class="list-group name-style-upop" role="menu" ref={(el) => (menu = el)}>
             {props.children}
         </div>
     );
@@ -706,26 +714,26 @@ function Tool(props: {
     return (
         <button
             type="button"
-            class={['look-tool', { 'look-on': on(), 'look-open': props.open }]}
+            class={['name-style-tool', { 'name-style-on': on(), 'name-style-open': props.open }]}
             aria-label={t(EFFECT_LABELS[props.id])}
             title={t(EFFECT_LABELS[props.id])}
             aria-expanded={props.open ? 'true' : 'false'}
             onClick={() => props.onPick()}
         >
-            <span class="look-glyph" style={style()}>
+            <span class="name-style-glyph" style={style()}>
                 {props.id === 'typeface' ? 'Aa' : 'A'}
             </span>
         </button>
     );
 }
 
-function Head(props: { title: string; state: LookState; children?: JSX.Element }) {
+function Head(props: { title: string; state: NameStyleState; children?: JSX.Element }) {
     const { t } = useUi();
     return (
-        <div class="look-fxh">
+        <div class="name-style-fxh">
             <span>
                 {props.title}
-                <span class="look-fst"> · {t(STATE_LABELS[props.state])}</span>
+                <span class="name-style-fst"> · {t(STATE_LABELS[props.state])}</span>
             </span>
             {props.children}
         </div>
@@ -742,7 +750,7 @@ function Range(props: {
     onChange: (value: number) => void;
 }) {
     return (
-        <div class="look-ctl">
+        <div class="name-style-ctl">
             <label>{props.label}</label>
             <input
                 type="range"
@@ -772,7 +780,7 @@ function ColorInput(props: { label: string; value: string; fallback: string; onC
 function EffectPanel(props: {
     id: EffectId;
     view: Open;
-    state: LookState;
+    state: NameStyleState;
     layer: Layer;
     onPreview: <K extends EffectId>(id: K, next: Controls[K]) => void;
     onWrite: <K extends EffectId>(id: K, next: Controls[K]) => void;
@@ -799,7 +807,7 @@ function EffectPanel(props: {
         if (value === '__new' || value === '__newuser') {
             const name = await ask({ kind: 'input', message: t('Shared look name'), value: '' }, t);
             if (name === null) return;
-            await client.send('looks.applyTo', {
+            await client.send('nameStyles.applyTo', {
                 thing: props.view.thing,
                 what,
                 from,
@@ -808,19 +816,19 @@ function EffectPanel(props: {
             return;
         }
         const to = props.view.levels[Number(value)]?.level;
-        if (to) await client.send('looks.applyTo', { thing: props.view.thing, what, from, to });
+        if (to) await client.send('nameStyles.applyTo', { thing: props.view.thing, what, from, to });
     };
     const reset = () => {
         const level = props.view.levels[at()]?.level;
         if (!level) return;
         const { set, reset } = withoutEffect(props.id, props.layer);
-        void client.send('looks.setDeclarations', { level, state: props.state, set, reset });
+        void client.send('nameStyles.setDeclarations', { level, state: props.state, set, reset });
     };
     return (
-        <div class="look-fx">
+        <div class="name-style-fx">
             <Head title={t(EFFECT_LABELS[props.id])} state={props.state}>
                 <select
-                    class="text_pole margin0 look-scope"
+                    class="text_pole margin0 name-style-scope"
                     value={String(at())}
                     aria-label={t('Applies to')}
                     onChange={(event) => void moveTo(event.currentTarget.value)}
@@ -833,7 +841,7 @@ function EffectPanel(props: {
                     </Show>
                     <option value="__newuser">{t('New for all worlds…')}</option>
                 </select>
-                <button type="button" class="menu_button margin0 whitespacenowrap look-rs2" onClick={reset}>
+                <button type="button" class="menu_button margin0 whitespacenowrap name-style-rs2" onClick={reset}>
                     {t('Reset')}
                 </button>
             </Head>
@@ -852,7 +860,7 @@ function EffectPanel(props: {
                         const solid = () => c().mode === 'solid';
                         return (
                             <>
-                                <div class="look-seg">
+                                <div class="name-style-seg">
                                     <button
                                         type="button"
                                         class={['menu_button margin0 whitespacenowrap', { active: solid() }]}
@@ -876,7 +884,7 @@ function EffectPanel(props: {
                                         {t('Gradient')}
                                     </button>
                                 </div>
-                                <div class="look-ctl">
+                                <div class="name-style-ctl">
                                     <label>{solid() ? t('Color') : t('Colors')}</label>
                                     <ColorInput
                                         label={solid() ? t('Color') : t('From')}
@@ -930,7 +938,7 @@ function EffectPanel(props: {
                     })()}
                 </Match>
                 <Match when={props.id === 'glow'}>
-                    <div class="look-ctl">
+                    <div class="name-style-ctl">
                         <label>{t('Color')}</label>
                         <ColorInput
                             label={t('Glow color')}
@@ -950,7 +958,7 @@ function EffectPanel(props: {
                     />
                 </Match>
                 <Match when={props.id === 'outline'}>
-                    <div class="look-ctl">
+                    <div class="name-style-ctl">
                         <label>{t('Color')}</label>
                         <ColorInput
                             label={t('Outline color')}
@@ -970,7 +978,7 @@ function EffectPanel(props: {
                     />
                 </Match>
                 <Match when={props.id === 'shadow'}>
-                    <div class="look-ctl">
+                    <div class="name-style-ctl">
                         <label>{t('Color')}</label>
                         <ColorInput
                             label={t('Shadow color')}
@@ -999,7 +1007,7 @@ function EffectPanel(props: {
                     />
                 </Match>
                 <Match when={props.id === 'underline'}>
-                    <div class="look-seg">
+                    <div class="name-style-seg">
                         <For each={['solid', 'double', 'wavy'] as const}>
                             {(style) => (
                                 <button
@@ -1015,7 +1023,7 @@ function EffectPanel(props: {
                             )}
                         </For>
                     </div>
-                    <div class="look-ctl">
+                    <div class="name-style-ctl">
                         <label>{t('Color')}</label>
                         <ColorInput
                             label={t('Underline color')}
@@ -1053,7 +1061,7 @@ function EffectPanel(props: {
                         onInput={(weight) => preview('letters', { ...controls('letters'), weight })}
                         onChange={(weight) => write('letters', { ...controls('letters'), weight })}
                     />
-                    <div class="look-seg">
+                    <div class="name-style-seg">
                         <button
                             type="button"
                             class={['menu_button margin0 whitespacenowrap', { active: controls('letters').italic }]}
@@ -1095,17 +1103,20 @@ function EffectPanel(props: {
                     />
                 </Match>
                 <Match when={props.id === 'motion'}>
-                    <div class="look-tiles">
+                    <div class="name-style-tiles">
                         <For each={MOTIONS}>
                             {(motion) => (
                                 <button
                                     type="button"
-                                    class={['look-tile', { 'look-on': controls('motion').motion === motion }]}
+                                    class={[
+                                        'name-style-tile',
+                                        { 'name-style-on': controls('motion').motion === motion },
+                                    ]}
                                     onClick={() => write('motion', { ...controls('motion'), motion })}
                                 >
-                                    <span class="look-tv">
+                                    <span class="name-style-tv">
                                         <span
-                                            class="look-motion-sample"
+                                            class="name-style-motion-sample"
                                             style={styleText(
                                                 renderedDeclarations(
                                                     declareEffect(
@@ -1120,7 +1131,7 @@ function EffectPanel(props: {
                                             {props.view.named.text}
                                         </span>
                                     </span>
-                                    <span class="look-tn">{t(MOTION_LABELS[motion])}</span>
+                                    <span class="name-style-tn">{t(MOTION_LABELS[motion])}</span>
                                 </button>
                             )}
                         </For>
@@ -1162,27 +1173,27 @@ function Typefaces(props: { view: Open; current: Controls['typeface']; onPick: (
             const file = input.files?.[0];
             if (!file) return;
             const name = file.name.replace(/\.[^.]+$/, '');
-            void client.send('looks.uploadFont', { world, name }, file);
+            void client.send('nameStyles.uploadFont', { world, name }, file);
         });
         input.click();
     };
     return (
         <>
-            <div class="look-fgrp">
-                <span class="look-fgl">{t('App fonts')}</span>
-                <div class="look-seg">
+            <div class="name-style-fgrp">
+                <span class="name-style-fgl">{t('App fonts')}</span>
+                <div class="name-style-seg">
                     <For each={app()}>{button}</For>
                 </div>
             </div>
             <Show when={props.view.world}>
                 {(world) => (
-                    <div class="look-fgrp">
-                        <span class="look-fgl">{t('This world’s fonts')}</span>
-                        <div class="look-seg">
+                    <div class="name-style-fgrp">
+                        <span class="name-style-fgl">{t('This world’s fonts')}</span>
+                        <div class="name-style-seg">
                             <For each={uploaded()}>{button}</For>
                             <button
                                 type="button"
-                                class="menu_button margin0 whitespacenowrap look-addf"
+                                class="menu_button margin0 whitespacenowrap name-style-addf"
                                 onClick={() => addFont(world())}
                             >
                                 {t('Add font…')}
@@ -1195,28 +1206,28 @@ function Typefaces(props: { view: Open; current: Controls['typeface']; onPick: (
     );
 }
 
-function CssPanel(props: { view: Open; state: LookState }) {
+function CssPanel(props: { view: Open; state: NameStyleState }) {
     const { client, t } = useUi();
     const own = () => props.view.own[props.state] ?? [];
     const controlled = () => own().filter((d) => CONTROLLED.has(d.property));
     const rest = () => own().filter((d) => !CONTROLLED.has(d.property));
     return (
-        <div class="look-fx">
+        <div class="name-style-fx">
             <Head title="CSS" state={props.state}>
-                <span class="look-fixed">
+                <span class="name-style-fixed">
                     {levelLabel({ kind: 'thing', level: { thing: props.view.thing } }, props.view.named.text, t)}
                 </span>
             </Head>
-            <pre class="look-cssfx" aria-label={t('Generated CSS')}>
+            <pre class="name-style-cssfx" aria-label={t('Generated CSS')}>
                 {cssText(controlled())}
             </pre>
             <textarea
-                class="text_pole look-cssta"
+                class="text_pole name-style-cssta"
                 spellcheck={false}
                 aria-label={t('Custom CSS')}
                 value={cssText(rest())}
                 onChange={(event) =>
-                    void client.send('looks.writeCss', {
+                    void client.send('nameStyles.writeCss', {
                         thing: props.view.thing,
                         state: props.state,
                         css: event.currentTarget.value,
@@ -1230,27 +1241,27 @@ function CssPanel(props: { view: Open; state: LookState }) {
 }
 
 // A mark is never selected: the selected state edits the mark as the word pointed at shows it.
-const markStateOf = (state: LookState): MarkState => (state === 'selected' ? 'wordPointed' : state);
+const markStateOf = (state: NameStyleState): MarkState => (state === 'selected' ? 'wordPointed' : state);
 
-function MarkPanel(props: { view: Open; state: LookState }) {
+function MarkPanel(props: { view: Open; state: NameStyleState }) {
     const { client, t } = useUi();
     const markState = () => markStateOf(props.state);
     const markStyle = () => props.view.mark.effectiveMark[markState()];
     const set = (layer: Partial<{ style: MarkStyle | null; color: string | null; opacity: number | null }>) =>
-        void client.send('looks.setMark', { change: { [markState()]: layer } });
+        void client.send('nameStyles.setMark', { change: { [markState()]: layer } });
     return (
-        <div class="look-fx">
+        <div class="name-style-fx">
             <Head title={t('Key highlight')} state={props.state}>
-                <span class="look-fixed">{t('All worlds')}</span>
+                <span class="name-style-fixed">{t('All worlds')}</span>
                 <button
                     type="button"
-                    class="menu_button margin0 whitespacenowrap look-rs2"
+                    class="menu_button margin0 whitespacenowrap name-style-rs2"
                     onClick={() => set({ style: null, color: null, opacity: null })}
                 >
                     {t('Reset')}
                 </button>
             </Head>
-            <div class="look-seg">
+            <div class="name-style-seg">
                 <For each={MARK_STYLE_LABELS}>
                     {([style, label]) => (
                         <button
@@ -1258,12 +1269,12 @@ function MarkPanel(props: { view: Open; state: LookState }) {
                             class={['menu_button margin0 whitespacenowrap', { active: markStyle().style === style }]}
                             onClick={() => set({ style })}
                         >
-                            <span class={`look-mark-sample look-mark-${style}`}>{t(label)}</span>
+                            <span class={`name-style-mark-sample name-style-mark-${style}`}>{t(label)}</span>
                         </button>
                     )}
                 </For>
             </div>
-            <div class="look-ctl">
+            <div class="name-style-ctl">
                 <label>{t('Color')}</label>
                 <ColorInput
                     label={t('Highlight color')}
@@ -1311,52 +1322,52 @@ function Renders(props: { view: Open; markOpen: boolean; onMark: () => void }) {
         />
     );
     return (
-        <div class="look-ctx">
-            <div class="look-cx">
-                <span class="look-cxl">{t('In the chat')}</span>
-                <div class={`look-chatl ${LOOK_SCOPE_CLASS}`}>
-                    <span class="look-av" aria-hidden="true" />
+        <div class="name-style-ctx">
+            <div class="name-style-cx">
+                <span class="name-style-cxl">{t('In the chat')}</span>
+                <div class={`name-style-chatl ${NAME_STYLE_SCOPE_CLASS}`}>
+                    <span class="name-style-av" aria-hidden="true" />
                     <div>
                         {t('Then we go to')}{' '}
-                        <span class={`${TRIGGER_MARK_CLASS} look-tm`}>
+                        <span class={`${TRIGGER_MARK_CLASS} name-style-tm`}>
                             <Name named={props.view.named} picture={picture()} />
                         </span>
                         {t('. She still has my')}{' '}
                         <button
                             type="button"
-                            class={['look-mkbtn', { 'look-open': props.markOpen }]}
+                            class={['name-style-mkbtn', { 'name-style-open': props.markOpen }]}
                             aria-label={t('Key highlight')}
                             onClick={() => props.onMark()}
                         >
-                            <span class={`${TRIGGER_MARK_CLASS} look-tm`}>{t('ledger')}</span>
+                            <span class={`${TRIGGER_MARK_CLASS} name-style-tm`}>{t('ledger')}</span>
                         </button>{' '}
                         {t('page.')}
                     </div>
                 </div>
             </div>
-            <div class="look-cx">
-                <span class="look-cxl">{t('As a message’s name')}</span>
-                <div class={`look-mline ${LOOK_SCOPE_CLASS}`}>
+            <div class="name-style-cx">
+                <span class="name-style-cxl">{t('As a message’s name')}</span>
+                <div class={`name-style-mline ${NAME_STYLE_SCOPE_CLASS}`}>
                     <Name named={props.view.named} picture={picture()} />
-                    <span class="look-when">{time}</span>
+                    <span class="name-style-when">{time}</span>
                 </div>
             </div>
-            <div class="look-cx">
-                <span class="look-cxl">{t('In a list')}</span>
-                <div class={`look-orow ${LOOK_SCOPE_CLASS}`}>
-                    {big('look-rpic')}
+            <div class="name-style-cx">
+                <span class="name-style-cxl">{t('In a list')}</span>
+                <div class={`name-style-orow ${NAME_STYLE_SCOPE_CLASS}`}>
+                    {big('name-style-rpic')}
                     <Name named={props.view.named} />
                 </div>
             </div>
-            <div class="look-cx">
-                <span class="look-cxl">{t('On a card')}</span>
-                <div class={`look-card ${LOOK_SCOPE_CLASS}`}>
-                    {big('look-cpic')}
+            <div class="name-style-cx">
+                <span class="name-style-cxl">{t('On a card')}</span>
+                <div class={`name-style-card ${NAME_STYLE_SCOPE_CLASS}`}>
+                    {big('name-style-cpic')}
                     <div>
-                        <div class="look-ct">
+                        <div class="name-style-ct">
                             <Name named={props.view.named} />
                         </div>
-                        <div class="look-cp">{where()}</div>
+                        <div class="name-style-cp">{where()}</div>
                     </div>
                 </div>
             </div>

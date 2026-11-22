@@ -1,12 +1,12 @@
 import { getStringHash } from './hash-utils.js';
 import { isStoredNodeId } from './node-identity.js';
 import { newUi } from './new-ui-page.js';
-import { CHAT_LINKS_LOOKS } from './name-scopes.js';
+import { CHAT_LINKS_NAME_STYLES } from './name-scopes.js';
 
 /**
  * @typedef {{ of: number, links: [number, number, string][], complete: boolean }} MessageLinks
  * @typedef {{ world: string, picture: string | null }} LinkedEntry
- * @typedef {{ messages: Record<string, MessageLinks>, entries: Record<string, LinkedEntry>, looks: import('@st/protocol/looks').Looks }} ChatLinks
+ * @typedef {{ messages: Record<string, MessageLinks>, entries: Record<string, LinkedEntry>, nameStyles: import('@st/protocol/name-styles').NameStyles }} ChatLinks
  */
 
 /** @type {Map<string, MessageLinks>} the links the server last sent for each message the tab shows, by node id */
@@ -27,9 +27,9 @@ export function takeChatLinks(links, { replace = false } = {}) {
     if (replace) {
         linksByNode.clear();
         linked.clear();
-        newUi().names.set(CHAT_LINKS_LOOKS, links.looks);
+        newUi().names.set(CHAT_LINKS_NAME_STYLES, links.nameStyles);
     } else {
-        newUi().names.add(CHAT_LINKS_LOOKS, links.looks);
+        newUi().names.add(CHAT_LINKS_NAME_STYLES, links.nameStyles);
     }
     for (const [nodeId, message] of Object.entries(links.messages ?? {})) linksByNode.set(nodeId, message);
     for (const [thing, entry] of Object.entries(links.entries ?? {})) linked.set(thing, entry);

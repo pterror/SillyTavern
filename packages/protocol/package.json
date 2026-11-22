@@ -5,7 +5,7 @@
     "exports": {
         ".": "./src/index.ts",
         "./search": "./src/search.ts",
-        "./looks": "./src/looks.ts"
+        "./name-styles": "./src/name-styles.ts"
     },
     "dependencies": {
         "valibot": "1.5.0"

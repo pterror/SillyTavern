@@ -2,7 +2,7 @@
 
 A **look** is how a name is drawn: one mechanism for every named thing (entries, worlds, characters, personas, tags,
 groups, bookmarks), applied wherever its name is drawn. One editor, the **Look** screen, opens from any named thing.
-The area is `@st/looks` (`packages/areas/looks`), its store side `src/looks-store.js`, the shapes `@st/protocol/looks`.
+The area is `@st/name-styles` (`packages/areas/name-styles`), its store side `src/name-styles-store.js`, the shapes `@st/protocol/name-styles`.
 
 ## What is stored
 
@@ -83,7 +83,7 @@ pointing at the message" is `none` at rest and `dotted` when the message is poin
 - Areas never import each other: an area that draws names gets its looks through a port the server's wiring gives it
   from the looks area.
 - One renderer draws every name of the app (`@st/page/name`). The element that counts as a name's message (a chat
-  message, a list row, a card) carries `look-scope`. The picture and the note are drawn by the thing's rules, taking no
+  message, a list row, a card) carries `name-style-scope`. The picture and the note are drawn by the thing's rules, taking no
   room in the line. Motions move nothing around the name; names are drawn still where the device asks for reduced
   motion.
 - **Names in the chat**: a message's stored text links the names of the entries of the chat's worlds (the worlds a

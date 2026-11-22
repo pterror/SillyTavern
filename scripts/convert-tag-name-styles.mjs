@@ -4,7 +4,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const USAGE = 'Usage: node scripts/convert-tag-looks.mjs --data-root <data folder>\nRun it with the server stopped: it refuses while another process has a store open. It moves each tag\'s colors into its look; running it again changes nothing.';
+const USAGE = 'Usage: node scripts/convert-tag-name-styles.mjs --data-root <data folder>\nRun it with the server stopped: it refuses while another process has a store open. It moves each tag\'s colors into its look; running it again changes nothing.';
 
 const args = process.argv.slice(2);
 const at = args.indexOf('--data-root');
@@ -65,7 +65,7 @@ if (holding.length > 0) {
 
 const { loadEngine } = await import('../engine/load.js');
 const { LibraryEngine } = await import('../src/library-engine.js');
-const { convertTagColors } = await import('../src/tag-look-conversion.js');
+const { convertTagColors } = await import('../src/tag-name-style-conversion.js');
 
 const engine = loadEngine().binding;
 let tags = 0;

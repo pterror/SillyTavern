@@ -39,7 +39,7 @@ import { deserializeQueryHashesBinary } from './query-hashes-binary.js';
  * @property {number|string} [hidden]
  * @property {string} [cursor]
  * @property {Array<{type: 'character', item: Character}|{type: 'group', item: object}>} [favs]
- * @property {import('@st/protocol/looks').Looks} [looks] The looks of the names the rows draw, when the query was asked with `draws`.
+ * @property {import('@st/protocol/name-styles').NameStyles} [nameStyles] The looks of the names the rows draw, when the query was asked with `draws`.
  */
 
 /**
@@ -618,7 +618,7 @@ export class CharacterRepository {
     async #fillPage(first, requestShape, useHashMode, includeGroups) {
         const rows = [...(first.rows ?? [])];
         const hashRows = [...(resultHashRows.get(first) ?? [])];
-        let looks = first.looks;
+        let nameStyles = first.nameStyles;
         let last = first;
         const want = requestShape.want.filter(w => w !== 'hidden');
         const continued = { ...requestShape, ...(requestShape.draws ? { drawsMore: true } : {}) };
@@ -628,10 +628,10 @@ export class CharacterRepository {
             last = useHashMode ? await this.#queryHashMode(shape, undefined, includeGroups) : await postJson('/api/characters/query', shape);
             rows.push(...(last.rows ?? []));
             hashRows.push(...(resultHashRows.get(last) ?? []));
-            if (last.looks) looks = { styles: { ...looks?.styles, ...last.looks.styles }, things: { ...looks?.things, ...last.looks.things } };
+            if (last.nameStyles) nameStyles = { styles: { ...nameStyles?.styles, ...last.nameStyles.styles }, things: { ...nameStyles?.things, ...last.nameStyles.things } };
         }
         /** @type {CharacterQueryResult} */
-        const result = { ...first, rows, seq: last.seq, token: last.token, ...(looks ? { looks } : {}) };
+        const result = { ...first, rows, seq: last.seq, token: last.token, ...(nameStyles ? { nameStyles } : {}) };
         if (useHashMode) resultHashRows.set(result, hashRows);
         const favHashRows = resultFavHashRows.get(first);
         if (favHashRows) resultFavHashRows.set(result, favHashRows);
@@ -671,7 +671,7 @@ export class CharacterRepository {
         if (decoded.hidden !== undefined) result.hidden = decoded.hiddenApprox ? `~${decoded.hidden}` : decoded.hidden;
         if (decoded.more) result.more = true;
         if (decoded.cursor !== undefined) result.cursor = decoded.cursor;
-        if (decoded.looks !== undefined) result.looks = decoded.looks;
+        if (decoded.nameStyles !== undefined) result.nameStyles = decoded.nameStyles;
         const [rows, favs] = await this.#resolveHashRowSets([decoded.hashRows, decoded.favHashRows], includeGroups);
         result.rows = [...folderRows(decoded.leadRows), ...rows];
         resultHashRows.set(result, decoded.hashRows);

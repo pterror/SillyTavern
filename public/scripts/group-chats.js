@@ -85,8 +85,8 @@ import { groupMediaPreference, setGroupMediaPreference } from './chats.js';
 import { setChatWorld, openWorld } from './world-links.js';
 import { t } from './i18n.js';
 import { accountStorage } from './util/AccountStorage.js';
-import { drawName, holdLooks } from './names.js';
-import { CANDIDATE_LOOKS } from './name-scopes.js';
+import { drawName, setNameStyles } from './names.js';
+import { CANDIDATE_NAME_STYLES } from './name-scopes.js';
 import { chatBoxLeft, openingChatBox } from './chat-box.js';
 
 export {
@@ -1460,14 +1460,14 @@ export async function printGroupCandidates(page = 1) {
     const query = candidateQuery;
     try {
         const { result, sort } = query.noCharacters ? { result: { rows: [], total: 0 }, sort: query.sort }
-            : await queryWithSortFallback(query.filter, query.sort, trySort => characterRepository.query(query.filter, trySort, page, pageSize, GROUP_CANDIDATES_WANT, { draws: CANDIDATE_LOOKS }));
+            : await queryWithSortFallback(query.filter, query.sort, trySort => characterRepository.query(query.filter, trySort, page, pageSize, GROUP_CANDIDATES_WANT, { draws: CANDIDATE_NAME_STYLES }));
         if (request !== candidateRequest) return;
         query.sort = sort;
         const parsedTotal = Number(String(result.total ?? 0).replace(/^~/, ''));
         const total = Number.isFinite(parsedTotal) ? parsedTotal : 0;
         const last = Math.max(1, Math.ceil(total / pageSize));
         if (page > last) return printGroupCandidates(last);
-        if ('looks' in result && result.looks) holdLooks(CANDIDATE_LOOKS, result.looks);
+        if ('nameStyles' in result && result.nameStyles) setNameStyles(CANDIDATE_NAME_STYLES, result.nameStyles);
         listedCandidates = result.rows ?? [];
         candidatePage = page;
         candidateView = { page, size: pageSize, total, approximate: String(result.total).startsWith('~') };

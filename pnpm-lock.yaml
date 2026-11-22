@@ -142,9 +142,9 @@ importers:
       '@st/help':
         specifier: workspace:*
         version: link:packages/areas/help
-      '@st/looks':
+      '@st/name-styles':
         specifier: workspace:*
-        version: link:packages/areas/looks
+        version: link:packages/areas/name-styles
       '@st/presets':
         specifier: workspace:*
         version: link:packages/areas/presets
@@ -567,7 +567,7 @@ importers:
         specifier: 1.1.0
         version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
 
-  packages/areas/looks:
+  packages/areas/name-styles:
     dependencies:
       '@adobe/css-tools':
         specifier: ^4.4.4
@@ -753,9 +753,9 @@ importers:
       '@solidjs/web':
         specifier: 2.0.0
         version: 2.0.0(solid-js@2.0.0)
-      '@st/looks':
+      '@st/name-styles':
         specifier: workspace:*
-        version: link:../looks
+        version: link:../name-styles
       '@st/page':
         specifier: workspace:*
         version: link:../../page
@@ -896,9 +896,9 @@ importers:
       '@st/help':
         specifier: workspace:*
         version: link:../areas/help
-      '@st/looks':
+      '@st/name-styles':
         specifier: workspace:*
-        version: link:../areas/looks
+        version: link:../areas/name-styles
       '@st/occlusion':
         specifier: workspace:*
         version: link:../occlusion

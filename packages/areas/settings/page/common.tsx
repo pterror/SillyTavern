@@ -42,7 +42,7 @@ export function CommonLengths() {
                             {t('Response (tokens)', 'response legth(tokens)')}
                             <UnsetButton field={field} />
                         </small>
-                        <Slider field={field} counterId="amount_gen_counter" look="neo-wide" />
+                        <Slider field={field} counterId="amount_gen_counter" variant="neo-wide" />
                         <Streaming id="streaming_textgenerationwebui" />
                         <Streaming id="streaming_kobold" />
                         <Streaming id="streaming_novel" />
@@ -56,7 +56,7 @@ export function CommonLengths() {
                             {t('Context (tokens)', 'context size(tokens)')}
                             <UnsetButton field={field} />
                         </small>
-                        <Slider field={field} counterId="max_context_counter" look="neo-wide" />
+                        <Slider field={field} counterId="max_context_counter" variant="neo-wide" />
                         <FieldBlock
                             id="max_context_unlocked"
                             blockId="max_context_unlocked_block"

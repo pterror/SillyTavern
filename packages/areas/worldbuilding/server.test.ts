@@ -1,7 +1,7 @@
 import * as v from 'valibot';
 import { expect, test } from 'vite-plus/test';
-import type { Looks, ResolvedLook } from '@st/protocol/looks';
-import { READS_OF_LOOKS_BESIDES_THINGS } from '@st/looks/protocol';
+import type { NameStyles, ResolvedNameStyle } from '@st/protocol/name-styles';
+import { NAME_STYLE_FIXED_READS } from '@st/name-styles/protocol';
 
 import {
     actions,
@@ -33,9 +33,9 @@ import {
     PICKED_AT_MOST,
     READS_PER_CARD,
     READS_PER_RENDERED_CARD,
-    READS_PER_LOOK,
+    READS_PER_NAME_STYLE,
     TEXT_LINK_READ_BUDGET,
-    READS_OF_LOOKS_PER_PART,
+    NAME_STYLE_READS_PER_PART,
     READS_PER_LABEL,
     READS_PER_LOOP_CHECK_VISIT,
     READS_PER_MENTION_CHECK,
@@ -108,7 +108,7 @@ import { patchOf } from '@st/server-ui';
 import type { ActionContext, ActionResult, Upload, User } from '@st/server-ui';
 import type { AxesView, CardView, CellCard, OverviewCell, SavedView, ViewsView } from './protocol.ts';
 
-const LOOK: ResolvedLook = {
+const NAME_STYLE: ResolvedNameStyle = {
     layers: { rest: [{ property: 'color', value: 'teal' }] },
     picture: { before: false, after: false, crop: null, image: null },
     note: null,
@@ -240,7 +240,7 @@ type Costs = { [K in keyof Ports]?: (...args: Parameters<Ports[K]>) => number };
 
 const READS_REQUESTED: Costs = {
     readWorld: () => READS_PER_LABEL,
-    looksOf: (_c, _v, things) => (things.length === 0 ? 0 : READS_OF_LOOKS_BESIDES_THINGS),
+    nameStylesOf: (_c, _v, things) => (things.length === 0 ? 0 : NAME_STYLE_FIXED_READS),
     readOverview: (_u, q) => (q.endRank - q.firstRank) * cardsOf(q.layout) * READS_PER_RENDERED_CARD,
     stepOverview: (_u, q) => crossedBy(q) * cardsOf(q.layout) * READS_PER_CARD,
     readBacklinks: (_u, q) => q.maxCards * READS_PER_RENDERED_CARD,
@@ -262,7 +262,7 @@ const READS_REQUESTED: Costs = {
     // Each entry the text names costs at least two of its reads, and its look one more.
     readEntry: (_u, _b, _e, entryRequest) =>
         entryRequest.textLinkReads +
-        Math.ceil(entryRequest.textLinkReads / 2) * READS_PER_LOOK +
+        Math.ceil(entryRequest.textLinkReads / 2) * READS_PER_NAME_STYLE +
         entryRequest.mentionChecks * READS_PER_MENTION_CHECK +
         2 * FILTER_ITEMS_LIMIT,
     readKeyEntries: (_u, q) => q.limit * READS_PER_LABEL,
@@ -342,12 +342,12 @@ function world(
         nameSuggestion: [string, string][];
         selections: SessionSelection[];
         bulk: { selection: SessionSelection; action: BulkAction; loopCheckLimit: number; session: string }[];
-        looks: { view: string; session: string; things: string[] }[];
+        nameStyles: { view: string; session: string; things: string[] }[];
         pictures: { book: string; entry: string | null; file: string | null }[];
         cells: CellsQuery[];
     } = {
         cells: [],
-        looks: [],
+        nameStyles: [],
         overview: [],
         step: [],
         changes: [],
@@ -520,9 +520,9 @@ function world(
                 chance: null,
                 tokens: tokens ? 10 : null,
             })),
-        looksOf: async (context, view, things) => {
-            portCalls.looks.push({ view, session: context.session, things });
-            return { styles: { s: LOOK }, things: Object.fromEntries(things.map((thing) => [thing, 's'])) };
+        nameStylesOf: async (context, view, things) => {
+            portCalls.nameStyles.push({ view, session: context.session, things });
+            return { styles: { s: NAME_STYLE }, things: Object.fromEntries(things.map((thing) => [thing, 's'])) };
         },
         readWorlds: async () => [...worlds.values()].sort((a, b) => a.name.localeCompare(b.name)),
         readWorld: async (_u, book) => {
@@ -555,7 +555,7 @@ function world(
             if (!world) return 'missing';
             if (file?.name.endsWith('.txt') === true)
                 return { rejected: 'That file is no image: send a PNG, JPEG, WebP or GIF.' };
-            const url = file === null ? null : `/look-images/${file.name}`;
+            const url = file === null ? null : `/stored-images/${file.name}`;
             if (entry === null) {
                 world.picture = url;
                 return 'ok';
@@ -902,20 +902,20 @@ function world(
     const reads = { count: 0 };
     const area = worldbuildingArea(countingReads(ports, reads));
     const context: ActionContext = { user, session: 's', chat: null, upload: null };
-    const withoutLooks = async <T>(viewValue: unknown): Promise<T> => {
-        const { looks: _, ...value } = (await settled(viewValue)) as { looks: unknown };
+    const withoutNameStyles = async <T>(viewValue: unknown): Promise<T> => {
+        const { nameStyles: _, ...value } = (await settled(viewValue)) as { nameStyles: unknown };
         return value as T;
     };
-    const view = <T>(key: string) => withoutLooks<T>(area.views[key]!(context));
+    const view = <T>(key: string) => withoutNameStyles<T>(area.views[key]!(context));
     const parsed = (type: string, payload: unknown) =>
         v.parse(actions[type as keyof typeof actions] as v.GenericSchema, payload);
     const act = (type: string, payload: unknown, upload: Upload | null = null): Promise<ActionResult> =>
         area.actions[type]!({ ...context, upload }, parsed(type, payload));
     const other = (type: string, payload: unknown): Promise<ActionResult> =>
         area.actions[type]!({ ...context, session: 't' }, parsed(type, payload));
-    const otherView = <T>(key: string) => withoutLooks<T>(area.views[key]!({ ...context, session: 't' }));
-    const chatView = <T>(key: string) => withoutLooks<T>(area.views[key]!({ ...context, chat: { tree: '9' } }));
-    const renderedView = (key: string) => settled(area.views[key]!(context)) as Promise<{ looks: Looks }>;
+    const otherView = <T>(key: string) => withoutNameStyles<T>(area.views[key]!({ ...context, session: 't' }));
+    const chatView = <T>(key: string) => withoutNameStyles<T>(area.views[key]!({ ...context, chat: { tree: '9' } }));
+    const renderedView = (key: string) => settled(area.views[key]!(context)) as Promise<{ nameStyles: NameStyles }>;
     // Each part of a view's read, the reads asked for each.
     const readsPerPart = async (key: string): Promise<number[]> => {
         const viewValue = area.views[key]!(context);
@@ -950,7 +950,7 @@ function world(
             if (!isParts(viewValue)) return [{ patch: false, value: await viewValue }];
             for await (const part of viewValue) {
                 const patched = patchOf(part);
-                const { looks: _, ...value } = (patched ? patched.value : part) as { looks: unknown };
+                const { nameStyles: _, ...value } = (patched ? patched.value : part) as { nameStyles: unknown };
                 all.push({ patch: patched !== null, value });
             }
             return all;
@@ -1035,15 +1035,15 @@ test('sends the styles of exactly the names each view renders', async () => {
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
     const overview = await w.renderedView(OVERVIEW_VIEW);
-    expect(Object.keys(overview.looks.things)).toEqual(['100', '101', '102']);
-    expect(overview.looks.styles).toEqual({ s: LOOK });
+    expect(Object.keys(overview.nameStyles.things)).toEqual(['100', '101', '102']);
+    expect(overview.nameStyles.styles).toEqual({ s: NAME_STYLE });
     const entry = await w.renderedView(ENTRY_VIEW);
-    expect(Object.keys(entry.looks.things)).toEqual(expect.arrayContaining(['7', '8']));
+    expect(Object.keys(entry.nameStyles.things)).toEqual(expect.arrayContaining(['7', '8']));
     const worlds = await w.renderedView(WORLDS_VIEW);
-    expect(Object.keys(worlds.looks.things).sort()).toEqual(['1', '2']);
-    expect(Object.keys((await w.renderedView(WORLD_VIEW)).looks.things)).toEqual(['1', '7']);
-    expect(Object.keys((await w.renderedView(SELECTION_VIEW)).looks.things)).toEqual([]);
-    expect(w.portCalls.looks.find((l) => l.view === ENTRY_VIEW)).toMatchObject({ session: 's' });
+    expect(Object.keys(worlds.nameStyles.things).sort()).toEqual(['1', '2']);
+    expect(Object.keys((await w.renderedView(WORLD_VIEW)).nameStyles.things)).toEqual(['1', '7']);
+    expect(Object.keys((await w.renderedView(SELECTION_VIEW)).nameStyles.things)).toEqual([]);
+    expect(w.portCalls.nameStyles.find((l) => l.view === ENTRY_VIEW)).toMatchObject({ session: 's' });
 });
 
 test('opens a world with its overview, kinds and last change', async () => {
@@ -2830,7 +2830,7 @@ test('keeps a job step and its loop check within budget', () => {
 });
 
 test("limits a part to one action and one view's bounded requests", () => {
-    expect(READS_PER_ACTION + READS_PER_VIEW + READS_OF_BOUNDED_LABELS + READS_OF_LOOKS_PER_PART).toBeLessThanOrEqual(
+    expect(READS_PER_ACTION + READS_PER_VIEW + READS_OF_BOUNDED_LABELS + NAME_STYLE_READS_PER_PART).toBeLessThanOrEqual(
         READS_PER_REQUEST,
     );
     expect(LOOP_CHECK_VISITS_PER_WRITE * READS_PER_LOOP_CHECK_VISIT).toBeLessThanOrEqual(READS_PER_ACTION);
@@ -2841,7 +2841,7 @@ test("limits a part to one action and one view's bounded requests", () => {
         READS_PER_ACTION + READS_PER_VIEW,
     );
     expect(
-        TEXT_LINK_READS_PER_REQUEST + Math.ceil(TEXT_LINK_READS_PER_REQUEST / 2) * READS_PER_LOOK,
+        TEXT_LINK_READS_PER_REQUEST + Math.ceil(TEXT_LINK_READS_PER_REQUEST / 2) * READS_PER_NAME_STYLE,
     ).toBeLessThanOrEqual(TEXT_LINK_READ_BUDGET);
     expect(TEXT_LINK_READ_BUDGET + MENTION_CHECKS_PER_REQUEST * READS_PER_MENTION_CHECK).toBeLessThanOrEqual(
         READS_PER_VIEW,
@@ -2965,14 +2965,14 @@ test('uploads and removes world and entry pictures', async () => {
         changed: [WORLD_VIEW, WORLDS_VIEW],
         own: [WORLD_VIEW],
     });
-    expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ picture: '/look-images/coast.png' });
-    expect((await w.view<WorldsView>(WORLDS_VIEW)).worlds[0]).toMatchObject({ picture: '/look-images/coast.png' });
+    expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ picture: '/stored-images/coast.png' });
+    expect((await w.view<WorldsView>(WORLDS_VIEW)).worlds[0]).toMatchObject({ picture: '/stored-images/coast.png' });
     expect(await w.act('worldbuilding.setPicture', { book: '1', entry: '7' }, upload('ilse.png'))).toEqual({
         changed: [OVERVIEW_VIEW, RESULTS_VIEW, ENTRY_VIEW, BACKLINKS_VIEW, SELECTION_VIEW, AXES_VIEW, CARD_VIEW],
         own: [ENTRY_VIEW],
     });
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
-    expect(await w.view<OpenEntryView>(ENTRY_VIEW)).toMatchObject({ picture: '/look-images/ilse.png' });
+    expect(await w.view<OpenEntryView>(ENTRY_VIEW)).toMatchObject({ picture: '/stored-images/ilse.png' });
     expect(await w.act('worldbuilding.setPicture', { book: '1', entry: '7' }, upload('notes.txt'))).toEqual({
         rejected: 'That file is no image: send a PNG, JPEG, WebP or GIF.',
     });

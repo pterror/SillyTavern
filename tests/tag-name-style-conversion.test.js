@@ -23,7 +23,7 @@ afterAll(async () => {
     for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-const SCRIPT = path.join('..', 'scripts', 'convert-tag-looks.mjs');
+const SCRIPT = path.join('..', 'scripts', 'convert-tag-name-styles.mjs');
 const convert = (/** @type {string} */ data) => execFileSync(process.execPath, [SCRIPT, '--data-root', data], { encoding: 'utf8' });
 
 const REPO = path.resolve('..');
@@ -54,10 +54,10 @@ function inOwnProcess(data, body) {
 // In the module `inOwnProcess` runs: a tag stored as an older server stored it, upstream's colors in fields of their
 // own, and a tag's stored fields by field.
 const HELPERS = `
-    const storeOldTag = async ({ color, color2, ...tag }, look) => {
+    const storeOldTag = async ({ color, color2, ...tag }, nameStyle) => {
         const { id, records } = await lib.tagRecords(tag);
         const extra = Object.entries({ color, color2 }).filter(([, v]) => v !== undefined).map(([k, v]) => ({ kind: 'jsonValue', entity: id, field: codes.TAG_KEY_PREFIX + k, json: JSON.stringify(v) }));
-        if (look !== undefined) extra.push({ kind: 'jsonValue', entity: id, field: codes.LOOK_FIELD, json: JSON.stringify(look) });
+        if (nameStyle !== undefined) extra.push({ kind: 'jsonValue', entity: id, field: codes.NAME_STYLE_FIELD, json: JSON.stringify(nameStyle) });
         await lib.store.commit([...records, ...extra]);
     };
     const storedFields = async (key) => {
@@ -82,7 +82,7 @@ const READ = `
 `;
 
 function userWithOldTags() {
-    const data = fs.mkdtempSync(path.join(os.tmpdir(), 'st-tag-look-conversion-'));
+    const data = fs.mkdtempSync(path.join(os.tmpdir(), 'st-tag-name-style-conversion-'));
     made.push(data);
     inOwnProcess(data, SET_UP);
     return data;
@@ -96,11 +96,11 @@ test('moves tag colors into their style idempotently', () => {
     expect(convert(data)).toBe('Users: 1. Tags looked at: 5. Tags whose colors moved into their look: 0. Colors left out as no look can hold them: 0.\n');
     const second = inOwnProcess(data, READ);
 
-    const look = codes.LOOK_FIELD;
-    expect(first.fields.both[look]).toEqual({ rest: [{ property: 'background-color', value: 'rgba(255, 0, 0, 0.5)' }, { property: 'color', value: '#fff' }] });
-    expect(first.fields.text[look]).toEqual({ rest: [{ property: 'color', value: 'teal' }] });
-    expect(first.fields.looked[look]).toEqual({ rest: [{ property: 'color', value: 'gold' }, { property: 'background-color', value: 'red' }], note: 'kept' });
-    expect(first.fields.refused[look]).toBeUndefined();
+    const nameStyle = codes.NAME_STYLE_FIELD;
+    expect(first.fields.both[nameStyle]).toEqual({ rest: [{ property: 'background-color', value: 'rgba(255, 0, 0, 0.5)' }, { property: 'color', value: '#fff' }] });
+    expect(first.fields.text[nameStyle]).toEqual({ rest: [{ property: 'color', value: 'teal' }] });
+    expect(first.fields.looked[nameStyle]).toEqual({ rest: [{ property: 'color', value: 'gold' }, { property: 'background-color', value: 'red' }], note: 'kept' });
+    expect(first.fields.refused[nameStyle]).toBeUndefined();
     for (const fields of Object.values(first.fields)) {
         expect(fields).not.toHaveProperty([`${codes.TAG_KEY_PREFIX}color`]);
         expect(fields).not.toHaveProperty([`${codes.TAG_KEY_PREFIX}color2`]);

@@ -1,4 +1,4 @@
-import { lookImageUrl } from '@st/looks/look';
+import { storedImageUrl } from '@st/name-styles/name-style';
 
 /**
  * Every entry card in `read` with its picture's id as the picture's URL.
@@ -15,7 +15,7 @@ export function withPictureUrls(root) {
         }
         if (typeof part !== 'object' || part === null) return;
         const cell = /** @type {Record<string, unknown>} */ (part);
-        if (cell.cell === 'entry' && typeof cell.picture === 'string') cell.picture = lookImageUrl(cell.picture);
+        if (cell.cell === 'entry' && typeof cell.picture === 'string') cell.picture = storedImageUrl(cell.picture);
         Object.values(cell).forEach(walk);
     };
     walk(root);

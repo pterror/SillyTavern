@@ -4,8 +4,8 @@ import { requestStore } from '../user-stores.js';
 import { TAG_REORDER_MODES, TAG_SORTS } from '../library-engine-tags.js';
 import { writeBackpressured } from '../util.js';
 import { pageOrUnchanged, parsePageRequest } from '../catalog-page.js';
-import { pageLooks } from '../ui-wiring.js';
-import { TAG_LOOKS } from '../../public/scripts/name-scopes.js';
+import { pageNameStyles } from '../ui-wiring.js';
+import { TAG_NAME_STYLES } from '../../public/scripts/name-scopes.js';
 
 export const router = express.Router();
 
@@ -15,7 +15,7 @@ export const router = express.Router();
  * @param {import('express').Request} request
  * @param {(Record<string, unknown> | null | undefined)[]} tags
  */
-export const tagLooks = (request, tags) => pageLooks(request, TAG_LOOKS, tags.map(tag => /** @type {string | undefined} */ (tag?.thing)), { adding: true });
+export const tagNameStyles = (request, tags) => pageNameStyles(request, TAG_NAME_STYLES, tags.map(tag => /** @type {string | undefined} */ (tag?.thing)), { adding: true });
 
 router.post('/create', async (request, response) => {
     try {
@@ -36,7 +36,7 @@ router.post('/create', async (request, response) => {
             return response.status(400).send({ error: 'tag with a non-empty id is required' });
         }
 
-        response.send({ result: 'ok', rejected: result.rejected, tag: result.tag, ...(result.tag ? { looks: await tagLooks(request, [result.tag]) } : {}) });
+        response.send({ result: 'ok', rejected: result.rejected, tag: result.tag, ...(result.tag ? { nameStyles: await tagNameStyles(request, [result.tag]) } : {}) });
     } catch (err) {
         console.error('Could not create tag definition', err);
         response.status(500).send({ error: 'Could not create tag definition' });
@@ -163,7 +163,7 @@ router.post('/delete', async (request, response) => {
 
         const result = await (await requestStore(request)).lib.tags.delete(id, mergeInto);
 
-        response.send({ result: 'ok', rejected: result.rejected, mergedInto: result.mergedInto, target: result.target, ...(result.target ? { looks: await tagLooks(request, [result.target]) } : {}) });
+        response.send({ result: 'ok', rejected: result.rejected, mergedInto: result.mergedInto, target: result.target, ...(result.target ? { nameStyles: await tagNameStyles(request, [result.target]) } : {}) });
     } catch (err) {
         console.error('Could not delete tag definition', err);
         response.status(500).send({ error: 'Could not delete tag definition' });
@@ -280,7 +280,7 @@ router.post('/query', async (request, response) => {
                 result = { ...result, rest: { count: rest.rows.length, more: rest.cursor !== null } };
             }
         }
-        response.send({ ...pageOrUnchanged(result, ifHash), looks: await tagLooks(request, rows) });
+        response.send({ ...pageOrUnchanged(result, ifHash), nameStyles: await tagNameStyles(request, rows) });
     } catch (err) {
         console.error('Could not query tag definitions', err);
         response.status(500).send({ error: true });
@@ -300,7 +300,7 @@ router.post('/by-ids', async (request, response) => {
             return response.status(400).send({ error: 'known must be an object of id to hash' });
         }
         const { live, ...tagLookup } = await (await requestStore(request)).lib.tags.byIds(ids, known);
-        response.send({ ...tagLookup, looks: await tagLooks(request, live ?? tagLookup.tags) });
+        response.send({ ...tagLookup, nameStyles: await tagNameStyles(request, live ?? tagLookup.tags) });
     } catch (err) {
         console.error('Could not read tag definitions by id', err);
         response.sendStatus(500);
@@ -319,7 +319,7 @@ router.post('/by-names', async (request, response) => {
             return response.status(400).send({ error: `at most ${BY_NAMES_MAX_NAMES} distinct names per request` });
         }
         const found = await (await requestStore(request)).lib.tags.findByNames(names);
-        response.send({ tags: found, looks: await tagLooks(request, found.map(f => f.tag)) });
+        response.send({ tags: found, nameStyles: await tagNameStyles(request, found.map(f => f.tag)) });
     } catch (err) {
         console.error('Could not look up tags by name', err);
         response.sendStatus(500);
@@ -343,7 +343,7 @@ const TAG_CHANGES_PAGE_SIZE = 500;
 router.post('/changes', async (request, response) => {
     try {
         const page = await (await requestStore(request)).lib.tags.changes(request.body?.sinceSeq, { limit: TAG_CHANGES_PAGE_SIZE });
-        response.send({ ...page, looks: await tagLooks(request, page.tags) });
+        response.send({ ...page, nameStyles: await tagNameStyles(request, page.tags) });
     } catch (err) {
         console.error('Could not read tag changes', err);
         response.sendStatus(500);

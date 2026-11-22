@@ -15,8 +15,8 @@ import { imagesOf, removeImage, writePersonaImage } from '../image-entities.js';
 import { cropOf, normalizeCrop, thumbnailsFor, thumbnailsOf } from '../thumbnail-urls.js';
 import { avatarRefString } from '../avatar-refs.js';
 import cacheBuster from '../middleware/cacheBuster.js';
-import { pageLooks } from '../ui-wiring.js';
-import { PERSONA_LOOKS } from '../../public/scripts/name-scopes.js';
+import { pageNameStyles } from '../ui-wiring.js';
+import { PERSONA_NAME_STYLES } from '../../public/scripts/name-scopes.js';
 
 export const router = express.Router();
 
@@ -46,8 +46,8 @@ export async function personaImages(request) {
     images.forEach((image, i) => {
         if (ids[i] !== null && ids[i] !== undefined) things[image.key] = String(ids[i]);
     });
-    const looks = await pageLooks(request, PERSONA_LOOKS, Object.values(things));
-    return { avatars: images.map(i => i.key), thumbnails, thumbnails_still: stills, crops, refs, things, looks };
+    const nameStyles = await pageNameStyles(request, PERSONA_NAME_STYLES, Object.values(things));
+    return { avatars: images.map(i => i.key), thumbnails, thumbnails_still: stills, crops, refs, things, nameStyles };
 }
 
 router.post('/get', async function (request, response) {

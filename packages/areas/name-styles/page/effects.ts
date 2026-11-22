@@ -1,4 +1,4 @@
-import type { Declaration } from '@st/protocol/looks';
+import type { Declaration } from '@st/protocol/name-styles';
 
 // A state's declarations as it shows them, property to value.
 export type Layer = ReadonlyMap<string, string>;
@@ -338,7 +338,7 @@ export function hexOf(value: string, resolve: (color: string) => string | null =
 export function renderedDeclarations(declarations: readonly Declaration[], families: ReadonlyMap<string, string>) {
     return declarations.map(({ property, value }) => {
         if (property === 'animation-name')
-            return d(property, MOTIONS.some((m) => m === value) ? `look-${value}` : value);
+            return d(property, MOTIONS.some((m) => m === value) ? `name-style-${value}` : value);
         if (property !== 'font-family') return d(property, value);
         const items = splitTop(value, ',').map((item) => {
             const id = item.replace(/^["']|["']$/g, '');

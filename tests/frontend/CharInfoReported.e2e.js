@@ -245,11 +245,11 @@ test.describe('character info field previews', () => {
     test('CL29: styles every field preview as chat message text', async ({ page }) => {
         await createAndOpen(page, ['First paragraph.\n\nSecond paragraph.']);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text p')).toHaveCount(2);
-        const look = (/** @type {Element} */ el) => {
+        const computedStyleOf = (/** @type {Element} */ el) => {
             const style = getComputedStyle(el);
             return { lineHeight: style.lineHeight, fontWeight: style.fontWeight, fontSize: style.fontSize };
         };
-        const chat = await page.locator('#chat .mes[mesid="0"] .mes_text').evaluate(look);
+        const chat = await page.locator('#chat .mes[mesid="0"] .mes_text').evaluate(computedStyleOf);
         const previews = await page.locator('.field_preview').evaluateAll((els, chat) => els.map(el => {
             const style = getComputedStyle(el);
             return { for: el.getAttribute('data-for'), same: style.lineHeight === chat.lineHeight && style.fontWeight === chat.fontWeight && style.fontSize === chat.fontSize };

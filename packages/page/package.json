@@ -14,7 +14,7 @@
         "./editor-layer": "./src/editor-layer.tsx",
         "./expanded-text": "./src/expanded-text.tsx",
         "./focus-actions": "./src/focus-actions.ts",
-        "./looks": "./src/looks.ts",
+        "./name-styles": "./src/name-styles.ts",
         "./macro-preview": "./src/macro-preview.tsx",
         "./name": "./src/name.tsx",
         "./popover": "./src/layers/popover.ts",

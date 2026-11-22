@@ -24,8 +24,8 @@ import { event_types, eventSource } from './events.js';
 import { getRequestHeaders } from './request-headers.js';
 import { characterThumbnail, per_page_default, selectCharacterByAvatar, saveSettingsDebounced, characterGroupOverlay } from '../script.js';
 import { bringChatForward } from './drawer-stack.js';
-import { holdLooks } from './names.js';
-import { LIST_LOOKS } from './name-scopes.js';
+import { setNameStyles } from './names.js';
+import { LIST_NAME_STYLES } from './name-scopes.js';
 import { newUi, newUiStarted, onceStarted } from './new-ui-page.js';
 
 let saveCharactersPage = 0;
@@ -305,7 +305,7 @@ async function loadCharacterPage(page, size, { reset = false, keepScroll = false
             totalApprox: isApproxTotal(result.total),
         };
         if (result.favs) showHotswapFavs(result.favs);
-        if (result.looks) holdLooks(LIST_LOOKS, result.looks);
+        if (result.nameStyles) setNameStyles(LIST_NAME_STYLES, result.nameStyles);
         await drawCharacterRows();
         if (request !== listRequest) return;
         drawSearchReadDivider?.(list, listPageContext.queryKey, listPageContext.pageOffset);
@@ -316,7 +316,7 @@ async function loadCharacterPage(page, size, { reset = false, keepScroll = false
     newUi().characterBrowser.loading(true);
     try {
         const sortedPage = await queryWithSortFallback(query.filter, query.sort, trySort => characterRepository.query(query.filter, trySort, page, size, PAGE_WANT, {
-            favs: hotswapQuery(trySort !== query.sort), draws: LIST_LOOKS,
+            favs: hotswapQuery(trySort !== query.sort), draws: LIST_NAME_STYLES,
             onFresh: result => {
                 if (request !== listRequest || query !== activeListQuery) return;
                 fresh = result;

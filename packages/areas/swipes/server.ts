@@ -63,8 +63,8 @@ export type Ports = {
 /** a card's operation, the card being named apart */
 export type GreetingChange = GreetingOp extends infer Op ? (Op extends unknown ? Omit<Op, 'avatar'> : never) : never;
 
-function freshLook(target: Target, tokenizer: TokenizerState | null): Look {
-    const look: Look = {
+function newOpenList(target: Target, tokenizer: TokenizerState | null): OpenList {
+    const openList: OpenList = {
         target,
         tokenizer,
         query: '',
@@ -78,20 +78,20 @@ function freshLook(target: Target, tokenizer: TokenizerState | null): Look {
         nextCount: Promise.resolve(),
         tell: () => {},
     };
-    waitForCount(look);
-    return look;
+    waitForCount(openList);
+    return openList;
 }
 
-function waitForCount(look: Look) {
-    look.nextCount = new Promise((resolve) => {
-        look.tell = () => {
+function waitForCount(openList: OpenList) {
+    openList.nextCount = new Promise((resolve) => {
+        openList.tell = () => {
             resolve();
-            waitForCount(look);
+            waitForCount(openList);
         };
     });
 }
 
-type Look = {
+type OpenList = {
     target: Target;
     tokenizer: TokenizerState | null;
     query: string;
@@ -107,7 +107,7 @@ type Look = {
     tell: () => void;
 };
 
-const LOOKS_KEPT = 32;
+const MAX_OPEN_LISTS = 32;
 export const FIRST_PART = 40;
 const GROWTH = 4;
 export const SEARCH_STEP = 200;
@@ -158,8 +158,8 @@ export function itemsOf(listed: Listed, hash: (text: string) => number): Item[] 
 }
 
 export function swipesArea(ports: Ports) {
-    const looks = new Map<string, Look>();
-    const lookOf = (context: ViewContext) => looks.get(context.session) ?? null;
+    const openLists = new Map<string, OpenList>();
+    const openListOf = (context: ViewContext) => openLists.get(context.session) ?? null;
 
     const empty: ListView = {
         target: null,
@@ -173,28 +173,28 @@ export function swipesArea(ports: Ports) {
     };
 
     async function* readList(context: ViewContext): AsyncGenerator<ListView, void, undefined> {
-        const look = lookOf(context);
-        if (!look) {
+        const openList = openListOf(context);
+        if (!openList) {
             yield empty;
             return;
         }
-        const listed = await ports.list(context, look.target);
+        const listed = await ports.list(context, openList.target);
         if (!listed) {
-            look.items = [];
-            look.current = null;
-            look.cards = new Set();
-            look.addsTo = null;
-            yield { ...empty, target: look.target };
+            openList.items = [];
+            openList.current = null;
+            openList.cards = new Set();
+            openList.addsTo = null;
+            yield { ...empty, target: openList.target };
             return;
         }
         const hash = (text: string) => ports.hash(text);
         const items = itemsOf(listed, hash);
-        look.items = items;
-        look.current = listed.current;
-        look.cards = new Set(listed.cards.map((card) => card.avatar));
-        look.addsTo = listed.addsTo;
+        openList.items = items;
+        openList.current = listed.current;
+        openList.cards = new Set(listed.cards.map((card) => card.avatar));
+        openList.addsTo = listed.addsTo;
         const view: ListView = {
-            target: look.target,
+            target: openList.target,
             items,
             total: items.length,
             complete: true,
@@ -211,21 +211,21 @@ export function swipesArea(ports: Ports) {
         yield view;
     }
 
-    const countMisses = async (user: User, session: string, look: Look, texts: string[]) => {
-        const tokenizer = look.tokenizer;
+    const countMisses = async (user: User, session: string, openList: OpenList, texts: string[]) => {
+        const tokenizer = openList.tokenizer;
         if (!tokenizer) return;
         await ports.counts.count(user, tokenizer, texts, (index, count) => {
             const text = texts[index];
-            if (text !== undefined && typeof count === 'number') look.tokenCounts.set(text, count);
-            look.tell();
-            return looks.get(session) === look;
+            if (text !== undefined && typeof count === 'number') openList.tokenCounts.set(text, count);
+            openList.tell();
+            return openLists.get(session) === openList;
         });
     };
 
-    const countsOf = (look: Look, sent: Set<string>) => {
+    const countsOf = (openList: OpenList, sent: Set<string>) => {
         const counts: Record<string, number> = {};
-        for (const item of look.items) {
-            const count = look.tokenCounts.get(item.text);
+        for (const item of openList.items) {
+            const count = openList.tokenCounts.get(item.text);
             if (count === undefined || sent.has(item.id)) continue;
             counts[item.id] = count;
             sent.add(item.id);
@@ -234,60 +234,60 @@ export function swipesArea(ports: Ports) {
     };
 
     async function* readCounts(context: ViewContext): AsyncGenerator<unknown, void, undefined> {
-        const look = lookOf(context);
-        if (!look?.tokenizer) {
+        const openList = openListOf(context);
+        if (!openList?.tokenizer) {
             yield { counts: {} };
             return;
         }
-        const unknown = [...new Set(look.items.map((item) => item.text))].filter(
-            (text) => !look.tokenCounts.has(text) && !look.textsBeingCounted.has(text),
+        const unknown = [...new Set(openList.items.map((item) => item.text))].filter(
+            (text) => !openList.tokenCounts.has(text) && !openList.textsBeingCounted.has(text),
         );
         if (unknown.length > 0) {
-            const stored = await ports.counts.stored(context.user, look.tokenizer, unknown);
+            const stored = await ports.counts.stored(context.user, openList.tokenizer, unknown);
             const misses: string[] = [];
             unknown.forEach((text, i) => {
                 const count = stored[i];
-                if (typeof count === 'number') look.tokenCounts.set(text, count);
+                if (typeof count === 'number') openList.tokenCounts.set(text, count);
                 else misses.push(text);
-                look.textsBeingCounted.add(text);
+                openList.textsBeingCounted.add(text);
             });
             if (misses.length > 0) {
-                const current = look.current ?? 0;
-                const distanceOf = new Map(look.items.map((item, index) => [item.text, Math.abs(index - current)]));
+                const current = openList.current ?? 0;
+                const distanceOf = new Map(openList.items.map((item, index) => [item.text, Math.abs(index - current)]));
                 misses.sort((a, b) => (distanceOf.get(a) ?? 0) - (distanceOf.get(b) ?? 0));
-                const before = look.counting ?? Promise.resolve();
+                const before = openList.counting ?? Promise.resolve();
                 const counting = before
-                    .then(() => countMisses(context.user, context.session, look, misses))
+                    .then(() => countMisses(context.user, context.session, openList, misses))
                     .catch((error: unknown) => console.error('[swipes] counting failed:', error))
                     .finally(() => {
-                        if (look.counting === counting) look.counting = null;
-                        look.tell();
+                        if (openList.counting === counting) openList.counting = null;
+                        openList.tell();
                     });
-                look.counting = counting;
+                openList.counting = counting;
             }
         }
         const sent = new Set<string>();
-        yield { counts: countsOf(look, sent) };
+        yield { counts: countsOf(openList, sent) };
         let last = performance.now();
-        while (look.counting && lookOf(context) === look) {
-            await look.nextCount;
+        while (openList.counting && openListOf(context) === openList) {
+            await openList.nextCount;
             const wait = last + COUNTS_PART_MS - performance.now();
             if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-            const fresh = countsOf(look, sent);
+            const fresh = countsOf(openList, sent);
             if (Object.keys(fresh).length > 0) yield patch({ counts: fresh });
             last = performance.now();
         }
-        const rest = countsOf(look, sent);
+        const rest = countsOf(openList, sent);
         if (Object.keys(rest).length > 0) yield patch({ counts: rest });
     }
 
     async function* readMatches(context: ViewContext): AsyncGenerator<unknown, void, undefined> {
-        const look = lookOf(context);
-        if (!look || look.query.trim() === '') {
-            yield { query: look?.query ?? '', matches: null, checked: 0, total: 0 };
+        const openList = openListOf(context);
+        if (!openList || openList.query.trim() === '') {
+            yield { query: openList?.query ?? '', matches: null, checked: 0, total: 0 };
             return;
         }
-        const { query, items } = look;
+        const { query, items } = openList;
         const step = (from: number) => {
             const part = items.slice(from, from + SEARCH_STEP);
             const found = ports.match(
@@ -304,7 +304,7 @@ export function swipesArea(ports: Ports) {
         yield { query, total: items.length, ...step(0) };
         for (let from = SEARCH_STEP; from < items.length;) {
             await turn();
-            if (lookOf(context) !== look || look.query !== query) return;
+            if (openListOf(context) !== openList || openList.query !== query) return;
             const found: Record<string, number[]> = {};
             let checked = from;
             const until = performance.now() + SEARCH_PART_MS;
@@ -323,36 +323,36 @@ export function swipesArea(ports: Ports) {
     return defineArea({
         schemas: actions,
         views: { [LIST_VIEW]: readList, [COUNTS_VIEW]: readCounts, [MATCHES_VIEW]: readMatches },
-        sessionClosed: (session) => void looks.delete(session),
+        sessionClosed: (session) => void openLists.delete(session),
         actions: {
             'swipes.open': async (context, { target, tokenizer }) => {
-                const before = looks.get(context.session);
+                const before = openLists.get(context.session);
                 const keep =
                     before !== undefined &&
                     sameTarget(before.target, target) &&
                     JSON.stringify(before.tokenizer) === JSON.stringify(tokenizer);
-                looks.delete(context.session);
-                looks.set(context.session, keep ? { ...before, query: '' } : freshLook(target, tokenizer));
-                for (const session of looks.keys()) {
-                    if (looks.size <= LOOKS_KEPT) break;
-                    looks.delete(session);
+                openLists.delete(context.session);
+                openLists.set(context.session, keep ? { ...before, query: '' } : newOpenList(target, tokenizer));
+                for (const session of openLists.keys()) {
+                    if (openLists.size <= MAX_OPEN_LISTS) break;
+                    openLists.delete(session);
                 }
                 return all;
             },
             'swipes.close': async (context) => {
-                looks.delete(context.session);
+                openLists.delete(context.session);
                 return all;
             },
             'swipes.search': async (context, { query }) => {
-                const look = lookOf(context);
-                if (!look) return { rejected: 'Nothing to search.' };
-                look.query = query;
+                const openList = openListOf(context);
+                if (!openList) return { rejected: 'Nothing to search.' };
+                openList.query = query;
                 return { changed: [MATCHES_VIEW] };
             },
             'swipes.greeting': async (context, { avatar, ...op }) => {
-                const look = lookOf(context);
-                if (look === null || !look.cards.has(avatar)) return { rejected: 'No card to change.' };
-                if (op.op === 'add' && avatar !== look.addsTo) return { rejected: 'No card to add to.' };
+                const openList = openListOf(context);
+                if (openList === null || !openList.cards.has(avatar)) return { rejected: 'No card to change.' };
+                if (op.op === 'add' && avatar !== openList.addsTo) return { rejected: 'No card to add to.' };
                 const sent: GreetingChange =
                     op.op === 'edit' && op.text.trim() === '' ? { op: 'delete', id: op.id, hash: op.hash } : op;
                 const result = await ports.greeting(context, avatar, sent);
@@ -366,12 +366,12 @@ export function swipesArea(ports: Ports) {
                 return { ...all, outcome: { firstMessage: result.firstMessage } };
             },
             'swipes.move': async (context, { nodeId, side, target }) => {
-                const look = lookOf(context);
-                if (!look || !('message' in look.target))
+                const openList = openListOf(context);
+                if (!openList || !('message' in openList.target))
                     return { rejected: 'Only a message’s swipes can be reordered.' };
-                const at = look.items.findIndex((item) => item.nodeId === target);
+                const at = openList.items.findIndex((item) => item.nodeId === target);
                 if (at < 0 || nodeId === target) return { rejected: 'Swipe not found.' };
-                const above = look.items
+                const above = openList.items
                     .slice(0, at)
                     .reverse()
                     .find((item) => item.nodeId !== nodeId)?.nodeId;
@@ -381,10 +381,11 @@ export function swipesArea(ports: Ports) {
                         : above === undefined || above === null
                           ? ({ first: true } as const)
                           : { after: above };
-                const currentNode = look.current === null ? null : (look.items[look.current]?.nodeId ?? null);
+                const currentNode =
+                    openList.current === null ? null : (openList.items[openList.current]?.nodeId ?? null);
                 const result = await ports.move(context, nodeId, insertAt);
                 if (!result.ok) return { rejected: result.reason, changed: [...VIEWS] };
-                const order = look.items.map((item) => item.nodeId).filter((id) => id !== nodeId);
+                const order = openList.items.map((item) => item.nodeId).filter((id) => id !== nodeId);
                 order.splice('first' in insertAt ? 0 : order.indexOf(insertAt.after) + 1, 0, nodeId);
                 return { ...all, outcome: { current: currentNode === null ? null : order.indexOf(currentNode) } };
             },

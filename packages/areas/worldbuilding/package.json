@@ -12,7 +12,7 @@
         "@codemirror/state": "6.7.6",
         "@codemirror/view": "6.43.13",
         "@solidjs/web": "2.0.0",
-        "@st/looks": "workspace:*",
+        "@st/name-styles": "workspace:*",
         "@st/page": "workspace:*",
         "@st/protocol": "workspace:*",
         "@st/server-ui": "workspace:*",

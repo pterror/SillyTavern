@@ -201,8 +201,8 @@ import {
     personaThing,
     drawYourName,
 } from './scripts/personas.js';
-import { addLooks, drawName, holdLooks } from './scripts/names.js';
-import { CHATS_LOOKS, CHAT_LOOKS } from './scripts/name-scopes.js';
+import { addNameStyles, drawName, setNameStyles } from './scripts/names.js';
+import { CHATS_NAME_STYLES, CHAT_NAME_STYLES } from './scripts/name-scopes.js';
 import { frameImage, displayedThumbnail } from './scripts/displayed-thumbnail.js';
 import { startNewUi, takeViews, chatClosed, newUi, newUiStarted } from './scripts/new-ui.js';
 import { attachActions, registerCommands } from './scripts/new-ui-page.js';
@@ -5662,7 +5662,7 @@ export function buildAvatarList(block, entities, { templateId = 'inline_avatar_t
  * @property {{ key: string, version: number, value: unknown }[]} [ui_views]
  * @property {import('./scripts/chat-box.js').Draft} [draft] the draft of the message the chat ends on
  * @property {unknown} [left] what became of the drafts the request carried (`chatBoxLeft`)
- * @property {import('@st/protocol/looks').Looks} [looks] The looks of the chat's speakers' names.
+ * @property {import('@st/protocol/name-styles').NameStyles} [nameStyles] The looks of the chat's speakers' names.
  * @property {import('./scripts/chat-links.js').ChatLinks} [links] Where its messages write names of entries.
  * @property {import('./scripts/macro-values.js').ScopeValues[]} [macro_values] The values of the macros its messages draw.
  */
@@ -5733,7 +5733,7 @@ export function takeOpenedChat(body, openedChat) {
     if (body.avatar_url) takeSelectedGreeting(String(body.avatar_url), openedChat.greeting_selected ?? null);
     takeChatOpenParts(openedChat.chat, openedChat.parts);
     takeViews(openedChat.ui_views);
-    if (openedChat.looks) holdLooks(CHAT_LOOKS, openedChat.looks);
+    if (openedChat.nameStyles) setNameStyles(CHAT_NAME_STYLES, openedChat.nameStyles);
     takeMacroValues(body.group_id ? { group_id: body.group_id } : { avatar_url: body.avatar_url }, openedChat.macro_values);
     takeChatLinks(openedChat.links, { replace: true });
     clearStoredSends(chatOpenOwner(body), Array.isArray(openedChat.stored_sends) ? openedChat.stored_sends : []);
@@ -6978,7 +6978,7 @@ async function displayChats(searchQuery, currentChat, displayName, avatarImg, se
             }
             const page = await response.json();
             if (list !== chatPickerList) return;
-            if (page.looks) (cursor || scanCursor ? addLooks : holdLooks)(CHATS_LOOKS, page.looks);
+            if (page.nameStyles) (cursor || scanCursor ? addNameStyles : setNameStyles)(CHATS_NAME_STYLES, page.nameStyles);
             for (const chat of page.results) {
                 if (listedFileNames.has(chat.file_name)) continue;
                 listedFileNames.add(chat.file_name);
@@ -9618,7 +9618,7 @@ export async function processDroppedFiles(files, data = new Map(), { sourceUrls 
 
             let tagsAdded = false;
             if (result.serverHandledTags) {
-                mergeServerTagDefinitions(result.tagDefinitions, result.tagLooks);
+                mergeServerTagDefinitions(result.tagDefinitions, result.tagNameStyles);
                 tagsAdded = Array.isArray(result.character?.tag_ids) && result.character.tag_ids.length > 0;
             } else if (power_user.tag_import_setting !== tag_import_setting.NONE) {
                 tagsAdded = await importTags(result.character, { suppressSuccessToast: true });
@@ -9789,7 +9789,7 @@ async function importCharacter(file, { preserveFileName = '', sourceUrl = '' } =
                 droppedGreetings: Array.isArray(data.dropped_greetings) ? data.dropped_greetings.length : 0,
                 serverHandledTags: effectiveTagSetting === tag_import_setting.ALL || effectiveTagSetting === tag_import_setting.ONLY_EXISTING,
                 tagDefinitions: Array.isArray(data.tagDefinitions) ? data.tagDefinitions : [],
-                tagLooks: data.tag_looks,
+                tagNameStyles: data.tag_name_styles,
             };
         }
     } catch (error) {
@@ -10763,16 +10763,16 @@ jQuery(async function () {
     const showRenameButton = () => {
         const named = Boolean(nameHeading?.textContent);
         $('#character_rename_inline').toggle(named && getSelectionState().type === 'character');
-        $('#character_look_inline').toggle(named && Boolean(currentThing()));
+        $('#character_name_style_inline').toggle(named && Boolean(currentThing()));
     };
     // eslint-disable-next-line no-restricted-syntax -- watches the page from before the ban: whatever changes it is to say so
     if (nameHeading) new MutationObserver(showRenameButton).observe(nameHeading, { childList: true, characterData: true, subtree: true });
     eventSource.on(event_types.CHAT_CHANGED, showRenameButton);
     $(document).on('click', '#character_rename_inline', () => beginInlineCharacterRename());
-    $(document).on('click', '#character_look_inline', async () => {
+    $(document).on('click', '#character_name_style_inline', async () => {
         const thing = currentThing();
         if (!thing) return;
-        const rejected = await newUi().looks.open(thing);
+        const rejected = await newUi().nameStyles.open(thing);
         if (rejected) toastr.error(rejected);
     });
 
@@ -11415,7 +11415,7 @@ jQuery(async function () {
             '#shadow_popup',
             '.popup',
             '.editorLayer',
-            '.look-screen',
+            '.name-style-screen',
             '.view_pill_popover',
             '.st-floating',
             '.ui-widget',

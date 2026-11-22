@@ -2,17 +2,17 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { FONT_BYTES_AT_MOST, IMAGE_BYTES_AT_MOST } from '@st/looks/protocol';
-import { isEmptyLook, lookImageUrl, storedLook } from '@st/looks/look';
-import { FIELD, LOOK_FIELD, TYPE } from './library-codes.js';
+import { FONT_BYTES_AT_MOST, IMAGE_BYTES_AT_MOST } from '@st/name-styles/protocol';
+import { isEmptyNameStyle, storedImageUrl, storedNameStyle } from '@st/name-styles/name-style';
+import { FIELD, NAME_STYLE_FIELD, TYPE } from './library-codes.js';
 import { thumbnailsOf } from './thumbnail-urls.js';
 import { historyWrites } from './entity-values.js';
-import { BOOKMARK_LOOK } from './bookmark-looks.js';
-import { FONT_FIELD, SHARED_LOOK_FIELD, WORLD_PICTURE_FIELD } from './world-info-engine.js';
+import { BOOKMARK_NAME_STYLE } from './bookmark-name-styles.js';
+import { FONT_FIELD, SHARED_NAME_STYLE_FIELD, WORLD_PICTURE_FIELD } from './world-info-engine.js';
 
 export const FONTS_DIRECTORY = 'fonts';
-export const LOOK_IMAGES_DIRECTORY = 'look-images';
-export const USER_LOOKS = 'user';
+export const STORED_IMAGES_DIRECTORY = 'look-images';
+export const USER_NAME_STYLES = 'user';
 const THEME_FIELD = 'theme';
 const MARK_FIELD = 'mark';
 const USER_SHARED_FIELD = 'shared:';
@@ -24,9 +24,9 @@ const TYPES_WITH_HISTORY = new Set([TYPE.entry, TYPE.persona]);
 /**
  * @typedef {import('./library-engine.js').LibraryEngine} LibraryEngine
  * @typedef {import('./entity-values.js').StoredEntity} StoredEntity
- * @typedef {import('@st/looks/server').Ports} Ports
- * @typedef {import('@st/looks/server').Who} Who
- * @typedef {import('@st/looks/protocol').SharedLookRef} SharedLookRef
+ * @typedef {import('@st/name-styles/server').Ports} Ports
+ * @typedef {import('@st/name-styles/server').Who} Who
+ * @typedef {import('@st/name-styles/protocol').SharedNameStyleRef} SharedNameStyleRef
  */
 
 /**
@@ -73,7 +73,7 @@ export const fontsDirectory = root => path.join(root, FONTS_DIRECTORY);
 /**
  * @param {string} root the user's data directory
  */
-export const lookImagesDirectory = root => path.join(root, LOOK_IMAGES_DIRECTORY);
+export const storedImagesDirectory = root => path.join(root, STORED_IMAGES_DIRECTORY);
 
 /**
  * @param {string} root
@@ -114,7 +114,7 @@ export async function storeImage(root, file) {
     const bytes = await fs.promises.readFile(file.path);
     const format = imageFormatOf(bytes);
     if (format === null) return { rejected: 'That file is no image: send a PNG, JPEG, WebP or GIF.' };
-    return { id: await putByHash(lookImagesDirectory(root), bytes, format) };
+    return { id: await putByHash(storedImagesDirectory(root), bytes, format) };
 }
 
 /**
@@ -173,8 +173,8 @@ export const fontRecords = (book, fonts) => fonts.map(f => ({ kind: 'textValue',
  * @param {string} key
  * @param {(string | number)[]} [fields]
  */
-async function lookEntity(lib, key, fields) {
-    const [id] = await lib.ids(TYPE.look, [key]);
+async function nameStyleEntity(lib, key, fields) {
+    const [id] = await lib.ids(TYPE.nameStyle, [key]);
     if (id === null) return { id: null, entity: null };
     const [entity] = await lib.entities([id], fields ? { fields, lists: [] } : undefined);
     return { id, entity };
@@ -189,7 +189,7 @@ async function lookEntity(lib, key, fields) {
 function created(lib, id, key, records) {
     if (id !== null) return id;
     const made = lib.nextId++;
-    records.push({ kind: 'entityCreate', entity: made, type: TYPE.look, key, added: Date.now() });
+    records.push({ kind: 'entityCreate', entity: made, type: TYPE.nameStyle, key, added: Date.now() });
     return made;
 }
 
@@ -212,9 +212,9 @@ function fieldRecords(entity, field, before, value, writes) {
  * @param {{ libOf: (user: import('@st/server-ui').User) => Promise<LibraryEngine> }} wiring
  * @returns {Ports}
  */
-export function looksPorts({ libOf }) {
+export function nameStylesPorts({ libOf }) {
     const actorOf = (/** @type {Who} */ who) => ({ user: who.user.handle, session: who.session });
-    const sharedField = (/** @type {string | null} */ world, /** @type {string} */ id) => (world === null ? USER_SHARED_FIELD + id : SHARED_LOOK_FIELD + id);
+    const sharedField = (/** @type {string | null} */ world, /** @type {string} */ id) => (world === null ? USER_SHARED_FIELD + id : SHARED_NAME_STYLE_FIELD + id);
 
     /**
      * @template T
@@ -224,9 +224,9 @@ export function looksPorts({ libOf }) {
      * @returns {Promise<T | 'missing'>}
      */
     const withOwner = (lib, world, write) => (world === null
-        ? lib.serialized(TYPE.look, USER_LOOKS, async () => {
+        ? lib.serialized(TYPE.nameStyle, USER_NAME_STYLES, async () => {
             const records = [];
-            const { id } = await lookEntity(lib, USER_LOOKS, []);
+            const { id } = await nameStyleEntity(lib, USER_NAME_STYLES, []);
             return write(id, records, written => lib.store.commit(written));
         })
         : lib.books.inWorld(BigInt(world), (form, commit) => write(BigInt(world), [], commit)));
@@ -239,7 +239,7 @@ export function looksPorts({ libOf }) {
     const sharedIn = async (lib, world, ids) => {
         const fields = ids.map(id => sharedField(world, id));
         if (world === null) {
-            const { entity } = await lookEntity(lib, USER_LOOKS, fields);
+            const { entity } = await nameStyleEntity(lib, USER_NAME_STYLES, fields);
             return fields.map(f => jsonOf(entity, f));
         }
         const [book] = await lib.entities([BigInt(world)], { fields, lists: [] });
@@ -251,32 +251,32 @@ export function looksPorts({ libOf }) {
      * @param {LibraryEngine} lib
      * @param {string} field
      * @param {(current: unknown) => object | { rejected: string }} edit
-     * @returns {Promise<import('@st/looks/server').LookWriteStatus>}
+     * @returns {Promise<import('@st/name-styles/server').NameStyleWriteStatus>}
      */
-    const editUserField = (lib, field, edit) => lib.serialized(TYPE.look, USER_LOOKS, async () => {
+    const editUserField = (lib, field, edit) => lib.serialized(TYPE.nameStyle, USER_NAME_STYLES, async () => {
         const records = [];
-        const { id, entity } = await lookEntity(lib, USER_LOOKS, [field]);
+        const { id, entity } = await nameStyleEntity(lib, USER_NAME_STYLES, [field]);
         const before = jsonOf(entity, field);
         const next = edit(before);
         if ('rejected' in next) return /** @type {{ rejected: string }} */ (next);
-        const owner = created(lib, id, USER_LOOKS, records);
+        const owner = created(lib, id, USER_NAME_STYLES, records);
         records.push(...fieldRecords(owner, field, before, Object.keys(next).length === 0 ? undefined : next, null));
         if (records.length > 0) await lib.store.commit(records);
         return 'ok';
     });
 
-    /** @type {Ports['editLook']} */
-    async function editLook(who, level, edit) {
+    /** @type {Ports['editNameStyle']} */
+    async function editNameStyle(who, level, edit) {
         const lib = await libOf(who.user);
         const actor = actorOf(who);
         if ('theme' in level) return editUserField(lib, THEME_FIELD, edit);
         if ('shared' in level) {
-            const { id: look, world } = level.shared;
-            const field = sharedField(world, look);
+            const { id: sharedId, world } = level.shared;
+            const field = sharedField(world, sharedId);
             const done = await withOwner(lib, world, async (owner, records, commit) => {
                 if (owner === null) return 'missing';
                 const [entity] = await lib.entities([owner], { fields: [field], lists: [] });
-                const before = /** @type {{ name: string, look: unknown } | undefined} */ (jsonOf(entity, field));
+                const before = /** @type {{ name: string, nameStyle: unknown } | undefined} */ (jsonOf(entity, field));
                 if (!before) return 'missing';
                 const next = edit(before.look);
                 if ('rejected' in next) return next;
@@ -289,19 +289,19 @@ export function looksPorts({ libOf }) {
         const thing = level.thing;
         if (thing.startsWith(BOOKMARK_THING)) {
             const bookmark = thing.slice(BOOKMARK_THING.length);
-            const key = BOOKMARK_LOOK + bookmark;
+            const key = BOOKMARK_NAME_STYLE + bookmark;
             const [found] = await lib.store.chatQuery('bookmarks', { ids: [BigInt(bookmark)] });
             if (!isBookmark(found)) return 'missing';
-            return lib.serialized(TYPE.look, key, async () => {
+            return lib.serialized(TYPE.nameStyle, key, async () => {
                 const records = [];
-                const { id, entity } = await lookEntity(lib, key, [LOOK_FIELD]);
-                const before = jsonOf(entity, LOOK_FIELD);
+                const { id, entity } = await nameStyleEntity(lib, key, [NAME_STYLE_FIELD]);
+                const before = jsonOf(entity, NAME_STYLE_FIELD);
                 const next = edit(before);
                 if ('rejected' in next) return next;
-                if (isEmptyLook(next)) {
+                if (isEmptyNameStyle(next)) {
                     if (id !== null) records.push({ kind: 'entityDelete', entity: id });
                 } else {
-                    records.push(...fieldRecords(created(lib, id, key, records), LOOK_FIELD, before, next, null));
+                    records.push(...fieldRecords(created(lib, id, key, records), NAME_STYLE_FIELD, before, next, null));
                 }
                 if (records.length > 0) await lib.store.commit(records);
                 return 'ok';
@@ -324,7 +324,7 @@ export function looksPorts({ libOf }) {
                 }
                 const rest = { ...extensions };
                 delete rest.look;
-                return { ...current, extensions: isEmptyLook(next) ? rest : { ...rest, look: next } };
+                return { ...current, extensions: isEmptyNameStyle(next) ? rest : { ...rest, look: next } };
             }, actor);
             if (rejected) return rejected;
             return done === 'ok' ? 'ok' : typeof done === 'object' ? done : 'missing';
@@ -332,13 +332,13 @@ export function looksPorts({ libOf }) {
         if (!KINDS.has(entity.type)) return 'missing';
         const write = async (/** @type {(records: object[]) => Promise<unknown>} */ commit) => {
             const records = [];
-            const [stored] = await lib.entities([entity.id], { fields: [LOOK_FIELD], lists: [] });
+            const [stored] = await lib.entities([entity.id], { fields: [NAME_STYLE_FIELD], lists: [] });
             if (!stored) return 'missing';
-            const before = jsonOf(stored, LOOK_FIELD);
+            const before = jsonOf(stored, NAME_STYLE_FIELD);
             const next = edit(before);
             if ('rejected' in next) return next;
             const writes = TYPES_WITH_HISTORY.has(entity.type) ? historyWrites(await lib.stamper(actor, records)) : null;
-            records.push(...fieldRecords(entity.id, LOOK_FIELD, before, isEmptyLook(next) ? undefined : next, writes));
+            records.push(...fieldRecords(entity.id, NAME_STYLE_FIELD, before, isEmptyNameStyle(next) ? undefined : next, writes));
             if (records.length > 0) await commit(records);
             return /** @type {const} */ ('ok');
         };
@@ -350,27 +350,27 @@ export function looksPorts({ libOf }) {
         async readThings(user, things) {
             const lib = await libOf(user);
             const ids = things.map(t => (t.startsWith(BOOKMARK_THING) ? null : BigInt(t)));
-            const entities = await lib.entities(ids, { fields: [LOOK_FIELD], lists: [] });
+            const entities = await lib.entities(ids, { fields: [NAME_STYLE_FIELD], lists: [] });
             const bookmarks = things.flatMap(t => (t.startsWith(BOOKMARK_THING) ? [t.slice(BOOKMARK_THING.length)] : []));
             /** @type {Map<string, unknown>} */
-            const bookmarkLooks = new Map();
+            const bookmarkNameStyles = new Map();
             if (bookmarks.length > 0) {
                 const found = await lib.store.chatQuery('bookmarks', { ids: bookmarks.map(BigInt) });
                 const live = bookmarks.filter((_, i) => isBookmark(found[i]));
-                const lookIds = await lib.ids(TYPE.look, live.map(b => BOOKMARK_LOOK + b));
-                const looks = await lib.entities(lookIds, { fields: [LOOK_FIELD], lists: [] });
-                live.forEach((b, i) => bookmarkLooks.set(b, jsonOf(looks[i], LOOK_FIELD)));
+                const nameStyleIds = await lib.ids(TYPE.nameStyle, live.map(b => BOOKMARK_NAME_STYLE + b));
+                const nameStyles = await lib.entities(nameStyleIds, { fields: [NAME_STYLE_FIELD], lists: [] });
+                live.forEach((b, i) => bookmarkNameStyles.set(b, jsonOf(nameStyles[i], NAME_STYLE_FIELD)));
             }
             return things.map((thing, i) => {
                 if (thing.startsWith(BOOKMARK_THING)) {
                     const b = thing.slice(BOOKMARK_THING.length);
-                    return bookmarkLooks.has(b) ? { kind: 'bookmark', world: null, look: bookmarkLooks.get(b) } : null;
+                    return bookmarkNameStyles.has(b) ? { kind: 'bookmark', world: null, nameStyle: bookmarkNameStyles.get(b) } : null;
                 }
                 const e = entities[i];
                 const kind = e ? KINDS.get(e.type) : undefined;
                 if (!e || kind === undefined) return null;
                 const world = e.type === TYPE.entry ? e.key.slice(0, e.key.indexOf(':')) : e.type === TYPE.book ? thing : null;
-                return { kind: /** @type {import('@st/looks/protocol').ThingKind} */ (kind), world, look: jsonOf(e, LOOK_FIELD) };
+                return { kind: /** @type {import('@st/name-styles/protocol').ThingKind} */ (kind), world, nameStyle: jsonOf(e, NAME_STYLE_FIELD) };
             });
         },
         async describe(user, thing, kind) {
@@ -389,12 +389,12 @@ export function looksPorts({ libOf }) {
                 if (!label) return null;
                 /** @type {(string | null)[]} */
                 const [picture] = await lib.store.worldQuery('worldbuildingPictures', { book, entities: [entity.id] });
-                return { named: label, picture: picture ? lookImageUrl(picture) : null };
+                return { named: label, picture: picture ? storedImageUrl(picture) : null };
             }
             if (entity.type === TYPE.book) {
                 const name = entity.values.find(v => v.field === 'name')?.text;
                 const picture = entity.values.find(v => v.field === WORLD_PICTURE_FIELD)?.text;
-                return { named: named(typeof name === 'string' && name ? name : entity.key), picture: picture ? lookImageUrl(picture) : null };
+                return { named: named(typeof name === 'string' && name ? name : entity.key), picture: picture ? storedImageUrl(picture) : null };
             }
             /** @param {StoredEntity | null | undefined} owner */
             const pictureOf = owner => {
@@ -421,8 +421,8 @@ export function looksPorts({ libOf }) {
             return storeImage(who.user.directories.root, file);
         },
         async readTheme(user) {
-            const { entity } = await lookEntity(await libOf(user), USER_LOOKS, [THEME_FIELD, MARK_FIELD]);
-            return { look: jsonOf(entity, THEME_FIELD), mark: jsonOf(entity, MARK_FIELD) };
+            const { entity } = await nameStyleEntity(await libOf(user), USER_NAME_STYLES, [THEME_FIELD, MARK_FIELD]);
+            return { nameStyle: jsonOf(entity, THEME_FIELD), mark: jsonOf(entity, MARK_FIELD) };
         },
         async editMark(who, edit) {
             return editUserField(await libOf(who.user), MARK_FIELD, edit);
@@ -433,32 +433,32 @@ export function looksPorts({ libOf }) {
             const missing = ids.filter((_, i) => inWorld[i] === undefined);
             const inUser = missing.length > 0 ? await sharedIn(lib, null, missing) : [];
             return ids.map((id, i) => {
-                const own = /** @type {{ name: string, look: unknown } | undefined} */ (inWorld[i]);
-                if (own) return { id, world, name: own.name, look: own.look };
-                const user = /** @type {{ name: string, look: unknown } | undefined} */ (inUser[missing.indexOf(id)]);
-                return user ? { id, world: null, name: user.name, look: user.look } : null;
+                const own = /** @type {{ name: string, nameStyle: unknown } | undefined} */ (inWorld[i]);
+                if (own) return { id, world, name: own.name, nameStyle: own.look };
+                const user = /** @type {{ name: string, nameStyle: unknown } | undefined} */ (inUser[missing.indexOf(id)]);
+                return user ? { id, world: null, name: user.name, nameStyle: user.look } : null;
             });
         },
         async listShared(user, world) {
             const lib = await libOf(user);
-            const { entity } = await lookEntity(lib, USER_LOOKS);
+            const { entity } = await nameStyleEntity(lib, USER_NAME_STYLES);
             const of = (/** @type {StoredEntity | null | undefined} */ owner, /** @type {string} */ prefix, /** @type {string | null} */ at) => (owner?.values ?? []).flatMap(v => {
                 if (typeof v.field !== 'string' || !v.field.startsWith(prefix) || v.json === undefined) return [];
                 return [{ id: v.field.slice(prefix.length), world: at, name: /** @type {string} */ (JSON.parse(v.json).name) }];
             });
             const [book] = world === null ? [null] : await lib.entities([BigInt(world)]);
-            const items = [...of(book?.type === TYPE.book ? book : null, SHARED_LOOK_FIELD, world), ...of(entity, USER_SHARED_FIELD, null)];
+            const items = [...of(book?.type === TYPE.book ? book : null, SHARED_NAME_STYLE_FIELD, world), ...of(entity, USER_SHARED_FIELD, null)];
             return items.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
         },
         async worldFonts(user, world) {
             const [book] = await (await libOf(user)).entities([BigInt(world)]);
             return book?.type === TYPE.book ? fontsOfBook(book) : [];
         },
-        editLook,
+        editNameStyle,
         async makeShared(who, { id, world }, name) {
             const lib = await libOf(who.user);
             return withOwner(lib, world, async (owner, records, commit) => {
-                const at = owner ?? created(lib, null, USER_LOOKS, records);
+                const at = owner ?? created(lib, null, USER_NAME_STYLES, records);
                 records.push({ kind: 'jsonValue', entity: at, field: sharedField(world, id), json: JSON.stringify({ name, look: {} }) });
                 await commit(records);
                 return /** @type {const} */ ('ok');
@@ -470,7 +470,7 @@ export function looksPorts({ libOf }) {
             return withOwner(lib, world, async (owner, records, commit) => {
                 if (owner === null) return 'missing';
                 const [entity] = await lib.entities([owner], { fields: [field], lists: [] });
-                const before = /** @type {{ name: string, look: unknown } | undefined} */ (jsonOf(entity, field));
+                const before = /** @type {{ name: string, nameStyle: unknown } | undefined} */ (jsonOf(entity, field));
                 if (!before) return 'missing';
                 records.push(...fieldRecords(owner, field, before, { ...before, name }, null));
                 if (records.length > 0) await commit(records);
@@ -494,21 +494,21 @@ export function looksPorts({ libOf }) {
             if (book === null) return 'ok';
             const from = sharedField(world, id);
             const into = sharedField(to, id);
-            return lib.books.inWorld(BigInt(book), (form, commit) => lib.serialized(TYPE.look, USER_LOOKS, async () => {
+            return lib.books.inWorld(BigInt(book), (form, commit) => lib.serialized(TYPE.nameStyle, USER_NAME_STYLES, async () => {
                 const records = [];
-                const { id: userLooks } = await lookEntity(lib, USER_LOOKS, []);
-                const fromOwner = world === null ? userLooks : BigInt(world);
+                const { id: userNameStyles } = await nameStyleEntity(lib, USER_NAME_STYLES, []);
+                const fromOwner = world === null ? userNameStyles : BigInt(world);
                 if (fromOwner === null) return 'missing';
                 const [source] = await lib.entities([fromOwner], { fields: [from], lists: [] });
-                const shared = /** @type {{ name: string, look: unknown } | undefined} */ (jsonOf(source, from));
+                const shared = /** @type {{ name: string, nameStyle: unknown } | undefined} */ (jsonOf(source, from));
                 if (!shared) return 'missing';
-                const intoOwner = to === null ? created(lib, userLooks, USER_LOOKS, records) : BigInt(to);
+                const intoOwner = to === null ? created(lib, userNameStyles, USER_NAME_STYLES, records) : BigInt(to);
                 const [target] = await lib.entities([intoOwner], { fields: [into], lists: [] });
                 if (jsonOf(target, into) !== undefined) return { rejected: 'A shared look of that name is there already.' };
                 const fonts = to === null ? new Set() : new Set(fontsOfBook((await lib.entities([intoOwner]))[0]).map(f => f.id));
-                const look = storedLook(shared.look, fonts).look ?? {};
+                const nameStyle = storedNameStyle(shared.look, fonts).nameStyle ?? {};
                 records.push({ kind: 'valueDelete', entity: fromOwner, field: from });
-                records.push({ kind: 'jsonValue', entity: intoOwner, field: into, json: JSON.stringify({ name: shared.name, look }) });
+                records.push({ kind: 'jsonValue', entity: intoOwner, field: into, json: JSON.stringify({ name: shared.name, look: nameStyle }) });
                 await commit(records);
                 return 'ok';
             }));

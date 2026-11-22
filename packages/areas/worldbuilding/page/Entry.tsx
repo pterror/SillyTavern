@@ -146,7 +146,7 @@ export function EntryPage(props: {
                                 class="right_menu_button interactable wb-icon-button"
                                 aria-label={t('Look')}
                                 title={t('Look')}
-                                onClick={() => void wb.act('looks.open', { thing: props.entry.entry })}
+                                onClick={() => void wb.act('nameStyles.open', { thing: props.entry.entry })}
                             >
                                 <Icon name="pencil" />
                             </button>
@@ -446,7 +446,7 @@ function EntryMenu(props: { entry: OpenEntryView; opener: () => HTMLElement | un
                             class="list-group-item"
                             type="button"
                             role="menuitem"
-                            onClick={() => run(() => wb.act('looks.open', { thing: props.entry.entry }))}
+                            onClick={() => run(() => wb.act('nameStyles.open', { thing: props.entry.entry }))}
                         >
                             {t('Look…')}
                         </button>

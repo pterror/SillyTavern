@@ -8,7 +8,7 @@
         "@st/backgrounds": "workspace:*",
         "@st/character-browser": "workspace:*",
         "@st/help": "workspace:*",
-        "@st/looks": "workspace:*",
+        "@st/name-styles": "workspace:*",
         "@st/occlusion": "workspace:*",
         "@st/page": "workspace:*",
         "@st/presets": "workspace:*",

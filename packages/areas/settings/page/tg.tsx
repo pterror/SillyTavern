@@ -81,7 +81,7 @@ function TgSlider(props: {
                     <Slider
                         field={field}
                         counterId={`${props.name}_counter${KEY}`}
-                        look="neo"
+                        variant="neo"
                         unlocked={props.unlocked === true}
                     />
                 </>

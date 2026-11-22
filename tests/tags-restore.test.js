@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from '@jest/globals';
 import path from 'node:path';
-import { A_THING, storedTagDefinitions, storedTagLook } from './tag-store-reads.js';
+import { A_THING, storedTagDefinitions, storedTagNameStyle } from './tag-store-reads.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
@@ -103,7 +103,7 @@ async function storedTag(id) {
 }
 
 /** @param {string} id */
-const lookOf = id => storedTagLook(user.store.lib, id);
+const nameStyleOf = id => storedTagNameStyle(user.store.lib, id);
 
 /** @returns {Promise<string[]>} */
 async function storedTagIds() {
@@ -219,7 +219,7 @@ describe('POST /api/tags/restore definitions', () => {
 
         expect(result).toEqual({ ...NOTHING_LEFT_OUT, createdTagIds: ['new'] });
         expect(await storedTag('new')).toEqual({ id: 'new', name: 'New', folder_type: 'OPEN', sort_order: 5, thing: A_THING });
-        expect(await lookOf('new')).toEqual({ rest: [{ property: 'background-color', value: '#123456' }] });
+        expect(await nameStyleOf('new')).toEqual({ rest: [{ property: 'background-color', value: '#123456' }] });
         expect(await tagsFor(['Bob.png'])).toEqual({ 'Bob.png': ['new'] });
     });
 
@@ -239,7 +239,7 @@ describe('POST /api/tags/restore definitions', () => {
 
         expect(result).toEqual({ ...NOTHING_LEFT_OUT, keptTags: [{ id: 'a', name: 'Renamed', existingId: 'a' }] });
         expect(await storedTag('a')).toEqual({ id: 'a', name: 'Alpha', sort_order: 1, thing: A_THING });
-        expect(await lookOf('a')).toEqual({ rest: [{ property: 'background-color', value: 'red' }] });
+        expect(await nameStyleOf('a')).toEqual({ rest: [{ property: 'background-color', value: 'red' }] });
     });
 
     test('gives a same-name tag the backup assignments under Keep Existing', async () => {
@@ -250,7 +250,7 @@ describe('POST /api/tags/restore definitions', () => {
 
         expect(result).toEqual({ ...NOTHING_LEFT_OUT, keptTags: [{ id: 'other', name: 'fántasy', existingId: 'a' }] });
         expect(await storedTagIds()).toEqual(['a']);
-        expect(await lookOf('a')).toEqual({ rest: [{ property: 'background-color', value: 'red' }] });
+        expect(await nameStyleOf('a')).toEqual({ rest: [{ property: 'background-color', value: 'red' }] });
         expect(await tagsFor(['Bob.png'])).toEqual({ 'Bob.png': ['a'] });
     });
 
@@ -261,7 +261,7 @@ describe('POST /api/tags/restore definitions', () => {
 
         expect(result).toEqual({ ...NOTHING_LEFT_OUT, updatedTagIds: ['a'] });
         expect(await storedTag('a')).toEqual({ id: 'a', name: 'Renamed', sort_order: 1, thing: A_THING });
-        expect(await lookOf('a')).toEqual({ rest: [{ property: 'color', value: 'white' }, { property: 'background-color', value: 'blue' }] });
+        expect(await nameStyleOf('a')).toEqual({ rest: [{ property: 'color', value: 'white' }, { property: 'background-color', value: 'blue' }] });
     });
 
     test('updates a same-name tag in place under Overwrite', async () => {
@@ -279,7 +279,7 @@ describe('POST /api/tags/restore definitions', () => {
         expect(result).toEqual({ ...NOTHING_LEFT_OUT, updatedTagIds: ['a'] });
         expect(await storedTagIds()).toEqual(['a']);
         expect(await storedTag('a')).toEqual({ id: 'a', name: 'FANTASY', sort_order: 1, thing: A_THING });
-        expect(await lookOf('a')).toEqual({ rest: [{ property: 'background-color', value: 'blue' }] });
+        expect(await nameStyleOf('a')).toEqual({ rest: [{ property: 'background-color', value: 'blue' }] });
         expect(await tagsFor(['Bob.png', 'Carol.png'])).toEqual({ 'Bob.png': ['a'], 'Carol.png': ['a'] });
     });
 
@@ -290,7 +290,7 @@ describe('POST /api/tags/restore definitions', () => {
 
         expect(result).toEqual({ ...NOTHING_LEFT_OUT, updatedTagIds: ['a'], namesTaken: [{ id: 'a', name: 'beta' }] });
         expect(await storedTag('a')).toEqual({ id: 'a', name: 'Alpha', sort_order: 1, thing: A_THING });
-        expect(await lookOf('a')).toEqual({ rest: [{ property: 'background-color', value: 'blue' }] });
+        expect(await nameStyleOf('a')).toEqual({ rest: [{ property: 'background-color', value: 'blue' }] });
     });
 
     test('skips an unchanged tag under Overwrite', async () => {
@@ -320,7 +320,7 @@ describe('POST /api/tags/restore definitions', () => {
         expect({ ...result, createdTagIds: [] }).toEqual(NOTHING_LEFT_OUT);
         const [deletedId, mergedId] = result.createdTagIds;
         expect(await storedTag(deletedId)).toEqual({ id: deletedId, name: 'Gone', sort_order: 2, thing: A_THING });
-        expect(await lookOf(deletedId)).toEqual({ rest: [{ property: 'background-color', value: 'red' }] });
+        expect(await nameStyleOf(deletedId)).toEqual({ rest: [{ property: 'background-color', value: 'red' }] });
         expect((await storedTag(mergedId)).name).toBe('Merged');
         expect((await tagsFor(['Bob.png']))['Bob.png'].sort()).toEqual([deletedId, mergedId].sort());
     });

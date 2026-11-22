@@ -59,7 +59,7 @@ test('links entry names in messages and shows their card on hover', async ({ pag
         const name = link.locator('.named');
         const thing = await name.getAttribute('data-thing');
         expect(thing).toMatch(/^\d+$/);
-        await expect(name).toHaveClass(`named named-name look-${thing}`);
+        await expect(name).toHaveClass(`named named-name name-style-${thing}`);
         await expect(text).toHaveText('We go to Ilse Varro, and her ledger.');
         await expect(text.getByText('ledger')).not.toHaveClass(/chat-name/);
 

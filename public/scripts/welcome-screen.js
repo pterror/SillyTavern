@@ -35,8 +35,8 @@ import { getMessageTimeStamp } from './RossAscends-mods.js';
 import { renderTemplateAsync } from './templates.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { clamp, flashHighlight, isElementInViewport, timestampToMoment } from './utils.js';
-import { addLooks, drawName, holdLooks } from './names.js';
-import { RECENT_LOOKS } from './name-scopes.js';
+import { addNameStyles, drawName, setNameStyles } from './names.js';
+import { RECENT_NAME_STYLES } from './name-scopes.js';
 import { focusChatBox } from './chat-box.js';
 
 const assistantAvatarKey = 'assistant';
@@ -813,7 +813,7 @@ async function getRecentChats({ before = null } = {}) {
 
     const recentChatPage = await response.json();
     recentChatsNext = typeof recentChatPage?.next === 'string' ? recentChatPage.next : null;
-    if (recentChatPage?.looks) (before === null ? holdLooks : addLooks)(RECENT_LOOKS, recentChatPage.looks);
+    if (recentChatPage?.nameStyles) (before === null ? setNameStyles : addNameStyles)(RECENT_NAME_STYLES, recentChatPage.nameStyles);
     /** @type {RecentChat[]} */
     const data = Array.isArray(recentChatPage?.chats) ? recentChatPage.chats : [];
 

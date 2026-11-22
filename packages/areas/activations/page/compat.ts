@@ -3,9 +3,9 @@ import type { Accessor, Setter } from 'solid-js';
 import type { Client } from '@st/page/client';
 import { PREVIEW_VIEW } from '../protocol.ts';
 import type { PanelView } from '../protocol.ts';
-import type { Look } from './Activations.tsx';
+import type { OpenedPanel } from './Activations.tsx';
 
-export function activationsCompat(client: Client, setLook: Setter<Look | null>) {
+export function activationsCompat(client: Client, setOpenedPanel: Setter<OpenedPanel | null>) {
     let previewView: Accessor<PanelView | undefined> | null = null;
     const held = (message: string) => {
         const now = previewView?.();
@@ -18,10 +18,10 @@ export function activationsCompat(client: Client, setLook: Setter<Look | null>) 
     };
     return {
         open: (message: string, anchor?: HTMLElement) => {
-            setLook(anchor ? { message, anchor } : { message });
+            setOpenedPanel(anchor ? { message, anchor } : { message });
         },
         close: () => {
-            setLook(null);
+            setOpenedPanel(null);
         },
         preview,
     };

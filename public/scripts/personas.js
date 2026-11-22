@@ -65,8 +65,8 @@ import { commonEnumMatchProviders, commonEnumProviders, enumIcons } from './slas
 import { SlashCommandEnumValue, enumTypes } from './slash-commands/SlashCommandEnumValue.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { slashCommandReturnHelper } from './slash-commands/SlashCommandReturnHelper.js';
-import { drawName, holdLooks } from './names.js';
-import { PERSONA_LOOKS } from './name-scopes.js';
+import { drawName, setNameStyles } from './names.js';
+import { PERSONA_NAME_STYLES } from './name-scopes.js';
 
 /**
  * @typedef {object} PersonaConnection A connection between a character and a character or group entity
@@ -332,7 +332,7 @@ function registerPersonaListRedraw() {
 askOnChatOpen('personas', () => ({}));
 
 /**
- * @typedef {{avatars: string[], thumbnails: Record<string, string>, thumbnails_still?: Record<string, string>, refs: Record<string, string>, crops?: Record<string, { x: number, y: number, width: number, height: number }>, things?: Record<string, string>, looks?: import('@st/protocol/looks').Looks}} UserAvatarList
+ * @typedef {{avatars: string[], thumbnails: Record<string, string>, thumbnails_still?: Record<string, string>, refs: Record<string, string>, crops?: Record<string, { x: number, y: number, width: number, height: number }>, things?: Record<string, string>, nameStyles?: import('@st/protocol/name-styles').NameStyles}} UserAvatarList
  */
 
 /**
@@ -362,7 +362,7 @@ export async function getUserAvatars(doRender = true, openPageAt = '', given = n
         for (const [avatar, ref] of Object.entries(data.refs ?? {})) personaRefs.set(avatar, ref);
         personaThings.clear();
         for (const [avatar, thing] of Object.entries(data.things ?? {})) personaThings.set(avatar, thing);
-        if (data.looks) holdLooks(PERSONA_LOOKS, data.looks);
+        if (data.nameStyles) setNameStyles(PERSONA_NAME_STYLES, data.nameStyles);
         personaCrops.clear();
         for (const [avatar, crop] of Object.entries(data.crops ?? {})) personaCrops.set(avatar, crop);
 

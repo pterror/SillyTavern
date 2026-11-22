@@ -80,7 +80,7 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
     return (
         <div
             class={[
-                'entity_block flex-container wide100p alignitemsflexstart look-scope',
+                'entity_block flex-container wide100p alignitemsflexstart name-style-scope',
                 {
                     character_select: props.row.type === 'character',
                     group_select: props.row.type === 'group',
