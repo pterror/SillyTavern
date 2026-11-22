@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use super::cache::Shared;
 
 use super::val::Val;
 use crate::varint::{get_uvarint, put_uvarint};
@@ -103,6 +103,11 @@ impl Block {
 
     pub fn size(&self) -> usize {
         self.bytes.len()
+    }
+
+    /// The bytes of heap it owns.
+    pub fn heap(&self) -> usize {
+        self.bytes.capacity()
     }
 
     /// What the block holds before its restarts: its entries, or a filter block's filter.
@@ -318,7 +323,7 @@ impl Segment {
 }
 
 pub struct RevCursor {
-    block: Arc<Block>,
+    block: Shared<Block>,
     seg: usize,
     entries: Segment,
     at: usize,
@@ -332,7 +337,7 @@ impl Drop for RevCursor {
 }
 
 impl RevCursor {
-    fn at_segment(block: Arc<Block>, seg: Option<usize>, upto: Option<&[u8]>) -> Result<RevCursor, String> {
+    fn at_segment(block: Shared<Block>, seg: Option<usize>, upto: Option<&[u8]>) -> Result<RevCursor, String> {
         let mut c = RevCursor {
             block,
             seg: 0,
@@ -348,14 +353,14 @@ impl RevCursor {
         Ok(c)
     }
 
-    pub fn last(block: Arc<Block>) -> Result<RevCursor, String> {
+    pub fn last(block: Shared<Block>) -> Result<RevCursor, String> {
         let seg = block.restarts.checked_sub(1);
         let mut c = RevCursor::at_segment(block, seg, None)?;
         c.at = c.entries.len().saturating_sub(1);
         Ok(c)
     }
 
-    pub fn before(block: Arc<Block>, target: &[u8]) -> Result<RevCursor, String> {
+    pub fn before(block: Shared<Block>, target: &[u8]) -> Result<RevCursor, String> {
         let seg = block.last_restart_below(target)?;
         let mut c = RevCursor::at_segment(block, seg, Some(target))?;
         let n = c.entries.below(target);
@@ -364,7 +369,7 @@ impl RevCursor {
         Ok(c)
     }
 
-    pub fn covering(block: Arc<Block>, target: &[u8]) -> Result<RevCursor, String> {
+    pub fn covering(block: Shared<Block>, target: &[u8]) -> Result<RevCursor, String> {
         if block.restarts == 0 {
             return RevCursor::at_segment(block, None, None);
         }
@@ -416,7 +421,7 @@ impl RevCursor {
 
 #[derive(Clone)]
 pub struct Cursor {
-    block: Arc<Block>,
+    block: Shared<Block>,
     next: usize,
     pub key: Vec<u8>,
     val_at: usize,
@@ -424,7 +429,7 @@ pub struct Cursor {
 }
 
 impl Cursor {
-    pub fn first(block: Arc<Block>) -> Result<Cursor, String> {
+    pub fn first(block: Shared<Block>) -> Result<Cursor, String> {
         let mut c = Cursor {
             key: Vec::with_capacity(match block.restarts {
                 0 => 0,
@@ -447,7 +452,7 @@ impl Cursor {
         self.block.put_bytes(self.val_at)
     }
 
-    pub fn seek(block: Arc<Block>, target: &[u8]) -> Result<Cursor, String> {
+    pub fn seek(block: Shared<Block>, target: &[u8]) -> Result<Cursor, String> {
         let (mut lo, mut hi) = (0, block.restarts);
         while hi - lo > 1 {
             let mid = (lo + hi) / 2;
@@ -506,7 +511,7 @@ mod tests {
         for i in 0..100 {
             b.add(&key(i), &Val::Put(i.to_le_bytes().to_vec()));
         }
-        let block = Arc::new(Block::parse(b.finish(KIND_DATA)).unwrap());
+        let block = Shared::new(Block::parse(b.finish(KIND_DATA)).unwrap());
         assert_eq!(block.kind, KIND_DATA);
         for i in 0..100 {
             let c = Cursor::seek(block.clone(), &key(i)).unwrap();
@@ -534,7 +539,7 @@ mod tests {
         for i in 0..100 {
             b.add(&key(i), &Val::Put(i.to_le_bytes().to_vec()));
         }
-        let block = Arc::new(Block::parse(b.finish(KIND_DATA)).unwrap());
+        let block = Shared::new(Block::parse(b.finish(KIND_DATA)).unwrap());
         for i in 0..100 {
             let c = RevCursor::before(block.clone(), &key(i)).unwrap();
             if i == 0 {
@@ -562,7 +567,7 @@ mod tests {
             c.prev().unwrap();
         }
         assert_eq!(n, 0);
-        let empty = Arc::new(Block::parse(BlockBuilder::default().finish(KIND_DATA)).unwrap());
+        let empty = Shared::new(Block::parse(BlockBuilder::default().finish(KIND_DATA)).unwrap());
         assert!(!RevCursor::last(empty.clone()).unwrap().valid);
         assert!(!RevCursor::before(empty.clone(), b"a").unwrap().valid);
         assert!(!RevCursor::covering(empty, b"a").unwrap().valid);
@@ -571,6 +576,6 @@ mod tests {
     #[test]
     fn an_empty_block_has_no_entries() {
         let empty = Block::parse(BlockBuilder::default().finish(KIND_INDEX)).unwrap();
-        assert!(!Cursor::first(Arc::new(empty)).unwrap().valid);
+        assert!(!Cursor::first(Shared::new(empty)).unwrap().valid);
     }
 }

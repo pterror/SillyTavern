@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use super::block::{Block, BlockBuilder, Cursor, KIND_DATA, KIND_FILTER, KIND_INDEX, KIND_META, RevCursor};
-use super::cache::Cache;
+use super::cache::{Cache, Shared};
 use super::filter::{self, FilterBuilder};
 use super::val::Val;
 use super::{KsError, KsResult, Prefix};
@@ -354,7 +354,7 @@ pub struct Run {
     pub bytes: u64,
     levels: u32,
     pub dels: u64,
-    top: Arc<Block>,
+    top: Shared<Block>,
     pub min_key: Vec<u8>,
     pub max_key: Vec<u8>,
     /// The distinct prefixes of its keys its filter holds; with no filter, none.
@@ -431,7 +431,7 @@ impl Run {
             bytes,
             levels: meta.levels,
             dels: meta.dels,
-            top: Arc::new(empty_index()),
+            top: Shared::new(empty_index()),
             min_key: meta.min_key,
             max_key: meta.max_key,
             prefixes: meta.prefixes,
@@ -491,7 +491,7 @@ impl Run {
         kind: u8,
         cache: Option<&Cache>,
         counts: Option<&ReadCounts>,
-    ) -> KsResult<Arc<Block>> {
+    ) -> KsResult<Shared<Block>> {
         self.read_block_filling(h, kind, cache, counts, true)
     }
 
@@ -503,12 +503,12 @@ impl Run {
         cache: Option<&Cache>,
         counts: Option<&ReadCounts>,
         fill: bool,
-    ) -> KsResult<Arc<Block>> {
+    ) -> KsResult<Shared<Block>> {
         if let Some(c) = counts {
             c.blocks.fetch_add(1, Ordering::Relaxed);
         }
         let key = (self.uid, h.offset);
-        if let Some(b) = cache.and_then(|c| c.get(key)) {
+        if let Some(b) = cache.and_then(|c| c.get_at::<Block>(key)) {
             return Ok(b);
         }
         if let Some(c) = counts {
@@ -526,9 +526,9 @@ impl Run {
         if block.kind != kind {
             return Err(self.corrupt(format!("block at {} has the wrong kind", h.offset)));
         }
-        let block = Arc::new(block);
+        let block = Shared::new(block);
         if let Some(c) = cache.filter(|_| fill) {
-            c.insert(key, block.clone());
+            c.insert_at(key, block.clone(), block.heap());
         }
         Ok(block)
     }
@@ -628,7 +628,7 @@ impl Run {
         prefix: Option<&[u8]>,
         cache: &Cache,
         counts: &ReadCounts,
-    ) -> KsResult<Option<(Arc<Block>, usize)>> {
+    ) -> KsResult<Option<(Shared<Block>, usize)>> {
         self.locate_filling(key, prefix, cache, counts, true)
     }
 
@@ -639,7 +639,7 @@ impl Run {
         cache: &Cache,
         counts: &ReadCounts,
         fill: bool,
-    ) -> KsResult<Option<(Arc<Block>, usize)>> {
+    ) -> KsResult<Option<(Shared<Block>, usize)>> {
         if !self.may_hold_key(key) {
             return Ok(None);
         }
