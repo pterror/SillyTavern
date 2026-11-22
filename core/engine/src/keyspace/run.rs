@@ -812,7 +812,7 @@ impl<'a> RunIter<'a> {
         counts: Option<&'a ReadCounts>,
     ) -> KsResult<RunIter<'a>> {
         let mut it = RunIter {
-            path: Vec::new(),
+            path: Vec::with_capacity(run.levels as usize + 1),
             run,
             cache,
             counts,
@@ -956,7 +956,7 @@ impl<'a> RunRevIter<'a> {
         counts: Option<&'a ReadCounts>,
     ) -> KsResult<RunRevIter<'a>> {
         let mut it = RunRevIter {
-            path: Vec::new(),
+            path: Vec::with_capacity(run.levels as usize + 1),
             run,
             cache,
             counts,
