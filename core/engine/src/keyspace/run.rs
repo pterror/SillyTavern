@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
-use super::block::{Block, BlockBuilder, Cursor, KIND_DATA, KIND_INDEX, KIND_META, RevCursor};
+use super::block::{Block, BlockBuilder, Cursor, KIND_DATA, KIND_FILTER, KIND_INDEX, KIND_META, RevCursor};
 use super::cache::Cache;
-use super::filter::{self, FilterBuilder};
+use super::filter::{self, FilterBuilder, PrefixFilter};
 use super::val::Val;
-use super::{KsError, KsResult};
+use super::{KsError, KsResult, Prefix};
 use crate::seal::{FileKind, HEADER_LEN, Nonce, Seal};
 use crate::varint::{get_uvarint, put_uvarint};
 
@@ -243,6 +243,9 @@ struct Meta {
     top: Handle,
     min_key: Vec<u8>,
     max_key: Vec<u8>,
+    /// The distinct prefixes of the run's keys, and where their filter is; none in a run written without one.
+    prefixes: u64,
+    filter: Option<Handle>,
 }
 
 impl Meta {
@@ -256,6 +259,10 @@ impl Meta {
         for k in [&self.min_key, &self.max_key] {
             put_uvarint(&mut b, k.len() as u64);
             b.extend_from_slice(k);
+        }
+        if let Some(f) = self.filter {
+            put_uvarint(&mut b, self.prefixes);
+            f.put(&mut b);
         }
         b.push(KIND_META);
         b
@@ -282,6 +289,15 @@ impl Meta {
             Some(k)
         };
         let (min_key, max_key) = (key()?, key()?);
+        let (mut prefixes, mut filter) = (0, None);
+        if at < b.len() {
+            let mut next = || get_uvarint(b, &mut at).ok();
+            prefixes = next()?;
+            filter = Some(Handle {
+                offset: next()?,
+                len: next()?,
+            });
+        }
         (at == b.len()).then_some(Meta {
             covered,
             lo,
@@ -294,6 +310,8 @@ impl Meta {
             top,
             min_key,
             max_key,
+            prefixes,
+            filter,
         })
     }
 }
@@ -335,6 +353,9 @@ pub struct Run {
     top: Arc<Block>,
     pub min_key: Vec<u8>,
     pub max_key: Vec<u8>,
+    /// The distinct prefixes of its keys its filter holds; with no filter, none.
+    pub prefixes: u64,
+    filter: Option<Handle>,
     pub obsolete: AtomicBool,
 }
 
@@ -388,6 +409,9 @@ impl Run {
         if meta.levels == 0 || meta.top.offset + meta.top.len > at.offset {
             return Err(corrupt("top block outside the file".into()));
         }
+        if meta.filter.is_some_and(|f| f.offset < HEADER_LEN as u64 || f.offset + f.len > at.offset) {
+            return Err(corrupt("prefix filter outside the file".into()));
+        }
         let mut run = Run {
             uid: NEXT_UID.fetch_add(1, Ordering::Relaxed),
             path: path.to_path_buf(),
@@ -406,6 +430,8 @@ impl Run {
             top: Arc::new(empty_index()),
             min_key: meta.min_key,
             max_key: meta.max_key,
+            prefixes: meta.prefixes,
+            filter: meta.filter,
             obsolete: AtomicBool::new(false),
         };
         run.top = run.read_block(meta.top, KIND_INDEX, None, None)?;
@@ -414,6 +440,23 @@ impl Run {
 
     pub fn may_hold(&self, from: &[u8], to: &[u8]) -> bool {
         self.entries > 0 && from <= self.max_key.as_slice() && to > self.min_key.as_slice()
+    }
+
+    /// Whether the run may hold a key with prefix `p`, by its filter, read through the cache.
+    pub fn may_hold_prefix(&self, p: &[u8], cache: &Cache, counts: &ReadCounts) -> KsResult<bool> {
+        let Some(h) = self.filter else { return Ok(true) };
+        let b = self.read_block(h, KIND_FILTER, Some(cache), Some(counts))?;
+        Ok(filter::may_hold(b.body(), p))
+    }
+
+    /// The bytes its prefix filter takes.
+    pub fn filter_bytes(&self) -> u64 {
+        self.filter.map_or(0, |f| f.len)
+    }
+
+    /// At most how many distinct prefixes its keys have.
+    pub fn prefix_bound(&self) -> u64 {
+        if self.filter.is_some() { self.prefixes } else { self.entries }
     }
 
     fn may_hold_key(&self, key: &[u8]) -> bool {
@@ -538,32 +581,36 @@ impl Run {
         Ok(filter::may_hold(c.filter, key).then_some(c.at))
     }
 
-    pub fn get_sorted(
+    /// The value of `key`, whose prefix is `prefix`.
+    pub fn get(
         &self,
-        keys: &[&[u8]],
+        key: &[u8],
+        prefix: Option<&[u8]>,
         cache: &Cache,
         counts: &ReadCounts,
-    ) -> KsResult<Vec<Option<Val>>> {
-        let mut out = vec![None; keys.len()];
-        for (i, key) in keys.iter().enumerate() {
-            if *key > self.max_key.as_slice() {
-                break;
-            }
-            out[i] = self.get(key, cache, counts)?;
-        }
-        Ok(out)
-    }
-
-    pub fn get(&self, key: &[u8], cache: &Cache, counts: &ReadCounts) -> KsResult<Option<Val>> {
-        match self.locate(key, cache, counts)? {
+    ) -> KsResult<Option<Val>> {
+        match self.locate(key, prefix, cache, counts)? {
             Some((block, at)) => Ok(Some(block.value(at).map_err(|e| self.corrupt(e))?)),
             None => Ok(None),
         }
     }
 
-    /// The data block holding `key` and where in it the key's entry is.
-    pub fn locate(&self, key: &[u8], cache: &Cache, counts: &ReadCounts) -> KsResult<Option<(Arc<Block>, usize)>> {
+    /// The data block holding `key`, whose prefix is `prefix`, and where in it the key's entry is. A run with a
+    /// prefix filter keeps a key with a prefix out of its block's filter, so the prefix filter stands for it.
+    pub fn locate(
+        &self,
+        key: &[u8],
+        prefix: Option<&[u8]>,
+        cache: &Cache,
+        counts: &ReadCounts,
+    ) -> KsResult<Option<(Arc<Block>, usize)>> {
         if !self.may_hold_key(key) {
+            return Ok(None);
+        }
+        let by_prefix = self.filter.is_some() && prefix.is_some();
+        if let Some(p) = prefix.filter(|_| by_prefix)
+            && !self.may_hold_prefix(p, cache, counts)?
+        {
             return Ok(None);
         }
         SEEK_KEY.with_borrow_mut(|k| {
@@ -572,7 +619,7 @@ impl Run {
                 let Some(at) = block.seek_at_least(key, k).map_err(|e| self.corrupt(e))? else {
                     return Ok(None);
                 };
-                let h = if level == 0 {
+                let h = if level == 0 && !by_prefix {
                     match self.filtered_child(&block, at, key)? {
                         Some(h) => h,
                         None => return Ok(None),
@@ -1252,6 +1299,7 @@ pub struct RunWriter {
     held: u64,
     dead: u64,
     min_key: Option<Vec<u8>>,
+    prefixes: Option<(Prefix, PrefixFilter)>,
 }
 
 enum RunOut {
@@ -1297,7 +1345,14 @@ impl RunWriter {
             held: 0,
             dead: 0,
             min_key: None,
+            prefixes: None,
         })
+    }
+
+    /// Keeps a filter of the prefixes of the keys added, made for at most `expect` of them; a key with a prefix
+    /// is then left out of its block's filter.
+    pub fn filter_prefixes(&mut self, prefix: Prefix, expect: u64) {
+        self.prefixes = Some((prefix, PrefixFilter::new(expect)));
     }
 
     fn header(&mut self) -> io::Result<()> {
@@ -1406,7 +1461,10 @@ impl RunWriter {
             self.min_key = Some(key.to_vec());
         }
         self.data.add(key, val);
-        self.filter.add(key);
+        match self.prefixes.as_ref().and_then(|(prefix, _)| prefix.of(key)) {
+            Some(p) => self.prefixes.as_mut().unwrap().1.add(p),
+            None => self.filter.add(key),
+        }
         self.block_entries += 1;
         self.block_rank = self.block_rank.max(val.rank());
         self.entries += 1;
@@ -1434,6 +1492,13 @@ impl RunWriter {
         }
         let top_payload = self.index[level].0.finish(KIND_INDEX);
         let top = self.write_block(top_payload)?;
+        let (mut prefixes, mut filter) = (0, None);
+        if let Some((_, f)) = self.prefixes.take() {
+            prefixes = f.prefixes();
+            let mut body = Vec::new();
+            f.finish(&mut body);
+            filter = Some(self.write_block(Block::unit(body, KIND_FILTER))?);
+        }
         let meta = Meta {
             covered,
             lo,
@@ -1446,6 +1511,8 @@ impl RunWriter {
             top,
             min_key: self.min_key.clone().unwrap_or_default(),
             max_key,
+            prefixes,
+            filter,
         };
         let at = self.write_block(meta.payload())?;
         let f = footer(&self.nonce, at);
@@ -1506,12 +1573,12 @@ mod writer_tests {
         let run = Run::in_memory(Path::new("filtered.run"), bytes, 0, 0, &plain()).unwrap();
         let cache = Cache::new(1 << 20);
         for k in &mine {
-            assert_eq!(run.get(k, &cache, &ReadCounts::default()).unwrap(), Some(Val::Add(1)));
+            assert_eq!(run.get(k, None, &cache, &ReadCounts::default()).unwrap(), Some(Val::Add(1)));
         }
         let counts = ReadCounts::default();
         let mut found = 0;
         for i in 0..400u32 {
-            found += usize::from(run.get(&(i * 2 + 1).to_be_bytes(), &cache, &counts).unwrap().is_some());
+            found += usize::from(run.get(&(i * 2 + 1).to_be_bytes(), None, &cache, &counts).unwrap().is_some());
         }
         assert_eq!(found, 0);
         let data_reads = counts.blocks.load(Ordering::Relaxed) - 400 * u64::from(run.levels - 1);
@@ -1564,7 +1631,7 @@ mod writer_tests {
         let run = Run::in_memory(Path::new("packed.run"), bytes, 0, 0, &plain()).unwrap();
         let cache = Cache::new(1 << 20);
         for k in &keys {
-            assert!(run.get(k, &cache, &ReadCounts::default()).unwrap().is_some());
+            assert!(run.get(k, None, &cache, &ReadCounts::default()).unwrap().is_some());
         }
     }
 }

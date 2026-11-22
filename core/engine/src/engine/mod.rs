@@ -135,10 +135,17 @@ impl Default for Config {
                 fan_in: 4,
                 block_size: 4 << 10,
                 max_frozen: 2,
+                prefix: None,
             },
             clean_bytes: 1 << 20,
         }
     }
+}
+
+/// The prefixes of the keyspace's keys for [`KsConfig::prefix`], given those of the user's keys: `len` is the
+/// length of a user key's prefix, as `Prefix::len` is.
+pub const fn user_prefix(len: fn(&[u8]) -> usize) -> crate::keyspace::Prefix {
+    crate::keyspace::Prefix { tag: keys::USER, len }
 }
 
 /// Bytes a group lays out before they go to its file, unsynced.

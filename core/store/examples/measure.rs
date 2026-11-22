@@ -133,12 +133,13 @@ fn boundary(
 fn held(e: &engine::Engine) {
     let ks = e.stats().ks;
     println!(
-        "heap {} kB: engine buffers {} kB, block cache {} kB, top index blocks {} kB; {} runs",
+        "heap {} kB: engine buffers {} kB, block cache {} kB, top index blocks {} kB; {} runs, prefix filters {} kB",
         LIVE.load(Relaxed) >> 10,
         ks.buffer_bytes >> 10,
         ks.cache_bytes >> 10,
         ks.top_bytes >> 10,
-        ks.runs
+        ks.runs,
+        ks.filter_bytes >> 10
     );
 }
 
@@ -182,7 +183,7 @@ fn main() {
     let pool = Pool::new(64 << 20, 256 << 20, 8, 1, 2, 2);
     let e = engine::Engine::open(
         &dir,
-        engine::Config::default(),
+        common::sized(),
         pool,
         std::sync::Arc::new(common::StoreDeriver),
         &Unlock::Plain,
@@ -405,7 +406,7 @@ fn main() {
     let pool = Pool::new(64 << 20, 256 << 20, 8, 1, 2, 2);
     let e = engine::Engine::open(
         &dir,
-        engine::Config::default(),
+        common::sized(),
         pool,
         std::sync::Arc::new(common::StoreDeriver),
         &Unlock::Plain,

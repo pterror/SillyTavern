@@ -359,6 +359,11 @@ fn run_seed(seed: u64, steps: u64, sim: bool) -> Outcome {
         fan_in: 2 + rng.below(3) as usize,
         block_size: 128 + rng.below(1024) as usize,
         max_frozen: 1 + rng.below(2) as usize,
+        prefix: match rng.below(3) {
+            0 => None,
+            1 => Some(Prefix { tag: 7, len: |_| 7 }),
+            _ => Some(Prefix { tag: 7, len: |_| 8 }),
+        },
     };
     let buffer = if rng.chance(2) {
         (4 + rng_free(seed)) << 10

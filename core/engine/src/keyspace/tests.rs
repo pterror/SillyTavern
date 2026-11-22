@@ -24,6 +24,7 @@ const SMALL: KsConfig = KsConfig {
     fan_in: 3,
     block_size: 256,
     max_frozen: 2,
+    prefix: None,
 };
 
 fn small_pool() -> Arc<Pool> {
@@ -889,4 +890,49 @@ fn a_lone_run_of_deletions_is_kept_and_reopens() {
     ks.stop();
     drop(ks);
     fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_read_inside_one_prefix_reads_only_the_runs_holding_it() {
+    let dir = temp_dir("prefix");
+    let cfg = KsConfig {
+        fan_in: 64,
+        prefix: Some(Prefix { tag: 7, len: |_| 7 }),
+        ..SMALL
+    };
+    let ks = open_with(&dir, cfg);
+    let mut end = 0;
+    for group in 0..6u64 {
+        let entries: Vec<_> = (0..40).map(|i| (key(group << 8 | i), Val::Put(vec![group as u8; 20]))).collect();
+        end += 1;
+        ks.insert(entries, Some((end, 1)));
+        ks.freeze_at(end);
+        ks.wait_flushed().unwrap();
+    }
+    assert_eq!(ks.stats().runs, 6);
+    let blocks = |f: &dyn Fn()| {
+        let before = ks.counts.blocks.load(Ordering::Relaxed);
+        f();
+        ks.counts.blocks.load(Ordering::Relaxed) - before
+    };
+    let wide = blocks(&|| assert_eq!(ks.scan(&key(0), &key(6 << 8), usize::MAX).unwrap().len(), 240));
+    for group in 0..6u64 {
+        let (s, e) = (key(group << 8), key((group + 1) << 8));
+        let read = ks.scan(&s, &e, usize::MAX).unwrap();
+        assert_eq!(read.len(), 40);
+        assert!(read.iter().all(|(_, v)| v == &vec![group as u8; 20]));
+        let rev = ks.scan_vals_rev(&s, &e, 3).unwrap();
+        assert_eq!(rev.len(), 3);
+        let one = blocks(&|| drop(ks.scan(&s, &e, usize::MAX).unwrap()));
+        assert!(one * 3 < wide, "a read of one prefix read {one} blocks, of all six {wide}");
+        assert_eq!(ks.get(&key(group << 8 | 5)).unwrap(), Some(vec![group as u8; 20]));
+        assert_eq!(ks.get(&key(group << 8 | 50)).unwrap(), None);
+    }
+    assert_eq!(ks.scan(&key(9 << 8), &key(10 << 8), usize::MAX).unwrap(), vec![]);
+    drop(ks);
+    let ks = open_with(&dir, cfg);
+    assert_eq!(ks.scan(&key(2 << 8), &key(3 << 8), usize::MAX).unwrap().len(), 40);
+    assert!(ks.stats().filter_bytes > 0);
+    drop(ks);
+    let _ = fs::remove_dir_all(&dir);
 }

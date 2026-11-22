@@ -30,6 +30,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 pub use disk::{Fault, Keys, Log, Staging};
+pub use keys::prefix;
 pub use ops::derive;
 
 /// The length of a value in the encoding whose byte order is key order.

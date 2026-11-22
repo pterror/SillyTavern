@@ -353,6 +353,11 @@ impl Mem {
         self.insert(key, val, 1, &Readers(&[]));
     }
 
+    /// How many keys it holds.
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.map.is_empty()
     }
@@ -478,6 +483,10 @@ impl Mem {
 
     pub fn bytes(&self) -> usize {
         self.bytes
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &[u8]> {
+        self.map.keys().map(|k| k.get())
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&[u8], Val)> {
