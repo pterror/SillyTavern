@@ -39,7 +39,7 @@ async function createUncachedCharacter(page, name) {
         const response = await fetch('/api/characters/query', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ filter: { search: name }, sort: { field: 'search' }, page: 1, pageSize: 10, want: ['rows'] }),
+            body: JSON.stringify({ filter: { search: name }, sort: { field: 'search' }, page: 1, pageSize: 10, include: ['rows'] }),
         });
         const body = await response.json();
         return (body.rows ?? []).map(row => row.avatar);

@@ -602,17 +602,17 @@ describe('POST /api/characters/query', () => {
         expect(body.rows[0].name).toBe('NonMember');
     });
 
-    test('omits rows for want: ["total"]', async () => {
+    test('omits rows for include: ["total"]', async () => {
         await seedCharacter('A.png');
-        const response = await postJson('/api/characters/query', { want: ['total'], page: 1, pageSize: 10 });
+        const response = await postJson('/api/characters/query', { include: ['total'], page: 1, pageSize: 10 });
         const body = await response.json();
         expect(body.total).toBe(1);
         expect(body.rows).toBeUndefined();
     });
 
-    test('omits total for want: ["rows"]', async () => {
+    test('omits total for include: ["rows"]', async () => {
         await seedCharacter('A.png');
-        const response = await postJson('/api/characters/query', { want: ['rows'], page: 1, pageSize: 10 });
+        const response = await postJson('/api/characters/query', { include: ['rows'], page: 1, pageSize: 10 });
         const body = await response.json();
         expect(body.rows.length).toBe(1);
         expect(body.total).toBeUndefined();
@@ -635,8 +635,8 @@ describe('POST /api/characters/query', () => {
         expect(response.status).toBe(400);
     });
 
-    test('rejects want: ["facets"] with 400', async () => {
-        const response = await postJson('/api/characters/query', { want: ['facets'] });
+    test('rejects include: ["facets"] with 400', async () => {
+        const response = await postJson('/api/characters/query', { include: ['facets'] });
         expect(response.status).toBe(400);
     });
 
@@ -756,10 +756,10 @@ describe('POST /api/characters/query - freshness token', () => {
         await seedGroup('g1', { name: 'Vampire Coven' });
         for (const request of Object.values(groupRequests)) {
             const json = await settledQuery(request);
-            const response = await postJson('/api/characters/query', { ...request, want: ['hashes', 'total'] });
+            const response = await postJson('/api/characters/query', { ...request, include: ['hashes', 'total'] });
             const token = hashResponseToken(await response.arrayBuffer());
             expect(token).toBe(json.token);
-            const again = await postJson('/api/characters/query', { ...request, want: ['hashes', 'total'], ifToken: token });
+            const again = await postJson('/api/characters/query', { ...request, include: ['hashes', 'total'], ifToken: token });
             expect(await again.json()).toEqual({ seq: json.seq, token, unchanged: true });
         }
     }, 30000);
@@ -767,8 +767,8 @@ describe('POST /api/characters/query - freshness token', () => {
     test('carries the token in the hash trailer', async () => {
         await seedCharacterWithFile('Vampire.png', cardFor('Vampire Lord'));
         for (const filter of [{}, { search: 'vampire' }]) {
-            const request = { filter, page: 1, pageSize: 10, want: ['hashes', 'total'] };
-            const json = await (await postJson('/api/characters/query', { ...request, want: ['rows', 'total'] })).json();
+            const request = { filter, page: 1, pageSize: 10, include: ['hashes', 'total'] };
+            const json = await (await postJson('/api/characters/query', { ...request, include: ['rows', 'total'] })).json();
             const response = await postJson('/api/characters/query', request);
             expect(response.headers.get('content-type')).toContain('application/octet-stream');
             const token = hashResponseToken(await response.arrayBuffer());
@@ -911,7 +911,7 @@ describe('POST /api/characters/query - filter.search', () => {
             const sort = { field: 'random', seed: 31, order };
             const all = await (await postJson('/api/characters/query', { sort, page: 1, pageSize: 50 })).json();
             const vampires = all.rows.map(r => r.avatar).filter(avatar => ['Vamp0.png', 'Vamp3.png', 'Vamp6.png', 'Vamp9.png'].includes(avatar));
-            const body = await (await postJson('/api/characters/query', { filter: { search: 'vampire' }, sort, page: 1, pageSize: 50, want: ['rows', 'total'] })).json();
+            const body = await (await postJson('/api/characters/query', { filter: { search: 'vampire' }, sort, page: 1, pageSize: 50, include: ['rows', 'total'] })).json();
             expect({ order, rows: body.rows.map(r => r.avatar), total: body.total, more: body.more }).toEqual({ order, rows: vampires, total: 4, more: undefined });
         }
     });
@@ -1210,7 +1210,7 @@ describe('/query relevance paging', () => {
         for (let i = 0; i < 9; i++) await seedCharacterWithFile(`Zeta${i}.png`, card(i % 3 === 0 ? `Zeta Zeta ${i}` : `Zeta ${i}`));
         await seedGroup('ZetaGroup', { name: 'Zeta Group' });
         await seedGroup('OtherGroup', { name: 'Other Group' });
-        const request = { filter: { includeGroups: true, search: 'zeta' }, sort: { field: 'search' }, want: ['rows', 'total'] };
+        const request = { filter: { includeGroups: true, search: 'zeta' }, sort: { field: 'search' }, include: ['rows', 'total'] };
         const key = row => row.type === 'group' ? `group:${row.item.id}` : `character:${row.item.avatar}`;
 
         const whole = await (await postJson('/api/characters/query', { ...request, page: 1, pageSize: 20 })).json();
@@ -1234,7 +1234,7 @@ describe('/query relevance paging', () => {
     test('carries page 1\'s idfs in multi-word cursors', async () => {
         const card = name => ({ name, data: { name, description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         for (let i = 0; i < 9; i++) await seedCharacterWithFile(`Eta${i}.png`, card(i % 3 === 0 ? `Eta Theta Theta ${i}` : `Eta Theta ${i}`));
-        const request = { filter: { includeGroups: true, search: 'eta theta' }, sort: { field: 'search' }, want: ['rows', 'total'] };
+        const request = { filter: { includeGroups: true, search: 'eta theta' }, sort: { field: 'search' }, include: ['rows', 'total'] };
         const key = row => row.item.avatar;
         const whole = await (await postJson('/api/characters/query', { ...request, page: 1, pageSize: 20 })).json();
         const followed = [];

@@ -55,7 +55,7 @@ async function holdPageQueries(page) {
     const seen = [];
     await page.route('**/api/characters/query', async (route) => {
         const body = route.request().postDataJSON();
-        if (!body?.want?.includes('hashes')) return route.continue();
+        if (!body?.include?.includes('hashes')) return route.continue();
         seen.push({ search: body.filter?.search, token: typeof body.ifToken === 'string' });
         await new Promise(resolve => waiting.push(resolve));
         await route.continue();

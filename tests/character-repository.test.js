@@ -178,7 +178,7 @@ async function fakeFetch(url, init) {
         if (!next) throw new Error('unexpected /api/characters/query call');
         if (next.rejected) return { ok: false, status: 400, json: async () => ({ error: true, reason: next.rejected }) };
         if (next.unchanged) return jsonResponse({ seq: next.seq, token: next.token, unchanged: true });
-        if (!body.want.includes('hashes')) {
+        if (!body.include.includes('hashes')) {
             const payload = { seq: next.seq, token: next.token };
             if (next.total !== undefined) payload.total = next.approxTotal ? `~${next.total}` : next.total;
             if (next.cursor !== undefined) payload.cursor = next.cursor;
@@ -346,7 +346,7 @@ describe('get()', () => {
         expect(fetchedUrls()).toEqual(['/api/characters/query', '/api/characters/batch']);
         const body = JSON.parse(global.fetch.mock.calls[0][1].body);
         expect(body.filter).toEqual({ ids: ['bob'] });
-        expect(body.want).toEqual(['hashes']);
+        expect(body.include).toEqual(['hashes']);
         expect(store.get).not.toHaveBeenCalledWith('bob', expect.anything());
         expect(store.byId.has('bob')).toBe(false);
     });
@@ -482,7 +482,7 @@ describe('query()', () => {
         expect(init.method).toBe('POST');
         expect(init.headers).toEqual(getRequestHeadersMock());
         expect(JSON.parse(init.body)).toEqual({
-            filter, sort, page: 2, pageSize: 50, want: ['hashes', 'total'],
+            filter, sort, page: 2, pageSize: 50, include: ['hashes', 'total'],
         });
     });
 
@@ -635,7 +635,7 @@ describe('query()', () => {
         const body = JSON.parse(global.fetch.mock.calls[0][1].body);
         expect(body.page).toBe(1);
         expect(body.pageSize).toBe(100);
-        expect(body.want).toEqual(['hashes', 'total']);
+        expect(body.include).toEqual(['hashes', 'total']);
     });
 
     test('fetches only missing ids with one /batch request', async () => {
@@ -936,7 +936,7 @@ describe('query() with includeGroups', () => {
             token: null,
         });
         expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({
-            filter: { includeGroups: true }, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 50, want: ['hashes', 'total'],
+            filter: { includeGroups: true }, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 50, include: ['hashes', 'total'],
         });
         const groupBatchCalls = global.fetch.mock.calls.filter(([url]) => url === '/api/groups/batch');
         expect(groupBatchCalls.map(([, init]) => JSON.parse(init.body))).toEqual([{ ids: ['group-1'] }]);

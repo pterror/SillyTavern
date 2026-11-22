@@ -1880,7 +1880,7 @@ async function queryVersion(lib) {
 async function runQuery(request, body, { compat = true } = {}) {
     const filter = { ...(body.filter ?? {}) };
     const sort = body.sort ?? {};
-    const want = Array.isArray(body.want) ? body.want : ['rows', 'total'];
+    const include = Array.isArray(body.include) ? body.include : ['rows', 'total'];
     const includeGroups = filter.includeGroups === true;
     const group = typeof filter.group === 'boolean' ? filter.group : undefined;
     if (group === true && !includeGroups) {
@@ -1912,17 +1912,17 @@ async function runQuery(request, body, { compat = true } = {}) {
     if (tie?.field === 'random' && !Number.isFinite(tieSeed)) {
         return queryReply(400, { error: true, reason: 'random-seed-required', message: 'sort.tie.field "random" requires a finite sort.tie.seed.' });
     }
-    for (const w of want) {
-        if (w !== 'rows' && w !== 'total' && w !== 'hashes' && w !== 'hidden') {
-            return queryReply(400, { error: true, reason: 'want-not-supported', message: `want: "${w}" is not implemented yet.` });
+    for (const part of include) {
+        if (part !== 'rows' && part !== 'total' && part !== 'hashes' && part !== 'hidden') {
+            return queryReply(400, { error: true, reason: 'include-not-supported', message: `include: "${part}" is not implemented yet.` });
         }
     }
-    const includeHidden = want.includes('hidden');
-    const includeRows = want.includes('rows');
-    const includeTotal = want.includes('total') || includeHidden;
-    const includeHashes = want.includes('hashes');
+    const includeHidden = include.includes('hidden');
+    const includeRows = include.includes('rows');
+    const includeTotal = include.includes('total') || includeHidden;
+    const includeHashes = include.includes('hashes');
     if (includeHashes && includeRows) {
-        return queryReply(400, { error: true, reason: 'hashes-and-rows-exclusive', message: 'want cannot include both "rows" and "hashes" in the same request.' });
+        return queryReply(400, { error: true, reason: 'hashes-and-rows-exclusive', message: 'include cannot have both "rows" and "hashes" in the same request.' });
     }
 
     const folderCase = filter.folder;
@@ -2020,7 +2020,7 @@ async function runQuery(request, body, { compat = true } = {}) {
         /** @type {object[] | undefined} */
         let favHashRows;
         if (body.favs && typeof body.favs === 'object' && !Array.isArray(body.favs)) {
-            const favs = await runQuery(request, { filter: body.favs.filter, sort: body.favs.sort, page: 1, pageSize: body.favs.pageSize, want: ['hashes'] }, { compat });
+            const favs = await runQuery(request, { filter: body.favs.filter, sort: body.favs.sort, page: 1, pageSize: body.favs.pageSize, include: ['hashes'] }, { compat });
             if (!('hashes' in favs)) return favs;
             favHashRows = favs.hashes.hashRows;
         }
@@ -2046,7 +2046,7 @@ async function runQuery(request, body, { compat = true } = {}) {
         });
         payload.rows = includeGroups ? [...leadRows.map(item => ({ type: 'folder', item })), ...rows] : rows.map(r => r.item);
     }
-    if (total && want.includes('total')) payload.total = total.approx ? `~${total.count}` : total.count;
+    if (total && include.includes('total')) payload.total = total.approx ? `~${total.count}` : total.count;
     if (includeHidden) payload.hidden = result.approxHidden ? `~${result.hidden}` : result.hidden;
     return queryReply(200, payload);
 }
@@ -2937,7 +2937,7 @@ async function* listRows(request, query, start) {
     /** @type {string | undefined} */
     let cursor;
     for (;;) {
-        const reply = await runQuery(request, { filter, sort: query.sort, page, pageSize: BULK_QUERY_PAGE_SIZE, want: ['hashes'], cursor }, { compat: false });
+        const reply = await runQuery(request, { filter, sort: query.sort, page, pageSize: BULK_QUERY_PAGE_SIZE, include: ['hashes'], cursor }, { compat: false });
         if (!('hashes' in reply)) throw new Error(`The list could not be read: ${reply.status}`);
         const { hashRows, leadRows = [] } = reply.hashes;
         for (let i = 0; i < leadRows.length; i++) {

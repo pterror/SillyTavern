@@ -116,13 +116,13 @@ async function postJson(body) {
 }
 
 async function jsonTotal(filter) {
-    const response = await postJson({ filter, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 2, want: ['rows', 'total'] });
+    const response = await postJson({ filter, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 2, include: ['rows', 'total'] });
     expect(response.status).toBe(200);
     return (await response.json()).total;
 }
 
 async function binaryTotal(filter) {
-    const response = await postJson({ filter, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 2, want: ['hashes', 'total'] });
+    const response = await postJson({ filter, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 2, include: ['hashes', 'total'] });
     expect(response.status).toBe(200);
     const view = new DataView(await response.arrayBuffer());
     const flags = view.getUint8(0);
@@ -222,7 +222,7 @@ describe('/query totals', () => {
 
 describe('/query search totals on a small set', () => {
     async function searchTotal(body, binary) {
-        const response = await postJson({ ...body, want: [binary ? 'hashes' : 'rows', 'total'] });
+        const response = await postJson({ ...body, include: [binary ? 'hashes' : 'rows', 'total'] });
         expect(response.status).toBe(200);
         if (!binary) return (await response.json()).total;
         const view = new DataView(await response.arrayBuffer());
@@ -252,7 +252,7 @@ describe('/query with an id list and excluded tags', () => {
     const rowIds = (/** @type {any[]} */ rows) => rows.map(r => r.type === 'group' ? r.item.id : (r.avatar ?? r.item?.avatar));
 
     async function query(filter) {
-        const response = await postJson({ filter, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 50, want: ['rows', 'total'] });
+        const response = await postJson({ filter, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 50, include: ['rows', 'total'] });
         expect(response.status).toBe(200);
         const body = await response.json();
         return { total: body.total, rows: rowIds(body.rows) };

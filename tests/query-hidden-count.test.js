@@ -137,21 +137,21 @@ describe('/query want: hidden', () => {
     test('counts every entity minus the page rows in JSON', async () => {
         await seedLibrary();
         for (const [page, rows, hidden] of [[1, 2, 5], [2, 1, 6], [3, 0, 7]]) {
-            const withGroups = await queryJson({ filter: { fav: true, includeGroups: true }, sort: NAME_ASC, page, pageSize: 2, want: ['rows', 'hidden'] });
+            const withGroups = await queryJson({ filter: { fav: true, includeGroups: true }, sort: NAME_ASC, page, pageSize: 2, include: ['rows', 'hidden'] });
             expect(withGroups.rows).toHaveLength(rows);
             expect(withGroups).toMatchObject({ hidden });
             expect(withGroups.total).toBeUndefined();
         }
         for (const [page, hidden] of [[1, 4], [2, 4]]) {
-            const charactersOnly = await queryJson({ filter: { fav: true }, sort: NAME_ASC, page, pageSize: 1, want: ['rows', 'total', 'hidden'] });
+            const charactersOnly = await queryJson({ filter: { fav: true }, sort: NAME_ASC, page, pageSize: 1, include: ['rows', 'total', 'hidden'] });
             expect(charactersOnly).toMatchObject({ total: 2, hidden });
         }
-        const unfiltered = await queryJson({ filter: { includeGroups: true }, sort: NAME_ASC, page: 1, pageSize: 2, want: ['rows', 'total', 'hidden'] });
+        const unfiltered = await queryJson({ filter: { includeGroups: true }, sort: NAME_ASC, page: 1, pageSize: 2, include: ['rows', 'total', 'hidden'] });
         expect(unfiltered).toMatchObject({ total: 7, hidden: 5 });
-        const noRows = await queryJson({ filter: { fav: true, includeGroups: true }, sort: NAME_ASC, page: 1, pageSize: 2, want: ['total', 'hidden'] });
+        const noRows = await queryJson({ filter: { fav: true, includeGroups: true }, sort: NAME_ASC, page: 1, pageSize: 2, include: ['total', 'hidden'] });
         expect(noRows).toMatchObject({ total: 3, hidden: 7 });
 
-        const without = await queryJson({ filter: { fav: true, includeGroups: true }, sort: NAME_ASC, page: 1, pageSize: 1, want: ['rows', 'total'] });
+        const without = await queryJson({ filter: { fav: true, includeGroups: true }, sort: NAME_ASC, page: 1, pageSize: 1, include: ['rows', 'total'] });
         expect(without).not.toHaveProperty('hidden');
     }, 30000);
 
@@ -178,7 +178,7 @@ describe('/query want: hidden', () => {
             await seedCharacter(`v${String(i).padStart(2, '0')}.png`, { name: `Vampire ${i}`, file: true });
         }
         await seedCharacter('Human.png', { name: 'Human', file: true });
-        const body = { filter: { search: 'vampire', includeGroups: true }, sort: { field: 'search' }, page: 1, pageSize: 2, want: ['rows', 'total', 'hidden'] };
+        const body = { filter: { search: 'vampire', includeGroups: true }, sort: { field: 'search' }, page: 1, pageSize: 2, include: ['rows', 'total', 'hidden'] };
 
         let queryPage;
         const deadline = Date.now() + 10000;

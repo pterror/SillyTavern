@@ -78,7 +78,7 @@ test.describe('saved view pinning', () => {
         /** @type {(() => void)[]} */
         const waiting = [];
         await page.route('**/api/characters/query', async (route) => {
-            if (!route.request().postDataJSON()?.want?.includes('hashes')) return route.continue();
+            if (!route.request().postDataJSON()?.include?.includes('hashes')) return route.continue();
             await new Promise(resolve => waiting.push(resolve));
             await route.continue();
         });
