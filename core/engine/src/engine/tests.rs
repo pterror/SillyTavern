@@ -735,6 +735,8 @@ fn a_scrub_reads_everything_back_and_names_each_damaged_file() {
         let n = 1 + rng.below(4);
         e.commit_wait(random_records(&mut rng, 30, n)).unwrap();
     }
+    const MARK: &[u8] = b"a record to damage";
+    e.commit_wait(vec![set(b"mark", MARK)]).unwrap();
     e.keyspace().freeze_at(e.inner.durable.lock().unwrap().loc);
     e.keyspace().wait_flushed().unwrap();
     let clean = e.scrub_wait().unwrap();
@@ -742,14 +744,22 @@ fn a_scrub_reads_everything_back_and_names_each_damaged_file() {
     let live = e.after(0, usize::MAX).unwrap().len() as u64;
     assert!(clean.runs > 0 && clean.blocks > 0 && clean.log_files > 0 && clean.records >= live, "{clean:?}");
     let run = e.keyspace().version().runs[0].path.clone();
-    let log = dir.join("log").join(log::file_name(last_log_file(&dir.join("log")).unwrap().unwrap()));
-    // A byte inside the log's first item: bytes padding a block are no item's.
-    for (p, at) in [(&run, None), (&log, Some(crate::seal::HEADER_LEN + 4))] {
-        let mut b = fs::read(p).unwrap();
-        let at = at.unwrap_or(b.len() / 2);
-        b[at] ^= 0x40;
-        fs::write(p, &b).unwrap();
-    }
+    let mut b = fs::read(&run).unwrap();
+    let at = b.len() / 2;
+    b[at] ^= 0x40;
+    fs::write(&run, &b).unwrap();
+    // A byte of a record, as padding between items is no item's.
+    let (log, at) = fs::read_dir(dir.join("log"))
+        .unwrap()
+        .find_map(|f| {
+            let p = f.unwrap().path();
+            let b = fs::read(&p).unwrap();
+            b.windows(MARK.len()).position(|w| w == MARK).map(|at| (p, at))
+        })
+        .expect("the marked record is in a log file");
+    let mut b = fs::read(&log).unwrap();
+    b[at] ^= 0x40;
+    fs::write(&log, &b).unwrap();
     let found = e.scrub_wait().unwrap();
     let names: Vec<&str> = found.damaged.iter().map(|(f, _)| f.as_str()).collect();
     assert!(names.contains(&run.display().to_string().as_str()), "{found:?}");
