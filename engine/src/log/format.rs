@@ -367,7 +367,7 @@ pub static KINDS: &[Kind] = &[
         internal: false,
     },
     Kind {
-        name: "openingChoice",
+        name: "greetingChoice",
         base: 221,
         slots: &[
             req("session", Ty::Id(Space::Position)),
@@ -378,7 +378,7 @@ pub static KINDS: &[Kind] = &[
         internal: false,
     },
     Kind {
-        name: "memberOpeningChoice",
+        name: "memberGreetingChoice",
         base: 1832,
         slots: &[
             req("session", Ty::Id(Space::Position)),

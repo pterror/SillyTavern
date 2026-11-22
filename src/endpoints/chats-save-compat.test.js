@@ -74,7 +74,7 @@ test('edits a swipe only by its own id', async () => {
     const b = loaded.swipes.indexOf('B.');
     assert.deepEqual(loaded.swipes.slice(b - 1), ['A.', 'B.']);
     const otherId = loaded.swipe_info[b].node_id;
-    const mesOf = async () => (await user.store.chats.alternatives({ node_id: otherId })).alternatives.map(a => a.mes).slice(b - 1);
+    const mesOf = async () => (await user.store.chats.swipes({ node_id: otherId })).swipes.map(a => a.mes).slice(b - 1);
 
     const edited = await save(group, 'Swipes', [header({}), {
         ...loaded, swipes: [...loaded.swipes.slice(0, b), 'B, edited.', 'C.'],
@@ -83,7 +83,7 @@ test('edits a swipe only by its own id', async () => {
     assert.equal(edited.status, 200);
     assert.deepEqual(edited.data.not_saved, [{ index: 0, swipe: b + 1, reason: 'no id' }]);
     assert.deepEqual(await mesOf(), ['A.', 'B, edited.']);
-    assert.equal((await user.store.chats.alternatives({ node_id: otherId })).alternatives[b].extra.note, 1);
+    assert.equal((await user.store.chats.swipes({ node_id: otherId })).swipes[b].extra.note, 1);
 
     const ambiguous = await save(group, 'Swipes', [header({}), { ...loaded, mes: 'Which?', swipe_id: b }], tab);
     assert.deepEqual(ambiguous.data.not_saved, [{ index: 0, reason: 'the shown swipe names another message' }]);

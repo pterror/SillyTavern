@@ -54,7 +54,7 @@ test('stores and selects an unstored greeting in one request', async () => {
     const tab = newSessionKey();
     const { status, data } = await postJson('/api/chats/message/select', {
         avatar_url: 'bob.png', activate: true,
-        opening: { refs: ['g'], messages: [{ name: 'Bob', is_user: false, mes: 'Welcome aboard.', extra: {} }] },
+        first_message: { refs: ['g'], messages: [{ name: 'Bob', is_user: false, mes: 'Welcome aboard.', extra: {} }] },
     }, tab);
     assert.equal(status, 200);
     const stored = data.stored.find(s => s.ref === 'g');
@@ -64,7 +64,7 @@ test('stores and selects an unstored greeting in one request', async () => {
 
     const again = await postJson('/api/chats/message/select', {
         avatar_url: 'bob.png', activate: true,
-        opening: { refs: ['g2'], messages: [{ name: 'Bob', is_user: false, mes: 'Welcome aboard.', extra: {} }] },
+        first_message: { refs: ['g2'], messages: [{ name: 'Bob', is_user: false, mes: 'Welcome aboard.', extra: {} }] },
     }, tab);
     assert.equal(again.status, 200);
     assert.deepEqual(again.data.sameSwipe.same, { node_id: stored.node_id }, 'one with a stored opening\'s text goes to it');
@@ -73,7 +73,7 @@ test('stores and selects an unstored greeting in one request', async () => {
 
     const typing = await postJson('/api/chats/message/select', {
         avatar_url: 'bob.png', activate: true, typing: true,
-        opening: { refs: ['g3'], messages: [{ name: 'Bob', is_user: false, mes: 'Welcome aboard.', extra: {} }] },
+        first_message: { refs: ['g3'], messages: [{ name: 'Bob', is_user: false, mes: 'Welcome aboard.', extra: {} }] },
     }, tab);
     assert.deepEqual([typing.status, typing.data.same], [409, { node_id: stored.node_id }]);
 });
@@ -84,7 +84,7 @@ test('stores a group chat\'s greetings in a row under the chat\'s name', async (
     const tab = newSessionKey();
     const { status, data } = await postJson('/api/chats/message/select', {
         group_id: groupId,
-        opening: { refs: ['a', 'b'], messages: [{ name: 'Rex', is_user: false, mes: 'Ahoy.' }, { name: 'Ana', is_user: false, mes: 'Welcome.' }] },
+        first_message: { refs: ['a', 'b'], messages: [{ name: 'Rex', is_user: false, mes: 'Ahoy.' }, { name: 'Ana', is_user: false, mes: 'Welcome.' }] },
         page_metadata: { ref: 'm', target: null, set: {}, unset: [] },
     }, tab);
     assert.equal(status, 200);

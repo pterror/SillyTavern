@@ -29,7 +29,7 @@ export const MODE = Object.freeze({ following: 1, pinned: 2 });
 
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
 
-const ALTERNATIVE_WINDOW = 5;
+const SWIPE_WINDOW = 5;
 
 /**
  * @param {number} count
@@ -37,10 +37,10 @@ const ALTERNATIVE_WINDOW = 5;
  * @param {boolean} full
  * @returns {[number, number]}
  */
-function alternativeWindow(count, selectedIndex, full) {
+function swipeWindow(count, selectedIndex, full) {
     if (full) return [0, count];
     const at = Math.max(0, selectedIndex);
-    return [Math.max(0, at - ALTERNATIVE_WINDOW), Math.min(count, at + ALTERNATIVE_WINDOW + 1)];
+    return [Math.max(0, at - SWIPE_WINDOW), Math.min(count, at + SWIPE_WINDOW + 1)];
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -184,11 +184,11 @@ function authorOf(m, speaker) {
 }
 
 /**
- * A message's text with its author (`authorOf`): two messages with the same are twins
+ * A message's text with its author (`authorOf`): two messages with the same are duplicates
  * @param {Record<string, any>} m
  * @param {bigint | null} speaker as for `authorOf`
  */
-function twinKey(m, speaker) {
+function duplicateKey(m, speaker) {
     return `${authorOf(m, speaker)}\u0000${m?.mes ?? ''}`;
 }
 
@@ -226,7 +226,7 @@ export function storedForm(msg) {
  * @param {bigint | null} speaker the character the opening is stored as spoken by
  * @returns {bigint}
  */
-function openingCard(tree, speaker) {
+function firstMessageCard(tree, speaker) {
     return speaker ?? tree;
 }
 
@@ -249,7 +249,7 @@ export function greetingGroup(tree, card, id) {
 }
 
 /**
- * A tree's first message as it is written: one with the text of a card greeting of its character (`openingCard`) is
+ * A tree's first message as it is written: one with the text of a card greeting of its character (`firstMessageCard`) is
  * that greeting, linked with the greeting's id and the hash of the text it had; any other keeps the greeting it came
  * from, unlinked.
  * @param {Record<string, any>} content
@@ -274,7 +274,7 @@ export function linkedToCard(content, greetings, card) {
  * @param {Record<string, any>} msg
  * @returns {{ contents: Record<string, any>[], selected: number, nodeIds: (string | null)[] }}
  */
-function alternativesOf(msg) {
+function swipesOf(msg) {
     const rawSwipes = Array.isArray(msg.swipes) ? msg.swipes : null;
     const single = { contents: [storedForm(msg)], selected: 0, nodeIds: [msg.node_id ?? null] };
     if (rawSwipes === null || rawSwipes.length === 0) return single;
@@ -330,7 +330,7 @@ function avatarOf(o) {
  * @param {Record<string, any>} o
  * @param {boolean} itemized
  */
-function alternativeEntry(nodeId, o, itemized) {
+function swipeEntry(nodeId, o, itemized) {
     /** @type {Record<string, any> & { node_id: string|null, mes: string, extra: Record<string, any> }} */
     const entry = { node_id: nodeId, mes: o?.mes ?? '', send_date: o?.send_date, extra: o?.extra ?? {}, name: o?.name, is_user: !!o?.is_user, ...avatarOf(o), ...(typeof o?.persona === 'string' ? { persona: o.persona } : {}) };
     if (itemized) entry.extra = { ...(entry.extra && typeof entry.extra === 'object' ? entry.extra : {}), [ITEMIZED_PROMPT_FLAG]: true };
@@ -410,13 +410,13 @@ const NO_GREETINGS = Object.freeze({ greetings: [], ids: [], cards: [], avatars:
  * @typedef {{ card: bigint, id: number }} GreetingRef
  */
 
-/** @typedef {{ node: bigint } | { greeting: GreetingRef, epoch: number }} SameAlternative a stored alternative, or a card greeting with its card's default epoch */
+/** @typedef {{ node: bigint } | { greeting: GreetingRef, epoch: number }} SameSwipe a stored alternative, or a card greeting with its card's default epoch */
 
 /**
  * A group of a tree's openings: its greeting group (`greetingGroup`, or 0), its card greeting's place in
  * `CardGreetings` (null for none, or a greeting gone from the card or of a character no longer a member), whether its
  * first opening holds that greeting, how many it has and the first.
- * @typedef {{ group: bigint, card: number | null, greetingStored: boolean, count: number, first: bigint | null }} OpeningSegment
+ * @typedef {{ group: bigint, card: number | null, greetingStored: boolean, count: number, first: bigint | null }} FirstMessageSegment
  */
 
 /**
@@ -943,7 +943,7 @@ export class ChatEngine {
      * Whether a tree has any stored opening.
      * @param {bigint} tree
      */
-    async hasOpenings(tree) {
+    async hasFirstMessages(tree) {
         return (await this.store.chatQuery('rootGroups', { tree })).length > 0;
     }
 
@@ -977,9 +977,9 @@ export class ChatEngine {
      * @param {string} p.node_id
      * @param {number} [p.offset]
      * @param {number} [p.limit]
-     * @returns {Promise<{ selected: number, total: number, alternatives: Record<string, any>[] } | null>}
+     * @returns {Promise<{ selected: number, total: number, swipes: Record<string, any>[] } | null>}
      */
-    async alternatives({ node_id, offset, limit }) {
+    async swipes({ node_id, offset, limit }) {
         const [id] = await this.messageIds([node_id]);
         const s = id === null ? undefined : (await this.stored([id])).get(id);
         if (!s) return null;
@@ -989,14 +989,14 @@ export class ChatEngine {
         const window = page.ids;
         const stored = await this.stored(window);
         const decoded = await this.decoded(window.map(x => stored.get(x)));
-        const alternatives = window.map((x, i) => alternativeEntry(this.externalId(stored.get(x)), decoded[i], !!stored.get(x).itemized));
-        return { selected: Number(here.rank) - 1, total: Number(here.total), alternatives };
+        const swipes = window.map((x, i) => swipeEntry(this.externalId(stored.get(x)), decoded[i], !!stored.get(x).itemized));
+        return { selected: Number(here.rank) - 1, total: Number(here.total), swipes };
     }
 
     /**
      * @param {bigint} tree
      */
-    async openings(tree) {
+    async firstMessages(tree) {
         const ids = await this.children(tree, null);
         const stored = await this.stored(ids);
         const decoded = await this.decoded(ids.map(id => stored.get(id)));
@@ -1010,7 +1010,7 @@ export class ChatEngine {
      */
     async startWriter(tree) {
         const greetings = ChatEngine.treeGreetings(await this.cardGreetings(tree));
-        return (content, speaker) => linkedToCard(content, greetings, openingCard(tree, speaker));
+        return (content, speaker) => linkedToCard(content, greetings, firstMessageCard(tree, speaker));
     }
 
     /**
@@ -1029,14 +1029,14 @@ export class ChatEngine {
             ...greetings.map(g => ({ card, id: g.id, text: g.text })),
         ];
         const edits = [];
-        for (const { message, stored } of await this.openings(tree)) {
+        for (const { message, stored } of await this.firstMessages(tree)) {
             if (!only(message)) continue;
-            const extra = linkedToCard(message, own, openingCard(tree, speakerIdOf(stored))).extra;
+            const extra = linkedToCard(message, own, firstMessageCard(tree, speakerIdOf(stored))).extra;
             if (JSON.stringify(extra) !== JSON.stringify(message?.extra ?? {})) edits.push({ node_id: this.externalId(stored), patch: { extra } });
         }
         if (!edits.length) return 0;
         const treeSpeaker = (await this.people.speakers([tree])).get(tree) ?? null;
-        const done = await this.editMessages({ tree, treeSpeaker, edits, actor, asStart: (content, speaker) => linkedToCard(content, own, openingCard(tree, speaker)) });
+        const done = await this.editMessages({ tree, treeSpeaker, edits, actor, asStart: (content, speaker) => linkedToCard(content, own, firstMessageCard(tree, speaker)) });
         return edits.length - done.refused.length;
     }
 
@@ -1048,7 +1048,7 @@ export class ChatEngine {
      * @param {Actor} actor
      */
     async linkGreetingMatches(card, greeting, actor) {
-        const matches = await this.store.chatQuery('openingsMatchingText', { card, text: greeting.text });
+        const matches = await this.store.chatQuery('firstMessagesMatchingText', { card, text: greeting.text });
         /** @type {Map<bigint, bigint[]>} */
         const trees = new Map();
         for (const row of matches) {
@@ -1071,7 +1071,7 @@ export class ChatEngine {
                 for (let i = 0; i < ids.length; i++) {
                     const before = stored.get(ids[i]);
                     const message = decoded[i];
-                    if (!before || before.parent !== null || message?.is_user === true || openingCard(tree, speakerIdOf(before)) !== card || message?.mes !== greeting.text) continue;
+                    if (!before || before.parent !== null || message?.is_user === true || firstMessageCard(tree, speakerIdOf(before)) !== card || message?.mes !== greeting.text) continue;
                     const sameOrigin = message.extra?.greeting_id === greeting.id;
                     if (sameOrigin && hasFirst) continue;
                     const next = sameOrigin ? message : linkedToCard(message, [{ card, ...greeting }], card);
@@ -1080,7 +1080,7 @@ export class ChatEngine {
                         records.push({ kind: 'messagePlace', message: ids[i], group, first: !hasFirst, user });
                     }
                     hasFirst = true;
-                    changed.push({ tree, id: ids[i], node: this.externalId(before), from_group: String(ranks[i].group), from_rank: Number(ranks[i].rank), alternative: { ...alternativeEntry(this.externalId(before), next, false), greeting: { id: greeting.id, hash: hashGreetingText(greeting.text) } } });
+                    changed.push({ tree, id: ids[i], node: this.externalId(before), from_group: String(ranks[i].group), from_rank: Number(ranks[i].rank), swipe: { ...swipeEntry(this.externalId(before), next, false), greeting: { id: greeting.id, hash: hashGreetingText(greeting.text) } } });
                 }
                 if (records.length) await this.store.commit(records);
             });
@@ -1096,16 +1096,16 @@ export class ChatEngine {
      * tree's groups and one of each group's first opening.
      * @param {bigint} tree
      * @param {CardGreetings} card
-     * @returns {Promise<OpeningSegment[]>}
+     * @returns {Promise<FirstMessageSegment[]>}
      */
-    async openingSegments(tree, card) {
+    async firstMessageSegments(tree, card) {
         const groups = /** @type {{ group: bigint, count: number, first: bigint | null }[]} */ (await this.store.chatQuery('rootGroups', { tree }));
         const byGroup = new Map(groups.map(g => [BigInt(g.group), g]));
         const firsts = groups.map(g => g.first).filter(id => id !== null);
         const stored = await this.stored(/** @type {bigint[]} */ (firsts));
         const decoded = await this.decoded(firsts.map(id => stored.get(/** @type {bigint} */ (id))));
         const firstOf = new Map(firsts.map((id, i) => [id, decoded[i]]));
-        /** @type {OpeningSegment[]} */
+        /** @type {FirstMessageSegment[]} */
         const segments = [];
         card.ids.forEach((greetingId, k) => {
             const group = greetingGroup(tree, card.cards[k], greetingId);
@@ -1127,12 +1127,12 @@ export class ChatEngine {
      * @param {Actor} p.actor
      * @param {{ offset?: number, limit?: number, unstored?: boolean }} [p.range] unstored: every card greeting no stored opening holds, each with its `index`
      * @param {CardGreetings} [p.card] the tree's (`cardGreetings`), when the caller has read them
-     * @param {OpeningSegment[]} [p.segments]
+     * @param {FirstMessageSegment[]} [p.segments]
      */
-    async openingAlternatives({ tree, actor, range = {}, card: given, segments: givenSegments }) {
+    async firstMessageSwipes({ tree, actor, range = {}, card: given, segments: givenSegments }) {
         const card = given ?? await this.cardGreetings(tree);
-        const segments = givenSegments ?? await this.openingSegments(tree, card);
-        const slot = (/** @type {OpeningSegment} */ seg) => (seg.card !== null && !seg.greetingStored ? 1 : 0);
+        const segments = givenSegments ?? await this.firstMessageSegments(tree, card);
+        const slot = (/** @type {FirstMessageSegment} */ seg) => (seg.card !== null && !seg.greetingStored ? 1 : 0);
         const starts = [];
         let total = 0;
         let storedCount = 0;
@@ -1161,11 +1161,11 @@ export class ChatEngine {
         const cardEntry = (/** @type {number} */ k) => {
             const o = storedForm(card.greetings[k]);
             o.extra = { ...(o.extra ?? {}), greeting_id: card.ids[k] };
-            return { ...alternativeEntry(/** @type {any} */ (null), o, false), greeting: greetingOf(k) };
+            return { ...swipeEntry(/** @type {any} */ (null), o, false), greeting: greetingOf(k) };
         };
         const answer = { has_saved_chats: segments.length > 0 && storedCount > 0, total, stored: storedCount, default_index: defaultIndex };
         if (range.unstored === true) {
-            return { ...answer, alternatives: segments.flatMap((seg, i) => (slot(seg) ? [{ ...cardEntry(/** @type {number} */ (seg.card)), index: starts[i] }] : [])) };
+            return { ...answer, swipes: segments.flatMap((seg, i) => (slot(seg) ? [{ ...cardEntry(/** @type {number} */ (seg.card)), index: starts[i] }] : [])) };
         }
         const width = Number.isInteger(range.limit) ? /** @type {number} */ (range.limit) : 11;
         const from = Number.isInteger(range.offset) ? Math.max(0, /** @type {number} */ (range.offset)) : Math.max(0, defaultIndex - Math.floor(width / 2));
@@ -1191,26 +1191,26 @@ export class ChatEngine {
         const stored = await this.stored(ids);
         const decoded = await this.decoded(ids.map(id => stored.get(id)));
         const messages = new Map(ids.map((id, i) => [id, decoded[i]]));
-        const alternatives = picked.map(e => {
+        const swipes = picked.map(e => {
             if ('card' in e) return cardEntry(e.card);
             const row = stored.get(e.id);
             const message = messages.get(e.id);
-            const entry = { ...alternativeEntry(this.externalId(row), message, false), is_system: !!message?.is_system, greeting: e.cardGreeting === null ? null : greetingOf(e.cardGreeting) };
+            const entry = { ...swipeEntry(this.externalId(row), message, false), is_system: !!message?.is_system, greeting: e.cardGreeting === null ? null : greetingOf(e.cardGreeting) };
             return row.itemized ? { ...entry, extra: { ...(entry.extra && typeof entry.extra === 'object' ? entry.extra : {}), [ITEMIZED_PROMPT_FLAG]: true } } : entry;
         });
-        return { ...answer, offset: from, alternatives };
+        return { ...answer, offset: from, swipes };
     }
 
     /**
      * Stored as the card's default epoch * 2^32 + the greeting's id + 1, 0 being the tree's default; a choice holds
      * until its card's default changes. A choice of the tree's own character's greeting is stored as the tree's
-     * (`openingChoice`), another character's (a group member's) as that character's (`memberOpeningChoice`).
+     * (`greetingChoice`), another character's (a group member's) as that character's (`memberGreetingChoice`).
      * @param {bigint} session
      * @param {bigint} tree
      * @returns {Promise<(GreetingRef & { epoch: number }) | null>} the chosen greeting; null for the default
      */
     async cardChoice(session, tree) {
-        const chosen = await this.store.chatQuery('openingChosen', { session, tree });
+        const chosen = await this.store.chatQuery('greetingChosen', { session, tree });
         const value = chosen === null || chosen === undefined ? 0 : Number(chosen.index);
         if (value === 0) return null;
         return { card: chosen.card === null ? tree : BigInt(chosen.card), id: (value % EPOCH) - 1, epoch: Math.floor(value / EPOCH) };
@@ -1237,16 +1237,16 @@ export class ChatEngine {
      * @param {import('./message-authorship.js').MessageWriter | null} [p.writer] who the openings' texts are by
      * @returns {Promise<{ ok: true, node_ids: (string | null)[], added: number, total: number }>}
      */
-    addOpenings({ tree, treeSpeaker, contents, insertAt = LAST, actor, writer = null }) {
+    addFirstMessages({ tree, treeSpeaker, contents, insertAt = LAST, actor, writer = null }) {
         return this.serialized(tree, async () => {
             const list = Array.isArray(contents) ? contents : [contents];
             const records = [];
             const user = await this.idOf(SPACE.user, actor.user, 'user', records);
-            const rows = await this.openings(tree);
+            const rows = await this.firstMessages(tree);
             /** @type {Map<string, bigint>} */
             const byIdentity = new Map();
             for (const r of rows) {
-                const key = twinKey(r.message, speakerIdOf(r.stored));
+                const key = duplicateKey(r.message, speakerIdOf(r.stored));
                 if (!byIdentity.has(key)) byIdentity.set(key, r.id);
             }
             /** @type {(bigint | null)[]} */
@@ -1257,12 +1257,12 @@ export class ChatEngine {
             const placed = await this.placer(insertAt, user, null);
             for (const given of list) {
                 const speaker = await this.speakerFor(given, treeSpeaker);
-                const content = await authoredContent(null, linkedToCard(given, greetings, openingCard(tree, speaker?.id ?? null)), writer);
+                const content = await authoredContent(null, linkedToCard(given, greetings, firstMessageCard(tree, speaker?.id ?? null)), writer);
                 if (!String(content?.mes ?? '').trim()) {
                     ids.push(null);
                     continue;
                 }
-                const key = twinKey(content, speaker?.id ?? null);
+                const key = duplicateKey(content, speaker?.id ?? null);
                 const existing = byIdentity.get(key);
                 if (existing !== undefined) {
                     ids.push(existing);
@@ -1295,7 +1295,7 @@ export class ChatEngine {
      * @param {import('./message-authorship.js').MessageWriter | null} writer
      */
     async contentToStore(tree, parent, given, treeSpeaker, greetings, writer) {
-        const linked = parent === null ? linkedToCard(given, greetings, openingCard(tree, (await this.speakerFor(given, treeSpeaker))?.id ?? null)) : given;
+        const linked = parent === null ? linkedToCard(given, greetings, firstMessageCard(tree, (await this.speakerFor(given, treeSpeaker))?.id ?? null)) : given;
         return authoredContent(null, linked, writer);
     }
 
@@ -1373,11 +1373,11 @@ export class ChatEngine {
                 state ??= await this.stateMap(tree, cursor);
                 const produced = producedChanges(changes[i], state);
                 const speaker = await this.speakerFor(content, treeSpeaker);
-                const twin = isToolTurn(content) ? null : await this.twinOf(tree, cursor, content, speaker, ids, regenerated ? produced : undefined);
-                if (twin !== null) {
-                    if (session !== null && i === contents.length - 1) records.push(...this.moveTo(session, user, cursor, twin));
-                    ids.push(twin);
-                    cursor = twin;
+                const duplicate = isToolTurn(content) ? null : await this.duplicateOf(tree, cursor, content, speaker, ids, regenerated ? produced : undefined);
+                if (duplicate !== null) {
+                    if (session !== null && i === contents.length - 1) records.push(...this.moveTo(session, user, cursor, duplicate));
+                    ids.push(duplicate);
+                    cursor = duplicate;
                     state = null;
                     continue;
                 }
@@ -1474,9 +1474,9 @@ export class ChatEngine {
      * @param {bigint | null} parent the message's parent; null for a first message
      * @param {{ text: string, author: string }} edited
      * @param {{ node?: bigint, greeting?: GreetingRef }} self the alternative being edited: its node, or the card greeting
-     * @returns {Promise<SameAlternative | null>}
+     * @returns {Promise<SameSwipe | null>}
      */
-    async sameAlternative(tree, parent, { text, author }, self) {
+    async sameSwipe(tree, parent, { text, author }, self) {
         const siblings = (await this.children(tree, parent)).filter(id => id !== self.node);
         const stored = await this.stored(siblings);
         const decoded = await this.decoded(siblings.map(id => stored.get(id)));
@@ -1487,13 +1487,13 @@ export class ChatEngine {
         const isSelf = (/** @type {number} */ k) => self.greeting !== undefined && card.ids[k] === self.greeting.id && card.cards[k] === self.greeting.card;
         const k = card.greetings.findIndex((g, i) => g.mes === text && authorOf({}, card.cards[i]) === author && !isSelf(i));
         if (k < 0) return null;
-        const segment = (await this.openingSegments(tree, card)).find(seg => seg.card === k);
+        const segment = (await this.firstMessageSegments(tree, card)).find(seg => seg.card === k);
         return segment?.greetingStored ? null : { greeting: { card: card.cards[k], id: card.ids[k] }, epoch: card.epochs[k] };
     }
 
     /**
      * @param {bigint} tree
-     * @param {SameAlternative} same
+     * @param {SameSwipe} same
      * @returns {Promise<{ node_id: string } | { greeting_id: number, avatar?: string }>} a card greeting by its id, and
      *   by its character's avatar when that is not the tree's own
      */
@@ -1508,7 +1508,7 @@ export class ChatEngine {
      * Records that make the session show `same`, with what it shows below it
      * @param {bigint} tree
      * @param {bigint | null} parent
-     * @param {SameAlternative} same
+     * @param {SameSwipe} same
      * @param {bigint} user
      * @param {bigint} session
      */
@@ -1555,7 +1555,7 @@ export class ChatEngine {
      * @param {Actor} p.actor
      * @returns {Promise<{ node_id: string } | { greeting_id: number, avatar?: string } | null>} the alternative with that text
      */
-    showSameAlternative({ tree, treeSpeaker, after, content, typing, actor }) {
+    showSameSwipe({ tree, treeSpeaker, after, content, typing, actor }) {
         return this.serialized(tree, async () => {
             if (typeof content?.mes !== 'string') return null;
             const parent = after === null ? null : (await this.messageOf(tree, after))?.id;
@@ -1563,8 +1563,8 @@ export class ChatEngine {
             const greetingId = content?.extra?.greeting_id;
             const speaker = (await this.speakerFor(content, treeSpeaker))?.id ?? null;
             const author = authorOf(content, speaker);
-            const self = parent === null && Number.isInteger(greetingId) ? { greeting: { card: openingCard(tree, speaker), id: greetingId } } : {};
-            const same = await this.sameAlternative(tree, parent, { text: content.mes, author }, self);
+            const self = parent === null && Number.isInteger(greetingId) ? { greeting: { card: firstMessageCard(tree, speaker), id: greetingId } } : {};
+            const same = await this.sameSwipe(tree, parent, { text: content.mes, author }, self);
             if (same === null) return null;
             if (!typing) {
                 const records = [];
@@ -1589,7 +1589,7 @@ export class ChatEngine {
         const lands = await this.store.chatQuery('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
         if (lands !== null) return { message: lands };
         const card = await this.cardGreetings(tree);
-        const [defaultGreeting] = /** @type {Record<string, any>[]} */ ((await this.openingAlternatives({ tree, actor, range: { limit: 1 }, card })).alternatives);
+        const [defaultGreeting] = /** @type {Record<string, any>[]} */ ((await this.firstMessageSwipes({ tree, actor, range: { limit: 1 }, card })).swipes);
         if (typeof defaultGreeting?.node_id === 'string') {
             const [id] = await this.messageIds([defaultGreeting.node_id]);
             if (id !== null) return { message: id };
@@ -1597,7 +1597,7 @@ export class ChatEngine {
         if (!Number.isInteger(defaultGreeting?.extra?.greeting_id)) return { tree };
         const avatar = defaultGreeting.original_avatar;
         const speaker = typeof avatar === 'string' ? (await this.people.byAvatar([avatar])).get(avatar)?.id ?? null : null;
-        return { tree: openingCard(tree, speaker), greeting: defaultGreeting.extra.greeting_id };
+        return { tree: firstMessageCard(tree, speaker), greeting: defaultGreeting.extra.greeting_id };
     }
 
     /**
@@ -1657,7 +1657,7 @@ export class ChatEngine {
     /**
      * Where a new or relinked opening goes in its greeting's group: the opening that holds the greeting goes first;
      * any other from it goes right after the greeting, which is after the one holding it if one does. One from no
-     * greeting goes last among those. An opening's greeting is of its character (`openingCard`).
+     * greeting goes last among those. An opening's greeting is of its character (`firstMessageCard`).
      * @param {bigint} tree
      * @param {bigint} id
      * @param {Record<string, any>} content
@@ -1671,7 +1671,7 @@ export class ChatEngine {
     async rootPlacement(tree, id, content, speaker, greetings, user, session, moving) {
         const base = { kind: 'messagePlace', message: id, user, ...(session === null ? {} : { session }) };
         const greetingId = content?.extra?.greeting_id;
-        const card = openingCard(tree, speaker);
+        const card = firstMessageCard(tree, speaker);
         const own = greetings.filter(g => g.card === card);
         if (!Number.isInteger(greetingId) || (card === tree && (await this.owner(tree)).group)) return moving ? [{ ...base, first: false, group: 0n }] : [];
         const group = greetingGroup(tree, card, greetingId);
@@ -1732,14 +1732,14 @@ export class ChatEngine {
      * @param {bigint[]} written
      * @param {ProducedChange[]} [produced]
      */
-    async twinOf(tree, parent, content, speaker, written, produced) {
+    async duplicateOf(tree, parent, content, speaker, written, produced) {
         if (parent !== null && written.includes(parent)) return null;
         const siblings = await this.children(tree, parent);
         if (!siblings.length) return null;
         const stored = await this.stored(siblings);
         const decoded = await this.decoded(siblings.map(id => stored.get(id)));
-        const want = twinKey(content, speaker?.id ?? null);
-        const same = siblings.filter((id, i) => twinKey(decoded[i], speakerIdOf(stored.get(id))) === want);
+        const want = duplicateKey(content, speaker?.id ?? null);
+        const same = siblings.filter((id, i) => duplicateKey(decoded[i], speakerIdOf(stored.get(id))) === want);
         if (!same.length || produced === undefined) return same[0] ?? null;
         const theirs = await this.store.chatQuery('produced', { messages: same });
         const producedJson = JSON.stringify(produced);
@@ -1808,21 +1808,21 @@ export class ChatEngine {
      * @param {string[]} groups
      * @param {CardGreetings} card
      */
-    async editedOpeningGroups(tree, groups, card) {
+    async editedFirstMessageGroups(tree, groups, card) {
         return Promise.all(groups.map(async group => {
             const state = await this.store.chatQuery('rootGroup', { tree, group: BigInt(group) });
             const k = card.ids.findIndex((id, i) => String(greetingGroup(tree, card.cards[i], id)) === group);
             const [first] = state.first === null ? [] : await this.decoded([(await this.stored([state.first])).get(state.first)]);
             const greeting = k < 0 ? null : { id: card.ids[k], avatar: card.avatars[k], hash: hashGreetingText(card.greetings[k].mes) };
             const greetingStored = k >= 0 && first?.extra?.greeting_id === card.ids[k] && first?.mes === card.greetings[k].mes;
-            const virtual = k < 0 || greetingStored ? null : { ...alternativeEntry(null, storedForm(card.greetings[k]), false),
+            const virtual = k < 0 || greetingStored ? null : { ...swipeEntry(null, storedForm(card.greetings[k]), false),
                 extra: { ...(card.greetings[k].extra ?? {}), greeting_id: card.ids[k] }, greeting };
             return { group, count: Number(state.count), greetingStored, greeting, virtual };
         }));
     }
 
     /**
-     * An edit that gives a message the text of another of its alternatives (`sameAlternative`) is not stored: a
+     * An edit that gives a message the text of another of its alternatives (`sameSwipe`) is not stored: a
      * `finished` one makes the session show that alternative, and the message after the edited one on the shown path
      * moves under it; any other is refused. A matching card greeting no stored opening holds is stored first when there
      * is something to move under it.
@@ -1847,7 +1847,7 @@ export class ChatEngine {
             const decoded = new Map((await this.decoded([...stored.values()])).map((d, i) => [[...stored.keys()][i], d]));
             let applied = 0;
             const refused = [];
-            /** @type {{ node_id: string, same: SameAlternative }[]} */
+            /** @type {{ node_id: string, same: SameSwipe }[]} */
             const went = [];
             const roots = new Set();
             for (const [i, edit] of edits.entries()) {
@@ -1887,7 +1887,7 @@ export class ChatEngine {
                 }
                 const speaker = await this.speakerFor(next, treeSpeaker);
                 const author = authorOf(next, speaker?.id ?? null);
-                const same = typeof next.mes === 'string' && next.mes !== now.mes && !isToolTurn(next) ? await this.sameAlternative(tree, s.parent, { text: next.mes, author }, { node: id }) : null;
+                const same = typeof next.mes === 'string' && next.mes !== now.mes && !isToolTurn(next) ? await this.sameSwipe(tree, s.parent, { text: next.mes, author }, { node: id }) : null;
                 if (same !== null) {
                     if (edit.finished !== true || session === null) {
                         refused.push({ node_id: edit.node_id, reason: 'an alternative with this text already exists', same: await this.sameNamed(tree, same) });
@@ -1928,22 +1928,22 @@ export class ChatEngine {
             const groups = [...new Set([...ranksBefore.map(p => String(p.group)),
                 ...records.filter(r => r.kind === 'messagePlace' && roots.has(r.message)).map(r => String(r.group))])];
             const card = rootIds.length ? await this.cardGreetings(tree) : null;
-            const beforeGroups = card ? await this.editedOpeningGroups(tree, groups, card) : [];
+            const beforeGroups = card ? await this.editedFirstMessageGroups(tree, groups, card) : [];
             if (records.length) await this.store.commit(records);
-            let opening_edit;
+            let first_message_edit;
             if (card) {
                 const ranksAfter = await this.store.chatQuery('ranks', { ids: rootIds });
                 const after = await this.stored(rootIds);
                 const messages = await this.decoded(rootIds.map(id => after.get(id)));
-                opening_edit = { before: beforeGroups.map(({ virtual: _virtual, ...group }) => group),
-                    groups: await this.editedOpeningGroups(tree, groups, card),
+                first_message_edit = { before: beforeGroups.map(({ virtual: _virtual, ...group }) => group),
+                    groups: await this.editedFirstMessageGroups(tree, groups, card),
                     moves: rootIds.map((id, i) => ({ node: this.externalId(after.get(id)),
                         from_group: String(ranksBefore[i].group), from_rank: Number(ranksBefore[i].rank),
                         to_group: String(ranksAfter[i].group), to_rank: Number(ranksAfter[i].rank),
-                        alternative: { ...alternativeEntry(this.externalId(after.get(id)), messages[i], !!after.get(id).itemized), is_system: !!messages[i].is_system } })) };
+                        swipe: { ...swipeEntry(this.externalId(after.get(id)), messages[i], !!after.get(id).itemized), is_system: !!messages[i].is_system } })) };
             }
             const sameTextSwipes = await Promise.all(went.map(async w => ({ node_id: w.node_id, same: await this.sameNamed(tree, w.same) })));
-            return { ok: true, applied, refused, sameTextSwipes, ...(opening_edit ? { opening_edit } : {}) };
+            return { ok: true, applied, refused, sameTextSwipes, ...(first_message_edit ? { first_message_edit } : {}) };
         }));
     }
 
@@ -2002,7 +2002,7 @@ export class ChatEngine {
             const card = await this.cardGreetings(tree);
             const k = ChatEngine.greetingAt(card, greeting);
             if (k < 0) return { ok: false, reason: 'no such greeting' };
-            const seg = (await this.openingSegments(tree, card)).find(x => x.card === k);
+            const seg = (await this.firstMessageSegments(tree, card)).find(x => x.card === k);
             if (seg?.greetingStored && seg.first !== null) {
                 await this.selectNow({ tree, node_id: (await this.externalIds([seg.first]))[0], actor });
             } else {
@@ -2109,8 +2109,8 @@ export class ChatEngine {
         return [
             ...(atRoot ? [] : [{ kind: 'pointerRoot', session, user, tree, time: this.now() }]),
             greeting === null || greeting.card === tree
-                ? { kind: 'openingChoice', session, user, tree, index }
-                : { kind: 'memberOpeningChoice', session, user, tree, card: greeting.card, index },
+                ? { kind: 'greetingChoice', session, user, tree, index }
+                : { kind: 'memberGreetingChoice', session, user, tree, card: greeting.card, index },
         ];
     }
 
@@ -2122,7 +2122,7 @@ export class ChatEngine {
      * @param {Actor} p.actor
      * @returns {Promise<number>} how many moved
      */
-    groupOpenings({ tree, actor }) {
+    groupFirstMessages({ tree, actor }) {
         return this.serialized(tree, async () => {
             const ids = await this.listed(tree, null, 0);
             if (!ids.length || (await this.owner(tree)).group) return 0;
@@ -2205,7 +2205,7 @@ export class ChatEngine {
             const [now] = session === null ? [null] : await this.store.chatQuery('sessions', { ids: [session] });
             const moves = session !== null && !(now?.tree === tree && now.at !== null && await this.store.chatQuery('within', { message: b, at: now.at }));
             const speaker = await this.speakerFor(content, treeSpeaker);
-            let id = await this.twinOf(tree, a, content, speaker, []);
+            let id = await this.duplicateOf(tree, a, content, speaker, []);
             if (id === null) {
                 id = this.next.message++;
                 const time = this.now();
@@ -2359,7 +2359,7 @@ export class ChatEngine {
     /**
      * @param {EditRequest & { node_id: string }} p
      */
-    deleteAlternatives(p) {
+    deleteSwipes(p) {
         return this.edit(p, async () => {
             const s = await this.messageOf(p.tree, p.node_id);
             return s ? { roots: await this.children(p.tree, s.parent) } : { ok: false, reason: 'unknown node' };
@@ -2631,7 +2631,7 @@ export class ChatEngine {
                 if (here?.at !== target) records.push({ kind: 'pointerMove', session, user, target });
             } else {
                 if (here === null || here.at !== null) records.push({ kind: 'pointerRoot', session, user, tree, time: this.now() });
-                records.push({ kind: 'openingChoice', session, user, tree, index: 0 });
+                records.push({ kind: 'greetingChoice', session, user, tree, index: 0 });
             }
             if (current !== null) records.push({ kind: 'currentChat', session, user, tree });
             const name = await freeName(chatNameAt(await this.owner(tree), this.now()), n => this.nameTaken(tree, n, { session }));
@@ -2665,14 +2665,14 @@ export class ChatEngine {
             let written = 0;
             for (const msg of messages) {
                 const level = await this.level(tree, parent);
-                const { contents: given, selected } = alternativesOf(msg);
+                const { contents: given, selected } = swipesOf(msg);
                 const contents = [];
                 for (const content of given) contents.push(await authoredContent(null, parent === null ? asStart(content, (await this.speakerFor(content, treeSpeaker))?.id ?? null) : content, null));
                 /** @type {bigint | null} */
                 let pick = null;
                 for (const [k, content] of contents.entries()) {
                     const speaker = await this.speakerFor(content, treeSpeaker);
-                    const key = twinKey(content, speaker?.id ?? null);
+                    const key = duplicateKey(content, speaker?.id ?? null);
                     let sid = level.get(key) ?? null;
                     if (sid === null) {
                         sid = this.next.message++;
@@ -2722,7 +2722,7 @@ export class ChatEngine {
     }
 
     /**
-     * The messages of one list (`children`) by their twin key, the first of each
+     * The messages of one list (`children`) by their duplicate key, the first of each
      * @param {bigint} tree
      * @param {bigint | null} parent
      * @returns {Promise<Map<string, bigint>>}
@@ -2734,7 +2734,7 @@ export class ChatEngine {
         /** @type {Map<string, bigint>} */
         const byKey = new Map();
         for (const [i, id] of ids.entries()) {
-            const key = twinKey(decoded[i], speakerIdOf(stored.get(id)));
+            const key = duplicateKey(decoded[i], speakerIdOf(stored.get(id)));
             if (!byKey.has(key)) byKey.set(key, id);
         }
         return byKey;
@@ -3475,7 +3475,7 @@ export class ChatEngine {
         const sent = new Set(ids);
         for (const id of ids) {
             const sibs = /** @type {bigint[]} */ (siblings.get(String(stored.get(id).parent)));
-            const [from, to] = alternativeWindow(sibs.length, sibs.indexOf(id), full);
+            const [from, to] = swipeWindow(sibs.length, sibs.indexOf(id), full);
             for (let k = from; k < to; k++) sent.add(sibs[k]);
         }
         const allIds = [...sent];
@@ -3493,7 +3493,7 @@ export class ChatEngine {
             msg.node_id = this.externalId(s);
             const sibs = siblings.get(String(s.parent));
             if (sibs.length > 1) {
-                const [from, to] = alternativeWindow(sibs.length, sibs.indexOf(id), full);
+                const [from, to] = swipeWindow(sibs.length, sibs.indexOf(id), full);
                 const inWindow = (/** @type {number} */ k) => k >= from && k < to;
                 msg.swipes = sibs.map((x, k) => (inWindow(k) ? decoded.get(x).mes ?? '' : null));
                 msg.swipe_info = sibs.map((x, k) => {

@@ -34,14 +34,14 @@ test('resolves the macros of sent texts once per speaker', async () => {
 
 test('requests nothing for texts without macros', async () => {
     scopeRequests.length = 0;
-    assert.equal(await sentMacroValues(/** @type {any} */ ({}), owner, { messages: [{ name: 'Ann', mes: 'plain', extra: {} }], alternatives: [{ name: 'Ann', mes: 'also plain' }] }), undefined);
+    assert.equal(await sentMacroValues(/** @type {any} */ ({}), owner, { messages: [{ name: 'Ann', mes: 'plain', extra: {} }], swipes: [{ name: 'Ann', mes: 'also plain' }] }), undefined);
     assert.equal(scopeRequests.length, 0);
 });
 
 test('resolves the macros of swipes for their own speaker', async () => {
-    const alternatives = [{ name: 'Bo', is_user: false, mes: '{{time}}', extra: {} }];
+    const swipes = [{ name: 'Bo', is_user: false, mes: '{{time}}', extra: {} }];
     const messages = [{ name: 'Ann', is_user: false, mes: 'x', swipes: ['x', 'at {{time}}'], swipe_info: [{ extra: {} }, { name: 'Cy', extra: {} }], extra: {} }];
-    assert.deepEqual(await sentMacroValues(/** @type {any} */ ({}), owner, { messages, alternatives }), [
+    assert.deepEqual(await sentMacroValues(/** @type {any} */ ({}), owner, { messages, swipes }), [
         { speaker: 'Cy', values: { '{{time}}': '{{time}}@Cy' } },
         { speaker: 'Bo', values: { '{{time}}': '{{time}}@Bo' } },
     ]);

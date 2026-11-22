@@ -58,8 +58,8 @@ test('forks in one request and opens the branch with its metadata', async ({ pag
     await page.evaluate(async (avatar) => {
         // @ts-ignore
         const context = stTest.context();
-        const { ensureOpeningRow } = await import('/scripts/chat-store.js');
-        const opening = await ensureOpeningRow(0);
+        const { ensureFirstMessageRow } = await import('/scripts/chat-store.js');
+        const firstMessage = await ensureFirstMessageRow(0);
         const set = await fetch('/api/chats/metadata', {
             method: 'POST',
             headers: context.getRequestHeaders(),
@@ -69,7 +69,7 @@ test('forks in one request and opens the branch with its metadata', async ({ pag
         const response = await fetch('/api/chats/message/append', {
             method: 'POST',
             headers: context.getRequestHeaders(),
-            body: JSON.stringify({ avatar_url: avatar, after_node_id: opening, messages: [
+            body: JSON.stringify({ avatar_url: avatar, after_node_id: firstMessage, messages: [
                 { name: 'User', is_user: true, mes: 'Where to?', send_date: new Date().toISOString(), extra: {} },
                 { name: 'Bot', is_user: false, mes: 'North.', send_date: new Date().toISOString(), extra: {} },
             ] }),

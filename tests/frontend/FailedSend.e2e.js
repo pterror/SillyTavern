@@ -243,8 +243,8 @@ test.describe('unstored send', () => {
         const greetingNode = await page.evaluate(async (avatar) => {
             // @ts-ignore
             const context = stTest.context();
-            const { ensureOpeningRow } = await import('/scripts/chat-store.js');
-            const nodeId = await ensureOpeningRow(0);
+            const { ensureFirstMessageRow } = await import('/scripts/chat-store.js');
+            const nodeId = await ensureFirstMessageRow(0);
             const response = await fetch('/api/chats/message/append', {
                 method: 'POST',
                 headers: context.getRequestHeaders(),

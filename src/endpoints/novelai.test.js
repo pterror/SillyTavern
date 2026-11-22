@@ -456,8 +456,8 @@ async function run() {
         assert.equal(assistantMsg.is_user, false);
         assert.equal(assistantMsg.name, 'Rex');
 
-        const userAlternatives = await user.store.chats.alternatives({ node_id: userMsg.node_id });
-        assert.equal(userAlternatives.total, 1, 'the persisted user message has no siblings - it is a genuine new child, not a swipe alternative');
+        const userSwipes = await user.store.chats.swipes({ node_id: userMsg.node_id });
+        assert.equal(userSwipes.total, 1, 'the persisted user message has no siblings - it is a genuine new child, not a swipe alternative');
     }
 
     {

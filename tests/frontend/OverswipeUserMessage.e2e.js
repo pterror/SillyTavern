@@ -46,12 +46,12 @@ async function chatWithQuestion(page) {
     await page.evaluate(async (avatar) => {
         // @ts-ignore
         const context = stTest.context();
-        const { ensureOpeningRow } = await import('/scripts/chat-store.js');
-        const opening = await ensureOpeningRow(0);
+        const { ensureFirstMessageRow } = await import('/scripts/chat-store.js');
+        const firstMessage = await ensureFirstMessageRow(0);
         const response = await fetch('/api/chats/message/append', {
             method: 'POST',
             headers: context.getRequestHeaders(),
-            body: JSON.stringify({ avatar_url: avatar, after_node_id: opening, messages: [
+            body: JSON.stringify({ avatar_url: avatar, after_node_id: firstMessage, messages: [
                 { name: 'User', is_user: true, mes: 'How far is it?', send_date: new Date().toISOString(), extra: {} },
                 { name: 'Bot', is_user: false, mes: 'Two days on foot.', send_date: new Date().toISOString(), extra: {} },
             ] }),
@@ -66,12 +66,12 @@ async function chatWithQuestion(page) {
     return { avatar, question };
 }
 
-function storedAlternatives(page, nodeId) {
+function storedSwipes(page, nodeId) {
     return page.evaluate(async (nodeId) => {
         // @ts-ignore
         const context = stTest.context();
-        const response = await fetch('/api/chats/alternatives', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ node_id: nodeId }) });
-        return (await response.json()).alternatives.map((/** @type {any} */ a) => a.mes);
+        const response = await fetch('/api/chats/swipes', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ node_id: nodeId }) });
+        return (await response.json()).swipes.map((/** @type {any} */ a) => a.mes);
     }, nodeId);
 }
 
@@ -80,12 +80,12 @@ function storedAlternatives(page, nodeId) {
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
  */
-function openings(page, avatar) {
+function firstMessageSwipes(page, avatar) {
     return page.evaluate(async (avatar) => {
         // @ts-ignore
         const context = stTest.context();
-        const response = await fetch('/api/chats/openings', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, offset: 0, limit: 100 }) });
-        return (await response.json()).alternatives.map((/** @type {any} */ a) => ({ stored: a.node_id != null, mes: a.mes }));
+        const response = await fetch('/api/chats/first-message/swipes', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, offset: 0, limit: 100 }) });
+        return (await response.json()).swipes.map((/** @type {any} */ a) => ({ stored: a.node_id != null, mes: a.mes }));
     }, avatar);
 }
 
@@ -135,10 +135,10 @@ test.describe('user message overswipe', () => {
         expect((await chatAndCounter(page, 1)).counter).toBe('2/2');
         // @ts-ignore
         expect(await page.evaluate(() => stTest.context().chat.length)).toBe(2);
-        expect(await storedAlternatives(page, question)).toEqual(['How far is it?']);
+        expect(await storedSwipes(page, question)).toEqual(['How far is it?']);
 
         await message.locator('.mes_edit_done').click({ force: true });
-        await expect.poll(() => storedAlternatives(page, question)).toEqual(['How far is it?', 'How far is the city?']);
+        await expect.poll(() => storedSwipes(page, question)).toEqual(['How far is it?', 'How far is the city?']);
         expect(await chatAndCounter(page, 1)).toEqual({ chat: ['Hello there.', 'How far is the city?'], counter: '2/2' });
         expect(await storedPath(page, avatar)).toEqual(['Hello there.', 'How far is the city?']);
 
@@ -156,7 +156,7 @@ test.describe('user message overswipe', () => {
         await page.locator('#chat .mes[mesid="1"] .swipe_right').click({ force: true });
         await expect.poll(() => chatAndCounter(page, 1)).toEqual({ chat: ['Hello there.', 'How far is the city?'], counter: '2/2' });
         await expect(page.locator('#chat .mes[mesid="1"] .mes_editor .cm-content')).toHaveCount(0);
-        expect(await storedAlternatives(page, question)).toEqual(['How far is it?', 'How far is the city?']);
+        expect(await storedSwipes(page, question)).toEqual(['How far is it?', 'How far is the city?']);
         await expectNoWarnings(page);
     });
 
@@ -164,7 +164,7 @@ test.describe('user message overswipe', () => {
         const { question } = await chatWithQuestion(page);
         const message = await overswipeAndWrite(page, 1, 'Is it far?');
         await message.locator('.mes_edit_duplicate').click({ force: true });
-        await expect.poll(() => storedAlternatives(page, question)).toEqual(['How far is it?', 'Is it far?']);
+        await expect.poll(() => storedSwipes(page, question)).toEqual(['How far is it?', 'Is it far?']);
         await expect.poll(() => chatAndCounter(page, 1)).toEqual({ chat: ['Hello there.', 'Is it far?'], counter: '2/2' });
         await expect(message.locator('.mes_editor .cm-content')).toHaveCount(0);
         await expectNoWarnings(page);
@@ -175,7 +175,7 @@ test.describe('user message overswipe', () => {
         const message = await overswipeAndWrite(page, 1, 'Never mind.');
         await message.locator('.mes_edit_cancel').click({ force: true });
         await expect.poll(() => chatAndCounter(page, 1)).toEqual({ chat: ['Hello there.', 'How far is it?', 'Two days on foot.'], counter: '1/1' });
-        expect(await storedAlternatives(page, question)).toEqual(['How far is it?']);
+        expect(await storedSwipes(page, question)).toEqual(['How far is it?']);
         expect(await storedPath(page, avatar)).toEqual(['Hello there.', 'How far is it?', 'Two days on foot.']);
         await expectNoWarnings(page);
     });
@@ -185,16 +185,16 @@ test.describe('user message overswipe', () => {
         const message = await overswipeAndWrite(page, 1, '');
         await message.locator('.mes_edit_done').click({ force: true });
         await expect.poll(() => chatAndCounter(page, 1)).toEqual({ chat: ['Hello there.', 'How far is it?', 'Two days on foot.'], counter: '1/1' });
-        expect(await storedAlternatives(page, question)).toEqual(['How far is it?']);
+        expect(await storedSwipes(page, question)).toEqual(['How far is it?']);
         await expectNoWarnings(page);
     });
 
     test('stores a new first message on Done and keeps the original', async ({ page }) => {
         const { avatar } = await chatWithQuestion(page);
         const message = await overswipeAndWrite(page, 0, 'Welcome back.');
-        expect(await openings(page, avatar)).toEqual([{ stored: true, mes: 'Hello there.' }]);
+        expect(await firstMessageSwipes(page, avatar)).toEqual([{ stored: true, mes: 'Hello there.' }]);
         await message.locator('.mes_edit_done').click({ force: true });
-        await expect.poll(() => openings(page, avatar)).toEqual([{ stored: true, mes: 'Hello there.' }, { stored: true, mes: 'Welcome back.' }]);
+        await expect.poll(() => firstMessageSwipes(page, avatar)).toEqual([{ stored: true, mes: 'Hello there.' }, { stored: true, mes: 'Welcome back.' }]);
         await expect.poll(() => chatAndCounter(page, 0)).toEqual({ chat: ['Welcome back.'], counter: '2/2' });
         expect(await storedPath(page, avatar)).toEqual(['Welcome back.']);
         await expectNoWarnings(page);

@@ -47,12 +47,12 @@ test('replaces the open chat in one write', async ({ page }) => {
     await page.evaluate(async (avatar) => {
         // @ts-ignore
         const context = stTest.context();
-        const { ensureOpeningRow } = await import('/scripts/chat-store.js');
-        const opening = await ensureOpeningRow(0);
+        const { ensureFirstMessageRow } = await import('/scripts/chat-store.js');
+        const firstMessage = await ensureFirstMessageRow(0);
         const headers = context.getRequestHeaders();
         const appended = await (await fetch('/api/chats/message/append', {
             method: 'POST', headers,
-            body: JSON.stringify({ avatar_url: avatar, after_node_id: opening, messages: [{ name: 'User', is_user: true, mes: 'Old chat.', send_date: new Date().toISOString(), extra: {} }] }),
+            body: JSON.stringify({ avatar_url: avatar, after_node_id: firstMessage, messages: [{ name: 'User', is_user: true, mes: 'Old chat.', send_date: new Date().toISOString(), extra: {} }] }),
         })).json();
         await fetch('/api/chats/label', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, node_id: appended.node_ids[0], label: 'Old chat' }) });
         await fetch('/api/characters/chat', { method: 'POST', headers, body: JSON.stringify({ avatar, chat: 'Old chat' }) });

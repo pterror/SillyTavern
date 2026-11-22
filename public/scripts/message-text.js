@@ -236,7 +236,7 @@ export function showReasoningText(element, message, reasoning, { fade = false } 
  * @param {() => void} options.changed hears each edit
  * @returns {{ text: () => string, focus: (at?: number) => void, stop: () => void }}
  */
-export function alternativeEditor({ host: element, name, isUser, values, authorship = null, text, changed }) {
+export function swipeEditor({ host: element, name, isUser, values, authorship = null, text, changed }) {
     let current = text;
     let stopped = false;
     /** @type {import('./chat-text/editor.js').ChatEditor | null} */
@@ -253,7 +253,7 @@ export function alternativeEditor({ host: element, name, isUser, values, authors
         if (stopped) return;
         editor = chatEditor({
             parent: element,
-            setup: chatSetup(isUser ? null : name, 'alternative', values, null, authorship),
+            setup: chatSetup(isUser ? null : name, 'swipe', values, null, authorship),
             macroValue: values.valueOf,
             macroValues: values,
             speaker: isUser ? '' : name,
@@ -263,7 +263,7 @@ export function alternativeEditor({ host: element, name, isUser, values, authors
                 changed();
             },
             save: async () => {},
-            className: 'alternative-editor-text mes_text',
+            className: 'swipe-editor-text mes_text',
             label: page.t`Swipe`,
         });
         placed();
@@ -309,11 +309,11 @@ export function renderedMessageText(text, { name, isUser }) {
 
 /**
  * An alternative of a message drawn for the list of alternatives, the parts a search matched marked
- * @param {{ host: HTMLElement, name: string, isUser: boolean, values: MacroValues, authorship?: import('./text-authorship.js').MacroAuthorship | null }} alternative
+ * @param {{ host: HTMLElement, name: string, isUser: boolean, values: MacroValues, authorship?: import('./text-authorship.js').MacroAuthorship | null }} swipe
  *   values: the values of its macros; authorship: who wrote it, as its macros are drawn
  * @returns {{ show: (text: string, matches: readonly number[] | null) => void, stop: () => void }}
  */
-export function alternativeReader({ host, name, isUser, values, authorship = null }) {
+export function swipeReader({ host, name, isUser, values, authorship = null }) {
     /** @type {readonly number[] | null} */
     let matches = null;
     /** @type {Set<() => void>} */
@@ -332,7 +332,7 @@ export function alternativeReader({ host, name, isUser, values, authorship = nul
         },
     };
     /** @returns {TextSetup} */
-    const setupNow = () => ({ ...chatSetup(isUser ? null : name, 'alternative', values, null, authorship), overlays: () => [search], now: setupNow });
+    const setupNow = () => ({ ...chatSetup(isUser ? null : name, 'swipe', values, null, authorship), overlays: () => [search], now: setupNow });
     const messageReader = textReader(setupNow(), host);
     return {
         show(text, found) {

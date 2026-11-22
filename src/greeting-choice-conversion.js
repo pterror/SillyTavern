@@ -37,12 +37,12 @@ export async function convertGreetingChoices(lib, handle) {
         if (page.length === 0) break;
         for (const { session, tree } of page) {
             if (session === null) continue;
-            const choiceIndex = await lib.store.chatQuery('openingChoice', { session, tree });
+            const choiceIndex = await lib.store.chatQuery('greetingChoice', { session, tree });
             if (choiceIndex === null || choiceIndex === undefined) continue;
             const card = await idsOf(tree);
             if (card === null) continue;
             const id = card.ids.length === 0 ? null : card.ids[Math.min(Number(choiceIndex), card.ids.length - 1)];
-            found.push({ kind: 'openingChoice', session, user, tree, index: greetingChoice(id, card.epoch) });
+            found.push({ kind: 'greetingChoice', session, user, tree, index: greetingChoice(id, card.epoch) });
         }
         before = page[page.length - 1].position;
     }
@@ -64,7 +64,7 @@ export async function convertGreetingChoices(lib, handle) {
  * @param {string} handle
  * @returns {Promise<number>} how many first messages changed
  */
-export async function convertOpeningLinks(lib, chats, handle) {
+export async function convertFirstMessageLinks(lib, chats, handle) {
     let changed = 0;
     await eachCharacter(lib, async (tree, greetings) => {
         changed += await chats.relinkStarts({ tree, greetings, actor: { user: handle } });
@@ -80,7 +80,7 @@ export async function convertOpeningLinks(lib, chats, handle) {
  * @param {string} handle
  * @returns {Promise<number>} how many first messages changed
  */
-export async function convertTrimmedOpeningLinks(lib, chats, handle) {
+export async function convertTrimmedFirstMessageLinks(lib, chats, handle) {
     let changed = 0;
     await eachCharacter(lib, async (tree, greetings) => {
         const held = (/** @type {Record<string, any>} */ m) => {
@@ -152,7 +152,7 @@ export async function convertDuplicateGreetings(lib, chats, handle, directories)
             changed.set(entity.id, { avatar, kept, epochs: [model.defaultEpoch ?? 0, after.defaultEpoch ?? 0] });
             removed += kept.size;
             const edits = [];
-            for (const { message, stored } of await chats.openings(entity.id)) {
+            for (const { message, stored } of await chats.firstMessages(entity.id)) {
                 const from = kept.get(message?.extra?.greeting_id);
                 if (from !== undefined) edits.push({ node_id: chats.externalId(stored), patch: { extra: { ...message.extra, greeting_id: from } } });
             }
@@ -177,7 +177,7 @@ export async function convertDuplicateGreetings(lib, chats, handle, directories)
             if (chosen === null || chosen.epoch !== card.epochs[0]) continue;
             const id = card.kept.get(chosen.id) ?? chosen.id;
             if (id === chosen.id && card.epochs[0] === card.epochs[1]) continue;
-            choices.push({ kind: 'openingChoice', session, user, tree, index: greetingChoice(id, card.epochs[1]) });
+            choices.push({ kind: 'greetingChoice', session, user, tree, index: greetingChoice(id, card.epochs[1]) });
         }
         before = page[page.length - 1].position;
     }

@@ -1192,13 +1192,13 @@ async function run() {
         assert.equal(newAncestry.length, swipedAncestry.length, 'the new alternative sits at the SAME depth as the swiped message (a sibling), not one deeper (a child)');
         assert.equal(newAncestry[newAncestry.length - 2].node_id, parentNodeId, 'the new alternative shares the swiped message\'s real parent');
 
-        const alternatives = await user.store.chats.alternatives({ node_id: swipedNodeId });
-        assert.equal(alternatives.total, 2, 'the swiped message and the new alternative are now real siblings under the same parent');
-        assert.ok(alternatives.alternatives.some(a => a.node_id === swipedNodeId && a.mes === 'Hello there!'), '(b) the swiped message\'s own original content is completely unchanged');
-        assert.ok(alternatives.alternatives.some(a => a.node_id === newNodeId && a.mes === 'Greetings, traveler!'));
+        const swipes = await user.store.chats.swipes({ node_id: swipedNodeId });
+        assert.equal(swipes.total, 2, 'the swiped message and the new alternative are now real siblings under the same parent');
+        assert.ok(swipes.swipes.some(a => a.node_id === swipedNodeId && a.mes === 'Hello there!'), '(b) the swiped message\'s own original content is completely unchanged');
+        assert.ok(swipes.swipes.some(a => a.node_id === newNodeId && a.mes === 'Greetings, traveler!'));
 
-        const parentAlternatives = await user.store.chats.alternatives({ node_id: newNodeId });
-        assert.equal(parentAlternatives.selected, parentAlternatives.alternatives.findIndex(a => a.node_id === newNodeId), 'the new alternative is the one getAlternatives() reports as currently selected');
+        const parentSwipes = await user.store.chats.swipes({ node_id: newNodeId });
+        assert.equal(parentSwipes.selected, parentSwipes.swipes.findIndex(a => a.node_id === newNodeId), 'the new alternative is the one getAlternatives() reports as currently selected');
     }
 
     {
@@ -1228,8 +1228,8 @@ async function run() {
         assert.equal(status, 200);
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, regenBranch);
         assert.notEqual(branchAfter.branch.leaf_id, swipedNodeId, 'regenerate also produced a sibling alternative, now selected as current');
-        const alternatives = await user.store.chats.alternatives({ node_id: swipedNodeId });
-        assert.equal(alternatives.total, 2, 'regenerate did not chain a child - the original message still has exactly one real sibling');
+        const swipes = await user.store.chats.swipes({ node_id: swipedNodeId });
+        assert.equal(swipes.total, 2, 'regenerate did not chain a child - the original message still has exactly one real sibling');
     }
 
     {
@@ -1305,7 +1305,7 @@ async function run() {
         assert.equal(newLeaf.is_user, true);
         assert.equal(data.assistant_node_id, branchAfter.branch.leaf_id);
 
-        const originalNode = (await user.store.chats.alternatives({ node_id: originalLeafId })).alternatives.find(a => a.node_id === originalLeafId);
+        const originalNode = (await user.store.chats.swipes({ node_id: originalLeafId })).swipes.find(a => a.node_id === originalLeafId);
         assert.equal(originalNode.mes, 'Once upon a time,', 'the assistant message before it is unchanged');
     }
 
@@ -1502,9 +1502,9 @@ async function run() {
             return branch.branch.leaf_id !== swipedNodeId ? branch : null;
         });
         assert.equal(branchAfter.messages[branchAfter.messages.length - 1].mes, 'Greetings, traveler, streamed!');
-        const alternatives = await user.store.chats.alternatives({ node_id: swipedNodeId });
-        assert.equal(alternatives.total, 2, 'the streamed swipe produced a real sibling alternative, not a chained child');
-        assert.ok(alternatives.alternatives.some(a => a.mes === 'Hello there, streaming swipe test!'), 'the original swiped message is unchanged');
+        const swipes = await user.store.chats.swipes({ node_id: swipedNodeId });
+        assert.equal(swipes.total, 2, 'the streamed swipe produced a real sibling alternative, not a chained child');
+        assert.ok(swipes.swipes.some(a => a.mes === 'Hello there, streaming swipe test!'), 'the original swiped message is unchanged');
     }
 
     {
@@ -3212,15 +3212,15 @@ async function run() {
         assert.equal(callCount, 2, 'backend called twice: once producing the tool call, once with the final swipe text');
         assert.ok(JSON.stringify(requestBodies[1].messages).includes('Sunny in Swiptown'), 'the second request\'s history goes through the tool-call turn');
 
-        const alternatives = await user.store.chats.alternatives({ node_id: swipedNodeId });
-        assert.equal(alternatives.total, 2, 'the swiped message and the tool-call turn are siblings under the same parent');
-        const toolAlt = alternatives.alternatives.find(a => a.node_id !== swipedNodeId);
+        const swipes = await user.store.chats.swipes({ node_id: swipedNodeId });
+        assert.equal(swipes.total, 2, 'the swiped message and the tool-call turn are siblings under the same parent');
+        const toolAlt = swipes.swipes.find(a => a.node_id !== swipedNodeId);
         assert.ok(toolAlt, 'a second alternative alongside the swiped message exists');
         assert.equal(toolAlt.node_id, data1.pending_tool_calls[0].node_id, 'that second alternative is the tool-call turn, not the final text');
         assert.equal(toolAlt.extra.tool_invocations[0].name, 'get_weather');
         assert.equal(toolAlt.extra.tool_invocations[0].result, 'Sunny in Swiptown');
 
-        assert.ok(alternatives.alternatives.some(a => a.node_id === swipedNodeId && a.mes === 'Hello there, swipe-with-tool branch!'), 'the swiped message\'s own content is untouched');
+        assert.ok(swipes.swipes.some(a => a.node_id === swipedNodeId && a.mes === 'Hello there, swipe-with-tool branch!'), 'the swiped message\'s own content is untouched');
 
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, swipeToolBranch);
         const finalNodeId = branchAfter.branch.leaf_id;

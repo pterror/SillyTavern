@@ -105,8 +105,8 @@ import {
     settingsCompat,
 } from '@st/settings/page';
 import type { Support } from '@st/settings/page';
-import { Alternatives, alternativesCompat } from '@st/alternatives/page';
-import type { Look, OldPage } from '@st/alternatives/page';
+import { Swipes, swipesCompat } from '@st/swipes/page';
+import type { Look, OldPage } from '@st/swipes/page';
 import { Activations, activationsCompat } from '@st/activations/page';
 import type { Look as ActivationsLook, OldPage as ActivationsOldPage } from '@st/activations/page';
 import { UsageStats } from '@st/usage-stats/page';
@@ -168,7 +168,7 @@ export type StartOptions = {
     currentChat: () => ChatOwner | null;
     /** Whether holding Ctrl (Cmd on a Mac) shows the cheatsheet */
     holdShowsKeys: () => boolean;
-    alternatives: OldPage;
+    swipes: OldPage;
     activations: ActivationsOldPage;
     usageStats: UsageStatsOldPage;
     help: HelpOldPage;
@@ -376,11 +376,9 @@ export function start(options: StartOptions) {
     mount(tgCfg, () => <TgCfg />);
 
     const [look, setLook] = createSignal<Look | null>(null);
-    const alternativesHost = document.createElement('div');
-    document.body.append(alternativesHost);
-    mount(alternativesHost, () => (
-        <Alternatives look={look()} old={options.alternatives} onClose={() => setLook(null)} />
-    ));
+    const swipesHost = document.createElement('div');
+    document.body.append(swipesHost);
+    mount(swipesHost, () => <Swipes look={look()} old={options.swipes} onClose={() => setLook(null)} />);
 
     const [activationsLook, setActivationsLook] = createSignal<ActivationsLook | null>(null);
     const activations = activationsCompat(client, setActivationsLook);
@@ -845,7 +843,7 @@ export function start(options: StartOptions) {
                 };
             },
         },
-        alternatives: alternativesCompat(setLook),
+        swipes: swipesCompat(setLook),
         activations,
         worldbuilding,
         help: {

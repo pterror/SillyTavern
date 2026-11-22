@@ -2619,14 +2619,14 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                 crate::store::greeting_index::greeting_field_of(v, card, id).map(|f| f.map_or(cr::Js::Null, |f| cr::Js::Num(f as f64)))
             }).map(JsTree))
         }
-        "greetingsMatchingText" | "openingsMatchingText" => {
+        "greetingsMatchingText" | "firstMessagesMatchingText" => {
             let card = req_integer(a, "card")?;
             let text = string("text", a.get::<Unknown>("text")?.ok_or_else(|| invalid("text is required".into()))?)?;
-            let openings = op == "openingsMatchingText";
+            let first_messages = op == "firstMessagesMatchingText";
             Box::new(move |s| s.chat_query(|v| {
                 use crate::store::greeting_index as gi;
-                Ok(if openings {
-                    cr::Js::Arr(gi::matching_openings(v, card, &text)?.into_iter().map(|(tree, m)| cr::Js::Obj(vec![("tree", cr::Js::Big(tree)), ("id", cr::Js::Big(m))])).collect())
+                Ok(if first_messages {
+                    cr::Js::Arr(gi::matching_first_messages(v, card, &text)?.into_iter().map(|(tree, m)| cr::Js::Obj(vec![("tree", cr::Js::Big(tree)), ("id", cr::Js::Big(m))])).collect())
                 } else {
                     cr::Js::Arr(gi::matching_greetings(v, card, &text)?.into_iter().map(|f| cr::Js::Num(f as f64)).collect())
                 })
@@ -2719,16 +2719,16 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             };
             Box::new(move |s| s.chat_query(|v| cr::draft(v, owner)).map(JsTree))
         }
-        "openingChoice" => {
+        "greetingChoice" => {
             let (ses, tree, card) = (req_integer(a, "session")?, req_integer(a, "tree")?, opt_integer(a, "card")?);
             Box::new(move |s| {
-                s.chat_query(|v| cr::opening_choice(v, ses, tree, card))
+                s.chat_query(|v| cr::greeting_choice(v, ses, tree, card))
                     .map(JsTree)
             })
         }
-        "openingChosen" => {
+        "greetingChosen" => {
             let (ses, tree) = (req_integer(a, "session")?, req_integer(a, "tree")?);
-            Box::new(move |s| s.chat_query(|v| cr::opening_chosen(v, ses, tree)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::greeting_chosen(v, ses, tree)).map(JsTree))
         }
         "recent" => {
             let (before, limit) = (opt_integer(a, "before")?, limit(a)?);

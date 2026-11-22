@@ -19,7 +19,7 @@ setConfigFilePath(path.join(ROOT, 'default', 'config.yaml'));
 const { loadEngine } = await import('../engine/load.js');
 const { LibraryEngine } = await import('../src/library-engine.js');
 const { GREETING_LINKS_EXACT, STORE_DIR } = await import('../src/user-stores.js');
-const { convertTrimmedOpeningLinks } = await import('../src/greeting-choice-conversion.js');
+const { convertTrimmedFirstMessageLinks } = await import('../src/greeting-choice-conversion.js');
 const { ChatEngine } = await import('../src/chat-engine.js');
 const { libraryPeople } = await import('../src/chat-people.js');
 
@@ -40,7 +40,7 @@ for (const handle of users) {
     const lib = await LibraryEngine.open(engine, dir);
     try {
         const chats = await ChatEngine.open(lib.store, libraryPeople(lib), await lib.nextIds());
-        changed += await convertTrimmedOpeningLinks(lib, chats, handle);
+        changed += await convertTrimmedFirstMessageLinks(lib, chats, handle);
         fs.writeFileSync(marker, '');
     } finally {
         await lib.close();

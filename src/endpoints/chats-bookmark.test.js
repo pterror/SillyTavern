@@ -195,7 +195,7 @@ test('stores and bookmarks an unstored greeting in one request', async () => {
     const avatar = 'gus.png';
     await writeCharacter(avatar, 'Gus');
     const { status, data } = await postJson('/api/chats/bookmark', {
-        avatar_url: avatar, label: 'Start', opening: { refs: ['o'], messages: [{ name: 'Gus', is_user: false, mes: 'Hi.', extra: {} }] },
+        avatar_url: avatar, label: 'Start', first_message: { refs: ['o'], messages: [{ name: 'Gus', is_user: false, mes: 'Hi.', extra: {} }] },
     });
     assert.equal(status, 200);
     assert.equal(data.stored[0].ref, 'o');

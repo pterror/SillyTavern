@@ -3,8 +3,8 @@ import { readSettingsFor, settingsContextOf } from './settings-reads.js';
 import { tokenizerStateFor } from './connection-counts.js';
 import { openTokenizer } from './endpoints/tokenizers-current.js';
 import { tokenizerAnswer } from './tokenizer-resolve.js';
-import { openingState } from './opening-state.js';
-import { extraOf, openingAlternatives, targetsOf } from './message-counts.js';
+import { firstMessageState } from './first-message-state.js';
+import { extraOf, firstMessageSwipes, targetsOf } from './message-counts.js';
 import { requestStore } from './user-stores.js';
 import { chatContext } from './chat-request.js';
 import { sentMacroValues } from './message-macros.js';
@@ -238,21 +238,21 @@ export async function countSent(request, owner, sources) {
 }
 
 /**
- * The chat's openings for the page, with their token counts and the values of the macros they draw (`opening_macros`).
+ * The chat's openings for the page, with their token counts and the values of the macros they draw (`first_message_macros`).
  * The openings are the start of the chat, so their macros read no messages.
  * @param {import('./users.js').UserDirectoryList} directories
- * @param {Parameters<typeof openingState>[0] & { owner: Owner, pageContext?: unknown }} p owner: the chat's character
+ * @param {Parameters<typeof firstMessageState>[0] & { owner: Owner, pageContext?: unknown }} p owner: the chat's character
  *   or group; pageContext: what the page knows that macros read, as the request it answers says
  */
-export async function countedOpeningState(directories, p) {
-    const state = await openingState(p);
-    const alternatives = openingAlternatives(state);
+export async function countedFirstMessageState(directories, p) {
+    const state = await firstMessageState(p);
+    const swipes = firstMessageSwipes(state);
     const owner = { avatar: p.owner.avatar ?? null, groupId: p.owner.groupId ?? null };
     const [, values] = await Promise.all([
-        countFor(directories, p.store, owner, { alternatives }),
-        sentMacroValues(directories, { ...owner, pageContext: p.pageContext }, { alternatives }),
+        countFor(directories, p.store, owner, { swipes }),
+        sentMacroValues(directories, { ...owner, pageContext: p.pageContext }, { swipes }),
     ]);
-    return values ? { ...state, opening_macros: values } : state;
+    return values ? { ...state, first_message_macros: values } : state;
 }
 
 /**

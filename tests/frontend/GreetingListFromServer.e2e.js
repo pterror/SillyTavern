@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharacterManagementDrawer, openInfoTab } from './frontent-test-utils.js';
-import { answerOf, greetingAnswer, greetingRow, greetingsList, listDelete, listEdit, listToggleDefault, openGreetingsList } from './alternatives-list.js';
+import { answerOf, greetingAnswer, greetingRow, greetingsList, listDelete, listEdit, listToggleDefault, openGreetingsList } from './swipes-list.js';
 import { cardToGreetingsModel } from '../../src/greeting-list.js';
 import { hashGreetingText } from '../../src/greeting-ops.js';
 
@@ -201,7 +201,7 @@ test.describe('greeting list after a save', () => {
         await listToggleDefault(page, g[1]);
         expect(await storedModel(page, avatar)).toEqual({ greetings: [g[0], g[1], g[2]], defaultIndex: 1 });
         await expectPageMatchesServerList(page, avatar);
-        await expect(greetingsList(page).locator('li.alternative')).toHaveCount(3, { timeout: 10000 });
+        await expect(greetingsList(page).locator('li.swipe')).toHaveCount(3, { timeout: 10000 });
     });
 
     test('shows another session\'s delete after a list demote', async ({ page }) => {
@@ -213,12 +213,12 @@ test.describe('greeting list after a save', () => {
 
     test('shows another session\'s delete after a list move', async ({ page }) => {
         const { g, avatar } = await afterRemoteDelete(page, 'ServerListMove', true);
-        const answer = page.waitForResponse(r => r.request().postDataJSON()?.type === 'alternatives.greeting');
-        await greetingRow(page, g[2]).locator('.alternative-drag').press('Home');
+        const answer = page.waitForResponse(r => r.request().postDataJSON()?.type === 'swipes.greeting');
+        await greetingRow(page, g[2]).locator('.swipe-drag').press('Home');
         expect((await answerOf(await answer)).ok).toBe(true);
         expect(await storedModel(page, avatar)).toEqual({ greetings: [g[2], g[0], g[1]], defaultIndex: 1 });
         await expectPageMatchesServerList(page, avatar);
-        await expect(greetingsList(page).locator('li.alternative')).toHaveCount(3, { timeout: 10000 });
+        await expect(greetingsList(page).locator('li.swipe')).toHaveCount(3, { timeout: 10000 });
     });
 
     test('shows another session\'s delete after a list delete', async ({ page }) => {
@@ -226,7 +226,7 @@ test.describe('greeting list after a save', () => {
         await listDelete(page, g[1]);
         expect(await storedModel(page, avatar)).toEqual({ greetings: [g[0], g[2]], defaultIndex: 0 });
         await expectPageMatchesServerList(page, avatar);
-        await expect(greetingsList(page).locator('li.alternative')).toHaveCount(2, { timeout: 10000 });
+        await expect(greetingsList(page).locator('li.swipe')).toHaveCount(2, { timeout: 10000 });
     });
 
     test('updates the chat to a pager edit of the current greeting despite a concurrent delete', async ({ page }) => {
@@ -250,12 +250,12 @@ test.describe('greeting list after a save', () => {
         expect((await storedModel(page, avatar)).greetings).toEqual([g[0], edited, g[2]]);
         await expectPageMatchesServerList(page, avatar);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(edited, { timeout: 10000 });
-        const opening = await page.evaluate(() => {
+        const firstMessage = await page.evaluate(() => {
             // @ts-ignore
             const m = stTest.context().chat[0];
             return { mes: m.mes, swipe_id: m.swipe_id };
         });
-        expect(opening).toEqual({ mes: edited, swipe_id: 1 });
+        expect(firstMessage).toEqual({ mes: edited, swipe_id: 1 });
     });
 
     /**
@@ -288,7 +288,7 @@ test.describe('greeting list after a save', () => {
             await openGreetingsList(other, 3);
             await listToggleDefault(other, g[1]);
         });
-        await expect(greetingRow(page, g[1]).locator('.alternative-default')).toHaveAttribute('aria-pressed', 'false', { timeout: 10000 });
+        await expect(greetingRow(page, g[1]).locator('.swipe-default')).toHaveAttribute('aria-pressed', 'false', { timeout: 10000 });
         await listToggleDefault(page, g[1]);
         await listToggleDefault(page, g[1]);
         expect(await storedModel(page, avatar)).toEqual({ greetings: g, defaultIndex: null });
@@ -361,12 +361,12 @@ test.describe('greeting list after a save', () => {
         expect(await storedModel(page, avatar)).toEqual({ greetings: [g[0], elsewhere, g[3]], defaultIndex: 2 });
 
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(g[3], { timeout: 10000 });
-        const opening = await page.evaluate(() => {
+        const firstMessage = await page.evaluate(() => {
             // @ts-ignore
             const m = stTest.context().chat[0];
             return { mes: m.mes, swipe_id: m.swipe_id, swipes: [...m.swipes] };
         });
-        expect(opening).toEqual({ mes: g[3], swipe_id: 2, swipes: [g[0], elsewhere, g[3]] });
+        expect(firstMessage).toEqual({ mes: g[3], swipe_id: 2, swipes: [g[0], elsewhere, g[3]] });
     });
 
     /**
@@ -414,28 +414,28 @@ test.describe('greeting list after a save', () => {
     test('shows the default greeting when the current one is deleted', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`, `Three ${s}`];
-        const opening = await chatAfterOtherSession(page, {
+        const firstMessage = await chatAfterOtherSession(page, {
             name: `SlotEmptyNext-${s}`, g, selectedSwipe: 1, expected: g[0],
             otherSession: avatar => otherSessionOp(page, 'delete', { avatar_url: avatar, position: 1, expected_hash: hashGreetingText(g[1]) }),
         });
-        expect(opening).toEqual({ mes: g[0], swipe_id: 0, swipes: [g[0], g[2], g[3]] });
+        expect(firstMessage).toEqual({ mes: g[0], swipe_id: 0, swipes: [g[0], g[2], g[3]] });
     });
 
     test('shows the default greeting when the deleted current greeting was last', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`, `Three ${s}`];
-        const opening = await chatAfterOtherSession(page, {
+        const firstMessage = await chatAfterOtherSession(page, {
             name: `SlotEmptyPrevious-${s}`, g, selectedSwipe: 3, expected: g[0],
             otherSession: avatar => otherSessionOp(page, 'delete', { avatar_url: avatar, position: 3, expected_hash: hashGreetingText(g[3]) }),
         });
-        expect(opening).toEqual({ mes: g[0], swipe_id: 0, swipes: [g[0], g[1], g[2]] });
+        expect(firstMessage).toEqual({ mes: g[0], swipe_id: 0, swipes: [g[0], g[1], g[2]] });
     });
 
     test('tracks the current greeting as greetings around it change', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`, `Three ${s}`, `Four ${s}`];
         const [x2, x3] = [`Two changed elsewhere ${s}`, `Three changed elsewhere ${s}`];
-        const opening = await chatAfterOtherSession(page, {
+        const firstMessage = await chatAfterOtherSession(page, {
             name: `SlotSeveral-${s}`, g, selectedSwipe: 3, expected: x3,
             otherSession: async (avatar) => {
                 await otherSessionOp(page, 'edit', { avatar_url: avatar, position: 2, expected_hash: hashGreetingText(g[2]), text: x2 });
@@ -443,7 +443,7 @@ test.describe('greeting list after a save', () => {
                 await otherSessionOp(page, 'delete', { avatar_url: avatar, position: 1, expected_hash: hashGreetingText(g[1]) });
             },
         });
-        expect(opening).toEqual({ mes: x3, swipe_id: 2, swipes: [g[0], x2, x3, g[4]] });
+        expect(firstMessage).toEqual({ mes: x3, swipe_id: 2, swipes: [g[0], x2, x3, g[4]] });
     });
 
     test('shows the stored default for a deleted greeting beyond the loaded window', async ({ page }) => {
@@ -455,10 +455,10 @@ test.describe('greeting list after a save', () => {
             // @ts-ignore
             const headers = stTest.context().getRequestHeaders();
             const contents = texts.map((mes, i) => ({ name, is_user: false, is_system: false, send_date: Date.now(), mes, extra: { greeting_id: i } }));
-            const selected = await fetch('/api/chats/message/select', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, opening: { refs: ['opening'], messages: [contents[0]] } }) });
+            const selected = await fetch('/api/chats/message/select', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, first_message: { refs: ['opening'], messages: [contents[0]] } }) });
             if (!selected.ok) return false;
             const first = (await selected.json()).stored.find((/** @type {any} */ x) => x.ref === 'opening').node_id;
-            const added = await fetch('/api/chats/message/alternative', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, sibling_node_id: first, contents: contents.slice(1) }) });
+            const added = await fetch('/api/chats/message/swipe', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, sibling_node_id: first, contents: contents.slice(1) }) });
             return added.ok;
         }, { avatar, name, texts: g.slice(0, 13) });
         expect(stored).toBe(true);
@@ -478,12 +478,12 @@ test.describe('greeting list after a save', () => {
         await otherSessionOp(page, 'delete', { avatar_url: avatar, position: 13, expected_hash: hashGreetingText(g[13]) });
 
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(g[0], { timeout: 10000 });
-        const opening = await page.evaluate(() => {
+        const firstMessage = await page.evaluate(() => {
             // @ts-ignore
             const m = stTest.context().chat[0];
             return { mes: m.mes, swipe_id: m.swipe_id };
         });
-        expect(opening).toEqual({ mes: g[0], swipe_id: 0 });
+        expect(firstMessage).toEqual({ mes: g[0], swipe_id: 0 });
     });
 
     /**
@@ -538,13 +538,13 @@ test.describe('greeting list after a save', () => {
         await openCharacter(page, avatar);
         await openGreetingsList(page, 3);
         const row = greetingRow(page, g[1]);
-        await row.locator('.alternative-edit').click();
+        await row.locator('.swipe-edit').click();
         const typed = `${g[1]} and more`;
-        await row.locator('.alternative-editor .cm-content').fill(typed);
+        await row.locator('.swipe-editor .cm-content').fill(typed);
         await otherSessionOp(page, 'delete', { avatar_url: avatar, position: 0, expected_hash: hashGreetingText(g[0]) });
-        await expect(greetingsList(page).locator('li.alternative')).toHaveCount(2, { timeout: 10000 });
-        await expect(greetingRow(page, 0).locator('.alternative-editor .cm-content')).toHaveText(typed);
-        const answer = page.waitForResponse(r => r.request().postDataJSON()?.type === 'alternatives.greeting');
+        await expect(greetingsList(page).locator('li.swipe')).toHaveCount(2, { timeout: 10000 });
+        await expect(greetingRow(page, 0).locator('.swipe-editor .cm-content')).toHaveText(typed);
+        const answer = page.waitForResponse(r => r.request().postDataJSON()?.type === 'swipes.greeting');
         await greetingRow(page, 0).getByRole('button', { name: 'Save' }).click();
         expect((await answerOf(await answer)).ok).toBe(true);
         expect((await storedModel(page, avatar)).greetings).toEqual([typed, g[2]]);
@@ -555,7 +555,7 @@ test.describe('greeting list after a save', () => {
      * @param {import('@playwright/test').Page} page
      * @param {string} text
      */
-    async function editOpeningInChat(page, text) {
+    async function editFirstMessageInChat(page, text) {
         await page.locator('#chat .mes[mesid="0"] .mes_edit').click();
         await page.locator('.mes_editor .cm-content').fill(text);
         await page.locator('#chat .mes[mesid="0"] .mes_edit_done').click();
@@ -566,7 +566,7 @@ test.describe('greeting list after a save', () => {
     /**
      * @param {import('@playwright/test').Page} page
      */
-    async function openingSwipes(page) {
+    async function firstMessageSwipesOf(page) {
         return page.evaluate(() => {
             // @ts-ignore
             const m = stTest.context().chat[0];
@@ -590,12 +590,12 @@ test.describe('greeting list after a save', () => {
         await page.keyboard.press('Escape');
         await expect(greetingsList(page)).toHaveCount(0);
 
-        await editOpeningInChat(page, x);
+        await editFirstMessageInChat(page, x);
 
-        await expect.poll(async () => (await openingSwipes(page)).swipe_id, { timeout: 10000 }).toBe(2);
-        const opening = await openingSwipes(page);
-        expect(opening.swipes).toEqual([g[0], g[1], x]);
-        expect(opening.nodeIds.every(id => !isStoredId(id))).toBe(true);
+        await expect.poll(async () => (await firstMessageSwipesOf(page)).swipe_id, { timeout: 10000 }).toBe(2);
+        const firstMessage = await firstMessageSwipesOf(page);
+        expect(firstMessage.swipes).toEqual([g[0], g[1], x]);
+        expect(firstMessage.nodeIds.every(id => !isStoredId(id))).toBe(true);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(x);
     });
 
@@ -605,17 +605,17 @@ test.describe('greeting list after a save', () => {
         const avatar = await createCharacter(page, `DedupChatThenCard-${s}`, g);
         await openCharacter(page, avatar);
         const y = `Shared ${s}`;
-        await editOpeningInChat(page, y);
+        await editFirstMessageInChat(page, y);
 
         await openCharacter(page, avatar);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(y, { timeout: 10000 });
         await openGreetingsList(page, 3);
         await listEdit(page, g[2], y);
 
-        await expect.poll(async () => (await openingSwipes(page)).swipes, { timeout: 10000 }).toEqual([g[0], g[1], y]);
-        const opening = await openingSwipes(page);
-        expect(opening.nodeIds.map(isStoredId)).toEqual([false, false, true]);
-        expect(opening.swipe_id).toBe(2);
+        await expect.poll(async () => (await firstMessageSwipesOf(page)).swipes, { timeout: 10000 }).toEqual([g[0], g[1], y]);
+        const firstMessage = await firstMessageSwipesOf(page);
+        expect(firstMessage.nodeIds.map(isStoredId)).toEqual([false, false, true]);
+        expect(firstMessage.swipe_id).toBe(2);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(y);
     });
 
@@ -629,15 +629,15 @@ test.describe('greeting list after a save', () => {
         await page.locator('.mes_editor .cm-content').fill(y);
         await page.locator('#chat .mes[mesid="0"] .mes_edit_done').click();
         await expect(page.locator('.mes_editor .cm-content')).toHaveCount(0);
-        await expect.poll(async () => (await openingSwipes(page)).swipes[0], { timeout: 10000 }).toBe(y);
+        await expect.poll(async () => (await firstMessageSwipesOf(page)).swipes[0], { timeout: 10000 }).toBe(y);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).not.toContainText('{{user}}');
 
         await openCharacter(page, avatar);
         await openGreetingsList(page, 3);
         await listEdit(page, g[2], y);
 
-        await expect.poll(async () => (await openingSwipes(page)).swipes, { timeout: 10000 }).toEqual([g[0], g[1], y]);
-        expect((await openingSwipes(page)).nodeIds.map(isStoredId)).toEqual([false, false, true]);
+        await expect.poll(async () => (await firstMessageSwipesOf(page)).swipes, { timeout: 10000 }).toEqual([g[0], g[1], y]);
+        expect((await firstMessageSwipesOf(page)).nodeIds.map(isStoredId)).toEqual([false, false, true]);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).not.toContainText('{{');
     });
 
@@ -649,16 +649,16 @@ test.describe('greeting list after a save', () => {
         await page.locator('#chat .mes[mesid="0"] .swipe_right').first().click();
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(g[1]);
         const y = `Shared ${s}`;
-        await editOpeningInChat(page, y);
+        await editFirstMessageInChat(page, y);
 
         await openCharacter(page, avatar);
         await openGreetingsList(page, 3);
         await listEdit(page, g[1], y);
 
-        await expect.poll(async () => (await openingSwipes(page)).swipes, { timeout: 10000 }).toEqual([g[0], y, g[2]]);
-        const opening = await openingSwipes(page);
-        expect(opening.swipe_id).toBe(1);
-        expect(opening.nodeIds.map(isStoredId)).toEqual([false, true, false]);
+        await expect.poll(async () => (await firstMessageSwipesOf(page)).swipes, { timeout: 10000 }).toEqual([g[0], y, g[2]]);
+        const firstMessage = await firstMessageSwipesOf(page);
+        expect(firstMessage.swipe_id).toBe(1);
+        expect(firstMessage.nodeIds.map(isStoredId)).toEqual([false, true, false]);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(y);
     });
 
@@ -668,16 +668,16 @@ test.describe('greeting list after a save', () => {
         const avatar = await createCharacter(page, `DedupSpaces-${s}`, g);
         await openCharacter(page, avatar);
         const y = `Shared ${s}`;
-        await editOpeningInChat(page, y);
+        await editFirstMessageInChat(page, y);
 
         await openCharacter(page, avatar);
         await openGreetingsList(page, 3);
         await listEdit(page, g[2], `${y}\n`);
 
-        await expect.poll(async () => (await openingSwipes(page)).swipes.length, { timeout: 10000 }).toBe(4);
-        const opening = await openingSwipes(page);
-        expect(opening.swipes.map(text => text.trim())).toEqual([g[0], y, g[1], y]);
-        expect(opening.nodeIds.map(isStoredId)).toEqual([false, true, false, false]);
+        await expect.poll(async () => (await firstMessageSwipesOf(page)).swipes.length, { timeout: 10000 }).toBe(4);
+        const firstMessage = await firstMessageSwipesOf(page);
+        expect(firstMessage.swipes.map(text => text.trim())).toEqual([g[0], y, g[1], y]);
+        expect(firstMessage.nodeIds.map(isStoredId)).toEqual([false, true, false, false]);
     });
 
     test('deletes only the target greeting from a list reordered elsewhere', async ({ page, browser }) => {
@@ -690,16 +690,16 @@ test.describe('greeting list after a save', () => {
             await openCharacter(other, avatar);
             await openGreetingsList(other, 4);
             const moved = greetingAnswer(other);
-            await greetingRow(other, g[3]).locator('.alternative-drag').press('Home');
+            await greetingRow(other, g[3]).locator('.swipe-drag').press('Home');
             expect((await answerOf(await moved)).ok).toBe(true);
         });
 
-        await expect(greetingRow(page, 0).locator('.alternative-text')).toHaveText(g[3], { timeout: 10000 });
+        await expect(greetingRow(page, 0).locator('.swipe-text')).toHaveText(g[3], { timeout: 10000 });
         await listDelete(page, g[1]);
 
         expect((await storedModel(page, avatar)).greetings).toEqual([g[3], g[0], g[2]]);
         await expectPageMatchesServerList(page, avatar);
-        const rows = greetingsList(page).locator('li.alternative .alternative-text');
+        const rows = greetingsList(page).locator('li.swipe .swipe-text');
         await expect(rows).toHaveCount(3, { timeout: 10000 });
         await expect(rows).toHaveText([g[3], g[0], g[2]]);
     });

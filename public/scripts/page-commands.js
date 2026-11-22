@@ -1,7 +1,7 @@
 import {
     canCopyMessage,
     canEditMessage,
-    canShowOpeningInCharacterInfo,
+    canShowFirstMessageInCharacterInfo,
     canStopGenerating,
     chat,
     copyMessage,
@@ -13,7 +13,7 @@ import {
     messageEditOpen,
     messageIdOf,
     requestTextareaSend,
-    showOpeningInCharacterInfo,
+    showFirstMessageInCharacterInfo,
     stopGenerating,
 } from '../script.js';
 import { editLastMessage, shouldSendOnEnter, swipeLast } from './RossAscends-mods.js';
@@ -109,8 +109,8 @@ function topPanelCloser() {
  * The message actions that live in modules importing script.js, which imports this one: passed in, as importing them
  * here would make import cycles
  * @typedef {object} MessageActions
- * @property {(id: number) => boolean} canOpenAlternatives
- * @property {(id: number) => void} openAlternatives
+ * @property {(id: number) => boolean} canOpenSwipes
+ * @property {(id: number) => void} openSwipes
  * @property {(id: number) => Promise<unknown>} bookmark
  * @property {(id: number, include: boolean) => Promise<void>} setIncluded
  * @property {(id: number) => void} attachFile
@@ -150,13 +150,13 @@ function messageCommands(messageOf, actions) {
     return [
         command('message.edit', t`Edit`, canEditMessage, editMessage),
         command('message.copy', t`Copy`, canCopyMessage, copyMessage),
-        command('message.alternatives', t`Swipe history`, actions.canOpenAlternatives, actions.openAlternatives),
+        command('message.alternatives', t`Swipe history`, actions.canOpenSwipes, actions.openSwipes),
         command('message.bookmark', t`Bookmark`, exists, actions.bookmark),
         command('message.hide', t`Exclude from prompts`, mesId => exists(mesId) && !chat[mesId].is_system, mesId => actions.setIncluded(mesId, false)),
         command('message.unhide', t`Include in prompts`, mesId => chat[mesId]?.is_system === true, mesId => actions.setIncluded(mesId, true)),
         command('message.embed', t`Attach file`, exists, actions.attachFile),
         command('message.prompt', t`Show prompt`, mesId => actions.hasPrompt(chat[mesId]), actions.showPrompt),
-        command('message.greeting', t`Show in character info`, canShowOpeningInCharacterInfo, showOpeningInCharacterInfo),
+        command('message.greeting', t`Show in character info`, canShowFirstMessageInCharacterInfo, showFirstMessageInCharacterInfo),
         {
             ...command('message.delete', t`Delete`, mesId => exists(mesId) && !messageEditOpen(), mesId => deleteMessage(mesId, undefined, power_user.confirm_message_delete)),
             className: 'command-danger',

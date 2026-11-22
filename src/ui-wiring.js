@@ -9,7 +9,7 @@ import { settingsArea } from '@st/settings/server';
 import { presetsArea } from '@st/presets/server';
 import { VIEW as PRESETS_VIEW } from '@st/presets/protocol';
 import { presetPorts } from './preset-ui-ports.js';
-import { alternativesArea } from '@st/alternatives/server';
+import { swipesArea } from '@st/swipes/server';
 import { activationsArea } from '@st/activations/server';
 import { worldbuildingArea } from '@st/worldbuilding/server';
 import { looksArea } from '@st/looks/server';
@@ -50,7 +50,7 @@ import { settingsDocumentOf } from './settings-documents.js';
 import { modelListOf, rememberModelList } from './model-lists.js';
 import { default_settings as chatCompletionDefaults } from '../public/scripts/chat-completion-defaults.js';
 import { writeNamedSettings, readAllSettings } from './settings-store.js';
-import { readCardGreetings } from './opening-state.js';
+import { readCardGreetings } from './first-message-state.js';
 import { changeGreetings } from './endpoints/characters.js';
 import { openTokenizer } from './endpoints/tokenizers-current.js';
 import { readTokenizerState } from './connection-state-header.js';
@@ -316,7 +316,7 @@ const settingsPorts = {
     defaults: () => ({ oai_settings: chatCompletionDefaults, world_info_settings: WORLD_INFO_GLOBAL_DEFAULTS }),
 };
 
-export const ALTERNATIVES_VIEWS = ['alternatives.list', 'alternatives.counts', 'alternatives.matches'];
+export const SWIPES_VIEWS = ['swipes.list', 'swipes.counts', 'swipes.matches'];
 
 const COUNTING_AT_ONCE = 2;
 
@@ -338,9 +338,9 @@ async function chatOfTab(context) {
 /**
  * @param {Record<string, any>} entry an alternative as the chat engine reads it
  * @param {string | null} [avatar] the chat's character, whose card greetings an opening naming no `original_avatar` is
- * @returns {import('@st/alternatives/server').Alternative}
+ * @returns {import('@st/swipes/server').Swipe}
  */
-const alternativeOf = (entry, avatar = null) => ({
+const swipeOf = (entry, avatar = null) => ({
     authorship: authorshipOf(entry),
     id: entry.node_id ?? unstoredGreetingNodeId(entry, avatar) ?? '',
     nodeId: entry.node_id ?? null,
@@ -354,7 +354,7 @@ const alternativeOf = (entry, avatar = null) => ({
 
 /**
  * @param {Record<string, any>} entry an alternative as the chat engine reads it
- * @returns {import('@st/alternatives/protocol').Authorship | null}
+ * @returns {import('@st/swipes/protocol').Authorship | null}
  */
 function authorshipOf(entry) {
     const { persona } = messageScopeOf(entry);
@@ -373,14 +373,14 @@ function greetingOf(greeting) {
 
 /**
  * @param {string} avatar
- * @param {import('./opening-state.js').CardGreetingList} card
- * @returns {import('@st/alternatives/server').ListedCard}
+ * @param {import('./first-message-state.js').CardGreetingList} card
+ * @returns {import('@st/swipes/server').ListedCard}
  */
 const listedCard = (avatar, card) => ({ avatar, ids: card.ids, greetings: card.texts, defaultPosition: card.defaultIndex });
 
 /**
  * @param {User} user
- * @param {import('@st/alternatives/protocol').TokenizerState} tokenizer
+ * @param {import('@st/swipes/protocol').TokenizerState} tokenizer
  */
 async function tokenizerOf(user, tokenizer) {
     const state = readTokenizerState(tokenizer);
@@ -389,29 +389,29 @@ async function tokenizerOf(user, tokenizer) {
 
 /**
  * @param {import('@st/server-ui').ViewContext} context
- * @param {import('@st/alternatives/protocol').Target} target
- * @returns {Promise<import('@st/alternatives/server').Listed | null>}
+ * @param {import('@st/swipes/protocol').Target} target
+ * @returns {Promise<import('@st/swipes/server').Listed | null>}
  */
-async function listedAlternatives(context, target) {
+async function listedSwipes(context, target) {
     if ('message' in target) {
         const store = await userStore(directoriesOf(context.user), context.user.handle);
-        const found = await store.chats.alternatives({ node_id: target.message });
+        const found = await store.chats.swipes({ node_id: target.message });
         if (!found) return null;
-        return { alternatives: found.alternatives.map(entry => alternativeOf(entry)), current: found.selected, cards: [], addsTo: null, openings: null };
+        return { swipes: found.swipes.map(entry => swipeOf(entry)), current: found.selected, cards: [], addsTo: null, firstMessageSwipes: null };
     }
     const chat = await chatOfTab(context);
-    if ('opening' in target) {
+    if ('firstMessage' in target) {
         if (!chat) return null;
         const offered = await chat.store.chats.cardGreetings(chat.tree);
-        const openings = await chat.store.chats.openingAlternatives({ tree: chat.tree, actor: chat.actor, range: WHOLE, card: offered });
+        const firstMessageSwipes = await chat.store.chats.firstMessageSwipes({ tree: chat.tree, actor: chat.actor, range: WHOLE, card: offered });
         const avatars = chat.avatar ? [chat.avatar] : [...new Set(offered.avatars.filter(a => a !== ''))];
         const cardGreetings = await Promise.all(avatars.map(avatar => readCardGreetings(chat.store, avatar)));
         return {
-            alternatives: openings.alternatives.map(entry => alternativeOf(entry, chat.avatar)),
-            current: openings.total > 0 ? openings.default_index : null,
-            cards: avatars.flatMap((avatar, i) => (cardGreetings[i] ? [listedCard(avatar, /** @type {import('./opening-state.js').CardGreetingList} */ (cardGreetings[i]))] : [])),
+            swipes: firstMessageSwipes.swipes.map(entry => swipeOf(entry, chat.avatar)),
+            current: firstMessageSwipes.total > 0 ? firstMessageSwipes.default_index : null,
+            cards: avatars.flatMap((avatar, i) => (cardGreetings[i] ? [listedCard(avatar, /** @type {import('./first-message-state.js').CardGreetingList} */ (cardGreetings[i]))] : [])),
             addsTo: chat.avatar && cardGreetings[0] ? chat.avatar : null,
-            openings: null,
+            firstMessageSwipes: null,
         };
     }
     const store = chat?.store ?? await userStore(directoriesOf(context.user), context.user.handle);
@@ -419,17 +419,17 @@ async function listedAlternatives(context, target) {
     if (!card) return null;
     const offered = chat ? await chat.store.chats.cardGreetings(chat.tree) : null;
     const inChat = chat && (chat.avatar === target.greetings || offered?.avatars.includes(target.greetings))
-        ? await chat.store.chats.openingAlternatives({ tree: chat.tree, actor: chat.actor, range: WHOLE, card: offered ?? undefined })
+        ? await chat.store.chats.firstMessageSwipes({ tree: chat.tree, actor: chat.actor, range: WHOLE, card: offered ?? undefined })
         : null;
     return {
-        alternatives: card.texts.map((text, k) => {
+        swipes: card.texts.map((text, k) => {
             const greeting = { avatar: target.greetings, id: card.ids[k] };
             return { id: unstoredGreetingNodeId({ extra: { greeting_id: greeting.id } }, greeting.avatar) ?? '', nodeId: null, greeting, text, name: card.name, isUser: false, isSystem: false, date: null };
         }),
         current: card.defaultIndex,
         cards: [listedCard(target.greetings, card)],
         addsTo: target.greetings,
-        openings: inChat ? inChat.alternatives.map(entry => greetingOf(entry.greeting)) : null,
+        firstMessageSwipes: inChat ? inChat.swipes.map(entry => greetingOf(entry.greeting)) : null,
     };
 }
 
@@ -437,13 +437,13 @@ async function listedAlternatives(context, target) {
  * The listed alternatives, each with the values of the macros it draws. They are read out of the chat, so their macros
  * read no messages.
  * @param {import('@st/server-ui').ViewContext} context
- * @param {import('@st/alternatives/protocol').Target} target
- * @param {import('@st/alternatives/server').Listed | null} listed
- * @returns {Promise<import('@st/alternatives/server').Listed | null>}
+ * @param {import('@st/swipes/protocol').Target} target
+ * @param {import('@st/swipes/server').Listed | null} listed
+ * @returns {Promise<import('@st/swipes/server').Listed | null>}
  */
 async function withMacroValues(context, target, listed) {
     if (!listed) return listed;
-    const macroRequests = listed.alternatives.map(a => ({
+    const macroRequests = listed.swipes.map(a => ({
         sources: scopedMacroSources(a.text, a.authorship ?? null),
         speaker: a.isUser ? null : a.name,
         persona: a.authorship?.persona ?? null,
@@ -453,13 +453,13 @@ async function withMacroValues(context, target, listed) {
     const owner = 'greetings' in target ? { avatar: target.greetings, groupId: null, pageContext: undefined } : { avatar: chat?.avatar ?? null, groupId: chat?.groupId ?? null, pageContext: undefined };
     const key = (/** @type {{ speaker: string | null, persona?: string | null }} */ each) => JSON.stringify([each.speaker, each.persona ?? null]);
     const byScope = new Map((await scopeMacroValues(directoriesOf(context.user), owner, macroRequests)).map(each => [key(each), each.values]));
-    return { ...listed, alternatives: listed.alternatives.map((a, i) => ({ ...a, macros: byScope.get(key(macroRequests[i])) ?? {} })) };
+    return { ...listed, swipes: listed.swipes.map((a, i) => ({ ...a, macros: byScope.get(key(macroRequests[i])) ?? {} })) };
 }
 
-/** @type {import('@st/alternatives/server').Ports} */
-const alternativesPorts = {
+/** @type {import('@st/swipes/server').Ports} */
+const swipesPorts = {
     async list(context, target) {
-        return withMacroValues(context, target, await listedAlternatives(context, target));
+        return withMacroValues(context, target, await listedSwipes(context, target));
     },
     hash: text => hashGreetingText(text),
     counts: {
@@ -498,8 +498,8 @@ const alternativesPorts = {
         const actor = { user: context.user.handle, session: context.session };
         const chat = await chatOfTab(context);
         const group = chat?.groupId ? { tree: chat.tree, groupId: chat.groupId } : undefined;
-        const { result, opening } = await changeGreetings({ directories, store, actor, avatar, change: op, group });
-        if (result.ok) return { ok: true, opening: opening && group ? { ...opening, group_id: group.groupId } : opening };
+        const { result, firstMessage } = await changeGreetings({ directories, store, actor, avatar, change: op, group });
+        if (result.ok) return { ok: true, firstMessage: firstMessage && group ? { ...firstMessage, group_id: group.groupId } : firstMessage };
         const same = Number.isInteger(result.sameId) ? { id: result.sameId, position: result.same ?? (await store.lib.greetingModel(avatar)).greetings.findIndex(greeting => greeting.id === result.sameId) } : undefined;
         return { ok: false, reason: result.reason ?? 'The greetings changed.', ...(same ? { same } : {}) };
     },
@@ -847,7 +847,7 @@ const presetScopeOf = async context => ({
     range: settings.tabRange(context.session),
 });
 
-export const ui = createUi([backgroundsArea(backgroundPorts), settings, presetsArea({ ...presetPorts, scopeOf: presetScopeOf }), alternativesArea(alternativesPorts), activationsArea(activationsPorts), worldbuildingArea(worldbuildingPorts), looks.area, usageStats.area, helpArea(), recentHistory.area], {
+export const ui = createUi([backgroundsArea(backgroundPorts), settings, presetsArea({ ...presetPorts, scopeOf: presetScopeOf }), swipesArea(swipesPorts), activationsArea(activationsPorts), worldbuildingArea(worldbuildingPorts), looks.area, usageStats.area, helpArea(), recentHistory.area], {
     userOf: request => (request.user ? uiUser(request) : null),
     async chatOf(user, owner) {
         const store = await userStore(directoriesOf(user), user.handle);

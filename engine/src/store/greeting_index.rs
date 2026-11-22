@@ -6,8 +6,8 @@ use crate::keyspace::val::{get_u64, put_u64};
 use crate::log::format::FieldRef;
 
 const GREETING_TEXT: u64 = 400;
-const OPENING_TEXT: u64 = 401;
-const OPENING_KEY: u64 = 402;
+const FIRST_MESSAGE_TEXT: u64 = 401;
+const FIRST_MESSAGE_KEY: u64 = 402;
 const BUILD_CURSOR: u64 = 403;
 const DIRTY_IDENTITY: u64 = 404;
 
@@ -113,8 +113,8 @@ pub fn matching_greetings(view: &View, card: u64, text: &[u8]) -> Result<Vec<u64
     Ok(found)
 }
 
-pub fn remove_opening(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
-    let reverse = key::id(OPENING_KEY, m);
+pub fn remove_first_message(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
+    let reverse = key::id(FIRST_MESSAGE_KEY, m);
     if let Some(k) = view.get(&reverse)? {
         out.del(k);
     }
@@ -122,11 +122,11 @@ pub fn remove_opening(view: &View, out: &mut Out, m: u64) -> Result<(), StoreErr
     Ok(())
 }
 
-fn put_opening(out: &mut Out, m: u64, tree: u64, card: u64, text: &[u8]) {
-    let mut k = text_prefix(OPENING_TEXT, card, text);
+fn put_first_message(out: &mut Out, m: u64, tree: u64, card: u64, text: &[u8]) {
+    let mut k = text_prefix(FIRST_MESSAGE_TEXT, card, text);
     put_u64(&mut k, m);
     out.put(k.clone(), kinds::varints(&[tree]));
-    out.put(key::id(OPENING_KEY, m), k);
+    out.put(key::id(FIRST_MESSAGE_KEY, m), k);
 }
 
 pub fn appended(out: &mut Out, rec: &crate::log::format::Record) {
@@ -134,7 +134,7 @@ pub fn appended(out: &mut Out, rec: &crate::log::format::Record) {
         && chat::text_in_append(id(rec, chat::APPEND_FLAGS))
     {
         let tree = id(rec, chat::APPEND_OWNER);
-        put_opening(
+        put_first_message(
             out,
             id(rec, chat::APPEND_ID),
             tree,
@@ -144,7 +144,7 @@ pub fn appended(out: &mut Out, rec: &crate::log::format::Record) {
     }
 }
 
-pub fn refresh_opening(
+pub fn refresh_first_message(
     view: &View,
     out: &mut Out,
     m: u64,
@@ -152,7 +152,7 @@ pub fn refresh_opening(
     speaker: Option<Option<u64>>,
     parent: Option<Option<u64>>,
 ) -> Result<(), StoreError> {
-    remove_opening(view, out, m)?;
+    remove_first_message(view, out, m)?;
     let (_, rec) = chat::require_message(view, m)?;
     if parent.unwrap_or(chat::parent_of(view, m, &rec)?).is_some() {
         return Ok(());
@@ -183,17 +183,17 @@ pub fn refresh_opening(
         }
     };
     if let Some(t) = value {
-        put_opening(out, m, tree, card, t);
+        put_first_message(out, m, tree, card, t);
     }
     Ok(())
 }
 
-pub fn matching_openings(
+pub fn matching_first_messages(
     view: &View,
     card: u64,
     text: &[u8],
 ) -> Result<Vec<(u64, u64)>, StoreError> {
-    let p = text_prefix(OPENING_TEXT, card, text);
+    let p = text_prefix(FIRST_MESSAGE_TEXT, card, text);
     let mut found = Vec::new();
     for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let mut at = p.len();
@@ -235,7 +235,7 @@ pub fn build_step(view: &View, out: &mut Out, batch: usize) -> Result<bool, Stor
                 )?;
             }
         } else {
-            refresh_opening(view, out, entity, None, None, None)?;
+            refresh_first_message(view, out, entity, None, None, None)?;
         }
     }
     if page.len() == batch {
@@ -318,7 +318,7 @@ mod tests {
         // Simulate a store created by the engine before these derived indexes existed.
         store
             .derive_now(|view, out| {
-                for space in [GREETING_TEXT, OPENING_TEXT, OPENING_KEY] {
+                for space in [GREETING_TEXT, FIRST_MESSAGE_TEXT, FIRST_MESSAGE_KEY] {
                     let prefix = key::of(space);
                     for (k, _) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
                         out.del(k);
@@ -329,7 +329,7 @@ mod tests {
             .unwrap();
         store
             .derived(|v| {
-                assert!(matching_openings(v, 1, b"Hello")?.is_empty());
+                assert!(matching_first_messages(v, 1, b"Hello")?.is_empty());
                 Ok(())
             })
             .unwrap();
@@ -358,8 +358,8 @@ mod tests {
         store
             .derived(|v| {
                 assert_eq!(matching_greetings(v, 1, b"Hello")?, vec![13]);
-                assert_eq!(matching_openings(v, 1, b"Hello")?, vec![(1, 1)]);
-                assert!(matching_openings(v, 2, b"Hello")?.is_empty());
+                assert_eq!(matching_first_messages(v, 1, b"Hello")?, vec![(1, 1)]);
+                assert!(matching_first_messages(v, 2, b"Hello")?.is_empty());
                 Ok(())
             })
             .unwrap();
@@ -367,7 +367,7 @@ mod tests {
         let store = Store::open(&dir, StoreConfig::default()).unwrap();
         store
             .derived(|v| {
-                assert_eq!(matching_openings(v, 1, b"Hello")?, vec![(1, 1)]);
+                assert_eq!(matching_first_messages(v, 1, b"Hello")?, vec![(1, 1)]);
                 Ok(())
             })
             .unwrap();

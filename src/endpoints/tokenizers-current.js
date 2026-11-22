@@ -11,8 +11,8 @@ import { createLlamaCppPropsCheck } from '../llamacpp-props.js';
 import { createStoredCounter, writeBack } from '../token-count-store.js';
 import { countWithConnection } from '../connection-counts.js';
 import { chatContext } from '../chat-request.js';
-import { openingState } from '../opening-state.js';
-import { openingAlternatives } from '../message-counts.js';
+import { firstMessageState } from '../first-message-state.js';
+import { firstMessageSwipes } from '../message-counts.js';
 
 export const router = express.Router();
 
@@ -257,9 +257,9 @@ async function displayedChatCounts(request, displayedChat, counting) {
     const reader = chat.session.reader();
     const at = await chat.store.chats.landingOf(chat.tree, reader);
     const loaded = at === null ? null : await chat.store.chats.load({ tree: chat.tree, at, session: reader.session });
-    const openings = await openingState({ store: chat.store, tree: chat.tree, actor: reader });
+    const chatFirstMessageState = await firstMessageState({ store: chat.store, tree: chat.tree, actor: reader });
     const { countForPage } = await import('../message-count-service.js');
-    return countForPage(chat.store, counting, { messages: loaded?.messages ?? [], alternatives: openingAlternatives(openings), avatar: chat.avatar });
+    return countForPage(chat.store, counting, { messages: loaded?.messages ?? [], swipes: firstMessageSwipes(chatFirstMessageState), avatar: chat.avatar });
 }
 
 router.post('/current/tokenizer', currentTokenizerRoute(

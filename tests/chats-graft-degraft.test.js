@@ -126,7 +126,7 @@ describe('POST /api/chats/message/cut', () => {
 
     test('returns 409 for a message off the path', async () => {
         const { avatar, ids: [, n1] } = await seedChain();
-        const altRes = await postJson('/api/chats/message/alternative', { avatar_url: avatar, sibling_node_id: n1, contents: [makeMessage('alt-m1')] });
+        const altRes = await postJson('/api/chats/message/swipe', { avatar_url: avatar, sibling_node_id: n1, contents: [makeMessage('alt-m1')] });
         const altId = altRes.body.node_ids[0];
 
         const res = await postJson('/api/chats/message/cut', { avatar_url: avatar, first_node_id: altId, last_node_id: altId });
@@ -143,14 +143,14 @@ describe('POST /api/chats/message/cut', () => {
     });
 });
 
-describe('POST /api/chats/message/alternative/delete', () => {
+describe('POST /api/chats/message/swipe/delete', () => {
     test('deletes a non-current swipe and keeps the path', async () => {
         const { avatar, ids: [, n1] } = await seedChain();
-        const altRes = await postJson('/api/chats/message/alternative', { avatar_url: avatar, sibling_node_id: n1, contents: [makeMessage('unused-alt')] });
+        const altRes = await postJson('/api/chats/message/swipe', { avatar_url: avatar, sibling_node_id: n1, contents: [makeMessage('unused-alt')] });
         const altId = altRes.body.node_ids[0];
         expect(altId).not.toBe(n1);
 
-        const res = await postJson('/api/chats/message/alternative/delete', { avatar_url: avatar, node_id: altId });
+        const res = await postJson('/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: altId });
         expect(res.status).toBe(200);
         expect(res.body.ok).toBe(true);
         expect((await sessionMessages(avatar)).map(m => m.mes)).toEqual(['m0', 'm1', 'm2']);
@@ -159,13 +159,13 @@ describe('POST /api/chats/message/alternative/delete', () => {
 
     test('returns 400 when node_id is missing', async () => {
         const { avatar } = await seedChain();
-        const res = await postJson('/api/chats/message/alternative/delete', { avatar_url: avatar });
+        const res = await postJson('/api/chats/message/swipe/delete', { avatar_url: avatar });
         expect(res.status).toBe(400);
     });
 
     test('deletes the current swipe\'s descendants and moves the tab up', async () => {
         const { avatar, ids: [, n1] } = await seedChain();
-        const res = await postJson('/api/chats/message/alternative/delete', { avatar_url: avatar, node_id: n1 });
+        const res = await postJson('/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: n1 });
         expect(res.status).toBe(200);
         expect(res.body.ok).toBe(true);
         expect((await sessionMessages(avatar)).map(m => m.mes)).toEqual(['m0']);
@@ -173,13 +173,13 @@ describe('POST /api/chats/message/alternative/delete', () => {
 
     test('deletes a swipe with its replies', async () => {
         const { avatar, ids: [, n1] } = await seedChain();
-        const altRes = await postJson('/api/chats/message/alternative', { avatar_url: avatar, sibling_node_id: n1, contents: [makeMessage('once-continued-alt')] });
+        const altRes = await postJson('/api/chats/message/swipe', { avatar_url: avatar, sibling_node_id: n1, contents: [makeMessage('once-continued-alt')] });
         const altId = altRes.body.node_ids[0];
         const appendRes = await postJson('/api/chats/message/append', { avatar_url: avatar, after_node_id: altId, messages: [makeMessage('child-of-alt')] });
         expect(appendRes.body.ok).toBe(true);
         const childId = appendRes.body.node_ids[0];
 
-        const res = await postJson('/api/chats/message/alternative/delete', { avatar_url: avatar, node_id: altId });
+        const res = await postJson('/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: altId });
         expect(res.status).toBe(200);
         expect(res.body.ok).toBe(true);
         expect((await postJson('/api/chats/message/edit', { avatar_url: avatar, node_id: childId, content: makeMessage('child-of-alt') })).body.ok).not.toBe(true);
@@ -187,11 +187,11 @@ describe('POST /api/chats/message/alternative/delete', () => {
 
     test('moves a following bookmark up to the parent', async () => {
         const { avatar, ids: [n0, n1] } = await seedChain();
-        const altRes = await postJson('/api/chats/message/alternative', { avatar_url: avatar, sibling_node_id: n1, contents: [makeMessage('bookmarked-alt')] });
+        const altRes = await postJson('/api/chats/message/swipe', { avatar_url: avatar, sibling_node_id: n1, contents: [makeMessage('bookmarked-alt')] });
         const altId = altRes.body.node_ids[0];
         expect((await postJson('/api/chats/bookmark', { avatar_url: avatar, node_id: altId, label: 'checkpoint-on-alt' })).status).toBe(200);
 
-        const res = await postJson('/api/chats/message/alternative/delete', { avatar_url: avatar, node_id: altId });
+        const res = await postJson('/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: altId });
         expect(res.status).toBe(200);
         const tree = await fixture.treeOf(user.store, { avatar });
         const rows = (await user.store.chats.bookmarks({ tree, limit: 10 })).rows;
@@ -200,7 +200,7 @@ describe('POST /api/chats/message/alternative/delete', () => {
 
     test('drops a pinned bookmark only after confirmation', async () => {
         const { avatar, ids: [, n1] } = await seedChain();
-        const altRes = await postJson('/api/chats/message/alternative', { avatar_url: avatar, sibling_node_id: n1, contents: [makeMessage('bookmarked-alt')] });
+        const altRes = await postJson('/api/chats/message/swipe', { avatar_url: avatar, sibling_node_id: n1, contents: [makeMessage('bookmarked-alt')] });
         const altId = altRes.body.node_ids[0];
         const bookmark = await postJson('/api/chats/bookmark', { avatar_url: avatar, node_id: altId, label: 'checkpoint-on-alt' });
         expect(bookmark.status).toBe(200);
@@ -208,32 +208,32 @@ describe('POST /api/chats/message/alternative/delete', () => {
         const made = (await user.store.chats.bookmarks({ tree, limit: 10 })).rows.find(b => b.name === 'checkpoint-on-alt');
         expect(await user.store.chats.changeBookmark({ tree, bookmark: made.id, change: { mode: 2 } })).toMatchObject({ ok: true });
 
-        const refused = await postJson('/api/chats/message/alternative/delete', { avatar_url: avatar, node_id: altId });
+        const refused = await postJson('/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: altId });
         expect(refused.status).toBe(409);
         expect(refused.body.ok).toBe(false);
         expect(refused.body.drops.bookmarks.map(b => b.name)).toEqual(['checkpoint-on-alt']);
 
-        const confirmed = await postJson('/api/chats/message/alternative/delete', { avatar_url: avatar, node_id: altId, confirm: { bookmarks: refused.body.drops.bookmarks.map(b => b.id), changes: refused.body.drops.changes.map(c => c.id) } });
+        const confirmed = await postJson('/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: altId, confirm: { bookmarks: refused.body.drops.bookmarks.map(b => b.id), changes: refused.body.drops.changes.map(c => c.id) } });
         expect(confirmed.status).toBe(200);
         expect(confirmed.body.ok).toBe(true);
     });
 
     test('returns 409 when the node does not exist', async () => {
         const { avatar } = await seedChain();
-        const res = await postJson('/api/chats/message/alternative/delete', { avatar_url: avatar, node_id: 'not-a-real-node-id' });
+        const res = await postJson('/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: 'not-a-real-node-id' });
         expect(res.status).toBe(409);
         expect(res.body.ok).toBe(false);
     });
 
     test('deletes swipe 1 after selecting swipe 2 of 3', async () => {
         const { avatar, ids: [, , n2] } = await seedChain();
-        const altsRes = await postJson('/api/chats/message/alternative', { avatar_url: avatar, sibling_node_id: n2, contents: [makeMessage('swipe-2'), makeMessage('swipe-3')] });
+        const altsRes = await postJson('/api/chats/message/swipe', { avatar_url: avatar, sibling_node_id: n2, contents: [makeMessage('swipe-2'), makeMessage('swipe-3')] });
         const [swipe2, swipe3] = altsRes.body.node_ids;
 
         const selectRes = await postJson('/api/chats/message/select', { avatar_url: avatar, node_id: swipe2 });
         expect(selectRes.body.ok).toBe(true);
 
-        const deleteRes = await postJson('/api/chats/message/alternative/delete', { avatar_url: avatar, node_id: n2 });
+        const deleteRes = await postJson('/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: n2 });
         expect(deleteRes.status).toBe(200);
         expect(deleteRes.body.ok).toBe(true);
 
@@ -241,7 +241,7 @@ describe('POST /api/chats/message/alternative/delete', () => {
         expect(messages.map(m => m.mes)).toEqual(['m0', 'm1', 'swipe-2']);
         expect(messages.map(m => m.node_id)).toContain(swipe2);
 
-        const reAddRes = await postJson('/api/chats/message/alternative', { avatar_url: avatar, sibling_node_id: swipe2, contents: [makeMessage('swipe-3')] });
+        const reAddRes = await postJson('/api/chats/message/swipe', { avatar_url: avatar, sibling_node_id: swipe2, contents: [makeMessage('swipe-3')] });
         expect(reAddRes.body.node_ids[0]).toBe(swipe3);
     });
 });

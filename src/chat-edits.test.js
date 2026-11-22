@@ -81,12 +81,12 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.deepEqual(await chats.deleteSubtree({ tree: t, node_id: id.c1, actor: a }), { ok: true });
         assert.deepEqual(await replies('u1'), ['d1']);
         assert.deepEqual(await visiblePath(a), ['g', 'u1'], 'the session moves to the nearest message left above');
-        assert.deepEqual(await chats.deleteAlternatives({ tree: t, node_id: id.d1, actor: a }), { ok: true });
+        assert.deepEqual(await chats.deleteSwipes({ tree: t, node_id: id.d1, actor: a }), { ok: true });
         assert.deepEqual(await replies('u1'), []);
-        assert.deepEqual(await chats.deleteAlternatives({ tree: t, node_id: id.g, actor: a }), { ok: true });
+        assert.deepEqual(await chats.deleteSwipes({ tree: t, node_id: id.g, actor: a }), { ok: true });
         assert.deepEqual(await replies(null), []);
         assert.deepEqual(await chats.pointer(a.session), { tree: t, at: null });
-        assert.equal((await chats.openingAlternatives({ tree: t, actor: a })).has_saved_chats, false);
+        assert.equal((await chats.firstMessageSwipes({ tree: t, actor: a })).has_saved_chats, false);
         await store.close();
     });
 
@@ -221,10 +221,10 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
 
     test(`${kind}: resolves unique chat names and sessions by UUID or label`, async () => {
         const { store, chats, t, id, send } = await fresh(engine);
-        assert.equal((await chats.openingAlternatives({ tree: t, actor: a })).has_saved_chats, false);
+        assert.equal((await chats.firstMessageSwipes({ tree: t, actor: a })).has_saved_chats, false);
         await send(null, ['g']);
         await send('g', ['u1']);
-        assert.equal((await chats.openingAlternatives({ tree: t, actor: a })).has_saved_chats, true);
+        assert.equal((await chats.firstMessageSwipes({ tree: t, actor: a })).has_saved_chats, true);
         const first = /** @type {any} */ (await chats.createBookmark({ tree: t, node_id: id.g, name: 'Morning', actor: a }));
         assert.deepEqual(await chats.createBookmark({ tree: t, node_id: id.u1, name: 'Morning', actor: a }), { ok: false, reason: 'name taken' });
         const second = /** @type {any} */ (await chats.createBookmark({ tree: t, node_id: id.u1, name: 'Morning', suggested: true, actor: a }));
@@ -290,8 +290,8 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.deepEqual(loaded[2].swipes, ['r0', 'r1', 'r2'], 'the other swipes are its alternatives');
         assert.equal(loaded[2].swipe_id, 1);
         assert.equal(loaded[2].swipe_info[0].extra.model, 'm0', 'a swipe keeps its own info');
-        const at = await chats.alternatives({ node_id: imported.node_ids[2], offset: 0, limit: 10 });
-        assert.deepEqual([at?.total, at?.selected, at?.alternatives.map((/** @type {any} */ x) => x.mes)], [3, 1, ['r0', 'r1', 'r2']], 'each swipe is an alternative of its own in the tree');
+        const at = await chats.swipes({ node_id: imported.node_ids[2], offset: 0, limit: 10 });
+        assert.deepEqual([at?.total, at?.selected, at?.swipes.map((/** @type {any} */ x) => x.mes)], [3, 1, ['r0', 'r1', 'r2']], 'each swipe is an alternative of its own in the tree');
         await store.close();
     });
 

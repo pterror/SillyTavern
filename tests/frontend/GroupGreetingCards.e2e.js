@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 import { cardToGreetingsModel } from '../../src/greeting-list.js';
-import { greetingAnswer, answerOf } from './alternatives-list.js';
+import { greetingAnswer, answerOf } from './swipes-list.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -78,7 +78,7 @@ async function storedModel(page, avatar) {
 /**
  * @param {import('@playwright/test').Page} page
  */
-async function opening(page) {
+async function firstMessage(page) {
     return page.evaluate(() => {
         // @ts-ignore
         const m = stTest.context().chat[0];
@@ -92,7 +92,7 @@ async function opening(page) {
  * @param {number} swipeId
  */
 async function swipeTo(page, swipeId) {
-    const told = page.waitForRequest(r => new URL(r.url()).pathname === '/api/chats/openings/choose', { timeout: 10000 });
+    const told = page.waitForRequest(r => new URL(r.url()).pathname === '/api/chats/first-message/choose', { timeout: 10000 });
     await page.evaluate(async (swipeId) => {
         const { swipe } = await import('/script.js');
         const { SWIPE_DIRECTION, SWIPE_SOURCE } = await import('/scripts/constants.js');
@@ -102,7 +102,7 @@ async function swipeTo(page, swipeId) {
     }, swipeId);
     const request = await told;
     expect((await request.response())?.ok()).toBe(true);
-    await expect.poll(async () => (await opening(page)).swipe_id, { timeout: 10000 }).toBe(swipeId);
+    await expect.poll(async () => (await firstMessage(page)).swipe_id, { timeout: 10000 }).toBe(swipeId);
     return request.postDataJSON();
 }
 
@@ -115,7 +115,7 @@ async function showInCharacterInfo(page) {
     await expect(show).not.toHaveClass(/disabled/, { timeout: 10000 });
     await page.locator('#chat .mes[mesid="0"]').hover();
     await page.locator('#chat .mes[mesid="0"] .extraMesButtonsHint').click();
-    const showResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/greetings/show', { timeout: 10000 });
+    const showResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/greetings/select', { timeout: 10000 });
     await show.click();
     expect((await showResponse).ok()).toBe(true);
 }
@@ -150,8 +150,8 @@ async function greetingId(page, avatar, text) {
     }, { avatar, text });
 }
 
-const list = (/** @type {import('@playwright/test').Page} */ page) => page.locator('dialog.alternatives');
-const rows = (/** @type {import('@playwright/test').Page} */ page) => list(page).locator('li.alternative');
+const list = (/** @type {import('@playwright/test').Page} */ page) => page.locator('dialog.swipes');
+const rows = (/** @type {import('@playwright/test').Page} */ page) => list(page).locator('li.swipe');
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -176,36 +176,36 @@ test.describe('group chat greeting cards', () => {
 
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
         await expect(rows(page)).toHaveCount(5);
-        await expect(rows(page).locator('.alternative-text')).toHaveText([...ann, ...bo]);
+        await expect(rows(page).locator('.swipe-text')).toHaveText([...ann, ...bo]);
         for (const n of [0, 3, 4]) {
-            for (const control of ['.alternative-edit', '.alternative-default', '.alternative-drag', '.alternative-delete-greeting']) {
+            for (const control of ['.swipe-edit', '.swipe-default', '.swipe-drag', '.swipe-delete-greeting']) {
                 await expect(rows(page).nth(n).locator(control)).toHaveCount(1);
             }
         }
-        await expect(list(page).locator('.alternatives-add')).toHaveCount(0);
-        await expect(rows(page).nth(3).locator('.alternative-default')).toHaveAttribute('aria-pressed', 'true');
-        await expect(rows(page).nth(4).locator('.alternative-default')).toHaveAttribute('aria-pressed', 'false');
+        await expect(list(page).locator('.swipes-add')).toHaveCount(0);
+        await expect(rows(page).nth(3).locator('.swipe-default')).toHaveAttribute('aria-pressed', 'true');
+        await expect(rows(page).nth(4).locator('.swipe-default')).toHaveAttribute('aria-pressed', 'false');
 
         const edited = `Hi, Bo edited ${s}`;
-        await rows(page).nth(3).locator('.alternative-edit').click();
-        await rows(page).nth(3).locator('.alternative-editor .cm-content').fill(edited);
+        await rows(page).nth(3).locator('.swipe-edit').click();
+        await rows(page).nth(3).locator('.swipe-editor .cm-content').fill(edited);
         await operate(page, () => rows(page).nth(3).getByRole('button', { name: 'Save' }).click());
         await expect.poll(async () => (await storedModel(page, boAvatar)).greetings).toEqual([edited, bo[1]]);
         expect((await storedModel(page, annAvatar)).greetings).toEqual(ann);
-        await expect(rows(page).locator('.alternative-text')).toHaveText([...ann, edited, bo[1]]);
+        await expect(rows(page).locator('.swipe-text')).toHaveText([...ann, edited, bo[1]]);
 
-        await operate(page, () => rows(page).nth(0).locator('.alternative-drag').press('End'));
+        await operate(page, () => rows(page).nth(0).locator('.swipe-drag').press('End'));
         await expect.poll(async () => (await storedModel(page, annAvatar)).greetings).toEqual([ann[1], ann[2], ann[0]]);
         expect((await storedModel(page, boAvatar)).greetings).toEqual([edited, bo[1]]);
-        await expect(rows(page).locator('.alternative-text')).toHaveText([ann[1], ann[2], ann[0], edited, bo[1]]);
+        await expect(rows(page).locator('.swipe-text')).toHaveText([ann[1], ann[2], ann[0], edited, bo[1]]);
 
-        await operate(page, () => rows(page).nth(4).locator('.alternative-default').click());
+        await operate(page, () => rows(page).nth(4).locator('.swipe-default').click());
         await expect.poll(async () => (await storedModel(page, boAvatar)).defaultIndex).toBe(1);
         expect((await storedModel(page, annAvatar)).defaultIndex).toBe(2);
-        await expect(rows(page).nth(4).locator('.alternative-default')).toHaveAttribute('aria-pressed', 'true');
-        await expect(rows(page).nth(3).locator('.alternative-default')).toHaveAttribute('aria-pressed', 'false');
-        await expect(rows(page).nth(2).locator('.alternative-default')).toHaveAttribute('aria-pressed', 'true');
-        await expect.poll(async () => (await opening(page)).swipes).toEqual([ann[1], ann[2], ann[0], edited, bo[1]]);
+        await expect(rows(page).nth(4).locator('.swipe-default')).toHaveAttribute('aria-pressed', 'true');
+        await expect(rows(page).nth(3).locator('.swipe-default')).toHaveAttribute('aria-pressed', 'false');
+        await expect(rows(page).nth(2).locator('.swipe-default')).toHaveAttribute('aria-pressed', 'true');
+        await expect.poll(async () => (await firstMessage(page)).swipes).toEqual([ann[1], ann[2], ann[0], edited, bo[1]]);
     });
 
     test('remembers a swiped greeting by id and member', async ({ page }) => {
@@ -217,13 +217,13 @@ test.describe('group chat greeting cards', () => {
         const bo = await storedModel(page, boAvatar);
         expect(bo.greetings).toEqual([same, '', last]);
         const groupId = await openNewGroup(page, `GroupChoice-${s}`, [annAvatar, boAvatar]);
-        expect((await opening(page)).swipes).toEqual([same, same, last]);
+        expect((await firstMessage(page)).swipes).toEqual([same, same, last]);
 
         const reopened = async () => {
             await page.reload();
             await testSetup.awaitST({ page });
             await openGroup(page, groupId);
-            return opening(page);
+            return firstMessage(page);
         };
         const sent = await swipeTo(page, 1);
         expect(sent).toMatchObject({ group_id: groupId, greeting_avatar: boAvatar, greeting_id: expect.any(Number), expected_hash: expect.any(Number) });
@@ -255,17 +255,17 @@ test.describe('group chat greeting cards', () => {
         await expect(page.locator('#right-nav-panel')).not.toHaveClass(/openDrawer/);
 
         await swipeTo(page, 0);
-        expect((await opening(page)).original_avatar).toBe(annAvatar);
+        expect((await firstMessage(page)).original_avatar).toBe(annAvatar);
         const use = page.locator('.greeting-pager-use');
         await expect(use).not.toHaveClass(/disabled/);
-        const used = page.waitForRequest(r => new URL(r.url()).pathname === '/api/chats/openings/use-greeting', { timeout: 10000 });
+        const used = page.waitForRequest(r => new URL(r.url()).pathname === '/api/chats/first-message/use-greeting', { timeout: 10000 });
         await use.click();
         const request = await used;
         expect((await request.response())?.ok()).toBe(true);
         const sent = request.postDataJSON();
         expect(sent).toMatchObject({ avatar_url: boAvatar, greeting_id: await greetingId(page, boAvatar, bo[1]), expected_hash: expect.any(Number) });
         expect(sent).not.toHaveProperty('position');
-        await expect.poll(async () => (await opening(page)).mes, { timeout: 10000 }).toBe(bo[1]);
-        expect((await opening(page)).original_avatar).toBe(boAvatar);
+        await expect.poll(async () => (await firstMessage(page)).mes, { timeout: 10000 }).toBe(bo[1]);
+        expect((await firstMessage(page)).original_avatar).toBe(boAvatar);
     });
 });

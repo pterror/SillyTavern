@@ -1,5 +1,5 @@
 import { describe, test, expect } from '@jest/globals';
-import { cardGreetingOf, composedOpeningNodeId, isProvisionalNodeId, isStoredNodeId, unstoredGreetingNodeId } from '../public/scripts/node-identity.js';
+import { cardGreetingOf, composedFirstMessageNodeId, isProvisionalNodeId, isStoredNodeId, unstoredGreetingNodeId } from '../public/scripts/node-identity.js';
 import { targetsOf } from '../src/message-counts.js';
 
 describe('unstoredGreetingNodeId', () => {
@@ -21,24 +21,24 @@ describe('unstoredGreetingNodeId', () => {
 
     test('is provisional like a composed greeting id', () => {
         const greeting = unstoredGreetingNodeId({ extra: { greeting_id: 0 } }, 'Ada.png');
-        const composed = composedOpeningNodeId();
+        const composed = composedFirstMessageNodeId();
         for (const id of [greeting, composed]) {
             expect(isProvisionalNodeId(id)).toBe(true);
             expect(isStoredNodeId(id)).toBe(false);
         }
-        expect(composedOpeningNodeId()).not.toBe(composed);
+        expect(composedFirstMessageNodeId()).not.toBe(composed);
     });
 
     test('keys server greeting counts like the page', () => {
-        const alternatives = [
+        const swipes = [
             { node_id: null, mes: 'Hi', name: 'Ann', original_avatar: 'Ann.png', extra: { greeting_id: 0 } },
             { node_id: null, mes: 'Hi', name: 'Ann', original_avatar: 'Ann1.png', extra: { greeting_id: 0 } },
             { node_id: null, mes: 'Own', name: 'Ada', extra: { greeting_id: 4 } },
             { node_id: 'n9', mes: 'Stored', name: 'Ada', extra: { greeting_id: 4 } },
         ];
-        expect(targetsOf({ alternatives, avatar: 'Ada.png' }).map(t => t.key)).toEqual([
-            unstoredGreetingNodeId(alternatives[0], null),
-            unstoredGreetingNodeId(alternatives[1], null),
+        expect(targetsOf({ swipes, avatar: 'Ada.png' }).map(t => t.key)).toEqual([
+            unstoredGreetingNodeId(swipes[0], null),
+            unstoredGreetingNodeId(swipes[1], null),
             unstoredGreetingNodeId({ extra: { greeting_id: 4 } }, 'Ada.png'),
             'n9',
         ]);

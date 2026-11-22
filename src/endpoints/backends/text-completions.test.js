@@ -889,13 +889,13 @@ async function run() {
         assert.equal(newAncestry.length, swipedAncestry.length, 'the new alternative sits at the SAME depth as the swiped message (a sibling), not one deeper (a child)');
         assert.equal(newAncestry[newAncestry.length - 2].node_id, parentNodeId, 'the new alternative shares the swiped message\'s real parent');
 
-        const alternatives = await user.store.chats.alternatives({ node_id: swipedNodeId });
-        assert.equal(alternatives.total, 2, 'the swiped message and the new alternative are now real siblings under the same parent');
-        assert.ok(alternatives.alternatives.some(a => a.node_id === swipedNodeId && a.mes === 'Hello there!'), '(b) the swiped message\'s own original content is completely unchanged');
-        assert.ok(alternatives.alternatives.some(a => a.node_id === newNodeId && a.mes === 'Greetings, traveler!'));
+        const swipes = await user.store.chats.swipes({ node_id: swipedNodeId });
+        assert.equal(swipes.total, 2, 'the swiped message and the new alternative are now real siblings under the same parent');
+        assert.ok(swipes.swipes.some(a => a.node_id === swipedNodeId && a.mes === 'Hello there!'), '(b) the swiped message\'s own original content is completely unchanged');
+        assert.ok(swipes.swipes.some(a => a.node_id === newNodeId && a.mes === 'Greetings, traveler!'));
 
-        const parentAlternatives = await user.store.chats.alternatives({ node_id: newNodeId });
-        assert.equal(parentAlternatives.selected, parentAlternatives.alternatives.findIndex(a => a.node_id === newNodeId), 'the new alternative is the one getAlternatives() reports as currently selected');
+        const parentSwipes = await user.store.chats.swipes({ node_id: newNodeId });
+        assert.equal(parentSwipes.selected, parentSwipes.swipes.findIndex(a => a.node_id === newNodeId), 'the new alternative is the one getAlternatives() reports as currently selected');
     }
 
     {
@@ -925,8 +925,8 @@ async function run() {
         assert.equal(status, 200);
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, regenBranch);
         assert.notEqual(branchAfter.branch.leaf_id, swipedNodeId, 'regenerate also produced a sibling alternative, now selected as current');
-        const alternatives = await user.store.chats.alternatives({ node_id: swipedNodeId });
-        assert.equal(alternatives.total, 2, 'regenerate did not chain a child - the original message still has exactly one real sibling');
+        const swipes = await user.store.chats.swipes({ node_id: swipedNodeId });
+        assert.equal(swipes.total, 2, 'regenerate did not chain a child - the original message still has exactly one real sibling');
     }
 
     {
@@ -1003,7 +1003,7 @@ async function run() {
         assert.equal(newLeaf.mes, 'Wait, actually - tell me about dragons instead. And elves too.', 'the reply is stored as the continuation of the user message');
         assert.equal(body.assistant_node_id, branchAfter.branch.leaf_id, 'the page is told where the reply was stored');
 
-        const originalNode = (await user.store.chats.alternatives({ node_id: originalLeafId })).alternatives.find(a => a.node_id === originalLeafId);
+        const originalNode = (await user.store.chats.swipes({ node_id: originalLeafId })).swipes.find(a => a.node_id === originalLeafId);
         assert.equal(originalNode.mes, 'Once upon a time,', 'the assistant message before it is unchanged');
     }
 
@@ -1173,9 +1173,9 @@ async function run() {
         });
         assert.equal(branchAfter.messages[branchAfter.messages.length - 1].mes, 'Greetings, traveler, streamed!');
         assert.equal(branchAfter.messages[branchAfter.messages.length - 1].node_id, decoded.assistantNodeId, 'the node id sent to the client in the compact stream\'s assistant_node_id frame is the exact node the swipe actually landed on');
-        const alternatives = await user.store.chats.alternatives({ node_id: swipedNodeId });
-        assert.equal(alternatives.total, 2, 'the streamed swipe produced a real sibling alternative, not a chained child');
-        assert.ok(alternatives.alternatives.some(a => a.mes === 'Hello there, streaming swipe test!'), 'the original swiped message is unchanged');
+        const swipes = await user.store.chats.swipes({ node_id: swipedNodeId });
+        assert.equal(swipes.total, 2, 'the streamed swipe produced a real sibling alternative, not a chained child');
+        assert.ok(swipes.swipes.some(a => a.mes === 'Hello there, streaming swipe test!'), 'the original swiped message is unchanged');
     }
 
     {
@@ -1578,8 +1578,8 @@ async function run() {
             clientSideAppend.node_ids[0], serverSideAppend.node_ids[0],
             'ORIGINAL BUG reproduced: the persona-keyed (client) and name-keyed (server) identity hashes differ, so the server\'s own re-append does NOT converge onto the client\'s already-persisted node - it creates a genuine duplicate sibling instead',
         );
-        const dupAlternatives = await user.store.chats.alternatives({ node_id: clientSideAppend.node_ids[0] });
-        assert.equal(dupAlternatives.total, 2, 'ORIGINAL BUG: two sibling user-message nodes now exist under the same parent for what a user experiences as one single message send');
+        const dupSwipes = await user.store.chats.swipes({ node_id: clientSideAppend.node_ids[0] });
+        assert.equal(dupSwipes.total, 2, 'ORIGINAL BUG: two sibling user-message nodes now exist under the same parent for what a user experiences as one single message send');
 
         const fixedAvatar = await writeCharacter('FixedBug.png', {
             name: 'FixedBug',
@@ -1603,8 +1603,8 @@ async function run() {
             { name: fixedBuilt.name1, is_user: true, mes: 'What happens next?', extra: {}, send_date: Date.now() },
         ]);
         assert.equal(onlyAppend.ok, true);
-        const fixedAlternatives = await user.store.chats.alternatives({ node_id: onlyAppend.node_ids[0] });
-        assert.equal(fixedAlternatives.total, 1, 'THE FIX: exactly one user-message node exists for one logical send once the client no longer makes its own redundant, differently-keyed append');
+        const fixedSwipes = await user.store.chats.swipes({ node_id: onlyAppend.node_ids[0] });
+        assert.equal(fixedSwipes.total, 1, 'THE FIX: exactly one user-message node exists for one logical send once the client no longer makes its own redundant, differently-keyed append');
     }
 
     const tokenizerCaseFailures = [];

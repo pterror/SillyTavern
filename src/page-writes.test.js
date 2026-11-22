@@ -86,7 +86,7 @@ test('stores the greeting, added messages and metadata first in a new character 
     const response = fakeResponse();
     const body = {
         node_id: null,
-        opening: { refs: ['r-open'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] },
+        first_message: { refs: ['r-open'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] },
         page_messages: { refs: ['r-ext'], messages: [{ name: 'Narrator', is_user: false, is_system: true, mes: 'The wind rises.', extra: { type: 'narrator' } }] },
         page_metadata: { ref: 'r-meta', set: { note_prompt: 'Be brief.' }, unset: [], variables: { set: { mood: 'calm' } } },
     };
@@ -134,7 +134,7 @@ test('stores the visible greeting and metadata in a new group chat', async () =>
     const response = fakeResponse();
     const written = await applyPageWrites(response, chat, {
         node_id: null,
-        opening: { refs: ['g1'], messages: [{ name: 'Alice', is_user: false, mes: 'Ahoy.' }] },
+        first_message: { refs: ['g1'], messages: [{ name: 'Alice', is_user: false, mes: 'Ahoy.' }] },
         page_metadata: { ref: 'gm', set: {}, unset: [] },
     });
     assert.deepEqual((await pathTo({ group }, written.nodeId)).messages.map(m => m.mes), ['Ahoy.']);
@@ -153,7 +153,7 @@ test('stores an unanswered group greeting with the next message in one write', a
     try {
         const written = await applyPageWrites(response, chat, {
             node_id: null,
-            opening: { refs: ['w1'], messages: [{ name: 'Bob', is_user: false, mes: 'Welcome again.' }] },
+            first_message: { refs: ['w1'], messages: [{ name: 'Bob', is_user: false, mes: 'Welcome again.' }] },
             page_metadata: { ref: 'wm', set: {}, unset: [] },
         }, { waitForReply: true });
         assert.equal(written.nodeId, null);
@@ -162,7 +162,7 @@ test('stores an unanswered group greeting with the next message in one write', a
         const userNode = await storeUserMessage(response, { chat, anchorNodeId: null, message: { name: 'Tester', is_user: true, mes: 'Hello all.', extra: {} }, ref: 'wu' });
         assert.deepEqual(commits.filter(n => n > 0), [2], 'the opening and the user message in one write');
         assert.deepEqual((await pathTo({ group }, userNode)).messages.map(m => m.mes), ['Welcome again.', 'Hello all.']);
-        assert.deepEqual(response.locals.storedMessages.map(s => s.ref), ['w1', 'wm', 'openings', 'wu'], 'the group\'s openings come back as a character chat\'s do');
+        assert.deepEqual(response.locals.storedMessages.map(s => s.ref), ['w1', 'wm', 'first-message-state', 'wu'], 'the group\'s openings come back as a character chat\'s do');
         assert.equal(response.locals.storedMessages[1].integrity, session);
     } finally {
         user.store.events.off('commit', listen);
@@ -186,7 +186,7 @@ test('does not store a message token count', async () => {
     await writeCharacter(avatar, 'Rex');
     const response = fakeResponse();
     const written = await applyPageWrites(response, await chatContext(fakeRequest(newSessionKey()), { avatar }), {
-        node_id: null, opening: { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Counted.', send_date: 1, extra: { token_count: 3, keep: true } }] },
+        node_id: null, first_message: { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Counted.', send_date: 1, extra: { token_count: 3, keep: true } }] },
     });
     const [message] = (await pathTo({ avatar }, written.nodeId)).messages;
     assert.equal(message.extra.keep, true);
@@ -258,7 +258,7 @@ test('returns counts with a stored reply and pushes the rest after the response'
     t.after(() => user.store.events.off('message-counts', onCounts));
     const answer = await generate.post({
         owner_id: avatar, character_avatar: avatar, type: 'normal', stream: false, node_id: null,
-        opening: { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] },
+        first_message: { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] },
         user_message: { name: 'Tester', is_user: true, mes: 'When?', extra: {} }, user_message_ref: 'u',
     });
     const reply = await answer.json();
@@ -297,7 +297,7 @@ test('stores the user message as sent and the prompt with page additions', async
     const answer = await generate.post({
         owner_id: avatar, character_avatar: avatar, type: 'normal', stream: false,
         node_id: null,
-        opening: { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] },
+        first_message: { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] },
         page_messages: { refs: ['e'], messages: [{ name: 'Narrator', is_user: false, is_system: false, mes: 'Thunder rolls.', extra: {} }] },
         user_message: sent, user_message_ref: 'u',
     }, { [SESSION_HEADER]: 'none' });
@@ -326,7 +326,7 @@ test('sends a quiet prompt to the backend without storing the response', async (
     const answer = await generate.post({
         owner_id: avatar, character_avatar: avatar, type: 'quiet', stream: false,
         node_id: null,
-        opening: { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] },
+        first_message: { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] },
         quiet_prompt: 'Describe the weather in one word.',
     }, { [SESSION_HEADER]: 'none' });
     const data = await answer.json();
@@ -387,53 +387,53 @@ test('stores an unanswered greeting with the sent user message', async (t) => {
     const watch = watchAppends();
     const answer = await generate.post({
         owner_id: avatar, character_avatar: avatar, type: 'normal', stream: false, node_id: null,
-        opening: { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] },
+        first_message: { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] },
         user_message: { name: 'Tester', is_user: true, mes: 'When?', extra: {} }, user_message_ref: 'u',
     }, { [SESSION_HEADER]: newSessionKey() });
     watch.stop();
     const reply = await answer.json();
     assert.equal(answer.status, 200, JSON.stringify(reply));
     assert.deepEqual(watch.appends(), [2, 1], 'the greeting and the user message in one write, the reply in the next');
-    const openings = reply.stored.find(s => s.ref === 'openings');
-    assert.equal(openings.avatar, avatar);
-    assert.equal(openings.openings.openings.stored, 1);
-    assert.equal(openings.openings.openings.alternatives[0].node_id, reply.stored.find(s => s.ref === 'o').node_id);
+    const firstMessageState = reply.stored.find(s => s.ref === 'first-message-state');
+    assert.equal(firstMessageState.avatar, avatar);
+    assert.equal(firstMessageState.first_message_state.first_message_swipes.stored, 1);
+    assert.equal(firstMessageState.first_message_state.first_message_swipes.swipes[0].node_id, reply.stored.find(s => s.ref === 'o').node_id);
 });
 
 test('stores an unanswered greeting on an empty send but not on a quiet one', async (t) => {
     const avatar = `pw-reply-write-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
     const generate = await generateServer(t, 'I speak first.');
-    const opening = { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] };
+    const firstMessage = { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] };
 
     const quiet = await generate.post({
-        owner_id: avatar, character_avatar: avatar, type: 'quiet', stream: false, node_id: null, opening, quiet_prompt: 'One word.',
+        owner_id: avatar, character_avatar: avatar, type: 'quiet', stream: false, node_id: null, first_message: firstMessage, quiet_prompt: 'One word.',
     }, { [SESSION_HEADER]: newSessionKey() });
     assert.equal(quiet.status, 200);
     const tree = await treeOf(user.store, { avatar });
-    assert.equal((await user.store.chats.openings(tree)).length, 0, 'a quiet generation stores no opening');
+    assert.equal((await user.store.chats.firstMessages(tree)).length, 0, 'a quiet generation stores no opening');
 
 
     const watch = watchAppends();
     const answer = await generate.post({
-        owner_id: avatar, character_avatar: avatar, type: 'normal', stream: false, node_id: null, opening,
+        owner_id: avatar, character_avatar: avatar, type: 'normal', stream: false, node_id: null, first_message: firstMessage,
     }, { [SESSION_HEADER]: newSessionKey() });
     watch.stop();
     const reply = await answer.json();
     assert.equal(answer.status, 200, JSON.stringify(reply));
     assert.deepEqual(watch.appends(), [2], 'the greeting and the reply in one write');
     assert.deepEqual((await pathTo({ avatar }, reply.assistant_node_id)).messages.map(m => m.mes), ['Hi.', 'I speak first.']);
-    assert.ok(reply.stored.some(s => s.ref === 'openings'));
+    assert.ok(reply.stored.some(s => s.ref === 'first-message-state'));
 
     const other = `pw-quiet-vars-${randomUUID()}.png`;
     await writeCharacter(other, 'Rex');
     const marked = await generate.post({
-        owner_id: other, character_avatar: other, type: 'quiet', stream: false, node_id: null, opening, quiet_prompt: '{{setvar::mood::calm}}One word.',
+        owner_id: other, character_avatar: other, type: 'quiet', stream: false, node_id: null, first_message: firstMessage, quiet_prompt: '{{setvar::mood::calm}}One word.',
     }, { [SESSION_HEADER]: newSessionKey() });
     const markedReply = await marked.json();
     assert.equal(marked.status, 200, JSON.stringify(markedReply));
     const otherTree = await treeOf(user.store, { avatar: other });
-    const kept = await user.store.chats.openings(otherTree);
+    const kept = await user.store.chats.firstMessages(otherTree);
     assert.deepEqual(kept.map(o => o.message.mes), ['Hi.'], 'a quiet generation that sets a chat variable stores the greeting with it');
     const chatState = await user.store.chats.stateAt({ tree: otherTree, at: user.store.chats.externalId(kept[0].stored), session: null });
     assert.equal(/** @type {any} */ (chatState).state.variables.mood, 'calm');

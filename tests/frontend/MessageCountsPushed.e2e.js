@@ -24,12 +24,12 @@ async function appendMessages(page, avatar, texts) {
     await page.evaluate(async ({ avatar, texts }) => {
         // @ts-ignore
         const context = stTest.context();
-        const { ensureOpeningRow } = await import('/scripts/chat-store.js');
-        const opening = await ensureOpeningRow(0);
+        const { ensureFirstMessageRow } = await import('/scripts/chat-store.js');
+        const firstMessage = await ensureFirstMessageRow(0);
         const response = await fetch('/api/chats/message/append', {
             method: 'POST',
             headers: context.getRequestHeaders(),
-            body: JSON.stringify({ avatar_url: avatar, after_node_id: opening, messages: texts.map((mes, i) => ({ name: i % 2 ? 'Bot' : 'User', is_user: i % 2 === 0, mes, send_date: new Date().toISOString(), extra: {} })) }),
+            body: JSON.stringify({ avatar_url: avatar, after_node_id: firstMessage, messages: texts.map((mes, i) => ({ name: i % 2 ? 'Bot' : 'User', is_user: i % 2 === 0, mes, send_date: new Date().toISOString(), extra: {} })) }),
         });
         if (!response.ok) throw new Error(`append failed: ${response.status}`);
     }, { avatar, texts });

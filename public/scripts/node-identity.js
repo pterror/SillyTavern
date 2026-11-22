@@ -35,7 +35,7 @@ export function unstoredGreetingNodeId(message, avatar) {
  * The node id of an opening written on the page, not stored yet and from no card greeting: each call a new one
  * @returns {string}
  */
-export function composedOpeningNodeId() {
+export function composedFirstMessageNodeId() {
     const bytes = crypto.getRandomValues(new Uint8Array(12));
     return `${PROVISIONAL_NODE_PREFIX}new:${Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')}`;
 }

@@ -14,7 +14,7 @@ import {
     chatOpenAsk,
     chatOpenRefused,
     adoptStored,
-    openingForRequest,
+    firstMessageForRequest,
     messageIdOf,
 } from '../script.js';
 import { getCharacters } from './character-list.js';
@@ -178,9 +178,9 @@ async function requestBookmark(mesId, { label, nodeId = null, unique = false, al
     } else if (isStoredNodeId(message?.node_id)) {
         body.node_id = message.node_id;
     } else if (isProvisionalNodeId(message?.node_id)) {
-        const opening = openingForRequest(mesId);
-        if (!opening) return null;
-        Object.assign(body, opening);
+        const firstMessage = firstMessageForRequest(mesId);
+        if (!firstMessage) return null;
+        Object.assign(body, firstMessage);
     } else {
         return null;
     }

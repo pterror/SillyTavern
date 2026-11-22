@@ -14,7 +14,7 @@ import { messageWriter } from './message-writer.js';
  * @property {string | null} avatar the character whose tree it is; null for a group's
  * @property {string | null} groupId the group whose tree it is; null for a character's
  * @property {import('./users.js').UserDirectoryList} [directories]
- * @property {import('./pending-opening.js').PendingOpening | null} [opening] the opening the page sent that waits for what goes under it
+ * @property {import('./pending-first-message.js').PendingFirstMessage | null} [pendingFirstMessage] the opening the page sent that waits for what goes under it
  * @property {string} [openedAt] the node that opening was stored as
  * @property {({ owner: import('./chat-drafts.js').DraftOwner } & import('./chat-engine.js').DraftSave) | null} [draftSent]
  *   the draft whose text the request's action took, with the changes it was written with: the write that stores what it
@@ -100,7 +100,7 @@ export async function chatNamePosition(chat, name) {
  */
 async function rootIsCurrent(chat) {
     const { chats } = chat.store;
-    if (!await chats.hasOpenings(chat.tree)) return true;
+    if (!await chats.hasFirstMessages(chat.tree)) return true;
     const sid = await chats.sessionId(chat.session.reader().session ?? undefined);
     if (sid === null) return false;
     const where = await chats.store.chatQuery('sessionInTree', { session: sid, tree: chat.tree });
@@ -122,9 +122,9 @@ export async function loadChatHistory(chat, { nodeId }) {
         if (!await chats.messageOf(chat.tree, nodeId)) return none;
         at = nodeId;
     }
-    if (at === undefined && chat.opening) {
+    if (at === undefined && chat.pendingFirstMessage) {
         const root = await chats.load({ tree: chat.tree, at: null });
-        return { chat: chat.opening.messages.map(m => ({ ...m, node_id: null })), metadata: root?.metadata ?? {}, resolvedNodeId: null };
+        return { chat: chat.pendingFirstMessage.messages.map(m => ({ ...m, node_id: null })), metadata: root?.metadata ?? {}, resolvedNodeId: null };
     }
     if (at === undefined && !await rootIsCurrent(chat)) return { ...none, ambiguous: true };
     const loaded = await chats.load({ tree: chat.tree, at: at ?? null });

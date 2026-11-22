@@ -60,7 +60,7 @@ test.describe('greeting pager number box', () => {
         const g = await open(page);
         const input = page.locator('.greeting-pager-input');
         let kept = 0;
-        page.on('request', request => { if (request.url().endsWith('/api/characters/greetings/show')) kept++; });
+        page.on('request', request => { if (request.url().endsWith('/api/characters/greetings/select')) kept++; });
         await input.focus();
         await page.keyboard.press('ArrowUp');
         await expect(input).toHaveValue('2');

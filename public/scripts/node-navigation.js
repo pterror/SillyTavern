@@ -4,7 +4,7 @@ import { getCurrentChatId, getCurrentCharacter,
 } from '../script.js';
 import { chat } from './chat-state.js';
 import { selected_group } from './group-chats.js';
-import { updateMessage, _setCurrentTarget, rememberCardOpening } from './chat-store.js';
+import { updateMessage, _setCurrentTarget, rememberCardGreeting } from './chat-store.js';
 import { isProvisionalNodeId } from './node-identity.js';
 import { _snapshotMessages } from './generation.js';
 import { chatBoxLeft, moveChatBox } from './chat-box.js';
@@ -70,7 +70,7 @@ function switchNotSavedText(why) {
  * @returns {Promise<'switched' | 'same' | 'refused'>} `same` when there is no other node to switch to, or another change
  *   took the message's place while the server answered
  */
-export async function switchToAlternativePath(mesId, swipeId, { redraw = true, before = chat[mesId] } = {}) {
+export async function switchToSwipePath(mesId, swipeId, { redraw = true, before = chat[mesId] } = {}) {
     const message = chat[mesId];
     const targetNodeId = message.swipe_info?.[swipeId]?.node_id;
 
@@ -98,7 +98,7 @@ export async function switchToAlternativePath(mesId, swipeId, { redraw = true, b
             move.undo();
         }
     } else if (mesId === 0) {
-        const remembered = await rememberCardOpening(message.swipe_info?.[swipeId]);
+        const remembered = await rememberCardGreeting(message.swipe_info?.[swipeId]);
         if (!('answer' in remembered)) switchReply = remembered;
     }
 

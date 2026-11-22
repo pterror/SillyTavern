@@ -267,19 +267,19 @@ import {
     chatOpEdit,
     chatOpEditMany,
     chatOpAppend,
-    chatOpAddAlternative,
+    chatOpAddSwipe,
     chatOpCut,
     chatOpGraft,
-    chatOpReadyAlternativeDelete,
-    chatOpDeleteAlternativeNode,
-    takeOpenings,
-    takeGreetingOpeningEdit,
+    chatOpReadySwipeDelete,
+    chatOpDeleteSwipeNode,
+    takeFirstMessageSwipes,
+    takeGreetingFirstMessageEdit,
     takeMessageCounts,
-    openingsOwnerOf,
+    firstMessageOwnerOf,
     currentChatOwner,
     isComposedSlot,
     chatOpStoreComposed,
-    followSameAlternative,
+    followSameSwipe,
     _setCurrentTarget,
     setStoreRef,
     storeRefOf,
@@ -287,7 +287,7 @@ import {
     chatOpAppendAfter,
     appendTarget,
     setSendStoredListener,
-    openingForRequest,
+    firstMessageForRequest,
     claimPushedCounts,
     hasCountOf,
     takePushedMessageCounts,
@@ -296,19 +296,19 @@ export {
     updateMessage,
     updateIn,
     adoptStored,
-    openingForRequest,
+    firstMessageForRequest,
     chatOpEdit,
     chatOpEditMany,
     chatOpAppend,
-    chatOpAddAlternative,
+    chatOpAddSwipe,
     chatOpCut,
 };
-import { isStoredNodeId, isProvisionalNodeId, unstoredGreetingNodeId, composedOpeningNodeId } from './scripts/node-identity.js';
-export { isStoredNodeId, isProvisionalNodeId, unstoredGreetingNodeId, composedOpeningNodeId };
+import { isStoredNodeId, isProvisionalNodeId, unstoredGreetingNodeId, composedFirstMessageNodeId } from './scripts/node-identity.js';
+export { isStoredNodeId, isProvisionalNodeId, unstoredGreetingNodeId, composedFirstMessageNodeId };
 import { saveMetadata, _resetMetadataSaveSnapshot, takePushedState, openChatMacroScope, chatMacroScope, cancelDebouncedMetadataSave } from './scripts/metadata-store.js';
 export { openChatMacroScope };
 export { saveMetadata };
-import { switchToNode, switchToAlternativePath } from './scripts/node-navigation.js';
+import { switchToNode, switchToSwipePath } from './scripts/node-navigation.js';
 export { switchToNode };
 import {
     Generate, buildPrompt, stopGeneration, sendCarryingSettings,
@@ -331,7 +331,7 @@ export {
 import { MacroEngine } from './scripts/macros/engine/MacroEngine.js';
 import { addChatBackupsBrowser } from './scripts/chat-backups.js';
 import { compressRequest, setRequestCompressionConfig } from './scripts/request-compression.js';
-import { alternativesOldPage, canJumpToSwipeForMessage, canOpenSwipePickerForMessage, initSwipePicker, openAlternatives } from './scripts/alternatives.js';
+import { swipesOldPage, canJumpToSwipeForMessage, canOpenSwipePickerForMessage, initSwipePicker, openSwipes } from './scripts/swipes.js';
 import { activationsOldPage, initLoreMarks, loreMarks, updateLoreMark } from './scripts/activations.js';
 import { chatLinkOverlay, takeChatLinks } from './scripts/chat-links.js';
 
@@ -952,8 +952,8 @@ function setupCharacterChangeStream() {
                 void takeGreetingEditPush(message);
                 return;
             }
-            if (message?.type === 'openings') {
-                void takeOpenings(openingsOwnerOf(message), message);
+            if (message?.type === 'first-message-state') {
+                void takeFirstMessageSwipes(firstMessageOwnerOf(message), message);
                 return;
             }
             if (message?.type === 'message-counts') {
@@ -1387,7 +1387,7 @@ async function firstLoadInit() {
             const avatar = getCurrentCharacter()?.avatar;
             return typeof avatar === 'string' && avatar !== '' && chat.length > 0 ? { avatar } : null;
         },
-        alternatives: alternativesOldPage,
+        swipes: swipesOldPage,
         activations: activationsOldPage,
         worldbuilding: { showPane: () => ensureDrawerOpen('WI-SP-button'), notify: worldbuildingNotice },
         currentCharacter: () => getCurrentCharacter()?.avatar ?? null,
@@ -1401,8 +1401,8 @@ async function firstLoadInit() {
         },
     });
     registerPageCommands({
-        canOpenAlternatives: canOpenSwipePickerForMessage,
-        openAlternatives,
+        canOpenSwipes: canOpenSwipePickerForMessage,
+        openSwipes,
         bookmark: createNewBookmark,
         setIncluded: (mesId, include) => hideChatMessageRange(mesId, mesId, include),
         attachFile: embedMessageFile,
@@ -1677,14 +1677,14 @@ export async function deleteCharacterChatByName(avatar, fileName) {
 async function pointToFreshChat(replace = null) {
     _setCurrentTarget('', null);
     await openCharacterConversation({ fresh: true });
-    const openingNodeId = chat[0]?.node_id;
-    const opening = isStoredNodeId(openingNodeId) ? openingNodeId : '';
+    const firstMessageNodeId = chat[0]?.node_id;
+    const storedNodeId = isStoredNodeId(firstMessageNodeId) ? firstMessageNodeId : '';
     let current = getCurrentChatId() ?? '';
     try {
         const response = await fetch('/api/chats/new', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ avatar_url: getCurrentCharacter().avatar, chat: opening, ...(replace ? { replace } : {}) }),
+            body: JSON.stringify({ avatar_url: getCurrentCharacter().avatar, chat: storedNodeId, ...(replace ? { replace } : {}) }),
         });
         if (!response.ok) throw new Error(String(response.status));
         const answer = await response.json();
@@ -5016,7 +5016,7 @@ export function syncMesToSwipe(messageId = null) {
     return true;
 }
 
-const ALTERNATIVE_FETCH_WINDOW = 25;
+const SWIPE_FETCH_WINDOW = 25;
 
 /**
  * @param {number} mesId
@@ -5043,28 +5043,28 @@ export async function hydrateSwipes(mesId, { index = null, all = false } = {}) {
         return false;
     }
 
-    const isOpening = mesId === 0;
-    const owner = isOpening ? currentChatOwner() : null;
-    if (isOpening && !owner) {
+    const isFirstMessage = mesId === 0;
+    const owner = isFirstMessage ? currentChatOwner() : null;
+    if (isFirstMessage && !owner) {
         return false;
     }
-    if (!isOpening && !isStoredNodeId(message.node_id)) {
+    if (!isFirstMessage && !isStoredNodeId(message.node_id)) {
         return false;
     }
 
     /** @type {Record<string, any>} */
     const body = { ...(owner ?? { node_id: message.node_id }) };
     if (!all) {
-        body.offset = Math.max(0, index - ALTERNATIVE_FETCH_WINDOW);
-        body.limit = ALTERNATIVE_FETCH_WINDOW * 2 + 1;
-    } else if (isOpening) {
+        body.offset = Math.max(0, index - SWIPE_FETCH_WINDOW);
+        body.limit = SWIPE_FETCH_WINDOW * 2 + 1;
+    } else if (isFirstMessage) {
         body.offset = 0;
         body.limit = message.swipes.length;
     }
 
     let payload;
     try {
-        const response = await fetch(isOpening ? '/api/chats/openings' : '/api/chats/alternatives', {
+        const response = await fetch(isFirstMessage ? '/api/chats/first-message/swipes' : '/api/chats/swipes', {
             method: 'POST',
             headers: getRequestHeaders(),
             body: JSON.stringify(body),
@@ -5089,9 +5089,9 @@ export async function hydrateSwipes(mesId, { index = null, all = false } = {}) {
 
     const swipes = [...current.swipes];
     const swipeInfo = Array.isArray(current.swipe_info) ? [...current.swipe_info] : new Array(swipes.length).fill(null);
-    const from = (isOpening ? payload.offset : undefined) ?? body.offset ?? 0;
+    const from = (isFirstMessage ? payload.offset : undefined) ?? body.offset ?? 0;
 
-    payload.alternatives.forEach((alt, i) => {
+    payload.swipes.forEach((alt, i) => {
         const at = from + i;
         if (at >= swipes.length) return;
         if (typeof swipes[at] === 'string') return;
@@ -5103,7 +5103,7 @@ export async function hydrateSwipes(mesId, { index = null, all = false } = {}) {
             is_user: alt.is_user,
             ...(typeof alt.original_avatar === 'string' ? { original_avatar: alt.original_avatar } : {}),
             ...(typeof alt.force_avatar === 'string' ? { force_avatar: alt.force_avatar } : {}),
-            node_id: alt.node_id ?? (isOpening ? unstoredGreetingNodeId(alt, selected_group ? null : getCurrentCharacter()?.avatar) ?? undefined : undefined),
+            node_id: alt.node_id ?? (isFirstMessage ? unstoredGreetingNodeId(alt, selected_group ? null : getCurrentCharacter()?.avatar) ?? undefined : undefined),
         };
     });
 
@@ -5648,8 +5648,8 @@ export function buildAvatarList(block, entities, { templateId = 'inline_avatar_t
  * @property {string} chat
  * @property {ChatMetadata} chat_metadata
  * @property {ChatMessage[]} messages
- * @property {import('./scripts/chat-store.js').OpeningsResponse|null} openings
- * @property {import('./scripts/chat-store.js').OpeningsResponse|null} card_openings
+ * @property {import('./scripts/chat-store.js').FirstMessageSwipesResponse|null} first_message_swipes
+ * @property {import('./scripts/chat-store.js').FirstMessageSwipesResponse|null} unstored_greetings
  * @property {string[]} [chats]
  * @property {number} [date_last_chat]
  * @property {Group} [group] The whole group, when the open asked `with_group`.
@@ -5730,7 +5730,7 @@ export function takeChatOpenAnswer(body, answer) {
     chatBoxLeft(answer.left);
     arriveChatBox(chatBoxChatOf(body), answer.draft);
     if (answer.group) cacheGroup(answer.group);
-    if (body.avatar_url) takeSelectedGreeting(String(body.avatar_url), answer.greeting_shown ?? null);
+    if (body.avatar_url) takeSelectedGreeting(String(body.avatar_url), answer.greeting_selected ?? null);
     takeChatOpenParts(answer.chat, answer.parts);
     takeViews(answer.ui_views);
     if (answer.looks) holdLooks(CHAT_LOOKS, answer.looks);
@@ -5767,7 +5767,7 @@ async function openCharacterConversation({ chat: requested = null, makeCurrent =
     chat.splice(0, chat.length, ...answer.messages);
     chat.forEach(ensureMessageMediaIsArray);
     _snapshotMessages();
-    await getChatResult({ openings: answer });
+    await getChatResult({ firstMessage: answer });
 
     _snapshotMessages();
 
@@ -5783,12 +5783,12 @@ async function openCharacterConversation({ chat: requested = null, makeCurrent =
 }
 
 /**
- * @param {{ openings?: ChatOpenAnswer|null }} [options]
+ * @param {{ firstMessage?: ChatOpenAnswer|null }} [options]
  */
-async function getChatResult({ openings = null } = {}) {
+async function getChatResult({ firstMessage = null } = {}) {
     const character = getCurrentCharacter();
     name2 = character.name;
-    await takeOpenings({ avatar_url: character.avatar }, openings, { render: false });
+    await takeFirstMessageSwipes({ avatar_url: character.avatar }, firstMessage, { render: false });
     await printMessages();
     select_selected_character(character.avatar);
 
@@ -6756,7 +6756,7 @@ async function leaveComposedSlot(mesId) {
     const swipeInfo = Array.isArray(message.swipe_info) ? message.swipe_info.filter((_, i) => i !== at) : undefined;
     updateMessage(mesId, { swipes, ...(swipeInfo ? { swipe_info: swipeInfo } : {}), swipe_id: back });
     syncSwipeToMes(mesId, back);
-    await switchToAlternativePath(mesId, back, { before: message });
+    await switchToSwipePath(mesId, back, { before: message });
     return true;
 }
 
@@ -7561,7 +7561,7 @@ export async function updateSwipeCounter(mesId, { message = undefined, messageEl
     const canJumpToSwipe = canJumpToSwipeForMessage(mesId);
 
     swipeCounter.text(formatSwipeCounter(currentNum, totalNum));
-    swipeCounter.attr('data-alternatives', totalNum);
+    swipeCounter.attr('data-swipes', totalNum);
 
     swipeCounter
         .prop('hidden', false)
@@ -7570,7 +7570,7 @@ export async function updateSwipeCounter(mesId, { message = undefined, messageEl
         .attr('role', canOpenSwipePicker ? 'button' : null)
         .attr('title', canJumpToSwipe ? t`Click to jump to a swipe` : canOpenSwipePicker ? t`Click to view swipe history` : null);
     swipePickerButton.toggle(canOpenSwipePicker);
-    refreshOpeningActions(messageElement, mesId);
+    refreshFirstMessageActions(messageElement, mesId);
 
     if (!canOpenSwipePicker) {
         swipeCounter.removeAttr('tabindex');
@@ -7717,7 +7717,7 @@ export function refreshSwipeButtons(updateCounters = false, fade = true) {
             div.classList.remove('swipes_visible', 'last_swipe');
             $(div).find('.mes_swipe_picker').toggle(canOpenSwipePickerForMessage(messageId));
         }
-        refreshOpeningActions($(div), messageId);
+        refreshFirstMessageActions($(div), messageId);
     });
 }
 /**
@@ -7805,7 +7805,7 @@ export async function deleteSwipe(swipeId = null, messageId = chat.length - 1, {
     const deletedNodeId = isCurrentSwipe ? message.node_id : message.swipe_info?.[swipeId]?.node_id;
     let ticket = null;
     if (isStoredNodeId(deletedNodeId)) {
-        ticket = await chatOpReadyAlternativeDelete(deletedNodeId, { ask }).catch(error => {
+        ticket = await chatOpReadySwipeDelete(deletedNodeId, { ask }).catch(error => {
             console.error('Could not ask the tree about the deleted alternative:', error);
             return undefined;
         });
@@ -7813,7 +7813,7 @@ export async function deleteSwipe(swipeId = null, messageId = chat.length - 1, {
     }
 
     if (!isCurrentSwipe && ticket) {
-        const deleted = await chatOpDeleteAlternativeNode(deletedNodeId, message.node_id, ticket, { ask }).catch(error => {
+        const deleted = await chatOpDeleteSwipeNode(deletedNodeId, message.node_id, ticket, { ask }).catch(error => {
             console.error('Could not remove the deleted alternative from the tree:', error);
             return true;
         });
@@ -7828,7 +7828,7 @@ export async function deleteSwipe(swipeId = null, messageId = chat.length - 1, {
         // Animate swipe and swap displayed message when the currently visible swipe was deleted.
         await swipe(null, direction, { source: SWIPE_SOURCE.DELETE, repeated: false, forceMesId: messageId, forceSwipeId: newSwipeId });
         if (ticket) {
-            await chatOpDeleteAlternativeNode(deletedNodeId, chat[messageId]?.node_id, ticket, { ask }).catch(error =>
+            await chatOpDeleteSwipeNode(deletedNodeId, chat[messageId]?.node_id, ticket, { ask }).catch(error =>
                 console.error('Could not remove the deleted alternative from the tree:', error));
         }
     } else {
@@ -8118,7 +8118,7 @@ function hashGreetingText(text) {
  * @property {string} [baseRevision]
  * @property {string} [revision]
  * @property {{ id: number, text: string, hash: number }} [edit]
- * @property {any} openings the answer, carrying the character tree's openings when the server sent them
+ * @property {any} firstMessage the answer, carrying the character tree's openings when the server sent them
  */
 
 /**
@@ -8138,7 +8138,7 @@ async function postGreetingOp(opName, body) {
         if (response.ok && payload?.ok) {
             takeCardCounts(payload.card_token_counts);
             const snapshot = (payload.edit || payload.delta) ? await greetingEditSnapshot(body.avatar_url, payload) : payload;
-            return { ok: true, greetings: snapshot.greetings, ids: snapshot.ids, hashes: snapshot.hashes, defaultPosition: snapshot.default_position, id: payload.edit?.id ?? payload.id, revision: snapshot.revision, baseRevision: snapshot.delta ? payload.base_revision : undefined, edit: payload.edit, openings: snapshot.opening_state ?? payload };
+            return { ok: true, greetings: snapshot.greetings, ids: snapshot.ids, hashes: snapshot.hashes, defaultPosition: snapshot.default_position, id: payload.edit?.id ?? payload.id, revision: snapshot.revision, baseRevision: snapshot.delta ? payload.base_revision : undefined, edit: payload.edit, firstMessage: snapshot.first_message_state ?? payload };
         }
         let same;
         if (Number.isInteger(payload?.same_id)) {
@@ -8174,7 +8174,7 @@ async function greetingEditSnapshot(avatar, payload) {
 /** @param {string} avatar */
 async function readGreetingSnapshot(avatar) {
     const response = await fetch('/api/characters/greetings/get', {
-        method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, opening_owner: currentChatOwner() }),
+        method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, first_message_owner: currentChatOwner() }),
     });
     if (!response.ok) throw new Error('Could not refresh the stale greeting list');
     return response.json();
@@ -8184,9 +8184,9 @@ async function readGreetingSnapshot(avatar) {
 async function takeGreetingEditPush(payload) {
     const character = /** @type {any} */ (charactersStore.get(payload.avatar));
     if (!character) {
-        if (payload.greeting_edit && !await takeGreetingOpeningEdit(payload.greeting_edit)) {
+        if (payload.greeting_edit && !await takeGreetingFirstMessageEdit(payload.greeting_edit)) {
             const snapshot = await readGreetingSnapshot(payload.avatar);
-            if (snapshot.opening_state) await takeOpenings(currentChatOwner(), snapshot.opening_state);
+            if (snapshot.first_message_state) await takeFirstMessageSwipes(currentChatOwner(), snapshot.first_message_state);
         }
         return;
     }
@@ -8195,8 +8195,8 @@ async function takeGreetingEditPush(payload) {
         if (character.card_greetings?.revision !== payload.revision) {
             const snapshot = await greetingEditSnapshot(payload.avatar, payload);
             await applyGreetingOpSuccess(character, { ok: true, greetings: snapshot.greetings, ids: snapshot.ids, hashes: snapshot.hashes,
-                defaultPosition: snapshot.default_position, revision: snapshot.revision, baseRevision: snapshot.delta ? payload.base_revision : undefined, edit: payload.edit, openings: snapshot.opening_state ?? payload });
-        } else if (payload.greeting_edit) await takeGreetingOpeningEdit(payload.greeting_edit);
+                defaultPosition: snapshot.default_position, revision: snapshot.revision, baseRevision: snapshot.delta ? payload.base_revision : undefined, edit: payload.edit, firstMessage: snapshot.first_message_state ?? payload });
+        } else if (payload.greeting_edit) await takeGreetingFirstMessageEdit(payload.greeting_edit);
     });
 }
 
@@ -8241,18 +8241,18 @@ async function applyGreetingOpSuccess(character, result) {
         if (!greetingPagerEdit) keepSelectedGreeting();
     }
     run.character = character;
-    if (result.openings?.greeting_edit) {
-        if (!await takeGreetingOpeningEdit(result.openings.greeting_edit)) {
+    if (result.firstMessage?.greeting_edit) {
+        if (!await takeGreetingFirstMessageEdit(result.firstMessage.greeting_edit)) {
             const snapshot = await readGreetingSnapshot(character.avatar);
             await applyGreetingOpSuccess(character, { ok: true, greetings: snapshot.greetings, ids: snapshot.ids, hashes: snapshot.hashes,
-                defaultPosition: snapshot.default_position, revision: snapshot.revision, openings: snapshot.opening_state });
+                defaultPosition: snapshot.default_position, revision: snapshot.revision, firstMessage: snapshot.first_message_state });
         }
-    } else await takeOpenings(openingsOwnerOf(result.openings) ?? { avatar_url: character.avatar }, result.openings);
+    } else await takeFirstMessageSwipes(firstMessageOwnerOf(result.firstMessage) ?? { avatar_url: character.avatar }, result.firstMessage);
     if (result.edit) void fetch('/api/characters/greetings/count', {
         method: 'POST', headers: getRequestHeaders(),
-        body: JSON.stringify({ avatar_url: character.avatar, greeting_id: result.edit.id, expected_hash: result.edit.hash, opening_owner: currentChatOwner() }),
+        body: JSON.stringify({ avatar_url: character.avatar, greeting_id: result.edit.id, expected_hash: result.edit.hash, first_message_owner: currentChatOwner() }),
     }).then(response => response.ok ? response.json() : null).then(answer => { takeGreetingTokenCount(answer); takeMessageCounts(answer?.message_counts); }).catch(error => console.warn('Could not count the edited greeting:', error));
-    refreshOpeningActions(chatElement.children('.mes[mesid="0"]'), 0);
+    refreshFirstMessageActions(chatElement.children('.mes[mesid="0"]'), 0);
 }
 
 /**
@@ -8495,7 +8495,7 @@ async function useSelectedGreetingInChat() {
     const avatar = /** @type {string} */ (greetingPagerState.owner);
     let answer = null;
     try {
-        const response = await fetch('/api/chats/openings/use-greeting', {
+        const response = await fetch('/api/chats/first-message/use-greeting', {
             method: 'POST',
             headers: getRequestHeaders(),
             body: JSON.stringify({ avatar_url: avatar, ...owner, greeting_id: ids[index], expected_hash: hashes[index], ...chatOpenAsk(owner) }),
@@ -8533,7 +8533,7 @@ async function useSelectedGreetingInChat() {
  * @param {number} mesId
  * @returns {{ avatar: string, id: number, hash: number } | null}
  */
-function openingGreetingLink(mesId) {
+function firstMessageGreetingLink(mesId) {
     if (mesId !== 0) return null;
     const message = chat[0];
     const info = message?.swipe_info?.[message.swipe_id ?? 0];
@@ -8546,12 +8546,12 @@ function openingGreetingLink(mesId) {
  * @param {JQuery<HTMLElement>} messageElement
  * @param {number} mesId
  */
-function refreshOpeningActions(messageElement, mesId) {
+function refreshFirstMessageActions(messageElement, mesId) {
     const button = messageElement.find('.mes_show_greeting');
-    const isOpening = mesId === 0;
-    button.toggle(isOpening);
-    if (!isOpening) return;
-    const live = canShowOpeningInCharacterInfo(mesId);
+    const isFirstMessage = mesId === 0;
+    button.toggle(isFirstMessage);
+    if (!isFirstMessage) return;
+    const live = canShowFirstMessageInCharacterInfo(mesId);
     button.toggleClass('disabled', !live).attr('aria-disabled', String(!live));
 }
 
@@ -8559,19 +8559,19 @@ function refreshOpeningActions(messageElement, mesId) {
  * @param {number} mesId
  * @returns {boolean} whether the message is an opening that can be shown in character info: one still the greeting it was made from
  */
-export function canShowOpeningInCharacterInfo(mesId) {
-    return openingGreetingLink(mesId) !== null;
+export function canShowFirstMessageInCharacterInfo(mesId) {
+    return firstMessageGreetingLink(mesId) !== null;
 }
 
 /**
  * @param {number} mesId
  */
-export async function showOpeningInCharacterInfo(mesId) {
-    const link = openingGreetingLink(mesId);
+export async function showFirstMessageInCharacterInfo(mesId) {
+    const link = firstMessageGreetingLink(mesId);
     if (!link || blockWhileFieldEditing()) return;
     let answer = null;
     try {
-        const response = await fetch('/api/characters/greetings/show', {
+        const response = await fetch('/api/characters/greetings/select', {
             method: 'POST',
             headers: getRequestHeaders(),
             body: JSON.stringify({ avatar_url: link.avatar, greeting_id: link.id, expected_hash: link.hash, order: nextGreetingSelectionOrder() }),
@@ -8580,18 +8580,18 @@ export async function showOpeningInCharacterInfo(mesId) {
     } catch (error) {
         console.error('[greetings] Could not show the greeting in character info:', error);
     }
-    if (!answer?.greeting_shown) {
+    if (!answer?.greeting_selected) {
         toastr.error(t`This opening's greeting could not be shown. It may have changed meanwhile.`, t`Greeting not shown`);
         return;
     }
-    takeSelectedGreeting(link.avatar, answer.greeting_shown);
+    takeSelectedGreeting(link.avatar, answer.greeting_selected);
     if (selected_group && getCurrentCharacter()?.avatar !== link.avatar && !is_group_generating && charactersStore.has(link.avatar)) setCharacterId(link.avatar);
     if (getCurrentCharacter()?.avatar !== link.avatar) return;
     if (menu_type !== 'character_edit' || greetingPagerState.owner !== link.avatar) {
         selected_button = 'character_edit';
         select_selected_character(link.avatar);
     }
-    greetingPagerState.index = selectedGreetingIndex({ owner: link.avatar, index: 0, id: answer.greeting_shown.id }, link.avatar, greetingPagerState.ids, greetingPagerState.greetings.length);
+    greetingPagerState.index = selectedGreetingIndex({ owner: link.avatar, index: 0, id: answer.greeting_selected.id }, link.avatar, greetingPagerState.ids, greetingPagerState.greetings.length);
     renderGreetingPager();
     const tab = document.querySelector('#charInfoTabs input[name="charInfoTabs_tab"][value="greeting"]');
     if (tab instanceof HTMLInputElement && !tab.checked) {
@@ -8620,7 +8620,7 @@ function keepSelectedGreeting() {
     const hash = hashes[index];
     if (owner === null || id === undefined || !Number.isFinite(hash) || selectedGreetings.get(owner)?.id === id) return;
     selectedGreetings.set(owner, { id });
-    void fetch('/api/characters/greetings/show', {
+    void fetch('/api/characters/greetings/select', {
         method: 'POST',
         headers: getRequestHeaders(),
         keepalive: true,
@@ -8860,16 +8860,16 @@ function openGreetingsList() {
         toastr.info(t`The character isn't saved yet: its greetings are edited here, with the greeting field, until it is.`);
         return;
     }
-    newUi().alternatives.openGreetings(avatar, charactersStore.get(avatar)?.name ?? '');
+    newUi().swipes.openGreetings(avatar, charactersStore.get(avatar)?.name ?? '');
 }
 
 /**
  * @param {string} avatar
  * @param {{ greetings: string[], ids: number[], hashes: number[], defaultPosition: number|null }} card
- * @param {unknown} openings the dialog's answer, carrying the character tree's openings
+ * @param {unknown} firstMessage the dialog's answer, carrying the character tree's openings
  * @returns {Promise<void>}
  */
-export function applyServerGreetings(avatar, card, openings) {
+export function applyServerGreetings(avatar, card, firstMessage) {
     const character = charactersStore.get(avatar);
     if (!character) return Promise.resolve();
     return queueGreetingSave(avatar, () => applyGreetingOpSuccess(character, {
@@ -8878,7 +8878,7 @@ export function applyServerGreetings(avatar, card, openings) {
         ids: card.ids,
         hashes: card.hashes,
         defaultPosition: card.defaultPosition,
-        openings,
+        firstMessage,
     }));
 }
 
@@ -9266,7 +9266,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
                 return true;
             }
 
-            const switched = await switchToAlternativePath(mesId, newSwipeId, { redraw: false, before });
+            const switched = await switchToSwipePath(mesId, newSwipeId, { redraw: false, before });
             if (switched === 'switched') {
                 continuationChanged = true;
             } else if (switched === 'same' && chat[mesId].swipe_info?.[newSwipeId] && chat[mesId].swipe_info[newSwipeId].node_id == null) {
@@ -10670,7 +10670,7 @@ jQuery(async function () {
     $('.greeting-pager-use').on('click', () => void useSelectedGreetingInChat());
 
     $(document).on('click', '.mes_show_greeting', function () {
-        void showOpeningInCharacterInfo(messageIdOf(this));
+        void showFirstMessageInCharacterInfo(messageIdOf(this));
     });
 
     eventSource.on(event_types.CHAT_CHANGED, refreshUseInChat);
@@ -11187,7 +11187,7 @@ jQuery(async function () {
 
         let created = null;
         try {
-            created = await chatOpAddAlternative(mesId, text, { next: true, typed: true });
+            created = await chatOpAddSwipe(mesId, text, { next: true, typed: true });
         } catch (error) {
             console.warn('[duplicate] Could not create the alternative:', error);
         }
@@ -11198,7 +11198,7 @@ jQuery(async function () {
         }
         if (typeof created === 'object') {
             await messageEditCancel(mesId);
-            await followSameAlternative(mesId, created.sameSwipe);
+            await followSameSwipe(mesId, created.sameSwipe);
             return;
         }
         const createdId = created;
@@ -11222,7 +11222,7 @@ jQuery(async function () {
         await messageEditCancel(mesId);
         const before = chat[mesId];
         updateMessage(mesId, { mes: text });
-        await switchToAlternativePath(mesId, at, { before });
+        await switchToSwipePath(mesId, at, { before });
     });
 
     $(document).on('click', '.mes_edit_cancel', async function () {

@@ -257,7 +257,7 @@ pub fn text_changed(
     if !text_watched(f) {
         return Ok(());
     }
-    super::greeting_index::refresh_opening(view, out, m, Some(new), None, None)?;
+    super::greeting_index::refresh_first_message(view, out, m, Some(new), None, None)?;
     let (_, rec) = require_message(view, m)?;
     let owner = id(&rec, APPEND_OWNER);
     search::index::update(
@@ -711,7 +711,7 @@ impl Deriver for MessageParent {
                 )));
             }
         }
-        super::greeting_index::refresh_opening(view, out, m, None, None, Some(new))?;
+        super::greeting_index::refresh_first_message(view, out, m, None, None, Some(new))?;
         let k = key::id(key::MESSAGE_PARENT, m);
         if let Some(v) = view.get(&k)? {
             dead(out, parse_loc(&v)?);
@@ -1603,17 +1603,17 @@ impl Deriver for SessionFork {
     }
 }
 
-pub struct OpeningChoice;
+pub struct GreetingChoice;
 
-impl Deriver for OpeningChoice {
+impl Deriver for GreetingChoice {
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
         let (s, u, tree, index) = (id(rec, 0), id(rec, 1), id(rec, 2), id(rec, 3));
         sessions::check_actor(view, Some(s), Some(u))?;
-        sessions::opening_chosen(view, out, s, tree, None, index, at)
+        sessions::greeting_chosen(view, out, s, tree, None, index, at)
     }
 
     fn is_live(&self, rec: &Record, pos: u64, view: &View) -> Result<bool, StoreError> {
-        sessions::opening_choice_live(view, id(rec, 0), id(rec, 2), None, pos)
+        sessions::greeting_choice_live(view, id(rec, 0), id(rec, 2), None, pos)
     }
 
     fn repoint(
@@ -1624,22 +1624,22 @@ impl Deriver for OpeningChoice {
         view: &View,
         out: &mut Out,
     ) -> Result<(), StoreError> {
-        sessions::opening_choice_repoint(view, out, id(rec, 0), id(rec, 2), None, from, to)
+        sessions::greeting_choice_repoint(view, out, id(rec, 0), id(rec, 2), None, from, to)
     }
 }
 
-/// A group tree's opening from one member: which of the member's greetings a session shows, as `openingChoice`
-pub struct MemberOpeningChoice;
+/// A group tree's opening from one member: which of the member's greetings a session shows, as `greetingChoice`
+pub struct MemberGreetingChoice;
 
-impl Deriver for MemberOpeningChoice {
+impl Deriver for MemberGreetingChoice {
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
         let (s, u, tree, card, index) = (id(rec, 0), id(rec, 1), id(rec, 2), id(rec, 3), id(rec, 4));
         sessions::check_actor(view, Some(s), Some(u))?;
-        sessions::opening_chosen(view, out, s, tree, Some(card), index, at)
+        sessions::greeting_chosen(view, out, s, tree, Some(card), index, at)
     }
 
     fn is_live(&self, rec: &Record, pos: u64, view: &View) -> Result<bool, StoreError> {
-        sessions::opening_choice_live(view, id(rec, 0), id(rec, 2), Some(id(rec, 3)), pos)
+        sessions::greeting_choice_live(view, id(rec, 0), id(rec, 2), Some(id(rec, 3)), pos)
     }
 
     fn repoint(
@@ -1650,7 +1650,7 @@ impl Deriver for MemberOpeningChoice {
         view: &View,
         out: &mut Out,
     ) -> Result<(), StoreError> {
-        sessions::opening_choice_repoint(view, out, id(rec, 0), id(rec, 2), Some(id(rec, 3)), from, to)
+        sessions::greeting_choice_repoint(view, out, id(rec, 0), id(rec, 2), Some(id(rec, 3)), from, to)
     }
 }
 
@@ -1765,8 +1765,8 @@ pub fn deriver(kind: &str) -> Option<&'static dyn Deriver> {
         "currentChat" => &CurrentChat,
         "conversationName" => &ConversationName,
         "conversationActive" => &ConversationActive,
-        "openingChoice" => &OpeningChoice,
-        "memberOpeningChoice" => &MemberOpeningChoice,
+        "greetingChoice" => &GreetingChoice,
+        "memberGreetingChoice" => &MemberGreetingChoice,
         "forkSelection" => &ForkSelection,
         "messageAppend" => &MessageAppend,
         "messageDelete" => &MessageDelete,

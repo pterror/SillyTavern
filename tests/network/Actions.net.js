@@ -63,10 +63,10 @@ for (const profile of [PROFILES.local, PROFILES['3g'], PROFILES['phone over vpn'
                 action: 'open the alternatives list',
                 profile: profile.name,
                 act: () => page.locator('#chat .mes[mesid="2"] .swipes-counter').click(),
-                visible: { selector: 'dialog.alternatives[open] li.alternative .mes_text', text: `Mock reply 2 ${s}` },
+                visible: { selector: 'dialog.swipes[open] li.swipe .mes_text', text: `Mock reply 2 ${s}` },
             });
             await page.keyboard.press('Escape');
-            await expect(page.locator('dialog.alternatives[open]')).toHaveCount(0);
+            await expect(page.locator('dialog.swipes[open]')).toHaveCount(0);
 
             await run({
                 action: 'open a drawer (worlds)',

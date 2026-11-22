@@ -13,8 +13,8 @@ for (const command of ['/send', '/sendas name=Bob', '/sys', '/comment']) {
         const avatar = await createCharacter(page, `AppendFailure-${stamp}`);
         await openCharacter(page, avatar);
         await page.evaluate(async () => {
-            const { ensureOpeningRow } = await import('/scripts/chat-store.js');
-            await ensureOpeningRow(0);
+            const { ensureFirstMessageRow } = await import('/scripts/chat-store.js');
+            await ensureFirstMessageRow(0);
         });
 
         await page.route('**/api/chats/message/append', route => route.fulfill({ status: 409, contentType: 'application/json', body: '{"error":"refused"}' }));

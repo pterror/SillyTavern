@@ -29,9 +29,9 @@ test('converts a remembered greeting position to the greeting id', async () => {
     const ids = await lib.store.chatQuery('ids', { space: 1, keys: sessions });
     const [u] = await lib.store.chatQuery('ids', { space: 2, keys: ['u'] });
     await lib.store.commit([
-        { kind: 'openingChoice', session: ids[0], user: u, tree: p, index: 1 },
-        { kind: 'openingChoice', session: ids[1], user: u, tree: q, index: 5 },
-        { kind: 'openingChoice', session: ids[2], user: u, tree: p, index: 0 },
+        { kind: 'greetingChoice', session: ids[0], user: u, tree: p, index: 1 },
+        { kind: 'greetingChoice', session: ids[1], user: u, tree: q, index: 5 },
+        { kind: 'greetingChoice', session: ids[2], user: u, tree: p, index: 0 },
     ]);
     const order = async () => (await lib.store.chatQuery('conversations', { limit: 10 })).map(c => c.session);
     const before = await order();
@@ -83,7 +83,7 @@ test('rejects a store from before greeting ids until converted', async () => {
 
 test('links each first message with a card greeting\'s exact text once', async () => {
     const { lib } = user.store;
-    const { convertOpeningLinks } = await import('../src/greeting-choice-conversion.js');
+    const { convertFirstMessageLinks } = await import('../src/greeting-choice-conversion.js');
     const { hashGreetingText } = await import('../src/greeting-ops.js');
     await lib.writeCard(user.directories, 'r.png', JSON.stringify({
         spec: 'chara_card_v2', spec_version: '2.0', name: 'R',
@@ -102,18 +102,18 @@ test('links each first message with a card greeting\'s exact text once', async (
     for (const content of old) {
         await before.appendMessages({ tree, treeSpeaker: null, after: null, contents: [content], actor: { user: 'u' } });
     }
-    const links = async (/** @type {any} */ engine) => (await engine.openings(tree)).map(o => [o.message.mes, o.message.extra?.greeting_id ?? null, o.message.extra?.greeting_hash ?? null]);
+    const links = async (/** @type {any} */ engine) => (await engine.firstMessages(tree)).map(o => [o.message.mes, o.message.extra?.greeting_id ?? null, o.message.extra?.greeting_hash ?? null]);
     expect(await links(before)).toEqual([['Hello', null, null], [' Bye ', null, null], ['Mine', greetings[0].id, null]]);
 
     const after = await ChatEngine.open(lib.store, libraryPeople(lib), await lib.nextIds());
-    expect(await convertOpeningLinks(lib, after, 'u')).toBe(1);
+    expect(await convertFirstMessageLinks(lib, after, 'u')).toBe(1);
     expect(await links(after)).toEqual([[' Bye ', null, null], ['Hello', greetings[0].id, hashGreetingText('Hello')], ['Mine', greetings[0].id, null]]);
-    expect(await convertOpeningLinks(lib, after, 'u')).toBe(0);
+    expect(await convertFirstMessageLinks(lib, after, 'u')).toBe(0);
 });
 
 test('drops a link to a greeting whose text differs in whitespace', async () => {
     const { lib, chats } = user.store;
-    const { convertTrimmedOpeningLinks } = await import('../src/greeting-choice-conversion.js');
+    const { convertTrimmedFirstMessageLinks } = await import('../src/greeting-choice-conversion.js');
     const { hashGreetingText } = await import('../src/greeting-ops.js');
     const { speakerIdOf } = await import('../src/chat-codec.js');
     await lib.writeCard(user.directories, 's.png', JSON.stringify({
@@ -135,19 +135,19 @@ test('drops a link to a greeting whose text differs in whitespace', async () => 
     };
     await linkAs(spaced, 'Hello');
     await linkAs(stale, 'Later, before');
-    const links = async () => (await chats.openings(tree)).map(o => [o.message.mes, o.message.extra?.greeting_id ?? null, o.message.extra?.greeting_hash ?? null, o.message.name, speakerIdOf(o.stored)]);
-    const listed = async () => (await chats.openingAlternatives({ tree, actor, range: { limit: 10 }, card: await chats.cardGreetings(tree) })).alternatives.map((/** @type {any} */ a) => [a.mes, a.node_id === null]);
+    const links = async () => (await chats.firstMessages(tree)).map(o => [o.message.mes, o.message.extra?.greeting_id ?? null, o.message.extra?.greeting_hash ?? null, o.message.name, speakerIdOf(o.stored)]);
+    const listed = async () => (await chats.firstMessageSwipes({ tree, actor, range: { limit: 10 }, card: await chats.cardGreetings(tree) })).swipes.map((/** @type {any} */ a) => [a.mes, a.node_id === null]);
     const expected = [['Hello', true], [' Hello\n', false], ['Bye', false], ['Later', true], ['Later, edited', false]];
     expect(await listed()).toEqual(expected);
 
-    expect(await convertTrimmedOpeningLinks(lib, chats, 'u')).toBe(1);
+    expect(await convertTrimmedFirstMessageLinks(lib, chats, 'u')).toBe(1);
     expect(await links()).toEqual(expect.arrayContaining([
         [' Hello\n', hello, null, 'S', tree],
         ['Bye', bye, hashGreetingText('Bye'), 'S', tree],
         ['Later, edited', later, hashGreetingText('Later, before'), 'S', tree],
     ]));
     expect(await listed()).toEqual(expected);
-    expect(await convertTrimmedOpeningLinks(lib, chats, 'u')).toBe(0);
+    expect(await convertTrimmedFirstMessageLinks(lib, chats, 'u')).toBe(0);
 });
 
 test('adds the links to a store converted by the first script version', async () => {
@@ -221,6 +221,6 @@ test('keeps the first copy of a duplicate greeting and repoints references', asy
     const [sid] = await lib.store.chatQuery('ids', { space: 1, keys: [session] });
     expect(await after.cardChoice(sid, tree)).toEqual({ card: tree, id: 0, epoch: model.defaultEpoch });
     expect(await selectedGreeting(lib, session, 'twice.png')).toBe(0);
-    expect((await after.openings(tree)).map(o => o.message.extra.greeting_id)).toEqual([0]);
+    expect((await after.firstMessages(tree)).map(o => o.message.extra.greeting_id)).toEqual([0]);
     expect(await convertDuplicateGreetings(lib, after, 'u', user.directories)).toBe(0);
 });

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { greetingRow, greetingsList, listAdd, listDelete, listEdit, listMoveToEnd, listToggleDefault, openGreetingsList } from './alternatives-list.js';
+import { greetingRow, greetingsList, listAdd, listDelete, listEdit, listMoveToEnd, listToggleDefault, openGreetingsList } from './swipes-list.js';
 import { testSetup, openCharacterManagementDrawer, openInfoTab, fillCardField } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -44,7 +44,7 @@ async function createCharacter(page, name, greetings) {
  * @param {string[]} texts
  * @returns {Promise<string[]>}
  */
-async function storeOpenings(page, avatar, name, texts, origins = []) {
+async function storeFirstMessages(page, avatar, name, texts, origins = []) {
     return page.evaluate(async ({ avatar, name, texts, origins }) => {
         // @ts-ignore
         const headers = stTest.context().getRequestHeaders();
@@ -54,10 +54,10 @@ async function storeOpenings(page, avatar, name, texts, origins = []) {
             if (!response.ok) throw new Error(`${url} failed: ${response.status}`);
             return response.json();
         };
-        const selected = await post('/api/chats/message/select', { avatar_url: avatar, opening: { refs: ['opening'], messages: [contents[0]] } });
+        const selected = await post('/api/chats/message/select', { avatar_url: avatar, first_message: { refs: ['opening'], messages: [contents[0]] } });
         const first = selected.stored.find((/** @type {any} */ s) => s.ref === 'opening').node_id;
         if (contents.length === 1) return [first];
-        const added = await post('/api/chats/message/alternative', { avatar_url: avatar, sibling_node_id: first, contents: contents.slice(1) });
+        const added = await post('/api/chats/message/swipe', { avatar_url: avatar, sibling_node_id: first, contents: contents.slice(1) });
         return [first, ...added.node_ids];
     }, { avatar, name, texts, origins });
 }
@@ -65,18 +65,18 @@ async function storeOpenings(page, avatar, name, texts, origins = []) {
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar
- * @returns {Promise<{total: number, stored: number, alternatives: {node_id: string|null, mes: string}[]}>}
+ * @returns {Promise<{total: number, stored: number, swipes: {node_id: string|null, mes: string}[]}>}
  */
-async function fetchOpenings(page, avatar) {
+async function fetchFirstMessageSwipes(page, avatar) {
     return page.evaluate(async (avatar) => {
         // @ts-ignore
         const headers = stTest.context().getRequestHeaders();
-        const response = await fetch('/api/chats/openings', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, offset: 0, limit: 1000 }) });
+        const response = await fetch('/api/chats/first-message/swipes', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, offset: 0, limit: 1000 }) });
         const body = await response.json();
         return {
             total: body.total,
             stored: body.stored,
-            alternatives: body.alternatives.map(a => ({ node_id: a.node_id, mes: a.mes })),
+            swipes: body.swipes.map(a => ({ node_id: a.node_id, mes: a.mes })),
         };
     }, avatar);
 }
@@ -104,7 +104,7 @@ async function openCharacter(page, avatar) {
 /**
  * @param {import('@playwright/test').Page} page
  */
-async function openingState(page) {
+async function firstMessageState(page) {
     return page.evaluate(() => {
         // @ts-ignore
         const chat = stTest.context().chat;
@@ -134,22 +134,22 @@ async function showSwipe(page, swipeId, text) {
         const direction = swipeId > current ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT;
         await swipe(null, direction, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSwipeId: swipeId });
     }, swipeId);
-    await expect.poll(async () => (await openingState(page)).mes, { timeout: 10000 }).toBe(text);
+    await expect.poll(async () => (await firstMessageState(page)).mes, { timeout: 10000 }).toBe(text);
     await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(text);
 }
 
 /**
  * @param {import('@playwright/test').Page} page
- * @returns {{writes: string[], openingBodies: any[]}}
+ * @returns {{writes: string[], firstMessageBodies: any[]}}
  */
 function recordChatRequests(page) {
-    const record = { writes: [], openingBodies: [] };
+    const record = { writes: [], firstMessageBodies: [] };
     page.on('request', (request) => {
         if (request.method() !== 'POST') return;
         const path = new URL(request.url()).pathname;
         if (!path.startsWith('/api/chats/')) return;
-        if (path === '/api/chats/openings') {
-            record.openingBodies.push(request.postDataJSON());
+        if (path === '/api/chats/first-message/swipes') {
+            record.firstMessageBodies.push(request.postDataJSON());
             return;
         }
         record.writes.push(path);
@@ -179,7 +179,7 @@ const popupUnsetDefault = listToggleDefault;
  */
 async function popupDelete(page, index, remaining) {
     await listDelete(page, index);
-    await expect(greetingsList(page).locator('li.alternative')).toHaveCount(remaining, { timeout: 10000 });
+    await expect(greetingsList(page).locator('li.swipe')).toHaveCount(remaining, { timeout: 10000 });
 }
 
 /**
@@ -218,7 +218,7 @@ test.describe('provisional greeting rerender', () => {
         const avatar = await createCharacter(page, name, [g0, g1, g2]);
         await openCharacter(page, avatar);
         await showSwipe(page, 1, g1);
-        const before = await openingState(page);
+        const before = await firstMessageState(page);
         expect(before.node_id.startsWith('card:')).toBe(true);
 
         const requests = recordChatRequests(page);
@@ -232,8 +232,8 @@ test.describe('provisional greeting rerender', () => {
         await page.locator('.field_edit_done[data-for="greeting_field"]').click();
         expect((await response).ok()).toBe(true);
 
-        await expect.poll(async () => (await openingState(page)).mes, { timeout: 10000 }).toBe(edited);
-        const after = await openingState(page);
+        await expect.poll(async () => (await firstMessageState(page)).mes, { timeout: 10000 }).toBe(edited);
+        const after = await firstMessageState(page);
         expect(after.length).toBe(1);
         expect(after.swipes).toEqual([g0, edited, g2]);
         expect(after.swipe_id).toBe(1);
@@ -242,8 +242,8 @@ test.describe('provisional greeting rerender', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(edited);
 
         expect(requests.writes).toEqual([]);
-        expect(requests.openingBodies).toEqual([]);
-        expect((await fetchOpenings(page, avatar)).stored).toBe(0);
+        expect(requests.firstMessageBodies).toEqual([]);
+        expect((await fetchFirstMessageSwipes(page, avatar)).stored).toBe(0);
     });
 
     test('shows the default after deleting the last current greeting', async ({ page }) => {
@@ -257,8 +257,8 @@ test.describe('provisional greeting rerender', () => {
         await openGreetingsPopup(page, 3);
         await popupDelete(page, 2, 2);
 
-        await expect.poll(async () => (await openingState(page)).mes, { timeout: 10000 }).toBe(g0);
-        const after = await openingState(page);
+        await expect.poll(async () => (await firstMessageState(page)).mes, { timeout: 10000 }).toBe(g0);
+        const after = await firstMessageState(page);
         expect(after.length).toBe(1);
         expect(after.swipes).toEqual([g0, g1]);
         expect(after.swipe_id).toBe(0);
@@ -266,8 +266,8 @@ test.describe('provisional greeting rerender', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(g0);
 
         expect(requests.writes).toEqual([]);
-        expect(requests.openingBodies).toEqual([]);
-        expect((await fetchOpenings(page, avatar)).stored).toBe(0);
+        expect(requests.firstMessageBodies).toEqual([]);
+        expect((await fetchFirstMessageSwipes(page, avatar)).stored).toBe(0);
     });
 
     test('rebuilds swipes on add, edit and move and keeps the current greeting', async ({ page }) => {
@@ -276,7 +276,7 @@ test.describe('provisional greeting rerender', () => {
         const avatar = await createCharacter(page, `ProvOtherOps-${s}`, [g0, g1, g2]);
         await openCharacter(page, avatar);
         await showSwipe(page, 1, g1);
-        const displayedId = (await openingState(page)).node_id;
+        const displayedId = (await firstMessageState(page)).node_id;
 
         const requests = recordChatRequests(page);
         await openGreetingsPopup(page, 3);
@@ -286,9 +286,9 @@ test.describe('provisional greeting rerender', () => {
          * @param {number} swipeId
          */
         const expectShowing = async (swipes, swipeId, expectedText = g1) => {
-            await expect.poll(async () => (await openingState(page)).swipes, { timeout: 10000 }).toEqual(swipes);
-            await expect.poll(async () => (await openingState(page)).mes, { timeout: 10000 }).toBe(expectedText);
-            const state = await openingState(page);
+            await expect.poll(async () => (await firstMessageState(page)).swipes, { timeout: 10000 }).toEqual(swipes);
+            await expect.poll(async () => (await firstMessageState(page)).mes, { timeout: 10000 }).toBe(expectedText);
+            const state = await firstMessageState(page);
             expect(state.length).toBe(1);
             if (expectedText === g1) expect(state.node_id).toBe(displayedId);
             expect(state.swipe_id).toBe(swipeId);
@@ -306,18 +306,18 @@ test.describe('provisional greeting rerender', () => {
         await popupMove(page, 1);
         await expectShowing([g0, g2e, g3, g1], 3);
 
-        await expect(greetingsList(page).locator('li.alternative')).toHaveCount(4, { timeout: 10000 });
+        await expect(greetingsList(page).locator('li.swipe')).toHaveCount(4, { timeout: 10000 });
         await popupSetDefault(page, 1);
-        await expect(greetingRow(page, 1).locator('.alternative-default')).toHaveAttribute('aria-pressed', 'true');
+        await expect(greetingRow(page, 1).locator('.swipe-default')).toHaveAttribute('aria-pressed', 'true');
         await expectShowing([g0, g2e, g3, g1], 1, g2e);
 
         await popupUnsetDefault(page, 1);
-        await expect(greetingRow(page, 1).locator('.alternative-default')).toHaveAttribute('aria-pressed', 'false');
+        await expect(greetingRow(page, 1).locator('.swipe-default')).toHaveAttribute('aria-pressed', 'false');
         await expectShowing([g0, g2e, g3, g1], 0, g0);
 
         expect(requests.writes).toEqual([]);
-        expect(requests.openingBodies).toEqual([]);
-        expect((await fetchOpenings(page, avatar)).stored).toBe(0);
+        expect(requests.firstMessageBodies).toEqual([]);
+        expect((await fetchFirstMessageSwipes(page, avatar)).stored).toBe(0);
     });
 
     test('shows the default after deleting the current greeting beyond 11 greetings', async ({ page }) => {
@@ -325,7 +325,7 @@ test.describe('provisional greeting rerender', () => {
         const greetings = Array.from({ length: 14 }, (_, i) => `Greeting ${i} ${s}`);
         const avatar = await createCharacter(page, `ProvWide-${s}`, greetings);
         await openCharacter(page, avatar);
-        const loaded = await openingState(page);
+        const loaded = await firstMessageState(page);
         expect(loaded.swipes).toEqual(greetings);
 
         await showSwipe(page, 12, greetings[12]);
@@ -334,8 +334,8 @@ test.describe('provisional greeting rerender', () => {
         await openGreetingsPopup(page, 14);
         await popupDelete(page, 12, 13);
 
-        await expect.poll(async () => (await openingState(page)).mes, { timeout: 10000 }).toBe(greetings[0]);
-        const after = await openingState(page);
+        await expect.poll(async () => (await firstMessageState(page)).mes, { timeout: 10000 }).toBe(greetings[0]);
+        const after = await firstMessageState(page);
         expect(after.length).toBe(1);
         expect(after.swipes).toEqual(greetings.filter((_, i) => i !== 12));
         expect(after.swipe_id).toBe(0);
@@ -343,8 +343,8 @@ test.describe('provisional greeting rerender', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(greetings[0]);
 
         expect(requests.writes).toEqual([]);
-        expect(requests.openingBodies).toEqual([]);
-        expect((await fetchOpenings(page, avatar)).stored).toBe(0);
+        expect(requests.firstMessageBodies).toEqual([]);
+        expect((await fetchFirstMessageSwipes(page, avatar)).stored).toBe(0);
     });
 
     test('shows the stored default after deleting the current greeting', async ({ page }) => {
@@ -352,24 +352,24 @@ test.describe('provisional greeting rerender', () => {
         const name = `ProvStoredDefault-${s}`;
         const [d, a, b] = [`Default ${s}`, `Alpha ${s}`, `Beta ${s}`];
         const avatar = await createCharacter(page, name, [d, a, b]);
-        const [dId] = await storeOpenings(page, avatar, name, [d], [0]);
-        const storedBefore = await fetchOpenings(page, avatar);
+        const [dId] = await storeFirstMessages(page, avatar, name, [d], [0]);
+        const storedBefore = await fetchFirstMessageSwipes(page, avatar);
         expect(storedBefore.stored).toBe(1);
 
         await openCharacter(page, avatar);
-        const loaded = await openingState(page);
+        const loaded = await firstMessageState(page);
         expect(loaded.node_id).toBe(dId);
         expect(loaded.swipes).toEqual([d, a, b]);
 
         await showSwipe(page, 1, a);
-        expect((await openingState(page)).node_id.startsWith('card:')).toBe(true);
+        expect((await firstMessageState(page)).node_id.startsWith('card:')).toBe(true);
 
         const requests = recordChatRequests(page);
         await openGreetingsPopup(page, 3);
         await popupDelete(page, 1, 2);
 
-        await expect.poll(async () => (await openingState(page)).mes, { timeout: 10000 }).toBe(d);
-        const after = await openingState(page);
+        await expect.poll(async () => (await firstMessageState(page)).mes, { timeout: 10000 }).toBe(d);
+        const after = await firstMessageState(page);
         expect(after.length).toBe(1);
         expect(after.node_id).toBe(dId);
         expect(after.swipe_id).toBe(0);
@@ -377,9 +377,9 @@ test.describe('provisional greeting rerender', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(d);
 
         expect(requests.writes).toEqual([]);
-        expect(requests.openingBodies).toEqual([]);
-        const storedAfter = await fetchOpenings(page, avatar);
-        expect(storedAfter.alternatives.filter(x => x.node_id)).toEqual(storedBefore.alternatives.filter(x => x.node_id));
+        expect(requests.firstMessageBodies).toEqual([]);
+        const storedAfter = await fetchFirstMessageSwipes(page, avatar);
+        expect(storedAfter.swipes.filter(x => x.node_id)).toEqual(storedBefore.swipes.filter(x => x.node_id));
     });
 
     test('shows an edit matching a stored first message inside the loaded window', async ({ page }) => {
@@ -388,22 +388,22 @@ test.describe('provisional greeting rerender', () => {
         const [g0, a, b] = [`Zero ${s}`, `Alpha ${s}`, `Beta ${s}`];
         const stored = `Stored ${s}`;
         const avatar = await createCharacter(page, name, [g0, a, b]);
-        const [storedId] = await storeOpenings(page, avatar, name, [stored]);
-        const storedBefore = await fetchOpenings(page, avatar);
+        const [storedId] = await storeFirstMessages(page, avatar, name, [stored]);
+        const storedBefore = await fetchFirstMessageSwipes(page, avatar);
 
         await openCharacter(page, avatar);
-        const loaded = await openingState(page);
+        const loaded = await firstMessageState(page);
         expect(loaded.swipes).toEqual([g0, a, b, stored]);
 
         await showSwipe(page, 1, a);
-        expect((await openingState(page)).node_id.startsWith('card:')).toBe(true);
+        expect((await firstMessageState(page)).node_id.startsWith('card:')).toBe(true);
 
         const requests = recordChatRequests(page);
         await openGreetingsPopup(page, 3);
         await popupEdit(page, 1, stored);
 
-        await expect.poll(async () => (await openingState(page)).mes, { timeout: 10000 }).toBe(stored);
-        const after = await openingState(page);
+        await expect.poll(async () => (await firstMessageState(page)).mes, { timeout: 10000 }).toBe(stored);
+        const after = await firstMessageState(page);
         expect(after.length).toBe(1);
         expect(after.node_id.startsWith('card:')).toBe(true);
         expect(after.swipe_id).toBe(1);
@@ -412,9 +412,9 @@ test.describe('provisional greeting rerender', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(stored);
 
         expect(requests.writes).toEqual([]);
-        expect(requests.openingBodies).toEqual([]);
-        const storedAfter = await fetchOpenings(page, avatar);
-        expect(storedAfter.alternatives.filter(x => x.node_id)).toEqual(storedBefore.alternatives.filter(x => x.node_id));
+        expect(requests.firstMessageBodies).toEqual([]);
+        const storedAfter = await fetchFirstMessageSwipes(page, avatar);
+        expect(storedAfter.swipes.filter(x => x.node_id)).toEqual(storedBefore.swipes.filter(x => x.node_id));
     });
 
     test('shows an edit matching a stored first message outside the loaded window', async ({ page }) => {
@@ -423,18 +423,18 @@ test.describe('provisional greeting rerender', () => {
         const [g0, a] = [`Zero ${s}`, `Alpha ${s}`];
         const avatar = await createCharacter(page, name, [g0, a]);
         const storedTexts = Array.from({ length: 60 }, (_, i) => `Stored ${i} ${s}`);
-        const storedIds = await storeOpenings(page, avatar, name, storedTexts);
+        const storedIds = await storeFirstMessages(page, avatar, name, storedTexts);
         const target = storedTexts[30];
         expect(storedIds).toHaveLength(60);
-        const storedBefore = await fetchOpenings(page, avatar);
+        const storedBefore = await fetchFirstMessageSwipes(page, avatar);
         expect(storedBefore.stored).toBe(60);
 
         await openCharacter(page, avatar);
-        const loaded = await openingState(page);
+        const loaded = await firstMessageState(page);
         expect(loaded.swipes).toHaveLength(62);
 
         await showSwipe(page, 1, a);
-        const showing = await openingState(page);
+        const showing = await firstMessageState(page);
         expect(showing.node_id.startsWith('card:')).toBe(true);
         expect(showing.swipes[30]).toBeNull();
 
@@ -442,8 +442,8 @@ test.describe('provisional greeting rerender', () => {
         await openGreetingsPopup(page, 2);
         await popupEdit(page, 1, target);
 
-        await expect.poll(async () => (await openingState(page)).mes, { timeout: 10000 }).toBe(target);
-        const after = await openingState(page);
+        await expect.poll(async () => (await firstMessageState(page)).mes, { timeout: 10000 }).toBe(target);
+        const after = await firstMessageState(page);
         expect(after.length).toBe(1);
         expect(after.node_id.startsWith('card:')).toBe(true);
         expect(after.swipe_id).toBe(1);
@@ -453,9 +453,9 @@ test.describe('provisional greeting rerender', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(target);
 
         expect(requests.writes).toEqual([]);
-        expect(requests.openingBodies).toEqual([]);
-        const storedAfter = await fetchOpenings(page, avatar);
-        const rows = (/** @type {any} */ answer) => answer.alternatives.filter(x => x.node_id).map(x => `${x.node_id} ${x.mes}`).sort();
+        expect(requests.firstMessageBodies).toEqual([]);
+        const storedAfter = await fetchFirstMessageSwipes(page, avatar);
+        const rows = (/** @type {any} */ answer) => answer.swipes.filter(x => x.node_id).map(x => `${x.node_id} ${x.mes}`).sort();
         expect(rows(storedAfter)).toEqual(rows(storedBefore));
     });
 });
@@ -472,12 +472,12 @@ test.describe('persona switch and message 0', () => {
 
         const avatar = await createCharacter(page, `PersonaProv-${s}`, ['Hello {{user}}!']);
         await openCharacter(page, avatar);
-        expect((await openingState(page)).node_id.startsWith('card:')).toBe(true);
+        expect((await firstMessageState(page)).node_id.startsWith('card:')).toBe(true);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(`Hello PersonaFirst${s}!`);
 
         await switchPersona(page, second);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(`Hello PersonaSecond${s}!`);
-        expect((await openingState(page)).mes).toBe('Hello {{user}}!');
+        expect((await firstMessageState(page)).mes).toBe('Hello {{user}}!');
     });
 
     test('keeps the stored persona for a solo chat with a reply', async ({ page }) => {
@@ -494,7 +494,7 @@ test.describe('persona switch and message 0', () => {
             await commands['send'].callback({}, 'a reply');
         });
         await expect.poll(async () => {
-            const state = await openingState(page);
+            const state = await firstMessageState(page);
             return state.length === 2 && !state.node_id.startsWith('card:');
         }, { timeout: 10000 }).toBe(true);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(`Hello PersonaFirst${s}!`);
@@ -522,11 +522,11 @@ test.describe('persona switch and message 0', () => {
         expect(groupId).not.toBe('');
 
         await page.evaluate(async () => {
-            const { ensureOpeningRow } = await import('/scripts/chat-store.js');
-            await ensureOpeningRow(0);
+            const { ensureFirstMessageRow } = await import('/scripts/chat-store.js');
+            await ensureFirstMessageRow(0);
         });
         await expect.poll(async () => {
-            const state = await openingState(page);
+            const state = await firstMessageState(page);
             return typeof state.node_id === 'string' && !state.node_id.startsWith('card:');
         }, { timeout: 10000 }).toBe(true);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(`Plain greeting ${s}`);

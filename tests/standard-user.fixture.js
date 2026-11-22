@@ -94,7 +94,7 @@ export async function buildStandardUser({ directories, store, handle = 'u' }) {
     ok(await chats.mergeMetadata({ ...alice, at: ids[1], set: { note_prompt: 'Fork note.' }, unset: ['world_info'], variables: { set: { hp: 1 } } }));
     ok(await chats.mergeMetadata({ ...alice, at: sent[0], set: { note_prompt: 'Deeper.' }, unset: ['world_info'], variables: { set: { hp: 3, mp: 2 } } }));
     await chats.recordItemization({ node_id: ids[2], entry: { api: 'textgenerationwebui', rawPrompt: 'the prompt', total: 3, parts: [{ part: 'chat_history', tokens: 3 }] } });
-    const [start] = ok(await chats.addOpenings({ ...alice, contents: [msg('Alice', false, 'Unnamed chat start.')] })).node_ids;
+    const [start] = ok(await chats.addFirstMessages({ ...alice, contents: [msg('Alice', false, 'Unnamed chat start.')] })).node_ids;
     ok(await chats.mergeMetadata({ ...alice, at: start, set: { unnamed: true }, unset: [] }));
     ok(await chats.select({ ...alice, node_id: ids[3] }));
     ok(await chats.goTo({ ...alice, node_id: sent[1] }));
@@ -122,7 +122,7 @@ export async function buildStandardUser({ directories, store, handle = 'u' }) {
     ok(await chats.createBookmark({ ...party, node_id: partyEnd, name: 'Dropped twin' }));
 
     const damaged = await treeOf({ group: damagedId });
-    ok(await chats.addOpenings({ ...damaged, contents: [{ name: 'Alice', is_user: false, mes: 'm2b', send_date: 'd2', extra: {} }] }));
+    ok(await chats.addFirstMessages({ ...damaged, contents: [{ name: 'Alice', is_user: false, mes: 'm2b', send_date: 'd2', extra: {} }] }));
     const c1 = await storeConversation(damaged, [
         header({}),
         { name: 'Alice', is_user: false, mes: 'm1b', send_date: 'd1', extra: {}, swipes: ['m1a', 'm1b'], swipe_id: 1 },

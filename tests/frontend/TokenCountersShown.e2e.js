@@ -59,12 +59,12 @@ async function appendExchange(page, avatar) {
     await page.evaluate(async (avatar) => {
         // @ts-ignore
         const context = stTest.context();
-        const { ensureOpeningRow } = await import('/scripts/chat-store.js');
-        const opening = await ensureOpeningRow(0);
+        const { ensureFirstMessageRow } = await import('/scripts/chat-store.js');
+        const firstMessage = await ensureFirstMessageRow(0);
         const response = await fetch('/api/chats/message/append', {
             method: 'POST',
             headers: context.getRequestHeaders(),
-            body: JSON.stringify({ avatar_url: avatar, after_node_id: opening, messages: [
+            body: JSON.stringify({ avatar_url: avatar, after_node_id: firstMessage, messages: [
                 { name: 'User', is_user: true, mes: 'How far is it to the river from the old mill?', send_date: new Date().toISOString(), extra: { token_count: 999 } },
                 { name: 'Bot', is_user: false, mes: 'Two days on foot, if the bridge still stands.', send_date: new Date().toISOString(), extra: {} },
             ] }),
@@ -218,7 +218,7 @@ test('shows the count of a swipe without a count request', async ({ page }) => {
     await page.evaluate(async (avatar) => {
         // @ts-ignore
         const context = stTest.context();
-        const response = await fetch('/api/chats/message/alternative', {
+        const response = await fetch('/api/chats/message/swipe', {
             method: 'POST',
             headers: context.getRequestHeaders(),
             body: JSON.stringify({ avatar_url: avatar, sibling_node_id: context.chat[2].node_id, content: { name: 'Bot', is_user: false, mes: 'Far.', send_date: new Date().toISOString(), extra: {} } }),

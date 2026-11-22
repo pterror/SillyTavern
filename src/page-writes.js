@@ -57,29 +57,29 @@ export async function applyPageWrites(response, chat, body, { waitForReply = fal
         return null;
     };
 
-    const opening = pageMessagesOf(body?.opening);
+    const firstMessage = pageMessagesOf(body?.first_message);
     let pushed = pageMessagesOf(body?.page_messages);
     /** @type {string[]} */
     let pushedIds = [];
-    if (opening && (nodeId === null || nodeId === undefined)) {
-        const contents = [...opening.messages, ...(pushed?.messages ?? [])].map(storedForm);
-        const refs = [...opening.refs, ...(pushed?.refs ?? [])];
+    if (firstMessage && (nodeId === null || nodeId === undefined)) {
+        const contents = [...firstMessage.messages, ...(pushed?.messages ?? [])].map(storedForm);
+        const refs = [...firstMessage.refs, ...(pushed?.refs ?? [])];
         if (!pushed && waitForReply) {
             const metadata = body?.page_metadata && typeof body.page_metadata === 'object' ? body.page_metadata : null;
             const writer = chat.writer?.() ?? null;
             const messages = await Promise.all(contents.map(content => authoredContent(null, content, writer)));
-            chat.opening = { refs: opening.refs, messages, variables: null, metadata, record: stored => recordStored(response, stored) };
+            chat.pendingFirstMessage = { refs: firstMessage.refs, messages, variables: null, metadata, record: stored => recordStored(response, stored) };
             nodeId = null;
         } else {
             const made = await store.chats.appendMessages({
                 tree, treeSpeaker, after: null, contents,
-                sendKeys: [...opening.refs.map(() => null), ...(pushed?.refs ?? []).map(ref => ref || null)], actor: session.actor(),
+                sendKeys: [...firstMessage.refs.map(() => null), ...(pushed?.refs ?? []).map(ref => ref || null)], actor: session.actor(),
                 draftSent: chat.draftSent ?? null, writer: chat.writer?.() ?? null,
             });
             if (!made.ok || made.node_ids.length !== contents.length) return fail(made.reason ?? 'the opening could not be stored');
             for (const [i, id] of made.node_ids.entries()) recordStored(response, { ref: refs[i], node_id: id, ...await authorshipRecordOf(chat, id) });
             nodeId = made.node_ids[made.node_ids.length - 1];
-            pushedIds = made.node_ids.slice(opening.messages.length);
+            pushedIds = made.node_ids.slice(firstMessage.messages.length);
             pushed = null;
         }
     }
@@ -96,7 +96,7 @@ export async function applyPageWrites(response, chat, body, { waitForReply = fal
         pushedIds = appended.node_ids;
     }
 
-    if (body?.page_metadata && typeof body.page_metadata === 'object' && !chat.opening) {
+    if (body?.page_metadata && typeof body.page_metadata === 'object' && !chat.pendingFirstMessage) {
         /** @type {PageMetadata} */
         const metadata = body.page_metadata;
         const at = typeof nodeId === 'string' && nodeId !== '' ? nodeId : null;

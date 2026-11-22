@@ -124,7 +124,7 @@ struct Session {
     history: Vec<(sessions::Target, bool)>,
     cursor: Option<u64>,
     trees: BTreeMap<u64, Option<u64>>,
-    openings: BTreeMap<u64, u64>,
+    greeting_choices: BTreeMap<u64, u64>,
 }
 
 #[derive(Default, Clone)]
@@ -267,7 +267,7 @@ impl Model {
         if let Fork::Root(tree) = f
             && let Some(ses) = self.sessions.get_mut(&s)
         {
-            ses.openings.remove(&tree);
+            ses.greeting_choices.remove(&tree);
         }
         self.choices.insert((0, s, f), reply);
         self.choices.insert((1, u, f), reply);
@@ -665,8 +665,8 @@ impl Model {
                 }
                 for t in 1..=3 {
                     assert_eq!(
-                        sessions::opening_choice(v, s, t, None)?,
-                        ses.openings.get(&t).copied(),
+                        sessions::greeting_choice(v, s, t, None)?,
+                        ses.greeting_choices.get(&t).copied(),
                         "opening choice of {s} in {t}"
                     );
                 }
@@ -1193,10 +1193,10 @@ fn step(model: &mut Model, rng: &mut Rng, i: u64) -> Vec<Record> {
                 .sessions
                 .entry(session)
                 .or_default()
-                .openings
+                .greeting_choices
                 .insert(owner, index);
             vec![rec(
-                "openingChoice",
+                "greetingChoice",
                 vec![
                     Value::Id(session),
                     Value::Id(user),
@@ -2526,78 +2526,78 @@ fn history_steps_move_cursor() {
     );
     assert_eq!(s.derived(|v| sessions::cursor(v, 1)).unwrap(), Some(5));
     model.act(1, 2);
-    model.sessions.get_mut(&1).unwrap().openings.insert(2, 3);
+    model.sessions.get_mut(&1).unwrap().greeting_choices.insert(2, 3);
     s.commit_wait(vec![rec(
-        "openingChoice",
+        "greetingChoice",
         vec![Value::Id(1), Value::Id(1), Value::Id(2), Value::UInt(3)],
     )])
     .unwrap();
     model.check(&s);
     assert_eq!(
-        s.derived(|v| sessions::opening_choice(v, 1, 2, None)).unwrap(),
+        s.derived(|v| sessions::greeting_choice(v, 1, 2, None)).unwrap(),
         Some(3)
     );
     s.commit_wait(vec![rec(
-        "memberOpeningChoice",
+        "memberGreetingChoice",
         vec![Value::Id(1), Value::Id(1), Value::Id(2), Value::Id(9), Value::UInt(4)],
     )])
     .unwrap();
     assert_eq!(
-        s.derived(|v| sessions::opening_choice(v, 1, 2, Some(9))).unwrap(),
+        s.derived(|v| sessions::greeting_choice(v, 1, 2, Some(9))).unwrap(),
         Some(4)
     );
     assert_eq!(
-        s.derived(|v| sessions::opening_choice(v, 1, 2, None)).unwrap(),
+        s.derived(|v| sessions::greeting_choice(v, 1, 2, None)).unwrap(),
         None,
         "a member's choice replaces the tree's own"
     );
     assert_eq!(
-        s.derived(|v| sessions::opening_chosen_in(v, 1, 2)).unwrap(),
+        s.derived(|v| sessions::greeting_chosen_in(v, 1, 2)).unwrap(),
         Some((Some(9), 4))
     );
-    model.sessions.get_mut(&1).unwrap().openings.remove(&2);
+    model.sessions.get_mut(&1).unwrap().greeting_choices.remove(&2);
     model.check(&s);
     s.commit_wait(vec![rec(
-        "memberOpeningChoice",
+        "memberGreetingChoice",
         vec![Value::Id(1), Value::Id(1), Value::Id(2), Value::Id(8), Value::UInt(6)],
     )])
     .unwrap();
     assert_eq!(
-        s.derived(|v| sessions::opening_choice(v, 1, 2, Some(9))).unwrap(),
+        s.derived(|v| sessions::greeting_choice(v, 1, 2, Some(9))).unwrap(),
         None,
         "one member's choice replaces another's"
     );
     assert_eq!(
-        s.derived(|v| sessions::opening_chosen_in(v, 1, 2)).unwrap(),
+        s.derived(|v| sessions::greeting_chosen_in(v, 1, 2)).unwrap(),
         Some((Some(8), 6))
     );
     s.commit_wait(vec![rec(
-        "openingChoice",
+        "greetingChoice",
         vec![Value::Id(1), Value::Id(1), Value::Id(2), Value::UInt(7)],
     )])
     .unwrap();
-    model.sessions.get_mut(&1).unwrap().openings.insert(2, 7);
+    model.sessions.get_mut(&1).unwrap().greeting_choices.insert(2, 7);
     model.check(&s);
     assert_eq!(
-        s.derived(|v| sessions::opening_chosen_in(v, 1, 2)).unwrap(),
+        s.derived(|v| sessions::greeting_chosen_in(v, 1, 2)).unwrap(),
         Some((None, 7)),
         "the tree's own choice replaces a member's"
     );
     s.commit_wait(vec![rec(
-        "memberOpeningChoice",
+        "memberGreetingChoice",
         vec![Value::Id(1), Value::Id(1), Value::Id(2), Value::Id(9), Value::UInt(4)],
     )])
     .unwrap();
-    model.sessions.get_mut(&1).unwrap().openings.remove(&2);
+    model.sessions.get_mut(&1).unwrap().greeting_choices.remove(&2);
     let recs = vec![append(&mut model, 2, None, 5, "greeting", None, Some(1), 1)];
     s.commit_wait(recs).unwrap();
     model.check(&s);
     assert_eq!(
-        s.derived(|v| sessions::opening_choice(v, 1, 2, None)).unwrap(),
+        s.derived(|v| sessions::greeting_choice(v, 1, 2, None)).unwrap(),
         None
     );
     assert_eq!(
-        s.derived(|v| sessions::opening_choice(v, 1, 2, Some(9))).unwrap(),
+        s.derived(|v| sessions::greeting_choice(v, 1, 2, Some(9))).unwrap(),
         None,
         "sending under the openings ends every choice of them"
     );
@@ -3183,8 +3183,8 @@ fn root_bookmark_follows_new_greeting() {
         Ok(())
     })
     .unwrap();
-    let opening = append(&mut model, 7, None, 5, "hello", None, None, 1);
-    s.commit_wait(vec![opening]).unwrap();
+    let first_message = append(&mut model, 7, None, 5, "hello", None, None, 1);
+    s.commit_wait(vec![first_message]).unwrap();
     s.derived(|v| {
         assert_eq!(chat::bookmark_root(v, 10)?, None);
         assert_eq!(chat::bookmark_at(v, 10)?, Some(0));

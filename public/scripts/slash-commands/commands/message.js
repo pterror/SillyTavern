@@ -1,6 +1,6 @@
 import { SlashCommandParser } from '../SlashCommandParser.js';
 import { SlashCommand } from '../SlashCommand.js';
-import { Generate, addOneMessage, chatElement, chatOpAddAlternative, chatOpEdit, comment_avatar, default_avatar, deleteSwipe, extractMessageBias, getCurrentCharacter, is_send_press, neutralCharacterName, refreshSwipeButtons, reloadCurrentChat, saveMetadata, sendMessageAsUser, setCharacterName, storeSentMessage, substituteParams, swipe, system_message_types, updateMessage, updateMessageElement, updateSwipeCounter } from '../../../script.js';
+import { Generate, addOneMessage, chatElement, chatOpAddSwipe, chatOpEdit, comment_avatar, default_avatar, deleteSwipe, extractMessageBias, getCurrentCharacter, is_send_press, neutralCharacterName, refreshSwipeButtons, reloadCurrentChat, saveMetadata, sendMessageAsUser, setCharacterName, storeSentMessage, substituteParams, swipe, system_message_types, updateMessage, updateMessageElement, updateSwipeCounter } from '../../../script.js';
 import { chat, chat_metadata } from '../../chat-state.js';
 import { setActiveCharacter, setActiveGroup } from '../../app-selection-state.js';
 import { charactersStore, setCharacterId } from '../../character-store.js';
@@ -89,7 +89,7 @@ async function addSwipeCallback(args, value) {
         ...(hadSlots ? {} : { swipe_id: 0 }),
     });
 
-    const createdId = await chatOpAddAlternative(lastMessageId, value).catch(error => {
+    const createdId = await chatOpAddSwipe(lastMessageId, value).catch(error => {
         console.error('Could not save the new swipe as an alternative:', error);
         return null;
     });
