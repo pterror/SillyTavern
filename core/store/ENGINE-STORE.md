@@ -68,5 +68,11 @@ Consequences:
   direction, on a component the condition requires; otherwise by an order index for exactly that order.
 - A cursor is the last row read (its keys and entity id), so the next page is a range read after it, unmoved by
   writes between pages.
+- **A declaration that changes a component's indexes is built like a missing index.** Its commit records the
+  declaration and that the component is being made again (`REBUILD`); `Store::build` then steps over the entities,
+  oldest first with the indexes being built, making each one's rows' history from the declaration on. Until the last
+  step a query naming the component, past or present, answers `NotCurrent`; a value reads as before. Writes keep
+  the rows current meanwhile. Its ordered list is placed again in the declaring commit, since a list's placement
+  history is kept by the position each placement was made at.
 - Reads as of a past position read no built index (they would need index rows by position); the model scans for
   them, and the engine needs index rows with the positions they hold between to answer them at scale.

@@ -100,6 +100,8 @@ struct Run<'a, S: Store> {
     ents: Vec<EntityId>,
     watches: Vec<Watching>,
     at: &'a str,
+    /// Whether a declaration since the last build may have started one.
+    declared: bool,
 }
 
 impl<S: Store> Run<'_, S> {
@@ -362,6 +364,7 @@ impl<S: Store> Run<'_, S> {
             ),
         };
         let got = self.s.declare(c, d.clone());
+        self.declared = true;
         let mut o = self.o.clone();
         let want = match &got {
             Ok(p) => o.declare(*p, c, d),
@@ -597,7 +600,22 @@ impl<S: Store> Run<'_, S> {
         self.watches = ws;
     }
 
+    /// Builds what the store is building, so reads compared with the reference answer: whether one answers
+    /// `NotCurrent` while it builds is the suite's targeted cases' and the stores' differential's to check.
+    fn finish_builds(&mut self) {
+        if !std::mem::take(&mut self.declared) {
+            return;
+        }
+        let steps = 1 + self.rng.below(8) as usize;
+        let mut rounds = 0;
+        while self.s.build(steps).unwrap() {
+            rounds += 1;
+            assert!(rounds < 10_000, "{}", self.ctx("a build ends"));
+        }
+    }
+
     fn check_reads(&mut self) {
+        self.finish_builds();
         for _ in 0..4 {
             let n = self.node();
             let e = self.entity();
@@ -651,6 +669,7 @@ impl<S: Store> Run<'_, S> {
 
     /// Reads through a handle as of a past position, against the reference as of it.
     fn check_past(&mut self) {
+        self.finish_builds();
         let now = self.o.last();
         let p = self.rng.below(now + 1);
         let h = self.s.at(Position(p)).unwrap();
@@ -804,6 +823,7 @@ impl<S: Store> Run<'_, S> {
     }
 
     fn check_list(&mut self) {
+        self.finish_builds();
         let n = self.node();
         let k = Value::Num(self.rng.below(2) as f64);
         if self.o.list_paths("l").is_none() {
@@ -873,6 +893,7 @@ pub fn run<S: Store>(open: &dyn Fn(Rc<dyn crate::Run>, Config) -> S, seed: u64, 
         ents,
         watches: Vec::new(),
         at: &at,
+        declared: false,
     };
     for _ in 0..steps {
         r.step();

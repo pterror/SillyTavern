@@ -628,6 +628,14 @@ impl Store for ModelStore {
         }
         self.transact(|m| {
             step(m, |m| {
+                if rules::rebuilds(m.decl(&c), &decl) && m.cells.keys().any(|(_, cc)| *cc == c) {
+                    m.since += 1;
+                    let r = index::Rebuild {
+                        since: m.since,
+                        done: None,
+                    };
+                    m.rebuilds.insert(c.clone(), r);
+                }
                 let pos = m.take_pos();
                 let full = decl.retention == Retention::Full;
                 m.decls.entry(c.clone()).or_default().push((pos, decl));
@@ -1017,6 +1025,9 @@ impl Store for ModelStore {
             node,
             cond: cond.clone(),
         });
+        if rules::query_names(cond, order).iter().any(|c| self.m.borrow().rebuilding(c)) {
+            return Err(Error::NotCurrent);
+        }
         if self.at.is_none() && !self.m.borrow_mut().prepare(cond, order) {
             return Err(Error::NotCurrent);
         }

@@ -125,6 +125,8 @@ pub struct Model {
     pub since: u64,
     /// What the latest query needed built.
     pub wanted: Vec<super::built::Need>,
+    /// The components a declaration started making again, by name.
+    pub rebuilds: BTreeMap<Name, super::index::Rebuild>,
 }
 
 /// The change a component keeping only its current value keeps at a node, with the whole value it fixes, and
@@ -165,7 +167,13 @@ impl Model {
             tick: 0,
             since: 0,
             wanted: Vec::new(),
+            rebuilds: BTreeMap::new(),
         }
+    }
+
+    /// Whether reads of `c` that use its indexes wait for a declaration's rebuild of them.
+    pub fn rebuilding(&self, c: &str) -> bool {
+        self.rebuilds.contains_key(c)
     }
 
     pub fn call(&self, f: &Func, args: &[Value]) -> Result<Value> {

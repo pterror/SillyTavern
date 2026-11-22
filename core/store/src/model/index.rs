@@ -18,6 +18,15 @@ pub struct CompIndex {
     pub list: Option<Lists>,
 }
 
+/// A component's indexes being made again in steps after a declaration changed them: queries that use them answer
+/// `NotCurrent` until it is done.
+#[derive(Clone, Debug)]
+pub struct Rebuild {
+    pub since: u64,
+    /// The last entity stepped over.
+    pub done: Option<EntityId>,
+}
+
 /// What the store keeps of an index it built for queries.
 #[derive(Clone, Debug)]
 pub struct Built {

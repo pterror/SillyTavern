@@ -336,7 +336,11 @@ impl<K: Keys> Tx<'_, K> {
             got.len() < limit
         })?;
         let mut out: Vec<u64> = got.into_iter().collect::<Result<_>>()?;
-        let upto = if out.len() == limit { *out.last().unwrap() } else { u64::MAX };
+        let upto = if out.len() == limit {
+            *out.last().unwrap()
+        } else {
+            u64::MAX
+        };
         out.extend(self.decls(c)?.iter().map(|d| d.0).filter(|p| *p >= from && *p <= upto));
         out.sort();
         out.dedup();
@@ -493,44 +497,42 @@ impl<K: Keys> Tx<'_, K> {
 
     /// Every cell of `c` that holds rows, or may: each entity's changes, the merges beside them, its rows and its
     /// list rows.
+    /// Every (node, entity) holding or that held rows of `c`, or may come to.
     pub fn cells_of(&mut self, c: &str) -> Result<Vec<(NodeId, EntityId)>> {
-        let mut out = Vec::new();
         let prefix = keys::compes(c);
         let ents: Vec<EntityId> = self
             .all(&prefix)?
             .into_iter()
             .map(|(k, _)| u64_of(&k[k.len() - 8..]).map(EntityId))
             .collect::<Result<_>>()?;
-        let pid = self.presence_id(c);
+        let mut out = Vec::new();
         for e in ents {
-            let mut ns: BTreeSet<NodeId> = self.cell_nodes(e, c)?.into_iter().collect();
-            ns.extend(self.merges_of(e, c)?);
-            ns.extend(self.row_nodes(pid, e)?);
-            ns.extend(self.list_row_nodes(c, e)?);
-            out.extend(ns.into_iter().map(|x| (x, e)));
+            out.extend(self.rows_nodes(c, e)?.into_iter().map(|x| (x, e)));
         }
         out.sort();
         Ok(out)
     }
 
-    /// Makes every row of `c` again from its current values, closing the rows of declared indexes it no longer has.
+    /// The nodes the entity holds or held rows of `c` at, or may come to.
+    fn rows_nodes(&mut self, c: &str, e: EntityId) -> Result<BTreeSet<NodeId>> {
+        let pid = self.presence_id(c);
+        let mut ns: BTreeSet<NodeId> = self.cell_nodes(e, c)?.into_iter().collect();
+        ns.extend(self.merges_of(e, c)?);
+        ns.extend(self.row_nodes(pid, e)?);
+        ns.extend(self.list_row_nodes(c, e)?);
+        Ok(ns)
+    }
+
+    /// Takes a declaration's change of `c`'s schema into the registry: the indexes it declares get entries, and the
+    /// built ones it declares go. Each entity's rows are made again by [`Tx::rebuild_entity`].
     pub fn reindex(&mut self, c: &str) -> Result<()>
     where
         K: Staging,
     {
         let declared: Vec<Index> = self.decl(c)?.and_then(|d| d.schema).map_or(vec![], |s| s.indexes);
-        let stale: Vec<u64> = self
-            .reg
-            .of(c)
-            .filter(|(_, x)| x.kind == Kind::Declared && !x.index.as_ref().is_some_and(|i| declared.contains(i)))
-            .map(|(id, _)| id)
-            .collect();
-        for id in stale {
-            for (k, _) in self.all(&keys::backs(id))? {
-                let prefix = keys::backs(id).len();
-                let e = EntityId(u64_of(&k[prefix..prefix + 8])?);
-                let x = node_at_end(&k)?;
-                self.set_rows(id, e, x, vec![], true)?;
+        for i in &declared {
+            if !matches!(i, Index::List { .. } | Index::Order(_)) {
+                self.declared_id(c, i);
             }
         }
         let built: Vec<(u64, Index)> = self
@@ -549,7 +551,20 @@ impl<K: Keys> Tx<'_, K> {
                 self.reg_dirty.insert(id);
             }
         }
-        for (x, e) in self.cells_of(c)? {
+        Ok(())
+    }
+
+    /// Makes the entity's rows of `c` again as the rebuild `r` asks: their history from the declaration on.
+    pub fn rebuild_entity(&mut self, c: &str, r: &super::state::Rebuild, e: EntityId) -> Result<()>
+    where
+        K: Staging,
+    {
+        if !self.has(&keys::compe(c, e))? {
+            return Ok(());
+        }
+        let lo = r.from;
+        self.rederive(vec![(e, Some(c.into()), lo)])?;
+        for x in self.rows_nodes(c, e)? {
             self.derive_cell(e, c, x)?;
         }
         Ok(())
