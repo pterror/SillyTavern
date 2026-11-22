@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from '@jest/globals';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
@@ -47,18 +48,29 @@ test('converts a remembered greeting position to the greeting id', async () => {
     expect(await order()).toEqual(before);
 });
 
+/**
+ * Makes an empty store in a process of its own: a closed store's files stay open in the process that had it, and
+ * convert-stored-names.mjs refuses to run while another process holds a store's files.
+ * @param {string} dir
+ */
+function makeStoreInOwnProcess(dir) {
+    const repo = path.resolve('..');
+    execFileSync(process.execPath, ['--input-type=module', '-e', `
+        const { LibraryEngine } = await import(${JSON.stringify(`${repo}/src/library-engine.js`)});
+        const { loadEngine } = await import(${JSON.stringify(`${repo}/engine/load.js`)});
+        const lib = await LibraryEngine.open(loadEngine().binding, ${JSON.stringify(dir)});
+        await lib.close();
+    `]);
+}
+
 test('rejects a store from before greeting ids until converted', async () => {
     const fs = await import('node:fs');
     const os = await import('node:os');
-    const { execFileSync } = await import('node:child_process');
     const stores = await import('../src/user-stores.js');
-    const { LibraryEngine } = await import('../src/library-engine.js');
-    const { loadEngine } = await import('../engine/load.js');
     const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'st-greeting-choice-script-'));
     try {
         const root = path.join(dataRoot, 'u');
-        const lib = await LibraryEngine.open(loadEngine().binding, path.join(root, stores.STORE_DIR));
-        await lib.close();
+        makeStoreInOwnProcess(path.join(root, stores.STORE_DIR));
         expect(await stores.oldFormatLine({ root })).toContain('convert-greeting-choices.mjs');
         const run = () => execFileSync(process.execPath, [path.join('..', 'scripts', 'convert-greeting-choices.mjs'), '--data-root', dataRoot], { encoding: 'utf8' });
         expect(run()).toContain('Users: 1 (0 already converted)');
@@ -75,6 +87,8 @@ test('rejects a store from before greeting ids until converted', async () => {
         expect(execFileSync(process.execPath, [path.join('..', 'scripts', 'convert-greeting-links-exact.mjs'), '--data-root', dataRoot], { encoding: 'utf8' })).toContain('Users: 1 (0 already converted). Openings that held a greeting whose text differs from theirs in whitespace, and hold it no more: 0.');
         expect(await stores.oldFormatLine({ root })).toContain('convert-recent-history.mjs');
         expect(execFileSync(process.execPath, [path.join('..', 'scripts', 'convert-recent-history.mjs'), '--data-root', dataRoot], { encoding: 'utf8' })).toContain('Users: 1 (0 already converted). Steps of 2000 moves: 3.');
+        expect(await stores.oldFormatLine({ root })).toContain('convert-stored-names.mjs');
+        expect(execFileSync(process.execPath, [path.join('..', 'scripts', 'convert-stored-names.mjs'), '--data-root', dataRoot], { encoding: 'utf8' })).toMatch(/^Users: 1 \(0 already converted, 1 backed up before converting\)\.( [A-Z][a-z ]+: \d+\.)+\n$/);
         expect(await stores.oldFormatLine({ root })).toBeNull();
     } finally {
         fs.rmSync(dataRoot, { recursive: true, force: true });
@@ -153,16 +167,12 @@ test('drops a link to a greeting whose text differs in whitespace', async () => 
 test('adds the links to a store converted by the first script version', async () => {
     const fs = await import('node:fs');
     const os = await import('node:os');
-    const { execFileSync } = await import('node:child_process');
     const stores = await import('../src/user-stores.js');
-    const { LibraryEngine } = await import('../src/library-engine.js');
-    const { loadEngine } = await import('../engine/load.js');
     const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'st-greeting-links-script-'));
     try {
         const root = path.join(dataRoot, 'u');
         const dir = path.join(root, stores.STORE_DIR);
-        const lib = await LibraryEngine.open(loadEngine().binding, dir);
-        await lib.close();
+        makeStoreInOwnProcess(dir);
         fs.writeFileSync(path.join(dir, stores.GREETINGS_BY_ID), '');
         expect(await stores.oldFormatLine({ root })).toContain('convert-greeting-choices.mjs');
         const run = () => execFileSync(process.execPath, [path.join('..', 'scripts', 'convert-greeting-choices.mjs'), '--data-root', dataRoot], { encoding: 'utf8' });
@@ -181,6 +191,8 @@ test('adds the links to a store converted by the first script version', async ()
         expect(execFileSync(process.execPath, [path.join('..', 'scripts', 'convert-greeting-links-exact.mjs'), '--data-root', dataRoot], { encoding: 'utf8' })).toContain('Users: 1 (0 already converted). Openings that held a greeting whose text differs from theirs in whitespace, and hold it no more: 0.');
         expect(await stores.oldFormatLine({ root })).toContain('convert-recent-history.mjs');
         expect(execFileSync(process.execPath, [path.join('..', 'scripts', 'convert-recent-history.mjs'), '--data-root', dataRoot], { encoding: 'utf8' })).toContain('Users: 1 (0 already converted). Steps of 2000 moves: 3.');
+        expect(await stores.oldFormatLine({ root })).toContain('convert-stored-names.mjs');
+        expect(execFileSync(process.execPath, [path.join('..', 'scripts', 'convert-stored-names.mjs'), '--data-root', dataRoot], { encoding: 'utf8' })).toMatch(/^Users: 1 \(0 already converted, 1 backed up before converting\)\.( [A-Z][a-z ]+: \d+\.)+\n$/);
         expect(await stores.oldFormatLine({ root })).toBeNull();
     } finally {
         fs.rmSync(dataRoot, { recursive: true, force: true });

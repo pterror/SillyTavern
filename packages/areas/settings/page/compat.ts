@@ -39,13 +39,13 @@ export function settingsCompat(client: Client) {
         },
         samplers: (backend?: string): SamplerSelect => {
             const current = view();
-            return current ? samplerSelectOf(current, backend ?? current.api.textgen) : { manual: false, shown: [] };
+            return current ? samplerSelectOf(current, backend ?? current.api.textgen) : { manual: false, visible: [] };
         },
-        setSamplers: async (change: { backend?: string; manual?: boolean; shown?: string[] }) =>
+        setSamplers: async (change: { backend?: string; manual?: boolean; visible?: string[] }) =>
             (await client.send('settings.samplers', change)).ok,
         resetSamplers: async (backend?: string) =>
             (await client.send('settings.samplers.reset', backend === undefined ? {} : { backend })).ok,
-        importSamplers: async (byBackend: Record<string, { manual: boolean; shown: string[] }>) =>
+        importSamplers: async (byBackend: Record<string, { manual: boolean; visible: string[] }>) =>
             (await client.send('settings.samplers.import', byBackend)).ok,
         watchSamplers(run: () => void) {
             createRoot(() => {
