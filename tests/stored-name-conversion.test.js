@@ -95,7 +95,7 @@ test('renames the swipes keybindings and the visible samplers', async () => {
         'o:power_user.sampler_select': { llamacpp: { manual: true, shown: ['temp'] }, tabby: { manual: false, shown: [] } },
     }));
 
-    expect(await conversion.convertStoredNames({ engine, dataRoot: user.dataRoot })).toEqual({
+    expect(await conversion.convertStoredNames({ engine, dataRoot: user.dataRoot })).toMatchObject({
         users: 1, skipped: 0, backedUp: 1, counts: { keybindings: 2, samplerSelections: 2 },
     });
 
@@ -136,8 +136,33 @@ test('runs a step again without its marker, changing only what is still under an
     expect(fields['o:power_user.keybindings']).toEqual({ 'swipes.moveUp': { keys: ['k'] } });
 
     for (const marker of stores.STORED_NAMES_MARKERS) fs.rmSync(path.join(user.root, stores.STORE_DIR, marker));
-    expect(await conversion.convertStoredNames({ engine, dataRoot: user.dataRoot, now: new Date('2026-11-23T00:00:01.000Z') })).toEqual({
-        users: 1, skipped: 0, backedUp: 1, counts: { keybindings: 0, samplerSelections: 0 },
-    });
+    const again = await conversion.convertStoredNames({ engine, dataRoot: user.dataRoot, now: new Date('2026-11-23T00:00:01.000Z') });
+    expect(again).toMatchObject({ users: 1, skipped: 0, backedUp: 1 });
+    expect(Object.values(again.counts).every(count => count === 0)).toBe(true);
     expect(fs.readdirSync(path.join(user.root, conversion.STORED_NAMES_BACKUPS)).sort()).toEqual(['2026-11-23T00-00-00-000Z', '2026-11-23T00-00-01-000Z']);
+});
+
+test('renames a world\'s name suggestion and its saved views\' row fields', async () => {
+    const view = (/** @type {string} */ id) => ({ id, name: id, groupBy: null, drawing: 'rows', fields: ['triggers', 'comesIn', 'goes', 'order'] });
+    /** @type {bigint} */
+    let book = 0n;
+    const user = await oldUser(async lib => {
+        await lib.books.write('Atlas', { entries: { 0: { uid: 0, key: ['harbor'], content: 'A harbor.' } } });
+        book = /** @type {bigint} */ ((await lib.books.find('Atlas')).id);
+        await lib.store.commit([
+            { kind: 'textValue', entity: book, field: '\u0001namesOffer', text: 'done' },
+            { kind: 'jsonValue', entity: book, field: 'views', json: JSON.stringify([view('prompt'), { id: 'plain', name: 'Plain', fields: ['order'] }]) },
+            { kind: 'textValue', entity: book, field: '\u0001views', text: JSON.stringify({ changed: { prompt: view('prompt') }, own: [view('mine')] }) },
+        ]);
+    });
+
+    expect((await conversion.convertStoredNames({ engine, dataRoot: user.dataRoot })).counts).toMatchObject({ nameSuggestions: 1, savedViews: 3 });
+
+    const renamed = ['triggers', 'status', 'position', 'order'];
+    const fields = await readStore(user.root, async lib => Object.fromEntries((await lib.entities([book]))[0].values.map(v => [String(v.field), v.json ?? v.text])));
+    expect(fields['\u0001namesOffer']).toBeUndefined();
+    expect(fields['\u0001nameSuggestion']).toBe('done');
+    expect(JSON.parse(fields.views).map((/** @type {any} */ v) => v.fields)).toEqual([renamed, ['order']]);
+    const userViews = JSON.parse(fields['\u0001views']);
+    expect([userViews.changed.prompt.fields, userViews.own[0].fields]).toEqual([renamed, renamed]);
 });

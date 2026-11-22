@@ -22,8 +22,9 @@ export const MESSAGE_ORDER = 'message-order';
 export const GREETING_LINKS_EXACT = 'greeting-links-exact';
 export const RECENT_HISTORY = 'recent-history';
 export const STORED_NAMES_SETTINGS = 'stored-names-settings';
+export const STORED_NAMES_WORLDBUILDING = 'stored-names-worldbuilding';
 // A store the stored-names conversion has run on has every marker; one it hasn't finished is converted again.
-export const STORED_NAMES_MARKERS = Object.freeze([STORED_NAMES_SETTINGS]);
+export const STORED_NAMES_MARKERS = Object.freeze([STORED_NAMES_SETTINGS, STORED_NAMES_WORLDBUILDING]);
 // A store the lorebook conversion has run on has every marker; one marked only by an earlier run is converted again.
 export const WORLDBUILDING_MARKERS = Object.freeze([WORLDBUILDING_INDEXED, WORLDBUILDING_KEYS_AND_NAMES_INDEXED, WORLDBUILDING_ENTRIES_COUNTED, WORLDBUILDING_ENTRIES_SORTED, WORLDBUILDING_VERSIONS_AND_DELETE_SETS]);
 

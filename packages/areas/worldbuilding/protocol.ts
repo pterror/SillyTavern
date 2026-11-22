@@ -437,7 +437,7 @@ export type Depth = v.InferOutput<typeof depth>;
 
 export type Chip = v.InferOutput<typeof chip>;
 
-// What a drawn card or row shows of how the entry comes into the prompt. `comesIn`: upstream's `constant` and `disable`;
+// What a drawn card or row shows of how the entry comes into the prompt. `status`: upstream's `constant` and `disable`;
 // `chance` is null when it comes in every time; `tokens` is null unless the view's rows show it.
 // An entry's version: an edit names the one it was made against.
 export type EntryVersion = v.InferOutput<typeof entryVersion>;
@@ -463,7 +463,7 @@ export type ConflictNotice = { conflict: EntryConflict };
 
 export type CardSettings = {
     version: EntryVersion;
-    comesIn: 'always' | 'keyword' | 'found' | 'never';
+    status: 'always' | 'keyword' | 'found' | 'never';
     keysecondary: string[];
     selectiveLogic: EntrySettings['selectiveLogic'];
     position: EntrySettings['position'];
@@ -473,7 +473,16 @@ export type CardSettings = {
     tokens: number | null;
 };
 
-export const ROW_FIELDS = ['relations', 'names', 'triggers', 'comesIn', 'goes', 'order', 'chance', 'tokens'] as const;
+export const ROW_FIELDS = [
+    'relations',
+    'names',
+    'triggers',
+    'status',
+    'position',
+    'order',
+    'chance',
+    'tokens',
+] as const;
 export type RowField = (typeof ROW_FIELDS)[number];
 
 // One column or row of a board or grid: the entries with a relation of `kind` to a target, with any, or with none.

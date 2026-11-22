@@ -46,7 +46,7 @@ test('changes status from the overview dot without opening the card', () => {
             return { done: 'saved', text: null };
         },
     } as Wb;
-    const cardSettings = { version: '9', comesIn: 'found' } as CardSettings;
+    const cardSettings = { version: '9', status: 'found' } as CardSettings;
     const dispose = render(
         () => (
             <UiProvider value={{ client: {} as Client, ...testCommands(), t: (text) => text }}>

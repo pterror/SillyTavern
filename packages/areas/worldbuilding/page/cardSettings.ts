@@ -18,7 +18,7 @@ export const triggersOf = (keys: string[], names: string[]): string[] => keys.fi
 
 // The words that bring the entry up, as its card shows them: its keys, then its secondary keys with their logic.
 export const triggersLabel = (keys: string[], cardSettings: CardSettings, t: (text: string) => string): string => {
-    if (cardSettings.comesIn === 'always') return t('Constant');
+    if (cardSettings.status === 'always') return t('Constant');
     const first = keys.length === 0 ? t('No keys') : keys.join(', ');
     if (cardSettings.keysecondary.length === 0) return first;
     const logic = LOGICS.find((one) => one.value === cardSettings.selectiveLogic)?.label ?? '';
@@ -27,5 +27,5 @@ export const triggersLabel = (keys: string[], cardSettings: CardSettings, t: (te
 
 // The change that switches the entry on or off: off is upstream's `disable`.
 export const switched = (cardSettings: CardSettings): Partial<EntrySettings> => ({
-    disable: cardSettings.comesIn !== 'never',
+    disable: cardSettings.status !== 'never',
 });

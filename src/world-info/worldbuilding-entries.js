@@ -408,7 +408,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
                 const chance = settings.useProbability && Number(settings.probability) < 100 ? Number(settings.probability) : null;
                 return {
                     version: String(versions[at]),
-                    comesIn: settings.disable ? 'never' : settings.constant ? 'always' : settings.vectorized ? 'found' : 'keyword',
+                    status: settings.disable ? 'never' : settings.constant ? 'always' : settings.vectorized ? 'found' : 'keyword',
                     keysecondary: /** @type {string[]} */ (settings.keysecondary),
                     selectiveLogic: /** @type {import('@st/worldbuilding/protocol').EntrySettings['selectiveLogic']} */ (settings.selectiveLogic),
                     position: /** @type {import('@st/worldbuilding/protocol').EntrySettings['position']} */ (settings.position),

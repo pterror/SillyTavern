@@ -6,7 +6,7 @@ const t = (text: string) => text;
 
 const cardSettings = (change: Partial<CardSettings> = {}): CardSettings => ({
     version: '1',
-    comesIn: 'keyword',
+    status: 'keyword',
     keysecondary: [],
     selectiveLogic: 0,
     position: 0,
@@ -18,7 +18,7 @@ const cardSettings = (change: Partial<CardSettings> = {}): CardSettings => ({
 });
 
 test("describes an entry's activation on its card", () => {
-    expect(triggersLabel(['lamp'], cardSettings({ comesIn: 'always' }), t)).toBe('Constant');
+    expect(triggersLabel(['lamp'], cardSettings({ status: 'always' }), t)).toBe('Constant');
     expect(triggersLabel(['lamp', 'light'], cardSettings(), t)).toBe('lamp, light');
     expect(triggersLabel([], cardSettings(), t)).toBe('No keys');
     expect(triggersLabel(['lamp'], cardSettings({ keysecondary: ['oil'], selectiveLogic: 2 }), t)).toBe(
@@ -35,7 +35,7 @@ test('phrases placement as a sentence with its depth', () => {
 });
 
 test("toggles an entry's activation settings", () => {
-    expect(switched(cardSettings({ comesIn: 'never' }))).toEqual({ disable: false });
-    expect(switched(cardSettings({ comesIn: 'always' }))).toEqual({ disable: true });
+    expect(switched(cardSettings({ status: 'never' }))).toEqual({ disable: false });
+    expect(switched(cardSettings({ status: 'always' }))).toEqual({ disable: true });
     expect(switched(cardSettings())).toEqual({ disable: true });
 });

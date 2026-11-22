@@ -60,7 +60,7 @@ function SmallCard(props: { card: CellCard; cell: AxisCell; at: CardsAt }) {
             : (props.card.text.split(/\n/u).find((line) => line.trim() !== '') ?? '');
     return (
         <div
-            class={['wb-ec', { 'wb-card-disabled': props.card.cardSettings?.comesIn === 'never' }]}
+            class={['wb-ec', { 'wb-card-disabled': props.card.cardSettings?.status === 'never' }]}
             data-entry={props.card.entry}
             ref={(element) => (root = element)}
             onMouseEnter={(event) => props.at.hover?.enter(props.card.entry, event.currentTarget)}

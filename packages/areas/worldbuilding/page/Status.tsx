@@ -7,17 +7,17 @@ import { fill } from './format.ts';
 
 export const statusOf = (
     settings: Pick<EntrySettings, 'disable' | 'constant' | 'vectorized'>,
-): CardSettings['comesIn'] =>
+): CardSettings['status'] =>
     settings.disable ? 'never' : settings.constant ? 'always' : settings.vectorized ? 'found' : 'keyword';
 
-const STATUSES: { value: CardSettings['comesIn']; label: string; description: string }[] = [
+const STATUSES: { value: CardSettings['status']; label: string; description: string }[] = [
     { value: 'keyword', label: 'Keyword', description: 'Activated by matching keys' },
     { value: 'always', label: 'Constant', description: 'Always included' },
     { value: 'found', label: 'Vectorized', description: 'Activated by vector search' },
     { value: 'never', label: 'Disabled', description: 'Never included' },
 ];
 
-export function StatusDot(props: { status: CardSettings['comesIn'] }) {
+export function StatusDot(props: { status: CardSettings['status'] }) {
     const { t } = useUi();
     const label = () => STATUSES.find((status) => status.value === props.status);
     const statusText = () => `${t(label()?.label ?? '')}: ${t(label()?.description ?? '')}`;
@@ -47,7 +47,7 @@ export function StatusLegend() {
     );
 }
 
-const statusChange = (status: CardSettings['comesIn']): Partial<EntrySettings> =>
+const statusChange = (status: CardSettings['status']): Partial<EntrySettings> =>
     status === 'never'
         ? { disable: true }
         : { disable: false, constant: status === 'always', vectorized: status === 'found' };
@@ -77,12 +77,12 @@ export function StatusControl(props: { book: string; entry: string; name: string
                         <button
                             type="button"
                             class="wb-status-option"
-                            aria-pressed={props.cardSettings.comesIn === status.value ? 'true' : 'false'}
+                            aria-pressed={props.cardSettings.status === status.value ? 'true' : 'false'}
                             onClick={(event) => {
                                 event.stopPropagation();
                                 close();
                                 opener?.focus();
-                                if (props.cardSettings.comesIn === status.value) return;
+                                if (props.cardSettings.status === status.value) return;
                                 void wb.edit('worldbuilding.setEntrySettings', {
                                     book: props.book,
                                     entry: props.entry,
@@ -117,7 +117,7 @@ export function StatusControl(props: { book: string; entry: string; name: string
                     setOpen(!open());
                 }}
             >
-                <StatusDot status={props.cardSettings.comesIn} />
+                <StatusDot status={props.cardSettings.status} />
             </button>
             <Show when={open()}>
                 <Picker />

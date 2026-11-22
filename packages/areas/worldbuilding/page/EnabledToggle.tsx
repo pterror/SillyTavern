@@ -8,7 +8,7 @@ import { fill } from './format.ts';
 export function EnabledToggle(props: { book: string; entry: string; name: string; cardSettings: CardSettings }) {
     const { t } = useUi();
     const wb = useWb();
-    const on = () => props.cardSettings.comesIn !== 'never';
+    const on = () => props.cardSettings.status !== 'never';
     return (
         <button
             type="button"
