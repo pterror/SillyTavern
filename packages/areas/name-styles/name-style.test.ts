@@ -1,5 +1,5 @@
 import { expect, test } from 'vite-plus/test';
-import { lookCss, lookPlacementCss, markCss, markVisible } from '@st/protocol/looks';
+import { nameStyleCss, nameStylePlacementCss, markCss, markVisible } from '@st/protocol/name-styles';
 import {
     MAX_USES,
     declarationsOfCss,
@@ -7,10 +7,10 @@ import {
     resolveLevels,
     resolveMark,
     sanitizeDeclaration,
-    storedLook,
+    storedNameStyle,
     storedMark,
-} from './look.ts';
-import type { StoredLook } from './look.ts';
+} from './name-style.ts';
+import type { StoredNameStyle } from './name-style.ts';
 
 const HASH = 'a'.repeat(64);
 const FONT = `${HASH}.woff2`;
@@ -147,7 +147,7 @@ test('parses CSS text as declarations only', () => {
 });
 
 test('keeps the valid parts of a stored style and reports rejections', () => {
-    const { look, rejected: out } = storedLook(
+    const { nameStyle, rejected: out } = storedNameStyle(
         {
             rest: [
                 { property: 'color', value: 'red' },
@@ -161,7 +161,7 @@ test('keeps the valid parts of a stored style and reports rejections', () => {
         },
         new Set(),
     );
-    expect(look).toEqual({
+    expect(nameStyle).toEqual({
         rest: [{ property: 'color', value: 'blue' }],
         selected: [{ property: 'font-weight', value: 'bold' }],
         picture: { before: true },
@@ -169,25 +169,25 @@ test('keeps the valid parts of a stored style and reports rejections', () => {
         uses: ['00000000-0000-4000-8000-000000000001'],
     });
     expect(out).toEqual([{ property: 'position', value: 'fixed', why: 'This property can’t be set.' }]);
-    expect(storedLook('red', new Set()).look).toBeNull();
-    expect(storedLook({ rest: 'color: red' }, new Set()).look).toBeNull();
+    expect(storedNameStyle('red', new Set()).nameStyle).toBeNull();
+    expect(storedNameStyle({ rest: 'color: red' }, new Set()).nameStyle).toBeNull();
     const many = Array.from({ length: MAX_USES + 2 }, (_, i) => `00000000-0000-4000-8000-00000000000${i}`);
-    expect(storedLook({ uses: many }, new Set()).look?.uses).toHaveLength(MAX_USES);
+    expect(storedNameStyle({ uses: many }, new Set()).nameStyle?.uses).toHaveLength(MAX_USES);
 });
 
 test('resolves levels from theme to thing per layer and property', () => {
-    const theme: StoredLook = { rest: [{ property: 'color', value: 'gray' }], picture: { before: true } };
-    const world: StoredLook = {
+    const theme: StoredNameStyle = { rest: [{ property: 'color', value: 'gray' }], picture: { before: true } };
+    const world: StoredNameStyle = {
         rest: [
             { property: 'color', value: 'teal' },
             { property: 'font-style', value: 'italic' },
         ],
     };
-    const shared: StoredLook = {
+    const shared: StoredNameStyle = {
         wordPointed: [{ property: 'text-shadow', value: '0 0 4px gold' }],
         note: 'house',
     };
-    const thing: StoredLook = {
+    const thing: StoredNameStyle = {
         rest: [{ property: 'font-family', value: `"${FONT}"` }],
         picture: { before: false, after: true },
         note: '',
@@ -197,26 +197,26 @@ test('resolves levels from theme to thing per layer and property', () => {
         rest: [
             { property: 'color', value: 'teal' },
             { property: 'font-style', value: 'italic' },
-            { property: 'font-family', value: `"look-font-${HASH.slice(0, 16)}"` },
+            { property: 'font-family', value: `"name-style-font-${HASH.slice(0, 16)}"` },
         ],
         wordPointed: [{ property: 'text-shadow', value: '0 0 4px gold' }],
     });
     expect(resolved.picture).toEqual({ before: false, after: true, crop: null, image: null });
     expect(resolved.note).toBeNull();
     expect(resolved.fonts).toEqual([
-        { family: `look-font-${HASH.slice(0, 16)}`, url: `/fonts/${FONT}`, format: 'woff2' },
+        { family: `name-style-font-${HASH.slice(0, 16)}`, url: `/fonts/${FONT}`, format: 'woff2' },
     ]);
     expect(resolveLevels([world, theme]).layers.rest?.[0]).toEqual({ property: 'font-style', value: 'italic' });
     expect(resolveLevels([{ rest: [{ property: 'font-family', value: 'noto-sans' }] }]).layers.rest).toEqual([
         { property: 'font-family', value: '"Noto Sans"' },
     ]);
     expect(resolveLevels([{ rest: [{ property: 'animation-name', value: 'shimmer' }] }]).layers.rest).toEqual([
-        { property: 'animation-name', value: 'look-shimmer' },
+        { property: 'animation-name', value: 'name-style-shimmer' },
     ]);
 });
 
 test('orders state rules above rest at single-class specificity', () => {
-    const css = lookCss('42', {
+    const css = nameStyleCss('42', {
         layers: {
             rest: [{ property: 'color', value: 'teal' }],
             messagePointed: [{ property: 'color', value: 'gold' }],
@@ -228,27 +228,27 @@ test('orders state rules above rest at single-class specificity', () => {
         fonts: [],
     });
     expect(css.split('\n')).toEqual([
-        '.look-42 { color: teal; }',
-        ':where(.look-scope:hover, .look-scope:focus-within, .look-shows-message-pointed) .look-42 { color: gold; }',
-        '.look-42:where(:hover, :focus-visible, .look-shows-word-pointed *) { text-shadow: 0 0 2px gold; }',
-        '.look-42:where([data-selected]) { color: white; }',
+        '.name-style-42 { color: teal; }',
+        ':where(.name-style-scope:hover, .name-style-scope:focus-within, .name-style-force-message-hover) .name-style-42 { color: gold; }',
+        '.name-style-42:where(:hover, :focus-visible, .name-style-force-word-hover *) { text-shadow: 0 0 2px gold; }',
+        '.name-style-42:where([data-selected]) { color: white; }',
     ]);
 });
 
 test('keeps a well-formed small picture crop or image', () => {
     const image = `${'ab'.repeat(32)}.png`;
-    const kept = storedLook(
+    const kept = storedNameStyle(
         { picture: { before: true, crop: { x: 0.25, y: 0.1, width: 0.5, height: 0.4 }, image: '../secret.png' } },
         'any',
     );
-    expect(kept.look?.picture).toEqual({ before: true, crop: { x: 0.25, y: 0.1, width: 0.5, height: 0.4 } });
+    expect(kept.nameStyle?.picture).toEqual({ before: true, crop: { x: 0.25, y: 0.1, width: 0.5, height: 0.4 } });
     for (const crop of [
         { x: 0.8, y: 0, width: 0.5, height: 0.5 },
         { x: 0, y: 0, width: 0.01, height: 0.5 },
         { x: -0.1, y: 0, width: 0.5, height: 0.5 },
         { x: 0, y: 0, width: '1', height: 1 },
     ])
-        expect(storedLook({ picture: { crop } }, 'any').look).toEqual({});
+        expect(storedNameStyle({ picture: { crop } }, 'any').nameStyle).toEqual({});
     const resolved = resolveLevels([
         { picture: { before: true, crop: { x: 0, y: 0, width: 1, height: 1 } } },
         { picture: { image, crop: { x: 0.5, y: 0.5, width: 0.5, height: 0.5 } } },
@@ -257,12 +257,12 @@ test('keeps a well-formed small picture crop or image', () => {
         before: true,
         after: false,
         crop: { x: 0.5, y: 0.5, width: 0.5, height: 0.5 },
-        image: `/look-images/${image}`,
+        image: `/stored-images/${image}`,
     });
-    expect(lookPlacementCss('7', resolved).split('\n')).toEqual([
-        '.look-box-7 > .name-picture-before { display: inline-block; }',
-        '.look-box-7.name-inline::before { display: inline-block; }',
-        `.look-box-7 > .name-picture, .look-box-7.name-inline::before, .look-box-7.name-inline > .named::after { background-image: url("/look-images/${image}"); background-size: 200% 200%; background-position: 100% 100%; }`,
+    expect(nameStylePlacementCss('7', resolved).split('\n')).toEqual([
+        '.name-style-box-7 > .name-picture-before { display: inline-block; }',
+        '.name-style-box-7.name-inline::before { display: inline-block; }',
+        `.name-style-box-7 > .name-picture, .name-style-box-7.name-inline::before, .name-style-box-7.name-inline > .named::after { background-image: url("/stored-images/${image}"); background-size: 200% 200%; background-position: 100% 100%; }`,
     ]);
 });
 
@@ -303,12 +303,12 @@ test('emits mark rules at zero specificity in state order', () => {
     expect(rest).toBe(':where(.trigger-mark) { text-decoration-line: none; }');
     expect(earlier).toBe(':where(.trigger-mark.trigger-mark-earlier) { text-decoration-line: none; }');
     expect(message).toMatch(
-        /^:where\(\.look-scope:hover, \.look-scope:focus-within, \.look-shows-message-pointed\) :where\(\.trigger-mark\) \{/,
+        /^:where\(\.name-style-scope:hover, \.name-style-scope:focus-within, \.name-style-force-message-hover\) :where\(\.trigger-mark\) \{/,
     );
     expect(message).toContain('text-decoration-style: dashed;');
     expect(message).toContain('text-decoration-color: color-mix(in srgb, currentColor 50%, transparent);');
     expect(word).toMatch(
-        /^:where\(\.trigger-mark:hover, \.trigger-mark:focus-visible, \.look-shows-word-pointed \.trigger-mark\)/,
+        /^:where\(\.trigger-mark:hover, \.trigger-mark:focus-visible, \.name-style-force-word-hover \.trigger-mark\)/,
     );
     const large = markCss(resolveMark({ rest: { style: 'large-dots' } }));
     expect(large).toContain(

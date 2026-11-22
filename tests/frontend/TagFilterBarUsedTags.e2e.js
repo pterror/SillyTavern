@@ -179,7 +179,7 @@ test.describe('tag filter bar', () => {
             return second;
         });
         expect(other).toBeTruthy();
-        expect(await (await reread).json()).toEqual({ unchanged: true, hash: expect.any(String), looks: expect.any(Object) });
+        expect(await (await reread).json()).toEqual({ unchanged: true, hash: expect.any(String), nameStyles: expect.any(Object) });
     });
 
     test('reaches every used tag in server order', async ({ browser, page }) => {

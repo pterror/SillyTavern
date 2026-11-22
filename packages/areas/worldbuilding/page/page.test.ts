@@ -10,12 +10,12 @@ test('renders text as paragraphs with linked names', () => {
     const text = 'Ilse keeps the Lantern House.\n\nThe Pale Choir sings.\nAt low water.';
     const links = [
         { entry: '2', from: 15, to: 28, picture: null },
-        { entry: '1', from: 0, to: 4, picture: '/look-images/a' },
+        { entry: '1', from: 0, to: 4, picture: '/stored-images/a' },
         { entry: '3', from: 31, to: 45, picture: null },
     ];
     expect(paragraphsOf(text, links)).toEqual([
         [
-            { text: 'Ilse', link: '1', picture: '/look-images/a' },
+            { text: 'Ilse', link: '1', picture: '/stored-images/a' },
             { text: ' keeps the ', link: null },
             { text: 'Lantern House', link: '2', picture: null },
             { text: '.', link: null },

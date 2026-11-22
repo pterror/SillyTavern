@@ -36,7 +36,7 @@ async function editedMessage(page) {
     }, TEXT);
     const mes = page.locator(`#chat .mes[mesid="${id}"]`);
     await expect(mes.locator('.mes_text blockquote').first()).toBeVisible();
-    const looks = (/** @type {import('@playwright/test').Locator} */ blocks) => blocks.evaluateAll(els => els.map((el) => {
+    const computedStylesOf = (/** @type {import('@playwright/test').Locator} */ blocks) => blocks.evaluateAll(els => els.map((el) => {
         const s = getComputedStyle(el);
         return {
             tag: el.tagName,
@@ -47,11 +47,11 @@ async function editedMessage(page) {
             fontWeight: s.fontWeight,
         };
     }));
-    const rendered = await looks(mes.locator('.mes_text :is(blockquote, h1)'));
+    const rendered = await computedStylesOf(mes.locator('.mes_text :is(blockquote, h1)'));
     expect(rendered.map(l => l.tag)).toEqual(['H1', 'BLOCKQUOTE', 'BLOCKQUOTE', 'BLOCKQUOTE']);
     await mes.locator('.mes_edit').click();
     await expect(mes.locator('.cm-editor')).toBeVisible();
-    const edited = await looks(mes.locator('.cm-content :is(blockquote, h1)'));
+    const edited = await computedStylesOf(mes.locator('.cm-content :is(blockquote, h1)'));
     return { mes, rendered, edited };
 }
 

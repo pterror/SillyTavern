@@ -2,7 +2,7 @@ import { For, Show, onCleanup, onSettled } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import { useUi } from '@st/page/context';
 import { Name } from '@st/page/name';
-import { LOOK_SCOPE_CLASS } from '@st/protocol/looks';
+import { NAME_STYLE_SCOPE_CLASS } from '@st/protocol/name-styles';
 import { VIEW } from '../protocol.ts';
 import type { Cut, Label, Opener, PanelView, PanelEntry, Where } from '../protocol.ts';
 
@@ -11,14 +11,14 @@ export type OldPage = {
     openEntryAt(book: string, entry: string): void;
 };
 
-export type Look = { message: string; anchor?: HTMLElement };
+export type OpenedPanel = { message: string; anchor?: HTMLElement };
 
-export function Activations(props: { look: Look | null; old: OldPage; onClose: () => void }) {
+export function Activations(props: { openedPanel: OpenedPanel | null; old: OldPage; onClose: () => void }) {
     const { client } = useUi();
     const view = client.view<PanelView>(VIEW);
     return (
-        <Show when={props.look} keyed>
-            {(look) => <Panel look={look} view={view} old={props.old} onClose={props.onClose} />}
+        <Show when={props.openedPanel} keyed>
+            {(openedPanel) => <Panel openedPanel={openedPanel} view={view} old={props.old} onClose={props.onClose} />}
         </Show>
     );
 }
@@ -45,9 +45,14 @@ const INJECTS: Record<string, string> = {
     quiet: 'the instruction for this reply',
 };
 
-function Panel(props: { look: Look; view: Accessor<PanelView | undefined>; old: OldPage; onClose: () => void }) {
+function Panel(props: {
+    openedPanel: OpenedPanel;
+    view: Accessor<PanelView | undefined>;
+    old: OldPage;
+    onClose: () => void;
+}) {
     const { client, t } = useUi();
-    void client.send('activations.open', { message: props.look.message });
+    void client.send('activations.open', { message: props.openedPanel.message });
     onCleanup(() => void client.send('activations.close', {}));
 
     let panel: HTMLDivElement | undefined;
@@ -55,7 +60,7 @@ function Panel(props: { look: Look; view: Accessor<PanelView | undefined>; old: 
         if (!panel) return;
         const position = () => {
             if (!panel) return;
-            const anchor = props.look.anchor;
+            const anchor = props.openedPanel.anchor;
             const box = anchor?.isConnected === true ? anchor.getBoundingClientRect() : null;
             const left = box?.left ?? (window.innerWidth - panel.offsetWidth) / 2;
             const top = box?.bottom ?? 16;
@@ -77,7 +82,7 @@ function Panel(props: { look: Look; view: Accessor<PanelView | undefined>; old: 
 
     const panelView = () => {
         const live = props.view();
-        return live && live.message === props.look.message ? live : null;
+        return live && live.message === props.openedPanel.message ? live : null;
     };
 
     const where = (matchedIn: Where) => {
@@ -171,7 +176,7 @@ function Panel(props: { look: Look; view: Accessor<PanelView | undefined>; old: 
                         <ol class="activations-list">
                             <For each={panel().entries}>
                                 {(entry) => (
-                                    <li class={`activation ${LOOK_SCOPE_CLASS}`}>
+                                    <li class={`activation ${NAME_STYLE_SCOPE_CLASS}`}>
                                         <div class="activation-head">
                                             <Title label={entry.label} open={entry.open} />
                                             <span class="activation-book">
@@ -203,7 +208,7 @@ function Panel(props: { look: Look; view: Accessor<PanelView | undefined>; old: 
                             <ol class="activations-list activations-cut">
                                 <For each={panel().cut}>
                                     {(cut) => (
-                                        <li class={`activation ${LOOK_SCOPE_CLASS}`}>
+                                        <li class={`activation ${NAME_STYLE_SCOPE_CLASS}`}>
                                             <div class="activation-head">
                                                 <Title label={cut.label} open={cut.open} />
                                                 <span class="activation-book">

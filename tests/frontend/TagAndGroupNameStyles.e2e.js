@@ -40,7 +40,7 @@ async function createCharacter(page, name) {
  */
 const setRest = (page, thing, set) => page.evaluate(async ({ thing, set }) => {
     const { newUi } = await import('/scripts/new-ui-page.js');
-    return newUi().looks.setDeclarations({ thing }, 'rest', set, []);
+    return newUi().nameStyles.setDeclarations({ thing }, 'rest', set, []);
 }, { thing, set });
 
 /**
@@ -79,7 +79,7 @@ test('renders a tag in its style', async ({ page }) => {
     await search(page, name);
     const chip = page.locator(`#rm_print_characters_block .character_select[data-avatar="${avatar}"] .tags .tag[id="${tagId}"]`);
     await expect(chip).toHaveText(`Rogue ${stamp}`);
-    await expect(chip).toHaveClass(new RegExp(`(^| )named named-name look-${tag.thing}( |$)`));
+    await expect(chip).toHaveClass(new RegExp(`(^| )named named-name name-style-${tag.thing}( |$)`));
     await expect(chip).toHaveAttribute('data-thing', tag.thing);
     await expect(chip.locator('.named')).toHaveCount(0);
     await expect.poll(() => styleOf(chip, 'color')).toBe('rgb(1, 2, 3)');
@@ -89,20 +89,20 @@ test('renders a tag in its style', async ({ page }) => {
     await page.locator('#tag_view_search').fill(`Rogue ${stamp}`);
     const row = page.locator(`#tag_view_list .tag_view_item[id="${tagId}"]`);
     const rowName = row.locator('.tag_view_name');
-    await expect(rowName).toHaveClass(new RegExp(`(^| )look-${tag.thing}( |$)`));
+    await expect(rowName).toHaveClass(new RegExp(`(^| )name-style-${tag.thing}( |$)`));
     await expect.poll(() => styleOf(rowName, 'background-color')).toBe('rgb(10, 20, 30)');
     await expect(row.locator('toolcool-color-picker')).toHaveCount(0);
-    await row.locator('.tag_view_look').click();
-    const screen = page.locator('.look-screen');
-    await expect(screen.locator('.look-back')).toHaveText(`Rogue ${stamp}`);
+    await row.locator('.tag_view_name_style').click();
+    const screen = page.locator('.name-style-screen');
+    await expect(screen.locator('.name-style-back')).toHaveText(`Rogue ${stamp}`);
 
-    await screen.locator('.look-sth-selected').click();
-    await expect(screen.locator('.look-sth-selected')).toHaveAttribute('aria-checked', 'true');
+    await screen.locator('.name-style-sth-selected').click();
+    await expect(screen.locator('.name-style-sth-selected')).toHaveAttribute('aria-checked', 'true');
     await page.keyboard.press('Escape');
     await expect(screen).toHaveCount(0);
     await expect(row).toBeVisible();
-    await row.locator('.tag_view_look').click();
-    await screen.locator('.look-back').click();
+    await row.locator('.tag_view_name_style').click();
+    await screen.locator('.name-style-back').click();
     await expect(screen).toHaveCount(0);
     await expect(row).toBeVisible();
 
@@ -125,7 +125,7 @@ test('renders a group name in its style in the list row', async ({ page }) => {
     await search(page, name);
     const listed = page.locator(`#rm_print_characters_block .group_select[data-grid="${group.id}"] .ch_name .named`);
     await expect(listed).toHaveText(name);
-    await expect(listed).toHaveClass(`named named-name look-${group.thing}`);
+    await expect(listed).toHaveClass(`named named-name name-style-${group.thing}`);
 
     expect(await setRest(page, String(group.thing), [{ property: 'color', value: 'rgb(7, 8, 9)' }])).toBeNull();
     await expect.poll(() => styleOf(listed, 'color')).toBe('rgb(7, 8, 9)');

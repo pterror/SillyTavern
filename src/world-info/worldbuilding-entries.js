@@ -4,7 +4,7 @@ import { FIELD, TYPE } from '../library-codes.js';
 import { thumbnailsOf } from '../thumbnail-urls.js';
 import { entryAsWorld, keysOfEntry } from '../world-info-engine.js';
 import { parseRegexFromString } from './key-matching.js';
-import { lookImageUrl } from '@st/looks/look';
+import { storedImageUrl } from '@st/name-styles/name-style';
 import { newWorldInfoEntryDefinition, newWorldInfoEntryTemplate } from '../../public/scripts/world-info-entry-defaults.js';
 
 export const SENTENCE_SIDE_CHARACTERS = 200;
@@ -248,7 +248,7 @@ async function characterFilterView(lib, entry) {
  * A tag merged into another is named by the one it went into.
  * @param {import('../library-engine.js').LibraryEngine} lib
  * @param {string[]} keys
- * @returns {Promise<Map<string, import('@st/protocol/looks').Named>>}
+ * @returns {Promise<Map<string, import('@st/protocol/name-styles').Named>>}
  */
 async function tagNamesOf(lib, keys) {
     if (keys.length === 0) return new Map();
@@ -265,7 +265,7 @@ async function tagNamesOf(lib, keys) {
 
 /**
  * @param {Record<string, unknown>} tag a tag's definition
- * @returns {import('@st/protocol/looks').Named | null}
+ * @returns {import('@st/protocol/name-styles').Named | null}
  */
 function tagNamed(tag) {
     if (typeof tag.id !== 'string' || typeof tag.name !== 'string' || typeof tag.thing !== 'string') return null;
@@ -274,7 +274,7 @@ function tagNamed(tag) {
 
 /**
  * @param {import('../entity-values.js').StoredEntity | null} entity
- * @returns {{ named: import('@st/protocol/looks').Named | null, picture: string | null }}
+ * @returns {{ named: import('@st/protocol/name-styles').Named | null, picture: string | null }}
  */
 function characterLabel(entity) {
     if (!entity || entity.type !== TYPE.character) return { named: null, picture: null };
@@ -302,7 +302,7 @@ async function picturesOf(lib, book, entries) {
     if (entries.length === 0) return [];
     /** @type {(string | null)[]} */
     const pictureIds = await lib.store.worldQuery('worldbuildingPictures', { book, entities: entries });
-    return pictureIds.map(id => (id === null ? null : lookImageUrl(id)));
+    return pictureIds.map(id => (id === null ? null : storedImageUrl(id)));
 }
 
 /**
@@ -435,7 +435,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             return {
                 ...entryContent,
                 version: String(entryContent.version),
-                picture: entryContent.picture === null ? null : lookImageUrl(entryContent.picture),
+                picture: entryContent.picture === null ? null : storedImageUrl(entryContent.picture),
                 links: found.links.map(link => ({ ...link, entry: String(link.entry), picture: linkedPictures.get(link.entry) ?? null })),
                 linksComplete: found.complete,
                 settings: /** @type {import('@st/worldbuilding/protocol').EntrySettings} */ (settings),

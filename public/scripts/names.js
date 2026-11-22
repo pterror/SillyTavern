@@ -5,11 +5,11 @@ const NOTHING_TO_UNDO = () => {};
 /**
  * Held once the page has started, when an answer comes before it.
  * @param {string} scope
- * @param {import('@st/protocol/looks').Looks} looks
+ * @param {import('@st/protocol/name-styles').NameStyles} nameStyles
  */
-export function holdLooks(scope, looks) {
+export function setNameStyles(scope, nameStyles) {
     onceStarted(page => {
-        page.names.set(scope, looks);
+        page.names.set(scope, nameStyles);
         return NOTHING_TO_UNDO;
     });
 }
@@ -17,11 +17,11 @@ export function holdLooks(scope, looks) {
 /**
  * Added once the page has started, when an answer comes before it.
  * @param {string} scope
- * @param {import('@st/protocol/looks').Looks} looks
+ * @param {import('@st/protocol/name-styles').NameStyles} nameStyles
  */
-export function addLooks(scope, looks) {
+export function addNameStyles(scope, nameStyles) {
     onceStarted(page => {
-        page.names.add(scope, looks);
+        page.names.add(scope, nameStyles);
         return NOTHING_TO_UNDO;
     });
 }

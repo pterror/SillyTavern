@@ -12,7 +12,7 @@ const WORLD = {
     },
 };
 
-const screen = (/** @type {import('@playwright/test').Page} */ page) => page.locator('.look-screen');
+const screen = (/** @type {import('@playwright/test').Page} */ page) => page.locator('.name-style-screen');
 
 /**
  * The computed style of the Look screen's preview of the name.
@@ -20,18 +20,18 @@ const screen = (/** @type {import('@playwright/test').Page} */ page) => page.loc
  * @param {string} property
  */
 const previewStyle = (page, property) =>
-    screen(page).locator('.look-big .named').evaluate((name, property) => getComputedStyle(name).getPropertyValue(property), property);
+    screen(page).locator('.name-style-big .named').evaluate((name, property) => getComputedStyle(name).getPropertyValue(property), property);
 
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} name
  */
-async function openLook(page, name) {
+async function openNameStyle(page, name) {
     await makeWorld(page, name, WORLD);
     const pane = page.locator('#Worldbuilding');
     await pane.locator('.wb-card-open', { hasText: 'Ilse Varro' }).first().click();
     await pane.getByRole('button', { name: 'Look', exact: true }).click();
-    await expect(screen(page).locator('.look-back')).toHaveText('Ilse Varro');
+    await expect(screen(page).locator('.name-style-back')).toHaveText('Ilse Varro');
 }
 
 test.describe('Look screen', () => {
@@ -39,12 +39,12 @@ test.describe('Look screen', () => {
 
     test('applies, spreads and resets an effect opened from an entry', async ({ page }) => {
         const name = unique('Look');
-        await openLook(page, name);
+        await openNameStyle(page, name);
         await screen(page).getByRole('radio', { name: 'Word hover or focus' }).click();
         const glow = screen(page).getByRole('button', { name: 'Glow', exact: true });
-        await expect(glow).not.toHaveClass(/look-on/);
+        await expect(glow).not.toHaveClass(/name-style-on/);
         await glow.click();
-        await expect(glow).toHaveClass(/look-on/);
+        await expect(glow).toHaveClass(/name-style-on/);
         await expect.poll(() => previewStyle(page, 'filter')).toContain('drop-shadow');
 
         const appliesTo = screen(page).getByLabel('Applies to');
@@ -54,10 +54,10 @@ test.describe('Look screen', () => {
         await expect(appliesTo.locator('option:checked')).toHaveText('Every name');
 
         await screen(page).getByRole('button', { name: 'Reset' }).click();
-        await expect(glow).not.toHaveClass(/look-on/);
+        await expect(glow).not.toHaveClass(/name-style-on/);
         await expect.poll(() => previewStyle(page, 'filter')).toBe('none');
 
-        await screen(page).locator('.look-back').click();
+        await screen(page).locator('.name-style-back').click();
         await expect(screen(page)).toHaveCount(0);
         await expect(page.locator('#Worldbuilding .wb-entry')).toBeVisible();
         await deleteWorld(page, name);
@@ -65,15 +65,15 @@ test.describe('Look screen', () => {
 
     test('creates a shared style in the world and applies custom CSS', async ({ page }) => {
         const name = unique('Shared');
-        await openLook(page, name);
+        await openNameStyle(page, name);
         await screen(page).getByRole('button', { name: '+ Shared look' }).click();
         await screen(page).getByRole('menuitem', { name: 'New for this world…' }).click();
         const dialog = page.locator('dialog[open]');
         await dialog.locator('input').fill('Lantern House regulars');
         await dialog.locator('input').press('Enter');
-        const chip = screen(page).locator('.look-uchip');
+        const chip = screen(page).locator('.name-style-uchip');
         await expect(chip).toContainText('Lantern House regulars');
-        await expect(chip.locator('.look-uat')).toHaveText('This world');
+        await expect(chip.locator('.name-style-uat')).toHaveText('This world');
 
         await screen(page).getByRole('button', { name: 'CSS', exact: true }).click();
         const typed = screen(page).getByLabel('Custom CSS');
@@ -84,24 +84,24 @@ test.describe('Look screen', () => {
 
         await chip.getByRole('button').click();
         await expect(chip).toHaveCount(0);
-        await screen(page).locator('.look-back').click();
+        await screen(page).locator('.name-style-back').click();
         await deleteWorld(page, name);
     });
 
     test('opens from a character with its style chain', async ({ page }) => {
         await openCharacterManagementDrawer(page);
         await page.locator('.character_select', { hasText: 'Alice' }).first().click();
-        await page.locator('#character_look_inline').click();
-        await expect(screen(page).locator('.look-back')).toHaveText('Alice');
+        await page.locator('#character_name_style_inline').click();
+        await expect(screen(page).locator('.name-style-back')).toHaveText('Alice');
         await screen(page).getByRole('button', { name: 'Color', exact: true }).click();
         await expect(screen(page).getByLabel('Applies to').locator('option')).toHaveText([
             'Every name',
             'Just Alice',
             'New for all worlds…',
         ]);
-        await expect(screen(page).locator('.look-cp')).toHaveText('Character');
+        await expect(screen(page).locator('.name-style-cp')).toHaveText('Character');
         await screen(page).getByRole('button', { name: 'Reset' }).click();
-        await screen(page).locator('.look-back').click();
-        await expect(page.locator('#character_look_inline')).toBeVisible();
+        await screen(page).locator('.name-style-back').click();
+        await expect(page.locator('#character_name_style_inline')).toBeVisible();
     });
 });

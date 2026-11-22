@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from '@jest/globals';
-import { NO_LOOKS } from './tag-store-reads.js';
+import { EMPTY_NAME_STYLES } from './tag-store-reads.js';
 
 jest.setTimeout(60000);
 
@@ -204,7 +204,7 @@ describe('POST /api/tags/query', () => {
         expect(first.body.cursor).toBe(plain.body.cursor);
         expect(typeof first.body.hash).toBe('string');
 
-        expect((await query({ ...ask, ifHash: first.body.hash })).body).toEqual({ unchanged: true, hash: first.body.hash, looks: NO_LOOKS });
+        expect((await query({ ...ask, ifHash: first.body.hash })).body).toEqual({ unchanged: true, hash: first.body.hash, nameStyles: EMPTY_NAME_STYLES });
 
         const renamed = first.body.rows[0];
         await user.store.lib.tags.edit(renamed.id, { folder_type: 'CLOSED', color: '#123456' });

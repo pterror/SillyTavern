@@ -105,7 +105,7 @@ test('links entry names in a message to their entries', async () => {
     assert.deepEqual(links.messages[first], { of: getStringHash(texts[0]), links: [[0, 10, ilse], [15, 26, lantern]], complete: true });
     assert.deepEqual(links.messages[second], { of: getStringHash(texts[1]), links: [[18, 22, vale]], complete: true }, 'a trigger and a world the chat doesn\'t read link nothing');
     assert.deepEqual(links.entries[ilse], { world: String(harbour), picture: null });
-    assert.deepEqual(new Set(Object.keys(links.looks.things)), new Set([ilse, lantern, vale]));
+    assert.deepEqual(new Set(Object.keys(links.nameStyles.things)), new Set([ilse, lantern, vale]));
 });
 
 test('truncates texts at a shared bound', async () => {

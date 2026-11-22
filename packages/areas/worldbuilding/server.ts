@@ -101,7 +101,7 @@ import type {
 } from './protocol.ts';
 import { defineArea, patch, patchOf } from '@st/server-ui';
 import type { ActionContext, ActionResult, Upload, User, ViewContext } from '@st/server-ui';
-import type { Looks } from '@st/protocol/looks';
+import type { NameStyles } from '@st/protocol/name-styles';
 
 export type Who = { user: User; session: string };
 
@@ -247,7 +247,12 @@ export type Ports = {
     // The looks of the things a view draws, as the view is read: the session's views' things are what a look's edit
     // answers looks for.
     // `adding`: the things are drawn besides those the view's earlier parts drew.
-    looksOf(context: ViewContext, view: string, things: string[], options?: { adding?: boolean }): Promise<Looks>;
+    nameStylesOf(
+        context: ViewContext,
+        view: string,
+        things: string[],
+        options?: { adding?: boolean },
+    ): Promise<NameStyles>;
     readWorlds(user: User): Promise<World[]>;
     readWorld(user: User, book: string): Promise<Omit<OpenWorldView, 'inCurrentChat'> | null>;
     // Whether a reply in the tab's chat reads the world; false with no chat.
@@ -1340,18 +1345,18 @@ export function worldbuildingArea(ports: Ports) {
                     if (!(Symbol.asyncIterator in value))
                         return value.then(async (whole) => ({
                             ...whole,
-                            looks: await ports.looksOf(context, key, renderedThings(key, whole)),
+                            nameStyles: await ports.nameStylesOf(context, key, renderedThings(key, whole)),
                         }));
                     return (async function* () {
                         let first = true;
                         for await (const part of value) {
                             const patched = patchOf(part);
                             const carried = (patched ? patched.value : part) as object;
-                            const looks = await ports.looksOf(context, key, renderedThings(key, carried), {
+                            const nameStyles = await ports.nameStylesOf(context, key, renderedThings(key, carried), {
                                 adding: !first,
                             });
                             first = false;
-                            yield patched ? patch({ ...carried, looks }) : { ...carried, looks };
+                            yield patched ? patch({ ...carried, nameStyles }) : { ...carried, nameStyles };
                         }
                     })();
                 },

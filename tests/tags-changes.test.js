@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from '@jest/globals';
-import { NO_LOOKS, storedTagDefinitions, storedTagLook } from './tag-store-reads.js';
+import { EMPTY_NAME_STYLES, storedTagDefinitions, storedTagNameStyle } from './tag-store-reads.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
@@ -83,19 +83,19 @@ describe('POST /api/tags/changes cursor', () => {
     test('reports no changes from the manifest log end', async () => {
         await create('a');
         const seq = await cursor();
-        expect(await changes(seq)).toEqual({ seq, reset: false, tags: [], removed: [], hasMore: false, looks: NO_LOOKS });
+        expect(await changes(seq)).toEqual({ seq, reset: false, tags: [], removed: [], hasMore: false, nameStyles: EMPTY_NAME_STYLES });
     });
 
     test.each([undefined, null, -1, 1.5, '3'])('resets for a sinceSeq of %p', async (sinceSeq) => {
         await create('a');
         const seq = await cursor();
-        expect(await changes(sinceSeq)).toEqual({ seq, reset: true, tags: [], removed: [], hasMore: false, looks: NO_LOOKS });
+        expect(await changes(sinceSeq)).toEqual({ seq, reset: true, tags: [], removed: [], hasMore: false, nameStyles: EMPTY_NAME_STYLES });
     });
 
     test('resets for a cursor past the log end', async () => {
         await create('a');
         const seq = await cursor();
-        expect(await changes(seq + 5)).toEqual({ seq, reset: true, tags: [], removed: [], hasMore: false, looks: NO_LOOKS });
+        expect(await changes(seq + 5)).toEqual({ seq, reset: true, tags: [], removed: [], hasMore: false, nameStyles: EMPTY_NAME_STYLES });
     });
 });
 
@@ -215,7 +215,7 @@ describe('logged writes', () => {
         const page = await changes(seq);
         expect(ids(page)).toEqual(['kept', 'new']);
         expect(page.tags.find(tag => tag.id === 'kept').name).toBe('kept again');
-        expect(await storedTagLook(user.store.lib, 'kept')).toEqual({ rest: [{ property: 'background-color', value: 'blue' }] });
+        expect(await storedTagNameStyle(user.store.lib, 'kept')).toEqual({ rest: [{ property: 'background-color', value: 'blue' }] });
     });
 
     test('logs nothing for a tag assignment', async () => {

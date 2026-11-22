@@ -2,7 +2,7 @@
 
 The tool for building, reading and using worlds. The screens are on the canvas:
 https://claude.ai/artifact/SWFyMbRtYtRZv8yPQxCwST (boards named below in **bold**). The store and server side is
-`worldbuilding-store.md`; how names are drawn is `looks.md`.
+`worldbuilding-store.md`; how names are drawn is `name-styles.md`.
 
 ## The model
 
@@ -43,7 +43,7 @@ An entry has:
 - **relations**, **placement** (where and when it goes into the prompt) and **look** (how its names are drawn).
 
 Names are linked and drawn in the entry's look wherever they are written: chat messages, other entries' text, lists
-and cards. The words that brought an entry into a reply are marked in the chat (the trigger mark, `looks.md`).
+and cards. The words that brought an entry into a reply are marked in the chat (the trigger mark, `name-styles.md`).
 
 An imported book keeps its titles and keys. Upstream has no names, so nothing in it links; the world's page offers,
 once and undoably, to mark as names the keys equal to their entry's title, and says how many. Imported entries keep
@@ -123,7 +123,7 @@ entries everywhere" (owner). Its full settings open in place; cards stay minimal
 - **The world's page** (`Front`, `World`, `Huge`, `PhoneWorld`): the world's picture, name and description, the view
   tabs and view bar, then the view.
 - **Board, grid and rows** (`Board`, `Grid`, `Table`); **Moving between groups** (`Arrange`, `Drag`); **Imported book**
-  (`Imported`); **Look** (`Style`, `LookChar`, `looks.md`).
+  (`Imported`); **Look** (`Style`, `LookChar`, `name-styles.md`).
 - **An entry** (`World`, `PhoneEntry`, `Write`): relations line; picture and title; **Brought up by** (names in the
   look, triggers plain; clicking a key switches or removes it; **+ name**, **+ trigger**); the text, edited in place with
   names linked as typed; selecting words offers a new entry with that name or adding the words to an entry as a key;

@@ -1,6 +1,6 @@
 import { TYPE } from './library-codes.js';
 import { TAG_SORTS, tagDefinition } from './library-engine-tags.js';
-import { TAG_COLOR_FIELDS } from './tag-looks.js';
+import { TAG_COLOR_FIELDS } from './tag-name-styles.js';
 
 const PAGE = 1000;
 

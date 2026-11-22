@@ -230,7 +230,7 @@ test('keeps breadcrumb removal buttons focused across updates', () => {
     show([{ ...folder('second'), name: 'Renamed', thing: '456' }, folder('first')]);
     expect(navigation.querySelector('#second')).toBe(chip);
     expect(document.activeElement).toBe(remove);
-    expect(chip.classList.contains('look-456')).toBe(true);
+    expect(chip.classList.contains('name-style-456')).toBe(true);
     expect(remove.getAttribute('aria-label')).toBe('Remove Renamed');
     remove.click();
     expect(s.old.removeFolder).toHaveBeenCalledExactlyOnceWith('second');

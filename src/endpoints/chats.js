@@ -32,8 +32,8 @@ import { storedAuthorship } from '../message-authorship.js';
 import { textTokenCounts } from '../text-token-counts.js';
 import { metadata_keys } from '../authors-note.js';
 import { SESSION_DELETED_HEADER, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
-import { pageLooks, ui, uiUser } from '../ui-wiring.js';
-import { CHATS_LOOKS, CHAT_LOOKS, RECENT_LOOKS } from '../../public/scripts/name-scopes.js';
+import { pageNameStyles, ui, uiUser } from '../ui-wiring.js';
+import { CHATS_NAME_STYLES, CHAT_NAME_STYLES, RECENT_NAME_STYLES } from '../../public/scripts/name-scopes.js';
 import { pageSettingsHash } from '../settings-hash.js';
 import { ChatEngine, PlaceError, insertPositionOf, storedForm } from '../chat-engine.js';
 import { TYPE } from '../library-engine.js';
@@ -914,7 +914,7 @@ async function openedChatOf(request, response, body) {
     const speakers = Array.isArray(members) ? [chat.tree, ...await chat.store.lib.ids(TYPE.character, members.filter(m => typeof m === 'string'))] : [chat.tree];
     const common = {
         ui_views,
-        looks: await pageLooks(request, CHAT_LOOKS, speakers),
+        nameStyles: await pageNameStyles(request, CHAT_NAME_STYLES, speakers),
         links: await chatLinks(request.user.directories, chat, messages, { adding: false, metadata }),
         chat: chatId,
         chat_metadata: { ...metadata },
@@ -1765,8 +1765,8 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
             const scanCursor = typeof request.body.scan_cursor === 'string' && /^m\d+$/.test(request.body.scan_cursor) ? request.body.scan_cursor : undefined;
             const page = await chat.store.chats.searchChatList({ tree: chat.tree, search, session, after, limit, scanCursor });
             const results = await rowsOf(page.rows);
-            const looks = await pageLooks(request, CHATS_LOOKS, results.map(r => r.thing), { adding: after !== undefined || scanCursor !== undefined });
-            return response.send({ results, looks, cursor: page.more && page.next !== undefined ? page.next : null, scan_cursor: page.scanCursor ?? null, exact: page.exact });
+            const nameStyles = await pageNameStyles(request, CHATS_NAME_STYLES, results.map(r => r.thing), { adding: after !== undefined || scanCursor !== undefined });
+            return response.send({ results, nameStyles, cursor: page.more && page.next !== undefined ? page.next : null, scan_cursor: page.scanCursor ?? null, exact: page.exact });
         }
         const results = [];
         const seen = new Set();
@@ -1883,8 +1883,8 @@ router.post('/recent', async function (request, response) {
         if (paged) {
             const last = recent.rows.length ? recent.rows[recent.rows.length - 1] : null;
             const recentChats = [...pinned, ...rows];
-            const looks = await pageLooks(request, RECENT_LOOKS, recentChats.flatMap(c => [c.thing, c.label_thing]), { adding: before !== undefined });
-            return response.send({ chats: recentChats, looks, next: recent.more && last !== null ? String(last.position) : null });
+            const nameStyles = await pageNameStyles(request, RECENT_NAME_STYLES, recentChats.flatMap(c => [c.thing, c.label_thing]), { adding: before !== undefined });
+            return response.send({ chats: recentChats, nameStyles, next: recent.more && last !== null ? String(last.position) : null });
         }
         return response.send([...pinned, ...rows]);
     } catch (error) {

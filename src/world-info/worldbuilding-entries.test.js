@@ -113,7 +113,7 @@ test('edits, deletes, restores and moves entries over the store', async () => {
         cursor: null,
         entries: [{
             from: { thing: second, text: 'The Lantern House', labelKind: 'title' },
-            picture: '/look-images/p2',
+            picture: '/stored-images/p2',
             sentence: { before: '', mention: 'Ilse', after: ' Varro lives here, mostly.' },
         }],
         next: null,
@@ -129,11 +129,11 @@ test('edits, deletes, restores and moves entries over the store', async () => {
     assert.equal(await edit(B, first, { change: 'setKeyAs', key: 'Ilse', as: 'name' }), 'ok');
     let linked = await ports.readEntry(uiUser, B, second, FIRST);
     assert.ok(linked && !linked.deleted);
-    assert.deepEqual(linked.links, [{ entry: first, from: 9, to: 13, picture: '/look-images/p1' }, { entry: first, from: 14, to: 19, picture: '/look-images/p1' }], 'every name links where it is written, with the picture of what it names');
+    assert.deepEqual(linked.links, [{ entry: first, from: 9, to: 13, picture: '/stored-images/p1' }, { entry: first, from: 14, to: 19, picture: '/stored-images/p1' }], 'every name links where it is written, with the picture of what it names');
     assert.equal(await edit(B, first, { change: 'addKeys', keys: ['Ilse Varro'], as: 'name' }), 'ok');
     linked = await ports.readEntry(uiUser, B, second, FIRST);
     assert.ok(linked && !linked.deleted);
-    assert.deepEqual(linked.links, [{ entry: first, from: 9, to: 19, picture: '/look-images/p1' }], 'of names written over each other, the longest that starts first links');
+    assert.deepEqual(linked.links, [{ entry: first, from: 9, to: 19, picture: '/stored-images/p1' }], 'of names written over each other, the longest that starts first links');
     assert.equal(await edit(B, first, { change: 'removeKey', key: 'Ilse Varro' }), 'ok');
     assert.equal(await edit(B, first, { change: 'setKeyAs', key: 'Ilse', as: 'trigger' }), 'ok');
 

@@ -207,7 +207,7 @@
   the page.
 - "Lorebook entries used for this reply" is redesigned with worldbuilding; activation records and per-message trigger
   highlighting replace WorldInfoInfo. A mark of a reply other than the latest has no control on the Look screen
-  (`docs/design/looks.md`, Open questions).
+  (`docs/design/name-styles.md`, Open questions).
 - A lorebook's name is edited where it's shown: the editor header's name is a field, committing it is the rename (one
   request), and the rename button goes, for every book (owner approved 2026-11-08). Renaming a lorebook re-renders the
   whole world info drawer.

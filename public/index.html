@@ -39,7 +39,7 @@
     <link rel="stylesheet" type="text/css" href="css/group-avatars.css">
     <link rel="stylesheet" type="text/css" href="css/toggle-dependent.css">
     <link rel="stylesheet" type="text/css" href="css/worldbuilding.css">
-    <link rel="stylesheet" type="text/css" href="css/looks.css">
+    <link rel="stylesheet" type="text/css" href="css/name-styles.css">
     <link rel="stylesheet" type="text/css" href="css/select2-overrides.css">
     <link rel="stylesheet" type="text/css" href="css/mobile-styles.css">
     <link rel="stylesheet" type="text/css" href="css/macros.css">
@@ -4433,7 +4433,7 @@
                             <h2 class="interactable"></h2>
                         </div>
                         <i id="character_rename_inline" class="fa-solid fa-pencil right_menu_button" style="display: none;" title="Rename character" data-i18n="[title]Rename character"></i>
-                        <i id="character_look_inline" class="fa-solid fa-wand-magic-sparkles right_menu_button" style="display: none;" title="How this name looks" data-i18n="[title]How this name looks" role="button" tabindex="0"></i>
+                        <i id="character_name_style_inline" class="fa-solid fa-wand-magic-sparkles right_menu_button" style="display: none;" title="How this name looks" data-i18n="[title]How this name looks" role="button" tabindex="0"></i>
                         <div id="result_info" class="flex-container" style="display: none;">
                             <div id="result_info_text" title="Token counts may be inaccurate and provided just for reference." data-i18n="[title]Token counts may be inaccurate and provided just for reference.">
                                 <div>
@@ -4887,7 +4887,7 @@
             </div>
         </template>
         <div id="user_avatar_template" class="template_element">
-            <div class="avatar-container look-scope">
+            <div class="avatar-container name-style-scope">
                 <div imgfile="" class="avatar">
                     <img src="" alt="User Avatar">
                 </div>
@@ -5012,7 +5012,7 @@
         </div>
         <div id="past_chat_template" class="template_element">
             <div class="select_chat_block_wrapper flex-container">
-                <div class="select_chat_block  wide100p flex-container look-scope" file_name="">
+                <div class="select_chat_block  wide100p flex-container name-style-scope" file_name="">
                     <div id="select_chat_name_wrapper" class="flex-container alignitemscenter justifySpaceBetween wide100p">
                         <div class="flex-container alignItemsCenter">
                             <small class="select_chat_block_filename select_chat_block_filename_item"></small>
@@ -5036,7 +5036,7 @@
             </div>
         </div>
         <div id="character_template" class="template_element">
-            <div class="character_select entity_block flex-container wide100p alignitemsflexstart look-scope" id="">
+            <div class="character_select entity_block flex-container wide100p alignitemsflexstart name-style-scope" id="">
                 <div class="avatar" title="">
                     <img src="">
                 </div>
@@ -5074,7 +5074,7 @@
             </div>
         </div>
         <div id="message_template" class="template_element">
-            <div class="mes look-scope" mesid="" ch_name="" is_user="" is_system="" bookmark_link="">
+            <div class="mes name-style-scope" mesid="" ch_name="" is_user="" is_system="" bookmark_link="">
                 <div class="for_checkbox"></div><input type="checkbox" class="del_checkbox">
                 <div class="mesAvatarWrapper">
                     <div class="avatar">
@@ -5197,7 +5197,7 @@
             </div>
         </div>
         <div id="group_list_template" class="template_element">
-            <div class="group_select entity_block flex-container wide100p alignitemsflexstart look-scope">
+            <div class="group_select entity_block flex-container wide100p alignitemsflexstart name-style-scope">
                 <div class="avatar">
                     <img src="">
                 </div>
@@ -5215,7 +5215,7 @@
             </div>
         </div>
         <div id="bogus_folder_template" class="template_element">
-            <div class="bogus_folder_select entity_block flex-container wide100p alignitemsflexstart look-scope">
+            <div class="bogus_folder_select entity_block flex-container wide100p alignitemsflexstart name-style-scope">
                 <div class="avatar flex alignitemscenter textAlignCenter">
                     <i class="bogus_folder_icon fa-solid fa-xl"></i>
                 </div>

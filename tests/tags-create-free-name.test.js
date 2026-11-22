@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from '@jest/globals';
 import path from 'node:path';
-import { A_THING, NO_LOOKS, storedTagLook } from './tag-store-reads.js';
+import { A_THING, EMPTY_NAME_STYLES, storedTagNameStyle } from './tag-store-reads.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
@@ -102,13 +102,13 @@ describe('POST /api/tags/create with freeName', () => {
     test('stores upstream colors of a created tag as its style', async () => {
         const { body } = await post('/api/tags/create', { tag: { id: 'a', name: 'A', color: '#112233', color2: 'white' } });
         expect(body.tag).toEqual({ id: 'a', name: 'A', sort_order: 1, thing: A_THING });
-        expect(await storedTagLook(user.store.lib, 'a')).toEqual({ rest: [{ property: 'background-color', value: '#112233' }, { property: 'color', value: 'white' }] });
+        expect(await storedTagNameStyle(user.store.lib, 'a')).toEqual({ rest: [{ property: 'background-color', value: '#112233' }, { property: 'color', value: 'white' }] });
     });
 
     test('stores the name as given without freeName', async () => {
-        expect((await post('/api/tags/create', { tag: { id: 'x', name: 'New Tag' } })).body).toEqual({ result: 'ok', rejected: [], tag: { id: 'x', name: 'New Tag', sort_order: 1, thing: A_THING }, looks: NO_LOOKS });
-        expect((await post('/api/tags/create', { tag: { id: 'y', name: 'New Tag' } })).body).toEqual({ result: 'ok', rejected: [], tag: { id: 'y', name: 'New Tag', sort_order: 2, thing: A_THING }, looks: NO_LOOKS });
-        expect((await post('/api/tags/create', { tag: { id: 'z', name: 'New Tag' }, freeName: false })).body).toEqual({ result: 'ok', rejected: [], tag: { id: 'z', name: 'New Tag', sort_order: 3, thing: A_THING }, looks: NO_LOOKS });
+        expect((await post('/api/tags/create', { tag: { id: 'x', name: 'New Tag' } })).body).toEqual({ result: 'ok', rejected: [], tag: { id: 'x', name: 'New Tag', sort_order: 1, thing: A_THING }, nameStyles: EMPTY_NAME_STYLES });
+        expect((await post('/api/tags/create', { tag: { id: 'y', name: 'New Tag' } })).body).toEqual({ result: 'ok', rejected: [], tag: { id: 'y', name: 'New Tag', sort_order: 2, thing: A_THING }, nameStyles: EMPTY_NAME_STYLES });
+        expect((await post('/api/tags/create', { tag: { id: 'z', name: 'New Tag' }, freeName: false })).body).toEqual({ result: 'ok', rejected: [], tag: { id: 'z', name: 'New Tag', sort_order: 3, thing: A_THING }, nameStyles: EMPTY_NAME_STYLES });
         expect(await storedName('z')).toBe('New Tag');
     });
 

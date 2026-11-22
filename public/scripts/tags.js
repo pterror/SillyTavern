@@ -31,8 +31,8 @@ import { mergedTagTarget, displayedTagIds, deletedAndMergedTags, takeInMergedTag
 import { beginLocalTagChange, isFetchedTagIdsCurrent, tagFetchStamp } from './tag-fetch-stamps.js';
 import { characterRepository } from './character-repository.js';
 import { newUi, newUiStarted } from './new-ui-page.js';
-import { addLooks } from './names.js';
-import { TAG_LOOKS } from './name-scopes.js';
+import { addNameStyles } from './names.js';
+import { TAG_NAME_STYLES } from './name-scopes.js';
 
 export {
     filterByTagState,
@@ -214,10 +214,10 @@ function tagDefinitionToStore(tag) {
 
 /**
  * Holds the looks of the tags an answer carries.
- * @param {any} withLooks
+ * @param {any} withNameStyles
  */
-function holdTagLooks(withLooks) {
-    if (withLooks?.looks) addLooks(TAG_LOOKS, withLooks.looks);
+function setTagNameStyles(withNameStyles) {
+    if (withNameStyles?.nameStyles) addNameStyles(TAG_NAME_STYLES, withNameStyles.nameStyles);
 }
 
 /** @enum {number} */
@@ -923,7 +923,7 @@ async function createTagOnServer(tag, { freeName = false } = {}) {
         }
 
         const tagWrite = await response.json();
-        holdTagLooks(tagWrite);
+        setTagNameStyles(tagWrite);
         const { rejected, tag: stored } = tagWrite;
         const reason = rejected?.[0]?.reason;
         if (!reason && isTagObject(stored)) Object.assign(tag, stored);
@@ -1053,7 +1053,7 @@ async function postTagQuery(body) {
         if (!response.ok) throw new Error(response.statusText);
         const tagPage = await response.json();
         if (tagPage?.unchanged !== true && !Array.isArray(tagPage?.rows)) throw new Error('no rows in the answer');
-        holdTagLooks(tagPage);
+        setTagNameStyles(tagPage);
         return tagPage;
     } catch (error) {
         console.error('Error reading a page of tags:', error);
@@ -1078,7 +1078,7 @@ async function fetchTags(path, body) {
         return null;
     }
     const tagLookup = await response.json();
-    holdTagLooks(tagLookup);
+    setTagNameStyles(tagLookup);
     takeInMergedTags(tagLookup?.merged);
     return tagLookup;
 }
@@ -1503,7 +1503,7 @@ async function deleteTagOnServer(id, mergeInto) {
         }
 
         const tagWrite = await response.json();
-        holdTagLooks(tagWrite);
+        setTagNameStyles(tagWrite);
         const { rejected, mergedInto, target } = tagWrite;
         return { rejected: rejected ?? [], mergedInto: mergedInto ?? null, target: target ?? null };
     } catch (error) {
@@ -2236,10 +2236,10 @@ async function findTagSuggestions(needle, assignedIds) {
  * this client doesn't already have a definition for - otherwise a server-minted tag would render invisible
  * until some unrelated future refetch pulled it in.
  * @param {object[]} tagDefinitions
- * @param {import('@st/protocol/looks').Looks} [looks] theirs, as the answer that carried them gave them
+ * @param {import('@st/protocol/name-styles').NameStyles} [nameStyles] theirs, as the answer that carried them gave them
  */
-function mergeServerTagDefinitions(tagDefinitions, looks) {
-    if (looks) addLooks(TAG_LOOKS, looks);
+function mergeServerTagDefinitions(tagDefinitions, nameStyles) {
+    if (nameStyles) addNameStyles(TAG_NAME_STYLES, nameStyles);
     if (!Array.isArray(tagDefinitions) || tagDefinitions.length === 0) return;
 
     let addedAny = false;
@@ -3453,7 +3453,7 @@ async function onViewTagsListClick() {
             rename: commitTagRename,
             folder: onTagAsFolderClick,
             hide: onTagHideToggleClick,
-            look: onTagLookClick,
+            openNameStyle: onTagNameStyleClick,
             remove: onTagDeleteClick,
             create: onTagCreateClick,
             backup: onTagsBackupClick,
@@ -3972,10 +3972,10 @@ async function onTagCreateClick() {
 }
 
 /** @param {string} id */
-async function onTagLookClick(id) {
+async function onTagNameStyleClick(id) {
     const thing = tagsStore.get(id)?.thing;
     if (!thing) return;
-    const rejected = await newUi().looks.open(thing);
+    const rejected = await newUi().nameStyles.open(thing);
     if (rejected) toastr.error(rejected);
 }
 

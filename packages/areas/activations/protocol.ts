@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import type { ActionSchemas } from '@st/protocol';
-import type { Looks, Named } from '@st/protocol/looks';
+import type { NameStyles, Named } from '@st/protocol/name-styles';
 
 export const VIEW = 'activations.panel';
 export const PREVIEW_VIEW = 'activations.preview';
@@ -25,7 +25,7 @@ export type PanelEntry = {
 
 export type Cut = { label: Label; world: Label; start: string; open: Opener; why: 'budget' | 'chance' | 'group' };
 
-export type PanelView = { message: string | null; entries: PanelEntry[]; cut: Cut[]; looks: Looks };
+export type PanelView = { message: string | null; entries: PanelEntry[]; cut: Cut[]; nameStyles: NameStyles };
 
 export const actions = {
     'activations.open': v.object({ message: v.pipe(v.string(), v.minLength(1)) }),

@@ -4,10 +4,10 @@ import { expect, test } from 'vite-plus/test';
 import type { Client } from '@st/page/client';
 import { UiProvider } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
-import type { LookState } from '@st/protocol/looks';
-import type { LookView, EffectiveDeclaration } from '../protocol.ts';
+import type { NameStyleState } from '@st/protocol/name-styles';
+import type { NameStyleView, EffectiveDeclaration } from '../protocol.ts';
 import { changeOf, filterParts, readEffect, withoutEffect } from './effects.ts';
-import { LookScreen, glyphDeclarations, supplierOf } from './LookScreen.tsx';
+import { NameStyleScreen, glyphDeclarations, supplierOf } from './NameStyleScreen.tsx';
 
 const layer = (entries: [string, string][]) => new Map(entries);
 
@@ -53,7 +53,7 @@ test("previews each tool's effect on its letter", () => {
     expect(glyphDeclarations('color', layer([['color', 'teal']]))).toEqual([{ property: 'color', value: 'teal' }]);
 });
 
-const effectiveAt = (property: string, value: string, state: LookState, level: number): EffectiveDeclaration => ({
+const effectiveAt = (property: string, value: string, state: NameStyleState, level: number): EffectiveDeclaration => ({
     property,
     value,
     state,
@@ -67,7 +67,7 @@ test('edits an effect at the level that sets it', () => {
     expect(supplierOf('color', 'wordPointed', declarations, 2)).toBe(2);
 });
 
-const VIEW: LookView = {
+const VIEW: NameStyleView = {
     thing: '7',
     kind: 'entry',
     world: '1',
@@ -93,7 +93,7 @@ const VIEW: LookView = {
     },
     placement: { before: null, after: null, note: { value: 'the innkeeper', level: 3 } },
     own: { wordPointed: [{ property: 'filter', value: 'drop-shadow(0 0 12px #ffd27a)' }], note: 'the innkeeper' },
-    uses: [{ id: 'a', world: '1', name: 'Lantern House regulars', look: {} }],
+    uses: [{ id: 'a', world: '1', name: 'Lantern House regulars', nameStyle: {} }],
     available: [{ id: 'b', world: null, name: 'Soft glow' }],
     fonts: [{ id: 'noto-sans', name: 'Noto Sans', uploaded: false, family: 'Noto Sans', face: null }],
     mark: {
@@ -105,10 +105,10 @@ const VIEW: LookView = {
             wordPointed: { style: 'dotted', color: 'currentColor', opacity: 1 },
         },
     },
-    looks: { styles: {}, things: {} },
+    nameStyles: { styles: {}, things: {} },
 };
 
-function stand(view: LookView) {
+function stand(view: NameStyleView) {
     const sent: { type: string; payload: unknown }[] = [];
     const client: Client = {
         send: async (type, payload) => {
@@ -126,7 +126,7 @@ function stand(view: LookView) {
     render(
         () => (
             <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
-                <LookScreen />
+                <NameStyleScreen />
             </UiProvider>
         ),
         host,
@@ -138,16 +138,16 @@ const byLabel = (host: HTMLElement, label: string) => host.querySelector(`[aria-
 
 test('names the thing, its uses and each state', () => {
     const { host } = stand(VIEW);
-    expect(host.querySelector('.look-back')?.textContent).toBe('Ilse Varro');
-    expect(host.querySelector('.look-uchip')?.textContent).toContain('Lantern House regulars');
-    expect(host.querySelector('.look-uchip .look-uat')?.textContent).toBe('This world');
+    expect(host.querySelector('.name-style-back')?.textContent).toBe('Ilse Varro');
+    expect(host.querySelector('.name-style-uchip')?.textContent).toContain('Lantern House regulars');
+    expect(host.querySelector('.name-style-uchip .name-style-uat')?.textContent).toBe('This world');
     expect([...host.querySelectorAll('[role="radio"]')].map((r) => r.getAttribute('title'))).toEqual([
         'Normal',
         'Message hover',
         'Word hover or focus',
         'Selected',
     ]);
-    expect((host.querySelector('.look-notein') as HTMLInputElement).value).toBe('the innkeeper');
+    expect((host.querySelector('.name-style-notein') as HTMLInputElement).value).toBe('the innkeeper');
 });
 
 test("turns on a dim tool's effect for this name in one action", () => {
@@ -155,12 +155,12 @@ test("turns on a dim tool's effect for this name in one action", () => {
     byLabel(host, 'Word hover or focus').click();
     flushSync();
     const outline = byLabel(host, 'Outline');
-    expect(outline.classList.contains('look-on')).toBe(false);
+    expect(outline.classList.contains('name-style-on')).toBe(false);
     outline.click();
     flushSync();
     expect(sent).toEqual([
         {
-            type: 'looks.setDeclarations',
+            type: 'nameStyles.setDeclarations',
             payload: {
                 level: { thing: '7' },
                 state: 'wordPointed',
@@ -181,7 +181,7 @@ test('moves an effect to the chosen level and resets it', () => {
     flushSync();
     byLabel(host, 'Glow').click();
     flushSync();
-    const scope = host.querySelector('select.look-scope') as HTMLSelectElement;
+    const scope = host.querySelector('select.name-style-scope') as HTMLSelectElement;
     expect([...scope.options].map((o) => o.textContent)).toEqual([
         'Every name',
         'Everything in The Drowned Coast',
@@ -195,7 +195,7 @@ test('moves an effect to the chosen level and resets it', () => {
     scope.dispatchEvent(new Event('change'));
     flushSync();
     expect(sent.at(-1)).toEqual({
-        type: 'looks.applyTo',
+        type: 'nameStyles.applyTo',
         payload: {
             thing: '7',
             what: { state: 'wordPointed', properties: ['filter'] },
@@ -206,7 +206,7 @@ test('moves an effect to the chosen level and resets it', () => {
     [...host.querySelectorAll('button')].find((b) => b.textContent === 'Reset')?.click();
     flushSync();
     expect(sent.at(-1)).toEqual({
-        type: 'looks.setDeclarations',
+        type: 'nameStyles.setDeclarations',
         payload: { level: { thing: '7' }, state: 'wordPointed', set: [], reset: ['filter'] },
     });
 });
@@ -217,13 +217,13 @@ test("sends typed CSS for the thing's level", () => {
     flushSync();
     byLabel(host, 'CSS').click();
     flushSync();
-    expect(host.querySelector('.look-cssfx')?.textContent).toBe('filter: drop-shadow(0 0 12px #ffd27a);');
-    const typed = host.querySelector('.look-cssta') as HTMLTextAreaElement;
+    expect(host.querySelector('.name-style-cssfx')?.textContent).toBe('filter: drop-shadow(0 0 12px #ffd27a);');
+    const typed = host.querySelector('.name-style-cssta') as HTMLTextAreaElement;
     typed.value = 'word-spacing: 2px;';
     typed.dispatchEvent(new Event('change'));
     flushSync();
     expect(sent.at(-1)).toEqual({
-        type: 'looks.writeCss',
+        type: 'nameStyles.writeCss',
         payload: {
             thing: '7',
             state: 'wordPointed',
@@ -236,21 +236,23 @@ test("sends typed CSS for the thing's level", () => {
 
 test('offers unused shared styles under + shared look', () => {
     const { host, sent } = stand(VIEW);
-    (host.querySelector('.look-uadd') as HTMLElement).click();
+    (host.querySelector('.name-style-uadd') as HTMLElement).click();
     flushSync();
-    const items = [...host.querySelectorAll('.look-upop button')].map((b) => b.textContent);
+    const items = [...host.querySelectorAll('.name-style-upop button')].map((b) => b.textContent);
     expect(items).toEqual(['Soft glowAll worlds', 'New for this world…', 'New for all worlds…']);
-    (host.querySelector('.look-upop button') as HTMLElement).click();
+    (host.querySelector('.name-style-upop button') as HTMLElement).click();
     flushSync();
-    expect(sent.at(-1)).toEqual({ type: 'looks.use', payload: { thing: '7', shared: 'b', before: null } });
+    expect(sent.at(-1)).toEqual({ type: 'nameStyles.use', payload: { thing: '7', shared: 'b', before: null } });
 });
 
 test("opens the theme's mark settings on clicking the marked word", () => {
     const { host, sent } = stand(VIEW);
-    (host.querySelector('.look-mkbtn') as HTMLElement).click();
+    (host.querySelector('.name-style-mkbtn') as HTMLElement).click();
     flushSync();
-    expect(host.querySelector('.look-fixed')?.textContent).toBe('All worlds');
-    ([...host.querySelectorAll('.look-seg button')].find((b) => b.textContent === 'Dashed') as HTMLElement).click();
+    expect(host.querySelector('.name-style-fixed')?.textContent).toBe('All worlds');
+    (
+        [...host.querySelectorAll('.name-style-seg button')].find((b) => b.textContent === 'Dashed') as HTMLElement
+    ).click();
     flushSync();
-    expect(sent.at(-1)).toEqual({ type: 'looks.setMark', payload: { change: { rest: { style: 'dashed' } } } });
+    expect(sent.at(-1)).toEqual({ type: 'nameStyles.setMark', payload: { change: { rest: { style: 'dashed' } } } });
 });

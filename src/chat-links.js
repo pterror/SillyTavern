@@ -1,10 +1,10 @@
 import { CHAT_TEXT_LINK_READS_PER_RESPONSE } from '@st/worldbuilding/protocol';
-import { lookImageUrl } from '@st/looks/look';
+import { storedImageUrl } from '@st/name-styles/name-style';
 
 import { getStringHash } from '../public/scripts/hash-utils.js';
 import { character_world_link } from '../public/scripts/character-world-link.js';
 import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
-import { CHAT_LINKS_LOOKS } from '../public/scripts/name-scopes.js';
+import { CHAT_LINKS_NAME_STYLES } from '../public/scripts/name-scopes.js';
 import { TYPE } from './library-codes.js';
 import { readSettingsFor } from './settings-reads.js';
 import { onUserStoreOpened, userStore } from './user-stores.js';
@@ -21,7 +21,7 @@ const TRACKED_SESSIONS_MAX = 256;
 /**
  * @typedef {{ of: number, links: [number, number, string][], complete: boolean }} MessageLinks
  * @typedef {{ world: string, picture: string | null }} LinkedEntry
- * @typedef {{ messages: Record<string, MessageLinks>, entries: Record<string, LinkedEntry>, looks: import('@st/protocol/looks').Looks }} ChatLinks
+ * @typedef {{ messages: Record<string, MessageLinks>, entries: Record<string, LinkedEntry>, nameStyles: import('@st/protocol/name-styles').NameStyles }} ChatLinks
  * @typedef {{ nodeId: string, text: string }} LinkedText
  * @typedef {{ directories: import('./users.js').UserDirectoryList, handle: string, tree: bigint, nodeIds: string[] }} TrackedLinks
  */
@@ -156,17 +156,17 @@ function referencesOf(directories, store) {
 /** @type {Map<string, TrackedLinks>} */
 const trackedBySession = new Map();
 
-/** @typedef {(context: import('@st/server-ui').ViewContext, scope: string, things: string[], o: { adding: boolean }) => Promise<import('@st/protocol/looks').Looks>} LooksOf */
+/** @typedef {(context: import('@st/server-ui').ViewContext, scope: string, things: string[], o: { adding: boolean }) => Promise<import('@st/protocol/name-styles').NameStyles>} NameStylesOf */
 
-/** @type {LooksOf} */
-let looksOf = async () => ({ styles: {}, things: {} });
+/** @type {NameStylesOf} */
+let nameStylesOf = async () => ({ styles: {}, things: {} });
 
 /**
  * The looks area's resolution, which the server's wiring hands in.
- * @param {LooksOf} resolve
+ * @param {NameStylesOf} resolve
  */
-export function resolveChatLinkLooks(resolve) {
-    looksOf = resolve;
+export function resolveChatLinkNameStyles(resolve) {
+    nameStylesOf = resolve;
 }
 
 /**
@@ -199,8 +199,8 @@ async function linksFor(directories, store, chat, texts, { adding, handle }) {
     const before = trackedBySession.get(chat.session);
     const kept = adding && before?.tree === chat.tree ? before.nodeIds.filter(id => !foundIds.includes(id)) : [];
     track(chat.session, { directories, handle, tree: chat.tree, nodeIds: [...foundIds, ...kept].slice(0, TRACKED_MESSAGES_MAX) });
-    const looks = await looksOf({ user: { handle, directories: /** @type {any} */ (directories) }, session: chat.session, chat: null }, CHAT_LINKS_LOOKS, found.things, { adding });
-    return { messages: found.messages, entries: await linkedEntries(store, found.things), looks: looks };
+    const nameStyles = await nameStylesOf({ user: { handle, directories: /** @type {any} */ (directories) }, session: chat.session, chat: null }, CHAT_LINKS_NAME_STYLES, found.things, { adding });
+    return { messages: found.messages, entries: await linkedEntries(store, found.things), nameStyles: nameStyles };
 }
 
 /**
@@ -225,7 +225,7 @@ async function linkedEntries(store, things) {
         const pictures = await store.lib.store.worldQuery('worldbuildingPictures', { book: BigInt(world), entities: inWorld.map(BigInt) });
         inWorld.forEach((thing, i) => {
             const picture = pictures[i];
-            linked[thing] = { world, picture: picture ? lookImageUrl(picture) : null };
+            linked[thing] = { world, picture: picture ? storedImageUrl(picture) : null };
         });
     }
     return linked;

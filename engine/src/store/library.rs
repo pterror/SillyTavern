@@ -27,9 +27,9 @@ pub const BACKGROUND: u64 = 35;
 pub const PERSONA_IMAGE: u64 = 36;
 pub const USER_IMAGE: u64 = 37;
 pub const TAB_VIEW: u64 = 38;
-// A user's looks (the theme and their shared looks) and a bookmark's look (docs/design/looks.md).
-pub const LOOK: u64 = 39;
-pub const LAST_TYPE: u64 = LOOK;
+// A user's looks (the theme and their shared looks) and a bookmark's look (docs/design/name-styles.md).
+pub const NAME_STYLE: u64 = 39;
+pub const LAST_TYPE: u64 = NAME_STYLE;
 
 pub fn has_history(kind: u64) -> bool {
     kind == super::books::ENTRY || (FIRST_SETTINGS_TYPE..=LAST_SETTINGS_TYPE).contains(&kind)

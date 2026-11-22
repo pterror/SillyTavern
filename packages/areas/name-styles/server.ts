@@ -2,8 +2,15 @@ import { createHash, randomUUID } from 'node:crypto';
 import type * as v from 'valibot';
 import { defineArea } from '@st/server-ui';
 import type { ActionContext, ActionResult, Upload, User, ViewContext } from '@st/server-ui';
-import { LOOK_STATES, MARK_STATES, NO_LOOK_STYLE } from '@st/protocol/looks';
-import type { Looks, LookState, MarkLayer, MarkState, Named, ResolvedLook } from '@st/protocol/looks';
+import { NAME_STYLE_STATES, MARK_STATES, NO_NAME_STYLE_ID } from '@st/protocol/name-styles';
+import type {
+    NameStyles,
+    NameStyleState,
+    MarkLayer,
+    MarkState,
+    Named,
+    ResolvedNameStyle,
+} from '@st/protocol/name-styles';
 import {
     APP_FONTS,
     FONT_FORMATS,
@@ -11,43 +18,43 @@ import {
     declarationsOfCss,
     fontFamily,
     fontUrl,
-    isNoLook,
+    isNoNameStyle,
     isRejection,
-    lookImageUrl,
+    storedImageUrl,
     markColor,
     pictureCrop,
     resolveLevels,
     resolveMark,
     sanitizeDeclaration,
-    storedLook,
+    storedNameStyle,
     storedMark,
-} from './look.ts';
-import type { FontsAllowed, Picture, Rejection, StoredLook, StoredMark } from './look.ts';
-import { RENDERED_VIEW, LOOK_VIEW, SHARED_LOOKS_PER_READ, THEME_VIEW, actions } from './protocol.ts';
+} from './name-style.ts';
+import type { FontsAllowed, Picture, Rejection, StoredNameStyle, StoredMark } from './name-style.ts';
+import { RENDERED_VIEW, NAME_STYLE_VIEW, SHARED_NAME_STYLES_PER_RESOLUTION, THEME_VIEW, actions } from './protocol.ts';
 import type {
     FontItem,
     Level,
     LevelItem,
-    LookView,
+    NameStyleView,
     MarkView,
     Placed,
     Placement,
-    SharedLookItem,
-    SharedLookRef,
+    SharedNameStyleItem,
+    SharedNameStyleRef,
     EffectiveDeclaration,
     ThingKind,
     ThemeView,
-    UsedLook,
+    UsedNameStyle,
 } from './protocol.ts';
 
 export type Who = { user: User; session: string };
 
 // `world`: an entry's world, a world itself; null for what has none.
-export type ThingRecord = { kind: ThingKind; world: string | null; look: unknown };
+export type ThingRecord = { kind: ThingKind; world: string | null; nameStyle: unknown };
 
-export type SharedRecord = SharedLookRef & { name: string; look: unknown };
+export type SharedRecord = SharedNameStyleRef & { name: string; nameStyle: unknown };
 
-export type LookWriteStatus = 'ok' | 'missing' | { rejected: string };
+export type NameStyleWriteStatus = 'ok' | 'missing' | { rejected: string };
 
 export type Described = { named: Named; picture: string | null };
 
@@ -58,23 +65,23 @@ export type Ports = {
     // Stores an image by its bytes, answering its id.
     storeImage(who: Who, file: Upload): Promise<{ id: string } | { rejected: string }>;
     // The theme's look and the trigger mark's, as stored, in one read.
-    readTheme(user: User): Promise<{ look: unknown; mark: unknown }>;
+    readTheme(user: User): Promise<{ nameStyle: unknown; mark: unknown }>;
     // Each id is looked for among `world`'s shared looks, when given, then the user's.
     readShared(user: User, world: string | null, ids: string[]): Promise<(SharedRecord | null)[]>;
-    listShared(user: User, world: string | null): Promise<SharedLookItem[]>;
+    listShared(user: User, world: string | null): Promise<SharedNameStyleItem[]>;
     worldFonts(user: User, world: string): Promise<{ id: string; name: string }[]>;
     // `edit` gets the level's look as stored when the write runs, in the level's own lane; an empty look clears it.
-    editLook(
+    editNameStyle(
         who: Who,
         level: Level,
-        edit: (current: unknown) => StoredLook | { rejected: string },
-    ): Promise<LookWriteStatus>;
-    // As editLook, for the trigger mark; an empty mark clears it.
-    editMark(who: Who, edit: (current: unknown) => StoredMark | { rejected: string }): Promise<LookWriteStatus>;
-    makeShared(who: Who, ref: SharedLookRef, name: string): Promise<LookWriteStatus>;
-    renameShared(who: Who, ref: SharedLookRef, name: string): Promise<LookWriteStatus>;
-    deleteShared(who: Who, ref: SharedLookRef): Promise<LookWriteStatus>;
-    moveShared(who: Who, ref: SharedLookRef, to: string | null): Promise<LookWriteStatus>;
+        edit: (current: unknown) => StoredNameStyle | { rejected: string },
+    ): Promise<NameStyleWriteStatus>;
+    // As editNameStyle, for the trigger mark; an empty mark clears it.
+    editMark(who: Who, edit: (current: unknown) => StoredMark | { rejected: string }): Promise<NameStyleWriteStatus>;
+    makeShared(who: Who, ref: SharedNameStyleRef, name: string): Promise<NameStyleWriteStatus>;
+    renameShared(who: Who, ref: SharedNameStyleRef, name: string): Promise<NameStyleWriteStatus>;
+    deleteShared(who: Who, ref: SharedNameStyleRef): Promise<NameStyleWriteStatus>;
+    moveShared(who: Who, ref: SharedNameStyleRef, to: string | null): Promise<NameStyleWriteStatus>;
     uploadFont(
         who: Who,
         world: string,
@@ -92,10 +99,14 @@ const TOO_MANY_USES = `Up to ${MAX_USES} shared looks.`;
 const BAD_CROP = 'The crop must cover at least 5% of each side.';
 
 // A layer of a look, changed as a map from property to value, in the order they were last set.
-function withLayer(look: StoredLook, state: LookState, change: (layer: Map<string, string>) => void): StoredLook {
-    const layer = new Map((look[state] ?? []).map((d) => [d.property, d.value]));
+function withLayer(
+    nameStyle: StoredNameStyle,
+    state: NameStyleState,
+    change: (layer: Map<string, string>) => void,
+): StoredNameStyle {
+    const layer = new Map((nameStyle[state] ?? []).map((d) => [d.property, d.value]));
     change(layer);
-    const next: StoredLook = { ...look };
+    const next: StoredNameStyle = { ...nameStyle };
     delete next[state];
     if (layer.size > 0) next[state] = [...layer].map(([property, value]) => ({ property, value }));
     return next;
@@ -103,14 +114,14 @@ function withLayer(look: StoredLook, state: LookState, change: (layer: Map<strin
 
 type Session = { open: string | null };
 
-type Leveled = { item: LevelItem; look: StoredLook };
+type Leveled = { item: LevelItem; nameStyle: StoredNameStyle };
 
-const styleId = (look: ResolvedLook): string =>
-    createHash('sha256').update(JSON.stringify(look)).digest('hex').slice(0, 16);
+const styleId = (nameStyle: ResolvedNameStyle): string =>
+    createHash('sha256').update(JSON.stringify(nameStyle)).digest('hex').slice(0, 16);
 
-const lookOf = (raw: unknown): StoredLook => storedLook(raw, 'any').look ?? {};
+const nameStyleOf = (raw: unknown): StoredNameStyle => storedNameStyle(raw, 'any').nameStyle ?? {};
 
-type Theme = { look: unknown; mark: unknown };
+type Theme = { nameStyle: unknown; mark: unknown };
 
 const markViewOf = (theme: Theme): MarkView => {
     const stored = storedMark(theme.mark);
@@ -136,13 +147,13 @@ const levelKey = (level: Level): string =>
     'theme' in level ? 'theme' : 'thing' in level ? `thing:${level.thing}` : `shared:${level.shared.id}`;
 
 // Each state is its layer over the ones below it; in a layer the most specific level wins.
-export function effectiveOf(looks: StoredLook[]): Record<LookState, EffectiveDeclaration[]> {
-    const out = {} as Record<LookState, EffectiveDeclaration[]>;
-    LOOK_STATES.forEach((state, at) => {
+export function effectiveOf(nameStyles: StoredNameStyle[]): Record<NameStyleState, EffectiveDeclaration[]> {
+    const out = {} as Record<NameStyleState, EffectiveDeclaration[]>;
+    NAME_STYLE_STATES.forEach((state, at) => {
         const merged = new Map<string, EffectiveDeclaration>();
-        for (const layer of LOOK_STATES.slice(0, at + 1)) {
-            looks.forEach((look, level) => {
-                for (const d of look[layer] ?? []) {
+        for (const layer of NAME_STYLE_STATES.slice(0, at + 1)) {
+            nameStyles.forEach((nameStyle, level) => {
+                for (const d of nameStyle[layer] ?? []) {
                     merged.delete(d.property);
                     merged.set(d.property, { ...d, state: layer, level });
                 }
@@ -153,19 +164,19 @@ export function effectiveOf(looks: StoredLook[]): Record<LookState, EffectiveDec
     return out;
 }
 
-export function placementOf(looks: StoredLook[]): Placement {
+export function placementOf(nameStyles: StoredNameStyle[]): Placement {
     let before: Placed<boolean> | null = null;
     let after: Placed<boolean> | null = null;
     let note: Placed<string> | null = null;
-    looks.forEach((look, level) => {
-        if (look.picture?.before !== undefined) before = { value: look.picture.before, level };
-        if (look.picture?.after !== undefined) after = { value: look.picture.after, level };
-        if (look.note !== undefined) note = { value: look.note, level };
+    nameStyles.forEach((nameStyle, level) => {
+        if (nameStyle.picture?.before !== undefined) before = { value: nameStyle.picture.before, level };
+        if (nameStyle.picture?.after !== undefined) after = { value: nameStyle.picture.after, level };
+        if (nameStyle.note !== undefined) note = { value: nameStyle.note, level };
     });
     return { before, after, note };
 }
 
-export function looksArea(ports: Ports) {
+export function nameStylesArea(ports: Ports) {
     const sessions = new Map<string, Session>();
     const renderedBy = new Map<string, Map<string, string[]>>();
     const sessionOf = (session: string): Session => {
@@ -178,9 +189,9 @@ export function looksArea(ports: Ports) {
     };
     const who = (context: ActionContext): Who => ({ user: context.user, session: context.session });
 
-    async function resolve(user: User, things: string[], givenTheme?: Theme): Promise<Map<string, ResolvedLook>> {
+    async function resolve(user: User, things: string[], givenTheme?: Theme): Promise<Map<string, ResolvedNameStyle>> {
         const unique = [...new Set(things)];
-        const out = new Map<string, ResolvedLook>();
+        const out = new Map<string, ResolvedNameStyle>();
         if (unique.length === 0) return out;
         const records = new Map<string, ThingRecord | null>();
         (await ports.readThings(user, unique)).forEach((r, i) => records.set(unique[i] as string, r));
@@ -189,83 +200,83 @@ export function looksArea(ports: Ports) {
         ].filter((w) => !records.has(w));
         if (worlds.length > 0)
             (await ports.readThings(user, worlds)).forEach((r, i) => records.set(worlds[i] as string, r));
-        const theme = lookOf((givenTheme ?? (await ports.readTheme(user))).look);
-        const looks = new Map<string, StoredLook>();
-        for (const [thing, r] of records) if (r) looks.set(thing, lookOf(r.look));
-        const sharedLookIds = new Map<string | null, Set<string>>();
-        let budget = SHARED_LOOKS_PER_READ;
+        const theme = nameStyleOf((givenTheme ?? (await ports.readTheme(user))).nameStyle);
+        const nameStyles = new Map<string, StoredNameStyle>();
+        for (const [thing, r] of records) if (r) nameStyles.set(thing, nameStyleOf(r.nameStyle));
+        const sharedNameStyleIds = new Map<string | null, Set<string>>();
+        let budget = SHARED_NAME_STYLES_PER_RESOLUTION;
         const want = (world: string | null, ids: string[] | undefined) => {
             for (const id of ids ?? []) {
-                const set = sharedLookIds.get(world) ?? new Set<string>();
+                const set = sharedNameStyleIds.get(world) ?? new Set<string>();
                 if (set.has(id) || budget === 0) continue;
                 budget--;
                 set.add(id);
-                sharedLookIds.set(world, set);
+                sharedNameStyleIds.set(world, set);
             }
         };
         for (const thing of unique) {
             const r = records.get(thing);
             if (!r) continue;
-            if (r.world !== null && r.world !== thing) want(r.world, looks.get(r.world)?.uses);
-            want(r.world, looks.get(thing)?.uses);
+            if (r.world !== null && r.world !== thing) want(r.world, nameStyles.get(r.world)?.uses);
+            want(r.world, nameStyles.get(thing)?.uses);
         }
-        const shared = new Map<string, StoredLook>();
+        const shared = new Map<string, StoredNameStyle>();
         const key = (world: string | null, id: string) => `${world ?? ''}/${id}`;
-        for (const [world, ids] of sharedLookIds) {
+        for (const [world, ids] of sharedNameStyleIds) {
             const list = [...ids];
             (await ports.readShared(user, world, list)).forEach((s, i) => {
-                if (s) shared.set(key(world, list[i] as string), lookOf(s.look));
+                if (s) shared.set(key(world, list[i] as string), nameStyleOf(s.nameStyle));
             });
         }
-        const levelsOf = (world: string | null, look: StoredLook | undefined): StoredLook[] => [
-            ...(look?.uses ?? []).flatMap((id) => {
+        const levelsOf = (world: string | null, nameStyle: StoredNameStyle | undefined): StoredNameStyle[] => [
+            ...(nameStyle?.uses ?? []).flatMap((id) => {
                 const found = shared.get(key(world, id));
                 return found ? [found] : [];
             }),
-            ...(look ? [look] : []),
+            ...(nameStyle ? [nameStyle] : []),
         ];
         for (const thing of unique) {
             const r = records.get(thing);
-            const own = levelsOf(r?.world ?? null, looks.get(thing));
-            const world = r && r.world !== null && r.world !== thing ? levelsOf(r.world, looks.get(r.world)) : [];
+            const own = levelsOf(r?.world ?? null, nameStyles.get(thing));
+            const world = r && r.world !== null && r.world !== thing ? levelsOf(r.world, nameStyles.get(r.world)) : [];
             out.set(thing, resolveLevels([theme, ...world, ...own]));
         }
         return out;
     }
 
-    async function looksFor(user: User, things: string[], theme?: Theme): Promise<Looks> {
-        const looks: Looks = { styles: {}, things: {} };
-        for (const [thing, look] of await resolve(user, things, theme)) {
-            const id = isNoLook(look) ? NO_LOOK_STYLE : styleId(look);
-            looks.styles[id] = look;
-            looks.things[thing] = id;
+    async function nameStylesFor(user: User, things: string[], theme?: Theme): Promise<NameStyles> {
+        const nameStyles: NameStyles = { styles: {}, things: {} };
+        for (const [thing, nameStyle] of await resolve(user, things, theme)) {
+            const id = isNoNameStyle(nameStyle) ? NO_NAME_STYLE_ID : styleId(nameStyle);
+            nameStyles.styles[id] = nameStyle;
+            nameStyles.things[thing] = id;
         }
-        return looks;
+        return nameStyles;
     }
 
-    async function looksOf(
+    async function nameStylesOf(
         context: ViewContext,
         view: string,
         things: string[],
         { adding = false }: { adding?: boolean } = {},
-    ): Promise<Looks> {
+    ): Promise<NameStyles> {
         let views = renderedBy.get(context.session);
         if (!views) {
             views = new Map();
             renderedBy.set(context.session, views);
         }
         views.set(view, [...new Set([...(adding ? (views.get(view) ?? []) : []), ...things])]);
-        return looksFor(context.user, things);
+        return nameStylesFor(context.user, things);
     }
 
-    async function usedLooks(user: User, world: string | null, ids: string[]): Promise<UsedLook[]> {
+    async function usedNameStyles(user: User, world: string | null, ids: string[]): Promise<UsedNameStyle[]> {
         if (ids.length === 0) return [];
         const found = await ports.readShared(user, world, ids);
         return ids.map((id, i) => {
             const s = found[i];
             return s
-                ? { id, world: s.world, name: s.name, look: lookOf(s.look) }
-                : { id, world: null, name: null, look: null };
+                ? { id, world: s.world, name: s.name, nameStyle: nameStyleOf(s.nameStyle) }
+                : { id, world: null, name: null, nameStyle: null };
         });
     }
 
@@ -273,36 +284,39 @@ export function looksArea(ports: Ports) {
     async function chainOf(user: User, thing: string) {
         const [record] = await ports.readThings(user, [thing]);
         if (!record) return null;
-        const own = lookOf(record.look);
+        const own = nameStyleOf(record.nameStyle);
         const world = record.world !== null && record.world !== thing ? record.world : null;
         const [worldRecord] = world !== null ? await ports.readThings(user, [world]) : [null];
-        const worldLook = worldRecord ? lookOf(worldRecord.look) : null;
+        const worldNameStyle = worldRecord ? nameStyleOf(worldRecord.nameStyle) : null;
         const worldName = world !== null ? ((await ports.describe(user, world, 'world'))?.named.text ?? '') : '';
-        const worldUses = await usedLooks(user, record.world, worldLook?.uses ?? []);
-        const uses = await usedLooks(user, record.world, own.uses ?? []);
-        const shared = (used: UsedLook, by: 'world' | 'thing'): Leveled => ({
+        const worldUses = await usedNameStyles(user, record.world, worldNameStyle?.uses ?? []);
+        const uses = await usedNameStyles(user, record.world, own.uses ?? []);
+        const shared = (used: UsedNameStyle, by: 'world' | 'thing'): Leveled => ({
             item: { kind: 'shared', level: { shared: { id: used.id, world: used.world } }, name: used.name, by },
-            look: used.look ?? {},
+            nameStyle: used.nameStyle ?? {},
         });
         const storedTheme = await ports.readTheme(user);
-        const theme: Leveled = { item: { kind: 'theme', level: { theme: true } }, look: lookOf(storedTheme.look) };
+        const theme: Leveled = {
+            item: { kind: 'theme', level: { theme: true } },
+            nameStyle: nameStyleOf(storedTheme.nameStyle),
+        };
         const ofWorld: Leveled[] =
-            world !== null && worldLook !== null
+            world !== null && worldNameStyle !== null
                 ? [
                       ...worldUses.map((u) => shared(u, 'world')),
-                      { item: { kind: 'world', level: { thing: world }, name: worldName }, look: worldLook },
+                      { item: { kind: 'world', level: { thing: world }, name: worldName }, nameStyle: worldNameStyle },
                   ]
                 : [];
         const levels: Leveled[] = [
             theme,
             ...ofWorld,
             ...uses.map((u) => shared(u, 'thing')),
-            { item: { kind: 'thing', level: { thing } }, look: own },
+            { item: { kind: 'thing', level: { thing } }, nameStyle: own },
         ];
         return { record, own, uses, levels, theme: storedTheme };
     }
 
-    async function readLookView(context: ViewContext): Promise<LookView> {
+    async function readNameStyleView(context: ViewContext): Promise<NameStyleView> {
         const thing = sessionOf(context.session).open;
         if (thing === null) return { thing: null };
         const chain = await chainOf(context.user, thing);
@@ -310,7 +324,7 @@ export function looksArea(ports: Ports) {
         const { record, own, uses, levels, theme } = chain;
         const described = await ports.describe(context.user, thing, record.kind);
         const uploaded = record.world !== null ? await ports.worldFonts(context.user, record.world) : [];
-        const looks = levels.map((l) => l.look);
+        const nameStyles = levels.map((l) => l.nameStyle);
         return {
             thing,
             kind: record.kind,
@@ -318,18 +332,18 @@ export function looksArea(ports: Ports) {
             named: described?.named ?? { thing, text: '', labelKind: 'name' },
             picture: {
                 own: described?.picture ?? null,
-                image: own.picture?.image === undefined ? null : lookImageUrl(own.picture.image),
+                image: own.picture?.image === undefined ? null : storedImageUrl(own.picture.image),
                 crop: own.picture?.crop ?? null,
             },
             levels: levels.map((l) => l.item),
-            effectiveDeclarations: effectiveOf(looks),
-            placement: placementOf(looks),
+            effectiveDeclarations: effectiveOf(nameStyles),
+            placement: placementOf(nameStyles),
             own,
             uses,
             available: await ports.listShared(context.user, record.world),
             fonts: [...appFonts(), ...uploaded.map(uploadedFont)],
             mark: markViewOf(theme),
-            looks: await looksOf(context, LOOK_VIEW, [thing]),
+            nameStyles: await nameStylesOf(context, NAME_STYLE_VIEW, [thing]),
         };
     }
 
@@ -347,23 +361,23 @@ export function looksArea(ports: Ports) {
     }
 
     // `theme`: the edit changes what the theme settings show.
-    const fromWrite = (written: LookWriteStatus, rejected: Rejection[] = [], theme = false): ActionResult => {
-        if (written === 'missing') return { rejected: NOT_FOUND, changed: [LOOK_VIEW] };
-        if (typeof written === 'object') return { rejected: written.rejected, changed: [LOOK_VIEW] };
-        return { changed: [LOOK_VIEW, RENDERED_VIEW, ...(theme ? [THEME_VIEW] : [])], outcome: { rejected } };
+    const fromWrite = (written: NameStyleWriteStatus, rejected: Rejection[] = [], theme = false): ActionResult => {
+        if (written === 'missing') return { rejected: NOT_FOUND, changed: [NAME_STYLE_VIEW] };
+        if (typeof written === 'object') return { rejected: written.rejected, changed: [NAME_STYLE_VIEW] };
+        return { changed: [NAME_STYLE_VIEW, RENDERED_VIEW, ...(theme ? [THEME_VIEW] : [])], outcome: { rejected } };
     };
 
     async function editLayer(
         context: ActionContext,
         at: Level,
-        state: LookState,
+        state: NameStyleState,
         change: (layer: Map<string, string>, fonts: FontsAllowed, rejected: Rejection[]) => void,
     ): Promise<ActionResult> {
         const fonts = await fontsAt(context.user, at);
         if (fonts === 'missing') return fromWrite('missing');
         const rejected: Rejection[] = [];
-        const written = await ports.editLook(who(context), at, (current) =>
-            withLayer(lookOf(current), state, (layer) => change(layer, fonts, rejected)),
+        const written = await ports.editNameStyle(who(context), at, (current) =>
+            withLayer(nameStyleOf(current), state, (layer) => change(layer, fonts, rejected)),
         );
         return fromWrite(written, rejected);
     }
@@ -374,13 +388,13 @@ export function looksArea(ports: Ports) {
         thing: string,
         change: (picture: Picture) => { [K in keyof Picture]?: Picture[K] | null },
     ) =>
-        ports.editLook(who(context), { thing }, (current) => {
-            const look = lookOf(current);
-            const changed = change({ ...look.picture });
+        ports.editNameStyle(who(context), { thing }, (current) => {
+            const nameStyle = nameStyleOf(current);
+            const changed = change({ ...nameStyle.picture });
             const picture: Picture = {};
             for (const [key, value] of Object.entries(changed) as [keyof Picture, unknown][])
                 if (value !== null && value !== undefined) Object.assign(picture, { [key]: value });
-            const next: StoredLook = { ...look };
+            const next: StoredNameStyle = { ...nameStyle };
             delete next.picture;
             if (Object.keys(picture).length > 0) next.picture = picture;
             return next;
@@ -402,11 +416,11 @@ export function looksArea(ports: Ports) {
         thing: string,
         change: (uses: string[]) => string[] | { rejected: string },
     ) =>
-        ports.editLook(who(context), { thing }, (current) => {
-            const look = lookOf(current);
-            const uses = change(look.uses ?? []);
+        ports.editNameStyle(who(context), { thing }, (current) => {
+            const nameStyle = nameStyleOf(current);
+            const uses = change(nameStyle.uses ?? []);
             if (!Array.isArray(uses)) return uses;
-            const next: StoredLook = { ...look };
+            const next: StoredNameStyle = { ...nameStyle };
             delete next.uses;
             if (uses.length > 0) next.uses = uses;
             return next;
@@ -414,13 +428,13 @@ export function looksArea(ports: Ports) {
 
     async function applyTo(
         context: ActionContext,
-        { thing, what, from, to }: v.InferOutput<(typeof actions)['looks.applyTo']>,
+        { thing, what, from, to }: v.InferOutput<(typeof actions)['nameStyles.applyTo']>,
     ): Promise<ActionResult> {
         const chain = await chainOf(context.user, thing);
         if (!chain) return fromWrite('missing');
         const keys = chain.levels.map((l) => levelKey(l.item.level));
         const fromAt = keys.indexOf(levelKey(from));
-        if (fromAt === -1) return { rejected: NOT_IN_CHAIN, changed: [LOOK_VIEW] };
+        if (fromAt === -1) return { rejected: NOT_IN_CHAIN, changed: [NAME_STYLE_VIEW] };
         let target: Level;
         let targetAt: number;
         if ('newShared' in to) {
@@ -439,21 +453,21 @@ export function looksArea(ports: Ports) {
         } else {
             target = to;
             targetAt = keys.indexOf(levelKey(to));
-            if (targetAt === -1) return { rejected: NOT_IN_CHAIN, changed: [LOOK_VIEW] };
+            if (targetAt === -1) return { rejected: NOT_IN_CHAIN, changed: [NAME_STYLE_VIEW] };
             if (targetAt === fromAt) return fromWrite('ok');
         }
-        const fromLook = chain.levels[fromAt]?.look ?? {};
-        const looks = chain.levels.map((l) => l.look);
+        const fromNameStyle = chain.levels[fromAt]?.nameStyle ?? {};
+        const nameStyles = chain.levels.map((l) => l.nameStyle);
         const takeOff = targetAt < fromAt || 'newShared' in to;
         if ('state' in what) {
-            const effectiveValues = new Map(effectiveOf(looks)[what.state].map((d) => [d.property, d.value]));
-            const own = new Map((fromLook[what.state] ?? []).map((d) => [d.property, d.value]));
+            const effectiveValues = new Map(effectiveOf(nameStyles)[what.state].map((d) => [d.property, d.value]));
+            const own = new Map((fromNameStyle[what.state] ?? []).map((d) => [d.property, d.value]));
             const fonts = await fontsAt(context.user, target);
             if (fonts === 'missing') return fromWrite('missing');
             const rejected: Rejection[] = [];
             const written: string[] = [];
-            const put = await ports.editLook(who(context), target, (current) =>
-                withLayer(lookOf(current), what.state, (layer) => {
+            const put = await ports.editNameStyle(who(context), target, (current) =>
+                withLayer(nameStyleOf(current), what.state, (layer) => {
                     for (const property of what.properties) {
                         const value = own.get(property) ?? effectiveValues.get(property);
                         if (value === undefined) continue;
@@ -468,22 +482,22 @@ export function looksArea(ports: Ports) {
                 }),
             );
             if (put !== 'ok' || !takeOff || written.length === 0) return fromWrite(put, rejected);
-            const taken = await ports.editLook(who(context), from, (current) =>
-                withLayer(lookOf(current), what.state, (layer) => {
+            const taken = await ports.editNameStyle(who(context), from, (current) =>
+                withLayer(nameStyleOf(current), what.state, (layer) => {
                     for (const property of written) layer.delete(property);
                 }),
             );
             return fromWrite(taken, rejected);
         }
-        const placement = placementOf(looks);
-        const put = await ports.editLook(who(context), target, (current) => {
-            const next: StoredLook = { ...lookOf(current) };
+        const placement = placementOf(nameStyles);
+        const put = await ports.editNameStyle(who(context), target, (current) => {
+            const next: StoredNameStyle = { ...nameStyleOf(current) };
             if ('note' in what) {
-                const note = fromLook.note ?? placement.note?.value;
+                const note = fromNameStyle.note ?? placement.note?.value;
                 if (note !== undefined) next.note = note;
             } else {
-                const before = fromLook.picture?.before ?? placement.before?.value;
-                const after = fromLook.picture?.after ?? placement.after?.value;
+                const before = fromNameStyle.picture?.before ?? placement.before?.value;
+                const after = fromNameStyle.picture?.after ?? placement.after?.value;
                 next.picture = {
                     ...next.picture,
                     ...(before === undefined ? {} : { before }),
@@ -494,8 +508,8 @@ export function looksArea(ports: Ports) {
         });
         if (put !== 'ok' || !takeOff) return fromWrite(put);
         return fromWrite(
-            await ports.editLook(who(context), from, (current) => {
-                const next: StoredLook = { ...lookOf(current) };
+            await ports.editNameStyle(who(context), from, (current) => {
+                const next: StoredNameStyle = { ...nameStyleOf(current) };
                 if ('note' in what) delete next.note;
                 else if (next.picture) {
                     const rest = { ...next.picture };
@@ -512,12 +526,15 @@ export function looksArea(ports: Ports) {
     const area = defineArea({
         schemas: actions,
         views: {
-            [LOOK_VIEW]: readLookView,
-            [RENDERED_VIEW]: async (context: ViewContext): Promise<{ looks: Looks }> => {
+            [NAME_STYLE_VIEW]: readNameStyleView,
+            [RENDERED_VIEW]: async (context: ViewContext): Promise<{ nameStyles: NameStyles }> => {
                 const things = [...(renderedBy.get(context.session)?.values() ?? [])].flat();
                 const theme = await ports.readTheme(context.user);
                 return {
-                    looks: { ...(await looksFor(context.user, things, theme)), mark: markViewOf(theme).effectiveMark },
+                    nameStyles: {
+                        ...(await nameStylesFor(context.user, things, theme)),
+                        mark: markViewOf(theme).effectiveMark,
+                    },
                 };
             },
             [THEME_VIEW]: async (context: ViewContext): Promise<ThemeView> => ({
@@ -531,33 +548,33 @@ export function looksArea(ports: Ports) {
             renderedBy.delete(session);
         },
         actions: {
-            'looks.open': async (context, { thing }) => {
+            'nameStyles.open': async (context, { thing }) => {
                 const [record] = await ports.readThings(context.user, [thing]);
                 if (!record) return { rejected: NOT_FOUND, changed: [] };
                 sessionOf(context.session).open = thing;
-                return { changed: [], opensViews: [LOOK_VIEW, RENDERED_VIEW], own: [LOOK_VIEW] };
+                return { changed: [], opensViews: [NAME_STYLE_VIEW, RENDERED_VIEW], own: [NAME_STYLE_VIEW] };
             },
-            'looks.close': async (context) => {
+            'nameStyles.close': async (context) => {
                 sessionOf(context.session).open = null;
-                return { changed: [LOOK_VIEW] };
+                return { changed: [NAME_STYLE_VIEW] };
             },
-            'looks.setDeclarations': (context, { level, state, set, reset }) =>
+            'nameStyles.setDeclarations': (context, { level, state, set, reset }) =>
                 editLayer(context, level, state, (layer, fonts, rejected) => {
                     for (const property of reset) layer.delete(property.trim().toLowerCase());
                     const put = setChecked(layer, fonts, rejected);
                     for (const d of set) put(d.property, d.value);
                 }),
-            'looks.writeCss': async (context, { thing, state, css, replaces, newAt }) => {
+            'nameStyles.writeCss': async (context, { thing, state, css, replaces, newAt }) => {
                 const declarations = declarationsOfCss(css);
                 if (!Array.isArray(declarations)) return { rejected: declarations.rejected, changed: [] };
                 const chain = await chainOf(context.user, thing);
                 if (!chain) return fromWrite('missing');
                 const keys = chain.levels.map((l) => levelKey(l.item.level));
                 const newAtIndex = keys.indexOf(levelKey(newAt));
-                if (newAtIndex === -1) return { rejected: NOT_IN_CHAIN, changed: [LOOK_VIEW] };
+                if (newAtIndex === -1) return { rejected: NOT_IN_CHAIN, changed: [NAME_STYLE_VIEW] };
                 const supplier = new Map<string, { at: number; value: string }>();
                 chain.levels.forEach((l, at) => {
-                    for (const d of l.look[state] ?? []) supplier.set(d.property, { at, value: d.value });
+                    for (const d of l.nameStyle[state] ?? []) supplier.set(d.property, { at, value: d.value });
                 });
                 const edits = new Map<number, { set: Map<string, string>; reset: Set<string> }>();
                 const editAt = (at: number) => {
@@ -582,14 +599,14 @@ export function looksArea(ports: Ports) {
                     if (!typed.has(property) && from) editAt(from.at).reset.add(property);
                 }
                 const rejected: Rejection[] = [];
-                let written: LookWriteStatus = 'ok';
+                let written: NameStyleWriteStatus = 'ok';
                 for (const [at, edit] of [...edits].sort(([a], [b]) => b - a)) {
                     const level = chain.levels[at]?.item.level;
                     if (!level) continue;
                     const fonts = await fontsAt(context.user, level);
                     if (fonts === 'missing') return fromWrite('missing', rejected);
-                    written = await ports.editLook(who(context), level, (current) =>
-                        withLayer(lookOf(current), state, (layer) => {
+                    written = await ports.editNameStyle(who(context), level, (current) =>
+                        withLayer(nameStyleOf(current), state, (layer) => {
                             for (const property of edit.reset) layer.delete(property);
                             const put = setChecked(layer, fonts, rejected);
                             for (const [property, value] of edit.set) put(property, value);
@@ -599,31 +616,31 @@ export function looksArea(ports: Ports) {
                 }
                 return fromWrite(written, rejected);
             },
-            'looks.setPicture': async (context, { level, before, after }) =>
+            'nameStyles.setPicture': async (context, { level, before, after }) =>
                 fromWrite(
-                    await ports.editLook(who(context), level, (current) => {
-                        const look = lookOf(current);
-                        const picture = { ...look.picture };
+                    await ports.editNameStyle(who(context), level, (current) => {
+                        const nameStyle = nameStyleOf(current);
+                        const picture = { ...nameStyle.picture };
                         if (before === null) delete picture.before;
                         else picture.before = before;
                         if (after === null) delete picture.after;
                         else picture.after = after;
-                        const next: StoredLook = { ...look };
+                        const next: StoredNameStyle = { ...nameStyle };
                         delete next.picture;
                         if (Object.keys(picture).length > 0) next.picture = picture;
                         return next;
                     }),
                 ),
-            'looks.setNote': async (context, { level, note }) =>
+            'nameStyles.setNote': async (context, { level, note }) =>
                 fromWrite(
-                    await ports.editLook(who(context), level, (current) => {
-                        const next: StoredLook = { ...lookOf(current) };
+                    await ports.editNameStyle(who(context), level, (current) => {
+                        const next: StoredNameStyle = { ...nameStyleOf(current) };
                         delete next.note;
                         if (note !== null) next.note = note;
                         return next;
                     }),
                 ),
-            'looks.makeShared': async (context, { name, world, usedBy }) => {
+            'nameStyles.makeShared': async (context, { name, world, usedBy }) => {
                 if (usedBy !== null && world !== null) {
                     const [record] = await ports.readThings(context.user, [usedBy]);
                     if (!record) return fromWrite('missing');
@@ -638,7 +655,7 @@ export function looksArea(ports: Ports) {
                 );
                 return { ...fromWrite(used, [], world === null), outcome: { id, rejected: [] } };
             },
-            'looks.setMark': async (context, { change }) => {
+            'nameStyles.setMark': async (context, { change }) => {
                 const colors = new Map<MarkState, string>();
                 for (const state of MARK_STATES) {
                     const color = change[state]?.color;
@@ -666,20 +683,21 @@ export function looksArea(ports: Ports) {
                 });
                 return fromWrite(written, [], true);
             },
-            'looks.resetMark': async (context) => fromWrite(await ports.editMark(who(context), () => ({})), [], true),
-            'looks.renameShared': async (context, { shared, name }) =>
+            'nameStyles.resetMark': async (context) =>
+                fromWrite(await ports.editMark(who(context), () => ({})), [], true),
+            'nameStyles.renameShared': async (context, { shared, name }) =>
                 fromWrite(await ports.renameShared(who(context), shared, name), [], shared.world === null),
-            'looks.deleteShared': async (context, { shared }) =>
+            'nameStyles.deleteShared': async (context, { shared }) =>
                 fromWrite(await ports.deleteShared(who(context), shared), [], shared.world === null),
-            'looks.moveShared': async (context, { shared, to }) =>
+            'nameStyles.moveShared': async (context, { shared, to }) =>
                 shared.world === to
                     ? fromWrite('ok')
                     : fromWrite(await ports.moveShared(who(context), shared, to), [], true),
-            'looks.use': async (context, { thing, shared, before }) => {
+            'nameStyles.use': async (context, { thing, shared, before }) => {
                 const [record] = await ports.readThings(context.user, [thing]);
                 if (!record) return fromWrite('missing');
                 const [found] = await ports.readShared(context.user, record.world, [shared]);
-                if (!found) return { rejected: NOT_AVAILABLE, changed: [LOOK_VIEW] };
+                if (!found) return { rejected: NOT_AVAILABLE, changed: [NAME_STYLE_VIEW] };
                 return fromWrite(
                     await editThingUses(context, thing, (uses) => {
                         const rest = uses.filter((id) => id !== shared);
@@ -689,23 +707,23 @@ export function looksArea(ports: Ports) {
                     }),
                 );
             },
-            'looks.stopUsing': async (context, { thing, shared }) =>
+            'nameStyles.stopUsing': async (context, { thing, shared }) =>
                 fromWrite(await editThingUses(context, thing, (uses) => uses.filter((id) => id !== shared))),
-            'looks.applyTo': async (context, payload) => {
+            'nameStyles.applyTo': async (context, payload) => {
                 const result = await applyTo(context, payload);
                 const made = 'newShared' in payload.to && payload.to.newShared.world === null;
                 return made && !('rejected' in result)
                     ? { ...result, changed: [...result.changed, THEME_VIEW] }
                     : result;
             },
-            'looks.cropPicture': async (context, { thing, crop }) => {
+            'nameStyles.cropPicture': async (context, { thing, crop }) => {
                 const kept = crop === null ? null : pictureCrop(crop);
                 if (crop !== null && kept === null) return { rejected: BAD_CROP, changed: [] };
                 return fromWrite(await editPicture(context, thing, (picture) => ({ ...picture, crop: kept })));
             },
-            'looks.useOwnPicture': async (context, { thing }) =>
+            'nameStyles.useOwnPicture': async (context, { thing }) =>
                 fromWrite(await editPicture(context, thing, (picture) => ({ ...picture, crop: null, image: null }))),
-            'looks.uploadPicture': async (context, { thing }) => {
+            'nameStyles.uploadPicture': async (context, { thing }) => {
                 if (!context.upload) return { rejected: NO_PICTURE, changed: [] };
                 const [record] = await ports.readThings(context.user, [thing]);
                 if (!record) return fromWrite('missing');
@@ -715,13 +733,13 @@ export function looksArea(ports: Ports) {
                     await editPicture(context, thing, (picture) => ({ ...picture, crop: null, image: stored.id })),
                 );
             },
-            'looks.uploadFont': async (context, { world, name }) => {
+            'nameStyles.uploadFont': async (context, { world, name }) => {
                 if (!context.upload) return { rejected: NO_UPLOAD, changed: [] };
                 const made = await ports.uploadFont(who(context), world, context.upload, name);
                 if (made === 'missing' || 'rejected' in made) return fromWrite(made);
-                return { changed: [LOOK_VIEW], outcome: { id: made.id } };
+                return { changed: [NAME_STYLE_VIEW], outcome: { id: made.id } };
             },
         },
     });
-    return { area, looksOf, looksFor };
+    return { area, nameStylesOf, nameStylesFor };
 }

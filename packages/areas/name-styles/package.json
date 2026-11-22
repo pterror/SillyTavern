@@ -1,9 +1,9 @@
 {
-    "name": "@st/looks",
+    "name": "@st/name-styles",
     "private": true,
     "type": "module",
     "exports": {
-        "./look": "./look.ts",
+        "./name-style": "./name-style.ts",
         "./protocol": "./protocol.ts",
         "./server": "./server.ts",
         "./page": "./page/index.ts"

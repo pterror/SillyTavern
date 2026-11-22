@@ -1,16 +1,16 @@
 import { parse } from '@adobe/css-tools';
-import { LOOK_STATES, MARK_STATES, MARK_STYLES } from '@st/protocol/looks';
+import { NAME_STYLE_STATES, MARK_STATES, MARK_STYLES } from '@st/protocol/name-styles';
 import type {
     Declaration,
     FontFace,
-    LookState,
+    NameStyleState,
     MarkLayer,
     MarkState,
     MarkStyle,
     PictureCrop,
-    ResolvedLook,
+    ResolvedNameStyle,
     ResolvedMark,
-} from '@st/protocol/looks';
+} from '@st/protocol/name-styles';
 
 // A thing's resolution reads its own look and at most two fields per shared look it uses: 1 + 2 × 3 = 7 reads, under
 // the 10 a card's own reads take.
@@ -19,7 +19,7 @@ export const DECLARATIONS_PER_LAYER_AT_MOST = 32;
 export const VALUE_LENGTH_AT_MOST = 2048;
 export const CSS_LENGTH_AT_MOST = 16_384;
 export const NOTE_LENGTH_AT_MOST = 80;
-export const SHARED_LOOK_NAME_AT_MOST = 100;
+export const SHARED_NAME_STYLE_NAME_AT_MOST = 100;
 
 export const APP_FONTS: Readonly<Record<string, string>> = Object.freeze({
     'noto-sans': 'Noto Sans',
@@ -46,13 +46,13 @@ export const FONT_FORMATS: Readonly<Record<string, string>> = Object.freeze({
 // An uploaded font's id: the SHA-256 of its bytes, then its format's extension.
 export const FONT_ID = /^[0-9a-f]{64}\.(woff2|woff|ttf|otf)$/;
 export const APP_ANIMATIONS: readonly string[] = Object.freeze(['shimmer', 'breathe', 'flicker', 'drift', 'float']);
-export const animationName = (name: string): string => `look-${name}`;
-export const fontFamily = (id: string): string => APP_FONTS[id] ?? `look-font-${id.slice(0, 16)}`;
+export const animationName = (name: string): string => `name-style-${name}`;
+export const fontFamily = (id: string): string => APP_FONTS[id] ?? `name-style-font-${id.slice(0, 16)}`;
 export const fontUrl = (id: string): string => `/fonts/${id}`;
 // An image drawn as a thing's small picture: the SHA-256 of its bytes, then its format's extension.
 export const IMAGE_ID = /^[0-9a-f]{64}\.(png|jpg|webp|gif)$/;
 export const IMAGE_BYTES_AT_MOST = 4 * 1024 * 1024;
-export const lookImageUrl = (id: string): string => `/look-images/${id}`;
+export const storedImageUrl = (id: string): string => `/stored-images/${id}`;
 // The smallest part of a picture a crop shows, so the small picture is never a smear of a few pixels.
 export const CROP_SIDE_AT_LEAST = 0.05;
 
@@ -70,7 +70,7 @@ export function pictureCrop(raw: unknown): PictureCrop | null {
     return { x: round(left), y: round(top), width: round(w), height: round(h) };
 }
 
-export type StoredLook = Partial<Record<LookState, Declaration[]>> & {
+export type StoredNameStyle = Partial<Record<NameStyleState, Declaration[]>> & {
     picture?: Picture;
     note?: string;
     uses?: string[];
@@ -452,18 +452,21 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> =>
     typeof v === 'object' && v !== null && !Array.isArray(v);
 
 // A value of another shape is no look.
-export function storedLook(raw: unknown, fonts: FontsAllowed): { look: StoredLook | null; rejected: Rejection[] } {
-    if (!isPlainObject(raw)) return { look: null, rejected: [] };
-    const look: StoredLook = {};
+export function storedNameStyle(
+    raw: unknown,
+    fonts: FontsAllowed,
+): { nameStyle: StoredNameStyle | null; rejected: Rejection[] } {
+    if (!isPlainObject(raw)) return { nameStyle: null, rejected: [] };
+    const nameStyle: StoredNameStyle = {};
     const rejected: Rejection[] = [];
-    for (const state of LOOK_STATES) {
+    for (const state of NAME_STYLE_STATES) {
         const layer = raw[state];
         if (layer === undefined) continue;
-        if (!Array.isArray(layer)) return { look: null, rejected: [] };
+        if (!Array.isArray(layer)) return { nameStyle: null, rejected: [] };
         const kept = new Map<string, Declaration>();
         for (const d of layer) {
             if (!isPlainObject(d) || typeof d['property'] !== 'string' || typeof d['value'] !== 'string')
-                return { look: null, rejected: [] };
+                return { nameStyle: null, rejected: [] };
             const checked = sanitizeDeclaration(d['property'], d['value'], fonts);
             if (isRejection(checked)) rejected.push(checked);
             else {
@@ -472,7 +475,7 @@ export function storedLook(raw: unknown, fonts: FontsAllowed): { look: StoredLoo
             }
         }
         const declarations = [...kept.values()].slice(-DECLARATIONS_PER_LAYER_AT_MOST);
-        if (declarations.length > 0) look[state] = declarations;
+        if (declarations.length > 0) nameStyle[state] = declarations;
     }
     const picture = raw['picture'];
     if (isPlainObject(picture)) {
@@ -482,20 +485,22 @@ export function storedLook(raw: unknown, fonts: FontsAllowed): { look: StoredLoo
         const crop = pictureCrop(picture['crop']);
         if (crop) kept.crop = crop;
         if (typeof picture['image'] === 'string' && IMAGE_ID.test(picture['image'])) kept.image = picture['image'];
-        if (Object.keys(kept).length > 0) look.picture = kept;
+        if (Object.keys(kept).length > 0) nameStyle.picture = kept;
     }
-    if (typeof raw['note'] === 'string') look.note = raw['note'].slice(0, NOTE_LENGTH_AT_MOST);
+    if (typeof raw['note'] === 'string') nameStyle.note = raw['note'].slice(0, NOTE_LENGTH_AT_MOST);
     const uses = raw['uses'];
     if (Array.isArray(uses)) {
-        const ids = [...new Set(uses.filter((u): u is string => typeof u === 'string' && SHARED_LOOK_ID.test(u)))];
-        if (ids.length > 0) look.uses = ids.slice(0, MAX_USES);
+        const ids = [
+            ...new Set(uses.filter((u): u is string => typeof u === 'string' && SHARED_NAME_STYLE_ID.test(u))),
+        ];
+        if (ids.length > 0) nameStyle.uses = ids.slice(0, MAX_USES);
     }
-    return { look, rejected };
+    return { nameStyle, rejected };
 }
 
-export const SHARED_LOOK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const SHARED_NAME_STYLE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export const isEmptyLook = (look: StoredLook): boolean => Object.keys(look).length === 0;
+export const isEmptyNameStyle = (nameStyle: StoredNameStyle): boolean => Object.keys(nameStyle).length === 0;
 
 function withFontFamily(d: Declaration, fonts: Map<string, FontFace>): Declaration {
     if (d.property === 'animation-name') {
@@ -515,10 +520,10 @@ function withFontFamily(d: Declaration, fonts: Map<string, FontFace>): Declarati
 }
 
 // Theme first, the thing itself last.
-export function resolveLevels(levels: StoredLook[]): ResolvedLook {
+export function resolveLevels(levels: StoredNameStyle[]): ResolvedNameStyle {
     const fonts = new Map<string, FontFace>();
-    const layers: ResolvedLook['layers'] = {};
-    for (const state of LOOK_STATES) {
+    const layers: ResolvedNameStyle['layers'] = {};
+    for (const state of NAME_STYLE_STATES) {
         const merged = new Map<string, Declaration>();
         for (const level of levels) {
             for (const d of level[state] ?? []) {
@@ -528,20 +533,23 @@ export function resolveLevels(levels: StoredLook[]): ResolvedLook {
         }
         if (merged.size > 0) layers[state] = [...merged.values()].map((d) => withFontFamily(d, fonts));
     }
-    const picture: ResolvedLook['picture'] = { before: false, after: false, crop: null, image: null };
+    const picture: ResolvedNameStyle['picture'] = { before: false, after: false, crop: null, image: null };
     let note: string | null = null;
     for (const level of levels) {
         if (level.picture?.before !== undefined) picture.before = level.picture.before;
         if (level.picture?.after !== undefined) picture.after = level.picture.after;
         if (level.picture?.crop !== undefined) picture.crop = level.picture.crop;
-        if (level.picture?.image !== undefined) picture.image = lookImageUrl(level.picture.image);
+        if (level.picture?.image !== undefined) picture.image = storedImageUrl(level.picture.image);
         if (level.note !== undefined) note = level.note === '' ? null : level.note;
     }
     return { layers, picture, note, fonts: [...fonts.values()] };
 }
 
-export const isNoLook = (look: ResolvedLook): boolean =>
-    Object.keys(look.layers).length === 0 && !look.picture.before && !look.picture.after && look.note === null;
+export const isNoNameStyle = (nameStyle: ResolvedNameStyle): boolean =>
+    Object.keys(nameStyle.layers).length === 0 &&
+    !nameStyle.picture.before &&
+    !nameStyle.picture.after &&
+    nameStyle.note === null;
 
 export type StoredMark = Partial<Record<MarkState, Partial<MarkLayer>>>;
 

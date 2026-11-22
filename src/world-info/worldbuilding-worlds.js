@@ -1,14 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { lookImageUrl } from '@st/looks/look';
+import { storedImageUrl } from '@st/name-styles/name-style';
 import { FIELD, TYPE } from '../library-codes.js';
 import { SLOT, WORLD_PICTURE_FIELD, characterOfBook, compareBookKeys, nameSuggestionVisible } from '../world-info-engine.js';
 import { bookKey } from '../world-info-keys.js';
 import { CHOICE, chooseRecord } from '../settings-model/book-choices.js';
 import { EMBEDDED_WORLD_NAME } from './candidate-resolution.js';
 import { worldFromFile } from './world-files.js';
-import { fontRecords, fontsOfBook, putFontsOfFile, storeImage, worldFontsForFile } from '../looks-store.js';
+import { fontRecords, fontsOfBook, putFontsOfFile, storeImage, worldFontsForFile } from '../name-styles-store.js';
 
 const PAGE = 1000;
 
@@ -93,7 +93,7 @@ async function cardBookOf(lib, entity) {
  */
 function pictureOf(book) {
     const id = book?.values.find(v => v.field === WORLD_PICTURE_FIELD)?.text;
-    return id ? lookImageUrl(id) : null;
+    return id ? storedImageUrl(id) : null;
 }
 
 /**

@@ -50,7 +50,7 @@ test('keeps chip and removal focus across a tag refresh', () => {
     s.list.show({ tags: [tag('two'), { ...tag('one'), name: 'Renamed', thing: '456' }], skipped: 0 });
     expect(s.host.querySelector('#one')).toBe(chip);
     expect(document.activeElement).toBe(remove);
-    expect(chip.classList.contains('look-456')).toBe(true);
+    expect(chip.classList.contains('name-style-456')).toBe(true);
     expect(chip.querySelector('.tag_name')?.textContent).toBe('Renamed');
     remove.click();
     expect(s.remove).toHaveBeenCalledExactlyOnceWith('one');

@@ -44,17 +44,17 @@ export async function storedTagUsageRows(lib) {
  * @param {string} key
  * @returns {Promise<any>} the tag's look as stored, undefined when it has none
  */
-export async function storedTagLook(lib, key) {
-    const { LOOK_FIELD, TYPE } = await import('../src/library-codes.js');
+export async function storedTagNameStyle(lib, key) {
+    const { NAME_STYLE_FIELD, TYPE } = await import('../src/library-codes.js');
     const [id] = await lib.ids(TYPE.tag, [key]);
     if (id === null) return undefined;
-    const [entity] = await lib.entities([id], { fields: [LOOK_FIELD], lists: [] });
-    const json = entity?.values.find(v => v.field === LOOK_FIELD)?.json;
+    const [entity] = await lib.entities([id], { fields: [NAME_STYLE_FIELD], lists: [] });
+    const json = entity?.values.find(v => v.field === NAME_STYLE_FIELD)?.json;
     return json === undefined ? undefined : JSON.parse(json);
 }
 
 // What a tag answer carries for a request no tab made: no looks.
-export const NO_LOOKS = Object.freeze({ styles: {}, things: {} });
+export const EMPTY_NAME_STYLES = Object.freeze({ styles: {}, things: {} });
 
 // A tag's `thing`: its entity id.
 export const A_THING = expect.stringMatching(/^\d+$/);

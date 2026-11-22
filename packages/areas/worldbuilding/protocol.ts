@@ -1,7 +1,7 @@
 import * as v from 'valibot';
 import type { ActionSchemas } from '@st/protocol';
-import type { Looks, Named } from '@st/protocol/looks';
-import { READS_OF_LOOKS_BESIDES_THINGS } from '@st/looks/protocol';
+import type { NameStyles, Named } from '@st/protocol/name-styles';
+import { NAME_STYLE_FIXED_READS } from '@st/name-styles/protocol';
 
 export const OVERVIEW_VIEW = 'worldbuilding.overview';
 export const RELATION_KINDS_VIEW = 'worldbuilding.relationKinds';
@@ -55,11 +55,11 @@ export const RELATION_CHANGES_PER_STEP = 1000;
 // label (its title, keys, names and, with neither a title nor a name, its text): 10 with one relation.
 export const READS_PER_CARD = 10;
 // A drawn name's look reads the thing's own look; the theme, its world's and the shared looks are read once per view.
-export const READS_PER_LOOK = 1;
+export const READS_PER_NAME_STYLE = 1;
 // A drawn card's own name and its relation's target, each in its look.
-export const READS_PER_RENDERED_CARD = READS_PER_CARD + 2 * READS_PER_LOOK;
+export const READS_PER_RENDERED_CARD = READS_PER_CARD + 2 * READS_PER_NAME_STYLE;
 // A label reads the entry's title, keys, names and, with neither a title nor a name, its text; and its look.
-export const READS_PER_LABEL = 4 + READS_PER_LOOK;
+export const READS_PER_LABEL = 4 + READS_PER_NAME_STYLE;
 export const READS_PER_LOOP_CHECK_VISIT = 2;
 // An entry checked for a mention reads its place (in the world's order, or in the index's list for a name), whether it
 // is in the world, and its text's head and record; one that mentions the entry, its label and its picture too.
@@ -83,13 +83,14 @@ export const WALK_STEPS_PER_REQUEST = READS_PER_ACTION;
 // One view's bounded reads: the rest of a part.
 // The views of a part that draw names (the overview, the world, the worlds, the entry, what points at it, the last
 // change) each read the looks besides their things' own once.
-export const READS_OF_LOOKS_PER_PART = 6 * READS_OF_LOOKS_BESIDES_THINGS;
-export const READS_PER_VIEW = READS_PER_REQUEST - READS_OF_BOUNDED_LABELS - READS_PER_ACTION - READS_OF_LOOKS_PER_PART;
+export const NAME_STYLE_READS_PER_PART = 6 * NAME_STYLE_FIXED_READS;
+export const READS_PER_VIEW =
+    READS_PER_REQUEST - READS_OF_BOUNDED_LABELS - READS_PER_ACTION - NAME_STYLE_READS_PER_PART;
 export const MAX_CARDS_PER_REQUEST = Math.floor(READS_PER_VIEW / READS_PER_RENDERED_CARD);
 // The entry view reads the names its text writes and what mentions it, in halves. Looking for the names reads one key
 // per seek of the names index, per entry listed under a name found and per name checked one by one, and two (its case
 // and whole-word flags) per entry it names, whose look and picture are one more each.
-const READS_PER_LINKED_ENTRY = READS_PER_LOOK + READS_PER_PICTURE;
+const READS_PER_LINKED_ENTRY = READS_PER_NAME_STYLE + READS_PER_PICTURE;
 export const TEXT_LINK_READS_PER_REQUEST = Math.floor(READS_PER_VIEW / 2 / (1 + READS_PER_LINKED_ENTRY / 2));
 export const TEXT_LINK_READ_BUDGET =
     TEXT_LINK_READS_PER_REQUEST + Math.ceil(TEXT_LINK_READS_PER_REQUEST / 2) * READS_PER_LINKED_ENTRY;
@@ -97,9 +98,9 @@ export const TEXT_LINK_READ_BUDGET =
 // them for the names of the entries of the chat's worlds, newest first, in one part's budget, besides the looks of the
 // chat's speakers and of the entries named: a read as the entry's text does, and for every two (an entry named) its
 // look and where it opens.
-export const READS_PER_CHAT_LINKED_ENTRY = READS_PER_LOOK + 1;
+export const READS_PER_CHAT_LINKED_ENTRY = READS_PER_NAME_STYLE + 1;
 export const CHAT_TEXT_LINK_READS_PER_RESPONSE = Math.floor(
-    (READS_PER_REQUEST - 2 * READS_OF_LOOKS_BESIDES_THINGS) / (1 + READS_PER_CHAT_LINKED_ENTRY / 2),
+    (READS_PER_REQUEST - 2 * NAME_STYLE_FIXED_READS) / (1 + READS_PER_CHAT_LINKED_ENTRY / 2),
 );
 export const MENTION_CHECKS_PER_REQUEST = Math.floor(
     (READS_PER_VIEW - TEXT_LINK_READ_BUDGET) / READS_PER_MENTION_CHECK,
@@ -132,7 +133,7 @@ export const WORLD_LABELS = Object.freeze({
 export type { Named };
 
 // Every view of the area carries the looks of the names it draws.
-export type WithLooks<T> = T & { looks: Looks };
+export type WithNameStyles<T> = T & { nameStyles: NameStyles };
 
 export type RelationOnCard = {
     kind: string;

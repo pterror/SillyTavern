@@ -1,5 +1,5 @@
 import { WORLD_FIELD, WORLD_LABELS, searchClauses } from '../search-clauses.js';
-import { lookImageUrl } from '@st/looks/look';
+import { storedImageUrl } from '@st/name-styles/name-style';
 import { withPictureUrls } from './worldbuilding-pictures.js';
 
 const FOUND_BY = [WORLD_FIELD.key, WORLD_FIELD.title];
@@ -56,7 +56,7 @@ export function worldbuildingSearchPorts({ libOf }) {
         async findEntries(user, { book, query, limit }) {
             const lib = await libOf(user);
             const found = await lib.store.worldQuery('worldbuildingFind', { book: BigInt(book), clauses: findClauses(query), limit });
-            return { ...found, entries: found.entries.map((/** @type {any} */ entry) => ({ ...entry, picture: entry.picture === null ? null : lookImageUrl(entry.picture) })) };
+            return { ...found, entries: found.entries.map((/** @type {any} */ entry) => ({ ...entry, picture: entry.picture === null ? null : storedImageUrl(entry.picture) })) };
         },
     };
 }

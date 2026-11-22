@@ -26,7 +26,7 @@ export type ManagerPorts = {
     rename(this: void, id: string): Promise<void>;
     folder(this: void, id: string): Promise<void>;
     hide(this: void, id: string): Promise<void>;
-    look(this: void, id: string): Promise<void>;
+    openNameStyle(this: void, id: string): Promise<void>;
     remove(this: void, id: string): Promise<void>;
     create(this: void): Promise<void>;
     backup(this: void): void;

@@ -2,8 +2,8 @@ import { createSignal, flush } from 'solid-js';
 import type { Accessor, Signal } from 'solid-js';
 import { createStore, reconcile } from 'solid-js';
 import type { ActionViews, ChatOwner, ViewFrame, ViewPush } from '@st/protocol';
-import { isLooks } from './looks.ts';
-import type { LookSheet } from './looks.ts';
+import { isNameStyles } from './name-styles.ts';
+import type { NameStyleSheet } from './name-styles.ts';
 
 export type ActionResult = { ok: true; outcome?: unknown } | { ok: false; error: string; outcome?: unknown };
 
@@ -18,7 +18,7 @@ export type Client = {
 
 export type ClientOptions = {
     headers: () => Record<string, string>;
-    looks?: LookSheet;
+    nameStyleSheet?: NameStyleSheet;
 };
 
 const ENDPOINT = '/api/ui/action';
@@ -51,7 +51,7 @@ async function* readLines(body: ReadableStream<Uint8Array>): AsyncGenerator<stri
     if (rest.trim() !== '') yield rest;
 }
 
-export function createClient({ headers, looks }: ClientOptions): Client {
+export function createClient({ headers, nameStyleSheet }: ClientOptions): Client {
     const views = new Map<
         string,
         { set: (value: unknown) => void; patch: (change: unknown) => void; get: Accessor<unknown> }
@@ -96,10 +96,10 @@ export function createClient({ headers, looks }: ClientOptions): Client {
                 else target.set(frame.value);
                 setVersion(frame.version);
                 const carried = 'patch' in frame ? frame.patch : frame.value;
-                const carriedLooks = isRecord(carried) ? carried['looks'] : undefined;
-                if (looks && isLooks(carriedLooks)) {
-                    if ('patch' in frame) looks.add(frame.key, carriedLooks);
-                    else looks.set(frame.key, carriedLooks);
+                const carriedNameStyles = isRecord(carried) ? carried['nameStyles'] : undefined;
+                if (nameStyleSheet && isNameStyles(carriedNameStyles)) {
+                    if ('patch' in frame) nameStyleSheet.add(frame.key, carriedNameStyles);
+                    else nameStyleSheet.set(frame.key, carriedNameStyles);
                 }
             }
         });

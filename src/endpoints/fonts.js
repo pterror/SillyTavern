@@ -1,7 +1,7 @@
 import express from 'express';
 
-import { FONT_ID, IMAGE_ID } from '@st/looks/look';
-import { fontsDirectory, lookImagesDirectory } from '../looks-store.js';
+import { FONT_ID, IMAGE_ID } from '@st/name-styles/name-style';
+import { fontsDirectory, storedImagesDirectory } from '../name-styles-store.js';
 
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 const FONT_TYPES = Object.freeze({ woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf' });
@@ -30,4 +30,4 @@ function byHash(ids, types, directory) {
 export const router = byHash(FONT_ID, FONT_TYPES, fontsDirectory);
 
 // The images drawn as things' small pictures.
-export const lookImagesRouter = byHash(IMAGE_ID, IMAGE_TYPES, lookImagesDirectory);
+export const storedImagesRouter = byHash(IMAGE_ID, IMAGE_TYPES, storedImagesDirectory);

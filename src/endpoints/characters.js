@@ -50,14 +50,14 @@ import { writeUserImage } from '../image-entities.js';
 import { chatNamesOf, compatChatIdOf, compatChatIds, droppedOf, moveToChatNamed } from '../chat-request.js';
 import { draftFrames } from '../chat-drafts.js';
 import { requestSession, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
-import { SWIPES_VIEWS, pageLooks, ui, uiUser } from '../ui-wiring.js';
-import { tagLooks } from './tags.js';
-import { CANDIDATE_LOOKS, LIST_LOOKS } from '../../public/scripts/name-scopes.js';
+import { SWIPES_VIEWS, pageNameStyles, ui, uiUser } from '../ui-wiring.js';
+import { tagNameStyles } from './tags.js';
+import { CANDIDATE_NAME_STYLES, LIST_NAME_STYLES } from '../../public/scripts/name-scopes.js';
 
 import { groupDigests, groupObjects } from './groups.js';
 import { FOLDER_ORDERS, listLead } from '../list-folders.js';
 
-const DRAWING_LISTS = new Set([LIST_LOOKS, CANDIDATE_LOOKS]);
+const DRAWING_LISTS = new Set([LIST_NAME_STYLES, CANDIDATE_NAME_STYLES]);
 
 // Use shallow character data for the character list
 const useShallowCharacters = !!getConfigValue('performance.lazyLoadCharacters', false, 'boolean');
@@ -2010,7 +2010,7 @@ async function runQuery(request, body, { compat = true } = {}) {
 
     const groupKeys = keys.filter(k => k.group).map(k => k.key);
     const groups = new Map((compat && groupKeys.length ? await groupObjects(request, groupKeys) : []).filter(g => g !== null).map(g => [(g).id, g]));
-    const looks = draws ? await listLooks(request, draws, lib, [...ids, ...leadThings], [...groups.values()], body.drawsMore === true) : undefined;
+    const nameStyles = draws ? await listNameStyles(request, draws, lib, [...ids, ...leadThings], [...groups.values()], body.drawsMore === true) : undefined;
 
     if (includeHashes) {
         const hashRows = /** @type {any[]} */ (result.hashRows ?? []).map((r, i) => {
@@ -2029,14 +2029,14 @@ async function runQuery(request, body, { compat = true } = {}) {
                 seq, token, total: total?.count, approxTotal: !!total?.approx, hashRows,
                 ...(leadRows.length > 0 ? { leadRows } : {}),
                 ...extra,
-                ...(looks ? { looks } : {}),
+                ...(nameStyles ? { nameStyles } : {}),
                 ...(includeHidden ? { hidden: Number(result.hidden), approxHidden: !!result.approxHidden } : {}),
                 ...(favHashRows ? { favHashRows } : {}),
             },
         };
     }
     /** @type {Record<string, unknown>} */
-    const payload = { seq, token, ...extra, ...(looks ? { looks } : {}) };
+    const payload = { seq, token, ...extra, ...(nameStyles ? { nameStyles } : {}) };
     if (includeRows) {
         const rows = /** @type {any[]} */ (result.rows ?? []).map((r, i) => {
             const group = r.type === 'group' ? groups.get(r.id) : undefined;
@@ -2060,10 +2060,10 @@ async function runQuery(request, body, { compat = true } = {}) {
  * @param {any[]} groups
  * @param {boolean} more the rest of a page whose start was answered already
  */
-async function listLooks(request, scope, lib, ids, groups, more) {
+async function listNameStyles(request, scope, lib, ids, groups, more) {
     const members = [...new Set(groups.flatMap(g => (Array.isArray(g?.members) ? g.members.filter(m => typeof m === 'string') : [])))];
     const memberIds = members.length ? await lib.ids(TYPE.character, members) : [];
-    return pageLooks(request, scope, [...ids, ...memberIds], { adding: more });
+    return pageNameStyles(request, scope, [...ids, ...memberIds], { adding: more });
 }
 
 async function handleQuery(request, response) {
@@ -2186,18 +2186,18 @@ function writeHashRow(buf, offset, row) {
 }
 
 /**
- * @param {{seq:number, token:string|null, total:number|undefined, approxTotal:boolean, hashRows:object[], hidden?:number, approxHidden?:boolean, more?:boolean, cursor?:string, favHashRows?:object[], looks?:import('@st/protocol/looks').Looks, leadRows?:import('../list-folders.js').LeadRow[]}} params
+ * @param {{seq:number, token:string|null, total:number|undefined, approxTotal:boolean, hashRows:object[], hidden?:number, approxHidden?:boolean, more?:boolean, cursor?:string, favHashRows?:object[], nameStyles?:import('@st/protocol/name-styles').NameStyles, leadRows?:import('../list-folders.js').LeadRow[]}} params
  * `leadRows`: the rows before `hashRows`, the page's first.
  * @returns {Buffer}
  */
-export function serializeQueryHashesBinary({ seq, token, total, approxTotal, hashRows, hidden, approxHidden = false, more = false, cursor, favHashRows, looks, leadRows }) {
+export function serializeQueryHashesBinary({ seq, token, total, approxTotal, hashRows, hidden, approxHidden = false, more = false, cursor, favHashRows, nameStyles, leadRows }) {
     const hasTotal = typeof total === 'number';
     const hasCursor = typeof cursor === 'string' && cursor.length > 0;
     const cursorBytes = hasCursor ? Buffer.byteLength(cursor, 'utf8') : 0;
     const hasHidden = typeof hidden === 'number';
     const hasFavs = Array.isArray(favHashRows);
-    const looksJson = looks === undefined ? null : JSON.stringify(looks);
-    const looksBytes = looksJson === null ? 0 : Buffer.byteLength(looksJson, 'utf8');
+    const nameStylesJson = nameStyles === undefined ? null : JSON.stringify(nameStyles);
+    const nameStylesBytes = nameStylesJson === null ? 0 : Buffer.byteLength(nameStylesJson, 'utf8');
     const leadJson = Array.isArray(leadRows) && leadRows.length > 0 ? JSON.stringify(leadRows) : null;
     const leadBytes = leadJson === null ? 0 : Buffer.byteLength(leadJson, 'utf8');
 
@@ -2211,14 +2211,14 @@ export function serializeQueryHashesBinary({ seq, token, total, approxTotal, has
         totalSize += 2;
         for (const row of favHashRows) totalSize += hashRowSize(row);
     }
-    if (looksJson !== null) totalSize += 4 + looksBytes;
+    if (nameStylesJson !== null) totalSize += 4 + nameStylesBytes;
     if (leadJson !== null) totalSize += 4 + leadBytes;
 
     const buf = Buffer.allocUnsafe(totalSize);
     let offset = 0;
 
     const headerFlags = (hasTotal ? 0b01 : 0) | (hasTotal && approxTotal ? 0b10 : 0) | (more ? 0b100 : 0) | (hasCursor ? 0b1000 : 0)
-        | (hasHidden ? 0b10000 : 0) | (hasFavs ? 0b100000 : 0) | (looksJson !== null ? 0b1000000 : 0) | (leadJson !== null ? 0b10000000 : 0);
+        | (hasHidden ? 0b10000 : 0) | (hasFavs ? 0b100000 : 0) | (nameStylesJson !== null ? 0b1000000 : 0) | (leadJson !== null ? 0b10000000 : 0);
     buf.writeUInt8(headerFlags, offset); offset += 1;
     buf.writeDoubleLE(seq ?? 0, offset); offset += 8;
     buf.writeDoubleLE(hasTotal ? total : 0, offset); offset += 8;
@@ -2241,9 +2241,9 @@ export function serializeQueryHashesBinary({ seq, token, total, approxTotal, has
         buf.writeUInt16LE(favHashRows.length, offset); offset += 2;
         for (const row of favHashRows) offset = writeHashRow(buf, offset, row);
     }
-    if (looksJson !== null) {
-        buf.writeUInt32LE(looksBytes, offset); offset += 4;
-        buf.write(looksJson, offset, looksBytes, 'utf8'); offset += looksBytes;
+    if (nameStylesJson !== null) {
+        buf.writeUInt32LE(nameStylesBytes, offset); offset += 4;
+        buf.write(nameStylesJson, offset, nameStylesBytes, 'utf8'); offset += nameStylesBytes;
     }
     if (leadJson !== null) {
         buf.writeUInt32LE(leadBytes, offset); offset += 4;
@@ -2748,7 +2748,7 @@ router.post('/import', requireSessionHeader, async function (request, response) 
         const [character] = await characterObjects(request, [`${fileName}.png`], { shallow: false });
         const extraBooks = await importChubRelatedLorebooks(request.user.directories, `${fileName}.png`, character);
 
-        response.send({ file_name: fileName, character, tagDefinitions, tag_looks: await tagLooks(request, tagDefinitions), ...(extraBooks.length ? { extra_books: extraBooks } : {}), ...(imported.dropped.length ? { dropped_greetings: imported.dropped.map(greetingExcerpt) } : {}) });
+        response.send({ file_name: fileName, character, tagDefinitions, tag_name_styles: await tagNameStyles(request, tagDefinitions), ...(extraBooks.length ? { extra_books: extraBooks } : {}), ...(imported.dropped.length ? { dropped_greetings: imported.dropped.map(greetingExcerpt) } : {}) });
     } catch (err) {
         const error = importFailure(importName, err);
         console.error(error);

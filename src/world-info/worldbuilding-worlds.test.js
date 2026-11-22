@@ -170,18 +170,18 @@ test('stores world and entry pictures outside the world file', async () => {
     assert.deepEqual(await ports.setPicture(who, book, null, image('notes.txt', Buffer.from('words'))), { rejected: 'That file is no image: send a PNG, JPEG, WebP or GIF.' });
     assert.equal(await ports.setPicture(who, book, null, image('coast.png', PNG)), 'ok');
     const id = `${crypto.createHash('sha256').update(PNG).digest('hex')}.png`;
-    assert.equal((await ports.readWorld(uiUser, book))?.picture, `/look-images/${id}`);
-    assert.equal((await ports.readWorlds(uiUser)).find(w => w.id === book)?.picture, `/look-images/${id}`);
+    assert.equal((await ports.readWorld(uiUser, book))?.picture, `/stored-images/${id}`);
+    assert.equal((await ports.readWorlds(uiUser)).find(w => w.id === book)?.picture, `/stored-images/${id}`);
     assert.ok(fs.existsSync(path.join(user.directories.root, 'look-images', id)));
 
     const [{ entity: ilse }] = await lib.books.storedEntries(BigInt(book));
     assert.equal(await ports.setPicture(who, book, String(ilse.id), image('ilse.png', PNG)), 'ok');
     const overview = withPictureUrls(await lib.store.worldQuery('worldbuildingOverview', { book: BigInt(book), groupBy: null, firstRank: 0, endRank: 5, stepLandedOn: null, cardTextCharacters: 50, regionColumns: [], regionRows: [] }));
-    assert.equal(overview.entries[0].picture, `/look-images/${id}`);
+    assert.equal(overview.entries[0].picture, `/stored-images/${id}`);
     assert.equal((await lib.store.worldQuery('worldbuildingEntry', { book: BigInt(book), entry: ilse.id })).picture, id);
 
     const copy = bookOf(await ports.duplicateWorld(who, book));
-    assert.equal((await ports.readWorld(uiUser, copy))?.picture, `/look-images/${id}`);
+    assert.equal((await ports.readWorld(uiUser, copy))?.picture, `/stored-images/${id}`);
     const exported = JSON.parse(/** @type {any} */ (await ports.exportWorld(uiUser, book)).json);
     assert.equal(exported.description, 'A drowned delta.');
     assert.ok(!('picture' in (exported.entries[0].extensions ?? {})), 'the export leaves the entry\'s picture out');
