@@ -174,7 +174,7 @@ pub fn key_items_cleared(view: &View, out: &mut Out) -> Result<(), StoreError> {
 }
 
 /// The other entries of the world with a key of exactly `key_text`, by id: the first `limit` labels.
-pub fn key_sharers(
+pub fn entries_with_key(
     view: &View,
     book: u64,
     entry: u64,
@@ -325,7 +325,7 @@ fn one_by_one_key(book: u64, entry: u64, name: &[u8]) -> Vec<u8> {
     stored_key
 }
 
-/// Every change of an entry's names passes here (`names_offer`): its names before and after.
+/// Every change of an entry's names passes here (`name_suggestion`): its names before and after.
 pub fn names_written(out: &mut Out, book: u64, entry: u64, old: &BTreeSet<Vec<u8>>, new: &BTreeSet<Vec<u8>>) {
     if old == new {
         return;

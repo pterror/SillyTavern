@@ -1089,8 +1089,8 @@ fn loop_check_finds_loop_only_entries() {
     records.push(set_json(12, field(), &strong(&[(IN, 10, "a")])));
     records.push(set_json(13, field(), &strong(&[(IN, 10, "a")])));
     store.commit_wait(records).unwrap();
-    let unreached = |entities: &[u64], limit| {
-        read(&store, |view| relations::unreached_among(view, B, entities, limit))
+    let unreachable = |entities: &[u64], limit| {
+        read(&store, |view| relations::unreachable_among(view, B, entities, limit))
             .into_iter()
             .map(|found| {
                 let mut entries = found.entries;
@@ -1099,13 +1099,13 @@ fn loop_check_finds_loop_only_entries() {
             })
             .collect::<Vec<_>>()
     };
-    assert_eq!(unreached(&[13], 10), vec![(13, IN, vec![10, 11, 12, 13])]);
-    assert_eq!(unreached(&[13, 10, 11], 10), vec![(13, IN, vec![10, 11, 12, 13])]);
-    assert_eq!(unreached(&[13], 3), vec![]);
+    assert_eq!(unreachable(&[13], 10), vec![(13, IN, vec![10, 11, 12, 13])]);
+    assert_eq!(unreachable(&[13, 10, 11], 10), vec![(13, IN, vec![10, 11, 12, 13])]);
+    assert_eq!(unreachable(&[13], 3), vec![]);
     store
         .commit_wait(vec![set_json(12, field(), &json_of(&[(IN, 10, "a", true)]))])
         .unwrap();
-    assert_eq!(unreached(&[13], 10), vec![], "the weak one is at the top");
+    assert_eq!(unreachable(&[13], 10), vec![], "the weak one is at the top");
     assert_eq!(top_of(&store, Some(IN)), vec![12]);
     store.close();
     let _ = fs::remove_dir_all(&dir);

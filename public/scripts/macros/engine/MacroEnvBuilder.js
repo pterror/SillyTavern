@@ -48,9 +48,9 @@ function formatMesExamples(raw, user, char) {
 }
 
 /**
- * @returns {import('../../../../src/macro-facts.js').PageMacroFacts}
+ * @returns {import('../../../../src/macro-context.js').PageMacroContext}
  */
-export function pageMacroFacts() {
+export function pageMacroContext() {
     const { chatId, input, firstDisplayedMessageId, isMobile, utcOffset, lastGenerationType } = pageState();
     return { chatId, input, firstDisplayedMessageId, isMobile, utcOffset, lastGenerationType };
 }

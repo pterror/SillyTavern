@@ -167,8 +167,8 @@ fn key_counts_entries_it_triggers() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-fn placement(store: &Store, after: Option<u64>) -> (f64, Vec<(u64, f64)>) {
-    let placed = read(store, |view| entry_page::place_after(view, 1, after));
+fn position_after_of(store: &Store, after: Option<u64>) -> (f64, Vec<(u64, f64)>) {
+    let placed = read(store, |view| entry_page::position_after(view, 1, after));
     let Js::Num(display_index) = field(&placed, "displayIndex") else { panic!() };
     let Js::Arr(moved) = field(&placed, "moved") else { panic!() };
     (
@@ -188,21 +188,21 @@ fn new_entry_inserts_after_another() {
     let dir = temp_dir("place");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     book(&store, 1, "one");
-    assert_eq!(placement(&store, None), (0.0, vec![]));
+    assert_eq!(position_after_of(&store, None), (0.0, vec![]));
     let mut records = Vec::new();
     for (entity, display_index) in [(101, 0.0), (102, 1.0), (103, 3.0), (104, 5.0), (105, 5.0), (106, 5.0), (107, 7.0)] {
         records.extend(entry(entity, display_index));
     }
     store.commit_wait(records).unwrap();
-    assert_eq!(placement(&store, Some(101)), (0.5, vec![]));
-    assert_eq!(placement(&store, Some(102)), (2.0, vec![]));
-    assert_eq!(placement(&store, Some(107)), (8.0, vec![]));
-    assert_eq!(placement(&store, None), (8.0, vec![]));
-    assert_eq!(placement(&store, Some(104)), (5.0, vec![(105, 6.0), (106, 6.0)]));
-    assert_eq!(placement(&store, Some(106)), (6.0, vec![]));
-    let refused = read(&store, |view| entry_page::place_after(view, 1, Some(999)));
+    assert_eq!(position_after_of(&store, Some(101)), (0.5, vec![]));
+    assert_eq!(position_after_of(&store, Some(102)), (2.0, vec![]));
+    assert_eq!(position_after_of(&store, Some(107)), (8.0, vec![]));
+    assert_eq!(position_after_of(&store, None), (8.0, vec![]));
+    assert_eq!(position_after_of(&store, Some(104)), (5.0, vec![(105, 6.0), (106, 6.0)]));
+    assert_eq!(position_after_of(&store, Some(106)), (6.0, vec![]));
+    let refused = read(&store, |view| entry_page::position_after(view, 1, Some(999)));
     assert_eq!(field(&refused, "refused"), &Js::Text(b"That entry isn't in this world.".to_vec()));
-    let first = read(&store, |view| entry_page::place_first(view, 1));
+    let first = read(&store, |view| entry_page::position_first(view, 1));
     assert_eq!(field(&first, "displayIndex"), &Js::Num(-1.0));
     store.close();
     let _ = fs::remove_dir_all(&dir);

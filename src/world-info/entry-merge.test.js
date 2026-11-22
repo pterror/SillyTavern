@@ -45,8 +45,8 @@ test('reverts an entity to an earlier version', () => {
     const was = entityAsOf(entity, [
         { field: 104, value: { json: false, value: 'then' }, unknown: false },
         { field: 7, value: null, unknown: false },
-        { field: 1024, value: null, list: 0, item: 1, place: null, unknown: false },
-        { field: 2048, value: { json: false, value: 'old key' }, list: 0, item: 2, place: 5, unknown: false },
+        { field: 1024, value: null, list: 0, item: 1, position: null, unknown: false },
+        { field: 2048, value: { json: false, value: 'old key' }, list: 0, item: 2, position: 5, unknown: false },
     ]);
     assert.deepEqual(was?.values, [{ field: 104, text: 'then' }, { field: 2048, text: 'old key' }]);
     assert.deepEqual(was?.items, [{ list: 0, item: 2, position: 5 }, { list: 0, item: 0, position: 10 }]);

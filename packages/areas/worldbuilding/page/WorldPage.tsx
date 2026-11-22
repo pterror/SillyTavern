@@ -14,7 +14,7 @@ import { TopLevel, renderedEntries } from './Overview.tsx';
 import { Results } from './Search.tsx';
 import { EntryRows, RowsHead } from './Rows.tsx';
 import type { RowsContext } from './Rows.tsx';
-import { count, fill } from './words.ts';
+import { count, fill } from './format.ts';
 
 type OpenWorld = OpenWorldView;
 
@@ -42,7 +42,7 @@ export function WorldPage(props: {
     const book = () => props.world.id;
     const ownBook = () => props.world.cameWith !== null;
     const groupBy = () => props.overview?.groupBy ?? null;
-    const marked = () => props.lastChange?.markedTitleKeys?.book === book() && props.world.namesOffer === null;
+    const marked = () => props.lastChange?.markedTitleKeys?.book === book() && props.world.nameSuggestion === null;
     const hover = hoverCards();
     const actions: CardActions = {
         ...props.actions,
@@ -53,23 +53,23 @@ export function WorldPage(props: {
         },
     };
     return (
-        <div class="wb-front wb-hover-host">
+        <div class="wb-landing wb-hover-host">
             <hover.Card />
             <Show when={!props.rows && !props.axes}>
-                <div class="wb-front-head">
-                    <Show when={props.world.picture}>{(url) => <Picture url={url()} class="wb-front-pic" />}</Show>
-                    <div class="wb-front-words">
-                        <Show when={!ownBook()} fallback={<h1 class="wb-front-name">{props.world.name}</h1>}>
+                <div class="wb-landing-head">
+                    <Show when={props.world.picture}>{(url) => <Picture url={url()} class="wb-landing-pic" />}</Show>
+                    <div class="wb-landing-body">
+                        <Show when={!ownBook()} fallback={<h1 class="wb-landing-name">{props.world.name}</h1>}>
                             <Editable
-                                class="wb-front-name"
+                                class="wb-landing-name"
                                 label={t('World name')}
                                 value={props.world.name}
                                 onSave={(name) => void wb.act('worldbuilding.renameWorld', { book: book(), name })}
                             >
-                                <h1 class="wb-front-name">{props.world.name}</h1>
+                                <h1 class="wb-landing-name">{props.world.name}</h1>
                             </Editable>
                         </Show>
-                        <div class="wb-front-meta">
+                        <div class="wb-landing-meta">
                             <span>
                                 {props.world.entries === 1
                                     ? t('1 entry')
@@ -102,8 +102,8 @@ export function WorldPage(props: {
                                     </select>
                                 </Show>
                             </span>
-                            <Show when={props.world.usedInThisChat}>
-                                <span class="wb-used">
+                            <Show when={props.world.inCurrentChat}>
+                                <span class="wb-in-chat">
                                     <Icon name="check" size={14} />
                                     {t('Used in this chat')}
                                 </span>
@@ -112,7 +112,7 @@ export function WorldPage(props: {
                     </div>
                 </div>
                 <Editable
-                    class="wb-front-desc"
+                    class="wb-landing-desc"
                     multiline
                     label={t('World description')}
                     value={props.world.description}
@@ -128,22 +128,22 @@ export function WorldPage(props: {
                     </Show>
                 </Editable>
             </Show>
-            <Show when={props.world.namesOffer}>
-                {(offer) => (
-                    <div class="wb-offer">
+            <Show when={props.world.nameSuggestion}>
+                {(suggestion) => (
+                    <div class="wb-name-suggestion">
                         <Show
-                            when={offer().running === null}
+                            when={suggestion().running === null}
                             fallback={
                                 <p>
-                                    {offer().running === 'marking'
-                                        ? fill(t('Marking name keys… ${0} done'), count(offer().marked))
+                                    {suggestion().running === 'marking'
+                                        ? fill(t('Marking name keys… ${0} done'), count(suggestion().marked))
                                         : t('Undoing…')}
                                 </p>
                             }
                         >
                             <p>
-                                {fill(t('In ${0} entries, a key is the title'), count(offer().entries))}
-                                <Show when={offer().example}>
+                                {fill(t('In ${0} entries, a key is the title'), count(suggestion().entries))}
+                                <Show when={suggestion().example}>
                                     {(example) => (
                                         <>
                                             {t(', e.g. ')}
@@ -153,7 +153,7 @@ export function WorldPage(props: {
                                 </Show>
                                 .
                             </p>
-                            <div class="wb-offer-acts">
+                            <div class="wb-name-suggestion-actions">
                                 <button
                                     type="button"
                                     class="menu_button menu_button_icon margin0 whitespacenowrap wb-btn"
@@ -164,7 +164,7 @@ export function WorldPage(props: {
                                 <button
                                     type="button"
                                     class="menu_button menu_button_icon margin0 whitespacenowrap wb-btn"
-                                    onClick={() => void wb.act('worldbuilding.declineNamesOffer', { book: book() })}
+                                    onClick={() => void wb.act('worldbuilding.declineNameSuggestion', { book: book() })}
                                 >
                                     {t('Dismiss')}
                                 </button>
@@ -174,9 +174,9 @@ export function WorldPage(props: {
                 )}
             </Show>
             <Show when={marked()}>
-                <div class="wb-offer">
+                <div class="wb-name-suggestion">
                     <p>{t('Marked as name keys.')}</p>
-                    <div class="wb-offer-acts">
+                    <div class="wb-name-suggestion-actions">
                         <button
                             type="button"
                             class="menu_button menu_button_icon margin0 whitespacenowrap wb-btn"

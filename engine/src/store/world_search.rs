@@ -65,7 +65,7 @@ fn refused(why: &str) -> StoreError {
 #[derive(Default)]
 pub(super) struct Reach {
     reached: HashSet<u64>,
-    unreached: HashSet<u64>,
+    unreachable: HashSet<u64>,
 }
 
 impl Reach {
@@ -77,7 +77,7 @@ impl Reach {
 }
 
 pub(super) fn reaches(view: &View, kind: u64, target: u64, from: u64, memo: &mut Reach) -> Result<bool, StoreError> {
-    if from == target || memo.unreached.contains(&from) {
+    if from == target || memo.unreachable.contains(&from) {
         return Ok(false);
     }
     if memo.reached.contains(&from) {
@@ -101,16 +101,16 @@ pub(super) fn reaches(view: &View, kind: u64, target: u64, from: u64, memo: &mut
                 }
                 return Ok(true);
             }
-            if up == from || memo.unreached.contains(&up) || reached_from.contains_key(&up) {
+            if up == from || memo.unreachable.contains(&up) || reached_from.contains_key(&up) {
                 continue;
             }
             reached_from.insert(up, node);
             queue.push_back(up);
         }
     }
-    Reach::note(&mut memo.unreached, from);
+    Reach::note(&mut memo.unreachable, from);
     for (node, _) in reached_from {
-        Reach::note(&mut memo.unreached, node);
+        Reach::note(&mut memo.unreachable, node);
     }
     Ok(false)
 }

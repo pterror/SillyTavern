@@ -60,7 +60,7 @@ export class OldFormatError extends Error {}
 const open = new Map();
 /** @type {Map<string, any>} */
 const openedHere = new Map();
-const madeHere = new Set();
+const createdHere = new Set();
 
 /** @type {((opened: { lib: any, events: EventEmitter, root: string, handle: string }) => void)[]} */
 const openedListeners = [];
@@ -153,7 +153,7 @@ async function openStore(root, handle) {
     if (!fs.existsSync(dir)) dropNamedThumbnails(root);
     const line = await oldFormatLine({ root });
     if (line) throw new OldFormatError(line);
-    const made = madeHere.delete(root) || !fs.existsSync(dir);
+    const made = createdHere.delete(root) || !fs.existsSync(dir);
     const lib = await LibraryEngine.open(engineOf(), dir);
     try {
         if (made) {
@@ -213,10 +213,10 @@ export function engineStoreHere(directories) {
         if (!fs.existsSync(dir)) dropNamedThumbnails(key);
         const line = oldFormatLineHere({ root: key });
         if (line) throw new OldFormatError(line);
-        if (!fs.existsSync(dir)) madeHere.add(key);
+        if (!fs.existsSync(dir)) createdHere.add(key);
     }
     const store = engineOf().Store.openSync(dir);
-    if (madeHere.has(key)) {
+    if (createdHere.has(key)) {
         markConverted(dir);
     }
     openedHere.set(key, store);
@@ -226,7 +226,7 @@ export function engineStoreHere(directories) {
 export async function closeUserStores() {
     const here = [...openedHere.values()];
     openedHere.clear();
-    madeHere.clear();
+    createdHere.clear();
     const all = [...open.values()];
     open.clear();
     for (const p of all) {

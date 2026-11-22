@@ -27,13 +27,13 @@ const ENTRY: OpenEntryView = {
     links: [],
     linksComplete: true,
     relations: [],
-    placement: {
+    settings: {
         constant: false,
         disable: false,
         keysecondary: [],
         selectiveLogic: 0,
-    } as unknown as OpenEntryView['placement'],
-    placementDiffersFromDefaults: false,
+    } as unknown as OpenEntryView['settings'],
+    settingsDifferFromDefaults: false,
     tokens: 96,
     characterFilter: { exclude: false, characters: [], tags: [], more: 0 },
     mentionedIn: { pages: [] },
@@ -60,10 +60,10 @@ function stand(entry: OpenEntryView) {
         },
         layout: () => ({ regionsByNestingLevel: [], cardTextCharacters: 0 }),
         overviewWindow: () => ({ layout: { regionsByNestingLevel: [], cardTextCharacters: 0 }, ahead: 1 }),
-        pointingAt: () => ({ endRank: 1, layout: { regionsByNestingLevel: [], cardTextCharacters: 0 } }),
+        backlinks: () => ({ endRank: 1, layout: { regionsByNestingLevel: [], cardTextCharacters: 0 } }),
         open: () => {},
         say: () => {},
-        offerUndo: () => {},
+        showUndo: () => {},
         drag: { press: () => {}, moves: () => false, clickIsDrop: () => false, activeDrag: () => null },
     };
     const host = document.createElement('div');
@@ -117,7 +117,7 @@ test("asks for a shared key's entries and moves keys in one action", () => {
     const { host, sent } = stand(ENTRY);
     labelled(host, '“ledger”, trigger').click();
     flushSync();
-    expect(sent).toEqual([{ type: 'worldbuilding.showKeySharers', payload: { book: '1', entry: '7', key: 'ledger' } }]);
+    expect(sent).toEqual([{ type: 'worldbuilding.showKeyEntries', payload: { book: '1', entry: '7', key: 'ledger' } }]);
     button(host, 'Make it a name').click();
     flushSync();
     expect(sent.at(-1)).toEqual({
@@ -195,7 +195,7 @@ test('renames a key in place on Enter and cancels on Escape', () => {
 test('renders secondary keys as chips after their logic', () => {
     const { host, sent } = stand({
         ...ENTRY,
-        placement: { ...ENTRY.placement, keysecondary: ['harbour', 'quay'], selectiveLogic: 2 },
+        settings: { ...ENTRY.settings, keysecondary: ['harbour', 'quay'], selectiveLogic: 2 },
     });
     const triggers = host.querySelectorAll('.wb-keys')[1] as HTMLElement;
     expect(triggers.querySelector('.wb-tok')?.textContent).toBe('None of');
@@ -205,7 +205,7 @@ test('renders secondary keys as chips after their logic', () => {
     type(field, 'port');
     press(field, 'Enter');
     expect(sent.at(-1)).toEqual({
-        type: 'worldbuilding.setPlacement',
+        type: 'worldbuilding.setEntrySettings',
         payload: { book: '1', entry: '7', version: '3', fields: { keysecondary: ['port', 'quay'], selective: true } },
     });
     labelled(host, 'Add secondary trigger').click();
@@ -214,7 +214,7 @@ test('renders secondary keys as chips after their logic', () => {
     type(added, 'dock, pier');
     press(added, 'Enter');
     expect(sent.at(-1)).toEqual({
-        type: 'worldbuilding.setPlacement',
+        type: 'worldbuilding.setEntrySettings',
         payload: {
             book: '1',
             entry: '7',
@@ -229,14 +229,14 @@ test('offers “+ Secondary” without secondary keys', () => {
     expect(button(host, '+ Secondary')).not.toBe(undefined);
     expect(host.querySelector('.wb-tok')).toBe(null);
     host.remove();
-    const constant = stand({ ...ENTRY, placement: { ...ENTRY.placement, constant: true } });
+    const constant = stand({ ...ENTRY, settings: { ...ENTRY.settings, constant: true } });
     expect(constant.host.querySelector('.wb-always')?.textContent).toBe('Constant · 96 tokens');
     expect(constant.host.querySelectorAll('.wb-triggers .wb-key').length).toBe(0);
     button(constant.host, 'Make normal').click();
     flushSync();
     expect(constant.sent).toEqual([
         {
-            type: 'worldbuilding.setPlacement',
+            type: 'worldbuilding.setEntrySettings',
             payload: { book: '1', entry: '7', version: '3', fields: { constant: false } },
         },
     ]);

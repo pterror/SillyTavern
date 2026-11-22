@@ -1,5 +1,5 @@
 import express from 'express';
-import { pageFactsOf } from '../macro-facts.js';
+import { pageContextOf } from '../macro-context.js';
 import { getVersion, delay, Cache, tryParse } from '../util.js';
 import { readSecret, SECRET_KEYS } from './secrets.js';
 import { buildRawActionKoboldRequest } from './backends/kobold.js';
@@ -232,11 +232,11 @@ async function buildRawActionHordePayload(request, response) {
     answerSessionOnHeaders(response, chat.session);
     const turn = await generateTurnOf(response, chat, request.body);
     if (!turn) return null;
-    const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageFacts, pageInjections, skipWorldInfoAndNote, forceName2 } = turn;
+    const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageContext, pageInjections, skipWorldInfoAndNote, forceName2 } = turn;
 
     const built = await buildRawActionKoboldRequest(directories, {
         request, characterAvatar, groupId, chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, responseLength, pageFacts, pageInjections, skipWorldInfoAndNote, forceName2,
+        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, responseLength, pageContext, pageInjections, skipWorldInfoAndNote, forceName2,
         macroExtras: { isHorde: true, ...textCompletionQuietInput(quiet) },
     });
 
@@ -255,7 +255,7 @@ async function buildRawActionHordePayload(request, response) {
     if (!skipPersistence) chat.session.actor();
     const rawActionPersist = !skipPersistence
         ? {
-            chat, pageFacts: pageFactsOf(request), anchorNodeId: replyAnchorNodeId, name2: built.name2, isSwipe, isContinue, anchorContent: continuesUserMessage ? userMessage : built.anchorContent,
+            chat, pageContext: pageContextOf(request), anchorNodeId: replyAnchorNodeId, name2: built.name2, isSwipe, isContinue, anchorContent: continuesUserMessage ? userMessage : built.anchorContent,
             itemization: startItemizing(built.itemize),
             countText: built.countText,
             finish: await readReplyFinishSettings(directories, { mainApi: 'koboldhorde', avatar: characterAvatar, groupId, name1: built.name1, name2: built.name2 }),

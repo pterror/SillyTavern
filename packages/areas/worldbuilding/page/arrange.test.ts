@@ -2,7 +2,7 @@ import { expect, test } from 'vite-plus/test';
 import type { FoundEntry, RelationOnCard } from '../protocol.ts';
 import { slotAt } from './Drag.tsx';
 import { whereItSits } from './Picker.tsx';
-import { wordsOf } from './Selection.tsx';
+import { collapseWhitespace } from './Selection.tsx';
 
 const rect = (left: number, top: number) => new DOMRect(left, top, 100, 50);
 
@@ -25,8 +25,8 @@ test("drops before the first cell past the pointer's midpoint", () => {
 });
 
 test('joins selected words into a key with collapsed whitespace', () => {
-    expect(wordsOf('  the Salt\n  Wives ')).toBe('the Salt Wives');
-    expect(wordsOf(' \n ')).toBe('');
+    expect(collapseWhitespace('  the Salt\n  Wives ')).toBe('the Salt Wives');
+    expect(collapseWhitespace(' \n ')).toBe('');
 });
 
 const relation = (kind: string, target: string, deleted = false): RelationOnCard => ({

@@ -97,11 +97,11 @@ test.describe('world tools', () => {
         await pane(page).getByRole('checkbox', { name: `${SHELF}: used in every chat` }).click();
         await expect.poll(async () => {
             const worlds = await cachedWorlds(page);
-            return [worlds[SHELF]?.usedInEveryChat, worlds[LIBRARY]?.usedInEveryChat];
+            return [worlds[SHELF]?.isGlobal, worlds[LIBRARY]?.isGlobal];
         }).toEqual([true, true]);
         await expect(pane(page).getByRole('checkbox', { name: `${LIBRARY}: used in every chat` })).toBeChecked();
         await pane(page).getByRole('menuitem', { name: new RegExp(`^${LIBRARY}`) }).click();
-        await expect(pane(page).locator('h1.wb-front-name')).toHaveText(LIBRARY);
+        await expect(pane(page).locator('h1.wb-landing-name')).toHaveText(LIBRARY);
     });
 
     test('fills empty titles from keys over the selected rows', async ({ page }) => {

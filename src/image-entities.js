@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { HASH, TYPE } from './library-codes.js';
-import { imageFacts } from './image-identity.js';
+import { imageMetadata } from './image-identity.js';
 import { hashHex, normalizeCrop, thumbnailsOf } from './thumbnail-urls.js';
 import { getImages } from './util.js';
 import { storedFolderIds } from './background-folders.js';
@@ -16,17 +16,17 @@ export const CROP_FIELD = 'crop';
 /**
  * @typedef {import('./library-engine.js').LibraryEngine} LibraryEngine
  * @typedef {import('./entity-values.js').StoredEntity} StoredEntity
- * @typedef {import('./image-identity.js').ImageFacts} ImageFacts
+ * @typedef {import('./image-identity.js').ImageMetadata} ImageMetadata
  */
 
 /**
  * @param {bigint} id
  * @param {StoredEntity | null} stored
- * @param {{ still: string, animated: string | null }} facts
+ * @param {{ still: string, animated: string | null }} metadata
  */
-function hashRecords(id, stored, facts) {
+function hashRecords(id, stored, metadata) {
     const records = [];
-    for (const [which, hex] of /** @type {[number, string | null][]} */ ([[HASH.avatarIdentity, facts.still], [HASH.animated, facts.animated]])) {
+    for (const [which, hex] of /** @type {[number, string | null][]} */ ([[HASH.avatarIdentity, metadata.still], [HASH.animated, metadata.animated]])) {
         const had = stored?.hashes.find(h => h.which === which);
         if ((had ? Buffer.from(had.hash).toString('hex') : null) === hex) continue;
         records.push(hex === null ? { kind: 'cardHash', entity: id, which } : { kind: 'cardHash', entity: id, which, hash: Buffer.from(hex, 'hex') });
@@ -64,16 +64,16 @@ function valueRecords(id, stored, values) {
  * @param {number} type
  * @param {string} key
  * @param {StoredEntity | null} stored
- * @param {{ still: string, animated: string | null }} facts
+ * @param {{ still: string, animated: string | null }} metadata
  * @param {Record<string, unknown>} values
  * @param {number} added
  * @returns {object[]}
  */
-function imageRecords(lib, type, key, stored, facts, values, added) {
+function imageRecords(lib, type, key, stored, metadata, values, added) {
     const records = [];
     const id = stored ? stored.id : lib.nextId++;
     if (!stored) records.push({ kind: 'entityCreate', entity: id, type, key, added });
-    records.push(...hashRecords(id, stored, facts), ...valueRecords(id, stored, values));
+    records.push(...hashRecords(id, stored, metadata), ...valueRecords(id, stored, values));
     return records;
 }
 
@@ -84,17 +84,17 @@ function imageRecords(lib, type, key, stored, facts, values, added) {
  * @param {{ added?: number, folders?: string[] }} [options]
  */
 export async function writeBackground(lib, file, image, { added = Date.now(), folders } = {}) {
-    const facts = await imageFacts(image);
+    const metadata = await imageMetadata(image);
     return lib.serialized(TYPE.background, file, async () => {
         const stored = await lib.entity(TYPE.background, file);
-        const records = imageRecords(lib, TYPE.background, file, stored, facts, {
-            [BACKGROUND_FIELD.aspect]: facts.aspect,
-            [BACKGROUND_FIELD.color]: facts.color,
+        const records = imageRecords(lib, TYPE.background, file, stored, metadata, {
+            [BACKGROUND_FIELD.aspect]: metadata.aspect,
+            [BACKGROUND_FIELD.color]: metadata.color,
             [BACKGROUND_FIELD.added]: stored ? undefined : added,
             [BACKGROUND_FIELD.folders]: folders ?? (stored ? undefined : []),
         }, added);
         if (records.length) await lib.store.commit(records);
-        return facts;
+        return metadata;
     });
 }
 
@@ -106,13 +106,13 @@ export async function writeBackground(lib, file, image, { added = Date.now(), fo
  * @param {import('./thumbnail-urls.js').Crop | null | undefined} crop
  */
 async function writeCroppedImage(lib, type, key, image, crop) {
-    const facts = await imageFacts(image, { color: false });
+    const metadata = await imageMetadata(image, { color: false });
     return lib.serialized(type, key, async () => {
         const stored = await lib.entity(type, key);
         const values = crop === undefined ? {} : { [CROP_FIELD]: normalizeCrop(crop) };
-        const records = imageRecords(lib, type, key, stored, facts, values, Date.now());
+        const records = imageRecords(lib, type, key, stored, metadata, values, Date.now());
         if (records.length) await lib.store.commit(records);
-        return facts;
+        return metadata;
     });
 }
 

@@ -168,7 +168,7 @@ test('marks trigger words with a hover card that opens the entry', async ({ page
         await expect(card).toBeVisible({ timeout: 5000 });
         await expect(card.locator('.wb-entry-title')).toHaveText('The lantern');
         await expect(card.locator('.wb-entry-readonly')).toHaveText('The lantern never goes out.');
-        await expect(card.locator('.wb-hover-why')).toHaveText('Activated by “lantern” in the last reply');
+        await expect(card.locator('.wb-hover-reason')).toHaveText('Activated by “lantern” in the last reply');
         await page.mouse.move(0, 0);
         await expect(card).toBeHidden();
 
@@ -240,12 +240,12 @@ test('marks each reply\'s trigger words from its own record after reload', async
         await marked();
         await first.hover();
         const card = page.locator('.wb-chat-card');
-        await expect(card.locator('.wb-hover-why')).toHaveText('Activated by “beacon” in that reply', { timeout: 5000 });
+        await expect(card.locator('.wb-hover-reason')).toHaveText('Activated by “beacon” in that reply', { timeout: 5000 });
         // The expanded preview can cover the next message; leave it before pointing at that message.
         await page.mouse.move(0, 0);
         await expect(card).toBeHidden();
         await second.hover();
-        await expect(card.locator('.wb-hover-why')).toHaveText('Activated by “harbour” in the last reply', { timeout: 5000 });
+        await expect(card.locator('.wb-hover-reason')).toHaveText('Activated by “harbour” in the last reply', { timeout: 5000 });
         await page.mouse.move(0, 0);
         await expect(card).toBeHidden();
 
@@ -256,7 +256,7 @@ test('marks each reply\'s trigger words from its own record after reload', async
         await marked();
         await first.hover();
         await expect(card.locator('.wb-entry-readonly')).toHaveText('The beacon is lit.');
-        await expect(card.locator('.wb-hover-why')).toHaveText('Activated by “beacon” in that reply');
+        await expect(card.locator('.wb-hover-reason')).toHaveText('Activated by “beacon” in that reply');
     } finally {
         await mock.close();
     }
@@ -372,7 +372,7 @@ test('previews and opens the entry of an embedded trigger', async ({ page }) => 
         await mark.hover();
         const preview = page.locator('.wb-chat-card');
         await expect(preview.locator('.wb-entry-readonly')).toHaveText('The embedded lantern never goes out.');
-        await expect(preview.locator('.wb-hover-why')).toHaveText('Activated by “glowstone” in the last reply');
+        await expect(preview.locator('.wb-hover-reason')).toHaveText('Activated by “glowstone” in the last reply');
         await page.mouse.move(0, 0);
         await expect(preview).toBeHidden();
         await mark.click();

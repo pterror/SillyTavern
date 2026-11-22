@@ -9,7 +9,7 @@ import {
     LOOP_CHECK_VISITS_PER_WRITE,
     MAX_CARDS_PER_REQUEST,
     OVERVIEW_VIEW,
-    POINTING_AT_VIEW,
+    BACKLINKS_VIEW,
     RELATION_KINDS_VIEW,
     RESULTS_VIEW,
     SELECTION_VIEW,
@@ -22,8 +22,8 @@ import type {
     EntryView,
     LastChangeView,
     OverviewView,
-    PointingAtShown,
-    PointingAtView,
+    BacklinksViewport,
+    BacklinksView,
     RelationKindsView,
     ResultsView,
     SelectionView,
@@ -48,10 +48,10 @@ import { loadedView } from './views.ts';
 import { WorldPage } from './WorldPage.tsx';
 import { ViewBar, ViewTabs, viewActions as viewActionsOf, viewsOf } from './Views.tsx';
 import { BulkBar, hasSelection } from './Rows.tsx';
-import { picking } from './picking.ts';
+import { picking } from './select.ts';
 import type { RowsContext } from './Rows.tsx';
 
-const POINTING_AT_SHOWN = 12;
+const BACKLINKS_VISIBLE = 12;
 
 // `notify`: the app's toast, for what the server refused; with `action`, a button on it.
 // `activationSettings`: how lorebook entries are brought into replies, for every world; another area draws it.
@@ -59,7 +59,7 @@ type Props = {
     visible: boolean;
     target: Target | null;
     onTargetOpened: (target: Target, result: ActionResult) => void;
-    notify: (words: string, action?: { label: string; run: () => void }) => void;
+    notify: (notice: string, action?: { label: string; run: () => void }) => void;
     activationSettings: () => JSX.Element;
 };
 
@@ -85,7 +85,7 @@ function Page(props: Props) {
     const overview = loadedView<OverviewView>(client, OVERVIEW_VIEW);
     const kinds = loadedView<RelationKindsView>(client, RELATION_KINDS_VIEW);
     const entryView = loadedView<EntryView>(client, ENTRY_VIEW);
-    const pointingAt = loadedView<PointingAtView>(client, POINTING_AT_VIEW);
+    const backlinks = loadedView<BacklinksView>(client, BACKLINKS_VIEW);
     const results = loadedView<ResultsView>(client, RESULTS_VIEW);
     const lastChange = loadedView<LastChangeView>(client, LAST_CHANGE_VIEW);
     const views = loadedView<ViewsView>(client, VIEWS_VIEW);
@@ -99,7 +99,7 @@ function Page(props: Props) {
         equals: (a, b) => sameLayout(a.overview, b.overview) && a.columns === b.columns,
     });
     const resultsPageSize = () => Math.min(MAX_CARDS_PER_REQUEST, 2 * PLAIN_ROWS_PER_SCREEN * layout().columns);
-    const pointingAtShown = (): PointingAtShown => ({ endRank: POINTING_AT_SHOWN, layout: layout().overview });
+    const backlinksViewport = (): BacklinksViewport => ({ endRank: BACKLINKS_VISIBLE, layout: layout().overview });
 
     const currentWorld = () => {
         const view = world();
@@ -117,8 +117,8 @@ function Page(props: Props) {
         const view = results();
         return view && view.book !== null && view.book === currentWorld()?.id ? view : null;
     };
-    const shownPointingAt = () => {
-        const view = pointingAt();
+    const visibleBacklinks = () => {
+        const view = backlinks();
         return view && view.book !== null ? view : null;
     };
     const currentKinds = () => {
@@ -126,8 +126,8 @@ function Page(props: Props) {
         return view && view.book !== null && view.book === currentWorld()?.id ? view.kinds : [];
     };
 
-    const say = (words: string) => {
-        props.notify(words);
+    const say = (notice: string) => {
+        props.notify(notice);
     };
     const act: Wb['act'] = async (type, payload, file) => {
         const done = await client.send(type, payload, file);
@@ -140,7 +140,7 @@ function Page(props: Props) {
         ahead: aheadIn(height() > 0 ? height() : 820, layout().columns),
     });
     const navigate = (to: NavigationTarget) =>
-        act('worldbuilding.navigate', { to, overview: overviewWindow(), pointingAt: pointingAtShown() });
+        act('worldbuilding.navigate', { to, overview: overviewWindow(), backlinks: backlinksViewport() });
     const openWorld = (book: string | null, groupBy?: string | null) =>
         navigate({ kind: 'world', book, groupBy, around: null });
     const open = (entry: string) => {
@@ -148,14 +148,14 @@ function Page(props: Props) {
         void navigate({ kind: 'entry', entry });
     };
     const drag = dragControl(act);
-    const offerUndo: Wb['offerUndo'] = (words, undo) => props.notify(words, { label: t('Undo'), run: undo });
+    const showUndo: Wb['showUndo'] = (notice, undo) => props.notify(notice, { label: t('Undo'), run: undo });
     const wb: Wb = {
         act,
         edit,
-        offerUndo,
+        showUndo,
         layout: () => layout().overview,
         overviewWindow,
-        pointingAt: pointingAtShown,
+        backlinks: backlinksViewport,
         open,
         say,
         drag,
@@ -287,7 +287,7 @@ function Page(props: Props) {
 
     return (
         <WbProvider value={wb}>
-            <div class={['wb', { 'wb-entry-shown': Boolean(currentEntry()) }]} ref={setRoot}>
+            <div class={['wb', { 'wb-entry-open': Boolean(currentEntry()) }]} ref={setRoot}>
                 <div class="wb-head">
                     <Switcher
                         world={
@@ -296,7 +296,7 @@ function Page(props: Props) {
                                       id: currentWorld()?.id ?? '',
                                       name: currentWorld()?.name ?? '',
                                       picture: currentWorld()?.picture ?? null,
-                                      usedInEveryChat: currentWorld()?.usedInEveryChat ?? false,
+                                      isGlobal: currentWorld()?.isGlobal ?? false,
                                       ownBookOf: currentWorld()?.cameWith?.text ?? null,
                                   }
                                 : null
@@ -319,7 +319,7 @@ function Page(props: Props) {
                                 after: null,
                                 name: null,
                                 relation: null,
-                                open: { pointingAt: pointingAtShown() },
+                                open: { backlinks: backlinksViewport() },
                                 loopCheckLimit: LOOP_CHECK_VISITS_PER_WRITE,
                             });
                         }}
@@ -395,7 +395,7 @@ function Page(props: Props) {
                                 {(entry) => (
                                     <EntryPage
                                         entry={entry()}
-                                        pointingAt={shownPointingAt()}
+                                        backlinks={visibleBacklinks()}
                                         kinds={currentKinds()}
                                         worldName={selectedWorld().name}
                                         groupBy={currentOverview()?.groupBy ?? null}

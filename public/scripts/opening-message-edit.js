@@ -22,21 +22,21 @@ export function openingMessageEdit(layout, first, edit, nodeId) {
     });
     const rowsByGroup = new Map(segments.map(group => [group.group, group]));
     // Positions are one-based within each group's stored roots, before and after the batch.
-    for (const move of [...edit.moves].sort((a, b) => b.from_place - a.from_place)) {
+    for (const move of [...edit.moves].sort((a, b) => b.from_rank - a.from_rank)) {
         const source = rowsByGroup.get(move.from_group);
-        const row = source?.stored[move.from_place - 1];
+        const row = source?.stored[move.from_rank - 1];
         if (!row || (row.info?.node_id && row.info.node_id !== move.node)) return null;
-        source.stored.splice(move.from_place - 1, 1);
+        source.stored.splice(move.from_rank - 1, 1);
     }
-    for (const move of [...edit.moves].sort((a, b) => a.to_place - b.to_place)) {
+    for (const move of [...edit.moves].sort((a, b) => a.to_rank - b.to_rank)) {
         let target = rowsByGroup.get(move.to_group);
         if (!target) {
             target = { group: move.to_group, greeting: null, greetingStored: false, count: 0, virtual: null, stored: [] };
             rowsByGroup.set(move.to_group, target);
             segments.push(target);
         }
-        if (move.to_place < 1 || move.to_place > target.stored.length + 1) return null;
-        target.stored.splice(move.to_place - 1, 0, { text: move.alternative.mes, info: move.alternative });
+        if (move.to_rank < 1 || move.to_rank > target.stored.length + 1) return null;
+        target.stored.splice(move.to_rank - 1, 0, { text: move.alternative.mes, info: move.alternative });
     }
     for (const update of edit.groups) {
         const segment = rowsByGroup.get(update.group);

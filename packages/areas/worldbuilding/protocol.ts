@@ -10,13 +10,13 @@ export const LOOPS_LEFT_BY_JOBS_VIEW = 'worldbuilding.loopsLeftByJobs';
 export const ENTRY_VIEW = 'worldbuilding.entry';
 export const WORLDS_VIEW = 'worldbuilding.worlds';
 export const WORLD_VIEW = 'worldbuilding.world';
-export const POINTING_AT_VIEW = 'worldbuilding.pointingAt';
+export const BACKLINKS_VIEW = 'worldbuilding.backlinks';
 export const RESULTS_VIEW = 'worldbuilding.results';
 export const FOUND_VIEW = 'worldbuilding.found';
 export const CHARACTERS_FOUND_VIEW = 'worldbuilding.charactersFound';
 export const SELECTION_VIEW = 'worldbuilding.selection';
 export const BULK_JOBS_VIEW = 'worldbuilding.bulkJobs';
-export const KEY_SHARERS_VIEW = 'worldbuilding.keySharers';
+export const KEY_ENTRIES_VIEW = 'worldbuilding.keyEntries';
 export const KEY_SUGGESTIONS_VIEW = 'worldbuilding.keySuggestions';
 export const CARD_VIEW = 'worldbuilding.card';
 export const VIEWS_VIEW = 'worldbuilding.views';
@@ -29,7 +29,7 @@ export const FILTER_ITEMS_LIMIT = 50;
 // One `/world` command's worlds, set used in every chat or not in one request.
 export const WORLDS_CHANGED_AT_MOST = 1000;
 export const MENTIONS_PER_PAGE = 20;
-export const KEY_SHARERS_SHOWN = 20;
+export const KEY_ENTRIES_LIMIT = 20;
 // One read of the keys that start with what is typed: a key read each.
 export const KEY_SUGGESTIONS_LIMIT = 8;
 export const SELECTION_COUNT_LIMIT = 1000;
@@ -69,7 +69,7 @@ export const READS_PER_MENTION_CHECK = 4 + READS_PER_LABEL + READS_PER_PICTURE;
 // its entry, its target and the entries it names), and the world header's example; and the targets found, each read
 // as a card with its picture.
 export const READS_OF_BOUNDED_LABELS =
-    (KEY_SHARERS_SHOWN + 2 * LOOPS_LIMIT * (2 + ENTRIES_NAMED_PER_LOOP) + 1) * READS_PER_LABEL +
+    (KEY_ENTRIES_LIMIT + 2 * LOOPS_LIMIT * (2 + ENTRIES_NAMED_PER_LOOP) + 1) * READS_PER_LABEL +
     FOUND_PER_QUERY * (READS_PER_RENDERED_CARD + READS_PER_PICTURE);
 // An answer's first part holds the action's own work and the views it names its own; every other view is a later part
 // of its own. So a part holds at most one view's bounded reads and one action's work, besides the counted labels.
@@ -162,11 +162,11 @@ export type EntryCell = {
     groupingKindRelationsTargetingThis: number;
     alreadyOpenAbove: boolean;
     region: RegionCell[];
-    facts?: EntryFacts;
+    cardSettings?: CardSettings;
 };
 
-export type PlaceOfDeletedEntryCell = {
-    cell: 'placeOfDeletedEntry';
+export type DeletedEntryPlaceholderCell = {
+    cell: 'deletedEntryPlaceholder';
     occurrence: string;
     entryKey: null;
     groupingKindRelationsTargetingThis: number;
@@ -180,7 +180,7 @@ export type OverflowTile = {
     groupingKindRelationsTargetingRegionEntryHidden: number;
 };
 
-export type RegionCell = EntryCell | PlaceOfDeletedEntryCell | OverflowTile;
+export type RegionCell = EntryCell | DeletedEntryPlaceholderCell | OverflowTile;
 
 export type StepLanding = { occurrence: string; topLevelRank: number };
 
@@ -200,7 +200,7 @@ export function sameLayout(one: OverviewLayout, other: OverviewLayout): boolean 
     );
 }
 
-export type OverviewCell = (EntryCell | PlaceOfDeletedEntryCell) & { topLevelRank: number };
+export type OverviewCell = (EntryCell | DeletedEntryPlaceholderCell) & { topLevelRank: number };
 
 // One read's worth of top-level entries: page `k` holds the ranks from `k * pageSize`.
 export type OverviewPage = { firstRank: number; entries: OverviewCell[] };
@@ -220,7 +220,7 @@ export type RelationKind = { id: string; name: string; mergingInto: string | nul
 
 export type RelationKindsView = { book: string | null; kinds: RelationKind[] };
 
-export type UnreachedLoop = { entry: string; kind: string; entries: string[] };
+export type UnreachableLoop = { entry: string; kind: string; entries: string[] };
 
 // `entry`'s relation of `kind` to `target` is the one its loop check walked first; `entries` are the first
 // ENTRIES_NAMED_PER_LOOP the loop holds, `moreEntries` how many more it does.
@@ -233,7 +233,7 @@ export type ReportedLoop = {
     moreEntries: number;
 };
 
-export type ReportedLoops = { unreachedLoops: ReportedLoop[]; moreUnreachedLoops: number };
+export type ReportedLoops = { unreachableLoops: ReportedLoop[]; moreUnreachableLoops: number };
 
 export type LoopsLeftByJobsView = { book: string | null } & ReportedLoops;
 
@@ -280,7 +280,7 @@ const wholeNumber = v.pipe(v.number(), v.integer());
 const atLeastZero = v.pipe(wholeNumber, v.minValue(0));
 const finiteNumber = v.pipe(v.number(), v.finite());
 
-export const placementFields = {
+export const entrySettingsFields = {
     keysecondary: v.array(v.string()),
     constant: v.boolean(),
     vectorized: v.boolean(),
@@ -320,7 +320,7 @@ export const placementFields = {
     characterFilter: v.object({ isExclude: v.boolean(), names: v.array(v.string()), tags: v.array(v.string()) }),
 };
 
-export type Placement = v.InferOutput<v.ObjectSchema<typeof placementFields, undefined>>;
+export type EntrySettings = v.InferOutput<v.ObjectSchema<typeof entrySettingsFields, undefined>>;
 
 export type OpenEntryView = EntryAt & {
     deleted: false;
@@ -334,8 +334,8 @@ export type OpenEntryView = EntryAt & {
     links: TextLink[];
     linksComplete: boolean;
     relations: RelationOnCard[];
-    placement: Placement;
-    placementDiffersFromDefaults: boolean;
+    settings: EntrySettings;
+    settingsDifferFromDefaults: boolean;
     tokens: number | null;
     characterFilter: CharacterFilterView;
     mentionedIn: MentionedIn;
@@ -360,7 +360,7 @@ export type FilterItem = v.InferOutput<typeof filterItem>;
 
 export type DeletedEntryView = EntryAt & { deleted: true; label: Named | null };
 
-export type PointingAtSection = {
+export type BacklinksSection = {
     kind: string;
     kindName: string | null;
     count: number;
@@ -369,9 +369,9 @@ export type PointingAtSection = {
     stepLanding: StepLanding | null;
 };
 
-export type PointingAtView = (EntryAt & { sections: PointingAtSection[] }) | { book: null };
+export type BacklinksView = (EntryAt & { sections: BacklinksSection[] }) | { book: null };
 
-export type PointingAtShown = v.InferOutput<typeof pointingAtShown>;
+export type BacklinksViewport = v.InferOutput<typeof backlinksViewport>;
 
 export type EntryView = OpenEntryView | DeletedEntryView | { book: null };
 
@@ -381,48 +381,48 @@ export type KeySuggestionsView =
     | { book: string; typed: string; suggestions: { text: string; keys: number }[] }
     | { book: null };
 
-// The other entries of the open entry's world that have `key` among their keys, the first KEY_SHARERS_SHOWN of them.
-export type KeySharersView = (EntryAt & { key: string; entries: Named[]; more: boolean }) | { book: null };
+// The other entries of the open entry's world that have `key` among their keys, the first KEY_ENTRIES_LIMIT of them.
+export type KeyEntriesView = (EntryAt & { key: string; entries: Named[]; more: boolean }) | { book: null };
 
 // `picture`: the URL of the world's picture.
-export type World = { id: string; name: string; entries: number; usedInEveryChat: boolean; picture: string | null };
+export type World = { id: string; name: string; entries: number; isGlobal: boolean; picture: string | null };
 
 export type WorldsView = { worlds: World[] };
 
 // `entries`: live entries with a key that has their title's words and isn't a name; `example` is the first of them, null
 // only while a job runs and none is left; `marked`: entries the offer has marked and Undo would take back.
-export type NamesOffer = {
+export type NameSuggestion = {
     entries: number;
     example: Named | null;
     running: 'marking' | 'undoing' | null;
     marked: number;
 };
 
-// `usedInThisChat`: a reply in the tab's chat reads the world. `cameWith`: the character whose own lorebook the world is
+// `inCurrentChat`: a reply in the tab's chat reads the world. `cameWith`: the character whose own lorebook the world is
 // (its card carries it); such a world is not among the worlds listed and is opened by its character.
 export type OpenWorldView = World & {
-    namesOffer: NamesOffer | null;
+    nameSuggestion: NameSuggestion | null;
     description: string;
-    usedInThisChat: boolean;
+    inCurrentChat: boolean;
     cameWith: Named | null;
 };
 
 export type WorldView = OpenWorldView | { id: null };
 
 // What pointing at an entry's name shows: its metadata, body and first CARD_RELATIONS_LIMIT relations.
-// `broughtUpBy`: the keys that brought it into the reply the card was asked about, in
+// `triggeredBy`: the keys that brought it into the reply the card was asked about, in
 // the order activation found them; null when no reply was named or the entry didn't come up for it.
 export type HoverCard = EntryAt & {
     title: string | null;
     keys: KeyOfEntry[];
-    placement: Placement | null;
+    settings: EntrySettings | null;
     label: Named;
     picture: string | null;
     relations: RelationOnCard[];
     moreRelations: number;
     text: string;
     textCut: boolean;
-    broughtUpBy: string[] | null;
+    triggeredBy: string[] | null;
 };
 
 export type CardRequest = { entries: EntryAt[]; reply: string | null };
@@ -460,12 +460,12 @@ export type ConflictField = {
 export type DiffRun = { text: string; in: 'both' | 'mine' | 'theirs' };
 export type ConflictAnswer = { conflict: EntryConflict };
 
-export type EntryFacts = {
+export type CardSettings = {
     version: EntryVersion;
-    comesIn: 'always' | 'broughtUp' | 'found' | 'never';
+    comesIn: 'always' | 'keyword' | 'found' | 'never';
     keysecondary: string[];
-    selectiveLogic: Placement['selectiveLogic'];
-    position: Placement['position'];
+    selectiveLogic: EntrySettings['selectiveLogic'];
+    position: EntrySettings['position'];
     depth: number;
     order: number;
     chance: number | null;
@@ -617,7 +617,7 @@ export function stepFitsTheBudget(topLevelEntriesCrossed: number, layout: Overvi
 const entityId = v.pipe(v.string(), v.regex(/^\d+$/));
 const kindId = v.pipe(v.string(), v.regex(/^[1-9]\d{0,15}$/));
 const occurrenceKey = v.pipe(v.string(), v.regex(/^\d+(\/\d+)*(\/\+)?$/));
-const pointingAtOccurrenceKey = v.pipe(v.string(), v.regex(/^\d+@\d+(\/\d+)+(\/\+)?$/));
+const backlinksOccurrenceKey = v.pipe(v.string(), v.regex(/^\d+@\d+(\/\d+)+(\/\+)?$/));
 const topLevelRank = v.pipe(v.number(), v.integer(), v.minValue(0));
 const positiveWholeNumber = v.pipe(v.number(), v.integer(), v.minValue(1));
 const kindName = v.pipe(v.string(), v.trim(), v.minLength(1));
@@ -651,7 +651,7 @@ const visibleOverview = v.pipe(
     v.check(fitsOneEntry, CARD_LIMIT_ERROR),
 );
 const opensWorld = { overview: visibleOverview };
-const pointingAtShown = v.pipe(
+const backlinksViewport = v.pipe(
     v.object({ endRank: topLevelRank, layout }),
     v.check(
         <T extends { endRank: number; layout: OverviewLayout }>(range: T) =>
@@ -684,7 +684,7 @@ const navigationTarget = v.variant('kind', [
     v.object({ kind: v.literal('back') }),
 ]);
 export type NavigationTarget = v.InferOutput<typeof navigationTarget>;
-const navigation = v.strictObject({ to: navigationTarget, overview: visibleOverview, pointingAt: pointingAtShown });
+const navigation = v.strictObject({ to: navigationTarget, overview: visibleOverview, backlinks: backlinksViewport });
 
 const keyText = v.pipe(v.string(), v.trim(), v.minLength(1));
 const keyAs = v.picklist(['name', 'trigger']);
@@ -720,8 +720,8 @@ const viewChange = v.pipe(
     viewChangeFields,
     v.check((fields: ViewChange) => Object.keys(fields).length > 0, 'Nothing to change.'),
 );
-const placementChange = v.pipe(
-    v.partial(v.omit(v.strictObject(placementFields), ['characterFilter'])),
+const settingsChange = v.pipe(
+    v.partial(v.omit(v.strictObject(entrySettingsFields), ['characterFilter'])),
     v.check((fields: object) => Object.keys(fields).length > 0, 'Nothing to change.'),
 );
 const relationTo = v.object({ kind: kindId, target: entityId });
@@ -729,7 +729,7 @@ const filterKey = v.pipe(v.string(), v.minLength(1), v.maxLength(512));
 const filterItem = v.union([v.strictObject({ character: filterKey }), v.strictObject({ tag: filterKey })]);
 const bulkAction = v.union([
     v.strictObject({ delete: v.literal(true) }),
-    v.strictObject({ set: placementChange }),
+    v.strictObject({ set: settingsChange }),
     v.strictObject({ moveTo: relationTo }),
     v.strictObject({ alsoPutIn: relationTo }),
     v.strictObject({ moveToWorld: entityId }),
@@ -755,13 +755,13 @@ export const actions = {
     }),
     'worldbuilding.removeRelation': v.object({ ...relationNamed, loopCheckLimit }),
     'worldbuilding.setRelationWeak': v.object({ ...relationNamed, weak: v.boolean(), loopCheckLimit }),
-    'worldbuilding.showPointingAtRange': v.pipe(
+    'worldbuilding.showBacklinksRange': v.pipe(
         v.object({ kind: kindId, ...rangeFields }),
         v.check(rangeRunsForward, RANGE_REFUSAL),
     ),
-    'worldbuilding.stepPointingAt': v.union([
-        v.object({ kind: kindId, from: v.nullable(pointingAtOccurrenceKey), by: v.pipe(v.number(), v.integer()) }),
-        v.object({ kind: kindId, from: pointingAtOccurrenceKey, to: v.picklist(['parent', 'firstChild']) }),
+    'worldbuilding.stepBacklinks': v.union([
+        v.object({ kind: kindId, from: v.nullable(backlinksOccurrenceKey), by: v.pipe(v.number(), v.integer()) }),
+        v.object({ kind: kindId, from: backlinksOccurrenceKey, to: v.picklist(['parent', 'firstChild']) }),
     ]),
     'worldbuilding.showMentions': v.object({
         from: v.nullable(cursor),
@@ -779,9 +779,9 @@ export const actions = {
     'worldbuilding.renameKey': v.object({ ...editedEntry, key: keyText, to: keyText }),
     'worldbuilding.setKeyAs': v.object({ ...editedEntry, key: keyText, as: keyAs }),
     'worldbuilding.removeKey': v.object({ ...editedEntry, key: keyText }),
-    'worldbuilding.showKeySharers': v.object({ ...entryNamed, key: keyText }),
+    'worldbuilding.showKeyEntries': v.object({ ...entryNamed, key: keyText }),
     'worldbuilding.suggestKeys': v.object({ book: entityId, typed: v.string() }),
-    'worldbuilding.setPlacement': v.object({ ...editedEntry, fields: placementChange }),
+    'worldbuilding.setEntrySettings': v.object({ ...editedEntry, fields: settingsChange }),
     'worldbuilding.changeCharacterFilter': v.object({
         ...editedEntry,
         change: v.union([
@@ -796,7 +796,7 @@ export const actions = {
         after: v.nullable(entityId),
         name: v.nullable(keyText),
         relation: v.nullable(relationTo),
-        open: v.nullable(v.object({ pointingAt: pointingAtShown })),
+        open: v.nullable(v.object({ backlinks: backlinksViewport })),
         loopCheckLimit,
     }),
     'worldbuilding.deleteEntry': v.object(entryNamed),
@@ -829,15 +829,15 @@ export const actions = {
     'worldbuilding.deleteWorld': v.object({ book: entityId }),
     'worldbuilding.importWorld': v.object(opensWorld),
     'worldbuilding.exportWorld': v.object({ book: entityId }),
-    'worldbuilding.setUsedInEveryChat': v.object({
+    'worldbuilding.setGlobal': v.object({
         changes: v.pipe(
-            v.array(v.object({ book: entityId, used: v.boolean() })),
+            v.array(v.object({ book: entityId, isGlobal: v.boolean() })),
             v.minLength(1),
             v.maxLength(WORLDS_CHANGED_AT_MOST),
         ),
     }),
     'worldbuilding.markTitleKeysAsNames': v.object({ book: entityId }),
-    'worldbuilding.declineNamesOffer': v.object({ book: entityId }),
+    'worldbuilding.declineNameSuggestion': v.object({ book: entityId }),
     'worldbuilding.undoMarkTitleKeysAsNames': v.object({ book: entityId }),
     'worldbuilding.setFilter': v.object({
         book: entityId,

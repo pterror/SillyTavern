@@ -4,7 +4,7 @@ import { requireSessionHeader } from '../request-session.js';
 import { chatContext, loadChatHistory } from '../chat-request.js';
 import { getCharacterCardFields } from '../character-card-fields.js';
 import { getChatCompletionModel } from '../chat-completion-model.js';
-import { apiTokenLimits, generationMacroFacts, readPageMacroFacts } from '../macro-facts.js';
+import { apiTokenLimits, generationMacroContext, readPageMacroContext } from '../macro-context.js';
 import { resolveSpeakers } from '../macro-scope.js';
 import { knownPersona, scopedContext } from '../message-scope.js';
 import { baseChatReplace, substituteParams } from '../macro-substitution.js';
@@ -66,7 +66,7 @@ export async function previewContext(request, body = request.body ?? {}, { withC
         at: typeof body.at === 'string' && body.at !== '' ? body.at : null,
         name2: typeof body.name2 === 'string' ? body.name2 : null,
         persona: typeof body.persona === 'string' && body.persona !== '' ? body.persona : null,
-        pageFacts: body.macro_facts,
+        pageContext: body.page_macro_context,
     }, { namesOnly });
 }
 
@@ -74,11 +74,11 @@ export async function previewContext(request, body = request.body ?? {}, { withC
  * What macros are filled in from, for a character or group, read from the chat when one is given, in the scope of a
  * speaker (`name2`, none for the person) and a persona (none for the one the chat is with now)
  * @param {import('../users.js').UserDirectoryList} directories
- * @param {{ avatar: string | null, groupId: string | null, chat?: import('../chat-request.js').ChatContext | null, at?: string | null, name2?: string | null, persona?: string | null, pageFacts?: unknown }} owner
+ * @param {{ avatar: string | null, groupId: string | null, chat?: import('../chat-request.js').ChatContext | null, at?: string | null, name2?: string | null, persona?: string | null, pageContext?: unknown }} owner
  * @param {{ namesOnly?: boolean }} [options]
  * @returns {Promise<import('../macro-substitution.js').SubstituteParamsContext>}
  */
-export async function macroContextOf(directories, { avatar, groupId, chat = null, at = null, name2: speaker = null, persona = null, pageFacts: facts }, { namesOnly = false } = {}) {
+export async function macroContextOf(directories, { avatar, groupId, chat = null, at = null, name2: speaker = null, persona = null, pageContext: sentPageContext }, { namesOnly = false } = {}) {
     const speakers = await resolveSpeakers(directories, { avatar, groupId }, { namesOnly });
     const settingsContext = settingsContextOf({ avatar, groupId, chat, nodeId: at });
     const {
@@ -89,16 +89,16 @@ export async function macroContextOf(directories, { avatar, groupId, chat = null
     ]));
     const { chat: messages, metadata } = await loadChatHistory(chat, { nodeId: at });
     const chatMetadata = structuredClone(metadata);
-    const pageFacts = readPageMacroFacts(facts);
-    const macroFacts = generationMacroFacts({
-        powerUser, extensionSettings: structuredClone(extensionSettings), mainApi, pageFacts,
-        lastGenerationType: pageFacts.lastGenerationType ?? '',
+    const pageContext = readPageMacroContext(sentPageContext);
+    const generationContext = generationMacroContext({
+        powerUser, extensionSettings: structuredClone(extensionSettings), mainApi, pageContext,
+        lastGenerationType: pageContext.lastGenerationType ?? '',
         ...apiTokenLimits({ ...limits, oai_settings: oaiSettings }, mainApi),
     });
     const name1 = typeof username === 'string' && username !== '' ? username : 'User';
     const isGroup = groupId !== null;
     const scope = { speaker: typeof speaker === 'string' ? speaker : null, persona };
-    const own = scopedContext({ ...macroFacts, name1, name2: speakers.name2 }, scope, powerUser);
+    const own = scopedContext({ ...generationContext, name1, name2: speakers.name2 }, scope, powerUser);
     const personaAvatar = knownPersona(powerUser, persona) ?? userAvatar;
     const base = { ...own, isGroup, groupMembers: speakers.groupMembers, groupDisabledMembers: speakers.groupDisabledMembers, chat: messages, chatMetadata };
     if (namesOnly) {
@@ -151,7 +151,7 @@ export async function macroValuesIn(directories, owner, macros) {
 
 /**
  * @param {any} request
- * @param {{ avatar_url?: string, group_id?: string, at?: string | null, macro_facts?: unknown }} scope
+ * @param {{ avatar_url?: string, group_id?: string, at?: string | null, page_macro_context?: unknown }} scope
  * @param {string[]} texts
  * @returns {Promise<string[]>}
  */

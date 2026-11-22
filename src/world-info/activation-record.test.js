@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { activate as activateWorldInfoEntries } from './test-globals.js';
-import { buildActivationRecord, keysThatBroughtUp, mergeRecords, withSentMessage } from './activation-record.js';
+import { buildActivationRecord, triggeringKeys, mergeRecords, withSentMessage } from './activation-record.js';
 import { findKeySpans } from './key-matching.js';
 import { LOOSE } from './test-globals.js';
 import { EMBEDDED_WORLD_NAME } from './candidate-resolution.js';
@@ -139,6 +139,6 @@ const books = {
         ],
         cut: [],
     };
-    assert.deepEqual(keysThatBroughtUp(record, [{ book: '1', entry: '7' }, { book: '1', entry: '8' }, { book: '1', entry: '9' }]), [['Ilse', 'ledger'], null, []]);
-    assert.deepEqual(keysThatBroughtUp(null, [{ book: '1', entry: '7' }]), [null]);
+    assert.deepEqual(triggeringKeys(record, [{ book: '1', entry: '7' }, { book: '1', entry: '8' }, { book: '1', entry: '9' }]), [['Ilse', 'ledger'], null, []]);
+    assert.deepEqual(triggeringKeys(null, [{ book: '1', entry: '7' }]), [null]);
 }

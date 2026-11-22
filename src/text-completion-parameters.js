@@ -9,7 +9,7 @@ import { createNovelGenerationData } from './novel-generation-data.js';
  */
 
 /**
- * @typedef {object} TextCompletionPromptFacts
+ * @typedef {object} TextCompletionPromptParts
  * @property {string} prompt The prompt the parameters go with.
  * @property {string} type
  * @property {boolean} [isImpersonate]
@@ -36,7 +36,7 @@ import { createNovelGenerationData } from './novel-generation-data.js';
 /**
  * What a text completion connection is sent with a prompt: its samplers, stopping strings, bans and bias.
  * @param {TextCompletionConnection} connection
- * @param {TextCompletionPromptFacts} facts
+ * @param {TextCompletionPromptParts} parts
  * @returns {Promise<{ generate_data: Record<string, any>, droppedEntries: string[], stoppingStrings: string[], bannedTokens: any, bannedStrings: any, logitBias: object }>}
  */
 export async function createTextCompletionParameters(connection, {

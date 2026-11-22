@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import * as espree from 'espree';
 
-import { cacheArgument, fileFacts, uncachedFacts } from './file-facts.mjs';
+import { cacheArgument, fileCache, noFileCache } from './file-cache.mjs';
 
 /** Exports kept although nothing imports them: a module of JSDoc typedefs needs one to be a module. */
 const ALLOWED_UNUSED = new Set(['public/scripts/char-data.js\tdefault']);
@@ -15,7 +15,7 @@ const SKIPPED_DIRECTORIES = new Set(['node_modules', 'lib', '.git', 'data', 'dis
 
 /**
  * The work tree's files that git tracks, so what isn't the repository's (an installed extension) isn't read.
- * @type {import('./file-facts.mjs').Files}
+ * @type {import('./file-cache.mjs').Files}
  */
 const workTree = {
     list(dir) {
@@ -30,7 +30,7 @@ const workTree = {
 /**
  * The .js and .mjs files under `dir`.
  * @param {string} dir
- * @param {import('./file-facts.mjs').Files} [files]
+ * @param {import('./file-cache.mjs').Files} [files]
  * @returns {string[]}
  */
 export function jsFiles(dir, files = workTree) {
@@ -71,7 +71,7 @@ function isBindingSite(node, parent) {
 }
 
 /**
- * @typedef {object} ModuleFacts
+ * @typedef {object} ModuleInterface
  * @property {string[]} names The names it exports
  * @property {[string, string][]} uses Each specifier it imports from with a name it uses of it, `*` for all of them
  * @property {string[]} reexportsAll The specifiers of its `export * from`
@@ -79,9 +79,9 @@ function isBindingSite(node, parent) {
 
 /**
  * @param {string} source
- * @returns {ModuleFacts | null} Null for a file that doesn't parse as a module
+ * @returns {ModuleInterface | null} Null for a file that doesn't parse as a module
  */
-function moduleFacts(source) {
+function moduleInterface(source) {
     let ast;
     try {
         ast = espree.parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
@@ -179,13 +179,13 @@ function moduleFacts(source) {
 
 /**
  * @param {string} root Repository root
- * @param {{ cache?: string|null, files?: import('./file-facts.mjs').Files }} [options] `cache`: a directory to keep each
- *   file's facts in between runs
+ * @param {{ cache?: string|null, files?: import('./file-cache.mjs').Files }} [options] `cache`: a directory to keep each
+ *   file's exportsCache in between runs
  */
 function analyze(root, { cache = null, files: source = workTree } = {}) {
     const publicDirectory = path.join(root, 'public');
     const files = [...jsFiles(publicDirectory, source), ...jsFiles(path.join(root, 'src'), source), ...jsFiles(path.join(root, 'tests'), source)];
-    const facts = cache ? fileFacts(cache, `${source.read(fileURLToPath(import.meta.url))}\0${espree.version}`) : uncachedFacts();
+    const exportsCache = cache ? fileCache(cache, `${source.read(fileURLToPath(import.meta.url))}\0${espree.version}`) : noFileCache();
 
     /**
      * @param {string} from
@@ -227,7 +227,7 @@ function analyze(root, { cache = null, files: source = workTree } = {}) {
     };
 
     for (const file of files) {
-        const module = facts.factsOf(file, source.read(file), moduleFacts);
+        const module = exportsCache.derive(file, source.read(file), moduleInterface);
         if (!module) continue;
         importer = file;
         for (const [specifier, name] of module.uses) use(resolve(file, specifier), name);
@@ -237,7 +237,7 @@ function analyze(root, { cache = null, files: source = workTree } = {}) {
         }
         exported.set(file, new Set(module.names));
     }
-    facts.prune();
+    exportsCache.prune();
 
     importer = '';
     let changed = true;
@@ -316,7 +316,7 @@ export function danglingPublicImports(root, analysis = analyze(root)) {
 /**
  * What `public/` exports that nothing imports, and imports of what it doesn't export, as lines to print.
  * @param {string} root Repository root
- * @param {{ cache?: string|null, files?: import('./file-facts.mjs').Files }} [options]
+ * @param {{ cache?: string|null, files?: import('./file-cache.mjs').Files }} [options]
  * @returns {string[]}
  */
 export function publicExportProblems(root, options) {

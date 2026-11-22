@@ -1,15 +1,15 @@
 import { LOOP_CHECK_VISITS_PER_WRITE } from '@st/worldbuilding/protocol';
 
 /**
- * @typedef {{ entry: string, kind: string, entries: string[] }} UnreachedLoop
+ * @typedef {{ entry: string, kind: string, entries: string[] }} UnreachableLoop
  * @typedef {'relations' | 'names' | 'entries'} Touched
  */
 
 /**
  * @typedef {object} JobSteps
- * @property {() => Promise<{ book: bigint, changedSources: bigint[], unreachedLoops?: UnreachedLoop[], touched: Touched } | null>} worldbuildingJobStep
+ * @property {() => Promise<{ book: bigint, changedSources: bigint[], unreachableLoops?: UnreachableLoop[], touched: Touched } | null>} worldbuildingJobStep
  * @property {() => Promise<boolean>} anyWorldbuildingJob
- * @property {(book: bigint, records: object[], alsoChanged: bigint[]) => Promise<UnreachedLoop[]>} unreachedLoops
+ * @property {(book: bigint, records: object[], alsoChanged: bigint[]) => Promise<UnreachableLoop[]>} unreachableLoops
  */
 
 
@@ -23,7 +23,7 @@ export class WorldbuildingJobs {
         this.running = null;
         this.runAgain = false;
         this.closed = false;
-        /** @type {Map<bigint, UnreachedLoop[]>} */
+        /** @type {Map<bigint, UnreachableLoop[]>} */
         this.loopsLeftByWorld = new Map();
         /** @type {Set<bigint>} */
         this.worldsWithJobsSinceStart = new Set();
@@ -69,7 +69,7 @@ export class WorldbuildingJobs {
                 this.worldsWithJobsSinceStart.clear();
                 return;
             }
-            const loops = step.unreachedLoops ?? (step.changedSources.length === 0 ? [] : await this.books.unreachedLoops(step.book, [], step.changedSources));
+            const loops = step.unreachableLoops ?? (step.changedSources.length === 0 ? [] : await this.books.unreachableLoops(step.book, [], step.changedSources));
             if (loops.length > 0) {
                 const kept = this.loopsLeftByWorld.get(step.book) ?? [];
                 kept.push(...loops);
@@ -81,7 +81,7 @@ export class WorldbuildingJobs {
 
     /**
      * @param {bigint} book
-     * @returns {UnreachedLoop[]}
+     * @returns {UnreachableLoop[]}
      */
     loopsLeft(book) {
         return this.loopsLeftByWorld.get(book) ?? [];

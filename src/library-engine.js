@@ -514,7 +514,7 @@ export class LibraryEngine {
      * @param {{ from: string, pastChats: boolean, at?: number }} [options.renamed]
      * @param {bigint[]} [options.tags]
      * @param {import('./greeting-items.js').GreetingModel} [options.greetings] the card's greetings with their ids, in the card's order
-     * @returns {Promise<{ id: bigint, records: number, unreachedLoops: import('./world-info-engine.js').UnreachedLoop[], dropped: string[] }>} dropped: the texts of the duplicate greetings removed from the card
+     * @returns {Promise<{ id: bigint, records: number, unreachableLoops: import('./world-info-engine.js').UnreachableLoop[], dropped: string[] }>} dropped: the texts of the duplicate greetings removed from the card
      */
     writeCard(directories, avatar, cardJson, { contentHash = null, avatarIdentityHash = null, animatedHash, dateAdded = Date.now(), fav, renamed, tags = [], greetings } = {}) {
         return this.serialized(TYPE.character, avatar, async () => {
@@ -587,8 +587,8 @@ export class LibraryEngine {
             if (linkKey) await this.serialized(TYPE.book, linkKey, commit);
             else await commit();
             const [embeddedBook] = this.batches > 0 ? [null] : await this.ids(TYPE.ownedBook, [`${id}:${SLOT.characterBook}`]);
-            const unreachedLoops = embeddedBook === null ? [] : await this.books.unreachedLoops(embeddedBook, records);
-            return { id, records: records.length, unreachedLoops, dropped };
+            const unreachableLoops = embeddedBook === null ? [] : await this.books.unreachableLoops(embeddedBook, records);
+            return { id, records: records.length, unreachableLoops, dropped };
         });
     }
 

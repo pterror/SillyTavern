@@ -199,7 +199,7 @@ fn slot_counts_prefix(tree: &Tree, node_prefix: &[u8]) -> Option<Vec<u8>> {
 pub enum CountSlot {
     StrongRelationOfKind(u64),
     DeletedWhileRelationsTargetIt,
-    DeletedEntryPlaceForKind(u64),
+    DeletedEntryPlaceholderForKind(u64),
 }
 
 impl CountSlot {
@@ -207,7 +207,7 @@ impl CountSlot {
         let (tag, kind) = match self {
             CountSlot::StrongRelationOfKind(kind) => (0, kind),
             CountSlot::DeletedWhileRelationsTargetIt => (1, 0),
-            CountSlot::DeletedEntryPlaceForKind(kind) => (2, kind),
+            CountSlot::DeletedEntryPlaceholderForKind(kind) => (2, kind),
         };
         let mut out = vec![tag];
         put_u64(&mut out, kind);
@@ -500,7 +500,7 @@ fn counts_under(
     let (with_kind, places) = match kind {
         Some(kind) => (
             counts_in(CountSlot::StrongRelationOfKind(kind))?,
-            counts_in(CountSlot::DeletedEntryPlaceForKind(kind))?,
+            counts_in(CountSlot::DeletedEntryPlaceholderForKind(kind))?,
         ),
         None => (Vec::new(), Vec::new()),
     };

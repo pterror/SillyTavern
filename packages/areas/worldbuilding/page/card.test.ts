@@ -18,10 +18,10 @@ test('shows a card only for the request it answers', () => {
         moreRelations: 0,
         title: null,
         keys: [],
-        placement: null,
+        settings: null,
         text: '',
         textCut: false,
-        broughtUpBy: null,
+        triggeredBy: null,
     };
     const cardRequest = { entries: [{ book: '1', entry: '7' }], reply: 'r' };
     const view: CardView = { cardRequest, cards: [card] };

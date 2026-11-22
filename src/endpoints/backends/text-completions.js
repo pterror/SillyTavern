@@ -35,7 +35,7 @@ import { noteReplyReasoning, noteReplyText, readReplyFinishSettings } from '../.
 import { answerSessionOnHeaders, chatContext } from '../../chat-request.js';
 import { logBackendFailure } from '../../backend-unreachable.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStop, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
-import { pageFactsOf, macroVariableChanges, storeMacroVariables } from '../../macro-facts.js';
+import { pageContextOf, macroVariableChanges, storeMacroVariables } from '../../macro-context.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
 
 export const router = express.Router();
@@ -406,7 +406,7 @@ router.post('/props', async function (request, response) {
  * @param {boolean} [params.isContinue]
  * @param {boolean} [params.isSwipe]
  * @param {string} [params.userMessageText]
- * @param {import('../../macro-facts.js').PageMacroFacts} [params.pageFacts]
+ * @param {import('../../macro-context.js').PageMacroContext} [params.pageContext]
  * @param {import('../../prompt/injections.js').PageInjections} [params.pageInjections]
  * @param {object} [params.userMessageExtra]
  * @param {import('../../page-writes.js').QuietPrompt} [params.quiet]
@@ -417,7 +417,7 @@ router.post('/props', async function (request, response) {
  */
 export async function buildRawActionTextCompletionRequest(directories, {
     request, characterAvatar, groupId, chat, nodeId,
-    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, pageFacts = {}, pageInjections = {},
+    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, pageContext = {}, pageInjections = {},
     tokenizerOptions = {}, quiet = {}, responseLength, dryRun = false, skipWorldInfoAndNote = false, forceName2 = false,
 } = {}) {
     if (!characterAvatar && !groupId) {
@@ -460,7 +460,7 @@ export async function buildRawActionTextCompletionRequest(directories, {
 
     const orchestratorInput = await resolveTextCompletionGenerationInput(directories, {
         avatar: characterAvatar, groupId, chatContext: chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, pageFacts, pageInjections, skipWorldInfoAndNote, forceName2,
+        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, pageContext, pageInjections, skipWorldInfoAndNote, forceName2,
         countTokens, encodeTokens, countPromptTokens, amountGen: responseLength, macroExtras: { ...textCompletionQuietInput(quiet), isDryRun: dryRun },
     });
 
@@ -482,7 +482,7 @@ export async function buildRawActionTextCompletionRequest(directories, {
     return {
         params: assembled.generate_data, prompt: assembled.combinedPrompt, backend, anchorNodeId, anchorContent, activations: assembled.activations, tokenizerIdentity: tokenizer.identity,
         stream: Boolean(textgenSettings.streaming) && type !== 'quiet',
-        macroVariables: macroVariableChanges(orchestratorInput.chatMetadata, orchestratorInput.macroFacts.globalVariables, orchestratorInput.variablesBefore),
+        macroVariables: macroVariableChanges(orchestratorInput.chatMetadata, orchestratorInput.generationContext.globalVariables, orchestratorInput.variablesBefore),
         model: backend.model
             ?? (llamaCppProps.props ? llamaCppPropsModelName(llamaCppProps.props) : undefined)
             ?? lookupBackendModel({ api: 'textgenerationwebui', type: backend.type, url: backend.serverUrl, directories }),
@@ -515,7 +515,7 @@ export async function textgenTokenizer(directories, { request, backend, settings
     };
     const storedCounter = createStoredCounter({
         resolved: resolvedTokenizer, identity, directories, encodeOptions,
-        identityFacts: { textgenApiType: backend.type, llamaCppProps: llamaCppProps.props },
+        tokenizerConnection: { textgenApiType: backend.type, llamaCppProps: llamaCppProps.props },
     });
     return {
         encodeTokens: storedCounter.encodeText, countTokens: storedCounter.countText, countPromptTokens: storedCounter.countPromptText,
@@ -585,14 +585,14 @@ export const generateTextCompletion = withGenerationStop(async function (request
             answerSessionOnHeaders(response, chat.session);
             const turn = await generateTurnOf(response, chat, request.body);
             if (!turn) return;
-            const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageFacts, pageInjections, skipWorldInfoAndNote, forceName2 } = turn;
+            const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageContext, pageInjections, skipWorldInfoAndNote, forceName2 } = turn;
 
             /** @type {Awaited<ReturnType<typeof buildRawActionTextCompletionRequest>>} */
             let built;
             try {
                 built = await buildRawActionTextCompletionRequest(directories, {
                     request, characterAvatar, groupId, chat, nodeId,
-                    type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, quiet, responseLength, pageFacts, pageInjections, skipWorldInfoAndNote, forceName2,
+                    type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, quiet, responseLength, pageContext, pageInjections, skipWorldInfoAndNote, forceName2,
                 });
             } catch (error) {
                 console.error('Failed to build raw-action text completion request:', error);
@@ -617,7 +617,7 @@ export const generateTextCompletion = withGenerationStop(async function (request
             const continuesUserMessage = isContinue && replyAnchorNodeId !== built.anchorNodeId;
             if (!skipPersistence) {
                 pendingAssistantPersist = {
-                    chat, pageFacts: pageFactsOf(request), anchorNodeId: replyAnchorNodeId, name2: built.name2,
+                    chat, pageContext: pageContextOf(request), anchorNodeId: replyAnchorNodeId, name2: built.name2,
                     isSwipe, isContinue, anchorContent: continuesUserMessage ? userMessage : built.anchorContent,
                     activations: built.activations,
                     sentNodeId: replyAnchorNodeId !== built.anchorNodeId ? replyAnchorNodeId : null,

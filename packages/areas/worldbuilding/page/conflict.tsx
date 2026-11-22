@@ -5,7 +5,7 @@ import type { ConflictField, EntryConflict, EntryVersion } from '../protocol.ts'
 import { localDrafts } from './local-drafts.ts';
 import type { TextField } from './local-drafts.ts';
 
-const FIELD_WORDS: Record<string, string> = {
+const FIELD_LABELS: Record<string, string> = {
     content: 'Content',
     comment: 'Title',
     key: 'Keys',
@@ -29,7 +29,7 @@ const FIELD_WORDS: Record<string, string> = {
 export const isConflict = (answer: unknown): answer is { conflict: EntryConflict } =>
     typeof answer === 'object' && answer !== null && 'conflict' in answer;
 
-const valueWords = (value: unknown, t: (text: string) => string): string => {
+const valueText = (value: unknown, t: (text: string) => string): string => {
     if (value === null || value === undefined || value === '') return '—';
     if (Array.isArray(value)) return value.length === 0 ? '—' : value.map((one) => String(one)).join(', ');
     if (typeof value === 'boolean') return value ? t('On') : t('Off');
@@ -39,15 +39,15 @@ const valueWords = (value: unknown, t: (text: string) => string): string => {
 function ConflictFieldView(props: { field: ConflictField; t: (text: string) => string }) {
     return (
         <section class="wb-conflict-field">
-            <h4>{props.t(FIELD_WORDS[props.field.field] ?? props.field.field)}</h4>
+            <h4>{props.t(FIELD_LABELS[props.field.field] ?? props.field.field)}</h4>
             <Show
                 when={props.field.diff}
                 fallback={
                     <dl class="wb-conflict-values">
                         <dt>{props.t('Mine')}</dt>
-                        <dd class="wb-diff-mine">{valueWords(props.field.mine, props.t)}</dd>
+                        <dd class="wb-diff-mine">{valueText(props.field.mine, props.t)}</dd>
                         <dt>{props.t('Theirs')}</dt>
-                        <dd class="wb-diff-theirs">{valueWords(props.field.theirs, props.t)}</dd>
+                        <dd class="wb-diff-theirs">{valueText(props.field.theirs, props.t)}</dd>
                     </dl>
                 }
             >

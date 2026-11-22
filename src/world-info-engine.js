@@ -51,7 +51,7 @@ export const MAX_UID = 1_000_000;
 const DISPLAY_INDEX = /** @type {number} */ (ENTRY_CODE.get('displayIndex'));
 
 /**
- * @typedef {{ entry: string, kind: string, entries: string[] }} UnreachedLoop
+ * @typedef {{ entry: string, kind: string, entries: string[] }} UnreachableLoop
  */
 
 /**
@@ -60,20 +60,20 @@ const DISPLAY_INDEX = /** @type {number} */ (ENTRY_CODE.get('displayIndex'));
 
 export { RELATION_CHANGES_PER_STEP };
 
-const NOT_OFFERED = 'This world offers no names to mark.';
+const NO_NAME_SUGGESTION = 'This world offers no names to mark.';
 
 /**
- * @param {NamesOfferRead} nameSuggestion
+ * @param {NameSuggestionStatus} nameSuggestion
  * @returns {boolean}
  */
-export const namesOfferShown = nameSuggestion => nameSuggestion.state === null && nameSuggestion.namedEntries === 0 && nameSuggestion.offeredEntries > 0;
+export const nameSuggestionVisible = nameSuggestion => nameSuggestion.state === null && nameSuggestion.namedEntries === 0 && nameSuggestion.suggestedEntries > 0;
 
 /**
- * @typedef {{ state: 'marking' | 'done' | 'declined' | 'undoing' | null, namedEntries: number, offeredEntries: number, marks: number, example: { thing: string, text: string, labelKind: 'name' | 'title' | 'opening' } | null }} NamesOfferRead
+ * @typedef {{ state: 'marking' | 'done' | 'declined' | 'undoing' | null, namedEntries: number, suggestedEntries: number, marks: number, example: { thing: string, text: string, labelKind: 'name' | 'title' | 'opening' } | null }} NameSuggestionStatus
  */
 
 /**
- * @typedef {{ book: bigint, changedSources: bigint[], unreachedLoops?: UnreachedLoop[], touched: 'relations' | 'names' | 'entries' }} JobStep
+ * @typedef {{ book: bigint, changedSources: bigint[], unreachableLoops?: UnreachableLoop[], touched: 'relations' | 'names' | 'entries' }} JobStep
  */
 
 /**
@@ -164,8 +164,8 @@ function setOwn(o, key, value) {
  */
 function orderValue(keys, canonical) {
     if (keys.every((k, i) => k === canonical[i])) return null;
-    const place = new Map(canonical.map((k, i) => [k, i]));
-    return keys.map(k => String.fromCharCode(0x20 + /** @type {number} */ (place.get(k)))).join('');
+    const canonicalIndex = new Map(canonical.map((k, i) => [k, i]));
+    return keys.map(k => String.fromCharCode(0x20 + /** @type {number} */ (canonicalIndex.get(k)))).join('');
 }
 
 /**
@@ -197,7 +197,7 @@ const RELATION_KINDS = 'relationKinds';
 const RELATION_KIND_FIELD = `${EXTENSION_MARK}relationKind:`;
 const RELATION_KIND_MERGE_FIELD = `${EXTENSION_MARK}relationKindMergingInto:`;
 const NAMES_FIELD = `${EXTENSION_MARK}names`;
-const NAMES_OFFER_FIELD = `${EXTENSION_MARK}namesOffer`;
+const NAME_SUGGESTION_FIELD = `${EXTENSION_MARK}namesOffer`;
 const CARD_BOOK_BULK_REFUSAL = 'A character\'s own lorebook is changed one entry at a time.';
 const CARD_ENTRY_STAYS_REFUSAL = 'An entry doesn\'t move into or out of a character\'s own lorebook.';
 const TRANSFER_TARGET_MISSING = 'That world no longer exists.';
@@ -510,7 +510,7 @@ function storedTargetsOf(stored) {
  */
 function withBookOwnFields(next, stored) {
     for (const value of stored?.values ?? []) {
-        if ((value.field === NAMES_OFFER_FIELD || value.field === WORLD_PICTURE_FIELD || value.field === USER_VIEWS_FIELD || isBulkJobField(value.field) || isFontField(value.field)) && value.text !== undefined) {
+        if ((value.field === NAME_SUGGESTION_FIELD || value.field === WORLD_PICTURE_FIELD || value.field === USER_VIEWS_FIELD || isBulkJobField(value.field) || isFontField(value.field)) && value.text !== undefined) {
             next.values.set(value.field, { text: value.text });
             continue;
         }
@@ -824,16 +824,16 @@ export class WorldInfoEngine {
      */
     async storedEntries(book) {
         /** @type {{ id: bigint, position: number }[]} */
-        const places = [];
+        const entriesInOrder = [];
         let after;
         for (;;) {
             const page = await this.store.worldQuery('entries', { book, after, limit: 1000 });
-            pushAll(places, page.entries);
+            pushAll(entriesInOrder, page.entries);
             if (!page.more) break;
-            after = places[places.length - 1].position;
+            after = entriesInOrder[entriesInOrder.length - 1].position;
         }
-        const entities = await this.lib.entities(places.map(p => p.id));
-        return places.flatMap((p, i) => (entities[i] ? [{ entity: /** @type {import('./entity-values.js').StoredEntity} */ (entities[i]), position: p.position }] : []));
+        const entities = await this.lib.entities(entriesInOrder.map(p => p.id));
+        return entriesInOrder.flatMap((p, i) => (entities[i] ? [{ entity: /** @type {import('./entity-values.js').StoredEntity} */ (entities[i]), position: p.position }] : []));
     }
 
     /**
@@ -1021,10 +1021,10 @@ export class WorldInfoEngine {
      * @param {string} name
      * @param {Record<string, unknown>} data
      * @param {Actor | null} [actor]
-     * @returns {Promise<{ book: bigint, records: number, unreachedLoops: UnreachedLoop[] } | 'card copy'>}
+     * @returns {Promise<{ book: bigint, records: number, unreachableLoops: UnreachableLoop[] } | 'card copy'>}
      */
     write(name, data, actor = null) {
-        return /** @type {Promise<{ book: bigint, records: number, unreachedLoops: UnreachedLoop[] } | 'card copy'>} */ (this.writeBook(name, data, actor, false));
+        return /** @type {Promise<{ book: bigint, records: number, unreachableLoops: UnreachableLoop[] } | 'card copy'>} */ (this.writeBook(name, data, actor, false));
     }
 
     /**
@@ -1042,7 +1042,7 @@ export class WorldInfoEngine {
      * @param {Record<string, unknown>} data
      * @param {Actor | null} actor
      * @param {boolean} onlyNew
-     * @returns {Promise<{ book: bigint, records: number, unreachedLoops: UnreachedLoop[] } | 'card copy' | 'taken'>}
+     * @returns {Promise<{ book: bigint, records: number, unreachableLoops: UnreachableLoop[] } | 'card copy' | 'taken'>}
      */
     writeBook(name, data, actor, onlyNew) {
         if (isCardBookCopy(data)) return Promise.resolve('card copy');
@@ -1057,7 +1057,7 @@ export class WorldInfoEngine {
             const records = await this.bookRecords(id, s, data, { world: true }, await this.stamper(actor, keyed));
             if (found === null) records.unshift({ kind: 'entityCreate', entity: id, type: TYPE.book, key, added: Date.now() });
             if (records.length > 0) await this.store.commit([...keyed, ...records]);
-            return { book: id, records: records.length, unreachedLoops: await this.unreachedLoops(id, records) };
+            return { book: id, records: records.length, unreachableLoops: await this.unreachableLoops(id, records) };
         });
     }
 
@@ -1227,7 +1227,7 @@ export class WorldInfoEngine {
      * @param {{ key: string, base_hash?: number | null, value?: unknown }[]} fieldChanges
      * @param {Actor | null} [actor]
      * @param {bigint | null} [deleteSet] the delete's own id, which the entries it deletes are kept under
-     * @returns {Promise<null | 'card copy' | { ok: true, entries: Record<string, object>, deleted: string[], fields: Record<string, unknown>, conflicts: object[], unreachedLoops: UnreachedLoop[] }>}
+     * @returns {Promise<null | 'card copy' | { ok: true, entries: Record<string, object>, deleted: string[], fields: Record<string, unknown>, conflicts: object[], unreachableLoops: UnreachableLoop[] }>}
      */
     apply(name, entryChanges, fieldChanges, actor = null, deleteSet = null) {
         const key = bookKey(name);
@@ -1245,7 +1245,7 @@ export class WorldInfoEngine {
      * @param {{ key: string, base_hash?: number | null, value?: unknown }[]} fieldChanges
      * @param {Actor | null} actor
      * @param {object[]} [also]
-     * @returns {Promise<'card copy' | { ok: true, entries: Record<string, object>, deleted: string[], fields: Record<string, unknown>, conflicts: object[], unreachedLoops: UnreachedLoop[] }>}
+     * @returns {Promise<'card copy' | { ok: true, entries: Record<string, object>, deleted: string[], fields: Record<string, unknown>, conflicts: object[], unreachableLoops: UnreachableLoop[] }>}
      */
     async applyInLane(book, entryChanges, fieldChanges, actor, also = [], deleteSet = null) {
         const [bookEntity] = await this.lib.entities([book]);
@@ -1340,7 +1340,7 @@ export class WorldInfoEngine {
         if (fieldChanges.length === 0 && deletedUids.length === 0) {
             if (changes()) await this.store.commit([...records, ...also]);
             started();
-            return { ok: /** @type {const} */ (true), entries: stored, deleted, fields: storedFields, conflicts, unreachedLoops: await this.unreachedLoops(book, records, sourcesOfDeleted) };
+            return { ok: /** @type {const} */ (true), entries: stored, deleted, fields: storedFields, conflicts, unreachableLoops: await this.unreachableLoops(book, records, sourcesOfDeleted) };
         }
         const s = { id: book, entity: bookEntity, entries: new Map(), original: null };
         const [o] = await this.lib.ids(TYPE.ownedBook, [`${book}:${SLOT.originalData}`]);
@@ -1381,7 +1381,7 @@ export class WorldInfoEngine {
         }
         if (changes()) await this.store.commit([...records, ...also]);
         started();
-        return { ok: /** @type {const} */ (true), entries: stored, deleted, fields: storedFields, conflicts, unreachedLoops: await this.unreachedLoops(book, records, sourcesOfDeleted) };
+        return { ok: /** @type {const} */ (true), entries: stored, deleted, fields: storedFields, conflicts, unreachableLoops: await this.unreachableLoops(book, records, sourcesOfDeleted) };
     }
 
     /**
@@ -1412,7 +1412,7 @@ export class WorldInfoEngine {
      * @param {string | number} uid
      * @param {object} data
      * @param {Actor | null} [actor]
-     * @returns {Promise<{ entry: object, unreachedLoops: UnreachedLoop[] } | 'missing' | 'no entry'>}
+     * @returns {Promise<{ entry: object, unreachableLoops: UnreachableLoop[] } | 'missing' | 'no entry'>}
      */
     editEntry(name, uid, data, actor = null) {
         const key = bookKey(name);
@@ -1424,7 +1424,7 @@ export class WorldInfoEngine {
             const [e] = id === null ? [null] : await this.lib.entities([id]);
             if (!e) return 'no entry';
             const { entry, records } = await this.writeEntry(found.id, e, data, actor);
-            return { entry, unreachedLoops: await this.unreachedLoops(found.id, records) };
+            return { entry, unreachableLoops: await this.unreachableLoops(found.id, records) };
         });
     }
 
@@ -1459,22 +1459,22 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Changes one entry of a world, named by entity ids, as `edit` says. With `madeAt`, the edit was made against that
+     * Changes one entry of a world, named by entity ids, as `edit` says. With `baseVersion`, the edit was made against that
      * version of the entry: it applies to the entry as that version had it, and is laid over what other sessions than
      * the actor's changed since, or refused with both sides of each field that can't merge.
      * @param {bigint} book
      * @param {bigint} entry
      * @param {(current: Record<string, unknown>) => Record<string, unknown> | { refused: string }} edit
      * @param {Actor | null} [actor]
-     * @param {bigint | null} [madeAt]
+     * @param {bigint | null} [baseVersion]
      * @returns {Promise<'ok' | 'missing' | 'no entry' | { refused: string } | { conflict: EntryConflict }>}
      */
-    editEntryById(book, entry, edit, actor = null, madeAt = null) {
+    editEntryById(book, entry, edit, actor = null, baseVersion = null) {
         return this.inWorld(book, async (form, commit) => {
             const e = await this.entryIn(book, entry);
             if (!e) return 'no entry';
             const current = entryAsWorld(e, form);
-            const over = madeAt === null ? { next: edit(current) } : await this.editOver(e, form, current, edit, actor, madeAt);
+            const over = baseVersion === null ? { next: edit(current) } : await this.editOver(e, form, current, edit, actor, baseVersion);
             if ('conflict' in over) return over;
             const { next } = over;
             if (typeof next.refused === 'string') return { refused: next.refused };
@@ -1502,15 +1502,15 @@ export class WorldInfoEngine {
      * @param {Record<string, unknown>} current the entry as it is, as a world's entry
      * @param {(current: Record<string, unknown>) => Record<string, unknown> | { refused: string }} edit
      * @param {Actor | null} actor
-     * @param {bigint} madeAt
+     * @param {bigint} baseVersion
      * @returns {Promise<{ next: Record<string, unknown> | { refused: string } } | { conflict: EntryConflict }>}
      */
-    async editOver(e, form, current, edit, actor, madeAt) {
+    async editOver(e, form, current, edit, actor, baseVersion) {
         const [version] = await this.store.worldQuery('lastChanges', { entities: [e.id] });
-        if (version === madeAt) return { next: edit(current) };
+        if (version === baseVersion) return { next: edit(current) };
         const [session] = actor?.session ? await this.store.chatQuery('ids', { space: SPACE.session, keys: [actor.session] }) : [null];
         /** @type {import('./world-info/entry-merge.js').SlotSince[]} */
-        const since = await this.store.worldQuery('entryChangesSince', { entity: e.id, since: madeAt, ...(session === null ? {} : { session }) });
+        const since = await this.store.worldQuery('entryChangesSince', { entity: e.id, since: baseVersion, ...(session === null ? {} : { session }) });
         if (since.length === 0) return { next: edit(current) };
         const was = entityAsOf(e, since);
         const base = was ? entryAsWorld(was, form) : current;
@@ -1536,7 +1536,7 @@ export class WorldInfoEngine {
             if (!e) return 'no entry';
             if (after === entry) return 'ok';
             /** @type {{ refused: string } | { displayIndex: number, moved: { entry: bigint, displayIndex: number }[] }} */
-            const placed = await this.store.worldQuery('worldbuildingPlaceAfter', { book, after, first: after === null });
+            const placed = await this.store.worldQuery('worldbuildingPositionAfter', { book, after, first: after === null });
             if ('refused' in placed) return { refused: placed.refused };
             const records = [
                 { kind: 'entryIndex', entry: e.id, book, index: placed.displayIndex },
@@ -1601,7 +1601,7 @@ export class WorldInfoEngine {
      * @param {{ after: bigint | null, entry: Record<string, unknown>, relation: { kind: number, target: bigint } | null }} made
      * @param {number} loopCheckLimit
      * @param {Actor | null} [actor]
-     * @returns {Promise<{ entry: bigint, uid: string, unreachedLoops: UnreachedLoop[] } | { refused: string } | 'missing'>}
+     * @returns {Promise<{ entry: bigint, uid: string, unreachableLoops: UnreachableLoop[] } | { refused: string } | 'missing'>}
      */
     createEntryIn(book, { after, entry, relation }, loopCheckLimit, actor = null) {
         return this.inWorld(book, (form, commit) => this.createInLane(book, form, commit, { after, entry, relation }, loopCheckLimit, actor));
@@ -1613,7 +1613,7 @@ export class WorldInfoEngine {
      * @param {bigint} entry
      * @param {number} loopCheckLimit
      * @param {Actor | null} [actor]
-     * @returns {Promise<{ entry: bigint, uid: string, unreachedLoops: UnreachedLoop[] } | { refused: string } | 'missing' | 'no entry'>}
+     * @returns {Promise<{ entry: bigint, uid: string, unreachableLoops: UnreachableLoop[] } | { refused: string } | 'missing' | 'no entry'>}
      */
     duplicateIn(book, entry, loopCheckLimit, actor = null) {
         return this.inWorld(book, async (form, commit) => {
@@ -1634,13 +1634,13 @@ export class WorldInfoEngine {
      * @param {{ after: bigint | null, entry: Record<string, unknown>, relation: { kind: number, target: bigint } | null }} creation
      * @param {number} loopCheckLimit
      * @param {Actor | null} actor
-     * @returns {Promise<{ entry: bigint, uid: string, unreachedLoops: UnreachedLoop[] } | { refused: string }>}
+     * @returns {Promise<{ entry: bigint, uid: string, unreachableLoops: UnreachableLoop[] } | { refused: string }>}
      */
     async createInLane(book, form, commit, { after, entry, relation }, loopCheckLimit, actor) {
         const numbers = await this.store.worldQuery('numbers', { book });
         if (numbers.freeKey >= MAX_UID) return { refused: 'This world has no free entry number left.' };
         /** @type {{ refused: string } | { displayIndex: number, moved: { entry: bigint, displayIndex: number }[] }} */
-        const placed = await this.store.worldQuery('worldbuildingPlaceAfter', { book, after });
+        const placed = await this.store.worldQuery('worldbuildingPositionAfter', { book, after });
         if ('refused' in placed) return { refused: placed.refused };
         /** @type {unknown[]} */
         let relations = [];
@@ -1689,7 +1689,7 @@ export class WorldInfoEngine {
             records.push({ kind: 'entryIndex', entry: e.id, book, index: m.displayIndex });
         });
         await commit(records);
-        return { entry: id, uid: k, unreachedLoops: await this.unreachedLoops(book, records, [], loopCheckLimit) };
+        return { entry: id, uid: k, unreachableLoops: await this.unreachableLoops(book, records, [], loopCheckLimit) };
     }
 
     /**
@@ -1698,7 +1698,7 @@ export class WorldInfoEngine {
      * @param {bigint} entry
      * @param {Actor | null} [actor]
      * @param {bigint | null} [deleteSet] the delete's own id, which the entry is kept under
-     * @returns {Promise<{ unreachedLoops: UnreachedLoop[] } | { refused: string } | 'missing' | 'no entry'>}
+     * @returns {Promise<{ unreachableLoops: UnreachableLoop[] } | { refused: string } | 'missing' | 'no entry'>}
      */
     async deleteEntryById(book, entry, actor = null, deleteSet = null) {
         const [bookEntity] = await this.lib.entities([book]);
@@ -1714,7 +1714,7 @@ export class WorldInfoEngine {
                 const sources = await this.store.worldQuery('worldbuildingSourcesTargeting', { book, entities: [e.id], limit: RELATION_CHANGES_PER_STEP });
                 await commit(records);
                 this.jobs.start(book);
-                return { unreachedLoops: await this.unreachedLoops(book, records, sources) };
+                return { unreachableLoops: await this.unreachableLoops(book, records, sources) };
             });
         }
         if (!bookEntity || bookEntity.type !== TYPE.book) return 'missing';
@@ -1725,7 +1725,7 @@ export class WorldInfoEngine {
             const uid = e.key.slice(e.key.indexOf(':') + 1);
             const result = await this.apply(bookEntity.key, [{ uid, base_hash: jsonHash(current), data: null }], [], actor, deleteSet);
             if (result === null || result === 'card copy') return 'missing';
-            if (result.deleted.length > 0) return { unreachedLoops: result.unreachedLoops };
+            if (result.deleted.length > 0) return { unreachableLoops: result.unreachableLoops };
         }
         return { refused: 'The entry changed while it was being deleted; delete it again.' };
     }
@@ -1733,7 +1733,7 @@ export class WorldInfoEngine {
     /**
      * @param {{ source: string, target: string, uid: string | number, deleteOriginal: boolean }} args
      * @param {Actor | null} [actor]
-     * @returns {Promise<{ entry: object, id: bigint, unreachedLoops: UnreachedLoop[] } | 'no source' | 'no target' | 'no entry' | 'full'>}
+     * @returns {Promise<{ entry: object, id: bigint, unreachableLoops: UnreachableLoop[] } | 'no source' | 'no target' | 'no entry' | 'full'>}
      */
     transplant({ source, target, uid, deleteOriginal }, actor = null) {
         return this.lane([bookKey(source), bookKey(target)], async () => {
@@ -1770,7 +1770,7 @@ export class WorldInfoEngine {
             if (deleteOriginal) records.push({ kind: 'histEntityDelete', entity: e.id, ...stamp() });
             await this.store.commit(records);
             if (deleteOriginal) this.jobs.start(from.id);
-            return { entry, id: nid, unreachedLoops: await this.unreachedLoops(from.id, records, sources) };
+            return { entry, id: nid, unreachableLoops: await this.unreachableLoops(from.id, records, sources) };
         });
     }
 
@@ -1936,7 +1936,7 @@ export class WorldInfoEngine {
      * @param {string} name
      * @param {bigint} id
      * @param {Actor | null} [actor]
-     * @returns {Promise<{ uid: string, entry: object, unreachedLoops: UnreachedLoop[] } | 'missing' | 'no entry' | 'full'>}
+     * @returns {Promise<{ uid: string, entry: object, unreachableLoops: UnreachableLoop[] } | 'missing' | 'no entry' | 'full'>}
      */
     async restore(name, id, actor = null) {
         const found = await this.find(name);
@@ -1947,14 +1947,14 @@ export class WorldInfoEngine {
      * @param {bigint} book
      * @param {bigint} id
      * @param {Actor | null} [actor]
-     * @returns {Promise<{ uid: string, entry: object, unreachedLoops: UnreachedLoop[] } | 'missing' | 'no entry' | 'full'>}
+     * @returns {Promise<{ uid: string, entry: object, unreachableLoops: UnreachableLoop[] } | 'missing' | 'no entry' | 'full'>}
      */
     restoreIn(book, id, actor = null) {
         return this.inWorld(book, async (form, commit) => {
             const done = await this.restoreOne(book, id, commit, actor);
             if (typeof done === 'string') return done;
             const [e] = await this.lib.entities([id]);
-            return { uid: done.uid, entry: entryAsWorld(/** @type {import('./entity-values.js').StoredEntity} */ (e), form), unreachedLoops: await this.unreachedLoops(book, done.records, [id]) };
+            return { uid: done.uid, entry: entryAsWorld(/** @type {import('./entity-values.js').StoredEntity} */ (e), form), unreachableLoops: await this.unreachableLoops(book, done.records, [id]) };
         });
     }
 
@@ -2013,7 +2013,7 @@ export class WorldInfoEngine {
      * @param {bigint} book
      * @param {bigint} set
      * @param {Actor} actor
-     * @returns {Promise<{ restored: number, unreachedLoops: UnreachedLoop[] } | 'missing' | { refused: string }>}
+     * @returns {Promise<{ restored: number, unreachableLoops: UnreachableLoop[] } | 'missing' | { refused: string }>}
      */
     restoreSet(book, set, actor) {
         return this.inWorld(book, async (form, commit) => {
@@ -2032,7 +2032,7 @@ export class WorldInfoEngine {
             const step = await this.restoreChunk(book, job, state, commit, false);
             if ('refused' in step) return step;
             if (step.more) this.jobs.start(book);
-            return { restored: step.restored, unreachedLoops: step.unreachedLoops };
+            return { restored: step.restored, unreachableLoops: step.unreachableLoops };
         });
     }
 
@@ -2044,7 +2044,7 @@ export class WorldInfoEngine {
      * @param {BulkJob} state
      * @param {(records: object[]) => Promise<void>} commit
      * @param {boolean} stored
-     * @returns {Promise<{ restored: number, more: boolean, unreachedLoops: UnreachedLoop[] } | { refused: string }>}
+     * @returns {Promise<{ restored: number, more: boolean, unreachableLoops: UnreachableLoop[] } | { refused: string }>}
      */
     async restoreChunk(book, job, state, commit, stored) {
         const set = BigInt(/** @type {{ restoreSet: string }} */ (state.action).restoreSet);
@@ -2076,7 +2076,7 @@ export class WorldInfoEngine {
             await commit(fields.map(field => ({ kind: 'valueDelete', entity: book, field })));
         }
         if (refused) return refused;
-        return { restored: back.length, more, unreachedLoops: await this.unreachedLoops(book, records, back) };
+        return { restored: back.length, more, unreachableLoops: await this.unreachableLoops(book, records, back) };
     }
 
     /**
@@ -2117,15 +2117,15 @@ export class WorldInfoEngine {
      * @param {object[]} records
      * @param {bigint[]} [alsoChanged]
      * @param {number} [limit]
-     * @returns {Promise<UnreachedLoop[]>}
+     * @returns {Promise<UnreachableLoop[]>}
      */
-    async unreachedLoops(book, records, alsoChanged = [], limit = LOOP_CHECK_VISITS_PER_WRITE) {
+    async unreachableLoops(book, records, alsoChanged = [], limit = LOOP_CHECK_VISITS_PER_WRITE) {
         const changed = new Set(alsoChanged);
         for (const record of /** @type {any[]} */ (records)) {
             if (record.field === RELATIONS_FIELD && typeof record.entity === 'bigint') changed.add(record.entity);
         }
         if (changed.size === 0) return [];
-        return this.store.worldQuery('worldbuildingUnreachedAmong', { book, entries: [...changed], limit });
+        return this.store.worldQuery('worldbuildingUnreachableAmong', { book, entries: [...changed], limit });
     }
 
     /**
@@ -2353,25 +2353,25 @@ export class WorldInfoEngine {
 
     /**
      * @param {bigint} book
-     * @returns {Promise<NamesOfferRead>}
+     * @returns {Promise<NameSuggestionStatus>}
      */
-    namesOffer(book) {
-        return this.store.worldQuery('worldbuildingNamesOffer', { book });
+    nameSuggestion(book) {
+        return this.store.worldQuery('worldbuildingNameSuggestion', { book });
     }
 
     /**
      * @param {bigint} book
-     * @param {(read: NamesOfferRead) => string | null} refusal
+     * @param {(read: NameSuggestionStatus) => string | null} refusal
      * @param {string} state
      * @returns {Promise<'ok' | 'missing' | { refused: string }>}
      */
-    changeNamesOffer(book, refusal, state) {
+    changeNameSuggestion(book, refusal, state) {
         return this.inWorld(book, async (form, commit) => {
-            const refused = refusal(await this.namesOffer(book));
+            const refused = refusal(await this.nameSuggestion(book));
             if (refused !== null) return { refused };
-            await commit([{ kind: 'textValue', entity: book, field: NAMES_OFFER_FIELD, text: state }]);
+            await commit([{ kind: 'textValue', entity: book, field: NAME_SUGGESTION_FIELD, text: state }]);
             if (state === 'declined') return 'ok';
-            if (!(await this.namesOfferChunk(book, commit)).ended) this.jobs.start(book);
+            if (!(await this.nameSuggestionChunk(book, commit)).ended) this.jobs.start(book);
             return 'ok';
         });
     }
@@ -2380,30 +2380,30 @@ export class WorldInfoEngine {
      * @param {bigint} book
      */
     markTitleKeysAsNames(book) {
-        return this.changeNamesOffer(book, nameSuggestion => (namesOfferShown(nameSuggestion) ? null : NOT_OFFERED), 'marking');
+        return this.changeNameSuggestion(book, nameSuggestion => (nameSuggestionVisible(nameSuggestion) ? null : NO_NAME_SUGGESTION), 'marking');
     }
 
     /**
      * @param {bigint} book
      */
-    declineNamesOffer(book) {
-        return this.changeNamesOffer(book, nameSuggestion => (nameSuggestion.state === null ? null : NOT_OFFERED), 'declined');
+    declineNameSuggestion(book) {
+        return this.changeNameSuggestion(book, nameSuggestion => (nameSuggestion.state === null ? null : NO_NAME_SUGGESTION), 'declined');
     }
 
     /**
      * @param {bigint} book
      */
     undoMarkTitleKeysAsNames(book) {
-        return this.changeNamesOffer(book, nameSuggestion => (nameSuggestion.state === 'marking' || nameSuggestion.state === 'done' ? null : 'Nothing was marked to take back.'), 'undoing');
+        return this.changeNameSuggestion(book, nameSuggestion => (nameSuggestion.state === 'marking' || nameSuggestion.state === 'done' ? null : 'Nothing was marked to take back.'), 'undoing');
     }
 
     /**
      * @param {bigint} book
      * @returns {Promise<JobStep | 'missing'>}
      */
-    namesOfferStep(book) {
+    nameSuggestionStep(book) {
         return this.inWorld(book, async (form, commit) => {
-            const { ran } = await this.namesOfferChunk(book, commit);
+            const { ran } = await this.nameSuggestionChunk(book, commit);
             return { book, changedSources: [], touched: ran ? 'names' : 'relations' };
         });
     }
@@ -2414,17 +2414,17 @@ export class WorldInfoEngine {
      * @param {(records: object[]) => Promise<unknown>} commit the lane's
      * @returns {Promise<{ ran: boolean, ended: boolean }>}
      */
-    async namesOfferChunk(book, commit) {
+    async nameSuggestionChunk(book, commit) {
         /** @type {{ job: 'marking' | 'undoing' | null, entries: { entity: bigint, before: string | null, names: string[], marked: string[] }[] }} */
-        const chunk = await this.store.worldQuery('worldbuildingNamesOfferChunk', { book, limit: RELATION_CHANGES_PER_STEP });
+        const chunk = await this.store.worldQuery('worldbuildingNameSuggestionChunk', { book, limit: RELATION_CHANGES_PER_STEP });
         if (chunk.job === null) return { ran: false, ended: true };
         const rewrites = chunk.entries.map(entry => ({ entity: entry.entity, before: entry.before, json: JSON.stringify(entry.names) }));
         const written = await this.rewriteRecords(NAMES_FIELD, rewrites.filter(rewrite => rewrite.json !== rewrite.before), await this.stamper(null, []));
-        const marks = chunk.entries.map(entry => ({ kind: 'namesOfferMark', entry: entry.entity, names: JSON.stringify(entry.marked) }));
+        const marks = chunk.entries.map(entry => ({ kind: 'nameSuggestionMark', entry: entry.entity, names: JSON.stringify(entry.marked) }));
         const ended = chunk.entries.length < RELATION_CHANGES_PER_STEP;
         const end = !ended ? [] : [chunk.job === 'marking'
-            ? { kind: 'textValue', entity: book, field: NAMES_OFFER_FIELD, text: 'done' }
-            : { kind: 'valueDelete', entity: book, field: NAMES_OFFER_FIELD }];
+            ? { kind: 'textValue', entity: book, field: NAME_SUGGESTION_FIELD, text: 'done' }
+            : { kind: 'valueDelete', entity: book, field: NAME_SUGGESTION_FIELD }];
         await commit([...written, ...marks, ...end]);
         return { ran: true, ended };
     }
@@ -2438,7 +2438,7 @@ export class WorldInfoEngine {
      * @param {number} loopCheckLimit
      * @param {Actor | null} [actor]
      * @param {bigint | null} [deleteSet] a delete's own id, which the entries it deletes are kept under
-     * @returns {Promise<{ unreachedLoops: UnreachedLoop[] } | { refused: string } | 'missing'>}
+     * @returns {Promise<{ unreachableLoops: UnreachableLoop[] } | { refused: string } | 'missing'>}
      */
     startBulk(book, { selected, except }, action, loopCheckLimit, actor = null, deleteSet = null) {
         const world = transferTargetOf(action);
@@ -2449,7 +2449,7 @@ export class WorldInfoEngine {
                 const step = await this.transferChunk(book, world, job, { action, selected, except, actor }, { cursor: null, done: 0 }, false);
                 if ('ended' in step) return { refused: step.ended };
                 if (step.more) this.jobs.start(book);
-                return { unreachedLoops: step.unreachedLoops };
+                return { unreachableLoops: step.unreachableLoops };
             });
         }
         return this.inWorld(book, async (form, commit) => {
@@ -2460,7 +2460,7 @@ export class WorldInfoEngine {
             const step = await this.bulkChunk(book, job, { action, selected, except, actor, ...set }, { cursor: null, done: 0 }, false);
             if ('ended' in step) return { refused: step.ended };
             if (step.more) this.jobs.start(book);
-            return { unreachedLoops: step.unreachedLoops ?? (await this.unreachedLoops(book, [], step.changedSources, loopCheckLimit)) };
+            return { unreachableLoops: step.unreachableLoops ?? (await this.unreachableLoops(book, [], step.changedSources, loopCheckLimit)) };
         });
     }
 
@@ -2481,7 +2481,7 @@ export class WorldInfoEngine {
                 const step = await this.transferChunk(book, world, job, found.state, found.at, true);
                 return 'ended' in step
                     ? { book, changedSources: [], touched: /** @type {const} */ ('entries') }
-                    : { book, changedSources: [], unreachedLoops: step.unreachedLoops, touched: /** @type {const} */ ('entries') };
+                    : { book, changedSources: [], unreachableLoops: step.unreachableLoops, touched: /** @type {const} */ ('entries') };
             });
         }
         return this.inWorld(book, async (form, commit) => {
@@ -2490,12 +2490,12 @@ export class WorldInfoEngine {
             if (!found) return { book, changedSources: [], touched: 'entries' };
             if ('restoreSet' in found.state.action) {
                 const restoring = await this.restoreChunk(book, job, found.state, commit, true);
-                return { book, changedSources: [], unreachedLoops: restoring.unreachedLoops, touched: 'entries' };
+                return { book, changedSources: [], unreachableLoops: restoring.unreachableLoops, touched: 'entries' };
             }
             const step = await this.bulkChunk(book, job, found.state, found.at, true);
             return 'ended' in step
                 ? { book, changedSources: [], touched: 'entries' }
-                : { book, changedSources: step.changedSources, ...(step.unreachedLoops ? { unreachedLoops: step.unreachedLoops } : {}), touched: 'entries' };
+                : { book, changedSources: step.changedSources, ...(step.unreachableLoops ? { unreachableLoops: step.unreachableLoops } : {}), touched: 'entries' };
         });
     }
 
@@ -2530,7 +2530,7 @@ export class WorldInfoEngine {
      * @param {BulkJob} state
      * @param {{ cursor: string | null, done: number }} at
      * @param {boolean} stored
-     * @returns {Promise<{ ended: string } | { more: boolean, changedSources: bigint[], unreachedLoops?: UnreachedLoop[] }>}
+     * @returns {Promise<{ ended: string } | { more: boolean, changedSources: bigint[], unreachableLoops?: UnreachableLoop[] }>}
      */
     async bulkChunk(book, job, state, at, stored) {
         const { action } = state;
@@ -2564,7 +2564,7 @@ export class WorldInfoEngine {
             const keyOfEntity = await this.keysOfTargets(book, entities);
             const changes = entities.map(e => ({ uid: e.key.slice(e.key.indexOf(':') + 1), base_hash: jsonHash(entryObject(e, false, keyOfEntity)), data: null }));
             const done = await this.applyInLane(book, changes, [], state.actor, also, state.set === undefined ? null : BigInt(state.set));
-            return { more, changedSources: [], unreachedLoops: typeof done === 'object' ? done.unreachedLoops : [] };
+            return { more, changedSources: [], unreachableLoops: typeof done === 'object' ? done.unreachableLoops : [] };
         }
         /** @type {object[]} */
         const records = [];
@@ -2619,7 +2619,7 @@ export class WorldInfoEngine {
      * @param {BulkJob} state
      * @param {{ cursor: string | null, done: number }} at
      * @param {boolean} stored
-     * @returns {Promise<{ ended: string } | { more: boolean, unreachedLoops: UnreachedLoop[] }>}
+     * @returns {Promise<{ ended: string } | { more: boolean, unreachableLoops: UnreachableLoop[] }>}
      */
     async transferChunk(book, toBook, job, state, at, stored) {
         const moving = 'moveToWorld' in state.action;
@@ -2661,7 +2661,7 @@ export class WorldInfoEngine {
         if (moving) for (const e of entities) records.push({ kind: 'histEntityDelete', entity: e.id, ...stamp() });
         await this.store.commit([...records, ...also]);
         if (moving && entities.length > 0) this.jobs.start(book);
-        return { more, unreachedLoops: moving ? await this.unreachedLoops(book, records, sources) : [] };
+        return { more, unreachableLoops: moving ? await this.unreachableLoops(book, records, sources) : [] };
     }
 
     /**
@@ -2701,7 +2701,7 @@ export class WorldInfoEngine {
         /** @type {{ book: bigint, entry: bigint, changedSources: bigint[], more: boolean } | null} */
         const step = await this.store.worldbuildingRelationStep(RELATION_CHANGES_PER_STEP);
         if (step) return { book: step.book, changedSources: step.changedSources, touched: 'relations' };
-        /** @type {{ merges: { book: bigint, kind: number, into: number }[], mergeRecordsDue: { book: bigint, kind: number }[], namesOffers: { book: bigint }[], bulkJobs: { book: bigint, job: number }[] }} */
+        /** @type {{ merges: { book: bigint, kind: number, into: number }[], mergeRecordsDue: { book: bigint, kind: number }[], nameSuggestions: { book: bigint }[], bulkJobs: { book: bigint, job: number }[] }} */
         const pending = await this.store.worldQuery('worldbuildingPendingJobs', {});
         for (const merge of pending.merges) {
             const done = await this.inWorld(merge.book, async (form, commit) => {
@@ -2723,8 +2723,8 @@ export class WorldInfoEngine {
             });
             if (done !== 'missing') return done;
         }
-        for (const offer of pending.namesOffers) {
-            const done = await this.namesOfferStep(offer.book);
+        for (const suggestion of pending.nameSuggestions) {
+            const done = await this.nameSuggestionStep(suggestion.book);
             if (done !== 'missing') return done;
         }
         for (const bulk of pending.bulkJobs) {
@@ -2738,9 +2738,9 @@ export class WorldInfoEngine {
      * @returns {Promise<boolean>}
      */
     async anyWorldbuildingJob() {
-        /** @type {{ booksWithRelationSteps: bigint[], merges: unknown[], mergeRecordsDue: unknown[], namesOffers: unknown[], bulkJobs: unknown[] }} */
+        /** @type {{ booksWithRelationSteps: bigint[], merges: unknown[], mergeRecordsDue: unknown[], nameSuggestions: unknown[], bulkJobs: unknown[] }} */
         const pending = await this.store.worldQuery('worldbuildingPendingJobs', {});
-        return pending.booksWithRelationSteps.length + pending.merges.length + pending.mergeRecordsDue.length + pending.namesOffers.length + pending.bulkJobs.length > 0;
+        return pending.booksWithRelationSteps.length + pending.merges.length + pending.mergeRecordsDue.length + pending.nameSuggestions.length + pending.bulkJobs.length > 0;
     }
 
     /**
@@ -2748,7 +2748,7 @@ export class WorldInfoEngine {
      * @param {{ change: 'add' | 'move' | 'remove' | 'setWeak', entry: bigint, kind: number, target: bigint, newTarget?: bigint, after?: bigint | null, before?: bigint | null, weak?: boolean }} edit
      * @param {number} loopCheckLimit
      * @param {Actor | null} [actor]
-     * @returns {Promise<{ refused: string } | { unreachedLoops: UnreachedLoop[] } | 'missing'>}
+     * @returns {Promise<{ refused: string } | { unreachableLoops: UnreachableLoop[] } | 'missing'>}
      */
     changeRelation(book, edit, loopCheckLimit, actor = null) {
         return this.changeRelations(book, [edit], loopCheckLimit, actor);
@@ -2760,7 +2760,7 @@ export class WorldInfoEngine {
      * @param {{ change: 'add' | 'move' | 'remove' | 'setWeak', entry: bigint, kind: number, target: bigint, newTarget?: bigint, after?: bigint | null, before?: bigint | null, weak?: boolean }[]} edits all of the same entry
      * @param {number} loopCheckLimit
      * @param {Actor | null} [actor]
-     * @returns {Promise<{ refused: string } | { unreachedLoops: UnreachedLoop[] } | 'missing'>}
+     * @returns {Promise<{ refused: string } | { unreachableLoops: UnreachableLoop[] } | 'missing'>}
      */
     changeRelations(book, edits, loopCheckLimit, actor = null) {
         const edit = edits[0];
@@ -2783,7 +2783,7 @@ export class WorldInfoEngine {
                 pushAll(records, writes.json(edit.entry, RELATIONS_FIELD, edited.json, edited.before ?? undefined));
                 await commit(records);
             }
-            return { unreachedLoops: await this.unreachedLoops(book, [], [edit.entry], loopCheckLimit) };
+            return { unreachableLoops: await this.unreachableLoops(book, [], [edit.entry], loopCheckLimit) };
         });
     }
 
@@ -2866,7 +2866,7 @@ function assembleBook(s, world) {
             continue;
         }
         if (typeof v.field !== 'string') continue;
-        if ((v.field.startsWith(RELATION_KIND_FIELD) || v.field.startsWith(RELATION_KIND_MERGE_FIELD) || v.field === NAMES_OFFER_FIELD || v.field === WORLD_PICTURE_FIELD || v.field === USER_VIEWS_FIELD || isBulkJobField(v.field) || isFontField(v.field)) && v.text !== undefined) continue;
+        if ((v.field.startsWith(RELATION_KIND_FIELD) || v.field.startsWith(RELATION_KIND_MERGE_FIELD) || v.field === NAME_SUGGESTION_FIELD || v.field === WORLD_PICTURE_FIELD || v.field === USER_VIEWS_FIELD || isBulkJobField(v.field) || isFontField(v.field)) && v.text !== undefined) continue;
         if (v.field.startsWith(SHARED_LOOK_FIELD)) continue;
         found.set(v.field === LOOK_FIELD ? LOOK : ownKeyOfField(v.field), v.text !== undefined ? v.text : JSON.parse(/** @type {string} */ (v.json)));
     }

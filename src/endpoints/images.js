@@ -34,7 +34,7 @@ function ensureDirectoryExistence(filePath) {
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {object} lib
  * @param {{ buffer: Buffer, format: string, subFolder?: string, filename?: string, crop?: object | null }} image
- * @returns {Promise<{ path: string, facts: object | null }>}
+ * @returns {Promise<{ path: string, metadata: object | null }>}
  */
 export async function saveUserImageFile(directories, lib, { buffer, format, subFolder, filename, crop = null }) {
     const name = filename ? `${removeFileExtension(filename)}.${format}` : `${Date.now()}.${format}`;
@@ -44,8 +44,8 @@ export async function saveUserImageFile(directories, lib, { buffer, format, subF
     ensureDirectoryExistence(pathToNewFile);
     await fs.promises.writeFile(pathToNewFile, new Uint8Array(buffer));
     const relative = clientRelativePath(directories.root, pathToNewFile);
-    if (!IMAGE_FORMATS.has(String(format).toLowerCase())) return { path: userImageUrl(relative), facts: null };
-    return { path: userImageUrl(relative), facts: await writeUserImage(lib, relative, buffer, crop) };
+    if (!IMAGE_FORMATS.has(String(format).toLowerCase())) return { path: userImageUrl(relative), metadata: null };
+    return { path: userImageUrl(relative), metadata: await writeUserImage(lib, relative, buffer, crop) };
 }
 
 export const router = express.Router();
@@ -82,8 +82,8 @@ router.post('/upload', async (request, response) => {
         const saved = await saveUserImageFile(request.user.directories, (await requestStore(request)).lib, {
             buffer: Buffer.from(image, 'base64'), format, subFolder: request.body.ch_name, filename: request.body.filename, crop,
         });
-        if (saved.facts === null) return response.send({ path: saved.path });
-        response.send({ path: saved.path, ...thumbnailsFor(saved.facts, 'avatar', crop) });
+        if (saved.metadata === null) return response.send({ path: saved.path });
+        response.send({ path: saved.path, ...thumbnailsFor(saved.metadata, 'avatar', crop) });
     } catch (error) {
         console.error(error);
         response.status(500).send({ error: 'Failed to save the image' });

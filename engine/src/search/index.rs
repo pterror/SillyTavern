@@ -618,7 +618,7 @@ fn carried(view: &View, term: &str, as_prefix: bool, block: u64) -> Result<Vec<u
     let (first, end) = (block << BLOCK_BITS, (block + 1) << BLOCK_BITS);
     let member = first >> key::MEMBER_BITS;
     let mut out = Vec::new();
-    let places = |k: &[u8], out: &mut Vec<u64>| -> Result<(), StoreError> {
+    let member_slots = |k: &[u8], out: &mut Vec<u64>| -> Result<(), StoreError> {
         let Some(v) = view.get_val(k)? else {
             return Ok(());
         };
@@ -635,7 +635,7 @@ fn carried(view: &View, term: &str, as_prefix: bool, block: u64) -> Result<Vec<u
     };
     let mut k = key::tag_carriers_of(kind, term);
     crate::keyspace::val::put_u64(&mut k, member);
-    places(&k, &mut out)?;
+    member_slots(&k, &mut out)?;
     for structure in [key::TERM_HEAVY, key::TERM_MOVING] {
         let prefix = key::term_key(structure, kind, term);
         let end_key = key::prefix_end(&prefix);
@@ -645,7 +645,7 @@ fn carried(view: &View, term: &str, as_prefix: bool, block: u64) -> Result<Vec<u
             for (tk, _) in &page {
                 let tag = crate::keyspace::val::get_u64(tk, &mut { prefix.len() })
                     .ok_or_else(|| StoreError::Entry("a term's tag key doesn't decode".into()))?;
-                places(&key::member_block(tag, first), &mut out)?;
+                member_slots(&key::member_block(tag, first), &mut out)?;
             }
             match page.last() {
                 Some((tk, _)) if page.len() == 64 => {

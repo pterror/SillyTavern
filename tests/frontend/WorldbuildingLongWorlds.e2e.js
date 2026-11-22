@@ -110,7 +110,7 @@ test.describe('long worlds', () => {
         await page.locator('#Worldbuilding .wb-vseg label', { hasText: 'Rows' }).click();
         await expect(page.locator('#Worldbuilding .wb-trs > .wb-top-row').first()).toBeVisible();
         const box = await pane(page).boundingBox();
-        const front = await page.locator('#Worldbuilding .wb-front').boundingBox();
+        const front = await page.locator('#Worldbuilding .wb-landing').boundingBox();
         expect(front && box && Math.round(front.height)).toBeGreaterThanOrEqual(Math.round(box?.height ?? 0));
         await scrollThrough(page, 3000);
 

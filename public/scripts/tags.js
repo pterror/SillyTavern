@@ -1004,7 +1004,7 @@ function tellTagEditFailed(id, notSaved) {
  * @returns {Promise<'stored' | 'refused' | 'failed'>}
  */
 async function editTagOnServer(id, patch, tag, applyStored) {
-    const before = folderEntryFactsOf([id]);
+    const before = folderEntrySignaturesOf([id]);
     try {
         const response = await fetch('/api/tags/edit', {
             method: 'POST',
@@ -1248,7 +1248,7 @@ async function dropTagsLocally(drops) {
     /** @type {Map<string, { hadFilter: boolean, moved: boolean }>} */
     const filters = new Map();
     if (!drops.length) return filters;
-    const reachesFolderEntries = drops.some(({ id }) => folderEntryFacts(id) !== '' || showsFolderEntry(id));
+    const reachesFolderEntries = drops.some(({ id }) => folderEntrySignature(id) !== '' || showsFolderEntry(id));
     const needsFullRedraw = tagChangeAffectsCurrentView(drops.flatMap(({ id, replaceWithId }) => replaceWithId ? [id, replaceWithId] : [id]));
     const affectedRowKeys = needsFullRedraw ? null : getRenderedKeysWithAnyTag(new Set(drops.map(({ id }) => id)));
 
@@ -1753,7 +1753,7 @@ export function registerFolderCaseHandlers({ show, read, listChanged, shows }) {
  * @param {string} id
  * @returns {string | undefined}
  */
-function folderEntryFacts(id) {
+function folderEntrySignature(id) {
     const tag = tagsStore.get(id);
     if (!tag) return undefined;
     return tag.folder_type === 'CLOSED' ? JSON.stringify([tag.name, tag.sort_order]) : '';
@@ -1763,18 +1763,18 @@ function folderEntryFacts(id) {
  * @param {string[]} ids
  * @returns {Map<string, string | undefined>}
  */
-function folderEntryFactsOf(ids) {
-    return new Map(ids.map(id => [id, folderEntryFacts(id)]));
+function folderEntrySignaturesOf(ids) {
+    return new Map(ids.map(id => [id, folderEntrySignature(id)]));
 }
 
 /**
  * Tells the character list its folder entries may have changed, when a change to these tags reached a closed folder.
- * @param {Map<string, string | undefined>} before folderEntryFactsOf() the tags before the change
+ * @param {Map<string, string | undefined>} before folderEntrySignaturesOf() the tags before the change
  */
 function folderEntriesChangedFrom(before) {
-    const plain = (/** @type {string | undefined} */ facts) => facts === '' || facts === undefined;
+    const plain = (/** @type {string | undefined} */ signature) => signature === '' || signature === undefined;
     for (const [id, was] of before) {
-        const now = folderEntryFacts(id);
+        const now = folderEntrySignature(id);
         if (showsFolderEntry(id) || (was !== now && !(plain(was) && plain(now)))) {
             onFolderListChanged();
             return;
@@ -3531,7 +3531,7 @@ let tagOrderChain = Promise.resolve();
  */
 async function moveTagOnServer(id, placement, mode) {
     const manual = mode === tag_sort_mode.MANUAL;
-    const movesFolderEntries = folderEntryFacts(id) !== '' || showsFolderEntry(id);
+    const movesFolderEntries = folderEntrySignature(id) !== '' || showsFolderEntry(id);
     const anchorId = 'before' in placement ? placement.before : placement.after;
     let answer;
     try {
@@ -3640,7 +3640,7 @@ function takeInServerTagDefinitions(serverTags) {
  */
 async function rereadTagDefinitions() {
     const ids = tags.filter(tag => isTagObject(tag) && storedTagFields.has(tag.id)).map(tag => tag.id);
-    const before = folderEntryFactsOf(ids);
+    const before = folderEntrySignaturesOf(ids);
     let sortOrderChanged = false;
     /** @type {{ id: string, replaceWithId?: string }[]} */
     const gone = [];
@@ -3683,7 +3683,7 @@ async function takeInTagChanges() {
         const changedTags = Array.isArray(page.tags) ? page.tags : [];
         const removed = Array.isArray(page.removed) ? page.removed : [];
         const changedIds = changedTags.filter(isTagObject).map(tag => tag.id);
-        const before = folderEntryFactsOf(changedIds);
+        const before = folderEntrySignaturesOf(changedIds);
         const { sortOrderChanged } = takeInServerTagDefinitions(changedTags);
         const drops = removed
             .filter(removal => typeof removal?.id === 'string')

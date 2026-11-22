@@ -3,9 +3,9 @@ import type { JSX } from '@solidjs/web';
 import { useUi } from '@st/page/context';
 import type { HoverCard } from '../protocol.ts';
 import { Label, Picture } from './Label.tsx';
-import { LOGICS, WHERES } from './Placement.tsx';
+import { LOGICS, WHERES } from './EntrySettings.tsx';
 
-type Content = Pick<HoverCard, 'label' | 'picture' | 'title' | 'keys' | 'text' | 'placement'>;
+type Content = Pick<HoverCard, 'label' | 'picture' | 'title' | 'keys' | 'text' | 'settings'>;
 
 // Shared entry presentation. The full entry supplies editable fields; previews use the read-only defaults.
 export function EntryContent(props: { entry: Content; title?: JSX.Element; keys?: JSX.Element; body?: JSX.Element }) {
@@ -27,7 +27,7 @@ export function EntryContent(props: { entry: Content; title?: JSX.Element; keys?
                 <div class="wb-entry-headwords">
                     <div class="wb-entry-title">
                         {props.title ?? (
-                            <Show when={props.entry.label.labelKind !== 'opening'} fallback={t('Untitled entry')}>
+                            <Show when={props.entry.label.labelKind !== 'excerpt'} fallback={t('Untitled entry')}>
                                 <Label named={props.entry.label} />
                             </Show>
                         )}
@@ -59,10 +59,10 @@ export function EntryContent(props: { entry: Content; title?: JSX.Element; keys?
                     )}
                 </div>
             </header>
-            <Show when={props.entry.placement}>
-                {(placement) => {
+            <Show when={props.entry.settings}>
+                {(settings) => {
                     const rows = () => {
-                        const p = placement();
+                        const p = settings();
                         const activation = p.disable
                             ? t('Disabled')
                             : p.constant
@@ -70,11 +70,11 @@ export function EntryContent(props: { entry: Content; title?: JSX.Element; keys?
                               : p.vectorized
                                 ? t('Vectorized')
                                 : t('Normal');
-                        const where = WHERES.find((one) => one.position === p.position)?.words ?? 'Outlet';
+                        const where = WHERES.find((one) => one.position === p.position)?.label ?? 'Outlet';
                         return [
                             [t('Activation'), activation],
                             [
-                                t('Placement'),
+                                t('EntrySettings'),
                                 `${t(where)}${p.position === 4 ? ` ${p.depth}` : p.position === 7 ? `: ${p.outletName}` : ''}`,
                             ],
                             [t('Order'), String(p.order)],
@@ -83,7 +83,7 @@ export function EntryContent(props: { entry: Content; title?: JSX.Element; keys?
                                 ? [
                                       [
                                           t('Secondary keys'),
-                                          `${t(LOGICS.find((one) => one.value === p.selectiveLogic)?.words ?? '')}: ${p.keysecondary.join(', ')}`,
+                                          `${t(LOGICS.find((one) => one.value === p.selectiveLogic)?.label ?? '')}: ${p.keysecondary.join(', ')}`,
                                       ],
                                   ]
                                 : []),

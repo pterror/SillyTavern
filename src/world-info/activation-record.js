@@ -7,7 +7,7 @@ import { getStringHash } from '../../public/scripts/hash-utils.js';
  * @typedef {{ node: string, spans: [number, number][], of: number } | { sent: true, spans: [number, number][], of: number } | { field: string } | { inject: string }} RecordSource
  * @typedef {{
  *   ref: EntryRef,
- *   why: import('./activation.js').ActivationWhy,
+ *   why: import('./activation.js').ActivationReason,
  *   step: number,
  *   keys: { key: string, in: RecordSource[] }[],
  *   via: number[],
@@ -145,7 +145,7 @@ export function mergeRecords(before, after) {
  * @param {{ book: string, entry: string }[]} entries
  * @returns {(string[] | null)[]}
  */
-export function keysThatBroughtUp(record, entries) {
+export function triggeringKeys(record, entries) {
     const found = record?.entries ?? [];
     return entries.map(({ book, entry }) => {
         const came = found.find(e => e.ref?.book === book && e.ref.entry === entry);

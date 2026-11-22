@@ -161,7 +161,7 @@ describe('embedded lorebook copies', () => {
 describe('worldinfo /create', () => {
     test('creates an empty book with a free name', async () => {
         const res = await postJson('/api/worldinfo/create', { name: 'Fresh Book' });
-        expect(await res.json()).toEqual({ ok: true, name: 'Fresh Book', unreachedLoops: [] });
+        expect(await res.json()).toEqual({ ok: true, name: 'Fresh Book', unreachableLoops: [] });
         expect((await getBook('Fresh Book')).entries).toEqual({});
     });
 

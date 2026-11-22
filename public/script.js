@@ -247,7 +247,7 @@ import { initFailedSends, keepFailedSend, recordSend, localSendKeys, clearStored
 import { hasItemizedPrompt, initItemizedPrompts, itemizedPrompts, showMessageItemization } from './scripts/itemized-prompts.js';
 import { getSystemMessageByType, initSystemMessages, SAFETY_CHAT, sendSystemMessage, system_message_types } from './scripts/system-messages.js';
 import { event_types, eventSource } from './scripts/events.js';
-import { token, setToken, getRequestHeaders, setMacroFactsHeader } from './scripts/request-headers.js';
+import { token, setToken, getRequestHeaders, setMacroContextHeader } from './scripts/request-headers.js';
 import { observeSessionAnswers, onChangeStream, prepareTabSession } from './scripts/tab-session.js';
 import { onStoppedReply, wholeReplyOf } from './scripts/generation-request.js';
 import { chat, chat_metadata, setChatMetadata } from './scripts/chat-state.js';
@@ -258,7 +258,7 @@ import { initAccessibility } from './scripts/a11y.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
 import { AudioPlayer } from './scripts/audio-player.js';
-import { MacroEnvBuilder, pageMacroFacts } from './scripts/macros/engine/MacroEnvBuilder.js';
+import { MacroEnvBuilder, pageMacroContext } from './scripts/macros/engine/MacroEnvBuilder.js';
 import { editingIn, initMessageText, messageEditorSetup, redrawMessageText, displayedMessageMacros, showBiasText, showMessageText } from './scripts/message-text.js';
 import { cachedPersonMacroSources, macroScopesChanged, onMacroValuesChanged, replaceMacroValues, setSettingsCarrier, takeMacroValues } from './scripts/macro-values.js';
 import {
@@ -1273,8 +1273,8 @@ async function firstLoadInit() {
     initDomHandlers();
     initStandaloneMode();
     addDOMPurifyHooks();
-    setMacroFactsHeader(() => {
-        const { chatId, firstDisplayedMessageId, isMobile, utcOffset, lastGenerationType } = pageMacroFacts();
+    setMacroContextHeader(() => {
+        const { chatId, firstDisplayedMessageId, isMobile, utcOffset, lastGenerationType } = pageMacroContext();
         return { chatId, firstDisplayedMessageId, isMobile, utcOffset, lastGenerationType, persona: user_avatar };
     });
     onMacroValuesChanged(textSettingsChanged);
@@ -3800,7 +3800,7 @@ export async function generateRaw({ prompt = '', instructOverride = false, quiet
             quiet_to_loud: quietToLoud,
             response_length: typeof responseLength === 'number' && responseLength > 0 ? responseLength : undefined,
             json_schema: jsonSchema ?? undefined,
-            macro_facts: pageMacroFacts(),
+            page_macro_context: pageMacroContext(),
         }, stopController.signal, '/api/generation/raw');
         const data = answer.stream ? await wholeReplyOf(answer.stream) : answer.data;
 
@@ -6627,32 +6627,32 @@ export function canEditMessage(mesId) {
     return !is_delete_mode && chatIsOpen() && chat[mesId] !== undefined;
 }
 
-/** @typedef {{ text?: number, reasoning?: number }} MessageEditPlace where in the text or the reasoning an edit opens */
+/** @typedef {{ text?: number, reasoning?: number }} MessageEditCursor where in the text or the reasoning an edit opens */
 
 /**
- * Opens the message for editing, saving the edit open on another one first. The editor opens at `place`, else with
+ * Opens the message for editing, saving the edit open on another one first. The editor opens at `cursor`, else with
  * what is selected in the message's text.
  * @param {number} mesId
- * @param {MessageEditPlace} [place]
+ * @param {MessageEditCursor} [cursor]
  */
-export async function editMessage(mesId, place) {
+export async function editMessage(mesId, cursor) {
     if (!canEditMessage(mesId)) return;
     if (this_edit_mes_id >= 0) {
         await messageEditDone(chatElement.find(`[mesid="${this_edit_mes_id}"]`).find('.mes_edit_done'));
     }
     const textElement = chatElement.children('.mes').filter(`[mesid="${mesId}"]`).find('.mes_text')[0];
-    const textPlace = place?.text !== undefined ? { from: place.text, to: place.text } : textElement ? readerSelection(textElement) : undefined;
-    await messageEdit(mesId, textPlace, place?.reasoning);
+    const textSelection = cursor?.text !== undefined ? { from: cursor.text, to: cursor.text } : textElement ? readerSelection(textElement) : undefined;
+    await messageEdit(mesId, textSelection, cursor?.reasoning);
 }
 
 /**
  * Create the message edit UI.
  * @param {number} editMessageId The ID of the message to edit
- * @param {{ from: number, to: number }} [place] where in the text the editor opens selected: where the reader was, or
+ * @param {{ from: number, to: number }} [selection] where in the text the editor opens selected: where the reader was, or
  *   the end of the text
  * @param {number} [reasoningAt] where the cursor goes in the reasoning, when the edit was opened from there
  */
-export async function messageEdit(editMessageId, place, reasoningAt) {
+export async function messageEdit(editMessageId, selection, reasoningAt) {
     const editMessage = chat[editMessageId];
     if (!editMessage) {
         console.warn(`Message with id ${editMessageId} not found in chat array.`);
@@ -6732,8 +6732,8 @@ export async function messageEdit(editMessageId, place, reasoningAt) {
     };
     editingIn(messageText[0], editor);
     drawerStackChanged();
-    const from = Math.min(place?.from ?? text.length, text.length);
-    editor.place(from, Math.min(place?.to ?? from, text.length));
+    const from = Math.min(selection?.from ?? text.length, text.length);
+    editor.place(from, Math.min(selection?.to ?? from, text.length));
     if (reasoningAt === undefined) editor.view.focus();
 
     if (Number(this_edit_mes_id) === chat.length - 1) {
@@ -11093,7 +11093,7 @@ jQuery(async function () {
     //***Message Editor***
     // A press on Edit leaves the read text's selection alone, so the edit opens with it selected
     $(document).on('mousedown', '.mes_edit', event => event.preventDefault());
-    $(document).on('click', '.mes_edit', function (_event, /** @type {MessageEditPlace | undefined} */ clickedAt) {
+    $(document).on('click', '.mes_edit', function (_event, /** @type {MessageEditCursor | undefined} */ clickedAt) {
         void editMessage(messageIdOf(this), clickedAt);
     });
 

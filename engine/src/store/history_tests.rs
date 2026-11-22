@@ -1472,7 +1472,7 @@ fn version_is_newest_change() {
     assert_eq!(get(text, "unknown"), &Js::Bool(false));
     let item = rows.iter().find(|r| get(r, "field") != get(text, "field")).unwrap();
     assert_eq!(get(item, "value"), &Js::Null, "the key's text came after");
-    assert_eq!(get(item, "place"), &Js::Null, "the key wasn't in the list");
+    assert_eq!(get(item, "position"), &Js::Null, "the key wasn't in the list");
 
     assert!(
         since(&s, 101, Some(OTHER_TAB)).is_empty(),

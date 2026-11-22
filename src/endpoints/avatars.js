@@ -83,8 +83,8 @@ async function savePersonaImage(request, filename, image, crop) {
     const size = imageSize(image);
     if (!size.width || !size.height) throw new Error('Not an image');
     writeFileAtomicSync(path.join(request.user.directories.avatars, filename), image);
-    const facts = await writePersonaImage((await requestStore(request)).lib, filename, image, crop);
-    return thumbnailsFor(facts, 'avatar', crop);
+    const metadata = await writePersonaImage((await requestStore(request)).lib, filename, image, crop);
+    return thumbnailsFor(metadata, 'avatar', crop);
 }
 
 router.post('/from-character', getFileNameValidationFunction('overwrite_name'), async (request, response) => {

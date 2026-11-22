@@ -3,12 +3,12 @@ import { expect } from '@playwright/test';
 /**
  * The worlds as the page holds them, by name: their ids and whether each is used in every chat.
  * @param {import('@playwright/test').Page} page
- * @returns {Promise<Record<string, { id: string, usedInEveryChat: boolean }>>}
+ * @returns {Promise<Record<string, { id: string, isGlobal: boolean }>>}
  */
 export async function cachedWorlds(page) {
     return page.evaluate(async () => {
         const { worlds } = await import('/scripts/world-links.js');
-        return Object.fromEntries((worlds() ?? []).map(world => [world.name, { id: world.id, usedInEveryChat: world.usedInEveryChat }]));
+        return Object.fromEntries((worlds() ?? []).map(world => [world.name, { id: world.id, isGlobal: world.isGlobal }]));
     });
 }
 
@@ -26,7 +26,7 @@ export async function makeWorld(page, name, entries = {}, more = {}) {
     const chooser = page.waitForEvent('filechooser');
     await pane.getByRole('menuitem', { name: 'Import world…' }).click();
     await (await chooser).setFiles({ name: `${name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...more, entries })) });
-    await expect(pane.locator('h1.wb-front-name')).toHaveText(name);
+    await expect(pane.locator('h1.wb-landing-name')).toHaveText(name);
     await expect.poll(async () => Object.hasOwn(await cachedWorlds(page), name)).toBe(true);
 }
 
@@ -55,7 +55,7 @@ export async function openWorld(page, name) {
         const { openWorld } = await import('/scripts/world-links.js');
         openWorld(name);
     }, name);
-    await expect(page.locator('#Worldbuilding h1.wb-front-name')).toHaveText(name);
+    await expect(page.locator('#Worldbuilding h1.wb-landing-name')).toHaveText(name);
 }
 
 /**

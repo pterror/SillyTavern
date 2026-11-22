@@ -10,7 +10,7 @@ export type Target = NavigationTarget | { import: File };
 // `notify`: the app's toast; with `action`, a button on it that runs `run`.
 export type OldPage = {
     showPane(): void;
-    notify(words: string, action?: { label: string; run: () => void }): void;
+    notify(notice: string, action?: { label: string; run: () => void }): void;
 };
 
 export function worldbuildingCompat(client: Client, old: OldPage) {
@@ -64,14 +64,14 @@ export function worldbuildingCompat(client: Client, old: OldPage) {
         watchWorlds(run: () => void) {
             createRoot(() => {
                 const key = createMemo(() =>
-                    JSON.stringify(worlds()?.map(({ id, name, usedInEveryChat }) => [id, name, usedInEveryChat])),
+                    JSON.stringify(worlds()?.map(({ id, name, isGlobal }) => [id, name, isGlobal])),
                 );
                 createEffect(key, () => run(), { defer: true });
             });
         },
         // `changes` are written together; null when they were, else why not.
-        async setUsedInEveryChat(changes: { book: string; used: boolean }[]): Promise<string | null> {
-            const answered = await client.send('worldbuilding.setUsedInEveryChat', { changes });
+        async setGlobal(changes: { book: string; isGlobal: boolean }[]): Promise<string | null> {
+            const answered = await client.send('worldbuilding.setGlobal', { changes });
             return answered.ok ? null : answered.error;
         },
     };

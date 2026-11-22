@@ -20,7 +20,7 @@ import { readReplyFinishSettings } from '../../reply-reasoning.js';
 import { answerSessionOnHeaders, chatContext } from '../../chat-request.js';
 import { withGenerationStop } from '../../generation-stop.js';
 import { forwardAndPersistCompactStream } from './text-completions.js';
-import { pageFactsOf, macroVariableChanges, storeMacroVariables } from '../../macro-facts.js';
+import { pageContextOf, macroVariableChanges, storeMacroVariables } from '../../macro-context.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
 
 export const router = express.Router();
@@ -38,7 +38,7 @@ export const router = express.Router();
  * @param {boolean} [params.isContinue]
  * @param {boolean} [params.isSwipe]
  * @param {string} [params.userMessageText]
- * @param {import('../../macro-facts.js').PageMacroFacts} [params.pageFacts]
+ * @param {import('../../macro-context.js').PageMacroContext} [params.pageContext]
  * @param {import('../../prompt/injections.js').PageInjections} [params.pageInjections]
  * @param {object} [params.userMessageExtra]
  * @param {object} [params.macroExtras]
@@ -49,7 +49,7 @@ export const router = express.Router();
  */
 export async function buildRawActionKoboldRequest(directories, {
     request, characterAvatar, groupId, chat, nodeId,
-    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, pageFacts = {}, pageInjections = {},
+    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, pageContext = {}, pageInjections = {},
     tokenizerOptions = {}, macroExtras = {}, responseLength, dryRun = false, skipWorldInfoAndNote = false, forceName2 = false,
 } = {}) {
     if (!characterAvatar && !groupId) {
@@ -88,7 +88,7 @@ export async function buildRawActionKoboldRequest(directories, {
 
     const orchestratorInput = await resolveTextCompletionGenerationInput(directories, {
         avatar: characterAvatar, groupId, mainApi: 'kobold', chatContext: chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, pageFacts, pageInjections, skipWorldInfoAndNote, forceName2,
+        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, pageContext, pageInjections, skipWorldInfoAndNote, forceName2,
         countTokens, encodeTokens, amountGen: responseLength, macroExtras: { ...macroExtras, koboldFlags, isDryRun: dryRun },
     });
 
@@ -110,7 +110,7 @@ export async function buildRawActionKoboldRequest(directories, {
         params: assembled.generate_data, prompt: assembled.combinedPrompt, anchorNodeId, anchorContent, activations: assembled.activations, tokenCountRows: tokenizer.pending,
         name1: orchestratorInput.name1, name2: orchestratorInput.name2,
         warnings: tokenizer.warnings(assembled.droppedEntries),
-        macroVariables: macroVariableChanges(orchestratorInput.chatMetadata, orchestratorInput.macroFacts.globalVariables, orchestratorInput.variablesBefore),
+        macroVariables: macroVariableChanges(orchestratorInput.chatMetadata, orchestratorInput.generationContext.globalVariables, orchestratorInput.variablesBefore),
         itemize: async () => ({ ...(await assembled.itemize()), tokenizer: tokenizer.answer() }),
         countText: tokenizer.countTokens,
     };
@@ -202,13 +202,13 @@ export const generateKobold = withGenerationStop(async function (request, respon
         answerSessionOnHeaders(response_generate, chat.session);
         const turn = await generateTurnOf(response_generate, chat, request.body);
         if (!turn) return;
-        const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageFacts, pageInjections, skipWorldInfoAndNote, forceName2 } = turn;
+        const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageContext, pageInjections, skipWorldInfoAndNote, forceName2 } = turn;
 
         let built;
         try {
             built = await buildRawActionKoboldRequest(directories, {
                 request, characterAvatar, groupId, chat, nodeId,
-                type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, pageFacts, pageInjections, responseLength, skipWorldInfoAndNote, forceName2,
+                type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, pageContext, pageInjections, responseLength, skipWorldInfoAndNote, forceName2,
                 macroExtras: textCompletionQuietInput(quiet),
             });
         } catch (error) {
@@ -233,7 +233,7 @@ export const generateKobold = withGenerationStop(async function (request, respon
         const continuesUserMessage = isContinue && replyAnchorNodeId !== built.anchorNodeId;
         if (!skipPersistence) {
             pendingAssistantPersist = {
-                chat, pageFacts: pageFactsOf(request), anchorNodeId: replyAnchorNodeId, name2: built.name2,
+                chat, pageContext: pageContextOf(request), anchorNodeId: replyAnchorNodeId, name2: built.name2,
                 isSwipe, isContinue, anchorContent: continuesUserMessage ? userMessage : built.anchorContent,
                 activations: built.activations,
                 sentNodeId: replyAnchorNodeId !== built.anchorNodeId ? replyAnchorNodeId : null,

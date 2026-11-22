@@ -629,16 +629,16 @@ impl Stream {
     }
 }
 
-type Place = (u8, Vec<u8>, u64, u64);
+type SortPosition = (u8, Vec<u8>, u64, u64);
 
-fn place_cmp(a: &Place, b: &Place, desc: bool) -> std::cmp::Ordering {
+fn sort_position_cmp(a: &SortPosition, b: &SortPosition, desc: bool) -> std::cmp::Ordering {
     a.0.cmp(&b.0).then_with(|| {
         let (x, y) = ((&a.1, a.2, &a.3), (&b.1, b.2, &b.3));
         if desc { y.cmp(&x) } else { x.cmp(&y) }
     })
 }
 
-fn encode_place(p: &Place, skip: u64, examined_before: u64) -> Vec<u8> {
+fn encode_sort_position(p: &SortPosition, skip: u64, examined_before: u64) -> Vec<u8> {
     let mut b = vec![0u8];
     b.push(p.0);
     put_u64(&mut b, p.2);
@@ -649,7 +649,7 @@ fn encode_place(p: &Place, skip: u64, examined_before: u64) -> Vec<u8> {
     b
 }
 
-fn decode_place(b: &[u8]) -> Option<(Place, u64)> {
+fn decode_sort_position(b: &[u8]) -> Option<(SortPosition, u64)> {
     if b.first() != Some(&0) {
         return None;
     }
@@ -663,7 +663,7 @@ fn decode_place(b: &[u8]) -> Option<(Place, u64)> {
     (at == b.len()).then_some(((g, sk, kind, tie), skip))
 }
 
-fn bound_after(s: &Stream, p: &Place) -> Option<Vec<u8>> {
+fn bound_after(s: &Stream, p: &SortPosition) -> Option<Vec<u8>> {
     let (g, sk, kind, tie) = p;
     if s.group != *g {
         return if s.group < *g {
@@ -707,7 +707,7 @@ fn sorted_page(
     range: Option<KeyRange>,
 ) -> Result<(Walked, Option<u64>), StoreError> {
     let (sort, desc, fav_sort) = page_sort(q);
-    let at = q.cursor.as_deref().and_then(decode_place);
+    let at = q.cursor.as_deref().and_then(decode_sort_position);
     let mut streams = Vec::new();
     for src in &d.sources {
         for kind in kinds(&q.filter) {
@@ -753,7 +753,7 @@ fn sorted_page(
     let mut ids = Vec::new();
     let mut examined = 0u64;
     let mut passed = 0u64;
-    let mut last: Option<Place> = at.as_ref().map(|(p, _)| p.clone());
+    let mut last: Option<SortPosition> = at.as_ref().map(|(p, _)| p.clone());
     let mut last_entity = None;
     let check_all = !d.whole;
     loop {
@@ -761,7 +761,7 @@ fn sorted_page(
             break;
         }
         if examined >= budget {
-            let cursor = last.as_ref().map(|p| encode_place(p, skip, 0));
+            let cursor = last.as_ref().map(|p| encode_sort_position(p, skip, 0));
             return Ok(((ids, true, cursor), None));
         }
         let mut best: Option<usize> = None;
@@ -797,9 +797,9 @@ fn sorted_page(
         };
         let (sk, e) = streams[b].buf.pop_front().unwrap();
         let (kind, fav) = (streams[b].kind, streams[b].fav);
-        let place = (streams[b].group, sk, kind, e);
+        let position = (streams[b].group, sk, kind, e);
         examined += 1;
-        last = Some(place);
+        last = Some(position);
         if last_entity == Some(e) {
             continue;
         }
@@ -815,17 +815,17 @@ fn sorted_page(
         ids.push(e);
     }
     let cursor = (!ids.is_empty())
-        .then(|| last.as_ref().map(|p| encode_place(p, 0, 0)))
+        .then(|| last.as_ref().map(|p| encode_sort_position(p, 0, 0)))
         .flatten();
     Ok(((ids, false, cursor), None))
 }
 
-fn rows_page(q: &Query, mut rows: Vec<(Place, u64)>) -> Walked {
+fn rows_page(q: &Query, mut rows: Vec<(SortPosition, u64)>) -> Walked {
     let (_, desc, _) = page_sort(q);
-    rows.sort_by(|a, b| place_cmp(&a.0, &b.0, desc));
-    let (after, skip) = match q.cursor.as_deref().and_then(decode_place) {
+    rows.sort_by(|a, b| sort_position_cmp(&a.0, &b.0, desc));
+    let (after, skip) = match q.cursor.as_deref().and_then(decode_sort_position) {
         Some((p, skip)) => (
-            rows.partition_point(|r| place_cmp(&r.0, &p, desc) != std::cmp::Ordering::Greater),
+            rows.partition_point(|r| sort_position_cmp(&r.0, &p, desc) != std::cmp::Ordering::Greater),
             skip,
         ),
         None => (0, q.offset),
@@ -833,7 +833,7 @@ fn rows_page(q: &Query, mut rows: Vec<(Place, u64)>) -> Walked {
     let start = after.saturating_add(skip as usize).min(rows.len());
     let end = start.saturating_add(q.limit).min(rows.len());
     let cursor = (end - start == q.limit && end > start && end < rows.len())
-        .then(|| encode_place(&rows[end - 1].0, 0, 0));
+        .then(|| encode_sort_position(&rows[end - 1].0, 0, 0));
     (
         rows[start..end].iter().map(|r| r.1).collect(),
         false,
@@ -853,7 +853,7 @@ fn set_page(
         if !chk.passes(e, kind, fav)? {
             continue;
         }
-        let Some((_, sk)) = library::sort_place(view, e, sort)? else {
+        let Some((_, sk)) = library::kind_sort_key(view, e, sort)? else {
             continue;
         };
         let group = fav_first.map_or(0, |f| u8::from(fav != f));
@@ -865,7 +865,7 @@ fn set_page(
 
 fn ids_page(q: &Query, chk: &mut Checker) -> Result<Walked, StoreError> {
     let (sort, _, fav_first) = page_sort(q);
-    let mut rows: Vec<(Place, u64)> = Vec::new();
+    let mut rows: Vec<(SortPosition, u64)> = Vec::new();
     let mut seen = HashSet::new();
     for e in q.filter.ids.as_ref().unwrap() {
         if !seen.insert(*e) {
@@ -881,7 +881,7 @@ fn ids_page(q: &Query, chk: &mut Checker) -> Result<Walked, StoreError> {
         if !chk.passes(*e, kind, fav)? {
             continue;
         }
-        let Some((_, sk)) = library::sort_place(chk.view, *e, sort)? else {
+        let Some((_, sk)) = library::kind_sort_key(chk.view, *e, sort)? else {
             continue;
         };
         let group = fav_first.map_or(0, |f| u8::from(fav != f));
@@ -1612,7 +1612,7 @@ fn random_page(
     let n = num.n;
     let at = q.cursor.as_deref().and_then(decode_position);
     let rank = |j: u64| permute(if desc { n - 1 - j } else { j }, n, k);
-    let place = |r: u64| {
+    let position_of = |r: u64| {
         let pos = unpermute(r, n, k);
         if desc { n - 1 - pos } else { pos }
     };
@@ -1627,7 +1627,7 @@ fn random_page(
             if let Some(st) = chk.passes_any(*e)?
                 && let Some(r) = num.rank_of(view, *e, st.kind, st.fav)?
             {
-                s.push((place(r), *e));
+                s.push((position_of(r), *e));
             }
         }
         filtered = Some(s);
@@ -1637,7 +1637,7 @@ fn random_page(
             if chk.passes(e, kind, fav)?
                 && let Some(r) = num.rank_of(view, e, kind, fav)?
             {
-                s.push((place(r), e));
+                s.push((position_of(r), e));
             }
         }
         filtered = Some(s);
@@ -1645,7 +1645,7 @@ fn random_page(
         let mut s = Vec::new();
         for (r, e, kind, fav) in num.range(view, 0, n)? {
             if chk.passes(e, kind, fav)? {
-                s.push((place(r), e));
+                s.push((position_of(r), e));
             }
         }
         filtered = Some(s);

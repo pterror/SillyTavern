@@ -120,15 +120,15 @@ function longestIncreasingRun(positions) {
 export function greetingRecords(entity, stored, model) {
     const records = [];
     const texts = new Map((stored?.values ?? []).filter(v => typeof v.field === 'number' && v.field >= 1024).map(v => [v.field, v.text ?? '']));
-    const placed = new Map((stored?.items ?? []).filter(i => i.list === GREETING_LIST).map(i => [i.item, i.position]));
+    const storedPositions = new Map((stored?.items ?? []).filter(i => i.list === GREETING_LIST).map(i => [i.item, i.position]));
     const others = model.greetings.filter(g => g.id !== model.defaultId);
     const otherIds = new Set(others.map(g => g.id));
-    for (const item of placed.keys()) {
+    for (const item of storedPositions.keys()) {
         if (!otherIds.has(item)) records.push({ kind: 'itemDelete', entity, list: GREETING_LIST, item });
     }
-    const positions = others.map(g => placed.get(g.id) ?? -1);
+    const positions = others.map(g => storedPositions.get(g.id) ?? -1);
     const kept = longestIncreasingRun(positions);
-    const takenPositions = new Set([...placed.entries()].filter(([item]) => otherIds.has(item)).map(([, position]) => position));
+    const takenPositions = new Set([...storedPositions.entries()].filter(([item]) => otherIds.has(item)).map(([, position]) => position));
     /** @type {number[]} */
     const next = positions.map((p, i) => (kept.has(i) ? p : -1));
     let fits = true;
@@ -150,12 +150,12 @@ export function greetingRecords(entity, stored, model) {
         }
         i = j;
     }
-    const top = Math.max(-1, ...placed.values());
+    const top = Math.max(-1, ...storedPositions.values());
     others.forEach((g, i) => {
         const position = fits ? next[i] : top + POSITION_GAP * (i + 1);
-        if (placed.get(g.id) !== position) records.push({ kind: 'itemPlace', entity, list: GREETING_LIST, item: g.id, position });
+        if (storedPositions.get(g.id) !== position) records.push({ kind: 'itemPlace', entity, list: GREETING_LIST, item: g.id, position });
         const field = itemField(GREETING_LIST, g.id);
-        if (!placed.has(g.id)) records.push({ kind: 'textValue', entity, field, text: g.text });
+        if (!storedPositions.has(g.id)) records.push({ kind: 'textValue', entity, field, text: g.text });
         else if (texts.get(field) !== g.text) records.push({ kind: 'textEdit', entity, field, ...textEdit(texts.get(field) ?? '', g.text) });
     });
     /** @type {Map<number | string, { json: string }>} */

@@ -758,7 +758,7 @@ fn nameless_world_costs_one_read() {
 
 #[test]
 fn entries_with_key_listed_by_id() {
-    let dir = temp_dir("sharers");
+    let dir = temp_dir("key_entries");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut m = Model::default();
     setup(&s, &mut m);
@@ -770,21 +770,21 @@ fn entries_with_key_listed_by_id() {
     }
     r.push(set_text(11, key_field(0, 1), "ledger"));
     s.commit_wait(r).unwrap();
-    let sharers = |entry: u64, limit: usize| {
-        let page = read(&s, |v| references::key_sharers(v, 1, entry, b"ledger", limit));
+    let key_entries = |entry: u64, limit: usize| {
+        let page = read(&s, |v| references::entries_with_key(v, 1, entry, b"ledger", limit));
         let Js::Arr(list) = field(&page, "entries") else { panic!() };
         let things: Vec<Js> = list.iter().map(|named| field(named, "thing").clone()).collect();
         (things, field(&page, "more").clone())
     };
     let thing = |e: u64| Js::Text(e.to_string().into_bytes());
-    assert_eq!(sharers(10, 10), (vec![thing(11), thing(12), thing(13), thing(14)], Js::Bool(false)));
-    assert_eq!(sharers(12, 2), (vec![thing(10), thing(11)], Js::Bool(true)));
-    assert_eq!(sharers(14, 4), (vec![thing(10), thing(11), thing(12), thing(13)], Js::Bool(false)));
+    assert_eq!(key_entries(10, 10), (vec![thing(11), thing(12), thing(13), thing(14)], Js::Bool(false)));
+    assert_eq!(key_entries(12, 2), (vec![thing(10), thing(11)], Js::Bool(true)));
+    assert_eq!(key_entries(14, 4), (vec![thing(10), thing(11), thing(12), thing(13)], Js::Bool(false)));
     s.commit_wait(vec![drop_value(11, key_field(0, 0))]).unwrap();
-    assert_eq!(sharers(10, 10).0, vec![thing(11), thing(12), thing(13), thing(14)], "its other item still has the key");
+    assert_eq!(key_entries(10, 10).0, vec![thing(11), thing(12), thing(13), thing(14)], "its other item still has the key");
     s.commit_wait(vec![drop_value(11, key_field(0, 1)), delete(13)]).unwrap();
-    assert_eq!(sharers(10, 10).0, vec![thing(12), thing(14)]);
-    assert_eq!(read(&s, |v| references::key_sharers(v, 99, 10, b"ledger", 3)), Js::Null);
+    assert_eq!(key_entries(10, 10).0, vec![thing(12), thing(14)]);
+    assert_eq!(read(&s, |v| references::entries_with_key(v, 99, 10, b"ledger", 3)), Js::Null);
 }
 
 #[test]

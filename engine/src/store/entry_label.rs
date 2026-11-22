@@ -29,7 +29,7 @@ pub fn picture(view: &View, entity: u64) -> Result<Js, StoreError> {
 pub enum LabelKind {
     Name,
     Title,
-    Opening,
+    Excerpt,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,7 +50,7 @@ impl Named {
                     match self.label_kind {
                         LabelKind::Name => b"name".to_vec(),
                         LabelKind::Title => b"title".to_vec(),
-                        LabelKind::Opening => b"opening".to_vec(),
+                        LabelKind::Excerpt => b"excerpt".to_vec(),
                     },
                 ),
             ),
@@ -136,8 +136,8 @@ pub fn label(
     content: impl FnOnce() -> Result<Vec<u8>, StoreError>,
 ) -> Result<Named, StoreError> {
     if let Some(title) = title.filter(|title| has_title(Some(title))) {
-        let words = super::names_offer::trimmed(title);
-        let label_kind = if names.iter().any(|name| super::names_offer::trimmed(name) == words) {
+        let words = super::name_suggestion::trimmed(title);
+        let label_kind = if names.iter().any(|name| super::name_suggestion::trimmed(name) == words) {
             LabelKind::Name
         } else {
             LabelKind::Title
@@ -158,7 +158,7 @@ pub fn label(
     Ok(Named {
         thing: entity,
         text: opening(&content()?),
-        label_kind: LabelKind::Opening,
+        label_kind: LabelKind::Excerpt,
     })
 }
 

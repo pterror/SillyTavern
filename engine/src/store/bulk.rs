@@ -521,7 +521,7 @@ impl Loader {
 
         let t = Instant::now();
         let numbers = if staged_contains(&staged, super::kinds::key::COUNT)?
-            || staged_contains(&staged, super::kinds::key::TAG_PLACE)?
+            || staged_contains(&staged, super::kinds::key::TAG_SORT_KEY)?
             || staged_contains(&staged, super::kinds::key::MEMBER_COUNT)?
         {
             if !self.library_empty {
@@ -726,19 +726,19 @@ impl Loader {
             }
             drop(ranked);
             drop(ranked_staged);
-            let places = key::of(key::TAG_PLACE);
-            let mut it = staged_merge(staged, &places)?;
+            let sort_keys = key::of(key::TAG_SORT_KEY);
+            let mut it = staged_merge(staged, &sort_keys)?;
             let tag_bad = || StoreError::Entry("a tag place key doesn't decode".into());
-            let end = key::prefix_end(&places);
+            let end = key::prefix_end(&sort_keys);
             let members = key::of(key::MEMBER_COUNT);
             let members_end = key::prefix_end(&members);
             let mut member_it = staged_merge(staged, &members)?;
             let mut member = member_it.next_entry()?.filter(|(k, _)| *k < members_end);
             while let Some((k, v)) = it.next_entry()?.filter(|(k, _)| *k < end) {
                 if let Some(v) = v.settled(&k) {
-                    let mut at = places.len();
+                    let mut at = sort_keys.len();
                     let tag = crate::keyspace::val::get_u64(&k, &mut at).ok_or_else(tag_bad)?;
-                    let place = super::tags::Place::parse(&v.into_bytes(&k))?;
+                    let sort_key = super::tags::TagSortKey::parse(&v.into_bytes(&k))?;
                     let want = key::id(key::MEMBER_COUNT, tag);
                     while member.as_ref().is_some_and(|(k, _)| *k < want) {
                         member = member_it.next_entry()?.filter(|(k, _)| *k < members_end);
@@ -752,7 +752,7 @@ impl Loader {
                         _ => 0,
                     };
                     let mut out = super::derive::Out::default();
-                    super::tags::reposition(&mut out, tag, None, Some((&place, count)));
+                    super::tags::reposition(&mut out, tag, None, Some((&sort_key, count)));
                     for (ek, ev) in out.entries {
                         sink_bytes += ek.len() + ENTRY_OVERHEAD;
                         match sink.remove(&ek) {
@@ -800,7 +800,7 @@ impl Loader {
             let mut sink_bytes = 0;
             let mut sink_next = 0;
             let mut entries = 0u64;
-            let places = key::of(key::TAG_PLACE);
+            let sort_keys = key::of(key::TAG_SORT_KEY);
             let members = key::of(key::MEMBER_COUNT);
             let members_end = key::prefix_end(&members);
             let tag_bad = || StoreError::Entry("a tag place key doesn't decode".into());
@@ -866,7 +866,7 @@ impl Loader {
                 let mut asks_staged = spill_into();
                 let blocks = key::of(key::MEMBER_BLOCK);
                 let mut block_it = staged_merge(staged, &blocks)?;
-                let mut place_it = staged_merge(staged, &places)?;
+                let mut sort_key_it = staged_merge(staged, &sort_keys)?;
                 let mut text_it = staged_merge(staged, &key::of(key::HEAD))?;
                 let mut it = staged_merge(staged, &members)?;
                 while let Some((mk, v)) = it.next_entry()?.filter(|(k, _)| *k < members_end) {
@@ -876,17 +876,17 @@ impl Loader {
                     if c <= 0 {
                         continue;
                     }
-                    place_it.seek(&key::id(key::TAG_PLACE, tag))?;
-                    let placed = match place_it.peek() {
-                        Some(k) if k == key::id(key::TAG_PLACE, tag).as_slice() => {
-                            let (k, v) = place_it.next_entry()?.unwrap();
+                    sort_key_it.seek(&key::id(key::TAG_SORT_KEY, tag))?;
+                    let has_sort_key = match sort_key_it.peek() {
+                        Some(k) if k == key::id(key::TAG_SORT_KEY, tag).as_slice() => {
+                            let (k, v) = sort_key_it.next_entry()?.unwrap();
                             v.settled(&k).is_some()
                         }
                         _ => false,
                     };
                     let name_field = FieldRef::Code(super::library::NAME);
                     let mut name = Vec::new();
-                    if placed {
+                    if has_sort_key {
                         let hk = super::kinds::Owner::Entity(tag).text_key(&name_field);
                         text_it.seek(&hk)?;
                         if text_it.peek() == Some(hk.as_slice())

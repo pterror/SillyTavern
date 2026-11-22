@@ -9,35 +9,35 @@ use super::library::counter;
 use super::references::{is_key_item, key_items_of, key_list, names_written};
 use crate::log::format::{FieldRef, Record, get_uvarint};
 
-// (e) → NAMED | OFFERED; no key when neither.
+// (e) → NAMED | SUGGESTED; no key when neither.
 pub const NAMES_STATE_OF_ENTRY: u64 = 242;
 // (b, e) → (): the book's offered entries.
-pub const OFFERED_ENTRIES: u64 = 243;
+pub const SUGGESTED_ENTRIES: u64 = 243;
 // (b, e) → the mark record's place, then the names it marked (a JSON list).
-pub const OFFER_MARKS: u64 = 244;
+pub const SUGGESTION_MARKS: u64 = 244;
 // (b, part) → count (Add): named entries, offered entries, marks.
-pub const NAMES_OFFER_COUNTS: u64 = 245;
+pub const NAME_SUGGESTION_COUNTS: u64 = 245;
 // (b) → MARKING or UNDOING, while the book's offer field says so: the running job's marker.
-pub const NAMES_OFFER_RUNNING: u64 = 246;
+pub const NAME_SUGGESTION_RUNNING: u64 = 246;
 
-pub const OFFER_FIELD: &[u8] = b"\x01namesOffer";
+pub const SUGGESTION_FIELD: &[u8] = b"\x01namesOffer";
 
 const NAMED: u8 = 1;
-const OFFERED: u8 = 2;
+const SUGGESTED: u8 = 2;
 
 const NAMED_COUNT: u64 = 0;
-const OFFERED_COUNT: u64 = 1;
+const SUGGESTED_COUNT: u64 = 1;
 const MARKS_COUNT: u64 = 2;
 
 const MARKING: u8 = 1;
 const UNDOING: u8 = 2;
 
-pub fn offer_field() -> FieldRef {
-    FieldRef::Key(OFFER_FIELD.to_vec())
+pub fn suggestion_field() -> FieldRef {
+    FieldRef::Key(SUGGESTION_FIELD.to_vec())
 }
 
-pub fn is_offer_field(f: &FieldRef) -> bool {
-    matches!(f, FieldRef::Key(k) if k == OFFER_FIELD)
+pub fn is_suggestion_field(f: &FieldRef) -> bool {
+    matches!(f, FieldRef::Key(k) if k == SUGGESTION_FIELD)
 }
 
 fn corrupt(what: &str) -> StoreError {
@@ -48,20 +48,20 @@ fn state_key(e: u64) -> Vec<u8> {
     key::id(NAMES_STATE_OF_ENTRY, e)
 }
 
-fn offered_key(book: u64, e: u64) -> Vec<u8> {
-    key::ids(OFFERED_ENTRIES, book, e)
+fn suggested_key(book: u64, e: u64) -> Vec<u8> {
+    key::ids(SUGGESTED_ENTRIES, book, e)
 }
 
 fn mark_key(book: u64, e: u64) -> Vec<u8> {
-    key::ids(OFFER_MARKS, book, e)
+    key::ids(SUGGESTION_MARKS, book, e)
 }
 
 fn count_key(book: u64, part: u64) -> Vec<u8> {
-    key::ids(NAMES_OFFER_COUNTS, book, part)
+    key::ids(NAME_SUGGESTION_COUNTS, book, part)
 }
 
 fn running_key(book: u64) -> Vec<u8> {
-    key::id(NAMES_OFFER_RUNNING, book)
+    key::id(NAME_SUGGESTION_RUNNING, book)
 }
 
 pub fn trimmed(text: &[u8]) -> &[u8] {
@@ -147,7 +147,7 @@ fn state_of(fields: &Fields) -> u8 {
         state |= NAMED;
     }
     if !title_keys_not_names(fields.title.as_deref(), &marked, fields.keys.iter().map(|(_, k)| k)).is_empty() {
-        state |= OFFERED;
+        state |= SUGGESTED;
     }
     state
 }
@@ -168,13 +168,13 @@ fn set_state(out: &mut Out, book: u64, e: u64, old: u8, new: u8) {
     if (old ^ new) & NAMED != 0 {
         out.add(count_key(book, NAMED_COUNT), if new & NAMED != 0 { 1 } else { -1 });
     }
-    if (old ^ new) & OFFERED != 0 {
-        if new & OFFERED != 0 {
-            out.put(offered_key(book, e), Vec::new());
-            out.add(count_key(book, OFFERED_COUNT), 1);
+    if (old ^ new) & SUGGESTED != 0 {
+        if new & SUGGESTED != 0 {
+            out.put(suggested_key(book, e), Vec::new());
+            out.add(count_key(book, SUGGESTED_COUNT), 1);
         } else {
-            out.del(offered_key(book, e));
-            out.add(count_key(book, OFFERED_COUNT), -1);
+            out.del(suggested_key(book, e));
+            out.add(count_key(book, SUGGESTED_COUNT), -1);
         }
     }
 }
@@ -259,7 +259,7 @@ pub fn entry_deleted(view: &View, out: &mut Out, book: u64, e: u64) -> Result<()
     drop_mark(view, out, book, e)
 }
 
-pub fn offer_field_written(out: &mut Out, book: u64, json: bool, new: Option<&[u8]>) {
+pub fn suggestion_field_written(out: &mut Out, book: u64, json: bool, new: Option<&[u8]>) {
     let running = match new.filter(|_| !json) {
         Some(b"marking") => Some(MARKING),
         Some(b"undoing") => Some(UNDOING),
@@ -273,15 +273,15 @@ pub fn offer_field_written(out: &mut Out, book: u64, json: bool, new: Option<&[u
 
 pub fn book_deleted(out: &mut Out, book: u64) {
     out.del(running_key(book));
-    for part in [NAMED_COUNT, OFFERED_COUNT, MARKS_COUNT] {
+    for part in [NAMED_COUNT, SUGGESTED_COUNT, MARKS_COUNT] {
         out.del(count_key(book, part));
     }
 }
 
 // A commit writes it after the entry's names, whose write drops any mark. `[]` takes the mark away.
-pub struct NamesOfferMark;
+pub struct NameSuggestionMark;
 
-impl Deriver for NamesOfferMark {
+impl Deriver for NameSuggestionMark {
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
         let (e, names) = (id(rec, 0), bytes(rec, 1));
         let Some((book, _)) = super::book_stats::entry_of_tracked_book(view, e)? else {
@@ -355,16 +355,16 @@ fn texts(list: impl IntoIterator<Item = Vec<u8>>) -> Js {
     Js::Arr(list.into_iter().map(Js::Text).collect())
 }
 
-pub fn read_offer(view: &View, book: u64) -> Result<Js, StoreError> {
-    let state = text_value(view, book, &offer_field())?;
-    let example = match first_of(view, OFFERED_ENTRIES, book, 1)?.first() {
+pub fn read_suggestion(view: &View, book: u64) -> Result<Js, StoreError> {
+    let state = text_value(view, book, &suggestion_field())?;
+    let example = match first_of(view, SUGGESTED_ENTRIES, book, 1)?.first() {
         Some(&e) => entry_label::named(view, key_list(view, book)?, e)?.js(),
         None => Js::Null,
     };
     Ok(Js::Obj(vec![
         ("state", state.map_or(Js::Null, Js::Text)),
         ("namedEntries", Js::Num(counter(view, &count_key(book, NAMED_COUNT))? as f64)),
-        ("offeredEntries", Js::Num(counter(view, &count_key(book, OFFERED_COUNT))? as f64)),
+        ("suggestedEntries", Js::Num(counter(view, &count_key(book, SUGGESTED_COUNT))? as f64)),
         ("marks", Js::Num(counter(view, &count_key(book, MARKS_COUNT))? as f64)),
         ("example", example),
     ]))
@@ -375,8 +375,8 @@ pub fn job_chunk(view: &View, book: u64, limit: usize) -> Result<Js, StoreError>
     let list = key_list(view, book)?;
     let mut entries = Vec::new();
     let structure = match job {
-        Some(MARKING) => OFFERED_ENTRIES,
-        Some(UNDOING) => OFFER_MARKS,
+        Some(MARKING) => SUGGESTED_ENTRIES,
+        Some(UNDOING) => SUGGESTION_MARKS,
         _ => {
             return Ok(Js::Obj(vec![("job", Js::Null), ("entries", Js::Arr(entries))]));
         }
@@ -417,7 +417,7 @@ pub fn job_chunk(view: &View, book: u64, limit: usize) -> Result<Js, StoreError>
 }
 
 pub fn running_jobs(view: &View) -> Result<Js, StoreError> {
-    let prefix = key::of(NAMES_OFFER_RUNNING);
+    let prefix = key::of(NAME_SUGGESTION_RUNNING);
     let mut jobs = Vec::new();
     for (stored_key, value) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
         let mut read_at = prefix.len();

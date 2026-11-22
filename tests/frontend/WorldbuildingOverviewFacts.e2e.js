@@ -75,25 +75,25 @@ test.describe('large world page', () => {
 
     test('counts every entry including disabled ones', async ({ page }) => {
         expect(OFF).toBeGreaterThan(30);
-        await expect(pane(page).locator('.wb-front-meta')).toContainText(`${COUNT} entries`);
+        await expect(pane(page).locator('.wb-landing-meta')).toContainText(`${COUNT} entries`);
     });
 
     test('shows a card\'s triggers and placement and toggles its entry', async ({ page }) => {
         await expect(card(page, 0).locator('.wb-card-triggers')).toHaveText('Constant');
-        await expect(card(page, 0).locator('.wb-card-goes')).toHaveText('At depth 4');
+        await expect(card(page, 0).locator('.wb-card-position')).toHaveText('At depth 4');
         await expect(card(page, 1).locator('.wb-card-triggers .wb-key')).toHaveText(['thing1', 'alias1']);
         await expect(card(page, 7).locator('.wb-card-triggers')).toContainText('+ none of');
         await expect(card(page, 7).locator('.wb-card-triggers .wb-key')).toHaveText(['thing7', 'alias7', 'also7']);
-        await expect(card(page, 3).locator('.wb-onoff')).toHaveAttribute('aria-checked', 'false');
+        await expect(card(page, 3).locator('.wb-toggle')).toHaveAttribute('aria-checked', 'false');
 
-        const sent = await actionsDuring(page, 'worldbuilding.setPlacement', async () => {
-            await card(page, 3).locator('.wb-onoff').click();
-            await expect(card(page, 3).locator('.wb-onoff')).toHaveAttribute('aria-checked', 'true');
+        const sent = await actionsDuring(page, 'worldbuilding.setEntrySettings', async () => {
+            await card(page, 3).locator('.wb-toggle').click();
+            await expect(card(page, 3).locator('.wb-toggle')).toHaveAttribute('aria-checked', 'true');
         });
         expect(sent).toBe(1);
         expect((await storedEntry(page, 3)).disable).toBe(false);
-        await card(page, 4).locator('.wb-onoff').click();
-        await expect(card(page, 4)).toHaveClass(/wb-card-off/);
+        await card(page, 4).locator('.wb-toggle').click();
+        await expect(card(page, 4)).toHaveClass(/wb-card-disabled/);
         await expect.poll(async () => (await storedEntry(page, 4)).disable).toBe(true);
     });
 
@@ -156,10 +156,10 @@ test.describe('large world page', () => {
         await pane(page).getByRole('button', { name: '+ View' }).click();
         await pane(page).locator('.wb-vseg label').nth(1).click();
         const row = pane(page).locator('.wb-tr[data-entry]', { hasText: /^Entry 11(?!\d)/ });
-        await expect(row.locator('.wb-onoff')).toHaveAttribute('aria-checked', 'false');
-        const sent = await actionsDuring(page, 'worldbuilding.setPlacement', async () => {
-            await row.locator('.wb-onoff').click();
-            await expect(row.locator('.wb-onoff')).toHaveAttribute('aria-checked', 'true');
+        await expect(row.locator('.wb-toggle')).toHaveAttribute('aria-checked', 'false');
+        const sent = await actionsDuring(page, 'worldbuilding.setEntrySettings', async () => {
+            await row.locator('.wb-toggle').click();
+            await expect(row.locator('.wb-toggle')).toHaveAttribute('aria-checked', 'true');
         });
         expect(sent).toBe(1);
         expect((await storedEntry(page, 11)).disable).toBe(false);

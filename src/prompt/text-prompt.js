@@ -134,7 +134,7 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {string} [apiServer]
  * @property {number} [novelDataTier]
  * @property {number[]} [presetOrder]
- * @property {import('../macro-substitution.js').SubstituteParamsContext} [macroFacts]
+ * @property {import('../macro-substitution.js').SubstituteParamsContext} [generationContext]
  */
 
 /**
@@ -222,7 +222,7 @@ export async function buildTextCompletionPrompt(input) {
         bannedTokensRaw = '', globalBannedTokensRaw = '', sendBannedTokens = false, logitBiasEntries = [],
         settings = {}, model,
         koboldFlags = {}, isHorde = false, apiServer, novelDataTier, presetOrder,
-        macroFacts = {}, macroPersonas = {}, ownName2,
+        generationContext = {}, macroPersonas = {}, ownName2,
     } = input;
 
     if (typeof countTokens !== 'function') throw new Error('buildTextCompletionPrompt: countTokens is required');
@@ -231,7 +231,7 @@ export async function buildTextCompletionPrompt(input) {
     if (mainApi === 'novel' && typeof novelTokenizerType !== 'number') throw new Error('buildTextCompletionPrompt: novelTokenizerType is required for novel');
 
     const bannedWordsSink = [];
-    const baseMacroContext = { ...macroFacts, name1, name2, isGroup, groupMembers: groupMemberNames, groupDisabledMembers, chat, chatMetadata, bannedWordsSink, outlets: outletMarkers };
+    const baseMacroContext = { ...generationContext, name1, name2, isGroup, groupMembers: groupMemberNames, groupDisabledMembers, chat, chatMetadata, bannedWordsSink, outlets: outletMarkers };
     const { messageBias, promptBias, isUserPromptBias } = getBiasStrings({ textareaText, type, chat, userPromptBias, macroContext: baseMacroContext });
 
     const fields = await getCharacterCardFields(directories, {

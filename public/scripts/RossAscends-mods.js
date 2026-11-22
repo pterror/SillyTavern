@@ -1,4 +1,4 @@
-import { currentPageMacroFacts } from './macro-values.js';
+import { currentPageMacroContext } from './macro-values.js';
 import { askOnChatOpen, chatOpenPart } from './chat-open-parts.js';
 import { cardTokenTexts } from './card-token-texts.js';
 import { setChatBoxPlaceholder } from './chat-box.js';
@@ -215,7 +215,7 @@ export function onCharacterEditorMaybeVisible() {
     }
 }
 
-askOnChatOpen('card_token_counts', owner => (owner.type === 'character' ? { macro_facts: currentPageMacroFacts() } : undefined));
+askOnChatOpen('card_token_counts', owner => (owner.type === 'character' ? { page_macro_context: currentPageMacroContext() } : undefined));
 
 /** @type {{ avatar: string, counts: number[], tokenizer: any } | null} */
 let savedCardCounts = null;

@@ -3,7 +3,7 @@ import { after, test } from 'node:test';
 import { emptyUser, seedMessages } from '../../tests/converted-user.fixture.js';
 import { TYPE } from '../library-codes.js';
 import { SLOT } from '../world-info-engine.js';
-import { keysThatBroughtUp } from './activation-record.js';
+import { triggeringKeys } from './activation-record.js';
 import { resolveActivationReferences, resolvedActivations } from './activation-references.js';
 
 const user = await emptyUser('st-activation-references-');
@@ -52,7 +52,7 @@ test('resolves regular and embedded references to exact targets', async () => {
     assert.equal(await resolvedActivations(user.store, 'missing'), null);
 
     const resolved = await resolveActivationReferences(lib, [target, { card: '73' }, { card: 'missing' }], 'Keeper.png');
-    assert.deepEqual(keysThatBroughtUp({ entries: resolved.map((ref, index) => ({ ref, keys: [{ key: `key${index}` }] })) },
+    assert.deepEqual(triggeringKeys({ entries: resolved.map((ref, index) => ({ ref, keys: [{ key: `key${index}` }] })) },
         [target, embedded, withoutId]), [['key0'], ['key1'], null], 'preview provenance uses resolved targets too');
 
     await lib.books.write('References', { entries: {} });

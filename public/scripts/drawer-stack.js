@@ -156,8 +156,8 @@ export function restoreLayerOrder() {
     }
     if (!Array.isArray(saved)) saved = [];
     orderedLayers().filter(el => el.id && isVisible(el))
-        .map((el, i) => ({ el, place: saved.indexOf(el.id), i }))
-        .sort((a, b) => a.place - b.place || a.i - b.i)
+        .map((el, i) => ({ el, savedIndex: saved.indexOf(el.id), i }))
+        .sort((a, b) => a.savedIndex - b.savedIndex || a.i - b.i)
         .forEach(({ el }) => raiseDrawer(el));
     savedOrderRestored = true;
     saveOrder();

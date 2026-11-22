@@ -10,7 +10,7 @@ use super::kinds::{
 };
 use super::library::{
     self, ITEM_BASE, LISTS, entity_info, entity_key_key, host_bytes, item_field, parse_host,
-    parse_place, parse_uvarint, place_bytes, uvarint,
+    parse_position, parse_uvarint, position_bytes, uvarint,
 };
 use super::sessions::check_actor;
 use super::state::{CHANGE, NEXT_CHANGE, change_loc};
@@ -46,7 +46,7 @@ fn corrupt(why: &str) -> StoreError {
 
 type Part = u8;
 const VALUES: Part = 0;
-const PLACES: Part = 1;
+const POSITIONS: Part = 1;
 
 fn put_slot(k: &mut Vec<u8>, slot: Option<&FieldRef>) {
     match slot {
@@ -151,7 +151,7 @@ fn family(rec: &Record) -> Option<Family> {
 }
 
 fn part_of(fam: Family) -> Part {
-    if fam == Family::Place { PLACES } else { VALUES }
+    if fam == Family::Place { POSITIONS } else { VALUES }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -242,7 +242,7 @@ fn delete_record(e: u64, f: &FieldRef, m: &Meta) -> Record {
     record("histDelete", vec![Value::Id(e), Value::Field(f.clone())], m)
 }
 
-fn place_record(e: u64, list: u64, item: u64, position: Option<u64>, m: &Meta) -> Record {
+fn position_record(e: u64, list: u64, item: u64, position: Option<u64>, m: &Meta) -> Record {
     record(
         "histPlace",
         vec![
@@ -678,20 +678,20 @@ fn item_of(f: &FieldRef) -> Option<(u64, u64)> {
     }
 }
 
-fn latest_place(
+fn latest_position(
     view: &View,
     extra: Option<(u64, &Record)>,
     e: u64,
     f: &FieldRef,
 ) -> Result<Option<(Loc, Option<u64>)>, StoreError> {
-    let Some((c, None)) = latest(view, e, Some(f), PLACES)? else {
+    let Some((c, None)) = latest(view, e, Some(f), POSITIONS)? else {
         return Ok(None);
     };
     let (l, r) = change(view, extra, c)?;
     Ok(Some((l, opt_uint(&r, 3))))
 }
 
-fn set_place(
+fn set_position(
     view: &View,
     out: &mut Out,
     e: u64,
@@ -700,11 +700,11 @@ fn set_place(
     latest: Option<(Loc, Option<u64>)>,
 ) -> Result<(), StoreError> {
     let ak = item_at_key(e, list, item);
-    let was = view.get(&ak)?.map(|b| parse_place(&b)).transpose()?;
+    let was = view.get(&ak)?.map(|b| parse_position(&b)).transpose()?;
     let new = latest.and_then(|(l, p)| p.map(|p| (p, l)));
     if was.map(|(p, _)| p) == new.map(|(p, _)| p) {
         if let Some((p, l)) = new {
-            out.put(ak, place_bytes(p, l));
+            out.put(ak, position_bytes(p, l));
         }
         return Ok(());
     }
@@ -729,7 +729,7 @@ fn set_place(
                 )));
             }
             out.put(ik, uvarint(item));
-            out.put(ak, place_bytes(p, l));
+            out.put(ak, position_bytes(p, l));
         }
         None => out.del(ak),
     }
@@ -933,7 +933,7 @@ fn entry_of(
     slot: Option<&FieldRef>,
     c: u64,
 ) -> Result<Option<(Part, Option<u64>)>, StoreError> {
-    for part in [VALUES, PLACES] {
+    for part in [VALUES, POSITIONS] {
         if let Some(b) = view.get(&hist_key(e, slot, part, c))? {
             return Ok(Some((part, marker_of(&b)?)));
         }
@@ -1094,7 +1094,7 @@ impl Deriver for PlaceChange {
         let position = opt_uint(&rec, 3);
         let now = view
             .get(&item_at_key(e, list, item))?
-            .map(|b| parse_place(&b))
+            .map(|b| parse_position(&b))
             .transpose()?;
         if now.map(|(p, _)| p) == position {
             return Err(refused(format!(
@@ -1117,8 +1117,8 @@ impl Deriver for PlaceChange {
         let mut local = BTreeMap::new();
         file(out, &mut local, e, Some(&f), Family::Place, m.change(), at);
         let lv = view.with_layer(&local);
-        let latest = latest_place(&lv, Some((at.pos, rec)), e, &f)?;
-        set_place(view, out, e, list, item, latest)?;
+        let latest = latest_position(&lv, Some((at.pos, rec)), e, &f)?;
+        set_position(view, out, e, list, item, latest)?;
         version(view, out, e, at)?;
         books::touched(view, out, e, at)
     }
@@ -1142,9 +1142,9 @@ impl Deriver for PlaceChange {
         out.put(change_key(c), loc_bytes(to));
         let ak = item_at_key(id(rec, 0), id(rec, 1), id(rec, 2));
         if let Some(b) = view.get(&ak)? {
-            let (p, l) = parse_place(&b)?;
+            let (p, l) = parse_position(&b)?;
             if l.pos == from {
-                out.put(ak, place_bytes(p, to));
+                out.put(ak, position_bytes(p, to));
             }
         }
         Ok(())
@@ -1169,16 +1169,16 @@ impl Deriver for EntityDelete {
         place_change(view, out, e, None, Family::Entity, m.change())?;
         if kind == ENTRY {
             let (book, _) = books::parse_entry_key(&k)?;
-            let place = view
+            let position = view
                 .get(&item_at_key(book, ENTRIES, e))?
-                .map(|b| parse_place(&b))
+                .map(|b| parse_position(&b))
                 .transpose()?
                 .map(|(p, _)| p);
             let index = books::entry_index(view, e)?;
-            let flags = u64::from(place.is_some()) | (u64::from(index.is_some()) << 1);
+            let flags = u64::from(position.is_some()) | (u64::from(index.is_some()) << 1);
             out.put(
                 deleted_key(book, e),
-                varints(&[flags, place.unwrap_or(0), index.map_or(0, f64::to_bits)]),
+                varints(&[flags, position.unwrap_or(0), index.map_or(0, f64::to_bits)]),
             );
         }
         let made = take_down(view, out, e, kind, &k, at, false)?;
@@ -1397,8 +1397,8 @@ impl Deriver for Restore {
             let mut o = Out::default();
             set_head(&lv, &mut o, e, &f, &chain_before(&lv, None, e, &f, None)?)?;
             if let Some((list, item)) = item_of(&f) {
-                let place = latest_place(&lv, None, e, &f)?;
-                set_place(&lv, &mut o, e, list, item, place)?;
+                let position = latest_position(&lv, None, e, &f)?;
+                set_position(&lv, &mut o, e, list, item, position)?;
             }
             out.entries.extend(o.entries.iter().cloned());
             o.apply(&mut local);
@@ -1471,7 +1471,7 @@ impl Deriver for Revert {
             }
             Some(Family::Place) => {
                 let (list, item) = (id(&t, 1), id(&t, 2));
-                place_record(e, list, item, opt_uint(&t, 3), &m)
+                position_record(e, list, item, opt_uint(&t, 3), &m)
             }
             _ => return Err(no_change()),
         };
@@ -1581,7 +1581,7 @@ fn summarize(
 ) -> Result<Summary, StoreError> {
     let mut keep = Vec::new();
     let mut first: Option<(Part, u64, Option<u64>)> = None;
-    for part in [VALUES, PLACES] {
+    for part in [VALUES, POSITIONS] {
         let Some((last, _)) = latest(view, e, slot, part)? else {
             continue;
         };
@@ -1961,7 +1961,7 @@ pub fn history_page(
     };
     let upto = keep.as_ref().map(|(u, _)| *u);
     let mut rows: Vec<(u64, Option<u64>)> = Vec::new();
-    for part in [VALUES, PLACES] {
+    for part in [VALUES, POSITIONS] {
         let mut n = 0;
         walk_back(view, e, slot, part, before, 32, |c, marker| {
             if upto.is_some_and(|u| c < u) {
@@ -2054,12 +2054,12 @@ pub fn deleted_page(
     for (k, v) in found.into_iter().take(limit) {
         let mut at = p.len();
         let e = get_u64(&k, &mut at).ok_or_else(|| corrupt("a deleted key doesn't decode"))?;
-        let [flags, place, index] = parse_varints::<3>(&v)?;
+        let [flags, stored_position, index] = parse_varints::<3>(&v)?;
         let [gp, _, _] = deletion(view, e)?.ok_or_else(|| corrupt("a deleted entry isn't gone"))?;
         let (r, _) = view.record(gp)?;
         let (_, ek) = books::parse_entry_key(bytes(&r, 2))?;
         let position = if flags & 1 != 0 {
-            Js::Num(place as f64)
+            Js::Num(stored_position as f64)
         } else {
             Js::Null
         };
@@ -2142,13 +2142,13 @@ pub fn changes_since(
     for slot in slots(view, e)? {
         let Some(f) = slot else { continue };
         let (values_after, values_before) = part_since(view, e, &f, VALUES, since)?;
-        let place_of = item_of(&f);
-        let (places_after, places_before) = if place_of.is_some() {
-            part_since(view, e, &f, PLACES, since)?
+        let list_item = item_of(&f);
+        let (positions_after, positions_before) = if list_item.is_some() {
+            part_since(view, e, &f, POSITIONS, since)?
         } else {
             (Vec::new(), None)
         };
-        if !by_others(view, &values_after, session)? && !by_others(view, &places_after, session)? {
+        if !by_others(view, &values_after, session)? && !by_others(view, &positions_after, session)? {
             continue;
         }
         let hidden_before = |part: Part, before: Option<(u64, Option<u64>)>| match before {
@@ -2181,15 +2181,15 @@ pub fn changes_since(
                 Was::Unknown => unknown = true,
             }
         }
-        if let Some((list, item)) = place_of
-            && !places_after.is_empty()
+        if let Some((list, item)) = list_item
+            && !positions_after.is_empty()
         {
-            let was = match places_before {
-                _ if hidden_before(PLACES, places_before)? => Was::Unknown,
+            let was = match positions_before {
+                _ if hidden_before(POSITIONS, positions_before)? => Was::Unknown,
                 Some((_, Some(_))) => Was::Unknown,
                 Some((c, None)) => Was::Known(opt_uint(&change(view, None, c)?.1, 3)),
                 None => {
-                    let (oldest, _) = places_after[places_after.len() - 1];
+                    let (oldest, _) = positions_after[positions_after.len() - 1];
                     let placed = opt_uint(&change(view, None, oldest)?.1, 3).is_some();
                     if placed { Was::Known(None) } else { Was::Unknown }
                 }
@@ -2197,7 +2197,7 @@ pub fn changes_since(
             row.push(("list", Js::Num(list as f64)));
             row.push(("item", Js::Num(item as f64)));
             match was {
-                Was::Known(p) => row.push(("place", p.map_or(Js::Null, |p| Js::Num(p as f64)))),
+                Was::Known(p) => row.push(("position", p.map_or(Js::Null, |p| Js::Num(p as f64)))),
                 Was::Unknown => unknown = true,
             }
         }
@@ -2265,7 +2265,7 @@ pub fn sets_and_versions_conversion_step(
         let e = get_u64(&hk, &mut at).ok_or_else(|| corrupt("a history key doesn't decode"))?;
         let mut newest = 0;
         for slot in slots(view, e)? {
-            for part in [VALUES, PLACES] {
+            for part in [VALUES, POSITIONS] {
                 if let Some((c, _)) = latest(view, e, slot.as_ref(), part)? {
                     newest = newest.max(c);
                 }

@@ -81,7 +81,7 @@ export async function openTokenizer(state, directories, { recount = false } = {}
         directories,
         outcome,
     };
-    const identityFacts = { textgenApiType: state.type, llamaCppProps: llamaCppProps.props };
+    const tokenizerConnection = { textgenApiType: state.type, llamaCppProps: llamaCppProps.props };
     /** @type {Promise<string|null> | null} */
     let identity = null;
     /** @type {import('../token-count-store.js').StoredCounter | null} */
@@ -90,11 +90,11 @@ export async function openTokenizer(state, directories, { recount = false } = {}
         resolved,
         options,
         outcome,
-        identity: () => (identity ??= tokenizerIdentity(resolved, identityFacts)),
+        identity: () => (identity ??= tokenizerIdentity(resolved, tokenizerConnection)),
         storedCounter: async () => {
             if (!counter) {
-                identity ??= tokenizerIdentity(resolved, identityFacts);
-                counter = createStoredCounter({ resolved, identity: await identity, directories, encodeOptions: options, identityFacts, recount });
+                identity ??= tokenizerIdentity(resolved, tokenizerConnection);
+                counter = createStoredCounter({ resolved, identity: await identity, directories, encodeOptions: options, tokenizerConnection, recount });
             }
             return counter;
         },

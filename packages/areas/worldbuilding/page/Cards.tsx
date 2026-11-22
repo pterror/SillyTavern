@@ -4,7 +4,7 @@ import { For, Match, Show, Switch, createSignal } from 'solid-js';
 import type { Command } from '@st/page/commands';
 import { useUi } from '@st/page/context';
 import { LOOP_CHECK_VISITS_PER_WRITE } from '../protocol.ts';
-import type { EntryCell, Named, PlaceOfDeletedEntryCell, RegionCell } from '../protocol.ts';
+import type { EntryCell, Named, DeletedEntryPlaceholderCell, RegionCell } from '../protocol.ts';
 import { CardMenuButton } from './CardMenu.tsx';
 import type { Grouping, Membership } from './CardMenu.tsx';
 import { useWb } from './context.ts';
@@ -13,11 +13,11 @@ import { Label, Picture } from './Label.tsx';
 
 export { Label, Picture };
 import { Icon } from './icons.tsx';
-import { OnOff } from './OnOff.tsx';
-import { goesWords, triggerWords, triggersOf } from './facts.ts';
+import { EnabledToggle } from './EnabledToggle.tsx';
+import { positionLabel, triggersLabel, triggersOf } from './cardSettings.ts';
 import { TriggerLine } from './Keys.tsx';
-import { count, fill } from './words.ts';
-import type { Picking } from './picking.ts';
+import { count, fill } from './format.ts';
+import type { SelectionModel } from './select.ts';
 
 export type CardActions = {
     open(entry: string): void;
@@ -31,7 +31,7 @@ export type CardActions = {
     // Pointing at a card shows its hover card.
     hover?: { enter(entry: string, element: HTMLElement): void; leave(event: MouseEvent): void; hide(): void };
     // The cards can be selected, as the world's rows are.
-    pick?: Picking;
+    pick?: SelectionModel;
 };
 
 // Moving a card one place back or on among the cards of its region, which it can't be when they aren't grouped.
@@ -145,7 +145,7 @@ function arranging(props: { entry: string; label: Named; region: Membership; act
 }
 
 // A card's checkbox, shown while it is pointed at or anything is selected.
-function PickBox(props: { entry: string; label: Named; pick: Picking }) {
+function PickBox(props: { entry: string; label: Named; pick: SelectionModel }) {
     const { t } = useUi();
     return (
         <input
@@ -163,7 +163,7 @@ const picked = (actions: CardActions, entry: string) => actions.pick?.isSelected
 
 // What a card says under the name: the text's first paragraph, or nothing when the name already is the opening.
 export const gistOf = (cell: Pick<EntryCell, 'label' | 'text'>): string =>
-    cell.label.labelKind === 'opening' ? '' : (cell.text.split(/\n/u).find((line) => line.trim() !== '') ?? '');
+    cell.label.labelKind === 'excerpt' ? '' : (cell.text.split(/\n/u).find((line) => line.trim() !== '') ?? '');
 
 export function Card(props: { cell: EntryCell; region: Membership; actions: CardActions }) {
     const arrange = arranging({
@@ -186,9 +186,9 @@ export function Card(props: { cell: EntryCell; region: Membership; actions: Card
                 'wb-card',
                 {
                     'wb-card-menu-open': arrange.menu(),
-                    'wb-card-off': props.cell.facts?.comesIn === 'never',
+                    'wb-card-disabled': props.cell.cardSettings?.comesIn === 'never',
                     'wb-sel': picked(props.actions, props.cell.entry),
-                    'wb-picking': props.actions.pick?.showing() === true,
+                    'wb-selecting': props.actions.pick?.showing() === true,
                 },
             ]}
             data-entry={props.cell.entry}
@@ -206,7 +206,7 @@ export function Card(props: { cell: EntryCell; region: Membership; actions: Card
                 onClick={arrange.open}
             >
                 <Picture url={props.cell.picture} class="wb-card-pic" />
-                <span class="wb-card-words">
+                <span class="wb-card-body">
                     <span class="wb-card-name">
                         <Label named={props.cell.label} />
                     </span>
@@ -226,41 +226,41 @@ export function Card(props: { cell: EntryCell; region: Membership; actions: Card
 function Facts(props: { cell: EntryCell; actions: CardActions }) {
     const { t } = useUi();
     return (
-        <Show when={props.cell.facts}>
-            {(facts) => (
-                <div class="wb-card-facts">
-                    <Show when={props.actions.book()} fallback={<StatusDot status={facts().comesIn} />}>
+        <Show when={props.cell.cardSettings}>
+            {(cardSettings) => (
+                <div class="wb-card-settings">
+                    <Show when={props.actions.book()} fallback={<StatusDot status={cardSettings().comesIn} />}>
                         {(book) => (
                             <>
-                                <OnOff
+                                <EnabledToggle
                                     book={book()}
                                     entry={props.cell.entry}
                                     name={props.cell.label.text}
-                                    facts={facts()}
+                                    cardSettings={cardSettings()}
                                 />
                                 <StatusControl
                                     book={book()}
                                     entry={props.cell.entry}
                                     name={props.cell.label.text}
-                                    facts={facts()}
+                                    cardSettings={cardSettings()}
                                 />
                             </>
                         )}
                     </Show>
                     <span
                         class="wb-card-triggers"
-                        title={triggerWords(triggersOf(props.cell.keys, props.cell.names), facts(), t)}
+                        title={triggersLabel(triggersOf(props.cell.keys, props.cell.names), cardSettings(), t)}
                     >
                         <TriggerLine
                             book={props.actions.book() ?? ''}
                             entry={props.cell.entry}
                             keys={props.cell.keys}
                             names={props.cell.names}
-                            facts={facts()}
+                            cardSettings={cardSettings()}
                             constantInstead
                         />
                     </span>
-                    <span class="wb-card-goes">{goesWords(facts(), t)}</span>
+                    <span class="wb-card-position">{positionLabel(cardSettings(), t)}</span>
                 </div>
             )}
         </Show>
@@ -273,8 +273,8 @@ function DeletedCard() {
         <div class="wb-card wb-card-deleted">
             <span class="wb-card-open">
                 <span class="wb-card-pic" aria-hidden="true" />
-                <span class="wb-card-words">
-                    <span class="wb-card-name wb-opening">{t('Deleted entry')}</span>
+                <span class="wb-card-body">
+                    <span class="wb-card-name wb-excerpt">{t('Deleted entry')}</span>
                 </span>
             </span>
         </div>
@@ -304,9 +304,9 @@ export function Region(props: { cell: EntryCell; region: Membership; actions: Ca
                 'wb-region',
                 {
                     'wb-card-menu-open': arrange.menu(),
-                    'wb-card-off': props.cell.facts?.comesIn === 'never',
+                    'wb-card-disabled': props.cell.cardSettings?.comesIn === 'never',
                     'wb-sel': picked(props.actions, props.cell.entry),
-                    'wb-picking': props.actions.pick?.showing() === true,
+                    'wb-selecting': props.actions.pick?.showing() === true,
                 },
             ]}
             aria-label={fill(t('${0} and its contents'), label())}
@@ -332,7 +332,7 @@ export function Region(props: { cell: EntryCell; region: Membership; actions: Ca
                     onClick={arrange.open}
                 >
                     <Picture url={props.cell.picture} class="wb-region-pic" />
-                    <span class="wb-card-words">
+                    <span class="wb-card-body">
                         <span class="wb-region-name">
                             <Label named={props.cell.label} />
                         </span>
@@ -364,7 +364,7 @@ export function Region(props: { cell: EntryCell; region: Membership; actions: Ca
     );
 }
 
-function DeletedRegion(props: { cell: PlaceOfDeletedEntryCell; actions: CardActions }) {
+function DeletedRegion(props: { cell: DeletedEntryPlaceholderCell; actions: CardActions }) {
     return (
         <Show when={props.cell.region.length > 0} fallback={<DeletedCard />}>
             <section class="wb-region">
@@ -390,8 +390,8 @@ export function Cell(props: { cell: RegionCell; region: Membership; actions: Car
                     </Show>
                 )}
             </Match>
-            <Match when={props.cell.cell === 'placeOfDeletedEntry' && props.cell}>
-                {(cell) => <DeletedRegion cell={cell() as PlaceOfDeletedEntryCell} actions={props.actions} />}
+            <Match when={props.cell.cell === 'deletedEntryPlaceholder' && props.cell}>
+                {(cell) => <DeletedRegion cell={cell() as DeletedEntryPlaceholderCell} actions={props.actions} />}
             </Match>
             <Match when={props.cell.cell === 'overflowTile' && props.cell}>
                 {(cell) => (

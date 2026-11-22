@@ -40,7 +40,7 @@ export type Looks = { styles: Record<string, ResolvedLook>; things: Record<strin
 export const NO_LOOK_STYLE = 'none';
 
 // What the name renderer draws: `thing` is the entity id (or `bookmark-<id>`), `labelKind` what the text is.
-export type Named = { thing: string; text: string; labelKind: 'name' | 'title' | 'opening' };
+export type Named = { thing: string; text: string; labelKind: 'name' | 'title' | 'excerpt' };
 
 export const NO_LOOKS: Looks = { styles: {}, things: {} };
 

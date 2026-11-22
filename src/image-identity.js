@@ -103,7 +103,7 @@ async function averageColor(buffer) {
 }
 
 /**
- * @typedef {object} ImageFacts
+ * @typedef {object} ImageMetadata
  * @property {string} still
  * @property {string | null} animated
  * @property {number | null} aspect
@@ -113,9 +113,9 @@ async function averageColor(buffer) {
 /**
  * @param {Buffer} buffer
  * @param {{ color?: boolean }} [options]
- * @returns {Promise<ImageFacts>}
+ * @returns {Promise<ImageMetadata>}
  */
-export async function imageFacts(buffer, { color = true } = {}) {
+export async function imageMetadata(buffer, { color = true } = {}) {
     const animated = animatedHash(buffer);
     let aspect = null;
     try {

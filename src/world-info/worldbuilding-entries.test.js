@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 
-import { PLACEMENT_DEFAULTS, editedEntry, placementOf, sentenceAround, worldbuildingEntryPorts } from './worldbuilding-entries.js';
+import { ENTRY_SETTINGS_DEFAULTS, editedEntry, entrySettingsOf, sentenceAround, worldbuildingEntryPorts } from './worldbuilding-entries.js';
 import { References } from './references.js';
 import { entryAsWorld } from '../world-info-engine.js';
 import { matchDefaultsOf } from './key-matching.js';
@@ -21,7 +21,7 @@ const who = { user: uiUser, session: 's' };
  * @param {string} entry
  * @param {import('@st/worldbuilding/server').EntryEdit} change
  */
-const edit = async (book, entry, change) => ports.editEntry(who, book, entry, change, (await ports.readFacts(uiUser, book, [entry], false))[0]?.version ?? '0');
+const edit = async (book, entry, change) => ports.editEntry(who, book, entry, change, (await ports.readCardSettings(uiUser, book, [entry], false))[0]?.version ?? '0');
 const ports = worldbuildingEntryPorts({
     libOf: async () => lib,
     referencesOf: async () => new References(lib, { defaults: matchDefaultsOf(worldInfoGlobalsOf(undefined)) }),
@@ -42,14 +42,14 @@ test('cuts a mention sentence at a word past 200 characters', () => {
 
 test('reads placement from stored upstream fields with defaults', () => {
     assert.deepEqual(TRIGGERS, GENERATION_TYPE_TRIGGERS);
-    assert.ok(!('key' in PLACEMENT_DEFAULTS) && !('content' in PLACEMENT_DEFAULTS) && !('comment' in PLACEMENT_DEFAULTS));
-    const plain = placementOf({ key: ['x'], content: 'y' });
+    assert.ok(!('key' in ENTRY_SETTINGS_DEFAULTS) && !('content' in ENTRY_SETTINGS_DEFAULTS) && !('comment' in ENTRY_SETTINGS_DEFAULTS));
+    const plain = entrySettingsOf({ key: ['x'], content: 'y' });
     assert.equal(plain.differs, false);
-    assert.equal(plain.placement.depth, 4);
-    assert.deepEqual(plain.placement.characterFilter, { isExclude: false, names: [], tags: [] });
-    const placed = placementOf({ depth: 2, characterFilter: { isExclude: false, names: [], tags: [] } });
+    assert.equal(plain.settings.depth, 4);
+    assert.deepEqual(plain.settings.characterFilter, { isExclude: false, names: [], tags: [] });
+    const placed = entrySettingsOf({ depth: 2, characterFilter: { isExclude: false, names: [], tags: [] } });
     assert.equal(placed.differs, true);
-    assert.equal(placed.placement.depth, 2);
+    assert.equal(placed.settings.depth, 2);
 });
 
 test('adds, switches and removes keys on the stored entry', () => {
@@ -106,8 +106,8 @@ test('edits, deletes, restores and moves entries over the store', async () => {
     assert.ok(entryContent && !entryContent.deleted);
     assert.deepEqual(entryContent.label, { thing: first, text: 'Varro', labelKind: 'name' });
     assert.deepEqual(entryContent.keys, [{ text: 'Ilse', isName: false, alsoBringsUp: 1 }, { text: 'Varro', isName: true, alsoBringsUp: 0 }]);
-    assert.equal(entryContent.placement.depth, 2);
-    assert.equal(entryContent.placementDiffersFromDefaults, true);
+    assert.equal(entryContent.settings.depth, 2);
+    assert.equal(entryContent.settingsDifferFromDefaults, true);
     assert.equal(entryContent.tokens, 5);
     assert.deepEqual(entryContent.mentionedIn, { pages: [{
         cursor: null,
@@ -122,10 +122,10 @@ test('edits, deletes, restores and moves entries over the store', async () => {
     }] });
     assert.deepEqual(entryContent.links, [], 'a key that is no name links nothing');
     assert.equal(entryContent.linksComplete, true);
-    assert.deepEqual(await ports.readKeySharers(uiUser, { book: B, entry: first, key: 'Ilse', limit: 5 }), { entries: [{ thing: second, text: 'The Lantern House', labelKind: 'title' }], more: false });
-    assert.deepEqual(await ports.readKeySharers(uiUser, { book: B, entry: first, key: 'Ilse', limit: 0 }), { entries: [], more: true });
-    assert.deepEqual(await ports.readKeySharers(uiUser, { book: B, entry: first, key: 'Varro', limit: 5 }), { entries: [], more: false });
-    assert.equal(await ports.readKeySharers(uiUser, { book: '424242', entry: first, key: 'Ilse', limit: 5 }), null);
+    assert.deepEqual(await ports.readKeyEntries(uiUser, { book: B, entry: first, key: 'Ilse', limit: 5 }), { entries: [{ thing: second, text: 'The Lantern House', labelKind: 'title' }], more: false });
+    assert.deepEqual(await ports.readKeyEntries(uiUser, { book: B, entry: first, key: 'Ilse', limit: 0 }), { entries: [], more: true });
+    assert.deepEqual(await ports.readKeyEntries(uiUser, { book: B, entry: first, key: 'Varro', limit: 5 }), { entries: [], more: false });
+    assert.equal(await ports.readKeyEntries(uiUser, { book: '424242', entry: first, key: 'Ilse', limit: 5 }), null);
     assert.equal(await edit(B, first, { change: 'setKeyAs', key: 'Ilse', as: 'name' }), 'ok');
     let linked = await ports.readEntry(uiUser, B, second, FIRST);
     assert.ok(linked && !linked.deleted);
@@ -143,8 +143,8 @@ test('edits, deletes, restores and moves entries over the store', async () => {
     assert.deepEqual(entryContent.label, { thing: second, text: 'The Lantern House', labelKind: 'name' });
     assert.equal(await edit(B, second, { change: 'removeKey', key: 'Ilse' }), 'ok');
     assert.deepEqual(/** @type {any} */ (await ports.readEntry(uiUser, B, first, FIRST)).keys[0], { text: 'Ilse', isName: false, alsoBringsUp: 0 });
-    assert.equal(await edit(B, first, { change: 'placement', fields: { depth: 4 } }), 'ok');
-    assert.equal(/** @type {any} */ (await ports.readEntry(uiUser, B, first, FIRST)).placementDiffersFromDefaults, false);
+    assert.equal(await edit(B, first, { change: 'settings', fields: { depth: 4 } }), 'ok');
+    assert.equal(/** @type {any} */ (await ports.readEntry(uiUser, B, first, FIRST)).settingsDifferFromDefaults, false);
     assert.deepEqual(await edit(B, first, { change: 'setKeyAs', key: 'nope', as: 'name' }), { refused: 'That entry has no such key.' });
     assert.equal(await edit(String(other), first, { change: 'text', text: '' }), 'no entry');
     assert.equal(await edit(B, first, { change: 'text', text: 'Varro keeps the lamp.' }), 'ok');
@@ -158,9 +158,9 @@ test('edits, deletes, restores and moves entries over the store', async () => {
     assert.deepEqual(newest.extensions.names, ['Saltmarrow']);
     assert.deepEqual(newest.extensions.relations.map((/** @type {any} */ r) => [r.kind, r.target]), [[IN, 2]]);
     assert.equal(newest.probability, 100, 'a new entry has upstream\'s fields at their defaults');
-    const madeRead = await ports.readEntry(uiUser, B, made.entry, FIRST);
-    assert.ok(madeRead && !madeRead.deleted);
-    assert.deepEqual(madeRead.relations.map(r => [r.kind, r.targetEntry, r.target?.text]), [['1', second, 'The Lantern House']]);
+    const createdEntryView = await ports.readEntry(uiUser, B, made.entry, FIRST);
+    assert.ok(createdEntryView && !createdEntryView.deleted);
+    assert.deepEqual(createdEntryView.relations.map(r => [r.kind, r.targetEntry, r.target?.text]), [['1', second, 'The Lantern House']]);
     assert.deepEqual(await ports.createEntry(who, B, { after: null, name: null, relation: { kind: '9', target: second } }, 100), { refused: 'This world has no such relation kind.' });
 
     const deleted = await ports.deleteEntry(who, B, second);
@@ -169,7 +169,7 @@ test('edits, deletes, restores and moves entries over the store', async () => {
     assert.deepEqual(await ports.readEntry(uiUser, B, second, FIRST), { deleted: true });
     assert.equal(await ports.deleteEntry(who, B, second), 'no entry');
     const restored = await ports.restoreEntry(who, B, second);
-    assert.ok(typeof restored === 'object' && 'unreachedLoops' in restored);
+    assert.ok(typeof restored === 'object' && 'unreachableLoops' in restored);
     await lib.books.jobs.settled();
     const back = await ports.readEntry(uiUser, B, second, FIRST);
     assert.ok(back && !back.deleted);
@@ -275,22 +275,22 @@ test('merges an edit against an older version', async () => {
 
     v0 = await version();
     assert.equal(await ports.editEntry(one, B, E, { change: 'title', title: 'Ilse Varro' }, v0), 'ok');
-    assert.equal(await ports.editEntry(two, B, E, { change: 'placement', fields: { depth: 2 } }, v0), 'ok');
+    assert.equal(await ports.editEntry(two, B, E, { change: 'settings', fields: { depth: 2 } }, v0), 'ok');
     assert.equal(await ports.editEntry(two, B, E, { change: 'addKeys', keys: ['lamp'], as: 'trigger' }, v0), 'ok');
     assert.equal(await ports.editEntry(one, B, E, { change: 'addKeys', keys: ['door'], as: 'trigger' }, v0), 'ok');
     let entryContent = await entry();
     assert.equal(entryContent.title, 'Ilse Varro');
-    assert.equal(entryContent.placement.depth, 2);
+    assert.equal(entryContent.settings.depth, 2);
     assert.deepEqual(entryContent.keys.map((/** @type {{ text: string }} */ key) => key.text), ['Ilse', 'lamp', 'door'], 'both tabs\' keys are kept');
 
     v0 = await version();
-    assert.equal(await ports.editEntry(one, B, E, { change: 'placement', fields: { depth: 6 } }, v0), 'ok');
-    assert.equal(await ports.editEntry(one, B, E, { change: 'placement', fields: { depth: 7 } }, v0), 'ok', 'a tab\'s own changes since never conflict');
-    const depth = await ports.editEntry(two, B, E, { change: 'placement', fields: { depth: 1 } }, v0);
+    assert.equal(await ports.editEntry(one, B, E, { change: 'settings', fields: { depth: 6 } }, v0), 'ok');
+    assert.equal(await ports.editEntry(one, B, E, { change: 'settings', fields: { depth: 7 } }, v0), 'ok', 'a tab\'s own changes since never conflict');
+    const depth = await ports.editEntry(two, B, E, { change: 'settings', fields: { depth: 1 } }, v0);
     assert.ok(typeof depth === 'object' && 'conflict' in depth);
     assert.equal(depth.conflict.version, await version());
     assert.deepEqual(depth.conflict.fields, [{ field: 'depth', mine: 1, theirs: 7, merged: null, diff: null }]);
-    assert.equal((await entry()).placement.depth, 7, 'a refused edit writes nothing');
+    assert.equal((await entry()).settings.depth, 7, 'a refused edit writes nothing');
 
     v0 = await version();
     assert.equal(await ports.editEntry(one, B, E, { change: 'text', text: 'Ilse keeps the old lamp by the window. She wakes early.' }, v0), 'ok');
@@ -323,6 +323,6 @@ test('distinguishes vector search in card facts', async () => {
     const { id } = await lib.books.find('Status dots');
     const entries = await lib.books.storedEntries(id);
     const ids = [1, 2, 3, 4].map(uid => String(entries.find(({ entity }) => entity.key.endsWith(`:${uid}`)).entity.id));
-    const facts = await ports.readFacts(uiUser, String(id), ids, false);
-    assert.deepEqual(facts.map(fact => fact.comesIn), ['found', 'always', 'never', 'broughtUp']);
+    const cardSettings = await ports.readCardSettings(uiUser, String(id), ids, false);
+    assert.deepEqual(cardSettings.map(settings => settings.comesIn), ['found', 'always', 'never', 'keyword']);
 });

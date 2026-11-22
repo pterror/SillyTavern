@@ -7,23 +7,23 @@ export function setToken(value) {
 }
 
 /** @type {() => Record<string, unknown> | null} */
-let macroFacts = () => null;
+let pageMacroContext = () => null;
 
 /**
- * @param {() => Record<string, unknown> | null} facts what the page knows that macros read, which every request
+ * @param {() => Record<string, unknown> | null} getPageContext what the page knows that macros read, which every request
  *   carries so that messages it is answered with are filled in as the page would
  */
-export function setMacroFactsHeader(facts) {
-    macroFacts = facts;
+export function setMacroContextHeader(getPageContext) {
+    pageMacroContext = getPageContext;
 }
 
 export function getRequestHeaders({ omitContentType = false } = {}) {
-    const facts = macroFacts();
+    const pageContext = pageMacroContext();
     const headers = {
         'Content-Type': 'application/json',
         'X-CSRF-Token': token,
         'X-ST-Session': sessionHeaderValue(),
-        ...(facts ? { 'X-ST-Macro-Facts': encodeURIComponent(JSON.stringify(facts)) } : {}),
+        ...(pageContext ? { 'X-ST-Page-Macro-Context': encodeURIComponent(JSON.stringify(pageContext)) } : {}),
     };
 
     if (omitContentType) {

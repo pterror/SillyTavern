@@ -27,12 +27,12 @@ test('includes aliases, keys, title and full body in previews', () => {
             { text: 'Ilse', isName: true, alsoBringsUp: 0 },
             { text: 'ledger', isName: false, alsoBringsUp: 0 },
         ],
-        placement: null,
+        settings: null,
         text,
         relations: [],
         moreRelations: 0,
         textCut: false,
-        broughtUpBy: null,
+        triggeredBy: null,
     };
     const host = document.createElement('div');
     const dispose = render(

@@ -1,5 +1,5 @@
 import { readSettingsFor, settingsContextOf } from './settings-reads.js';
-import { apiTokenLimits, generationMacroFacts, variablesBefore } from './macro-facts.js';
+import { apiTokenLimits, generationMacroContext, variablesBefore } from './macro-context.js';
 import { loadChatHistory } from './chat-request.js';
 import { readExtraBooks } from './endpoints/characters.js';
 import { resolveSpeakers } from './macro-scope.js';
@@ -201,7 +201,7 @@ async function resolveChatHistory(chat, { nodeId }) {
  * @param {string} [params.quietImage]
  * @param {number} [params.responseLength]
  * @param {object} [params.macroExtras]
- * @param {import('./macro-facts.js').PageMacroFacts} [params.pageFacts]
+ * @param {import('./macro-context.js').PageMacroContext} [params.pageContext]
  * @param {import('./prompt/injections.js').PageInjections} [params.pageInjections]
  * @param {import('./llamacpp-props.js').LlamaCppPropsCheck} [params.llamaCppProps]
  * @param {import('./token-count-store.js').PendingTokenRows} [params.tokenCountRows]
@@ -216,7 +216,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
     model: modelOverride, modelList, characterId = PROMPT_ORDER_DUMMY_ID,
     countTokenAsyncFn: countTokenAsyncFnOverride, tokenHandler: tokenHandlerOverride,
     quietPrompt, quietImage, responseLength,
-    macroExtras = {}, llamaCppProps, tokenCountRows: tokenCountRowsParam, pageFacts = {}, pageInjections = {}, skipWorldInfoAndNote = false,
+    macroExtras = {}, llamaCppProps, tokenCountRows: tokenCountRowsParam, pageContext = {}, pageInjections = {}, skipWorldInfoAndNote = false,
 } = {}) {
     void isImpersonate; void isContinue;
 
@@ -261,8 +261,8 @@ export async function resolveChatCompletionGenerationInput(directories, {
         mes: await appendFileAttachments(msg.extra ?? null, msg.mes ?? '', { directories }),
     })));
 
-    const macroFacts = generationMacroFacts({
-        powerUser, extensionSettings, mainApi: 'openai', type, pageFacts,
+    const generationContext = generationMacroContext({
+        powerUser, extensionSettings, mainApi: 'openai', type, pageContext,
         ...apiTokenLimits({ oai_settings: oaiSettings }, 'openai'),
     });
     const fields = await getCharacterCardFields(directories, {
@@ -272,7 +272,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         preferCharacterJailbreak: Boolean(powerUser.prefer_character_jailbreak),
         personaDescription: activePersona.description,
         chatMetadata,
-        macroContext: { ...macroFacts, name1, isGroup, groupMembers: groupMemberNames, groupDisabledMembers, chat: promptChat, chatMetadata, outlets: outletMarkers },
+        macroContext: { ...generationContext, name1, isGroup, groupMembers: groupMemberNames, groupDisabledMembers, chat: promptChat, chatMetadata, outlets: outletMarkers },
     });
 
     const WORLD_INFO_METADATA_KEY = 'world_info';
@@ -296,7 +296,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
 
     /** @type {SubstituteParamsContext} */
     const macroContext = {
-        ...macroFacts,
+        ...generationContext,
         name1, name2, isGroup, groupMembers: groupMemberNames, groupDisabledMembers, model: model ?? undefined,
         characterCard: fields,
         chat: /** @type {import('./macro-substitution.js').ChatMessage[]} */ (promptChat), chatMetadata,
@@ -335,10 +335,10 @@ export async function resolveChatCompletionGenerationInput(directories, {
             { directories, customIncludeHeaders: substituteParams(oaiSettings.custom_include_headers, macroContext), llamaCppProps },
         );
         countingTokenizer = () => tokenizerAnswer(tokenizerState, resolved, tokenizerOutcome);
-        const identityFacts = { llamaCppProps: llamaCppProps?.props };
+        const tokenizerConnection = { llamaCppProps: llamaCppProps?.props };
         const storedCounter = createStoredCounter({
-            resolved, identity: await tokenizerIdentity(resolved, identityFacts), directories,
-            encodeOptions: { outcome: tokenizerOutcome }, identityFacts, pending: tokenCountRows,
+            resolved, identity: await tokenizerIdentity(resolved, tokenizerConnection), directories,
+            encodeOptions: { outcome: tokenizerOutcome }, tokenizerConnection, pending: tokenCountRows,
         });
         tokenCountRows = storedCounter.pending;
         tokenHandler = new TokenHandler(createOpenAITokenCounter(resolved, tokenizerOutcome, directories, storedCounter));

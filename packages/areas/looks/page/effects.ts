@@ -44,9 +44,9 @@ export const EFFECTS: readonly EffectId[] = [
 
 // Sets nothing of its own over the levels below: what a level writes for a property its effect no longer uses.
 export const NEUTRAL = 'unset';
-const NEUTRAL_WORDS = new Set(['unset', 'initial', 'inherit', 'revert', 'revert-layer']);
+const CSS_WIDE_KEYWORDS = new Set(['unset', 'initial', 'inherit', 'revert', 'revert-layer']);
 const isSet = (value: string | undefined): value is string =>
-    value !== undefined && !NEUTRAL_WORDS.has(value.trim().toLowerCase());
+    value !== undefined && !CSS_WIDE_KEYWORDS.has(value.trim().toLowerCase());
 
 const numberOf = (text: string | undefined, unit: string): number | null => {
     if (text === undefined) return null;

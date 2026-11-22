@@ -17,7 +17,7 @@ import { AxisControl } from './Axes.tsx';
 import type { Wb } from './context.ts';
 import { dismissOn } from './dismiss.ts';
 import { Icon } from './icons.tsx';
-import { fill } from './words.ts';
+import { fill } from './format.ts';
 
 type OpenViews = Extract<ViewsView, { book: string }>;
 
@@ -51,7 +51,7 @@ function sortOf(value: string): ViewSort {
     return { by, descending: direction === 'desc' };
 }
 
-export const FIELD_WORDS: Record<RowField, string> = {
+export const FIELD_LABELS: Record<RowField, string> = {
     relations: 'Relations',
     names: 'Names',
     triggers: 'Triggers',
@@ -96,7 +96,7 @@ export function ViewTabs(props: {
                                 if (tab.id !== props.views.current) props.onShow(tab.id);
                             }}
                         />
-                        <span class="wb-vt-words">
+                        <span class="wb-vt-body">
                             <ShapeIcon shape={tab.shape} />
                             {tab.name}
                             <Show when={tab.id === props.views.current && props.views.unsaved}>
@@ -442,7 +442,7 @@ function FieldsMenu(props: {
                                 )
                             }
                         />
-                        {t(FIELD_WORDS[field])}
+                        {t(FIELD_LABELS[field])}
                     </label>
                 )}
             </For>

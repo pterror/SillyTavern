@@ -1,6 +1,6 @@
 import { storedForm } from './chat-engine.js';
 import { recordStored, sentUserMessageOf } from './stored-messages.js';
-import { readPageMacroFacts } from './macro-facts.js';
+import { readPageMacroContext } from './macro-context.js';
 import { readPageInjections } from './page-injections.js';
 import { authoredContent, authorshipRecordOf } from './message-authorship.js';
 
@@ -145,7 +145,7 @@ export function responseLengthOf(body) {
  * @param {import('express').Response} response
  * @param {import('./chat-request.js').ChatContext} chat
  * @param {any} body
- * @returns {Promise<{ nodeId: string|null|undefined, userMessageText: string|undefined, userMessageExtra: object, userMessage: Record<string, any>|null, quiet: QuietPrompt, responseLength: number|undefined, pageFacts: import('./macro-facts.js').PageMacroFacts, pageInjections: import('./prompt/injections.js').PageInjections, skipWorldInfoAndNote: boolean, forceName2: boolean }|null>}
+ * @returns {Promise<{ nodeId: string|null|undefined, userMessageText: string|undefined, userMessageExtra: object, userMessage: Record<string, any>|null, quiet: QuietPrompt, responseLength: number|undefined, pageContext: import('./macro-context.js').PageMacroContext, pageInjections: import('./prompt/injections.js').PageInjections, skipWorldInfoAndNote: boolean, forceName2: boolean }|null>}
  */
 export async function generateTurnOf(response, chat, body) {
     const written = await applyPageWrites(response, chat, body, { waitForReply: true });
@@ -159,7 +159,7 @@ export async function generateTurnOf(response, chat, body) {
         userMessage: message,
         quiet: quietOf(body),
         responseLength: responseLengthOf(body),
-        pageFacts: readPageMacroFacts(body?.macro_facts),
+        pageContext: readPageMacroContext(body?.page_macro_context),
         pageInjections: readPageInjections(body?.extension_prompts),
         skipWorldInfoAndNote: body?.skip_wian === true,
         forceName2: body?.force_name2 === true,

@@ -819,7 +819,7 @@ pub static KINDS: &[Kind] = &[
         internal: true,
     },
     Kind {
-        name: "namesOfferMark",
+        name: "nameSuggestionMark",
         base: 1603,
         slots: &[req("entry", Ty::Id(Space::Entity)), req("names", Ty::Text)],
         internal: false,

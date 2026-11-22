@@ -13,8 +13,8 @@ import {
     FOUND_PER_QUERY,
     CHARACTERS_FOUND_VIEW,
     FOUND_VIEW,
-    KEY_SHARERS_SHOWN,
-    KEY_SHARERS_VIEW,
+    KEY_ENTRIES_LIMIT,
+    KEY_ENTRIES_VIEW,
     KEY_SUGGESTIONS_LIMIT,
     KEY_SUGGESTIONS_VIEW,
     LAST_CHANGE_VIEW,
@@ -23,8 +23,8 @@ import {
     MAX_CARDS_PER_REQUEST,
     MENTION_PAGES_AT_MOST,
     OVERVIEW_VIEW,
-    placementFields,
-    POINTING_AT_VIEW,
+    entrySettingsFields,
+    BACKLINKS_VIEW,
     CARD_LIMIT_ERROR,
     RELATION_KINDS_VIEW,
     RESULTS_VIEW,
@@ -57,7 +57,7 @@ import {
     VIEWS_VIEW,
 } from './protocol.ts';
 import type {
-    KeySharersView,
+    KeyEntriesView,
     KeySuggestionsView,
     ViewSort,
     BulkAction,
@@ -73,18 +73,18 @@ import type {
     Named,
     OpenEntryView,
     LoopsLeftByJobsView,
-    NamesOffer,
+    NameSuggestion,
     OverviewLayout,
     OverviewView,
-    PointingAtSection,
-    PointingAtView,
+    BacklinksSection,
+    BacklinksView,
     RelationKindsView,
     ReportedLoop,
     World,
     WorldsView,
     WorldView,
     NavigationTarget,
-    PointingAtShown,
+    BacklinksViewport,
 } from './protocol.ts';
 import { rangeAround, worldbuildingArea } from './server.ts';
 import type {
@@ -96,7 +96,7 @@ import type {
     OverviewQuery,
     OverviewStep,
     PagesRun,
-    PointingAtQuery,
+    BacklinksQuery,
     Ports,
     RelationChange,
     ResultsQuery,
@@ -122,8 +122,8 @@ const NOTHING_CHANGED: LastChangeView = {
     createdEntry: null,
     movedEntry: null,
     markedTitleKeys: null,
-    unreachedLoops: [],
-    moreUnreachedLoops: 0,
+    unreachableLoops: [],
+    moreUnreachableLoops: 0,
 };
 
 const named = (thing: string, text: string): Named => ({ thing, text, labelKind: 'name' });
@@ -137,7 +137,7 @@ const LOOP_OF_7: ReportedLoop = {
     moreEntries: 0,
 };
 
-const PLACEMENT = v.parse(v.object(placementFields), {
+const PLACEMENT = v.parse(v.object(entrySettingsFields), {
     keysecondary: [],
     constant: false,
     vectorized: false,
@@ -187,7 +187,7 @@ const card = (occurrence: string, topLevelRank: number): EntryCell & { topLevelR
     occurrence,
     entry: occurrence,
     entryKey: occurrence,
-    label: { thing: occurrence, text: '', labelKind: 'opening' },
+    label: { thing: occurrence, text: '', labelKind: 'excerpt' },
     picture: null,
     title: null,
     text: '',
@@ -201,14 +201,14 @@ const card = (occurrence: string, topLevelRank: number): EntryCell & { topLevelR
     topLevelRank,
 });
 
-// A card as the shown results draw it: with how it comes into the prompt, from the fake `readFacts`.
+// A card as the shown results draw it: with how it comes into the prompt, from the fake `readCardSettings`.
 const resultCard = (rank: number): EntryCell => {
     const { topLevelRank: _, ...cell } = card(String(300 + rank), rank);
     return {
         ...cell,
-        facts: {
+        cardSettings: {
             version: '1',
-            comesIn: 'broughtUp',
+            comesIn: 'keyword',
             keysecondary: [],
             selectiveLogic: 0,
             position: 0,
@@ -243,8 +243,8 @@ const READS_REQUESTED: Costs = {
     looksOf: (_c, _v, things) => (things.length === 0 ? 0 : READS_OF_LOOKS_BESIDES_THINGS),
     readOverview: (_u, q) => (q.endRank - q.firstRank) * cardsOf(q.layout) * READS_PER_RENDERED_CARD,
     stepOverview: (_u, q) => crossedBy(q) * cardsOf(q.layout) * READS_PER_CARD,
-    readPointingAt: (_u, q) => q.maxCards * READS_PER_RENDERED_CARD,
-    stepPointingAt: (_u, q) => crossedBy(q) * cardsOf(q.layout) * READS_PER_CARD,
+    readBacklinks: (_u, q) => q.maxCards * READS_PER_RENDERED_CARD,
+    stepBacklinks: (_u, q) => crossedBy(q) * cardsOf(q.layout) * READS_PER_CARD,
     labelEntries: (_u, _b, entries) => entries.length * READS_PER_LABEL,
     readResults: (_u, q) => q.pages * q.pageSize * READS_PER_RENDERED_CARD + q.walkSteps,
     readCells: (_u, q) =>
@@ -265,7 +265,7 @@ const READS_REQUESTED: Costs = {
         Math.ceil(entryRequest.textLinkReads / 2) * READS_PER_LOOK +
         entryRequest.mentionChecks * READS_PER_MENTION_CHECK +
         2 * FILTER_ITEMS_LIMIT,
-    readKeySharers: (_u, q) => q.limit * READS_PER_LABEL,
+    readKeyEntries: (_u, q) => q.limit * READS_PER_LABEL,
     readKeySuggestions: (_u, q) => q.limit,
     createEntry: (_w, _b, _c, limit) => loopCheck(limit),
     // These run the engine's loop check at its own limit.
@@ -333,13 +333,13 @@ function world(
         placed: { entry: string; after: string | null }[];
         opened: (string | null)[];
         imported: Upload[];
-        pointingAt: PointingAtQuery[];
-        pointingAtSteps: unknown[];
+        backlinks: BacklinksQuery[];
+        backlinksSteps: unknown[];
         results: ResultsQuery[];
         found: { book: string; query: string; limit: number }[];
-        sharers: { book: string; entry: string; key: string; limit: number }[];
+        keyEntries: { book: string; entry: string; key: string; limit: number }[];
         suggestions: { book: string; typed: string; limit: number }[];
-        namesOffer: [string, string][];
+        nameSuggestion: [string, string][];
         selections: SessionSelection[];
         bulk: { selection: SessionSelection; action: BulkAction; loopCheckLimit: number; session: string }[];
         looks: { view: string; session: string; things: string[] }[];
@@ -365,19 +365,19 @@ function world(
         placed: [],
         opened: [],
         imported: [],
-        pointingAt: [],
-        pointingAtSteps: [],
+        backlinks: [],
+        backlinksSteps: [],
         results: [],
         found: [],
-        sharers: [],
+        keyEntries: [],
         suggestions: [],
-        namesOffer: [],
+        nameSuggestion: [],
         selections: [],
         bulk: [],
         pictures: [],
     };
     const bulkJobs: BulkJob[] = [];
-    const offers = new Map<string, NamesOffer | null>([
+    const suggestions = new Map<string, NameSuggestion | null>([
         [
             '1',
             {
@@ -388,22 +388,22 @@ function world(
             },
         ],
     ]);
-    const changeOffer = (
+    const changeSuggestion = (
         book: string,
         change: string,
-        to: (offer: NamesOffer | null) => NamesOffer | null | string,
+        to: (suggestion: NameSuggestion | null) => NameSuggestion | null | string,
     ) => {
-        portCalls.namesOffer.push([change, book]);
+        portCalls.nameSuggestion.push([change, book]);
         if (!worlds.has(book)) return 'missing' as const;
-        const changed = to(offers.get(book) ?? null);
+        const changed = to(suggestions.get(book) ?? null);
         if (typeof changed === 'string') return { refused: changed };
-        offers.set(book, changed);
+        suggestions.set(book, changed);
         return 'ok' as const;
     };
     const worlds = new Map<string, World>(
         listed.map((id) => [
             id,
-            { id, name: `World ${id}`, entries: id === '1' ? 2 : 0, usedInEveryChat: false, picture: null },
+            { id, name: `World ${id}`, entries: id === '1' ? 2 : 0, isGlobal: false, picture: null },
         ]),
     );
     let lastOpened: string | null = null;
@@ -412,7 +412,7 @@ function world(
         if ([...worlds.values()].some((w) => w.name === name))
             return { refused: `A world named "${name}" already exists.` };
         const id = String(nextWorld++);
-        worlds.set(id, { id, name, entries: 0, usedInEveryChat: false, picture: null });
+        worlds.set(id, { id, name, entries: 0, isGlobal: false, picture: null });
         return { book: id };
     };
     const entries = new Map<string, { text: string; deleted: boolean; picture: string | null }>([
@@ -421,7 +421,7 @@ function world(
     ]);
     const descriptions = new Map<string, string>();
     // The own lorebook of the character `42`, which isn't among the worlds listed.
-    const cardBook = { id: '5', name: "Rhea's notes", entries: 240, usedInEveryChat: false, picture: null };
+    const cardBook = { id: '5', name: "Rhea's notes", entries: 240, isGlobal: false, picture: null };
     let nextEntry = 50;
     // What mentions an entry: three pages, `p0` (read at null), `p1` and `p2`, each naming the entry `m<page>`.
     const mentionsPage = (at: number) => ({
@@ -453,8 +453,8 @@ function world(
             links: entry === '7' ? [{ entry: '8', from: 0, to: 3, picture: null }] : [],
             linksComplete: true,
             relations: [],
-            placement: PLACEMENT,
-            placementDiffersFromDefaults: false,
+            settings: PLACEMENT,
+            settingsDifferFromDefaults: false,
             tokens: found.text.length,
             characterFilter: NO_FILTER,
             mentionedIn: {
@@ -467,7 +467,7 @@ function world(
     const kinds: { id: string; name: string; mergingInto: string | null }[] = [
         { id: '1', name: 'in', mergingInto: null },
     ];
-    const pointedAt = (entry: string) =>
+    const backlinksOf = (entry: string) =>
         entry === '7'
             ? [
                   { kind: '1', sources: 500 },
@@ -508,10 +508,10 @@ function world(
                 more: false,
             }));
         },
-        readFacts: async (_u, _book, entries, tokens) =>
+        readCardSettings: async (_u, _book, entries, tokens) =>
             entries.map((entry) => ({
                 version: '1',
-                comesIn: 'broughtUp',
+                comesIn: 'keyword',
                 keysecondary: [],
                 selectiveLogic: 0,
                 position: 0,
@@ -530,7 +530,7 @@ function world(
             if (!found) return null;
             return {
                 ...found,
-                namesOffer: offers.get(book) ?? null,
+                nameSuggestion: suggestions.get(book) ?? null,
                 description: descriptions.get(book) ?? '',
                 cameWith: book === cardBook.id ? named('42', 'Rhea') : null,
             };
@@ -540,7 +540,7 @@ function world(
         worldNamed: async (_u, name) => [...worlds.values()].find((w) => w.name === name)?.id ?? null,
         entryOfUid: async (_u, book, uid) => (book === '1' && uid === 7 ? '7' : null),
         entryIn: async (_u, book, entry) => book === '1' && entries.get(entry)?.deleted === false,
-        broughtUpBy: async (context, reply, cardEntries) =>
+        triggeredBy: async (context, reply, cardEntries) =>
             cardEntries.map(({ entry }) =>
                 context.chat?.tree === '9' && reply === 'r1' && entry === '7' ? ['Ilse', 'ledger'] : null,
             ),
@@ -575,24 +575,26 @@ function world(
                 moreRelations: 0,
                 title: null,
                 keys: [],
-                placement: null,
+                settings: null,
                 text: found.text,
                 textCut: false,
             };
         },
         markTitleKeysAsNames: async (_w, book) =>
-            changeOffer(book, 'mark', (offer) =>
-                offer?.running === null
-                    ? { ...offer, running: 'marking', marked: 1000, entries: offer.entries - 1000 }
+            changeSuggestion(book, 'mark', (suggestion) =>
+                suggestion?.running === null
+                    ? { ...suggestion, running: 'marking', marked: 1000, entries: suggestion.entries - 1000 }
                     : 'This world offers no names to mark.',
             ),
-        declineNamesOffer: async (_w, book) =>
-            changeOffer(book, 'decline', (offer) =>
-                offer?.running === null ? null : 'This world offers no names to mark.',
+        declineNameSuggestion: async (_w, book) =>
+            changeSuggestion(book, 'decline', (suggestion) =>
+                suggestion?.running === null ? null : 'This world offers no names to mark.',
             ),
         undoMarkTitleKeysAsNames: async (_w, book) =>
-            changeOffer(book, 'undo', (offer) =>
-                offer?.running === 'marking' ? { ...offer, running: 'undoing' } : 'Nothing was marked to take back.',
+            changeSuggestion(book, 'undo', (suggestion) =>
+                suggestion?.running === 'marking'
+                    ? { ...suggestion, running: 'undoing' }
+                    : 'Nothing was marked to take back.',
             ),
         openWorld: async (_w, book) => {
             portCalls.opened.push(book);
@@ -633,10 +635,9 @@ function world(
             const found = worlds.get(book);
             return found ? { fileName: `${found.name}.json`, json: '{"entries":{}}' } : null;
         },
-        setUsedInEveryChat: async (_w, changes) => {
+        setGlobal: async (_w, changes) => {
             if (changes.some(({ book }) => !worlds.has(book))) return 'missing';
-            for (const { book, used } of changes)
-                (worlds.get(book) as { usedInEveryChat: boolean }).usedInEveryChat = used;
+            for (const { book, isGlobal } of changes) (worlds.get(book) as { isGlobal: boolean }).isGlobal = isGlobal;
             return 'ok';
         },
         readOverview: async (_u, q) => {
@@ -660,11 +661,11 @@ function world(
                 ? null
                 : { occurrence: String(rank + 100), topLevelRank: rank };
         },
-        readPointingAt: async (_u, q) => {
-            portCalls.pointingAt.push(q);
+        readBacklinks: async (_u, q) => {
+            portCalls.backlinks.push(q);
             const found = entries.get(q.entry);
             if (q.book !== '1' || !found || found.deleted) return null;
-            return pointedAt(q.entry).map(({ kind, sources }): PointingAtSection => {
+            return backlinksOf(q.entry).map(({ kind, sources }): BacklinksSection => {
                 const loadedRange = q.loadedRanges.find((range) => range.kind === kind);
                 const [firstRank, endRank] = loadedRange
                     ? [loadedRange.firstRank, loadedRange.endRank]
@@ -683,10 +684,10 @@ function world(
                 };
             });
         },
-        stepPointingAt: async (_u, { layout, ...q }) => {
+        stepBacklinks: async (_u, { layout, ...q }) => {
             void layout;
-            portCalls.pointingAtSteps.push(q);
-            const sources = pointedAt(q.entry).find((listed) => listed.kind === q.kind)?.sources ?? 0;
+            portCalls.backlinksSteps.push(q);
+            const sources = backlinksOf(q.entry).find((listed) => listed.kind === q.kind)?.sources ?? 0;
             const at = q.from === null ? ('by' in q && q.by < 0 ? sources : -1) : rankOf(q.from);
             if (q.from !== null && (!q.from.startsWith(`${q.kind}@${q.entry}/`) || at < 0 || at >= sources)) {
                 return null;
@@ -754,14 +755,14 @@ function world(
             }
             bulkJobs.push({ job: String(bulkJobs.length + 1), action, target: null, done: 1000 });
             if ('delete' in action)
-                return { unreachedLoops: [], deleted: { set: String(100 + bulkJobs.length), one: null } };
-            return { unreachedLoops: 'moveTo' in action ? [{ entry: '7', kind: '1', entries: ['7', '8'] }] : [] };
+                return { unreachableLoops: [], deleted: { set: String(100 + bulkJobs.length), one: null } };
+            return { unreachableLoops: 'moveTo' in action ? [{ entry: '7', kind: '1', entries: ['7', '8'] }] : [] };
         },
         restoreDeleted: async ({ session }, book, set) => {
             portCalls.restoredDeleted.push({ book, set, session });
             return {
                 restored: portCalls.restoredDeleted.filter((one) => one.set === set).length === 1 ? 2 : 0,
-                unreachedLoops: [],
+                unreachableLoops: [],
             };
         },
         readBulkJobs: async (_u, book) => (book === '1' ? bulkJobs : null),
@@ -795,8 +796,8 @@ function world(
             portCalls.entryQueries.push({ book, entry, mentions });
             return book === '1' ? entryContent(entry, mentions) : null;
         },
-        readKeySharers: async (_u, { book, entry, key, limit }) => {
-            portCalls.sharers.push({ book, entry, key, limit });
+        readKeyEntries: async (_u, { book, entry, key, limit }) => {
+            portCalls.keyEntries.push({ book, entry, key, limit });
             if (book !== '1') return null;
             return { entries: key === 'Ilse' ? [named('8', 'name 8')] : [], more: false };
         },
@@ -832,7 +833,7 @@ function world(
             entries.set(entry, { text: '', deleted: false, picture: null });
             return {
                 entry,
-                unreachedLoops: creation.relation ? [{ entry, kind: creation.relation.kind, entries: [entry] }] : [],
+                unreachableLoops: creation.relation ? [{ entry, kind: creation.relation.kind, entries: [entry] }] : [],
             };
         },
         deleteEntry: async (_w, book, entry) => {
@@ -841,7 +842,7 @@ function world(
             const found = entries.get(entry);
             if (!found || found.deleted) return 'no entry';
             found.deleted = true;
-            return { label: named(entry, `name ${entry}`), set: `5${entry}`, unreachedLoops: [] };
+            return { label: named(entry, `name ${entry}`), set: `5${entry}`, unreachableLoops: [] };
         },
         restoreEntry: async (_w, book, entry) => {
             portCalls.restored.push(entry);
@@ -849,19 +850,19 @@ function world(
             if (book !== '1') return 'missing';
             if (found?.deleted !== true) return 'no entry';
             found.deleted = false;
-            return { unreachedLoops: [{ entry, kind: '1', entries: [entry, '8'] }] };
+            return { unreachableLoops: [{ entry, kind: '1', entries: [entry, '8'] }] };
         },
         moveEntryToWorld: async (_w, book, entry, toBook) => {
             portCalls.moved.push({ entry, toBook });
             if (toBook === '3') return { refused: 'The world to move it to no longer exists.' };
             if (book !== '1' || !entries.has(entry)) return 'no entry';
             entries.delete(entry);
-            return { entry: '90', unreachedLoops: [] };
+            return { entry: '90', unreachableLoops: [] };
         },
         copyEntryToWorld: async (_w, book, entry, toBook) => {
             portCalls.copied.push({ entry, toBook });
             if (book !== '1' || !entries.has(entry)) return 'no entry';
-            return { entry: '91', unreachedLoops: [] };
+            return { entry: '91', unreachableLoops: [] };
         },
         placeInWorldOrder: async (_w, book, entry, after) => {
             portCalls.placed.push({ entry, after });
@@ -874,18 +875,18 @@ function world(
         duplicateEntry: async (_w, book, entry, loopCheckLimit) => {
             portCalls.duplicated.push({ entry, loopCheckLimit });
             if (book !== '1' || !entries.has(entry)) return 'no entry';
-            return { entry: '92', unreachedLoops: [] };
+            return { entry: '92', unreachableLoops: [] };
         },
         changeRelations: async ({ session }, book, changes, loopCheckLimit) => {
             portCalls.writes.push(changes.length);
             for (const change of changes) portCalls.changes.push({ book, change, loopCheckLimit, session });
             const change = changes.at(-1);
-            if (!change) return { unreachedLoops: [] };
+            if (!change) return { unreachableLoops: [] };
             if (changes.some((one) => one.target === '999'))
                 return { refused: "The target isn't an entry of this world." };
             if (change.entry === '8') {
                 return {
-                    unreachedLoops: [
+                    unreachableLoops: [
                         { entry: '8', kind: '2', entries: ['8', '7', '404', '405'] },
                         { entry: '404', kind: '1', entries: ['404', '8'] },
                         { entry: '7', kind: '1', entries: ['7'] },
@@ -894,7 +895,7 @@ function world(
                 };
             }
             return {
-                unreachedLoops: change.entry === '7' ? [{ entry: '7', kind: change.kind, entries: ['7', '8'] }] : [],
+                unreachableLoops: change.entry === '7' ? [{ entry: '7', kind: change.kind, entries: ['7', '8'] }] : [],
             };
         },
     };
@@ -1008,13 +1009,13 @@ const WORLD_VIEWS = [
 
 const open = { book: '1', groupBy: '1', layout: LAYOUT, ahead: PAGE, around: null };
 
-const pointingAt = { endRank: 12, layout: LAYOUT };
+const backlinks = { endRank: 12, layout: LAYOUT };
 
 // Every navigation test uses the same read envelope; only the destination changes.
 const navigation = (
     to: NavigationTarget,
-    overrides: { overview?: { layout: OverviewLayout; ahead: number }; pointingAt?: PointingAtShown | undefined } = {},
-) => ({ to, overview: { layout: LAYOUT, ahead: PAGE }, pointingAt, ...overrides });
+    overrides: { overview?: { layout: OverviewLayout; ahead: number }; backlinks?: BacklinksViewport | undefined } = {},
+) => ({ to, overview: { layout: LAYOUT, ahead: PAGE }, backlinks, ...overrides });
 const overviewNavigation = ({
     book,
     groupBy,
@@ -1032,7 +1033,7 @@ const overviewNavigation = ({
 test('sends the styles of exactly the names each view renders', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }));
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
     const overview = await w.renderedView(OVERVIEW_VIEW);
     expect(Object.keys(overview.looks.things)).toEqual(['100', '101', '102']);
     expect(overview.looks.styles).toEqual({ s: LOOK });
@@ -1064,22 +1065,22 @@ test('opens a world with its overview, kinds and last change', async () => {
         id: '1',
         name: 'World 1',
         entries: 2,
-        usedInEveryChat: false,
+        isGlobal: false,
         picture: null,
-        namesOffer: {
+        nameSuggestion: {
             entries: 212,
             example: { thing: '7', text: 'Gerold Venn', labelKind: 'title' },
             running: null,
             marked: 0,
         },
         description: '',
-        usedInThisChat: false,
+        inCurrentChat: false,
         cameWith: null,
     });
     expect(await w.view<LoopsLeftByJobsView>(LOOPS_LEFT_BY_JOBS_VIEW)).toEqual({
         book: '1',
-        unreachedLoops: [LOOP_OF_7],
-        moreUnreachedLoops: 0,
+        unreachableLoops: [LOOP_OF_7],
+        moreUnreachableLoops: 0,
     });
     const view = await w.view<OverviewView>(OVERVIEW_VIEW);
     expect(view).toMatchObject({ book: '1', groupBy: '1', topLevelCount: 1000, pageSize: PAGE, pageCount: 1 });
@@ -1191,7 +1192,7 @@ test('opens the last world, else the first, else the worlds list', async () => {
     expect(w.portCalls.overview.at(-1)).toMatchObject({ book: '2', groupBy: null });
 
     const none = world(3, { worlds: [] });
-    await none.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }));
+    await none.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
     expect(await none.act('worldbuilding.navigate', overviewNavigation(unopened))).toEqual({
         changed: [
             OVERVIEW_VIEW,
@@ -1201,7 +1202,7 @@ test('opens the last world, else the first, else the worlds list', async () => {
             LAST_CHANGE_VIEW,
             LOOPS_LEFT_BY_JOBS_VIEW,
             ENTRY_VIEW,
-            POINTING_AT_VIEW,
+            BACKLINKS_VIEW,
             SELECTION_VIEW,
             BULK_JOBS_VIEW,
         ],
@@ -1214,7 +1215,7 @@ test('opens the last world, else the first, else the worlds list', async () => {
             LAST_CHANGE_VIEW,
             LOOPS_LEFT_BY_JOBS_VIEW,
             ENTRY_VIEW,
-            POINTING_AT_VIEW,
+            BACKLINKS_VIEW,
             SELECTION_VIEW,
             BULK_JOBS_VIEW,
             WORLD_VIEW,
@@ -1231,15 +1232,15 @@ test('lists every world in name order with entries and usage', async () => {
     expect(await w.act('worldbuilding.openWorlds', {})).toEqual({ changed: [], opensViews: [WORLDS_VIEW] });
     expect(await w.view<WorldsView>(WORLDS_VIEW)).toEqual({
         worlds: [
-            { id: '1', name: 'World 1', entries: 2, usedInEveryChat: false, picture: null },
-            { id: '2', name: 'World 2', entries: 0, usedInEveryChat: false, picture: null },
+            { id: '1', name: 'World 1', entries: 2, isGlobal: false, picture: null },
+            { id: '2', name: 'World 2', entries: 0, isGlobal: false, picture: null },
         ],
     });
-    expect(await w.act('worldbuilding.setUsedInEveryChat', { changes: [{ book: '2', used: true }] })).toEqual({
+    expect(await w.act('worldbuilding.setGlobal', { changes: [{ book: '2', isGlobal: true }] })).toEqual({
         changed: [WORLDS_VIEW, WORLD_VIEW],
     });
-    expect((await w.view<WorldsView>(WORLDS_VIEW)).worlds[1]?.usedInEveryChat).toBe(true);
-    expect(await w.act('worldbuilding.setUsedInEveryChat', { changes: [{ book: '9', used: true }] })).toEqual({
+    expect((await w.view<WorldsView>(WORLDS_VIEW)).worlds[1]?.isGlobal).toBe(true);
+    expect(await w.act('worldbuilding.setGlobal', { changes: [{ book: '9', isGlobal: true }] })).toEqual({
         refused: 'World not found.',
         changed: [WORLDS_VIEW],
     });
@@ -1256,11 +1257,11 @@ test('creates and opens a named world and rejects a taken name', async () => {
         id: '10',
         name: 'Saltmarrow',
         entries: 0,
-        usedInEveryChat: false,
+        isGlobal: false,
         picture: null,
-        namesOffer: null,
+        nameSuggestion: null,
         description: '',
-        usedInThisChat: false,
+        inCurrentChat: false,
         cameWith: null,
     });
     expect(await w.view<OverviewView>(OVERVIEW_VIEW)).toMatchObject({ book: null });
@@ -1322,10 +1323,10 @@ test('duplicates or imports a world and opens it', async () => {
 test('opens the neighbouring world after deleting the visible one', async () => {
     const w = world(3, { worlds: ['1', '2', '3'] });
     await w.act('worldbuilding.navigate', overviewNavigation({ ...open, book: '2' }));
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }));
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
     await w.other('worldbuilding.navigate', overviewNavigation({ ...open, book: '2' }));
     expect(await w.act('worldbuilding.deleteWorld', { book: '2' })).toEqual({
-        changed: [FOUND_VIEW, ENTRY_VIEW, POINTING_AT_VIEW, WORLDS_VIEW],
+        changed: [FOUND_VIEW, ENTRY_VIEW, BACKLINKS_VIEW, WORLDS_VIEW],
         opensViews: WORLD_VIEWS,
         own: [OVERVIEW_VIEW, WORLD_VIEW, VIEWS_VIEW, WORLDS_VIEW],
     });
@@ -1348,7 +1349,7 @@ test('opens the neighbouring world after deleting the visible one', async () => 
             RESULTS_VIEW,
             FOUND_VIEW,
             ENTRY_VIEW,
-            POINTING_AT_VIEW,
+            BACKLINKS_VIEW,
             OVERVIEW_VIEW,
             VIEWS_VIEW,
             RELATION_KINDS_VIEW,
@@ -1366,7 +1367,7 @@ test('opens the neighbouring world after deleting the visible one', async () => 
             LAST_CHANGE_VIEW,
             LOOPS_LEFT_BY_JOBS_VIEW,
             ENTRY_VIEW,
-            POINTING_AT_VIEW,
+            BACKLINKS_VIEW,
             SELECTION_VIEW,
             BULK_JOBS_VIEW,
             WORLD_VIEW,
@@ -1389,7 +1390,7 @@ test('leaves another tab with no world when its world is deleted', async () => {
             RELATION_KINDS_VIEW,
             LOOPS_LEFT_BY_JOBS_VIEW,
             ENTRY_VIEW,
-            POINTING_AT_VIEW,
+            BACKLINKS_VIEW,
             WORLD_VIEW,
             SELECTION_VIEW,
             BULK_JOBS_VIEW,
@@ -1432,7 +1433,7 @@ test('validates world schemas', () => {
     expect(ok('worldbuilding.renameWorld', { book: 'Lore', name: 'x' })).toBe(false);
     expect(ok('worldbuilding.duplicateWorld', { book: '1', overview: worldRange })).toBe(true);
     expect(ok('worldbuilding.importWorld', { overview: worldRange })).toBe(true);
-    expect(ok('worldbuilding.setUsedInEveryChat', { changes: [{ book: '1', used: 'yes' }] })).toBe(false);
+    expect(ok('worldbuilding.setGlobal', { changes: [{ book: '1', isGlobal: 'yes' }] })).toBe(false);
 });
 
 test('creates, renames and deletes kinds in their world', async () => {
@@ -1456,7 +1457,7 @@ test('creates, renames and deletes kinds in their world', async () => {
         { id: '2', name: 'In', mergingInto: null },
     ]);
     expect(await w.act('worldbuilding.renameRelationKind', { book: '1', kind: '1', name: 'inside' })).toEqual({
-        changed: [RELATION_KINDS_VIEW, OVERVIEW_VIEW, RESULTS_VIEW, POINTING_AT_VIEW],
+        changed: [RELATION_KINDS_VIEW, OVERVIEW_VIEW, RESULTS_VIEW, BACKLINKS_VIEW],
         own: [RELATION_KINDS_VIEW],
     });
     expect(await w.act('worldbuilding.renameRelationKind', { book: '1', kind: '9', name: 'x' })).toMatchObject({
@@ -1469,7 +1470,7 @@ test('creates, renames and deletes kinds in their world', async () => {
         refused: 'A relation type can’t be merged into itself.',
     });
     expect(await w.act('worldbuilding.mergeRelationKind', { book: '1', kind: '2', into: '1' })).toEqual({
-        changed: [RELATION_KINDS_VIEW, OVERVIEW_VIEW, RESULTS_VIEW, POINTING_AT_VIEW],
+        changed: [RELATION_KINDS_VIEW, OVERVIEW_VIEW, RESULTS_VIEW, BACKLINKS_VIEW],
         own: [RELATION_KINDS_VIEW],
     });
     expect((await w.view<RelationKindsView>(RELATION_KINDS_VIEW)).kinds[1]).toEqual({
@@ -1495,7 +1496,7 @@ test('names the loops a change leaves', async () => {
         loopCheckLimit: 10,
     });
     const view = await w.view<LastChangeView>(LAST_CHANGE_VIEW);
-    expect(view.unreachedLoops).toEqual([
+    expect(view.unreachableLoops).toEqual([
         {
             entry: named('8', 'name 8'),
             kind: '2',
@@ -1513,9 +1514,12 @@ test('names the loops a change leaves', async () => {
             moreEntries: 0,
         },
     ]);
-    expect(view.moreUnreachedLoops).toBe(1);
+    expect(view.moreUnreachableLoops).toBe(1);
     await w.act('worldbuilding.createRelationKind', { book: '1', name: 'owes' });
-    expect(await w.view<LastChangeView>(LAST_CHANGE_VIEW)).toMatchObject({ unreachedLoops: [], moreUnreachedLoops: 0 });
+    expect(await w.view<LastChangeView>(LAST_CHANGE_VIEW)).toMatchObject({
+        unreachableLoops: [],
+        moreUnreachableLoops: 0,
+    });
 });
 
 test('reports unreached loops from a relation change', async () => {
@@ -1531,15 +1535,7 @@ test('reports unreached loops from a relation change', async () => {
         loopCheckLimit: 500,
     };
     expect(await w.act('worldbuilding.addRelation', add)).toEqual({
-        changed: [
-            OVERVIEW_VIEW,
-            RESULTS_VIEW,
-            ENTRY_VIEW,
-            POINTING_AT_VIEW,
-            SELECTION_VIEW,
-            AXES_VIEW,
-            LAST_CHANGE_VIEW,
-        ],
+        changed: [OVERVIEW_VIEW, RESULTS_VIEW, ENTRY_VIEW, BACKLINKS_VIEW, SELECTION_VIEW, AXES_VIEW, LAST_CHANGE_VIEW],
         own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW],
     });
     expect(w.portCalls.changes[0]).toEqual({
@@ -1551,7 +1547,7 @@ test('reports unreached loops from a relation change', async () => {
     expect(await w.view<LastChangeView>(LAST_CHANGE_VIEW)).toEqual({
         ...NOTHING_CHANGED,
         changedRelation: { book: '1', entry: '7', kind: '1', target: '8' },
-        unreachedLoops: [LOOP_OF_7],
+        unreachableLoops: [LOOP_OF_7],
     });
     await w.act('worldbuilding.setRelationWeak', {
         book: '1',
@@ -1656,9 +1652,9 @@ test('opens an entry view with its keys, placement and mentions', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     expect(await w.view<EntryView>(ENTRY_VIEW)).toEqual({ book: null });
-    expect(await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }))).toEqual({
+    expect(await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }))).toEqual({
         changed: [],
-        opensViews: [ENTRY_VIEW, POINTING_AT_VIEW],
+        opensViews: [ENTRY_VIEW, BACKLINKS_VIEW],
         own: [ENTRY_VIEW],
     });
     const view = entryOpen(await w.view<EntryView>(ENTRY_VIEW));
@@ -1675,7 +1671,7 @@ test('opens an entry view with its keys, placement and mentions', async () => {
     expect(await w.act('worldbuilding.showMentions', { from: '1.p2', pages: 2 })).toEqual({ changed: [ENTRY_VIEW] });
     expect(pagesOf(entryOpen(await w.view<EntryView>(ENTRY_VIEW)))).toEqual([['1.p2', null, ['m2']]]);
     expect(w.portCalls.entryQueries.at(-1)).toEqual({ book: '1', entry: '7', mentions: { from: 'p2', pages: 2 } });
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '8' }, { pointingAt }));
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '8' }, { backlinks }));
     expect(w.portCalls.entryQueries.length).toBe(3);
     expect(pagesOf(entryOpen(await w.view<EntryView>(ENTRY_VIEW)))).toEqual([[null, '2.p1', ['m0']]]);
     expect(await w.act('worldbuilding.showMentions', { from: '1.p1', pages: 1 })).toEqual({
@@ -1683,22 +1679,22 @@ test('opens an entry view with its keys, placement and mentions', async () => {
         changed: [ENTRY_VIEW],
     });
     expect(await w.act('worldbuilding.navigate', navigation({ kind: 'back' }))).toEqual({
-        changed: [ENTRY_VIEW, POINTING_AT_VIEW],
+        changed: [ENTRY_VIEW, BACKLINKS_VIEW],
     });
     expect(await w.view<EntryView>(ENTRY_VIEW)).toEqual({ book: null });
     expect(await w.act('worldbuilding.showMentions', { from: null, pages: 1 })).toEqual({
         refused: 'No entry open.',
     });
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '404' }, { pointingAt }));
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '404' }, { backlinks }));
     expect(await w.view<EntryView>(ENTRY_VIEW)).toEqual({ book: null });
 });
 
 test('edits an entry and explains a rejection', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }));
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
     const both = {
-        changed: [OVERVIEW_VIEW, RESULTS_VIEW, ENTRY_VIEW, POINTING_AT_VIEW, SELECTION_VIEW, AXES_VIEW, FOUND_VIEW],
+        changed: [OVERVIEW_VIEW, RESULTS_VIEW, ENTRY_VIEW, BACKLINKS_VIEW, SELECTION_VIEW, AXES_VIEW, FOUND_VIEW],
         own: [ENTRY_VIEW],
     };
     expect(
@@ -1732,7 +1728,7 @@ test('edits an entry and explains a rejection', async () => {
         both,
     );
     expect(
-        await w.act('worldbuilding.setPlacement', {
+        await w.act('worldbuilding.setEntrySettings', {
             version: '1',
             book: '1',
             entry: '7',
@@ -1741,7 +1737,7 @@ test('edits an entry and explains a rejection', async () => {
     ).toEqual(both);
     expect(await w.act('worldbuilding.setEntryText', { version: '1', book: '1', entry: '404', text: '' })).toEqual({
         refused: 'Entry not found.',
-        changed: [OVERVIEW_VIEW, RESULTS_VIEW, ENTRY_VIEW, POINTING_AT_VIEW, SELECTION_VIEW, AXES_VIEW, FOUND_VIEW],
+        changed: [OVERVIEW_VIEW, RESULTS_VIEW, ENTRY_VIEW, BACKLINKS_VIEW, SELECTION_VIEW, AXES_VIEW, FOUND_VIEW],
         own: [],
     });
     expect(await w.act('worldbuilding.setEntryText', { version: '1', book: '2', entry: '7', text: '' })).toEqual({
@@ -1755,12 +1751,12 @@ test('edits an entry and explains a rejection', async () => {
         { change: 'setKeyAs', key: 'x', as: 'name' },
         { change: 'renameKey', key: 'name 7', to: 'name 8' },
         { change: 'removeKey', key: 'name 7' },
-        { change: 'placement', fields: { depth: 2, role: 1 } },
+        { change: 'settings', fields: { depth: 2, role: 1 } },
         { change: 'text', text: '' },
         { change: 'text', text: '' },
     ]);
     expect(w.portCalls.edits[0]).toMatchObject({ book: '1', entry: '7', session: 's', version: '1' });
-    const refused = await w.act('worldbuilding.setPlacement', {
+    const refused = await w.act('worldbuilding.setEntrySettings', {
         book: '1',
         entry: '7',
         version: '0',
@@ -1777,12 +1773,12 @@ test('creates an entry and reports what it made', async () => {
         after: '7',
         name: 'Saltmarrow',
         relation: null,
-        open: { pointingAt },
+        open: { backlinks },
         loopCheckLimit: 300,
     };
     expect(await w.act('worldbuilding.createEntry', make)).toEqual({
         changed: [OVERVIEW_VIEW, RESULTS_VIEW, FOUND_VIEW, WORLDS_VIEW, WORLD_VIEW, SELECTION_VIEW, LAST_CHANGE_VIEW],
-        opensViews: [ENTRY_VIEW, POINTING_AT_VIEW],
+        opensViews: [ENTRY_VIEW, BACKLINKS_VIEW],
         own: [ENTRY_VIEW, LAST_CHANGE_VIEW],
     });
     expect(w.portCalls.created[0]).toEqual({
@@ -1805,13 +1801,13 @@ test('creates an entry and reports what it made', async () => {
             WORLD_VIEW,
             SELECTION_VIEW,
             ENTRY_VIEW,
-            POINTING_AT_VIEW,
+            BACKLINKS_VIEW,
             LAST_CHANGE_VIEW,
         ],
         own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW],
     });
     expect(await w.view<EntryView>(ENTRY_VIEW)).toMatchObject({ entry: '50' });
-    expect((await w.view<LastChangeView>(LAST_CHANGE_VIEW)).unreachedLoops).toEqual([
+    expect((await w.view<LastChangeView>(LAST_CHANGE_VIEW)).unreachableLoops).toEqual([
         {
             entry: named('51', 'name 51'),
             kind: '1',
@@ -1832,7 +1828,7 @@ test('creates an entry and reports what it made', async () => {
 test('closes a deleted open entry and returns its undo', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }));
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
     const all = {
         changed: [
             OVERVIEW_VIEW,
@@ -1842,19 +1838,19 @@ test('closes a deleted open entry and returns its undo', async () => {
             WORLD_VIEW,
             SELECTION_VIEW,
             ENTRY_VIEW,
-            POINTING_AT_VIEW,
+            BACKLINKS_VIEW,
             LAST_CHANGE_VIEW,
         ],
     };
     expect(await w.act('worldbuilding.deleteEntry', { book: '1', entry: '7' })).toEqual({
         ...all,
-        own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW, ENTRY_VIEW, POINTING_AT_VIEW],
+        own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW, ENTRY_VIEW, BACKLINKS_VIEW],
         answer: { deleted: { book: '1', set: '57', one: named('7', 'name 7') } },
     });
     expect(await w.view<EntryView>(ENTRY_VIEW)).toEqual({ book: null });
     expect(await w.act('worldbuilding.deleteEntry', { book: '1', entry: '7' })).toEqual({
         refused: 'Entry not found.',
-        changed: [OVERVIEW_VIEW, RESULTS_VIEW, ENTRY_VIEW, POINTING_AT_VIEW, SELECTION_VIEW, AXES_VIEW, FOUND_VIEW],
+        changed: [OVERVIEW_VIEW, RESULTS_VIEW, ENTRY_VIEW, BACKLINKS_VIEW, SELECTION_VIEW, AXES_VIEW, FOUND_VIEW],
         own: [],
     });
     expect(await w.act('worldbuilding.restoreEntry', { book: '1', entry: '7' })).toEqual({
@@ -1864,7 +1860,7 @@ test('closes a deleted open entry and returns its undo', async () => {
     expect(await w.view<EntryView>(ENTRY_VIEW)).toEqual({ book: null });
     expect(await w.view<LastChangeView>(LAST_CHANGE_VIEW)).toEqual({
         ...NOTHING_CHANGED,
-        unreachedLoops: [LOOP_OF_7],
+        unreachableLoops: [LOOP_OF_7],
     });
     expect(await w.act('worldbuilding.restoreEntry', { book: '1', entry: '7' })).toMatchObject({
         refused: 'Entry not found.',
@@ -1875,23 +1871,23 @@ test("opens a key's other entries with the key", async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     const ask = { book: '1', entry: '7', key: 'Ilse' };
-    expect(await w.view<KeySharersView>(KEY_SHARERS_VIEW)).toEqual({ book: null });
-    expect(await w.act('worldbuilding.showKeySharers', ask)).toEqual({ refused: 'No entry open.' });
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }));
-    expect(await w.act('worldbuilding.showKeySharers', { ...ask, entry: '8' })).toEqual({
+    expect(await w.view<KeyEntriesView>(KEY_ENTRIES_VIEW)).toEqual({ book: null });
+    expect(await w.act('worldbuilding.showKeyEntries', ask)).toEqual({ refused: 'No entry open.' });
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
+    expect(await w.act('worldbuilding.showKeyEntries', { ...ask, entry: '8' })).toEqual({
         refused: 'No entry open.',
     });
-    expect(await w.act('worldbuilding.showKeySharers', ask)).toEqual({ changed: [], opensViews: [KEY_SHARERS_VIEW] });
-    expect(await w.view<KeySharersView>(KEY_SHARERS_VIEW)).toEqual({
+    expect(await w.act('worldbuilding.showKeyEntries', ask)).toEqual({ changed: [], opensViews: [KEY_ENTRIES_VIEW] });
+    expect(await w.view<KeyEntriesView>(KEY_ENTRIES_VIEW)).toEqual({
         ...ask,
         entries: [named('8', 'name 8')],
         more: false,
     });
-    expect(w.portCalls.sharers).toEqual([{ ...ask, limit: KEY_SHARERS_SHOWN }]);
-    await w.act('worldbuilding.showKeySharers', { ...ask, key: 'lamp' });
-    expect(await w.view<KeySharersView>(KEY_SHARERS_VIEW)).toMatchObject({ key: 'lamp', entries: [] });
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '8' }, { pointingAt }));
-    expect(await w.view<KeySharersView>(KEY_SHARERS_VIEW)).toEqual({ book: null });
+    expect(w.portCalls.keyEntries).toEqual([{ ...ask, limit: KEY_ENTRIES_LIMIT }]);
+    await w.act('worldbuilding.showKeyEntries', { ...ask, key: 'lamp' });
+    expect(await w.view<KeyEntriesView>(KEY_ENTRIES_VIEW)).toMatchObject({ key: 'lamp', entries: [] });
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '8' }, { backlinks }));
+    expect(await w.view<KeyEntriesView>(KEY_ENTRIES_VIEW)).toEqual({ book: null });
 });
 
 test('suggests keys by prefix with their counts', async () => {
@@ -1914,7 +1910,7 @@ test('suggests keys by prefix with their counts', async () => {
 test('shows an entry deleted elsewhere under its last label', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '8' }, { pointingAt }));
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '8' }, { backlinks }));
     await w.view<EntryView>(ENTRY_VIEW);
     await w.other('worldbuilding.deleteEntry', { book: '1', entry: '8' });
     expect(await w.view<EntryView>(ENTRY_VIEW)).toEqual({
@@ -1928,7 +1924,7 @@ test('shows an entry deleted elsewhere under its last label', async () => {
 test('opens the target world when moving the open entry', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation({ ...open }));
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }));
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
     expect(await w.act('worldbuilding.moveEntryToWorld', { book: '1', entry: '7', toBook: '1' })).toEqual({
         refused: 'The entry is already in that world.',
     });
@@ -1936,7 +1932,7 @@ test('opens the target world when moving the open entry', async () => {
         refused: 'The world to move it to no longer exists.',
     });
     expect(await w.act('worldbuilding.moveEntryToWorld', { book: '1', entry: '7', toBook: '2' })).toEqual({
-        changed: [FOUND_VIEW, WORLDS_VIEW, ENTRY_VIEW, POINTING_AT_VIEW],
+        changed: [FOUND_VIEW, WORLDS_VIEW, ENTRY_VIEW, BACKLINKS_VIEW],
         opensViews: WORLD_VIEWS,
         own: [WORLD_VIEW, LAST_CHANGE_VIEW],
     });
@@ -1961,7 +1957,7 @@ test('opens the target world when moving the open entry', async () => {
 test('copies an entry without leaving the tab', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }));
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
     expect(await w.act('worldbuilding.copyEntryToWorld', { book: '1', entry: '7', toBook: '1' })).toEqual({
         refused: 'The entry is already in that world.',
     });
@@ -1995,7 +1991,7 @@ test('duplicates an entry in one write', async () => {
 test('keeps the open entry when moving another', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '8' }, { pointingAt }));
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '8' }, { backlinks }));
     expect(await w.act('worldbuilding.moveEntryToWorld', { book: '1', entry: '7', toBook: '2' })).toEqual({
         changed: [
             OVERVIEW_VIEW,
@@ -2005,7 +2001,7 @@ test('keeps the open entry when moving another', async () => {
             WORLD_VIEW,
             SELECTION_VIEW,
             ENTRY_VIEW,
-            POINTING_AT_VIEW,
+            BACKLINKS_VIEW,
             LAST_CHANGE_VIEW,
         ],
         own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW],
@@ -2016,7 +2012,7 @@ test('keeps the open entry when moving another', async () => {
 
 test('closes the open entry when another world opens', async () => {
     const w = world(3);
-    expect(await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }))).toEqual({
+    expect(await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }))).toEqual({
         refused: 'No world open.',
     });
     expect(
@@ -2025,13 +2021,13 @@ test('closes the open entry when another world opens', async () => {
             after: null,
             name: null,
             relation: null,
-            open: { pointingAt },
+            open: { backlinks },
             loopCheckLimit: 10,
         }),
     ).toEqual({ refused: 'That world isn’t open.' });
     expect(w.portCalls.created).toEqual([]);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }));
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
     expect(await w.act('worldbuilding.navigate', overviewNavigation({ ...open }))).toEqual({
         changed: [],
         opensViews: WORLD_VIEWS,
@@ -2039,22 +2035,22 @@ test('closes the open entry when another world opens', async () => {
     });
     expect(await w.view<EntryView>(ENTRY_VIEW)).toMatchObject({ book: '1', entry: '7' });
     expect(await w.act('worldbuilding.navigate', overviewNavigation({ ...open, book: '2', groupBy: null }))).toEqual({
-        changed: [ENTRY_VIEW, POINTING_AT_VIEW],
+        changed: [ENTRY_VIEW, BACKLINKS_VIEW],
         opensViews: WORLD_VIEWS,
-        own: [OVERVIEW_VIEW, WORLD_VIEW, VIEWS_VIEW, ENTRY_VIEW, POINTING_AT_VIEW],
+        own: [OVERVIEW_VIEW, WORLD_VIEW, VIEWS_VIEW, ENTRY_VIEW, BACKLINKS_VIEW],
     });
     expect(await w.view<EntryView>(ENTRY_VIEW)).toEqual({ book: null });
-    expect(await w.view<PointingAtView>(POINTING_AT_VIEW)).toEqual({ book: null });
+    expect(await w.view<BacklinksView>(BACKLINKS_VIEW)).toEqual({ book: null });
 });
 
 test('validates entry schemas', () => {
     const ok = (type: keyof typeof actions, payload: unknown) => v.safeParse(actions[type], payload).success;
     const at = { book: '1', entry: '7', version: '1' };
-    expect(ok('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }))).toBe(true);
-    expect(ok('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt: undefined }))).toBe(
+    expect(ok('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }))).toBe(true);
+    expect(ok('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks: undefined }))).toBe(
         false,
     );
-    expect(ok('worldbuilding.navigate', navigation({ kind: 'entry', entry: 'seven' }, { pointingAt }))).toBe(false);
+    expect(ok('worldbuilding.navigate', navigation({ kind: 'entry', entry: 'seven' }, { backlinks }))).toBe(false);
     expect(ok('worldbuilding.addKeys', { ...at, keys: ['  '], as: 'name' })).toBe(false);
     expect(ok('worldbuilding.addKeys', { ...at, keys: ['Ilse'], as: 'title' })).toBe(false);
     expect(ok('worldbuilding.setKeyAs', { ...at, key: 'Ilse', as: 'trigger' })).toBe(true);
@@ -2064,7 +2060,7 @@ test('validates entry schemas', () => {
     expect(ok('worldbuilding.setEntryTitle', { book: '1', entry: '7', title: '' })).toBe(false);
     expect(ok('worldbuilding.setEntryTitle', { ...at, version: null, title: '' })).toBe(false);
     expect(ok('worldbuilding.addKeys', { ...at, version: null, keys: ['Ilse'], as: 'name' })).toBe(true);
-    const placing = (fields: unknown) => ok('worldbuilding.setPlacement', { ...at, fields });
+    const placing = (fields: unknown) => ok('worldbuilding.setEntrySettings', { ...at, fields });
     const { characterFilter: _filter, ...settable } = PLACEMENT;
     expect(placing(settable)).toBe(true);
     expect(placing(PLACEMENT)).toBe(false);
@@ -2085,7 +2081,7 @@ test('validates entry schemas', () => {
     expect(placing({ characterFilter: { isExclude: true, names: ['a'], tags: [] } })).toBe(false);
     expect(placing({ key: ['Ilse'] })).toBe(false);
     expect(placing({ content: 'x' })).toBe(false);
-    const make = { book: '1', after: null, name: null, relation: null, open: { pointingAt }, loopCheckLimit: 10 };
+    const make = { book: '1', after: null, name: null, relation: null, open: { backlinks }, loopCheckLimit: 10 };
     expect(ok('worldbuilding.createEntry', make)).toBe(true);
     expect(ok('worldbuilding.createEntry', { ...make, name: ' ' })).toBe(false);
     expect(ok('worldbuilding.createEntry', { ...make, relation: { kind: 'in', target: '8' } })).toBe(false);
@@ -2096,24 +2092,24 @@ test('validates entry schemas', () => {
     expect(ok('worldbuilding.showMentions', { from: null, pages: MENTION_PAGES_AT_MOST + 1 })).toBe(false);
 });
 
-const pointingAtOpen = (view: PointingAtView) => {
+const backlinksOpen = (view: BacklinksView) => {
     if (view.book === null) throw new Error('nothing is pointed at');
     return view;
 };
 
-const ranksOf = (view: PointingAtView) =>
-    pointingAtOpen(view).sections.map((section) => [section.kind, section.entries.map((cell) => cell.topLevelRank)]);
+const ranksOf = (view: BacklinksView) =>
+    backlinksOpen(view).sections.map((section) => [section.kind, section.entries.map((cell) => cell.topLevelRank)]);
 
 test("opens an entry's references by kind in the same response", async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
-    expect(await w.view<PointingAtView>(POINTING_AT_VIEW)).toEqual({ book: null });
-    expect(await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }))).toEqual({
+    expect(await w.view<BacklinksView>(BACKLINKS_VIEW)).toEqual({ book: null });
+    expect(await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }))).toEqual({
         changed: [],
-        opensViews: [ENTRY_VIEW, POINTING_AT_VIEW],
+        opensViews: [ENTRY_VIEW, BACKLINKS_VIEW],
         own: [ENTRY_VIEW],
     });
-    const view = pointingAtOpen(await w.view<PointingAtView>(POINTING_AT_VIEW));
+    const view = backlinksOpen(await w.view<BacklinksView>(BACKLINKS_VIEW));
     expect(view.book).toBe('1');
     expect(view.entry).toBe('7');
     expect(view.sections.map(({ kind, kindName, count, firstRank }) => [kind, kindName, count, firstRank])).toEqual([
@@ -2125,7 +2121,7 @@ test("opens an entry's references by kind in the same response", async () => {
         ['2', [0, 1, 2]],
     ]);
     expect(view.sections[0]?.entries[0]?.occurrence).toBe('1@7/1000');
-    expect(w.portCalls.pointingAt.at(-1)).toEqual({
+    expect(w.portCalls.backlinks.at(-1)).toEqual({
         book: '1',
         entry: '7',
         layout: LAYOUT,
@@ -2133,82 +2129,82 @@ test("opens an entry's references by kind in the same response", async () => {
         loadedRanges: [],
         maxCards: MAX_CARDS_PER_REQUEST,
     });
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '8' }, { pointingAt }));
-    expect(await w.view<PointingAtView>(POINTING_AT_VIEW)).toEqual({ book: '1', entry: '8', sections: [] });
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '8' }, { backlinks }));
+    expect(await w.view<BacklinksView>(BACKLINKS_VIEW)).toEqual({ book: '1', entry: '8', sections: [] });
     await w.other('worldbuilding.deleteEntry', { book: '1', entry: '8' });
-    expect(await w.view<PointingAtView>(POINTING_AT_VIEW)).toEqual({ book: '1', entry: '8', sections: [] });
+    expect(await w.view<BacklinksView>(BACKLINKS_VIEW)).toEqual({ book: '1', entry: '8', sections: [] });
     await w.act('worldbuilding.navigate', navigation({ kind: 'back' }));
-    expect(await w.view<PointingAtView>(POINTING_AT_VIEW)).toEqual({ book: null });
+    expect(await w.view<BacklinksView>(BACKLINKS_VIEW)).toEqual({ book: null });
 });
 
 test("caches a section's range per session until another entry opens", async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
-    expect(await w.act('worldbuilding.showPointingAtRange', { kind: '1', firstRank: 0, endRank: 5 })).toEqual({
+    expect(await w.act('worldbuilding.showBacklinksRange', { kind: '1', firstRank: 0, endRank: 5 })).toEqual({
         refused: 'No entry open.',
     });
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }));
-    expect(await w.act('worldbuilding.showPointingAtRange', { kind: '1', firstRank: 300, endRank: 320 })).toEqual({
-        changed: [POINTING_AT_VIEW],
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
+    expect(await w.act('worldbuilding.showBacklinksRange', { kind: '1', firstRank: 300, endRank: 320 })).toEqual({
+        changed: [BACKLINKS_VIEW],
     });
-    expect(await w.act('worldbuilding.showPointingAtRange', { kind: '2', firstRank: 1, endRank: 3 })).toEqual({
-        changed: [POINTING_AT_VIEW],
+    expect(await w.act('worldbuilding.showBacklinksRange', { kind: '2', firstRank: 1, endRank: 3 })).toEqual({
+        changed: [BACKLINKS_VIEW],
     });
-    const view = pointingAtOpen(await w.view<PointingAtView>(POINTING_AT_VIEW));
+    const view = backlinksOpen(await w.view<BacklinksView>(BACKLINKS_VIEW));
     expect(view.sections.map((section) => section.firstRank)).toEqual([300, 1]);
     expect(
-        w.portCalls.pointingAt.at(-1)?.loadedRanges.map((range) => [range.kind, range.firstRank, range.endRank]),
+        w.portCalls.backlinks.at(-1)?.loadedRanges.map((range) => [range.kind, range.firstRank, range.endRank]),
     ).toEqual([
         ['2', 1, 3],
         ['1', 300, 320],
     ]);
-    expect(await w.otherView<PointingAtView>(POINTING_AT_VIEW)).toEqual({ book: null });
+    expect(await w.otherView<BacklinksView>(BACKLINKS_VIEW)).toEqual({ book: null });
     const fits = Math.floor(MAX_CARDS_PER_REQUEST / cardsPerTopLevelEntry(LAYOUT.regionsByNestingLevel));
-    expect(await w.act('worldbuilding.showPointingAtRange', { kind: '1', firstRank: 0, endRank: fits + 1 })).toEqual({
+    expect(await w.act('worldbuilding.showBacklinksRange', { kind: '1', firstRank: 0, endRank: fits + 1 })).toEqual({
         refused: CARD_LIMIT_ERROR,
     });
     await w.act(
         'worldbuilding.navigate',
-        navigation({ kind: 'entry', entry: '7' }, { pointingAt: { ...pointingAt, endRank: 4 } }),
+        navigation({ kind: 'entry', entry: '7' }, { backlinks: { ...backlinks, endRank: 4 } }),
     );
-    await w.view<PointingAtView>(POINTING_AT_VIEW);
-    expect(w.portCalls.pointingAt.at(-1)).toMatchObject({ endRank: 4, loadedRanges: [] });
+    await w.view<BacklinksView>(BACKLINKS_VIEW);
+    expect(w.portCalls.backlinks.at(-1)).toMatchObject({ endRank: 4, loadedRanges: [] });
 });
 
 test("steps a section's range and rejects out-of-budget steps", async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
-    expect(await w.act('worldbuilding.stepPointingAt', { kind: '1', from: '1@7/1000', by: 1 })).toEqual({
+    expect(await w.act('worldbuilding.stepBacklinks', { kind: '1', from: '1@7/1000', by: 1 })).toEqual({
         refused: 'No entry open.',
     });
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }));
-    expect(await w.act('worldbuilding.stepPointingAt', { kind: '1', from: '1@7/1005', by: 1 })).toEqual({
-        changed: [POINTING_AT_VIEW],
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
+    expect(await w.act('worldbuilding.stepBacklinks', { kind: '1', from: '1@7/1005', by: 1 })).toEqual({
+        changed: [BACKLINKS_VIEW],
     });
-    let section = pointingAtOpen(await w.view<PointingAtView>(POINTING_AT_VIEW)).sections[0];
+    let section = backlinksOpen(await w.view<BacklinksView>(BACKLINKS_VIEW)).sections[0];
     expect([section?.firstRank, section?.stepLanding]).toEqual([0, { occurrence: '1@7/1006', topLevelRank: 6 }]);
-    await w.act('worldbuilding.stepPointingAt', { kind: '1', from: '1@7/1006', by: 30 });
-    section = pointingAtOpen(await w.view<PointingAtView>(POINTING_AT_VIEW)).sections[0];
+    await w.act('worldbuilding.stepBacklinks', { kind: '1', from: '1@7/1006', by: 30 });
+    section = backlinksOpen(await w.view<BacklinksView>(BACKLINKS_VIEW)).sections[0];
     expect([section?.firstRank, section?.entries.length, section?.stepLanding]).toEqual([
         30,
         12,
         { occurrence: '1@7/1036', topLevelRank: 36 },
     ]);
-    expect(w.portCalls.pointingAtSteps.at(-1)).toEqual({ book: '1', entry: '7', kind: '1', from: '1@7/1006', by: 30 });
-    await w.act('worldbuilding.stepPointingAt', { kind: '2', from: null, by: -1 });
-    expect(pointingAtOpen(await w.view<PointingAtView>(POINTING_AT_VIEW)).sections[1]?.stepLanding).toEqual({
+    expect(w.portCalls.backlinksSteps.at(-1)).toEqual({ book: '1', entry: '7', kind: '1', from: '1@7/1006', by: 30 });
+    await w.act('worldbuilding.stepBacklinks', { kind: '2', from: null, by: -1 });
+    expect(backlinksOpen(await w.view<BacklinksView>(BACKLINKS_VIEW)).sections[1]?.stepLanding).toEqual({
         occurrence: '2@7/1002',
         topLevelRank: 2,
     });
-    expect(await w.act('worldbuilding.stepPointingAt', { kind: '1', from: '1@7/1206', to: 'parent' })).toEqual({
-        changed: [POINTING_AT_VIEW],
+    expect(await w.act('worldbuilding.stepBacklinks', { kind: '1', from: '1@7/1206', to: 'parent' })).toEqual({
+        changed: [BACKLINKS_VIEW],
     });
-    expect(await w.act('worldbuilding.stepPointingAt', { kind: '1', from: '2@7/1000', by: 1 })).toEqual({
+    expect(await w.act('worldbuilding.stepBacklinks', { kind: '1', from: '2@7/1000', by: 1 })).toEqual({
         refused: 'That list is out of date.',
-        changed: [POINTING_AT_VIEW],
+        changed: [BACKLINKS_VIEW],
     });
     const far = Math.floor(MAX_CARDS_PER_REQUEST / cardsPerTopLevelEntry(LAYOUT.regionsByNestingLevel));
-    expect(await w.act('worldbuilding.stepPointingAt', { kind: '1', from: '1@7/1000', by: far })).toEqual({
+    expect(await w.act('worldbuilding.stepBacklinks', { kind: '1', from: '1@7/1000', by: far })).toEqual({
         refused: CARD_LIMIT_ERROR,
     });
 });
@@ -2217,11 +2213,11 @@ test('keeps reference rendering when moving the open entry to another world', as
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     const wide = { endRank: 7, layout: { regionsByNestingLevel: [{ columns: 4, rows: 1 }], cardTextCharacters: 80 } };
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt: wide }));
-    await w.act('worldbuilding.showPointingAtRange', { kind: '1', firstRank: 40, endRank: 47 });
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks: wide }));
+    await w.act('worldbuilding.showBacklinksRange', { kind: '1', firstRank: 40, endRank: 47 });
     await w.act('worldbuilding.moveEntryToWorld', { book: '1', entry: '7', toBook: '2' });
-    await w.view<PointingAtView>(POINTING_AT_VIEW);
-    expect(w.portCalls.pointingAt.at(-1)).toEqual({
+    await w.view<BacklinksView>(BACKLINKS_VIEW);
+    expect(w.portCalls.backlinks.at(-1)).toEqual({
         book: '2',
         entry: '90',
         layout: wide.layout,
@@ -2233,27 +2229,27 @@ test('keeps reference rendering when moving the open entry to another world', as
 
 test('validates reference schemas', () => {
     const ok = (type: keyof typeof actions, payload: unknown) => v.safeParse(actions[type], payload).success;
-    expect(ok('worldbuilding.showPointingAtRange', { kind: '1', firstRank: 0, endRank: 10 })).toBe(true);
-    expect(ok('worldbuilding.showPointingAtRange', { kind: 'in', firstRank: 0, endRank: 10 })).toBe(false);
-    expect(ok('worldbuilding.showPointingAtRange', { kind: '1', firstRank: 10, endRank: 0 })).toBe(false);
-    expect(ok('worldbuilding.stepPointingAt', { kind: '1', from: '1@7/12/34/+', by: -2 })).toBe(true);
-    expect(ok('worldbuilding.stepPointingAt', { kind: '1', from: null, by: 1 })).toBe(true);
-    expect(ok('worldbuilding.stepPointingAt', { kind: '1', from: '12/34', by: 1 })).toBe(false);
-    expect(ok('worldbuilding.stepPointingAt', { kind: '1', from: '1@7', by: 1 })).toBe(false);
-    expect(ok('worldbuilding.stepPointingAt', { kind: '1', from: null, to: 'parent' })).toBe(false);
-    expect(ok('worldbuilding.stepPointingAt', { kind: '1', from: '1@7/12', to: 'firstChild' })).toBe(true);
+    expect(ok('worldbuilding.showBacklinksRange', { kind: '1', firstRank: 0, endRank: 10 })).toBe(true);
+    expect(ok('worldbuilding.showBacklinksRange', { kind: 'in', firstRank: 0, endRank: 10 })).toBe(false);
+    expect(ok('worldbuilding.showBacklinksRange', { kind: '1', firstRank: 10, endRank: 0 })).toBe(false);
+    expect(ok('worldbuilding.stepBacklinks', { kind: '1', from: '1@7/12/34/+', by: -2 })).toBe(true);
+    expect(ok('worldbuilding.stepBacklinks', { kind: '1', from: null, by: 1 })).toBe(true);
+    expect(ok('worldbuilding.stepBacklinks', { kind: '1', from: '12/34', by: 1 })).toBe(false);
+    expect(ok('worldbuilding.stepBacklinks', { kind: '1', from: '1@7', by: 1 })).toBe(false);
+    expect(ok('worldbuilding.stepBacklinks', { kind: '1', from: null, to: 'parent' })).toBe(false);
+    expect(ok('worldbuilding.stepBacklinks', { kind: '1', from: '1@7/12', to: 'firstChild' })).toBe(true);
     const at = { book: '1', entry: '7' };
     const fits = Math.floor(MAX_CARDS_PER_REQUEST / cardsPerTopLevelEntry(LAYOUT.regionsByNestingLevel));
     expect(
         ok(
             'worldbuilding.navigate',
-            navigation({ kind: 'entry', ...at }, { pointingAt: { ...pointingAt, endRank: fits } }),
+            navigation({ kind: 'entry', ...at }, { backlinks: { ...backlinks, endRank: fits } }),
         ),
     ).toBe(true);
     expect(
         ok(
             'worldbuilding.navigate',
-            navigation({ kind: 'entry', ...at }, { pointingAt: { ...pointingAt, endRank: fits + 1 } }),
+            navigation({ kind: 'entry', ...at }, { backlinks: { ...backlinks, endRank: fits + 1 } }),
         ),
     ).toBe(false);
     const make = { book: '1', after: null, name: null, relation: null, loopCheckLimit: 10 };
@@ -2301,9 +2297,9 @@ test('opens filter results at their first page', async () => {
         pages: 1,
         walkSteps: WALK_STEPS_PER_REQUEST,
     });
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }));
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
     expect(await w.act('worldbuilding.setFilter', filter)).toEqual({
-        changed: [ENTRY_VIEW, POINTING_AT_VIEW, AXES_VIEW],
+        changed: [ENTRY_VIEW, BACKLINKS_VIEW, AXES_VIEW],
         opensViews: [RESULTS_VIEW],
     });
     expect(await w.view<EntryView>(ENTRY_VIEW)).toEqual({ book: null });
@@ -2457,7 +2453,7 @@ test('marks an imported book from its header suggestion', async () => {
         OVERVIEW_VIEW,
         RESULTS_VIEW,
         ENTRY_VIEW,
-        POINTING_AT_VIEW,
+        BACKLINKS_VIEW,
         SELECTION_VIEW,
         AXES_VIEW,
         FOUND_VIEW,
@@ -2468,8 +2464,8 @@ test('marks an imported book from its header suggestion', async () => {
         changed: cardViews,
         own: [WORLD_VIEW, LAST_CHANGE_VIEW],
     });
-    expect(w.portCalls.namesOffer).toEqual([['mark', '1']]);
-    expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ namesOffer: { running: 'marking', marked: 1000 } });
+    expect(w.portCalls.nameSuggestion).toEqual([['mark', '1']]);
+    expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ nameSuggestion: { running: 'marking', marked: 1000 } });
     expect(await w.view<LastChangeView>(LAST_CHANGE_VIEW)).toEqual({
         ...NOTHING_CHANGED,
         markedTitleKeys: { book: '1' },
@@ -2484,7 +2480,7 @@ test('marks an imported book from its header suggestion', async () => {
         own: [WORLD_VIEW, LAST_CHANGE_VIEW],
     });
     expect(await w.view<LastChangeView>(LAST_CHANGE_VIEW)).toEqual(NOTHING_CHANGED);
-    expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ namesOffer: { running: 'undoing' } });
+    expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ nameSuggestion: { running: 'undoing' } });
     expect(await w.act('worldbuilding.undoMarkTitleKeysAsNames', { book: '1' })).toEqual({
         refused: 'Nothing was marked to take back.',
         changed: [WORLD_VIEW],
@@ -2499,10 +2495,10 @@ test('hides the suggestion once dismissed', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act('worldbuilding.createRelationKind', { book: '1', name: 'in' });
-    expect(await w.act('worldbuilding.declineNamesOffer', { book: '1' })).toEqual({ changed: [WORLD_VIEW] });
-    expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ namesOffer: null });
+    expect(await w.act('worldbuilding.declineNameSuggestion', { book: '1' })).toEqual({ changed: [WORLD_VIEW] });
+    expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ nameSuggestion: null });
     expect((await w.view<LastChangeView>(LAST_CHANGE_VIEW)).createdKind).toEqual({ book: '1', kind: '2' });
-    expect(v.safeParse(actions['worldbuilding.declineNamesOffer'], { book: 'one' }).success).toBe(false);
+    expect(v.safeParse(actions['worldbuilding.declineNameSuggestion'], { book: 'one' }).success).toBe(false);
 });
 
 test('picks entries as exceptions to an empty selection', async () => {
@@ -2651,7 +2647,7 @@ test('runs a bulk action over the selection and clears it', async () => {
             WORLD_VIEW,
             SELECTION_VIEW,
             ENTRY_VIEW,
-            POINTING_AT_VIEW,
+            BACKLINKS_VIEW,
             AXES_VIEW,
             BULK_JOBS_VIEW,
             LAST_CHANGE_VIEW,
@@ -2667,7 +2663,7 @@ test('runs a bulk action over the selection and clears it', async () => {
     expect(await w.view<SelectionView>(SELECTION_VIEW)).toEqual({ book: null });
     expect(await w.view<LastChangeView>(LAST_CHANGE_VIEW)).toEqual({
         ...NOTHING_CHANGED,
-        unreachedLoops: [LOOP_OF_7],
+        unreachableLoops: [LOOP_OF_7],
     });
     expect(await w.view<BulkJobsView>(BULK_JOBS_VIEW)).toEqual({
         book: '1',
@@ -2696,7 +2692,7 @@ test('validates selection schemas', () => {
 
 // A tab at the most every view can read: the widest overview, a results run of one read's cards, a selection of every
 // match but one read's picked entries, an entry open with the widest sections and the most mention pages, a key's
-// sharers and a target search shown.
+// keyEntries and a target search shown.
 async function atTheMost() {
     const w = world(3, { results: 10 * MAX_CARDS_PER_REQUEST });
     const widest = Math.floor(MAX_CARDS_PER_REQUEST / cardsPerTopLevelEntry(LAYOUT.regionsByNestingLevel));
@@ -2708,9 +2704,9 @@ async function atTheMost() {
         ['worldbuilding.setFilter', { ...filter, pageSize: MAX_CARDS_PER_REQUEST }],
         ['worldbuilding.selectAllMatching', { book: '1' }],
         ['worldbuilding.select', { book: '1', entries: picked, selected: false }],
-        ['worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt: widestRange })],
+        ['worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks: widestRange })],
         ['worldbuilding.showMentions', { from: null, pages: MENTION_PAGES_AT_MOST }],
-        ['worldbuilding.showKeySharers', { book: '1', entry: '7', key: 'Ilse' }],
+        ['worldbuilding.showKeyEntries', { book: '1', entry: '7', key: 'Ilse' }],
         ['worldbuilding.findEntries', { book: '1', query: 'lamp' }],
     ] as const) {
         expect(await w.act(type, payload)).not.toHaveProperty('refused');
@@ -2737,12 +2733,12 @@ test("keeps every action's first part within one part's budget", async () => {
     const answers: [string, (view: Awaited<ReturnType<typeof atTheMost>>) => unknown, [string, unknown]?][] = [
         [
             'worldbuilding.navigate',
-            ({ widestRange }) => navigation({ kind: 'entry', entry: '8' }, { pointingAt: widestRange }),
+            ({ widestRange }) => navigation({ kind: 'entry', entry: '8' }, { backlinks: widestRange }),
         ],
         ['worldbuilding.navigate', () => navigation({ kind: 'back' })],
         ['worldbuilding.showMentions', () => ({ from: null, pages: MENTION_PAGES_AT_MOST })],
-        ['worldbuilding.showPointingAtRange', ({ widest }) => ({ kind: '1', firstRank: 0, endRank: widest })],
-        ['worldbuilding.stepPointingAt', () => ({ kind: '1', from: null, by: farthest - 1 })],
+        ['worldbuilding.showBacklinksRange', ({ widest }) => ({ kind: '1', firstRank: 0, endRank: widest })],
+        ['worldbuilding.stepBacklinks', () => ({ kind: '1', from: null, by: farthest - 1 })],
         ['worldbuilding.navigate', () => overviewNavigation({ ...open, around: '7' })],
         ['worldbuilding.setViewport', () => ({ layout: LAYOUT, ahead: 3 * PAGE })],
         ['worldbuilding.addRelation', () => ({ ...relation, after: null, before: null, weak: false })],
@@ -2750,7 +2746,7 @@ test("keeps every action's first part within one part's budget", async () => {
         ['worldbuilding.removeRelation', () => relation],
         ['worldbuilding.setRelationWeak', () => ({ ...relation, weak: true })],
         ['worldbuilding.setEntryText', () => ({ version: '1', book: '1', entry: '7', text: 'Ilse keeps the lamp.' })],
-        ['worldbuilding.setPlacement', () => ({ version: '1', book: '1', entry: '7', fields: { order: 5 } })],
+        ['worldbuilding.setEntrySettings', () => ({ version: '1', book: '1', entry: '7', fields: { order: 5 } })],
         [
             'worldbuilding.createEntry',
             ({ widestRange }) => ({
@@ -2758,7 +2754,7 @@ test("keeps every action's first part within one part's budget", async () => {
                 after: '7',
                 name: 'Varro',
                 relation: { kind: '1', target: '8' },
-                open: { pointingAt: widestRange },
+                open: { backlinks: widestRange },
                 loopCheckLimit: most,
             }),
         ],
@@ -2861,7 +2857,7 @@ test('opens a world and entry by name and uid', async () => {
             'worldbuilding.navigate',
             navigation(
                 { kind: 'named', world: 'World 1', uid: null },
-                { overview: currentWorld, pointingAt: pointingAt },
+                { overview: currentWorld, backlinks: backlinks },
             ),
         ),
     ).toEqual({ changed: [], opensViews: WORLD_VIEWS, own: [OVERVIEW_VIEW, WORLD_VIEW, VIEWS_VIEW] });
@@ -2870,11 +2866,11 @@ test('opens a world and entry by name and uid', async () => {
     expect(
         await w.act(
             'worldbuilding.navigate',
-            navigation({ kind: 'named', world: 'World 1', uid: 7 }, { overview: currentWorld, pointingAt: pointingAt }),
+            navigation({ kind: 'named', world: 'World 1', uid: 7 }, { overview: currentWorld, backlinks: backlinks }),
         ),
     ).toEqual({
         changed: [],
-        opensViews: [...WORLD_VIEWS, ENTRY_VIEW, POINTING_AT_VIEW],
+        opensViews: [...WORLD_VIEWS, ENTRY_VIEW, BACKLINKS_VIEW],
         own: [WORLD_VIEW, ENTRY_VIEW],
     });
     expect(await w.view<EntryView>(ENTRY_VIEW)).toMatchObject({ book: '1', entry: '7', deleted: false });
@@ -2883,14 +2879,14 @@ test('opens a world and entry by name and uid', async () => {
             'worldbuilding.navigate',
             navigation(
                 { kind: 'named', world: 'Nowhere', uid: null },
-                { overview: currentWorld, pointingAt: pointingAt },
+                { overview: currentWorld, backlinks: backlinks },
             ),
         ),
     ).toEqual({ refused: 'World not found.', changed: [WORLDS_VIEW] });
     expect(
         await w.act(
             'worldbuilding.navigate',
-            navigation({ kind: 'named', world: 'World 1', uid: 3 }, { overview: currentWorld, pointingAt: pointingAt }),
+            navigation({ kind: 'named', world: 'World 1', uid: 3 }, { overview: currentWorld, backlinks: backlinks }),
         ),
     ).toEqual({ refused: 'Entry not found.' });
     expect(
@@ -2898,13 +2894,13 @@ test('opens a world and entry by name and uid', async () => {
             'worldbuilding.navigate',
             navigation(
                 { kind: 'named', world: 'World 1', uid: null },
-                { overview: currentWorld, pointingAt: pointingAt },
+                { overview: currentWorld, backlinks: backlinks },
             ),
         ),
     ).toEqual({
-        changed: [ENTRY_VIEW, POINTING_AT_VIEW],
+        changed: [ENTRY_VIEW, BACKLINKS_VIEW],
         opensViews: WORLD_VIEWS,
-        own: [OVERVIEW_VIEW, WORLD_VIEW, VIEWS_VIEW, ENTRY_VIEW, POINTING_AT_VIEW],
+        own: [OVERVIEW_VIEW, WORLD_VIEW, VIEWS_VIEW, ENTRY_VIEW, BACKLINKS_VIEW],
     });
     expect(await w.view<EntryView>(ENTRY_VIEW)).toEqual({ book: null });
 });
@@ -2940,8 +2936,8 @@ test("opens a character's lorebook as a world naming its character", async () =>
 test("reports whether the tab's chat uses the world", async () => {
     const w = world(1000);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
-    expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ usedInThisChat: false });
-    expect(await w.chatView<WorldView>(WORLD_VIEW)).toMatchObject({ usedInThisChat: true });
+    expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ inCurrentChat: false });
+    expect(await w.chatView<WorldView>(WORLD_VIEW)).toMatchObject({ inCurrentChat: true });
 });
 
 test('sets the world description in one action', async () => {
@@ -2970,10 +2966,10 @@ test('uploads and removes world and entry pictures', async () => {
     expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ picture: '/look-images/coast.png' });
     expect((await w.view<WorldsView>(WORLDS_VIEW)).worlds[0]).toMatchObject({ picture: '/look-images/coast.png' });
     expect(await w.act('worldbuilding.setPicture', { book: '1', entry: '7' }, upload('ilse.png'))).toEqual({
-        changed: [OVERVIEW_VIEW, RESULTS_VIEW, ENTRY_VIEW, POINTING_AT_VIEW, SELECTION_VIEW, AXES_VIEW, CARD_VIEW],
+        changed: [OVERVIEW_VIEW, RESULTS_VIEW, ENTRY_VIEW, BACKLINKS_VIEW, SELECTION_VIEW, AXES_VIEW, CARD_VIEW],
         own: [ENTRY_VIEW],
     });
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }));
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
     expect(await w.view<OpenEntryView>(ENTRY_VIEW)).toMatchObject({ picture: '/look-images/ilse.png' });
     expect(await w.act('worldbuilding.setPicture', { book: '1', entry: '7' }, upload('notes.txt'))).toEqual({
         refused: 'That file is no image: send a PNG, JPEG, WebP or GIF.',
@@ -3003,10 +2999,10 @@ test("shows a name's entry card on hover", async () => {
                 moreRelations: 0,
                 title: null,
                 keys: [],
-                placement: null,
+                settings: null,
                 text: 'Ilse keeps the lamp.',
                 textCut: false,
-                broughtUpBy: null,
+                triggeredBy: null,
             },
         ],
     });
@@ -3027,13 +3023,13 @@ test('lists every entry a word triggered on its card', async () => {
     };
     await w.act('worldbuilding.showCard', cardRequest);
     const view = await w.chatView<CardView>(CARD_VIEW);
-    expect(view.cards.map(({ entry, broughtUpBy }) => [entry, broughtUpBy])).toEqual([
+    expect(view.cards.map(({ entry, triggeredBy }) => [entry, triggeredBy])).toEqual([
         ['7', ['Ilse', 'ledger']],
         ['8', null],
     ]);
     const noReply = { ...cardRequest, reply: null };
     await w.act('worldbuilding.showCard', noReply);
-    expect((await w.view<CardView>(CARD_VIEW)).cards.every(({ broughtUpBy }) => broughtUpBy === null)).toBe(true);
+    expect((await w.view<CardView>(CARD_VIEW)).cards.every(({ triggeredBy }) => triggeredBy === null)).toBe(true);
     const tooMany = {
         entries: Array.from({ length: CARD_ENTRIES_AT_MOST + 1 }, () => ({ book: '1', entry: '7' })),
         reply: null,
@@ -3046,18 +3042,18 @@ test('opens a world and entry by id', async () => {
     expect(
         await w.act(
             'worldbuilding.navigate',
-            navigation({ kind: 'at', book: '1', entry: '7' }, { overview: currentWorld, pointingAt: pointingAt }),
+            navigation({ kind: 'at', book: '1', entry: '7' }, { overview: currentWorld, backlinks: backlinks }),
         ),
     ).toEqual({
         changed: [],
-        opensViews: [...WORLD_VIEWS, ENTRY_VIEW, POINTING_AT_VIEW],
+        opensViews: [...WORLD_VIEWS, ENTRY_VIEW, BACKLINKS_VIEW],
         own: [WORLD_VIEW, ENTRY_VIEW],
     });
     expect(await w.view<EntryView>(ENTRY_VIEW)).toMatchObject({ book: '1', entry: '7', deleted: false });
     expect(
         await w.act(
             'worldbuilding.navigate',
-            navigation({ kind: 'at', book: '1', entry: '404' }, { overview: currentWorld, pointingAt: pointingAt }),
+            navigation({ kind: 'at', book: '1', entry: '404' }, { overview: currentWorld, backlinks: backlinks }),
         ),
     ).toEqual({
         refused: 'Entry not found.',
@@ -3093,7 +3089,7 @@ test("lists a world's views in tab order", async () => {
     const answer = await w.act('worldbuilding.navigate', overviewNavigation(withoutGrouping));
     expect(answer).toMatchObject({ own: expect.arrayContaining([VIEWS_VIEW]) });
     const cards = await w.view<OverviewView>(OVERVIEW_VIEW);
-    expect(entriesOf(cards)[0]).toMatchObject({ facts: { comesIn: 'broughtUp', tokens: null } });
+    expect(entriesOf(cards)[0]).toMatchObject({ cardSettings: { comesIn: 'keyword', tokens: null } });
     const views = await w.view<ViewsView>(VIEWS_VIEW);
     expect(views).toMatchObject({
         book: '1',
@@ -3108,7 +3104,7 @@ test("lists a world's views in tab order", async () => {
     await w.act('worldbuilding.showView', { book: '1', view: 'debts', overview: visibleRange });
     expect((await w.view<OverviewView>(OVERVIEW_VIEW)).groupBy).toBe('2');
     const rows = await w.view<OverviewView>(OVERVIEW_VIEW);
-    expect(entriesOf(rows)[0]).toMatchObject({ facts: { comesIn: 'broughtUp', tokens: 10 } });
+    expect(entriesOf(rows)[0]).toMatchObject({ cardSettings: { comesIn: 'keyword', tokens: 10 } });
     expect(await w.act('worldbuilding.showView', { book: '1', view: 'gone', overview: visibleRange })).toMatchObject({
         refused: 'View not found.',
     });
@@ -3362,7 +3358,7 @@ test("edits an entry's character filter one item at a time", async () => {
     const accepts = (type: string, payload: unknown) =>
         v.safeParse(actions[type as keyof typeof actions] as v.GenericSchema, payload).success;
     expect(
-        accepts('worldbuilding.setPlacement', {
+        accepts('worldbuilding.setEntrySettings', {
             ...at,
             fields: { characterFilter: { isExclude: true, names: [], tags: [] } },
         }),
@@ -3414,7 +3410,7 @@ test('refreshes cards on layout updates without changing state', async () => {
     await w.act('worldbuilding.setViewport', { layout: LAYOUT, ahead: PAGE * 2 });
     await w.act('worldbuilding.setFilter', filter);
     await w.act('worldbuilding.select', { book: '1', entries: ['7'], selected: true });
-    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }));
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
     const kept = await Promise.all(
         [ENTRY_VIEW, RESULTS_VIEW, SELECTION_VIEW, VIEWS_VIEW, LAST_CHANGE_VIEW, WORLD_VIEW].map((key) => w.view(key)),
     );

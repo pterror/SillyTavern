@@ -94,16 +94,16 @@ fn check(s: &Store, model: &[u64]) {
         assert_eq!(order::first(v, L())?, model.first().copied());
         assert_eq!(order::last(v, L())?, model.last().copied());
         for (i, x) in model.iter().enumerate() {
-            assert_eq!(order::place(v, L(), *x)?, i as u64 + 1, "the place of {x}");
+            assert_eq!(order::rank(v, L(), *x)?, i as u64 + 1, "the place of {x}");
             assert_eq!(
-                order::at_place(v, L(), i as u64 + 1)?,
+                order::at_rank(v, L(), i as u64 + 1)?,
                 Some(*x),
                 "the node at {}",
                 i + 1
             );
         }
-        assert_eq!(order::at_place(v, L(), model.len() as u64 + 1)?, None);
-        assert_eq!(order::at_place(v, L(), 0)?, None);
+        assert_eq!(order::at_rank(v, L(), model.len() as u64 + 1)?, None);
+        assert_eq!(order::at_rank(v, L(), 0)?, None);
         Ok(())
     })
     .unwrap();
@@ -233,19 +233,19 @@ fn insert_cost_is_logarithmic() {
         "a middle insert wrote {mean_writes} entries on average"
     );
 
-    let place_reads = Arc::new(AtomicU64::new(0));
-    let seen = place_reads.clone();
+    let rank_reads = Arc::new(AtomicU64::new(0));
+    let seen = rank_reads.clone();
     s.derive_now(move |v, _| {
         let w = Writes::new(v);
         let mut rng = Rng(7);
         for _ in 0..256 {
-            order::place(&w, L(), 1 + rng.below(n))?;
+            order::rank(&w, L(), 1 + rng.below(n))?;
         }
         seen.store(w.reads.get() / 256, Ordering::Relaxed);
         Ok(())
     })
     .unwrap();
-    let mean = place_reads.load(Ordering::Relaxed);
+    let mean = rank_reads.load(Ordering::Relaxed);
     assert!(mean <= 12 * log4, "a place read {mean} entries on average");
     s.close();
     let _ = fs::remove_dir_all(dir);

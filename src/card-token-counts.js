@@ -13,13 +13,13 @@ import { cardTokenTexts } from '../public/scripts/card-token-texts.js';
  * @param {Record<string, any>} scope.card
  * @param {string|null} [scope.at] The node of the chat the macros are filled at.
  * @param {string} [scope.chatId]
- * @param {unknown} [scope.macroFacts] What the page holds that the macros read.
+ * @param {unknown} [scope.sentPageContext] What the page holds that the macros read.
  * @returns {Promise<{ avatar: string, counts: number[], tokenizer: object|null, warnings?: object[] }|null>}
  */
-export async function cardTokenCounts(request, { avatar, card, at = null, chatId, macroFacts }) {
-    const facts = macroFacts && typeof macroFacts === 'object' ? macroFacts : {};
+export async function cardTokenCounts(request, { avatar, card, at = null, chatId, sentPageContext }) {
+    const pageContext = sentPageContext && typeof sentPageContext === 'object' ? sentPageContext : {};
     const rawTexts = cardTokenTexts(card, cardToGreetingsModel(card).greetings);
-    const filled = await withSafeMacrosFilled(request, { avatar_url: avatar, at, macro_facts: { ...facts, ...(chatId ? { chatId } : {}) } }, rawTexts);
+    const filled = await withSafeMacrosFilled(request, { avatar_url: avatar, at, page_macro_context: { ...pageContext, ...(chatId ? { chatId } : {}) } }, rawTexts);
     const counted = await countWithConnection(request.user.directories, settingsContextOf({ avatar }), filled);
     if (!counted) return null;
     return { avatar, counts: counted.counts, tokenizer: counted.tokenizer, ...(counted.warnings ? { warnings: counted.warnings } : {}) };
@@ -31,7 +31,7 @@ export async function cardTokenCounts(request, { avatar, card, at = null, chatId
  * @param {string} text
  */
 export async function greetingTokenCount(request, avatar, text) {
-    const [filled] = await withSafeMacrosFilled(request, { avatar_url: avatar, macro_facts: {} }, [text.replace(/\r\n?/g, '\n')]);
+    const [filled] = await withSafeMacrosFilled(request, { avatar_url: avatar, page_macro_context: {} }, [text.replace(/\r\n?/g, '\n')]);
     const counted = await countWithConnection(request.user.directories, settingsContextOf({ avatar }), [filled]);
     return counted ? { avatar, text, count: counted.counts[0], tokenizer: counted.tokenizer } : null;
 }

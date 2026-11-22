@@ -5,7 +5,7 @@ use super::books::ENTRY;
 use super::chat_query::Js;
 use super::entry_label::{self, COMMENT, LabelKind};
 use super::kinds::key;
-use super::names_offer::{self, NAMES_OFFER_COUNTS, NAMES_STATE_OF_ENTRY, OFFER_MARKS, OFFERED_ENTRIES};
+use super::name_suggestion::{self, NAME_SUGGESTION_COUNTS, NAMES_STATE_OF_ENTRY, SUGGESTION_MARKS, SUGGESTED_ENTRIES};
 use super::relations;
 use super::relations_tests::{book, create, derive_job, history_user, rec, set_text, text};
 use super::*;
@@ -14,7 +14,7 @@ use crate::log::format::{FieldRef, Record, Value};
 const B: u64 = 1;
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("st-engine-names-offer-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("st-engine-name-suggestion-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     dir
 }
@@ -96,7 +96,7 @@ fn title_field() -> FieldRef {
 }
 
 fn mark(entity: u64, names: &str) -> Record {
-    rec("namesOfferMark", vec![Value::Id(entity), text(names)])
+    rec("nameSuggestionMark", vec![Value::Id(entity), text(names)])
 }
 
 #[derive(Clone, Default, Debug)]
@@ -131,11 +131,11 @@ impl Entry {
 }
 
 fn count(store: &Store, part: u64) -> i64 {
-    store.chat_query(|view| library::counter(view, &key::ids(NAMES_OFFER_COUNTS, B, part))).unwrap()
+    store.chat_query(|view| library::counter(view, &key::ids(NAME_SUGGESTION_COUNTS, B, part))).unwrap()
 }
 
-fn offered_index(store: &Store) -> BTreeSet<u64> {
-    let prefix = key::id(OFFERED_ENTRIES, B);
+fn suggested_index(store: &Store) -> BTreeSet<u64> {
+    let prefix = key::id(SUGGESTED_ENTRIES, B);
     store
         .chat_query(|view| view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX))
         .unwrap()
@@ -151,18 +151,18 @@ fn check(store: &Store, model: &BTreeMap<u64, Entry>, when: &str) {
     let mut named = 0;
     let mut offered = BTreeSet::new();
     for (entity, entry) in model {
-        let (is_named, is_offered) = entry.state();
+        let (is_named, is_suggested) = entry.state();
         named += i64::from(is_named);
-        if is_offered {
+        if is_suggested {
             offered.insert(*entity);
         }
         let stored = store.chat_query(|view| view.get(&key::id(NAMES_STATE_OF_ENTRY, *entity))).unwrap();
-        let want = u8::from(is_named) | (u8::from(is_offered) << 1);
+        let want = u8::from(is_named) | (u8::from(is_suggested) << 1);
         assert_eq!(stored.map_or(0, |b| b[0]), want, "entry {entity} {entry:?} after {when}");
     }
     assert_eq!(count(store, 0), named, "named entries after {when}");
     assert_eq!(count(store, 1), offered.len() as i64, "offered entries after {when}");
-    assert_eq!(offered_index(store), offered, "the offered index after {when}");
+    assert_eq!(suggested_index(store), offered, "the offered index after {when}");
 }
 
 const TITLES: [&str; 5] = ["Gerold Venn", " Gerold Venn ", "Ilse", "", "  "];
@@ -310,7 +310,7 @@ fn writes_track_named_or_suggested() {
     assert!(reached.0 > 1 && reached.1 > 1, "the rounds reach both states: {reached:?}");
 
     derive_job(&store, |view, out| {
-        for structure in [NAMES_STATE_OF_ENTRY, OFFERED_ENTRIES, NAMES_OFFER_COUNTS] {
+        for structure in [NAMES_STATE_OF_ENTRY, SUGGESTED_ENTRIES, NAME_SUGGESTION_COUNTS] {
             let prefix = key::of(structure);
             for (stored_key, _) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
                 out.del(stored_key);
@@ -318,7 +318,7 @@ fn writes_track_named_or_suggested() {
         }
         Ok(())
     });
-    assert!(offered_index(&store).is_empty());
+    assert!(suggested_index(&store).is_empty());
     for _ in 0..2 {
         let mut after: Option<Vec<u8>> = None;
         loop {
@@ -351,7 +351,7 @@ fn texts(list: &Js) -> Vec<String> {
 }
 
 fn chunk(store: &Store) -> Vec<(u64, Vec<String>, Vec<String>)> {
-    let chunk = store.chat_query(|view| names_offer::job_chunk(view, B, 1000)).unwrap();
+    let chunk = store.chat_query(|view| name_suggestion::job_chunk(view, B, 1000)).unwrap();
     let Js::Arr(entries) = field(&chunk, "entries") else { panic!() };
     entries
         .iter()
@@ -362,12 +362,12 @@ fn chunk(store: &Store) -> Vec<(u64, Vec<String>, Vec<String>)> {
         .collect()
 }
 
-fn offer(store: &Store) -> Js {
-    store.chat_query(|view| names_offer::read_offer(view, B)).unwrap()
+fn suggestion(store: &Store) -> Js {
+    store.chat_query(|view| name_suggestion::read_suggestion(view, B)).unwrap()
 }
 
 fn marks(store: &Store) -> BTreeSet<u64> {
-    let prefix = key::id(OFFER_MARKS, B);
+    let prefix = key::id(SUGGESTION_MARKS, B);
     store
         .chat_query(|view| view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX))
         .unwrap()
@@ -406,17 +406,17 @@ fn suggestion_marks_last_until_names_rewritten() {
         }
     }
     store.commit_wait(records).unwrap();
-    assert_eq!(field(&offer(&store), "offeredEntries"), &Js::Num(3.0));
-    assert_eq!(field(&offer(&store), "namedEntries"), &Js::Num(0.0));
-    assert_eq!(field(&offer(&store), "state"), &Js::Null);
-    let offered_names = offer(&store);
+    assert_eq!(field(&suggestion(&store), "suggestedEntries"), &Js::Num(3.0));
+    assert_eq!(field(&suggestion(&store), "namedEntries"), &Js::Num(0.0));
+    assert_eq!(field(&suggestion(&store), "state"), &Js::Null);
+    let offered_names = suggestion(&store);
     let Js::Obj(example) = field(&offered_names, "example") else { panic!() };
     assert_eq!(example[1].1, Js::Text(b"Gerold Venn".to_vec()), "the example is the first offered entry, by its label");
     assert_eq!(chunk(&store), vec![], "no job runs");
 
-    store.commit_wait(vec![set_text(B, names_offer::offer_field(), "marking")]).unwrap();
+    store.commit_wait(vec![set_text(B, name_suggestion::suggestion_field(), "marking")]).unwrap();
     let pending = store.chat_query(relations::pending_worldbuilding_jobs).unwrap();
-    assert_eq!(texts_of_books(field(&pending, "namesOffers")), vec![B]);
+    assert_eq!(texts_of_books(field(&pending, "nameSuggestions")), vec![B]);
     let marking = chunk(&store);
     assert_eq!(
         marking,
@@ -431,14 +431,14 @@ fn suggestion_marks_last_until_names_rewritten() {
         step.push(changes.set(*entity, entry_label::names_field(), &names_json(names), true));
         step.push(mark(*entity, &names_json(marked)));
     }
-    step.push(set_text(B, names_offer::offer_field(), "done"));
+    step.push(set_text(B, name_suggestion::suggestion_field(), "done"));
     store.commit_wait(step).unwrap();
-    assert_eq!(field(&offer(&store), "offeredEntries"), &Js::Num(0.0));
-    assert_eq!(field(&offer(&store), "namedEntries"), &Js::Num(3.0));
-    assert_eq!(field(&offer(&store), "marks"), &Js::Num(3.0));
+    assert_eq!(field(&suggestion(&store), "suggestedEntries"), &Js::Num(0.0));
+    assert_eq!(field(&suggestion(&store), "namedEntries"), &Js::Num(3.0));
+    assert_eq!(field(&suggestion(&store), "marks"), &Js::Num(3.0));
     assert_eq!(marks(&store), BTreeSet::from([101, 102, 104]));
     let pending = store.chat_query(relations::pending_worldbuilding_jobs).unwrap();
-    assert_eq!(texts_of_books(field(&pending, "namesOffers")), Vec::<u64>::new());
+    assert_eq!(texts_of_books(field(&pending, "nameSuggestions")), Vec::<u64>::new());
     let label = store.chat_query(|view| entry_label::named(view, Some(0), 101)).unwrap();
     assert_eq!(label.label_kind, LabelKind::Name, "a name with the title's words shows the title as a name");
 
@@ -448,16 +448,16 @@ fn suggestion_marks_last_until_names_rewritten() {
     assert_eq!(marks(&store), BTreeSet::from([101, 104]), "the author's own names write drops the mark");
     store.commit_wait(vec![changes.soft_delete(104)]).unwrap();
     assert_eq!(marks(&store), BTreeSet::from([101]), "a deleted entry has no mark");
-    assert_eq!(field(&offer(&store), "marks"), &Js::Num(1.0));
+    assert_eq!(field(&suggestion(&store), "marks"), &Js::Num(1.0));
 
-    store.commit_wait(vec![set_text(B, names_offer::offer_field(), "undoing")]).unwrap();
+    store.commit_wait(vec![set_text(B, name_suggestion::suggestion_field(), "undoing")]).unwrap();
     assert_eq!(chunk(&store), vec![(101, vec![], vec![])]);
     store
         .commit_wait(vec![changes.set(101, entry_label::names_field(), "[]", true), mark(101, "[]")])
         .unwrap();
     assert!(marks(&store).is_empty());
-    assert_eq!(field(&offer(&store), "marks"), &Js::Num(0.0));
-    assert_eq!(field(&offer(&store), "offeredEntries"), &Js::Num(1.0));
+    assert_eq!(field(&suggestion(&store), "marks"), &Js::Num(0.0));
+    assert_eq!(field(&suggestion(&store), "suggestedEntries"), &Js::Num(1.0));
     store.commit_wait(vec![mark(102, r#"["Ilse"]"#), mark(102, "[]")]).unwrap();
     assert!(marks(&store).is_empty(), "[] takes a mark away, with no names write");
     store.close();

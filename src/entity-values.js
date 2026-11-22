@@ -69,16 +69,16 @@ export function storedValues(entity) {
     /** @type {Map<number, string[]>} */
     const lists = new Map();
     /** @type {Map<number, { item: number, position: number }[]>} */
-    const places = new Map();
+    const positions = new Map();
     for (const { list, item, position } of entity.items) {
         if (!lists.has(list)) {
             lists.set(list, []);
-            places.set(list, []);
+            positions.set(list, []);
         }
         lists.get(list)?.push(itemTexts.get(itemField(list, item)) ?? '');
-        places.get(list)?.push({ item, position });
+        positions.get(list)?.push({ item, position });
     }
-    return { values, lists, places };
+    return { values, lists, positions };
 }
 
 /**
@@ -137,7 +137,7 @@ export function historyWrites(stamp) {
  * @returns {object[]}
  */
 export function valueRecords(entity, stored, next, writes = OVERWRITE) {
-    const old = stored ? storedValues(stored) : { values: new Map(), lists: new Map(), places: new Map() };
+    const old = stored ? storedValues(stored) : { values: new Map(), lists: new Map(), positions: new Map() };
     const records = [];
     for (const field of old.values.keys()) {
         if (!next.values.has(field)) pushAll(records, writes.delete(entity, field));
@@ -154,7 +154,7 @@ export function valueRecords(entity, stored, next, writes = OVERWRITE) {
     }
     const counter = { next: 1 + Math.max(0, ...(stored?.items ?? []).map(i => i.item)) };
     for (const list of new Set([...old.lists.keys(), ...next.lists.keys()])) {
-        pushAll(records, listRecords(entity, list, old.lists.get(list) ?? [], old.places.get(list) ?? [], next.lists.get(list) ?? [], counter, writes));
+        pushAll(records, listRecords(entity, list, old.lists.get(list) ?? [], old.positions.get(list) ?? [], next.lists.get(list) ?? [], counter, writes));
     }
     return records;
 }
@@ -163,13 +163,13 @@ export function valueRecords(entity, stored, next, writes = OVERWRITE) {
  * @param {bigint} entity
  * @param {number} list
  * @param {string[]} before
- * @param {{ item: number, position: number }[]} places
+ * @param {{ item: number, position: number }[]} positions
  * @param {string[]} after
  * @param {{ next: number }} counter
  * @param {Writes} writes
  * @returns {object[]}
  */
-function listRecords(entity, list, before, places, after, counter, writes) {
+function listRecords(entity, list, before, positions, after, counter, writes) {
     let head = 0;
     while (head < before.length && head < after.length && before[head] === after[head]) head++;
     let tail = 0;
@@ -178,31 +178,31 @@ function listRecords(entity, list, before, places, after, counter, writes) {
     const newMid = after.length - head - tail;
     const paired = Math.min(oldMid, newMid);
     const added = newMid - paired;
-    const lo = head + paired > 0 ? places[head + paired - 1].position : -1;
-    const hi = head + oldMid < places.length ? places[head + oldMid].position : lo + POSITION_GAP * (added + 1);
+    const lo = head + paired > 0 ? positions[head + paired - 1].position : -1;
+    const hi = head + oldMid < positions.length ? positions[head + oldMid].position : lo + POSITION_GAP * (added + 1);
     const step = Math.floor((hi - lo) / (added + 1));
     const records = [];
     const edit = (/** @type {number} */ item, /** @type {string} */ from, /** @type {string} */ to) => writes.edit(entity, itemField(list, item), textEdit(from, to));
     if (added > 0 && step < 1) {
-        const top = places.reduce((m, p) => Math.max(m, p.position), 0);
+        const top = positions.reduce((m, p) => Math.max(m, p.position), 0);
         for (let i = 0; i < after.length; i++) {
             const position = top + POSITION_GAP * (i + 1);
-            if (i < places.length) {
-                records.push(writes.place(entity, list, places[i].item, position));
-                if (before[i] !== after[i]) records.push(edit(places[i].item, before[i], after[i]));
+            if (i < positions.length) {
+                records.push(writes.place(entity, list, positions[i].item, position));
+                if (before[i] !== after[i]) records.push(edit(positions[i].item, before[i], after[i]));
             } else {
                 const item = counter.next++;
                 records.push(writes.place(entity, list, item, position));
                 records.push(writes.text(entity, itemField(list, item), after[i]));
             }
         }
-        for (let i = after.length; i < places.length; i++) pushAll(records, writes.unplace(entity, list, places[i].item));
+        for (let i = after.length; i < positions.length; i++) pushAll(records, writes.unplace(entity, list, positions[i].item));
         return records;
     }
     for (let i = 0; i < paired; i++) {
-        if (before[head + i] !== after[head + i]) records.push(edit(places[head + i].item, before[head + i], after[head + i]));
+        if (before[head + i] !== after[head + i]) records.push(edit(positions[head + i].item, before[head + i], after[head + i]));
     }
-    for (let i = paired; i < oldMid; i++) pushAll(records, writes.unplace(entity, list, places[head + i].item));
+    for (let i = paired; i < oldMid; i++) pushAll(records, writes.unplace(entity, list, positions[head + i].item));
     for (let i = 0; i < added; i++) {
         const item = counter.next++;
         records.push(writes.place(entity, list, item, lo + step * (i + 1)));

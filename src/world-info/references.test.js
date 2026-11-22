@@ -315,7 +315,7 @@ test('restores text names after an entry delete and restore', async () => {
     const refs = new References(lib, { defaults: LOOSE });
     const linked = async () => (await refs.links(book, uidOf.get(1), 'mentions kept')).links.map(l => l.entry);
     assert.deepEqual(await linked(), [uidOf.get(0)]);
-    assert.deepEqual(await lib.books.deleteEntryById(book, uidOf.get(0)), { unreachedLoops: [] });
+    assert.deepEqual(await lib.books.deleteEntryById(book, uidOf.get(0)), { unreachableLoops: [] });
     assert.deepEqual(await linked(), []);
     const restored = await lib.books.restore('Kept', uidOf.get(0));
     assert.equal(restored.uid, '0');

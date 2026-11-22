@@ -39,12 +39,12 @@ function nameNode(thing, text, options = {}) {
 }
 
 /**
- * @param {JQuery<HTMLElement> | Element} place
+ * @param {JQuery<HTMLElement> | Element} target
  * @param {string | null | undefined} thing
  * @param {string} text
  * @param {{ picture?: string | null, selected?: boolean }} [options]
  */
-export function drawName(place, thing, text, options = {}) {
-    const element = place instanceof Element ? place : place.get(0);
+export function drawName(target, thing, text, options = {}) {
+    const element = target instanceof Element ? target : target.get(0);
     element?.replaceChildren(nameNode(thing, text, options));
 }

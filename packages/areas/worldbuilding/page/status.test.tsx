@@ -4,7 +4,7 @@ import { expect, test } from 'vite-plus/test';
 import { UiProvider } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
 import type { Client } from '@st/page/client';
-import type { EntryFacts } from '../protocol.ts';
+import type { CardSettings } from '../protocol.ts';
 import { WbProvider } from './context.ts';
 import type { Wb } from './context.ts';
 import { StatusDot, StatusLegend, StatusControl, statusOf } from './Status.tsx';
@@ -13,7 +13,7 @@ test('ranks disabled and constant above vector search', () => {
     expect(statusOf({ disable: true, constant: true, vectorized: true })).toBe('never');
     expect(statusOf({ disable: false, constant: true, vectorized: true })).toBe('always');
     expect(statusOf({ disable: false, constant: false, vectorized: true })).toBe('found');
-    expect(statusOf({ disable: false, constant: false, vectorized: false })).toBe('broughtUp');
+    expect(statusOf({ disable: false, constant: false, vectorized: false })).toBe('keyword');
 });
 
 test("names the dot's status and explains all four patterns", () => {
@@ -46,13 +46,13 @@ test('changes status from the overview dot without opening the card', () => {
             return { done: 'saved', text: null };
         },
     } as Wb;
-    const facts = { version: '9', comesIn: 'found' } as EntryFacts;
+    const cardSettings = { version: '9', comesIn: 'found' } as CardSettings;
     const dispose = render(
         () => (
             <UiProvider value={{ client: {} as Client, ...testCommands(), t: (text) => text }}>
                 <WbProvider value={wb}>
                     <div onClick={() => cardClicks++}>
-                        <StatusControl book="1" entry="2" name="Lamp" facts={facts} />
+                        <StatusControl book="1" entry="2" name="Lamp" cardSettings={cardSettings} />
                     </div>
                 </WbProvider>
             </UiProvider>
@@ -69,7 +69,7 @@ test('changes status from the overview dot without opening the card', () => {
         host.querySelectorAll<HTMLButtonElement>('.wb-status-option')[1]!.click();
         flushSync();
         expect(sent[0]).toEqual({
-            type: 'worldbuilding.setPlacement',
+            type: 'worldbuilding.setEntrySettings',
             payload: {
                 book: '1',
                 entry: '2',
@@ -84,7 +84,7 @@ test('changes status from the overview dot without opening the card', () => {
         host.querySelectorAll<HTMLButtonElement>('.wb-status-option')[3]!.click();
         flushSync();
         expect(sent[1]).toEqual({
-            type: 'worldbuilding.setPlacement',
+            type: 'worldbuilding.setEntrySettings',
             payload: { book: '1', entry: '2', version: '9', fields: { disable: true } },
         });
         expect(cardClicks).toBe(0);
