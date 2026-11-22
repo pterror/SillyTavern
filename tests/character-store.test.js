@@ -1,8 +1,8 @@
 import { describe, test, expect, jest, beforeEach } from '@jest/globals';
 
-const { characters, charactersStore, setOpenGroupId, setCharacterId, holdCharacter, keepHeldCharacters } = await import('../public/scripts/character-store.js');
-const { groups, groupsStore, keepHeldGroups } = await import('../public/scripts/group-store.js');
-keepHeldGroups(() => groups.map(group => group.id));
+const { characters, charactersStore, setOpenGroupId, setCharacterId, cacheCharacter, retainCachedCharacters } = await import('../public/scripts/character-store.js');
+const { groups, groupsStore, retainCachedGroups } = await import('../public/scripts/group-store.js');
+retainCachedGroups(() => groups.map(group => group.id));
 
 const alpha = { avatar: 'alpha.png', name: 'Alpha' };
 const gamma = { avatar: 'gamma.png', name: 'Gamma' };
@@ -23,19 +23,19 @@ beforeEach(() => {
     }
 });
 
-describe('holdCharacter', () => {
+describe('cacheCharacter', () => {
     test('caches a full card and rejects a shallow row', () => {
         const full = { avatar: 'full.png', name: 'Full', description: 'd', shallow: false };
-        expect(holdCharacter(full)).toBe(full);
+        expect(cacheCharacter(full)).toBe(full);
         expect(charactersStore.get('full.png')).toBe(full);
 
-        expect(() => holdCharacter({ avatar: 'row.png', name: 'Row', shallow: true })).toThrow(TypeError);
+        expect(() => cacheCharacter({ avatar: 'row.png', name: 'Row', shallow: true })).toThrow(TypeError);
         expect(charactersStore.has('row.png')).toBe(false);
         expect(() => setCharacterId({ avatar: 'row.png', name: 'Row', shallow: true })).toThrow(TypeError);
     });
 
     test('keeps a cached character when given its shallow row', () => {
-        expect(holdCharacter({ avatar: 'gamma.png', name: 'Gamma', shallow: true })).toBe(gamma);
+        expect(cacheCharacter({ avatar: 'gamma.png', name: 'Gamma', shallow: true })).toBe(gamma);
     });
 });
 
@@ -58,7 +58,7 @@ describe('character cache retention', () => {
 
     test('keeps the characters a keeper names', () => {
         jest.useFakeTimers();
-        const stop = keepHeldCharacters(() => ['gamma.png']);
+        const stop = retainCachedCharacters(() => ['gamma.png']);
         try {
             setCharacterId('alpha.png');
             jest.advanceTimersByTime(5000);

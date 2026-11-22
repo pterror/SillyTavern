@@ -104,15 +104,15 @@ test('never uses another hash\'s file', async () => {
 test('removes other hashes\' files once this hash\'s file exists', async () => {
     publish();
     const old = '0000000000000000';
-    for (const [fetchPlatform, keptName] of [[platform, nativeName], [null, wasmName]]) {
+    for (const [fetchPlatform, distName] of [[platform, nativeName], [null, wasmName]]) {
         for (const present of [true, false]) {
             const distDir = freshDist();
             fs.writeFileSync(path.join(distDir, nativeFileName(old, platform)), '');
             fs.writeFileSync(path.join(distDir, wasmFileName(old)), '');
             fs.writeFileSync(path.join(distDir, 'unrelated.txt'), '');
-            if (present) fs.copyFileSync(path.join(DIST_DIR, keptName), path.join(distDir, keptName));
-            assert.equal(await ensureEngine({ platform: fetchPlatform, releaseBase, distDir }), path.join(distDir, keptName));
-            assert.deepEqual(fs.readdirSync(distDir).sort(), [keptName, 'unrelated.txt'].sort());
+            if (present) fs.copyFileSync(path.join(DIST_DIR, distName), path.join(distDir, distName));
+            assert.equal(await ensureEngine({ platform: fetchPlatform, releaseBase, distDir }), path.join(distDir, distName));
+            assert.deepEqual(fs.readdirSync(distDir).sort(), [distName, 'unrelated.txt'].sort());
         }
     }
 });

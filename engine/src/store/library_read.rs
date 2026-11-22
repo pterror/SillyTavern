@@ -78,7 +78,7 @@ type Walked = (Vec<u64>, bool, Option<Vec<u8>>);
 const WINDOW: usize = 64;
 const WINDOW_MAX: usize = 4096;
 
-const BLOCKS_KEPT: usize = 4096;
+const BLOCKS_CACHED: usize = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct KeyRange {
@@ -88,7 +88,7 @@ struct KeyRange {
 }
 
 impl KeyRange {
-    fn holds(&self, v: Option<f64>) -> bool {
+    fn contains(&self, v: Option<f64>) -> bool {
         v.is_some_and(|v| self.lo.is_none_or(|m| v >= m) && self.hi.is_none_or(|m| v <= m))
     }
 
@@ -179,8 +179,8 @@ fn resolve(view: &View, f: &Filter) -> Result<Resolved, StoreError> {
                 continue;
             }
             RangeField::Tag(t) => {
-                let held = |v: f64| lo.is_none_or(|m| v >= m) && hi.is_none_or(|m| v <= m);
-                match (held(0.0), held(1.0), library::resolve_tag(view, *t)?) {
+                let in_range = |v: f64| lo.is_none_or(|m| v >= m) && hi.is_none_or(|m| v <= m);
+                match (in_range(0.0), in_range(1.0), library::resolve_tag(view, *t)?) {
                     (true, true, _) | (true, false, None) => {}
                     (false, true, Some(t)) => push_new(&mut r.all, t),
                     (true, false, Some(t)) => push_new(&mut r.none, t),
@@ -264,7 +264,7 @@ impl<'a> Checker<'a> {
             r: resolve(view, f)?,
             folders: HashMap::new(),
             blocks: HashMap::new(),
-            use_blocks: next >> key::MEMBER_BITS < BLOCKS_KEPT as u64,
+            use_blocks: next >> key::MEMBER_BITS < BLOCKS_CACHED as u64,
             decided: None,
         })
     }
@@ -296,7 +296,7 @@ impl<'a> Checker<'a> {
     fn member(&mut self, s: u64, e: u64) -> Result<bool, StoreError> {
         if self.use_blocks {
             let at = (s, e >> key::MEMBER_BITS);
-            if !self.blocks.contains_key(&at) && self.blocks.len() < BLOCKS_KEPT {
+            if !self.blocks.contains_key(&at) && self.blocks.len() < BLOCKS_CACHED {
                 let mut bits = Box::new([0u64; 256]);
                 let block = key::member_block(s, e);
                 let pairs = self
@@ -378,7 +378,7 @@ impl<'a> Checker<'a> {
             if self.decided == Some(k.sort) {
                 continue;
             }
-            if !k.holds(library::sort_num(self.view, e, kind, None, k.sort)?) {
+            if !k.contains(library::sort_num(self.view, e, kind, None, k.sort)?) {
                 return Ok(false);
             }
         }

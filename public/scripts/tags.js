@@ -4,7 +4,7 @@ import {
     saveSettingsDebounced,
     menu_type,
 } from '../script.js';
-import { entitiesFilter, printCharactersDebounced, DEFAULT_PRINT_TIMEOUT, printCharacters, setFilterDataFromUser, getUnheldRowTagIds, setUnheldRowTagIds, redrawUnheldRows } from './character-list.js';
+import { entitiesFilter, printCharactersDebounced, DEFAULT_PRINT_TIMEOUT, printCharacters, setFilterDataFromUser, getUncachedRowTagIds, setUncachedRowTagIds, redrawUncachedRows } from './character-list.js';
 import { getRequestHeaders } from './request-headers.js';
 import { eventSource, event_types } from './events.js';
 import { characters, charactersStore } from './character-store.js';
@@ -32,7 +32,7 @@ import { beginLocalTagChange, isFetchedTagIdsCurrent, tagFetchStamp } from './ta
 import { characterRepository } from './character-repository.js';
 import { newUi, newUiStarted } from './new-ui-page.js';
 import { addLooks } from './names.js';
-import { TAG_LOOKS } from './name-holders.js';
+import { TAG_LOOKS } from './name-scopes.js';
 
 export {
     filterByTagState,
@@ -44,7 +44,7 @@ export {
     getTagsList,
     importTags,
     compareTagsForSort,
-    getHeldAssignedTagIds,
+    getCachedAssignedTagIds,
     tagsStore,
     isTagAssignedToKey,
     mergeServerTagDefinitions,
@@ -411,13 +411,13 @@ function* allTagIdsEntries() {
 }
 
 /**
- * @param {Map<string, string[]>} unheldRows
+ * @param {Map<string, string[]>} uncachedRows
  * @returns {string[]}
  */
-function onScreenEntityKeys(unheldRows) {
+function onScreenEntityKeys(uncachedRows) {
     const keys = [];
     for (const [key] of allTagIdsEntries()) keys.push(key);
-    for (const key of unheldRows.keys()) keys.push(key);
+    for (const key of uncachedRows.keys()) keys.push(key);
     return keys;
 }
 
@@ -613,8 +613,8 @@ function queueUnassignSave(key, tagId) {
  * @returns {Promise<string[] | null>}
  */
 async function readEntityTagIds(key) {
-    const held = resolveTagIdsArray(key);
-    if (held) return [...held];
+    const cached = resolveTagIdsArray(key);
+    if (cached) return [...cached];
     const answer = await postTagsRead('/api/tags/for', { ids: [key] });
     if (!answer) return null;
     const ids = answer[key];
@@ -627,7 +627,7 @@ async function readEntityTagIds(key) {
  * @param {boolean} assign
  * @returns {Promise<boolean>}
  */
-async function saveTagsOnUnheldKey(key, tagIds, assign) {
+async function saveTagsOnUncachedKey(key, tagIds, assign) {
     const current = await readEntityTagIds(key);
     if (!current) {
         toastr.error(t`The server could not be asked which tags it has.`, t`Tags could not be saved`);
@@ -767,7 +767,7 @@ function scheduleTagSweep() {
     if (tagSweepTimer !== null) return;
     tagSweepTimer = setTimeout(() => {
         tagSweepTimer = null;
-        sweepHeldTags();
+        sweepCachedTags();
     }, TAG_SWEEP_DELAY_MS);
 }
 
@@ -791,11 +791,11 @@ function tagIdsInUse() {
     for (const id of groupDraftTagIds()) ids.add(id);
     for (const id of characterTagDraft) ids.add(id);
     for (const id of tagIdsBeingCreated) ids.add(id);
-    for (const tagIds of unheldRowsOnScreen().values()) for (const id of tagIds) ids.add(id);
+    for (const tagIds of uncachedRowsOnScreen().values()) for (const id of tagIds) ids.add(id);
     return ids;
 }
 
-function sweepHeldTags() {
+function sweepCachedTags() {
     const inUse = tagIdsInUse();
     /** @type {string[]} */
     const letGo = [];
@@ -1090,7 +1090,7 @@ const TAG_FIELD_REDRAWS = {
         publishCharacterTags();
         $(`.tag[id="${tag.id}"] .tag_name`).filter((_, el) => !el.closest('[data-assigned-tags], [data-solid-tags]')).text(tag.name);
         publishViewTagList(viewTagList);
-        redrawUnheldRows();
+        redrawUncachedRows();
         refreshGroupRowTags();
     },
     /** @param {Tag} tag */
@@ -1200,10 +1200,10 @@ async function replaceTagFromServer(id, serverTag) {
 /**
  * @param {string} fromId
  * @param {string} [toId]
- * @returns {{ held: boolean, moved: boolean }}
+ * @returns {{ filtered: boolean, moved: boolean }}
  */
 function moveTagFilters(fromId, toId) {
-    let held = false;
+    let filtered = false;
     let moved = true;
     for (const helper of [groupCandidatesFilter, groupMembersFilter, entitiesFilter]) {
         const { selected, excluded } = helper.getFilterData(FILTER_TYPES.TAG);
@@ -1233,19 +1233,19 @@ function moveTagFilters(fromId, toId) {
             if (target && isMainCharacterList(helper)) setTagFilterState(target, state);
         }
         if (changed) {
-            held = true;
+            filtered = true;
             helper.setFilterData(FILTER_TYPES.TAG, { selected, excluded });
         }
     }
-    return { held, moved: held && moved };
+    return { filtered, moved: filtered && moved };
 }
 
 /**
  * @param {{ id: string, replaceWithId?: string }[]} drops
- * @returns {Promise<Map<string, { held: boolean, moved: boolean }>>}
+ * @returns {Promise<Map<string, { filtered: boolean, moved: boolean }>>}
  */
 async function dropTagsLocally(drops) {
-    /** @type {Map<string, { held: boolean, moved: boolean }>} */
+    /** @type {Map<string, { filtered: boolean, moved: boolean }>} */
     const filters = new Map();
     if (!drops.length) return filters;
     const reachesFolderEntries = drops.some(({ id }) => folderEntryFacts(id) !== '' || showsFolderEntry(id));
@@ -1255,15 +1255,15 @@ async function dropTagsLocally(drops) {
     const dropped = new Set(drops.map(({ id }) => id));
     /** @type {Set<string>} */
     const carriers = new Set(getRenderedKeysWithAnyTag(dropped));
-    let heldDefinition = false;
+    let cachedDefinition = false;
     for (const { id, replaceWithId } of drops) {
         for (const key of removeTagIdLocally(id, { replaceWithId })) carriers.add(key);
         filters.set(id, moveTagFilters(id, replaceWithId));
         storedTagFields.delete(id);
-        if (tagsStore.has(id)) heldDefinition = true;
+        if (tagsStore.has(id)) cachedDefinition = true;
     }
 
-    if (heldDefinition) {
+    if (cachedDefinition) {
         let write = 0;
         for (const tag of tags) {
             if (!dropped.has(tag.id)) tags[write++] = tag;
@@ -1312,7 +1312,7 @@ async function dropTagsLocally(drops) {
  * dropTagsLocally() for one tag.
  * @param {string} id
  * @param {{ replaceWithId?: string }} [options]
- * @returns {Promise<{ held: boolean, moved: boolean }>} what became of the tag filters on `id` (moveTagFilters())
+ * @returns {Promise<{ filtered: boolean, moved: boolean }>} what became of the tag filters on `id` (moveTagFilters())
  */
 async function dropTagLocally(id, { replaceWithId } = {}) {
     return (await dropTagsLocally([{ id, replaceWithId }])).get(id);
@@ -1333,8 +1333,8 @@ function rereadEntitiesLeftWaiting() {
 }
 
 /** @returns {Map<string, string[]>} */
-function unheldRowsOnScreen() {
-    return new Map([...getGroupRowTagIds(), ...getUnheldRowTagIds()]);
+function uncachedRowsOnScreen() {
+    return new Map([...getGroupRowTagIds(), ...getUncachedRowTagIds()]);
 }
 
 /**
@@ -1342,10 +1342,10 @@ function unheldRowsOnScreen() {
  * @returns {Promise<boolean>}
  */
 async function rereadResidentEntityTagIds(onlyKeys) {
-    const unheldRows = unheldRowsOnScreen();
+    const uncachedRows = uncachedRowsOnScreen();
     const keys = onlyKeys
-        ? onlyKeys.filter(key => resolveTagIdsArray(key) || unheldRows.has(key))
-        : onScreenEntityKeys(unheldRows);
+        ? onlyKeys.filter(key => resolveTagIdsArray(key) || uncachedRows.has(key))
+        : onScreenEntityKeys(uncachedRows);
 
     /** @type {Set<string>} */
     const changedTagIds = new Set();
@@ -1354,7 +1354,7 @@ async function rereadResidentEntityTagIds(onlyKeys) {
     /** @type {Set<string>} */
     const unknownTagIds = new Set();
     /** @type {Map<string, { serverIds: string[], fetchStamp: number }>} */
-    const unheldRowsToRedraw = new Map();
+    const uncachedRowsToRedraw = new Map();
 
     try {
         for (let i = 0; i < keys.length; i += TAG_READ_MAX_IDS) {
@@ -1367,7 +1367,7 @@ async function rereadResidentEntityTagIds(onlyKeys) {
             for (const [key, serverIds] of Object.entries(answer)) {
                 if (!Array.isArray(serverIds)) continue;
                 const ids = resolveTagIdsArray(key);
-                const rowIds = ids ? undefined : unheldRows.get(key);
+                const rowIds = ids ? undefined : uncachedRows.get(key);
                 if (!ids && !rowIds) continue;
                 if (!isFetchedTagIdsCurrent(key, fetchStamp)) {
                     tagRereadsWaiting.add(key);
@@ -1378,7 +1378,7 @@ async function rereadResidentEntityTagIds(onlyKeys) {
                 }
                 if (rowIds) {
                     if (rowIds.length === serverIds.length && rowIds.every((tagId, i) => tagId === serverIds[i])) continue;
-                    unheldRowsToRedraw.set(key, { serverIds, fetchStamp });
+                    uncachedRowsToRedraw.set(key, { serverIds, fetchStamp });
                     for (const tagId of [...rowIds, ...serverIds]) changedTagIds.add(tagId);
                     continue;
                 }
@@ -1406,11 +1406,11 @@ async function rereadResidentEntityTagIds(onlyKeys) {
         }
         return true;
     } finally {
-        for (const [key, { serverIds, fetchStamp }] of unheldRowsToRedraw) {
-            setUnheldRowTagIds(key, serverIds, fetchStamp);
+        for (const [key, { serverIds, fetchStamp }] of uncachedRowsToRedraw) {
+            setUncachedRowTagIds(key, serverIds, fetchStamp);
             setGroupRowTagIds(key, serverIds, fetchStamp);
         }
-        if (unheldRowsToRedraw.size && !changedKeys.size) {
+        if (uncachedRowsToRedraw.size && !changedKeys.size) {
             if (tagChangeAffectsCurrentView([...changedTagIds])) printCharactersDebounced();
             refreshUsedTagBars();
         }
@@ -1451,7 +1451,7 @@ async function takeInEntityTagChanges() {
         if (!page || typeof page.seq !== 'number' || typeof page.groupsVersion !== 'number') return;
 
         const rowsLeft = (page.endSeq - page.seq) + (page.endGroupsVersion - page.groupsVersion);
-        if (page.reset || (page.hasMore && rowsLeft > onScreenEntityKeys(unheldRowsOnScreen()).length)) {
+        if (page.reset || (page.hasMore && rowsLeft > onScreenEntityKeys(uncachedRowsOnScreen()).length)) {
             if (await rereadResidentEntityTagIds()) {
                 entityTagChangesCursor = { sinceSeq: page.endSeq, sinceGroupsVersion: page.endGroupsVersion };
             }
@@ -1460,9 +1460,9 @@ async function takeInEntityTagChanges() {
             return;
         }
 
-        const unheldRows = unheldRowsOnScreen();
-        const held = (Array.isArray(page.ids) ? page.ids : []).filter(key => typeof key === 'string' && (resolveTagIdsArray(key) || unheldRows.has(key)));
-        if (held.length && !await rereadResidentEntityTagIds(held)) return;
+        const uncachedRows = uncachedRowsOnScreen();
+        const cached = (Array.isArray(page.ids) ? page.ids : []).filter(key => typeof key === 'string' && (resolveTagIdsArray(key) || uncachedRows.has(key)));
+        if (cached.length && !await rereadResidentEntityTagIds(cached)) return;
         entityTagChangesCursor = { sinceSeq: page.seq, sinceGroupsVersion: page.groupsVersion };
         if (Array.isArray(page.ids) && page.ids.length) {
             refreshViewTagList();
@@ -1587,7 +1587,7 @@ async function unassignTagOnServer(id, tagId) {
  * (`/api/tags/query` with `filter.used`).
  * @returns {Set<string>}
  */
-function getHeldAssignedTagIds() {
+function getCachedAssignedTagIds() {
     const ids = new Set();
     for (const [, tagIds] of allTagIdsEntries()) {
         for (const id of tagIds) ids.add(id);
@@ -1963,7 +1963,7 @@ async function reindexTagAssignments() {
  * @returns {Tag[]}
  */
 function tagIdsToTagList(tagIds, sort) {
-    const list = heldTagsForIds(tagIds);
+    const list = cachedTagsForIds(tagIds);
     if (sort) list.sort(compareTagsForSort);
     return list;
 }
@@ -2142,13 +2142,13 @@ function redrawAfterTagChange(tagIds, affectedKeys) {
  * @param {Iterable<string>} keys
  */
 function updateEntityRowTags(keys) {
-    if ([...keys].length) redrawUnheldRows();
+    if ([...keys].length) redrawUncachedRows();
     refreshGroupRowTags();
 }
 
 /** Plain read-only chip data, shared by result and group list snapshots. */
 export function inlineTagView(ids) {
-    return heldTagsForIds(ids).filter(tag => !tag.is_hidden_on_character_card).sort(compareTagsForSort).map(tag => ({
+    return cachedTagsForIds(ids).filter(tag => !tag.is_hidden_on_character_card).sort(compareTagsForSort).map(tag => ({
         id: tag.id, name: tag.name, thing: tag.thing, className: tag.class ?? '', title: tag.title ?? '', icon: tag.icon ?? '',
         removable: false, inactive: false, actionable: false,
         mandatory: Boolean(isBogusFolder(tag) || (tag.filter_state && !isFilterState(tag.filter_state, FILTER_STATES.UNDEFINED))),
@@ -2161,10 +2161,10 @@ export function inlineTagView(ids) {
  */
 function getRenderedKeysWithAnyTag(tagIds) {
     const keys = [];
-    const unheldRows = unheldRowsOnScreen();
+    const uncachedRows = uncachedRowsOnScreen();
     document.querySelectorAll('#rm_print_characters_block [data-avatar], #rm_print_characters_block [data-grid], .group_member[data-avatar]').forEach(el => {
         const key = el.getAttribute('data-avatar') ?? el.getAttribute('data-grid');
-        const ids = resolveTagIdsArray(key) ?? unheldRows.get(key) ?? [];
+        const ids = resolveTagIdsArray(key) ?? uncachedRows.get(key) ?? [];
         if (ids.some(id => tagIds.has(id))) {
             keys.push(key);
         }
@@ -2282,7 +2282,7 @@ async function importTags(character, { importSetting = null, suppressSuccessToas
     if (!tagsToImport.length) return false;
     const added = resolveTagIdsArray(character.avatar)
         ? addTagsToEntity(tagsToImport, character.avatar)
-        : await saveTagsOnUnheldKey(character.avatar, tagsToImport.map(tag => tag.id), true);
+        : await saveTagsOnUncachedKey(character.avatar, tagsToImport.map(tag => tag.id), true);
     const tagNames = tagsToImport.map(x => escapeHtml(x.name)).join(', ');
 
     if (added) {
@@ -2430,8 +2430,8 @@ export async function readTagsForIds(ids) {
     const gone = new Set();
     const missing = [];
     for (const id of new Set(ids)) {
-        const held = tagsStore.get(mergedTagTarget(id));
-        if (held) found.set(id, held);
+        const cached = tagsStore.get(mergedTagTarget(id));
+        if (cached) found.set(id, cached);
         else missing.push(id);
     }
     for (let i = 0; i < missing.length; i += TAG_READ_MAX_IDS) {
@@ -2439,9 +2439,9 @@ export async function readTagsForIds(ids) {
             console.error('Could not read tags by id:', error);
             return null;
         });
-        if (!answer || !Array.isArray(answer.tags) || !Array.isArray(answer.gone)) return null;
+        if (!answer || !Array.isArray(answer.tags) || !Array.isArray(answer.deleted)) return null;
         mergeServerTagDefinitions(answer.tags);
-        for (const id of answer.gone) gone.add(String(id));
+        for (const id of answer.deleted) gone.add(String(id));
     }
     for (const id of missing) {
         const tag = tagsStore.get(mergedTagTarget(id));
@@ -2463,7 +2463,7 @@ let missingTagReads = Promise.resolve();
  * @param {string[]} tagIds
  * @returns {Tag[]}
  */
-function heldTagsForIds(tagIds) {
+function cachedTagsForIds(tagIds) {
     /** @type {Tag[]} */
     const found = [];
     for (const { id, displayedId } of displayedTagIds(tagIds)) {
@@ -2510,9 +2510,9 @@ async function readMissingTagDefinitions() {
 function redrawTagsOnScreen() {
     const keys = new Set(getAllRenderedEntityKeys());
     document.querySelectorAll('.group_member[data-avatar]').forEach(el => keys.add(el.getAttribute('data-avatar')));
-    const unheldRows = unheldRowsOnScreen();
-    updateEntityRowTags([...keys].filter(key => !unheldRows.has(key)));
-    redrawUnheldRows();
+    const uncachedRows = uncachedRowsOnScreen();
+    updateEntityRowTags([...keys].filter(key => !uncachedRows.has(key)));
+    redrawUncachedRows();
     if (getTagKey() !== null) {
         if (selected_group) applyTagsOnGroupSelect(); else applyTagsOnCharacterSelect();
     }
@@ -2998,7 +2998,7 @@ async function readSavedFilterTags(ids) {
     for (let i = 0; i < ids.length && !failed; i += TAG_READ_MAX_IDS) {
         const slice = ids.slice(i, i + TAG_READ_MAX_IDS);
         const answer = await postTagsRead('/api/tags/by-ids', { ids: slice });
-        if (!answer || !Array.isArray(answer.tags) || !Array.isArray(answer.gone)) {
+        if (!answer || !Array.isArray(answer.tags) || !Array.isArray(answer.deleted)) {
             failed = true;
             break;
         }
@@ -3015,16 +3015,16 @@ async function readSavedFilterTags(ids) {
         }
     }
     reads.failedAt = failed ? Date.now() : 0;
-    removeGoneTagFilters(gone);
+    removeDeletedTagFilters(gone);
     printAllTagFilters();
 }
 
 /**
- * @param {string[]} goneIds
+ * @param {string[]} deletedIds
  */
-function removeGoneTagFilters(goneIds) {
-    if (!goneIds.length) return;
-    const gone = new Set(goneIds);
+function removeDeletedTagFilters(deletedIds) {
+    if (!deletedIds.length) return;
+    const gone = new Set(deletedIds);
     const bars = /** @type {[FilterHelper, string][]} */ ([
         [entitiesFilter, t`the character list`],
         [groupCandidatesFilter, t`the characters to add to a group`],
@@ -3082,9 +3082,9 @@ function withSavedFilterTags(listed, filterHelper) {
     const extra = [];
     for (const [state, ids] of /** @type {[string, string[]][]} */ ([['SELECTED', data?.selected], ['EXCLUDED', data?.excluded]])) {
         for (const id of Array.isArray(ids) ? ids : []) {
-            const held = tagsStore.get(id);
-            if (held && storagePrefix) saveTagFilterName(storagePrefix, id, state, held.name);
-            const tag = held ?? savedFilterStandIn(storagePrefix, id);
+            const cached = tagsStore.get(id);
+            if (cached && storagePrefix) saveTagFilterName(storagePrefix, id, state, cached.name);
+            const tag = cached ?? savedFilterStandIn(storagePrefix, id);
             if (visibleIds.has(id)) continue;
             visibleIds.add(id);
             extra.push(tag);
@@ -3273,7 +3273,7 @@ export function characterTagIds() {
 
 function publishCharacterTags() {
     if (!newUiStarted()) return;
-    const all = heldTagsForIds(characterTagIds()).sort(compareTagsForSort);
+    const all = cachedTagsForIds(characterTagIds()).sort(compareTagsForSort);
     const visible = characterTagsExpanded ? all : all.slice(0, 50);
     newUi().characterTags.show({
         tags: visible.map(tag => ({ id: tag.id, name: tag.name, thing: tag.thing,
@@ -3347,7 +3347,7 @@ function groupTagIds() {
 
 function publishGroupTags() {
     if (!newUiStarted()) return;
-    const all = heldTagsForIds(groupTagIds()).sort(compareTagsForSort);
+    const all = cachedTagsForIds(groupTagIds()).sort(compareTagsForSort);
     const visible = groupTagsExpanded ? all : all.slice(0, 50);
     newUi().groupLists.tags.show({
         tags: visible.map(tag => ({ id: tag.id, name: tag.name, thing: tag.thing,
@@ -3651,7 +3651,7 @@ async function rereadTagDefinitions() {
         const known = {};
         for (const id of chunk) known[id] = contentHashOf(storedTagFields.get(id));
         const answer = await postTagsRead('/api/tags/by-ids', { ids: chunk, known });
-        if (!answer || !Array.isArray(answer.tags) || !Array.isArray(answer.gone)) {
+        if (!answer || !Array.isArray(answer.tags) || !Array.isArray(answer.deleted)) {
             readAll = false;
             break;
         }
@@ -3996,7 +3996,7 @@ function redrawRowsAfterTagHiddenChange(tagId) {
     if (tagChangeAffectsCurrentView([tagId])) {
         printCharactersDebounced();
     } else {
-        redrawUnheldRows();
+        redrawUncachedRows();
     }
 }
 
@@ -4055,7 +4055,7 @@ async function onTagDeleteClick(id) {
     if (mergedInto && mergedInto !== mergeTagId) {
         lines.push(t`'${mergeTagName}' had itself been merged into '${target.name}'.`);
     }
-    if (filters.held) {
+    if (filters.filtered) {
         if (filters.moved) lines.push(t`The filter on it now filters by '${target.name}'.`);
         else if (mergedInto) lines.push(t`The filter on it was removed: '${target.name}' keeps its own.`);
         else lines.push(t`The filter on it was removed.`);
@@ -4209,14 +4209,14 @@ const VIEW_TAG_MAX_ROWS = 300;
 const VIEW_TAG_MAX_PAGE_SIZE = 500;
 const VIEW_TAG_TRAIL_MAX = 100;
 const VIEW_TAG_EMPTY_READS = 5;
-const VIEW_TAG_KEPT_MAX = 50;
+const VIEW_TAG_PINNED_MAX = 50;
 
 /**
  * The open Manage Tags popup's list. Its list rows are a run of the server's tag list (/api/tags/query) in the sort
  * mode and under the search text, at most VIEW_TAG_MAX_ROWS of them. Above them sit the kept rows: tags created or
  * renamed here whose place is outside the run.
  * @typedef {object} ViewTagList
- * @property {{ id: string, count: string, kept: boolean }[]} rows
+ * @property {{ id: string, count: string, pinned: boolean }[]} rows
  * @property {string} search
  * @property {'' | 'loading' | 'failed' | 'paused' | 'end'} statusKind
  * @property {ReturnType<ReturnType<typeof newUi>['tagManager']['mount']>} surface
@@ -4264,14 +4264,14 @@ function publishViewTagList(state) {
 }
 
 /** @param {ViewTagList} state */
-function listedViewTags(state) { return state.rows.filter(row => !row.kept); }
+function listedViewTags(state) { return state.rows.filter(row => !row.pinned); }
 
 /**
  * @param {ViewTagList} state
  * @returns {JQuery<HTMLElement>}
  */
 function viewTagListRows(state) {
-    return state.container.children('.tag_view_item:not(.tag_view_item_kept)');
+    return state.container.children('.tag_view_item:not(.tag_view_item_pinned)');
 }
 
 /**
@@ -4337,12 +4337,12 @@ async function viewTagCursorAfter(state, id) {
 /**
  * @param {{ rows: Tag[], counts?: Record<string, number>, approximate?: string[] }} answer
  * @param {(id: string) => boolean} [wanted]
- * @returns {{ id: string, count: string, kept: boolean }[]}
+ * @returns {{ id: string, count: string, pinned: boolean }[]}
  */
 function makeViewTagRows(answer, wanted = () => true) {
     mergeServerTagDefinitions(answer.rows.filter(row => isTagObject(row) && !tagIdsBeingCreated.has(row.id)));
     return answer.rows.filter(row => isTagObject(row) && wanted(row.id) && tagsStore.has(row.id))
-        .map(row => ({ id: row.id, count: viewTagCountText(answer, row.id), kept: false }));
+        .map(row => ({ id: row.id, count: viewTagCountText(answer, row.id), pinned: false }));
 }
 
 /**
@@ -4358,22 +4358,22 @@ function viewTagCountText(answer, id) {
 /**
  * @param {ViewTagList} state
  */
-async function syncKeptViewTags(state) {
+async function syncPinnedViewTags(state) {
     const listed = new Set(listedViewTags(state).map(row => row.id));
     for (const id of [...state.ownIds]) {
         if (!tagsStore.has(id)) state.ownIds.delete(id);
     }
     const kept = [...state.ownIds].filter(id => !listed.has(id));
-    state.rows = state.rows.filter(row => !row.kept || kept.includes(row.id));
-    const missing = kept.filter(id => !state.rows.some(row => row.kept && row.id === id));
+    state.rows = state.rows.filter(row => !row.pinned || kept.includes(row.id));
+    const missing = kept.filter(id => !state.rows.some(row => row.pinned && row.id === id));
     if (!missing.length) return;
     const answer = await queryViewTags(state, { ids: missing, pageSize: missing.length });
     if (!answer || answer === 'invalid-cursor') return;
     const stillListed = new Set(listedViewTags(state).map(row => row.id));
-    const rows = makeViewTagRows(answer, id => !stillListed.has(id)).map(row => ({ ...row, kept: true }));
+    const rows = makeViewTagRows(answer, id => !stillListed.has(id)).map(row => ({ ...row, pinned: true }));
     const firstListRow = viewTagListRows(state)[0];
     changeViewTagRowsInPlace(state, firstListRow, () => {
-        state.rows = [...state.rows.filter(row => row.kept), ...rows, ...listedViewTags(state)];
+        state.rows = [...state.rows.filter(row => row.pinned), ...rows, ...listedViewTags(state)];
         publishViewTagList(state);
     });
 }
@@ -4402,14 +4402,14 @@ async function reloadViewTags(state) {
     }
 
     const rows = makeViewTagRows(answer);
-    state.rows = [...state.rows.filter(row => row.kept), ...rows];
+    state.rows = [...state.rows.filter(row => row.pinned), ...rows];
     state.beforeFirstId = null;
     state.trail = [];
     state.trailCut = false;
     state.endCursor = answer.cursor;
     state.emptyReads = 0;
     state.stale = false;
-    await syncKeptViewTags(state);
+    await syncPinnedViewTags(state);
     setViewTagStatus(state, answer.cursor === null ? 'end' : '');
     return true;
 }
@@ -4468,7 +4468,7 @@ async function loadViewTagsAfter(state) {
             publishViewTagList(state);
         });
     }
-    await syncKeptViewTags(state);
+    await syncPinnedViewTags(state);
 
     if (answer.cursor === null) {
         setViewTagStatus(state, 'end');
@@ -4522,14 +4522,14 @@ async function loadViewTagsBefore(state) {
     state.beforeFirstId = afterId;
     if (!reachesFirst) {
         const rows = makeViewTagRows(answer);
-        state.rows = [...state.rows.filter(row => row.kept), ...rows];
+        state.rows = [...state.rows.filter(row => row.pinned), ...rows];
         publishViewTagList(state);
         state.endCursor = answer.cursor;
     } else {
         const before = reachesRows === -1 ? answer.rows : answer.rows.slice(0, reachesRows);
         const rows = makeViewTagRows({ ...answer, rows: before }, id => !listed.has(id));
         changeViewTagRowsInPlace(state, listRows[0], () => {
-            state.rows = [...state.rows.filter(row => row.kept), ...rows, ...listedViewTags(state)];
+            state.rows = [...state.rows.filter(row => row.pinned), ...rows, ...listedViewTags(state)];
             publishViewTagList(state);
         });
         const all = viewTagListRows(state);
@@ -4540,7 +4540,7 @@ async function loadViewTagsBefore(state) {
             state.endCursor = undefined;
         }
     }
-    await syncKeptViewTags(state);
+    await syncPinnedViewTags(state);
     setViewTagStatus(state, state.endCursor === null ? 'end' : '');
     return true;
 }
@@ -4584,13 +4584,13 @@ async function refreshViewTags(state) {
         const scroller = viewTagScroller(state);
         const scrollTop = scroller?.scrollTop;
         const rows = makeViewTagRows(answer);
-        state.rows = [...state.rows.filter(row => row.kept), ...rows];
+        state.rows = [...state.rows.filter(row => row.pinned), ...rows];
         publishViewTagList(state);
         if (scroller) scroller.scrollTop = scrollTop;
     }
     state.endCursor = answer.cursor;
     state.emptyReads = 0;
-    await syncKeptViewTags(state);
+    await syncPinnedViewTags(state);
     setViewTagStatus(state, answer.cursor === null ? 'end' : '');
     return true;
 }
@@ -4661,7 +4661,7 @@ async function showOwnTagInViewList(id, { scrollTo = false } = {}) {
     const rowOf = () => state.container.children(`.tag_view_item[id="${id}"]`);
     const placeBefore = rowOf().index();
     state.ownIds.add(id);
-    if (state.ownIds.size > VIEW_TAG_KEPT_MAX) state.ownIds.delete(state.ownIds.values().next().value);
+    if (state.ownIds.size > VIEW_TAG_PINNED_MAX) state.ownIds.delete(state.ownIds.values().next().value);
     await refreshViewTagList();
     if (viewTagList !== state) return;
 
@@ -4720,7 +4720,7 @@ function registerTagsSlashCommands() {
             if (!key) return 'false';
             const tag = await paraGetTag(tagName, { allowCreate: true });
             if (!tag) return 'false';
-            if (!resolveTagIdsArray(key)) return String(await saveTagsOnUnheldKey(key, [tag.id], true));
+            if (!resolveTagIdsArray(key)) return String(await saveTagsOnUncachedKey(key, [tag.id], true));
             const result = addTagsToEntity(tag, key);
             printCharacters();
             return String(result);
@@ -4772,7 +4772,7 @@ function registerTagsSlashCommands() {
             if (!key) return 'false';
             const tag = await paraGetTag(tagName);
             if (!tag) return 'false';
-            if (!resolveTagIdsArray(key)) return String(await saveTagsOnUnheldKey(key, [tag.id], false));
+            if (!resolveTagIdsArray(key)) return String(await saveTagsOnUncachedKey(key, [tag.id], false));
             const result = removeTagFromEntity(tag, key);
             printCharacters();
             return String(result);
@@ -5035,7 +5035,7 @@ export function applyCharacterTagsToMessageDivs({ mesIds = [] } = {}) {
             if (!tagsForCharacter) {
                 const tagIds = getTagIdsForKey(avatarFileName);
                 if (tagIds?.length) {
-                    const tagNames = heldTagsForIds(tagIds).map(tag => tag.name).filter(Boolean);
+                    const tagNames = cachedTagsForIds(tagIds).map(tag => tag.name).filter(Boolean);
 
                     if (tagNames.length) {
                         tagsForCharacter = {

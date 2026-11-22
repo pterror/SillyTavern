@@ -1,24 +1,24 @@
 import { expect, test } from 'vite-plus/test';
 import { VIEW } from './protocol.ts';
 import type { ListView, Message, Of } from './protocol.ts';
-import { PAGE, TIPS_PAGE, recentHistoryArea } from './server.ts';
+import { PAGE, LEAVES_PAGE, recentHistoryArea } from './server.ts';
 import type { Listed, Ports } from './server.ts';
 import type { ActionContext, User } from '@st/server-ui';
 
 const message = (n: number): Message => ({ nodeId: `n${n}`, text: `m${n}`, name: 'Ivy', role: 'assistant', date: n });
 
-const listed = (n: number, tips = 0): Listed => ({
-    id: tips === 0 ? `at:${n}` : `group:${n}`,
-    group: tips === 0 ? null : `g${n}`,
+const listed = (n: number, leaves = 0): Listed => ({
+    id: leaves === 0 ? `at:${n}` : `group:${n}`,
+    group: leaves === 0 ? null : `g${n}`,
     chat: { owner: { avatar: 'ivy.png' }, name: 'Ivy - 1' },
     message: message(n),
-    split: tips === 0 ? null : { number: 3 },
-    tips,
+    split: leaves === 0 ? null : { number: 3 },
+    leaves,
 });
 
-function stand(total: number, groupTips = 0) {
+function stand(total: number, groupLeaves = 0) {
     const asked: { of: Of; before: string | null }[] = [];
-    const all = Array.from({ length: total }, (_, i) => listed(i, i === 1 ? groupTips : 0));
+    const all = Array.from({ length: total }, (_, i) => listed(i, i === 1 ? groupLeaves : 0));
     const ports: Ports = {
         entries: async (context, of, before, limit) => {
             asked.push({ of, before });
@@ -27,15 +27,15 @@ function stand(total: number, groupTips = 0) {
             const to = Math.min(all.length, from + limit);
             return { entries: all.slice(from, to), next: to < all.length ? String(to) : null };
         },
-        tips: async (_context, group, before, limit) => {
+        leaves: async (_context, group, before, limit) => {
             const from = before === null ? 0 : Number(before);
-            const count = groupTips;
+            const count = groupLeaves;
             const to = Math.min(count, from + limit);
-            const tips = Array.from({ length: to - from }, (_, i) =>
+            const leaves = Array.from({ length: to - from }, (_, i) =>
                 from + i === 0 ? message(1) : message(1000 + from + i),
             );
             expect(group).toBe('g1');
-            return { tips, next: to < count ? String(to) : null };
+            return { leaves, next: to < count ? String(to) : null };
         },
     };
     const { area, showing } = recentHistoryArea(ports);
@@ -85,21 +85,23 @@ test('sends each fetched page as a part, the first before the rest', async () =>
 });
 
 test("folds a group's other places and pages them when expanded", async () => {
-    const { act, last } = stand(3, TIPS_PAGE + 4);
+    const { act, last } = stand(3, LEAVES_PAGE + 4);
     await act('recentHistory.open', { of: 'chat' });
     const folded = (await last()).entries[1]!;
-    expect([folded.others, folded.tips, folded.split]).toEqual([TIPS_PAGE + 3, null, { number: 3 }]);
+    expect([folded.others, folded.leaves, folded.split]).toEqual([LEAVES_PAGE + 3, null, { number: 3 }]);
     expect((await last()).entries[0]!.split).toBeNull();
     await act('recentHistory.expand', { id: 'group:1', open: true });
-    const open = (await last()).entries[1]!.tips!;
-    expect(open.messages.map((m) => m.nodeId)).toEqual(Array.from({ length: TIPS_PAGE - 1 }, (_, i) => `n${1001 + i}`));
+    const open = (await last()).entries[1]!.leaves!;
+    expect(open.messages.map((m) => m.nodeId)).toEqual(
+        Array.from({ length: LEAVES_PAGE - 1 }, (_, i) => `n${1001 + i}`),
+    );
     expect(open.more).toBe(true);
-    await act('recentHistory.moreTips', { id: 'group:1' });
-    const all = (await last()).entries[1]!.tips!;
-    expect([all.messages.length, all.more]).toEqual([TIPS_PAGE + 3, false]);
+    await act('recentHistory.moreLeaves', { id: 'group:1' });
+    const all = (await last()).entries[1]!.leaves!;
+    expect([all.messages.length, all.more]).toEqual([LEAVES_PAGE + 3, false]);
     await act('recentHistory.expand', { id: 'group:1', open: false });
-    expect((await last()).entries[1]!.tips).toBeNull();
-    expect('refused' in (await act('recentHistory.moreTips', { id: 'group:1' }))).toBe(true);
+    expect((await last()).entries[1]!.leaves).toBeNull();
+    expect('refused' in (await act('recentHistory.moreLeaves', { id: 'group:1' }))).toBe(true);
 });
 
 test('fetches nothing without an open chat and hides a closed history', async () => {

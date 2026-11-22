@@ -58,10 +58,10 @@ struct Budget {
     resident: Option<(Mutex<crate::memory::Resident>, usize)>,
     sinks: AtomicUsize,
     reserved: AtomicUsize,
-    held: Mutex<VecDeque<Weak<Run>>>,
+    memory_runs: Mutex<VecDeque<Weak<Run>>>,
     peak: AtomicUsize,
     peak_resident: AtomicUsize,
-    kept: AtomicU64,
+    memory_run_count: AtomicU64,
     files: AtomicU64,
     file_bytes: AtomicU64,
     revisits: AtomicU64,
@@ -90,10 +90,10 @@ impl Budget {
             resident,
             sinks: AtomicUsize::new(sinks),
             reserved: AtomicUsize::new(0),
-            held: Mutex::new(VecDeque::new()),
+            memory_runs: Mutex::new(VecDeque::new()),
             peak: AtomicUsize::new(0),
             peak_resident: AtomicUsize::new(0),
-            kept: AtomicU64::new(0),
+            memory_run_count: AtomicU64::new(0),
             files: AtomicU64::new(0),
             file_bytes: AtomicU64::new(0),
             revisits: AtomicU64::new(0),
@@ -116,7 +116,7 @@ impl Budget {
 
     fn reserve(&self, more: usize) -> StoreResult<Option<Reserved<'_>>> {
         let cap = self.base.saturating_add(self.limit);
-        let mut held = self.held.lock().unwrap();
+        let mut runs = self.memory_runs.lock().unwrap();
         loop {
             let room = STEP * self.sinks.load(Ordering::Relaxed);
             let taken = self
@@ -130,7 +130,7 @@ impl Budget {
                     bytes: more,
                 }));
             }
-            let Some(oldest) = held.pop_front() else {
+            let Some(oldest) = runs.pop_front() else {
                 return Ok(None);
             };
             if let Some(run) = oldest.upgrade() {
@@ -143,7 +143,7 @@ impl Budget {
         }
     }
 
-    fn hold(&self) -> StoreResult<bool> {
+    fn has_room(&self) -> StoreResult<bool> {
         Ok(self.reserve(0)?.is_some())
     }
 
@@ -151,7 +151,7 @@ impl Budget {
         let mut cut = bytes.saturating_add(spill_memory(bytes, len)) >= share;
         if bytes >= *next {
             *next = bytes.saturating_add(STEP);
-            cut |= !self.hold()?;
+            cut |= !self.has_room()?;
         }
         Ok(cut && bytes >= MIN_CUT)
     }
@@ -186,7 +186,7 @@ fn sink_cut_respects_min_cut() {
 }
 
 const UNIT_BITS: u32 = crate::search::BLOCK_BITS;
-const RECORDS_HELD: u64 = 16 << 20;
+const RECORDS_BUFFER_BYTES: u64 = 16 << 20;
 const ENTRY_OVERHEAD: usize = 128;
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -203,7 +203,7 @@ pub struct LoadStats {
     pub revisits: u64,
     pub spills: u64,
     pub spill_bytes: u64,
-    pub kept_runs: u64,
+    pub memory_runs: u64,
     pub merge_micros: u64,
     pub run_bytes: u64,
     pub run_entries: u64,
@@ -520,9 +520,9 @@ impl Loader {
         };
 
         let t = Instant::now();
-        let numbers = if staged_holds(&staged, super::kinds::key::COUNT)?
-            || staged_holds(&staged, super::kinds::key::TAG_PLACE)?
-            || staged_holds(&staged, super::kinds::key::MEMBER_COUNT)?
+        let numbers = if staged_contains(&staged, super::kinds::key::COUNT)?
+            || staged_contains(&staged, super::kinds::key::TAG_PLACE)?
+            || staged_contains(&staged, super::kinds::key::MEMBER_COUNT)?
         {
             if !self.library_empty {
                 return Err(StoreError::Refused(
@@ -555,7 +555,7 @@ impl Loader {
         let b = &self.budget;
         self.stats.spills = b.files.load(Ordering::Relaxed);
         self.stats.spill_bytes = b.file_bytes.load(Ordering::Relaxed);
-        self.stats.kept_runs = b.kept.load(Ordering::Relaxed);
+        self.stats.memory_runs = b.memory_run_count.load(Ordering::Relaxed);
         self.stats.peak_bytes = b.peak.load(Ordering::Relaxed) as u64;
         self.stats.peak_resident_bytes = b.peak_resident.load(Ordering::Relaxed) as u64;
         self.stats.revisits = b.revisits.load(Ordering::Relaxed);
@@ -887,7 +887,7 @@ impl Loader {
                     let name_field = FieldRef::Code(super::library::NAME);
                     let mut name = Vec::new();
                     if placed {
-                        let hk = super::kinds::Holder::Entity(tag).text_key(&name_field);
+                        let hk = super::kinds::Owner::Entity(tag).text_key(&name_field);
                         text_it.seek(&hk)?;
                         if text_it.peek() == Some(hk.as_slice())
                             && let Some((k, v)) = text_it.next_entry()?
@@ -1031,11 +1031,11 @@ impl Loader {
                         asked_bytes,
                     )?;
                 }
-                let mut held: HashMap<Vec<u8>, Val> = HashMap::new();
-                let mut held_bytes = 0;
-                let mut held_next = 0;
-                let mut held_spilled = Spilled::default();
-                let mut held_staged = spill_into();
+                let mut postings: HashMap<Vec<u8>, Val> = HashMap::new();
+                let mut postings_bytes = 0;
+                let mut postings_next = 0;
+                let mut postings_spilled = Spilled::default();
+                let mut postings_staged = spill_into();
                 let mut terms: HashMap<Vec<u8>, Val> = HashMap::new();
                 let mut terms_bytes = 0;
                 let mut terms_next = 0;
@@ -1103,7 +1103,7 @@ impl Loader {
                             if slots.is_empty() {
                                 continue;
                             }
-                            let hk = held_key(doc, a & 1 == 1, id);
+                            let hk = postings_key(doc, a & 1 == 1, id);
                             let hv: Vec<u8> = slots
                                 .iter()
                                 .flat_map(|&(s, n)| {
@@ -1111,20 +1111,20 @@ impl Loader {
                                         .chain(n.to_le_bytes())
                                 })
                                 .collect();
-                            held_bytes += hv.len();
-                            sink_put(&mut held, &mut held_bytes, hk, Val::Put(hv));
-                            if budget.grown(held_bytes, held.len(), &mut held_next, share)? {
+                            postings_bytes += hv.len();
+                            sink_put(&mut postings, &mut postings_bytes, hk, Val::Put(hv));
+                            if budget.grown(postings_bytes, postings.len(), &mut postings_next, share)? {
                                 spill(
-                                    &mut held,
-                                    &mut held_spilled,
+                                    &mut postings,
+                                    &mut postings_spilled,
                                     &dir,
                                     &seq,
-                                    &mut held_staged,
+                                    &mut postings_staged,
                                     budget,
-                                    held_bytes,
+                                    postings_bytes,
                                 )?;
-                                held_bytes = 0;
-                                held_next = 0;
+                                postings_bytes = 0;
+                                postings_next = 0;
                             }
                         }
                     }
@@ -1145,15 +1145,15 @@ impl Loader {
                 }
                 drop(asks_spilled);
                 drop(asks_staged);
-                if !held.is_empty() {
+                if !postings.is_empty() {
                     spill(
-                        &mut held,
-                        &mut held_spilled,
+                        &mut postings,
+                        &mut postings_spilled,
                         &dir,
                         &seq,
-                        &mut held_staged,
+                        &mut postings_staged,
                         budget,
-                        held_bytes,
+                        postings_bytes,
                     )?;
                 }
                 let mut raised: HashMap<Vec<u8>, Val> = HashMap::new();
@@ -1164,12 +1164,12 @@ impl Loader {
                 {
                     let lengths_at = crate::search::lengths(LIBRARY).len();
                     let bad = || StoreError::Entry("a held carrier's key doesn't decode".into());
-                    let mut held_it = staged_merge(&held_staged, &[])?;
+                    let mut postings_it = staged_merge(&postings_staged, &[])?;
                     let mut len_it = staged_merge(staged, &[])?;
                     let mut lens_at: Option<(Vec<u8>, Vec<(u32, u32)>)> = None;
                     let mut best: HashMap<(u32, bool), f64> = HashMap::new();
                     let mut best_block: Option<u64> = None;
-                    while let Some((hk, hv)) = held_it.next_entry()? {
+                    while let Some((hk, hv)) = postings_it.next_entry()? {
                         let Some(hv) = hv.settled(&hk) else {
                             continue;
                         };
@@ -1237,11 +1237,11 @@ impl Loader {
                         raise_highest(&mut best, block, &mut raised, &mut raised_bytes);
                     }
                 }
-                for (_, r) in &held_spilled.runs {
+                for (_, r) in &postings_spilled.runs {
                     r.obsolete.store(true, Ordering::Release);
                 }
-                drop(held_spilled);
-                drop(held_staged);
+                drop(postings_spilled);
+                drop(postings_staged);
                 if !raised.is_empty() {
                     spill(
                         &mut raised,
@@ -1361,7 +1361,7 @@ impl Loader {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         let mut marked = false;
-        let mut held = || -> StoreResult<()> {
+        let mut attempt = || -> StoreResult<()> {
             if let Some(why) = &inner.pipe.lock().unwrap().failed {
                 return Err(StoreError::Failed(why.clone()));
             }
@@ -1410,7 +1410,7 @@ impl Loader {
             let _ = fs::remove_dir_all(&self.dir);
             Ok(())
         };
-        let r = held();
+        let r = attempt();
         {
             let mut p = inner.pipe.lock().unwrap();
             match &r {
@@ -1515,7 +1515,7 @@ fn work(
     let mut sink_bytes = 0usize;
     let mut sink_next = 0;
     let share = budget.limit / workers;
-    let records = Arc::new(StagedRecords::new(RECORDS_HELD));
+    let records = Arc::new(StagedRecords::new(RECORDS_BUFFER_BYTES));
     let mut staged = Staged {
         runs: Vec::new(),
         cache: Cache::new(16 << 20),
@@ -1588,16 +1588,16 @@ fn work(
                 })?;
             drop(view);
             records.put(at.pos, &rec, at.len);
-            let mut kept = Out::default();
+            let mut unsummed = Out::default();
             super::commit_checks::strip(&mut o);
             for (k, v) in o.entries {
                 if summed_entry(&k) {
                     sink_bytes = sink_bytes.saturating_add_signed(sink_add(&mut sink, k, v));
                 } else {
-                    kept.entries.push((k, v));
+                    unsummed.entries.push((k, v));
                 }
             }
-            kept.apply_split(&mut cur, &mut cur_search, search_entry);
+            unsummed.apply_split(&mut cur, &mut cur_search, search_entry);
         }
         out.derive_micros += t.elapsed().as_micros() as u64 - (out.spill_micros - spilling);
     }
@@ -1820,7 +1820,7 @@ fn raise_highest(
     }
 }
 
-fn held_key(doc: u64, as_prefix: bool, id: u32) -> Vec<u8> {
+fn postings_key(doc: u64, as_prefix: bool, id: u32) -> Vec<u8> {
     use crate::search::LENGTH_BITS;
     let mut k = crate::search::length_block(crate::search::Scope::LIBRARY, doc >> LENGTH_BITS);
     k.push((doc & ((1 << LENGTH_BITS) - 1)) as u8);
@@ -1865,9 +1865,9 @@ fn spill(
         b.shrink_to_fit();
         let run = Arc::new(Run::in_memory(&path, b, n, n)?);
         drop(reserved);
-        budget.kept.fetch_add(1, Ordering::Relaxed);
-        budget.held.lock().unwrap().push_back(Arc::downgrade(&run));
-        budget.hold()?;
+        budget.memory_run_count.fetch_add(1, Ordering::Relaxed);
+        budget.memory_runs.lock().unwrap().push_back(Arc::downgrade(&run));
+        budget.has_room()?;
         run
     } else {
         let len = w.finish(0, n, n)?;
@@ -1936,7 +1936,7 @@ fn staged_merge<'a>(staged: &'a Staged, from: &[u8]) -> StoreResult<Merge<'a>> {
     Ok(Merge::new(sources))
 }
 
-fn staged_holds(staged: &Staged, structure: u64) -> StoreResult<bool> {
+fn staged_contains(staged: &Staged, structure: u64) -> StoreResult<bool> {
     use super::kinds::key;
     let start = key::of(structure);
     Ok(staged_merge(staged, &start)?

@@ -55,13 +55,13 @@ test.describe('convertCharacterToPersona', () => {
 
     test('converts an uncached character with its description', async ({ page }) => {
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
-        const name = `PersonaUnheld ${Date.now()}`;
+        const name = `PersonaUncached ${Date.now()}`;
         const avatar = await createCharacter(page, name, 'A quiet librarian.');
-        const held = await page.evaluate(async (avatar) => {
+        const cached = await page.evaluate(async (avatar) => {
             const { charactersStore } = await import('./scripts/character-store.js');
             return charactersStore.has(avatar);
         }, avatar);
-        expect(held).toBe(false);
+        expect(cached).toBe(false);
 
         const result = await convert(page, avatar, `${name} (Persona).png`);
 

@@ -582,7 +582,7 @@ fn tag_state_js(st: crate::store::TagState) -> &'static str {
     match st {
         crate::store::TagState::Live => "live",
         crate::store::TagState::Undefined => "undefined",
-        crate::store::TagState::Gone => "gone",
+        crate::store::TagState::Deleted => "deleted",
     }
 }
 
@@ -2245,7 +2245,7 @@ impl Store {
         ts_args_type = "names: string[]",
         ts_return_type = "Promise<(bigint | null)[]>"
     )]
-    pub fn tag_gone_by_names<'env>(
+    pub fn deleted_tag_by_names<'env>(
         &self,
         env: &'env Env,
         names: Vec<Unknown>,
@@ -2254,7 +2254,7 @@ impl Store {
             .into_iter()
             .map(|v| string("name", v))
             .collect::<Result<Vec<_>>>()?;
-        derived(env, &self.store, move |s| s.tag_gone_by_names(&names))
+        derived(env, &self.store, move |s| s.deleted_tag_by_names(&names))
     }
 
     #[napi(
@@ -2320,7 +2320,7 @@ impl Store {
 
     #[napi(
         ts_args_type = "ids: (bigint | number)[]",
-        ts_return_type = "Promise<({ key: string, state: 'live' | 'undefined' | 'gone', into?: string } | null)[]>"
+        ts_return_type = "Promise<({ key: string, state: 'live' | 'undefined' | 'deleted', into?: string } | null)[]>"
     )]
     pub fn tag_keys<'env>(&self, env: &'env Env, ids: Vec<Unknown>) -> Result<Object<'env>> {
         let ids = ids
@@ -2337,7 +2337,7 @@ impl Store {
 
     #[napi(
         ts_args_type = "keys: string[]",
-        ts_return_type = "Promise<({ id: bigint, state: 'live' | 'undefined' | 'gone', into?: string } | null)[]>"
+        ts_return_type = "Promise<({ id: bigint, state: 'live' | 'undefined' | 'deleted', into?: string } | null)[]>"
     )]
     pub fn tag_status<'env>(&self, env: &'env Env, keys: Vec<Unknown>) -> Result<Object<'env>> {
         let keys = keys
@@ -2434,7 +2434,7 @@ pub struct LoadStats {
     pub revisits: f64,
     pub spills: f64,
     pub spill_bytes: f64,
-    pub kept_runs: f64,
+    pub memory_runs: f64,
     pub merge_ms: f64,
     pub run_bytes: f64,
     pub run_entries: f64,
@@ -2460,7 +2460,7 @@ impl From<crate::store::bulk::LoadStats> for LoadStats {
             revisits: s.revisits as f64,
             spills: s.spills as f64,
             spill_bytes: s.spill_bytes as f64,
-            kept_runs: s.kept_runs as f64,
+            memory_runs: s.memory_runs as f64,
             merge_ms: ms(s.merge_micros),
             run_bytes: s.run_bytes as f64,
             run_entries: s.run_entries as f64,
@@ -2472,14 +2472,14 @@ impl From<crate::store::bulk::LoadStats> for LoadStats {
     }
 }
 
-type HeldLoader = Arc<std::sync::Mutex<Option<crate::store::bulk::Loader>>>;
+type SharedLoader = Arc<std::sync::Mutex<Option<crate::store::bulk::Loader>>>;
 
 #[napi]
 pub struct Load {
-    loader: HeldLoader,
+    loader: SharedLoader,
 }
 
-pub struct LoadAddTask(HeldLoader, Option<Vec<Record>>);
+pub struct LoadAddTask(SharedLoader, Option<Vec<Record>>);
 
 impl Task for LoadAddTask {
     type Output = ();
@@ -2499,7 +2499,7 @@ impl Task for LoadAddTask {
     }
 }
 
-pub struct LoadFinishTask(HeldLoader);
+pub struct LoadFinishTask(SharedLoader);
 
 impl Task for LoadFinishTask {
     type Output = crate::store::bulk::LoadStats;
@@ -2966,11 +2966,11 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
                     .map(JsTree)
             })
         }
-        "historyTips" => {
-            let chat = opt_convo(a)?.ok_or_else(|| invalid("historyTips needs a chat".into()))?;
+        "historyLeaves" => {
+            let chat = opt_convo(a)?.ok_or_else(|| invalid("historyLeaves needs a chat".into()))?;
             let (split, before, limit) = (opt_integer(a, "split")?, opt_buffer(a, "before")?, limit(a)?);
             Box::new(move |s| {
-                s.chat_read(|v| cr::history_tips(v, chat, split, before.as_deref(), limit))
+                s.chat_read(|v| cr::history_leaves(v, chat, split, before.as_deref(), limit))
                     .map(JsTree)
             })
         }
@@ -3073,9 +3073,9 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
             })
         }
         "choices" => {
-            let holders = integers(a, "holders")?;
+            let owners = integers(a, "owners")?;
             Box::new(move |s| {
-                s.chat_read(|v| crate::store::choices::choices(v, &holders))
+                s.chat_read(|v| crate::store::choices::choices(v, &owners))
                     .map(JsTree)
             })
         }
@@ -3113,9 +3113,9 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 };
                 let characters = req_integer(a, "cardTextCharacters")? as usize;
                 let (default_end_rank, max_cards) = (req_integer(a, "defaultEndRank")?, req_integer(a, "maxCards")?);
-                let mut held = Vec::new();
-                for range in a.get::<Vec<Object>>("held")?.unwrap_or_default() {
-                    held.push(overview::HeldRange {
+                let mut loaded = Vec::new();
+                for range in a.get::<Vec<Object>>("loaded")?.unwrap_or_default() {
+                    loaded.push(overview::LoadedRange {
                         kind: req_integer(&range, "kind")?,
                         first_rank: req_integer(&range, "firstRank")?,
                         end_rank: req_integer(&range, "endRank")?,
@@ -3139,7 +3139,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                                 regions_by_nesting_level: &regions,
                                 card_text_characters: characters,
                             };
-                            overview::read_pointing_at(view, book, entry, &layout, &held, default_end_rank, max_cards)
+                            overview::read_pointing_at(view, book, entry, &layout, &loaded, default_end_rank, max_cards)
                         })
                         .map(JsTree)
                 })
@@ -3290,13 +3290,13 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                     .map(JsTree)
             })
         }
-        "worldbuildingRelationKindKept" => {
+        "worldbuildingRelationKindRetained" => {
             use crate::store::chat_read::Js;
             use crate::store::relations;
             let (book, kind) = (req_integer(a, "book")?, req_integer(a, "kind")?);
             Box::new(move |store| {
                 store
-                    .chat_read(|view| Ok(Js::Bool(relations::relation_kind_kept(view, book, kind)?)))
+                    .chat_read(|view| Ok(Js::Bool(relations::relation_kind_retained(view, book, kind)?)))
                     .map(JsTree)
             })
         }
@@ -3477,12 +3477,12 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
             let clauses = clauses_from_js(a, Scope::book(book))?;
             Box::new(move |store| store.world_find(book, &clauses, limit).map(JsTree))
         }
-        "worldbuildingRelationsKept" => {
+        "worldbuildingRelationsRetained" => {
             use crate::store::relations;
             let (book, entity) = (req_integer(a, "book")?, req_integer(a, "entity")?);
             Box::new(move |store| {
                 store
-                    .chat_read(|view| relations::relations_kept(view, book, entity))
+                    .chat_read(|view| relations::relations_retained(view, book, entity))
                     .map(JsTree)
             })
         }

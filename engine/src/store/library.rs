@@ -4,7 +4,7 @@ use super::StoreError;
 use super::books;
 use super::derive::{Deriver, Loc, Out, View};
 use super::kinds::{
-    Cur, Holder, bytes, dead, drop_text, drop_text_of, drop_text_unsearched, field, id, key,
+    Cur, Owner, bytes, dead, drop_text, drop_text_of, drop_text_unsearched, field, id, key,
     loc_bytes, parse_loc, text_value, version, whole_json,
 };
 use super::searched;
@@ -31,7 +31,7 @@ pub const TAB_VIEW: u64 = 38;
 pub const LOOK: u64 = 39;
 pub const LAST_TYPE: u64 = LOOK;
 
-pub fn history_kept(kind: u64) -> bool {
+pub fn has_history(kind: u64) -> bool {
     kind == super::books::ENTRY || (FIRST_SETTINGS_TYPE..=LAST_SETTINGS_TYPE).contains(&kind)
 }
 
@@ -729,7 +729,7 @@ impl Deriver for EntityCreate {
     fn is_live(&self, rec: &Record, pos: u64, view: &View) -> Result<bool, StoreError> {
         let e = id(rec, 0);
         Ok(live_host(view, &key::id(key::ENTITY, e), pos)?
-            || super::history::gone_at(view, e, pos)?)
+            || super::history::is_deleted_at(view, e, pos)?)
     }
 
     fn repoint(
@@ -742,7 +742,7 @@ impl Deriver for EntityCreate {
     ) -> Result<(), StoreError> {
         let e = id(rec, 0);
         repoint_host(view, out, &key::id(key::ENTITY, e), from, to)?;
-        super::history::repoint_gone(view, out, e, from, to)
+        super::history::repoint_deletion(view, out, e, from, to)
     }
 }
 
@@ -806,7 +806,7 @@ impl Deriver for EntityUpdate {
     fn is_live(&self, rec: &Record, pos: u64, view: &View) -> Result<bool, StoreError> {
         let e = id(rec, 0);
         Ok(live_host(view, &key::id(key::ENTITY, e), pos)?
-            || super::history::gone_at(view, e, pos)?)
+            || super::history::is_deleted_at(view, e, pos)?)
     }
 
     fn repoint(
@@ -819,7 +819,7 @@ impl Deriver for EntityUpdate {
     ) -> Result<(), StoreError> {
         let e = id(rec, 0);
         repoint_host(view, out, &key::id(key::ENTITY, e), from, to)?;
-        super::history::repoint_gone(view, out, e, from, to)
+        super::history::repoint_deletion(view, out, e, from, to)
     }
 }
 
@@ -928,23 +928,23 @@ fn delete_entity(
     if kind == TAG {
         tags::deleted(view, out, e, k, at)?;
     }
-    searched::gone(view, out, e, kind, k)?;
-    super::book_stats::gone(view, out, e, kind, k, true)?;
-    tags::entity_gone(view, out, e)?;
-    super::local_import::entity_gone(view, out, e)?;
-    super::choices::holder_gone(view, out, e)?;
-    super::drafts::entity_gone(view, out, e)?;
+    searched::deleted(view, out, e, kind, k)?;
+    super::book_stats::deleted(view, out, e, kind, k, true)?;
+    tags::entity_deleted(view, out, e)?;
+    super::local_import::entity_deleted(view, out, e)?;
+    super::choices::owner_deleted(view, out, e)?;
+    super::drafts::entity_deleted(view, out, e)?;
     books::touched(view, out, e, at)?;
     match kind {
-        CHARACTER => books::linker_gone(view, out, e)?,
-        books::ENTRY => books::entry_gone(view, out, e, k)?,
+        CHARACTER => books::linker_deleted(view, out, e)?,
+        books::ENTRY => books::entry_deleted(view, out, e, k)?,
         books::BOOK | books::OWNED => {
             let fp = key::id(books::FREE, e);
             for (fk, _) in view.scan(&fp, &key::prefix_end(&fp), usize::MAX)? {
                 out.del(fk);
             }
             if kind == books::BOOK {
-                books::book_gone(view, out, e, k)?;
+                books::book_deleted(view, out, e, k)?;
             }
         }
         _ => {}
@@ -1023,7 +1023,7 @@ fn delete_entity(
         out.del(ek);
     }
     out.del(entity_key_key(kind, k));
-    super::kinds::version_gone(view, out, e, kind, k, at)?;
+    super::kinds::version_deleted(view, out, e, kind, k, at)?;
     Ok(())
 }
 
@@ -1052,10 +1052,10 @@ pub struct JsonValue;
 
 impl Deriver for JsonValue {
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
-        let (h, f) = (Holder::of(rec, 0), field(rec, 1));
+        let (h, f) = (Owner::of(rec, 0), field(rec, 1));
         let e = match h {
-            Holder::Entity(e) => e,
-            Holder::Message(m) => {
+            Owner::Entity(e) => e,
+            Owner::Message(m) => {
                 super::chat::edit_activity(
                     view,
                     out,
@@ -1092,12 +1092,12 @@ impl Deriver for JsonValue {
     }
 
     fn partition(&self, rec: &Record) -> u64 {
-        Holder::of(rec, 0).id()
+        Owner::of(rec, 0).id()
     }
 
     fn is_live(&self, rec: &Record, pos: u64, view: &View) -> Result<bool, StoreError> {
-        Ok(match Holder::of(rec, 0) {
-            Holder::Entity(e) => whole_json(view, e, field(rec, 1))?.is_some_and(|l| l.pos == pos),
+        Ok(match Owner::of(rec, 0) {
+            Owner::Entity(e) => whole_json(view, e, field(rec, 1))?.is_some_and(|l| l.pos == pos),
             h => live_at(view, &h.value_key(field(rec, 1)), pos)?,
         })
     }
@@ -1110,27 +1110,27 @@ impl Deriver for JsonValue {
         view: &View,
         out: &mut Out,
     ) -> Result<(), StoreError> {
-        let (h, f) = (Holder::of(rec, 0), field(rec, 1));
+        let (h, f) = (Owner::of(rec, 0), field(rec, 1));
         match h {
-            Holder::Entity(e) => {
+            Owner::Entity(e) => {
                 if whole_json(view, e, f)?.is_some_and(|l| l.pos == from) {
                     out.put(h.value_key(f), Cur::Whole(to).bytes());
                 }
                 Ok(())
             }
-            Holder::Message(_) => repoint_at(view, out, &h.value_key(f), from, to),
+            Owner::Message(_) => repoint_at(view, out, &h.value_key(f), from, to),
         }
     }
 }
 
 pub fn drop_json(view: &View, out: &mut Out, e: u64, f: &FieldRef) -> Result<(), StoreError> {
-    drop_json_of(view, out, Holder::Entity(e), f)
+    drop_json_of(view, out, Owner::Entity(e), f)
 }
 
-pub fn drop_json_of(view: &View, out: &mut Out, h: Holder, f: &FieldRef) -> Result<(), StoreError> {
+pub fn drop_json_of(view: &View, out: &mut Out, h: Owner, f: &FieldRef) -> Result<(), StoreError> {
     let k = h.value_key(f);
     match h {
-        Holder::Entity(e) => match Cur::get(view, e, f)? {
+        Owner::Entity(e) => match Cur::get(view, e, f)? {
             Some(Cur::Whole(l)) => {
                 dead(out, l);
                 out.del(k);
@@ -1143,7 +1143,7 @@ pub fn drop_json_of(view: &View, out: &mut Out, h: Holder, f: &FieldRef) -> Resu
             }
             Some(Cur::Text(_)) | None => {}
         },
-        Holder::Message(m) => {
+        Owner::Message(m) => {
             if let Some(b) = view.get(&k)? {
                 dead(out, parse_loc(&b)?);
                 out.del(k);
@@ -1158,11 +1158,11 @@ pub struct ValueDelete;
 
 impl Deriver for ValueDelete {
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
-        let (h, f) = (Holder::of(rec, 0), field(rec, 1));
+        let (h, f) = (Owner::of(rec, 0), field(rec, 1));
         dead(out, at);
         let e = match h {
-            Holder::Entity(e) => e,
-            Holder::Message(m) => {
+            Owner::Entity(e) => e,
+            Owner::Message(m) => {
                 super::chat::edit_activity(
                     view,
                     out,
@@ -1188,11 +1188,11 @@ impl Deriver for ValueDelete {
         version(view, out, e, at)?;
         books::touched(view, out, e, at)?;
         books::field_written(view, out, e, f, false)?;
-        tags::field_written(view, out, e, at, f, tags::Written::Gone)
+        tags::field_written(view, out, e, at, f, tags::Written::Deleted)
     }
 
     fn partition(&self, rec: &Record) -> u64 {
-        Holder::of(rec, 0).id()
+        Owner::of(rec, 0).id()
     }
 
     fn is_live(&self, _: &Record, _: u64, _: &View) -> Result<bool, StoreError> {
@@ -1457,7 +1457,7 @@ impl Deriver for TagMerge {
                 super::derive::apply(&mut layer, mk.clone(), v.clone());
             }
             out.entries.extend(moving.entries);
-            searched::gone(&view.with_layer(&layer), out, tag, TAG, &k)?;
+            searched::deleted(&view.with_layer(&layer), out, tag, TAG, &k)?;
         }
         if counter(view, &key::id(key::MEMBER_COUNT, tag))? > 0 {
             out.put(key::id(key::FOLD, tag), Vec::new());

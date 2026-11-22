@@ -52,7 +52,7 @@ import { draftFrames } from '../chat-drafts.js';
 import { requestSession, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
 import { ALTERNATIVES_VIEWS, pageLooks, ui, uiUser } from '../ui-wiring.js';
 import { tagLooks } from './tags.js';
-import { CANDIDATE_LOOKS, LIST_LOOKS } from '../../public/scripts/name-holders.js';
+import { CANDIDATE_LOOKS, LIST_LOOKS } from '../../public/scripts/name-scopes.js';
 
 import { groupDigests, groupObjects } from './groups.js';
 import { FOLDER_ORDERS, listLead } from '../list-folders.js';
@@ -2054,16 +2054,16 @@ async function runQuery(request, body, { compat = true } = {}) {
 /**
  * The looks of a list page's names: its folders', characters', groups' and their members'.
  * @param {import('express').Request} request
- * @param {string} holder
+ * @param {string} scope
  * @param {import('../library-engine.js').LibraryEngine} lib
  * @param {(bigint | string | null)[]} ids the page's folders', characters' and groups'
  * @param {any[]} groups
  * @param {boolean} more the rest of a page whose start was answered already
  */
-async function listLooks(request, holder, lib, ids, groups, more) {
+async function listLooks(request, scope, lib, ids, groups, more) {
     const members = [...new Set(groups.flatMap(g => (Array.isArray(g?.members) ? g.members.filter(m => typeof m === 'string') : [])))];
     const memberIds = members.length ? await lib.ids(TYPE.character, members) : [];
-    return pageLooks(request, holder, [...ids, ...memberIds], { adding: more });
+    return pageLooks(request, scope, [...ids, ...memberIds], { adding: more });
 }
 
 async function handleQuery(request, response) {
@@ -2274,8 +2274,8 @@ async function feedChanged(lib, from, to) {
     for (;;) {
         const page = await lib.store.chatRead('entityChanges', { after, limit: 256 });
         const entries = page.entries.filter((/** @type {any} */ e) => Number(e.pos) <= to);
-        if (entries.some((/** @type {any} */ e) => e.gone !== null && FEED_TYPES.has(e.gone.kind))) return true;
-        const live = entries.filter((/** @type {any} */ e) => e.gone === null);
+        if (entries.some((/** @type {any} */ e) => e.deleted !== null && FEED_TYPES.has(e.deleted.kind))) return true;
+        const live = entries.filter((/** @type {any} */ e) => e.deleted === null);
         const keys = live.length ? await lib.store.libraryKeys(live.map((/** @type {any} */ e) => e.id)) : [];
         if (keys.some((/** @type {any} */ k) => k !== null && FEED_TYPES.has(k.type))) return true;
         if (!page.more || entries.length < page.entries.length || entries.length === 0) return false;

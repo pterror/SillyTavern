@@ -7,7 +7,7 @@ use super::{
     length_code, local_r, local_text, max_bits, max_doc, max_slot, node_of, pack, posting_block,
     readings, shortest, slot, slot_in, term_counts, top_level, unpack, unslot,
 };
-use super::pairs::Kept;
+use super::pairs::Indexed;
 use crate::keyspace::val::{map_bytes, map_pairs};
 use crate::store::StoreError;
 use crate::store::carriers::Term;
@@ -47,15 +47,15 @@ pub fn raise_tagged(
         let posting = pairs(view.get(&posting_block(scope, term, block))?)?;
         let mut best: Option<f64> = None;
         for &d in &docs[i..j] {
-            let held = doc_postings(&posting, d);
-            if held.is_empty() {
+            let doc_slots = doc_postings(&posting, d);
+            if doc_slots.is_empty() {
                 continue;
             }
             let lblock = d >> LENGTH_BITS;
             if lens_at.as_ref().is_none_or(|x| x.0 != lblock) {
                 lens_at = Some((lblock, pairs(view.get(&length_block(scope, lblock))?)?));
             }
-            if let Some(v) = tagged_score(scope, d, held, &lens_at.as_ref().unwrap().1, as_prefix) {
+            if let Some(v) = tagged_score(scope, d, doc_slots, &lens_at.as_ref().unwrap().1, as_prefix) {
                 best = Some(best.map_or(v, |b| b.max(v)));
             }
         }
@@ -77,13 +77,13 @@ pub fn doc_postings(posting: &[(u32, u32)], doc: u64) -> &[(u32, u32)] {
 pub fn tagged_score(
     scope: Scope,
     doc: u64,
-    held: &[(u32, u32)],
+    doc_slots: &[(u32, u32)],
     lens_block: &[(u32, u32)],
     as_prefix: bool,
 ) -> Option<f64> {
     let defs = scope.fields();
     let block = doc >> BLOCK_BITS;
-    let hits: Slots = held
+    let hits: Slots = doc_slots
         .iter()
         .filter(|p| p.1 != 0)
         .map(|&(s, v)| {
@@ -269,10 +269,10 @@ pub fn update_fields(
     changes: &[FieldChange],
 ) -> Result<(), StoreError> {
     let mut seen = Seen::default();
-    let kept = super::pairs::kept(view, scope, doc)?;
+    let indexed = super::pairs::indexed(view, scope, doc)?;
     for &(field, old, new) in changes {
-        update_one(view, out, scope, doc, field, old, new, kept == Kept::Terms, &mut seen)?;
-        if kept == Kept::Legacy {
+        update_one(view, out, scope, doc, field, old, new, indexed == Indexed::Terms, &mut seen)?;
+        if indexed == Indexed::Legacy {
             super::pairs::legacy(
                 out,
                 scope,
@@ -403,7 +403,7 @@ fn update_one(
             if before.tf.get(term) != after.tf.get(term) {
                 continue;
             }
-            let held = match seen.slots.get(term.as_str()) {
+            let doc_slots = match seen.slots.get(term.as_str()) {
                 Some(s) => s.clone(),
                 None => own_slots(view, scope, doc, term, fresh, published)?,
             };
@@ -412,11 +412,11 @@ fn update_one(
                 scope,
                 term,
                 doc,
-                (&held, &old_lens),
-                (&held, &new_lens),
+                (&doc_slots, &old_lens),
+                (&doc_slots, &new_lens),
                 seen.tags.as_ref().unwrap().as_ref(),
             );
-            seen.slots.insert(term.clone(), held);
+            seen.slots.insert(term.clone(), doc_slots);
         }
     }
     let lslot = slot_in(LENGTH_BITS, doc, field);
@@ -711,12 +711,12 @@ pub fn whole(
     let defs = scope.fields();
     let block = doc >> BLOCK_BITS;
     let sign = if on { 1 } else { -1 };
-    let kept = super::pairs::kept(view, scope, doc)?;
+    let indexed = super::pairs::indexed(view, scope, doc)?;
     let mut fields: Vec<(u32, &[&[u8]], Terms)> = fields
         .iter()
         .map(|&(f, v)| {
             let d = &defs[f as usize];
-            (f, v, Terms::of(v, d.prefix, kept == Kept::Terms && d.pairs))
+            (f, v, Terms::of(v, d.prefix, indexed == Indexed::Terms && d.pairs))
         })
         .collect();
     fields.sort_by_key(|x| x.0);
@@ -741,7 +741,7 @@ pub fn whole(
     #[cfg(debug_assertions)]
     {
         let doc_slot = slot_in(LENGTH_BITS, doc, 0) >> FIELD_BITS;
-        let held: Vec<(u32, u32)> = pairs(view.get(&length_block(scope, doc >> LENGTH_BITS))?)?
+        let doc_slots: Vec<(u32, u32)> = pairs(view.get(&length_block(scope, doc >> LENGTH_BITS))?)?
             .into_iter()
             .filter(|&(s, len)| s >> FIELD_BITS == doc_slot && len > 0)
             .collect();
@@ -753,7 +753,7 @@ pub fn whole(
                 .map(|&(f, len)| (slot_in(LENGTH_BITS, doc, f), len as u32))
                 .collect()
         };
-        debug_assert_eq!(held, want, "document {doc}'s lengths before a whole change");
+        debug_assert_eq!(doc_slots, want, "document {doc}'s lengths before a whole change");
     }
     let tags = if on && !slots.is_empty() {
         tag_terms(view, scope, doc)?
@@ -814,7 +814,7 @@ pub fn whole(
             out.max(max_doc(scope), doc);
         }
     }
-    if kept == Kept::Legacy {
+    if indexed == Indexed::Legacy {
         for &(f, v, _) in &fields {
             let (old, new) = if on { (&[][..], v) } else { (v, &[][..]) };
             super::pairs::legacy(

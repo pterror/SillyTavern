@@ -118,7 +118,7 @@ export function hoverCards() {
     let box: HTMLElement | undefined;
     const fromWord = inTopLayer(() => pointed()?.word);
     const enter = (book: string, entry: string, word: HTMLElement, from: 'word' | 'card' = 'word') => {
-        if (onPhone() || wb.drag.held() !== null || pointed()?.word === word) return;
+        if (onPhone() || wb.drag.dragState() !== null || pointed()?.word === word) return;
         const at = word.getBoundingClientRect();
         const width = Math.min(CARD_WIDTH, window.innerWidth - 32);
         const left = Math.max(16, Math.min(at.left - 12, window.innerWidth - width - 16));
@@ -138,7 +138,7 @@ export function hoverCards() {
         setPointed(null);
     };
     const visible = () => {
-        const at = onPhone() || wb.drag.held() !== null ? null : pointed();
+        const at = onPhone() || wb.drag.dragState() !== null ? null : pointed();
         const card = at ? cardsFor(view(), at.asked)?.[0] : undefined;
         return at && card ? { at, card } : null;
     };

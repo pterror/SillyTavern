@@ -6,7 +6,7 @@ let t = (/** @type {TemplateStringsArray} */ strings, /** @type {any[]} */ ...va
 const CURRENT_ID_KEY = 'characterListViewId';
 const CURRENT_NAME_KEY = 'characterListViewName';
 const DRAFT_KEY = 'characterListViewDraft';
-const KEPT_VIEW_KEY = 'characterListViewKept';
+const APPLIED_VIEW_KEY = 'characterListViewKept';
 const PAGE_SIZE = 50;
 
 /** @typedef {{ id: string, name: string, view: import('./character-view.js').CharacterView }} SavedView */
@@ -49,7 +49,7 @@ let appliedView = null;
 /** @type {{ target: SavedView|null }|null} */
 let pendingSwitch = null;
 let restored = false;
-let keptApplied = /** @type {SavedView|null} */ (null);
+let savedApplied = /** @type {SavedView|null} */ (null);
 let draftAtLoad = /** @type {{ id: string|null, view: object } | null} */ (null);
 let draftAppliedAtLoad = false;
 /** @type {SavedView[]} */
@@ -151,7 +151,7 @@ function setCurrent(id, name) {
  * @param {string} [name]
  */
 function keepCurrentView(name = safeGet(CURRENT_NAME_KEY) ?? '') {
-    safeSet(KEPT_VIEW_KEY, currentId && appliedView ? JSON.stringify({ id: currentId, name, view: appliedView }) : null);
+    safeSet(APPLIED_VIEW_KEY, currentId && appliedView ? JSON.stringify({ id: currentId, name, view: appliedView }) : null);
 }
 
 /** @param {string} [name] */
@@ -352,13 +352,13 @@ export async function onSavedViewsChanged() {
     refreshSavedViewState();
 }
 
-export function applyKeptView() {
+export function applySavedView() {
     if (!deps) return;
     currentId = safeGet(CURRENT_ID_KEY);
     draftAtLoad = readDraft();
-    const kept = readKeptView();
+    const kept = readSavedView();
     if (kept && kept.id === currentId) {
-        keptApplied = kept;
+        savedApplied = kept;
         applyView(kept);
     } else {
         drawPicker();
@@ -370,9 +370,9 @@ export function applyKeptView() {
 }
 
 /** @returns {SavedView|null} */
-function readKeptView() {
+function readSavedView() {
     try {
-        const kept = JSON.parse(safeGet(KEPT_VIEW_KEY) ?? 'null');
+        const kept = JSON.parse(safeGet(APPLIED_VIEW_KEY) ?? 'null');
         return kept && typeof kept.id === 'string' && kept.view && typeof kept.view === 'object' ? kept : null;
     } catch {
         return null;
@@ -381,9 +381,9 @@ function readKeptView() {
 
 export async function restoreCurrentView() {
     if (!deps) return;
-    const draft = keptApplied || draftAppliedAtLoad ? draftAtLoad : readDraft();
-    const showing = keptApplied;
-    keptApplied = null;
+    const draft = savedApplied || draftAppliedAtLoad ? draftAtLoad : readDraft();
+    const showing = savedApplied;
+    savedApplied = null;
     let reapplied = !draftAppliedAtLoad;
     draftAppliedAtLoad = false;
     const apply = (/** @type {SavedView} */ saved) => {

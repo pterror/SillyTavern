@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64};
 
 use super::chat::{self, FOLLOWING, MES, PINNED};
 use super::chat_read::Js;
-use super::kinds::{Holder, key, parse_loc, text_value_of};
+use super::kinds::{Owner, key, parse_loc, text_value_of};
 use super::sessions::{self, Fork};
 use super::*;
 use super::{order, prune, stats};
@@ -226,8 +226,8 @@ impl Model {
         let ses = self.sessions.get(&s)?;
         let c = ses.cursor?;
         let live = |n: u64| {
-            let (t, gone) = ses.history[n as usize - 1];
-            (!gone).then_some((n, t))
+            let (t, deleted) = ses.history[n as usize - 1];
+            (!deleted).then_some((n, t))
         };
         if back {
             (1..c).rev().find_map(live)
@@ -318,7 +318,7 @@ impl Model {
         at
     }
 
-    fn message_gone(&mut self, m: u64) {
+    fn message_deleted(&mut self, m: u64) {
         let msg = self.msgs.remove(&m).unwrap();
         let to = match msg.parent {
             Some(p) => Some(p),
@@ -356,7 +356,7 @@ impl Model {
             .retain(|(sp, _), v| !(*sp == chat::KEYED_MESSAGE && *v == m));
     }
 
-    fn subtree_gone(&mut self, r: u64) {
+    fn subtree_deleted(&mut self, r: u64) {
         let (tree, parent) = (self.msgs[&r].owner, self.msgs[&r].parent);
         let to = match parent {
             Some(p) => Some(p),
@@ -388,13 +388,13 @@ impl Model {
                 v.1 = to;
             }
         }
-        let gone: Vec<u64> = self
+        let deleted: Vec<u64> = self
             .bookmarks
             .iter()
             .filter(|(_, b)| doomed.contains(&b.at))
             .map(|(id, _)| *id)
             .collect();
-        for b in gone {
+        for b in deleted {
             let bm = self.bookmarks.get_mut(&b).unwrap();
             if bm.mode == FOLLOWING
                 && let Some(p) = parent
@@ -411,11 +411,11 @@ impl Model {
             }
         }
         for m in doomed {
-            self.message_gone(m);
+            self.message_deleted(m);
         }
     }
 
-    fn session_gone(&mut self, s: u64) {
+    fn session_deleted(&mut self, s: u64) {
         self.keys
             .retain(|(sp, _), v| !(*sp == chat::KEYED_SESSION && *v == s));
         self.choices
@@ -513,11 +513,11 @@ impl Model {
                     self.children(Some(*id), m.owner),
                     "replies to {id}"
                 );
-                let t = text_value_of(v, Holder::Message(*id), &MES_F)?;
+                let t = text_value_of(v, Owner::Message(*id), &MES_F)?;
                 assert_eq!(t, m.text.as_deref().map(text), "text of {id}");
                 for (k, json) in &m.values {
                     let f = FieldRef::Key(k.as_bytes().to_vec());
-                    let b = v.get(&Holder::Message(*id).value_key(&f))?.unwrap();
+                    let b = v.get(&Owner::Message(*id).value_key(&f))?.unwrap();
                     let (vr, _) = v.record(parse_loc(&b)?.pos)?;
                     assert_eq!(vr.values[2], Value::Text(text(json)), "{k} of {id}");
                 }
@@ -1057,7 +1057,7 @@ fn step(model: &mut Model, rng: &mut Rng, i: u64) -> Vec<Record> {
             if let Value::Id(s) = sv {
                 model.act(s, tree);
             }
-            model.message_gone(m);
+            model.message_deleted(m);
             vec![rec(
                 "messageDelete",
                 vec![Value::Id(m), sv, uv, Value::Time(time)],
@@ -1266,14 +1266,14 @@ fn step(model: &mut Model, rng: &mut Rng, i: u64) -> Vec<Record> {
             if let Value::Id(s) = sv {
                 model.act(s, tree);
             }
-            model.subtree_gone(m);
+            model.subtree_deleted(m);
             vec![rec(
                 "subtreeDelete",
                 vec![Value::Id(m), sv, uv, Value::Time(time)],
             )]
         }
         16 if i.is_multiple_of(5) && model.sessions.contains_key(&session) => {
-            model.session_gone(session);
+            model.session_deleted(session);
             let k = format!("session-{session}-{i}").into_bytes();
             model.keys.insert((chat::KEYED_SESSION, k.clone()), session);
             vec![
@@ -1521,7 +1521,7 @@ fn deletes_move_dependent_references() {
     ];
     s.commit_wait(recs).unwrap();
     model.check(&s);
-    model.message_gone(2);
+    model.message_deleted(2);
     s.commit_wait(vec![rec(
         "messageDelete",
         vec![Value::Id(2), Value::Id(1), Value::Id(1), Value::Time(NOW)],
@@ -1533,7 +1533,7 @@ fn deletes_move_dependent_references() {
         s.derived(|v| sessions::session_pointer(v, 1)).unwrap(),
         Some((7, Some(0)))
     );
-    model.message_gone(1);
+    model.message_deleted(1);
     s.commit_wait(vec![rec(
         "messageDelete",
         vec![Value::Id(1), Value::Absent, Value::Absent, Value::Time(NOW)],
@@ -1544,7 +1544,7 @@ fn deletes_move_dependent_references() {
         s.derived(|v| sessions::session_pointer(v, 2)).unwrap(),
         Some((7, Some(0)))
     );
-    model.message_gone(0);
+    model.message_deleted(0);
     s.commit_wait(vec![rec(
         "messageDelete",
         vec![Value::Id(0), Value::Absent, Value::Absent, Value::Time(NOW)],
@@ -1569,7 +1569,7 @@ fn deletes_move_dependent_references() {
         s.derived(|v| sessions::user_in_tree(v, 1, 7)).unwrap(),
         Some((2, Some(4)))
     );
-    model.session_gone(2);
+    model.session_deleted(2);
     s.commit_wait(vec![rec("positionDelete", vec![Value::Id(2)])])
         .unwrap();
     model.check(&s);
@@ -1577,7 +1577,7 @@ fn deletes_move_dependent_references() {
         s.derived(|v| sessions::user_in_tree(v, 1, 7)).unwrap(),
         Some((1, Some(3)))
     );
-    model.session_gone(1);
+    model.session_deleted(1);
     s.commit_wait(vec![rec("positionDelete", vec![Value::Id(1)])])
         .unwrap();
     model.check(&s);
@@ -1593,7 +1593,7 @@ fn deletes_move_dependent_references() {
     assert_eq!(
         s.derived(|v| chat::key_state(v, chat::KEYED_SESSION, b"session-1"))
             .unwrap(),
-        chat::KeyState::Gone
+        chat::KeyState::Deleted
     );
     s.derived(|v| {
         let f = Fork::Root(7);
@@ -2178,7 +2178,7 @@ fn message_text_stays_in_append_until_replaced() {
     };
     s.commit_wait(vec![edit(6, 5, "bold")]).unwrap();
     let t = s
-        .derived(|v| text_value_of(v, Holder::Message(0), &MES_F))
+        .derived(|v| text_value_of(v, Owner::Message(0), &MES_F))
         .unwrap();
     assert_eq!(t, Some(text("hello bold world")));
     let append_pos = s.derived(|v| chat::message_loc(v, 0)).unwrap().unwrap().pos;
@@ -2497,7 +2497,7 @@ fn history_steps_move_cursor() {
         s.derived(|v| sessions::session_pointer(v, 1)).unwrap(),
         Some((1, Some(2)))
     );
-    model.message_gone(2);
+    model.message_deleted(2);
     s.commit_wait(vec![rec(
         "messageDelete",
         vec![Value::Id(2), Value::Absent, Value::Absent, Value::Time(NOW)],
@@ -2878,7 +2878,7 @@ fn deleting_subtree_reads_as_deleted() {
     model.check(&s);
     let (bookmarks, _) = s.derived(|v| prune::drops(v, 1, &[2], &[])).unwrap();
     assert_eq!(bookmarks, vec![(20, 9)]);
-    model.subtree_gone(2);
+    model.subtree_deleted(2);
     commit_without_slices(
         &s,
         vec![rec(
@@ -3046,7 +3046,7 @@ fn delete_during_move_dooms_only_subtree() {
     s.commit_wait(recs).unwrap();
     model.msgs.get_mut(&3).unwrap().parent = Some(0);
     model.place_last(3);
-    model.subtree_gone(1);
+    model.subtree_deleted(1);
     commit_without_slices(
         &s,
         vec![
@@ -3114,7 +3114,7 @@ fn send_key_of_deleting_message_stores_new() {
             .unwrap()
     };
     assert_eq!(sent(&s), Js::Arr(vec![Js::Big(n - 1)]));
-    model.subtree_gone(1);
+    model.subtree_deleted(1);
     commit_without_slices(
         &s,
         vec![rec(

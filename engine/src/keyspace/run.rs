@@ -44,7 +44,7 @@ impl Kinds {
         }
     }
 
-    fn may_hold(&self, from: &[u8], to: &[u8]) -> bool {
+    fn may_contain(&self, from: &[u8], to: &[u8]) -> bool {
         let (Some(a), Some(b)) = (Kinds::bit(from), Kinds::bit(to)) else {
             return true;
         };
@@ -190,12 +190,12 @@ impl RunFile {
     }
 
     #[cfg(target_family = "wasm")]
-    fn forget(&self) {
+    fn release(&self) {
         match self {
             RunFile::Path(path) => HANDLES.with(|h| h.borrow_mut().retain(|(p, _)| p != path)),
             RunFile::Memory(m) => {
                 if let Some(f) = m.file.get() {
-                    f.forget();
+                    f.release();
                 }
             }
         }
@@ -268,7 +268,7 @@ impl Drop for Run {
     fn drop(&mut self) {
         if self.file.on_disk() && self.obsolete.load(Ordering::Acquire) {
             #[cfg(target_family = "wasm")]
-            self.file.forget();
+            self.file.release();
             let _ = crate::faults::op(crate::faults::Op::Remove, &self.path)
                 .and_then(|()| fs::remove_file(&self.path));
         }
@@ -393,8 +393,8 @@ impl Run {
         })
     }
 
-    pub fn may_hold(&self, from: &[u8], to: &[u8]) -> bool {
-        self.kinds.may_hold(from, to)
+    pub fn may_contain(&self, from: &[u8], to: &[u8]) -> bool {
+        self.kinds.may_contain(from, to)
     }
 
     pub fn top_size(&self) -> usize {
@@ -514,7 +514,7 @@ impl Run {
         Ok(None)
     }
 
-    fn data_block_holding(
+    fn data_block_containing(
         &self,
         at: u64,
         cache: &Cache,
@@ -582,7 +582,7 @@ impl Run {
         let (mut entries, mut len) = (0.0, 0.0);
         for q in 0..ESTIMATE_SAMPLES {
             let at = from + (to - from) * (2 * q + 1) / (2 * ESTIMATE_SAMPLES);
-            let (n, l) = self.data_block_holding(at, cache, counts)?;
+            let (n, l) = self.data_block_containing(at, cache, counts)?;
             entries += n;
             len += l;
         }
@@ -601,16 +601,16 @@ impl Run {
         counts: &ReadCounts,
     ) -> KsResult<Vec<Option<Val>>> {
         let mut out = vec![None; keys.len()];
-        let mut held: Option<(Arc<Block>, Vec<u8>)> = None;
+        let mut cached: Option<(Arc<Block>, Vec<u8>)> = None;
         for (i, key) in keys.iter().enumerate() {
             if *key > self.max_key.as_slice() {
                 break;
             }
-            if !self.may_hold(key, key) {
+            if !self.may_contain(key, key) {
                 continue;
             }
-            if held.as_ref().is_none_or(|(_, last)| *key > last.as_slice()) {
-                held = None;
+            if cached.as_ref().is_none_or(|(_, last)| *key > last.as_slice()) {
+                cached = None;
                 let mut block = self.top.clone();
                 for level in (0..self.levels).rev() {
                     let c = Cursor::seek(block, key).map_err(|e| self.corrupt(e))?;
@@ -621,13 +621,13 @@ impl Run {
                     let child =
                         self.read_block(self.child(&c)?, kind, Some(cache), Some(counts))?;
                     if level == 0 {
-                        held = Some((child, c.key.clone()));
+                        cached = Some((child, c.key.clone()));
                         break;
                     }
                     block = child;
                 }
             }
-            let Some((block, _)) = &held else { continue };
+            let Some((block, _)) = &cached else { continue };
             let c = Cursor::seek(block.clone(), key).map_err(|e| self.corrupt(e))?;
             if c.valid && c.key.as_slice() == *key {
                 out[i] = Some(c.val().map_err(|e| self.corrupt(e))?);
@@ -637,7 +637,7 @@ impl Run {
     }
 
     pub fn get(&self, key: &[u8], cache: &Cache, counts: &ReadCounts) -> KsResult<Option<Val>> {
-        if key > self.max_key.as_slice() || !self.may_hold(key, key) {
+        if key > self.max_key.as_slice() || !self.may_contain(key, key) {
             return Ok(None);
         }
         SEEK_KEY.with_borrow_mut(|k| {
@@ -1103,8 +1103,8 @@ mod writer_tests {
             assert_eq!(run.get(&other, &cache, &counts).unwrap(), None);
         }
         assert_eq!(counts.blocks.load(Ordering::Relaxed), 0);
-        assert!(!run.may_hold(&kinded(18, 0), &kinded(31, 0)));
-        assert!(run.may_hold(&kinded(18, 0), &kinded(40, 0)));
+        assert!(!run.may_contain(&kinded(18, 0), &kinded(31, 0)));
+        assert!(run.may_contain(&kinded(18, 0), &kinded(40, 0)));
         for k in &mine {
             assert_eq!(run.get(k, &cache, &counts).unwrap(), Some(Val::Add(1)));
         }
@@ -1115,7 +1115,7 @@ mod writer_tests {
         old[at + 56..at + 60].copy_from_slice(&crc.to_le_bytes());
         let run = Run::in_memory(Path::new("old.run"), old, 0, 0).unwrap();
         assert_eq!(run.kinds, Kinds::ALL);
-        assert!(run.may_hold(&kinded(18, 0), &kinded(18, 0)));
+        assert!(run.may_contain(&kinded(18, 0), &kinded(18, 0)));
         for k in &mine {
             assert_eq!(run.get(k, &cache, &counts).unwrap(), Some(Val::Add(1)));
         }

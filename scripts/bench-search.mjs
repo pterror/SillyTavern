@@ -651,7 +651,7 @@ async function runConcurrency({ session, primary, run, decode }) {
     const deleteIds = probe.ids.filter(r => !r.isGroup).slice(0, BURST_DELETES).map(r => r.id);
     const assignIds = (await characterIds(session, BURST_ASSIGNS + deleteIds.length, decode)).filter(id => !deleteIds.includes(id)).slice(0, BURST_ASSIGNS);
     const [tag] = await readTopTags(session);
-    const result = { assigns: assignIds.length, deletes: deleteIds.length, failedWrites: 0, burstMs: null, deletesGoneMs: null };
+    const result = { assigns: assignIds.length, deletes: deleteIds.length, failedWrites: 0, burstMs: null, deletesClearedMs: null };
     run.concurrency = result;
 
     const writes = [
@@ -679,8 +679,8 @@ async function runConcurrency({ session, primary, run, decode }) {
             r.word = word;
             r.phase = 'concurrency';
             r.since_t0 = performance.now() - T0;
-            if (word === WORDS[0] && result.deletesGoneMs === null && result.burstMs !== null && !r.error && !r.ids.some(x => deleteIds.includes(x.id))) {
-                result.deletesGoneMs = r.since_t0;
+            if (word === WORDS[0] && result.deletesClearedMs === null && result.burstMs !== null && !r.error && !r.ids.some(x => deleteIds.includes(x.id))) {
+                result.deletesClearedMs = r.since_t0;
             }
             delete r.ids;
             records.push(r);
@@ -721,7 +721,7 @@ function reportConcurrency(run) {
     if (c) {
         console.log(`burst: ${c.assigns} tag assignments + ${c.deletes} deletes, ${BURST_IN_FLIGHT} in flight, done after ${fmt(c.burstMs)} ms (${c.failedWrites} refused)`);
         console.log(`queries during the burst: ${during.length}, median ${fmt(median(during))} ms, p95 ${fmt(percentile(during, 95))} ms, max ${fmt(max)} ms`);
-        console.log(`deletes gone from the first word's page after ${fmt(c.deletesGoneMs)} ms`);
+        console.log(`deletes gone from the first word's page after ${fmt(c.deletesClearedMs)} ms`);
     } else {
         console.log('burst: not reached');
     }
@@ -731,7 +731,7 @@ function reportConcurrency(run) {
     if (max !== null && max > LIMIT_MS) marks.push(`FAIL (max ${fmt(max)} ms > ${LIMIT_MS} ms)`);
     if (errors.length > 0) marks.push(`ERROR (${errors.length} requests)`);
     if (c && c.failedWrites > 0) marks.push(`ERROR (${c.failedWrites} writes refused)`);
-    if (!c || c.burstMs === null || c.deletesGoneMs === null) marks.push('INCOMPLETE');
+    if (!c || c.burstMs === null || c.deletesClearedMs === null) marks.push('INCOMPLETE');
     console.log(marks.length ? marks.join(' ') : 'PASS');
     return marks.length === 0;
 }

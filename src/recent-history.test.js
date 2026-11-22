@@ -94,7 +94,7 @@ try {
     assert.equal(one.more, false);
 
     const expanded = await act('recentHistory.expand', { id: one.entries[1].id, open: true });
-    assert.deepEqual(expanded.entries[1].tips.messages.map((/** @type {any} */ m) => m.text), ['r4']);
+    assert.deepEqual(expanded.entries[1].leaves.messages.map((/** @type {any} */ m) => m.text), ['r4']);
 
     const all = await act('recentHistory.open', { of: 'all' });
     assert.deepEqual(all.entries.map((/** @type {any} */ e) => [e.chat.owner, e.message.text]), [

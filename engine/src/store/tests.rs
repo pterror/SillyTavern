@@ -347,7 +347,7 @@ fn cleaning_drops_replaced_records() {
     assert!(files[0] > 0, "the first files were removed: {files:?}");
     assert!(matches!(
         s.feed(0, 10),
-        Err(StoreError::Log(LogError::Gone(0)))
+        Err(StoreError::Log(LogError::Removed(0)))
     ));
     let mut from = log::position(files[0], 0);
     loop {
@@ -586,7 +586,7 @@ fn bulk_load_derives_like_commits() {
     assert_eq!(derived(&sa, 0..320), derived(&sb, 0..320));
     sb.inner
         .ks
-        .insert([(key::id(key::GONE, u64::MAX), Val::Del)], None);
+        .insert([(key::id(key::REMOVABLE, u64::MAX), Val::Del)], None);
     sb.inner.ks.request_freeze();
     sb.inner.ks.wait_flushed().unwrap();
     for s in [&sa, &sb] {
@@ -629,7 +629,7 @@ fn bulk_load_spills_past_budget() {
                 None => assert_eq!(st.spills, 0, "{name}: {st:?}"),
                 Some(_) => {
                     assert!(st.spills > 0, "{name}: {st:?}");
-                    assert_eq!(st.kept_runs, 0, "{name}: {st:?}");
+                    assert_eq!(st.memory_runs, 0, "{name}: {st:?}");
                 }
             }
             assert_eq!(derived(&sb, 0..310), want, "{name}, budget {budget:?}");

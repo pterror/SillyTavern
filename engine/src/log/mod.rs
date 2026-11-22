@@ -43,7 +43,7 @@ pub enum LogError {
     Failed,
     Corrupt(Corruption),
     Closed,
-    Gone(u64),
+    Removed(u64),
 }
 
 impl std::fmt::Display for LogError {
@@ -73,7 +73,7 @@ impl std::fmt::Display for LogError {
                 c.after_to
             ),
             LogError::Closed => write!(f, "the record log is closed"),
-            LogError::Gone(file) => write!(
+            LogError::Removed(file) => write!(
                 f,
                 "record log file {file} has been cleaned away; read from a later position"
             ),
@@ -721,7 +721,7 @@ impl Log {
     fn open_reader(&self, file: u64) -> LogResult<Arc<LogFile>> {
         match File::open(self.file_path(file)) {
             Ok(f) => Ok(Arc::new(LogFile::new(f))),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Err(LogError::Gone(file)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Err(LogError::Removed(file)),
             Err(e) => Err(e.into()),
         }
     }
@@ -842,7 +842,7 @@ impl Log {
         let (file, offset) = split(pos);
         let reader = match File::open(dir.join(file_name(&self.shared.cfg, file))) {
             Ok(f) => LogFile::new(f),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(LogError::Gone(file)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(LogError::Removed(file)),
             Err(e) => return Err(e.into()),
         };
         let mut scanner = Scanner::new(

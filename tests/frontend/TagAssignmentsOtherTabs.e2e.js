@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, holdCharacters, holdGroups } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer, cacheCharacters, cacheGroups } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -81,7 +81,7 @@ async function createGroup(page, name, members) {
  * @param {string} key
  * @returns {Promise<string[] | null>}
  */
-async function heldTagIds(page, key) {
+async function cachedTagIds(page, key) {
     return page.evaluate(async (key) => {
         const { charactersStore } = await import('/scripts/character-store.js');
         const { groupsStore } = await import('/scripts/group-store.js');
@@ -133,19 +133,19 @@ test.describe('tag assignments from another tab', () => {
                 await selectCharacterByAvatar(avatar);
             }, avatar);
             expect(await listDrawerOpen(page)).toBe(false);
-            expect(await heldTagIds(page, avatar)).toEqual([]);
+            expect(await cachedTagIds(page, avatar)).toEqual([]);
             await page.evaluate((avatar) => {
                 window['__tagIds'] = window['stTest'].context().characters.find(c => c.avatar === avatar).tag_ids;
             }, avatar);
 
             expect(await api(other, '/api/tags/assign', { id: avatar, tagId })).toEqual({ result: 'ok', assigned: tagId, reason: null, defined: true });
-            await expect.poll(() => heldTagIds(page, avatar), { timeout: 15000 }).toEqual([tagId]);
+            await expect.poll(() => cachedTagIds(page, avatar), { timeout: 15000 }).toEqual([tagId]);
             await expect(page.locator(`#tagList .tag[id="${tagId}"]`)).toHaveCount(1);
             expect(await page.evaluate(avatar => window['stTest'].context().characters.find(c => c.avatar === avatar).tag_ids === window['__tagIds'], avatar)).toBe(true);
             expect(await listDrawerOpen(page)).toBe(false);
 
             await api(other, '/api/tags/unassign', { id: avatar, tagId });
-            await expect.poll(() => heldTagIds(page, avatar), { timeout: 15000 }).toEqual([]);
+            await expect.poll(() => cachedTagIds(page, avatar), { timeout: 15000 }).toEqual([]);
             await expect(page.locator(`#tagList .tag[id="${tagId}"]`)).toHaveCount(0);
         } finally {
             await close();
@@ -158,7 +158,7 @@ test.describe('tag assignments from another tab', () => {
             const avatar = await createCharacter(other, 'TagAssignOtherTabsPlainEdit');
             await loadApp(page);
             await openCharacterManagementDrawer(page);
-            await holdCharacters(page, [avatar]);
+            await cacheCharacters(page, [avatar]);
             await page.waitForTimeout(STREAM_SETTLE_MS);
             const asked = [];
             const listReads = [];
@@ -185,15 +185,15 @@ test.describe('tag assignments from another tab', () => {
             await createTag(other, tagId);
 
             await loadApp(page);
-            await holdGroups(page, [groupId]);
+            await cacheGroups(page, [groupId]);
             expect(await listDrawerOpen(page)).toBe(false);
-            expect(await heldTagIds(page, groupId)).toEqual([]);
+            expect(await cachedTagIds(page, groupId)).toEqual([]);
 
             await api(other, '/api/tags/assign', { id: groupId, tagId });
-            await expect.poll(() => heldTagIds(page, groupId), { timeout: 15000 }).toEqual([tagId]);
+            await expect.poll(() => cachedTagIds(page, groupId), { timeout: 15000 }).toEqual([tagId]);
 
             await api(other, '/api/tags/unassign', { id: groupId, tagId });
-            await expect.poll(() => heldTagIds(page, groupId), { timeout: 15000 }).toEqual([]);
+            await expect.poll(() => cachedTagIds(page, groupId), { timeout: 15000 }).toEqual([]);
         } finally {
             await close();
         }
@@ -208,13 +208,13 @@ test.describe('tag assignments from another tab', () => {
             await createTag(other, tagId);
 
             await loadApp(page);
-            await holdCharacters(page, [a]);
-            await holdGroups(page, [g1]);
+            await cacheCharacters(page, [a]);
+            await cacheGroups(page, [g1]);
             expect(await listDrawerOpen(page)).toBe(false);
 
             await api(other, '/api/tags/restore', { tags: [], tagMap: { [a]: [tagId], [g1]: [tagId] }, overwrite: false });
-            await expect.poll(() => heldTagIds(page, a), { timeout: 15000 }).toEqual([tagId]);
-            await expect.poll(() => heldTagIds(page, g1), { timeout: 15000 }).toEqual([tagId]);
+            await expect.poll(() => cachedTagIds(page, a), { timeout: 15000 }).toEqual([tagId]);
+            await expect.poll(() => cachedTagIds(page, g1), { timeout: 15000 }).toEqual([tagId]);
         } finally {
             await close();
         }
@@ -228,7 +228,7 @@ test.describe('tag assignments from another tab', () => {
             const second = await createCharacter(other, 'TagAssignOtherTabsRetryB');
             await createTag(other, tagId);
             await loadApp(page);
-            await holdCharacters(page, [first, second]);
+            await cacheCharacters(page, [first, second]);
             await page.waitForTimeout(STREAM_SETTLE_MS);
 
             let failed = 0;
@@ -244,11 +244,11 @@ test.describe('tag assignments from another tab', () => {
             await api(other, '/api/tags/assign', { id: first, tagId });
             await expect.poll(() => failed, { timeout: 15000 }).toBe(1);
             await page.waitForTimeout(500);
-            expect(await heldTagIds(page, first)).toEqual([]);
+            expect(await cachedTagIds(page, first)).toEqual([]);
 
             await api(other, '/api/tags/assign', { id: second, tagId });
-            await expect.poll(() => heldTagIds(page, second), { timeout: 15000 }).toEqual([tagId]);
-            expect(await heldTagIds(page, first)).toEqual([tagId]);
+            await expect.poll(() => cachedTagIds(page, second), { timeout: 15000 }).toEqual([tagId]);
+            expect(await cachedTagIds(page, first)).toEqual([tagId]);
         } finally {
             await close();
         }
@@ -261,7 +261,7 @@ test.describe('tag assignments from another tab', () => {
             const avatar = await createCharacter(other, 'TagAssignOtherTabsFarBehind');
             await createTag(other, tagId);
             await loadApp(page);
-            await holdCharacters(page, [avatar]);
+            await cacheCharacters(page, [avatar]);
             await page.waitForTimeout(STREAM_SETTLE_MS);
 
             let rewritten = 0;
@@ -275,17 +275,17 @@ test.describe('tag assignments from another tab', () => {
             const requests = recordTagRequests(page);
 
             await api(other, '/api/tags/assign', { id: avatar, tagId });
-            await expect.poll(() => heldTagIds(page, avatar), { timeout: 15000 }).toEqual([tagId]);
+            await expect.poll(() => cachedTagIds(page, avatar), { timeout: 15000 }).toEqual([tagId]);
             const asks = requests.filter(r => r.path === '/api/tags/assignment-changes');
             expect(asks).toHaveLength(1);
-            const held = await page.evaluate(async () => {
+            const cached = await page.evaluate(async () => {
                 const { characters } = await import('/scripts/character-store.js');
                 const { groups } = await import('/scripts/group-store.js');
-                const { getUnheldRowTagIds } = await import('/scripts/character-list.js');
-                return characters.length + groups.length + getUnheldRowTagIds().size;
+                const { getUncachedRowTagIds } = await import('/scripts/character-list.js');
+                return characters.length + groups.length + getUncachedRowTagIds().size;
             });
             const reread = requests.filter(r => r.path === '/api/tags/for').flatMap(r => r.body.ids);
-            expect(reread).toHaveLength(held);
+            expect(reread).toHaveLength(cached);
             expect(reread).toContain(avatar);
         } finally {
             await close();
@@ -319,14 +319,14 @@ test.describe('tag assignments from another tab', () => {
             await api(other, '/api/tags/delete', { id: gone });
             await expect.poll(async () => {
                 const answer = await api(other, '/api/tags/by-ids', { ids: [merged, gone] });
-                return [answer.gone, answer.merged];
+                return [answer.deleted, answer.merged];
             }, { timeout: 15000 }).toEqual([[gone], { [merged]: target }]);
             await page.waitForTimeout(STREAM_SETTLE_MS);
-            const heldDefinitions = () => page.evaluate(async (ids) => {
+            const cachedDefinitions = () => page.evaluate(async (ids) => {
                 const { tagsStore } = await import('/scripts/tags.js');
                 return ids.filter(id => tagsStore.has(id)).length;
             }, [merged, gone]);
-            expect(await heldDefinitions()).toBe(2);
+            expect(await cachedDefinitions()).toBe(2);
 
             await page.evaluate(async ({ avatar, merged, gone }) => {
                 const { addTagsToEntity, tagsStore } = await import('/scripts/tags.js');
@@ -337,9 +337,9 @@ test.describe('tag assignments from another tab', () => {
             await expect(toast).toBeVisible({ timeout: 15000 });
             await expect(toast).toContainText(`'${merged}' was deleted and merged into '${target}', so TagAssignOtherTabsDeleted got '${target}'.`);
             await expect(toast).toContainText(`'${gone}' was not added to TagAssignOtherTabsDeleted: the tag was deleted.`);
-            expect(await heldDefinitions()).toBe(0);
+            expect(await cachedDefinitions()).toBe(0);
             await expect(page.locator(`#tagList .tag[id="${merged}"], #tagList .tag[id="${gone}"]`)).toHaveCount(0);
-            expect(await heldTagIds(page, avatar)).toEqual((await api(page, '/api/tags/for', { ids: [avatar] }))[avatar]);
+            expect(await cachedTagIds(page, avatar)).toEqual((await api(page, '/api/tags/for', { ids: [avatar] }))[avatar]);
         } finally {
             await close();
         }

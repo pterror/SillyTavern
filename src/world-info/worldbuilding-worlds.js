@@ -129,14 +129,14 @@ function withoutPictures(world) {
 
 /**
  * @param {import('../library-engine.js').LibraryEngine} lib
- * @param {bigint | null} holder
+ * @param {bigint | null} owner
  * @param {number} slot
  * @returns {Promise<{ id: bigint, key: string }[]>}
  */
-async function chosen(lib, holder, slot) {
-    if (holder === null) return [];
+async function chosen(lib, owner, slot) {
+    if (owner === null) return [];
     /** @type {{ slot: number, books: { id: bigint, key: string | null }[] }[][]} */
-    const [slots] = await lib.store.worldRead('choices', { holders: [holder] });
+    const [slots] = await lib.store.worldRead('choices', { owners: [owner] });
     const books = slots.find(s => s.slot === slot)?.books ?? [];
     return /** @type {{ id: bigint, key: string }[]} */ (books.filter(b => typeof b.key === 'string'));
 }
@@ -165,7 +165,7 @@ function namesOfferOf(read) {
  * @param {string} handle
  * @returns {Promise<bigint | null>}
  */
-async function holderOf(lib, handle) {
+async function ownerOf(lib, handle) {
     const [id] = await lib.ids(TYPE.user, [handle]);
     return id;
 }
@@ -225,13 +225,13 @@ export function worldbuildingWorldPorts({ libOf, booksChanged }) {
      */
     const usedInEveryChat = async (user, book) => {
         const lib = await libOf(user);
-        return (await chosen(lib, await holderOf(lib, user.handle), CHOICE.selected)).some(b => b.id === book);
+        return (await chosen(lib, await ownerOf(lib, user.handle), CHOICE.selected)).some(b => b.id === book);
     };
 
     return {
         async readWorlds(user) {
             const lib = await libOf(user);
-            const used = new Set((await chosen(lib, await holderOf(lib, user.handle), CHOICE.selected)).map(b => b.id));
+            const used = new Set((await chosen(lib, await ownerOf(lib, user.handle), CHOICE.selected)).map(b => b.id));
             const worlds = await worldsOf(lib);
             const entities = await lib.entities(worlds.map(({ id }) => id));
             return Promise.all(worlds.map(async ({ id, key }, at) => ({ id: String(id), name: key, entries: await entryCount(lib, id), usedInEveryChat: used.has(id), picture: pictureOf(entities[at]) })));
@@ -300,8 +300,8 @@ export function worldbuildingWorldPorts({ libOf, booksChanged }) {
         async openWorld({ user }, book) {
             const lib = await libOf(user);
             if (book !== null && (await lib.books.bookForm(BigInt(book)))?.form === 'card') return book;
-            const holder = await holderOf(lib, user.handle);
-            const [last] = await chosen(lib, holder, CHOICE.lastOpened);
+            const owner = await ownerOf(lib, user.handle);
+            const [last] = await chosen(lib, owner, CHOICE.lastOpened);
             /** @type {{ id: bigint, key: string } | null} */
             let opened = null;
             if (book !== null) {
@@ -311,7 +311,7 @@ export function worldbuildingWorldPorts({ libOf, booksChanged }) {
                 opened = last ?? (await worldsOf(lib))[0] ?? null;
             }
             if (opened === null) return null;
-            if (holder !== null && last?.id !== opened.id) await lib.store.commit([chooseRecord(holder, CHOICE.lastOpened, [opened.key])]);
+            if (owner !== null && last?.id !== opened.id) await lib.store.commit([chooseRecord(owner, CHOICE.lastOpened, [opened.key])]);
             return String(opened.id);
         },
         async createWorld(who, name) {
@@ -418,15 +418,15 @@ export function worldbuildingWorldPorts({ libOf, booksChanged }) {
                 if (key === null) return 'missing';
                 wanted.set(id, { key, used });
             }
-            const holder = await holderOf(lib, user.handle);
-            if (holder === null) throw new Error(`${user.handle} has no settings to choose worlds in`);
+            const owner = await ownerOf(lib, user.handle);
+            if (owner === null) throw new Error(`${user.handle} has no settings to choose worlds in`);
             await booksChanged(user, async () => {
-                const before = await chosen(lib, holder, CHOICE.selected);
+                const before = await chosen(lib, owner, CHOICE.selected);
                 const kept = before.filter(b => wanted.get(b.id)?.used !== false).map(b => b.key);
                 const added = [...wanted.entries()].filter(([id, w]) => w.used && !before.some(b => b.id === id)).map(([, w]) => w.key);
                 if (kept.length === before.length && added.length === 0) return { choosers: [] };
-                await lib.store.commit([chooseRecord(holder, CHOICE.selected, [...kept, ...added])]);
-                return { choosers: [{ holder, slot: CHOICE.selected, type: TYPE.user, key: user.handle }] };
+                await lib.store.commit([chooseRecord(owner, CHOICE.selected, [...kept, ...added])]);
+                return { choosers: [{ owner, slot: CHOICE.selected, type: TYPE.user, key: user.handle }] };
             });
             return 'ok';
         },

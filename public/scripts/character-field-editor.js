@@ -353,7 +353,7 @@ function scheduleAutoSave(id) {
                 activeEdit.original = value;
                 writeDraft(id, activeEdit.userText, value);
             } else if (readDraft(id) === value) {
-                forgetDraft(id);
+                clearDraft(id);
             }
         });
     }, deps.autoSaveTimeout);
@@ -403,7 +403,7 @@ function writeDraft(id, text, stored) {
 }
 
 /** @param {string} id */
-function forgetDraft(id) {
+function clearDraft(id) {
     const key = draftKey(id);
     if (!key) return;
     try {
@@ -419,7 +419,7 @@ function forgetDraft(id) {
 function showDraftNotice(id) {
     if (!isFieldInEdit(id)) {
         const draft = readDraft(id);
-        if (draft === getValue(id)) forgetDraft(id);
+        if (draft === getValue(id)) clearDraft(id);
     }
     publishField(id);
 }
@@ -510,7 +510,7 @@ async function confirmEdit() {
     } else {
         drawerStackChanged();
     }
-    if (saved) forgetDraft(edit.id);
+    if (saved) clearDraft(edit.id);
 }
 
 /**
@@ -521,7 +521,7 @@ async function confirmEdit() {
 export function discardFieldEdit(id) {
     if (!isFieldInEdit(id) || activeEdit.saving) return false;
     putValue(id, activeEdit.original);
-    forgetDraft(id);
+    clearDraft(id);
     endEdit();
     return true;
 }
@@ -532,7 +532,7 @@ function cancelEdit() {
     }
     if (!deps.power_user.auto_save_msg_edits) {
         putValue(activeEdit.id, activeEdit.original);
-        forgetDraft(activeEdit.id);
+        clearDraft(activeEdit.id);
     }
     endEdit();
 }
@@ -748,7 +748,7 @@ export function characterFieldsUi() {
                 if (action === 'confirm') void confirmEdit();
                 if (action === 'cancel') cancelEdit();
                 if (action === 'restore') restoreDraft(id);
-                if (action === 'discard') { forgetDraft(id); publishField(id); }
+                if (action === 'discard') { clearDraft(id); publishField(id); }
                 if (action === 'expand') toggleMaximize(id);
             },
             original: (id, checked) => { void changeOriginal(id, checked); },

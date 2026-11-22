@@ -290,7 +290,7 @@ fn top_level_rank_of(
     }
     let order_key = relations::order_key_of_entry(view, entity, &own_key)?;
     let book_tree = relations::order_tree_space(book);
-    if !tree::holds_entry(view, &book_tree, &order_key)? {
+    if !tree::contains_entry(view, &book_tree, &order_key)? {
         return Ok(None);
     }
     tree::top_level_rank(view, &book_tree, &order_key, kind).map(Some)
@@ -698,7 +698,7 @@ pub fn read_sorted_overview(
     ]))
 }
 
-pub struct HeldRange {
+pub struct LoadedRange {
     pub kind: u64,
     pub first_rank: u64,
     pub end_rank: u64,
@@ -714,14 +714,14 @@ pub fn cards_per_top_level_entry(regions: &[RegionLayout]) -> u64 {
     cards
 }
 
-// `held` comes most recently asked first; a range is cut, in that order and then the unasked sections' in kind
+// `loaded` comes most recently asked first; a range is cut, in that order and then the unasked sections' in kind
 // order, so the whole read draws at most `max_cards` cards.
 pub fn read_pointing_at(
     view: &View,
     book: u64,
     entry: u64,
     layout: &OverviewLayout,
-    held: &[HeldRange],
+    loaded: &[LoadedRange],
     default_end_rank: u64,
     max_cards: u64,
 ) -> Result<Js, StoreError> {
@@ -732,10 +732,10 @@ pub fn read_pointing_at(
     let per_source = cards_per_top_level_entry(layout.regions_by_nesting_level).max(1);
     let mut cards_left = max_cards;
     let mut ranges = std::collections::BTreeMap::new();
-    let asked = held.iter().filter(|range| kinds.contains(&range.kind));
+    let asked = loaded.iter().filter(|range| kinds.contains(&range.kind));
     let unasked = kinds
         .iter()
-        .filter(|kind| !held.iter().any(|range| range.kind == **kind))
+        .filter(|kind| !loaded.iter().any(|range| range.kind == **kind))
         .map(|kind| (*kind, 0, default_end_rank, None));
     let in_turn = asked
         .map(|range| (range.kind, range.first_rank, range.end_rank, range.step_landed_on.as_deref()))

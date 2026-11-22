@@ -677,15 +677,15 @@ const recentHistory = recentHistoryArea({
                 chat: { owner, name: e.chat.name },
                 message: historyMessageOf(e.message),
                 split: e.split === null ? null : e.split.number === null ? { start: true } : { number: e.split.number },
-                tips: e.tips,
+                leaves: e.leaves,
             });
         }
         return { entries, next: page.next };
     },
-    async tips(context, group, before, limit) {
+    async leaves(context, group, before, limit) {
         const store = await userStore(directoriesOf(context.user), context.user.handle);
-        const page = await store.chats.historyTips({ group, before, limit });
-        return { tips: page.tips.map(historyMessageOf), next: page.next };
+        const page = await store.chats.historyLeaves({ group, before, limit });
+        return { leaves: page.leaves.map(historyMessageOf), next: page.next };
     },
 });
 
@@ -710,7 +710,7 @@ const usageStats = usageStatsArea({
 });
 
 export const looks = looksArea(looksPorts({ libOf }));
-resolveChatLinkLooks((context, holder, things, o) => looks.looksOf(context, holder, things, o));
+resolveChatLinkLooks((context, scope, things, o) => looks.looksOf(context, scope, things, o));
 
 /** @type {import('@st/worldbuilding/server').Ports} */
 const worldbuildingPorts = {
@@ -789,14 +789,14 @@ const worldbuildingPorts = {
         const lib = await libOf(user);
         return lib.store.worldRead('worldbuildingStep', { book: BigInt(book), groupBy: groupBy === null ? null : Number(groupBy), ...regionLayout(layout), ...step });
     },
-    async readPointingAt(user, { book, entry, layout, endRank, held, maxCards }) {
+    async readPointingAt(user, { book, entry, layout, endRank, loaded, maxCards }) {
         const lib = await libOf(user);
         const read = await lib.store.worldRead('worldbuildingPointingAt', {
             book: BigInt(book),
             entry: BigInt(entry),
             defaultEndRank: endRank,
             maxCards,
-            held: held.map(range => ({ ...range, kind: Number(range.kind) })),
+            loaded: loaded.map(range => ({ ...range, kind: Number(range.kind) })),
             cardTextCharacters: layout.cardTextCharacters,
             ...regionLayout(layout),
         });
@@ -857,19 +857,19 @@ export const ui = createUi([backgroundsArea(backgroundPorts), settings, presetsA
 });
 
 /**
- * The looks of what an old page's answer draws, kept as what that place of the tab draws (`holder`), so a look's edit
+ * The looks of what an old page's answer draws, kept as what that place of the tab draws (`scope`), so a look's edit
  * answers them again. A thing's look is drawn by its entity id; a request with no tab draws none.
  * @param {import('express').Request} request
- * @param {string} holder
+ * @param {string} scope
  * @param {(string | bigint | null | undefined)[]} things
- * @param {{ adding?: boolean }} [o] more of what the holder draws, kept with what it drew
+ * @param {{ adding?: boolean }} [o] more of what the scope draws, kept with what it drew
  * @returns {Promise<import('@st/protocol/looks').Looks>}
  */
-export async function pageLooks(request, holder, things, { adding = false } = {}) {
+export async function pageLooks(request, scope, things, { adding = false } = {}) {
     const session = sessionHeaderOf(request);
     const rendered = [...new Set(things.filter(t => t !== null && t !== undefined).map(String))];
     if (!request.user || session === undefined || session === 'none') return { styles: {}, things: {} };
-    return looks.looksOf({ user: uiUser(request), session, chat: null }, holder, rendered, { adding });
+    return looks.looksOf({ user: uiUser(request), session, chat: null }, scope, rendered, { adding });
 }
 
 /**

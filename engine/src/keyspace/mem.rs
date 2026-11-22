@@ -133,8 +133,8 @@ impl Default for Mem {
 impl Mem {
     fn alloc(&mut self, b: &[u8]) -> Bytes {
         if self.used + b.len() > self.cap {
-            let held = self.chunks.iter().map(Vec::len).sum::<usize>();
-            let size = held.clamp(MIN_CHUNK, MAX_CHUNK).max(b.len());
+            let allocated = self.chunks.iter().map(Vec::len).sum::<usize>();
+            let size = allocated.clamp(MIN_CHUNK, MAX_CHUNK).max(b.len());
             let mut chunk = vec![0u8; size];
             self.base = chunk.as_mut_ptr();
             self.chunks.push(chunk);
@@ -251,13 +251,13 @@ impl Mem {
         if slot.older.is_empty() {
             return;
         }
-        let mut kept = Vec::new();
+        let mut retained = Vec::new();
         let mut freed = 0;
         let older = std::mem::take(&mut slot.older);
         for (i, (s, v)) in older.iter().enumerate() {
             let next = older.get(i + 1).map_or(slot.seq, |x| x.0);
             if readers.reads(*s, next) {
-                kept.push(i);
+                retained.push(i);
             } else {
                 freed += OLDER_OVERHEAD
                     + match v {
@@ -270,7 +270,7 @@ impl Mem {
         slot.older = older
             .into_iter()
             .enumerate()
-            .filter(|(i, _)| kept.contains(i))
+            .filter(|(i, _)| retained.contains(i))
             .map(|(_, x)| x)
             .collect();
         self.bytes -= freed;

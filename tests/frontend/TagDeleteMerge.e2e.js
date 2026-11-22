@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, holdCharacters } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer, cacheCharacters } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -198,7 +198,7 @@ test.describe('tag deletion in the tag manager', () => {
         });
 
         await loadApp(page);
-        await holdCharacters(page, [fixture.loadedCard]);
+        await cacheCharacters(page, [fixture.loadedCard]);
         await openTagManagement(page);
         await countSettingsUpdated(page);
         const { body, paths } = await deleteFromTagManager(page, fixture.deleted, fixture.target);
@@ -228,7 +228,7 @@ test.describe('tag deletion in the tag manager', () => {
         });
 
         await loadApp(page);
-        await holdCharacters(page, [fixture.card]);
+        await cacheCharacters(page, [fixture.card]);
         await openTagManagement(page);
         const { body } = await deleteFromTagManager(page, fixture.deleted, null);
 
@@ -249,7 +249,7 @@ test.describe('tag deletion in the tag manager', () => {
         });
 
         await loadApp(page);
-        await holdCharacters(page, [fixture.card]);
+        await cacheCharacters(page, [fixture.card]);
         await openTagManagement(page);
         await countSettingsUpdated(page);
         const popup = await openDeleteDialog(page, fixture.kept, fixture.gone);
@@ -284,7 +284,7 @@ test.describe('tag deletion in the tag manager', () => {
         });
 
         await loadApp(page);
-        await holdCharacters(page, [fixture.card]);
+        await cacheCharacters(page, [fixture.card]);
         await openTagManagement(page);
         await page.route('**/api/tags/delete', async route => {
             const response = await route.fetch({ postData: JSON.stringify({ id: fixture.deleted, mergeInto: fixture.final }) });
@@ -310,7 +310,7 @@ test.describe('tag deletion in the tag manager', () => {
         });
 
         await loadApp(page);
-        await holdCharacters(page, [fixture.card]);
+        await cacheCharacters(page, [fixture.card]);
         await openTagManagement(page);
         await page.route('**/api/tags/delete', route => route.fulfill({ status: 500, body: '{}' }));
         const { paths } = await deleteFromTagManager(page, fixture.kept, null);

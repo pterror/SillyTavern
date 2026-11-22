@@ -5,14 +5,14 @@ use std::sync::atomic::AtomicU64;
 
 use super::chat;
 use super::sessions::Convo::{self, Bookmark, Session};
-use super::tips::{self, Entry};
+use super::recent_history::{self, Entry};
 use super::*;
 use crate::log::format::{Value, kind_by_name, wtf8_from_utf16};
 
 fn temp_dir(name: &str) -> PathBuf {
     static N: AtomicU64 = AtomicU64::new(0);
     let dir = std::env::temp_dir().join(format!(
-        "st-engine-tips-{}-{name}-{}",
+        "st-engine-leaves-{}-{name}-{}",
         std::process::id(),
         N.fetch_add(1, Ordering::Relaxed)
     ));
@@ -147,16 +147,16 @@ impl Chats {
 
     fn entries(&self, chat: Option<Convo>) -> Vec<Entry> {
         self.s
-            .derived(|v| tips::entries(v, chat, None, usize::MAX))
+            .derived(|v| recent_history::entries(v, chat, None, usize::MAX))
             .unwrap()
             .into_iter()
             .map(|(_, e)| e)
             .collect()
     }
 
-    fn tips(&self, chat: Convo, split: Option<u64>) -> Vec<u64> {
+    fn leaves(&self, chat: Convo, split: Option<u64>) -> Vec<u64> {
         self.s
-            .derived(|v| tips::group_tips(v, chat, split, None, usize::MAX))
+            .derived(|v| recent_history::group_leaves(v, chat, split, None, usize::MAX))
             .unwrap()
             .into_iter()
             .map(|(_, m, _)| m)
@@ -186,7 +186,7 @@ impl Chats {
     }
 }
 
-/// What an entry shows, without its activity: where the chat is, or a group's split, latest tip and count.
+/// What an entry shows, without its activity: where the chat is, or a group's split, latest leaf and count.
 #[derive(Debug, PartialEq)]
 enum Displayed {
     At(Convo, u64),
@@ -202,9 +202,9 @@ fn displayed(entries: Vec<Entry>) -> Vec<Displayed> {
                 chat,
                 split,
                 latest,
-                tips,
+                leaves,
                 ..
-            } => Displayed::Group(chat, split, latest, tips),
+            } => Displayed::Group(chat, split, latest, leaves),
         })
         .collect()
 }
@@ -221,7 +221,7 @@ fn swipe_of_last_message_is_no_tip()
     assert_eq!(
         displayed(c.entries(Some(me))),
         vec![Displayed::At(me, r2)],
-        "a swipe leaves no tip"
+        "a swipe leaves no leaf"
     );
     c.go(1, r1);
     assert_eq!(
@@ -243,7 +243,7 @@ fn swipe_of_last_message_is_no_tip()
     assert_eq!(
         displayed(c.entries(Some(me))),
         vec![Displayed::At(me, r3), Displayed::Group(me, Some(u), r4, 1)],
-        "the place gone back to is no tip while the chat is at it"
+        "the place gone back to is no leaf while the chat is at it"
     );
     c.go(1, r4);
     assert_eq!(
@@ -256,7 +256,7 @@ fn swipe_of_last_message_is_no_tip()
         vec![Displayed::At(me, r5), Displayed::Group(me, Some(u), r4, 2)],
         "r4 is left for r5, which branches off u too"
     );
-    assert_eq!(c.tips(me, Some(u)), vec![r4, r3]);
+    assert_eq!(c.leaves(me, Some(u)), vec![r4, r3]);
     c.close();
 }
 
@@ -277,7 +277,7 @@ fn moving_from_tip_splits_or_ends_it() {
     assert_eq!(
         displayed(c.entries(Some(me))),
         vec![Displayed::At(me, d)],
-        "back at the tip, it is where the chat is"
+        "back at the leaf, it is where the chat is"
     );
     let e = c.send(1, 1, Some(d));
     c.go(1, b);
@@ -330,7 +330,7 @@ fn jump_splits_at_common_ancestor() {
             ids[next(ids.len() as u64) as usize],
             ids[next(ids.len() as u64) as usize],
         );
-        let found = c.s.derived(|v| tips::closest_common(v, 1, a, b)).unwrap();
+        let found = c.s.derived(|v| recent_history::closest_common(v, 1, a, b)).unwrap();
         assert_eq!(found, c.naive_common(a, b), "{a} and {b}");
     }
     c.close();
@@ -348,7 +348,7 @@ fn deleted_tip_leaves_its_group() {
     c.go(1, a);
     c.go(1, b);
     c.go(1, d);
-    assert_eq!(c.tips(me, Some(u)), vec![b, a]);
+    assert_eq!(c.leaves(me, Some(u)), vec![b, a]);
     let delete = |m: u64| {
         rec(
             "messageDelete",
@@ -413,7 +413,7 @@ fn removed_split_hands_groups_to_parent() {
         displayed(c.entries(Some(me))),
         vec![Displayed::At(me, elsewhere), Displayed::Group(me, Some(u), b, 2)]
     );
-    assert_eq!(c.tips(me, Some(u)), vec![b, a]);
+    assert_eq!(c.leaves(me, Some(u)), vec![b, a]);
     c.close();
 }
 
@@ -446,16 +446,16 @@ fn chat_entries_merge_by_activity() {
             Displayed::At(two, b2),
             Displayed::Group(two, Some(g2), a2, 1)
         ],
-        "b1 is an alternative of where it went, and a1 no tip while the chat is at it"
+        "b1 is an alternative of where it went, and a1 no leaf while the chat is at it"
     );
     let all =
-        c.s.derived(|v| tips::entries(v, None, None, usize::MAX))
+        c.s.derived(|v| recent_history::entries(v, None, None, usize::MAX))
             .unwrap();
     let mut paged = Vec::new();
     let mut before: Option<Vec<u8>> = None;
     loop {
         let page =
-            c.s.derived(|v| tips::entries(v, None, before.as_deref(), 1))
+            c.s.derived(|v| recent_history::entries(v, None, before.as_deref(), 1))
                 .unwrap();
         let Some((k, e)) = page.into_iter().next() else {
             break;
@@ -465,10 +465,10 @@ fn chat_entries_merge_by_activity() {
     }
     assert_eq!(paged, all.into_iter().map(|(_, e)| e).collect::<Vec<_>>());
     let one_only =
-        c.s.derived(|v| tips::entries(v, Some(two), None, usize::MAX))
+        c.s.derived(|v| recent_history::entries(v, Some(two), None, usize::MAX))
             .unwrap();
     assert!(
-        c.s.derived(|v| tips::entries(v, Some(one), Some(&one_only[0].0), 1))
+        c.s.derived(|v| recent_history::entries(v, Some(one), Some(&one_only[0].0), 1))
             .is_err()
     );
     c.close();
@@ -520,7 +520,7 @@ fn opened_bookmark_takes_the_moves() {
     c.s.commit_wait(vec![rec("positionDelete", vec![Value::Id(1)])])
         .unwrap();
     c.s.derived(|v| {
-        for space in tips::TIP_AT..=tips::TIP_ALL {
+        for space in recent_history::LEAF_AT..=recent_history::LEAF_ALL {
             let p = key::of(space);
             assert!(
                 v.scan(&p, &key::prefix_end(&p), usize::MAX)?.is_empty(),
@@ -563,11 +563,11 @@ fn conversion_rebuilds_from_moves() {
     c.go(1, b);
     let read = |s: &Store| {
         s.derived(|v| {
-            let all = tips::entries(v, None, None, usize::MAX)?;
+            let all = recent_history::entries(v, None, None, usize::MAX)?;
             let mut groups = Vec::new();
             for (_, e) in &all {
                 if let Entry::Group { chat, split, .. } = e {
-                    groups.push(tips::group_tips(v, *chat, *split, None, usize::MAX)?);
+                    groups.push(recent_history::group_leaves(v, *chat, *split, None, usize::MAX)?);
                 }
             }
             Ok((all, groups))

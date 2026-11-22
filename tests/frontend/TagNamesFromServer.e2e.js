@@ -37,14 +37,14 @@ async function cutOffTagChanges(page) {
  * @param {import('@playwright/test').Page} page
  * @param {{ id: string, name: string }[]} list
  */
-async function createUnheldTags(page, list) {
+async function createUncachedTags(page, list) {
     for (let i = 0; i < list.length; i += 25) {
         await Promise.all(list.slice(i, i + 25).map(({ id, name }) => api(page, '/api/tags/create', {
             tag: { id, name, folder_type: 'NONE', is_hidden_on_character_card: false, create_date: 1 },
         })));
     }
-    const held = await page.evaluate(async ids => (await import('/scripts/tags.js')).tagsStore.getAll().filter(tag => ids.includes(tag.id)).length, list.map(x => x.id));
-    expect(held).toBe(0);
+    const cached = await page.evaluate(async ids => (await import('/scripts/tags.js')).tagsStore.getAll().filter(tag => ids.includes(tag.id)).length, list.map(x => x.id));
+    expect(cached).toBe(0);
 }
 
 /**
@@ -114,7 +114,7 @@ test.describe('server tag name lookup', () => {
     test('suggests an unloaded tag by a substring of its name', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const avatar = await openNewCharacter(page, `TagNames-${stamp}`);
-        await createUnheldTags(page, [{ id: `zebra-${stamp}`, name: `Zebra Stripes ${stamp}` }]);
+        await createUncachedTags(page, [{ id: `zebra-${stamp}`, name: `Zebra Stripes ${stamp}` }]);
         const creates = countCreates(page);
 
         expect(await suggestionsFor(page, `bra Stripes ${stamp}`)).toEqual([`bra Stripes ${stamp}`, `Zebra Stripes ${stamp}`]);
@@ -130,7 +130,7 @@ test.describe('server tag name lookup', () => {
         const stamp = `${Date.now()}`;
         const avatar = await openNewCharacter(page, `TagNamesExact-${stamp}`);
         const name = `Exact Match ${stamp}`;
-        await createUnheldTags(page, [{ id: `exact-${stamp}`, name }]);
+        await createUncachedTags(page, [{ id: `exact-${stamp}`, name }]);
         const creates = countCreates(page);
 
         expect(await suggestionsFor(page, name.toLowerCase())).toEqual([name]);
@@ -148,7 +148,7 @@ test.describe('server tag name lookup', () => {
         const stamp = `${Date.now()}`;
         const name = `TagNamesSlash-${stamp}`;
         const avatar = await openNewCharacter(page, name);
-        await createUnheldTags(page, [{ id: `slash-${stamp}`, name: `Slash Tag ${stamp}` }]);
+        await createUncachedTags(page, [{ id: `slash-${stamp}`, name: `Slash Tag ${stamp}` }]);
         const creates = countCreates(page);
 
         const results = await page.evaluate(async ({ name, stamp }) => {
@@ -166,7 +166,7 @@ test.describe('server tag name lookup', () => {
     test('suggests only used tags in /random', async ({ page }) => {
         const stamp = `${Date.now()}`;
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
-        await createUnheldTags(page, [
+        await createUncachedTags(page, [
             { id: `random-used-${stamp}`, name: `Randomused ${stamp}` },
             { id: `random-unused-${stamp}`, name: `Randomunused ${stamp}` },
         ]);
@@ -191,7 +191,7 @@ test.describe('server tag name lookup', () => {
     test('reuses existing tags by name when importing card tags', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const avatar = await openNewCharacter(page, `TagNamesImport-${stamp}`);
-        await createUnheldTags(page, [{ id: `imported-${stamp}`, name: `Imported ${stamp}` }]);
+        await createUncachedTags(page, [{ id: `imported-${stamp}`, name: `Imported ${stamp}` }]);
         const creates = countCreates(page);
 
         const newName = `Brand New ${stamp}`;
@@ -213,7 +213,7 @@ test.describe('server tag name lookup', () => {
     test('finds a merge target past the first 50 tags in the delete popup', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const targets = Array.from({ length: 60 }, (_, i) => ({ id: `target-${stamp}-${String(i).padStart(2, '0')}`, name: `Target ${stamp} ${String(i).padStart(2, '0')}` }));
-        await createUnheldTags(page, [{ id: `victim-${stamp}`, name: `Victim ${stamp}` }, ...targets]);
+        await createUncachedTags(page, [{ id: `victim-${stamp}`, name: `Victim ${stamp}` }, ...targets]);
 
         await openCharacterManagementDrawer(page);
         await page.locator('.rm_tag_filter .manageTags:visible').first().click();
@@ -237,7 +237,7 @@ test.describe('server tag name lookup', () => {
     test('assigns an existing tag by keyboard in the group tag input', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const group = await api(page, '/api/groups/create', { name: `TagInputGroup-${stamp}`, members: [] });
-        await createUnheldTags(page, [{ id: `group-tag-${stamp}`, name: `Group Tag ${stamp}` }]);
+        await createUncachedTags(page, [{ id: `group-tag-${stamp}`, name: `Group Tag ${stamp}` }]);
         await openCharacterManagementDrawer(page);
         await page.evaluate(async id => { await (await import('/scripts/group-chats.js')).openGroupById(id); }, group.id);
         const input = page.locator('#groupTagInput');

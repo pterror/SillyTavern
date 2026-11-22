@@ -173,44 +173,44 @@ export async function setDrawerBarMobilePosition(page, value) {
  * @param {import('@playwright/test').Page} page
  * @param {string[]} avatars
  */
-export async function holdCharacters(page, avatars) {
+export async function cacheCharacters(page, avatars) {
     const missing = await page.evaluate(async (avatars) => {
         const { characterRepository } = await import('/scripts/character-repository.js');
-        const { holdCharacter, keepHeldCharacters } = await import('/scripts/character-store.js');
-        if (!window['__testHeldAvatars']) {
+        const { cacheCharacter, retainCachedCharacters } = await import('/scripts/character-store.js');
+        if (!window['__testCachedAvatars']) {
             const kept = new Set();
-            window['__testHeldAvatars'] = kept;
-            keepHeldCharacters(() => kept);
+            window['__testCachedAvatars'] = kept;
+            retainCachedCharacters(() => kept);
         }
-        for (const avatar of avatars) window['__testHeldAvatars'].add(avatar);
+        for (const avatar of avatars) window['__testCachedAvatars'].add(avatar);
         const missing = [];
         for (const avatar of avatars) {
             const character = await characterRepository.full(avatar);
-            if (character) holdCharacter(character);
+            if (character) cacheCharacter(character);
             else missing.push(avatar);
         }
         return missing;
     }, avatars);
-    if (missing.length > 0) throw new Error(`holdCharacters: no such characters: ${missing.join(', ')}`);
+    if (missing.length > 0) throw new Error(`cacheCharacters: no such characters: ${missing.join(', ')}`);
 }
 
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string[]} ids
  */
-export async function holdGroups(page, ids) {
+export async function cacheGroups(page, ids) {
     const missing = await page.evaluate(async (ids) => {
-        const { holdGroups, keepHeldGroups } = await import('/scripts/group-store.js');
-        if (!window['__testHeldGroups']) {
+        const { getGroups, retainCachedGroups } = await import('/scripts/group-store.js');
+        if (!window['__testCachedGroups']) {
             const kept = new Set();
-            window['__testHeldGroups'] = kept;
-            keepHeldGroups(() => kept);
+            window['__testCachedGroups'] = kept;
+            retainCachedGroups(() => kept);
         }
-        for (const id of ids) window['__testHeldGroups'].add(id);
-        const held = await holdGroups(ids);
-        return ids.filter(id => !held.has(id));
+        for (const id of ids) window['__testCachedGroups'].add(id);
+        const cached = await getGroups(ids);
+        return ids.filter(id => !cached.has(id));
     }, ids);
-    if (missing.length > 0) throw new Error(`holdGroups: no such groups: ${missing.join(', ')}`);
+    if (missing.length > 0) throw new Error(`cacheGroups: no such groups: ${missing.join(', ')}`);
 }
 
 /**

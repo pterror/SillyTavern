@@ -100,7 +100,7 @@ test('bounds resident growth across library and chat loads', async () => {
     const stats = results[0];
     peak = Math.max(peak, process.memoryUsage().rss);
     const over = peak - start;
-    assert.ok(stats.spills > 0 || stats.keptRuns > 0, `the load spilled nothing: ${JSON.stringify(stats)}`);
+    assert.ok(stats.spills > 0 || stats.memoryRuns > 0, `the load spilled nothing: ${JSON.stringify(stats)}`);
     assert.ok(stats.peakBytes <= BUDGET, `the allocations reached ${stats.peakBytes}, past the budget ${BUDGET}`);
     assert.deepEqual(results.map(s => s.revisits), [0, 0], 'each partition is met once per load');
     assert.ok(over <= BUDGET + SLACK, `resident memory rose ${Math.round(over / 2 ** 20)} MiB, past ${Math.round(BUDGET / 2 ** 20)} MiB + ${Math.round(SLACK / 2 ** 20)} MiB`);

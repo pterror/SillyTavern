@@ -1,6 +1,6 @@
 //! Exact greeting/opening lookups. Built once at store open, maintained by writes thereafter.
 use super::derive::{Out, View};
-use super::kinds::{self, Holder, bytes, id, key, parse_loc};
+use super::kinds::{self, Owner, bytes, id, key, parse_loc};
 use super::{StoreError, chat, library};
 use crate::keyspace::val::{get_u64, put_u64};
 use crate::log::format::FieldRef;
@@ -163,7 +163,7 @@ pub fn refresh_opening(
         None => {
             let f = FieldRef::Code(18);
             let overridden = view
-                .get(&Holder::Message(m).value_key(&f))?
+                .get(&Owner::Message(m).value_key(&f))?
                 .map(|b| -> Result<Option<u64>, StoreError> {
                     let (r, _) = view.record(parse_loc(&b)?.pos)?;
                     Ok(std::str::from_utf8(bytes(&r, 2))
@@ -178,7 +178,7 @@ pub fn refresh_opening(
     let value = match text {
         Some(t) => t,
         None => {
-            stored = kinds::text_value_of(view, Holder::Message(m), &FieldRef::Code(chat::MES))?;
+            stored = kinds::text_value_of(view, Owner::Message(m), &FieldRef::Code(chat::MES))?;
             stored.as_deref()
         }
     };
@@ -198,7 +198,7 @@ pub fn matching_openings(
     for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let mut at = p.len();
         if let Some(m) = get_u64(&k, &mut at) {
-            if kinds::text_value_of(view, Holder::Message(m), &FieldRef::Code(chat::MES))?
+            if kinds::text_value_of(view, Owner::Message(m), &FieldRef::Code(chat::MES))?
                 .as_deref()
                 == Some(text)
             {

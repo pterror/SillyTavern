@@ -29,15 +29,15 @@ export function setOpenGroupId(groupId) {
 }
 
 /** @type {Set<() => Iterable<string>>} */
-const heldCharacterKeepers = new Set();
+const cachedCharacterRetainers = new Set();
 
 /**
  * @param {() => Iterable<string>} keeper
  * @returns {() => void}
  */
-export function keepHeldCharacters(keeper) {
-    heldCharacterKeepers.add(keeper);
-    return () => heldCharacterKeepers.delete(keeper);
+export function retainCachedCharacters(keeper) {
+    cachedCharacterRetainers.add(keeper);
+    return () => cachedCharacterRetainers.delete(keeper);
 }
 
 const RELEASE_DELAY_MS = 2000;
@@ -51,7 +51,7 @@ function scheduleRelease() {
 function releaseUnneededCharacters() {
     const keep = new Set(openAvatars());
     try {
-        for (const keeper of heldCharacterKeepers) {
+        for (const keeper of cachedCharacterRetainers) {
             for (const avatar of keeper()) keep.add(avatar);
         }
     } catch (error) {
@@ -72,11 +72,11 @@ charactersStore.onChange((change) => {
  * @param {Character} character
  * @returns {Character}
  */
-export function holdCharacter(character) {
-    const held = charactersStore.get(character.avatar);
-    if (held) return held;
+export function cacheCharacter(character) {
+    const cached = charactersStore.get(character.avatar);
+    if (cached) return cached;
     if (character.shallow === true) {
-        throw new TypeError(`Only a full character can be held, not the shallow row of ${character.avatar}`);
+        throw new TypeError(`Only a full character can be cached, not the shallow row of ${character.avatar}`);
     }
     charactersStore.create(character);
     return character;
@@ -92,7 +92,7 @@ export function setCharacterId(value) {
             break;
         case 'object': {
             const avatar = value?.avatar;
-            if (typeof avatar === 'string' && avatar !== '') holdCharacter(value);
+            if (typeof avatar === 'string' && avatar !== '') cacheCharacter(value);
             this_avatar = (avatar !== undefined && charactersStore.has(avatar)) ? avatar : undefined;
             break;
         }

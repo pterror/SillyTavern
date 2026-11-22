@@ -325,7 +325,7 @@ pub fn entry_came(
     Ok(())
 }
 
-pub fn entry_gone(
+pub fn entry_deleted(
     view: &View,
     out: &mut Out,
     book: u64,

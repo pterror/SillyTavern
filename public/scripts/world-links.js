@@ -80,8 +80,8 @@ export function importWorld(file) {
  * @param {Record<string, any>} settings The settings answer's `world_info_settings`.
  */
 export function takeCharLore(settings) {
-    const held = settings?.world_info?.charLore;
-    charLore = Array.isArray(held) ? held.filter(e => typeof e?.name === 'string' && Array.isArray(e.extraBooks)) : [];
+    const stored = settings?.world_info?.charLore;
+    charLore = Array.isArray(stored) ? stored.filter(e => typeof e?.name === 'string' && Array.isArray(e.extraBooks)) : [];
 }
 
 /**
@@ -97,8 +97,8 @@ export function extraBooksOf(fileName) {
  * @param {string} newName
  */
 export function renameCharLore(oldName, newName) {
-    const held = charLore.find(e => e.name === oldName);
-    if (held) held.name = newName;
+    const stored = charLore.find(e => e.name === oldName);
+    if (stored) stored.name = newName;
 }
 
 /**

@@ -257,8 +257,8 @@ test.describe('paged Manage Tags', () => {
         const newNames = [];
         for (let i = 0; i < 2; i++) {
             await page.locator('#tag_view_list .tag_view_create').click();
-            await expect(page.locator('#tag_view_list .tag_view_item_kept')).toHaveCount(i + 1, { timeout: 30000 });
-            const kept = page.locator('#tag_view_list .tag_view_item_kept').nth(i);
+            await expect(page.locator('#tag_view_list .tag_view_item_pinned')).toHaveCount(i + 1, { timeout: 30000 });
+            const kept = page.locator('#tag_view_list .tag_view_item_pinned').nth(i);
             newNames.push(await kept.locator('.tag_view_name').innerText());
         }
         expect(creates.map(body => ({ name: body.tag.name, freeName: body.freeName, hasOrder: 'sort_order' in body.tag })))
@@ -325,7 +325,7 @@ test.describe('paged Manage Tags', () => {
         await name.fill(`zzzz renamed ${stamp.slice(0, 3)}`);
         await name.press('Enter');
 
-        await expect(row(page, ids[0])).toHaveClass(/tag_view_item_kept/, { timeout: 30000 });
+        await expect(row(page, ids[0])).toHaveClass(/tag_view_item_pinned/, { timeout: 30000 });
         await expect(name).toHaveText(`zzzz renamed ${stamp.slice(0, 3)}`);
         expect((await visibleOrder(page)).slice(0, 2)).toEqual([ids[0], ids[1]]);
         expect((await api(page, '/api/tags/by-ids', { ids: [ids[0]] })).tags[0].name).toBe(`zzzz renamed ${stamp.slice(0, 3)}`);

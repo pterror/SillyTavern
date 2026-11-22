@@ -33,7 +33,7 @@ globalThis.fetch = /** @type {typeof fetch} */ (async (url, options) => {
 const listReply = (data = LISTED) => () => new Response(JSON.stringify({ data }), { status: 200, headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none' } });
 
 const {
-    fetchOpenRouterModels, forgetOpenRouterModels, lookupOpenRouterHuggingFaceId, rememberOpenRouterModels,
+    fetchOpenRouterModels, clearOpenRouterModels, lookupOpenRouterHuggingFaceId, rememberOpenRouterModels,
     OPENROUTER_MODELS_MAX_AGE_MS,
 } = await import('./openrouter-models.js');
 
@@ -43,7 +43,7 @@ const {
  */
 async function testCase(name, fn) {
     requests.length = 0;
-    forgetOpenRouterModels();
+    clearOpenRouterModels();
     respond = listReply();
     try {
         await fn();

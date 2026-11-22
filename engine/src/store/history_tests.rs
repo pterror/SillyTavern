@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicU64;
 use super::books::{self, BOOK, ENTRY};
 use super::chat;
 use super::chat_read::Js;
-use super::history::{self, FORGET_SLICE};
+use super::history::{self, PURGE_SLICE};
 use super::library_read::Stored;
 use super::*;
 use crate::log::format::{FieldRef, Record, Value, kind_by_name};
@@ -151,9 +151,9 @@ fn revert(c: u64, f: &FieldRef, target: u64) -> Record {
     rec("histRevert", vals)
 }
 
-fn forget(f: Option<&FieldRef>, target: Option<u64>, marker: Option<u64>) -> Record {
+fn purge(f: Option<&FieldRef>, target: Option<u64>, marker: Option<u64>) -> Record {
     rec(
-        "histForget",
+        "histPurge",
         vec![
             Value::Id(ENTRY_ID),
             f.map_or(Value::Absent, |f| Value::Field(f.clone())),
@@ -392,12 +392,12 @@ fn count(kinds: &[&str], kind: &str) -> usize {
 
 fn wait_forgotten(s: &Store) {
     for _ in 0..1000 {
-        if !s.derived(history::any_forget_pending).unwrap() {
+        if !s.derived(history::any_purge_pending).unwrap() {
             return;
         }
         s.inner.ks.pool().exec.pause(std::time::Duration::from_millis(5));
     }
-    panic!("a forget is still pending");
+    panic!("a purge is still pending");
 }
 
 #[test]
@@ -742,7 +742,7 @@ fn whole_value_survives_delete_and_restore() {
 
 #[test]
 fn forgetting_change_keeps_current_value() {
-    let dir = temp_dir("forget-one");
+    let dir = temp_dir("purge-one");
     let s = open(&dir);
     let f = content();
     s.commit_wait(vec![set(100, &f, LONG, false, NOBODY)])
@@ -754,14 +754,14 @@ fn forgetting_change_keeps_current_value() {
     s.commit_wait(vec![edit(103, &f, end(" def ghi"), 0, " jkl", NOBODY)])
         .unwrap();
     assert!(
-        refused(&s, vec![forget(Some(&f), Some(103), None)]),
+        refused(&s, vec![purge(Some(&f), Some(103), None)]),
         "the current one"
     );
     assert!(
-        refused(&s, vec![forget(Some(&f), Some(99), None)]),
+        refused(&s, vec![purge(Some(&f), Some(99), None)]),
         "no such change"
     );
-    s.commit_wait(vec![forget(Some(&f), Some(101), Some(200))])
+    s.commit_wait(vec![purge(Some(&f), Some(101), Some(200))])
         .unwrap();
     assert_eq!(
         changes(&s, Some(&f)),
@@ -777,8 +777,8 @@ fn forgetting_change_keeps_current_value() {
     assert_eq!(value(&s, &f), Some(long(" def ghi jkl")));
     let live = live_kinds(&s);
     assert_eq!(count(&live, "histEdit"), 2);
-    assert_eq!(count(&live, "histForget"), 1);
-    s.commit_wait(vec![forget(Some(&f), Some(102), None)])
+    assert_eq!(count(&live, "histPurge"), 1);
+    s.commit_wait(vec![purge(Some(&f), Some(102), None)])
         .unwrap();
     assert_eq!(
         changes(&s, Some(&f)),
@@ -790,14 +790,14 @@ fn forgetting_change_keeps_current_value() {
     );
     assert_eq!(value(&s, &f), Some(long(" def ghi jkl")));
     assert_eq!(at(&s, &f, 103), Some(Some(long(" def ghi jkl"))));
-    s.commit_wait(vec![forget(Some(&f), Some(101), None)])
+    s.commit_wait(vec![purge(Some(&f), Some(101), None)])
         .unwrap();
     assert_eq!(
         changes(&s, Some(&f)),
         vec![(103, "edit".into()), (100, "set".into())]
     );
     let live = live_kinds(&s);
-    assert_eq!(count(&live, "histForget"), 0);
+    assert_eq!(count(&live, "histPurge"), 0);
     assert_eq!(count(&live, "histEdit"), 1);
     assert_eq!(count(&live, "histSet"), 1);
     churn(&s, 300, 60, &FieldRef::Code(105));
@@ -814,12 +814,12 @@ fn forgetting_change_keeps_current_value() {
 
 #[test]
 fn forgetting_all_runs_in_slices() {
-    let dir = temp_dir("forget-all");
+    let dir = temp_dir("purge-all");
     let s = open(&dir);
     let f = content();
     let item = library::item_field(KEYS, 0);
     let comment = FieldRef::Code(103);
-    let n = (FORGET_SLICE * 2 + 5) as u64;
+    let n = (PURGE_SLICE * 2 + 5) as u64;
     s.commit_wait(vec![set(100, &f, LONG, false, NOBODY)])
         .unwrap();
     for c in 101..101 + n {
@@ -839,7 +839,7 @@ fn forgetting_all_runs_in_slices() {
     let marker = last + 10;
     let (tx, rx) = std::sync::mpsc::channel();
     s.inner.submit(Job::Commit(
-        vec![forget(None, None, Some(marker))],
+        vec![purge(None, None, Some(marker))],
         Box::new(move |r| {
             let _ = tx.send(r.map(|_| ()));
         }),
@@ -875,7 +875,7 @@ fn forgetting_all_runs_in_slices() {
         vec![(last + 6, "set".into())]
     );
     assert!(
-        refused(&s, vec![forget(Some(&f), Some(last), None)]),
+        refused(&s, vec![purge(Some(&f), Some(last), None)]),
         "pending"
     );
     assert!(refused(&s, vec![revert(marker + 1, &f, 101)]), "forgotten");
@@ -909,8 +909,8 @@ fn forgetting_all_runs_in_slices() {
     .unwrap();
     let live = live_kinds(&s);
     assert_eq!(count(&live, "histEdit"), 1);
-    assert_eq!(count(&live, "histForget"), 1);
-    s.commit_wait(vec![forget(None, None, None)]).unwrap();
+    assert_eq!(count(&live, "histPurge"), 1);
+    s.commit_wait(vec![purge(None, None, None)]).unwrap();
     wait_forgotten(&s);
     assert_eq!(changes(&s, Some(&f)), vec![(marker + 1, "set".into())]);
     assert_eq!(
@@ -923,15 +923,15 @@ fn forgetting_all_runs_in_slices() {
     );
     assert_eq!(value(&s, &f), current);
     let live = live_kinds(&s);
-    assert_eq!(count(&live, "histForget"), 0);
+    assert_eq!(count(&live, "histPurge"), 0);
     assert_eq!(count(&live, "histEdit"), 0);
     assert_eq!(count(&live, "histSet"), 3);
     assert_eq!(count(&live, "histPlace"), 1);
     assert_eq!(count(&live, "histDelete"), 1);
-    s.commit_wait(vec![forget(None, None, Some(marker + 2))])
+    s.commit_wait(vec![purge(None, None, Some(marker + 2))])
         .unwrap();
-    assert!(!s.derived(history::any_forget_pending).unwrap());
-    assert_eq!(count(&live_kinds(&s), "histForget"), 0);
+    assert!(!s.derived(history::any_purge_pending).unwrap());
+    assert_eq!(count(&live_kinds(&s), "histPurge"), 0);
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -1285,9 +1285,9 @@ fn settings_entity_restores_from_history() {
     ])
     .unwrap();
     s.commit_wait(vec![set_url(301, "http://b")]).unwrap();
-    let mut gone = vec![Value::Id(PROXY)];
-    gone.extend(meta(302, NOBODY).into_iter().take(4));
-    s.commit_wait(vec![rec("histEntityDelete", gone)]).unwrap();
+    let mut deleted = vec![Value::Id(PROXY)];
+    deleted.extend(meta(302, NOBODY).into_iter().take(4));
+    s.commit_wait(vec![rec("histEntityDelete", deleted)]).unwrap();
     assert!(s.library_entities(&[PROXY]).unwrap()[0].is_none());
     assert_eq!(s.library_ids(&[(20, b"Mine".to_vec())]).unwrap(), vec![None]);
     assert!(s.library_of_type(20, None, 10).unwrap().0.is_empty());
@@ -1337,7 +1337,7 @@ fn deleted_ids(s: &Store) -> Vec<u64> {
 
 fn nothing_of_the_entry_left(s: &Store) {
     s.derived(|v| {
-        for space in [history::HIST, history::GONE, history::FORGET, history::KEEP, key::HEAD] {
+        for space in [history::HIST, history::DELETION, history::PURGE, history::KEEP, key::HEAD] {
             let p = key::id(space, ENTRY_ID);
             assert!(v.scan(&p, &key::prefix_end(&p), 1)?.is_empty(), "{space}");
         }
@@ -1349,7 +1349,7 @@ fn nothing_of_the_entry_left(s: &Store) {
     assert_eq!(changes(s, Some(&content())), Vec::new());
     assert_eq!(changes(s, None), Vec::new());
     let kinds = live_kinds(s);
-    for kind in ["histSet", "histEdit", "histEntityDelete", "histRestore", "entityDelete", "histForget"] {
+    for kind in ["histSet", "histEdit", "histEntityDelete", "histRestore", "entityDelete", "histPurge"] {
         assert_eq!(count(&kinds, kind), 0, "{kind} in {kinds:?}");
     }
     assert_eq!(count(&kinds, "entityCreate"), 1, "only the book's: {kinds:?}");
@@ -1406,12 +1406,12 @@ fn live_entry_erases_in_one_record() {
     let f = content();
     s.commit_wait(vec![set(100, &f, "dragon", false, NOBODY), whole()])
         .unwrap();
-    s.commit_wait(vec![forget(Some(&f), Some(100), Some(101))])
+    s.commit_wait(vec![purge(Some(&f), Some(100), Some(101))])
         .unwrap_err();
     s.commit_wait(vec![set(102, &f, "wyrm", false, NOBODY)]).unwrap();
-    s.commit_wait(vec![forget(Some(&f), Some(100), Some(103))])
+    s.commit_wait(vec![purge(Some(&f), Some(100), Some(103))])
         .unwrap();
-    s.commit_wait(vec![forget(None, None, None)]).unwrap();
+    s.commit_wait(vec![purge(None, None, None)]).unwrap();
     s.commit_wait(vec![erase()]).unwrap();
     assert_eq!(found(&s, "wyrm"), Vec::<u64>::new());
     assert_eq!(deleted_ids(&s), Vec::<u64>::new());
@@ -1497,7 +1497,7 @@ fn value_before_history_is_unknown() {
         .unwrap();
     s.commit_wait(vec![set(102, &f, "three", false, NOBODY)])
         .unwrap();
-    s.commit_wait(vec![forget(Some(&f), Some(101), Some(200))])
+    s.commit_wait(vec![purge(Some(&f), Some(101), Some(200))])
         .unwrap();
     let rows = since(&s, 101, Some(TAB));
     assert_eq!(rows.len(), 1, "{rows:?}");
@@ -1518,13 +1518,13 @@ fn kept_version_matches_random_changes() {
         let mut newest = 0u64;
         let mut has = [false; 3];
         let mut placed = false;
-        let mut gone = false;
+        let mut deleted = false;
         let mut next = 1000u64;
         for step in 0..200 {
             let c = next;
             let rec = match rng.below(10) {
-                _ if gone => {
-                    gone = false;
+                _ if deleted => {
+                    deleted = false;
                     restore(c, "1:0")
                 }
                 0..=4 => {
@@ -1542,7 +1542,7 @@ fn kept_version_matches_random_changes() {
                     place(c, KEYS, 1, placed.then_some(10 + c), NOBODY)
                 }
                 7 => {
-                    gone = true;
+                    deleted = true;
                     entity_delete(c)
                 }
                 8 => {

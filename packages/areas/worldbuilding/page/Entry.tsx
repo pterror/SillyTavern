@@ -17,7 +17,7 @@ import { REGION_ATTRIBUTES } from './Drag.tsx';
 import type { CardActions } from './Cards.tsx';
 import { useWb } from './context.ts';
 import { dismissOn } from './dismiss.ts';
-import { copies } from './copies.ts';
+import { localDrafts } from './local-drafts.ts';
 import { Editable } from './Editable.tsx';
 import { hoverCards } from './HoverCard.tsx';
 import { Icon } from './icons.tsx';
@@ -63,7 +63,7 @@ export function EntryPage(props: {
     let swipedFrom: { x: number; y: number } | null = null;
     const at = () => ({ book: props.entry.book, entry: props.entry.entry });
     const edited = () => ({ ...at(), version: props.entry.version });
-    carryCopies(() => props.entry);
+    carryLocalDrafts(() => props.entry);
     const newEntryKind = () => {
         const kinds = props.kinds.filter((kind) => kind.mergingInto === null);
         return kinds.find((kind) => kind.id === props.groupBy) ?? kinds[0] ?? null;
@@ -279,14 +279,14 @@ export function EntryPage(props: {
 
 // The browser's copies of the entry's text and title, of any tab, each sent once when the entry is shown: what the
 // server hasn't got of them merges in, or asks which side to keep.
-function carryCopies(entry: () => OpenEntryView) {
+function carryLocalDrafts(entry: () => OpenEntryView) {
     const wb = useWb();
     createEffect(
         () => `${entry().book}:${entry().entry}`,
         () => {
             const { book, entry: id } = entry();
             void (async () => {
-                for (const copy of copies.of(book, id)) {
+                for (const copy of localDrafts.of(book, id)) {
                     const current = entry();
                     if (current.book !== book || current.entry !== id) return;
                     const now = copy.field === 'text' ? current.text : (current.title ?? '');
@@ -299,7 +299,7 @@ function carryCopies(entry: () => OpenEntryView) {
                             copy.field,
                         );
                     }
-                    copies.drop(copy);
+                    localDrafts.drop(copy);
                 }
             })();
         },

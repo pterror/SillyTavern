@@ -10,13 +10,13 @@ export function openingMessageEdit(layout, first, edit, nodeId) {
     const byGroup = new Map(layout.map(group => [group.group, group]));
     for (const before of edit.before) {
         const cached = byGroup.get(before.group);
-        if (cached ? cached.count !== before.count || cached.held !== before.held || JSON.stringify(cached.greeting) !== JSON.stringify(before.greeting)
+        if (cached ? cached.count !== before.count || cached.greetingStored !== before.greetingStored || JSON.stringify(cached.greeting) !== JSON.stringify(before.greeting)
             : before.count !== 0 || before.greeting) return null;
     }
     let offset = 0;
     const segments = layout.map(group => {
         const read = index => ({ text: first.swipes?.[index] ?? null, info: first.swipe_info?.[index] ?? null });
-        const virtual = group.greeting && !group.held ? read(offset++) : null;
+        const virtual = group.greeting && !group.greetingStored ? read(offset++) : null;
         const stored = Array.from({ length: group.count }, () => read(offset++));
         return { ...group, virtual, stored };
     });
@@ -31,7 +31,7 @@ export function openingMessageEdit(layout, first, edit, nodeId) {
     for (const move of [...edit.moves].sort((a, b) => a.to_place - b.to_place)) {
         let target = rowsByGroup.get(move.to_group);
         if (!target) {
-            target = { group: move.to_group, greeting: null, held: false, count: 0, virtual: null, stored: [] };
+            target = { group: move.to_group, greeting: null, greetingStored: false, count: 0, virtual: null, stored: [] };
             rowsByGroup.set(move.to_group, target);
             segments.push(target);
         }
@@ -45,10 +45,10 @@ export function openingMessageEdit(layout, first, edit, nodeId) {
             continue;
         }
         if (segment.stored.length !== update.count) return null;
-        Object.assign(segment, { count: update.count, held: update.held, greeting: update.greeting });
+        Object.assign(segment, { count: update.count, greetingStored: update.greetingStored, greeting: update.greeting });
         const greeting = update.greeting && { id: update.greeting.id, hash: update.greeting.hash, avatar: update.greeting.avatar };
         segment.virtual = update.virtual ? { text: update.virtual.mes, info: { ...update.virtual, greeting, node_id: nodeId(update.virtual) } } : null;
-        segment.stored = segment.stored.map((row, index) => ({ ...row, info: row.info && { ...row.info, greeting: update.held && index === 0 ? greeting : null } }));
+        segment.stored = segment.stored.map((row, index) => ({ ...row, info: row.info && { ...row.info, greeting: update.greetingStored && index === 0 ? greeting : null } }));
     }
     // Live greeting groups retain card order; remaining groups follow the server's numeric order.
     const greetings = segments.filter(group => group.greeting);

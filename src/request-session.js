@@ -2,7 +2,7 @@ import { newSessionKey } from './chat-engine.js';
 
 export const SESSION_HEADER = 'X-ST-Session';
 export const SESSION_MOVED_HEADER = 'X-ST-Session-Moved';
-export const SESSION_GONE_HEADER = 'X-ST-Session-Gone';
+export const SESSION_DELETED_HEADER = 'X-ST-Session-Deleted';
 
 /**
  * @param {{ get(name: string): string | undefined }} req
@@ -35,7 +35,7 @@ export class RequestSession {
     /**
      * @param {string} header
      * @param {string} user
-     * @param {{ session: string | null, identifier: string, gone?: true }} resolved
+     * @param {{ session: string | null, identifier: string, deleted?: true }} resolved
      */
     constructor(header, user, resolved) {
         this.header = header;
@@ -69,7 +69,7 @@ export class RequestSession {
      * @param {{ moved?: boolean }} [o]
      */
     answer(res, { moved = false } = {}) {
-        if (this.resolved.gone) res.setHeader(SESSION_GONE_HEADER, '1');
+        if (this.resolved.deleted) res.setHeader(SESSION_DELETED_HEADER, '1');
         const session = this.made ?? (moved ? this.resolved.session : null);
         if (session) res.setHeader(SESSION_MOVED_HEADER, session);
     }

@@ -117,7 +117,7 @@ test.describe('removed Auto-fix Markdown setting', () => {
         const avatar = await page.evaluate(async (text) => {
             const headers = window['stTest'].context().getRequestHeaders({ omitContentType: true });
             const form = new FormData();
-            form.set('ch_name', `AutoFixGone-${Date.now()}-${Math.floor(Math.random() * 1e6)}`);
+            form.set('ch_name', `AutoFixRemoved-${Date.now()}-${Math.floor(Math.random() * 1e6)}`);
             form.set('first_mes', text);
             const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
             if (!response.ok) throw new Error(`create failed: ${response.status}`);

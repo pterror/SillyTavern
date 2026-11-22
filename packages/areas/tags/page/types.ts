@@ -6,7 +6,7 @@ export type Row = {
     thing: string | undefined;
     unsaved: boolean;
     count: string;
-    kept: boolean;
+    pinned: boolean;
     hidden: boolean;
     folder: { class: string; title: string; icon: string; color: string; size: number };
 };

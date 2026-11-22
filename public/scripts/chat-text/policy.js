@@ -34,7 +34,7 @@ const ELEMENTS = new Set([
 const MEDIA = new Set(['audio', 'video', 'source', 'track', 'img', 'picture', 'input', 'image', 'feimage']);
 const MEDIA_URLS = ['src', 'srcset', 'poster', 'href', 'xlink:href'];
 const OPENS_PAGES = new Set(['a', 'area']);
-const KEPT_CLASS = /^(?:fa-|note-)|^monospace$/;
+const ALLOWED_CLASS = /^(?:fa-|note-)|^monospace$/;
 
 /**
  * @param {string} url
@@ -60,7 +60,7 @@ function loadsExternal(name, value) {
  * @returns {string} the classes, each prefixed so the text's styles can't reach the page's
  */
 function prefixedClasses(value) {
-    return value.split(/\s+/).filter(Boolean).map(name => (KEPT_CLASS.test(name) || name.startsWith('custom-') ? name : `custom-${name}`)).join(' ');
+    return value.split(/\s+/).filter(Boolean).map(name => (ALLOWED_CLASS.test(name) || name.startsWith('custom-') ? name : `custom-${name}`)).join(' ');
 }
 
 /**

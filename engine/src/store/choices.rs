@@ -12,12 +12,12 @@ pub const CHOOSERS: u64 = 224;
 
 pub const KEY_SEPARATOR: u8 = b'\n';
 
-fn chosen_key(holder: u64, slot: u64) -> Vec<u8> {
-    key::ids(CHOSEN, holder, slot)
+fn chosen_key(owner: u64, slot: u64) -> Vec<u8> {
+    key::ids(CHOSEN, owner, slot)
 }
 
-fn choosers_key(book: u64, holder: u64, slot: u64) -> Vec<u8> {
-    let mut k = key::ids(CHOOSERS, book, holder);
+fn choosers_key(book: u64, owner: u64, slot: u64) -> Vec<u8> {
+    let mut k = key::ids(CHOOSERS, book, owner);
     put_u64(&mut k, slot);
     k
 }
@@ -42,14 +42,14 @@ fn parse_chosen(b: &[u8]) -> Result<(Loc, Vec<u64>), StoreError> {
     Ok((Loc { pos, len }, books))
 }
 
-fn chosen(view: &View, holder: u64, slot: u64) -> Result<Option<(Loc, Vec<u64>)>, StoreError> {
-    view.get(&chosen_key(holder, slot))?
+fn chosen(view: &View, owner: u64, slot: u64) -> Result<Option<(Loc, Vec<u64>)>, StoreError> {
+    view.get(&chosen_key(owner, slot))?
         .map(|b| parse_chosen(&b))
         .transpose()
 }
 
-pub fn books_of(view: &View, holder: u64, slot: u64) -> Result<Vec<u64>, StoreError> {
-    Ok(chosen(view, holder, slot)?
+pub fn books_of(view: &View, owner: u64, slot: u64) -> Result<Vec<u64>, StoreError> {
+    Ok(chosen(view, owner, slot)?
         .map(|(_, b)| b)
         .unwrap_or_default())
 }
@@ -92,11 +92,11 @@ fn books_text(books: &[u64]) -> Vec<u8> {
         .into_bytes()
 }
 
-fn refs_record(holder: u64, slot: u64, books: &[u64]) -> Result<Record, StoreError> {
+fn refs_record(owner: u64, slot: u64, books: &[u64]) -> Result<Record, StoreError> {
     Record::new(
         kind_by_name("bookRefs").expect("a choice kind"),
         vec![
-            Value::Id(holder),
+            Value::Id(owner),
             Value::UInt(slot),
             Value::Text(books_text(books)),
         ],
@@ -154,10 +154,10 @@ impl Deriver for BookUnchoose {
     }
 
     fn prepare(&self, rec: Record, view: &View) -> Result<Record, StoreError> {
-        let (holder, slot, book) = (id(&rec, 0), id(&rec, 1), id(&rec, 2));
-        let mut left = books_of(view, holder, slot)?;
+        let (owner, slot, book) = (id(&rec, 0), id(&rec, 1), id(&rec, 2));
+        let mut left = books_of(view, owner, slot)?;
         left.retain(|b| *b != book);
-        refs_record(holder, slot, &left)
+        refs_record(owner, slot, &left)
     }
 
     fn derive(&self, _: &Record, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
@@ -179,17 +179,17 @@ pub struct BookRefs;
 
 impl Deriver for BookRefs {
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
-        let (holder, slot) = (id(rec, 0), id(rec, 1));
+        let (owner, slot) = (id(rec, 0), id(rec, 1));
         let books = parse_books(bytes(rec, 2))?;
-        if entity_info(view, holder)?.is_none() {
-            return Err(StoreError::Refused(format!("no entity {holder}")));
+        if entity_info(view, owner)?.is_none() {
+            return Err(StoreError::Refused(format!("no entity {owner}")));
         }
         for b in &books {
             if !matches!(entity_info(view, *b)?, Some((BOOK, _, _))) || !books::defined(view, *b)? {
                 return Err(StoreError::Refused(format!("no book {b}")));
             }
         }
-        let (old_at, old) = match chosen(view, holder, slot)? {
+        let (old_at, old) = match chosen(view, owner, slot)? {
             Some((l, b)) => (Some(l), b),
             None => (None, Vec::new()),
         };
@@ -197,16 +197,16 @@ impl Deriver for BookRefs {
             dead(out, l);
         }
         for b in old.iter().filter(|b| !books.contains(b)) {
-            out.del(choosers_key(*b, holder, slot));
+            out.del(choosers_key(*b, owner, slot));
         }
         for b in books.iter().filter(|b| !old.contains(b)) {
-            out.put(choosers_key(*b, holder, slot), Vec::new());
+            out.put(choosers_key(*b, owner, slot), Vec::new());
         }
         if books.is_empty() {
-            out.del(chosen_key(holder, slot));
+            out.del(chosen_key(owner, slot));
             dead(out, at);
         } else {
-            out.put(chosen_key(holder, slot), chosen_bytes(at, &books));
+            out.put(chosen_key(owner, slot), chosen_bytes(at, &books));
         }
         Ok(())
     }
@@ -223,18 +223,18 @@ impl Deriver for BookRefs {
         view: &View,
         out: &mut Out,
     ) -> Result<(), StoreError> {
-        let (holder, slot) = (id(rec, 0), id(rec, 1));
-        if let Some((l, books)) = chosen(view, holder, slot)?
+        let (owner, slot) = (id(rec, 0), id(rec, 1));
+        if let Some((l, books)) = chosen(view, owner, slot)?
             && l.pos == from
         {
-            out.put(chosen_key(holder, slot), chosen_bytes(to, &books));
+            out.put(chosen_key(owner, slot), chosen_bytes(to, &books));
         }
         Ok(())
     }
 }
 
-pub fn holder_gone(view: &View, out: &mut Out, holder: u64) -> Result<(), StoreError> {
-    let p = key::id(CHOSEN, holder);
+pub fn owner_deleted(view: &View, out: &mut Out, owner: u64) -> Result<(), StoreError> {
+    let p = key::id(CHOSEN, owner);
     for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let mut at = p.len();
         let slot = get_u64(&k, &mut at)
@@ -242,7 +242,7 @@ pub fn holder_gone(view: &View, out: &mut Out, holder: u64) -> Result<(), StoreE
         let (l, books) = parse_chosen(&v)?;
         dead(out, l);
         for b in books {
-            out.del(choosers_key(b, holder, slot));
+            out.del(choosers_key(b, owner, slot));
         }
         out.del(k);
     }
@@ -270,28 +270,28 @@ pub fn choosers_page(
         None => p.clone(),
     };
     let mut found = Vec::new();
-    let mut holders = 0;
+    let mut owners = 0;
     let mut last: Option<u64> = None;
     let mut more = false;
     for (k, _) in view.scan(&start, &key::prefix_end(&p), usize::MAX)? {
         let mut at = p.len();
         let bad = || StoreError::Entry("a book chooser key doesn't decode".into());
-        let holder = get_u64(&k, &mut at).ok_or_else(bad)?;
+        let owner = get_u64(&k, &mut at).ok_or_else(bad)?;
         let slot = get_u64(&k, &mut at).ok_or_else(bad)?;
-        if last != Some(holder) {
-            if holders == limit {
+        if last != Some(owner) {
+            if owners == limit {
                 more = true;
                 break;
             }
-            holders += 1;
-            last = Some(holder);
+            owners += 1;
+            last = Some(owner);
         }
-        let (kind, hk) = match entity_info(view, holder)? {
+        let (kind, hk) = match entity_info(view, owner)? {
             Some((kind, hk, _)) => (Js::Num(kind as f64), Js::Text(hk)),
             None => (Js::Null, Js::Null),
         };
         found.push(Js::Obj(vec![
-            ("holder", Js::Big(holder)),
+            ("owner", Js::Big(owner)),
             ("slot", Js::Num(slot as f64)),
             ("type", kind),
             ("key", hk),
@@ -303,10 +303,10 @@ pub fn choosers_page(
     ]))
 }
 
-pub fn choices(view: &View, holders: &[u64]) -> Result<Js, StoreError> {
-    let mut out = Vec::with_capacity(holders.len());
-    for &holder in holders {
-        let p = key::id(CHOSEN, holder);
+pub fn choices(view: &View, owners: &[u64]) -> Result<Js, StoreError> {
+    let mut out = Vec::with_capacity(owners.len());
+    for &owner in owners {
+        let p = key::id(CHOSEN, owner);
         let mut slots = Vec::new();
         for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
             let mut at = p.len();

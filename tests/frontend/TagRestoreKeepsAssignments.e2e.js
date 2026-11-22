@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, holdCharacters } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer, cacheCharacters } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -205,7 +205,7 @@ test.describe('tag restore assignments', () => {
         });
 
         await loadApp(page);
-        await holdCharacters(page, [fixture.card]);
+        await cacheCharacters(page, [fixture.card]);
         expect(await residentTagsOf(page, fixture.card)).toEqual([]);
 
         await hideChangesOf(page, fixture.card);
@@ -261,7 +261,7 @@ test.describe('tag restore definitions', () => {
         const name = `new-${stamp}`;
 
         await loadApp(page);
-        await holdCharacters(page, [card]);
+        await cacheCharacters(page, [card]);
         const wholeListSaves = [];
         page.on('request', request => { if (request.url().endsWith('/api/tags/save')) wholeListSaves.push(request.url()); });
         await openTagManagement(page);
@@ -275,7 +275,7 @@ test.describe('tag restore definitions', () => {
 
         await page.reload();
         await loadApp(page);
-        await holdCharacters(page, [card]);
+        await cacheCharacters(page, [card]);
         const read = await page.evaluate(async (id) => {
             const { readTagsForIds } = await import('/scripts/tags.js');
             const tag = (await readTagsForIds([id]))?.tags.get(id);

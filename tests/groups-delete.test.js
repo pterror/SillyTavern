@@ -37,7 +37,7 @@ describe('POST /api/groups/delete', () => {
         const lib = user.store.lib;
         const [tree] = await lib.ids(TYPE.group, [GROUP]);
         expect(tree).not.toBeNull();
-        expect(await lib.holdsChats(/** @type {bigint} */ (tree))).toBe(true);
+        expect(await lib.hasChats(/** @type {bigint} */ (tree))).toBe(true);
 
         const res = await fetch(`${base}/api/groups/delete`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: GROUP }) });
         expect(res.status).toBe(200);
@@ -47,6 +47,6 @@ describe('POST /api/groups/delete', () => {
 
         expect(await lib.ids(TYPE.group, [GROUP])).toEqual([null]);
         expect(await lib.ids(TYPE.tree, [GROUP])).toEqual([null]);
-        expect(await lib.holdsChats(/** @type {bigint} */ (tree))).toBe(false);
+        expect(await lib.hasChats(/** @type {bigint} */ (tree))).toBe(false);
     });
 });

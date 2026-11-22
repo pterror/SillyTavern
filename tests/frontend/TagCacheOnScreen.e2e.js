@@ -50,7 +50,7 @@ async function createCharacter(page, name) {
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<string[]>}
  */
-async function heldTagIds(page) {
+async function cachedTagIds(page) {
     return page.evaluate(async () => {
         const { tagsStore } = await import('/scripts/tags.js');
         return tagsStore.getAll().map(tag => tag.id);
@@ -62,7 +62,7 @@ test.describe('loaded tags', () => {
 
     test('fetches no tag list at boot', async ({ browser, page }) => {
         const stamp = Date.now();
-        const ids = Array.from({ length: 300 }, (_, i) => `boot-held-${stamp}-${i}`);
+        const ids = Array.from({ length: 300 }, (_, i) => `boot-cached-${stamp}-${i}`);
         const context = await browser.newContext();
         let avatar;
         try {
@@ -73,7 +73,7 @@ test.describe('loaded tags', () => {
                     tag: { id, name: id, folder_type: 'NONE', sort_order: 9000000 + i + j, is_hidden_on_character_card: false, create_date: 1 },
                 })));
             }
-            avatar = await createCharacter(setup, `TagBootHeld-${stamp}`);
+            avatar = await createCharacter(setup, `TagBootCached-${stamp}`);
             await api(setup, '/api/tags/assign', { id: avatar, tagId: ids[7] });
             await api(setup, '/api/tags/assign', { id: avatar, tagId: ids[42] });
         } finally {
@@ -98,15 +98,15 @@ test.describe('loaded tags', () => {
         }, avatar);
         await expect.poll(async () => (await page.locator('#tagList .tag').allInnerTexts()).map(text => text.trim()).sort())
             .toEqual([ids[7], ids[42]].sort());
-        const held = await heldTagIds(page);
-        expect(held).toContain(ids[7]);
-        expect(held).toContain(ids[42]);
-        expect(ids.filter(id => held.includes(id))).toEqual([ids[7], ids[42]]);
+        const cached = await cachedTagIds(page);
+        expect(cached).toContain(ids[7]);
+        expect(cached).toContain(ids[42]);
+        expect(ids.filter(id => cached.includes(id))).toEqual([ids[7], ids[42]]);
     });
 
     test('refetches loaded tags by id on a tag feed reset', async ({ page }) => {
         await loadApp(page);
-        const held = await heldTagIds(page);
+        const cached = await cachedTagIds(page);
 
         /** @type {any[]} */
         const reads = [];
@@ -129,8 +129,8 @@ test.describe('loaded tags', () => {
         await expect.poll(() => reads.some(read => read.known)).toBe(true);
         const reread = reads.filter(read => read.known);
         const asked = reread.flatMap(read => read.ids);
-        expect([...asked].sort()).toEqual([...held].sort());
+        expect([...asked].sort()).toEqual([...cached].sort());
         for (const read of reread) expect(Object.keys(read.known).sort()).toEqual([...read.ids].sort());
-        expect((await heldTagIds(page)).sort()).toEqual([...held].sort());
+        expect((await cachedTagIds(page)).sort()).toEqual([...cached].sort());
     });
 });

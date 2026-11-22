@@ -130,7 +130,7 @@ export async function fetchMacroValues(macros, scope, { all = false } = {}) {
 /**
  * The values of a scope's macros: what every text drawn in the scope (a message, its editor, an alternative, a preview,
  * the chat box) draws its macros with
- * @typedef {object} HeldScope
+ * @typedef {object} CachedScope
  * @property {MacroScope} scope as it was last asked with
  * @property {Map<string, string | null>} values each macro's value, by its source; null when only known when sent
  * @property {Map<string, Promise<void>>} asked the macros asked for and not answered yet
@@ -142,9 +142,9 @@ export async function fetchMacroValues(macros, scope, { all = false } = {}) {
  * The page's values of macros, by scope. A scope is the chat or card the values are filled in from, the speaker
  * (`name2`, none for the person) and the persona (none for the chat's now); where the chat is read up to (`at`) is the
  * latest when asked, not part of the scope.
- * @type {Map<string, HeldScope>}
+ * @type {Map<string, CachedScope>}
  */
-const held = new Map();
+const cachedScopes = new Map();
 
 /** @type {() => void} */
 let heard = () => {};
@@ -190,21 +190,21 @@ export function macroScopeKey(scope) {
 
 /**
  * @param {MacroScope} scope
- * @returns {HeldScope}
+ * @returns {CachedScope}
  */
-function heldScope(scope) {
+function cachedScope(scope) {
     const key = macroScopeKey(scope);
-    let entry = held.get(key);
+    let entry = cachedScopes.get(key);
     if (!entry) {
         entry = { scope, values: new Map(), asked: new Map(), version: 0, epoch: {} };
-        held.set(key, entry);
+        cachedScopes.set(key, entry);
     }
     entry.scope = scope;
     return entry;
 }
 
 /**
- * @param {HeldScope} entry
+ * @param {CachedScope} entry
  * @param {[string, string | null][]} values
  */
 function learn(entry, values) {
@@ -234,7 +234,7 @@ function valuesIn(values) {
  * @returns {number} how many times the scope's values changed: a drawing made with an older number is drawn again
  */
 function macroValuesVersion(scope) {
-    return held.get(macroScopeKey(scope))?.version ?? 0;
+    return cachedScopes.get(macroScopeKey(scope))?.version ?? 0;
 }
 
 /**
@@ -266,7 +266,7 @@ export function takeMacroValues(owner, answered) {
     for (const each of answered) {
         if (!each || typeof each !== 'object' || (each.speaker !== null && typeof each.speaker !== 'string')) continue;
         const values = valuesIn(each.values);
-        if (values.length) learn(heldScope(speakerScope(owner, each.speaker, each.persona)), values);
+        if (values.length) learn(cachedScope(speakerScope(owner, each.speaker, each.persona)), values);
     }
 }
 
@@ -277,21 +277,21 @@ export function takeMacroValues(owner, answered) {
  */
 export function takeScopeMacroValues(scope, values) {
     const taken = valuesIn(values);
-    if (taken.length) learn(heldScope(scope), taken);
+    if (taken.length) learn(cachedScope(scope), taken);
 }
 
 /**
- * @typedef {{ avatar_url?: string, group_id?: string, speaker: string | null, persona?: string }} HeldScopeName a scope
+ * @typedef {{ avatar_url?: string, group_id?: string, speaker: string | null, persona?: string }} CachedScopeName a scope
  *   as a request names it: its chat or card, none for neither, its speaker and its persona
  */
 
 /**
  * The macros the page holds values of, by scope, for an action that may change every value to be answered with their
  * values now
- * @returns {(HeldScopeName & { sources: string[] })[]}
+ * @returns {(CachedScopeName & { sources: string[] })[]}
  */
-export function heldMacroSources() {
-    return [...held.values()].flatMap((entry) => {
+export function cachedMacroSources() {
+    return [...cachedScopes.values()].flatMap((entry) => {
         if (entry.values.size === 0) return [];
         const avatar = named(entry.scope.avatar_url);
         const group = named(entry.scope.group_id);
@@ -310,9 +310,9 @@ export function heldMacroSources() {
  * values in it: what texts drawn for the open chat, not one speaker's, draw
  * @returns {string[]}
  */
-export function heldPersonMacroSources() {
+export function cachedPersonMacroSources() {
     const sources = new Set();
-    for (const entry of held.values()) {
+    for (const entry of cachedScopes.values()) {
         if (typeof entry.scope.name2 !== 'string' && !named(entry.scope.persona)) for (const source of entry.values.keys()) sources.add(source);
     }
     return [...sources];
@@ -320,10 +320,10 @@ export function heldPersonMacroSources() {
 
 /**
  * Takes an answer to an action that may have changed every value, carrying the values of every macro the page held
- * (`heldMacroSources`): they replace the page's, and a scope's the answer has none of are dropped, to be asked for
+ * (`cachedMacroSources`): they replace the page's, and a scope's the answer has none of are dropped, to be asked for
  * again where they are drawn. A question asked before is answered into nothing, and the texts of its scope drawn again,
  * to ask it again.
- * @param {unknown} answered the answer's list: each scope's name (`HeldScopeName`) with its `values`
+ * @param {unknown} answered the answer's list: each scope's name (`CachedScopeName`) with its `values`
  */
 export function replaceMacroValues(answered) {
     /** @type {Map<string, { scope: MacroScope, values: Map<string, string | null> }>} */
@@ -335,7 +335,7 @@ export function replaceMacroValues(answered) {
         fresh.set(macroScopeKey(scope), { scope, values: new Map(valuesIn(each.values)) });
     }
     let any = false;
-    for (const [key, entry] of held) {
+    for (const [key, entry] of cachedScopes) {
         const unanswered = entry.asked.size > 0;
         entry.asked = new Map();
         entry.epoch = {};
@@ -347,7 +347,7 @@ export function replaceMacroValues(answered) {
         any = true;
     }
     for (const [key, { scope, values }] of fresh) {
-        held.set(key, { scope, values, asked: new Map(), version: 1, epoch: {} });
+        cachedScopes.set(key, { scope, values, asked: new Map(), version: 1, epoch: {} });
         any = true;
     }
     if (any) changed();
@@ -368,7 +368,7 @@ export class MacroValues {
      * @returns {string | null | undefined} undefined while it isn't known
      */
     get(source) {
-        return held.get(macroScopeKey(this.scope()))?.values.get(source);
+        return cachedScopes.get(macroScopeKey(this.scope()))?.values.get(source);
     }
 
     get valueOf() {
@@ -406,7 +406,7 @@ export class MacroValues {
     async wantMacros(sources) {
         sources = [...new Set([...sources, ...sources.map(source => mentionAboutMacro(/^\{\{\s*([^\s:{}]+)\s*\}\}$/.exec(source)?.[1] ?? '')).filter(Boolean)])];
         const scope = this.scope();
-        const entry = heldScope(scope);
+        const entry = cachedScope(scope);
         const missing = sources.filter(source => !entry.values.has(source) && !entry.asked.has(source));
         const waiting = sources.map(source => entry.asked.get(source)).filter(Boolean);
         let learned = false;
@@ -434,7 +434,7 @@ export class MacroValues {
      */
     async refresh(written) {
         const scope = this.scope();
-        const entry = held.get(macroScopeKey(scope));
+        const entry = cachedScopes.get(macroScopeKey(scope));
         const sources = entry ? written.filter(source => entry.values.has(source)) : [];
         if (!entry || sources.length === 0) return false;
         const { epoch } = entry;

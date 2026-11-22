@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, holdCharacters } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer, cacheCharacters } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -73,7 +73,7 @@ async function createCharacter(page, name) {
  * @param {string} id
  * @returns {Promise<Record<string, any> | null>}
  */
-async function heldTag(page, id) {
+async function cachedTag(page, id) {
     return page.evaluate(async (id) => {
         const tag = (await import('/scripts/tags.js')).tagsStore.getAll().find(t => t.id === id);
         return tag ? JSON.parse(JSON.stringify(tag)) : null;
@@ -85,7 +85,7 @@ async function heldTag(page, id) {
  * @param {string} id
  * @returns {Promise<number>}
  */
-async function heldCount(page, id) {
+async function cachedCount(page, id) {
     return page.evaluate(async id => (await import('/scripts/tags.js')).tagsStore.getAll().filter(t => t.id === id).length, id);
 }
 
@@ -116,7 +116,7 @@ function recordTagRequests(page) {
  * @param {string[]} tagIds
  * @returns {Promise<string>}
  */
-async function createHolder(other, name, tagIds) {
+async function createTaggedCharacter(other, name, tagIds) {
     const avatar = await createCharacter(other, name);
     for (const tagId of tagIds) await api(other, '/api/tags/assign', { id: avatar, tagId });
     return avatar;
@@ -147,12 +147,12 @@ test.describe('tag changes from another tab', () => {
             await page.evaluate(async () => { window['__tagsArray'] = (await import('/scripts/tags.js')).tagsStore.getAll(); });
 
             await api(other, '/api/tags/create', tagBody(id, 1000));
-            await expect.poll(() => heldTag(page, id), { timeout: 15000 }).toMatchObject({ id, name: id });
+            await expect.poll(() => cachedTag(page, id), { timeout: 15000 }).toMatchObject({ id, name: id });
             await expect(page.locator(`#tag_view_list .tag_view_item[id="${id}"]`)).toBeVisible();
             await page.evaluate(async (id) => { window['__tagObject'] = (await import('/scripts/tags.js')).tagsStore.getAll().find(t => t.id === id); }, id);
 
             await api(other, '/api/tags/edit', { id, patch: { name: 'renamed elsewhere', folder_type: 'OPEN', is_hidden_on_character_card: true } });
-            await expect.poll(() => heldTag(page, id), { timeout: 15000 })
+            await expect.poll(() => cachedTag(page, id), { timeout: 15000 })
                 .toMatchObject({ name: 'renamed elsewhere', folder_type: 'OPEN', is_hidden_on_character_card: true });
             await expect(page.locator(`#tag_view_list .tag_view_item[id="${id}"] .tag_view_name`)).toHaveText('renamed elsewhere');
             expect(await page.evaluate(async (id) => {
@@ -161,7 +161,7 @@ test.describe('tag changes from another tab', () => {
             }, id)).toBe(true);
 
             await api(other, '/api/tags/delete', { id });
-            await expect.poll(() => heldTag(page, id), { timeout: 15000 }).toBeNull();
+            await expect.poll(() => cachedTag(page, id), { timeout: 15000 }).toBeNull();
             await expect(page.locator(`#tag_view_list .tag_view_item[id="${id}"]`)).toHaveCount(0);
         } finally {
             await close();
@@ -179,17 +179,17 @@ test.describe('tag changes from another tab', () => {
             await api(other, '/api/tags/assign', { id: avatar, tagId: from });
 
             await loadApp(page);
-            await holdCharacters(page, [avatar]);
+            await cacheCharacters(page, [avatar]);
             await openCharacterManagementDrawer(page);
-            const heldIds = () => page.evaluate(async (avatar) => {
+            const cachedIds = () => page.evaluate(async (avatar) => {
                 const { charactersStore } = await import('/scripts/character-store.js');
                 return charactersStore.get(avatar)?.tag_ids ?? null;
             }, avatar);
-            await expect.poll(heldIds, { timeout: 15000 }).toEqual([from]);
+            await expect.poll(cachedIds, { timeout: 15000 }).toEqual([from]);
 
             await api(other, '/api/tags/delete', { id: from, mergeInto: into });
-            await expect.poll(heldIds, { timeout: 15000 }).toEqual([into]);
-            expect(await heldTag(page, from)).toBeNull();
+            await expect.poll(cachedIds, { timeout: 15000 }).toEqual([into]);
+            expect(await cachedTag(page, from)).toBeNull();
         } finally {
             await close();
         }
@@ -210,17 +210,17 @@ test.describe('tag changes from another tab', () => {
             await api(other, '/api/tags/create', tagBody(into, 1003));
             await api(other, '/api/tags/assign', { id: avatar, tagId: from });
 
-            await holdCharacters(page, [avatar]);
-            const heldIds = () => page.evaluate(async (avatar) => {
+            await cacheCharacters(page, [avatar]);
+            const cachedIds = () => page.evaluate(async (avatar) => {
                 const { charactersStore } = await import('/scripts/character-store.js');
                 return charactersStore.get(avatar)?.tag_ids ?? null;
             }, avatar);
-            await expect.poll(heldIds, { timeout: 15000 }).toEqual([from]);
-            expect(await heldTag(page, from)).toBeNull();
+            await expect.poll(cachedIds, { timeout: 15000 }).toEqual([from]);
+            expect(await cachedTag(page, from)).toBeNull();
 
             await page.route('**/api/tags/assignment-changes', route => route.fulfill({ status: 500 }));
             await api(other, '/api/tags/delete', { id: from, mergeInto: into });
-            await expect.poll(heldIds, { timeout: 15000 }).toEqual([into]);
+            await expect.poll(cachedIds, { timeout: 15000 }).toEqual([into]);
         } finally {
             await close();
         }
@@ -245,9 +245,9 @@ test.describe('tag changes from another tab', () => {
 
         await page.waitForTimeout(STREAM_SETTLE_MS);
         expect(paths).toContain('/api/tags/changes');
-        expect(await heldCount(page, id)).toBe(1);
+        expect(await cachedCount(page, id)).toBe(1);
         expect(await page.evaluate(async id => (await import('/scripts/tags.js')).tagsStore.getAll().find(t => t.id === id) === window['__tagObject'], id)).toBe(true);
-        expect(await heldTag(page, id)).toMatchObject({ name: 'own rename' });
+        expect(await cachedTag(page, id)).toMatchObject({ name: 'own rename' });
         await expect(page.locator(`#tag_view_list .tag_view_item[id="${id}"]`)).toHaveCount(1);
         expect(paths).not.toContain('/api/tags/digest');
         expect(paths).not.toContain('/api/tags/get');
@@ -258,17 +258,17 @@ test.describe('tag changes from another tab', () => {
         try {
             const ids = ['tag-other-tabs-order-a', 'tag-other-tabs-order-b', 'tag-other-tabs-order-c'];
             for (const [i, id] of ids.entries()) await api(other, '/api/tags/create', tagBody(id, 5000 + i));
-            const holder = await createHolder(other, 'TagOtherTabsOrder', ids);
+            const tagged = await createTaggedCharacter(other, 'TagOtherTabsOrder', ids);
             await loadApp(page);
-            await selectCharacter(page, holder);
-            await expect.poll(async () => (await Promise.all(ids.map(id => heldTag(page, id)))).every(Boolean), { timeout: 15000 }).toBe(true);
+            await selectCharacter(page, tagged);
+            await expect.poll(async () => (await Promise.all(ids.map(id => cachedTag(page, id)))).every(Boolean), { timeout: 15000 }).toBe(true);
 
             const answer = await api(other, '/api/tags/move', { id: ids[2], before: ids[0] });
             expect(answer.refused).toEqual([]);
 
-            const heldOrder = () => page.evaluate(async ids => (await import('/scripts/tags.js')).tagsStore.getAll()
+            const cachedOrder = () => page.evaluate(async ids => (await import('/scripts/tags.js')).tagsStore.getAll()
                 .filter(tag => ids.includes(tag.id)).sort((a, b) => a.sort_order - b.sort_order).map(tag => tag.id), ids);
-            await expect.poll(heldOrder, { timeout: 15000 }).toEqual([ids[2], ids[0], ids[1]]);
+            await expect.poll(cachedOrder, { timeout: 15000 }).toEqual([ids[2], ids[0], ids[1]]);
         } finally {
             await close();
         }
@@ -279,9 +279,9 @@ test.describe('tag changes from another tab', () => {
         try {
             const first = 'tag-other-tabs-retry-first';
             const second = 'tag-other-tabs-retry-second';
-            const holder = await createHolder(other, 'TagOtherTabsRetry', [first, second]);
+            const tagged = await createTaggedCharacter(other, 'TagOtherTabsRetry', [first, second]);
             await loadApp(page);
-            await selectCharacter(page, holder);
+            await selectCharacter(page, tagged);
             await expect(page.locator('#tagList')).toBeAttached();
             let failed = 0;
             await page.route('**/api/tags/changes', async (route) => {
@@ -296,11 +296,11 @@ test.describe('tag changes from another tab', () => {
             await api(other, '/api/tags/create', tagBody(first, 1000));
             await expect.poll(() => failed, { timeout: 15000 }).toBe(1);
             await page.waitForTimeout(500);
-            expect(await heldTag(page, first)).toBeNull();
+            expect(await cachedTag(page, first)).toBeNull();
 
             await api(other, '/api/tags/create', tagBody(second, 1001));
-            await expect.poll(() => heldTag(page, second), { timeout: 15000 }).toMatchObject({ id: second });
-            expect(await heldTag(page, first)).toMatchObject({ id: first });
+            await expect.poll(() => cachedTag(page, second), { timeout: 15000 }).toMatchObject({ id: second });
+            expect(await cachedTag(page, first)).toMatchObject({ id: first });
         } finally {
             await close();
         }

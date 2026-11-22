@@ -7,7 +7,7 @@ use super::chat::{
     SEND_DATE_NUM, message_loc, parent_of,
 };
 use super::derive::{Deriver, Layer, Loc, Out, View};
-use super::kinds::{Holder, bytes, id, key, parse_loc, parse_varints, text_value_of};
+use super::kinds::{Owner, bytes, id, key, parse_loc, parse_varints, text_value_of};
 use super::library::{self, CHAT_SIZE, LAST_CHAT, counter};
 use crate::keyspace::val::{get_u64, put_u64};
 use crate::log::format::{FieldRef, Record, Value};
@@ -78,7 +78,7 @@ pub fn count_words(text: &[u8]) -> i64 {
 }
 
 fn json_value(view: &View, m: u64, code: u64) -> Result<Option<Vec<u8>>, StoreError> {
-    match view.get(&Holder::Message(m).value_key(&FieldRef::Code(code)))? {
+    match view.get(&Owner::Message(m).value_key(&FieldRef::Code(code)))? {
         Some(b) => Ok(Some(bytes(&view.record(parse_loc(&b)?.pos)?.0, 2).to_vec())),
         None => Ok(None),
     }
@@ -160,7 +160,7 @@ fn contrib(view: &View, m: u64) -> Result<Option<Contrib>, StoreError> {
         w => w,
     };
     let words = match counted {
-        Some(_) => text_value_of(view, Holder::Message(m), &FieldRef::Code(MES))?
+        Some(_) => text_value_of(view, Owner::Message(m), &FieldRef::Code(MES))?
             .map_or(0, |t| count_words(&t)),
         None => 0,
     };
@@ -380,9 +380,9 @@ fn apply(
 fn message_of(rec: &Record) -> Option<u64> {
     match rec.kind.name {
         "messageAppend" | "messageDelete" | "messageParent" | "messageTime" => Some(id(rec, 0)),
-        "textValue" | "textEdit" | "jsonValue" | "valueDelete" => match Holder::of(rec, 0) {
-            Holder::Message(m) => Some(m),
-            Holder::Entity(_) => None,
+        "textValue" | "textEdit" | "jsonValue" | "valueDelete" => match Owner::of(rec, 0) {
+            Owner::Message(m) => Some(m),
+            Owner::Entity(_) => None,
         },
         _ => None,
     }

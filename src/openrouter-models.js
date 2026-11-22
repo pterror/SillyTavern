@@ -57,7 +57,7 @@ export function rememberOpenRouterModels(models) {
     clearDownloadFailure(OPENROUTER_MODELS_URL);
 }
 
-export function forgetOpenRouterModels() {
+export function clearOpenRouterModels() {
     huggingFaceIds = null;
     fetchedAt = 0;
     inFlight = null;

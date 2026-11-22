@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, holdCharacters } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer, cacheCharacters } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -118,7 +118,7 @@ test.describe('rejected tag save', () => {
         });
 
         await loadApp(page);
-        await holdCharacters(page, [fixture.card]);
+        await cacheCharacters(page, [fixture.card]);
         await openTagManagement(page);
         expect(await pageCharacterTagIds(page, fixture.card)).toEqual([fixture.deleted]);
 

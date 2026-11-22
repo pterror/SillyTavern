@@ -142,7 +142,7 @@ const NAMES: &[&str] = &[
 struct T {
     name: String,
     marked: bool,
-    gone: bool,
+    deleted: bool,
 }
 
 struct Model {
@@ -182,7 +182,7 @@ impl Model {
 
     fn indexed(&self, t: u64) -> String {
         match self.tags.get(&t) {
-            Some(x) if x.marked && !x.gone => x.name.clone(),
+            Some(x) if x.marked && !x.deleted => x.name.clone(),
             _ => String::new(),
         }
     }
@@ -194,7 +194,7 @@ impl Model {
     fn live_tags(&self) -> Vec<u64> {
         self.tags
             .iter()
-            .filter(|(_, t)| !t.gone)
+            .filter(|(_, t)| !t.deleted)
             .map(|(id, _)| *id)
             .collect()
     }
@@ -327,7 +327,7 @@ impl Model {
                 } else {
                     self.rng.pick(&live).filter(|i| *i != t)
                 };
-                self.tags.get_mut(&t).unwrap().gone = true;
+                self.tags.get_mut(&t).unwrap().deleted = true;
                 if let Some(old) = self.carriers.remove(&t)
                     && let Some(i) = into
                 {
@@ -364,7 +364,7 @@ impl Model {
 }
 
 #[derive(Debug, PartialEq, Default)]
-struct Held {
+struct Snapshot {
     pairs: i64,
     reside: Reside,
     term_carriers: BTreeMap<Term, i64>,
@@ -386,18 +386,18 @@ fn term_of(k: &[u8], at: &mut usize) -> Term {
     (kind, String::from_utf8(get_bytes(k, at).unwrap()).unwrap())
 }
 
-fn read(s: &Store) -> Held {
+fn read(s: &Store) -> Snapshot {
     s.derived(|v| {
         let all = |st: u64| -> StoreResult<Vec<(Vec<u8>, Vec<u8>)>> {
             let p = key::of(st);
             v.scan(&p, &key::prefix_end(&p), usize::MAX)
         };
-        let mut h = Held {
+        let mut h = Snapshot {
             pairs: v
                 .get(&key::of(key::CARRIER_PAIRS))?
                 .map_or(0, |b| counter_value(&b).unwrap()),
             reside: super::carriers::reside(v)?,
-            ..Held::default()
+            ..Snapshot::default()
         };
         let skip = key::of(key::MEMBER_BLOCK).len();
         assert!(
@@ -462,13 +462,13 @@ fn terms(name: &str) -> BTreeSet<Term> {
     name_terms(name.as_bytes())
 }
 
-fn fresh(h: &Held, m: &Model) -> Held {
-    let mut f = Held {
+fn fresh(h: &Snapshot, m: &Model) -> Snapshot {
+    let mut f = Snapshot {
         reside: h.reside.clone(),
         maps: h.maps.clone(),
         members: h.members.clone(),
         folds: h.folds,
-        ..Held::default()
+        ..Snapshot::default()
     };
     for (&t, es) in &h.members {
         let indexed = m.indexed(t);
@@ -548,7 +548,7 @@ fn fresh(h: &Held, m: &Model) -> Held {
     f
 }
 
-fn check(s: &Store, m: &Model, at: &str) -> Held {
+fn check(s: &Store, m: &Model, at: &str) -> Snapshot {
     let h = read(s);
     let f = fresh(&h, m);
     assert_eq!(h.pairs, f.pairs, "{at}: pairs");
@@ -566,7 +566,7 @@ fn check(s: &Store, m: &Model, at: &str) -> Held {
     h
 }
 
-fn settle(s: &Store, m: &Model, at: &str) -> Held {
+fn settle(s: &Store, m: &Model, at: &str) -> Snapshot {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
         let h = read(s);
@@ -604,7 +604,7 @@ struct Seen {
 }
 
 impl Seen {
-    fn note(&mut self, before: &Held, after: &Held) {
+    fn note(&mut self, before: &Snapshot, after: &Snapshot) {
         self.j_up |= after.reside.j > before.reside.j;
         self.j_down |= after.reside.j < before.reside.j;
         self.in_flight |= !after.moving.is_empty();
@@ -1116,21 +1116,21 @@ fn wait_folds(s: &Store) {
     }
 }
 
-fn held_round(
+fn paused_round(
     s: &Store,
     m: &mut Model,
     flown: &mut Flown,
     at: &str,
     commit: impl FnOnce(&Store, &mut Model),
 ) {
-    s.hold_carriers(true);
+    s.pause_carriers(true);
     commit(s, m);
     wait_folds(s);
-    let held = answers_through_steps(s, flown);
-    s.hold_carriers(false);
+    let paused_answers = answers_through_steps(s, flown);
+    s.pause_carriers(false);
     settle(s, m, at);
     let settled = s.derived(answers).unwrap();
-    let d = differ(&held, &settled);
+    let d = differ(&paused_answers, &settled);
     assert!(d.is_empty(), "{at}: {d}");
 }
 
@@ -1182,7 +1182,7 @@ fn queries_while_carriers_move_equal_the_queries_once_everything_settles_in(
         } else {
             m.pairs() > low
         } {
-            held_round(&s, &mut m, &mut flown, &format!("round {round}"), |s, m| {
+            paused_round(&s, &mut m, &mut flown, &format!("round {round}"), |s, m| {
                 for _ in 0..every {
                     commits += 1;
                     assert!(commits < 8000, "the pairs never reached {}", m.pairs());
@@ -1273,20 +1273,20 @@ fn queries_during_split_move_match_settled() {
         &[(1, "the riders of the dark")],
     ];
     for (i, step) in renames.into_iter().enumerate() {
-        held_round(&s, &mut m, &mut flown, &format!("rename {i}"), |s, m| {
+        paused_round(&s, &mut m, &mut flown, &format!("rename {i}"), |s, m| {
             for &(t, n) in step {
                 m.tags.get_mut(&t).unwrap().name = n.to_string();
                 s.commit_wait(vec![set(t, NAME, n)]).unwrap();
             }
         });
     }
-    held_round(&s, &mut m, &mut flown, "marker", |s, m| {
+    paused_round(&s, &mut m, &mut flown, "marker", |s, m| {
         s.commit_wait(vec![set(1, NAME, "darkling")]).unwrap();
         m.tags.get_mut(&1).unwrap().name = "darkling".into();
         s.commit_wait(vec![unmark(1)]).unwrap();
         m.tags.get_mut(&1).unwrap().marked = false;
     });
-    held_round(&s, &mut m, &mut flown, "marker back", |s, m| {
+    paused_round(&s, &mut m, &mut flown, "marker back", |s, m| {
         s.commit_wait(vec![mark(1)]).unwrap();
         m.tags.get_mut(&1).unwrap().marked = true;
     });
@@ -1301,7 +1301,7 @@ fn churned(name: &str) -> (Store, PathBuf) {
 
 fn churned_checking(
     name: &str,
-    hold: bool,
+    pause: bool,
     mut check: impl FnMut(&Store, &str),
 ) -> (Store, PathBuf) {
     const DESCRIPTION: u64 = 10;
@@ -1330,8 +1330,8 @@ fn churned_checking(
     l.finish().unwrap();
     check(&s, "bulk");
     for i in 0..600 {
-        if hold {
-            s.hold_carriers(i % 100 < 50);
+        if pause {
+            s.pause_carriers(i % 100 < 50);
         }
         let r = match i % 4 {
             0 => m.assign(30),
@@ -1355,7 +1355,7 @@ fn churned_checking(
             check(&s, &format!("commit {i}"));
         }
     }
-    s.hold_carriers(false);
+    s.pause_carriers(false);
     settle(&s, &m, "end");
     let postings = key::of(key::SEARCH_POSTING);
     assert!(
@@ -1698,11 +1698,11 @@ fn two_tags_raise_shared_block() {
     };
     let text = stored(&s);
     assert!(text > 0.0);
-    s.hold_carriers(true);
+    s.pause_carriers(true);
     s.commit_wait(vec![set(1, NAME, "dark"), set(2, NAME, "dark")])
         .unwrap();
     assert_eq!(read(&s).moving, BTreeSet::from([1, 2]));
-    s.hold_carriers(false);
+    s.pause_carriers(false);
     let mut m = Model::new(1);
     for t in [1, 2] {
         m.tags.insert(
@@ -1710,7 +1710,7 @@ fn two_tags_raise_shared_block() {
             T {
                 name: "dark".into(),
                 marked: true,
-                gone: false,
+                deleted: false,
             },
         );
         m.carriers.entry(t).or_default().insert(e);
@@ -1897,7 +1897,7 @@ fn tightening_keeps_concurrent_raises() {
         weights: None,
         limits: Limits::default(),
     };
-    let levels_hold_the_truth = |at: &str| {
+    let levels_match_truth = |at: &str| {
         let truth = node_truth(&s, "omega", block);
         for level in 0..=2 {
             assert_eq!(
@@ -1909,7 +1909,7 @@ fn tightening_keeps_concurrent_raises() {
         maxima_cover_their_blocks(&s, at);
         nodes_cover_their_children(&s, at);
     };
-    levels_hold_the_truth("fresh");
+    levels_match_truth("fresh");
 
     s.commit_wait(vec![delete(base + 1)]).unwrap();
     let stale = node_at(&s, "omega", block, 0);
@@ -1924,7 +1924,7 @@ fn tightening_keeps_concurrent_raises() {
     s.tighten_queue(&reports);
     s.jobs_wait();
     assert_ne!(node_at(&s, "omega", block, 0), stale);
-    levels_hold_the_truth("raised before the job");
+    levels_match_truth("raised before the job");
 
     s.commit_wait(vec![delete(base + 5)]).unwrap();
     let reports = s.search_unqueued(&q).unwrap().tighten;
@@ -1938,7 +1938,7 @@ fn tightening_keeps_concurrent_raises() {
     s.tighten_queue(&reports);
     s.commit_wait(card(base + 6, "omega")).unwrap();
     assert!(s.tightened() > written, "the job wrote nothing");
-    levels_hold_the_truth("raised after the job");
+    levels_match_truth("raised after the job");
     assert_eq!(
         s.search(&q).unwrap().hits.first().map(|h| h.doc),
         Some(base + 6)

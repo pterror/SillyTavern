@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { heldWorlds, openWorld } from './worlds.js';
+import { cachedWorlds, openWorld } from './worlds.js';
 
 const SHELF = 'Shelf';
 const LIBRARY = 'Library';
@@ -96,7 +96,7 @@ test.describe('world tools', () => {
         await pane(page).getByRole('checkbox', { name: `${LIBRARY}: used in every chat` }).click();
         await pane(page).getByRole('checkbox', { name: `${SHELF}: used in every chat` }).click();
         await expect.poll(async () => {
-            const worlds = await heldWorlds(page);
+            const worlds = await cachedWorlds(page);
             return [worlds[SHELF]?.usedInEveryChat, worlds[LIBRARY]?.usedInEveryChat];
         }).toEqual([true, true]);
         await expect(pane(page).getByRole('checkbox', { name: `${LIBRARY}: used in every chat` })).toBeChecked();

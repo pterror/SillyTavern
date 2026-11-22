@@ -23,8 +23,8 @@ test('converts persona_data to one persona per avatar', () => {
     assert.deepEqual(from.personas.map(p => [p.type, p.key]), [[TYPE.persona, 'a.png'], [TYPE.persona, 'b.png'], [TYPE.persona, 'c.png']]);
     assert.equal(Object.hasOwn(from.personas[0].values, 'connections'), false);
     assert.deepEqual(from.connected, [
-        { holder: { type: 'character', id: 'Bob.png' }, personas: ['a.png', 'b.png'] },
-        { holder: { type: 'group', id: '17' }, personas: ['a.png'] },
+        { owner: { type: 'character', id: 'Bob.png' }, personas: ['a.png', 'b.png'] },
+        { owner: { type: 'group', id: '17' }, personas: ['a.png'] },
     ]);
     assert.equal(from.userPersona, 'b.png');
     assert.equal(from.username, undefined);
@@ -70,6 +70,6 @@ test('drops a connection to no character or group with a warning', () => {
     const from = personasFromUpstream({
         persona_data: { 'a.png': persona({ name: 'A', connections: [{ type: 'character', id: 'X.png' }, { type: 'character', id: 'X.png' }, { type: 'world', id: 'w' }, null] }) },
     });
-    assert.deepEqual(from.connected, [{ holder: { type: 'character', id: 'X.png' }, personas: ['a.png'] }]);
+    assert.deepEqual(from.connected, [{ owner: { type: 'character', id: 'X.png' }, personas: ['a.png'] }]);
     assert.equal(from.warnings.length, 2);
 });

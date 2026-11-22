@@ -4,7 +4,7 @@ import type { ActionResult } from '@st/page/client';
 import type { OverviewLayout, PointingAtShown } from '../protocol.ts';
 import type { DragControl } from './Drag.tsx';
 import type { Edited, EntryEditPayload } from './conflict.tsx';
-import type { TextField } from './copies.ts';
+import type { TextField } from './local-drafts.ts';
 
 export type Wb = {
     // Sends one action; a refusal is said on the page and comes back as the result.

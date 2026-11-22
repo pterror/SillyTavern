@@ -5,8 +5,8 @@ use super::books::{self, ENTRIES, ENTRY, LINKS};
 use super::chat_read::Js;
 use super::derive::{Deriver, Loc, Out, View};
 use super::kinds::{
-    Cur, Head, Holder, apply_edit, bytes, dead, field, id, key, loc_bytes, parse_loc,
-    parse_varints, repoint_text_of, text_of, varints, version, version_gone,
+    Cur, Head, Owner, apply_edit, bytes, dead, field, id, key, loc_bytes, parse_loc,
+    parse_varints, repoint_text_of, text_of, varints, version, version_deleted,
 };
 use super::library::{
     self, ITEM_BASE, LISTS, entity_info, entity_key_key, host_bytes, item_field, parse_host,
@@ -23,10 +23,10 @@ pub const HIST: u64 = 210;
 // An entity's version: the id of its newest change, kept on every change to it.
 pub const LAST: u64 = 211;
 pub const JSON_EDIT: u64 = 212;
-pub const GONE: u64 = 213;
+pub const DELETION: u64 = 213;
 pub const DELETED: u64 = 214;
 pub const MARKS: u64 = 215;
-pub const FORGET: u64 = 216;
+pub const PURGE: u64 = 216;
 pub const KEEP: u64 = 217;
 // A world's deleted entries by the delete that took them (its set), and each one's set.
 pub const DELETED_SET: u64 = 254;
@@ -34,7 +34,7 @@ pub const DELETED_SET_OF: u64 = 255;
 // The set of the entries deleted before deletes had sets of their own; it isn't undone as one.
 pub const EARLIER_SET: u64 = 0;
 
-pub const FORGET_SLICE: usize = 256;
+pub const PURGE_SLICE: usize = 256;
 
 fn refused(why: String) -> StoreError {
     StoreError::Refused(why)
@@ -137,7 +137,7 @@ enum Family {
     Value,
     Place,
     Entity,
-    Forget,
+    Purge,
 }
 
 fn family(rec: &Record) -> Option<Family> {
@@ -145,7 +145,7 @@ fn family(rec: &Record) -> Option<Family> {
         "histSet" | "histEdit" | "histDelete" => Family::Value,
         "histPlace" => Family::Place,
         "histEntityDelete" | "histRestore" => Family::Entity,
-        "histForget" => Family::Forget,
+        "histPurge" => Family::Purge,
         _ => return None,
     })
 }
@@ -164,7 +164,7 @@ struct Meta {
 
 fn meta_slots(kind: &str) -> Option<[usize; 4]> {
     Some(match kind {
-        "histSet" | "histPlace" | "histRestore" | "histForget" => [4, 5, 6, 7],
+        "histSet" | "histPlace" | "histRestore" | "histPurge" => [4, 5, 6, 7],
         "histEdit" => [6, 7, 8, 9],
         "histDelete" => [2, 3, 4, 5],
         "histEntityDelete" => [1, 2, 3, 4],
@@ -547,7 +547,7 @@ fn set_head(
     f: &FieldRef,
     chain: &Chain,
 ) -> Result<(), StoreError> {
-    let h = Holder::Entity(e);
+    let h = Owner::Entity(e);
     let json = chain.json();
     let edit_key = |is_json: bool, n: u64| {
         if is_json {
@@ -640,7 +640,7 @@ fn changed(
         library::text_changed(view, out, e, f, nt.as_deref())?;
         let w = match &nt {
             Some(t) => super::tags::Written::Text(t),
-            None => super::tags::Written::Gone,
+            None => super::tags::Written::Deleted,
         };
         super::tags::field_written(view, out, e, at, f, w)?;
     }
@@ -650,7 +650,7 @@ fn changed(
         books::field_written(view, out, e, f, nj.is_some())?;
         let w = match &nj {
             Some(j) => super::tags::Written::Json(j),
-            None => super::tags::Written::Gone,
+            None => super::tags::Written::Deleted,
         };
         super::tags::field_written(view, out, e, at, f, w)?;
     }
@@ -736,34 +736,34 @@ fn set_place(
     Ok(())
 }
 
-fn gone(view: &View, e: u64) -> Result<Option<[u64; 3]>, StoreError> {
-    view.get(&key::id(GONE, e))?
+fn deletion(view: &View, e: u64) -> Result<Option<[u64; 3]>, StoreError> {
+    view.get(&key::id(DELETION, e))?
         .map(|b| parse_varints::<3>(&b))
         .transpose()
 }
 
-fn refuse_gone(view: &View, e: u64) -> Result<(), StoreError> {
-    if gone(view, e)?.is_some() {
+fn refuse_deleted(view: &View, e: u64) -> Result<(), StoreError> {
+    if deletion(view, e)?.is_some() {
         return Err(refused(format!("entity {e} is deleted: restore it first")));
     }
     Ok(())
 }
 
-pub fn gone_at(view: &View, e: u64, pos: u64) -> Result<bool, StoreError> {
-    Ok(gone(view, e)?.is_some_and(|[p, _, _]| p == pos))
+pub fn is_deleted_at(view: &View, e: u64, pos: u64) -> Result<bool, StoreError> {
+    Ok(deletion(view, e)?.is_some_and(|[p, _, _]| p == pos))
 }
 
-pub fn repoint_gone(
+pub fn repoint_deletion(
     view: &View,
     out: &mut Out,
     e: u64,
     from: u64,
     to: Loc,
 ) -> Result<(), StoreError> {
-    if let Some([p, _, d]) = gone(view, e)?
+    if let Some([p, _, d]) = deletion(view, e)?
         && p == from
     {
-        out.put(key::id(GONE, e), varints(&[to.pos, to.len, d]));
+        out.put(key::id(DELETION, e), varints(&[to.pos, to.len, d]));
     }
     Ok(())
 }
@@ -848,14 +848,14 @@ fn file(
 }
 
 #[derive(Debug, Clone)]
-struct Forgetting {
+struct PendingPurge {
     upto: u64,
     at: Loc,
     marker: Option<u64>,
     cursor: Vec<u8>,
 }
 
-impl Forgetting {
+impl PendingPurge {
     fn bytes(&self) -> Vec<u8> {
         let mut b = varints(&[
             self.upto,
@@ -867,11 +867,11 @@ impl Forgetting {
         b
     }
 
-    fn parse(b: &[u8]) -> Result<Forgetting, StoreError> {
+    fn parse(b: &[u8]) -> Result<PendingPurge, StoreError> {
         let mut at = 0;
-        let mut next = || get_uvarint(b, &mut at).map_err(|_| corrupt("a forget doesn't decode"));
+        let mut next = || get_uvarint(b, &mut at).map_err(|_| corrupt("a purge doesn't decode"));
         let (upto, pos, len, m) = (next()?, next()?, next()?, next()?);
-        Ok(Forgetting {
+        Ok(PendingPurge {
             upto,
             at: Loc { pos, len },
             marker: m.checked_sub(1),
@@ -880,9 +880,9 @@ impl Forgetting {
     }
 }
 
-fn pending_forget(view: &View, e: u64) -> Result<Option<Forgetting>, StoreError> {
-    view.get(&key::id(FORGET, e))?
-        .map(|b| Forgetting::parse(&b))
+fn pending_purge(view: &View, e: u64) -> Result<Option<PendingPurge>, StoreError> {
+    view.get(&key::id(PURGE, e))?
+        .map(|b| PendingPurge::parse(&b))
         .transpose()
 }
 
@@ -907,9 +907,9 @@ fn parse_keep(b: &[u8]) -> Result<Vec<(Part, u64)>, StoreError> {
     Ok(out)
 }
 
-type Kept = Option<Vec<(Part, u64)>>;
+type KeepList = Option<Vec<(Part, u64)>>;
 
-fn kept(view: &View, e: u64, slot: Option<&FieldRef>) -> Result<Kept, StoreError> {
+fn keep_list(view: &View, e: u64, slot: Option<&FieldRef>) -> Result<KeepList, StoreError> {
     view.get(&keep_key(e, slot))?
         .map(|b| parse_keep(&b))
         .transpose()
@@ -918,13 +918,13 @@ fn kept(view: &View, e: u64, slot: Option<&FieldRef>) -> Result<Kept, StoreError
 fn hidden(
     view: &View,
     e: u64,
-    f: &Option<Forgetting>,
+    f: &Option<PendingPurge>,
     slot: Option<&FieldRef>,
     part: Part,
     c: u64,
 ) -> Result<bool, StoreError> {
     let Some(f) = f else { return Ok(false) };
-    Ok(c < f.upto && kept(view, e, slot)?.is_some_and(|k| !k.contains(&(part, c))))
+    Ok(c < f.upto && keep_list(view, e, slot)?.is_some_and(|k| !k.contains(&(part, c))))
 }
 
 fn entry_of(
@@ -954,7 +954,7 @@ impl Deriver for ValueChange {
         if change_loc(view, m.change())?.is_some() {
             return Err(refused(format!("change {} exists", m.change())));
         }
-        refuse_gone(view, e)?;
+        refuse_deleted(view, e)?;
         let cur = current(view, e, &f)?;
         let new: Got = match rec.kind.name {
             "histSet" => Some((bit(&rec, 3), bytes(&rec, 2).to_vec())),
@@ -1006,11 +1006,11 @@ impl Deriver for ValueChange {
         let replaces = place_change(view, out, e, Some(&f), Family::Value, m.change())?;
         let mut local = BTreeMap::new();
         file(out, &mut local, e, Some(&f), Family::Value, m.change(), at);
-        if gone(view, e)?.is_some() {
+        if deletion(view, e)?.is_some() {
             return if replaces {
                 Ok(())
             } else {
-                refuse_gone(view, e)
+                refuse_deleted(view, e)
             };
         }
         let lv = view.with_layer(&local);
@@ -1046,7 +1046,7 @@ impl Deriver for ValueChange {
         }
         out.put(change_key(c), loc_bytes(to));
         let (e, f) = (id(rec, 0), field(rec, 1));
-        if repoint_text_of(Holder::Entity(e), f, from, Some(to), view, out)? {
+        if repoint_text_of(Owner::Entity(e), f, from, Some(to), view, out)? {
             return Ok(());
         }
         let Some(mut head) = json_head(view, e, f)? else {
@@ -1087,7 +1087,7 @@ impl Deriver for PlaceChange {
         if change_loc(view, m.change())?.is_some() {
             return Err(refused(format!("change {} exists", m.change())));
         }
-        refuse_gone(view, e)?;
+        refuse_deleted(view, e)?;
         if list >= LISTS {
             return Err(refused(format!("no list {list}")));
         }
@@ -1109,7 +1109,7 @@ impl Deriver for PlaceChange {
         let f = item_field(list, item);
         let m = Meta::of(rec);
         check_actor(view, m.session, m.user)?;
-        refuse_gone(view, e)?;
+        refuse_deleted(view, e)?;
         if list >= LISTS {
             return Err(refused(format!("no list {list}")));
         }
@@ -1161,7 +1161,7 @@ impl Deriver for EntityDelete {
         let Some((kind, k, _)) = entity_info(view, e)? else {
             return Err(refused(format!("no entity {e}")));
         };
-        if !library::history_kept(kind) {
+        if !library::has_history(kind) {
             return Err(refused(format!(
                 "entity {e} is of type {kind}: only a world-info entry or a settings entity is deleted with its history kept"
             )));
@@ -1182,7 +1182,7 @@ impl Deriver for EntityDelete {
             );
         }
         let made = take_down(view, out, e, kind, &k, at, false)?;
-        out.put(key::id(GONE, e), varints(&[made.pos, made.len, at.pos]));
+        out.put(key::id(DELETION, e), varints(&[made.pos, made.len, at.pos]));
         let mut local = BTreeMap::new();
         file(out, &mut local, e, None, Family::Entity, m.change(), at);
         Ok(())
@@ -1217,15 +1217,15 @@ fn take_down(
     at: Loc,
     erased: bool,
 ) -> Result<Loc, StoreError> {
-    super::searched::gone(view, out, e, kind, k)?;
-    super::book_stats::gone(view, out, e, kind, k, erased)?;
-    super::tags::entity_gone(view, out, e)?;
-    super::local_import::entity_gone(view, out, e)?;
-    super::choices::holder_gone(view, out, e)?;
-    super::drafts::entity_gone(view, out, e)?;
+    super::searched::deleted(view, out, e, kind, k)?;
+    super::book_stats::deleted(view, out, e, kind, k, erased)?;
+    super::tags::entity_deleted(view, out, e)?;
+    super::local_import::entity_deleted(view, out, e)?;
+    super::choices::owner_deleted(view, out, e)?;
+    super::drafts::entity_deleted(view, out, e)?;
     if kind == ENTRY {
         books::touched(view, out, e, at)?;
-        books::entry_gone(view, out, e, k)?;
+        books::entry_deleted(view, out, e, k)?;
     }
     let p = key::id(key::HEAD, e);
     for (vk, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
@@ -1249,11 +1249,11 @@ fn take_down(
     let (made, _) = parse_host(&host)?;
     out.del(ek);
     out.del(entity_key_key(kind, k));
-    version_gone(view, out, e, kind, k, at)?;
+    version_deleted(view, out, e, kind, k, at)?;
     Ok(made)
 }
 
-fn held_by_its_change(view: &View, l: Loc) -> Result<bool, StoreError> {
+fn made_by_its_change(view: &View, l: Loc) -> Result<bool, StoreError> {
     let (r, _) = view.record(l.pos)?;
     Ok(family(&r) == Some(Family::Entity)
         && change_loc(view, Meta::of(&r).change())?.is_some_and(|c| c.pos == l.pos))
@@ -1261,10 +1261,10 @@ fn held_by_its_change(view: &View, l: Loc) -> Result<bool, StoreError> {
 
 pub fn erase(view: &View, out: &mut Out, e: u64, at: Loc) -> Result<bool, StoreError> {
     let made = match entity_info(view, e)? {
-        Some((kind, k, _)) if library::history_kept(kind) => take_down(view, out, e, kind, &k, at, true)?,
+        Some((kind, k, _)) if library::has_history(kind) => take_down(view, out, e, kind, &k, at, true)?,
         Some(_) => return Ok(false),
         None => {
-            let Some([pos, len, _]) = gone(view, e)? else {
+            let Some([pos, len, _]) = deletion(view, e)? else {
                 return Ok(false);
             };
             let made = Loc { pos, len };
@@ -1275,11 +1275,11 @@ pub fn erase(view: &View, out: &mut Out, e: u64, at: Loc) -> Result<bool, StoreE
                 unfile_from_set(view, out, e)?;
                 super::relations::deleted_entry_erased(view, out, book, e)?;
             }
-            out.del(key::id(GONE, e));
+            out.del(key::id(DELETION, e));
             made
         }
     };
-    if !held_by_its_change(view, made)? {
+    if !made_by_its_change(view, made)? {
         dead(out, made);
     }
     let p = key::id(key::HEAD, e);
@@ -1302,28 +1302,28 @@ pub fn erase(view: &View, out: &mut Out, e: u64, at: Loc) -> Result<bool, StoreE
         .get(&key::of(NEXT_CHANGE))?
         .and_then(|b| max_value(&b))
         .unwrap_or(0);
-    let f = match pending_forget(view, e)? {
+    let f = match pending_purge(view, e)? {
         Some(f) => {
             dead(out, at);
-            Forgetting {
+            PendingPurge {
                 upto,
                 cursor: key::id(HIST, e),
                 ..f
             }
         }
-        None => Forgetting {
+        None => PendingPurge {
             upto,
             at,
             marker: None,
             cursor: key::id(HIST, e),
         },
     };
-    out.put(key::id(FORGET, e), f.bytes());
+    out.put(key::id(PURGE, e), f.bytes());
     Ok(true)
 }
 
 pub fn erasing_at(view: &View, e: u64, pos: u64) -> Result<bool, StoreError> {
-    Ok(pending_forget(view, e)?.is_some_and(|f| f.at.pos == pos))
+    Ok(pending_purge(view, e)?.is_some_and(|f| f.at.pos == pos))
 }
 
 pub fn repoint_erasing(
@@ -1333,11 +1333,11 @@ pub fn repoint_erasing(
     from: u64,
     to: Loc,
 ) -> Result<(), StoreError> {
-    if let Some(mut f) = pending_forget(view, e)?
+    if let Some(mut f) = pending_purge(view, e)?
         && f.at.pos == from
     {
         f.at = to;
-        out.put(key::id(FORGET, e), f.bytes());
+        out.put(key::id(PURGE, e), f.bytes());
     }
     Ok(())
 }
@@ -1349,11 +1349,11 @@ impl Deriver for Restore {
         let (e, kind, k) = (id(rec, 0), id(rec, 1), bytes(rec, 2).to_vec());
         let m = Meta::of(rec);
         check_actor(view, m.session, m.user)?;
-        let Some([gp, _, deleted_at]) = gone(view, e)? else {
+        let Some([gp, _, deleted_at]) = deletion(view, e)? else {
             return Err(refused(format!("entity {e} isn't deleted")));
         };
         let (was, _) = view.record(gp)?;
-        if id(&was, 1) != kind || !library::history_kept(kind) {
+        if id(&was, 1) != kind || !library::has_history(kind) {
             return Err(refused(format!(
                 "entity {e} was of type {}, not {kind}",
                 id(&was, 1)
@@ -1382,7 +1382,7 @@ impl Deriver for Restore {
         let mut o = Out::default();
         o.put(key::id(key::ENTITY, e), host_bytes(at, None));
         o.put(entity_key_key(kind, &k), uvarint(e));
-        o.del(key::id(GONE, e));
+        o.del(key::id(DELETION, e));
         if let Some(book) = book {
             o.del(deleted_key(book, e));
             unfile_from_set(view, &mut o, e)?;
@@ -1415,7 +1415,7 @@ impl Deriver for Restore {
         Ok(
             change_loc(view, Meta::of(rec).change())?.is_some_and(|l| l.pos == pos)
                 || library::live_host(view, &key::id(key::ENTITY, e), pos)?
-                || gone_at(view, e, pos)?,
+                || is_deleted_at(view, e, pos)?,
         )
     }
 
@@ -1432,7 +1432,7 @@ impl Deriver for Restore {
             out.put(change_key(c), loc_bytes(to));
         }
         library::repoint_host(view, out, &key::id(key::ENTITY, e), from, to)?;
-        repoint_gone(view, out, e, from, to)
+        repoint_deletion(view, out, e, from, to)
     }
 }
 
@@ -1449,12 +1449,12 @@ impl Deriver for Revert {
         if change_loc(view, m.change())?.is_some() {
             return Err(refused(format!("change {} exists", m.change())));
         }
-        refuse_gone(view, e)?;
+        refuse_deleted(view, e)?;
         let no_change = || refused(format!("entity {e}'s field has no change {target}"));
         let Some((part, None)) = entry_of(view, e, Some(&f), target)? else {
             return Err(no_change());
         };
-        if hidden(view, e, &pending_forget(view, e)?, Some(&f), part, target)? {
+        if hidden(view, e, &pending_purge(view, e)?, Some(&f), part, target)? {
             return Err(no_change());
         }
         let (_, t) = change(view, None, target)?;
@@ -1530,7 +1530,7 @@ struct Entry<'a> {
     old: Option<u64>,
 }
 
-fn forget_one(
+fn purge_one(
     view: &View,
     out: &mut Out,
     marks: &mut Marks,
@@ -1550,7 +1550,7 @@ fn forget_one(
             if let Some(l) = change_loc(view, c)? {
                 let pointed = slot.is_none()
                     && (library::live_host(view, &key::id(key::ENTITY, e), l.pos)?
-                        || gone_at(view, e, l.pos)?);
+                        || is_deleted_at(view, e, l.pos)?);
                 if !pointed {
                     dead(out, l);
                 }
@@ -1597,16 +1597,16 @@ fn summarize(
     Ok(Summary { keep, first })
 }
 
-struct Forget;
+struct Purge;
 
-struct Forgets {
+struct PurgeParts {
     e: u64,
     what: Option<Option<FieldRef>>,
     target: Option<u64>,
     marker: Option<u64>,
 }
 
-fn forget_parts(rec: &Record) -> Result<Forgets, StoreError> {
+fn purge_parts(rec: &Record) -> Result<PurgeParts, StoreError> {
     let e = id(rec, 0);
     let f = match &rec.values[1] {
         Value::Field(f) => Some(f.clone()),
@@ -1619,15 +1619,15 @@ fn forget_parts(rec: &Record) -> Result<Forgets, StoreError> {
     let marker = Meta::of(rec).id;
     if bit(rec, 3) != marker.is_some() {
         return Err(refused(
-            "a forget has an id exactly when it leaves a marker".into(),
+            "a purge has an id exactly when it leaves a marker".into(),
         ));
     }
     let what = match (f, target) {
         (f, Some(_)) => Some(f),
         (None, None) => None,
-        (Some(_), None) => return Err(refused("a forget of a field names its change".into())),
+        (Some(_), None) => return Err(refused("a purge of a field names its change".into())),
     };
-    Ok(Forgets {
+    Ok(PurgeParts {
         e,
         what,
         target,
@@ -1635,24 +1635,24 @@ fn forget_parts(rec: &Record) -> Result<Forgets, StoreError> {
     })
 }
 
-impl Deriver for Forget {
+impl Deriver for Purge {
     fn prepares(&self) -> bool {
         true
     }
 
     fn expand(&self, rec: Record, view: &View) -> Result<Vec<Record>, StoreError> {
-        let Forgets {
+        let PurgeParts {
             e,
             what,
             target,
             marker,
-        } = forget_parts(&rec)?;
+        } = purge_parts(&rec)?;
         if let Some(m) = marker
             && change_loc(view, m)?.is_some()
         {
             return Err(refused(format!("change {m} exists")));
         }
-        if pending_forget(view, e)?.is_some() {
+        if pending_purge(view, e)?.is_some() {
             return Err(refused(format!(
                 "entity {e}'s history is being forgotten already"
             )));
@@ -1726,15 +1726,15 @@ impl Deriver for Forget {
     }
 
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
-        let Forgets {
+        let PurgeParts {
             e,
             what,
             target,
             marker,
-        } = forget_parts(rec)?;
+        } = purge_parts(rec)?;
         let m = Meta::of(rec);
         check_actor(view, m.session, m.user)?;
-        if pending_forget(view, e)?.is_some() {
+        if pending_purge(view, e)?.is_some() {
             return Err(refused(format!(
                 "entity {e}'s history is being forgotten already"
             )));
@@ -1767,13 +1767,13 @@ impl Deriver for Forget {
                 out.put(keep_key(e, slot.as_ref()), keep_bytes(&keep));
             }
             if any {
-                let f = Forgetting {
+                let f = PendingPurge {
                     upto,
                     at,
                     marker,
                     cursor: key::id(HIST, e),
                 };
-                out.put(key::id(FORGET, e), f.bytes());
+                out.put(key::id(PURGE, e), f.bytes());
             } else {
                 if let Some(mk) = marker {
                     out.del(change_key(mk));
@@ -1793,7 +1793,7 @@ impl Deriver for Forget {
             c,
             old,
         };
-        forget_one(view, out, &mut marks, entry, marker)?;
+        purge_one(view, out, &mut marks, entry, marker)?;
         if marker.is_none() {
             dead(out, at);
         }
@@ -1806,7 +1806,7 @@ impl Deriver for Forget {
         {
             return Ok(true);
         }
-        Ok(pending_forget(view, id(rec, 0))?.is_some_and(|f| f.at.pos == pos))
+        Ok(pending_purge(view, id(rec, 0))?.is_some_and(|f| f.at.pos == pos))
     }
 
     fn repoint(
@@ -1823,41 +1823,41 @@ impl Deriver for Forget {
             out.put(change_key(m), loc_bytes(to));
         }
         let e = id(rec, 0);
-        if let Some(mut f) = pending_forget(view, e)?
+        if let Some(mut f) = pending_purge(view, e)?
             && f.at.pos == from
         {
             f.at = to;
-            out.put(key::id(FORGET, e), f.bytes());
+            out.put(key::id(PURGE, e), f.bytes());
         }
         Ok(())
     }
 }
 
-pub fn any_forget_pending(view: &View) -> Result<bool, StoreError> {
-    let p = key::of(FORGET);
+pub fn any_purge_pending(view: &View) -> Result<bool, StoreError> {
+    let p = key::of(PURGE);
     Ok(!view.scan(&p, &key::prefix_end(&p), 1)?.is_empty())
 }
 
-pub fn forget_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
-    let fp = key::of(FORGET);
+pub fn purge_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
+    let fp = key::of(PURGE);
     let Some((fk, v)) = view.scan(&fp, &key::prefix_end(&fp), 1)?.into_iter().next() else {
         return Ok(false);
     };
     let mut at = fp.len();
-    let e = get_u64(&fk, &mut at).ok_or_else(|| corrupt("a forget key doesn't decode"))?;
-    let mut f = Forgetting::parse(&v)?;
+    let e = get_u64(&fk, &mut at).ok_or_else(|| corrupt("a purge key doesn't decode"))?;
+    let mut f = PendingPurge::parse(&v)?;
     let hp = key::id(HIST, e);
-    let found = view.scan(&f.cursor, &key::prefix_end(&hp), FORGET_SLICE)?;
-    let done = found.len() < FORGET_SLICE;
+    let found = view.scan(&f.cursor, &key::prefix_end(&hp), PURGE_SLICE)?;
+    let done = found.len() < PURGE_SLICE;
     let mut marks = Marks::default();
-    let mut keep: Option<(Option<FieldRef>, Kept)> = None;
+    let mut keep: Option<(Option<FieldRef>, KeepList)> = None;
     for (k, v) in &found {
         let (slot, part, c) = parse_hist(e, k)?;
         if c >= f.upto {
             continue;
         }
         if keep.as_ref().is_none_or(|(s, _)| *s != slot) {
-            let list = kept(view, e, slot.as_ref())?;
+            let list = keep_list(view, e, slot.as_ref())?;
             keep = Some((slot.clone(), list));
         }
         let marker = marker_of(v)?;
@@ -1880,7 +1880,7 @@ pub fn forget_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
             c,
             old: marker,
         };
-        forget_one(view, out, &mut marks, entry, None)?;
+        purge_one(view, out, &mut marks, entry, None)?;
     }
     if done {
         out.del(fk);
@@ -1955,8 +1955,8 @@ pub fn history_page(
     before: Option<u64>,
     limit: usize,
 ) -> Result<Js, StoreError> {
-    let keep = match pending_forget(view, e)? {
-        Some(f) => kept(view, e, slot)?.map(|k| (f.upto, k)),
+    let keep = match pending_purge(view, e)? {
+        Some(f) => keep_list(view, e, slot)?.map(|k| (f.upto, k)),
         None => None,
     };
     let upto = keep.as_ref().map(|(u, _)| *u);
@@ -1998,7 +1998,7 @@ pub fn history_page(
 pub fn history_value(view: &View, e: u64, f: &FieldRef, c: u64) -> Result<Js, StoreError> {
     let no_change = || refused(format!("entity {e}'s field has no value change {c}"));
     if view.get(&hist_key(e, Some(f), VALUES, c))? != Some(Vec::new())
-        || hidden(view, e, &pending_forget(view, e)?, Some(f), VALUES, c)?
+        || hidden(view, e, &pending_purge(view, e)?, Some(f), VALUES, c)?
     {
         return Err(no_change());
     }
@@ -2055,7 +2055,7 @@ pub fn deleted_page(
         let mut at = p.len();
         let e = get_u64(&k, &mut at).ok_or_else(|| corrupt("a deleted key doesn't decode"))?;
         let [flags, place, index] = parse_varints::<3>(&v)?;
-        let [gp, _, _] = gone(view, e)?.ok_or_else(|| corrupt("a deleted entry isn't gone"))?;
+        let [gp, _, _] = deletion(view, e)?.ok_or_else(|| corrupt("a deleted entry isn't gone"))?;
         let (r, _) = view.record(gp)?;
         let (_, ek) = books::parse_entry_key(bytes(&r, 2))?;
         let position = if flags & 1 != 0 {
@@ -2137,7 +2137,7 @@ pub fn changes_since(
     since: u64,
     session: Option<u64>,
 ) -> Result<Js, StoreError> {
-    let forgetting = pending_forget(view, e)?;
+    let purging = pending_purge(view, e)?;
     let mut out = Vec::new();
     for slot in slots(view, e)? {
         let Some(f) = slot else { continue };
@@ -2152,7 +2152,7 @@ pub fn changes_since(
             continue;
         }
         let hidden_before = |part: Part, before: Option<(u64, Option<u64>)>| match before {
-            Some((c, _)) => hidden(view, e, &forgetting, Some(&f), part, c),
+            Some((c, _)) => hidden(view, e, &purging, Some(&f), part, c),
             None => Ok(false),
         };
         let mut row = vec![("field", field_js(&Some(f.clone())))];
@@ -2272,7 +2272,7 @@ pub fn sets_and_versions_conversion_step(
             }
         }
         out.max(key::id(LAST, e), newest);
-        if let Some([gp, _, _]) = gone(view, e)?
+        if let Some([gp, _, _]) = deletion(view, e)?
             && view.get(&key::id(DELETED_SET_OF, e))?.is_none()
         {
             let (was, _) = view.record(gp)?;
@@ -2296,7 +2296,7 @@ pub fn deriver(kind: &str) -> Option<&'static dyn Deriver> {
         "histEntityDelete" => &EntityDelete,
         "histRestore" => &Restore,
         "histRevert" => &Revert,
-        "histForget" => &Forget,
+        "histPurge" => &Purge,
         "deletedIn" => &DeletedIn,
         _ => return None,
     })

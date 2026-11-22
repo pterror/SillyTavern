@@ -180,12 +180,12 @@ fn check_owner(view: &View, o: Owner) -> Result<(), StoreError> {
 }
 
 /// Drops the draft after a message going away
-pub fn message_gone(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
+pub fn message_deleted(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
     drop_draft(view, out, Owner::Message(m))
 }
 
 /// Drops the drafts at a tree's root and after each of a card's greetings, for an entity going away
-pub fn entity_gone(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
+pub fn entity_deleted(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
     let mut p = key::of(DRAFT);
     put_u64(&mut p, 0);
     put_u64(&mut p, e);

@@ -21,7 +21,7 @@ async function loadApp(page) {
  * @param {string} name
  * @returns {Promise<string>}
  */
-async function createUnheldCharacter(page, name) {
+async function createUncachedCharacter(page, name) {
     const avatar = await page.evaluate(async (name) => {
         const { getRequestHeaders } = await import('./script.js');
         const form = new FormData();
@@ -30,11 +30,11 @@ async function createUnheldCharacter(page, name) {
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
         return response.text();
     }, name);
-    const held = await page.evaluate(async (avatar) => {
+    const cached = await page.evaluate(async (avatar) => {
         const { charactersStore } = await import('./scripts/character-store.js');
         return charactersStore.has(avatar);
     }, avatar);
-    expect(held).toBe(false);
+    expect(cached).toBe(false);
     return avatar;
 }
 
@@ -81,8 +81,8 @@ test.describe('bulk favorite', () => {
 
     test('flips unloaded characters from their stored values', async ({ page }) => {
         const stamp = Date.now();
-        const notFav = await createUnheldCharacter(page, `BulkFavA ${stamp}`);
-        const alreadyFav = await createUnheldCharacter(page, `BulkFavB ${stamp}`);
+        const notFav = await createUncachedCharacter(page, `BulkFavA ${stamp}`);
+        const alreadyFav = await createUncachedCharacter(page, `BulkFavB ${stamp}`);
         await page.evaluate(async (avatar) => {
             const { getRequestHeaders } = await import('./script.js');
             await fetch('/api/characters/fav', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar, fav: true }) });
@@ -98,7 +98,7 @@ test.describe('bulk favorite', () => {
 
     test('names deleted characters and flips the rest', async ({ page }) => {
         const stamp = Date.now();
-        const avatar = await createUnheldCharacter(page, `BulkFavC ${stamp}`);
+        const avatar = await createUncachedCharacter(page, `BulkFavC ${stamp}`);
         const missing = `Missing ${stamp}.png`;
 
         const toast = expect(page.locator('.toast-warning', { hasText: missing })).toBeVisible();

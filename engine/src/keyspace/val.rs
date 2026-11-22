@@ -1008,8 +1008,8 @@ mod tests {
             fold(K, [v, Val::Del, Val::Put(map_bytes(&[(2, 9)]))]),
             Some(stored.clone())
         );
-        let gone = Val::AddMap(vec![(2, -3), (8, -1)]);
-        assert_eq!(gone.over(K, &stored), Val::Del);
+        let removal = Val::AddMap(vec![(2, -3), (8, -1)]);
+        assert_eq!(removal.over(K, &stored), Val::Del);
         assert_eq!(Val::AddMap(Vec::new()).bottom(K), None);
         assert_eq!(Val::AddMap(Vec::new()).settled(K), None);
     }

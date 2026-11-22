@@ -252,7 +252,7 @@ pub fn entry_came(view: &View, out: &mut Out, book: u64, e: u64) -> Result<(), S
     Ok(())
 }
 
-pub fn entry_gone(view: &View, out: &mut Out, book: u64, e: u64) -> Result<(), StoreError> {
+pub fn entry_deleted(view: &View, out: &mut Out, book: u64, e: u64) -> Result<(), StoreError> {
     set_state(out, book, e, stored_state(view, e)?, 0);
     let fields = stored_fields(view, book, e)?;
     names_written(out, book, e, &names_of(&fields), &BTreeSet::new());
@@ -271,7 +271,7 @@ pub fn offer_field_written(out: &mut Out, book: u64, json: bool, new: Option<&[u
     }
 }
 
-pub fn book_gone(out: &mut Out, book: u64) {
+pub fn book_deleted(out: &mut Out, book: u64) {
     out.del(running_key(book));
     for part in [NAMED_COUNT, OFFERED_COUNT, MARKS_COUNT] {
         out.del(count_key(book, part));

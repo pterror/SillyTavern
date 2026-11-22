@@ -380,20 +380,20 @@ pub fn chat_links_page(
     ]))
 }
 
-pub fn message_gone(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
+pub fn message_deleted(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
     let p = Hang::Message(m).prefix();
     for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let mut at = p.len();
         let c = get_u64(&k, &mut at)
             .ok_or_else(|| StoreError::Entry("a state key doesn't decode".into()))?;
         unlink(out, &v, c)?;
-        change_gone(view, out, c)?;
+        change_deleted(view, out, c)?;
         out.del(k);
     }
     Ok(())
 }
 
-fn change_gone(view: &View, out: &mut Out, c: u64) -> Result<(), StoreError> {
+fn change_deleted(view: &View, out: &mut Out, c: u64) -> Result<(), StoreError> {
     if let Some(l) = change_loc(view, c)? {
         dead(out, l);
     }
@@ -403,7 +403,7 @@ fn change_gone(view: &View, out: &mut Out, c: u64) -> Result<(), StoreError> {
         let mut at = p.len();
         let r = get_u64(&k, &mut at)
             .ok_or_else(|| StoreError::Entry("a revert key doesn't decode".into()))?;
-        change_gone(view, out, r)?;
+        change_deleted(view, out, r)?;
         out.del(k);
     }
     Ok(())
@@ -499,7 +499,7 @@ pub fn clear_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
             break;
         }
         unlink(out, &v, c)?;
-        change_gone(view, out, c)?;
+        change_deleted(view, out, c)?;
         out.del(k);
     }
     if !left {
@@ -533,12 +533,12 @@ pub fn state_at(view: &View, tree: u64, at: Option<u64>) -> Result<Vec<Entry>, S
     let path = super::chat::path_to(view, at)?;
     let shapes = super::chat::shapes(view, &path)?;
     let mut out: Vec<Entry> = Vec::new();
-    let held = path
+    let with_extras = path
         .iter()
         .zip(shapes)
         .filter(|(_, s)| s.extras > 0)
         .map(|(m, _)| Hang::Message(*m));
-    let hangs = std::iter::once(Hang::Tree(tree)).chain(held);
+    let hangs = std::iter::once(Hang::Tree(tree)).chain(with_extras);
     let cleared = root_clear(view, tree)?.map_or(0, |[upto, _, _]| upto);
     for hang in hangs {
         let p = hang.prefix();

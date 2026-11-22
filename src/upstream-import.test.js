@@ -8,7 +8,7 @@ import { write as writeCard } from './character-card-parser.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const { holdUpstreamCharLore, importUpstreamData, resumeUpstreamImport, UPSTREAM_CHAR_LORE_META, UPSTREAM_META, MAP_FILE } = await import('./upstream-import.js');
+const { saveUpstreamCharLore, importUpstreamData, resumeUpstreamImport, UPSTREAM_CHAR_LORE_META, UPSTREAM_META, MAP_FILE } = await import('./upstream-import.js');
 const { emptyUser, writeLibraryCard, treeOf } = await import('../tests/converted-user.fixture.js');
 
 const user = await emptyUser('st-upstream-import-test-');
@@ -148,7 +148,7 @@ test('imports upstream extra books after the characters', async () => {
     await store.lib.books.write('Main', { entries: {} });
     await writeCharacter('loose.png', 'Loose', { world: '' });
     await writeCharacter('anchored.png', 'Anchored', { world: 'Main' });
-    await holdUpstreamCharLore(store.lib, {
+    await saveUpstreamCharLore(store.lib, {
         world_info_settings: {
             world_info: {
                 globalSelect: [],

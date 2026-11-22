@@ -9,7 +9,7 @@ import * as espree from 'espree';
 import { cacheArgument, fileFacts, uncachedFacts } from './file-facts.mjs';
 
 /** Exports kept although nothing imports them: a module of JSDoc typedefs needs one to be a module. */
-const KEPT = new Set(['public/scripts/char-data.js\tdefault']);
+const ALLOWED_UNUSED = new Set(['public/scripts/char-data.js\tdefault']);
 
 const SKIPPED_DIRECTORIES = new Set(['node_modules', 'lib', '.git', 'data', 'dist', 'backups', '.claude']);
 
@@ -275,7 +275,7 @@ export function unusedPublicExports(root, analysis = analyze(root)) {
         if (used.has('*')) continue;
         for (const name of names) {
             const key = `${path.relative(root, file).split(path.sep).join('/')}\t${name}`;
-            if (!used.has(name) && !KEPT.has(key)) unused.push(key);
+            if (!used.has(name) && !ALLOWED_UNUSED.has(key)) unused.push(key);
         }
     }
     return unused.sort();

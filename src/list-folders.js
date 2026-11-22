@@ -36,7 +36,7 @@ function searchWords(text) {
  * @param {string[]} phrase
  * @param {boolean} prefix whether the phrase's last word may be the start of a name's word
  */
-function holdsPhrase(words, phrase, prefix) {
+function containsPhrase(words, phrase, prefix) {
     const last = phrase.length - 1;
     return words.some((_, start) => phrase.every((part, i) => {
         const word = words[start + i];
@@ -66,7 +66,7 @@ export function folderNameMatcher(search) {
         contains: longest || undefined,
         matches: (name) => {
             const words = searchWords(name);
-            return shaped.every(clause => holdsPhrase(words, clause.words, clause.prefix) !== clause.negate);
+            return shaped.every(clause => containsPhrase(words, clause.words, clause.prefix) !== clause.negate);
         },
     };
 }

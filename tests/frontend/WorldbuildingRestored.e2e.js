@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
-import { deleteCharacter, deleteWorld, heldWorlds, makeCharacter, makeWorld } from './worlds.js';
+import { deleteCharacter, deleteWorld, cachedWorlds, makeCharacter, makeWorld } from './worlds.js';
 
 const unique = (/** @type {string} */ name) => `${name} ${Date.now()}${Math.floor(Math.random() * 1000)}`;
 
@@ -87,7 +87,7 @@ test.describe('legacy lorebook features', () => {
         await (await chooser).setFiles({ name: `${name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ entries: { 0: { uid: 0, key: ['b'], content: 'Second.', displayIndex: 0 } } })) });
         await expect(pane(page).locator('h1.wb-front-name')).toHaveText(`${name} (1)`);
         await expect(pane(page).locator('.wb-card-open', { hasText: 'Second.' })).toBeVisible();
-        await expect.poll(async () => Object.keys(await heldWorlds(page)).filter(n => n.startsWith(name)).sort()).toEqual([name, `${name} (1)`]);
+        await expect.poll(async () => Object.keys(await cachedWorlds(page)).filter(n => n.startsWith(name)).sort()).toEqual([name, `${name} (1)`]);
         await deleteWorld(page, `${name} (1)`);
         await deleteWorld(page, name);
     });

@@ -13,7 +13,7 @@ use crate::search::Scope;
 use crate::search::query::{self, After, CheckFn, Clause, DocCheck, Filter, Limits, Order, StatsCache, TagNames, Tighten};
 
 pub const CHIP_WALK_VISITS: usize = 12_000;
-const MEMO_HELD: usize = 1 << 20;
+const MEMO_MAX: usize = 1 << 20;
 
 #[cfg(test)]
 thread_local! {
@@ -70,7 +70,7 @@ pub(super) struct Reach {
 
 impl Reach {
     fn note(set: &mut HashSet<u64>, entity: u64) {
-        if set.len() < MEMO_HELD {
+        if set.len() < MEMO_MAX {
             set.insert(entity);
         }
     }

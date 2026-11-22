@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterManagementDrawer, holdCharacters } from './frontent-test-utils.js';
+import { testSetup, openCharacterManagementDrawer, cacheCharacters } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -200,7 +200,7 @@ test.describe('tag prune', () => {
         });
 
         await loadApp(page);
-        await holdCharacters(page, [fixture.card]);
+        await cacheCharacters(page, [fixture.card]);
         await openCharacterManagementDrawer(page);
 
         const other = await page.context().newPage();

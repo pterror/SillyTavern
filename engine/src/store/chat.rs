@@ -1,7 +1,7 @@
 use super::StoreError;
 use super::derive::{Deriver, Loc, Out, View};
 use super::kinds::{
-    Head, Holder, bytes, dead, drop_text_of, field, id, key, loc_bytes, parse_loc, parse_varints,
+    Head, Owner, bytes, dead, drop_text_of, field, id, key, loc_bytes, parse_loc, parse_varints,
     varints,
 };
 use crate::keyspace::val::{get_u64, put_bytes, put_u64};
@@ -523,7 +523,7 @@ impl Deriver for MessageAppend {
         w.finish(out);
         if text_in_append(id(rec, APPEND_FLAGS)) {
             let text = bytes(rec, APPEND_TEXT);
-            let h = Holder::Message(m);
+            let h = Owner::Message(m);
             out.put(
                 h.text_key(&FieldRef::Code(MES)),
                 Head::new(at, text.len() as u64).bytes(),
@@ -573,7 +573,7 @@ impl Deriver for MessageAppend {
         }
         out.put(key::id(key::MESSAGE, m), message_entry_bytes(to, parent));
         super::kinds::repoint_text_of(
-            Holder::Message(m),
+            Owner::Message(m),
             &FieldRef::Code(MES),
             from,
             Some(to),
@@ -624,7 +624,7 @@ pub(super) fn delete_message(
     time: i64,
 ) -> Result<(), StoreError> {
     let owner = id(&append, APPEND_OWNER);
-    let h = Holder::Message(m);
+    let h = Owner::Message(m);
     let tp = key::id(key::MSG_TEXT, m);
     for (tk, _) in view.scan(&tp, &key::prefix_end(&tp), usize::MAX)? {
         let f = super::library::field_after(&tk, key::MSG_TEXT)?;
@@ -658,9 +658,9 @@ pub(super) fn delete_message(
         out.del(send_key_key(owner, sk));
     }
     drop_key(view, out, KEYED_MESSAGE, m)?;
-    sessions::message_gone(view, out, m, parent, owner, time)?;
-    super::state::message_gone(view, out, m)?;
-    super::drafts::message_gone(view, out, m)?;
+    sessions::message_deleted(view, out, m, parent, owner, time)?;
+    super::state::message_deleted(view, out, m)?;
+    super::drafts::message_deleted(view, out, m)?;
     dead(out, l);
     out.del(key::id(key::MESSAGE, m));
     out.del(key::id(SHAPE, m));
@@ -848,7 +848,7 @@ impl Deriver for MessageTime {
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
         let (m, f) = (id(rec, 0), field(rec, 1));
         edit_activity(view, out, m, opt_id(rec, 3), opt_id(rec, 4), at)?;
-        let h = Holder::Message(m);
+        let h = Owner::Message(m);
         drop_text_of(view, out, h, f)?;
         super::library::drop_json_of(view, out, h, f)?;
         let k = msg_time_key(m, f);
@@ -916,7 +916,7 @@ pub fn id_by_key(view: &View, space: u8, k: &[u8]) -> Result<Option<u64>, StoreE
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyState {
     Live(u64),
-    Gone,
+    Deleted,
     None,
 }
 
@@ -930,7 +930,7 @@ pub fn key_state(view: &View, space: u8, k: &[u8]) -> Result<KeyState, StoreErro
     Ok(if at == v.len() {
         KeyState::Live(i)
     } else {
-        KeyState::Gone
+        KeyState::Deleted
     })
 }
 
@@ -1312,10 +1312,10 @@ impl Deriver for PositionDelete {
                 dead(out, parse_loc(&n)?);
                 out.del(key::id(key::POSITION_NAME, b));
             }
-            return sessions::session_gone(view, out, b);
+            return sessions::session_deleted(view, out, b);
         };
         dead(out, at);
-        bookmark_gone(view, out, b, parse_loc(&v)?, at)
+        bookmark_deleted(view, out, b, parse_loc(&v)?, at)
     }
 
     fn is_live(&self, _: &Record, _: u64, _: &View) -> Result<bool, StoreError> {
@@ -1327,7 +1327,7 @@ impl Deriver for PositionDelete {
     }
 }
 
-pub(super) fn bookmark_gone(
+pub(super) fn bookmark_deleted(
     view: &View,
     out: &mut Out,
     b: u64,
@@ -1338,12 +1338,12 @@ pub(super) fn bookmark_gone(
     if create.kind.name == "positionCreate" {
         let made_at = id(&create, 4);
         if message_loc(view, made_at)?.is_some() {
-            sessions::branch_gone(out, made_at, b);
+            sessions::branch_deleted(out, made_at, b);
         }
     }
     dead(out, cl);
     out.del(key::id(key::POSITION, b));
-    sessions::convo_gone(view, out, sessions::Convo::Bookmark(b))?;
+    sessions::convo_deleted(view, out, sessions::Convo::Bookmark(b))?;
     for s in [key::POSITION_NAME, key::POSITION_MODE, key::POSITION_MOVE] {
         if let Some(v) = view.get(&key::id(s, b))? {
             dead(out, parse_loc(&v)?);

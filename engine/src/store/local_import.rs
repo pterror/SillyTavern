@@ -93,7 +93,7 @@ impl Deriver for PathValue {
     }
 }
 
-pub fn entity_gone(view: &View, out: &mut Out, entity: u64) -> Result<(), StoreError> {
+pub fn entity_deleted(view: &View, out: &mut Out, entity: u64) -> Result<(), StoreError> {
     let p = key::id(DUPLICATE_OF, entity);
     for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let mut at = p.len();

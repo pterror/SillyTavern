@@ -92,8 +92,8 @@ test('keeps group searches and tag filters independent across reload', async ({ 
     await candidateTag.click();
     await testSetup.awaitST({ page });
     await page.evaluate(async id => {
-        const { readGroups, holdGroup } = await import('/scripts/group-store.js');
-        holdGroup((await readGroups([id])).get(id));
+        const { readGroups, cacheGroup } = await import('/scripts/group-store.js');
+        cacheGroup((await readGroups([id])).get(id));
         const { openGroupById } = await import('/scripts/group-chats.js');
         await openGroupById(id);
     }, id);

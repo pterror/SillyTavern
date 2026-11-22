@@ -9,7 +9,7 @@ const TEXT_CHUNKS = new Set(['tEXt', 'iTXt', 'zTXt']);
  * @returns {Transform}
  */
 export function stripPngText() {
-    let held = Buffer.alloc(0);
+    let pending = Buffer.alloc(0);
     let signatureChecked = false;
     let isPng = true;
     let remaining = 0;
@@ -17,13 +17,13 @@ export function stripPngText() {
 
     return new Transform({
         transform(chunk, _encoding, done) {
-            let input = held.length ? Buffer.concat([held, chunk]) : chunk;
-            held = Buffer.alloc(0);
+            let input = pending.length ? Buffer.concat([pending, chunk]) : chunk;
+            pending = Buffer.alloc(0);
             /** @type {Buffer[]} */
             const out = [];
             if (!signatureChecked) {
                 if (input.length < SIGNATURE.length) {
-                    held = input;
+                    pending = input;
                     return done();
                 }
                 signatureChecked = true;
@@ -42,7 +42,7 @@ export function stripPngText() {
                     continue;
                 }
                 if (input.length < 8) {
-                    held = Buffer.from(input);
+                    pending = Buffer.from(input);
                     break;
                 }
                 const length = input.readUInt32BE(0);
@@ -55,7 +55,7 @@ export function stripPngText() {
             done(null, out.length ? Buffer.concat(out) : undefined);
         },
         flush(done) {
-            done(null, held.length ? held : undefined);
+            done(null, pending.length ? pending : undefined);
         },
     });
 }

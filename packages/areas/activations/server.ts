@@ -30,7 +30,7 @@ export function activationsArea(ports: Ports) {
     return defineArea({
         schemas: actions,
         views: { [VIEW]: reader(open, VIEW), [PEEK_VIEW]: reader(peeked, PEEK_VIEW) },
-        gone: (session) => {
+        sessionClosed: (session) => {
             open.delete(session);
             peeked.delete(session);
         },

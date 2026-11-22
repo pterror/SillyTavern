@@ -157,7 +157,7 @@ pub fn entry_created(view: &View, out: &mut Out, k: &[u8]) -> Result<(), StoreEr
     Ok(())
 }
 
-pub fn entry_gone(view: &View, out: &mut Out, e: u64, k: &[u8]) -> Result<(), StoreError> {
+pub fn entry_deleted(view: &View, out: &mut Out, e: u64, k: &[u8]) -> Result<(), StoreError> {
     let (book, ek) = parse_entry_key(k)?;
     let ak = item_at_key(book, e);
     if let Some(b) = view.get(&ak)? {
@@ -244,7 +244,7 @@ fn free_after(view: &View, book: u64, n: u64) -> Result<Option<(u64, u64)>, Stor
         .transpose()
 }
 
-fn free_holding(view: &View, book: u64, n: u64) -> Result<Option<(u64, u64)>, StoreError> {
+fn free_containing(view: &View, book: u64, n: u64) -> Result<Option<(u64, u64)>, StoreError> {
     Ok(free_after(view, book, n)?.filter(|&(s, _)| s <= n))
 }
 
@@ -263,7 +263,7 @@ fn take_free(view: &View, out: &mut Out, book: u64, n: u64) -> Result<(), StoreE
         )?
         .is_empty();
     let (s, e) = if any {
-        match free_holding(view, book, n)? {
+        match free_containing(view, book, n)? {
             Some(i) => i,
             None => return Err(StoreError::Refused(format!("book {book} has key {n}"))),
         }
@@ -694,7 +694,7 @@ pub fn linker_created(view: &View, out: &mut Out, e: u64) -> Result<(), StoreErr
     Ok(())
 }
 
-pub fn linker_gone(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
+pub fn linker_deleted(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
     for (_, b) in links_of(view, e)? {
         out.del(key::ids(LINKED, b, e));
     }
@@ -814,35 +814,35 @@ pub fn refuse_referenced(view: &View, e: u64) -> Result<(), StoreError> {
     if view.get(&key::id(FORWARD, e))?.is_some() {
         return Ok(());
     }
-    let held = |what: &str| {
+    let still_has = |what: &str| {
         Err(StoreError::Refused(format!(
             "book {e} still has {what}: remove them in the same commit before its entityDelete"
         )))
     };
     for b in resolving_as(view, e)? {
         if any_under(view, &key::id(LINKED, b))? {
-            return held("characters linking it");
+            return still_has("characters linking it");
         }
         if any_under(view, &key::id(super::state::CHAT_BOOK, b))? {
-            return held("chat changes linking it");
+            return still_has("chat changes linking it");
         }
     }
     if super::choices::is_chosen(view, e)? {
-        return held("settings choosing it");
+        return still_has("settings choosing it");
     }
     if any_under(view, &key::ids(key::ITEM, e, ENTRIES))? {
-        return held("entries");
+        return still_has("entries");
     }
     if any_under(view, &key::id(super::history::DELETED, e))? {
-        return held("deleted entries");
+        return still_has("deleted entries");
     }
     if library::entity_by_key(view, OWNED, format!("{e}:o").as_bytes())?.is_some() {
-        return held("its original data");
+        return still_has("its original data");
     }
     Ok(())
 }
 
-pub fn book_gone(view: &View, out: &mut Out, e: u64, k: &[u8]) -> Result<(), StoreError> {
+pub fn book_deleted(view: &View, out: &mut Out, e: u64, k: &[u8]) -> Result<(), StoreError> {
     if view.get(&key::id(FORWARD, e))?.is_some() {
         return Ok(());
     }

@@ -86,7 +86,7 @@ test('keeps visible stats per tab and clears them on close', async () => {
     expect(showing('/other')).toBe(false);
     expect(await act('usageStats.close', {}, 'a')).toEqual({ changed: [VIEW] });
     expect(await read('a')).toEqual({ of: null });
-    area.gone('b');
+    area.sessionClosed('b');
     expect(await read('b')).toEqual({ of: null });
     expect(showing('/u')).toBe(false);
 });

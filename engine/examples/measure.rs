@@ -71,15 +71,15 @@ fn clean_all(s: &Store) {
         settle(s);
         s.clean().unwrap();
         let q = key::of(key::CLEAN);
-        let g = key::of(key::GONE);
+        let g = key::of(key::REMOVABLE);
         let queued = s.scan(&q, &key::prefix_end(&q), usize::MAX).unwrap();
-        let gone = s.scan(&g, &key::prefix_end(&g), usize::MAX).unwrap();
+        let removable = s.scan(&g, &key::prefix_end(&g), usize::MAX).unwrap();
         let covered = s.keyspace().covered() >> st_engine::log::FILE_SHIFT;
         let pending = queued
             .iter()
             .filter(|(k, _)| file_of_key(k) < covered)
             .count();
-        if pending == 0 && gone.is_empty() {
+        if pending == 0 && removable.is_empty() {
             return;
         }
     }
@@ -358,7 +358,7 @@ fn run(dir: &Path, entries: u64) {
     let started = Instant::now();
     clean_all(&s);
     let live = live_bytes(&s);
-    for st in [key::DEAD, key::CLEAN, key::GONE] {
+    for st in [key::DEAD, key::CLEAN, key::REMOVABLE] {
         let p = key::of(st);
         for (k, v) in s.scan(&p, &key::prefix_end(&p), usize::MAX).unwrap() {
             let f = file_of_key(&k);

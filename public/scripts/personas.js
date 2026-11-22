@@ -66,7 +66,7 @@ import { SlashCommandEnumValue, enumTypes } from './slash-commands/SlashCommandE
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { slashCommandReturnHelper } from './slash-commands/SlashCommandReturnHelper.js';
 import { drawName, holdLooks } from './names.js';
-import { PERSONA_LOOKS } from './name-holders.js';
+import { PERSONA_LOOKS } from './name-scopes.js';
 
 /**
  * @typedef {object} PersonaConnection A connection between a character and a character or group entity
@@ -940,10 +940,10 @@ export async function updatePersonaConnectionsAvatarList() {
     const drawId = ++connectionsListDrawId;
     /** @type {PersonaConnection[]} */
     const connections = personaStore.get(user_avatar)?.connections ?? [];
-    const unheld = connections.filter(connection => connection.type === 'character' && !charactersStore.has(connection.id)).map(connection => connection.id);
+    const uncached = connections.filter(connection => connection.type === 'character' && !charactersStore.has(connection.id)).map(connection => connection.id);
     const groupIds = connections.filter(connection => connection.type === 'group').map(connection => String(connection.id));
     const [read, groupRows] = await Promise.all([
-        unheld.length === 0 ? new Map() : characterRepository.getMany(unheld).catch((error) => {
+        uncached.length === 0 ? new Map() : characterRepository.getMany(uncached).catch((error) => {
             console.error('Could not read the characters connected to the persona:', error);
             return /** @type {Map<string, Character>} */ (new Map());
         }),

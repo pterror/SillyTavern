@@ -151,7 +151,7 @@ pub fn key_written(
     change_key_items(view, out, book, entry, changes)
 }
 
-pub fn entry_gone(view: &View, out: &mut Out, book: u64, entry: u64) -> Result<(), StoreError> {
+pub fn entry_deleted(view: &View, out: &mut Out, book: u64, entry: u64) -> Result<(), StoreError> {
     let texts = key_texts_of(view, book, entry)?;
     change_key_items(view, out, book, entry, counted(texts, -1))
 }

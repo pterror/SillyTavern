@@ -48,18 +48,18 @@ function write(storage, key, value) {
  * @returns {string | null}
  */
 export function tabSession() {
-    let held;
+    let stored;
     try {
-        held = globalThis.sessionStorage.getItem(TAB_KEY);
+        stored = globalThis.sessionStorage.getItem(TAB_KEY);
     } catch {
         return inMemory;
     }
-    return held === null || held === '' ? null : held;
+    return stored === null || stored === '' ? null : stored;
 }
 
 export function tabToken() {
-    const held = read(globalThis.sessionStorage, TOKEN_KEY) ?? tokenInMemory;
-    if (held) return held;
+    const stored = read(globalThis.sessionStorage, TOKEN_KEY) ?? tokenInMemory;
+    if (stored) return stored;
     const b = new Uint8Array(16);
     globalThis.crypto.getRandomValues(b);
     const made = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
@@ -199,8 +199,8 @@ function setSession(session, { keepPlace = false, follow = true } = {}) {
 }
 
 export function sessionHeaderValue() {
-    const held = tabSession();
-    if (held !== null) return held;
+    const stored = tabSession();
+    if (stored !== null) return stored;
     if (!ready || streamMissing) return 'none';
     const made = newSessionId();
     setSession(made);
@@ -214,18 +214,18 @@ export function sessionMoved(session) {
     setSession(session, { keepPlace: session === tabSession() });
 }
 
-export function sessionGone() {
+export function sessionDeleted() {
     setSession(null);
 }
 
 export const SESSION_MOVED_HEADER = 'X-ST-Session-Moved';
-export const SESSION_GONE_HEADER = 'X-ST-Session-Gone';
+export const SESSION_DELETED_HEADER = 'X-ST-Session-Deleted';
 
 /**
  * @param {(name: string) => string | null | undefined} header
  */
 export function takeSessionAnswer(header) {
-    if (header(SESSION_GONE_HEADER)) sessionGone();
+    if (header(SESSION_DELETED_HEADER)) sessionDeleted();
     const moved = header(SESSION_MOVED_HEADER);
     if (moved) sessionMoved(moved);
 }

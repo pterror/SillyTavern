@@ -43,7 +43,7 @@ impl Hooks for NoHooks {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-enum Held {
+enum Stored {
     Bytes(Vec<u8>),
     Counter(i64),
     Max(u64),
@@ -80,12 +80,12 @@ fn family(i: u64) -> Family {
     FAMILIES[(i % FAMILIES.len() as u64) as usize]
 }
 
-fn held_bytes(h: &Held) -> Option<Vec<u8>> {
+fn stored_bytes(h: &Stored) -> Option<Vec<u8>> {
     match h {
-        Held::Bytes(b) => Some(b.clone()),
-        Held::Counter(n) => Some(counter_bytes(*n)),
-        Held::Max(m) => Some(max_bytes(*m)),
-        Held::Map(m) => {
+        Stored::Bytes(b) => Some(b.clone()),
+        Stored::Counter(n) => Some(counter_bytes(*n)),
+        Stored::Max(m) => Some(max_bytes(*m)),
+        Stored::Map(m) => {
             let pairs: Vec<(u32, u32)> = m
                 .iter()
                 .filter(|(_, v)| **v != 0)
@@ -93,19 +93,19 @@ fn held_bytes(h: &Held) -> Option<Vec<u8>> {
                 .collect();
             (!pairs.is_empty()).then(|| map_bytes(&pairs))
         }
-        Held::Counts(m) => {
+        Stored::Counts(m) => {
             let pairs: Vec<(u32, u64)> = m.iter().map(|(s, v)| (*s, *v)).collect();
             (!pairs.is_empty()).then(|| count_bytes(&pairs))
         }
     }
 }
 
-type Model = BTreeMap<Vec<u8>, Held>;
+type Model = BTreeMap<Vec<u8>, Stored>;
 
 fn model_bytes(model: &Model) -> BTreeMap<Vec<u8>, Vec<u8>> {
     model
         .iter()
-        .filter_map(|(k, h)| held_bytes(h).map(|b| (k.clone(), b)))
+        .filter_map(|(k, h)| stored_bytes(h).map(|b| (k.clone(), b)))
         .collect()
 }
 
@@ -130,37 +130,37 @@ fn write(rng: &mut Rng, model: &mut Model, i: u64) -> (Vec<u8>, Val) {
     let (val, new) = match family(i) {
         Family::Bytes => {
             let b = vec![rng.below(256) as u8; rng.below(60) as usize];
-            (Val::Put(b.clone()), Some(Held::Bytes(b)))
+            (Val::Put(b.clone()), Some(Stored::Bytes(b)))
         }
         Family::Counter => {
             let base = match cur {
-                Some(Held::Counter(n)) => n,
+                Some(Stored::Counter(n)) => n,
                 _ => 0,
             };
             if rng.chance(4) {
                 let n = rng.below(1000) as i64 - 500;
-                (Val::Put(counter_bytes(n)), Some(Held::Counter(n)))
+                (Val::Put(counter_bytes(n)), Some(Stored::Counter(n)))
             } else {
                 let d = rng.below(21) as i64 - 10;
-                (Val::Add(d), Some(Held::Counter(base.wrapping_add(d))))
+                (Val::Add(d), Some(Stored::Counter(base.wrapping_add(d))))
             }
         }
         Family::Max => {
             let base = match cur {
-                Some(Held::Max(m)) => Some(m),
+                Some(Stored::Max(m)) => Some(m),
                 _ => None,
             };
             if rng.chance(4) {
                 let m = rng.below(1000);
-                (Val::Put(max_bytes(m)), Some(Held::Max(m)))
+                (Val::Put(max_bytes(m)), Some(Stored::Max(m)))
             } else {
                 let m = rng.below(1000);
-                (Val::Max(m), Some(Held::Max(base.map_or(m, |b| b.max(m)))))
+                (Val::Max(m), Some(Stored::Max(base.map_or(m, |b| b.max(m)))))
             }
         }
         Family::SetMap => {
             let mut map = match cur {
-                Some(Held::Map(m)) => m,
+                Some(Stored::Map(m)) => m,
                 _ => BTreeMap::new(),
             };
             if rng.chance(5) {
@@ -171,7 +171,7 @@ fn write(rng: &mut Rng, model: &mut Model, i: u64) -> (Vec<u8>, Val) {
                     return (k, Val::Del);
                 }
                 let m: BTreeMap<u32, u32> = pairs.iter().copied().collect();
-                (Val::Put(map_bytes(&pairs)), Some(Held::Map(m)))
+                (Val::Put(map_bytes(&pairs)), Some(Stored::Map(m)))
             } else {
                 let pairs = slots(rng, 50);
                 for &(s, v) in &pairs {
@@ -181,13 +181,13 @@ fn write(rng: &mut Rng, model: &mut Model, i: u64) -> (Vec<u8>, Val) {
                         map.insert(s, v);
                     }
                 }
-                let new = (!map.is_empty()).then_some(Held::Map(map));
+                let new = (!map.is_empty()).then_some(Stored::Map(map));
                 (Val::Map(pairs), new)
             }
         }
         Family::MaxMap => {
             let mut map = match cur {
-                Some(Held::Map(m)) => m,
+                Some(Stored::Map(m)) => m,
                 _ => BTreeMap::new(),
             };
             if rng.chance(5) {
@@ -198,7 +198,7 @@ fn write(rng: &mut Rng, model: &mut Model, i: u64) -> (Vec<u8>, Val) {
                     return (k, Val::Del);
                 }
                 let m: BTreeMap<u32, u32> = pairs.iter().copied().collect();
-                (Val::Put(map_bytes(&pairs)), Some(Held::Map(m)))
+                (Val::Put(map_bytes(&pairs)), Some(Stored::Map(m)))
             } else {
                 let pairs: Vec<(u32, u32)> =
                     slots(rng, 50).into_iter().filter(|p| p.1 != 0).collect();
@@ -210,12 +210,12 @@ fn write(rng: &mut Rng, model: &mut Model, i: u64) -> (Vec<u8>, Val) {
                     let e = map.entry(s).or_insert(0);
                     *e = (*e).max(v);
                 }
-                (Val::MaxMap(pairs), Some(Held::Map(map)))
+                (Val::MaxMap(pairs), Some(Stored::Map(map)))
             }
         }
         Family::AddMap => {
             let mut map = match cur {
-                Some(Held::Counts(m)) => m,
+                Some(Stored::Counts(m)) => m,
                 _ => BTreeMap::new(),
             };
             let mut deltas = BTreeMap::new();
@@ -240,7 +240,7 @@ fn write(rng: &mut Rng, model: &mut Model, i: u64) -> (Vec<u8>, Val) {
                     map.insert(s, n);
                 }
             }
-            let new = (!map.is_empty()).then_some(Held::Counts(map));
+            let new = (!map.is_empty()).then_some(Stored::Counts(map));
             (Val::AddMap(deltas.into_iter().collect()), new)
         }
     };

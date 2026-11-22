@@ -16,7 +16,7 @@ import path from 'node:path';
  */
 
 /**
- * @typedef {{ holder: bigint, slot: number, type: number | null, key: string | null }} BookChooser
+ * @typedef {{ owner: bigint, slot: number, type: number | null, key: string | null }} BookChooser
  */
 
 /** @type {Map<string, OpenSettingsDocument>} */

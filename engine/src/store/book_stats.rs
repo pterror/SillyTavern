@@ -340,7 +340,7 @@ fn drop_fields(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
     Ok(())
 }
 
-pub fn gone(
+pub fn deleted(
     view: &View,
     out: &mut Out,
     e: u64,
@@ -351,8 +351,8 @@ pub fn gone(
     if kind == ENTRY {
         if let Some(Owner::Entry { book, own_key }) = owner_of(view, kind, k)? {
             super::relations::entry_deleted(view, out, book, e, &own_key, erased)?;
-            super::names_offer::entry_gone(view, out, book, e)?;
-            super::sorts::entry_gone(view, out, book, e, &own_key)?;
+            super::names_offer::entry_deleted(view, out, book, e)?;
+            super::sorts::entry_deleted(view, out, book, e, &own_key)?;
             let s = entry_stat(view, e)?;
             add(
                 out,
@@ -366,7 +366,7 @@ pub fn gone(
             out.add(key::ids(STAT_BOOK, book, ENTRIES), -1);
         }
         let (book, _) = parse_entry_key(k)?;
-        super::references::entry_gone(view, out, book, e)?;
+        super::references::entry_deleted(view, out, book, e)?;
         out.del(key::ids(STAT_ENTRY, e, BYTES));
         out.del(key::ids(STAT_ENTRY, e, HASH));
         return drop_fields(view, out, e);
@@ -377,8 +377,8 @@ pub fn gone(
             for part in [BYTES, HASH, ENTRIES] {
                 out.del(key::ids(STAT_BOOK, e, part));
             }
-            super::names_offer::book_gone(out, e);
-            super::world_bulk::book_gone(view, out, e)?;
+            super::names_offer::book_deleted(out, e);
+            super::world_bulk::book_deleted(view, out, e)?;
             drop_fields(view, out, e)
         }
         None => Ok(()),

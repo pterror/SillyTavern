@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, holdCharacters } from './frontent-test-utils.js';
+import { testSetup, cacheCharacters } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -167,7 +167,7 @@ test.describe('character duplication', () => {
         });
 
         await loadApp(page);
-        await holdCharacters(page, [fixture.card]);
+        await cacheCharacters(page, [fixture.card]);
         expect(await residentTagsOf(page, fixture.card)).toEqual([fixture.seen]);
 
         await hideChangesOf(page, fixture.card);

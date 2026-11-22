@@ -146,7 +146,7 @@ jest.unstable_mockModule('../public/scripts/tags.js', () => ({
     tag_filter_type: {},
     removeEntityTags: jest.fn(),
     tagsStore: {},
-    heldTagsForIds: () => [],
+    cachedTagsForIds: () => [],
     compareTagsForSort: jest.fn(),
 }));
 
@@ -174,7 +174,7 @@ jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({
 jest.unstable_mockModule('../public/scripts/character-store.js', () => ({
     characters,
     charactersStore: charactersStoreMock,
-    holdCharacter: jest.fn(character => character),
+    cacheCharacter: jest.fn(character => character),
     setCharacterId: jest.fn(),
     setOpenGroupId: jest.fn(),
 }));
@@ -329,7 +329,7 @@ describe('failed group writes', () => {
 describe('deleting a group\'s last chat', () => {
     test('sends the chat box text with the replacing request', async () => {
         groupChats.groupsStore.create({ id: 'g-leave', members: [], chats: ['c1'], chat_id: 'c1' });
-        const left = [{ ...leftDraft[0], sent: 'typed', left: 'kept', text: 'typed' }];
+        const left = [{ ...leftDraft[0], sent: 'typed', left: 'saved', text: 'typed' }];
         globalThis.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ chat_id: 'c2', chats: ['c2'], opened: { left } }) }));
 
         await groupChats.deleteGroupChatByName('g-leave', 'c1');

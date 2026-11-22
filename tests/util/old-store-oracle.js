@@ -36,7 +36,7 @@ const hashOf = (/** @type {string} */ json) => crypto.createHash('sha256').updat
 const pick = (/** @type {any} */ o, /** @type {string[]} */ keys) => (o && typeof o === 'object' ? Object.fromEntries(keys.filter(k => Object.hasOwn(o, k)).map(k => [k, o[k]])) : o);
 
 /** @type {Record<string, (value: any, args: any[]) => any>} */
-const KEPT = {
+const PROJECTIONS = {
     queryEntities: v => (v && typeof v === 'object' ? {
         ...v,
         ...(v.rows ? { rows: v.rows.map((/** @type {any} */ r) => pick(r, ['id', 'fav', 'date_added', 'date_last_chat', 'chat_size'])) } : {}),
@@ -168,12 +168,12 @@ export async function oldStoreOracle(suite, module, directoriesOf, { files: trac
         const out = real[fn](...args);
         if (!isThenable(out)) {
             entry.async = false;
-            keep(KEPT[fn] ? KEPT[fn](out, args) : out);
+            keep(PROJECTIONS[fn] ? PROJECTIONS[fn](out, args) : out);
             return out;
         }
         return out.then(async (/** @type {any} */ value) => {
             if (!isAsyncIterable(value)) {
-                keep(KEPT[fn] ? KEPT[fn](value, args) : value);
+                keep(PROJECTIONS[fn] ? PROJECTIONS[fn](value, args) : value);
                 return value;
             }
             const batches = [];

@@ -204,7 +204,7 @@ describe('tab session', () => {
         lastStream().send({ type: 'session', session: 's6', held: false, place: null });
         await ready;
         const before = streams.length;
-        tab.sessionGone();
+        tab.sessionDeleted();
         expect(tab.tabSession()).toBeNull();
         expect(streams.length).toBe(before);
         const made = tab.sessionHeaderValue();
@@ -235,7 +235,7 @@ describe('session responses', () => {
         next = {};
         await scope.fetch();
         expect(tab.sessionHeaderValue()).toBe('s6');
-        next = { [tab.SESSION_GONE_HEADER]: '1' };
+        next = { [tab.SESSION_DELETED_HEADER]: '1' };
         await scope.fetch();
         expect(tab.tabSession()).toBeNull();
         /** @type {any} */ (onAjax)(null, { getResponseHeader: (/** @type {string} */ n) => (n === tab.SESSION_MOVED_HEADER ? 's7' : null) });
@@ -254,7 +254,7 @@ describe('session responses', () => {
         expect(tab.sessionHeaderValue()).toBe(made);
         tab.sessionMoved('s8');
         expect(tab.sessionHeaderValue()).toBe('s8');
-        tab.sessionGone();
+        tab.sessionDeleted();
         expect(tab.tabSession()).toBeNull();
     });
 });

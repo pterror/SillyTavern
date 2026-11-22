@@ -362,7 +362,7 @@ fn tag_pages_counts_and_lookups_follow_every_change_in(mk: &dyn Fn() -> Arc<Pool
         .unwrap_or(0x9e37_79b9_7f4a_7c15);
     let mut rng = Rng(seed);
     let mut m: BTreeMap<u64, T> = BTreeMap::new();
-    let mut gone: BTreeMap<u64, Option<u64>> = BTreeMap::new();
+    let mut deleted: BTreeMap<u64, Option<u64>> = BTreeMap::new();
     let entities: Vec<u64> = (1..=30).collect();
     let mut carriers: BTreeMap<u64, BTreeSet<u64>> = BTreeMap::new();
     let mut retagged = BTreeSet::new();
@@ -474,7 +474,7 @@ fn tag_pages_counts_and_lookups_follow_every_change_in(mk: &dyn Fn() -> Arc<Pool
                         carriers.get_mut(e).unwrap().insert(i);
                     }
                 }
-                gone.insert(t, into);
+                deleted.insert(t, into);
                 if let Some(i) = into
                     && !old.carriers.is_empty()
                 {
@@ -489,16 +489,16 @@ fn tag_pages_counts_and_lookups_follow_every_change_in(mk: &dyn Fn() -> Arc<Pool
                     .unwrap();
                 if m[&t].carriers.is_empty() {
                     m.remove(&t);
-                    gone.insert(t, None);
+                    deleted.insert(t, None);
                 }
             }
         }
         if step % 50 == 49 {
             check(&s, &m);
-            let keys: Vec<Vec<u8>> = gone.keys().map(|t| format!("t{t}").into_bytes()).collect();
-            for (st, (t, _)) in s.tag_status(&keys).unwrap().iter().zip(&gone) {
+            let keys: Vec<Vec<u8>> = deleted.keys().map(|t| format!("t{t}").into_bytes()).collect();
+            for (st, (t, _)) in s.tag_status(&keys).unwrap().iter().zip(&deleted) {
                 let st = st.as_ref().unwrap();
-                assert_eq!((st.id, st.state), (*t, TagState::Gone));
+                assert_eq!((st.id, st.state), (*t, TagState::Deleted));
             }
             if step % 100 == 99 {
                 s.close();
@@ -511,7 +511,7 @@ fn tag_pages_counts_and_lookups_follow_every_change_in(mk: &dyn Fn() -> Arc<Pool
     let (entries, more, end) = s.tag_feed(key::TAG_CHANGE, 0, 10_000).unwrap();
     assert!(!more);
     let listed: BTreeSet<u64> = entries.iter().map(|(_, t)| *t).collect();
-    let all: BTreeSet<u64> = m.keys().chain(gone.keys()).copied().collect();
+    let all: BTreeSet<u64> = m.keys().chain(deleted.keys()).copied().collect();
     assert_eq!(listed, all);
     assert_eq!(entries.last().map(|(p, _)| *p), Some(end));
     assert!(entries.windows(2).all(|w| w[0].0 < w[1].0));
@@ -728,26 +728,26 @@ fn deleted_tag_name_finds_last_deleted() {
         r.extend([set(t, NAME, n), mark(t), create(t, TAG, &format!("k{t}"))]);
     }
     s.commit_wait(r).unwrap();
-    let gone = |name: &str| s.tag_gone_by_names(&[name.as_bytes().to_vec()]).unwrap()[0];
-    assert_eq!(gone("Old"), None);
+    let deleted = |name: &str| s.deleted_tag_by_names(&[name.as_bytes().to_vec()]).unwrap()[0];
+    assert_eq!(deleted("Old"), None);
     s.commit_wait(vec![
         rec("tagMerge", vec![Value::Id(1), Value::Id(2)]),
         rec("entityDelete", vec![Value::Id(1)]),
     ])
     .unwrap();
     wait_folds(&s);
-    assert_eq!(gone("OLD"), Some(1));
+    assert_eq!(deleted("OLD"), Some(1));
     s.commit_wait(vec![
         rec("tagMerge", vec![Value::Id(3), Value::Id(4)]),
         rec("entityDelete", vec![Value::Id(3)]),
     ])
     .unwrap();
     wait_folds(&s);
-    assert_eq!(gone("old"), Some(3));
+    assert_eq!(deleted("old"), Some(3));
     s.close();
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     assert_eq!(
-        s.tag_gone_by_names(&[b"Old".to_vec()]).unwrap(),
+        s.deleted_tag_by_names(&[b"Old".to_vec()]).unwrap(),
         vec![Some(3)]
     );
     s.close();

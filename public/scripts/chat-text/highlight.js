@@ -7,7 +7,7 @@ import { hljs } from '../../lib.js';
 
 /** @type {Map<string, { from: number, to: number, class: string }[]>} */
 const highlighted = new Map();
-const KEPT = 200;
+const MAX_ENTRIES = 200;
 
 /**
  * @param {string} scope
@@ -47,7 +47,7 @@ function spansOf(code, language) {
     // @ts-ignore _emitter is the result's token tree, which the published types leave out.
     visit(result._emitter.rootNode);
     spans.sort((one, other) => one.from - other.from || other.to - one.to);
-    if (highlighted.size >= KEPT) highlighted.delete(highlighted.keys().next().value);
+    if (highlighted.size >= MAX_ENTRIES) highlighted.delete(highlighted.keys().next().value);
     highlighted.set(key, spans);
     return spans;
 }

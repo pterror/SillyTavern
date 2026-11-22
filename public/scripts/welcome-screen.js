@@ -28,7 +28,7 @@ import { charactersStore } from './character-store.js';
 import { characterRepository } from './character-repository.js';
 import { event_types, eventSource } from './events.js';
 import { deleteGroupChatByName, getGroupAvatar, is_group_generating, openGroupById, openGroupChat } from './group-chats.js';
-import { getGroupRows, groupsStore, holdGroups } from './group-store.js';
+import { getGroupRows, groupsStore, getGroups } from './group-store.js';
 import { t } from './i18n.js';
 import { callGenericPopup, POPUP_TYPE } from './popup.js';
 import { getMessageTimeStamp } from './RossAscends-mods.js';
@@ -36,7 +36,7 @@ import { renderTemplateAsync } from './templates.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { clamp, flashHighlight, isElementInViewport, timestampToMoment } from './utils.js';
 import { addLooks, drawName, holdLooks } from './names.js';
-import { RECENT_LOOKS } from './name-holders.js';
+import { RECENT_LOOKS } from './name-scopes.js';
 import { focusChatBox } from './chat-box.js';
 
 const assistantAvatarKey = 'assistant';
@@ -659,7 +659,7 @@ async function deleteRecentGroupChat(groupId, fileName) {
         if (!confirm) {
             return;
         }
-        if (!(await holdGroups([groupId])).has(groupId)) {
+        if (!(await getGroups([groupId])).has(groupId)) {
             console.error(`Group not found for ID: ${groupId}`);
             return;
         }

@@ -6,7 +6,7 @@ import process from 'node:process';
 
 const originalCwd = process.cwd();
 
-const USER_HANDLE = 'held-sync-test-user';
+const USER_HANDLE = 'cache-sync-test-user';
 
 /** @type {Map<string, Map<string, any>>} */
 const localforageStores = new Map();
@@ -57,8 +57,8 @@ jest.unstable_mockModule('../public/scripts/character-store.js', async () => {
         this_avatar: undefined,
     };
 });
-const takeInHeldGroupChanges = jest.fn(async () => {});
-jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({ openGroupById: async () => {}, selected_group: null, getGroupAvatarView: () => ({ images: [], custom: false }), takeInHeldGroupChanges }));
+const applyCachedGroupChanges = jest.fn(async () => {});
+jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({ openGroupById: async () => {}, selected_group: null, getGroupAvatarView: () => ({ images: [], custom: false }), applyCachedGroupChanges }));
 jest.unstable_mockModule('../public/scripts/power-user.js', () => ({ power_user: {}, sortEntitiesList: noop }));
 jest.unstable_mockModule('../public/scripts/utils.js', () => ({
     debounce: fn => fn,
@@ -87,7 +87,7 @@ jest.unstable_mockModule('../public/scripts/tags.js', () => ({
     applyTagsOnCharacterSelect: noop,
     applyTagsOnGroupSelect: noop,
     tagsStore: {},
-    heldTagsForIds: () => [],
+    cachedTagsForIds: () => [],
 }));
 jest.unstable_mockModule('../public/scripts/filters.js', () => ({
     FILTER_STATES: {},
@@ -155,7 +155,7 @@ describe('cached character and group sync', () => {
         const express = (await import('express')).default;
         const multer = (await import('multer')).default;
         const app = express();
-        uploadsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-held-sync-uploads-'));
+        uploadsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-cache-sync-uploads-'));
         app.use(multer({ dest: uploadsDir }).single('avatar'));
         app.use(express.json());
         app.use((req, res, next) => {
@@ -177,14 +177,14 @@ describe('cached character and group sync', () => {
     });
 
     beforeEach(async () => {
-        user = await fixture.emptyUser('st-held-sync-test-');
+        user = await fixture.emptyUser('st-cache-sync-test-');
         globalThis.DATA_ROOT = user.dataRoot;
         for (const records of localforageStores.values()) records.clear();
         residentCharacters.length = 0;
         for (const group of [...groupStore.groups]) groupStore.groupsStore.remove(group.id);
         toastrError.mockClear();
         readFull.mockClear();
-        takeInHeldGroupChanges.mockClear();
+        applyCachedGroupChanges.mockClear();
         requested = [];
         globalThis.fetch = (url, init) => {
             requested.push(String(url));
@@ -241,12 +241,12 @@ describe('cached character and group sync', () => {
         return String(group.id);
     }
 
-    async function holdGroup(id) {
+    async function cacheGroup(id) {
         const [group] = await (await postJson('/api/groups/batch', { ids: [id] })).json();
         groupStore.groupsStore.create(group);
     }
 
-    const handedOn = () => takeInHeldGroupChanges.mock.calls.map(([upserted, deleted]) => [[...upserted].sort(), [...deleted].sort()]);
+    const handedOn = () => applyCachedGroupChanges.mock.calls.map(([upserted, deleted]) => [[...upserted].sort(), [...deleted].sort()]);
 
     test('requests nothing before settings are loaded', async () => {
         await createCharacter('A');
@@ -283,8 +283,8 @@ describe('cached character and group sync', () => {
         const c = await createCharacter('C');
         await startFromSettings();
         await hold(a, b, c);
-        const heldA = store.get(a);
-        const heldB = store.get(b);
+        const cachedA = store.get(a);
+        const cachedB = store.get(b);
 
         await postJson('/api/characters/fav', { avatar: a, fav: true });
         await postJson('/api/characters/delete', { avatar_urls: [c], delete_chats: false });
@@ -294,9 +294,9 @@ describe('cached character and group sync', () => {
         expect(readFull).toHaveBeenCalledTimes(1);
         expect(readFull).toHaveBeenCalledWith([a]);
         expect(avatars()).toEqual([a, b]);
-        expect(store.get(a)).toBe(heldA);
-        expect(heldA.fav).toBe(true);
-        expect(store.get(b)).toBe(heldB);
+        expect(store.get(a)).toBe(cachedA);
+        expect(cachedA.fav).toBe(true);
+        expect(store.get(b)).toBe(cachedB);
     });
 
     test('applies a change made before the character was cached', async () => {
@@ -315,13 +315,13 @@ describe('cached character and group sync', () => {
         await hold(a);
         await sync();
         readFull.mockClear();
-        const heldA = store.get(a);
+        const cachedA = store.get(a);
 
         await sync();
 
         expect(readFull).not.toHaveBeenCalled();
         expect(avatars()).toEqual([a]);
-        expect(store.get(a)).toBe(heldA);
+        expect(store.get(a)).toBe(cachedA);
     });
 
     test('keeps unsynced changes when settings load again', async () => {
@@ -349,8 +349,8 @@ describe('cached character and group sync', () => {
         const g2 = await createGroup('G2');
         const g3 = await createGroup('G3');
         await startFromSettings();
-        await holdGroup(g1);
-        await holdGroup(g2);
+        await cacheGroup(g1);
+        await cacheGroup(g2);
 
         await postJson('/api/groups/save-partial', { id: g1, props: { name: 'G1 renamed' } });
         await postJson('/api/groups/delete', { id: g2 });
@@ -367,7 +367,7 @@ describe('cached character and group sync', () => {
         const g1 = await createGroup('G1');
         await startFromSettings();
         await hold(a);
-        await holdGroup(g1);
+        await cacheGroup(g1);
         const { newSessionKey } = await import('../src/chat-engine.js');
         const actor = { user: 'u', session: newSessionKey() };
         for (const owner of [{ avatar: a }, { group: g1 }]) {

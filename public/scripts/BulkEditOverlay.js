@@ -182,7 +182,7 @@ function reportBulkProblems(title, result, nameOf = avatar => avatar) {
     }
 }
 
-async function forgetDeletedCharactersInBrowser() {
+async function clearDeletedCharacterStorage() {
     const prefixes = ['mediaWarningShown:'];
     /** @type {Map<string, string[]>} */
     const keysByAvatar = new Map();
@@ -584,22 +584,22 @@ class BulkEditOverlay {
 
             if (prepared.containsCurrent && !await closeCurrentChat()) return;
 
-            const held = new Map(charactersStore.getAll().map(character => [character.avatar, character]));
+            const cached = new Map(charactersStore.getAll().map(character => [character.avatar, character]));
             /** @type {Map<string, any[]>} */
             const pastChats = new Map();
             if (deleteChats) {
-                for (const avatar of held.keys()) {
+                for (const avatar of cached.keys()) {
                     pastChats.set(avatar, await getPastCharacterChats(avatar));
                 }
             }
 
             /** @type {{avatar: string, entity: object}[]} */
-            const removedHeld = [];
+            const removedCached = [];
             /** @type {string[]} */
             const removedRows = [];
             const result = await runPrepared(prepared, 'delete', { deleteChats }, t`Bulk Delete`, async (line) => {
                 removedRows.push(line.avatar);
-                const character = held.get(line.avatar);
+                const character = cached.get(line.avatar);
                 if (!character) return;
                 accountStorage.removeItem(`mediaWarningShown:${character.avatar}`);
                 removeEntityTags(character.avatar);
@@ -607,19 +607,19 @@ class BulkEditOverlay {
                     await eventSource.emit(event_types.CHAT_DELETED, chat.file_name.replace('.jsonl', ''));
                 }
                 await eventSource.emit(event_types.CHARACTER_DELETED, { character });
-                removedHeld.push({ avatar: character.avatar, entity: character });
+                removedCached.push({ avatar: character.avatar, entity: character });
             });
 
             if (prepared.containsCurrent) {
-                await removeCharacterFromUI(removedHeld);
+                await removeCharacterFromUI(removedCached);
             } else {
-                for (const { avatar, entity } of removedHeld) charactersStore.reportRemoved(avatar, entity);
+                for (const { avatar, entity } of removedCached) charactersStore.reportRemoved(avatar, entity);
                 await getCharacters({ keepListPosition: true });
             }
             for (const avatar of removedRows) removeCharacterListRow(avatar);
 
             reportBulkProblems(t`Bulk Delete`, result);
-            forgetDeletedCharactersInBrowser().catch(error => console.warn('Could not forget deleted characters in the browser:', error));
+            clearDeletedCharacterStorage().catch(error => console.warn('Could not forget deleted characters in the browser:', error));
         });
 
         this.browseState();

@@ -21,7 +21,7 @@ async function loadApp(page) {
  * @param {string} name
  * @returns {Promise<string>}
  */
-async function createUnheldCharacter(page, name) {
+async function createUncachedCharacter(page, name) {
     const avatar = await page.evaluate(async (name) => {
         const { getRequestHeaders } = await import('./script.js');
         const form = new FormData();
@@ -30,11 +30,11 @@ async function createUnheldCharacter(page, name) {
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
         return response.text();
     }, name);
-    const held = await page.evaluate(async (avatar) => {
+    const cached = await page.evaluate(async (avatar) => {
         const { charactersStore } = await import('./scripts/character-store.js');
         return charactersStore.has(avatar);
     }, avatar);
-    expect(held).toBe(false);
+    expect(cached).toBe(false);
     return avatar;
 }
 
@@ -58,7 +58,7 @@ test.describe('unloaded characters', () => {
     });
 
     test('deletes an unloaded character through deleteCharacter', async ({ page }) => {
-        const avatar = await createUnheldCharacter(page, `DeleteUnheld ${Date.now()}`);
+        const avatar = await createUncachedCharacter(page, `DeleteUncached ${Date.now()}`);
         expect(await existsOnServer(page, avatar)).toBe(true);
 
         const deleted = await page.evaluate(async (avatar) => {
@@ -72,7 +72,7 @@ test.describe('unloaded characters', () => {
     });
 
     test('deletes nothing through deleteCharacter when lookup fails', async ({ page }) => {
-        const avatar = await createUnheldCharacter(page, `DeleteLookupFails ${Date.now()}`);
+        const avatar = await createUncachedCharacter(page, `DeleteLookupFails ${Date.now()}`);
         await page.route('**/api/characters/query', route => route.fulfill({ status: 500 }));
 
         const toast = expect(page.locator('.toast-error', { hasText: 'Nothing was deleted' })).toBeVisible();

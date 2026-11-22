@@ -4,7 +4,7 @@ export type Seen = { key: string; version: number; list: ListView; counts: Count
 
 const DB = 'st-alternatives';
 const STORE = 'seen';
-const KEPT = 16;
+const MAX_ENTRIES = 16;
 const MOST_TEXT = 8_000_000;
 
 function openDatabase(): Promise<IDBDatabase | null> {
@@ -62,7 +62,7 @@ export function createSeen() {
         const before = memory.get(seen.key);
         if (before && before.version > seen.version) return;
         memory.set(seen.key, seen);
-        for (const key of [...memory.keys()].slice(0, Math.max(0, memory.size - KEPT))) memory.delete(key);
+        for (const key of [...memory.keys()].slice(0, Math.max(0, memory.size - MAX_ENTRIES))) memory.delete(key);
         if (seen.list.items.reduce((sum, item) => sum + item.text.length, 0) > MOST_TEXT) return;
         try {
             const db = await database();
@@ -73,7 +73,7 @@ export function createSeen() {
             const write = db.transaction(STORE, 'readwrite').objectStore(STORE);
             await done(write.put(seen));
             const all = (await done(write.getAll() as IDBRequest<Seen[]>)) ?? [];
-            const old = all.sort((a, b) => b.used - a.used).slice(KEPT);
+            const old = all.sort((a, b) => b.used - a.used).slice(MAX_ENTRIES);
             for (const entry of old) write.delete(entry.key);
         } catch {
             // Not kept: the next open asks the server, as always.

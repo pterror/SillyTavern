@@ -67,7 +67,7 @@ async function holdPageQueries(page) {
  * @param {import('@playwright/test').Page} page
  * @param {string} term
  */
-async function waitForKeptPage(page, term) {
+async function waitForCachedPage(page, term) {
     await expect.poll(() => page.evaluate(async (term) => {
         const { localforage } = await import('/lib.js');
         const { getCurrentUserHandle } = await import('/scripts/user.js');
@@ -90,17 +90,17 @@ test.describe('cached character list pages', () => {
 
     test('renders before the server responds and sends the cached token', async ({ page }) => {
         const stamp = Date.now();
-        const avatar = await createCharacter(page, `Kept${stamp}`);
-        await setSearchTerm(page, `Kept${stamp}`);
-        await expect(rowName(page, avatar)).toHaveText(`Kept${stamp}`);
-        await waitForKeptPage(page, `Kept${stamp}`);
+        const avatar = await createCharacter(page, `Cached${stamp}`);
+        await setSearchTerm(page, `Cached${stamp}`);
+        await expect(rowName(page, avatar)).toHaveText(`Cached${stamp}`);
+        await waitForCachedPage(page, `Cached${stamp}`);
 
         const held = await holdPageQueries(page);
         await page.reload();
         await testSetup.awaitST({ page });
         await openCharacterManagementDrawer(page);
-        await expect(rowName(page, avatar)).toHaveText(`Kept${stamp}`);
-        const ours = held.seen.filter(request => request.search === `Kept${stamp}`);
+        await expect(rowName(page, avatar)).toHaveText(`Cached${stamp}`);
+        const ours = held.seen.filter(request => request.search === `Cached${stamp}`);
         expect(ours.length).toBeGreaterThan(0);
         expect(ours.some(request => request.token)).toBe(true);
         held.release();
@@ -111,7 +111,7 @@ test.describe('cached character list pages', () => {
         const first = await createCharacter(page, `Swap${stamp} First`);
         await setSearchTerm(page, `Swap${stamp}`);
         await expect(rowName(page, first)).toHaveText(`Swap${stamp} First`);
-        await waitForKeptPage(page, `Swap${stamp}`);
+        await waitForCachedPage(page, `Swap${stamp}`);
 
         const headers = await page.evaluate(() => window['stTest'].context().getRequestHeaders({ omitContentType: true }));
         const origin = new URL(page.url()).origin;

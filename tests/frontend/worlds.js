@@ -5,7 +5,7 @@ import { expect } from '@playwright/test';
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<Record<string, { id: string, usedInEveryChat: boolean }>>}
  */
-export async function heldWorlds(page) {
+export async function cachedWorlds(page) {
     return page.evaluate(async () => {
         const { worlds } = await import('/scripts/world-links.js');
         return Object.fromEntries((worlds() ?? []).map(world => [world.name, { id: world.id, usedInEveryChat: world.usedInEveryChat }]));
@@ -27,7 +27,7 @@ export async function makeWorld(page, name, entries = {}, more = {}) {
     await pane.getByRole('menuitem', { name: 'Import world…' }).click();
     await (await chooser).setFiles({ name: `${name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...more, entries })) });
     await expect(pane.locator('h1.wb-front-name')).toHaveText(name);
-    await expect.poll(async () => Object.hasOwn(await heldWorlds(page), name)).toBe(true);
+    await expect.poll(async () => Object.hasOwn(await cachedWorlds(page), name)).toBe(true);
 }
 
 /**
@@ -36,13 +36,13 @@ export async function makeWorld(page, name, entries = {}, more = {}) {
  * @param {string} name
  */
 export async function deleteWorld(page, name) {
-    if (!Object.hasOwn(await heldWorlds(page), name)) return;
+    if (!Object.hasOwn(await cachedWorlds(page), name)) return;
     await openWorld(page, name);
     const pane = page.locator('#Worldbuilding');
     await pane.getByRole('button', { name: 'Switch world' }).click();
     await pane.getByRole('menuitem', { name: 'Delete', exact: true }).click();
     await page.locator('dialog[open] .popup-button-ok').click();
-    await expect.poll(async () => Object.hasOwn(await heldWorlds(page), name)).toBe(false);
+    await expect.poll(async () => Object.hasOwn(await cachedWorlds(page), name)).toBe(false);
 }
 
 /**

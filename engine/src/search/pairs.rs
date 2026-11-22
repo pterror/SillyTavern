@@ -66,21 +66,21 @@ pub fn turned(view: &View, out: &mut Out, _on: bool) -> Result<(), StoreError> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kept {
+pub enum Indexed {
     None,
     Legacy,
     Terms,
 }
 
-pub fn kept(view: &View, scope: Scope, doc: u64) -> Result<Kept, StoreError> {
+pub fn indexed(view: &View, scope: Scope, doc: u64) -> Result<Indexed, StoreError> {
     let (mode, cursor) = state(view)?;
     Ok(match mode {
-        INDEXED => Kept::Terms,
-        INDEXING if reached(scope, doc, &cursor) => Kept::Terms,
-        LEGACY_ON => Kept::Legacy,
-        LEGACY_BUILDING if reached(scope, doc, &cursor) => Kept::Legacy,
-        LEGACY_DELETING if !reached(scope, doc, &cursor) => Kept::Legacy,
-        _ => Kept::None,
+        INDEXED => Indexed::Terms,
+        INDEXING if reached(scope, doc, &cursor) => Indexed::Terms,
+        LEGACY_ON => Indexed::Legacy,
+        LEGACY_BUILDING if reached(scope, doc, &cursor) => Indexed::Legacy,
+        LEGACY_DELETING if !reached(scope, doc, &cursor) => Indexed::Legacy,
+        _ => Indexed::None,
     })
 }
 

@@ -1,5 +1,5 @@
 The Manage Tags list is a Solid presentation surface over the existing tag controller in `public/scripts/tags.js`.
-The controller retains server queries, bounded cursor paging, kept rows, persisted name drafts, tag edits and
+The controller retains server queries, bounded cursor paging, pinned rows, persisted name drafts, tag edits and
 cross-tab changes. It publishes row snapshots and injects actions; the surface does not fetch or access storage.
 
 Solid owns the header, search and sort controls, editable rows and load status. Keyed reconciliation preserves

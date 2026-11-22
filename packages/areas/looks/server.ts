@@ -521,7 +521,7 @@ export function looksArea(ports: Ports) {
             }),
         },
         openFromStart: [RENDERED_VIEW],
-        gone: (session) => {
+        sessionClosed: (session) => {
             sessions.delete(session);
             renderedBy.delete(session);
         },

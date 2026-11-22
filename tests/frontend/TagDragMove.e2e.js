@@ -78,11 +78,11 @@ async function serverManualOrder(page, ids) {
  * @param {string[]} ids
  * @returns {Promise<boolean>}
  */
-async function pageHoldsServerOrders(page, ids) {
+async function pageMatchesServerOrders(page, ids) {
     const { tags } = await api(page, '/api/tags/by-ids', { ids });
-    const held = await page.evaluate(async ids => Object.fromEntries((await import('/scripts/tags.js')).tagsStore.getAll()
+    const cached = await page.evaluate(async ids => Object.fromEntries((await import('/scripts/tags.js')).tagsStore.getAll()
         .filter(tag => ids.includes(tag.id)).map(tag => [tag.id, tag.sort_order])), ids);
-    return tags.every(tag => held[tag.id] === tag.sort_order);
+    return tags.every(tag => cached[tag.id] === tag.sort_order);
 }
 
 /**
@@ -220,7 +220,7 @@ test.describe('tag drag in Manage Tags', () => {
         await expect.poll(() => serverManualOrder(page, [a, b, c]), { timeout: 30000 }).toEqual([c, a, b]);
         expect(writes).toEqual([{ path: '/api/tags/move', body: { id: c, before: a } }]);
         expect((await api(page, '/api/tags/by-ids', { ids: [z] })).tags.map(tag => tag.id)).toEqual([z]);
-        await expect.poll(() => pageHoldsServerOrders(page, [a, b, c]), { timeout: 30000 }).toBe(true);
+        await expect.poll(() => pageMatchesServerOrders(page, [a, b, c]), { timeout: 30000 }).toBe(true);
         expect(await visibleOrder(page)).toEqual([c, a, b, z]);
         await expect(page.locator('#tag_sort_mode_select')).toHaveAttribute('value', 'manual');
     });
@@ -311,7 +311,7 @@ test.describe('tag drag in Manage Tags', () => {
         await expect(page.locator('#tag_sort_mode_select')).toHaveAttribute('value', 'manual', { timeout: 30000 });
         expect(writes).toEqual([{ path: '/api/tags/reorder', body: { id: c, before: a, mode: 'alphabetical' } }]);
         await expect.poll(() => serverManualOrder(page, [a, b, c]), { timeout: 60000 }).toEqual([c, a, b]);
-        await expect.poll(() => pageHoldsServerOrders(page, [a, b, c]), { timeout: 60000 }).toBe(true);
+        await expect.poll(() => pageMatchesServerOrders(page, [a, b, c]), { timeout: 60000 }).toBe(true);
         await expect.poll(() => visibleOrder(page), { timeout: 30000 }).toEqual([c, a, b]);
     });
 });

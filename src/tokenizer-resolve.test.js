@@ -1215,7 +1215,7 @@ await check('an OpenRouter model resolves by the hugging_face_id OpenRouter list
     const deps = { fetchOpenRouterModels: async () => OPENROUTER_LIST };
     const entry = (id, source, family) => ({ id, source, name: `${family} (official)` });
     try {
-        openRouterModels.forgetOpenRouterModels?.();
+        openRouterModels.clearOpenRouterModels?.();
         const local = [
             ['meta-llama/llama-3.1-8b-instruct', entry(tokenizers.LLAMA3_1, 'llama3.1', 'Llama 3.1')],
             ['qwen/qwen-2.5-72b-instruct', entry(tokenizers.QWEN2_5, 'qwen2.5', 'Qwen2.5')],
@@ -1255,14 +1255,14 @@ await check('an OpenRouter model resolves by the hugging_face_id OpenRouter list
         const byName = await resolveTokenizer({ api: 'openai', source: 'openrouter', model: 'meta-llama/llama-3-70b-instruct' }, deps);
         assert.deepEqual({ kind: byName.kind, id: byName.id }, { kind: 'local', id: tokenizers.LLAMA3 });
     } finally {
-        openRouterModels.forgetOpenRouterModels?.();
+        openRouterModels.clearOpenRouterModels?.();
         openRouterModels.rememberOpenRouterModels?.([]);
     }
 });
 
 await check('without OpenRouter\'s model list, an OpenRouter model is unknown, even one its name maps', async () => {
     try {
-        openRouterModels.forgetOpenRouterModels?.();
+        openRouterModels.clearOpenRouterModels?.();
         const deps = { fetchOpenRouterModels: async () => null };
         for (const backend of [{ api: 'openai', source: 'openrouter' }, { api: TEXTGEN, type: TEXTGEN_TYPES.OPENROUTER }]) {
             const resolved = await resolveTokenizer({ ...backend, model: 'meta-llama/llama-3-70b-instruct', tokenizerSetting: tokenizers.BEST_MATCH }, deps);
@@ -1271,7 +1271,7 @@ await check('without OpenRouter\'s model list, an OpenRouter model is unknown, e
         const groq = await resolveTokenizer({ api: 'openai', source: 'groq', model: 'meta-llama/llama-3-70b-instruct' }, deps);
         assert.deepEqual({ kind: groq.kind, id: groq.id }, { kind: 'local', id: tokenizers.LLAMA3 });
     } finally {
-        openRouterModels.forgetOpenRouterModels?.();
+        openRouterModels.clearOpenRouterModels?.();
         openRouterModels.rememberOpenRouterModels?.([]);
     }
 });

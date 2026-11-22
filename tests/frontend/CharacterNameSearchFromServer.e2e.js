@@ -21,7 +21,7 @@ async function loadApp(page) {
  * @param {string} name
  * @returns {Promise<string>}
  */
-async function createUnheldCharacter(page, name) {
+async function createUncachedCharacter(page, name) {
     const avatar = await page.evaluate(async (name) => {
         const { getRequestHeaders } = await import('./script.js');
         const form = new FormData();
@@ -67,7 +67,7 @@ test.describe('server character name search', () => {
     test('suggests a character not loaded on the page', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const name = `Autocompletee${stamp}`;
-        const avatar = await createUnheldCharacter(page, name);
+        const avatar = await createUncachedCharacter(page, name);
         try {
             const input = chatBox(page);
             await input.click();
@@ -82,7 +82,7 @@ test.describe('server character name search', () => {
     test('never shows a response for text no longer typed', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const first = `Staleone${stamp}`;
-        const avatar = await createUnheldCharacter(page, first);
+        const avatar = await createUncachedCharacter(page, first);
         try {
             let laterAnswered;
             const later = new Promise(resolve => { laterAnswered = resolve; });

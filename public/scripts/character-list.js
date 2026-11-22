@@ -1,8 +1,8 @@
 import { openGroupById, selected_group } from './group-chats.js';
 import { showHotswapFavs } from './RossAscends-mods.js';
 import { characters, charactersStore, this_avatar } from './character-store.js';
-import { getGroupAvatarView, takeInHeldGroupChanges } from './group-chats.js';
-import { groupsStore, holdGroup } from './group-store.js';
+import { getGroupAvatarView, applyCachedGroupChanges } from './group-chats.js';
+import { groupsStore, cacheGroup } from './group-store.js';
 import { power_user, sortEntitiesList } from './power-user.js';
 import { normalizeFav } from './hash-utils.js';
 import { debounce, delay } from './utils.js';
@@ -12,7 +12,7 @@ import { tagFetchStamp, isFetchedTagIdsCurrent } from './tag-fetch-stamps.js';
 import { FILTER_STATES, FILTER_TYPES, FilterHelper, isFilterState } from './filters.js';
 import { characterRepository, buildCharacterQuery, isInvalidSortFieldError, normalizeQueryRow } from './character-repository.js';
 import { cleanRanges, parseSearchText, sameView, serializeSearchText, viewToQueryState, canonicalSearchField, SEARCH_FIELDS, RANGE_FIELDS } from './character-view.js';
-import { applyKeptView, initSavedViews, refreshSavedViewState, restoreCurrentView, savedViewsUi } from './saved-views.js';
+import { applySavedView, initSavedViews, refreshSavedViewState, restoreCurrentView, savedViewsUi } from './saved-views.js';
 import { searchReadDivider } from './search-read-progress.js';
 import { getRandomSortSeed, rerollRandomSortSeed } from './random-sort.js';
 import { t } from './i18n.js';
@@ -25,7 +25,7 @@ import { getRequestHeaders } from './request-headers.js';
 import { characterThumbnail, per_page_default, selectCharacterByAvatar, saveSettingsDebounced, characterGroupOverlay } from '../script.js';
 import { bringChatForward } from './drawer-stack.js';
 import { holdLooks } from './names.js';
-import { LIST_LOOKS } from './name-holders.js';
+import { LIST_LOOKS } from './name-scopes.js';
 import { newUi, newUiStarted, onceStarted } from './new-ui-page.js';
 
 let saveCharactersPage = 0;
@@ -142,7 +142,7 @@ export function renameCharacterListRow(previousId, id) {
  * @param {Entity} entity
  * @returns {boolean}
  */
-function isUnheldRow(entity) {
+function isUncachedRow(entity) {
     if (entity.type === 'character') return !charactersStore.has(String(entity.id));
     if (entity.type === 'group') return !groupsStore.has(String(entity.id));
     return false;
@@ -151,11 +151,11 @@ function isUnheldRow(entity) {
 /**
  * @returns {Map<string, string[]>}
  */
-export function getUnheldRowTagIds() {
+export function getUncachedRowTagIds() {
     /** @type {Map<string, string[]>} */
     const found = new Map();
     for (const entity of renderedPageEntities) {
-        if (!isUnheldRow(entity)) continue;
+        if (!isUncachedRow(entity)) continue;
         found.set(String(entity.id), Array.isArray(entity.item?.tag_ids) ? entity.item.tag_ids : []);
     }
     return found;
@@ -166,7 +166,7 @@ export function getUnheldRowTagIds() {
  * @param {string[]} tagIds
  * @param {number} fetchStamp
  */
-export function setUnheldRowTagIds(key, tagIds, fetchStamp) {
+export function setUncachedRowTagIds(key, tagIds, fetchStamp) {
     let changed = false;
     renderedPageEntities = renderedPageEntities.map((entity) => {
         if ((entity.type !== 'character' && entity.type !== 'group') || String(entity.id) !== key) return entity;
@@ -177,7 +177,7 @@ export function setUnheldRowTagIds(key, tagIds, fetchStamp) {
     if (changed) void drawCharacterRows();
 }
 
-export function redrawUnheldRows() {
+export function redrawUncachedRows() {
     void drawCharacterRows();
 }
 
@@ -398,7 +398,7 @@ export function characterBrowserUi() {
                 if (type === 'folder') { setCharacterView({ folderCase: id }); return; }
                 if (type === 'group') {
                     const item = renderedPageEntities.find(row => row.type === 'group' && String(row.id) === id)?.item;
-                    if (item) holdGroup(item);
+                    if (item) cacheGroup(item);
                     await openGroupById(id);
                     if (selected_group === id) bringChatForward();
                 } else {
@@ -789,7 +789,7 @@ async function readOpenFolderPage(term, cursor) {
 /**
  * Shows the rest case when the folder whose case is shown is no longer a closed folder.
  */
-async function leaveGoneFolderCase() {
+async function leaveMissingFolderCase() {
     const folderCase = getCharacterView().folderCase;
     if (folderCase === 'none') return;
     const folder = await readFolder(folderCase, 'CLOSED');
@@ -921,7 +921,7 @@ async function fetchChangesPage(sinceSeq) {
 /**
  * @returns {Promise<boolean>} Whether a held character changed.
  */
-async function syncHeld() {
+async function syncCached() {
     if (changesSeq === null) return false;
     let seq = changesSeq;
     /** @type {Set<string>} */
@@ -947,7 +947,7 @@ async function syncHeld() {
         seq = Math.max(seq, page.seq);
         if (!page.hasMore) break;
     }
-    await takeInHeldGroupChanges(groupsUpserted, groupsDeleted);
+    await applyCachedGroupChanges(groupsUpserted, groupsDeleted);
     if (upserted.size > 0) {
         const full = await characterRepository.readFull([...upserted]);
         for (const avatar of upserted) {
@@ -1000,7 +1000,7 @@ async function syncCharacters({ silent = false, skipPrint = false, keepListPosit
     let changed = false;
     for (let attempt = 0; attempt <= SYNC_MAX_RETRIES; attempt++) {
         try {
-            changed = await syncHeld();
+            changed = await syncCached();
             lastError = undefined;
             break;
         } catch (error) {
@@ -1088,7 +1088,7 @@ export function initCharacterSearch() {
         read: () => getCharacterView().folderCase,
         listChanged: () => {
             printCharactersDebounced();
-            void leaveGoneFolderCase();
+            void leaveMissingFolderCase();
         },
         shows: tagId => getCharacterView().folderCase === tagId || renderedPageEntities.some(entity => entity.type === 'folder' && entity.id === tagId),
     });
@@ -1104,10 +1104,10 @@ export function initCharacterSearch() {
         }
     });
 
-    eventSource.on(event_types.SETTINGS_LOADED, () => applyKeptView());
+    eventSource.on(event_types.SETTINGS_LOADED, () => applySavedView());
     eventSource.on(event_types.APP_READY, () => {
         void restoreCurrentView();
-        void leaveGoneFolderCase();
+        void leaveMissingFolderCase();
         const isVisible = accountStorage.getItem(storageKey) === 'true';
         searchForm.toggle(isVisible);
         searchButton.toggleClass('active', isVisible);

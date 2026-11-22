@@ -28,11 +28,11 @@ test('loads only server tags and creates none', async ({ page }) => {
     await page.waitForFunction(() => window['__appReady'], null, { timeout: 60000 });
 
     await expect.poll(async () => {
-        const held = await page.evaluate(async () => {
+        const cached = await page.evaluate(async () => {
             const { tagsStore } = await import('./scripts/tags.js');
             return tagsStore.getAll().map(tag => tag.id);
         });
-        return held.filter(id => !answered.has(id));
+        return cached.filter(id => !answered.has(id));
     }).toEqual([]);
     expect(creates).toEqual([]);
 });
