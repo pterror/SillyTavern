@@ -57,8 +57,12 @@ pub struct Tx<'a, K: Keys> {
     /// Whether it wrote graph nodes or declarations, which the shared caches then may not hold as it reads them.
     wrote_graph: bool,
     wrote_decls: bool,
-    /// Tags of the records this commit writes: see [`super::disk::records`].
-    pub tags: BTreeSet<Vec<u8>>,
+    /// Tags of its record this write wrote lately, so it writes each once while it remembers them.
+    tags: BTreeSet<Vec<u8>>,
+    /// Whether it tagged its record, which then keeps its length for the release of it.
+    tagged: bool,
+    /// The position of the record this write is.
+    pub record_pos: u64,
     pub releases: BTreeSet<(u64, u64)>,
     pub meta: Meta,
     pub reg: Rc<Registry>,
@@ -81,6 +85,9 @@ pub struct Tx<'a, K: Keys> {
     set_now: (u64, std::collections::HashSet<Vec<u8>>),
     /// Values composed since this operation last wrote.
     pub values: RefCell<HashMap<ValueAt, crate::rules::Merged>>,
+    /// While a record's frame is being written: the value nodes its stretch of the write touched, and whether each
+    /// was stored before.
+    pub touched: Option<HashMap<st_core_value::tree::Id, bool>>,
 }
 
 impl<'a, K: Keys> Tx<'a, K> {
@@ -98,6 +105,8 @@ impl<'a, K: Keys> Tx<'a, K> {
             wrote_graph: false,
             wrote_decls: false,
             tags: BTreeSet::new(),
+            tagged: false,
+            record_pos: 0,
             releases: BTreeSet::new(),
             meta,
             reg,
@@ -113,6 +122,7 @@ impl<'a, K: Keys> Tx<'a, K> {
             set_now: (0, std::collections::HashSet::new()),
             sums: RefCell::new(HashMap::new()),
             values: RefCell::new(HashMap::new()),
+            touched: None,
         }
     }
 
@@ -121,6 +131,10 @@ impl<'a, K: Keys> Tx<'a, K> {
     }
 
     pub fn base(&self) -> &K {
+        self.base
+    }
+
+    pub fn base_mut(&mut self) -> &mut K {
         self.base
     }
 
@@ -269,8 +283,43 @@ impl<'a, K: Keys> Tx<'a, K> {
         self.meta.last
     }
 
+    /// The tag naming this write's record under `tag`.
+    fn tag_key(&self, tag: &[u8]) -> Vec<u8> {
+        let mut k = tag.to_vec();
+        k.extend_from_slice(&self.record_pos.to_be_bytes());
+        k
+    }
+}
+
+impl<K: Staging> Tx<'_, K> {
     pub fn tag_entity(&mut self, e: EntityId) {
-        self.tags.insert(keys::recent(e));
+        self.tag(&keys::recent(e));
+    }
+
+    /// Tags this write's record under `tag`: a release of what the tag names releases the record.
+    pub fn tag(&mut self, tag: &[u8]) {
+        let k = self.tag_key(tag);
+        if self.tags.contains(&k) {
+            return;
+        }
+        if self.tags.len() >= MEMO {
+            self.tags.clear();
+        }
+        self.base.put(&k, &[]);
+        self.tags.insert(k);
+        self.tagged = true;
+    }
+
+    /// Takes the tag of this write's record under `tag` away.
+    pub fn untag(&mut self, tag: &[u8]) {
+        let k = self.tag_key(tag);
+        self.base.del(&k);
+        self.tags.remove(&k);
+    }
+
+    /// Whether `k`, a tag, names this write's record.
+    pub fn tags_this(&self, k: &[u8]) -> bool {
+        k.ends_with(&self.record_pos.to_be_bytes())
     }
 }
 
@@ -304,13 +353,11 @@ impl<K: Staging> Tx<'_, K> {
         Ok(())
     }
 
-    /// Ends the write of the record at `pos`, `len` bytes long: its tags and the records it released go to its
-    /// stage.
+    /// Ends the write of the record at `pos`, `len` bytes long: the length, when it was tagged, and the records it
+    /// released go to its stage.
     pub fn settle(mut self, pos: u64, len: u64) {
-        for t in std::mem::take(&mut self.tags) {
-            let mut k = t;
-            k.extend_from_slice(&pos.to_be_bytes());
-            self.put(k, &len.to_be_bytes());
+        if self.tagged {
+            self.put(keys::reclen(pos), &len.to_be_bytes());
         }
         for (p, l) in std::mem::take(&mut self.releases) {
             self.base.put(&keys::released(p), &[]);

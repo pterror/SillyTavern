@@ -157,28 +157,17 @@ impl<K: Keys> Tx<'_, K> {
         tree::decode(enc, &mut Fetcher { tx: self, extra })
     }
 
-    /// The root encoding of `v`, with every node below it the keyspace before this write lacks, for a record
-    /// that must read without what this write stored.
-    pub fn portable(&self, v: &Value, nodes: &mut std::collections::BTreeMap<Id, Vec<u8>>) -> Result<Vec<u8>>
-    where
-        K: Staging,
-    {
-        self.portable_tree(&Tree::of(v, self.cache()), nodes)
-    }
-
-    /// [`Tx::portable`] of a tree made already.
-    pub fn portable_tree(&self, t: &Tree, nodes: &mut std::collections::BTreeMap<Id, Vec<u8>>) -> Result<Vec<u8>>
-    where
-        K: Staging,
-    {
+    /// The root encoding of `t`, with every node below it that `stored` says the keyspace lacks, for a record that
+    /// must read without what the write stored.
+    pub fn portable_tree(
+        &self,
+        t: &Tree,
+        nodes: &mut std::collections::BTreeMap<Id, Vec<u8>>,
+        stored: &dyn Fn(&Id) -> Result<bool>,
+    ) -> Result<Vec<u8>> {
         let mut todo: Vec<(Id, Kid)> = (*t.kids).clone();
         while let Some((id, kid)) = todo.pop() {
-            if nodes.contains_key(&id)
-                || self
-                    .base()
-                    .before(&node_key(&id), |b| b.is_some())
-                    .map_err(super::tx::storage)?
-            {
+            if nodes.contains_key(&id) || stored(&id)? {
                 continue;
             }
             let n = kid.node(&Ids(self.cache()));
@@ -190,6 +179,21 @@ impl<K: Keys> Tx<'_, K> {
 }
 
 impl<K: Keys> Tx<'_, K> {
+    /// Whether the keyspace holds the node `id`.
+    pub fn stored(&self, id: &Id) -> Result<bool> {
+        self.get_with(&node_key(id), |b| b.is_some())
+    }
+
+    /// Whether the keyspace held the node `id` before this write.
+    pub fn stored_before(&self, id: &Id) -> Result<bool>
+    where
+        K: Staging,
+    {
+        self.base()
+            .before(&node_key(id), |b| b.is_some())
+            .map_err(super::tx::storage)
+    }
+
     pub fn content_counts_hold(&self) -> Result<bool> {
         let mut want: std::collections::HashMap<Id, u64> = std::collections::HashMap::new();
         let mut have: std::collections::HashMap<Id, u64> = std::collections::HashMap::new();
@@ -233,9 +237,18 @@ impl<K: Staging> Tx<'_, K> {
         Ok(())
     }
 
+    /// Notes, the first time a frame's stretch of the write touches the node `id`, whether it was stored.
+    fn note_touch(&mut self, id: Id, stored: bool) {
+        if let Some(t) = &mut self.touched {
+            t.entry(id).or_insert(stored);
+        }
+    }
+
     fn link_node(&mut self, id: Id, kid: Option<&Kid>) -> Result<()> {
         let key = node_key(&id);
-        if let Some(mut b) = self.get(&key)? {
+        let got = self.get(&key)?;
+        self.note_touch(id, got.is_some());
+        if let Some(mut b) = got {
             let n = u64::from_be_bytes(b[..8].try_into().unwrap()) + 1;
             b[..8].copy_from_slice(&n.to_be_bytes());
             self.put(key, &b);
@@ -269,6 +282,7 @@ impl<K: Staging> Tx<'_, K> {
         let Some(mut b) = self.get(&key)? else {
             return Err(corrupt("a value names a node that isn't stored"));
         };
+        self.note_touch(id, true);
         let n = u64::from_be_bytes(b[..8].try_into().unwrap());
         if n > 1 {
             b[..8].copy_from_slice(&(n - 1).to_be_bytes());

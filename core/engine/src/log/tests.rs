@@ -74,19 +74,35 @@ fn write_groups(seal: &Seal, rng: &mut Rng, groups: usize) -> (File, Vec<Vec<Ite
                     pos: rng.below(pos),
                     moved: true,
                     payload: payload(rng, pos),
+                    piece: Piece::Whole,
                 },
+                2 => {
+                    let piece = [Piece::First, Piece::Middle, Piece::Last][rng.below(3) as usize];
+                    Item::Record {
+                        pos: rng.below(pos),
+                        moved: rng.below(2) == 0,
+                        payload: payload(rng, pos),
+                        piece,
+                    }
+                }
                 _ => {
                     pos += 1;
                     Item::Record {
                         pos: pos - 1,
                         moved: false,
                         payload: payload(rng, pos),
+                        piece: Piece::Whole,
                     }
                 }
             };
             match &item {
-                Item::Record { pos, moved, payload } => {
-                    l.record(seal, *pos, *moved, payload);
+                Item::Record {
+                    pos,
+                    moved,
+                    payload,
+                    piece,
+                } => {
+                    l.piece(seal, *pos, *moved, *piece, payload);
                 }
                 Item::Cleaned { file, lo, hi } => {
                     l.cleaned(seal, *file, *lo, *hi);
@@ -191,6 +207,7 @@ fn a_group_taken_back_after_its_bytes_were_written_leaves_a_skip_and_nothing_els
         pos,
         moved: false,
         payload: p.to_vec(),
+        piece: Piece::Whole,
     };
     assert_eq!(got, vec![vec![rec(1, b"kept"), rec(2, b"after")]]);
     let mut l2 = Layout::new(&CFG, 0, f.nonce, 0, None);
@@ -285,3 +302,20 @@ fn damaged_log_bytes_never_panic_a_scan_or_a_recovery() {
     }
 }
 
+
+#[test]
+fn a_record_splits_into_pieces_that_cover_it_in_order() {
+    for len in [0, 1, PIECE_BYTES - 1, PIECE_BYTES, PIECE_BYTES + 1, 3 * PIECE_BYTES + 5] {
+        let pieces: Vec<_> = Piece::split(len).collect();
+        assert!(pieces[0].0.first() && pieces.last().unwrap().0.last(), "{len}");
+        assert!(pieces.iter().skip(1).take(pieces.len().saturating_sub(2)).all(|p| p.0 == Piece::Middle));
+        let mut at = 0;
+        for (_, r) in &pieces {
+            assert_eq!(r.start, at);
+            assert!(r.len() <= PIECE_BYTES);
+            at = r.end;
+        }
+        assert_eq!(at, len);
+        assert_eq!(pieces.len(), len.div_ceil(PIECE_BYTES).max(1));
+    }
+}
