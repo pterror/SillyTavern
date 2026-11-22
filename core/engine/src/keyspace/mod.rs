@@ -53,16 +53,20 @@ impl From<io::Error> for KsError {
 
 pub type KsResult<T> = Result<T, KsError>;
 
+/// The bytes one step of a merge writes, so a step holds its executor for a bounded time.
 pub const MERGE_STEP_BYTES: usize = if cfg!(test) { 4 << 10 } else { 4 << 20 };
 
-/// The space bound: runs hold at most this many times what a merge of every run would keep, once merges
-/// have caught up and the disk has room for them.
-///
-/// What is dead is counted as entries are flushed over older ones, and taken off as merges drop them. Operands
-/// count at the size they had when they were hidden; merges that fold them only shrink them, so the count
-/// never falls below what is dead, and a merge into the oldest run, which drops everything dead, sets it to
-/// nothing.
-pub const SPACE_FACTOR: u64 = 2;
+/// The tier of a run holding `flushes` flushes under a fan-in of `fan_in`: ⌊log_fan_in(flushes)⌋, so `fan_in`
+/// runs of one tier merge into a run of a higher one.
+pub fn tier(flushes: u64, fan_in: usize) -> u32 {
+    let t = fan_in.max(2) as u64;
+    let (mut n, mut k) = (flushes.max(1), 0);
+    while n >= t {
+        n /= t;
+        k += 1;
+    }
+    k
+}
 
 #[cfg(not(target_family = "wasm"))]
 fn free_bytes(dir: &Path) -> Option<u64> {
@@ -86,8 +90,13 @@ pub type Entries = Vec<(Vec<u8>, Vec<u8>)>;
 #[derive(Debug, Clone, Copy)]
 pub struct KsConfig {
     pub log_bytes: u64,
+    /// The merge policy's T, at least 2: upper runs merge `fan_in` of a tier at a time, and they merge into the
+    /// bottom run once their bytes reach the bottom's over `fan_in - 1`.
     pub fan_in: usize,
     pub block_size: usize,
+    /// The bits of a run's filters for each key, and for each prefix of its prefix filter: a false positive costs
+    /// a read of a block.
+    pub bits_per_key: usize,
     pub max_frozen: usize,
     /// The prefixes range reads stay within; each run keeps a filter of its keys' prefixes, and a read of a range
     /// inside one prefix passes over the runs whose filter lacks it.
@@ -244,8 +253,6 @@ pub struct KsStats {
     pub cache_bytes: u64,
     pub top_bytes: u64,
     pub filter_bytes: u64,
-    pub held: u64,
-    pub dead: u64,
 }
 
 #[derive(Default)]
@@ -276,8 +283,16 @@ struct MergeJob {
     w: RunWriter,
     tmp: PathBuf,
     bottom: bool,
-    dropped: u64,
     _slot: pool::MergeSlot,
+}
+
+/// What the furthest [`Keyspace::require_bottom`] still asks of the runs.
+enum Forced {
+    Met,
+    /// The buffers holding entries from before it are still to be flushed.
+    Flush,
+    /// The oldest this many runs are to merge into the bottom.
+    Merge(usize),
 }
 
 pub struct Keyspace {
@@ -292,17 +307,20 @@ pub struct Keyspace {
     flush_act: Arc<Activity>,
     merge_act: Arc<Activity>,
     merging: Mutex<Vec<MergeJob>>,
+    /// The disk lacked room for the merge due when merges last looked, and they wait for a kick to look again.
+    waiting_for_room: AtomicBool,
     short_of_room: AtomicBool,
-    merges_stopped: AtomicBool,
+    pub(crate) merges_stopped: AtomicBool,
     freeze_requested: AtomicBool,
     pub counts: ReadCounts,
     counters: Counters,
     hooks: OnceLock<Box<dyn Hooks>>,
-    flush_unit: AtomicU64,
     seqs: Mutex<Seqs>,
     /// The furthest location `require_bottom` was asked for.
-    #[cfg(test)]
     pub(crate) required: AtomicU64,
+    /// Free bytes the disk is taken to have, in place of what it reports, when not `u64::MAX`.
+    #[cfg(test)]
+    pub(crate) free: AtomicU64,
 }
 
 #[derive(Default)]
@@ -397,7 +415,6 @@ impl Keyspace {
             }
         }
         let end = runs.first().map_or(0, |r| r.covered);
-        let unit = (pool.buffer_bytes as u64 / 6).max(1);
         let ks = Arc::new_cyclic(|me: &std::sync::Weak<Keyspace>| {
             let activity = |step: fn(&Keyspace) -> bool| {
                 let a = Activity::new(&pool.exec);
@@ -424,6 +441,7 @@ impl Keyspace {
                 flush_act: activity(Keyspace::flush_step),
                 merge_act: activity(Keyspace::merge_step),
                 merging: Mutex::new(Vec::new()),
+                waiting_for_room: AtomicBool::new(false),
                 short_of_room: AtomicBool::new(false),
                 merges_stopped: AtomicBool::new(false),
                 freeze_requested: AtomicBool::new(false),
@@ -431,9 +449,9 @@ impl Keyspace {
                 counters: Counters::default(),
                 seqs: Mutex::new(Seqs::default()),
                 hooks: OnceLock::new(),
-                flush_unit: AtomicU64::new(unit),
-                #[cfg(test)]
                 required: AtomicU64::new(0),
+                #[cfg(test)]
+                free: AtomicU64::new(u64::MAX),
             }
         });
         pool.register(&ks);
@@ -476,7 +494,7 @@ impl Keyspace {
 
     pub fn start(self: &Arc<Self>, hooks: Box<dyn Hooks>) -> io::Result<()> {
         let _ = self.hooks.set(hooks);
-        self.merge_act.kick();
+        self.kick_merges();
         self.flush_act.kick();
         Ok(())
     }
@@ -610,7 +628,7 @@ impl Keyspace {
             w.log_bytes += bytes;
             if w.log_bytes >= self.cfg.log_bytes && self.version().mems.len() <= self.cfg.max_frozen
             {
-                self.freeze(&mut w, end, false);
+                self.freeze(&mut w, end);
             }
         }
         drop(w);
@@ -627,16 +645,16 @@ impl Keyspace {
         let newest = v.mems.get(1).map(|m| m.read().unwrap().covered);
         let covered = newest.unwrap_or_else(|| v.runs.first().map_or(0, |r| r.covered));
         if v.mems[0].read().unwrap().bytes() > 0 || end > covered {
-            self.freeze(&mut w, end, false);
+            self.freeze(&mut w, end);
         }
     }
 
-    fn freeze(&self, w: &mut WriteState, end: u64, full: bool) {
+    fn freeze(&self, w: &mut WriteState, end: u64) {
         let mut version = self.version.lock().unwrap();
         let mut mems = version.mems.clone();
         {
             let mut m = mems[0].write().unwrap();
-            (m.covered, m.full) = (end, full);
+            m.covered = end;
             self.pool.froze(m.bytes() as i64);
         }
         self.freeze_requested.store(false, Ordering::Relaxed);
@@ -675,7 +693,7 @@ impl Keyspace {
             let mut w = self.write.lock().unwrap();
             if self.version().mems.len() == 1 && v.mems[0].read().unwrap().bytes() > 0 {
                 let end = w.end;
-                self.freeze(&mut w, end, true);
+                self.freeze(&mut w, end);
             } else {
                 self.freeze_requested.store(false, Ordering::Relaxed);
             }
@@ -700,7 +718,7 @@ impl Keyspace {
                 if let Some(h) = self.hooks.get() {
                     h.flushed(self);
                 }
-                self.merge_act.kick();
+                self.kick_merges();
                 true
             }
             Err(e) => {
@@ -720,24 +738,17 @@ impl Keyspace {
 
     fn flush(&self, mem: &Arc<RwLock<Mem>>) -> KsResult<()> {
         let seq = self.jobs.lock().unwrap().next_flush;
-        let older = self.version().runs.clone();
         let m = mem.read().unwrap();
         let name = run_name(seq, seq);
         let tmp = self.dir.join(name.replace(".run", ".tmp"));
         let _ = remove(&tmp);
         let mut w = self.writer(&tmp)?;
-        let mut dead = 0;
         for (k, v) in m.iter() {
-            dead += self.shadows(k, &v, &older)?;
             w.add(k, &v)?;
         }
-        w.set_dead(dead);
-        let (covered, full) = (m.covered, m.full);
+        let covered = m.covered;
         drop(m);
         let bytes = w.finish(covered, seq, seq)?;
-        if full {
-            self.flush_unit.store(bytes, Ordering::Relaxed);
-        }
         let path = self.dir.join(&name);
         rename(&tmp, &path)?;
         sync_dir(&self.dir)?;
@@ -758,97 +769,86 @@ impl Keyspace {
         Ok(())
     }
 
-    /// What writing `v` at `key` over `older` makes dead: the entries it hides down to the first that isn't an
-    /// operand, and a deletion itself, which only a merge into the oldest run drops. A hidden deletion was
-    /// counted when it was written. The data blocks it reads stay out of the cache, which keeps what reads use.
-    fn shadows(&self, key: &[u8], v: &Val, older: &[Arc<Run>]) -> KsResult<u64> {
-        if v.is_partial() {
-            return Ok(0);
-        }
-        let mut dead = if *v == Val::Del {
-            run::entry_size(key, v)
-        } else {
-            0
+    /// What the furthest requirement asks of `v`: met once no layer above the bottom run holds an entry from
+    /// before it, which holds once the bottom covers it, or once nothing but the bottom holds anything.
+    fn forced(&self, v: &Version) -> Forced {
+        let required = self.required.load(Ordering::Acquire);
+        let unflushed = v.mems.iter().any(|m| !m.read().unwrap().is_empty());
+        let Some(bottom) = v.runs.last() else {
+            return if unflushed && required > 0 { Forced::Flush } else { Forced::Met };
         };
-        let prefix = self.prefix_of(key);
-        for r in older {
-            if let Some(e) = r.get(key, prefix, &self.pool.cache, &self.counts, false)? {
-                if e != Val::Del {
-                    dead += run::entry_size(key, &e);
-                }
-                if !e.is_partial() {
-                    break;
-                }
-            }
+        if bottom.covered >= required || (v.runs.len() == 1 && !unflushed) {
+            return Forced::Met;
         }
-        Ok(dead)
+        match v.runs.iter().rev().position(|r| r.covered >= required) {
+            Some(i) => Forced::Merge(i + 1),
+            None if unflushed => Forced::Flush,
+            None => Forced::Merge(v.runs.len()),
+        }
     }
 
-    fn tier(&self, bytes: u64) -> u32 {
-        let unit = self.flush_unit.load(Ordering::Relaxed).max(1) as f64;
-        let t = (bytes.max(1) as f64 / unit).ln() / (self.cfg.fan_in as f64).ln();
-        (t + 0.5).floor().max(0.0) as u32
-    }
-
+    /// The next merge to start, the runs it takes oldest first, when its runs are free of `busy` merges.
+    ///
+    /// Lazy leveling, with T = `fan_in`: the oldest run is the bottom; every other is an upper run, of tier
+    /// ⌊log_T(flushes it holds)⌋. Once the upper runs' bytes times (T − 1) reach the bottom's, every run merges
+    /// into a new bottom; otherwise T adjacent upper runs of one tier merge into one. The upper runs so stay
+    /// below 1/(T − 1) of the bottom, and the runs hold at most T/(T − 1) times a merge of everything once
+    /// merges settle, for entries of like size: the bound is by entries, not bytes, so a small deletion can hide
+    /// a large older value until the next merge into the bottom. A read faces the bottom and fewer than T upper
+    /// runs of each tier. A requirement of [`Keyspace::require_bottom`] comes first, and a merge into the bottom
+    /// that is due waits for the merges holding its runs rather than letting others start.
     fn pick(&self, busy: &[u64]) -> Option<Vec<Arc<Run>>> {
-        let delta = self.cfg.fan_in;
+        let t = self.cfg.fan_in.max(2);
         let v = self.version();
         let all: Vec<&Arc<Run>> = v.runs.iter().rev().collect();
-        let mut stretches: Vec<&[&Arc<Run>]> = Vec::new();
-        for s in all.split(|r| busy.contains(&r.uid)) {
-            if !s.is_empty() {
-                stretches.push(s);
+        let free = |r: &&Arc<Run>| !busy.contains(&r.uid);
+        let take = |runs: &[&Arc<Run>]| runs.iter().map(|r| (*r).clone()).collect::<Vec<_>>();
+        let (bottom, upper) = all.split_first()?;
+        if free(bottom) {
+            if let Forced::Merge(n) = self.forced(&v) {
+                return all[..n].iter().all(free).then(|| take(&all[..n]));
             }
-        }
-        let held: u64 = all.iter().map(|r| r.held).sum();
-        let dead: u64 = all.iter().map(|r| r.dead).sum();
-        if let Some(runs) = stretches
-            .first()
-            .filter(|s| all.first().is_some_and(|o| o.uid == s[0].uid))
-            && runs.len() >= 2
-            && dead > 0
-            && dead * SPACE_FACTOR >= held * (SPACE_FACTOR - 1)
-            && self.room_to_merge(runs.iter().map(|r| r.bytes).sum())
-        {
-            return Some(runs.iter().map(|r| (*r).clone()).collect());
+            let above: u64 = upper.iter().map(|r| r.bytes).sum();
+            if !upper.is_empty() && above.saturating_mul(t as u64 - 1) >= bottom.bytes {
+                return all.iter().all(free).then(|| take(&all));
+            }
         }
         let mut best: Option<(u32, &[&Arc<Run>])> = None;
-        for runs in &stretches {
-            let mut i = 0;
-            while i < runs.len() {
-                let t = self.tier(runs[i].bytes);
-                let mut j = i;
-                while j < runs.len() && self.tier(runs[j].bytes) == t {
-                    j += 1;
+        for stretch in upper.split(|r| !free(r)) {
+            let tiers: Vec<u32> = stretch.iter().map(|r| tier(r.hi - r.lo + 1, t)).collect();
+            for (i, w) in tiers.windows(t).enumerate() {
+                if w.iter().all(|&x| x == w[0]) && best.is_none_or(|(b, _)| w[0] < b) {
+                    best = Some((w[0], &stretch[i..i + t]));
                 }
-                if j - i >= delta && best.is_none_or(|(bt, _)| t < bt) {
-                    best = Some((t, &runs[i..i + delta]));
-                }
-                i = j.max(i + 1);
             }
         }
-        if let Some((_, w)) = best {
-            return Some(w.iter().map(|r| (*r).clone()).collect());
-        }
-        if all.len() > delta * 16 {
-            return stretches
-                .iter()
-                .flat_map(|s| s.windows(delta))
-                .min_by_key(|w| w.iter().map(|r| r.bytes).sum::<u64>())
-                .map(|w| w.iter().map(|r| (*r).clone()).collect());
-        }
-        None
+        best.map(|(_, runs)| take(runs))
     }
 
+    /// The bytes free beside the runs, when the disk tells.
+    fn free_bytes(&self) -> Option<u64> {
+        #[cfg(test)]
+        match self.free.load(Ordering::Relaxed) {
+            u64::MAX => {}
+            n => return Some(n),
+        }
+        free_bytes(&self.dir)
+    }
+
+    /// Has merges look for one to start, and for room for it again.
+    fn kick_merges(&self) {
+        self.waiting_for_room.store(false, Ordering::Release);
+        self.merge_act.kick();
+    }
+
+    /// Whether the disk has room for a merge's output, at most `bytes`; the first time it hasn't since it last
+    /// had, says so.
     fn room_to_merge(&self, bytes: u64) -> bool {
-        let Some(free) = free_bytes(&self.dir) else {
-            return true;
-        };
-        let room = free >= bytes + bytes / 8 + (1 << 30);
+        let room = self.free_bytes().is_none_or(|free| free >= bytes);
         if !room && !self.short_of_room.swap(true, Ordering::Relaxed) {
             eprintln!(
-                "st-engine: a merge into the oldest run needs about {} MB free beside {}; it waits for room",
-                (bytes + bytes / 8 + (1 << 30)) >> 20,
+                "st-engine: a merge needs {} MB free beside {}; merges wait for room",
+                bytes.div_ceil(1 << 20),
                 self.dir.display()
             );
         } else if room {
@@ -871,7 +871,7 @@ impl Keyspace {
             Self::abandon(&mut merging);
             return false;
         }
-        loop {
+        while !self.waiting_for_room.load(Ordering::Acquire) {
             let busy: Vec<u64> = merging
                 .iter()
                 .flat_map(|j| j.inputs.iter().map(|r| r.uid))
@@ -879,6 +879,10 @@ impl Keyspace {
             let Some(inputs) = self.pick(&busy) else {
                 break;
             };
+            if !self.room_to_merge(inputs.iter().map(|r| r.bytes).sum()) {
+                self.waiting_for_room.store(true, Ordering::Release);
+                break;
+            }
             let Some(slot) = self.pool.merge_slot(&self.merge_act) else {
                 break;
             };
@@ -890,6 +894,11 @@ impl Keyspace {
                 }
             }
         }
+        let v = self.version();
+        if v.mems.len() == 1 && matches!(self.forced(&v), Forced::Flush) {
+            self.request_freeze();
+        }
+        drop(v);
         if merging.is_empty() {
             return false;
         }
@@ -915,7 +924,7 @@ impl Keyspace {
             .iter()
             .flat_map(|j| j.inputs.iter().map(|r| r.uid))
             .collect();
-        !merging.is_empty() || self.pick(&busy).is_some()
+        !merging.is_empty() || (!self.waiting_for_room.load(Ordering::Acquire) && self.pick(&busy).is_some())
     }
 
     fn abandon(merging: &mut Vec<MergeJob>) {
@@ -941,7 +950,6 @@ impl Keyspace {
             w,
             tmp,
             bottom,
-            dropped: 0,
             _slot: slot,
         })
     }
@@ -949,14 +957,10 @@ impl Keyspace {
     fn advance_merge(&self, job: &mut MergeJob) -> KsResult<bool> {
         let mut bytes = 0;
         while bytes < MERGE_STEP_BYTES {
-            let Some((k, v, dropped)) = job.merge.next_counted()? else {
+            let Some((k, v)) = job.merge.next_entry()? else {
                 return Ok(true);
             };
-            job.dropped += dropped;
             let v = if job.bottom {
-                if v == Val::Del {
-                    job.dropped += run::entry_size(&k, &v);
-                }
                 match v.bottom(&k) {
                     Some(v) => v,
                     None => continue,
@@ -971,18 +975,9 @@ impl Keyspace {
     }
 
     fn finish_merge(&self, job: MergeJob) -> KsResult<()> {
-        let MergeJob {
-            inputs,
-            mut w,
-            tmp,
-            dropped,
-            bottom,
-            ..
-        } = job;
+        let MergeJob { inputs, w, tmp, .. } = job;
         let (lo, hi) = (inputs[0].lo, inputs.last().unwrap().hi);
         let covered = inputs.last().unwrap().covered;
-        let dead = inputs.iter().map(|r| r.dead).sum::<u64>();
-        w.set_dead(if bottom { 0 } else { dead.saturating_sub(dropped) });
         let bytes = w.finish(covered, lo, hi)?;
         let path = self.dir.join(run_name(lo, hi));
         rename(&tmp, &path)?;
@@ -1051,7 +1046,7 @@ impl Keyspace {
 
     /// A writer of a run at `path` keeping a filter of its prefixes.
     fn writer(&self, path: &Path) -> io::Result<RunWriter> {
-        let mut w = RunWriter::create(path, self.cfg.block_size, &self.seal)?;
+        let mut w = RunWriter::create(path, self.cfg.block_size, self.cfg.bits_per_key, &self.seal)?;
         if let Some(p) = self.cfg.prefix {
             w.filter_prefixes(p);
         }
@@ -1138,7 +1133,7 @@ impl Keyspace {
         }
         w.end = w.end.max(covered);
         drop(w);
-        self.merge_act.kick();
+        self.kick_merges();
         Ok(())
     }
 
@@ -1179,28 +1174,37 @@ impl Keyspace {
     /// Asks that every run holding entries older than log location `covered` be merged into the bottom run, in
     /// bounded steps, so that what those entries hid or deleted leaves every run. Asking again with a location
     /// no further is asking nothing new; [`Keyspace::wait_merged`] returns once it is done.
-    // TODO(E2): merge toward the bottom; until then this records the request for the engine's tests only.
+    ///
+    /// The buffers holding entries from before it are frozen and flushed first; then the stretch from the bottom
+    /// through the oldest run covering it merges into a new bottom, which drops the deletions, and the
+    /// requirement is met once the bottom covers it.
     pub fn require_bottom(&self, covered: u64) {
-        #[cfg(test)]
         self.required.fetch_max(covered, Ordering::AcqRel);
-        #[cfg(not(test))]
-        let _ = covered;
+        let v = self.version();
+        if v.mems.len() == 1 && matches!(self.forced(&v), Forced::Flush) {
+            self.request_freeze();
+        }
+        self.kick_merges();
     }
 
+    /// Returns once the buffers are flushed, every requirement of [`Keyspace::require_bottom`] is met and no merge
+    /// is due, or once merges have stopped after a failure. A merge waiting for room keeps it waiting.
     pub fn wait_merged(&self) {
         loop {
             self.flush_act.wait_idle();
             self.merge_act.wait_idle();
-            if self.version().mems.len() == 1
+            let v = self.version();
+            if v.mems.len() == 1
                 && (self.merges_stopped.load(Ordering::Acquire) || {
                     let merging = self.merging.lock().unwrap();
-                    merging.is_empty() && self.pick(&[]).is_none()
+                    merging.is_empty() && self.pick(&[]).is_none() && matches!(self.forced(&v), Forced::Met)
                 })
             {
                 return;
             }
+            drop(v);
             self.flush_act.kick();
-            self.merge_act.kick();
+            self.kick_merges();
             self.pool.exec.pause(std::time::Duration::from_millis(10));
         }
     }
@@ -1239,8 +1243,6 @@ impl Keyspace {
             cache_bytes: self.pool.cache.bytes() as u64,
             top_bytes: v.runs.iter().map(|r| r.top_size() as u64).sum(),
             filter_bytes: v.runs.iter().map(|r| r.filter_bytes()).sum(),
-            held: v.runs.iter().map(|r| r.held).sum(),
-            dead: v.runs.iter().map(|r| r.dead).sum(),
         }
     }
 }

@@ -21,15 +21,13 @@ pub fn map_bytes(pairs: &[(u32, u32)]) -> Vec<u8> {
     out
 }
 
-const CHUNK: usize = 128;
-
 fn bits(v: u32) -> u32 {
     32 - v.leading_zeros()
 }
 
 fn chunks(pairs: &[(u32, u32)]) -> impl Iterator<Item = (&[(u32, u32)], u32, u32, u32)> {
     let mut prev = 0u32;
-    pairs.chunks(CHUNK).map(move |c| {
+    pairs.chunks(pairs.len().max(1)).map(move |c| {
         let base = prev;
         let (mut bd, mut bv, mut p) = (0, 0, base);
         for &(slot, v) in c {
@@ -135,8 +133,8 @@ pub fn map_pairs(b: &[u8]) -> Option<Vec<(u32, u32)>> {
             return None;
         }
         at += 2;
-        let n = (count - out.len()).min(CHUNK);
-        let bytes = ((bd + bv) as usize * n).div_ceil(8);
+        let n = count - out.len();
+        let bytes = ((bd + bv) as usize).checked_mul(n)?.div_ceil(8);
         let data = b.get(at..at + bytes)?;
         at += bytes;
         let (mut acc, mut have, mut i) = (0u64, 0u32, 0usize);
@@ -170,7 +168,7 @@ fn bits64(v: u64) -> u32 {
 
 fn count_chunks(pairs: &[(u32, u64)]) -> impl Iterator<Item = (&[(u32, u64)], u32, u32, u32)> {
     let mut prev = 0u32;
-    pairs.chunks(CHUNK).map(move |c| {
+    pairs.chunks(pairs.len().max(1)).map(move |c| {
         let base = prev;
         let (mut bd, mut bv, mut p) = (0, 0, base);
         for &(slot, v) in c {
@@ -282,8 +280,8 @@ pub fn map_counts(b: &[u8]) -> Option<Vec<(u32, u64)>> {
             return None;
         }
         at += 2;
-        let n = (count - out.len()).min(CHUNK);
-        let bytes = ((bd + bv) as usize * n).div_ceil(8);
+        let n = count - out.len();
+        let bytes = ((bd + bv) as usize).checked_mul(n)?.div_ceil(8);
         let data = b.get(at..at + bytes)?;
         at += bytes;
         let (mut acc, mut have, mut i) = (0u128, 0u32, 0usize);

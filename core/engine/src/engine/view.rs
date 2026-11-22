@@ -4,6 +4,7 @@ use super::pos::Fresh;
 use super::record::StageRecords;
 use super::{EngineError, EngineResult, Inner, Layered, keys};
 use crate::keyspace::Keyspace;
+use crate::keyspace::cache::Cache;
 use crate::keyspace::read::{self, Layer, Ranked};
 use crate::keyspace::val::Val;
 
@@ -76,6 +77,11 @@ pub(super) fn get_in<'a, T>(
 }
 
 impl<'a> View<'a> {
+    /// The cache the view reads runs through, which holds the engine user's values too, within the same bytes.
+    pub fn cache(&self) -> &'a Cache {
+        self.ks.cache()
+    }
+
     /// A key's value with every operand folded in; `None` when it holds nothing.
     pub fn get_val(&self, key: &[u8]) -> EngineResult<Option<Val>> {
         if keys::is_sys(key) {

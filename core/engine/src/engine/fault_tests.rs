@@ -101,7 +101,8 @@ fn drive(dir: &Path, seed: u64, commits: usize, run: &mut Run, leaked: &mut Opti
         }
         match rng.below(10) {
             0 => {
-                e.keyspace().freeze_at(e.inner.durable.lock().unwrap().loc);
+                let loc = e.inner.durable.lock().unwrap().loc;
+                e.keyspace().freeze_at(loc);
                 let _ = e.keyspace().wait_flushed();
             }
             1 => {

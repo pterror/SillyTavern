@@ -31,6 +31,7 @@ use crate::keyspace::pool::Pool;
 use crate::keyspace::read::Layer;
 use crate::keyspace::run::Run;
 use crate::keyspace::val::Val;
+use crate::keyspace::cache::Cache;
 use crate::keyspace::{Hooks, KsConfig, KsError, Keyspace, Snapshot};
 use crate::lock::{DirLock, LockError};
 use crate::log::{self, FileScan, Found, Item, Layout, LogConfig, Piece, ScanError, ScanState, Tail, location, split};
@@ -137,6 +138,9 @@ impl Default for Config {
                 log_bytes: 64 << 20,
                 fan_in: 4,
                 block_size: 4 << 10,
+                // A filter of 10 bits a key passes about 1% of other keys, so about one read in a hundred of a key a
+                // run lacks reads a block of it.
+                bits_per_key: 10,
                 max_frozen: 2,
                 prefix: None,
             },
@@ -178,11 +182,11 @@ struct Job {
 }
 
 /// Entries one writer holds unpublished: a buffer, charged to the pool's budget, and the runs it spilled, oldest
-/// first, each with its tier.
+/// first, each with how many spills it holds.
 #[derive(Default)]
 struct Layered {
     mem: Mem,
-    runs: Vec<(Arc<Run>, u32)>,
+    runs: Vec<(Arc<Run>, u64)>,
     charged: usize,
     pool: Option<Arc<Pool>>,
 }
@@ -227,7 +231,7 @@ impl Layered {
     }
 
     fn spill(&mut self, ks: &Keyspace) -> EngineResult<()> {
-        self.runs.push((ks.spill(&self.mem)?, 0));
+        self.runs.push((ks.spill(&self.mem)?, 1));
         self.mem = Mem::default();
         self.uncharge();
         merge_spilled(ks, &mut self.runs)
@@ -241,7 +245,7 @@ impl Layered {
             }
         } else {
             if !self.mem.is_empty() {
-                self.runs.push((ks.spill(&self.mem)?, 0));
+                self.runs.push((ks.spill(&self.mem)?, 1));
             }
             self.uncharge();
             self.runs.append(&mut lay.runs);
@@ -253,21 +257,22 @@ impl Layered {
     }
 }
 
-/// Keeps a writer's spilled runs few, as the keyspace keeps its own: whenever the newest `fan_in` of them are of
-/// one tier, they become one run of the next. A spill is of tier 0, so a run of tier `t` holds `fan_in^t` spills,
-/// and a writer holds fewer than `fan_in` runs of each tier.
-fn merge_spilled(ks: &Keyspace, runs: &mut Vec<(Arc<Run>, u32)>) -> EngineResult<()> {
+/// Keeps a writer's spilled runs few, by the tiers the keyspace gives its upper runs, counted in spills: whenever
+/// the newest `fan_in` of them are of one tier, they become one run of a higher one, so a writer holds fewer than
+/// `fan_in` runs of each tier.
+fn merge_spilled(ks: &Keyspace, runs: &mut Vec<(Arc<Run>, u64)>) -> EngineResult<()> {
     let fan_in = ks.config().fan_in.max(2);
     while runs.len() >= fan_in {
         let newest = &runs[runs.len() - fan_in..];
-        let tier = newest[0].1;
-        if !newest.iter().all(|r| r.1 == tier) {
+        let tier = crate::keyspace::tier(newest[0].1, fan_in);
+        if !newest.iter().all(|r| crate::keyspace::tier(r.1, fan_in) == tier) {
             break;
         }
         let inputs: Vec<Arc<Run>> = newest.iter().map(|r| r.0.clone()).collect();
+        let spills = newest.iter().map(|r| r.1).sum();
         let merged = ks.merge_spilled(&inputs)?;
         runs.truncate(runs.len() - fan_in);
-        runs.push((merged, tier + 1));
+        runs.push((merged, spills));
     }
     Ok(())
 }
@@ -823,6 +828,11 @@ impl Engine {
 
     pub fn keyspace(&self) -> &Arc<Keyspace> {
         &self.inner.ks
+    }
+
+    /// The cache the engine reads runs through, which holds its user's values too, within the same bytes.
+    pub fn cache(&self) -> &Cache {
+        self.inner.ks.cache()
     }
 
     /// Flushes what is buffered so runs cover the whole log, then stops.
