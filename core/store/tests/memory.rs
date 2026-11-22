@@ -37,6 +37,7 @@ const CFG: engine::Config = engine::Config {
         fan_in: 4,
         block_size: 4096,
         max_frozen: 2,
+        bits_per_key: 10,
         prefix: Some(engine::user_prefix(st_core_store::durable::prefix)),
     },
     clean_bytes: 256 << 10,

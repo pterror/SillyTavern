@@ -277,8 +277,7 @@ pub struct StoreDeriver(std::sync::Mutex<Replay>);
 
 impl Deriver for StoreDeriver {
     fn derive(&self, _first: u64, records: &mut Records, view: &View, out: &mut Out) -> Result<(), String> {
-        let _ = view;
-        let cache = NoCache;
+        let cache = EngineCache(view.cache());
         self.0
             .lock()
             .unwrap()
@@ -304,16 +303,16 @@ impl durable::Cache for PoolCache {
     }
 }
 
-pub struct NoCache;
-impl durable::Cache for NoCache {
-    fn get(&self, _: &[u8]) -> Option<Arc<dyn std::any::Any + Send + Sync>> { None }
-    fn put(&self, _: Vec<u8>, _: Arc<dyn std::any::Any + Send + Sync>, _: usize) {}
-    fn forget(&self, _: &[u8]) {}
-}
 impl durable::Cache for EngineCache<'_> {
-    fn get(&self, _: &[u8]) -> Option<Arc<dyn std::any::Any + Send + Sync>> { None }
-    fn put(&self, _: Vec<u8>, _: Arc<dyn std::any::Any + Send + Sync>, _: usize) {}
-    fn forget(&self, _: &[u8]) {}
+    fn get(&self, key: &[u8]) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
+        self.0.get_any(key)
+    }
+    fn put(&self, key: Vec<u8>, value: Arc<dyn std::any::Any + Send + Sync>, bytes: usize) {
+        self.0.insert_any(key, value, bytes);
+    }
+    fn forget(&self, key: &[u8]) {
+        self.0.remove_any(key);
+    }
 }
 
 /// The engine's view as the store reads it.
@@ -499,6 +498,7 @@ pub const SMALL: engine::Config = engine::Config {
         fan_in: 2,
         block_size: 512,
         max_frozen: 1,
+        bits_per_key: 10,
         prefix: Some(engine::user_prefix(st_core_store::durable::prefix)),
     },
     clean_bytes: 16 << 10,

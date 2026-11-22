@@ -667,12 +667,14 @@ fn faulted(seed: u64, fault: Option<(u64, Fault)>) -> u64 {
         drive(s, seed, &toys, &mut left);
     }));
     let crashed = ran.is_none() || fault.is_some_and(|f| matches!(f.1, Fault::Crash | Fault::Torn));
+    // The points a fault can be put at are those of the run, not of the shutdown after it, whose cleaning and
+    // merging a crash never reaches.
+    let ops = faults.ops();
     if !crashed && let Some(s) = store.take() {
         let s = ManuallyDrop::into_inner(s);
         s.log().engine.abandon();
         drop(s);
     }
-    let ops = faults.ops();
     if fault.is_some() {
         assert!(faults.fired(), "{at}: the fault never came");
         if crashed {

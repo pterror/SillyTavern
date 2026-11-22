@@ -90,10 +90,18 @@ impl Memo for Ids<'_> {
 }
 
 /// Keeps a node's value read back in the cache, by its id, and its id by where its subtrees are; each entry holds the
-/// value whole, so each is weighed by all it holds.
-fn hold_node(d: Decoded, id: Id, v: &Value) {
+/// value whole, so each is weighed by all it holds. The id is kept for encoding only when the node, `len` bytes, is
+/// one an encoding of the value makes a node of its own (a root, such as an argument's, can be shorter): an encoding
+/// naming it by id where it would hold it inline would not be the value's own.
+fn hold_node(d: Decoded, id: Id, v: &Value, len: usize) {
     let bytes = rules::value_bytes(v);
-    if let Some(p) = ptr_of(v) {
+    let bound = match v {
+        Value::Str(_) | Value::Bytes(_) => tree::LEAF_BYTES,
+        _ => tree::ID_LEN,
+    };
+    if len > bound
+        && let Some(p) = ptr_of(v)
+    {
         d.put(id_key(p), Arc::new((id, v.clone())), bytes);
     }
     d.put(node_entry(&id), Arc::new(v.clone()), bytes);
@@ -128,7 +136,7 @@ impl<K: Keys> tree::Fetch for Fetcher<'_, '_, K> {
         }
         let enc = self.node(id)?;
         let v = tree::decode(&enc, self)?;
-        hold_node(d, *id, &v);
+        hold_node(d, *id, &v, enc.len());
         Ok(v)
     }
 

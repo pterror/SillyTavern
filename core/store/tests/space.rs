@@ -124,8 +124,7 @@ fn purge_leaves_no_byte_of_what_it_took_in_any_file() {
     }
     let keep = marker("kept", 0);
     write(&s, n, kept, set("full", Value::Str(keep.clone().into())), None);
-    s.log().engine.keyspace().freeze_at(u64::MAX);
-    s.log().engine.keyspace().wait_flushed().unwrap();
+    s.log().engine.compact().unwrap();
     let last = markers.last().unwrap();
     assert!(!holding(&dir.join("log"), last).is_empty(), "the data was written to the log");
     assert!(!holding(&dir.join("runs"), last).is_empty(), "the data was written to the runs");
