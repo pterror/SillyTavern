@@ -1,19 +1,22 @@
-//! One operation on the keyspace: a read on a view, or a write on the stage its record derives on, which holds what
-//! it wrote over what it read from; its entries go to the log as one commit only when every part of it succeeded.
+//! One operation on the keyspace: a read on a view, or a write on the stage its commit derives on, which holds what
+//! it wrote over what it read from; its entries and records go to the log as one commit only when every part of it
+//! succeeded.
 
-use std::cell::RefCell;
+use std::any::Any;
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{BuildHasherDefault, Hasher};
-use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::codec::{Dec, Enc, Fill, W, prefix_end};
-use super::disk::{Keys, Staging};
+use super::disk::{Cache, Keys, Staging};
 use super::graph::GNode;
 use super::keys;
 use super::state::{Meta, Registry};
 use crate::interface::*;
 
-/// Hashes the store's own ids and names for its maps in memory, which no outside input chooses the keys of.
+/// Hashes the store's own ids (entities, nodes) for its maps in memory: ids the store hands out in order, which no
+/// outside input chooses. Maps keyed by anything a module names use the standard hasher.
 #[derive(Default)]
 pub struct IdHasher(u64);
 
@@ -50,122 +53,164 @@ impl Hasher for IdHasher {
 
 pub type IdMap<K, V> = HashMap<K, V, BuildHasherDefault<IdHasher>>;
 
-/// Graph nodes and declarations as last committed, and values' nodes as read, each cache cleared whole when it
-/// outgrows its bound.
-#[derive(Default)]
-pub struct Caches {
-    pub graph: IdMap<NodeId, Rc<GNode>>,
-    pub decls: HashMap<Name, Rc<Vec<(u64, Decl)>>>,
-    /// Values of nodes by id; a node's value is the same wherever and whenever it is read.
-    pub nodes: HashMap<st_core_value::tree::Id, Value>,
-    /// The ids of the values `nodes` holds, by where their subtrees are.
-    pub ids: HashMap<usize, st_core_value::tree::Id>,
+/// What the store decodes, kept in the engine's cache. A value node's entry is the same for every store (it is kept
+/// by content id); graph nodes and declarations are kept under `ns`, the open store's own; values composed within
+/// one operation are kept under the generation of what it had written when it composed them.
+#[derive(Clone, Copy)]
+pub struct Decoded<'a> {
+    pub cache: &'a dyn Cache,
+    /// `None` while a replay derives, which keeps only value nodes.
+    pub ns: Option<u64>,
 }
 
-const NODE_CACHE: usize = 1 << 16;
+/// What kind of entry a key of the cache names: the first byte of every key the store gives it.
+pub mod entry {
+    /// A value node's decoded value, by content id.
+    pub const NODE: u8 = b'V';
+    /// The content id of a value read back, by where its subtrees are.
+    pub const ID: u8 = b'P';
+    pub const GRAPH: u8 = b'G';
+    pub const DECLS: u8 = b'D';
+    /// A value composed within one operation.
+    pub const VALUE: u8 = b'M';
+}
 
-impl Caches {
-    pub fn hold_node(&mut self, id: st_core_value::tree::Id, v: &Value) {
-        if self.nodes.len() >= NODE_CACHE {
-            self.nodes.clear();
-            self.ids.clear();
-        }
-        if let Some(p) = super::content::ptr_of(v) {
-            self.ids.insert(p, id);
-        }
-        self.nodes.insert(id, v.clone());
+/// A namespace no other open store has.
+pub fn namespace() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// A generation no other operation's writes have.
+fn generation() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+impl Decoded<'_> {
+    pub fn get<T: Any + Send + Sync>(&self, key: &[u8]) -> Option<Arc<T>> {
+        self.cache.get(key)?.downcast::<T>().ok()
+    }
+
+    pub fn put<T: Any + Send + Sync>(&self, key: Vec<u8>, v: Arc<T>, bytes: usize) {
+        self.cache.put(key, v, bytes);
+    }
+
+    /// A key under this store's namespace; `None` when it has none.
+    pub fn own(&self, kind: u8, rest: &[u8]) -> Option<Vec<u8>> {
+        let ns = self.ns?;
+        let mut k = Vec::with_capacity(9 + rest.len());
+        k.push(kind);
+        k.extend_from_slice(&ns.to_be_bytes());
+        k.extend_from_slice(rest);
+        Some(k)
     }
 }
-
-const GRAPH_CACHE: usize = 1 << 16;
-const DECL_CACHE: usize = 1 << 10;
-/// The entities' summaries and composed values one operation remembers; past it, it forgets them all.
-pub const MEMO: usize = 1 << 12;
-
-/// A component's value at a node, of an entity, as of a view's `upto` and `at`.
-pub type ValueAt = (NodeId, EntityId, Name, u64, u64);
 
 pub fn storage(e: String) -> Error {
     Error::Storage(e)
 }
 
+/// What a record of this write keeps that history may still hold, so the record is released only once none of it
+/// is left.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Holder {
+    /// Nothing: the record is released as the write commits.
+    None,
+    /// What the position did to an entity, while its position stays in the entity's index.
+    Entity(EntityId),
+    /// A node of the graph, while it stays.
+    Node(NodeId),
+    /// A blob's bytes, while the blob is kept.
+    Blob(Hash),
+    /// What history keeps for good: a declaration, or the mark of a purge.
+    Kept,
+}
+
 pub struct Tx<'a, K: Keys> {
     base: &'a mut K,
     wrote: bool,
-    /// Whether it wrote graph nodes or declarations, which the shared caches then may not hold as it reads them.
+    /// Whether it wrote graph nodes or declarations, which the cache then may not hold as it reads them.
     wrote_graph: bool,
     wrote_decls: bool,
-    /// Tags of its record this write wrote lately, so it writes each once while it remembers them.
-    tags: BTreeSet<Vec<u8>>,
-    /// Whether it tagged its record, which then keeps its length for the release of it.
-    tagged: bool,
-    /// The position of the record this write is.
-    pub record_pos: u64,
-    pub releases: BTreeSet<(u64, u64)>,
+    /// The last position this operation reads as of: on a write, its own latest once it took one.
+    pub last: u64,
+    /// The position of the record a write is in, whether a step took it, and what it holds.
+    current: u64,
+    claimed: bool,
+    holder: Holder,
+    /// At a replay, the lengths of the records read to their end and not yet ended here; at a commit, none: the
+    /// stage tells.
+    pub replay_lens: Option<super::ops::ReplayLens>,
+    /// Whether what this write takes away must leave the log and every run.
+    pub purging: bool,
     pub meta: Meta,
-    pub reg: Rc<Registry>,
+    pub reg: Arc<Registry>,
     pub run: &'a dyn Run,
     pub config: Config,
-    cache: &'a RefCell<Caches>,
+    decoded: Decoded<'a>,
+    /// The generation values composed under what this operation has written are kept under.
+    era: u64,
     /// Indexes whose registry entry this operation changed.
     pub reg_dirty: BTreeSet<u64>,
     /// Blobs and holds a step left unnamed, to collect.
     pub unkept: Vec<Kept>,
-    /// Whether this operation took nodes out of the graph, or declared.
-    pub cleared_graph: bool,
-    pub declared: bool,
+    /// Graph nodes this operation took out, which the cache forgets once it commits.
+    pub gone_nodes: Vec<NodeId>,
+    /// Components this operation declared, whose declarations the cache forgets once it commits.
+    pub declared: Vec<Name>,
     /// The live watches, and the events this operation's steps gave them.
     pub live: Vec<(WatchId, super::watch::Watch)>,
     pub emitted: Vec<(WatchId, Event)>,
-    pub sums: RefCell<IdMap<EntityId, Rc<super::cells::Sum>>>,
     /// The keys of list links this position set, with the position: the first set at a position keeps what the
     /// link was before it.
     set_now: (u64, std::collections::HashSet<Vec<u8>>),
-    /// Values composed since this operation last wrote.
-    pub values: RefCell<IdMap<ValueAt, crate::rules::Merged>>,
     /// While a record's frame is being written: the value nodes its stretch of the write touched, and whether each
     /// was stored before.
     pub touched: Option<HashMap<st_core_value::tree::Id, bool>>,
 }
 
 impl<'a, K: Keys> Tx<'a, K> {
+    /// An operation reading as of `last`; a write's first record is at `last + 1`.
     pub fn new(
         base: &'a mut K,
+        last: u64,
         meta: Meta,
-        reg: Rc<Registry>,
+        reg: Arc<Registry>,
         run: &'a dyn Run,
         config: Config,
-        cache: &'a RefCell<Caches>,
+        decoded: Decoded<'a>,
     ) -> Tx<'a, K> {
         Tx {
             base,
             wrote: false,
             wrote_graph: false,
             wrote_decls: false,
-            tags: BTreeSet::new(),
-            tagged: false,
-            record_pos: 0,
-            releases: BTreeSet::new(),
+            last,
+            current: last + 1,
+            claimed: false,
+            holder: Holder::None,
+            replay_lens: None,
+            purging: false,
             meta,
             reg,
             run,
             config,
-            cache,
+            decoded,
+            era: generation(),
             reg_dirty: BTreeSet::new(),
             unkept: Vec::new(),
-            cleared_graph: false,
-            declared: false,
+            gone_nodes: Vec::new(),
+            declared: Vec::new(),
             live: Vec::new(),
             emitted: Vec::new(),
             set_now: (0, std::collections::HashSet::new()),
-            sums: RefCell::new(IdMap::default()),
-            values: RefCell::new(IdMap::default()),
             touched: None,
         }
     }
 
-    pub fn cache(&self) -> &RefCell<Caches> {
-        self.cache
+    pub fn decoded(&self) -> Decoded<'a> {
+        self.decoded
     }
 
     pub fn base(&self) -> &K {
@@ -199,6 +244,16 @@ impl<'a, K: Keys> Tx<'a, K> {
         self.base.visit(start, end, rev, f).map_err(storage)
     }
 
+    /// The record at `pos`; `None` once it was released.
+    pub fn record_at(&self, pos: u64) -> Result<Option<Vec<u8>>> {
+        self.base.read_record(pos).map_err(storage)
+    }
+
+    /// Calls `f` with each record after `pos` in position order, released ones left out, until it returns false.
+    pub fn visit_records(&self, pos: u64, f: impl FnMut(u64, &[u8]) -> bool) -> Result<()> {
+        self.base.visit_records(pos, f).map_err(storage)
+    }
+
     pub fn wrote(&self) -> bool {
         self.wrote
     }
@@ -210,10 +265,14 @@ impl<'a, K: Keys> Tx<'a, K> {
             Some(&keys::DECL) => self.wrote_decls = true,
             _ => {}
         }
-        let values = self.values.get_mut();
-        if !values.is_empty() {
-            values.clear();
-        }
+        self.era = generation();
+    }
+
+    /// The key a value composed now is kept under in the cache.
+    pub fn value_key(&self, rest: &[u8]) -> Option<Vec<u8>> {
+        let mut k = self.era.to_be_bytes().to_vec();
+        k.extend_from_slice(rest);
+        self.decoded.own(entry::VALUE, &k)
     }
 
     /// Up to `limit` entries of `[start, end)`, from the end when `rev`.
@@ -256,109 +315,152 @@ impl<'a, K: Keys> Tx<'a, K> {
         Ok(self.scan(start, end, 1, false)?.pop())
     }
 
-    pub fn cached_node(&self, n: NodeId, decode: impl Fn(&[u8]) -> Dec<GNode>) -> Result<Option<Rc<GNode>>> {
+    pub fn cached_node(&self, n: NodeId, decode: impl Fn(&[u8]) -> Dec<GNode>) -> Result<Option<Arc<GNode>>> {
         let read = |tx: &Self| -> Result<Option<GNode>> {
             tx.get_with(&keys::gnode(n), |b| b.map(&decode).transpose())?
         };
-        if self.wrote_graph {
-            return Ok(read(self)?.map(Rc::new));
-        }
-        if let Some(g) = self.cache.borrow().graph.get(&n) {
-            return Ok(Some(g.clone()));
+        let key = (!self.wrote_graph).then(|| self.decoded.own(entry::GRAPH, &n.0.to_be_bytes())).flatten();
+        let Some(key) = key else {
+            return Ok(read(self)?.map(Arc::new));
+        };
+        if let Some(g) = self.decoded.get::<GNode>(&key) {
+            return Ok(Some(g));
         }
         let Some(g) = read(self)? else {
             return Ok(None);
         };
-        let g = Rc::new(g);
-        let mut c = self.cache.borrow_mut();
-        if c.graph.len() >= GRAPH_CACHE {
-            c.graph.clear();
-        }
-        c.graph.insert(n, g.clone());
+        let bytes = g.held_bytes();
+        let g = Arc::new(g);
+        self.decoded.put(key, g.clone(), bytes);
         Ok(Some(g))
     }
 
     /// The component's declarations, each from the position it was made at.
-    pub fn decls(&self, c: &str) -> Result<Rc<Vec<(u64, Decl)>>> {
-        if !self.wrote_decls
-            && let Some(d) = self.cache.borrow().decls.get(c)
+    pub fn decls(&self, c: &str) -> Result<Arc<Vec<(u64, Decl)>>> {
+        let key = (!self.wrote_decls).then(|| self.decoded.own(entry::DECLS, c.as_bytes())).flatten();
+        if let Some(k) = &key
+            && let Some(d) = self.decoded.get::<Vec<(u64, Decl)>>(k)
         {
-            return Ok(d.clone());
+            return Ok(d);
         }
         let mut out = Vec::new();
-        for (k, v) in self.all(&keys::decls(c))? {
-            let pos = super::codec::u64_of(&k[k.len() - 8..])?;
-            out.push((pos, super::state::decode_decl(&v)?));
-        }
-        let out = Rc::new(out);
-        if !self.wrote_decls {
-            let mut cache = self.cache.borrow_mut();
-            if cache.decls.len() >= DECL_CACHE {
-                cache.decls.clear();
-            }
-            cache.decls.insert(c.into(), out.clone());
+        let mut bytes = 0;
+        self.visit(&keys::decls(c), &prefix_end(&keys::decls(c)), false, |k, v| {
+            bytes += k.len() + v.len();
+            out.push((k.to_vec(), v.to_vec()));
+            true
+        })?;
+        let out = out
+            .into_iter()
+            .map(|(k, v)| Ok((super::codec::u64_of(&k[k.len() - 8..])?, super::state::decode_decl(&v)?)))
+            .collect::<Result<Vec<_>>>()?;
+        let out = Arc::new(out);
+        if let Some(k) = key {
+            self.decoded.put(k, out.clone(), bytes);
         }
         Ok(out)
     }
 
     pub fn registry(&mut self) -> &mut Registry {
-        Rc::make_mut(&mut self.reg)
+        Arc::make_mut(&mut self.reg)
     }
 
     /// Whether this is the first time the current position sets `key`.
     pub fn first_set_now(&mut self, key: &[u8]) -> bool {
-        if self.set_now.0 != self.meta.last {
-            self.set_now = (self.meta.last, std::collections::HashSet::new());
+        if self.set_now.0 != self.last {
+            self.set_now = (self.last, std::collections::HashSet::new());
         }
         self.set_now.1.insert(key.to_vec())
     }
-
-    pub fn take_pos(&mut self) -> u64 {
-        self.meta.last += 1;
-        self.meta.last
-    }
-
-    /// The tag naming this write's record under `tag`.
-    fn tag_key(&self, tag: &[u8]) -> Vec<u8> {
-        let mut k = tag.to_vec();
-        k.extend_from_slice(&self.record_pos.to_be_bytes());
-        k
-    }
 }
 
 impl<K: Staging> Tx<'_, K> {
-    pub fn tag_entity(&mut self, e: EntityId) {
-        self.tag(&keys::recent(e));
-    }
-
-    /// Tags this write's record under `tag`: a release of what the tag names releases the record.
-    pub fn tag(&mut self, tag: &[u8]) {
-        let k = self.tag_key(tag);
-        if self.tags.contains(&k) {
-            return;
+    /// Takes the next position for a step of this write: the first record's, or a record begun after the last.
+    pub fn take_pos(&mut self) -> Result<u64> {
+        if self.claimed {
+            let len = self.ended_len()?;
+            self.end_record(len)?;
+            self.base.next_record();
+            self.base.record(&[super::ops::STEP]);
+            self.current += 1;
+            self.holder = Holder::None;
         }
-        if self.tags.len() >= MEMO {
-            self.tags.clear();
+        self.claimed = true;
+        self.last = self.current;
+        Ok(self.last)
+    }
+
+    /// The length of the record this write is in, which has ended.
+    fn ended_len(&mut self) -> Result<u64> {
+        match &self.replay_lens {
+            None => Ok(self.base.record_len()),
+            Some(l) => l
+                .borrow_mut()
+                .pop_front()
+                .ok_or_else(|| super::codec::corrupt("a step before its record was read")),
         }
-        self.base.put(&k, &[]);
-        self.tags.insert(k);
-        self.tagged = true;
     }
 
-    /// Takes the tag of this write's record under `tag` away.
-    pub fn untag(&mut self, tag: &[u8]) {
-        let k = self.tag_key(tag);
-        self.base.del(&k);
-        self.tags.remove(&k);
+    /// The position of the record this write is in now.
+    pub fn record_pos(&self) -> u64 {
+        self.current
     }
 
-    /// Whether `k`, a tag, names this write's record.
-    pub fn tags_this(&self, k: &[u8]) -> bool {
-        k.ends_with(&self.record_pos.to_be_bytes())
+    /// Notes what the current record holds.
+    pub fn hold(&mut self, h: Holder) {
+        self.holder = h;
     }
-}
 
-impl<K: Staging> Tx<'_, K> {
+    /// Releases the record at `pos`, `len` bytes long and tagged `tag`, once nothing history keeps holds it. The
+    /// record this write is in is released as it ends, when nothing holds it then.
+    pub fn release_record(&mut self, pos: u64, len: u64, tag: u64) {
+        if pos < self.current {
+            self.release_now(pos, len, tag);
+        }
+    }
+
+    fn release_now(&mut self, pos: u64, len: u64, tag: u64) {
+        if self.purging {
+            self.base.purge(pos, len, tag);
+        } else {
+            self.base.release(pos, len, tag);
+        }
+    }
+
+    /// The bytes of every released record tagged `tag` must leave the log.
+    pub fn purge_tagged(&mut self, tag: u64) {
+        self.base.purge_tagged(tag);
+    }
+
+    /// Ends the current record, `len` bytes long: its length goes where what holds it is kept, or the record is
+    /// released when nothing does.
+    fn end_record(&mut self, len: u64) -> Result<()> {
+        let pos = self.current;
+        let h = self.holder;
+        let tag = match h {
+            Holder::Entity(e) => e.0,
+            _ => 0,
+        };
+        let held = match h {
+            Holder::None => false,
+            Holder::Kept => true,
+            Holder::Entity(e) => {
+                let k = keys::epos(e, pos);
+                let held = self.has(&k)?;
+                if held {
+                    self.put(k, &super::codec::var_bytes(len));
+                }
+                held
+            }
+            Holder::Node(n) => self.node_len(n, pos, len)?,
+            Holder::Blob(h) => self.blob_len(&h, pos, len)?,
+        };
+        if !held {
+            self.release_now(pos, len, tag);
+        }
+        Ok(())
+    }
+
     pub fn put(&mut self, key: Vec<u8>, value: &[u8]) {
         self.base.put(&key, value);
         self.wrote_key(&key);
@@ -388,15 +490,17 @@ impl<K: Staging> Tx<'_, K> {
         Ok(())
     }
 
-    /// Ends the write of the record at `pos`, `len` bytes long: the length, when it was tagged, and the records it
-    /// released go to its stage.
-    pub fn settle(mut self, pos: u64, len: u64) {
-        if self.tagged {
-            self.put(keys::reclen(pos), &len.to_be_bytes());
+    /// Ends the write, its last record `len` bytes long (the stage's length of it at a commit). What took nothing
+    /// away from the log and the runs forgets nothing.
+    pub fn settle(mut self, len: Option<u64>) -> Result<()> {
+        let len = match len {
+            Some(l) => l,
+            None => self.base.record_len(),
+        };
+        self.end_record(len)?;
+        if self.purging {
+            self.base.forget();
         }
-        for (p, l) in std::mem::take(&mut self.releases) {
-            self.base.put(&keys::released(p), &[]);
-            self.base.release(p, l);
-        }
+        Ok(())
     }
 }

@@ -3,7 +3,7 @@
 //! O(log d) per merge it passes. Each merge keeps its sides: the nodes above some of its parents but not all.
 
 use std::collections::HashSet;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::codec::{Dec, Enc, R, Sink, W, u64_of};
 use super::disk::{Keys, Staging};
@@ -19,7 +19,9 @@ pub struct GNode {
     pub fdepth: u32,
     pub jumps: Vec<NodeId>,
     pub merge: Option<NodeId>,
+    /// The position of the record that made it, and that record's length.
     pub made: u64,
+    pub made_len: u64,
 }
 
 impl GNode {
@@ -33,7 +35,7 @@ impl GNode {
         self.jumps.iter().for_each(|p| {
             w.var(p.0);
         });
-        w.opt(self.merge.map(|m| m.0)).var(self.made);
+        w.opt(self.merge.map(|m| m.0)).var(self.made).var(self.made_len);
     }
 
     fn decode(b: &[u8]) -> Dec<GNode> {
@@ -51,7 +53,13 @@ impl GNode {
             jumps,
             merge: r.opt()?.map(NodeId),
             made: r.var()?,
+            made_len: r.var()?,
         })
+    }
+
+    /// The bytes it holds in memory.
+    pub fn held_bytes(&self) -> usize {
+        std::mem::size_of::<GNode>() + (self.parents.len() + self.jumps.len()) * std::mem::size_of::<NodeId>()
     }
 }
 
@@ -74,11 +82,11 @@ impl Enc for Nodes<'_> {
 }
 
 impl<K: Keys> Tx<'_, K> {
-    pub fn gnode(&self, n: NodeId) -> Result<Option<Rc<GNode>>> {
+    pub fn gnode(&self, n: NodeId) -> Result<Option<Arc<GNode>>> {
         self.cached_node(n, GNode::decode)
     }
 
-    fn gn(&self, n: NodeId) -> Result<Rc<GNode>> {
+    fn gn(&self, n: NodeId) -> Result<Arc<GNode>> {
         self.gnode(n)?
             .ok_or_else(|| super::codec::corrupt("a node the graph names is missing"))
     }
@@ -87,8 +95,10 @@ impl<K: Keys> Tx<'_, K> {
         Ok(self.gnode(n)?.is_some())
     }
 
-    pub fn made(&self, n: NodeId) -> Result<u64> {
-        Ok(self.gn(n)?.made)
+
+    /// The position and length of the record that made `n`, while it is in the graph.
+    pub fn node_record(&self, n: NodeId) -> Result<Option<(u64, u64)>> {
+        Ok(self.gnode(n)?.map(|g| (g.made, g.made_len)))
     }
 
     pub fn parents_of(&self, n: NodeId) -> Result<Vec<NodeId>> {
@@ -200,6 +210,7 @@ impl<K: Keys> Tx<'_, K> {
             jumps,
             merge,
             made,
+            made_len: 0,
         };
         self.put_enc(keys::gnode(id), &g);
         for p in parents {
@@ -264,6 +275,22 @@ impl<K: Keys> Tx<'_, K> {
             i += 1;
         }
         Ok(out)
+    }
+
+    /// Gives node `n`, made by the record at `pos` of this write, that record's length; whether `n` is in the graph.
+    pub fn node_len(&mut self, n: NodeId, pos: u64, len: u64) -> Result<bool>
+    where
+        K: Staging,
+    {
+        match self.gnode(n)? {
+            Some(g) if g.made == pos => {
+                let mut g = (*g).clone();
+                g.made_len = len;
+                self.put_enc(keys::gnode(n), &g);
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
     }
 
     /// Removes the nodes `gone` (a node with everything under it) from the graph.

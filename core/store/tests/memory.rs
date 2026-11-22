@@ -49,13 +49,8 @@ const BOUND: usize = 2 * BUFFER + CACHE + (6 << 20) + (1 << 20) + (16 << 20);
 
 fn open(dir: &Path) -> DurableStore<common::EngineLog> {
     let pool = Pool::new(BUFFER, CACHE, 4, 1, 2, 2);
-    let engine = Engine::open(dir, CFG, pool, Arc::new(common::StoreDeriver), &Unlock::Plain).unwrap();
-    let log = common::EngineLog {
-        engine,
-        dir: dir.to_path_buf(),
-        temporary: false,
-        probe: std::marker::PhantomData,
-    };
+    let engine = Engine::open(dir, CFG, pool, Arc::new(common::StoreDeriver::default()), &Unlock::Plain).unwrap();
+    let log = common::EngineLog::new(engine, dir, false);
     DurableStore::open(log, Rc::new(Toys::default()), Config::default()).unwrap()
 }
 

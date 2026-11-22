@@ -10,7 +10,6 @@ pub const GNODE: u8 = 0x03;
 pub const KIDS: u8 = 0x04;
 pub const MERGES: u8 = 0x05;
 pub const SIDE: u8 = 0x06;
-pub const LOG: u8 = 0x07;
 pub const CELL: u8 = 0x08;
 pub const DELS: u8 = 0x09;
 pub const NODECELL: u8 = 0x0c;
@@ -52,23 +51,14 @@ pub const HOLDREF: u8 = 0x34;
 pub const HOLDUNTIL: u8 = 0x35;
 pub const HOLDREL: u8 = 0x36;
 pub const EXPIRING: u8 = 0x37;
-pub const RECENT: u8 = 0x40;
-pub const RELEASED: u8 = 0x41;
-pub const BLOBREC: u8 = 0x42;
-pub const RECLEN: u8 = 0x43;
 pub const REBUILD: u8 = 0x44;
 pub const CONTENT: u8 = 0x50;
-
-/// What a key is made with room for: the longest of a few ids and a short name.
-const KEY_ROOM: usize = 48;
 
 pub struct K(pub Vec<u8>);
 
 impl K {
     pub fn t(tag: u8) -> K {
-        let mut k = Vec::with_capacity(KEY_ROOM);
-        k.push(tag);
-        K(k)
+        K(vec![tag])
     }
     pub fn u(mut self, v: u64) -> K {
         put_u64(&mut self.0, v);
@@ -124,9 +114,6 @@ pub fn side(s: NodeId, m: NodeId) -> Vec<u8> {
 }
 pub fn sides(s: NodeId) -> Vec<u8> {
     K::t(SIDE).u(s.0).k()
-}
-pub fn log(pos: u64) -> Vec<u8> {
-    K::t(LOG).u(pos).k()
 }
 pub fn cell(e: EntityId, c: &str, x: NodeId, pos: u64) -> Vec<u8> {
     K::t(CELL).u(e.0).n(c).u(x.0).u(pos).k()
@@ -340,24 +327,9 @@ pub fn holdrels(kind: &str) -> Vec<u8> {
 pub fn expiring(t: Time, pos: u64) -> Vec<u8> {
     K::t(EXPIRING).u(t.0).u(pos).k()
 }
-/// The tag naming the records that wrote what an entity holds.
-pub fn recent(e: EntityId) -> Vec<u8> {
-    K::t(RECENT).u(e.0).k()
-}
-pub fn released(pos: u64) -> Vec<u8> {
-    K::t(RELEASED).u(pos).k()
-}
 /// A component's indexes or history a declaration started making again.
 pub fn rebuild(c: &str) -> Vec<u8> {
     K::t(REBUILD).n(c).k()
-}
-/// The length of a record some tag names.
-pub fn reclen(pos: u64) -> Vec<u8> {
-    K::t(RECLEN).u(pos).k()
-}
-/// The tag naming the record that holds a blob's bytes.
-pub fn blobrec(h: &Hash) -> Vec<u8> {
-    K::t(BLOBREC).b(&h.0).k()
 }
 /// How long the prefix of `k` is: the table and the fields naming the one thing its reads read the keys of (a node,
 /// an entity's summary or cells, an entity's rows of an index, a list, a list element and its links), for a table
@@ -367,11 +339,10 @@ pub fn prefix(k: &[u8]) -> usize {
     let Some(&tag) = k.first() else { return 0 };
     let name = |at: usize| Some(at + super::codec::esc_len(k.get(at..)?)?);
     let n = match tag {
-        GNODE | MERGES | SUM | CELL | DELS | EPOS | EMERGE | EXNODE | LENT | RECENT | REVS | LMETA | LITEM | LNEXT
+        GNODE | MERGES | SUM | CELL | DELS | EPOS | EMERGE | EXNODE | LENT | REVS | LMETA | LITEM | LNEXT
         | LPNOW | LLNOW | LBNODE => Some(9),
         LLINK | LPREV => Some(10),
         BACK | RHIST => Some(17),
-        BLOBREC => Some(33),
         LROWS | LOF | LID => name(1).map(|n| n + 8),
         _ => None,
     };
@@ -407,7 +378,7 @@ mod tests {
             assert_eq!(&whole[..n], &read[..n]);
         }
         for k in [
-            log(3),
+            blob(&Hash([3; 32])),
             row(1, &[4], e, x),
             kids(x),
             llen(4, 9),

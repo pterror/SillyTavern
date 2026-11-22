@@ -3,14 +3,15 @@
 //! derive; a replay runs the same code on the state before it, with a [`Run`] that answers from those results
 //! alone. So nothing derived is in the log, and a replay derives exactly what the commit did.
 //!
-//! A record is frames, each a length and its bytes: a header, the operation, and for an apply a frame for each
-//! change and one after them. A frame holds what the functions run in its stretch of the write gave and the value
-//! nodes the keyspace lacks where that stretch starts, so a commit writes each frame as it goes and a replay reads
-//! one at a time: an apply of any size runs in bounded memory both ways.
+//! A write is one commit of a record for each position it takes, so the log is the store's history: what a
+//! position did is read back from its record. A commit's records hold frames, each a length and its bytes: the first
+//! record starts with a header and the operation, and an apply or an expiry has a frame for each step, in the record
+//! of the step's position, and one after the last. A frame holds what the functions run in its stretch of the write
+//! gave and the value nodes the keyspace lacks where that stretch starts, so a commit writes each frame as it goes
+//! and a replay reads one at a time: a write of any size runs in bounded memory both ways.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range as Span;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use st_core_value::tree::Id;
@@ -19,10 +20,10 @@ use super::built::Need;
 use super::cells::{self, Ent};
 use super::codec::{Enc, R, W, corrupt, u64_of};
 use super::content::Tree;
-use super::disk::{Keys, Staging};
+use super::disk::{Keys, Records, Staging};
 use super::keys;
 use super::state::{self, Ix, Meta, Registry, get_index, put_index};
-use super::tx::{Caches, Tx};
+use super::tx::{Decoded, Holder, Tx, storage};
 use super::watch::Step;
 use crate::interface::*;
 
@@ -172,10 +173,11 @@ fn settle<K: Staging>(tx: &mut Tx<'_, K>, dirty: super::cells::Dirty, rewrites: 
     tx.rederive(rewrites)
 }
 
-fn mark<K: Staging>(tx: &mut Tx<'_, K>, pos: u64, ent: Ent, node: NodeId, e: EntityId) {
-    tx.put_enc(keys::log(pos), &ent);
+/// Marks the position `pos`, at which history of the entity's component at `node` was taken away.
+fn mark<K: Staging>(tx: &mut Tx<'_, K>, pos: u64, node: NodeId, e: EntityId) {
     tx.put(keys::mark(node, pos), &[]);
     tx.put(keys::epos(e, pos), &[]);
+    tx.hold(Holder::Entity(e));
 }
 
 fn comp_at(b: &[u8]) -> Result<Option<Name>> {
@@ -193,19 +195,19 @@ fn comp_at(b: &[u8]) -> Result<Option<Name>> {
 }
 
 impl<K: Keys> Tx<'_, K> {
-    /// Runs `op`; an apply's changes come from `changes`.
-    pub fn perform(&mut self, op: &Op, changes: &mut dyn Changes<K>) -> Result<Answer>
+    /// Runs `op`; the steps of an apply or an expiry go through `steps`.
+    pub fn perform(&mut self, op: &Op, steps: &mut dyn Steps<K>) -> Result<Answer>
     where
         K: Staging,
     {
-        Ok(match op {
+        let answer = match op {
             Op::Node { parents } => Answer::Node(op_node(self, parents)?),
             Op::Reserve { ents } => {
                 op_reserve(self, *ents)?;
                 Answer::Unit
             }
             Op::Declare { c, decl } => Answer::Pos(op_declare(self, c, decl)?),
-            Op::Apply { node, wanted, .. } => Answer::Span(op_apply(self, *node, changes, wanted)?),
+            Op::Apply { node, wanted, .. } => Answer::Span(op_apply(self, *node, steps, wanted)?),
             Op::Squash {
                 node,
                 entity,
@@ -219,7 +221,7 @@ impl<K: Keys> Tx<'_, K> {
                 node,
                 scope,
             } => Answer::Pos(op_purge(self, what, gone, *node, scope)?),
-            Op::Expire { now } => Answer::OptSpan(op_expire(self, *now)?),
+            Op::Expire { now } => Answer::OptSpan(op_expire(self, *now, steps)?),
             Op::Prepare { cond, order } => {
                 let mut wanted = Vec::new();
                 let (ready, changed) = self.prepare(cond, order, &mut wanted)?;
@@ -240,7 +242,9 @@ impl<K: Keys> Tx<'_, K> {
                 Answer::Unit
             }
             Op::Flush => Answer::Unit,
-        })
+        };
+        steps.end(self)?;
+        Ok(answer)
     }
 
     /// Writes the registry entries `ids` and the counters, as the end of every commit does.
@@ -266,7 +270,7 @@ impl<K: Keys> Tx<'_, K> {
 /// last record, which it writes.
 pub struct Start {
     pub meta: Meta,
-    pub reg: Rc<Registry>,
+    pub reg: Arc<Registry>,
     pub dirty: BTreeSet<u64>,
     pub config: Config,
 }
@@ -275,10 +279,10 @@ pub struct Start {
 pub struct Ran {
     pub answer: Answer,
     pub meta: Meta,
-    pub reg: Rc<Registry>,
+    pub reg: Arc<Registry>,
     pub reg_dirty: BTreeSet<u64>,
-    pub cleared_graph: bool,
-    pub declared: bool,
+    pub gone_nodes: Vec<NodeId>,
+    pub declared: Vec<Name>,
     pub emitted: Vec<(WatchId, Event)>,
 }
 
@@ -289,54 +293,70 @@ impl Ran {
             meta: tx.meta.clone(),
             reg: tx.reg.clone(),
             reg_dirty: tx.reg_dirty.clone(),
-            cleared_graph: tx.cleared_graph,
-            declared: tx.declared,
+            gone_nodes: std::mem::take(&mut tx.gone_nodes),
+            declared: std::mem::take(&mut tx.declared),
             emitted: std::mem::take(&mut tx.emitted),
         }
     }
 }
 
-/// Where an apply's changes come from: at commit, the handle's, each one's frame written once it ran; at a replay,
-/// the record's frames, each read before its change runs.
-pub trait Changes<S: Keys> {
-    fn next(&mut self, tx: &mut Tx<'_, S>) -> Result<Option<Change>>;
-    fn ran(&mut self, tx: &mut Tx<'_, S>, ch: &Change) -> Result<()>;
+/// What one step of an apply or an expiry did, as its frame keeps it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Body {
+    Change(NodeId, Change),
+    /// The change at `due` expired; history of the entity's component at `node` was taken away.
+    Expired {
+        node: NodeId,
+        entity: EntityId,
+        comp: Name,
+        due: u64,
+    },
 }
 
-/// The store's one derivation: runs the write `op` from `start` on `stage` as the record at `pos`, calling module
-/// functions through `run`, an apply's changes from `changes`. A commit runs it with the modules, a replay with
-/// what the record kept of them. The write's [`Tx`] is handed back to end it: [`Tx::finish`] and [`Tx::settle`]
-/// write what every record ends with.
+/// The frames of a write's steps: at a commit, each written once its step ran; at a replay, each read before its
+/// step runs, so the step's functions answer from it.
+pub trait Steps<S: Keys> {
+    /// Starts the next step, or the stretch after the last: a commit gives the next change it was handed, a replay
+    /// the body of the frame it read; `None` after the last step.
+    fn before(&mut self, tx: &mut Tx<'_, S>) -> Result<Option<Body>>;
+    /// Ends a step: a commit writes its frame.
+    fn after(&mut self, tx: &mut Tx<'_, S>, body: &Body) -> Result<()>;
+    /// Ends the write: a commit writes the frame of the stretch after the last step.
+    fn end(&mut self, tx: &mut Tx<'_, S>) -> Result<()>;
+}
+
+/// At a replay, the lengths of the records read to their end that the write hasn't ended yet.
+pub type ReplayLens = std::rc::Rc<std::cell::RefCell<std::collections::VecDeque<u64>>>;
+
+/// The store's one derivation: runs the write `op` from `start` on `stage` as the records from `last + 1` on,
+/// calling module functions through `run`, the steps of an apply or an expiry through `steps`. A commit runs it
+/// with the modules, a replay with what the records kept of them. The write's [`Tx`] is handed back to end it:
+/// [`Tx::finish`] and [`Tx::settle`] write what every commit ends with.
 #[allow(clippy::too_many_arguments)]
 pub fn run_op<'a, S: Staging>(
     stage: &'a mut S,
     start: &Start,
     run: &'a dyn Run,
-    cache: &'a std::cell::RefCell<Caches>,
+    decoded: Decoded<'a>,
     live: Vec<(WatchId, super::watch::Watch)>,
     op: &Op,
-    pos: u64,
-    changes: &mut dyn Changes<S>,
+    last: u64,
+    steps: &mut dyn Steps<S>,
+    replay_lens: Option<ReplayLens>,
 ) -> Result<(Answer, Tx<'a, S>)> {
-    let mut tx = Tx::new(stage, start.meta.clone(), start.reg.clone(), run, start.config, cache);
+    let mut tx = Tx::new(stage, last, start.meta.clone(), start.reg.clone(), run, start.config, decoded);
     tx.live = live;
-    tx.record_pos = pos;
-    let answer = tx.perform(op, changes)?;
+    tx.replay_lens = replay_lens;
+    let answer = tx.perform(op, steps)?;
     Ok((answer, tx))
 }
 
 fn op_node<K: Staging>(tx: &mut Tx<'_, K>, parents: &[NodeId]) -> Result<NodeId> {
-    let pos = tx.take_pos();
+    let pos = tx.take_pos()?;
     let id = NodeId(tx.meta.next_node);
     tx.meta.next_node += 1;
     let sides = tx.add_node(id, parents, pos)?;
-    tx.put_enc(
-        keys::log(pos),
-        &Ent::Node {
-            id,
-            parents: parents.to_vec(),
-        },
-    );
+    tx.hold(Holder::Node(id));
     if parents.len() > 1 {
         let mut dirty = Vec::new();
         for s in sides {
@@ -370,7 +390,7 @@ fn op_declare<K: Staging>(tx: &mut Tx<'_, K>, c: &Name, decl: &Decl) -> Result<P
     };
     let probes = tx.probe(&step)?;
     let old = tx.decl(c)?;
-    let pos = tx.take_pos();
+    let pos = tx.take_pos()?;
     let comp = keys::compes(c);
     if crate::rules::rebuilds(old.as_ref(), decl) && tx.first_in(&comp, &super::codec::prefix_end(&comp))?.is_some() {
         tx.meta.since += 1;
@@ -388,8 +408,8 @@ fn op_declare<K: Staging>(tx: &mut Tx<'_, K>, c: &Name, decl: &Decl) -> Result<P
     };
     let relist = tx.reg.rebuilding(c) && (listed(old.as_ref()) || listed(Some(decl)));
     tx.put_enc(keys::decl(c, pos), &state::DeclEntry(decl));
-    tx.put_enc(keys::log(pos), &Ent::Declare(c.clone()));
-    tx.declared = true;
+    tx.hold(Holder::Kept);
+    tx.declared.push(c.clone());
     let mut rewrites = Vec::new();
     if decl.retention != Retention::Full {
         let mut cells = Vec::new();
@@ -401,10 +421,10 @@ fn op_declare<K: Staging>(tx: &mut Tx<'_, K>, c: &Name, decl: &Decl) -> Result<P
         }
         let mut plans = Vec::new();
         for (e, x) in &cells {
-            plans.push((*e, tx.current_plan(*e, c, *x)?));
+            plans.push((*e, *x, tx.current_plan(*e, c, *x)?));
         }
-        for (e, plan) in plans {
-            if let Some(lo) = tx.apply_current(c, plan)? {
+        for (e, x, plan) in plans {
+            if let Some(lo) = tx.apply_current(e, c, x, plan)? {
                 rewrites.push((e, Some(c.clone()), lo));
             }
         }
@@ -425,23 +445,29 @@ fn op_declare<K: Staging>(tx: &mut Tx<'_, K>, c: &Name, decl: &Decl) -> Result<P
 fn op_apply<K: Staging>(
     tx: &mut Tx<'_, K>,
     node: NodeId,
-    changes: &mut dyn Changes<K>,
+    steps: &mut dyn Steps<K>,
     wanted: &[Need],
 ) -> Result<Span<Position>> {
-    let start = tx.meta.last + 1;
-    while let Some(ch) = changes.next(tx)? {
-        let step = tx.step_of(node, &ch)?;
+    let start = tx.last + 1;
+    while let Some(body) = steps.before(tx)? {
+        let Body::Change(at, ch) = &body else {
+            return Err(corrupt("an apply's step that is no change"));
+        };
+        if *at != node {
+            return Err(corrupt("an apply's change at another node"));
+        }
+        let step = tx.step_of(node, ch)?;
         let probes = tx.probe(&step)?;
-        let pos = tx.take_pos();
-        let (dirty, rewrites) = tx.write(pos, node, &ch)?;
+        let pos = tx.take_pos()?;
+        let (dirty, rewrites) = tx.write(pos, node, ch)?;
         settle(tx, dirty, rewrites)?;
         tx.report(&step, probes, pos)?;
-        changes.ran(tx, &ch)?;
+        steps.after(tx, &body)?;
     }
     tx.collect()?;
     tx.keep_space(wanted);
     tx.sweep()?;
-    Ok(Position(start)..Position(tx.meta.last + 1))
+    Ok(Position(start)..Position(tx.last + 1))
 }
 
 fn op_squash<K: Staging>(
@@ -467,8 +493,8 @@ fn op_squash<K: Staging>(
     let mut keep = None;
     let mut paths: Vec<Path> = Vec::new();
     for (p, r) in &run {
-        if tx.is_live(*p)? {
-            keep = Some(*p);
+        if cells::live(*p, &r.toggles, tx.last) {
+            keep = Some((*p, r));
             paths.push(r.path.clone());
         }
     }
@@ -477,13 +503,13 @@ fn op_squash<K: Staging>(
         return Err(Error::invalid("a run squashes when its changes write one field"));
     }
     let fixed = match keep {
-        Some(k) => {
-            let r = tx.rec(k)?.unwrap();
-            let (whole, ver) = r.result_at(u64::MAX).unwrap();
+        Some((k, r)) => {
+            let (whole, ver) = r.result_at(u64::MAX).ok_or_else(|| corrupt("a live change has no result"))?;
             Some((k, r.path.clone(), whole.clone(), ver))
         }
         None => None,
     };
+    let keep = keep.map(|k| k.0);
     let step = Step::Touch {
         node: Some(node),
         entity: Some(entity),
@@ -493,20 +519,10 @@ fn op_squash<K: Staging>(
     let drop: BTreeSet<u64> = run.iter().map(|r| r.0).filter(|p| Some(*p) != keep).collect();
     tx.remove_recs(&drop)?;
     if let Some((k, at, whole, ver)) = fixed {
-        tx.fix(k, at, whole, ver)?;
+        tx.fix(keys::cell(entity, c, node, k), k, at, whole, ver)?;
     }
-    let pos = tx.take_pos();
-    mark(
-        tx,
-        pos,
-        Ent::Squash {
-            node,
-            entity,
-            comp: c.clone(),
-        },
-        node,
-        entity,
-    );
+    let pos = tx.take_pos()?;
+    mark(tx, pos, node, entity);
     settle(
         tx,
         vec![(entity, Some(c.clone()), node)],
@@ -524,6 +540,7 @@ fn op_purge<K: Staging>(
     gone_node: Option<NodeId>,
     scope: &Option<Vec<NodeId>>,
 ) -> Result<Position> {
+    tx.purging = true;
     let mut gone_recs = gone_recs.clone();
     let scope_nodes = |tx: &Tx<'_, K>, x: NodeId| in_nodes(tx, scope, x);
     let mut markers: BTreeSet<u64> = BTreeSet::new();
@@ -564,7 +581,6 @@ fn op_purge<K: Staging>(
             for (k, _) in tx.all(&keys::marks(*x))? {
                 markers.insert(u64_of(&k[k.len() - 8..])?);
             }
-            markers.insert(tx.made(*x)?);
         }
     }
     for p in &gone_recs {
@@ -587,19 +603,23 @@ fn op_purge<K: Staging>(
     for p in &markers {
         if let Some(Ent::Squash { node, entity, .. } | Ent::Expired { node, entity, .. }) = tx.ent(*p)? {
             tx.del(keys::mark(node, *p));
-            tx.del(keys::epos(entity, *p));
+            tx.forget_epos(entity, *p)?;
         }
-        tx.del(keys::log(*p));
     }
     if !under.is_empty() {
+        for x in &under {
+            if let Some((made, len)) = tx.node_record(*x)? {
+                tx.release_record(made, len, 0);
+            }
+        }
         tx.remove_nodes(&under)?;
-        tx.cleared_graph = true;
+        tx.gone_nodes.extend(under.iter().copied());
     }
     for e in ents.keys() {
         tx.replay_entity(*e)?;
     }
-    let pos = tx.take_pos();
-    tx.put_enc(keys::log(pos), &Ent::Reset);
+    let pos = tx.take_pos()?;
+    tx.hold(Holder::Kept);
     tx.report(&Step::Reset, vec![], pos)?;
     for (x, e) in &held_at {
         for c in tx.comps_of(*e)? {
@@ -615,6 +635,9 @@ fn op_purge<K: Staging>(
     let mut forget: BTreeSet<EntityId> = ents.keys().copied().collect();
     forget.extend(held_at.iter().map(|h| h.1));
     for e in &forget {
+        tx.purge_tagged(e.0);
+    }
+    for e in &forget {
         let gone = |tx: &Tx<'_, K>, c: &str, x: NodeId| -> Result<bool> {
             if gone_nodes.contains(&x) {
                 return Ok(true);
@@ -628,18 +651,12 @@ fn op_purge<K: Staging>(
     }
     for e in ents.keys() {
         tx.drop_comps(*e)?;
-        for (k, _) in tx.all(&keys::recent(*e))? {
-            if !tx.tags_this(&k) {
-                tx.release_record(u64_of(&k[k.len() - 8..])?)?;
-                tx.del(k);
-            }
-        }
     }
     tx.collect()?;
     Ok(Position(pos))
 }
 
-fn op_expire<K: Staging>(tx: &mut Tx<'_, K>, now: Time) -> Result<Option<Span<Position>>> {
+fn op_expire<K: Staging>(tx: &mut Tx<'_, K>, now: Time, steps: &mut dyn Steps<K>) -> Result<Option<Span<Position>>> {
     let old = tx.meta.now;
     tx.meta.now = old.max(now);
     let to = keys::K::t(keys::EXPIRING).u(tx.meta.now.0 + 1).k();
@@ -648,10 +665,21 @@ fn op_expire<K: Staging>(tx: &mut Tx<'_, K>, now: Time) -> Result<Option<Span<Po
         due.push(u64_of(&k[9..17])?);
     }
     due.sort();
-    let start = tx.meta.last + 1;
+    let start = tx.last + 1;
     for p in due {
         let Some(r) = tx.rec(p)? else { continue };
-        let comp = r.comp.clone().unwrap();
+        let comp = r.comp.clone().ok_or_else(|| corrupt("an expiring delete"))?;
+        let body = Body::Expired {
+            node: r.node,
+            entity: r.entity,
+            comp: comp.clone(),
+            due: p,
+        };
+        if let Some(read) = steps.before(tx)?
+            && read != body
+        {
+            return Err(corrupt("an expiry's step is not the one due"));
+        }
         let step = Step::Touch {
             node: Some(r.node),
             entity: Some(r.entity),
@@ -659,29 +687,23 @@ fn op_expire<K: Staging>(tx: &mut Tx<'_, K>, now: Time) -> Result<Option<Span<Po
         };
         let probes = tx.probe(&step)?;
         tx.remove_recs(&[p].into())?;
-        let pos = tx.take_pos();
-        mark(
-            tx,
-            pos,
-            Ent::Expired {
-                node: r.node,
-                entity: r.entity,
-                comp: comp.clone(),
-            },
-            r.node,
-            r.entity,
-        );
+        let pos = tx.take_pos()?;
+        mark(tx, pos, r.node, r.entity);
         settle(
             tx,
             vec![(r.entity, Some(comp.clone()), r.node)],
             vec![(r.entity, Some(comp), p)],
         )?;
         tx.report(&step, probes, pos)?;
+        steps.after(tx, &body)?;
+    }
+    if steps.before(tx)?.is_some() {
+        return Err(corrupt("an expiry's record runs on past its steps"));
     }
     let now = tx.meta.now;
     tx.passed(old, now)?;
     tx.collect()?;
-    Ok((tx.meta.last >= start).then(|| Position(start)..Position(tx.meta.last + 1)))
+    Ok((tx.last >= start).then(|| Position(start)..Position(tx.last + 1)))
 }
 
 fn op_build<K: Staging>(tx: &mut Tx<'_, K>, steps: usize, wanted: &[Need]) -> Result<bool> {
@@ -692,14 +714,14 @@ fn op_build<K: Staging>(tx: &mut Tx<'_, K>, steps: usize, wanted: &[Need]) -> Re
 }
 
 fn op_blob<K: Staging>(tx: &mut Tx<'_, K>, bytes: &[u8], until: Time) -> Result<Hash> {
-    let h = tx.put_blob(bytes, until)?;
+    let h = tx.put_blob(crate::rules::hash(bytes), until)?;
     tx.collect()?;
     Ok(h)
 }
 
 fn op_hold<K: Staging>(tx: &mut Tx<'_, K>, id: u64, kind: &str, data: &Value, until: Time) -> Result<()> {
     if id >= tx.meta.holds {
-        tx.meta.holds = id + super::RESERVE;
+        tx.meta.holds = id + 1;
     }
     tx.new_hold(HoldId(id), kind, data.clone(), until)?;
     tx.collect()
@@ -716,12 +738,12 @@ fn op_released<K: Staging>(tx: &mut Tx<'_, K>, kind: &str, hold: HoldId) -> Resu
 // ---------------------------------------------------------------- what functions gave
 
 /// A call's key: its function, and the root content id of each argument's value tree.
-fn fact_key(func: &Func, args: &[Value], cache: &std::cell::RefCell<Caches>) -> [u8; 32] {
+fn fact_key(func: &Func, args: &[Value], decoded: Decoded) -> [u8; 32] {
     let mut h = blake3::Hasher::new();
     h.update(&(func.0.len() as u64).to_be_bytes());
     h.update(&func.0);
     for a in args {
-        h.update(&Tree::of(a, cache).id());
+        h.update(&Tree::of(a, decoded).id());
     }
     *h.finalize().as_bytes()
 }
@@ -730,24 +752,21 @@ fn fact_key(func: &Func, args: &[Value], cache: &std::cell::RefCell<Caches>) -> 
 /// the keyspace before it lacks them.
 pub struct Recording<'a> {
     pub inner: &'a dyn Run,
-    pub cache: &'a std::cell::RefCell<Caches>,
+    pub decoded: Decoded<'a>,
     pub facts: std::cell::RefCell<BTreeMap<[u8; 32], Tree>>,
 }
 
 impl Run for Recording<'_> {
     fn run(&self, func: &Func, args: &[Value]) -> Outcome {
         let out = self.inner.run(func, args)?;
-        let key = fact_key(func, args, self.cache);
-        self.facts.borrow_mut().insert(key, Tree::of(&out, self.cache));
+        let key = fact_key(func, args, self.decoded);
+        self.facts.borrow_mut().insert(key, Tree::of(&out, self.decoded));
         Ok(out)
     }
 }
 
 /// Answers each call from what the frame of the record being derived kept of it.
-struct Facts<'a>(
-    std::cell::RefCell<HashMap<[u8; 32], Value>>,
-    &'a std::cell::RefCell<Caches>,
-);
+struct Facts<'a>(std::cell::RefCell<HashMap<[u8; 32], Value>>, Decoded<'a>);
 
 impl Run for Facts<'_> {
     fn run(&self, func: &Func, args: &[Value]) -> Outcome {
@@ -761,7 +780,8 @@ impl Run for Facts<'_> {
 
 // ---------------------------------------------------------------- records
 
-const VERSION: u8 = 5;
+/// The version of the records' format.
+const VERSION: u8 = 6;
 
 fn put_names(w: &mut W, ns: &Option<Vec<Name>>) {
     match ns {
@@ -1182,6 +1202,16 @@ fn get_op(r: &mut R) -> Result<(Op, Option<u64>)> {
     Ok((op, None))
 }
 
+/// The first byte of a record: whether it starts its commit (its header and operation follow) or holds a later step
+/// of it.
+pub const FIRST: u8 = 1;
+pub const STEP: u8 = 0;
+
+/// What the body of a step's frame starts with: the frame after the last step, a change, or an expiry.
+const END: u8 = 0;
+const CHANGE: u8 = 1;
+const EXPIRED: u8 = 2;
+
 /// A frame of a record: its length, then its bytes.
 fn frame<S: Staging>(stage: &mut S, bytes: &[u8]) {
     let mut len = W::new();
@@ -1217,9 +1247,10 @@ fn read_frame(record: &mut dyn std::io::Read) -> Result<Option<Vec<u8>>> {
     Ok(Some(out))
 }
 
-/// A record's first frame: the counters and registry entries the write starts from where reads changed them since
-/// the last commit, and the store's space bound.
+/// A commit's first record begins with its header: the counters and registry entries the write starts from where
+/// reads changed them since the last commit, and the store's space bound.
 pub fn header<S: Staging>(stage: &mut S, meta: &Meta, dirty: &[(u64, Option<Ix>)], index_space: u64) {
+    stage.record(&[FIRST]);
     let mut w = W::new();
     w.byte(VERSION)
         .bytes(&meta.to_vec())
@@ -1235,7 +1266,7 @@ pub fn header<S: Staging>(stage: &mut S, meta: &Meta, dirty: &[(u64, Option<Ix>)
     frame(stage, &w.done());
 }
 
-/// A frame of what functions gave since the last frame, what `body` adds (the operation, or a change), and the
+/// A frame of what functions gave since the last frame, what `body` adds (the operation, or a step), and the
 /// nodes below their values the keyspace lacked where the stretch began: as `present` says.
 fn facts_frame<S: Staging>(
     tx: &mut Tx<'_, S>,
@@ -1251,7 +1282,7 @@ fn facts_frame<S: Staging>(
         w.bytes(&tx.portable_tree(v, &mut nodes, &|id| present(tx, id))?);
     }
     body(tx, &mut w, &mut |v| {
-        tx.portable_tree(&Tree::of(v, tx.cache()), &mut nodes, &|id| present(tx, id))
+        tx.portable_tree(&Tree::of(v, tx.decoded()), &mut nodes, &|id| present(tx, id))
     })?;
     let mut f = W::new();
     f.var(nodes.len() as u64);
@@ -1264,8 +1295,8 @@ fn facts_frame<S: Staging>(
     Ok(())
 }
 
-/// The frame of an operation that isn't an apply, written once it ran: what each function gave and the operation,
-/// with the nodes below their values the keyspace before the write lacks.
+/// The frame of an operation without steps, written once it ran: what each function gave and the operation, with
+/// the nodes below their values the keyspace before the write lacks.
 pub fn op_frame<S: Staging>(tx: &mut Tx<'_, S>, facts: &BTreeMap<[u8; 32], Tree>, op: &Op) -> Result<()> {
     facts_frame(tx, facts, &|tx, id| tx.stored_before(id), |_, w, _| {
         put_op(w, op);
@@ -1273,8 +1304,14 @@ pub fn op_frame<S: Staging>(tx: &mut Tx<'_, S>, facts: &BTreeMap<[u8; 32], Tree>
     })
 }
 
-/// An apply's frame before its changes: the operation without them.
-pub fn apply_frame<S: Staging>(stage: &mut S, op: &Op) -> Result<()> {
+/// Whether an operation runs in steps, each with a frame and a position of its own: an apply's changes, an
+/// expiry's expired changes.
+pub fn stepped(op: &Op) -> bool {
+    matches!(op, Op::Apply { .. } | Op::Expire { .. })
+}
+
+/// The frame of a stepped operation before its steps: the operation without its changes.
+pub fn stepped_frame<S: Staging>(stage: &mut S, op: &Op) -> Result<()> {
     let mut w = W::new();
     w.var(0).var(0);
     put_op(&mut w, op);
@@ -1282,30 +1319,79 @@ pub fn apply_frame<S: Staging>(stage: &mut S, op: &Op) -> Result<()> {
     Ok(())
 }
 
-/// An apply's changes at its commit: each one's frame, of what functions gave while it ran and the nodes the
-/// keyspace lacked as it started, written once it ran; and after the last, a frame of what came after it.
+fn put_body(w: &mut W, body: Option<&Body>, tree: &mut dyn FnMut(&Value) -> Result<Vec<u8>>) -> Result<()> {
+    match body {
+        None => {
+            w.byte(END);
+        }
+        Some(Body::Change(node, ch)) => {
+            w.byte(CHANGE).var(node.0);
+            put_change(w, ch, tree)?;
+        }
+        Some(Body::Expired {
+            node,
+            entity,
+            comp,
+            due,
+        }) => {
+            w.byte(EXPIRED).var(node.0).var(entity.0).name(comp).var(*due);
+        }
+    }
+    Ok(())
+}
+
+fn get_body(r: &mut R, load: &dyn Fn(&[u8]) -> Result<Value>) -> Result<Option<Body>> {
+    Ok(match r.byte()? {
+        END => None,
+        CHANGE => {
+            let node = NodeId(r.var()?);
+            Some(Body::Change(node, get_change(r, load)?))
+        }
+        EXPIRED => {
+            let node = NodeId(r.var()?);
+            let entity = EntityId(r.var()?);
+            let comp = r.name()?;
+            Some(Body::Expired {
+                node,
+                entity,
+                comp,
+                due: r.var()?,
+            })
+        }
+        _ => return Err(corrupt("a step")),
+    })
+}
+
+/// The steps of a write at its commit: an apply's changes as the handle gave them, an expiry's as it finds them due;
+/// each one's frame, of what functions gave while it ran and the nodes the keyspace lacked as it started, written
+/// once it ran, and after the last a frame of what came after it.
 pub struct Listed<'c> {
+    pub node: NodeId,
     pub changes: &'c [Change],
     pub at: usize,
     pub rec: &'c Recording<'c>,
 }
 
-impl<S: Staging> Changes<S> for Listed<'_> {
-    fn next(&mut self, tx: &mut Tx<'_, S>) -> Result<Option<Change>> {
+impl<S: Staging> Steps<S> for Listed<'_> {
+    fn before(&mut self, tx: &mut Tx<'_, S>) -> Result<Option<Body>> {
         tx.touched = Some(HashMap::new());
         let ch = self.changes.get(self.at).cloned();
-        self.at += 1;
-        Ok(ch)
+        self.at += ch.is_some() as usize;
+        Ok(ch.map(|c| Body::Change(self.node, c)))
     }
 
-    fn ran(&mut self, tx: &mut Tx<'_, S>, ch: &Change) -> Result<()> {
-        self.frame(tx, Some(ch))
+    fn after(&mut self, tx: &mut Tx<'_, S>, body: &Body) -> Result<()> {
+        self.frame(tx, Some(body))
+    }
+
+    fn end(&mut self, tx: &mut Tx<'_, S>) -> Result<()> {
+        self.frame(tx, None)
     }
 }
 
 impl Listed<'_> {
-    /// Writes the frame of the stretch since the last, and of `ch` when it ran in it.
-    pub fn frame<S: Staging>(&self, tx: &mut Tx<'_, S>, ch: Option<&Change>) -> Result<()> {
+    /// Writes the frame of the stretch since the last, holding `body`.
+    fn frame<S: Staging>(&self, tx: &mut Tx<'_, S>, body: Option<&Body>) -> Result<()> {
         let touched = tx.touched.take().unwrap_or_default();
         let facts = std::mem::take(&mut *self.rec.facts.borrow_mut());
         facts_frame(
@@ -1315,22 +1401,22 @@ impl Listed<'_> {
                 Some(was) => Ok(*was),
                 None => tx.stored(id),
             },
-            |_, w, tree| match ch {
-                Some(ch) => put_change(w, ch, tree),
-                None => Ok(()),
-            },
+            |_, w, tree| put_body(w, body, tree),
         )
     }
 }
 
-/// No changes: what a write that isn't an apply runs with.
-pub struct NoChanges;
+/// No steps: what a write that isn't stepped runs with.
+pub struct NoSteps;
 
-impl<S: Keys> Changes<S> for NoChanges {
-    fn next(&mut self, _: &mut Tx<'_, S>) -> Result<Option<Change>> {
+impl<S: Keys> Steps<S> for NoSteps {
+    fn before(&mut self, _: &mut Tx<'_, S>) -> Result<Option<Body>> {
         Ok(None)
     }
-    fn ran(&mut self, _: &mut Tx<'_, S>, _: &Change) -> Result<()> {
+    fn after(&mut self, _: &mut Tx<'_, S>, _: &Body) -> Result<()> {
+        Ok(())
+    }
+    fn end(&mut self, _: &mut Tx<'_, S>) -> Result<()> {
         Ok(())
     }
 }
@@ -1348,136 +1434,295 @@ fn read_facts<'f, S: Keys>(tx: &Tx<'_, S>, f: &'f [u8], facts: &Facts) -> Result
     }
     let mut got = HashMap::new();
     for _ in 0..r.var()? {
-        let k: [u8; 32] =
-            r.b.get(r.at..r.at + 32)
-                .ok_or_else(|| corrupt("a fact"))?
-                .try_into()
-                .unwrap();
-        r.at += 32;
+        let k = fact_id(&mut r)?;
         got.insert(k, tx.load_enc(r.bytes()?, Some(&nodes))?);
     }
     *facts.0.borrow_mut() = got;
     Ok((r, nodes))
 }
 
-/// An apply's changes at a replay: its record's frames, each read and its functions' results given to the run
-/// before its change runs; after the last, the frame of what came after it.
-struct Framed<'r, 'f> {
-    record: &'r mut dyn std::io::Read,
-    left: u64,
+fn fact_id(r: &mut R) -> Result<[u8; 32]> {
+    let k: [u8; 32] =
+        r.b.get(r.at..r.at + 32)
+            .ok_or_else(|| corrupt("a fact"))?
+            .try_into()
+            .unwrap();
+    r.at += 32;
+    Ok(k)
+}
+
+/// Passes over a frame's nodes and facts, to what it adds.
+fn past_facts(f: &[u8]) -> Result<R<'_>> {
+    let mut r = R::new(f);
+    for _ in 0..r.var()? {
+        r.bytes()?;
+    }
+    for _ in 0..r.var()? {
+        fact_id(&mut r)?;
+        r.bytes()?;
+    }
+    Ok(r)
+}
+
+/// A commit's records, read as one stream of frames: each record's first byte checked and its length counted.
+struct CommitReader<'r> {
+    records: &'r mut dyn Records,
+    first: u64,
+    /// How many records it began, and how much of the last it read.
+    count: u64,
+    len: u64,
+    /// The lengths of the records it read to their end that the write hasn't ended yet.
+    ended: std::rc::Rc<std::cell::RefCell<std::collections::VecDeque<u64>>>,
+    done: bool,
+}
+
+impl<'r> CommitReader<'r> {
+    fn open(records: &'r mut dyn Records) -> Result<CommitReader<'r>> {
+        let first = records
+            .next_record()
+            .map_err(storage)?
+            .ok_or_else(|| corrupt("a commit of no records"))?;
+        let mut rd = CommitReader {
+            records,
+            first,
+            count: 1,
+            len: 0,
+            ended: Default::default(),
+            done: false,
+        };
+        if rd.byte()? != Some(FIRST) {
+            return Err(corrupt("a commit that doesn't start with its header"));
+        }
+        Ok(rd)
+    }
+
+    fn byte(&mut self) -> Result<Option<u8>> {
+        let mut b = [0u8];
+        let n = self
+            .records
+            .read(&mut b)
+            .map_err(|e| corrupt(&format!("a store record doesn't read: {e}")))?;
+        self.len += n as u64;
+        Ok((n == 1).then_some(b[0]))
+    }
+
+    /// The next frame of the commit, from the next record once one ends; `None` after the last.
+    fn frame(&mut self) -> Result<Option<Vec<u8>>> {
+        if self.done {
+            return Ok(None);
+        }
+        loop {
+            if let Some(f) = read_frame(&mut Counting(self))? {
+                return Ok(Some(f));
+            }
+            match self.records.next_record().map_err(storage)? {
+                None => {
+                    self.done = true;
+                    return Ok(None);
+                }
+                Some(p) if p == self.first + self.count => {
+                    self.ended.borrow_mut().push_back(std::mem::take(&mut self.len));
+                    self.count += 1;
+                    if self.byte()? != Some(STEP) {
+                        return Err(corrupt("a commit's later record that doesn't hold a step"));
+                    }
+                }
+                Some(_) => return Err(corrupt("a commit's records out of order")),
+            }
+        }
+    }
+}
+
+/// The current record of a [`CommitReader`], counting what it reads.
+struct Counting<'a, 'r>(&'a mut CommitReader<'r>);
+
+impl std::io::Read for Counting<'_, '_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.0.records.read(buf)?;
+        self.0.len += n as u64;
+        Ok(n)
+    }
+}
+
+/// A write's steps at a replay: its records' frames, each read and its functions' results given to the run before
+/// its step runs.
+struct Framed<'a, 'r, 'f> {
+    reader: &'a mut CommitReader<'r>,
     facts: &'f Facts<'f>,
 }
 
-impl<S: Keys> Changes<S> for Framed<'_, '_> {
-    fn next(&mut self, tx: &mut Tx<'_, S>) -> Result<Option<Change>> {
-        let f = read_frame(self.record)?.ok_or_else(|| corrupt("an apply's record ends before its changes"))?;
+impl<S: Keys> Steps<S> for Framed<'_, '_, '_> {
+    fn before(&mut self, tx: &mut Tx<'_, S>) -> Result<Option<Body>> {
+        let f = self
+            .reader
+            .frame()?
+            .ok_or_else(|| corrupt("a stepped record ends before its last frame"))?;
         let (mut r, nodes) = read_facts(tx, &f, self.facts)?;
-        if self.left == 0 {
-            return if r.end() {
-                Ok(None)
-            } else {
-                Err(corrupt("an apply's last frame runs on"))
-            };
-        }
-        self.left -= 1;
-        let ch = get_change(&mut r, &|enc| tx.load_enc(enc, Some(&nodes)))?;
+        let body = get_body(&mut r, &|enc| tx.load_enc(enc, Some(&nodes)))?;
         if !r.end() {
-            return Err(corrupt("a change's frame runs on"));
+            return Err(corrupt("a step's frame runs on"));
         }
-        Ok(Some(ch))
+        Ok(body)
     }
 
-    fn ran(&mut self, _: &mut Tx<'_, S>, _: &Change) -> Result<()> {
+    fn after(&mut self, _: &mut Tx<'_, S>, _: &Body) -> Result<()> {
+        Ok(())
+    }
+
+    fn end(&mut self, _: &mut Tx<'_, S>) -> Result<()> {
         Ok(())
     }
 }
 
-/// Derives the record at `pos` over the keyspace before it, reading it as it goes, writing what it makes into
-/// `stage`: [`run_op`], its module functions answered from what the record kept.
-pub fn derive<S: Staging>(pos: u64, record: &mut dyn std::io::Read, stage: &mut S) -> std::result::Result<(), String> {
-    derive_in(pos, record, stage).map_err(|e| format!("a store record doesn't derive: {e:?}"))
+/// Derives commits as a replay reads them, one after another, carrying the registry of indexes from each to the
+/// next with the changes each commit's header names, so no commit reads the registry from the keyspace but the
+/// first.
+#[derive(Default)]
+pub struct Replay {
+    /// The registry after the last commit derived, and the position the next one starts at.
+    carried: Option<(u64, Arc<Registry>)>,
 }
 
-fn derive_in<S: Staging>(pos: u64, record: &mut dyn std::io::Read, stage: &mut S) -> Result<()> {
-    let mut read = Counted(record, 0);
-    let head = read_frame(&mut read)?.ok_or_else(|| corrupt("an empty store record"))?;
-    let mut r = R::new(&head);
-    if r.byte()? != VERSION {
-        return Err(corrupt("a store record of another version"));
+impl Replay {
+    /// Derives the commit whose records `records` reads, over the keyspace before it, writing what it makes into
+    /// `stage`: [`run_op`], its module functions answered from what the records kept.
+    pub fn derive<S: Staging>(
+        &mut self,
+        records: &mut dyn Records,
+        stage: &mut S,
+        cache: &dyn super::disk::Cache,
+    ) -> std::result::Result<(), String> {
+        self.derive_in(records, stage, cache).map_err(|e| {
+            self.carried = None;
+            format!("a store commit doesn't derive: {e:?}")
+        })
     }
-    let meta = Meta::decode(r.bytes()?)?;
-    let index_space = r.var()?;
-    let mut reg = Registry::read(stage)?;
-    let mut ids = BTreeSet::new();
-    for _ in 0..r.var()? {
-        let id = r.var()?;
-        ids.insert(id);
-        match r.byte()? {
-            0 => {
-                reg.ix.remove(&id);
-            }
-            _ => {
-                reg.ix.insert(id, Ix::decode(r.bytes()?)?);
+
+    fn derive_in<S: Staging>(
+        &mut self,
+        records: &mut dyn Records,
+        stage: &mut S,
+        cache: &dyn super::disk::Cache,
+    ) -> Result<()> {
+        let decoded = Decoded { cache, ns: None };
+        let mut rd = CommitReader::open(records)?;
+        let head = rd.frame()?.ok_or_else(|| corrupt("an empty store commit"))?;
+        let mut r = R::new(&head);
+        if r.byte()? != VERSION {
+            return Err(corrupt("a store record of another version"));
+        }
+        let meta = Meta::decode(r.bytes()?)?;
+        let index_space = r.var()?;
+        let mut reg = match self.carried.take() {
+            Some((next, reg)) if next == rd.first => reg,
+            _ => Arc::new(Registry::read(stage)?),
+        };
+        let mut ids = BTreeSet::new();
+        for _ in 0..r.var()? {
+            let id = r.var()?;
+            ids.insert(id);
+            match r.byte()? {
+                0 => {
+                    Arc::make_mut(&mut reg).ix.remove(&id);
+                }
+                _ => {
+                    Arc::make_mut(&mut reg).ix.insert(id, Ix::decode(r.bytes()?)?);
+                }
             }
         }
-    }
-    if !r.end() {
-        return Err(corrupt("a store record's header runs on"));
-    }
-    let cache = std::cell::RefCell::new(Caches::default());
-    let facts = Facts(std::cell::RefCell::new(HashMap::new()), &cache);
-    let opf = read_frame(&mut read)?.ok_or_else(|| corrupt("a store record without its operation"))?;
-    let (op, count) = {
-        let none = Facts(std::cell::RefCell::new(HashMap::new()), &cache);
-        let reader = Tx::new(
-            &mut *stage,
-            meta.clone(),
-            Rc::new(Registry::default()),
-            &none,
-            Config { index_space },
-            &cache,
-        );
-        let (mut r, nodes) = read_facts(&reader, &opf, &facts)?;
-        let _ = nodes;
-        let op = get_op(&mut r)?;
         if !r.end() {
-            return Err(corrupt("a store record's operation runs on"));
+            return Err(corrupt("a store record's header runs on"));
         }
-        op
-    };
-    let start = Start {
-        meta,
-        reg: Rc::new(reg),
-        dirty: ids,
-        config: Config { index_space },
-    };
-    let (_, mut tx) = match count {
-        Some(left) => {
-            let mut changes = Framed {
-                record: &mut read,
-                left,
+        let facts = Facts(std::cell::RefCell::new(HashMap::new()), decoded);
+        let opf = rd.frame()?.ok_or_else(|| corrupt("a store record without its operation"))?;
+        let op = {
+            let none = Facts(std::cell::RefCell::new(HashMap::new()), decoded);
+            let reader = Tx::new(
+                &mut *stage,
+                rd.first - 1,
+                meta.clone(),
+                Arc::new(Registry::default()),
+                &none,
+                Config { index_space },
+                decoded,
+            );
+            let (mut r, _) = read_facts(&reader, &opf, &facts)?;
+            let op = get_op(&mut r)?.0;
+            if !r.end() {
+                return Err(corrupt("a store record's operation runs on"));
+            }
+            op
+        };
+        let start = Start {
+            meta,
+            reg,
+            dirty: ids,
+            config: Config { index_space },
+        };
+        let first = rd.first;
+        let ended = rd.ended.clone();
+        let mut tx = if stepped(&op) {
+            let mut steps = Framed {
+                reader: &mut rd,
                 facts: &facts,
             };
-            run_op(stage, &start, &facts, &cache, vec![], &op, pos, &mut changes)?
+            run_op(stage, &start, &facts, decoded, vec![], &op, first - 1, &mut steps, Some(ended.clone()))?.1
+        } else {
+            run_op(stage, &start, &facts, decoded, vec![], &op, first - 1, &mut NoSteps, Some(ended.clone()))?.1
+        };
+        if rd.frame()?.is_some() {
+            return Err(corrupt("a store commit runs on"));
         }
-        None => run_op(stage, &start, &facts, &cache, vec![], &op, pos, &mut NoChanges)?,
-    };
-    if read_frame(&mut read)?.is_some() {
-        return Err(corrupt("a store record runs on"));
+        tx.finish(&start.dirty);
+        let reg = tx.reg.clone();
+        let next = first + rd.count;
+        if tx.record_pos() + 1 != next || !ended.borrow().is_empty() {
+            return Err(corrupt("a commit's records are not the positions it took"));
+        }
+        tx.settle(Some(rd.len))?;
+        drop(start);
+        self.carried = Some((next, reg));
+        Ok(())
     }
-    let len = read.1;
-    tx.finish(&start.dirty);
-    tx.settle(pos, len);
-    Ok(())
 }
 
-/// A record's reader, counting what it read.
-struct Counted<'r>(&'r mut dyn std::io::Read, u64);
+/// What a record holds at its position, as history reads it back; a change's argument is not loaded.
+#[derive(Debug)]
+pub enum At {
+    Change(NodeId, Change),
+    Expired { node: NodeId, entity: EntityId, comp: Name },
+    /// An operation that isn't stepped, with the counters it started from.
+    Op(Op, Meta),
+    /// Nothing: a stepped operation's record that took no step.
+    Nothing,
+}
 
-impl std::io::Read for Counted<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let n = self.0.read(buf)?;
-        self.1 += n as u64;
-        Ok(n)
+/// What the record `rec` holds at its own position.
+pub fn read_at(rec: &[u8]) -> Result<At> {
+    let (&kind, rest) = rec.split_first().ok_or_else(|| corrupt("an empty record"))?;
+    let mut rd = rest;
+    if kind == FIRST {
+        let head = read_frame(&mut rd)?.ok_or_else(|| corrupt("a record without its header"))?;
+        let mut r = R::new(&head);
+        if r.byte()? != VERSION {
+            return Err(corrupt("a store record of another version"));
+        }
+        let meta = Meta::decode(r.bytes()?)?;
+        let opf = read_frame(&mut rd)?.ok_or_else(|| corrupt("a record without its operation"))?;
+        let op = get_op(&mut past_facts(&opf)?)?.0;
+        if !stepped(&op) {
+            return Ok(At::Op(op, meta));
+        }
+    } else if kind != STEP {
+        return Err(corrupt("a record of no kind"));
     }
+    let Some(f) = read_frame(&mut rd)? else {
+        return Ok(At::Nothing);
+    };
+    let mut r = past_facts(&f)?;
+    Ok(match get_body(&mut r, &|_| Ok(Value::Nil))? {
+        None => At::Nothing,
+        Some(Body::Change(node, ch)) => At::Change(node, ch),
+        Some(Body::Expired { node, entity, comp, .. }) => At::Expired { node, entity, comp },
+    })
 }

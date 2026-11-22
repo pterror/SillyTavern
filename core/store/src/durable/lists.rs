@@ -21,7 +21,11 @@ use super::tx::Tx;
 use crate::interface::*;
 use crate::rules;
 
+/// The most levels an element has. A level is kept with probability 1/4 of the one below (two trailing zero bits of
+/// an element's hash each), so 32 levels keep walks logarithmic for lists of up to 4^32 elements, more than ids
+/// can name.
 const LEVELS: usize = 32;
+/// The element no element is: the link of the last.
 const END: u64 = 0;
 
 #[derive(Clone, Debug)]
@@ -326,7 +330,7 @@ impl<K: Keys> Tx<'_, K> {
 
     /// Whether `at` reads the list as it is now.
     fn now(&self, at: u64) -> bool {
-        at >= self.meta.last
+        at >= self.last
     }
 
     /// Sets `now` to `new`, keeping what it held (`old`) under `history` as what it held until this position, the
@@ -361,7 +365,7 @@ impl<K: Keys> Tx<'_, K> {
     where
         K: Staging,
     {
-        let until = keys::llink(elem, l, self.meta.last);
+        let until = keys::llink(elem, l, self.last);
         self.replace(keys::lnext(elem, l), until, &link.encode(), old.map(|o| o.encode()), elem == m.head);
     }
 
@@ -377,7 +381,7 @@ impl<K: Keys> Tx<'_, K> {
         K: Staging,
     {
         if elem != END {
-            let until = keys::lprev(elem, l, self.meta.last);
+            let until = keys::lprev(elem, l, self.last);
             let was = old.map(|o| encode_prev(o.0, o.1));
             self.replace(keys::lpnow(elem, l), until, &encode_prev(to.0, to.1), was, false);
         }
@@ -398,7 +402,7 @@ impl<K: Keys> Tx<'_, K> {
         let old = self.get_with(&keys::llnow(list), |b| b.map(decode_len).transpose())??;
         let (n, b) = old.unwrap_or((0, 0));
         let new = encode_len(n.wrapping_add_signed(all), b.wrapping_add_signed(base));
-        let until = keys::llen(list, self.meta.last);
+        let until = keys::llen(list, self.last);
         self.replace(keys::llnow(list), until, &new, old.map(|o| encode_len(o.0, o.1)), true);
         Ok(())
     }
@@ -612,7 +616,7 @@ impl<K: Keys> Tx<'_, K> {
             }
         }
         self.add_lens(list, -1, -(is_base as i64))?;
-        item.rem = Some(self.meta.last);
+        item.rem = Some(self.last);
         self.put_enc(keys::litem(h), &item);
         Ok(())
     }
@@ -741,7 +745,7 @@ impl<K: Keys> Tx<'_, K> {
                 .zip(&places)
                 .all(|((ok, oa), (k, a))| rules::key_cmp(ok, k).is_eq() && oa == a);
         if !same {
-            let pos = self.meta.last;
+            let pos = self.last;
             for (list, _, h) in &old {
                 let m = self.list_meta(*list)?;
                 self.remove_elem(*list, &m, *h)?;
@@ -785,7 +789,6 @@ impl<K: Keys> Tx<'_, K> {
             } else {
                 self.put_enc(keys::lrows(c, e, x), &Rows(&rows));
             }
-            self.tag_entity(e);
         }
         self.mark_branch(c, e)
     }
@@ -847,7 +850,7 @@ impl<K: Keys> Tx<'_, K> {
             let base = self.list_meta(list)?.base;
             for &x in &away {
                 if x != base {
-                    self.mark(list, x, e, self.meta.last)?;
+                    self.mark(list, x, e, self.last)?;
                 }
             }
         }
@@ -1104,7 +1107,7 @@ impl<K: Keys> Tx<'_, K> {
     where
         K: Staging,
     {
-        let pos = self.meta.last;
+        let pos = self.last;
         for (k, _) in self.all(&keys::lents_all(e))? {
             let elem = u64_of(&k[k.len() - 8..])?;
             let mut item = self.item(elem)?;

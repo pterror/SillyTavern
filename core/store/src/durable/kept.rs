@@ -1,17 +1,20 @@
 //! Blobs and holds. Each keeps a count of the kept values naming it (every result and argument of a change in
 //! history, and for blobs every hold's data), so collecting checks only what a step left unnamed and what the
-//! clock passed.
+//! clock passed. A blob's bytes are in one place, the record that first put them; its entry holds its lease and
+//! where that record is.
 
 use super::codec::{Enc, R, Sink, W, corrupt, u64_of};
 use super::disk::{Keys, Staging};
 use super::keys;
-use super::tx::Tx;
+use super::tx::{Holder, Tx};
 use crate::interface::*;
 use crate::rules;
 
 pub struct BlobRec {
     pub until: Time,
-    pub bytes: Vec<u8>,
+    /// The position of the record holding its bytes, and the record's length.
+    pub pos: u64,
+    pub len: u64,
 }
 
 #[derive(Clone)]
@@ -47,12 +50,9 @@ impl Enc for HoldRec {
     }
 }
 
-/// A blob's entry: its lease and its bytes.
-struct BlobEntry<'a>(Time, &'a [u8]);
-
-impl Enc for BlobEntry<'_> {
+impl Enc for BlobRec {
     fn enc<S: Sink>(&self, w: &mut W<S>) {
-        w.var(self.0.0).bytes(self.1);
+        w.var(self.until.0).var(self.pos).var(self.len);
     }
 }
 
@@ -96,37 +96,67 @@ impl<K: Keys> Tx<'_, K> {
         let mut r = R::new(&b);
         Ok(Some(BlobRec {
             until: Time(r.var()?),
-            bytes: r.bytes()?.to_vec(),
+            pos: r.var()?,
+            len: r.var()?,
         }))
     }
 
-    fn put_blob_rec(&mut self, h: &Hash, until: Time, bytes: &[u8])
-    where
-        K: Staging,
-    {
-        self.put_enc(keys::blob(h), &BlobEntry(until, bytes));
-        self.put(keys::blobuntil(until, h), &[]);
+    /// A blob's bytes, from the record holding them.
+    pub fn blob_bytes(&self, h: &Hash) -> Result<Option<Vec<u8>>> {
+        let Some(b) = self.blob_rec(h)? else {
+            return Ok(None);
+        };
+        let rec = self.record_at(b.pos)?.ok_or_else(|| corrupt("a blob's record is missing"))?;
+        match super::ops::read_at(&rec)? {
+            super::ops::At::Op(super::ops::Op::Blob { bytes, .. }, _) => Ok(Some(bytes)),
+            _ => Err(corrupt("a blob's record holds no blob")),
+        }
     }
 
-    pub fn put_blob(&mut self, bytes: &[u8], until: Time) -> Result<Hash>
+    fn put_blob_rec(&mut self, h: &Hash, b: &BlobRec)
     where
         K: Staging,
     {
-        let h = rules::hash(bytes);
+        self.put_enc(keys::blob(h), b);
+        self.put(keys::blobuntil(b.until, h), &[]);
+    }
+
+    /// Keeps the blob `h`, whose bytes the record being written holds, until `until`.
+    pub fn put_blob(&mut self, h: Hash, until: Time) -> Result<Hash>
+    where
+        K: Staging,
+    {
         match self.blob_rec(&h)? {
-            Some(b) => {
+            Some(mut b) => {
                 if until > b.until {
                     self.del(keys::blobuntil(b.until, &h));
-                    self.put_blob_rec(&h, until, &b.bytes);
+                    b.until = until;
+                    self.put_blob_rec(&h, &b);
                 }
             }
             None => {
-                self.put_blob_rec(&h, until, bytes);
-                self.tag(&keys::blobrec(&h));
+                let pos = self.record_pos();
+                self.put_blob_rec(&h, &BlobRec { until, pos, len: 0 });
+                self.hold(Holder::Blob(h));
             }
         }
         self.unkept.push(Kept::Blob(h));
         Ok(h)
+    }
+
+    /// Gives the blob whose bytes the record at `pos` of this write holds that record's length; whether it is kept.
+    pub fn blob_len(&mut self, h: &Hash, pos: u64, len: u64) -> Result<bool>
+    where
+        K: Staging,
+    {
+        match self.blob_rec(h)? {
+            Some(mut b) if b.pos == pos => {
+                b.len = len;
+                self.put_enc(keys::blob(h), &b);
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
     }
 
     pub fn hold_rec(&self, h: HoldId) -> Result<Option<HoldRec>> {
@@ -171,11 +201,12 @@ impl<K: Keys> Tx<'_, K> {
     {
         match what {
             Kept::Blob(h) => {
-                if let Some(b) = self.blob_rec(&h)?
+                if let Some(mut b) = self.blob_rec(&h)?
                     && until > b.until
                 {
                     self.del(keys::blobuntil(b.until, &h));
-                    self.put_blob_rec(&h, until, &b.bytes);
+                    b.until = until;
+                    self.put_blob_rec(&h, &b);
                 }
             }
             Kept::Hold(h) => {
@@ -280,31 +311,11 @@ impl<K: Keys> Tx<'_, K> {
                     {
                         self.del(keys::blob(&h));
                         self.del(keys::blobuntil(b.until, &h));
-                        self.untag(&keys::blobrec(&h));
-                        for (rk, _) in self.all(&keys::blobrec(&h))? {
-                            self.release_record(u64_of(&rk[rk.len() - 8..])?)?;
-                            self.del(rk);
-                        }
+                        self.release_record(b.pos, b.len, 0);
                     }
                 }
             }
         }
-        Ok(())
-    }
-
-    /// Releases a record of the log some tag names, once.
-    pub fn release_record(&mut self, pos: u64) -> Result<()>
-    where
-        K: Staging,
-    {
-        if self.has(&keys::released(pos))? || self.releases.range((pos, 0)..=(pos, u64::MAX)).next().is_some() {
-            return Ok(());
-        }
-        let len = self
-            .get(&keys::reclen(pos))?
-            .ok_or_else(|| corrupt("a tagged record without its length"))?;
-        self.releases.insert((pos, u64_of(&len)?));
-        self.del(keys::reclen(pos));
         Ok(())
     }
 }

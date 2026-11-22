@@ -246,7 +246,7 @@ pub struct Q<'s> {
 
 impl Q<'_> {
     fn view<K: Keys>(&self, tx: &Tx<'_, K>) -> View {
-        View::asof(self.past.unwrap_or(tx.meta.last))
+        View::asof(self.past.unwrap_or(tx.last))
     }
 }
 

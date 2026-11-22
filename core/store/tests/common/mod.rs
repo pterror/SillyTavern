@@ -9,12 +9,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use st_core_engine::engine::{self, Deriver, Engine, Out, Record, Stage, View};
+use st_core_engine::engine::{self, Deriver, Engine, Out, Records, Stage, View};
 use st_core_engine::keyspace::KsConfig;
 use st_core_engine::keyspace::pool::Pool;
 use st_core_engine::log::LogConfig;
 use st_core_engine::unlock::Unlock;
-use st_core_store::durable::{DurableStore, Fault, Keys, Log, Staging, derive};
+use st_core_store::durable::{self, DurableStore, Fault, Keys, Log, Replay, Staging};
 use st_core_store::{Config, Run};
 
 /// What a store's adapters to the engine note of each call; `Quiet` notes nothing and compiles to nothing.
@@ -197,8 +197,6 @@ pub fn replay_deriving(engine: &Engine, calls: &[Call], through: bool) -> u64 {
     acc
 }
 
-pub struct StoreDeriver;
-
 /// A view with what one record's deriving wrote read above it.
 struct Over<'a, 'b> {
     view: &'a View<'b>,
@@ -214,6 +212,14 @@ impl Keys for Over<'_, '_> {
     #[inline]
     fn visit(&self, start: &[u8], end: &[u8], rev: bool, f: impl FnMut(&[u8], &[u8]) -> bool) -> Result<(), Fault> {
         self.out.visit(self.view, start, end, rev, f).map_err(|e| e.to_string())
+    }
+
+    fn read_record(&self, pos: u64) -> Result<Option<Vec<u8>>, Fault> {
+        self.out.over(self.view).record(pos).map_err(|e| e.to_string())
+    }
+
+    fn visit_records(&self, pos: u64, f: impl FnMut(u64, &[u8]) -> bool) -> Result<(), Fault> {
+        self.out.over(self.view).visit_records(pos, f).map_err(|e| e.to_string())
     }
 }
 
@@ -231,19 +237,83 @@ impl Staging for Over<'_, '_> {
         self.out.del(key);
     }
     #[inline]
-    fn release(&mut self, pos: u64, len: u64) {
-        self.out.release(pos, len);
+    fn release(&mut self, pos: u64, len: u64, tag: u64) {
+        self.out.release(pos, len, tag);
+    }
+    fn purge(&mut self, pos: u64, len: u64, tag: u64) {
+        self.out.purge(pos, len, tag);
+    }
+    fn purge_tagged(&mut self, tag: u64) {
+        self.out.purge_tagged(tag);
+    }
+    fn forget(&mut self) {
+        self.out.forget();
     }
     fn record(&mut self, _: &[u8]) {}
     fn record_len(&self) -> u64 {
         0
     }
+    fn next_record(&mut self) {}
 }
 
-impl Deriver for StoreDeriver {
-    fn derive(&self, pos: u64, record: &mut Record, view: &View, out: &mut Out) -> Result<(), String> {
-        derive(pos, record, &mut Over { view, out })
+/// The engine's records of one commit, as the store reads them.
+struct CommitRecords<'a, 'b>(&'a mut Records<'b>);
+
+impl std::io::Read for CommitRecords<'_, '_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(buf)
     }
+}
+
+impl durable::Records for CommitRecords<'_, '_> {
+    fn next_record(&mut self) -> Result<Option<u64>, Fault> {
+        self.0.next_record().map_err(|e| e.to_string())
+    }
+}
+
+/// The store's replay as the engine's deriver: one replay at a time, carrying what it carries across commits.
+#[derive(Default)]
+pub struct StoreDeriver(std::sync::Mutex<Replay>);
+
+impl Deriver for StoreDeriver {
+    fn derive(&self, _first: u64, records: &mut Records, view: &View, out: &mut Out) -> Result<(), String> {
+        let _ = view;
+        let cache = NoCache;
+        self.0
+            .lock()
+            .unwrap()
+            .derive(&mut CommitRecords(records), &mut Over { view, out }, &cache)
+    }
+}
+
+/// The engine's cache as the store keeps what it decodes in it.
+pub struct EngineCache<'a>(&'a st_core_engine::keyspace::cache::Cache);
+
+/// The cache of an engine's pool, held as long as the store holds it.
+pub struct PoolCache(Arc<Pool>);
+
+impl durable::Cache for PoolCache {
+    fn get(&self, key: &[u8]) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
+        EngineCache(&self.0.cache).get(key)
+    }
+    fn put(&self, key: Vec<u8>, value: Arc<dyn std::any::Any + Send + Sync>, bytes: usize) {
+        EngineCache(&self.0.cache).put(key, value, bytes);
+    }
+    fn forget(&self, key: &[u8]) {
+        EngineCache(&self.0.cache).forget(key);
+    }
+}
+
+pub struct NoCache;
+impl durable::Cache for NoCache {
+    fn get(&self, _: &[u8]) -> Option<Arc<dyn std::any::Any + Send + Sync>> { None }
+    fn put(&self, _: Vec<u8>, _: Arc<dyn std::any::Any + Send + Sync>, _: usize) {}
+    fn forget(&self, _: &[u8]) {}
+}
+impl durable::Cache for EngineCache<'_> {
+    fn get(&self, _: &[u8]) -> Option<Arc<dyn std::any::Any + Send + Sync>> { None }
+    fn put(&self, _: Vec<u8>, _: Arc<dyn std::any::Any + Send + Sync>, _: usize) {}
+    fn forget(&self, _: &[u8]) {}
 }
 
 /// The engine's view as the store reads it.
@@ -261,6 +331,14 @@ impl<P: Probe> Keys for ViewKeys<'_, P> {
         P::visit(start, end, rev);
         self.0.visit(start, end, rev, f).map_err(|e| e.to_string())
     }
+
+    fn read_record(&self, pos: u64) -> Result<Option<Vec<u8>>, Fault> {
+        self.0.record(pos).map_err(|e| e.to_string())
+    }
+
+    fn visit_records(&self, pos: u64, f: impl FnMut(u64, &[u8]) -> bool) -> Result<(), Fault> {
+        self.0.visit_records(pos, f).map_err(|e| e.to_string())
+    }
 }
 
 /// The engine's stage of a commit, as the store writes on it.
@@ -277,6 +355,14 @@ impl<P: Probe> Keys for EngineStage<P> {
     fn visit(&self, start: &[u8], end: &[u8], rev: bool, f: impl FnMut(&[u8], &[u8]) -> bool) -> Result<(), Fault> {
         P::visit(start, end, rev);
         self.0.visit(start, end, rev, f).map_err(|e| e.to_string())
+    }
+
+    fn read_record(&self, pos: u64) -> Result<Option<Vec<u8>>, Fault> {
+        self.0.read_record(pos).map_err(|e| e.to_string())
+    }
+
+    fn visit_records(&self, pos: u64, f: impl FnMut(u64, &[u8]) -> bool) -> Result<(), Fault> {
+        self.0.view(|v| v.visit_records(pos, f)).map_err(|e| e.to_string())
     }
 }
 
@@ -302,8 +388,17 @@ impl<P: Probe> Staging for EngineStage<P> {
         self.0.out().del(key);
     }
     #[inline]
-    fn release(&mut self, pos: u64, len: u64) {
-        self.0.out().release(pos, len);
+    fn release(&mut self, pos: u64, len: u64, tag: u64) {
+        self.0.out().release(pos, len, tag);
+    }
+    fn purge(&mut self, pos: u64, len: u64, tag: u64) {
+        self.0.out().purge(pos, len, tag);
+    }
+    fn purge_tagged(&mut self, tag: u64) {
+        self.0.out().purge_tagged(tag);
+    }
+    fn forget(&mut self) {
+        self.0.out().forget();
     }
     #[inline]
     fn record(&mut self, bytes: &[u8]) {
@@ -312,10 +407,14 @@ impl<P: Probe> Staging for EngineStage<P> {
     fn record_len(&self) -> u64 {
         self.0.record_len()
     }
+    fn next_record(&mut self) {
+        self.0.next_record();
+    }
 }
 
 pub struct EngineLog<P = Quiet> {
     pub engine: Engine,
+    pub cache: PoolCache,
     pub dir: PathBuf,
     /// Removes `dir` once the engine is closed.
     pub temporary: bool,
@@ -346,6 +445,26 @@ impl<P: Probe> Log for EngineLog<P> {
 
     fn read<T>(&self, f: impl FnOnce(&mut ViewKeys<'_, P>) -> T) -> T {
         self.engine.view(|v| f(&mut ViewKeys(v, PhantomData)))
+    }
+
+    fn last(&self) -> u64 {
+        self.engine.last()
+    }
+
+    fn cache(&self) -> &dyn durable::Cache {
+        &self.cache
+    }
+}
+
+impl<P> EngineLog<P> {
+    pub fn new(engine: Engine, dir: &Path, temporary: bool) -> EngineLog<P> {
+        EngineLog {
+            cache: PoolCache(engine.keyspace().pool().clone()),
+            engine,
+            dir: dir.to_path_buf(),
+            temporary,
+            probe: PhantomData,
+        }
     }
 }
 
@@ -401,20 +520,74 @@ pub fn pool(seed: Option<u64>) -> Arc<Pool> {
 }
 
 pub fn open_engine(dir: &Path, cfg: engine::Config, seed: Option<u64>) -> Result<Engine, String> {
-    Engine::open(dir, cfg, pool(seed), Arc::new(StoreDeriver), &Unlock::Plain).map_err(|e| e.to_string())
+    Engine::open(dir, cfg, pool(seed), Arc::new(StoreDeriver::default()), &Unlock::Plain).map_err(|e| e.to_string())
 }
 
 pub fn open_at(dir: &Path, cfg: engine::Config, seed: Option<u64>, temporary: bool) -> EngineLog {
-    EngineLog {
-        engine: open_engine(dir, cfg, seed).unwrap(),
-        dir: dir.to_path_buf(),
-        temporary,
-        probe: PhantomData,
-    }
+    EngineLog::new(open_engine(dir, cfg, seed).unwrap(), dir, temporary)
 }
 
 /// A new, empty store in a directory of its own, removed when it closes.
 pub fn fresh(run: Rc<dyn Run>, config: Config, seed: Option<u64>) -> DurableStore<EngineLog> {
     let dir = temp_dir("suite");
     DurableStore::open(open_at(&dir, SMALL, seed, true), run, config).unwrap()
+}
+
+/// Which of the store's positions holds each of a model's: the store gives a position to every write, a model only to
+/// what changes history, in the same order. Tests comparing the two read the store's positions through it.
+#[derive(Clone, Default)]
+pub struct Positions {
+    pub store: std::collections::BTreeMap<u64, u64>,
+    model: std::collections::BTreeMap<u64, u64>,
+}
+
+impl Positions {
+    /// Pairs the model's positions `(m0, m1]` with the store's last as many up to `s1`.
+    pub fn pair(&mut self, m0: u64, m1: u64, s1: u64) {
+        let k = m1 - m0;
+        for i in 0..k {
+            let (m, st) = (m0 + 1 + i, s1 + 1 - k + i);
+            self.store.insert(m, st);
+            self.model.insert(st, m);
+        }
+    }
+
+    /// The store's position reading as the model at `m` does.
+    pub fn to_store(&self, m: u64) -> u64 {
+        self.store.range(..=m).next_back().map_or(0, |e| *e.1)
+    }
+
+    /// The store's position of the model's change at `m`; one the store never gives when the model gave `m` to none.
+    pub fn exact(&self, m: u64) -> u64 {
+        self.store.get(&m).copied().unwrap_or(u64::MAX / 2)
+    }
+
+    /// The model's position reading as the store at `st` does.
+    pub fn to_model(&self, st: u64) -> u64 {
+        self.model.range(..=st).next_back().map_or(0, |e| *e.1)
+    }
+
+    /// The store's bound before which its history entries are the model's before `m`.
+    pub fn before(&self, m: u64) -> u64 {
+        if m == 0 { 0 } else { self.to_store(m - 1) + 1 }
+    }
+
+    /// A span of the store's positions as the model's.
+    pub fn span(&self, s: &std::ops::Range<st_core_store::Position>) -> std::ops::Range<st_core_store::Position> {
+        use st_core_store::Position;
+        if s.is_empty() {
+            return Position(self.to_model(s.start.0) + 1)..Position(self.to_model(s.start.0) + 1);
+        }
+        Position(self.to_model(s.start.0))..Position(self.to_model(s.end.0 - 1) + 1)
+    }
+
+    /// A change naming the model's positions as one naming the store's.
+    pub fn change(&self, c: &st_core_store::Change) -> st_core_store::Change {
+        match c {
+            st_core_store::Change::Revert { position } => st_core_store::Change::Revert {
+                position: st_core_store::Position(self.exact(position.0)),
+            },
+            c => c.clone(),
+        }
+    }
 }

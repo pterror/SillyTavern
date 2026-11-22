@@ -1,6 +1,7 @@
 //! Stored values as trees of content nodes ([`st_core_value::tree`]): a change keeps each result's root node in
-//! its own entry, and every node below it once, by id, counted by what names it (roots and other nodes). A version
-//! therefore costs the nodes it changed; a node no root reaches any more goes, with what it alone named.
+//! its own entry, its argument as a node by id, and every node below them once, by id, counted by what names it
+//! (changes, roots and other nodes). A version therefore costs the nodes it changed; a node nothing reaches any more
+//! goes, with what it alone named.
 //!
 //! `C | id -> count | encoding`.
 
@@ -12,7 +13,7 @@ use st_core_value::tree::{self, Id, Kid, Memo, Node};
 use super::codec::{Enc, Sink, W, corrupt};
 use super::disk::{Keys, Staging};
 use super::keys;
-use super::tx::{Caches, Tx};
+use super::tx::{Decoded, Tx, entry};
 use crate::interface::*;
 use crate::rules;
 
@@ -67,14 +68,35 @@ pub(super) fn ptr_of(v: &Value) -> Option<usize> {
     }
 }
 
-pub(super) struct Ids<'a>(pub &'a std::cell::RefCell<Caches>);
+pub(super) struct Ids<'a>(pub Decoded<'a>);
+
+fn id_key(ptr: usize) -> Vec<u8> {
+    let mut k = vec![entry::ID];
+    k.extend_from_slice(&(ptr as u64).to_be_bytes());
+    k
+}
+
+fn node_entry(id: &Id) -> Vec<u8> {
+    let mut k = vec![entry::NODE];
+    k.extend_from_slice(id);
+    k
+}
 
 impl Memo for Ids<'_> {
     fn id_of(&self, v: &Value) -> Option<Id> {
-        let c = self.0.borrow();
-        let id = *c.ids.get(&ptr_of(v)?)?;
-        c.nodes.get(&id).filter(|held| ptr_of(held) == ptr_of(v)).map(|_| id)
+        let held = self.0.get::<(Id, Value)>(&id_key(ptr_of(v)?))?;
+        (ptr_of(&held.1) == ptr_of(v)).then_some(held.0)
     }
+}
+
+/// Keeps a node's value read back in the cache, by its id, and its id by where its subtrees are; each entry holds the
+/// value whole, so each is weighed by all it holds.
+fn hold_node(d: Decoded, id: Id, v: &Value) {
+    let bytes = rules::value_bytes(v);
+    if let Some(p) = ptr_of(v) {
+        d.put(id_key(p), Arc::new((id, v.clone())), bytes);
+    }
+    d.put(node_entry(&id), Arc::new(v.clone()), bytes);
 }
 
 /// A node's entry: the count of what names it, and its encoding.
@@ -100,12 +122,13 @@ impl<K: Keys> tree::Fetch for Fetcher<'_, '_, K> {
     type Err = Error;
 
     fn value(&mut self, id: &Id) -> Result<Value> {
-        if let Some(v) = self.tx.cache().borrow().nodes.get(id) {
-            return Ok(v.clone());
+        let d = self.tx.decoded();
+        if let Some(v) = d.get::<Value>(&node_entry(id)) {
+            return Ok((*v).clone());
         }
         let enc = self.node(id)?;
         let v = tree::decode(&enc, self)?;
-        self.tx.cache().borrow_mut().hold_node(*id, &v);
+        hold_node(d, *id, &v);
         Ok(v)
     }
 
@@ -125,8 +148,8 @@ impl<K: Keys> tree::Fetch for Fetcher<'_, '_, K> {
 
 impl Tree {
     /// `v`'s tree, its nodes encoded where the cache doesn't know their ids.
-    pub fn of(v: &Value, cache: &std::cell::RefCell<Caches>) -> Tree {
-        let Node { encoding, kids } = tree::encode(v.clone(), &Ids(cache));
+    pub fn of(v: &Value, decoded: Decoded) -> Tree {
+        let Node { encoding, kids } = tree::encode(v.clone(), &Ids(decoded));
         Tree {
             enc: encoding.into(),
             kids: Rc::new(kids),
@@ -141,7 +164,7 @@ impl Tree {
 
 impl<K: Keys> Tx<'_, K> {
     pub fn tree(&self, v: &Value) -> Tree {
-        let Node { encoding, kids } = tree::encode(v.clone(), &Ids(self.cache()));
+        let Node { encoding, kids } = tree::encode(v.clone(), &Ids(self.decoded()));
         Tree {
             enc: encoding.into(),
             kids: Rc::new(kids),
@@ -150,6 +173,11 @@ impl<K: Keys> Tx<'_, K> {
 
     pub fn load(&self, t: &Tree) -> Result<Value> {
         self.load_enc(&t.enc, None)
+    }
+
+    /// The value of the stored node `id`.
+    pub fn load_id(&self, id: &Id) -> Result<Value> {
+        tree::Fetch::value(&mut Fetcher { tx: self, extra: None }, id)
     }
 
     /// The value of a root node `enc`, its nodes read from `extra` first.
@@ -170,7 +198,7 @@ impl<K: Keys> Tx<'_, K> {
             if nodes.contains_key(&id) || stored(&id)? {
                 continue;
             }
-            let n = kid.node(&Ids(self.cache()));
+            let n = kid.node(&Ids(self.decoded()));
             nodes.insert(id, n.encoding);
             todo.extend(n.kids);
         }
@@ -200,10 +228,14 @@ impl<K: Keys> Tx<'_, K> {
         for tag in [keys::CELL, keys::DELS] {
             let (s, e) = keys::table(tag);
             for (_, v) in self.scan(&s, &e, usize::MAX, false)? {
-                for t in super::cells::Rec::decode_stored(&v)?.trees() {
+                let r = super::cells::Rec::decode_stored(&v)?;
+                for t in r.trees() {
                     for id in t.names()? {
                         *want.entry(id).or_default() += 1;
                     }
+                }
+                if let Some(a) = r.arg() {
+                    *want.entry(*a).or_default() += 1;
                 }
             }
         }
@@ -227,6 +259,15 @@ impl<K: Staging> Tx<'_, K> {
             self.link_node(id, kid)?;
         }
         Ok(())
+    }
+
+    /// Stores `t`'s root as a node, counting this naming of it.
+    pub fn link_root(&mut self, t: &Tree) -> Result<()> {
+        let root = Kid::Made(Node {
+            encoding: t.enc.to_vec(),
+            kids: (*t.kids).clone(),
+        });
+        self.link_node(t.id(), Some(&root))
     }
 
     /// Takes a root's naming of its nodes away.
@@ -258,7 +299,7 @@ impl<K: Staging> Tx<'_, K> {
         let node = match kid {
             Some(Kid::Made(n)) => n,
             Some(Kid::Known(v)) => {
-                made = tree::encode(v.clone(), &Ids(self.cache()));
+                made = tree::encode(v.clone(), &Ids(self.decoded()));
                 &made
             }
             None => return Err(corrupt("a value names a node that isn't stored")),
@@ -277,7 +318,7 @@ impl<K: Staging> Tx<'_, K> {
         Ok(())
     }
 
-    fn unlink_node(&mut self, id: Id) -> Result<()> {
+    pub fn unlink_node(&mut self, id: Id) -> Result<()> {
         let key = node_key(&id);
         let Some(mut b) = self.get(&key)? else {
             return Err(corrupt("a value names a node that isn't stored"));
