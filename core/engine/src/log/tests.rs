@@ -73,14 +73,17 @@ fn write_groups(seal: &Seal, rng: &mut Rng, groups: usize) -> (File, Vec<Vec<Ite
                 1 => Item::Record {
                     pos: rng.below(pos),
                     moved: true,
+                    joined: false,
                     payload: payload(rng, pos),
                     piece: Piece::Whole,
                 },
                 2 => {
                     let piece = [Piece::First, Piece::Middle, Piece::Last][rng.below(3) as usize];
+                    let moved = rng.below(2) == 0;
                     Item::Record {
                         pos: rng.below(pos),
-                        moved: rng.below(2) == 0,
+                        moved,
+                        joined: !moved && rng.below(2) == 0,
                         payload: payload(rng, pos),
                         piece,
                     }
@@ -90,6 +93,7 @@ fn write_groups(seal: &Seal, rng: &mut Rng, groups: usize) -> (File, Vec<Vec<Ite
                     Item::Record {
                         pos: pos - 1,
                         moved: false,
+                        joined: rng.below(2) == 0,
                         payload: payload(rng, pos),
                         piece: Piece::Whole,
                     }
@@ -99,10 +103,11 @@ fn write_groups(seal: &Seal, rng: &mut Rng, groups: usize) -> (File, Vec<Vec<Ite
                 Item::Record {
                     pos,
                     moved,
+                    joined,
                     payload,
                     piece,
                 } => {
-                    l.piece(seal, *pos, *moved, *piece, payload);
+                    l.piece(seal, *pos, *moved, *joined, *piece, payload);
                 }
                 Item::Cleaned { file, lo, hi } => {
                     l.cleaned(seal, *file, *lo, *hi);
@@ -206,6 +211,7 @@ fn a_group_taken_back_after_its_bytes_were_written_leaves_a_skip_and_nothing_els
     let rec = |pos, p: &[u8]| Item::Record {
         pos,
         moved: false,
+        joined: false,
         payload: p.to_vec(),
         piece: Piece::Whole,
     };

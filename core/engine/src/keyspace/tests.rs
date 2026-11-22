@@ -909,8 +909,10 @@ fn a_read_inside_one_prefix_reads_only_the_runs_holding_it() {
     let cfg = KsConfig {
         fan_in: 64,
         prefix: Some(Prefix {
-            tag: 7,
-            len: |rest| rest.first().map_or(0, |&n| usize::from(n)),
+            len: |k| match k {
+                [7, n, ..] if *n > 0 => 1 + usize::from(*n),
+                _ => 0,
+            },
         }),
         ..SMALL
     };

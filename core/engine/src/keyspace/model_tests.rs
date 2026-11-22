@@ -362,12 +362,16 @@ fn run_seed(seed: u64, steps: u64, sim: bool) -> Outcome {
         prefix: match rng.below(3) {
             0 => None,
             1 => Some(Prefix {
-                tag: 7,
-                len: |rest| rest.first().map_or(0, |&n| usize::from(n)),
+                len: |k| match k {
+                    [7, n, ..] if *n > 0 => 1 + usize::from(*n),
+                    _ => 0,
+                },
             }),
             _ => Some(Prefix {
-                tag: 7,
-                len: |rest| rest.first().map_or(0, |&n| usize::from(n) + 1),
+                len: |k| match k {
+                    [7, n, ..] => 2 + usize::from(*n),
+                    _ => 0,
+                },
             }),
         },
     };

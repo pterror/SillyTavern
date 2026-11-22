@@ -1,58 +1,112 @@
-//! A record as its deriver reads it, and as its committer writes it: bytes in order, which need not fit in memory.
+//! The records of a commit as its deriver reads them, and as a stage's committer writes them: bytes in order,
+//! which need not fit in memory.
 
+use std::borrow::Cow;
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::log;
+use super::keys;
+use super::view::View;
+use super::{EngineError, EngineResult, Layered, WRITE_CHUNK};
+use crate::keyspace::Keyspace;
+use crate::keyspace::val::Val;
+use crate::log::{self, Layout, LogConfig, Overlay, PIECE_BYTES, Piece};
+use crate::seal::{FileKind, Nonce, Seal};
 
-/// The bytes a pending record keeps in memory before it writes them to its file.
+/// The bytes a stage keeps in memory, its records' and a `Vec` for each, before it writes them to a log file of
+/// its own: a group's worth of memory, as [`WRITE_CHUNK`] is.
 const HELD: usize = 1 << 20;
 
-/// What a record's next piece is, read on demand: none once its last was read.
-pub(super) type NextPiece<'a> = &'a mut dyn FnMut() -> io::Result<Option<Vec<u8>>>;
+/// Where a replay reads a commit's records from: the log, a piece at a time.
+pub(super) trait Stream {
+    /// The commit's next record: its position, its first piece, and whether that is its last.
+    fn next_record(&mut self) -> io::Result<Option<(u64, Vec<u8>, bool)>>;
+    /// The current record's next piece and whether it is its last.
+    fn next_piece(&mut self) -> io::Result<(Vec<u8>, bool)>;
+}
 
-/// A record being derived: one item's bytes, or a replay's pieces, read one at a time as they are needed.
-pub struct Record<'a> {
-    piece: std::borrow::Cow<'a, [u8]>,
+enum Src<'a> {
+    Whole { first: u64, records: &'a [&'a [u8]], next: usize },
+    Stream(&'a mut dyn Stream),
+}
+
+/// The records of one commit, in position order, as its deriver reads them: [`Records::next_record`] moves to
+/// the next, and reading reads the current one to its end. A record not read to its end is read past.
+pub struct Records<'a> {
+    src: Src<'a>,
+    piece: Cow<'a, [u8]>,
     at: usize,
-    next: Option<NextPiece<'a>>,
+    /// Whether `piece` is the current record's last.
+    last: bool,
+    pos: Option<u64>,
     read: u64,
 }
 
-impl<'a> Record<'a> {
-    pub fn bytes(b: &'a [u8]) -> Record<'a> {
-        Record {
-            piece: std::borrow::Cow::Borrowed(b),
+impl<'a> Records<'a> {
+    /// `records`, whole, at the positions from `first` on.
+    pub fn whole(first: u64, records: &'a [&'a [u8]]) -> Records<'a> {
+        Records::of(Src::Whole { first, records, next: 0 })
+    }
+
+    pub(super) fn stream(s: &'a mut dyn Stream) -> Records<'a> {
+        Records::of(Src::Stream(s))
+    }
+
+    fn of(src: Src<'a>) -> Records<'a> {
+        Records {
+            src,
+            piece: Cow::Borrowed(&[]),
             at: 0,
-            next: None,
+            last: true,
+            pos: None,
             read: 0,
         }
     }
 
-    pub(super) fn pieces(first: Vec<u8>, next: NextPiece<'a>) -> Record<'a> {
-        Record {
-            piece: std::borrow::Cow::Owned(first),
-            at: 0,
-            next: Some(next),
-            read: 0,
-        }
+    /// Moves to the next record, the first at the first call, and returns its position; `None` past the last.
+    pub fn next_record(&mut self) -> EngineResult<Option<u64>> {
+        self.finish()?;
+        let next = match &mut self.src {
+            Src::Whole { first, records, next } => {
+                let r = records.get(*next).map(|r| (*first + *next as u64, Cow::Borrowed(*r), true));
+                *next += 1;
+                r
+            }
+            Src::Stream(s) => s.next_record()?.map(|(p, b, last)| (p, Cow::Owned(b), last)),
+        };
+        Ok(match next {
+            Some((pos, piece, last)) => {
+                (self.piece, self.at, self.last, self.pos, self.read) = (piece, 0, last, Some(pos), 0);
+                Some(pos)
+            }
+            None => {
+                (self.piece, self.at, self.last, self.pos, self.read) = (Cow::Borrowed(&[][..]), 0, true, None, 0);
+                None
+            }
+        })
     }
 
-    /// How many of its bytes were read.
+    /// The current record's position.
+    pub fn position(&self) -> Option<u64> {
+        self.pos
+    }
+
+    /// How many of the current record's bytes were read.
     pub fn read_bytes(&self) -> u64 {
         self.read
     }
 
-    /// Reads to its end; returns how many bytes it held.
+    /// Reads the current record to its end; returns how many bytes it held.
     pub fn finish(&mut self) -> io::Result<u64> {
         let mut sink = [0u8; 4096];
         while io::Read::read(self, &mut sink)? > 0 {}
         Ok(self.read)
     }
 
-    /// What is left of it, whole.
+    /// What is left of the current record, whole.
     pub fn rest(&mut self) -> io::Result<Vec<u8>> {
         let mut out = Vec::new();
         io::Read::read_to_end(self, &mut out)?;
@@ -60,17 +114,15 @@ impl<'a> Record<'a> {
     }
 }
 
-impl io::Read for Record<'_> {
+impl io::Read for Records<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         while self.at == self.piece.len() {
-            let Some(next) = self.next.as_mut() else { return Ok(0) };
-            match next()? {
-                Some(p) => (self.piece, self.at) = (std::borrow::Cow::Owned(p), 0),
-                None => {
-                    self.next = None;
-                    return Ok(0);
-                }
+            if self.last {
+                return Ok(0);
             }
+            let Src::Stream(s) = &mut self.src else { return Ok(0) };
+            let (p, last) = s.next_piece()?;
+            (self.piece, self.at, self.last) = (Cow::Owned(p), 0, last);
         }
         let n = buf.len().min(self.piece.len() - self.at);
         buf[..n].copy_from_slice(&self.piece[self.at..self.at + n]);
@@ -80,97 +132,234 @@ impl io::Read for Record<'_> {
     }
 }
 
-/// A record its committer writes as it goes: [`HELD`] bytes in memory, the rest in a file beside the log, removed
-/// once the record is committed or dropped.
-pub(super) struct Pending {
+/// A stage's log file being made: one group of its records at the positions they will have, renamed into the
+/// log when the stage commits and removed when it is dropped.
+pub(super) struct StageFile {
+    pub path: PathBuf,
+    pub handle: File,
+    pub nonce: Nonce,
+    pub layout: Layout,
+}
+
+/// A stage file a crash left, which an open removes.
+pub(super) fn is_stage_file(name: &str) -> bool {
+    name.starts_with("stage-") && name.ends_with(".tmp")
+}
+
+/// The records a stage commits, one per position from `first`: in memory while they fit in [`HELD`], and past
+/// that in a log file of their own, laid out as they are written.
+pub(super) struct StageRecords {
+    pub first: u64,
+    /// The position of the record being written.
+    pub pos: u64,
+    held: Vec<Vec<u8>>,
+    held_bytes: usize,
+    /// The record being written: all of it while held, else what is not yet laid out, under a piece.
+    cur: Vec<u8>,
+    cur_len: u64,
+    /// Whether a piece of the record being written was laid out.
+    cur_laid: bool,
+    pub file: Option<StageFile>,
+    /// The bytes of each record, summed, for its file's account.
+    pub total: u64,
+    /// The position index of the records in the file, which the commit publishes.
+    pub idx: Layered,
+    pub failed: Option<io::Error>,
+    /// Why the records can't be one group, when they can't.
+    pub too_large: Option<String>,
     dir: PathBuf,
-    held: Vec<u8>,
-    file: Option<(PathBuf, File)>,
-    spilled: u64,
-    pub(super) failed: Option<io::Error>,
+    cfg: LogConfig,
+    ks: Arc<Keyspace>,
 }
 
-/// A pending record's file a crash left, which an open removes.
-pub(super) fn is_pending(name: &str) -> bool {
-    name.starts_with("pend-") && name.ends_with(".rec")
-}
-
-impl Pending {
-    pub(super) fn new(dir: &Path) -> Pending {
-        Pending {
-            dir: dir.to_path_buf(),
+impl StageRecords {
+    pub(super) fn new(dir: PathBuf, cfg: LogConfig, ks: Arc<Keyspace>, first: u64) -> StageRecords {
+        StageRecords {
+            first,
+            pos: first,
             held: Vec::new(),
+            held_bytes: 0,
+            cur: Vec::new(),
+            cur_len: 0,
+            cur_laid: false,
             file: None,
-            spilled: 0,
+            total: 0,
+            idx: Layered::default(),
             failed: None,
+            too_large: None,
+            dir,
+            cfg,
+            ks,
         }
     }
 
-    pub(super) fn len(&self) -> u64 {
-        self.spilled + self.held.len() as u64
+    pub(super) fn cur_len(&self) -> u64 {
+        self.cur_len
     }
 
-    pub(super) fn write(&mut self, bytes: &[u8]) {
-        self.held.extend_from_slice(bytes);
-        if self.held.len() >= HELD
-            && self.failed.is_none()
-            && let Err(e) = self.spill()
-        {
-            self.failed = Some(e);
-        }
+    /// The ended records while they are held.
+    pub(super) fn held(&self) -> Option<&[Vec<u8>]> {
+        self.file.is_none().then_some(&self.held[..])
     }
 
-    fn spill(&mut self) -> io::Result<()> {
+    pub(super) fn write(&mut self, seal: &Seal, bytes: &[u8]) {
+        self.cur_len += bytes.len() as u64;
         if self.file.is_none() {
-            static NEXT: AtomicU64 = AtomicU64::new(0);
-            let path = self.dir.join(format!(
-                "pend-{:08x}-{:016x}.rec",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-            let file = OpenOptions::new().read(true).write(true).create_new(true).open(&path)?;
-            self.file = Some((path, file));
+            self.cur.extend_from_slice(bytes);
+            self.held_bytes += bytes.len();
+            self.spill_if_full(seal);
+            return;
         }
-        let (path, file) = self.file.as_ref().unwrap();
-        log::write_at(path, file, &self.held, self.spilled)?;
-        self.spilled += self.held.len() as u64;
-        self.held.clear();
-        Ok(())
+        let mut b = bytes;
+        loop {
+            let take = (PIECE_BYTES - self.cur.len()).min(b.len());
+            self.cur.extend_from_slice(&b[..take]);
+            b = &b[take..];
+            if b.is_empty() {
+                return;
+            }
+            let piece = std::mem::take(&mut self.cur);
+            let kind = if self.cur_laid { Piece::Middle } else { Piece::First };
+            self.lay(seal, self.pos, kind, &piece);
+            self.cur = piece;
+            self.cur.clear();
+            self.cur_laid = true;
+        }
     }
 
-    /// Calls `each` with the record's pieces in order, read back a piece at a time.
-    pub(super) fn pieces<E: From<io::Error>>(
-        &self,
-        mut each: impl FnMut(log::Piece, &[u8]) -> Result<(), E>,
-    ) -> Result<(), E> {
-        let len = self.len() as usize;
-        let mut buf = Vec::new();
-        for (piece, r) in log::Piece::split(len) {
-            let from_file = (r.start as u64) < self.spilled;
-            if !from_file {
-                let at = r.start - self.spilled as usize;
-                each(piece, &self.held[at..at + r.len()])?;
-                continue;
-            }
-            buf.resize(r.len(), 0);
-            let file_end = (r.end as u64).min(self.spilled) as usize;
-            let (path, file) = self.file.as_ref().expect("a pending record with bytes in its file has one");
-            let n = log::read_at(file, &mut buf[..file_end - r.start], r.start as u64)?;
-            if n != file_end - r.start {
-                return Err(io::Error::other(format!("{} is shorter than was written", path.display())).into());
-            }
-            buf[file_end - r.start..].copy_from_slice(&self.held[..r.end - file_end]);
-            each(piece, &buf)?;
+    /// Ends the record being written and begins the next; returns its position.
+    pub(super) fn next_record(&mut self, seal: &Seal) -> u64 {
+        self.end_record(seal);
+        self.pos += 1;
+        self.pos
+    }
+
+    /// Ends the record being written.
+    pub(super) fn end_record(&mut self, seal: &Seal) {
+        self.total += self.cur_len;
+        if self.file.is_none() {
+            self.held.push(std::mem::take(&mut self.cur));
+            self.held_bytes += size_of::<Vec<u8>>();
+        } else {
+            let piece = std::mem::take(&mut self.cur);
+            let kind = if self.cur_laid { Piece::Last } else { Piece::Whole };
+            self.lay(seal, self.pos, kind, &piece);
+            self.cur = piece;
+            self.cur.clear();
         }
-        Ok(())
+        (self.cur_len, self.cur_laid) = (0, false);
+        if self.file.is_none() {
+            self.spill_if_full(seal);
+        }
+    }
+
+    fn spill_if_full(&mut self, seal: &Seal) {
+        if self.held_bytes + size_of::<Vec<u8>>() <= HELD || self.failed.is_some() {
+            return;
+        }
+        match self.make_file(seal) {
+            Ok(f) => self.file = Some(f),
+            Err(e) => {
+                self.failed = Some(e);
+                return;
+            }
+        }
+        for (i, r) in std::mem::take(&mut self.held).into_iter().enumerate() {
+            let pos = self.first + i as u64;
+            for (piece, range) in Piece::split(r.len()) {
+                self.lay(seal, pos, piece, &r[range]);
+            }
+        }
+        self.held_bytes = 0;
+        let cur = std::mem::take(&mut self.cur);
+        self.cur_len -= cur.len() as u64;
+        self.write(seal, &cur);
+    }
+
+    fn make_file(&self, seal: &Seal) -> io::Result<StageFile> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let path = self.dir.join(format!(
+            "stage-{:08x}-{:016x}.tmp",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let handle = OpenOptions::new().read(true).write(true).create_new(true).open(&path)?;
+        let (nonce, header) = seal.header(FileKind::Log)?;
+        log::write_at(&path, &handle, &header, 0)?;
+        Ok(StageFile {
+            layout: Layout::new(&self.cfg, 0, nonce, 0, None),
+            path,
+            handle,
+            nonce,
+        })
+    }
+
+    /// Lays out a piece of the record at `pos` in the stage's file, and the record's block in the position
+    /// index when it is the first to start there.
+    fn lay(&mut self, seal: &Seal, pos: u64, piece: Piece, bytes: &[u8]) {
+        if self.failed.is_some() || self.too_large.is_some() {
+            return;
+        }
+        let f = self.file.as_mut().expect("a stage lays out records only in its file");
+        let (_, block) = f.layout.piece(seal, pos, false, pos != self.first, piece, bytes);
+        if let Some(block) = block {
+            self.idx.put(keys::native(pos), Val::Put(keys::num_bytes(block)));
+            if let Err(e) = self.idx.spill_if_full(&self.ks) {
+                self.failed = Some(io::Error::other(e.to_string()));
+                return;
+            }
+        }
+        let size = f.layout.offset();
+        if size > log::max_group(&self.cfg) {
+            self.too_large = Some(format!("a group of {size} bytes is larger than a log file can hold"));
+            return;
+        }
+        if f.layout.pending_bytes() >= WRITE_CHUNK {
+            for (at, b) in f.layout.take() {
+                if let Err(e) = log::write_at(&f.path, &f.handle, &b, at) {
+                    self.failed = Some(e);
+                    return;
+                }
+            }
+        }
+    }
+
+    /// The ended record at `pos`.
+    pub(super) fn read(&self, seal: &Seal, pos: u64) -> EngineResult<Option<Vec<u8>>> {
+        if pos < self.first || pos >= self.pos {
+            return Ok(None);
+        }
+        let Some(f) = &self.file else {
+            return Ok(Some(self.held[(pos - self.first) as usize].clone()));
+        };
+        let view = View {
+            ks: &self.ks,
+            layers: self.idx.layers().collect(),
+            log: None,
+        };
+        let found = view.sys_scan(&keys::native(self.first), &keys::native(pos + 1), 1, true)?;
+        let Some((k, v)) = found.first() else {
+            return Err(super::corrupt_index());
+        };
+        let block = keys::num_of(v, k).ok_or_else(super::corrupt_index)?;
+        let src = Overlay {
+            file: &f.handle,
+            runs: f.layout.pending(),
+        };
+        let len = src.len()?;
+        let corrupt = |why: String| EngineError::Corrupt {
+            file: f.path.display().to_string(),
+            why,
+        };
+        super::pos::record_in(&self.cfg, seal, &src, len, f.nonce, block, pos, false, corrupt)
     }
 }
 
-impl Drop for Pending {
+impl Drop for StageRecords {
     fn drop(&mut self) {
-        if let Some((path, file)) = self.file.take() {
-            drop(file);
-            let _ = crate::faults::op(crate::faults::Op::Remove, &path).and_then(|()| std::fs::remove_file(&path));
+        if let Some(f) = self.file.take() {
+            drop(f.handle);
+            let _ = crate::faults::op(crate::faults::Op::Remove, &f.path).and_then(|()| std::fs::remove_file(&f.path));
         }
     }
 }
