@@ -17,7 +17,7 @@
 @import url(css/settings-panel.css);
 @import url(css/radio-tabs.css);
 @import url(css/chat-backups.css);
-@import url(css/alternatives.css);
+@import url(css/swipes.css);
 @import url(css/activations.css);
 @import url(css/recent-history.css);
 
@@ -1500,7 +1500,7 @@ body .panelControlBar {
     }
 }
 
-.mes:not(.last_mes) .swipes-counter[data-alternatives="1"] {
+.mes:not(.last_mes) .swipes-counter[data-swipes="1"] {
     opacity: 0.15;
 }
 

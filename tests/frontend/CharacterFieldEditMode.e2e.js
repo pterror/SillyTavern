@@ -617,7 +617,7 @@ test.describe('character field edit mode', () => {
                             await fillField(page, f, 'in progress');
                             await page.locator('.open_alternate_greetings').first().evaluate(el => (/** @type {HTMLElement} */ (el)).click());
                             await expectBlockedByFlash(page, f);
-                            await expect(page.locator('dialog.alternatives')).toHaveCount(0);
+                            await expect(page.locator('dialog.swipes')).toHaveCount(0);
                             await expectEditMode(page, field);
                             await expect(f.textarea).toHaveValue('in progress');
                             await f.cancel.click();

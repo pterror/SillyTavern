@@ -41,7 +41,7 @@
         "@pterror/interact-markdown": "github:pterror/interact#0a80cd6be37ad69eb06150b90ee237bcb40231fe&path:/packages/markdown",
         "@reflink/reflink": "^0.1.19",
         "@st/activations": "workspace:*",
-        "@st/alternatives": "workspace:*",
+        "@st/swipes": "workspace:*",
         "@st/backgrounds": "workspace:*",
         "@st/help": "workspace:*",
         "@st/looks": "workspace:*",

@@ -375,7 +375,7 @@ fn replies(js: &chat_query::Js) -> Vec<u64> {
         .collect()
 }
 
-fn alternatives(
+fn swipes(
     v: &st_engine::store::derive::View,
     tree: u64,
     ids: &[u64],
@@ -394,7 +394,7 @@ fn open_position(s: &Store, tree: u64, at: u64) -> usize {
     s.chat_query(|v| {
         let ids = st_engine::store::chat::path_to(v, Some(at))?;
         let r = replies(&chat_query::messages(v, &ids)?);
-        alternatives(v, tree, &ids, &r)?;
+        swipes(v, tree, &ids, &r)?;
         chat_query::state_at(v, tree, Some(at))?;
         Ok(ids.len())
     })
@@ -451,7 +451,7 @@ fn reads(s: &Store, l: &Load) {
             median_ms(|| drop(s.chat_query(|v| chat_query::messages(v, &ids)).unwrap())),
         ),
         (
-            "alternatives",
+            "swipes",
             median_ms(|| {
                 s.chat_query(|v| {
                     let mut parent = None;
@@ -532,7 +532,7 @@ fn reads(s: &Store, l: &Load) {
         let ms = median_ms(|| got = open_position(s, l.long_tree, at));
         assert_eq!(got as u64, len);
         println!(
-            "| open a position at L = {len} (path, messages, alternatives, state) | {ms:.2} |"
+            "| open a position at L = {len} (path, messages, swipes, state) | {ms:.2} |"
         );
     }
 }

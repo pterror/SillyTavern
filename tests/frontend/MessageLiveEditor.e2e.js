@@ -220,8 +220,8 @@ test.describe('message edit diffs', () => {
     const serverCopy = (/** @type {import('@playwright/test').Page} */ page, /** @type {string} */ nodeId) => page.evaluate(async (nodeId) => {
         // @ts-ignore
         const ctx = stTest.context();
-        const response = await fetch('/api/chats/alternatives', { method: 'POST', headers: ctx.getRequestHeaders(), body: JSON.stringify({ node_id: nodeId }) });
-        return (await response.json()).alternatives.find((/** @type {any} */ a) => a.node_id === nodeId || a.id === nodeId) ?? (await response.json()).alternatives[0];
+        const response = await fetch('/api/chats/swipes', { method: 'POST', headers: ctx.getRequestHeaders(), body: JSON.stringify({ node_id: nodeId }) });
+        return (await response.json()).swipes.find((/** @type {any} */ a) => a.node_id === nodeId || a.id === nodeId) ?? (await response.json()).swipes[0];
     }, nodeId);
 
     test('keeps another writer\'s field change and sends nothing without changes', async ({ page }) => {

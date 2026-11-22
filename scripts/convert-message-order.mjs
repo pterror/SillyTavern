@@ -51,7 +51,7 @@ for (const handle of users) {
         let after = null;
         do {
             const page = await lib.store.chatQuery('ungroupedTrees', { ...(after === null ? {} : { after }), limit: TREES });
-            for (const tree of page.trees) grouped += await chats.groupOpenings({ tree, actor: { user: handle } });
+            for (const tree of page.trees) grouped += await chats.groupFirstMessages({ tree, actor: { user: handle } });
             after = page.next;
         } while (after !== null);
     } finally {

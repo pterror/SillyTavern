@@ -119,8 +119,8 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const retryNew = await chats.appendMessages({ tree: t, treeSpeaker: cara, after: ng, contents: [user1], sendKeys: ['k1'], actor });
         assert.deepEqual(retryNew.already_stored, [new1.node_ids[0]]);
         assert.deepEqual(retryOld.already_stored, [old1.node_ids[0]]);
-        const twinNew = await chats.appendMessages({ tree: t, treeSpeaker: cara, after: new1.node_ids[0], contents: [bot1], actor });
-        assert.deepEqual(twinNew.node_ids, [new1.node_ids[1]]);
+        const duplicateNew = await chats.appendMessages({ tree: t, treeSpeaker: cara, after: new1.node_ids[0], contents: [bot1], actor });
+        assert.deepEqual(duplicateNew.node_ids, [new1.node_ids[1]]);
 
         const [ob] = (await tree.addAlternatives(directories, owner, old1.node_ids[1], [bot1b])).node_ids;
         const nb = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: new1.node_ids[0], contents: [bot1b], actor: { user: actor.user } })).node_ids[0];
@@ -289,7 +289,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
 
     testAgainstOld(`${kind}: returns greetings and swipes as the old store does`, async () => {
         const owner = `ivy-${kind}`;
-        const store = await engine.Store.open(path.join(root, `engine-openings-${kind}`));
+        const store = await engine.Store.open(path.join(root, `engine-first-messages-${kind}`));
         const chats = await ChatEngine.open(store, ivyPeople);
         let clock = 1_760_090_000_000;
         chats.now = () => (clock += 1000);
@@ -304,16 +304,16 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const g = n => ({ name: 'Ivy', is_user: false, is_system: false, send_date: `2025-10-10T10:0${n}:00.000Z`, mes: `Greeting ${n}`, extra: {} });
         const blank = { ...g(9), mes: '   ' };
         const old1 = await tree.addOpeningAlternatives(directories, owner, [g(1), g(2), blank]);
-        const new1 = await chats.addOpenings({ tree: t, treeSpeaker: ivy, contents: [g(1), g(2), blank], actor: { user: actor.user } });
+        const new1 = await chats.addFirstMessages({ tree: t, treeSpeaker: ivy, contents: [g(1), g(2), blank], actor: { user: actor.user } });
         nameAll(old1.node_ids, new1.node_ids, ['g1', 'g2', null]);
         assert.deepEqual(mapped(new1), mapped(old1));
         const old2 = await tree.addOpeningAlternatives(directories, owner, [g(2), g(3)]);
-        const new2 = await chats.addOpenings({ tree: t, treeSpeaker: ivy, contents: [g(2), g(3)], actor: { user: actor.user } });
+        const new2 = await chats.addFirstMessages({ tree: t, treeSpeaker: ivy, contents: [g(2), g(3)], actor: { user: actor.user } });
         nameAll(old2.node_ids, new2.node_ids, ['g2', 'g3']);
         assert.deepEqual(mapped(new2), mapped(old2));
         assert.equal(await chats.pointer(actor.session), null);
         const before = await store.chatQuery('nextIds', {});
-        await chats.addOpenings({ tree: t, treeSpeaker: ivy, contents: [g(1)], actor: { user: actor.user } });
+        await chats.addFirstMessages({ tree: t, treeSpeaker: ivy, contents: [g(1)], actor: { user: actor.user } });
         assert.deepEqual(await store.chatQuery('nextIds', {}), before);
 
         await chats.select({ tree: t, node_id: new1.node_ids[1], actor });
@@ -331,11 +331,11 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         nameAll(oldReplies.node_ids, newReplies, ['r1', 'r2']);
         for (const [range, at] of [[{}, 1], [{ offset: 1, limit: 1 }, 2], [{ limit: 0 }, 0]]) {
             const o = await tree.getAlternatives(directories, at === 0 ? o0 : oldReplies.node_ids[at - 1], range);
-            const n = await chats.alternatives({ node_id: at === 0 ? n0 : newReplies[at - 1], ...range });
+            const n = await chats.swipes({ node_id: at === 0 ? n0 : newReplies[at - 1], ...range });
             assert.deepEqual(mapped(n), mapped(o), JSON.stringify(range));
         }
-        assert.deepEqual((await chats.alternatives({ node_id: new1.node_ids[0] })).alternatives.map(a => a.mes), ['Greeting 1', 'Greeting 2', 'Greeting 3', 'Greeting 5']);
-        assert.equal(await chats.alternatives({ node_id: 'no such message' }), null);
+        assert.deepEqual((await chats.swipes({ node_id: new1.node_ids[0] })).swipes.map(a => a.mes), ['Greeting 1', 'Greeting 2', 'Greeting 3', 'Greeting 5']);
+        assert.equal(await chats.swipes({ node_id: 'no such message' }), null);
 
         await store.close();
     });
@@ -343,19 +343,19 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
 
 for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
     test(`${kind}: links greetings to card greetings and picks the current one`, async () => {
-        const store = await engine.Store.open(path.join(root, `engine-shown-opening-${kind}`));
+        const store = await engine.Store.open(path.join(root, `engine-current-first-message-${kind}`));
         const chats = await ChatEngine.open(store, { ...ivyPeople, greetingModel: async () => ({ greetings: [{ id: 5, text: 'Greeting 1' }, { id: 7, text: 'Greeting 2' }, { id: 9, text: 'Greeting 3' }], defaultId: 7, defaultEpoch: 0 }) });
         const t = ivy.id;
         const g = n => ({ name: 'Ivy', is_user: false, is_system: false, send_date: `2025-10-10T10:0${n}:00.000Z`, mes: `Greeting ${n}`, extra: {} });
         const cardOf = (texts, ids, defaultId, defaultEpoch = 0) => ({ greetings: texts.map((mes, i) => ({ ...g(i), mes })), ids, cards: ids.map(() => t), avatars: ids.map(() => ivy.avatar), epochs: ids.map(() => defaultEpoch), defaultAt: defaultId === null ? null : ids.indexOf(defaultId) });
         const card = cardOf(['Greeting 1', 'Greeting 2', 'Greeting 3'], [5, 7, 9], 7);
         const displayedGreeting = async (c = card, who = actor) => {
-            const o = await chats.openingAlternatives({ tree: t, actor: who, card: c });
-            return o.alternatives[o.default_index - o.offset]?.mes ?? null;
+            const o = await chats.firstMessageSwipes({ tree: t, actor: who, card: c });
+            return o.swipes[o.default_index - o.offset]?.mes ?? null;
         };
 
-        assert.deepEqual(await chats.openingAlternatives({ tree: t, actor, card: cardOf([], [], null) }), {
-            has_saved_chats: false, total: 0, stored: 0, default_index: 0, offset: 0, alternatives: [],
+        assert.deepEqual(await chats.firstMessageSwipes({ tree: t, actor, card: cardOf([], [], null) }), {
+            has_saved_chats: false, total: 0, stored: 0, default_index: 0, offset: 0, swipes: [],
         });
         assert.equal(await displayedGreeting(), 'Greeting 2');
         assert.equal(await displayedGreeting(cardOf(['Greeting 1', 'Greeting 2', 'Greeting 3'], [5, 7, 9], null)), 'Greeting 1');
@@ -374,41 +374,41 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.equal(await displayedGreeting(), 'Greeting 2');
 
         const [said] = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: null, contents: [{ name: 'You', is_user: true, is_system: false, send_date: '2025-10-10T10:09:00.000Z', mes: 'hello', extra: {} }], actor })).node_ids;
-        const landed = await chats.openingAlternatives({ tree: t, actor, card });
-        assert.deepEqual(landed.alternatives.map(a => a.mes), ['Greeting 1', 'Greeting 2', 'Greeting 3', 'hello']);
+        const landed = await chats.firstMessageSwipes({ tree: t, actor, card });
+        assert.deepEqual(landed.swipes.map(a => a.mes), ['Greeting 1', 'Greeting 2', 'Greeting 3', 'hello']);
         assert.equal(landed.stored, 1);
-        assert.equal(landed.alternatives[landed.default_index].node_id, said);
-        assert.deepEqual(landed.alternatives.slice(0, 3).map(a => a.extra.greeting_id), [5, 7, 9]);
+        assert.equal(landed.swipes[landed.default_index].node_id, said);
+        assert.deepEqual(landed.swipes.slice(0, 3).map(a => a.extra.greeting_id), [5, 7, 9]);
 
         const from = (/** @type {number} */ id, /** @type {string} */ mes) => ({ ...g(0), mes, extra: { greeting_id: id } });
         for (const content of [from(9, 'Greeting 3, edited in the chat'), from(5, 'Greeting 1'), from(7, 'Greeting 2, said again'), from(4, 'From a deleted greeting')]) {
             await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: null, contents: [content], actor: { user: actor.user } });
         }
-        const grouped = await chats.openingAlternatives({ tree: t, actor: { user: actor.user }, range: { limit: 20 }, card });
-        assert.deepEqual(grouped.alternatives.map(a => a.mes), [
+        const grouped = await chats.firstMessageSwipes({ tree: t, actor: { user: actor.user }, range: { limit: 20 }, card });
+        assert.deepEqual(grouped.swipes.map(a => a.mes), [
             'Greeting 1', 'Greeting 2', 'Greeting 2, said again', 'Greeting 3', 'Greeting 3, edited in the chat', 'hello', 'From a deleted greeting',
         ]);
-        assert.deepEqual(grouped.alternatives.map(a => a.node_id === null), [false, true, false, true, false, false, false]);
-        const unstored = await chats.openingAlternatives({ tree: t, actor: { user: actor.user }, range: { unstored: true }, card });
-        assert.deepEqual(unstored.alternatives.map(a => [a.index, a.mes]), [[1, 'Greeting 2'], [3, 'Greeting 3']]);
-        const ones = grouped.alternatives.filter(a => a.mes === 'Greeting 1');
+        assert.deepEqual(grouped.swipes.map(a => a.node_id === null), [false, true, false, true, false, false, false]);
+        const unstored = await chats.firstMessageSwipes({ tree: t, actor: { user: actor.user }, range: { unstored: true }, card });
+        assert.deepEqual(unstored.swipes.map(a => [a.index, a.mes]), [[1, 'Greeting 2'], [3, 'Greeting 3']]);
+        const ones = grouped.swipes.filter(a => a.mes === 'Greeting 1');
         assert.equal(ones.length, 1, 'a stored opening with the greeting\'s text is that greeting, once');
         assert.equal(typeof ones[0].extra.greeting_hash, 'number');
-        assert.equal(grouped.alternatives.find(a => a.mes === 'Greeting 3, edited in the chat').extra.greeting_hash, undefined);
+        assert.equal(grouped.swipes.find(a => a.mes === 'Greeting 3, edited in the chat').extra.greeting_hash, undefined);
 
         await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: null, contents: [from(9, 'Greeting 3, edited again')], actor: { user: actor.user } });
-        const edited = await chats.openingAlternatives({ tree: t, actor: { user: actor.user }, range: { limit: 20 }, card });
-        const origin = edited.alternatives.find(a => a.mes === 'Greeting 3, edited in the chat').node_id;
-        await chats.addOpenings({ tree: t, treeSpeaker: ivy, contents: [from(9, 'Greeting 3, a copy of the first edit')], insertAt: { after: origin }, actor: { user: actor.user } });
-        const kept = await chats.openingAlternatives({ tree: t, actor: { user: actor.user }, range: { limit: 20 }, card });
-        assert.deepEqual(kept.alternatives.map(a => a.mes).slice(3, 7), [
+        const edited = await chats.firstMessageSwipes({ tree: t, actor: { user: actor.user }, range: { limit: 20 }, card });
+        const origin = edited.swipes.find(a => a.mes === 'Greeting 3, edited in the chat').node_id;
+        await chats.addFirstMessages({ tree: t, treeSpeaker: ivy, contents: [from(9, 'Greeting 3, a copy of the first edit')], insertAt: { after: origin }, actor: { user: actor.user } });
+        const kept = await chats.firstMessageSwipes({ tree: t, actor: { user: actor.user }, range: { limit: 20 }, card });
+        assert.deepEqual(kept.swipes.map(a => a.mes).slice(3, 7), [
             'Greeting 3', 'Greeting 3, edited again', 'Greeting 3, edited in the chat', 'Greeting 3, a copy of the first edit',
         ], 'an opening from a greeting goes right after the greeting, and a copy right after what it copies');
         for (let offset = 0; offset < kept.total; offset++) {
-            const part = await chats.openingAlternatives({ tree: t, actor: { user: actor.user }, range: { offset, limit: 3 }, card });
-            assert.deepEqual(part.alternatives, kept.alternatives.slice(offset, offset + 3), `the page from ${offset}`);
+            const part = await chats.firstMessageSwipes({ tree: t, actor: { user: actor.user }, range: { offset, limit: 3 }, card });
+            assert.deepEqual(part.swipes, kept.swipes.slice(offset, offset + 3), `the page from ${offset}`);
         }
-        const copy = kept.alternatives.find(a => a.mes === 'Greeting 3, a copy of the first edit');
+        const copy = kept.swipes.find(a => a.mes === 'Greeting 3, a copy of the first edit');
         const [here] = await store.chatQuery('ranks', { ids: [(await chats.messageIds([copy.node_id]))[0]] });
         assert.deepEqual([Number(here.group), Number(here.rank), Number(here.total)], [10, 3, 3]);
 
@@ -431,13 +431,13 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const groups = async () => (await store.chatQuery('rootGroups', { tree: t })).map(g => Number(g.group));
         assert.deepEqual(await groups(), [0]);
 
-        assert.equal(await chats.groupOpenings({ tree: t, actor }), 3);
+        assert.equal(await chats.groupFirstMessages({ tree: t, actor }), 3);
         assert.deepEqual(await groups(), [0, 3, 6]);
         const group = async (/** @type {number} */ g) => (await store.chatQuery('children', { tree: t, group: g, limit: 10 })).ids;
         assert.deepEqual(await group(6), [internal[2], internal[0]]);
         assert.deepEqual(await group(0), [internal[1]]);
         assert.deepEqual(await group(3), [internal[3]]);
-        assert.equal(await chats.groupOpenings({ tree: t, actor }), 0, 'a second run has nothing left to move');
+        assert.equal(await chats.groupFirstMessages({ tree: t, actor }), 0, 'a second run has nothing left to move');
         await store.close();
     });
 
@@ -450,14 +450,14 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const [a] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: g, contents: [say('A')], actor })).node_ids;
         const [b] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: g, contents: [say('B')], actor })).node_ids;
         const [c] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: g, contents: [say('C')], actor })).node_ids;
-        const texts = async (/** @type {string} */ of) => (await chats.alternatives({ node_id: of })).alternatives.map(x => x.mes);
+        const texts = async (/** @type {string} */ of) => (await chats.swipes({ node_id: of })).swipes.map(x => x.mes);
         assert.deepEqual(await texts(a), ['A', 'B', 'C'], 'new replies go last');
 
         const [a2] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: g, contents: [say('A, edited')], insertAt: { after: a }, actor })).node_ids;
         const [a3] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: g, contents: [say('A, edited again')], insertAt: { after: a }, actor })).node_ids;
         assert.deepEqual(await texts(a), ['A', 'A, edited again', 'A, edited', 'B', 'C'], 'a copy goes right after what it copies');
-        const window = await chats.alternatives({ node_id: a2, offset: 2, limit: 2 });
-        assert.deepEqual([window.selected, window.total, window.alternatives.map(x => x.mes)], [2, 5, ['A, edited', 'B']]);
+        const window = await chats.swipes({ node_id: a2, offset: 2, limit: 2 });
+        assert.deepEqual([window.selected, window.total, window.swipes.map(x => x.mes)], [2, 5, ['A, edited', 'B']]);
 
         await chats.appendMessages({ tree: t, treeSpeaker: cara, after: g, contents: [say('first')], insertAt: { first: true }, actor });
         assert.deepEqual((await texts(a)).slice(0, 2), ['first', 'A']);
@@ -496,7 +496,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const speak = (c, mes) => ({ name: c.name, is_user: false, is_system: false, send_date: '2025-10-10T10:00:00.000Z', mes, extra: {}, original_avatar: c.avatar, force_avatar: `/thumbnail?type=avatar&file=${encodeURIComponent(c.avatar)}` });
         const you = { name: 'You', is_user: true, is_system: false, send_date: '2025-10-10T10:01:00.000Z', mes: 'Hello both.', extra: {} };
         const [og] = (await tree.addOpeningAlternatives(directories, owner, [speak(cara, 'Hi from Cara.')])).node_ids;
-        const [ng] = (await chats.addOpenings({ tree: t, treeSpeaker: null, contents: [speak(cara, 'Hi from Cara.')], actor: { user: actor.user } })).node_ids;
+        const [ng] = (await chats.addFirstMessages({ tree: t, treeSpeaker: null, contents: [speak(cara, 'Hi from Cara.')], actor: { user: actor.user } })).node_ids;
         const rest = [you, speak(ivy, 'Hi from Ivy.'), speak(cara, 'Cara again.')];
         const oldIds = (await tree.appendMessages(directories, owner, og, rest, { sendKeys: ['s1', null, null] })).node_ids;
         const newIds = (await chats.appendMessages({ tree: t, treeSpeaker: null, after: ng, contents: rest, sendKeys: ['s1', null, null], actor })).node_ids;

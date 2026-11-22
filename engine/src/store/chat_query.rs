@@ -416,14 +416,14 @@ pub fn current_chats(
     ))
 }
 
-pub fn opening_choice(view: &View, s: u64, tree: u64, card: Option<u64>) -> Result<Js, StoreError> {
-    Ok(sessions::opening_choice(view, s, tree, card)?.map_or(Js::Null, |i| Js::Num(i as f64)))
+pub fn greeting_choice(view: &View, s: u64, tree: u64, card: Option<u64>) -> Result<Js, StoreError> {
+    Ok(sessions::greeting_choice(view, s, tree, card)?.map_or(Js::Null, |i| Js::Num(i as f64)))
 }
 
 /// The session's choice in a tree: `{ card, index }`, `card` null for the tree's own character; null for none.
-pub fn opening_chosen(view: &View, s: u64, tree: u64) -> Result<Js, StoreError> {
+pub fn greeting_chosen(view: &View, s: u64, tree: u64) -> Result<Js, StoreError> {
     Ok(
-        sessions::opening_chosen_in(view, s, tree)?.map_or(Js::Null, |(card, index)| {
+        sessions::greeting_chosen_in(view, s, tree)?.map_or(Js::Null, |(card, index)| {
             Js::Obj(vec![
                 ("card", opt_big(card)),
                 ("index", Js::Num(index as f64)),

@@ -26,7 +26,7 @@ import { chatContext, chatNamePosition, compatChatIdOf, isOwnChat, openChatNamed
 import { groupObjects } from './groups.js';
 import { wholeCharacter } from './characters.js';
 import { chatOpenParts } from '../chat-open-parts.js';
-import { countedOpeningState, countSent, storedMessageCounts } from '../message-count-service.js';
+import { countedFirstMessageState, countSent, storedMessageCounts } from '../message-count-service.js';
 import { chatMacroOwner, draftWithMacros, scopeMacroValues, sentMacroValues, storedMessageMacros } from '../message-macros.js';
 import { storedAuthorship } from '../message-authorship.js';
 import { textTokenCounts } from '../text-token-counts.js';
@@ -773,9 +773,9 @@ async function recordLastOpened(request, opened) {
  * @param {import('express').Request} request
  * @param {import('../chat-request.js').ChatContext} chat
  */
-function openingsForPage(request, chat) {
+function firstMessageStateForPage(request, chat) {
     const owner = chat.groupId === null ? { avatar: chat.avatar } : { groupId: chat.groupId };
-    return countedOpeningState(request.user.directories, { store: chat.store, tree: chat.tree, actor: chat.session.reader(), owner, pageContext: pageContextOf(request) });
+    return countedFirstMessageState(request.user.directories, { store: chat.store, tree: chat.tree, actor: chat.session.reader(), owner, pageContext: pageContextOf(request) });
 }
 
 /**
@@ -796,7 +796,7 @@ async function selectedGreetingOf(chat, avatar) {
  * @param {import('../chat-request.js').ChatContext} chat
  * @param {unknown[]} nodeIds
  */
-async function touchesOpening(chat, nodeIds) {
+async function touchesFirstMessage(chat, nodeIds) {
     for (const nodeId of nodeIds) {
         if (typeof nodeId !== 'string' || nodeId === '') continue;
         const s = await chat.store.chats.messageOf(chat.tree, nodeId);
@@ -873,7 +873,7 @@ async function loadSameSwipe(request, response, chat, parent, same) {
         chat_metadata: loaded?.metadata,
         links: await chatLinks(request.user.directories, chat, messages, { metadata: loaded?.metadata }),
         ...await endAnswer(response, chat),
-        ...(parent === null ? await openingsForPage(request, chat) : {}),
+        ...(parent === null ? await firstMessageStateForPage(request, chat) : {}),
     };
 }
 
@@ -930,7 +930,7 @@ async function openChatAnswer(request, response, body) {
             status: 200,
             answer: {
                 ...common,
-                ...await openingsForPage(request, chat),
+                ...await firstMessageStateForPage(request, chat),
                 ...await endAnswer(response, chat),
                 chats: (await chatListOf(chat)).map(r => r.file_id),
                 date_last_chat: stats.get(chat.tree)?.date_last_chat ?? 0,
@@ -940,15 +940,15 @@ async function openChatAnswer(request, response, body) {
         };
     }
     const character = body.with_character === true ? await wholeCard() : null;
-    const openings = await openingsForPage(request, chat);
+    const firstMessageState = await firstMessageStateForPage(request, chat);
     return {
         status: 200,
         answer: {
             ...common,
             ...(character ? { character } : {}),
-            ...openings,
+            ...firstMessageState,
             ...await endAnswer(response, chat),
-            greeting_shown: await selectedGreetingOf(chat, String(avatar)),
+            greeting_selected: await selectedGreetingOf(chat, String(avatar)),
             ...await recordLastOpened(request, { character: avatar, group: null }),
         },
     };
@@ -972,8 +972,8 @@ router.post('/bookmark', validateAvatarUrlMiddleware, async function (request, r
         const label = given || await suggestedLabel(chat);
 
         let nodeId = String(request.body.node_id || '');
-        if (!nodeId && request.body.opening) {
-            const written = await applyPageWrites(response, chat, { node_id: null, opening: request.body.opening, page_metadata: request.body.page_metadata });
+        if (!nodeId && request.body.first_message) {
+            const written = await applyPageWrites(response, chat, { node_id: null, first_message: request.body.first_message, page_metadata: request.body.page_metadata });
             if (!written) return;
             nodeId = storedMessagesOf(response)?.find(s => !('integrity' in s))?.node_id ?? '';
         }
@@ -1108,8 +1108,8 @@ router.post('/new', validateAvatarUrlMiddleware, async function (request, respon
             const opened = (await openChatAnswer(request, response, { group_id: request.body.group_id, send_keys: request.body.send_keys, parts: request.body.parts })).answer;
             return response.send({ ok: true, chat_id: await compatChatIdOf(chat), chats: (await chatListOf(chat)).map(r => r.file_id), deleted, opened });
         }
-        const opening = typeof request.body.chat === 'string' && request.body.chat !== '' ? request.body.chat : null;
-        const started = await chats.startChat({ tree: chat.tree, actor, node_id: opening });
+        const firstNodeId = typeof request.body.chat === 'string' && request.body.chat !== '' ? request.body.chat : null;
+        const started = await chats.startChat({ tree: chat.tree, actor, node_id: firstNodeId });
         if (!started.ok) return response.status(400).send({ error: started.reason });
         chat.session.answer(response, { moved: true });
         return response.send({ ok: true, deleted, chat: await compatChatIdOf(chat), ...await endAnswer(response, chat) });
@@ -1133,7 +1133,7 @@ async function chatOfMessage(request, nodeId) {
     return chatContext(request, key.type === TYPE.group ? { group: key.key } : { avatar: key.key });
 }
 
-router.post('/alternatives', async function (request, response) {
+router.post('/swipes', async function (request, response) {
     try {
         const nodeId = String(request.body.node_id || '');
         if (!nodeId) {
@@ -1142,11 +1142,11 @@ router.post('/alternatives', async function (request, response) {
         const offset = Number.isFinite(Number(request.body.offset)) ? Number(request.body.offset) : undefined;
         const limit = Number.isFinite(Number(request.body.limit)) ? Number(request.body.limit) : undefined;
         const chat = await chatOfMessage(request, nodeId);
-        const result = chat ? await chat.store.chats.alternatives({ node_id: nodeId, offset, limit }) : null;
+        const result = chat ? await chat.store.chats.swipes({ node_id: nodeId, offset, limit }) : null;
         if (!chat || !result) {
             return response.status(404).send({ error: 'Node not found' });
         }
-        return response.send({ ...result, ...await shapeSent(request, chat, { alternatives: result.alternatives }) });
+        return response.send({ ...result, ...await shapeSent(request, chat, { swipes: result.swipes }) });
     } catch (error) {
         console.error('Error fetching alternatives:', error);
         return response.status(500).send({ error: true });
@@ -1193,7 +1193,7 @@ router.post('/message/edit', validateAvatarUrlMiddleware, async function (reques
             const parent = before?.parent == null ? null : (await chat.store.chats.externalIds([before.parent]))[0];
             return response.send({ ok: true, sameSwipe: await loadSameSwipe(request, response, chat, parent, result.sameTextSwipes[0].same) });
         }
-        return response.send({ ok: true, message_counts: await storedMessageCounts(request, chat, [nodeId]), macro_values: await storedMessageMacros(request, chat, [nodeId]), authorship: await storedAuthorship(chat, [nodeId]), links: await storedChatLinks(request.user.directories, chat, [nodeId]), ...(result.opening_edit ? { opening_edit: result.opening_edit } : {}) });
+        return response.send({ ok: true, message_counts: await storedMessageCounts(request, chat, [nodeId]), macro_values: await storedMessageMacros(request, chat, [nodeId]), authorship: await storedAuthorship(chat, [nodeId]), links: await storedChatLinks(request.user.directories, chat, [nodeId]), ...(result.first_message_edit ? { first_message_edit: result.first_message_edit } : {}) });
     } catch (error) {
         console.error('Error editing message:', error);
         return response.status(500).send({ error: true });
@@ -1221,23 +1221,23 @@ router.post('/message/edit-batch', validateAvatarUrlMiddleware, async function (
 router.post('/message/append', validateAvatarUrlMiddleware, async function (request, response) {
     try {
         const after = String(request.body.after_node_id || '');
-        if (!after && !request.body.opening) return response.status(400).send({ error: 'after_node_id or opening is required' });
+        if (!after && !request.body.first_message) return response.status(400).send({ error: 'after_node_id or first_message is required' });
         const chat = await chatOf(request);
         if (!chat) return response.status(409).send({ ok: false, reason: 'unknown chat' });
         if (!after) {
             const messages = Array.isArray(request.body.messages) ? request.body.messages : [];
             const sendKeys = Array.isArray(request.body.send_keys) ? request.body.send_keys : [];
             const written = await applyPageWrites(response, chat, {
-                node_id: null, opening: request.body.opening, page_metadata: request.body.page_metadata,
+                node_id: null, first_message: request.body.first_message, page_metadata: request.body.page_metadata,
                 page_messages: messages.length ? { refs: messages.map((_, i) => (typeof sendKeys[i] === 'string' ? sendKeys[i] : '')), messages } : undefined,
             });
             if (!written) return;
             chat.session.answer(response, { moved: true });
-            return response.send({ ok: true, node_ids: written.pushedIds, stored: storedMessagesOf(response) ?? undefined, ...await endAnswer(response, chat), message_counts: await storedMessageCounts(request, chat, written.pushedIds), macro_values: await storedMessageMacros(request, chat, written.pushedIds), authorship: await storedAuthorship(chat, written.pushedIds), links: await storedChatLinks(request.user.directories, chat, written.pushedIds), ...await openingsForPage(request, chat) });
+            return response.send({ ok: true, node_ids: written.pushedIds, stored: storedMessagesOf(response) ?? undefined, ...await endAnswer(response, chat), message_counts: await storedMessageCounts(request, chat, written.pushedIds), macro_values: await storedMessageMacros(request, chat, written.pushedIds), authorship: await storedAuthorship(chat, written.pushedIds), links: await storedChatLinks(request.user.directories, chat, written.pushedIds), ...await firstMessageStateForPage(request, chat) });
         }
         const contents = (Array.isArray(request.body.messages) ? request.body.messages : []).map(storedForm);
         if (request.body.typed === true && contents.length === 1) {
-            const same = await chat.store.chats.showSameAlternative({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, content: contents[0], typing: false, actor: chat.session.actor() });
+            const same = await chat.store.chats.showSameSwipe({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, content: contents[0], typing: false, actor: chat.session.actor() });
             if (same !== null) return response.send({ ok: true, sameSwipe: await loadSameSwipe(request, response, chat, after, same) });
         }
         const sendKeys = Array.isArray(request.body.send_keys) ? request.body.send_keys : [];
@@ -1250,25 +1250,25 @@ router.post('/message/append', validateAvatarUrlMiddleware, async function (requ
     }
 });
 
-router.post('/openings/state', validateAvatarUrlMiddleware, async (request, response) => {
+router.post('/first-message/state', validateAvatarUrlMiddleware, async (request, response) => {
     try {
         const chat = await chatOf(request);
         if (!chat) return response.status(404).send({ error: 'unknown chat' });
-        return response.send(await openingsForPage(request, chat));
+        return response.send(await firstMessageStateForPage(request, chat));
     } catch (error) {
         console.error('Error refreshing openings:', error);
         return response.sendStatus(500);
     }
 });
 
-router.post('/openings', validateAvatarUrlMiddleware, async function (request, response) {
+router.post('/first-message/swipes', validateAvatarUrlMiddleware, async function (request, response) {
     try {
         const offset = Number.isFinite(Number(request.body.offset)) ? Number(request.body.offset) : undefined;
         const limit = Number.isFinite(Number(request.body.limit)) ? Number(request.body.limit) : undefined;
         const chat = await chatOf(request);
         if (!chat) return response.status(404).send({ error: 'unknown chat' });
-        const openings = await chat.store.chats.openingAlternatives({ tree: chat.tree, actor: chat.session.reader(), range: { offset, limit } });
-        return response.send({ ...openings, ...await shapeSent(request, chat, { alternatives: openings.alternatives }) });
+        const firstMessageSwipes = await chat.store.chats.firstMessageSwipes({ tree: chat.tree, actor: chat.session.reader(), range: { offset, limit } });
+        return response.send({ ...firstMessageSwipes, ...await shapeSent(request, chat, { swipes: firstMessageSwipes.swipes }) });
     } catch (error) {
         console.error('Error listing openings:', error);
         return response.status(500).send({ error: true });
@@ -1281,7 +1281,7 @@ router.post('/openings', validateAvatarUrlMiddleware, async function (request, r
  * 'not in this chat', the character is not the chat's or one of its group's members; 'no such greeting', the card has
  * no such greeting; 'the greeting changed', its text is not the one the page showed.
  */
-router.post('/openings/choose', validateAvatarUrlMiddleware, async function (request, response) {
+router.post('/first-message/choose', validateAvatarUrlMiddleware, async function (request, response) {
     try {
         const avatar = String(request.body.greeting_avatar || request.body.avatar_url || '');
         if (!avatar) return response.status(400).send({ error: 'greeting_avatar or avatar_url is required' });
@@ -1298,8 +1298,8 @@ router.post('/openings/choose', validateAvatarUrlMiddleware, async function (req
         if (hashGreetingText(card.greetings[k].mes) !== expectedHash) return response.status(409).send({ ok: false, reason: 'the greeting changed' });
         await chat.store.chats.chooseCardGreeting({ tree: chat.tree, greeting: { card: character, id }, epoch: card.epochs[k], actor: chat.session.actor() });
         chat.session.answer(response, { moved: true });
-        const openings = await openingsForPage(request, chat);
-        return response.send({ ok: true, ...openings, ...await endAnswer(response, chat) });
+        const firstMessageState = await firstMessageStateForPage(request, chat);
+        return response.send({ ok: true, ...firstMessageState, ...await endAnswer(response, chat) });
     } catch (error) {
         console.error('Error recording the chosen opening:', error);
         return response.status(500).send({ error: true });
@@ -1310,7 +1310,7 @@ router.post('/openings/choose', validateAvatarUrlMiddleware, async function (req
  * The chat's opening becomes `avatar_url`'s card greeting `greeting_id`, refused unless its text still hashes to
  * `expected_hash`: in that character's chat, or in the group `group_id`'s when given (one of its members).
  */
-router.post('/openings/use-greeting', validateAvatarUrlMiddleware, async function (request, response) {
+router.post('/first-message/use-greeting', validateAvatarUrlMiddleware, async function (request, response) {
     try {
         const avatar = String(request.body.avatar_url || '');
         if (!avatar) return response.status(400).send({ error: 'avatar_url is required' });
@@ -1336,30 +1336,30 @@ router.post('/openings/use-greeting', validateAvatarUrlMiddleware, async functio
     }
 });
 
-router.post('/message/alternative', validateAvatarUrlMiddleware, async function (request, response) {
+router.post('/message/swipe', validateAvatarUrlMiddleware, async function (request, response) {
     try {
-        const opening = request.body.opening === true;
+        const firstMessage = request.body.first_message === true;
         const sibling = String(request.body.sibling_node_id || '');
-        if (!sibling && !opening) return response.status(400).send({ error: 'sibling_node_id or opening is required' });
+        if (!sibling && !firstMessage) return response.status(400).send({ error: 'sibling_node_id or first_message is required' });
         const given = request.body.contents ?? request.body.content;
         if (!given) return response.status(400).send({ error: 'content or contents is required' });
         const contents = (Array.isArray(given) ? given : [given]).map(storedForm);
         const insertAt = insertPositionOf(request.body.insertAt);
         if (insertAt === null) return response.status(400).send({ error: 'insertAt is { last: true }, { first: true } or { after: <node id> }' });
         const chat = await chatOf(request);
-        const s = chat && !opening ? await chat.store.chats.messageOf(chat.tree, sibling) : null;
-        if (!chat || (!opening && !s)) return response.status(409).send({ ok: false, reason: 'unknown node' });
+        const s = chat && !firstMessage ? await chat.store.chats.messageOf(chat.tree, sibling) : null;
+        if (!chat || (!firstMessage && !s)) return response.status(409).send({ ok: false, reason: 'unknown node' });
         const { chats } = chat.store;
         const actor = { user: chat.session.actor().user };
         if (request.body.typed === true && contents.length === 1) {
-            const after = opening || s?.parent == null ? null : (await chats.externalIds([s.parent]))[0];
-            const same = await chats.showSameAlternative({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, content: contents[0], typing: false, actor: chat.session.actor() });
+            const after = firstMessage || s?.parent == null ? null : (await chats.externalIds([s.parent]))[0];
+            const same = await chats.showSameSwipe({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, content: contents[0], typing: false, actor: chat.session.actor() });
             if (same !== null) return response.send({ ok: true, sameSwipe: await loadSameSwipe(request, response, chat, after, same) });
         }
         try {
-            if (opening || s?.parent === null) {
-                const added = await chats.addOpenings({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, contents, insertAt, actor, writer: chat.writer?.() ?? null });
-                return response.send({ ...added, ...await openingsForPage(request, chat) });
+            if (firstMessage || s?.parent === null) {
+                const added = await chats.addFirstMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, contents, insertAt, actor, writer: chat.writer?.() ?? null });
+                return response.send({ ...added, ...await firstMessageStateForPage(request, chat) });
             }
             const [parent] = await chats.externalIds([(s?.parent)]);
             const nodeIds = [];
@@ -1419,7 +1419,7 @@ router.post('/message/cut', validateAvatarUrlMiddleware, async function (request
     }
 });
 
-router.post('/message/alternative/delete', validateAvatarUrlMiddleware, async function (request, response) {
+router.post('/message/swipe/delete', validateAvatarUrlMiddleware, async function (request, response) {
     try {
         const node = String(request.body.node_id || '');
         if (!node) return response.status(400).send({ error: 'node_id is required' });
@@ -1442,15 +1442,15 @@ router.post('/message/select', validateAvatarUrlMiddleware, async function (requ
         const chat = named ? await chatOfMessage(request, named) : await chatOf(request);
         if (!chat) return response.status(409).send({ ok: false, reason: named ? 'unknown node' : 'unknown chat' });
         let child = String(request.body.node_id || '');
-        const openingMessages = request.body.opening?.messages;
-        if (!child && Array.isArray(openingMessages) && openingMessages.length === 1) {
+        const firstMessages = request.body.first_message?.messages;
+        if (!child && Array.isArray(firstMessages) && firstMessages.length === 1) {
             const typing = request.body.typing === true;
-            const same = await chat.store.chats.showSameAlternative({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after: null, content: storedForm(openingMessages[0]), typing, actor: chat.session.actor() });
+            const same = await chat.store.chats.showSameSwipe({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after: null, content: storedForm(firstMessages[0]), typing, actor: chat.session.actor() });
             if (same !== null && typing) return response.status(409).send({ ok: false, reason: 'an alternative with this text already exists', same });
             if (same !== null) return response.send({ ok: true, sameSwipe: await loadSameSwipe(request, response, chat, null, same) });
         }
-        if (!child && request.body.opening) {
-            const written = await applyPageWrites(response, chat, { node_id: null, opening: request.body.opening, page_metadata: request.body.page_metadata });
+        if (!child && request.body.first_message) {
+            const written = await applyPageWrites(response, chat, { node_id: null, first_message: request.body.first_message, page_metadata: request.body.page_metadata });
             if (!written) return;
             child = storedMessagesOf(response)?.find(s => !('integrity' in s))?.node_id ?? '';
         }
@@ -1475,7 +1475,7 @@ router.post('/message/select', validateAvatarUrlMiddleware, async function (requ
             links: at === -1 ? undefined : await chatLinks(request.user.directories, chat, request.body.with_ancestry ? messages : messages.slice(at), { metadata: loaded?.metadata, adding: !request.body.with_ancestry }),
             stored: storedMessagesOf(response) ?? undefined,
             ...await endAnswer(response, chat),
-            ...(await touchesOpening(chat, [child]) ? await openingsForPage(request, chat) : {}),
+            ...(await touchesFirstMessage(chat, [child]) ? await firstMessageStateForPage(request, chat) : {}),
         });
     } catch (error) {
         console.error('Error selecting alternative:', error);

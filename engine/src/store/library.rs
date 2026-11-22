@@ -1074,7 +1074,7 @@ impl Deriver for JsonValue {
                 out.put(k, loc_bytes(at));
                 if *f == FieldRef::Code(18) {
                     let speaker = std::str::from_utf8(bytes(rec, 2)).ok().and_then(|s| s.trim_matches('"').parse().ok());
-                    super::greeting_index::refresh_opening(view, out, m, None, Some(speaker), None)?;
+                    super::greeting_index::refresh_first_message(view, out, m, None, Some(speaker), None)?;
                 }
                 return Ok(());
             }
@@ -1175,7 +1175,7 @@ impl Deriver for ValueDelete {
                 super::chat::drop_time(view, out, m, f)?;
                 if *f == FieldRef::Code(18) {
                     let (_, append) = super::chat::require_message(view, m)?;
-                    super::greeting_index::refresh_opening(view, out, m, None, Some(super::chat::opt_id(&append, 3)), None)?;
+                    super::greeting_index::refresh_first_message(view, out, m, None, Some(super::chat::opt_id(&append, 3)), None)?;
                 }
                 return drop_json_of(view, out, h, f);
             }

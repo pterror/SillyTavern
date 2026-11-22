@@ -79,7 +79,7 @@ import { getRequestHeaders } from './request-headers.js';
 import { charactersStore, cacheCharacter, setCharacterId, setOpenGroupId } from './character-store.js';
 import { eventSource, event_types } from './events.js';
 import { groupTagFilterUi, groupEditorTagsUi, selectGroupTags, groupDraftTagIds, saveGroupDraftTags, inlineTagView, applyTagsOnCharacterSelect, printTagFilters, tag_filter_type, removeEntityTags } from './tags.js';
-import { _setCurrentTarget, takeOpenings } from './chat-store.js';
+import { _setCurrentTarget, takeFirstMessageSwipes } from './chat-store.js';
 import { FILTER_TYPES, FILTER_STATES, FilterHelper, isFilterState } from './filters.js';
 import { groupMediaPreference, setGroupMediaPreference } from './chats.js';
 import { setChatWorld, openWorld } from './world-links.js';
@@ -488,7 +488,7 @@ async function openGroupConversation(groupId, { chat: requested = null, makeCurr
     chat.splice(0, chat.length, ...data);
     chat.forEach(ensureMessageMediaIsArray);
     chatElement.find('.mes').remove();
-    await takeOpenings({ group_id: groupId }, answer, { render: false });
+    await takeFirstMessageSwipes({ group_id: groupId }, answer, { render: false });
     await printMessages();
     if (!data.length && chat.length === 1) {
         await eventSource.emit(event_types.MESSAGE_RECEIVED, 0, 'first_message');

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { listEdit, openGreetingsList } from './alternatives-list.js';
+import { listEdit, openGreetingsList } from './swipes-list.js';
 import { testSetup, openCharacterManagementDrawer, openInfoTab, cardFieldEditor, fillCardField } from './frontent-test-utils.js';
 import { cardToGreetingsModel } from '../../src/greeting-list.js';
 import { hashGreetingText } from '../../src/greeting-ops.js';
@@ -51,7 +51,7 @@ async function openCharacter(page, avatar) {
 /**
  * @param {import('@playwright/test').Page} page
  */
-async function openingState(page) {
+async function firstMessageState(page) {
     return page.evaluate(() => {
         // @ts-ignore
         const chat = stTest.context().chat;
@@ -80,7 +80,7 @@ async function showSwipe(page, swipeId, text) {
         const direction = swipeId > current ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT;
         await swipe(null, direction, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSwipeId: swipeId });
     }, swipeId);
-    await expect.poll(async () => (await openingState(page)).mes, { timeout: 10000 }).toBe(text);
+    await expect.poll(async () => (await firstMessageState(page)).mes, { timeout: 10000 }).toBe(text);
     await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(text);
 }
 
@@ -226,14 +226,14 @@ test.describe('provisional greeting edit', () => {
         const avatar = await createCharacter(page, `ProvTypeOn-${s}`, [g0, g1, g2]);
         await openCharacter(page, avatar);
         await showSwipe(page, 1, g1);
-        expect((await openingState(page)).node_id.startsWith('card:')).toBe(true);
+        expect((await firstMessageState(page)).node_id.startsWith('card:')).toBe(true);
 
         await openGreetingsList(page, 3);
         const typed = `One edited ${s}`;
         await listEdit(page, 1, typed);
 
-        await expect.poll(async () => (await openingState(page)).mes, { timeout: 10000 }).toBe(typed);
-        const after = await openingState(page);
+        await expect.poll(async () => (await firstMessageState(page)).mes, { timeout: 10000 }).toBe(typed);
+        const after = await firstMessageState(page);
         expect(after.length).toBe(1);
         expect(after.swipe_id).toBe(1);
         expect(after.swipes).toEqual([g0, typed, g2]);
@@ -246,13 +246,13 @@ test.describe('provisional greeting edit', () => {
         const avatar = await createCharacter(page, `ProvOtherReEdit-${s}`, [g0, g1, g2]);
         await openCharacter(page, avatar);
         await showSwipe(page, 1, g1);
-        expect((await openingState(page)).node_id.startsWith('card:')).toBe(true);
+        expect((await firstMessageState(page)).node_id.startsWith('card:')).toBe(true);
 
         const typed = `One edited ${s}`;
         const otherText = `One edited elsewhere ${s}`;
         await openGreetingsList(page, 3);
         await listEdit(page, 1, typed);
-        await expect.poll(async () => (await openingState(page)).mes, { timeout: 10000 }).toBe(typed);
+        await expect.poll(async () => (await firstMessageState(page)).mes, { timeout: 10000 }).toBe(typed);
 
         await withOtherSession(browser, async (other) => {
             const id = await storedGreetingId(other, avatar, typed);
@@ -270,8 +270,8 @@ test.describe('provisional greeting edit', () => {
             expect(await storedGreetings(other, avatar)).toEqual([g0, otherText, g2]);
         });
 
-        await expect.poll(async () => (await openingState(page)).mes, { timeout: 10000 }).toBe(otherText);
-        const after = await openingState(page);
+        await expect.poll(async () => (await firstMessageState(page)).mes, { timeout: 10000 }).toBe(otherText);
+        const after = await firstMessageState(page);
         expect(after.length).toBe(1);
         expect(after.swipe_id).toBe(1);
         expect(after.swipes).toEqual([g0, otherText, g2]);
@@ -291,7 +291,7 @@ test.describe('provisional greeting edit', () => {
             const avatar = await createCharacter(page, `ProvPagerOverlap-${s}`, [g0, g1, g2]);
             await openCharacter(page, avatar);
             await showSwipe(page, 1, g1);
-            expect((await openingState(page)).node_id.startsWith('card:')).toBe(true);
+            expect((await firstMessageState(page)).node_id.startsWith('card:')).toBe(true);
 
             /** @type {string[]} */
             const editTexts = [];
@@ -337,8 +337,8 @@ test.describe('provisional greeting edit', () => {
             releaseFirst();
             expect((await firstResponse).ok()).toBe(true);
 
-            await expect.poll(async () => (await openingState(page)).mes, { timeout: 10000 }).toBe(finalText);
-            const after = await openingState(page);
+            await expect.poll(async () => (await firstMessageState(page)).mes, { timeout: 10000 }).toBe(finalText);
+            const after = await firstMessageState(page);
             expect(after.length).toBe(1);
             expect(after.swipe_id).toBe(1);
             expect(after.swipes).toEqual([g0, finalText, g2]);

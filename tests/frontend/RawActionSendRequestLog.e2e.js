@@ -275,7 +275,7 @@ test.describe('raw-action send request log', () => {
                 const path = leaf ? (await post('/api/chats/ancestry', { node_id: leaf })).messages : null;
                 const firstStored = path?.find(m => m.is_user && m.mes === first);
                 const copies = firstStored
-                    ? (await post('/api/chats/alternatives', { node_id: firstStored.node_id })).alternatives.filter(a => a.is_user && a.mes === first).length
+                    ? (await post('/api/chats/swipes', { node_id: firstStored.node_id })).swipes.filter(a => a.is_user && a.mes === first).length
                     : null;
                 return { pageIds, pathIds: path?.map(m => m.node_id) ?? null, copies };
             }, first);
@@ -315,7 +315,7 @@ test.describe('raw-action send request log', () => {
                     const path = leaf ? (await post('/api/chats/ancestry', { node_id: leaf })).messages : null;
                     const firstStored = path?.find(m => m.is_user && m.mes === first);
                     const copies = firstStored
-                        ? (await post('/api/chats/alternatives', { node_id: firstStored.node_id })).alternatives.filter(a => a.is_user && a.mes === first).length
+                        ? (await post('/api/chats/swipes', { node_id: firstStored.node_id })).swipes.filter(a => a.is_user && a.mes === first).length
                         : null;
                     return { pageIds, pathIds: path?.map(m => m.node_id) ?? null, copies };
                 }, first);

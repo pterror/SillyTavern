@@ -64,7 +64,7 @@ async function pageTo(page, n) {
  * @param {number} index
  */
 function greetingRow(page, index) {
-    return page.locator('dialog.alternatives li.alternative').nth(index);
+    return page.locator('dialog.swipes li.swipe').nth(index);
 }
 
 /**
@@ -76,7 +76,7 @@ async function showInCharacterInfo(page) {
     await expect(show).not.toHaveClass(/disabled/, { timeout: 10000 });
     await page.locator('#chat .mes[mesid="0"]').hover();
     await page.locator('#chat .mes[mesid="0"] .extraMesButtonsHint').click();
-    const showResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/greetings/show', { timeout: 10000 });
+    const showResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/greetings/select', { timeout: 10000 });
     await show.click();
     expect((await showResponse).ok()).toBe(true);
 }
@@ -157,7 +157,7 @@ test.describe('greeting copy actions', () => {
         await openInfoTab(page, 'greeting');
 
         await pageTo(page, 3);
-        const used = page.waitForRequest(r => new URL(r.url()).pathname === '/api/chats/openings/use-greeting');
+        const used = page.waitForRequest(r => new URL(r.url()).pathname === '/api/chats/first-message/use-greeting');
         await page.locator('.greeting-pager-use').click();
         const request = await used;
         expect((await request.response())?.ok()).toBe(true);
@@ -171,7 +171,7 @@ test.describe('greeting copy actions', () => {
         await expect.poll(() => displayedText(page), { timeout: 10000 }).toBe(g[2]);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(g[2]);
 
-        const paged = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/greetings/show');
+        const paged = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/greetings/select');
         await pageTo(page, 1);
         expect((await paged).ok()).toBe(true);
         await page.locator('#rightNavDrawerIcon').click();
@@ -179,7 +179,7 @@ test.describe('greeting copy actions', () => {
         await page.locator('#rightNavDrawerIcon').click();
         await expect(page.locator('#right-nav-panel')).not.toHaveClass(/openDrawer/);
         await expect(page.locator('#chat .mes[mesid="0"]')).toBeVisible();
-        const sent = page.waitForRequest(r => new URL(r.url()).pathname === '/api/characters/greetings/show');
+        const sent = page.waitForRequest(r => new URL(r.url()).pathname === '/api/characters/greetings/select');
         await showInCharacterInfo(page);
         expect((await sent).postDataJSON()).toMatchObject({ avatar_url: avatar, greeting_id: ids[2] });
         await expect(page.locator('.greeting-pager-input')).toHaveValue('3');
@@ -194,8 +194,8 @@ test.describe('greeting copy actions', () => {
         const avatar = await createCharacter(page, `Live-${s}`, g);
         await openCharacter(page, avatar);
         await page.evaluate(async () => {
-            const { ensureOpeningRow } = await import('/scripts/chat-store.js');
-            await ensureOpeningRow(0);
+            const { ensureFirstMessageRow } = await import('/scripts/chat-store.js');
+            await ensureFirstMessageRow(0);
         });
         const button = page.locator('#chat .mes[mesid="0"] .mes_show_greeting');
         await expect(button).not.toHaveClass(/disabled/);
@@ -208,7 +208,7 @@ test.describe('greeting copy actions', () => {
         await expect(button).toHaveClass(/disabled/, { timeout: 10000 });
         expect(await displayedText(page)).toBe(g[0]);
 
-        const used = page.waitForResponse(r => new URL(r.url()).pathname === '/api/chats/openings/use-greeting');
+        const used = page.waitForResponse(r => new URL(r.url()).pathname === '/api/chats/first-message/use-greeting');
         await page.locator('.greeting-pager-use').click();
         expect((await used).ok()).toBe(true);
         await expect.poll(() => displayedText(page), { timeout: 10000 }).toBe(`Zero edited ${s}`);
@@ -225,30 +225,30 @@ test.describe('greeting copy actions', () => {
         const row = greetingRow(page, 2);
         await expect(row).toContainText(g[2], { timeout: 10000 });
 
-        await row.locator('.alternative-edit').click();
-        await row.locator('.alternative-editor .cm-content').fill(g[0]);
+        await row.locator('.swipe-edit').click();
+        await row.locator('.swipe-editor .cm-content').fill(g[0]);
         await row.getByRole('button', { name: 'Save' }).click();
-        const note = row.locator('.alternatives-same');
+        const note = row.locator('.swipes-same');
         await expect(note).toHaveText('Same as greeting 1');
-        await expect(row.locator('.alternative-editor .cm-content')).toHaveText(g[0]);
-        await row.locator('.alternative-editor .cm-content').fill(`${g[0]}!`);
+        await expect(row.locator('.swipe-editor .cm-content')).toHaveText(g[0]);
+        await row.locator('.swipe-editor .cm-content').fill(`${g[0]}!`);
         await expect(note).toHaveCount(0);
-        await row.locator('.alternative-editor .cm-content').fill(g[1]);
+        await row.locator('.swipe-editor .cm-content').fill(g[1]);
         await row.getByRole('button', { name: 'Save' }).click();
         await expect(note).toHaveText('Same as greeting 2');
         await note.locator('a').click();
-        await expect(row.locator('.alternative-editor')).toHaveCount(0);
-        await expect(row.locator('.alternative-text')).toHaveText(g[2]);
+        await expect(row.locator('.swipe-editor')).toHaveCount(0);
+        await expect(row.locator('.swipe-text')).toHaveText(g[2]);
         await expect(greetingRow(page, 1)).toHaveClass(/selected/);
 
-        const add = page.locator('dialog.alternatives .alternatives-add');
+        const add = page.locator('dialog.swipes .swipes-add');
         await add.locator('textarea').fill(g[2]);
         await add.getByRole('button', { name: 'Add' }).click();
-        await expect(add.locator('.alternatives-same')).toHaveText('Same as greeting 3');
+        await expect(add.locator('.swipes-same')).toHaveText('Same as greeting 3');
         await expect(add.locator('textarea')).toHaveValue(g[2]);
-        await add.locator('.alternatives-same a').click();
+        await add.locator('.swipes-same a').click();
         await expect(add.locator('textarea')).toHaveValue('');
         await expect(greetingRow(page, 2)).toHaveClass(/selected/);
-        await expect(page.locator('dialog.alternatives li.alternative')).toHaveCount(3);
+        await expect(page.locator('dialog.swipes li.swipe')).toHaveCount(3);
     });
 });

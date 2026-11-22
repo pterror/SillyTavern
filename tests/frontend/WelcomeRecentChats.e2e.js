@@ -40,12 +40,12 @@ async function speak(page, avatar, text) {
     await page.evaluate(async ({ avatar, text }) => {
         // @ts-ignore
         const context = stTest.context();
-        const { ensureOpeningRow } = await import('/scripts/chat-store.js');
-        const opening = await ensureOpeningRow(0);
+        const { ensureFirstMessageRow } = await import('/scripts/chat-store.js');
+        const firstMessage = await ensureFirstMessageRow(0);
         const response = await fetch('/api/chats/message/append', {
             method: 'POST',
             headers: context.getRequestHeaders(),
-            body: JSON.stringify({ avatar_url: avatar, after_node_id: opening, messages: [{ name: 'User', is_user: true, mes: text, send_date: new Date().toISOString(), extra: {} }] }),
+            body: JSON.stringify({ avatar_url: avatar, after_node_id: firstMessage, messages: [{ name: 'User', is_user: true, mes: text, send_date: new Date().toISOString(), extra: {} }] }),
         });
         if (!response.ok) throw new Error(`append failed: ${response.status}`);
     }, { avatar, text });
@@ -90,11 +90,11 @@ test('lists recent chats by last activity', async ({ page }) => {
     await page.evaluate(async ({ avatar }) => {
         // @ts-ignore
         const context = stTest.context();
-        const { ensureOpeningRow } = await import('/scripts/chat-store.js');
+        const { ensureFirstMessageRow } = await import('/scripts/chat-store.js');
         const response = await fetch('/api/chats/message/append', {
             method: 'POST',
             headers: context.getRequestHeaders(),
-            body: JSON.stringify({ avatar_url: avatar, after_node_id: await ensureOpeningRow(0), messages: [{ name: 'User', is_user: true, mes: 'in the bookmark', send_date: new Date().toISOString(), extra: {} }] }),
+            body: JSON.stringify({ avatar_url: avatar, after_node_id: await ensureFirstMessageRow(0), messages: [{ name: 'User', is_user: true, mes: 'in the bookmark', send_date: new Date().toISOString(), extra: {} }] }),
         });
         if (!response.ok) throw new Error(`append failed: ${response.status}`);
     }, { avatar: first });

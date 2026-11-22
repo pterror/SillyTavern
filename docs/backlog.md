@@ -161,7 +161,7 @@
 - Open a chat as one action: no writes on viewing, no page tokenizing, no 404 loop on never-chatted characters.
 - Itemized prompts recorded by the server: each reply's itemization stores its whole entry (`recordItemization`);
   "obviously compress identical configs by only storing a reference" (owner, 2026-09-12). Send, generate,
-  select/swipe, bookmark/fork, delete/new chat each one action; `ensureOpeningRow` shouldn't be needed. Chat metadata
+  select/swipe, bookmark/fork, delete/new chat each one action; `ensureFirstMessageRow` shouldn't be needed. Chat metadata
   per key. Token counts from the store.
 - Persona per path ("'persona locked to chat' no longer makes sense"). Quiet prompt drop.
 - Multiplayer chats ("mutex is a fine compromise", owner, 2026-09-29).

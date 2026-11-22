@@ -86,7 +86,7 @@ test('keeps a draft with the current greeting until a send takes it', async () =
     const tab = newSessionKey();
     const opened = await post('open', { avatar_url: 'Ada.png' }, tab);
     assert.equal(opened.status, 200);
-    const greeting = opened.body.openings.alternatives[0].extra.greeting_id;
+    const greeting = opened.body.first_message_swipes.swipes[0].extra.greeting_id;
     const owner = { greeting, avatar: 'Ada.png' };
     assert.deepEqual(opened.body.draft, { owner, text: '' });
 
@@ -105,7 +105,7 @@ test('keeps a draft with the current greeting until a send takes it', async () =
     const commits = [];
     user.store.chats.store.commit = (/** @type {any[]} */ records) => (commits.push(records), before.call(user.store.chats.store, records));
     const sent = await post('message/append', {
-        avatar_url: 'Ada.png', opening: { messages: [opened.body.openings.alternatives[0]], refs: [''] },
+        avatar_url: 'Ada.png', first_message: { messages: [opened.body.first_message_swipes.swipes[0]], refs: [''] },
         messages: [said('Hi Ada, how')], send_keys: ['k1'], draft_sent: { ...owner, ...over('Hi Ada, how', 'Hi Ada, how') },
     }, tab);
     user.store.chats.store.commit = before;
@@ -121,7 +121,7 @@ test('deletes a removed greeting\'s draft in the same write', async () => {
     await writeCharacter('Gia.png', 'Gia', 'One.', ['Two.', 'Three.']);
     const tab = newSessionKey();
     const opened = await post('open', { avatar_url: 'Gia.png' }, tab);
-    const idOf = (/** @type {string} */ text) => opened.body.openings.alternatives.find((/** @type {any} */ a) => a.mes === text).extra.greeting_id;
+    const idOf = (/** @type {string} */ text) => opened.body.first_message_swipes.swipes.find((/** @type {any} */ a) => a.mes === text).extra.greeting_id;
     for (const text of ['One.', 'Two.', 'Three.']) {
         const kept = await post('draft', { avatar_url: 'Gia.png', owner: { greeting: idOf(text), avatar: 'Gia.png' }, ...over('', `after ${text}`) }, tab);
         assert.equal(kept.body.left, 'saved');
@@ -161,7 +161,7 @@ test('keeps a separate draft for each swipe', async () => {
     await writeCharacter('Bo.png', 'Bo', 'Yo.');
     const tab = newSessionKey();
     const opened = await post('open', { avatar_url: 'Bo.png' }, tab);
-    const sent = await post('message/append', { avatar_url: 'Bo.png', opening: { messages: [opened.body.openings.alternatives[0]], refs: [''] }, messages: [said('Hey')], send_keys: ['k2'] }, tab);
+    const sent = await post('message/append', { avatar_url: 'Bo.png', first_message: { messages: [opened.body.first_message_swipes.swipes[0]], refs: [''] }, messages: [said('Hey')], send_keys: ['k2'] }, tab);
     const [userNode] = sent.body.node_ids;
     const replied = await post('message/append', { avatar_url: 'Bo.png', after_node_id: userNode, messages: [{ name: 'Bo', is_user: false, mes: 'Sure.', send_date: 2, extra: {} }] }, tab);
     const [reply] = replied.body.node_ids;
@@ -169,12 +169,12 @@ test('keeps a separate draft for each swipe', async () => {
     await post('draft', { avatar_url: 'Bo.png', owner: { message: reply }, ...over('', 'about Sure') }, tab);
 
     const other = await post('message/append', { avatar_url: 'Bo.png', after_node_id: userNode, messages: [{ name: 'Bo', is_user: false, mes: 'No.', send_date: 3, extra: {} }] }, tab);
-    const [alternative] = other.body.node_ids;
-    assert.equal(other.body.draft.owner.message, alternative);
-    const back = await post('message/select', { avatar_url: 'Bo.png', node_id: reply, leaving: [{ avatar_url: 'Bo.png', owner: { message: alternative }, ...over('', 'about No') }] }, tab);
+    const [swipe] = other.body.node_ids;
+    assert.equal(other.body.draft.owner.message, swipe);
+    const back = await post('message/select', { avatar_url: 'Bo.png', node_id: reply, leaving: [{ avatar_url: 'Bo.png', owner: { message: swipe }, ...over('', 'about No') }] }, tab);
     assert.deepEqual(back.body.left.map(l => l.left), ['saved']);
     assert.deepEqual(back.body.draft, { owner: { message: reply }, text: 'about Sure' }, 'going back shows the first one\'s draft again');
-    const [altId] = await user.store.chats.messageIds([alternative]);
+    const [altId] = await user.store.chats.messageIds([swipe]);
     assert.equal(await user.store.chats.draftOf({ message: altId }), 'about No', 'the swipe away keeps what was written about the one left');
 });
 
@@ -182,7 +182,7 @@ test('saves a draft to its named message after the chat moves on', async () => {
     await writeCharacter('Fay.png', 'Fay', 'Hi from Fay.');
     const tab = newSessionKey();
     const opened = await post('open', { avatar_url: 'Fay.png' }, tab);
-    const sent = await post('message/append', { avatar_url: 'Fay.png', opening: { messages: [opened.body.openings.alternatives[0]], refs: [''] }, messages: [said('Hello')], send_keys: ['kf'] }, tab);
+    const sent = await post('message/append', { avatar_url: 'Fay.png', first_message: { messages: [opened.body.first_message_swipes.swipes[0]], refs: [''] }, messages: [said('Hello')], send_keys: ['kf'] }, tab);
     const [userNode] = sent.body.node_ids;
     const replied = await post('message/append', { avatar_url: 'Fay.png', after_node_id: userNode, messages: [{ name: 'Fay', is_user: false, mes: 'Yes?', send_date: 2, extra: {} }] }, tab);
     const [reply] = replied.body.node_ids;
@@ -223,17 +223,17 @@ test('opens a new group chat on its first member\'s default greeting', async () 
     const tab = newSessionKey();
     const started = await post('new', { group_id: 'gd' }, tab);
     assert.equal(started.status, 200);
-    const { openings } = started.body.opened;
-    assert.deepEqual(openings.alternatives.map((/** @type {any} */ a) => [a.original_avatar, a.mes]), [['Dee.png', 'Dee here.'], ['Dee.png', 'Dee again.'], ['Dee.png', 'Dee once more.'], ['Eve.png', 'Eve here.']]);
-    const greeting = openings.alternatives[openings.default_index];
+    const { first_message_swipes } = started.body.opened;
+    assert.deepEqual(first_message_swipes.swipes.map((/** @type {any} */ a) => [a.original_avatar, a.mes]), [['Dee.png', 'Dee here.'], ['Dee.png', 'Dee again.'], ['Dee.png', 'Dee once more.'], ['Eve.png', 'Eve here.']]);
+    const greeting = first_message_swipes.swipes[first_message_swipes.default_index];
     assert.equal(greeting.mes, 'Dee here.');
     const owner = { greeting: greeting.extra.greeting_id, avatar: 'Dee.png' };
     assert.deepEqual(started.body.opened.draft, { owner, text: '' });
     await post('draft', { group_id: 'gd', owner, ...over('', 'hello both') }, tab);
     assert.deepEqual((await post('open', { group_id: 'gd' }, tab)).body.draft, { owner, text: 'hello both' });
 
-    const opening = { name: 'Dee', is_user: false, mes: greeting.mes, send_date: 1, original_avatar: 'Dee.png', extra: { greeting_id: owner.greeting } };
-    const sent = await post('message/append', { group_id: 'gd', opening: { messages: [opening], refs: [''] }, messages: [said('hello both')], send_keys: ['kg'], draft_sent: { ...owner, ...over('hello both', 'hello both') } }, tab);
+    const firstMessage = { name: 'Dee', is_user: false, mes: greeting.mes, send_date: 1, original_avatar: 'Dee.png', extra: { greeting_id: owner.greeting } };
+    const sent = await post('message/append', { group_id: 'gd', first_message: { messages: [firstMessage], refs: [''] }, messages: [said('hello both')], send_keys: ['kg'], draft_sent: { ...owner, ...over('hello both', 'hello both') } }, tab);
     assert.equal(sent.status, 200);
     const [dee] = await user.store.lib.ids(0, ['Dee.png']);
     assert.equal(await user.store.chats.draftOf({ tree: dee, greeting: owner.greeting }), '');
@@ -241,7 +241,7 @@ test('opens a new group chat on its first member\'s default greeting', async () 
     const groups = await user.store.chats.store.chatQuery('rootGroups', { tree });
     assert.deepEqual(groups.map(g => g.group), [greetingGroup(tree, dee, owner.greeting)], 'the opening is kept in its member\'s greeting\'s group');
     const session = await user.store.chats.sessionId(tab);
-    assert.equal(await user.store.chats.store.chatQuery('openingChosen', { session, tree }), null, 'the choice ends with the send');
+    assert.equal(await user.store.chats.store.chatQuery('greetingChosen', { session, tree }), null, 'the choice ends with the send');
 });
 
 test('keeps concurrent saves of one greeting\'s draft from two chats', async () => {
@@ -308,7 +308,7 @@ test('removes only the sent text from a draft', async () => {
     await post('draft', { avatar_url: 'Kit.png', owner, ...over('', 'Hi Kit.') }, one);
     await post('draft', { avatar_url: 'Kit.png', owner, ...over('Hi Kit.', 'Hi Kit. Also.') }, newSessionKey());
     await post('message/append', {
-        avatar_url: 'Kit.png', opening: { messages: [opened.body.openings.alternatives[0]], refs: [''] },
+        avatar_url: 'Kit.png', first_message: { messages: [opened.body.first_message_swipes.swipes[0]], refs: [''] },
         messages: [said('Hi Kit.')], send_keys: ['kk'], draft_sent: { ...owner, ...over('Hi Kit.', 'Hi Kit.') },
     }, one);
     const [kit] = await user.store.lib.ids(0, ['Kit.png']);

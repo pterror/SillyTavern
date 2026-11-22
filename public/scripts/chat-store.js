@@ -1,8 +1,8 @@
-import { openingMessageEdit } from './opening-message-edit.js';
-import { openingGreetingEdit } from './opening-greeting-edit.js';
-import { getCurrentCharacter, getCurrentChatId, isStoredNodeId, isProvisionalNodeId, unstoredGreetingNodeId, composedOpeningNodeId, redisplayChat, refreshSwipeButtons, showMessageCount, updateMessageBlock, updateViewMessageIds, _messageSnapshots, markStoredAs, isAsStored, forgetStored, isReplyGenerating } from '../script.js';
+import { firstMessageStoredEdit } from './first-message-stored-edit.js';
+import { firstMessageGreetingEdit } from './first-message-greeting-edit.js';
+import { getCurrentCharacter, getCurrentChatId, isStoredNodeId, isProvisionalNodeId, unstoredGreetingNodeId, composedFirstMessageNodeId, redisplayChat, refreshSwipeButtons, showMessageCount, updateMessageBlock, updateViewMessageIds, _messageSnapshots, markStoredAs, isAsStored, forgetStored, isReplyGenerating } from '../script.js';
 import { eventSource, event_types } from './events.js';
-import { openingView } from './opening-view.js';
+import { firstMessageView } from './first-message-view.js';
 import { chat, chat_metadata } from './chat-state.js';
 import { getRequestHeaders } from './request-headers.js';
 import { charactersStore } from './character-store.js';
@@ -102,7 +102,7 @@ export function setChatVariablesListener(listener) {
     _chatVariablesListener = listener;
 }
 
-const _openingMetadataRefs = new Set();
+const _firstMessageMetadataRefs = new Set();
 
 /**
  * @param {(entry: { ref: string, node_id: string, integrity: string|null, notSaved?: true, state?: ChatMetadata }) => void} listener
@@ -126,18 +126,18 @@ export function adoptStored(stored) {
             _globalVariablesListener(entry.global_variables);
             continue;
         }
-        if (entry.openings && openingsOwnerOf(entry)) {
-            void takeOpenings(openingsOwnerOf(entry), entry.openings);
+        if (entry.first_message_state && firstMessageOwnerOf(entry)) {
+            void takeFirstMessageSwipes(firstMessageOwnerOf(entry), entry.first_message_state);
             continue;
         }
         if (entry.metadata_not_saved === true) {
-            _openingMetadataRefs.delete(entry.ref);
+            _firstMessageMetadataRefs.delete(entry.ref);
             const state = entry.state && typeof entry.state === 'object' ? entry.state : undefined;
             _metadataStoredListener({ ref: entry.ref, node_id: typeof entry.node_id === 'string' ? entry.node_id : '', integrity: null, notSaved: true, state });
             continue;
         }
         if ('integrity' in entry) {
-            if (_openingMetadataRefs.delete(entry.ref)) {
+            if (_firstMessageMetadataRefs.delete(entry.ref)) {
                 chat_metadata.integrity = typeof entry.integrity === 'string' ? entry.integrity : undefined;
                 continue;
             }
@@ -149,8 +149,8 @@ export function adoptStored(stored) {
         for (let i = chat.length - 1; i >= 0; i--) {
             if (_storeRefs.get(chat[i]) !== entry.ref) continue;
             if (isProvisionalNodeId(chat[i].node_id)) {
-                _adoptOpeningRow(i, entry.node_id, _openingsSent.get(entry.ref));
-                _openingsSent.delete(entry.ref);
+                _adoptFirstMessageRow(i, entry.node_id, _firstMessagesSent.get(entry.ref));
+                _firstMessagesSent.delete(entry.ref);
             } else {
                 if (chat[i].node_id !== entry.node_id) updateMessage(i, { node_id: entry.node_id });
                 _markMessageSaved(i, entry.node_id);
@@ -167,7 +167,7 @@ export function adoptStored(stored) {
  * @param {string} realId
  * @param {ChatMessage} [sent] the message as its opening request sent it; what the page changed since is not stored yet
  */
-function _adoptOpeningRow(mesId, realId, sent) {
+function _adoptFirstMessageRow(mesId, realId, sent) {
     const current = chat[mesId];
     const provisional = current.node_id;
     const at = current.swipe_id ?? 0;
@@ -416,10 +416,10 @@ export function updateIn(mesId, path, value) {
 
 
 /** @type {Map<string|undefined, { done: Promise<'answered' | 'sameSwipe' | 'same'>, typing: boolean }>} */
-const _openingRowInFlight = new Map();
+const _firstMessageRowInFlight = new Map();
 
 /** @type {Map<string, ChatMessage>} each unstored opening an opening request sent, by its store ref, until it is adopted */
-const _openingsSent = new Map();
+const _firstMessagesSent = new Map();
 
 /** A message's keys that say where it is shown rather than what it is */
 const TREE_POSITION_KEYS = ['node_id', 'swipes', 'swipe_id', 'swipe_info', 'swipe_speaker_default'];
@@ -427,7 +427,7 @@ const TREE_POSITION_KEYS = ['node_id', 'swipes', 'swipe_id', 'swipe_info', 'swip
 /** @typedef {SwipeInfo & {name?: string, is_user?: boolean}} SwipeInfoWithSpeaker */
 
 /**
- * @typedef {object} OpeningAlternative
+ * @typedef {object} FirstMessageSwipe
  * @property {string} mes
  * @property {string} [name]
  * @property {boolean} [is_user]
@@ -437,12 +437,12 @@ const TREE_POSITION_KEYS = ['node_id', 'swipes', 'swipe_id', 'swipe_info', 'swip
  */
 
 /**
- * @typedef {object} OpeningsResponse
+ * @typedef {object} FirstMessageSwipesResponse
  * @property {number} [total]
  * @property {number} [stored]
  * @property {number} [offset]
  * @property {number} [default_index]
- * @property {OpeningAlternative[]} [alternatives]
+ * @property {FirstMessageSwipe[]} [swipes]
  */
 
 // script.js - see .oxlint-cycle-baseline's own history for that precedent.
@@ -471,9 +471,9 @@ export function _setCurrentTarget(chatId, integrity = null, owner = null) {
 
 /**
  * @param {number} mesId
- * @returns {{ opening: { refs: string[], messages: object[] }, page_metadata?: object } | null}
+ * @returns {{ first_message: { refs: string[], messages: object[] }, page_metadata?: object } | null}
  */
-export function openingForRequest(mesId) {
+export function firstMessageForRequest(mesId) {
     const greetingMessage = _chatAt(mesId);
     if (!greetingMessage || !isProvisionalNodeId(greetingMessage.node_id)) return null;
     const owner = _currentOwner();
@@ -485,7 +485,7 @@ export function openingForRequest(mesId) {
         ref = uuidv4();
         setStoreRef(greetingMessage, ref);
     }
-    _openingsSent.set(ref, JSON.parse(JSON.stringify(greetingMessage)));
+    _firstMessagesSent.set(ref, JSON.parse(JSON.stringify(greetingMessage)));
     const message = {
         name: greetingMessage.name ?? getCurrentCharacter()?.name,
         is_user: greetingMessage.is_user === true,
@@ -496,19 +496,19 @@ export function openingForRequest(mesId) {
         ...(typeof greetingMessage.original_avatar === 'string' ? { original_avatar: greetingMessage.original_avatar } : {}),
         ...(typeof greetingMessage.force_avatar === 'string' ? { force_avatar: greetingMessage.force_avatar } : {}),
     };
-    const opening = { refs: [ref], messages: [message] };
-    if ('avatar_url' in owner) return { opening };
+    const firstMessage = { refs: [ref], messages: [message] };
+    if ('avatar_url' in owner) return { first_message: firstMessage };
     const metadataRef = uuidv4();
-    _openingMetadataRefs.add(metadataRef);
-    return { opening, page_metadata: { ref: metadataRef, target: null, set: {}, unset: [] } };
+    _firstMessageMetadataRefs.add(metadataRef);
+    return { first_message: firstMessage, page_metadata: { ref: metadataRef, target: null, set: {}, unset: [] } };
 }
 
 /**
  * @param {number} [mesId]
  * @returns {Promise<string|null>}
  */
-export async function ensureOpeningRow(mesId = 0) {
-    const saved = await _storeOpening(mesId, { typing: false });
+export async function ensureFirstMessageRow(mesId = 0) {
+    const saved = await _storeFirstMessage(mesId, { typing: false });
     return saved !== null && 'node' in saved && isStoredNodeId(saved.node) ? saved.node : null;
 }
 
@@ -524,19 +524,19 @@ export async function ensureOpeningRow(mesId = 0) {
  * @param {{ typing: boolean }} options typing: the opening is an edit still being typed
  * @returns {Promise<EditSaved>}
  */
-async function _storeOpening(mesId, { typing }) {
+async function _storeFirstMessage(mesId, { typing }) {
     const message = _chatAt(mesId);
     if (!message) return null;
     if (isStoredNodeId(message.node_id)) return { node: message.node_id };
 
     const provisional = message.node_id;
-    const flight = _openingRowInFlight.get(provisional);
+    const flight = _firstMessageRowInFlight.get(provisional);
     if (flight) {
         const came = await flight.done;
-        if (!(came === 'same' && flight.typing && !typing)) return _openingSaved(mesId, came);
-        return _storeOpening(mesId, { typing });
+        if (!(came === 'same' && flight.typing && !typing)) return _firstMessageSaved(mesId, came);
+        return _storeFirstMessage(mesId, { typing });
     }
-    const request = openingForRequest(mesId);
+    const request = firstMessageForRequest(mesId);
     const owner = _currentOwner();
     if (!request || !owner) return null;
     /** @type {Promise<'answered' | 'sameSwipe' | 'same'>} */
@@ -553,24 +553,24 @@ async function _storeOpening(mesId, { typing }) {
         const answer = response.ok || response.status === 409 ? await response.json().catch(() => null) : null;
         if (answer?.ok === false && answer.same) return 'same';
         if (response.ok && answer?.sameSwipe) {
-            await followSameAlternative(mesId, answer.sameSwipe);
+            await followSameSwipe(mesId, answer.sameSwipe);
             return 'sameSwipe';
         }
         if (!response.ok) return 'answered';
         adoptStored(answer?.stored);
         takeMacroValues(owner, answer?.macro_values);
         takeChatLinks(answer?.links);
-        await takeOpenings(owner, answer);
+        await takeFirstMessageSwipes(owner, answer);
         return 'answered';
     })().catch(error => {
         console.warn('[greetings] Could not give this greeting a row:', error);
         return /** @type {'answered'} */ ('answered');
     }).finally(() => {
-        _openingRowInFlight.delete(provisional);
-        for (const ref of request.opening.refs) _openingsSent.delete(ref);
+        _firstMessageRowInFlight.delete(provisional);
+        for (const ref of request.first_message.refs) _firstMessagesSent.delete(ref);
     });
-    _openingRowInFlight.set(provisional, { done, typing });
-    return _openingSaved(mesId, await done);
+    _firstMessageRowInFlight.set(provisional, { done, typing });
+    return _firstMessageSaved(mesId, await done);
 }
 
 /**
@@ -578,7 +578,7 @@ async function _storeOpening(mesId, { typing }) {
  * @param {'answered' | 'sameSwipe' | 'same'} came what the opening's request came to
  * @returns {EditSaved}
  */
-function _openingSaved(mesId, came) {
+function _firstMessageSaved(mesId, came) {
     if (came === 'same') return { same: true };
     const node = _chatAt(mesId)?.node_id;
     if (came === 'sameSwipe') return typeof node === 'string' ? { node, sameSwipe: true } : null;
@@ -590,14 +590,14 @@ function _openingSaved(mesId, came) {
  * @param {number} mesId
  * @param {any} sameSwipe the answer's `sameSwipe`: the messages from `mesId` down, and for a first message its openings
  */
-export async function followSameAlternative(mesId, sameSwipe) {
+export async function followSameSwipe(mesId, sameSwipe) {
     const owner = _currentOwner();
     forgetStored(chat.slice(mesId).map(m => m.node_id).filter(isStoredNodeId));
     chat.splice(mesId, chat.length - mesId, ...(Array.isArray(sameSwipe.messages) ? sameSwipe.messages : []));
     for (const message of chat.slice(mesId)) {
         if (isStoredNodeId(message.node_id)) markStoredAs(message.node_id, message);
     }
-    if (owner) await takeOpenings(owner, sameSwipe, { render: false });
+    if (owner) await takeFirstMessageSwipes(owner, sameSwipe, { render: false });
     if (owner) takeMacroValues(owner, sameSwipe.macro_values);
     takeChatLinks(sameSwipe.links);
     if (sameSwipe.chat_metadata) (await import('./metadata-store.js')).takeServerState(sameSwipe.chat_metadata);
@@ -606,13 +606,13 @@ export async function followSameAlternative(mesId, sameSwipe) {
     updateViewMessageIds();
     refreshSwipeButtons(true);
     const now = _chatAt(mesId);
-    if (now !== undefined) _noticeSameAlternative((now.swipe_id ?? 0) + 1);
+    if (now !== undefined) _noticeSameSwipe((now.swipe_id ?? 0) + 1);
 }
 
 /**
  * @param {number} place the alternative's number, as the swipe counter shows it
  */
-function _noticeSameAlternative(swipeNumber) {
+function _noticeSameSwipe(swipeNumber) {
     toastr.info(t`The text is the same as swipe ${swipeNumber}, so the message shows that one.`, t`Same as swipe ${swipeNumber}`);
 }
 
@@ -623,18 +623,18 @@ function _noticeSameAlternative(swipeNumber) {
  * @param {(SwipeInfo & { greeting?: { id?: unknown, avatar?: unknown, hash?: unknown } | null }) | undefined} info the alternative's swipe info
  * @returns {Promise<import('./switch-answer.js').SwitchAnswer>} an answer of null when there is nothing to remember
  */
-export async function rememberCardOpening(info) {
+export async function rememberCardGreeting(info) {
     const owner = _currentOwner();
     const greeting = info?.greeting;
     if (!owner || !greeting || !Number.isInteger(greeting.id) || typeof greeting.avatar !== 'string' || greeting.avatar === '') return { answer: null };
     const move = moveChatBox({ chat: owner });
-    const switchReply = await askSwitch('/api/chats/openings/choose', { ...owner, greeting_avatar: greeting.avatar, greeting_id: greeting.id, expected_hash: greeting.hash, leaving: move.leaving });
+    const switchReply = await askSwitch('/api/chats/first-message/choose', { ...owner, greeting_avatar: greeting.avatar, greeting_id: greeting.id, expected_hash: greeting.hash, leaving: move.leaving });
     if (!('answer' in switchReply)) {
         move.undo();
         return switchReply;
     }
     chatBoxLeft(switchReply.answer.left);
-    await takeOpenings(owner, switchReply.answer);
+    await takeFirstMessageSwipes(owner, switchReply.answer);
     move.arrive(switchReply.answer.draft);
     return switchReply;
 }
@@ -653,7 +653,7 @@ function sameOwner(a, b) {
  * @param {unknown} named an answer or push naming the chat its openings are of: `avatar` or `group_id`
  * @returns {{ avatar_url: string } | { group_id: string } | null}
  */
-export function openingsOwnerOf(named) {
+export function firstMessageOwnerOf(named) {
     const n = /** @type {{ avatar?: unknown, group_id?: unknown } | null} */ (named && typeof named === 'object' ? named : null);
     if (typeof n?.group_id === 'string' && n.group_id !== '') return { group_id: n.group_id };
     if (typeof n?.avatar === 'string' && n.avatar !== '') return { avatar_url: n.avatar };
@@ -661,57 +661,57 @@ export function openingsOwnerOf(named) {
 }
 
 /** @type {any[] | null} */
-let currentOpeningLayout = null;
-const greetingOpeningRevisions = new Map();
+let currentFirstMessageLayout = null;
+const greetingFirstMessageRevisions = new Map();
 
 /** @param {any} edit */
-export async function takeGreetingOpeningEdit(edit) {
+export async function takeGreetingFirstMessageEdit(edit) {
     if (!edit || !sameOwner(edit.owner, _currentOwner())) return true;
-    if (!currentOpeningLayout) return false;
+    if (!currentFirstMessageLayout) return false;
     const revisionKey = JSON.stringify(edit.owner) + ':' + edit.avatar;
-    if (greetingOpeningRevisions.get(revisionKey) === edit.revision) return true;
+    if (greetingFirstMessageRevisions.get(revisionKey) === edit.revision) return true;
     const first = _chatAt(0);
     if (!first) return true;
     const owner = _currentOwner();
-    takeMacroValues(owner, edit.opening_macros);
-    const state = openingGreetingEdit(currentOpeningLayout, first, edit, {
+    takeMacroValues(owner, edit.first_message_macros);
+    const state = firstMessageGreetingEdit(currentFirstMessageLayout, first, edit, {
         name: getCurrentCharacter()?.name ?? '',
-        nodeId: alternative => unstoredGreetingNodeId(alternative, owner && 'avatar_url' in owner ? owner.avatar_url : null),
+        nodeId: swipe => unstoredGreetingNodeId(swipe, owner && 'avatar_url' in owner ? owner.avatar_url : null),
     });
     if (!state) return false;
-    greetingOpeningRevisions.set(revisionKey, edit.revision);
-    await takeOpenings(owner, state);
+    greetingFirstMessageRevisions.set(revisionKey, edit.revision);
+    await takeFirstMessageSwipes(owner, state);
     return true;
 }
 
 /**
  * @param {{ avatar_url: string } | { group_id: string } | null | undefined} owner the chat whose tree the openings are
- * @param {unknown} answer an answer carrying `openings` and `card_openings`
+ * @param {unknown} answer an answer carrying `openings` and `unstored_greetings`
  * @param {{ render?: boolean }} [options]
  */
-export async function takeOpenings(owner, answer, { render = true } = {}) {
-    if (answer && typeof answer === 'object' && 'opening_edit' in answer && sameOwner(owner, _currentOwner())) {
+export async function takeFirstMessageSwipes(owner, answer, { render = true } = {}) {
+    if (answer && typeof answer === 'object' && 'first_message_edit' in answer && sameOwner(owner, _currentOwner())) {
         const avatar = owner && 'avatar_url' in owner ? owner.avatar_url : null;
-        const delta = openingMessageEdit(currentOpeningLayout, _chatAt(0), answer.opening_edit,
-            alternative => unstoredGreetingNodeId(alternative, avatar));
+        const delta = firstMessageStoredEdit(currentFirstMessageLayout, _chatAt(0), answer.first_message_edit,
+            swipe => unstoredGreetingNodeId(swipe, avatar));
         if (delta) answer = delta;
         else {
-            const response = await fetch('/api/chats/openings/state', {
+            const response = await fetch('/api/chats/first-message/state', {
                 method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(owner),
             });
             if (!response.ok) throw new Error('Could not refresh the stale opening list');
             answer = await response.json();
         }
     }
-    if (!answer || typeof answer !== 'object' || !('openings' in answer)) return;
-    if (owner) takeMacroValues(owner, /** @type {{ opening_macros?: unknown }} */ (answer).opening_macros);
+    if (!answer || typeof answer !== 'object' || !('first_message_swipes' in answer)) return;
+    if (owner) takeMacroValues(owner, /** @type {{ first_message_macros?: unknown }} */ (answer).first_message_macros);
     if (!sameOwner(owner, _currentOwner())) return;
-    const layout = /** @type {{ opening_layout?: any[] }} */ (answer).opening_layout;
-    currentOpeningLayout = Array.isArray(layout) ? layout : null;
+    const layout = /** @type {{ first_message_layout?: any[] }} */ (answer).first_message_layout;
+    currentFirstMessageLayout = Array.isArray(layout) ? layout : null;
     const character = 'avatar_url' in /** @type {object} */ (owner) ? getCurrentCharacter() : null;
     const avatar = owner && 'avatar_url' in owner ? owner.avatar_url : null;
-    const state = /** @type {import('./opening-view.js').OpeningState} */ (answer);
-    const view = openingView({ openings: state.openings, card_openings: state.card_openings ?? null }, {
+    const state = /** @type {import('./first-message-view.js').FirstMessageState} */ (answer);
+    const view = firstMessageView({ first_message_swipes: state.first_message_swipes, unstored_greetings: state.unstored_greetings ?? null }, {
         first: _chatAt(0),
         count: chat.length,
         speaker: character?.name ?? '',
@@ -838,7 +838,7 @@ async function _chatOpPost(path, body, silent = false) {
     takeAuthorship(answer?.authorship);
     takeMacroValues(owner, answer?.macro_values);
     takeChatLinks(answer?.links);
-    await takeOpenings(owner, answer);
+    await takeFirstMessageSwipes(owner, answer);
     return answer;
 }
 
@@ -876,7 +876,7 @@ async function _chatOpPostAnswering(path, body, answered) {
     takeAuthorship(answer?.authorship);
     takeMacroValues(owner, answer?.macro_values);
     takeChatLinks(answer?.links);
-    await takeOpenings(owner, answer);
+    await takeFirstMessageSwipes(owner, answer);
     return answer;
 }
 
@@ -989,8 +989,8 @@ export async function chatOpEdit(mesId, { typing = false } = {}) {
     }
     let msg = _chatAt(mesId);
     if (isProvisionalNodeId(msg?.node_id)) {
-        const opening = await _storeOpening(mesId, { typing });
-        if (opening === null || !('node' in opening) || opening.sameSwipe) return opening;
+        const firstMessage = await _storeFirstMessage(mesId, { typing });
+        if (firstMessage === null || !('node' in firstMessage) || firstMessage.sameSwipe) return firstMessage;
         // The row may have been made by a request already under way, from the text before this edit: the edit goes onto it.
         msg = _chatAt(mesId);
     }
@@ -1015,7 +1015,7 @@ export async function chatOpEdit(mesId, { typing = false } = {}) {
             throw new Error(`The edit was refused: ${answer.reason}`);
         }
         if (answer?.sameSwipe) {
-            await followSameAlternative(mesId, answer.sameSwipe);
+            await followSameSwipe(mesId, answer.sameSwipe);
             const node = _chatAt(mesId)?.node_id;
             return typeof node === 'string' ? { node, sameSwipe: true } : null;
         }
@@ -1046,8 +1046,8 @@ export async function chatOpStoreComposed(mesId) {
     /** @type {string|null} */
     let nodeId = null;
     if (mesId === 0) {
-        updateMessage(0, { node_id: composedOpeningNodeId() });
-        const saved = await _storeOpening(0, { typing: false });
+        updateMessage(0, { node_id: composedFirstMessageNodeId() });
+        const saved = await _storeFirstMessage(0, { typing: false });
         if (saved !== null && 'node' in saved && saved.sameSwipe) return saved.node;
         nodeId = saved !== null && 'node' in saved && isStoredNodeId(saved.node) ? saved.node : null;
         if (nodeId === null) updateMessage(0, { node_id: undefined });
@@ -1056,7 +1056,7 @@ export async function chatOpStoreComposed(mesId) {
         if (after === null) return null;
         const result = await _chatOpPost('/api/chats/message/append', { ...(typeof after === 'string' ? { after_node_id: after, typed: true } : after), messages: [_messageContent(msg)], send_keys: [null] });
         if (result?.sameSwipe) {
-            await followSameAlternative(mesId, result.sameSwipe);
+            await followSameSwipe(mesId, result.sameSwipe);
             return _chatAt(mesId)?.node_id ?? null;
         }
         nodeId = result.node_ids?.[0] ?? null;
@@ -1079,7 +1079,7 @@ export async function chatOpStoreComposed(mesId) {
  */
 export async function chatOpEditMany(mesIds, silent = false) {
     for (const mesId of mesIds) {
-        if (isProvisionalNodeId(_chatAt(mesId)?.node_id)) await ensureOpeningRow(mesId);
+        if (isProvisionalNodeId(_chatAt(mesId)?.node_id)) await ensureFirstMessageRow(mesId);
     }
 
     /** @type {{node_id: string, content: Partial<ChatMessageWithSpeakerDefault>, _mesId: number}[]} */
@@ -1134,19 +1134,19 @@ export async function chatOpAppend(fromIndex, toIndex = chat.length, { silent = 
 
 /**
  * @param {number} index
- * @returns {string | NonNullable<ReturnType<typeof openingForRequest>> | null}
+ * @returns {string | NonNullable<ReturnType<typeof firstMessageForRequest>> | null}
  */
 export function appendTarget(index) {
     for (let i = index - 1; i >= 0; i--) {
         const nodeId = _chatAt(i)?.node_id;
         if (isStoredNodeId(nodeId)) return nodeId;
-        if (isProvisionalNodeId(nodeId)) return openingForRequest(i);
+        if (isProvisionalNodeId(nodeId)) return firstMessageForRequest(i);
     }
     return null;
 }
 
 /**
- * @param {string | NonNullable<ReturnType<typeof openingForRequest>>} after a stored message, or the unstored opening to store with the messages
+ * @param {string | NonNullable<ReturnType<typeof firstMessageForRequest>>} after a stored message, or the unstored opening to store with the messages
  * @param {number} fromIndex
  * @param {number} [toIndex]
  * @param {{ silent?: boolean }} [options]
@@ -1317,18 +1317,18 @@ export async function chatOpPatch(edits) {
  *     the card goes first, so it follows that greeting); otherwise last. typed: the text is an edit of the message, so
  *     with the text of another of its alternatives it goes to that one, not stored
  * @returns {Promise<string | { sameSwipe: object } | null>} the new alternative's node; `sameSwipe`: the answer saying which
- *     alternative a typed one went to (`followSameAlternative`)
+ *     alternative a typed one went to (`followSameSwipe`)
  */
-export async function chatOpAddAlternative(mesId, text, { next = false, typed = false } = {}) {
+export async function chatOpAddSwipe(mesId, text, { next = false, typed = false } = {}) {
     const msg = _chatAt(mesId);
     if (typeof text !== 'string' || !text.length) return null;
     /** @type {any} */
     let created;
     if (mesId === 0 && msg && !isStoredNodeId(msg.node_id) && _currentOwner()) {
-        created = await _chatOpPost('/api/chats/message/alternative', { opening: true, contents: [_messageContent(msg, text)], ...(next ? { insertAt: { first: true } } : {}), ...(typed ? { typed: true } : {}) });
+        created = await _chatOpPost('/api/chats/message/swipe', { first_message: true, contents: [_messageContent(msg, text)], ...(next ? { insertAt: { first: true } } : {}), ...(typed ? { typed: true } : {}) });
     } else {
         if (!isStoredNodeId(msg?.node_id)) return null;
-        created = await _chatOpPost('/api/chats/message/alternative', {
+        created = await _chatOpPost('/api/chats/message/swipe', {
             sibling_node_id: msg.node_id,
             contents: [_messageContent(msg, text)],
             ...(next ? { insertAt: { after: msg.node_id } } : {}),
@@ -1344,9 +1344,9 @@ export async function chatOpAddAlternative(mesId, text, { next = false, typed = 
  * @param {{ ask?: boolean }} [options]
  * @returns {Promise<EditTicket | null>}
  */
-export async function chatOpReadyAlternativeDelete(nodeId, { ask = false } = {}) {
+export async function chatOpReadySwipeDelete(nodeId, { ask = false } = {}) {
     if (!isStoredNodeId(nodeId)) return null;
-    return _editConfirm('/api/chats/message/alternative/delete', { node_id: nodeId }, ask);
+    return _editConfirm('/api/chats/message/swipe/delete', { node_id: nodeId }, ask);
 }
 
 /**
@@ -1356,7 +1356,7 @@ export async function chatOpReadyAlternativeDelete(nodeId, { ask = false } = {})
  * @param {{ ask?: boolean }} [options]
  * @returns {Promise<boolean>}
  */
-export async function chatOpDeleteAlternativeNode(nodeId, currentNodeId, ticket, { ask = false } = {}) {
+export async function chatOpDeleteSwipeNode(nodeId, currentNodeId, ticket, { ask = false } = {}) {
     if (nodeId === currentNodeId || !isStoredNodeId(nodeId)) return false;
-    return !!await _applyConfirmed('/api/chats/message/alternative/delete', { node_id: nodeId }, ticket, ask);
+    return !!await _applyConfirmed('/api/chats/message/swipe/delete', { node_id: nodeId }, ticket, ask);
 }

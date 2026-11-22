@@ -37,8 +37,8 @@ import { savedViewsEvents } from '../saved-views.js';
 import { getAtPath, getStringHash, normalizeFav, setAtPath } from '../../public/scripts/hash-utils.js';
 import { applyGreetingsModelToCard } from '../greeting-list.js';
 import { defaultPositionOf, greetingOperation, hashGreetingText } from '../greeting-ops.js';
-import { cardGreetingListOf, greetingOpeningEdit, openingState } from '../opening-state.js';
-import { countedOpeningState, countSent, MESSAGE_COUNTS_EVENT } from '../message-count-service.js';
+import { cardGreetingListOf, greetingFirstMessageEdit, firstMessageState } from '../first-message-state.js';
+import { countedFirstMessageState, countSent, MESSAGE_COUNTS_EVENT } from '../message-count-service.js';
 import { CHAT_LINKS_EVENT } from '../chat-links.js';
 import { showGreeting } from '../tab-views.js';
 import { withSearchTiming } from '../search-timing.js';
@@ -50,7 +50,7 @@ import { writeUserImage } from '../image-entities.js';
 import { chatNamesOf, compatChatIdOf, compatChatIds, droppedOf, moveToChatNamed } from '../chat-request.js';
 import { draftFrames } from '../chat-drafts.js';
 import { requestSession, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
-import { ALTERNATIVES_VIEWS, pageLooks, ui, uiUser } from '../ui-wiring.js';
+import { SWIPES_VIEWS, pageLooks, ui, uiUser } from '../ui-wiring.js';
 import { tagLooks } from './tags.js';
 import { CANDIDATE_LOOKS, LIST_LOOKS } from '../../public/scripts/name-scopes.js';
 
@@ -1206,8 +1206,8 @@ async function runGreetingOperation(directories, avatar, op) {
     const store = await userStore(directories);
     const [card] = await store.people.trees([{ avatar }]);
     if (card !== null && card !== undefined) {
-        const { relinkCardOpenings } = await import('../relink-card-openings.js');
-        await relinkCardOpenings(store, card, answer.greetings.map((text, i) => ({ id: answer.ids[i], text })));
+        const { relinkCardFirstMessages } = await import('../relink-card-first-messages.js');
+        await relinkCardFirstMessages(store, card, answer.greetings.map((text, i) => ({ id: answer.ids[i], text })));
     }
     answer.revision = String((await lib.entity(TYPE.character, avatar)).version);
     return answer;
@@ -1244,31 +1244,31 @@ export function changeGreetings(p) {
  * @param {any[]} moves
  * @param {{directories: import('../users.js').UserDirectoryList, pageContext?: unknown}} options
  */
-async function greetingOpeningAnswer(store, tree, card, avatar, edit, moves, { directories, pageContext }) {
-    const answer = await greetingOpeningEdit(store, tree, card, avatar, edit, moves);
+async function greetingFirstMessageAnswer(store, tree, card, avatar, edit, moves, { directories, pageContext }) {
+    const answer = await greetingFirstMessageEdit(store, tree, card, avatar, edit, moves);
     const owner = answer.owner;
-    const opening_macros = await sentMacroValues(directories, { avatar: 'avatar_url' in owner ? owner.avatar_url : null,
-        groupId: 'group_id' in owner ? owner.group_id : null, pageContext }, { alternatives: [{ ...answer.speaker, mes: edit.text, is_user: false }] });
-    return { ...answer, opening_macros };
+    const first_message_macros = await sentMacroValues(directories, { avatar: 'avatar_url' in owner ? owner.avatar_url : null,
+        groupId: 'group_id' in owner ? owner.group_id : null, pageContext }, { swipes: [{ ...answer.speaker, mes: edit.text, is_user: false }] });
+    return { ...answer, first_message_macros };
 }
 
 /** @param {GreetingChangeRequest} p */
 async function changeGreetingsNow({ directories, store, actor, avatar, change, group }) {
     if (change.op === 'edit') {
         const result = await store.lib.editGreeting(avatar, change.id, change.hash, change.text);
-        if (!result.ok) return { result, opening: null };
+        if (!result.ok) return { result, firstMessage: null };
         const moves = result.changed ? await store.chats.linkGreetingMatches(result.card, { id: change.id, text: change.text }, { user: store.handle }) : [];
         const event = { avatar, card: result.card, edit: result.edit, base_revision: result.baseRevision, revision: result.revision, moves };
         if (result.changed) store.events.emit('greeting-edited', event);
         const tree = group?.tree ?? result.card;
-        const opening = actor === null ? null : { greeting_edit: { ...await greetingOpeningAnswer(store, tree, result.card, avatar, result.edit, moves, { directories }), revision: result.revision } };
-        return { result, opening };
+        const firstMessage = actor === null ? null : { greeting_edit: { ...await greetingFirstMessageAnswer(store, tree, result.card, avatar, result.edit, moves, { directories }), revision: result.revision } };
+        return { result, firstMessage };
     }
     const result = await applyGreetingOperation(directories, avatar, greetingOperation(change));
     const [tree] = actor === null ? [null] : group ? [group.tree] : await store.people.trees([{ avatar }]);
-    if (!result.ok || tree === null || tree === undefined || actor === null) return { result, opening: null };
+    if (!result.ok || tree === null || tree === undefined || actor === null) return { result, firstMessage: null };
     const owner = group ? { groupId: group.groupId } : { avatar };
-    return { result, opening: await countedOpeningState(directories, { store, tree, actor, owner }) };
+    return { result, firstMessage: await countedFirstMessageState(directories, { store, tree, actor, owner }) };
 }
 
 /**
@@ -1280,19 +1280,19 @@ async function sendGreetingChange(request, response, change) {
     const avatar = String(request.body.avatar_url || '');
     const store = await requestStore(request);
     const actor = await sessionActorOf(request, store, avatar);
-    const { result, opening } = await changeGreetings({ directories: request.user.directories, store, actor, avatar, change });
+    const { result, firstMessage } = await changeGreetings({ directories: request.user.directories, store, actor, avatar, change });
     if (!result.ok) {
         return response.status(result.status ?? 409).send({ ok: false, reason: result.reason, ...(Number.isInteger(result.sameId) ? { same_id: result.sameId, ...(Number.isInteger(result.same) ? { same_position: result.same } : {}), ...('revision' in result ? { revision: result.revision } : {}) } : {}) });
     }
     if ('edit' in result) {
-        return response.send({ ok: true, edit: result.edit, base_revision: result.baseRevision, revision: result.revision, ...(opening ?? {}) });
+        return response.send({ ok: true, edit: result.edit, base_revision: result.baseRevision, revision: result.revision, ...(firstMessage ?? {}) });
     }
     const counts = await savedCardCounts(request, avatar);
     /** @type {Record<string, unknown>} */
     const body = { ok: true, delta: { ...change, ...(result.id !== undefined ? { id: result.id } : {}),
         ...(change.op === 'add' ? { position: result.position, hash: hashGreetingText(change.text) } : {}),
         default_position: result.defaultPosition }, base_revision: result.baseRevision, revision: result.revision,
-    ...(counts ? { card_token_counts: counts } : {}), ...(opening ?? {}) };
+    ...(counts ? { card_token_counts: counts } : {}), ...(firstMessage ?? {}) };
     if (result.position !== undefined) body.position = result.position;
     if (result.id !== undefined) body.id = result.id;
     if (result.sourcePosition !== undefined) body.source_position = result.sourcePosition;
@@ -1322,9 +1322,9 @@ router.post('/greetings/count', validateAvatarUrlMiddleware, async (request, res
         if (!greeting) return response.sendStatus(404);
         const { text } = greeting;
         if (hashGreetingText(text) !== hash) return response.sendStatus(409);
-        const owner = request.body.opening_owner;
+        const owner = request.body.first_message_owner;
         const message_counts = await countSent(request, { avatar: owner?.group_id ? null : avatar, groupId: owner?.group_id ?? null }, {
-            alternatives: [{ mes: text, is_user: false, original_avatar: avatar, extra: { greeting_id: id } }],
+            swipes: [{ mes: text, is_user: false, original_avatar: avatar, extra: { greeting_id: id } }],
         });
         return response.send({ ...await greetingTokenCount(request, avatar, text), message_counts });
     } catch (error) {
@@ -1340,16 +1340,16 @@ router.post('/greetings/get', validateAvatarUrlMiddleware, async (request, respo
         const e = await store.lib.entity(TYPE.character, avatar);
         if (!e) return response.sendStatus(404);
         const model = cardGreetingListOf(e);
-        let opening;
-        const owner = request.body.opening_owner;
+        let firstMessage;
+        const owner = request.body.first_message_owner;
         if (owner && sessionHeaderOf(request) !== undefined) {
             const [tree] = await store.people.trees([owner.group_id ? { group: owner.group_id } : { avatar: owner.avatar_url }]);
             if (tree !== null && tree !== undefined) {
                 const actor = (await requestSession(store.chats, request, tree)).reader();
-                opening = await openingState({ store, tree, actor });
+                firstMessage = await firstMessageState({ store, tree, actor });
             }
         }
-        return response.send({ greetings: model.texts, ids: model.ids, hashes: model.texts.map(hashGreetingText), default_position: model.defaultIndex, revision: String(e.version), ...(opening ? { opening_state: opening } : {}) });
+        return response.send({ greetings: model.texts, ids: model.ids, hashes: model.texts.map(hashGreetingText), default_position: model.defaultIndex, revision: String(e.version), ...(firstMessage ? { first_message_state: firstMessage } : {}) });
     } catch (error) {
         console.error('Could not refresh greetings:', error);
         return response.sendStatus(500);
@@ -1410,7 +1410,7 @@ router.post('/greetings/delete', validateAvatarUrlMiddleware, async function (re
     }
 });
 
-router.post('/greetings/show', validateAvatarUrlMiddleware, async function (request, response) {
+router.post('/greetings/select', validateAvatarUrlMiddleware, async function (request, response) {
     try {
         const avatar = String(request.body.avatar_url || '');
         const { greeting_id: id, expected_hash: expectedHash, order } = request.body;
@@ -1421,7 +1421,7 @@ router.post('/greetings/show', validateAvatarUrlMiddleware, async function (requ
         const greeting = await store.lib.readGreeting(avatar, id);
         if (!greeting || hashGreetingText(greeting.text) !== expectedHash) return response.status(409).send({ ok: false, reason: 'the greeting changed or is gone' });
         await showGreeting(store.lib, tab, avatar, id, order);
-        return response.send({ ok: true, greeting_shown: { id } });
+        return response.send({ ok: true, greeting_selected: { id } });
     } catch (error) {
         console.error('Error keeping the greeting shown:', error);
         return response.status(500).send({ ok: false, reason: 'internal error' });
@@ -2333,8 +2333,8 @@ router.get('/changes/stream', async function (request, response) {
             if (tab && records.some(r => CHAT_MOVES.has(/** @type {any} */ (r).kind))) {
                 ui.chatMoved(uiUser(request), tab.session).catch(error => console.error('[ui] chat views not pushed:', error));
             }
-            if (tab && !(/** @type {any} */ (records).greetingEdit) && records.some(r => ALTERNATIVE_CHANGES.has(/** @type {any} */ (r).kind))) {
-                ui.changedFor(uiUser(request), tab.session, ALTERNATIVES_VIEWS).catch(error => console.error('[ui] alternatives not pushed:', error));
+            if (tab && !(/** @type {any} */ (records).greetingEdit) && records.some(r => SWIPE_CHANGES.has(/** @type {any} */ (r).kind))) {
+                ui.changedFor(uiUser(request), tab.session, SWIPES_VIEWS).catch(error => console.error('[ui] alternatives not pushed:', error));
             }
         } catch (err) {
             console.error('[characters/changes/stream] A change could not be told:', err);
@@ -2344,14 +2344,14 @@ router.get('/changes/stream', async function (request, response) {
     const onGreetingEdited = (event) => {
         greetingPushChain = greetingPushChain.then(async () => {
             try {
-                let opening;
+                let firstMessage;
                 if (tab) {
                     const here = await store.chats.pointer(tab.session);
                     if (here && (here.tree === event.card || (await store.people.members(here.tree)).some(member => member.id === event.card))) {
-                        opening = { ...await greetingOpeningAnswer(store, here.tree, event.card, event.avatar, event.edit, event.moves, { directories: request.user.directories, pageContext: pageContextOf(request) }), revision: event.revision };
+                        firstMessage = { ...await greetingFirstMessageAnswer(store, here.tree, event.card, event.avatar, event.edit, event.moves, { directories: request.user.directories, pageContext: pageContextOf(request) }), revision: event.revision };
                     }
                 }
-                send({ type: 'greeting-edit', avatar: event.avatar, edit: event.edit, base_revision: event.base_revision, revision: event.revision, greeting_edit: opening });
+                send({ type: 'greeting-edit', avatar: event.avatar, edit: event.edit, base_revision: event.base_revision, revision: event.revision, greeting_edit: firstMessage });
             } catch (error) { console.error('Could not push the greeting edit:', error); }
         });
     };
@@ -2397,7 +2397,7 @@ router.get('/changes/stream', async function (request, response) {
 
 const SESSION_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TAB_TOKEN = /^[0-9A-Za-z_-]{8,64}$/;
-const ALTERNATIVE_CHANGES = new Set(['messageAppend', 'messageParent', 'messagePlace', 'subtreeDelete', 'textEdit', 'textValue', 'jsonValue', 'valueDelete', 'openingChoice', 'pointerMove', 'pointerRoot', 'historyStep', 'currentChat']);
+const SWIPE_CHANGES = new Set(['messageAppend', 'messageParent', 'messagePlace', 'subtreeDelete', 'textEdit', 'textValue', 'jsonValue', 'valueDelete', 'greetingChoice', 'pointerMove', 'pointerRoot', 'historyStep', 'currentChat']);
 const STATE_KINDS = new Set(['stateChange', 'stateUnset']);
 const CHAT_MOVES = new Set([...STATE_KINDS, 'pointerMove', 'pointerRoot', 'historyStep', 'currentChat']);
 const SESSION_KINDS = new Set(['pointerMove', 'pointerRoot', 'historyStep', 'sessionFork', 'messageAppend', 'currentChat']);
@@ -2471,8 +2471,8 @@ async function tabStreamSession(request, store, send) {
         send({ type: 'state', tree, at: here.at, state: chatState.state });
     };
     /** @type {{ tree: bigint, json: string } | null} */
-    let openingsPushed = null;
-    const pushOpenings = async (/** @type {any[]} */ records) => {
+    let firstMessageStatePushed = null;
+    const pushFirstMessageState = async (/** @type {any[]} */ records) => {
         if (/** @type {any} */ (records).greetingEdit) return;
         const here = await chats.pointer(session);
         if (here === null) return;
@@ -2481,11 +2481,11 @@ async function tabStreamSession(request, store, send) {
         const cards = 'group' in owner ? [here.tree, ...(await store.people.members(here.tree)).map(m => m.id)] : [here.tree];
         if (!records.some(r => cards.includes(r.entity))) return;
         const named = 'group' in owner ? { group_id: owner.group } : { avatar: owner.avatar };
-        const openings = await countedOpeningState(request.user.directories, { store, tree: here.tree, actor: { user: request.user.profile.handle, session }, owner: 'group' in owner ? { groupId: owner.group } : { avatar: owner.avatar }, pageContext: pageContextOf(request) });
-        const json = JSON.stringify(openings);
-        if (openingsPushed?.tree === here.tree && openingsPushed.json === json) return;
-        openingsPushed = { tree: here.tree, json };
-        send({ type: 'openings', ...named, ...openings });
+        const firstMessageStateWithCounts = await countedFirstMessageState(request.user.directories, { store, tree: here.tree, actor: { user: request.user.profile.handle, session }, owner: 'group' in owner ? { groupId: owner.group } : { avatar: owner.avatar }, pageContext: pageContextOf(request) });
+        const json = JSON.stringify(firstMessageStateWithCounts);
+        if (firstMessageStatePushed?.tree === here.tree && firstMessageStatePushed.json === json) return;
+        firstMessageStatePushed = { tree: here.tree, json };
+        send({ type: 'first-message-state', ...named, ...firstMessageStateWithCounts });
     };
     const pushDrafts = async (/** @type {any[]} */ records) => {
         if (!records.some(r => r.kind === 'draftValue' || r.kind === 'draftEdit')) return;
@@ -2495,7 +2495,7 @@ async function tabStreamSession(request, store, send) {
         session,
         async told(records) {
             stateChain = stateChain.then(() => pushState(/** @type {any[]} */ (records))).catch(error => console.error('[characters/changes/stream] The chat state was not pushed:', error));
-            stateChain = stateChain.then(() => pushOpenings(/** @type {any[]} */ (records))).catch(error => console.error('[characters/changes/stream] The openings were not pushed:', error));
+            stateChain = stateChain.then(() => pushFirstMessageState(/** @type {any[]} */ (records))).catch(error => console.error('[characters/changes/stream] The openings were not pushed:', error));
             stateChain = stateChain.then(() => pushDrafts(/** @type {any[]} */ (records))).catch(error => console.error('[characters/changes/stream] The drafts were not pushed:', error));
             const ours = /** @type {any[]} */ (records).filter(r => SESSION_KINDS.has(r.kind) && r.session !== undefined);
             if (!ours.length) return;

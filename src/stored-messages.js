@@ -1,4 +1,4 @@
-import { appendUnderStart } from './pending-opening.js';
+import { appendUnderStart } from './pending-first-message.js';
 import { storedForm } from './chat-engine.js';
 import { sanitizeUserMessageExtra } from './user-message-extra.js';
 import { authorshipRecordOf } from './message-authorship.js';
@@ -30,7 +30,7 @@ export function recordStored(response, stored) {
     if (isStoredMessage(stored)) countStoredSoon(response);
 }
 
-const NOT_MESSAGE_KEYS = ['integrity', 'variables', 'global_variables', 'openings', 'metadata_not_saved'];
+const NOT_MESSAGE_KEYS = ['integrity', 'variables', 'global_variables', 'first_message_state', 'metadata_not_saved'];
 
 /**
  * @param {Record<string, unknown>} stored

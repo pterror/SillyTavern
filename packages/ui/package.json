@@ -5,7 +5,6 @@
     "dependencies": {
         "@solidjs/web": "2.0.0",
         "@st/activations": "workspace:*",
-        "@st/alternatives": "workspace:*",
         "@st/backgrounds": "workspace:*",
         "@st/character-browser": "workspace:*",
         "@st/help": "workspace:*",
@@ -16,6 +15,7 @@
         "@st/protocol": "workspace:*",
         "@st/recent-history": "workspace:*",
         "@st/settings": "workspace:*",
+        "@st/swipes": "workspace:*",
         "@st/tags": "workspace:*",
         "@st/usage-stats": "workspace:*",
         "@st/worldbuilding": "workspace:*",

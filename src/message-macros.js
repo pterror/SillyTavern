@@ -51,7 +51,7 @@ function displayedMessage(message) {
  * @param {import('./message-counts.js').CountSources} sources
  * @returns {DisplayedMacros[]}
  */
-function displayedMacrosOf({ messages = [], alternatives = [] }) {
+function displayedMacrosOf({ messages = [], swipes = [] }) {
     /** @type {DisplayedMacros[]} */
     const messageMacros = [];
     for (const message of messages) {
@@ -64,8 +64,8 @@ function displayedMacrosOf({ messages = [], alternatives = [] }) {
             messageMacros.push(displayedMessage({ ...message, ...info, mes: text, extra: extraOf(info.extra) }));
         });
     }
-    for (const alternative of alternatives) {
-        if (alternative && typeof alternative === 'object') messageMacros.push(displayedMessage(alternative));
+    for (const swipe of swipes) {
+        if (swipe && typeof swipe === 'object') messageMacros.push(displayedMessage(swipe));
     }
     return messageMacros;
 }

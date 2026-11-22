@@ -125,13 +125,13 @@ async function settled(page) {
  * @param {import('@playwright/test').Page} page
  * @param {number} mesId
  */
-function storedAlternatives(page, mesId) {
+function storedSwipes(page, mesId) {
     return page.evaluate(async (mesId) => {
         // @ts-ignore
         const context = stTest.context();
         const nodeId = context.chat[mesId]?.swipe_info?.[0]?.node_id ?? context.chat[mesId]?.node_id;
-        const response = await fetch('/api/chats/alternatives', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ node_id: nodeId }) });
-        return (await response.json()).alternatives.map((/** @type {any} */ a) => a.mes);
+        const response = await fetch('/api/chats/swipes', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ node_id: nodeId }) });
+        return (await response.json()).swipes.map((/** @type {any} */ a) => a.mes);
     }, mesId);
 }
 
@@ -167,7 +167,7 @@ test('rejects an overswipe edit while its reply streams', async ({ page }) => {
         await chatWithOneReply(page, mock, stamp, true);
         // @ts-ignore
         await page.evaluate(() => { stTest.context().powerUserSettings.click_to_edit = true; });
-        expect(await storedAlternatives(page, 2)).toEqual([`Reply number 1 ${stamp}.`]);
+        expect(await storedSwipes(page, 2)).toEqual([`Reply number 1 ${stamp}.`]);
 
         await page.locator('#chat .mes[mesid="2"] .swipe_right').click();
         await expect.poll(() => page.locator('#chat .mes[mesid="2"] .mes_text').textContent(), { timeout: 30000 }).toMatch(/^\s*Reply(?! number 1)/);
@@ -178,7 +178,7 @@ test('rejects an overswipe edit while its reply streams', async ({ page }) => {
             await page.locator('#chat .mes[mesid="2"] .mes_edit_done').click();
         }
         await settled(page);
-        expect.soft(await storedAlternatives(page, 2)).toEqual([`Reply number 1 ${stamp}.`, `Reply number 2 ${stamp}.`]);
+        expect.soft(await storedSwipes(page, 2)).toEqual([`Reply number 1 ${stamp}.`, `Reply number 2 ${stamp}.`]);
         expect.soft(opened, 'the editor opened on the message being generated').toBe(0);
     } finally {
         await mock.close();
@@ -206,7 +206,7 @@ for (const streaming of [true, false]) {
             // @ts-ignore
             await expect.poll(() => page.evaluate(() => stTest.context().chat[2]?.swipes?.length), { timeout: 30000 }).toBe(2);
             await settled(page);
-            await expect.poll(() => storedAlternatives(page, 2), { timeout: 10000 })
+            await expect.poll(() => storedSwipes(page, 2), { timeout: 10000 })
                 .toEqual([`Reply number 1 ${stamp}.`, `Reply number 2 ${stamp}. (edited)`]);
         } finally {
             await mock.close();

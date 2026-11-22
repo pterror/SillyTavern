@@ -141,7 +141,7 @@ test.describe('generation stop', () => {
                 const post = async (url, body) => (await fetch(url, { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify(body) })).json();
                 const last = context.chat[context.chat.length - 1];
                 const path = (await post('/api/chats/ancestry', { node_id: last.node_id })).messages;
-                const siblings = (await post('/api/chats/alternatives', { node_id: last.node_id })).alternatives;
+                const siblings = (await post('/api/chats/swipes', { node_id: last.node_id })).swipes;
                 return {
                     pageText: last.mes,
                     pageIds: context.chat.map(m => m.node_id ?? null),

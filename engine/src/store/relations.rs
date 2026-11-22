@@ -1547,10 +1547,10 @@ fn merged_field(before: &[u8], items: &[Item], merged: u64, into: u64) -> Vec<u8
         items,
         |item| {
             if item.kind == merged {
-                let has_twin = items
+                let has_duplicate = items
                     .iter()
                     .any(|kept| kept.kind == into && kept.target == item.target);
-                return (!has_twin).then(|| {
+                return (!has_duplicate).then(|| {
                     Some(item_rewritten(
                         before,
                         item,

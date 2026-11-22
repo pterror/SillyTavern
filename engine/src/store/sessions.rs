@@ -37,7 +37,7 @@ pub const DEPTH_TREE: u64 = 142;
 pub const DEPTH_CURSOR: u64 = 143;
 pub const BRANCH_FROM: u64 = 144;
 pub const HISTORY_CUR: u64 = 145;
-pub const OPENING_CHOICE: u64 = 146;
+pub const GREETING_CHOICE: u64 = 146;
 
 pub const SESSION_NAMED: u64 = 147;
 
@@ -849,7 +849,7 @@ pub fn chosen(
         }
     }
     if let Fork::Root(tree) = f {
-        clear_opening_choice(view, out, s, tree)?;
+        clear_greeting_choice(view, out, s, tree)?;
     }
     Ok(())
 }
@@ -1262,24 +1262,24 @@ fn convo_names_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreEr
 
 /// A session's choice of the opening a tree shows: a card greeting of the tree's own character (`card` none), or of
 /// the character `card` (a member of a group's tree). A session has one choice in a tree: each replaces the one before.
-fn opening_choice_key(s: u64, tree: u64, card: Option<u64>) -> Vec<u8> {
-    let mut k = key::ids(OPENING_CHOICE, s, tree);
+fn greeting_choice_key(s: u64, tree: u64, card: Option<u64>) -> Vec<u8> {
+    let mut k = key::ids(GREETING_CHOICE, s, tree);
     if let Some(c) = card {
         crate::keyspace::val::put_u64(&mut k, c);
     }
     k
 }
 
-pub fn opening_choice(
+pub fn greeting_choice(
     view: &View,
     s: u64,
     tree: u64,
     card: Option<u64>,
 ) -> Result<Option<u64>, StoreError> {
-    Ok(get_vals::<3>(view, &opening_choice_key(s, tree, card))?.map(|[i, _, _]| i))
+    Ok(get_vals::<3>(view, &greeting_choice_key(s, tree, card))?.map(|[i, _, _]| i))
 }
 
-pub fn opening_chosen(
+pub fn greeting_chosen(
     view: &View,
     out: &mut Out,
     s: u64,
@@ -1288,8 +1288,8 @@ pub fn opening_chosen(
     index: u64,
     at: Loc,
 ) -> Result<(), StoreError> {
-    let k = opening_choice_key(s, tree, card);
-    let p = key::ids(OPENING_CHOICE, s, tree);
+    let k = greeting_choice_key(s, tree, card);
+    let p = key::ids(GREETING_CHOICE, s, tree);
     for (had, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let [_, rp, rl] = parse_varints::<3>(&v)?;
         dead(out, Loc { pos: rp, len: rl });
@@ -1303,12 +1303,12 @@ pub fn opening_chosen(
 
 /// The session's choice in a tree: its character (none for the tree's own) and its index. A store from before a choice
 /// replaced the others can hold one per member; the latest is the choice.
-pub fn opening_chosen_in(
+pub fn greeting_chosen_in(
     view: &View,
     s: u64,
     tree: u64,
 ) -> Result<Option<(Option<u64>, u64)>, StoreError> {
-    let p = key::ids(OPENING_CHOICE, s, tree);
+    let p = key::ids(GREETING_CHOICE, s, tree);
     let mut latest: Option<(u64, Option<u64>, u64)> = None;
     for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let [index, rp, _] = parse_varints::<3>(&v)?;
@@ -1329,8 +1329,8 @@ pub fn opening_chosen_in(
 }
 
 /// Every opening choice the session made in the tree: the tree's own and each member's
-fn clear_opening_choice(view: &View, out: &mut Out, s: u64, tree: u64) -> Result<(), StoreError> {
-    let p = key::ids(OPENING_CHOICE, s, tree);
+fn clear_greeting_choice(view: &View, out: &mut Out, s: u64, tree: u64) -> Result<(), StoreError> {
+    let p = key::ids(GREETING_CHOICE, s, tree);
     for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let [_, rp, rl] = parse_varints::<3>(&v)?;
         dead(out, Loc { pos: rp, len: rl });
@@ -1339,17 +1339,17 @@ fn clear_opening_choice(view: &View, out: &mut Out, s: u64, tree: u64) -> Result
     Ok(())
 }
 
-pub fn opening_choice_live(
+pub fn greeting_choice_live(
     view: &View,
     s: u64,
     tree: u64,
     card: Option<u64>,
     pos: u64,
 ) -> Result<bool, StoreError> {
-    Ok(get_vals::<3>(view, &opening_choice_key(s, tree, card))?.is_some_and(|[_, rp, _]| rp == pos))
+    Ok(get_vals::<3>(view, &greeting_choice_key(s, tree, card))?.is_some_and(|[_, rp, _]| rp == pos))
 }
 
-pub fn opening_choice_repoint(
+pub fn greeting_choice_repoint(
     view: &View,
     out: &mut Out,
     s: u64,
@@ -1358,7 +1358,7 @@ pub fn opening_choice_repoint(
     from: u64,
     to: Loc,
 ) -> Result<(), StoreError> {
-    let k = opening_choice_key(s, tree, card);
+    let k = greeting_choice_key(s, tree, card);
     if let Some([i, rp, _]) = get_vals::<3>(view, &k)?
         && rp == from
     {
@@ -1576,7 +1576,7 @@ pub fn session_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreEr
     }
     out.del(key::id(HISTORY_CUR, s));
     convo_names_deleted(view, out, s)?;
-    for space in [OPENING_CHOICE, CURRENT_CHAT] {
+    for space in [GREETING_CHOICE, CURRENT_CHAT] {
         let op = key::id(space, s);
         for (k, v) in view.scan(&op, &key::prefix_end(&op), usize::MAX)? {
             let [_, rp, rl] = parse_varints::<3>(&v)?;

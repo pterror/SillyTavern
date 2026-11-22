@@ -4,7 +4,7 @@ import { tokenCountText } from '../public/scripts/token-count-text.js';
 /**
  * @typedef {object} CountSources
  * @property {Record<string, any>[]} [messages]
- * @property {Record<string, any>[]} [alternatives]
+ * @property {Record<string, any>[]} [swipes]
  * @property {string | null} [avatar] the chat's character, whose card greetings an alternative naming no
  *   `original_avatar` is; null for a group
  */
@@ -22,7 +22,7 @@ export function extraOf(extra) {
  * @param {CountSources} sources
  * @returns {{ holder: Record<string, any>, text: string, key: string | null }[]}
  */
-export function targetsOf({ messages = [], alternatives = [], avatar = null }) {
+export function targetsOf({ messages = [], swipes = [], avatar = null }) {
     const targets = [];
     for (const message of [...messages].reverse()) {
         if (!message || typeof message !== 'object') continue;
@@ -34,20 +34,20 @@ export function targetsOf({ messages = [], alternatives = [], avatar = null }) {
             targets.push({ holder: info, text: tokenCountText(info.extra, text), key: typeof info.node_id === 'string' ? info.node_id : null });
         });
     }
-    for (const alternative of alternatives) {
-        if (!alternative || typeof alternative !== 'object') continue;
-        const key = typeof alternative.node_id === 'string' && alternative.node_id !== ''
-            ? alternative.node_id
-            : unstoredGreetingNodeId(alternative, avatar);
-        targets.push({ holder: alternative, text: tokenCountText(alternative.extra, alternative.mes), key });
+    for (const swipe of swipes) {
+        if (!swipe || typeof swipe !== 'object') continue;
+        const key = typeof swipe.node_id === 'string' && swipe.node_id !== ''
+            ? swipe.node_id
+            : unstoredGreetingNodeId(swipe, avatar);
+        targets.push({ holder: swipe, text: tokenCountText(swipe.extra, swipe.mes), key });
     }
     return targets;
 }
 
 /**
- * @param {{ openings?: { alternatives?: any[] } | null, card_openings?: { alternatives?: any[] } | null } | null | undefined} state
+ * @param {{ first_message_swipes?: { swipes?: any[] } | null, unstored_greetings?: { swipes?: any[] } | null } | null | undefined} state
  * @returns {Record<string, any>[]}
  */
-export function openingAlternatives(state) {
-    return [...(state?.openings?.alternatives ?? []), ...(state?.card_openings?.alternatives ?? [])];
+export function firstMessageSwipes(state) {
+    return [...(state?.first_message_swipes?.swipes ?? []), ...(state?.unstored_greetings?.swipes ?? [])];
 }

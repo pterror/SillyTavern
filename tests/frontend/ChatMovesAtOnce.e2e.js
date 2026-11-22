@@ -8,7 +8,7 @@ import { startLlamaCpp, createCharacter, openCharacter, connectLlamaCpp } from '
  * @param {string} url the llama.cpp mock's
  * @returns {Promise<{ avatar: string, name: string, first: string, second: string }>}
  */
-async function twoAlternatives(page, url) {
+async function twoSwipes(page, url) {
     await testSetup.awaitST({ page });
     const name = `ChatMovesAtOnce-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const avatar = await createCharacter(page, name);
@@ -64,7 +64,7 @@ test.describe('immediate chat moves', () => {
 
     test('saves an edit during a swipe to the swipe it opened on', async ({ page }) => {
         test.setTimeout(90000);
-        const { avatar, first } = await twoAlternatives(page, mock.url);
+        const { avatar, first } = await twoSwipes(page, mock.url);
         /** @type {any[]} */
         const edits = [];
         page.on('request', request => {
@@ -89,19 +89,19 @@ test.describe('immediate chat moves', () => {
         await page.unrouteAll({ behavior: 'ignoreErrors' });
         await page.reload();
         await openCharacter(page, avatar);
-        const alternatives = await page.evaluate(async () => {
+        const swipes = await page.evaluate(async () => {
             const script = await import('/script.js');
             // @ts-ignore
             const chat = stTest.context().chat;
             await script.hydrateSwipes(chat.length - 1, { all: true });
             return chat.at(-1).swipes;
         });
-        expect(alternatives).toEqual(['first reply edited', 'second reply']);
+        expect(swipes).toEqual(['first reply edited', 'second reply']);
     });
 
     test('never saves an edit into the swipe shown after a rejected swipe', async ({ page }) => {
         test.setTimeout(90000);
-        const { avatar } = await twoAlternatives(page, mock.url);
+        const { avatar } = await twoSwipes(page, mock.url);
         /** @type {any[]} */
         const edits = [];
         page.on('request', request => {
@@ -127,19 +127,19 @@ test.describe('immediate chat moves', () => {
         await page.unrouteAll({ behavior: 'ignoreErrors' });
         await page.reload();
         await openCharacter(page, avatar);
-        const alternatives = await page.evaluate(async () => {
+        const swipes = await page.evaluate(async () => {
             const script = await import('/script.js');
             // @ts-ignore
             const chat = stTest.context().chat;
             await script.hydrateSwipes(chat.length - 1, { all: true });
             return chat.at(-1).swipes;
         });
-        expect(alternatives).toEqual(['first reply', 'second reply']);
+        expect(swipes).toEqual(['first reply', 'second reply']);
     });
 
     test('sends the text as typed when Send is pressed during a swipe', async ({ page }) => {
         test.setTimeout(90000);
-        await twoAlternatives(page, mock.url);
+        await twoSwipes(page, mock.url);
         const held = await holdAnswers(page, '**/api/chats/message/select');
         await chatBox(page).click();
         await page.keyboard.press('ArrowLeft');
@@ -159,7 +159,7 @@ test.describe('immediate chat moves', () => {
 
     test('undoes a rejected swipe with a notice and keeps the typing', async ({ page }) => {
         test.setTimeout(90000);
-        const { avatar, second } = await twoAlternatives(page, mock.url);
+        const { avatar, second } = await twoSwipes(page, mock.url);
         const held = await holdAnswers(page, '**/api/chats/message/select');
         await chatBox(page).click();
         await page.keyboard.press('ArrowLeft');
@@ -182,7 +182,7 @@ test.describe('immediate chat moves', () => {
 
     test('keeps the typing while the chat switches branch', async ({ page }) => {
         test.setTimeout(90000);
-        await twoAlternatives(page, mock.url);
+        await twoSwipes(page, mock.url);
         await page.locator('#chat .last_mes .swipe_left').click();
         await swipeDone(page);
         await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('first reply');

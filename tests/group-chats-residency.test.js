@@ -210,14 +210,14 @@ jest.unstable_mockModule('../public/scripts/events.js', () => ({
 
 jest.unstable_mockModule('../public/scripts/chat-store.js', () => ({
     _setCurrentTarget: jest.fn(),
-    takeOpenings: jest.fn(),
+    takeFirstMessageSwipes: jest.fn(),
     updateMessage: jest.fn(),
 }));
 
 jest.unstable_mockModule('../public/scripts/node-identity.js', () => ({
     cardGreetingOf: jest.fn(() => null),
     unstoredGreetingNodeId: jest.fn(),
-    composedOpeningNodeId: jest.fn(),
+    composedFirstMessageNodeId: jest.fn(),
     isProvisionalNodeId: jest.fn(() => false),
     isStoredNodeId: jest.fn(() => false),
 }));

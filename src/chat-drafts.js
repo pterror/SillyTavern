@@ -1,5 +1,5 @@
 import { TYPE } from './library-codes.js';
-import { cardGreetingsOf } from './opening-state.js';
+import { cardGreetingsOf } from './first-message-state.js';
 import { draftWriteOf } from './chat-engine.js';
 
 /**

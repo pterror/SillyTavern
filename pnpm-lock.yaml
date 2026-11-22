@@ -136,9 +136,6 @@ importers:
       '@st/activations':
         specifier: workspace:*
         version: link:packages/areas/activations
-      '@st/alternatives':
-        specifier: workspace:*
-        version: link:packages/areas/alternatives
       '@st/backgrounds':
         specifier: workspace:*
         version: link:packages/areas/backgrounds
@@ -166,6 +163,9 @@ importers:
       '@st/settings':
         specifier: workspace:*
         version: link:packages/areas/settings
+      '@st/swipes':
+        specifier: workspace:*
+        version: link:packages/areas/swipes
       '@st/usage-stats':
         specifier: workspace:*
         version: link:packages/areas/usage-stats
@@ -498,31 +498,6 @@ importers:
         specifier: 1.1.0
         version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
 
-  packages/areas/alternatives:
-    dependencies:
-      '@solidjs/web':
-        specifier: 2.0.0
-        version: 2.0.0(solid-js@2.0.0)
-      '@st/page':
-        specifier: workspace:*
-        version: link:../../page
-      '@st/protocol':
-        specifier: workspace:*
-        version: link:../../protocol
-      '@st/server-ui':
-        specifier: workspace:*
-        version: link:../../server-ui
-      solid-js:
-        specifier: 2.0.0
-        version: 2.0.0
-      valibot:
-        specifier: 1.5.0
-        version: 1.5.0(typescript@5.9.3)
-    devDependencies:
-      vite-plus:
-        specifier: 1.1.0
-        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
-
   packages/areas/backgrounds:
     dependencies:
       '@solidjs/web':
@@ -671,6 +646,31 @@ importers:
         version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
 
   packages/areas/settings:
+    dependencies:
+      '@solidjs/web':
+        specifier: 2.0.0
+        version: 2.0.0(solid-js@2.0.0)
+      '@st/page':
+        specifier: workspace:*
+        version: link:../../page
+      '@st/protocol':
+        specifier: workspace:*
+        version: link:../../protocol
+      '@st/server-ui':
+        specifier: workspace:*
+        version: link:../../server-ui
+      solid-js:
+        specifier: 2.0.0
+        version: 2.0.0
+      valibot:
+        specifier: 1.5.0
+        version: 1.5.0(typescript@5.9.3)
+    devDependencies:
+      vite-plus:
+        specifier: 1.1.0
+        version: 1.1.0(@types/node@22.20.1)(@vitest/ui@5.0.3)(happy-dom@21.0.1)(playwright@1.61.1)(typescript@5.9.3)(yaml@2.8.3)
+
+  packages/areas/swipes:
     dependencies:
       '@solidjs/web':
         specifier: 2.0.0
@@ -887,9 +887,6 @@ importers:
       '@st/activations':
         specifier: workspace:*
         version: link:../areas/activations
-      '@st/alternatives':
-        specifier: workspace:*
-        version: link:../areas/alternatives
       '@st/backgrounds':
         specifier: workspace:*
         version: link:../areas/backgrounds
@@ -920,6 +917,9 @@ importers:
       '@st/settings':
         specifier: workspace:*
         version: link:../areas/settings
+      '@st/swipes':
+        specifier: workspace:*
+        version: link:../areas/swipes
       '@st/tags':
         specifier: workspace:*
         version: link:../areas/tags

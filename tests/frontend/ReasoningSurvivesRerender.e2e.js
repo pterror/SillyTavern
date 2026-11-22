@@ -87,12 +87,12 @@ for (const autoParse of [false, true]) {
             // @ts-ignore
             const context = stTest.context();
             context.powerUserSettings.reasoning.auto_parse = autoParse;
-            const { ensureOpeningRow } = await import('/scripts/chat-store.js');
-            const opening = await ensureOpeningRow(0);
+            const { ensureFirstMessageRow } = await import('/scripts/chat-store.js');
+            const firstMessage = await ensureFirstMessageRow(0);
             const response = await fetch('/api/chats/message/append', {
                 method: 'POST',
                 headers: context.getRequestHeaders(),
-                body: JSON.stringify({ avatar_url: avatar, after_node_id: opening, messages: [
+                body: JSON.stringify({ avatar_url: avatar, after_node_id: firstMessage, messages: [
                     { name: 'User', is_user: true, mes: 'How far is it?', send_date: new Date().toISOString(), extra: {} },
                     { name: 'Bot', is_user: false, mes: 'Two days on foot.', send_date: new Date().toISOString(), extra: { reasoning: 'The road is long.', reasoning_type: 'parsed' } },
                 ] }),
@@ -124,8 +124,8 @@ for (const autoParse of [false, true]) {
             return m.mes === 'How far is the city?' && typeof m.node_id === 'string' && m.node_id === m.swipe_info?.[m.swipe_id]?.node_id;
         }), { timeout: 10000 }).toBe(true);
         expect(await page.evaluate(async () => {
-            const { switchToAlternativePath } = await import('/scripts/node-navigation.js');
-            return switchToAlternativePath(1, 0);
+            const { switchToSwipePath } = await import('/scripts/node-navigation.js');
+            return switchToSwipePath(1, 0);
         })).toBe(true);
         await expect(page.locator('#chat .mes')).toHaveCount(3, { timeout: 10000 });
         await expect.poll(() => replyState(page, avatar)).toEqual(WANT);

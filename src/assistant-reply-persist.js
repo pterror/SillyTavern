@@ -1,6 +1,6 @@
 import { storedForm } from './chat-engine.js';
 import { sentMacroValues } from './message-macros.js';
-import { appendUnderStart } from './pending-opening.js';
+import { appendUnderStart } from './pending-first-message.js';
 import { recordGenerationPersisted } from './generation-stop.js';
 import { finishReply } from './reply-reasoning.js';
 import { storeReplyImages } from './reply-images.js';
@@ -324,10 +324,10 @@ async function storeReply(pending, generatedText) {
     const title = typeof pending.title === 'string' ? pending.title : '';
     const replyContent = { name: name2, is_user: false, mes: finished.mes, title, extra: { ...finished.extra }, send_date: Date.now(), ...times };
 
-    if (isContinue && anchorNodeId === null && chat.opening && anchorContent) {
+    if (isContinue && anchorNodeId === null && chat.pendingFirstMessage && anchorContent) {
         const mes = finished.mes;
         const extra = { ...(anchorContent.extra && typeof anchorContent.extra === 'object' ? anchorContent.extra : {}), ...finished.extra };
-        const stored = await appendUnderStart(chat, { contents: [], opening: { ...anchorContent, mes, title, extra, ...times }, writer });
+        const stored = await appendUnderStart(chat, { contents: [], firstMessage: { ...anchorContent, mes, title, extra, ...times }, writer });
         if (!stored.ok) return { error: String(stored.reason ?? 'the continued message could not be written') };
         return { node_id: /** @type {string} */ (chat.openedAt), mes, extra: finished.extra };
     }
@@ -349,7 +349,7 @@ async function storeReply(pending, generatedText) {
         return { node_id: anchorNodeId, mes, extra: finished.extra };
     }
     let after = anchorNodeId;
-    if (isSwipe && anchorNodeId === null && chat.opening) chat.opening = null;
+    if (isSwipe && anchorNodeId === null && chat.pendingFirstMessage) chat.pendingFirstMessage = null;
     else if (isSwipe) {
         const replaced = typeof anchorNodeId === 'string' ? await store.chats.messageOf(tree, anchorNodeId) : null;
         if (!replaced) {

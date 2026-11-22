@@ -37,7 +37,7 @@ const hydrateSwipesMock = jest.fn(async (mesId, { index = null, all = false } = 
         : (index !== null && index >= 0 && index < message.swipes.length && isHole(index));
     return !needsHydration;
 });
-const ensureOpeningRowMock = jest.fn(async () => null);
+const ensureFirstMessageRowMock = jest.fn(async () => null);
 const switchToNodeMock = jest.fn(async () => false);
 const isStoredNodeIdMock = jest.fn((nodeId) => typeof nodeId === 'string' && nodeId.length > 0 && !nodeId.startsWith('card:'));
 
@@ -71,7 +71,7 @@ jest.unstable_mockModule('../public/script.js', () => ({
     selectCharacterByAvatar: jest.fn(),
     updateMessage: updateMessageMock,
     hydrateSwipes: hydrateSwipesMock,
-    ensureOpeningRow: ensureOpeningRowMock,
+    ensureFirstMessageRow: ensureFirstMessageRowMock,
     switchToNode: switchToNodeMock,
     isStoredNodeId: isStoredNodeIdMock,
     isProvisionalNodeId: jest.fn((nodeId) => typeof nodeId === 'string' && nodeId.startsWith('card:')),
@@ -79,7 +79,7 @@ jest.unstable_mockModule('../public/script.js', () => ({
     chatOpenAsk: jest.fn(() => ({})),
     chatOpenRefused: jest.fn(),
     adoptStored: jest.fn(),
-    openingForRequest: jest.fn(() => null),
+    firstMessageForRequest: jest.fn(() => null),
     messageIdOf: jest.fn(),
 }));
 

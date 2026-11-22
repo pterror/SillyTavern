@@ -11,7 +11,7 @@ import { chat, chat_metadata } from './chat-state.js';
 import { name1 } from './app-selection-state.js';
 import { changedMetadata, noteMetadataChangesStored, noteMetadataSent } from './metadata-store.js';
 import { changeOps, changesSince } from './state-sync.js';
-import { composedOpeningNodeId, isProvisionalNodeId, isStoredNodeId } from './node-identity.js';
+import { composedFirstMessageNodeId, isProvisionalNodeId, isStoredNodeId } from './node-identity.js';
 import { writeChatBox } from './chat-box.js';
 import { isFailedSend, keepFailedSend, wasSendStored } from './failed-sends.js';
 import { updateMessage, setStoreRef, storeRefOf, adoptStored, deepFreeze, claimPushedCounts, currentChatOwner } from './chat-store.js';
@@ -367,7 +367,7 @@ async function settlePendingSends(pendingSends) {
  * @typedef {object} RawActionWrites
  * @property {string|null} node_id
  * @property {string} type
- * @property {{ refs: string[], messages: object[] }} [opening]
+ * @property {{ refs: string[], messages: object[] }} [first_message]
  * @property {{ refs: string[], messages: object[] }} [page_messages]
  * @property {{ ref: string } & import('./state-sync.js').MetadataChanges} [page_metadata]
  * @property {{ key: string, variable?: true, value?: unknown }[]} [reply_changes]
@@ -420,11 +420,11 @@ function rawActionWritesFor(type, lastMessage, lastMessageIndex, atStart) {
         writes.node_id = chat[lastStored].node_id;
     } else if (end > 0) {
         if (chat[0].node_id == null || chat[0].node_id === '') {
-            updateMessage(0, { node_id: composedOpeningNodeId() });
+            updateMessage(0, { node_id: composedFirstMessageNodeId() });
         }
         if (isProvisionalNodeId(chat[0].node_id) && String(chat[0].mes ?? '').trim() !== '') {
             const speaker = getCurrentCharacter()?.name;
-            writes.opening = messagesWithRefs(0, 1, message => ({
+            writes.first_message = messagesWithRefs(0, 1, message => ({
                 name: message.name ?? speaker, is_user: message.is_user === true, is_system: message.is_system === true,
                 send_date: message.send_date ?? new Date().toISOString(), mes: message.mes, extra: message.extra ?? {},
                 ...(typeof message.original_avatar === 'string' ? { original_avatar: message.original_avatar } : {}),
@@ -446,11 +446,11 @@ function rawActionWritesFor(type, lastMessage, lastMessageIndex, atStart) {
         : null;
     if (swipedFrom !== null) {
         writes.node_id = swipedFrom;
-        delete writes.opening;
+        delete writes.first_message;
         delete writes.page_messages;
     } else if (isStoredNodeId(lastMessage?.node_id)) {
         writes.node_id = lastMessage.node_id;
-        delete writes.opening;
+        delete writes.first_message;
         delete writes.page_messages;
     } else if (type === 'regenerate' && lastMessage != null) {
         writes.type = 'normal';
@@ -460,7 +460,7 @@ function rawActionWritesFor(type, lastMessage, lastMessageIndex, atStart) {
     const repliless = type === 'quiet' || type === 'impersonate';
     const produced = repliless ? null : changesSince(atStart, now, chat_metadata);
     const changes = repliless ? now : atStart;
-    if (changes || writes.opening) {
+    if (changes || writes.first_message) {
         const ref = uuidv4();
         const sent = changes ?? { set: {}, unset: [], variables: { set: {}, unset: [] } };
         noteMetadataSent(ref, sent);

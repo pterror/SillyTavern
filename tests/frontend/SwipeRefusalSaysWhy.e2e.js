@@ -114,7 +114,7 @@ async function messageAndSwipe(page, mesId) {
  * @param {{ answered?: boolean }} [options] answered: false when the switch gets no answer
  */
 async function swipeTo(page, mesId, swipeId, { answered = true } = {}) {
-    const switchReply = answered ? page.waitForResponse(r => ['/api/chats/openings/choose', '/api/chats/message/select'].includes(new URL(r.url()).pathname), { timeout: 10000 }) : Promise.resolve(null);
+    const switchReply = answered ? page.waitForResponse(r => ['/api/chats/first-message/choose', '/api/chats/message/select'].includes(new URL(r.url()).pathname), { timeout: 10000 }) : Promise.resolve(null);
     await page.evaluate(async ({ mesId, swipeId }) => {
         const { swipe } = await import('/script.js');
         const { SWIPE_DIRECTION, SWIPE_SOURCE } = await import('/scripts/constants.js');
@@ -230,9 +230,9 @@ test.describe('swipe switch errors', () => {
             return stTest.context().chat[2].swipe_info[0].node_id;
         });
         const other = await otherTab(page);
-        const deleted = await post(other, '/api/chats/message/alternative/delete', { avatar_url: avatar, node_id: first, preview: true });
+        const deleted = await post(other, '/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: first, preview: true });
         expect(deleted.status).toBe(200);
-        expect(answerOf(await post(other, '/api/chats/message/alternative/delete', { avatar_url: avatar, node_id: first, confirm: deleted.body.confirm }))).toBe('200');
+        expect(answerOf(await post(other, '/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: first, confirm: deleted.body.confirm }))).toBe('200');
         await other.close();
 
         const answer = await swipeTo(page, 2, 0);
@@ -246,7 +246,7 @@ test.describe('swipe switch errors', () => {
         const g = [`Zero ${s}`, `One ${s}`];
         const avatar = await createCharacter(page, `Unreached-${s}`, g);
         await openCharacter(page, avatar);
-        await page.route('**/api/chats/openings/choose', route => route.abort('connectionrefused'));
+        await page.route('**/api/chats/first-message/choose', route => route.abort('connectionrefused'));
 
         await swipeTo(page, 0, 1, { answered: false });
         await expect(notSaved(page)).toContainText('The switch to this swipe wasn\'t saved, because the server couldn\'t be reached. The message is back as it was.');
@@ -277,8 +277,8 @@ test.describe('greeting macros', () => {
         const stored = await page.evaluate(async (avatar) => {
             // @ts-ignore
             const headers = stTest.context().getRequestHeaders();
-            const response = await fetch('/api/chats/openings', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, offset: 0, limit: 100 }) });
-            return (await response.json()).alternatives.filter((/** @type {any} */ a) => a.node_id != null).map((/** @type {any} */ a) => ({ mes: a.mes, greeting: a.greeting }));
+            const response = await fetch('/api/chats/first-message/swipes', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, offset: 0, limit: 100 }) });
+            return (await response.json()).swipes.filter((/** @type {any} */ a) => a.node_id != null).map((/** @type {any} */ a) => ({ mes: a.mes, greeting: a.greeting }));
         }, avatar);
         expect(stored).toEqual([{ mes: g[1], greeting: { id: 1, hash: hashGreetingText(g[1]), avatar } }]);
         await expect(notSaved(page)).toHaveCount(0);

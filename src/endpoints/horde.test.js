@@ -319,8 +319,8 @@ async function run() {
             assert.equal(assistantMsg.mes, 'Rex says hello back.');
             assert.equal(assistantMsg.node_id, assistantNodeId, 'the node id received via the stream is exactly where the reply landed');
 
-            const userAlternatives = await user.store.chats.alternatives({ node_id: userMsg.node_id });
-            assert.equal(userAlternatives.total, 1, 'the persisted user message is a genuine new child, not a swipe alternative');
+            const userSwipes = await user.store.chats.swipes({ node_id: userMsg.node_id });
+            assert.equal(userSwipes.total, 1, 'the persisted user message is a genuine new child, not a swipe alternative');
         } finally {
             fakeCoordinator.server.close();
             hordeFakeBackendUrl = null;
