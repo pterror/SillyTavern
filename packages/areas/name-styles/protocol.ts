@@ -128,8 +128,8 @@ const markLayerChange = v.partial(
 const markChange = {
     rest: markLayerChange,
     earlierReply: markLayerChange,
-    messagePointed: markLayerChange,
-    wordPointed: markLayerChange,
+    messageHover: markLayerChange,
+    wordHover: markLayerChange,
 } satisfies Record<MarkState, unknown>;
 
 export const actions = {

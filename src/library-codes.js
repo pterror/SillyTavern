@@ -35,7 +35,7 @@ export const FIELD = Object.freeze({
 });
 
 // On a character or a persona, written only by the looks' own actions and kept by every other write.
-export const NAME_STYLE_FIELD = '\u0001look';
+export const NAME_STYLE_FIELD = '\u0001nameStyle';
 
 export const TAG_KEY_PREFIX = 'tag:';
 

@@ -11,11 +11,11 @@ import { BOOKMARK_NAME_STYLE } from './bookmark-name-styles.js';
 import { FONT_FIELD, SHARED_NAME_STYLE_FIELD, WORLD_PICTURE_FIELD } from './world-info-engine.js';
 
 export const FONTS_DIRECTORY = 'fonts';
-export const STORED_IMAGES_DIRECTORY = 'look-images';
+export const STORED_IMAGES_DIRECTORY = 'stored-images';
 export const USER_NAME_STYLES = 'user';
-const THEME_FIELD = 'theme';
-const MARK_FIELD = 'mark';
-const USER_SHARED_FIELD = 'shared:';
+export const THEME_FIELD = 'theme';
+export const MARK_FIELD = 'mark';
+export const USER_SHARED_FIELD = 'shared:';
 const BOOKMARK_THING = 'bookmark-';
 
 const KINDS = new Map([[TYPE.entry, 'entry'], [TYPE.book, 'world'], [TYPE.character, 'character'], [TYPE.persona, 'persona'], [TYPE.tag, 'tag'], [TYPE.group, 'group']]);
@@ -278,9 +278,9 @@ export function nameStylesPorts({ libOf }) {
                 const [entity] = await lib.entities([owner], { fields: [field], lists: [] });
                 const before = /** @type {{ name: string, nameStyle: unknown } | undefined} */ (jsonOf(entity, field));
                 if (!before) return 'missing';
-                const next = edit(before.look);
+                const next = edit(before.nameStyle);
                 if ('rejected' in next) return next;
-                records.push(...fieldRecords(owner, field, before, { name: before.name, look: next }, null));
+                records.push(...fieldRecords(owner, field, before, { name: before.name, nameStyle: next }, null));
                 if (records.length > 0) await commit(records);
                 return 'ok';
             });
@@ -317,14 +317,14 @@ export function nameStylesPorts({ libOf }) {
                 const extensions = typeof current.extensions === 'object' && current.extensions !== null && !Array.isArray(current.extensions)
                     ? /** @type {Record<string, unknown>} */ (current.extensions)
                     : {};
-                const next = edit(extensions.look);
+                const next = edit(extensions.nameStyle);
                 if ('rejected' in next) {
                     rejected = next;
                     return next;
                 }
                 const rest = { ...extensions };
-                delete rest.look;
-                return { ...current, extensions: isEmptyNameStyle(next) ? rest : { ...rest, look: next } };
+                delete rest.nameStyle;
+                return { ...current, extensions: isEmptyNameStyle(next) ? rest : { ...rest, nameStyle: next } };
             }, actor);
             if (rejected) return rejected;
             return done === 'ok' ? 'ok' : typeof done === 'object' ? done : 'missing';
@@ -434,9 +434,9 @@ export function nameStylesPorts({ libOf }) {
             const inUser = missing.length > 0 ? await sharedIn(lib, null, missing) : [];
             return ids.map((id, i) => {
                 const own = /** @type {{ name: string, nameStyle: unknown } | undefined} */ (inWorld[i]);
-                if (own) return { id, world, name: own.name, nameStyle: own.look };
+                if (own) return { id, world, name: own.name, nameStyle: own.nameStyle };
                 const user = /** @type {{ name: string, nameStyle: unknown } | undefined} */ (inUser[missing.indexOf(id)]);
-                return user ? { id, world: null, name: user.name, nameStyle: user.look } : null;
+                return user ? { id, world: null, name: user.name, nameStyle: user.nameStyle } : null;
             });
         },
         async listShared(user, world) {
@@ -459,7 +459,7 @@ export function nameStylesPorts({ libOf }) {
             const lib = await libOf(who.user);
             return withOwner(lib, world, async (owner, records, commit) => {
                 const at = owner ?? created(lib, null, USER_NAME_STYLES, records);
-                records.push({ kind: 'jsonValue', entity: at, field: sharedField(world, id), json: JSON.stringify({ name, look: {} }) });
+                records.push({ kind: 'jsonValue', entity: at, field: sharedField(world, id), json: JSON.stringify({ name, nameStyle: {} }) });
                 await commit(records);
                 return /** @type {const} */ ('ok');
             });
@@ -506,9 +506,9 @@ export function nameStylesPorts({ libOf }) {
                 const [target] = await lib.entities([intoOwner], { fields: [into], lists: [] });
                 if (jsonOf(target, into) !== undefined) return { rejected: 'A shared look of that name is there already.' };
                 const fonts = to === null ? new Set() : new Set(fontsOfBook((await lib.entities([intoOwner]))[0]).map(f => f.id));
-                const nameStyle = storedNameStyle(shared.look, fonts).nameStyle ?? {};
+                const nameStyle = storedNameStyle(shared.nameStyle, fonts).nameStyle ?? {};
                 records.push({ kind: 'valueDelete', entity: fromOwner, field: from });
-                records.push({ kind: 'jsonValue', entity: intoOwner, field: into, json: JSON.stringify({ name: shared.name, look: nameStyle }) });
+                records.push({ kind: 'jsonValue', entity: intoOwner, field: into, json: JSON.stringify({ name: shared.name, nameStyle }) });
                 await commit(records);
                 return 'ok';
             }));

@@ -42,8 +42,8 @@ type Panel = EffectId | 'css' | 'mark';
 
 export const STATE_LABELS: Record<NameStyleState, string> = {
     rest: 'Normal',
-    messagePointed: 'Message hover',
-    wordPointed: 'Word hover or focus',
+    messageHover: 'Message hover',
+    wordHover: 'Word hover or focus',
     selected: 'Selected',
 };
 
@@ -81,8 +81,8 @@ const DEFAULT_CROP: PictureCrop = { x: 0.28, y: 0.12, width: 0.44, height: 0.44 
 export function stateClasses(state: NameStyleState): Record<string, boolean> {
     const at = NAME_STYLE_STATES.indexOf(state);
     return {
-        [NAME_STYLE_FORCE_MESSAGE_HOVER_CLASS]: at >= NAME_STYLE_STATES.indexOf('messagePointed'),
-        [NAME_STYLE_FORCE_WORD_HOVER_CLASS]: at >= NAME_STYLE_STATES.indexOf('wordPointed'),
+        [NAME_STYLE_FORCE_MESSAGE_HOVER_CLASS]: at >= NAME_STYLE_STATES.indexOf('messageHover'),
+        [NAME_STYLE_FORCE_WORD_HOVER_CLASS]: at >= NAME_STYLE_STATES.indexOf('wordHover'),
     };
 }
 
@@ -1241,7 +1241,7 @@ function CssPanel(props: { view: Open; state: NameStyleState }) {
 }
 
 // A mark is never selected: the selected state edits the mark as the word pointed at shows it.
-const markStateOf = (state: NameStyleState): MarkState => (state === 'selected' ? 'wordPointed' : state);
+const markStateOf = (state: NameStyleState): MarkState => (state === 'selected' ? 'wordHover' : state);
 
 function MarkPanel(props: { view: Open; state: NameStyleState }) {
     const { client, t } = useUi();

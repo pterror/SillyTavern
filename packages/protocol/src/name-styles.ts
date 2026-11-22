@@ -1,5 +1,5 @@
 // Lowest first: a property comes from the highest active layer that sets it, else from rest.
-export const NAME_STYLE_STATES = ['rest', 'messagePointed', 'wordPointed', 'selected'] as const;
+export const NAME_STYLE_STATES = ['rest', 'messageHover', 'wordHover', 'selected'] as const;
 
 export type NameStyleState = (typeof NAME_STYLE_STATES)[number];
 
@@ -21,7 +21,7 @@ export type ResolvedNameStyle = {
 
 // A mark is never selected. `earlierReply`: at rest, a mark that brought an entry into a reply other than the chat's
 // latest; the states that point at it draw it like the latest reply's.
-export const MARK_STATES = ['rest', 'earlierReply', 'messagePointed', 'wordPointed'] as const;
+export const MARK_STATES = ['rest', 'earlierReply', 'messageHover', 'wordHover'] as const;
 export type MarkState = (typeof MARK_STATES)[number];
 export const MARK_STYLES = ['dotted', 'dashed', 'large-dots', 'none'] as const;
 export type MarkStyle = (typeof MARK_STYLES)[number];
@@ -82,9 +82,9 @@ export function nameStyleSelector(thing: string, state: NameStyleState): string 
     switch (state) {
         case 'rest':
             return own;
-        case 'messagePointed':
+        case 'messageHover':
             return `:where(.${NAME_STYLE_SCOPE_CLASS}:hover, .${NAME_STYLE_SCOPE_CLASS}:focus-within, .${NAME_STYLE_FORCE_MESSAGE_HOVER_CLASS}) ${own}`;
-        case 'wordPointed':
+        case 'wordHover':
             return `${own}:where(:hover, :focus-visible, .${NAME_STYLE_FORCE_WORD_HOVER_CLASS} *)`;
         case 'selected':
             return `${own}:where([${NAME_STYLE_SELECTED_ATTRIBUTE}])`;
@@ -149,9 +149,9 @@ export function markSelector(state: MarkState): string {
             return `:where(${mark})`;
         case 'earlierReply':
             return `:where(${mark}.${TRIGGER_MARK_EARLIER_CLASS})`;
-        case 'messagePointed':
+        case 'messageHover':
             return `:where(.${NAME_STYLE_SCOPE_CLASS}:hover, .${NAME_STYLE_SCOPE_CLASS}:focus-within, .${NAME_STYLE_FORCE_MESSAGE_HOVER_CLASS}) :where(${mark})`;
-        case 'wordPointed':
+        case 'wordHover':
             return `:where(${mark}:hover, ${mark}:focus-visible, .${NAME_STYLE_FORCE_WORD_HOVER_CLASS} ${mark})`;
     }
 }
