@@ -711,7 +711,7 @@ pub struct Overlay<'a> {
 
 impl Overlay<'_> {
     /// How long the file will be.
-    pub fn len(&self) -> io::Result<u64> {
+    pub fn file_len(&self) -> io::Result<u64> {
         let end = self.runs.last().map_or(0, |(at, b)| at + b.len() as u64);
         Ok(self.file.metadata()?.len().max(end))
     }

@@ -1103,12 +1103,16 @@ impl Keyspace {
         }
         rename(&tmp, &list)?;
         sync_dir(&self.dir)?;
+        // Once the list is durable an open renames what it names, so no run it names may be removed, even when
+        // a rename below fails.
+        for r in &runs {
+            r.obsolete.store(false, Ordering::Release);
+        }
         let mut installed = Vec::with_capacity(runs.len());
         for (i, r) in runs.iter().enumerate() {
             let seq = lo + i as u64;
             let dest = self.dir.join(run_name(seq, seq));
             rename(&r.path, &dest)?;
-            r.obsolete.store(false, Ordering::Release);
             installed.push(dest);
         }
         sync_dir(&self.dir)?;

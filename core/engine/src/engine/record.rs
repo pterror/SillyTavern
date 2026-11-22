@@ -346,7 +346,7 @@ impl StageRecords {
             file: &f.handle,
             runs: f.layout.pending(),
         };
-        let len = src.len()?;
+        let len = src.file_len()?;
         let corrupt = |why: String| EngineError::Corrupt {
             file: f.path.display().to_string(),
             why,
