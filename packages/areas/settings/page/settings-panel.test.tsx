@@ -249,11 +249,11 @@ test('shows text generation fields for their backends unless samplers decide', (
     const { host, setCurrent } = mount(textgen(), () => <TgSamplers />);
     expect(host.querySelector('#temp_textgenerationwebui')).not.toBeNull();
     expect(host.querySelector('#top_a_textgenerationwebui')).toBeNull();
-    setCurrent(textgen({ samplerSelects: { llamacpp: { manual: true, shown: ['top_a'] } } }));
+    setCurrent(textgen({ samplerSelects: { llamacpp: { manual: true, visible: ['top_a'] } } }));
     flushSync();
     expect(host.querySelector('#top_a_textgenerationwebui')).not.toBeNull();
     expect(host.querySelector('#temp_textgenerationwebui')).toBeNull();
-    setCurrent(textgen({ samplerSelects: { llamacpp: { manual: false, shown: ['top_a'] } } }));
+    setCurrent(textgen({ samplerSelects: { llamacpp: { manual: false, visible: ['top_a'] } } }));
     flushSync();
     expect(host.querySelector('#top_a_textgenerationwebui')).toBeNull();
 });

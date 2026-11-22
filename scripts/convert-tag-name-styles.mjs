@@ -17,41 +17,11 @@ if (!dataRoot || args.length !== 2) {
 const { setConfigFilePath } = await import('../src/util.js');
 setConfigFilePath(path.join(ROOT, 'default', 'config.yaml'));
 const { STORE_DIR } = await import('../src/user-stores.js');
+const { processesHolding } = await import('../src/store-processes.js');
 
 const stores = fs.readdirSync(dataRoot, { withFileTypes: true })
     .filter(d => d.isDirectory() && fs.existsSync(path.join(dataRoot, d.name, STORE_DIR)))
     .map(d => fs.realpathSync(path.join(dataRoot, d.name, STORE_DIR)));
-
-/**
- * The processes other than this one with a file under one of `dirs` open, from Linux's /proc; null where that can't be
- * read. The store has no lock of its own, and a running server holds every store open.
- * @param {string[]} dirs
- * @returns {string[] | null}
- */
-function processesHolding(dirs) {
-    if (process.platform !== 'linux' || !fs.existsSync('/proc/self/fd')) return null;
-    const own = String(process.pid);
-    const holding = [];
-    for (const pid of fs.readdirSync('/proc')) {
-        if (!/^\d+$/.test(pid) || pid === own) continue;
-        let fds;
-        try {
-            fds = fs.readdirSync(`/proc/${pid}/fd`);
-        } catch {
-            continue;
-        }
-        const holds = fds.some(fd => {
-            try {
-                const target = fs.readlinkSync(`/proc/${pid}/fd/${fd}`);
-                return dirs.some(dir => target === dir || target.startsWith(dir + path.sep));
-            } catch {
-                return false;
-            }
-        });
-        if (holds) holding.push(pid);
-    }
-    return holding;
-}
 
 const holding = processesHolding(stores);
 if (holding === null) {

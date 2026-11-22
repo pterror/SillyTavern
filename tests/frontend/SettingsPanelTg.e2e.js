@@ -91,7 +91,7 @@ test.describe('text generation settings panel', () => {
         await testSetup.awaitST({ page });
         await expect(page.locator('#temp_textgenerationwebui')).toBeAttached();
         await expect(page.locator('#top_p_textgenerationwebui')).toHaveCount(0);
-        expect((await stored(page)).power_user.sampler_select.llamacpp).toEqual({ manual: true, shown: ['temp'] });
+        expect((await stored(page)).power_user.sampler_select.llamacpp).toEqual({ manual: true, visible: ['temp'] });
     });
 
     test('migrates the browser-stored sampler select to the server once', async ({ page }) => {
@@ -103,7 +103,7 @@ test.describe('text generation settings panel', () => {
         });
         await page.reload();
         await testSetup.awaitST({ page });
-        await expect.poll(async () => (await stored(page)).power_user?.sampler_select?.tabby).toEqual({ manual: true, shown: ['min_p'] });
+        await expect.poll(async () => (await stored(page)).power_user?.sampler_select?.tabby).toEqual({ manual: true, visible: ['min_p'] });
         await expect.poll(() => page.evaluate(async () => {
             const { localforage } = await import('/lib.js');
             return localforage.createInstance({ name: 'SillyTavern_TextCompletions' }).getItem('selectedSamplers');

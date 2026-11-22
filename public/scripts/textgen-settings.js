@@ -752,9 +752,9 @@ function showSamplerControls(apiType = null) {
 
     showTypeSpecificControls(apiType ?? textgenerationwebui_settings.type);
 
-    const select = newUiStarted() ? newUi().settings.samplers() : { manual: false, shown: [] };
+    const select = newUiStarted() ? newUi().settings.samplers() : { manual: false, visible: [] };
     const prioritizeManualSamplerSelect = select.manual;
-    const samplersActivatedManually = select.shown;
+    const samplersActivatedManually = select.visible;
 
     if (!samplersActivatedManually.length || !prioritizeManualSamplerSelect) return;
 

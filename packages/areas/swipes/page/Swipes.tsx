@@ -598,10 +598,10 @@ function Dialog(props: {
         });
         return commands.register(
             [
-                moving('alternatives.moveUp', t('Move up'), 'ArrowUp', (at) => [at - 1, 'before']),
-                moving('alternatives.moveDown', t('Move down'), 'ArrowDown', (at) => [at + 1, 'after']),
-                moving('alternatives.moveFirst', t('Move to the top'), 'Home', () => [0, 'before']),
-                moving('alternatives.moveLast', t('Move to the bottom'), 'End', (_, last) => [last, 'after']),
+                moving('swipes.moveUp', t('Move up'), 'ArrowUp', (at) => [at - 1, 'before']),
+                moving('swipes.moveDown', t('Move down'), 'ArrowDown', (at) => [at + 1, 'after']),
+                moving('swipes.moveFirst', t('Move to the top'), 'Home', () => [0, 'before']),
+                moving('swipes.moveLast', t('Move to the bottom'), 'End', (_, last) => [last, 'after']),
             ],
             { target: scroller },
         );

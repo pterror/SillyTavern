@@ -150,7 +150,7 @@ function messageCommands(messageOf, actions) {
     return [
         command('message.edit', t`Edit`, canEditMessage, editMessage),
         command('message.copy', t`Copy`, canCopyMessage, copyMessage),
-        command('message.alternatives', t`Swipe history`, actions.canOpenSwipes, actions.openSwipes),
+        command('message.swipes', t`Swipe history`, actions.canOpenSwipes, actions.openSwipes),
         command('message.bookmark', t`Bookmark`, exists, actions.bookmark),
         command('message.hide', t`Exclude from prompts`, mesId => exists(mesId) && !chat[mesId].is_system, mesId => actions.setIncluded(mesId, false)),
         command('message.unhide', t`Include in prompts`, mesId => chat[mesId]?.is_system === true, mesId => actions.setIncluded(mesId, true)),

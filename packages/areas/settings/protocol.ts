@@ -97,7 +97,7 @@ export function zenOf(id: string): Zen {
     return Object.assign({}, ZEN_DEFAULT, off === undefined ? {} : { off }, ...rules) as Zen;
 }
 
-export type SamplerSelect = { manual: boolean; shown: readonly string[] };
+export type SamplerSelect = { manual: boolean; visible: readonly string[] };
 
 export const SERVER_FAMILIES: readonly Field['family'][] = ['cc', 'textgen', 'common', 'worldInfo'];
 
@@ -1796,7 +1796,7 @@ export function samplerSelectOf(
     view: Pick<SettingsView, 'samplerSelects' | 'api'>,
     backend: string = view.api.textgen,
 ): SamplerSelect {
-    return view.samplerSelects[backend] ?? { manual: false, shown: [] };
+    return view.samplerSelects[backend] ?? { manual: false, visible: [] };
 }
 
 export const actions = {
@@ -1809,10 +1809,10 @@ export const actions = {
     'settings.samplers': v.object({
         backend: v.optional(v.string()),
         manual: v.optional(v.boolean()),
-        shown: v.optional(v.array(v.picklist(SAMPLER_NAMES))),
+        visible: v.optional(v.array(v.picklist(SAMPLER_NAMES))),
     }),
     'settings.samplers.reset': v.object({ backend: v.optional(v.string()) }),
-    'settings.samplers.import': v.record(v.string(), v.object({ manual: v.boolean(), shown: v.array(v.string()) })),
+    'settings.samplers.import': v.record(v.string(), v.object({ manual: v.boolean(), visible: v.array(v.string()) })),
 } satisfies ActionSchemas;
 
 const byPath = new Map(FIELDS.map((field) => [field.path, field]));

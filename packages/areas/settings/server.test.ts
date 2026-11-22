@@ -231,20 +231,20 @@ test('writes every sampler at once on neutralize', async () => {
 test('keeps the sampler select per user and backend', async () => {
     const w = world();
     w.levels.user['textgenerationwebui_settings.type'] = 'ooba';
-    expect(samplerSelectOf(await w.view())).toEqual({ manual: false, shown: [] });
-    await w.act('settings.samplers', { manual: true, shown: ['temp', 'top_p'] });
-    expect(samplerSelectOf(await w.view())).toEqual({ manual: true, shown: ['temp', 'top_p'] });
+    expect(samplerSelectOf(await w.view())).toEqual({ manual: false, visible: [] });
+    await w.act('settings.samplers', { manual: true, visible: ['temp', 'top_p'] });
+    expect(samplerSelectOf(await w.view())).toEqual({ manual: true, visible: ['temp', 'top_p'] });
     w.levels.user['textgenerationwebui_settings.type'] = 'tabby';
-    expect(samplerSelectOf(await w.view())).toEqual({ manual: false, shown: [] });
+    expect(samplerSelectOf(await w.view())).toEqual({ manual: false, visible: [] });
     await w.act('settings.samplers.import', {
-        ooba: { manual: false, shown: ['min_p'] },
-        tabby: { manual: true, shown: ['min_p', 'no_such_sampler'] },
+        ooba: { manual: false, visible: ['min_p'] },
+        tabby: { manual: true, visible: ['min_p', 'no_such_sampler'] },
     });
-    expect(samplerSelectOf(await w.view())).toEqual({ manual: true, shown: ['min_p'] });
+    expect(samplerSelectOf(await w.view())).toEqual({ manual: true, visible: ['min_p'] });
     w.levels.user['textgenerationwebui_settings.type'] = 'ooba';
-    expect(samplerSelectOf(await w.view())).toEqual({ manual: true, shown: ['temp', 'top_p'] });
+    expect(samplerSelectOf(await w.view())).toEqual({ manual: true, visible: ['temp', 'top_p'] });
     await w.act('settings.samplers.reset', {});
-    expect(samplerSelectOf(await w.view())).toEqual({ manual: false, shown: [] });
+    expect(samplerSelectOf(await w.view())).toEqual({ manual: false, visible: [] });
 });
 
 test('fits the context to a model in one write', async () => {

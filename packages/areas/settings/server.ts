@@ -133,10 +133,12 @@ function samplerSelectsOf(settings: Record<string, unknown>): Record<string, Sam
     const selects: Record<string, SamplerSelect> = {};
     for (const [backend, select] of Object.entries(stored as Record<string, unknown>)) {
         if (typeof select !== 'object' || select === null) continue;
-        const { manual, shown } = select as { manual?: unknown; shown?: unknown };
+        const { manual, visible } = select as { manual?: unknown; visible?: unknown };
         selects[backend] = {
             manual: manual === true,
-            shown: Array.isArray(shown) ? shown.filter((name): name is string => SAMPLER_NAMES.includes(name)) : [],
+            visible: Array.isArray(visible)
+                ? visible.filter((name): name is string => SAMPLER_NAMES.includes(name))
+                : [],
         };
     }
     return selects;
@@ -265,8 +267,8 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 const own = await ports.view(context.user, null, DEFAULT_RANGE);
                 const backend = change.backend ?? textAt(own.settings, 'textgenerationwebui_settings.type');
                 const selects = samplerSelectsOf(own.settings);
-                const now = selects[backend] ?? { manual: false, shown: [] };
-                selects[backend] = { manual: change.manual ?? now.manual, shown: change.shown ?? now.shown };
+                const now = selects[backend] ?? { manual: false, visible: [] };
+                selects[backend] = { manual: change.manual ?? now.manual, visible: change.visible ?? now.visible };
                 await ports.write(context.user, null, DEFAULT_RANGE, [[SAMPLER_SELECT, selects]]);
                 return changed;
             },
@@ -285,7 +287,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                     if (selects[backend]) continue;
                     selects[backend] = {
                         manual: select.manual,
-                        shown: select.shown.filter((name) => SAMPLER_NAMES.includes(name)),
+                        visible: select.visible.filter((name) => SAMPLER_NAMES.includes(name)),
                     };
                     taken = true;
                 }

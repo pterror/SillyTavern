@@ -16,8 +16,8 @@ export function forBackend(rule: Field['textgen'], backend: string): boolean {
 }
 
 export function bySamplerSelect(names: readonly string[] | undefined, select: SamplerSelect): boolean | undefined {
-    if (names === undefined || !select.manual || select.shown.length === 0) return undefined;
-    return names.some((name) => select.shown.includes(name));
+    if (names === undefined || !select.manual || select.visible.length === 0) return undefined;
+    return names.some((name) => select.visible.includes(name));
 }
 
 export function isVisible(field: Field, api: SettingsView['api'], samplers?: SamplerSelect): boolean {

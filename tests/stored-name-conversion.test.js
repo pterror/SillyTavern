@@ -1,0 +1,143 @@
+import { afterEach, beforeAll, expect, test } from '@jest/globals';
+import fs from 'node:fs';
+import path from 'node:path';
+
+/** @type {typeof import('../src/user-stores.js')} */
+let stores;
+/** @type {typeof import('../src/stored-name-conversion.js')} */
+let conversion;
+/** @type {typeof import('../src/library-engine.js')} */
+let engines;
+/** @type {typeof import('../src/library-codes.js')} */
+let codes;
+/** @type {typeof import('../src/entity-values.js')} */
+let values;
+/** @type {any} */
+let engine;
+/** @type {(() => Promise<void>)[]} */
+const cleanups = [];
+
+beforeAll(async () => {
+    engine = (await import('../engine/load.js')).loadEngine().binding;
+    stores = await import('../src/user-stores.js');
+    conversion = await import('../src/stored-name-conversion.js');
+    engines = await import('../src/library-engine.js');
+    codes = await import('../src/library-codes.js');
+    values = await import('../src/entity-values.js');
+});
+
+afterEach(async () => {
+    for (const cleanup of cleanups.splice(0)) await cleanup();
+});
+
+/**
+ * A user's store as an older server left it: `seed` writes into it, and the stored-names markers are taken away.
+ * @param {(lib: import('../src/library-engine.js').LibraryEngine) => Promise<void>} seed
+ */
+async function oldUser(seed) {
+    const user = await (await import('./converted-user.fixture.js')).emptyUser('st-stored-names-', stores);
+    cleanups.push(user.close);
+    await seed(user.store.lib);
+    await stores.closeUserStores();
+    for (const marker of stores.STORED_NAMES_MARKERS) fs.rmSync(path.join(user.root, stores.STORE_DIR, marker));
+    return user;
+}
+
+/**
+ * @param {string} root
+ * @param {(lib: import('../src/library-engine.js').LibraryEngine) => Promise<any>} read
+ */
+async function readStore(root, read) {
+    const lib = await engines.LibraryEngine.open(engine, path.join(root, stores.STORE_DIR));
+    try {
+        return await read(lib);
+    } finally {
+        await lib.close();
+    }
+}
+
+/**
+ * @param {import('../src/library-engine.js').LibraryEngine} lib
+ * @param {number} type
+ * @param {string} key
+ * @param {Record<string, unknown>} fields
+ */
+async function storeFields(lib, type, key, fields) {
+    /** @type {object[]} */
+    const records = [];
+    let [id] = await lib.ids(type, [key]);
+    if (id === null) {
+        id = lib.nextId++;
+        records.push({ kind: 'entityCreate', entity: id, type, key, added: Date.now() });
+    }
+    const writes = values.historyWrites(await lib.stamper(null, records));
+    for (const [field, value] of Object.entries(fields)) records.push(...writes.json(id, field, JSON.stringify(value), undefined));
+    await lib.store.commit(records);
+}
+
+/**
+ * @param {import('../src/library-engine.js').LibraryEngine} lib
+ * @param {number} type
+ * @param {string} key
+ */
+async function storedFields(lib, type, key) {
+    const entity = await lib.entity(type, key);
+    return Object.fromEntries((entity?.values ?? []).map(v => [String(v.field), v.json !== undefined && v.json !== '' ? JSON.parse(v.json) : v.text]));
+}
+
+test('renames the swipes keybindings and the visible samplers', async () => {
+    const user = await oldUser(lib => storeFields(lib, codes.TYPE.user, 'u', {
+        'o:power_user.keybindings': {
+            'alternatives.moveUp': { keys: ['alt+up'] },
+            'message.alternatives': { keys: ['s'] },
+            'chat.stop': { keys: ['ctrl+period'] },
+        },
+        'o:power_user.sampler_select': { llamacpp: { manual: true, shown: ['temp'] }, tabby: { manual: false, shown: [] } },
+    }));
+
+    expect(await conversion.convertStoredNames({ engine, dataRoot: user.dataRoot })).toEqual({
+        users: 1, skipped: 0, backedUp: 1, counts: { keybindings: 2, samplerSelections: 2 },
+    });
+
+    const fields = await readStore(user.root, lib => storedFields(lib, codes.TYPE.user, 'u'));
+    expect(fields['o:power_user.keybindings']).toEqual({
+        'swipes.moveUp': { keys: ['alt+up'] },
+        'message.swipes': { keys: ['s'] },
+        'chat.stop': { keys: ['ctrl+period'] },
+    });
+    expect(fields['o:power_user.sampler_select']).toEqual({ llamacpp: { manual: true, visible: ['temp'] }, tabby: { manual: false, visible: [] } });
+    for (const marker of stores.STORED_NAMES_MARKERS) expect(fs.existsSync(path.join(user.root, stores.STORE_DIR, marker))).toBe(true);
+    expect(await stores.oldFormatLine({ root: user.root })).toBeNull();
+});
+
+test('backs up the store before converting it, and converts it once', async () => {
+    const user = await oldUser(lib => storeFields(lib, codes.TYPE.user, 'u', { 'o:power_user.keybindings': { 'alternatives.moveLast': { keys: ['end'] } } }));
+    expect(await stores.oldFormatLine({ root: user.root })).toContain('convert-stored-names.mjs');
+
+    const first = await conversion.convertStoredNames({ engine, dataRoot: user.dataRoot, now: new Date('2026-11-23T01:02:03.004Z') });
+    expect(first).toMatchObject({ users: 1, skipped: 0, backedUp: 1 });
+
+    const backup = path.join(user.root, conversion.STORED_NAMES_BACKUPS, '2026-11-23T01-02-03-004Z');
+    const kept = await readStore(backup, lib => storedFields(lib, codes.TYPE.user, 'u'));
+    expect(kept['o:power_user.keybindings']).toEqual({ 'alternatives.moveLast': { keys: ['end'] } });
+
+    expect(await conversion.convertStoredNames({ engine, dataRoot: user.dataRoot })).toEqual({ users: 1, skipped: 1, backedUp: 0, counts: {} });
+    expect(fs.readdirSync(path.join(user.root, conversion.STORED_NAMES_BACKUPS))).toEqual(['2026-11-23T01-02-03-004Z']);
+    const fields = await readStore(user.root, lib => storedFields(lib, codes.TYPE.user, 'u'));
+    expect(fields['o:power_user.keybindings']).toEqual({ 'swipes.moveLast': { keys: ['end'] } });
+});
+
+test('runs a step again without its marker, changing only what is still under an old name', async () => {
+    const user = await oldUser(lib => storeFields(lib, codes.TYPE.user, 'u', { 'o:power_user.keybindings': { 'swipes.moveUp': { keys: ['k'] }, 'alternatives.moveUp': { keys: ['alt+up'] } } }));
+
+    const done = await conversion.convertStoredNames({ engine, dataRoot: user.dataRoot, now: new Date('2026-11-23T00:00:00.000Z') });
+    expect(done.counts.keybindings).toBe(1);
+    const fields = await readStore(user.root, lib => storedFields(lib, codes.TYPE.user, 'u'));
+    expect(fields['o:power_user.keybindings']).toEqual({ 'swipes.moveUp': { keys: ['k'] } });
+
+    for (const marker of stores.STORED_NAMES_MARKERS) fs.rmSync(path.join(user.root, stores.STORE_DIR, marker));
+    expect(await conversion.convertStoredNames({ engine, dataRoot: user.dataRoot, now: new Date('2026-11-23T00:00:01.000Z') })).toEqual({
+        users: 1, skipped: 0, backedUp: 1, counts: { keybindings: 0, samplerSelections: 0 },
+    });
+    expect(fs.readdirSync(path.join(user.root, conversion.STORED_NAMES_BACKUPS)).sort()).toEqual(['2026-11-23T00-00-00-000Z', '2026-11-23T00-00-01-000Z']);
+});

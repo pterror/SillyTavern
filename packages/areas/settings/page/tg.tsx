@@ -171,11 +171,11 @@ function SamplerSelectDialog(props: { onClose: () => void }) {
     const view = useView();
     const select = () => {
         const current = view();
-        return current ? samplerSelectOf(current) : { manual: false, shown: [] };
+        return current ? samplerSelectOf(current) : { manual: false, visible: [] };
     };
     const toggle = (name: string, on: boolean) => {
-        const selectedSamplers = select().shown.filter((each) => each !== name);
-        void client.send('settings.samplers', { shown: on ? [...selectedSamplers, name] : selectedSamplers });
+        const selectedSamplers = select().visible.filter((each) => each !== name);
+        void client.send('settings.samplers', { visible: on ? [...selectedSamplers, name] : selectedSamplers });
     };
     return (
         <dialog
@@ -229,7 +229,7 @@ function SamplerSelectDialog(props: { onClose: () => void }) {
                                     <input
                                         type="checkbox"
                                         name={`${name}_checkbox`}
-                                        checked={select().shown.includes(name)}
+                                        checked={select().visible.includes(name)}
                                         onChange={(event) => toggle(name, event.currentTarget.checked)}
                                     />
                                     <small class="sampler_name">{name}</small>
