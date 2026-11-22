@@ -872,20 +872,20 @@ export class LibraryEngine {
         /** @type {string[]} */
         let tagKeys = [];
         /** @type {(bigint | null)[]} */
-        let wanted = [];
+        let requested = [];
         if (tagNames) {
             const byName = new Map((await this.tags.findByNames(tagNames)).map(f => [f.name, f.tag]));
             const tags = tagNames.map(n => byName.get(n));
             if (tags.some((t, i) => !t || t.name !== tagNames[i])) return { ids: [], capped: false };
             tagKeys = tags.map(t => /** @type {{ id: string }} */ (t).id);
-            wanted = await this.ids(TYPE.tag, tagKeys);
-            if (wanted.some(t => t === null)) return { ids: [], capped: false };
+            requested = await this.ids(TYPE.tag, tagKeys);
+            if (requested.some(t => t === null)) return { ids: [], capped: false };
         }
         /** @param {bigint[]} ids */
         const withTags = async ids => {
             if (!tagNames || ids.length === 0) return ids;
             const carried = await this.store.libraryTagIds(ids);
-            return ids.filter((_, i) => wanted.every(t => (carried[i] ?? []).includes(t)));
+            return ids.filter((_, i) => requested.every(t => (carried[i] ?? []).includes(t)));
         };
         if (allowAvatar && hasName) {
             for (const avatar of name.endsWith('.png') ? [name] : [name, `${name}.png`]) {
@@ -909,7 +909,7 @@ export class LibraryEngine {
             const found = named.filter(e => kept.has(e.id)).map(e => e.key).sort();
             return { ids: found.slice(0, 2), capped: capped && found.length < 2 };
         }
-        const page = await this.query({ tags: tagNames ? { include: tagKeys } : undefined, sortField: 'name', sortOrder: 'asc', limit: FIND_WORK_CAP, wantRows: false, wantHashes: true, groupsOnly: false, includeGroups: false });
+        const page = await this.query({ tags: tagNames ? { include: tagKeys } : undefined, sortField: 'name', sortOrder: 'asc', limit: FIND_WORK_CAP, includeRows: false, includeHashes: true, groupsOnly: false, includeGroups: false });
         const found = /** @type {{ id: string }[]} */ (page.hashRows).map(r => r.id).sort();
         return { ids: found.slice(0, 2), capped: Boolean(page.more) && found.length < 2 };
     }
@@ -1440,22 +1440,22 @@ export class LibraryEngine {
      * @param {number} [params.offset]
      * @param {number} [params.limit]
      * @param {string} [params.cursor]
-     * @param {boolean} [params.wantRows]
-     * @param {boolean} [params.wantTotal]
-     * @param {boolean} [params.wantHashes]
+     * @param {boolean} [params.includeRows]
+     * @param {boolean} [params.includeTotal]
+     * @param {boolean} [params.includeHashes]
      * @param {boolean} [params.groupsOnly]
      * @param {boolean} [params.includeGroups]
-     * @param {boolean} [params.wantHidden]
+     * @param {boolean} [params.includeHidden]
      * @param {{ characters: boolean, groups: boolean }} [params.hiddenKinds]
      * @param {number} [params.cap]
      * @param {string} [params.search]
      */
     async query(params) {
-        const { tags, fav, world, ranges, excludeIds, ids, sortField, sortOrder, seed, tieSortField, tieSortOrder, tieSeed, offset = 0, limit = 500, cursor, wantRows = true, wantTotal = true, wantHashes = false, wantHidden = false, groupsOnly = false, includeGroups = true, cap = 20_000, search } = params;
+        const { tags, fav, world, ranges, excludeIds, ids, sortField, sortOrder, seed, tieSortField, tieSortOrder, tieSeed, offset = 0, limit = 500, cursor, includeRows = true, includeTotal = true, includeHashes = false, includeHidden = false, groupsOnly = false, includeGroups = true, cap = 20_000, search } = params;
         const hiddenKinds = params.hiddenKinds ?? { characters: !groupsOnly, groups: groupsOnly || includeGroups };
         const clauses = typeof search === 'string' ? searchClauses(search, LIBRARY_LABELS) : [];
         const hiddenOf = async (/** @type {number} */ listed) => {
-            if (!wantHidden) return {};
+            if (!includeHidden) return {};
             const all = await this.store.libraryPage({ ...hiddenKinds, count: true, limit: 0, cap, sort: { key: SORT_KEYS.name, desc: false } });
             return { hidden: Math.max(0, Number(all.total) - listed), approxHidden: !all.totalExact };
         };
@@ -1472,7 +1472,7 @@ export class LibraryEngine {
         const q = {
             characters: !groupsOnly,
             groups: groupsOnly || includeGroups,
-            count: wantTotal,
+            count: includeTotal,
             offset: Math.max(0, Math.trunc(Number(offset) || 0)),
             limit: Math.max(0, Math.trunc(Number(limit) || 0)),
             cap,
@@ -1492,7 +1492,7 @@ export class LibraryEngine {
             return out;
         };
         if (Array.isArray(ids)) {
-            if (ids.length === 0) return { rows: wantRows ? [] : undefined, hashRows: wantHashes ? [] : undefined, total: wantTotal ? 0 : undefined, approxTotal: false, ...(await hiddenOf(0)) };
+            if (ids.length === 0) return { rows: includeRows ? [] : undefined, hashRows: includeHashes ? [] : undefined, total: includeTotal ? 0 : undefined, approxTotal: false, ...(await hiddenOf(0)) };
             q.ids = await keyIds(ids.map(String));
             if (q.ids.length === 0) q.ids = [0n];
         }
@@ -1530,11 +1530,11 @@ export class LibraryEngine {
         } else {
             page = await this.store.libraryPage(q);
         }
-        const read = wantRows && !wantHashes ? listRowValues() : NO_VALUES;
+        const read = includeRows && !includeHashes ? listRowValues() : NO_VALUES;
         const pageEntities = /** @type {StoredEntity[]} */ ((await this.entities(page.ids, read)).filter(e => e !== null));
         const out = {
-            total: wantTotal ? page.total : undefined,
-            approxTotal: wantTotal ? !page.totalExact : false,
+            total: includeTotal ? page.total : undefined,
+            approxTotal: includeTotal ? !page.totalExact : false,
             ...(page.cursor ? { cursor: `e${order}.${page.cursor.toString('base64url')}` } : {}),
             ...(page.relevanceCursor ? { cursor: page.relevanceCursor } : {}),
             ...(page.more ? { more: true } : {}),
@@ -1544,16 +1544,16 @@ export class LibraryEngine {
         const entities = pageEntities.filter(e => e.type !== TYPE.group || groupOf.has(e.id));
         const groupTags = new Map((await this.tagKeys(groups)).map((t, i) => [groups[i].id, t]));
         const pageCharacters = entities.filter(e => e.type !== TYPE.group);
-        const characterTags = wantHashes ? new Map((await this.tagKeys(pageCharacters)).map((t, i) => [pageCharacters[i].id, t])) : new Map();
+        const characterTags = includeHashes ? new Map((await this.tagKeys(pageCharacters)).map((t, i) => [pageCharacters[i].id, t])) : new Map();
         const stats = await this.chatStats(entities.map(e => e.id));
         const statsOf = (/** @type {bigint} */ id) => stats.get(id) ?? { date_last_chat: 0, chat_size: 0 };
-        if (wantHashes) {
+        if (includeHashes) {
             const thumbnailFields = (/** @type {Record<string, any>} */ g) => Object.fromEntries(Object.entries(g).filter(([k]) => THUMBNAIL_FIELDS.includes(k)));
             const memberThumbnails = new Map((await this.withMemberThumbnails(groups.map(groupObject))).map((g, i) => [groups[i].id, thumbnailFields(g)]));
             const hashRows = entities.map(e => this.hashRow(groupOf.get(e.id) ?? e, groupTags.get(e.id) ?? characterTags.get(e.id) ?? [], statsOf(e.id), memberThumbnails.get(e.id)));
             return { ...out, rows: undefined, hashRows, ...(await hiddenOf(hashRows.length)) };
         }
-        if (!wantRows) return { ...out, rows: undefined, hashRows: undefined, ...(await hiddenOf(0)) };
+        if (!includeRows) return { ...out, rows: undefined, hashRows: undefined, ...(await hiddenOf(0)) };
         const characters = entities.filter(e => e.type === TYPE.character);
         const listRows = new Map((await this.listRows(characters)).map((r, i) => [characters[i].id, r]));
         const rows = entities.map(e => ({

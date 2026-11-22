@@ -1368,27 +1368,27 @@ impl Pointer for TestSet {
     }
 }
 
-static COUNTED_TEXT_VALUE: super::stats::Counted = super::stats::Counted(&TextValue);
-static COUNTED_TEXT_EDIT: super::stats::Counted = super::stats::Counted(&TextEdit);
-static COUNTED_JSON: super::stats::Counted = super::stats::Counted(&library::JsonValue);
-static COUNTED_DELETE: super::stats::Counted = super::stats::Counted(&library::ValueDelete);
-static COUNTED_APPEND: super::stats::Counted = super::stats::Counted(&super::chat::MessageAppend);
-static COUNTED_MESSAGE_DELETE: super::stats::Counted =
-    super::stats::Counted(&super::chat::MessageDelete);
-static COUNTED_PARENT: super::stats::Counted = super::stats::Counted(&super::chat::MessageParent);
-static COUNTED_TIME: super::stats::Counted = super::stats::Counted(&super::chat::MessageTime);
+static TEXT_VALUE_WITH_STATS: super::stats::WithStats = super::stats::WithStats(&TextValue);
+static TEXT_EDIT_WITH_STATS: super::stats::WithStats = super::stats::WithStats(&TextEdit);
+static JSON_VALUE_WITH_STATS: super::stats::WithStats = super::stats::WithStats(&library::JsonValue);
+static VALUE_DELETE_WITH_STATS: super::stats::WithStats = super::stats::WithStats(&library::ValueDelete);
+static MESSAGE_APPEND_WITH_STATS: super::stats::WithStats = super::stats::WithStats(&super::chat::MessageAppend);
+static MESSAGE_DELETE_WITH_STATS: super::stats::WithStats =
+    super::stats::WithStats(&super::chat::MessageDelete);
+static MESSAGE_PARENT_WITH_STATS: super::stats::WithStats = super::stats::WithStats(&super::chat::MessageParent);
+static MESSAGE_TIME_WITH_STATS: super::stats::WithStats = super::stats::WithStats(&super::chat::MessageTime);
 
 pub fn deriver(kind: &str) -> Option<&'static dyn Deriver> {
     Some(match kind {
         "fav" => &Fav,
-        "textValue" => &COUNTED_TEXT_VALUE,
-        "textEdit" => &COUNTED_TEXT_EDIT,
-        "jsonValue" => &COUNTED_JSON,
-        "valueDelete" => &COUNTED_DELETE,
-        "messageAppend" => &COUNTED_APPEND,
-        "messageDelete" => &COUNTED_MESSAGE_DELETE,
-        "messageParent" => &COUNTED_PARENT,
-        "messageTime" => &COUNTED_TIME,
+        "textValue" => &TEXT_VALUE_WITH_STATS,
+        "textEdit" => &TEXT_EDIT_WITH_STATS,
+        "jsonValue" => &JSON_VALUE_WITH_STATS,
+        "valueDelete" => &VALUE_DELETE_WITH_STATS,
+        "messageAppend" => &MESSAGE_APPEND_WITH_STATS,
+        "messageDelete" => &MESSAGE_DELETE_WITH_STATS,
+        "messageParent" => &MESSAGE_PARENT_WITH_STATS,
+        "messageTime" => &MESSAGE_TIME_WITH_STATS,
         "tagAssign" => &TagAssign,
         "moved" => &Moved,
         "tagOrder" => &tags::TagOrder,

@@ -62,7 +62,7 @@ function writeJsonCharacterFile(dir, filename, overrides = {}) {
  */
 async function charactersOf(directories) {
     const { lib } = await stores.userStore(directories);
-    const page = await lib.query({ wantRows: true, wantTotal: false, includeGroups: false, limit: 1000, sortField: 'name' });
+    const page = await lib.query({ includeRows: true, includeTotal: false, includeGroups: false, limit: 1000, sortField: 'name' });
     return /** @type {any[]} */ (page.rows).map(r => r.item.avatar).sort();
 }
 

@@ -1438,7 +1438,7 @@ async function* everyCharacter(request) {
     /** @type {string | undefined} */
     let cursor;
     for (;;) {
-        const page = await lib.query({ sortField: 'name', limit: EVERY_PAGE, cursor, wantRows: false, wantTotal: false, wantHashes: true, includeGroups: false });
+        const page = await lib.query({ sortField: 'name', limit: EVERY_PAGE, cursor, includeRows: false, includeTotal: false, includeHashes: true, includeGroups: false });
         const rows = /** @type {{ id: string }[]} */ (page.hashRows);
         for (const row of rows) yield row.id;
         if (typeof page.cursor !== 'string' || rows.length === 0) return;
@@ -1917,11 +1917,11 @@ async function runQuery(request, body, { compat = true } = {}) {
             return queryReply(400, { error: true, reason: 'want-not-supported', message: `want: "${w}" is not implemented yet.` });
         }
     }
-    const wantHidden = want.includes('hidden');
-    const wantRows = want.includes('rows');
-    const wantTotal = want.includes('total') || wantHidden;
-    const wantHashes = want.includes('hashes');
-    if (wantHashes && wantRows) {
+    const includeHidden = want.includes('hidden');
+    const includeRows = want.includes('rows');
+    const includeTotal = want.includes('total') || includeHidden;
+    const includeHashes = want.includes('hashes');
+    if (includeHashes && includeRows) {
         return queryReply(400, { error: true, reason: 'hashes-and-rows-exclusive', message: 'want cannot include both "rows" and "hashes" in the same request.' });
     }
 
@@ -1958,13 +1958,13 @@ async function runQuery(request, body, { compat = true } = {}) {
     const cursorIn = typeof body.cursor === 'string' ? body.cursor : undefined;
     const lead = folderCase === undefined
         ? { rows: [], entities: { offset: (page - 1) * pageSize, limit: pageSize, cursor: cursorIn }, total: undefined }
-        : await listLead(lib, { folderCase, search: searchTerm, order: folderOrder, offset: (page - 1) * pageSize, limit: pageSize, cursor: cursorIn, wantTotal });
+        : await listLead(lib, { folderCase, search: searchTerm, order: folderOrder, offset: (page - 1) * pageSize, limit: pageSize, cursor: cursorIn, includeTotal });
     if (lead === 'invalid-cursor') {
         return queryReply(400, { error: true, reason: 'invalid-cursor', message: 'The cursor was made for another sort: ask again without it.' });
     }
     const leadEndsPage = lead.entities.limit === 0;
 
-    const result = leadEndsPage && !wantTotal && !wantHidden ? { rows: [], hashRows: [] } : await lib.query({
+    const result = leadEndsPage && !includeTotal && !includeHidden ? { rows: [], hashRows: [] } : await lib.query({
         tags: filter.tags,
         fav: typeof filter.fav === 'boolean' ? filter.fav : undefined,
         world: filter.world,
@@ -1978,10 +1978,10 @@ async function runQuery(request, body, { compat = true } = {}) {
         offset: lead.entities.cursor === undefined ? lead.entities.offset : 0,
         limit: lead.entities.limit,
         cursor: lead.entities.cursor,
-        wantRows: wantRows && !leadEndsPage,
-        wantTotal,
-        wantHashes: wantHashes && !leadEndsPage,
-        wantHidden,
+        includeRows: includeRows && !leadEndsPage,
+        includeTotal,
+        includeHashes: includeHashes && !leadEndsPage,
+        includeHidden,
         groupsOnly: includeGroups && group === true,
         includeGroups: includeGroups && group !== false,
         hiddenKinds: { characters: true, groups: includeGroups },
@@ -1991,8 +1991,8 @@ async function runQuery(request, body, { compat = true } = {}) {
         return queryReply(400, { error: true, reason: 'invalid-cursor', message: 'The cursor was made for another sort: ask again without it.' });
     }
 
-    const listed = /** @type {{ id: string, isGroup?: boolean, type?: string }[]} */ ((wantHashes ? result.hashRows : result.rows) ?? []);
-    const keys = listed.map(r => ({ key: r.id, group: wantHashes ? !!r.isGroup : r.type === 'group' }));
+    const listed = /** @type {{ id: string, isGroup?: boolean, type?: string }[]} */ ((includeHashes ? result.hashRows : result.rows) ?? []);
+    const keys = listed.map(r => ({ key: r.id, group: includeHashes ? !!r.isGroup : r.type === 'group' }));
     const ids = compat ? await Promise.all(keys.map(async k => (await lib.ids(k.group ? TYPE.group : TYPE.character, [k.key]))[0])) : keys.map(() => null);
     const chats = await compatChatIds(store, request, /** @type {bigint[]} */ (ids.filter(id => id !== null)));
     const chatOf = (/** @type {number} */ i) => (ids[i] === null ? null : chats.get(/** @type {bigint} */ (ids[i])) ?? null);
@@ -2004,7 +2004,7 @@ async function runQuery(request, body, { compat = true } = {}) {
         };
     const leadRows = /** @type {import('../list-folders.js').LeadRow[]} */ (lead.rows);
     const leadThings = leadRows.flatMap(r => ('thing' in r && r.thing !== undefined ? [r.thing] : []));
-    const total = wantTotal
+    const total = includeTotal
         ? { count: Number(result.total) + (lead.total?.count ?? 0), approx: !!result.approxTotal || !!lead.total?.approx }
         : undefined;
 
@@ -2012,7 +2012,7 @@ async function runQuery(request, body, { compat = true } = {}) {
     const groups = new Map((compat && groupKeys.length ? await groupObjects(request, groupKeys) : []).filter(g => g !== null).map(g => [(g).id, g]));
     const looks = draws ? await listLooks(request, draws, lib, [...ids, ...leadThings], [...groups.values()], body.drawsMore === true) : undefined;
 
-    if (wantHashes) {
+    if (includeHashes) {
         const hashRows = /** @type {any[]} */ (result.hashRows ?? []).map((r, i) => {
             const group = r.isGroup ? groups.get(r.id) : undefined;
             return { ...r, chat: chatOf(i), ...(group ? groupDigests(group) : {}) };
@@ -2030,14 +2030,14 @@ async function runQuery(request, body, { compat = true } = {}) {
                 ...(leadRows.length > 0 ? { leadRows } : {}),
                 ...extra,
                 ...(looks ? { looks } : {}),
-                ...(wantHidden ? { hidden: Number(result.hidden), approxHidden: !!result.approxHidden } : {}),
+                ...(includeHidden ? { hidden: Number(result.hidden), approxHidden: !!result.approxHidden } : {}),
                 ...(favHashRows ? { favHashRows } : {}),
             },
         };
     }
     /** @type {Record<string, unknown>} */
     const payload = { seq, token, ...extra, ...(looks ? { looks } : {}) };
-    if (wantRows) {
+    if (includeRows) {
         const rows = /** @type {any[]} */ (result.rows ?? []).map((r, i) => {
             const group = r.type === 'group' ? groups.get(r.id) : undefined;
             const thing = ids[i] === null ? {} : { thing: String(ids[i]) };
@@ -2047,7 +2047,7 @@ async function runQuery(request, body, { compat = true } = {}) {
         payload.rows = includeGroups ? [...leadRows.map(item => ({ type: 'folder', item })), ...rows] : rows.map(r => r.item);
     }
     if (total && want.includes('total')) payload.total = total.approx ? `~${total.count}` : total.count;
-    if (wantHidden) payload.hidden = result.approxHidden ? `~${result.hidden}` : result.hidden;
+    if (includeHidden) payload.hidden = result.approxHidden ? `~${result.hidden}` : result.hidden;
     return queryReply(200, payload);
 }
 
@@ -2411,12 +2411,12 @@ const SESSION_KINDS = new Set(['pointerMove', 'pointerRoot', 'historyStep', 'ses
 async function tabStreamSession(request, store, send) {
     const token = typeof request.query.token === 'string' && TAB_TOKEN.test(request.query.token) ? request.query.token : null;
     if (token === null) return null;
-    const asked = typeof request.query.session === 'string' && SESSION_KEY.test(request.query.session) ? request.query.session : null;
-    if (asked === null && request.query.claim !== '1') return null;
+    const requested = typeof request.query.session === 'string' && SESSION_KEY.test(request.query.session) ? request.query.session : null;
+    if (requested === null && request.query.claim !== '1') return null;
     const { chats } = store;
     let closed = false;
     request.once('close', () => closed = true);
-    const claim = await claimTabSession({ root: request.user.directories.root, user: request.user.profile.handle, chats, asked, token });
+    const claim = await claimTabSession({ root: request.user.directories.root, user: request.user.profile.handle, chats, requested, token });
     if (closed) {
         claim.release();
         return null;

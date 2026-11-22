@@ -43,7 +43,7 @@ function warn(callbackName, args, unnamed, message) {
 /**
  * @param {string} file
  * @param {string} uid
- * @param {{ args: Record<string, unknown>, unnamed: Record<string, any> | null, callbackName: string }} asked
+ * @param {{ args: Record<string, unknown>, unnamed: Record<string, any> | null, callbackName: string }} command
  * @returns {Promise<{ entry: Record<string, any>, hash: number } | null>}
  */
 async function readEntry(file, uid, { args, unnamed, callbackName }) {
@@ -99,15 +99,15 @@ async function setWorldsCallback(args, text) {
     const changes = [];
     /** @type {string[]} */
     const done = [];
-    const asked = String(text ?? '').trim();
-    if (asked === '') {
+    const requested = String(text ?? '').trim();
+    if (requested === '') {
         changes.push(...known.filter(world => world.usedInEveryChat).map(world => ({ book: world.id, used: false })));
         done.push(t`Deactivated all worlds`);
     }
-    for (const wanted of asked === '' ? [] : asked.split(',').map(name => name.trim()).filter(Boolean)) {
-        const world = known.find(each => each.name.toLowerCase() === wanted.toLowerCase());
+    for (const requestedName of requested === '' ? [] : requested.split(',').map(name => name.trim()).filter(Boolean)) {
+        const world = known.find(each => each.name.toLowerCase() === requestedName.toLowerCase());
         if (!world) {
-            said(false, t`No world found named: ${wanted}`);
+            said(false, t`No world found named: ${requestedName}`);
             continue;
         }
         const before = [...changes].reverse().find(change => change.book === world.id)?.used ?? world.usedInEveryChat;
@@ -395,8 +395,8 @@ async function setTimedEffectCallback(args, value) {
     const effects = chat_metadata.timedWorldInfo[type] ??= {};
     const key = `${file}.${entry.uid ?? args.uid}`;
     const now = !!effects[key];
-    const asked = value.trim().toLowerCase();
-    const next = ['toggle', 't', ''].includes(asked) ? !now : isTrueBoolean(value) ? true : isFalseBoolean(value) ? false : now;
+    const requested = value.trim().toLowerCase();
+    const next = ['toggle', 't', ''].includes(requested) ? !now : isTrueBoolean(value) ? true : isFalseBoolean(value) ? false : now;
     delete effects[key];
     if (next) {
         const start = scannedMessages();

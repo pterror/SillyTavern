@@ -102,7 +102,7 @@ describe('group with a .png id', () => {
 
     test('matches the group and the character by their own tags', async () => {
         await seedCollision();
-        const ids = async (tag) => (await user.store.lib.query({ tags: { include: [tag] }, wantTotal: true })).rows.map(r => `${r.type}:${r.id}`);
+        const ids = async (tag) => (await user.store.lib.query({ tags: { include: [tag] }, includeTotal: true })).rows.map(r => `${r.type}:${r.id}`);
         expect(await ids('group-tag')).toEqual(['group:Alice.png']);
         expect(await ids('char-tag')).toEqual(['character:Alice.png']);
     });
@@ -110,7 +110,7 @@ describe('group with a .png id', () => {
     test('gives the group its own tag hash in hash mode', async () => {
         await seedCollision();
         const { groupDigestTagIdsHash } = await import('../public/scripts/hash-utils.js');
-        const result = await user.store.lib.query({ wantRows: false, wantTotal: false, wantHashes: true });
+        const result = await user.store.lib.query({ includeRows: false, includeTotal: false, includeHashes: true });
         const groupRow = result.hashRows.find(r => r.isGroup && r.id === 'Alice.png');
         expect(groupRow.tagIdsHash).toBe(groupDigestTagIdsHash({ tag_ids: ['group-tag'] }) >>> 0);
     });

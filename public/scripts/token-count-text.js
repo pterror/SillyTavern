@@ -5,7 +5,7 @@ import { getStringHash } from './hash-utils.js';
  * @param {unknown} mes
  * @returns {string}
  */
-export function countedText(extra, mes) {
+export function tokenCountText(extra, mes) {
     const reasoning = extra && typeof extra === 'object' ? /** @type {Record<string, unknown>} */ (extra).reasoning : undefined;
     return (typeof reasoning === 'string' ? reasoning : '') + (typeof mes === 'string' ? mes : '');
 }
@@ -15,6 +15,6 @@ export function countedText(extra, mes) {
  * @param {unknown} mes
  * @returns {number}
  */
-export function countedTextHash(extra, mes) {
-    return getStringHash(countedText(extra, mes));
+export function tokenCountTextHash(extra, mes) {
+    return getStringHash(tokenCountText(extra, mes));
 }

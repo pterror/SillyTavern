@@ -24,7 +24,7 @@ import { newUi, newUiStarted } from '../new-ui-page.js';
 import { boxSize } from './box-size.js';
 import { caretInTextColor } from './caret.js';
 import { macroCursorTooltip, macroPills, macroValueRequests, openableMacros } from './macros.js';
-import { writtenAt } from '../written-text.js';
+import { authorshipLookup } from '../text-authorship.js';
 import { cyclePaste, hasPasteChoice, pastePicker } from './paste.js';
 import { savedText } from './saved-text.js';
 import { liveSearch, showPresets } from './search.js';
@@ -317,33 +317,33 @@ export function toolbarFor(view, tools) {
  * How an editor draws its text: its grammar, and its look with macros as the given pieces
  * @param {TextSetup} setup
  * @param {(source: string, from: number) => import('@pterror/interact-editor/look').Piece | undefined} pill
- * @param {() => import('../written-text.js').WrittenAt | undefined} [written] where the editor's text is a model's or has
+ * @param {() => import('../text-authorship.js').AuthorshipLookup | undefined} [authorship] where the editor's text is a model's or has
  *   values kept with it now
  * @returns {import('@codemirror/state').Extension}
  */
-export function renderedWith(setup, pill, written = () => undefined) {
-    return [grammarLanguage(grammarOf(setup.grammar)), lookDecorations(lookOf(setup, pill, written))];
+export function renderedWith(setup, pill, authorship = () => undefined) {
+    return [grammarLanguage(grammarOf(setup.grammar)), lookDecorations(lookOf(setup, pill, authorship))];
 }
 
 /**
  * Who wrote an editor's text, as its macros are drawn, in the editor's positions: what a model wrote until the first
  * edit, which makes the text the person's; and the macros whose values are kept with the text, where they move to
  * @param {string} initial the text as stored
- * @param {import('../written-text.js').WrittenMacros | null | undefined} written in its positions
+ * @param {import('../text-authorship.js').MacroAuthorship | null | undefined} authorship in its positions
  */
-function writtenField(initial, written) {
-    /** @type {import('../written-text.js').WrittenMacros} */
+function authorshipField(initial, authorship) {
+    /** @type {import('../text-authorship.js').MacroAuthorship} */
     let current = {
-        ...(written?.asWritten ? { asWritten: written.asWritten } : {}),
-        generated: (written?.generated ?? []).map(([from, to]) => [editorPosition(initial, from), editorPosition(initial, to)]),
-        fixed: (written?.fixed ?? []).map(([from, value]) => [editorPosition(initial, from), value]),
+        ...(authorship?.allLiteral ? { allLiteral: authorship.allLiteral } : {}),
+        generated: (authorship?.generated ?? []).map(([from, to]) => [editorPosition(initial, from), editorPosition(initial, to)]),
+        fixed: (authorship?.fixed ?? []).map(([from, value]) => [editorPosition(initial, from), value]),
     };
     const field = StateField.define({
         create: () => current,
         update(value, tr) {
             if (!tr.docChanged) return value;
             current = {
-                ...(value.asWritten ? { asWritten: value.asWritten } : {}),
+                ...(value.allLiteral ? { allLiteral: value.allLiteral } : {}),
                 generated: [],
                 fixed: value.fixed.flatMap(([from, kept]) => {
                     const at = tr.changes.mapPos(from, 1, MapMode.TrackDel);
@@ -353,7 +353,7 @@ function writtenField(initial, written) {
             return current;
         },
     });
-    return { extension: field, at: () => writtenAt(current) };
+    return { extension: field, at: () => authorshipLookup(current) };
 }
 
 /**
@@ -393,7 +393,7 @@ const editorPosition = (text, at) => at - (text.slice(0, at).match(/\r\n/g)?.len
  * @property {Element} parent where the editor and its toolbar go
  * @property {TextSetup} setup how the text is drawn
  * @property {(source: string) => string | null | undefined} macroValue a macro's value, as the text came with it
- * @property {import('./macros.js').WantedValues} [macroValues] where the value of a macro the text has none for is
+ * @property {import('./macros.js').MacroValueRequester} [macroValues] where the value of a macro the text has none for is
  *   asked, when it is typed or pasted; none leaves those macros without one
  * @property {string} speaker whose text it is, for mentions
  * @property {(macroName: string) => import('../macro-pill.js').MacroPerson | null} [person] who a mention names; by
@@ -433,12 +433,12 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
     /** @type {string | undefined} */
     let latest;
     let sent = 0;
-    let asWritten = false;
+    let rawMacros = false;
     const stored = savedText(asOpened);
     const opened = openableMacros(() => view, () => redraw());
-    const kept = writtenField(initial, setup.written);
-    const written = kept.at;
-    const pill = macroPills({ get: macroValue }, person, page.t, () => asWritten, opened.isOpen, written);
+    const kept = authorshipField(initial, setup.authorship);
+    const authorship = kept.at;
+    const pill = macroPills({ get: macroValue }, person, page.t, () => rawMacros, opened.isOpen, authorship);
     const drawing = new Compartment();
     const holder = document.createElement('div');
     holder.className = className ? `chat-editor ${className}` : 'chat-editor';
@@ -450,14 +450,14 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
     let view;
     const redraw = () => view.dispatch({ effects: lookChanged.of(undefined) });
     const toggleMacros = () => {
-        asWritten = !asWritten;
+        rawMacros = !rawMacros;
         redraw();
         return true;
     };
     /** @type {readonly Tool[]} */
     const tools = [
         ...formatTools(),
-        macroTool(toggleMacros, () => asWritten),
+        macroTool(toggleMacros, () => rawMacros),
         findTool(),
         ...editTools(),
         { id: 'presets', label: page.t`Find and replace presets`, icon: icon('fa-wand-magic-sparkles'), run: v => (showPresets(v), true) },
@@ -475,16 +475,16 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
         },
         extensions: [
             kept.extension,
-            drawing.of(renderedWith(setup, pill, written)),
+            drawing.of(renderedWith(setup, pill, authorship)),
             EditorView.contentAttributes.of({ class: TEXT_CLASS }),
             history(),
             keymap.of(editorKeymap()),
             EditorView.lineWrapping,
             boxSize('75dvh'),
             editorTooltips(),
-            macroCursorTooltip({ get: macroValue }, person, page.t, written),
+            macroCursorTooltip({ get: macroValue }, person, page.t, authorship),
             opened.extension,
-            ...(macroValues ? [macroValueRequests({ values: { get: macroValue }, wanted: macroValues, redraw: () => redraw() })] : []),
+            ...(macroValues ? [macroValueRequests({ values: { get: macroValue }, requester: macroValues, redraw: () => redraw() })] : []),
             escapePastPendingSuggestions(),
             drawSelection(),
             caretInTextColor(),
@@ -498,7 +498,7 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
         ],
     });
     view = made.view;
-    redrawEditor(view.contentDOM, setup, next => view.dispatch({ effects: drawing.reconfigure(renderedWith(next, pill, written)) }));
+    redrawEditor(view.contentDOM, setup, next => view.dispatch({ effects: drawing.reconfigure(renderedWith(next, pill, authorship)) }));
 
     const bar = toolbarFor(view, visibleTools(byId));
     holder.prepend(bar.element);

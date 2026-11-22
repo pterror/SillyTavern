@@ -1,5 +1,5 @@
 import { unstoredGreetingNodeId } from '../public/scripts/node-identity.js';
-import { countedText } from '../public/scripts/counted-text.js';
+import { tokenCountText } from '../public/scripts/token-count-text.js';
 
 /**
  * @typedef {object} CountSources
@@ -26,12 +26,12 @@ export function targetsOf({ messages = [], alternatives = [], avatar = null }) {
     const targets = [];
     for (const message of [...messages].reverse()) {
         if (!message || typeof message !== 'object') continue;
-        targets.push({ holder: message, text: countedText(message.extra, message.mes), key: typeof message.node_id === 'string' ? message.node_id : null });
+        targets.push({ holder: message, text: tokenCountText(message.extra, message.mes), key: typeof message.node_id === 'string' ? message.node_id : null });
         if (!Array.isArray(message.swipes) || !Array.isArray(message.swipe_info)) continue;
         message.swipe_info.forEach((/** @type {any} */ info, /** @type {number} */ k) => {
             const text = message.swipes[k];
             if (!info || typeof info !== 'object' || typeof text !== 'string') return;
-            targets.push({ holder: info, text: countedText(info.extra, text), key: typeof info.node_id === 'string' ? info.node_id : null });
+            targets.push({ holder: info, text: tokenCountText(info.extra, text), key: typeof info.node_id === 'string' ? info.node_id : null });
         });
     }
     for (const alternative of alternatives) {
@@ -39,7 +39,7 @@ export function targetsOf({ messages = [], alternatives = [], avatar = null }) {
         const key = typeof alternative.node_id === 'string' && alternative.node_id !== ''
             ? alternative.node_id
             : unstoredGreetingNodeId(alternative, avatar);
-        targets.push({ holder: alternative, text: countedText(alternative.extra, alternative.mes), key });
+        targets.push({ holder: alternative, text: tokenCountText(alternative.extra, alternative.mes), key });
     }
     return targets;
 }

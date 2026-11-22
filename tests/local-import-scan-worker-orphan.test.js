@@ -47,7 +47,7 @@ function writeMalformedPngCharacterFile(dir, filename) {
 }
 
 async function characterCount() {
-    return (await user.store.lib.query({ wantRows: false, wantTotal: true, includeGroups: false })).total;
+    return (await user.store.lib.query({ includeRows: false, includeTotal: true, includeGroups: false })).total;
 }
 
 describe('local-import-scan worker slot after a build-time throw', () => {
@@ -85,7 +85,7 @@ describe('local-import-scan worker slot after a build-time throw', () => {
         await localImportScan.scanDirectory(state, directories);
 
         expect(await characterCount()).toBe(1);
-        const page = await user.store.lib.query({ wantRows: true, includeGroups: false, limit: 5 });
+        const page = await user.store.lib.query({ includeRows: true, includeGroups: false, limit: 5 });
         expect(/** @type {any} */ (page.rows)[0].item.name).toBe('Ghost');
     });
 });

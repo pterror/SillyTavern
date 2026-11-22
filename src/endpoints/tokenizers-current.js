@@ -98,7 +98,7 @@ export async function openTokenizer(state, directories, { recount = false } = {}
             }
             return counter;
         },
-        writeCounted: async () => {
+        writeTokenCounts: async () => {
             if (counter) await writeBack(directories, counter.pending);
         },
     };
@@ -107,7 +107,7 @@ export async function openTokenizer(state, directories, { recount = false } = {}
 /**
  * @template T
  * @param {(body: any, state: import('../tokenizer-resolve.js').TokenizerState) => T|null} parse
- * @param {(input: T, resolved: import('../tokenizer-resolve.js').ResolvedTokenizer, options: import('../tokenizer-resolve.js').EncodeWithTokenizerTypeOptions, storedCounter: () => Promise<import('../token-count-store.js').StoredCounter>, asked: { request: import('express').Request, state: import('../tokenizer-resolve.js').TokenizerState, opened: Awaited<ReturnType<typeof openTokenizer>> }) => Promise<object>} handle
+ * @param {(input: T, resolved: import('../tokenizer-resolve.js').ResolvedTokenizer, options: import('../tokenizer-resolve.js').EncodeWithTokenizerTypeOptions, storedCounter: () => Promise<import('../token-count-store.js').StoredCounter>, requested: { request: import('express').Request, state: import('../tokenizer-resolve.js').TokenizerState, opened: Awaited<ReturnType<typeof openTokenizer>> }) => Promise<object>} handle
  * @returns {(request: import('express').Request, response: import('express').Response) => Promise<any>}
  */
 function currentTokenizerRoute(parse, handle) {
@@ -120,7 +120,7 @@ function currentTokenizerRoute(parse, handle) {
         }
         try {
             const opened = await openTokenizer({ ...state, explicitTokenizer }, request.user?.directories, { recount: request.body?.recount === true });
-            const { resolved, options, outcome, storedCounter, writeCounted } = opened;
+            const { resolved, options, outcome, storedCounter, writeTokenCounts } = opened;
             const result = await handle(input, resolved, options, storedCounter, { request, state, opened });
             const warnings = tokenizerResponseWarnings(state, resolved, outcome);
             response.send({
@@ -128,7 +128,7 @@ function currentTokenizerRoute(parse, handle) {
                 tokenizer: tokenizerAnswer(state, resolved, outcome),
                 ...(warnings.length > 0 ? { warnings } : {}),
             });
-            writeCounted().catch(error => console.error('Failed to store token counts:', error));
+            writeTokenCounts().catch(error => console.error('Failed to store token counts:', error));
             return;
         } catch (error) {
             console.error(error);
@@ -268,8 +268,8 @@ router.post('/current/tokenizer', currentTokenizerRoute(
         if (!displayedChat) return {};
         const { countingKey, countingWith } = await import('../message-count-service.js');
         const key = await countingKey(state, opened);
-        if (key === request.body.counted_key) return { counted_key: key };
-        const counts = await displayedChatCounts(request, displayedChat, countingWith(await storedCounter(), state.api, key, opened.writeCounted));
-        return counts ? { counted_key: key, message_counts: counts } : { counted_key: key };
+        if (key === request.body.counts_key) return { counts_key: key };
+        const counts = await displayedChatCounts(request, displayedChat, countingWith(await storedCounter(), state.api, key, opened.writeTokenCounts));
+        return counts ? { counts_key: key, message_counts: counts } : { counts_key: key };
     },
 ));

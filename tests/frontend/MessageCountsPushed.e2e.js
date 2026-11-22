@@ -127,11 +127,11 @@ test('ignores a pushed count for another tokenizer or text', async ({ page }) =>
         await page.evaluate(async () => {
             // @ts-ignore
             const message = stTest.context().chat[1];
-            const { countedTextHash } = await import('/scripts/counted-text.js');
+            const { tokenCountTextHash } = await import('/scripts/token-count-text.js');
             const { takePushedMessageCounts } = await import('/scripts/chat-store.js');
             takePushedMessageCounts([
-                { node_id: message.node_id, hash: countedTextHash(message.extra, message.mes), key: 'another tokenizer', count: 999 },
-                { node_id: message.node_id, hash: countedTextHash(message.extra, `${message.mes} changed`), key: message.extra.token_count_waiting, count: 998 },
+                { node_id: message.node_id, hash: tokenCountTextHash(message.extra, message.mes), key: 'another tokenizer', count: 999 },
+                { node_id: message.node_id, hash: tokenCountTextHash(message.extra, `${message.mes} changed`), key: message.extra.token_count_waiting, count: 998 },
             ]);
         });
         await expect(counter(page, 1)).toHaveText('…');

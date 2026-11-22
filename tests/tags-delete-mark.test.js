@@ -107,7 +107,7 @@ async function seedLibrary() {
 }
 
 async function queryIds(tags) {
-    const result = await user.store.lib.query({ tags, sortField: 'name', limit: 100, wantRows: true, wantTotal: true });
+    const result = await user.store.lib.query({ tags, sortField: 'name', limit: 100, includeRows: true, includeTotal: true });
     return { ids: result.rows.map(r => (r.type === 'group' ? r.item.id : r.item.avatar)).sort(), total: result.total };
 }
 
@@ -191,10 +191,10 @@ describe('entity tag lists', () => {
         await deleteTag('x', 'y');
         const groupHash = hashUtils.groupDigestTagIdsHash({ tag_ids: ['y'] });
 
-        const entities = await user.store.lib.query({ sortField: 'name', limit: 100, wantRows: false, wantHashes: true });
+        const entities = await user.store.lib.query({ sortField: 'name', limit: 100, includeRows: false, includeHashes: true });
         expect(entities.hashRows.find(r => r.id === 'g1').tagIdsHash).toBe(groupHash);
 
-        const random = await user.store.lib.query({ sortField: 'random', seed: 3, limit: 100, wantRows: false, wantHashes: true });
+        const random = await user.store.lib.query({ sortField: 'random', seed: 3, limit: 100, includeRows: false, includeHashes: true });
         expect(random.hashRows.find(r => r.id === 'g1').tagIdsHash).toBe(groupHash);
     });
 

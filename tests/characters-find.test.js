@@ -127,7 +127,7 @@ describe('POST /api/characters/find', () => {
 
         expect((await find({ name: '42', allowAvatar: false })).body).toEqual({ ids: ['n.png'], capped: false });
         expect((await find({ name: '42', allowAvatar: false, insensitive: false })).body).toEqual({ ids: ['n.png'], capped: false });
-        const page = await user.store.lib.query({ sortField: 'name', sortOrder: 'asc', limit: 10, wantRows: false, wantHashes: true, includeGroups: false });
+        const page = await user.store.lib.query({ sortField: 'name', sortOrder: 'asc', limit: 10, includeRows: false, includeHashes: true, includeGroups: false });
         expect(page.hashRows.map(r => r.id)).toEqual(['f.png', 'n.png', 'a.png', 'b.png']);
         expect(await user.store.lib.cards(['n.png', 'f.png'])).toEqual([{ spec: 'chara_card_v2', data: { name: 42 } }, { name: false }]);
     });

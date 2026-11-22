@@ -42,8 +42,8 @@ function evict() {
  */
 export function openGenerationStop(request, response) {
     evict();
-    const asked = request.get?.('X-Generation-Id');
-    const id = typeof asked === 'string' && UUID_RE.test(asked) && !entries.has(asked) ? asked : randomUUID();
+    const requested = request.get?.('X-Generation-Id');
+    const id = typeof requested === 'string' && UUID_RE.test(requested) && !entries.has(requested) ? requested : randomUUID();
     /** @type {() => void} */
     let settle = () => { };
     const settled = new Promise(resolve => { settle = () => resolve(undefined); });

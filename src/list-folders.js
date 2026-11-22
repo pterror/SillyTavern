@@ -83,8 +83,8 @@ async function scanFolders(lib, { order, matcher, after, skip, take }) {
     let skipped = 0;
     let cursor = after;
     for (;;) {
-        const wanted = (skip - skipped) + (take - rows.length);
-        if (wanted <= 0) return { rows, skipped, cursor, exhausted: false };
+        const requested = (skip - skipped) + (take - rows.length);
+        if (requested <= 0) return { rows, skipped, cursor, exhausted: false };
         // A page never holds more than is still wanted, so every match in it is used and its cursor is exact.
         const answer = await lib.tags.query({
             sort: order,
@@ -92,7 +92,7 @@ async function scanFolders(lib, { order, matcher, after, skip, take }) {
             folderType: 'CLOSED',
             contains: matcher.contains,
             counts: take > rows.length,
-            pageSize: Math.min(wanted, SCAN_BATCH),
+            pageSize: Math.min(requested, SCAN_BATCH),
             cursor,
         });
         if (answer === 'invalid-cursor') return answer;
@@ -145,15 +145,15 @@ async function countFolders(lib, order, matcher) {
  * @param {number} o.offset the page's first row's position, used without a cursor
  * @param {number} o.limit
  * @param {string | undefined} o.cursor
- * @param {boolean} o.wantTotal
+ * @param {boolean} o.includeTotal
  * @returns {Promise<ListLead | 'invalid-cursor'>}
  */
-export async function listLead(lib, { folderCase, search, order, offset, limit, cursor, wantTotal }) {
+export async function listLead(lib, { folderCase, search, order, offset, limit, cursor, includeTotal }) {
     const inFolders = typeof cursor === 'string' && cursor.startsWith(FOLDER_CURSOR);
     const entityCursor = typeof cursor === 'string' && !inFolders ? cursor : undefined;
     if (folderCase !== 'none') {
         if (inFolders) return 'invalid-cursor';
-        const total = wantTotal ? { count: 1, approx: false } : undefined;
+        const total = includeTotal ? { count: 1, approx: false } : undefined;
         if (entityCursor !== undefined) return { rows: [], entities: { offset: 0, limit, cursor: entityCursor }, total };
         if (offset > 0) return { rows: [], entities: { offset: offset - 1, limit, cursor: undefined }, total };
         return { rows: [{ id: 'none' }], entities: { offset: 0, limit: limit - 1, cursor: undefined }, total };
@@ -161,9 +161,9 @@ export async function listLead(lib, { folderCase, search, order, offset, limit, 
     const matcher = folderNameMatcher(search);
     if (matcher === null) {
         if (inFolders) return 'invalid-cursor';
-        return { rows: [], entities: { offset, limit, cursor: entityCursor }, total: wantTotal ? { count: 0, approx: false } : undefined };
+        return { rows: [], entities: { offset, limit, cursor: entityCursor }, total: includeTotal ? { count: 0, approx: false } : undefined };
     }
-    const counted = () => (wantTotal ? countFolders(lib, order, matcher) : Promise.resolve(undefined));
+    const counted = () => (includeTotal ? countFolders(lib, order, matcher) : Promise.resolve(undefined));
     if (entityCursor !== undefined) {
         return { rows: [], entities: { offset: 0, limit, cursor: entityCursor }, total: await counted() };
     }
@@ -184,6 +184,6 @@ export async function listLead(lib, { folderCase, search, order, offset, limit, 
         };
     }
     const entities = { offset: inFolders ? 0 : offset - scanned.skipped, limit: limit - scanned.rows.length, cursor: undefined };
-    const total = !wantTotal ? undefined : inFolders ? await counted() : { count: scanned.skipped + scanned.rows.length, approx: false };
+    const total = !includeTotal ? undefined : inFolders ? await counted() : { count: scanned.skipped + scanned.rows.length, approx: false };
     return { rows: scanned.rows, entities, total };
 }

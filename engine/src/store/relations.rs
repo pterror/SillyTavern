@@ -9,7 +9,7 @@ use super::derive::{Out, View};
 use super::kinds::{key, text_value};
 use super::library::entity_info;
 use super::derive::AddMapKind;
-use super::world_order_tree::{self as tree, CountedSlot, LayeredWrites, OrderKey, ReadDerived, Tree, TreeKind};
+use super::world_order_tree::{self as tree, CountSlot, LayeredWrites, OrderKey, ReadDerived, Tree, TreeKind};
 use crate::keyspace::val::{counter_value, get_bytes, get_u64, put_bytes, put_u64};
 use crate::log::format::FieldRef;
 
@@ -329,7 +329,7 @@ pub fn count_of_relations_of_kind_targeting(
     kind: u64,
     target: u64,
 ) -> Result<u64, StoreError> {
-    tree::count(reader, &sources_tree(book, kind, target), tree::Counted::Every)
+    tree::count(reader, &sources_tree(book, kind, target), tree::CountScope::Every)
 }
 
 fn first_under(reader: &impl ReadDerived, prefix: &[u8]) -> Result<Option<Vec<u8>>, StoreError> {
@@ -551,8 +551,8 @@ fn strong_kinds_in_use(set: &StoredRelationSet) -> BTreeSet<u64> {
         .collect()
 }
 
-fn strong_relation_slots(kinds: &BTreeSet<u64>) -> Vec<CountedSlot> {
-    kinds.iter().map(|kind| CountedSlot::StrongRelationOfKind(*kind)).collect()
+fn strong_relation_slots(kinds: &BTreeSet<u64>) -> Vec<CountSlot> {
+    kinds.iter().map(|kind| CountSlot::StrongRelationOfKind(*kind)).collect()
 }
 
 fn put_into_use(
@@ -592,7 +592,7 @@ fn take_out_of_use(
     ));
     let sources = sources_tree(book, kind, target);
     tree::remove_entry(writes, &sources, &source_leaf(&relation.position, source), &[])?;
-    if tree::count(writes, &sources, tree::Counted::Every)? == 0
+    if tree::count(writes, &sources, tree::CountScope::Every)? == 0
         && let Some(deleting) = deletion_in_progress(writes, target)?
     {
         let order_key = tree::order_key(deleting.order_value, target);
@@ -601,7 +601,7 @@ fn take_out_of_use(
             writes,
             &book_tree,
             &order_key,
-            CountedSlot::DeletedEntryPlaceForKind(kind),
+            CountSlot::DeletedEntryPlaceForKind(kind),
             -1,
         )?;
         if !any_relation_in_use_targets(writes, book, target)? {
@@ -609,7 +609,7 @@ fn take_out_of_use(
                 writes,
                 &book_tree,
                 &order_key,
-                &[CountedSlot::DeletedWhileRelationsTargetIt],
+                &[CountSlot::DeletedWhileRelationsTargetIt],
             )?;
             writes.del(deletion_in_progress_key(target));
         }
@@ -691,10 +691,10 @@ fn update_strong_relation_counts(
 ) -> Result<(), StoreError> {
     let book_tree = order_tree_space(book);
     for kind in old_kinds.difference(new_kinds) {
-        tree::add_slot_count(writes, &book_tree, order_key, CountedSlot::StrongRelationOfKind(*kind), -1)?;
+        tree::add_slot_count(writes, &book_tree, order_key, CountSlot::StrongRelationOfKind(*kind), -1)?;
     }
     for kind in new_kinds.difference(old_kinds) {
-        tree::add_slot_count(writes, &book_tree, order_key, CountedSlot::StrongRelationOfKind(*kind), 1)?;
+        tree::add_slot_count(writes, &book_tree, order_key, CountSlot::StrongRelationOfKind(*kind), 1)?;
     }
     Ok(())
 }
@@ -857,7 +857,7 @@ pub fn entry_created(
                 &mut writes,
                 &book_tree,
                 &placed,
-                CountedSlot::DeletedWhileRelationsTargetIt,
+                CountSlot::DeletedWhileRelationsTargetIt,
                 -1,
             )?;
             for kind in kinds_of_relations_in_use_targeting(view, book, entity)? {
@@ -865,7 +865,7 @@ pub fn entry_created(
                     &mut writes,
                     &book_tree,
                     &placed,
-                    CountedSlot::DeletedEntryPlaceForKind(kind),
+                    CountSlot::DeletedEntryPlaceForKind(kind),
                     -1,
                 )?;
             }
@@ -931,7 +931,7 @@ pub fn entry_deleted(
             &mut writes,
             &book_tree,
             &order_key,
-            CountedSlot::DeletedWhileRelationsTargetIt,
+            CountSlot::DeletedWhileRelationsTargetIt,
             1,
         )?;
         for kind in targeting_kinds {
@@ -939,7 +939,7 @@ pub fn entry_deleted(
                 &mut writes,
                 &book_tree,
                 &order_key,
-                CountedSlot::DeletedEntryPlaceForKind(kind),
+                CountSlot::DeletedEntryPlaceForKind(kind),
                 1,
             )?;
         }
@@ -970,9 +970,9 @@ pub fn deleted_entry_erased(
         remove_stored(&mut writes, book, entity, kind, target, &stored)?;
     }
     if let Some(deleting) = deletion_in_progress(view, entity)? {
-        let mut slots = vec![CountedSlot::DeletedWhileRelationsTargetIt];
+        let mut slots = vec![CountSlot::DeletedWhileRelationsTargetIt];
         for kind in kinds_of_relations_in_use_targeting(view, book, entity)? {
-            slots.push(CountedSlot::DeletedEntryPlaceForKind(kind));
+            slots.push(CountSlot::DeletedEntryPlaceForKind(kind));
         }
         tree::remove_entry(
             &mut writes,
@@ -1156,7 +1156,7 @@ pub fn world_order_conversion_step(
         let entry_key_bytes = get_bytes(stored_key, &mut read_at)
             .ok_or_else(|| corrupt("an entry key doesn't decode"))?;
         let Some((book, own_key)) =
-            super::book_stats::entry_key_of_counted_book(&layered_view, &entry_key_bytes)?
+            super::book_stats::entry_key_of_tracked_book(&layered_view, &entry_key_bytes)?
         else {
             continue;
         };
@@ -1426,7 +1426,7 @@ fn rewritten(
     out
 }
 
-fn written_field(view: &View, entity: u64) -> Result<Option<Vec<u8>>, StoreError> {
+fn stored_relations_field(view: &View, entity: u64) -> Result<Option<Vec<u8>>, StoreError> {
     super::history::json_value(view, entity, &relations_field())
 }
 
@@ -1455,7 +1455,7 @@ pub fn relation_kind_being_merged_into(
         .and_then(|digits| whole_id(&digits)))
 }
 
-pub fn kind_a_relation_is_written_in(
+pub fn resolved_relation_kind(
     view: &View,
     book: u64,
     kind: u64,
@@ -1507,7 +1507,7 @@ pub fn rewrites_merging_relation_kind(
     }
     let mut rewrites = Vec::new();
     for source in sources {
-        let Some(before) = written_field(view, source)? else {
+        let Some(before) = stored_relations_field(view, source)? else {
             return Err(corrupt("an entry with relations has no relations field"));
         };
         let items = items_of(&before)
@@ -1671,7 +1671,7 @@ pub fn relations_retained(view: &View, book: u64, entity: u64) -> Result<Js, Sto
             changed = true;
             continue;
         }
-        let kind_now = kind_a_relation_is_written_in(view, book, item.kind)?;
+        let kind_now = resolved_relation_kind(view, book, item.kind)?;
         if kind_now != item.kind && relation_kind_name(view, book, kind_now)?.is_some() {
             replacements.insert(
                 item.span.start,
@@ -2002,7 +2002,7 @@ pub fn relation_edit(
         return Ok(refusal("The target isn't an entry of this world."));
     }
     let target = edit.target;
-    let before = written_field(view, edit.entry)?;
+    let before = stored_relations_field(view, edit.entry)?;
     if before.is_none() && text_value(view, edit.entry, &relations_field())?.is_some() {
         return Ok(refusal(
             "This entry's relations field holds something else; it isn't changed.",
@@ -2020,10 +2020,10 @@ pub fn relation_edit(
             }
         },
     };
-    let pos_of = |kind: u64, wanted: u64| {
+    let pos_of = |kind: u64, target: u64| {
         items
             .iter()
-            .find(|item| item.kind == kind && item.target == wanted)
+            .find(|item| item.kind == kind && item.target == target)
             .map(|item| item.relation.clone())
     };
     let current = pos_of(edit.kind, target);
@@ -2186,7 +2186,7 @@ pub fn bulk_relation_rewrites(
         if source == target {
             continue;
         }
-        let before = written_field(view, source)?;
+        let before = stored_relations_field(view, source)?;
         if before.is_none() && text_value(view, source, &relations_field())?.is_some() {
             continue;
         }

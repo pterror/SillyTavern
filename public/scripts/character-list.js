@@ -730,8 +730,8 @@ const FIND_PAGE_CHUNK_SIZE = 1000;
  * @returns {Promise<number>}
  */
 export async function findCharacterListPage(isEntity, pageSize) {
-    const { filter, sort: wantedSort } = buildCharacterQueryFromCurrentFilterState();
-    let sort = wantedSort;
+    const { filter, sort: requestedSort } = buildCharacterQueryFromCurrentFilterState();
+    let sort = requestedSort;
     for (let chunk = 1; ; chunk++) {
         const answer = await queryWithSortFallback(filter, sort,
             trySort => characterRepository.query(filter, trySort, chunk, FIND_PAGE_CHUNK_SIZE, ['rows']));

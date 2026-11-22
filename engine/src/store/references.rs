@@ -113,7 +113,7 @@ fn key_texts_of(view: &View, book: u64, entry: u64) -> Result<Vec<Vec<u8>>, Stor
     Ok(key_items_of(view, book, entry)?.into_iter().map(|(_, key_text)| key_text).collect())
 }
 
-fn counted(texts: Vec<Vec<u8>>, change: i64) -> BTreeMap<Vec<u8>, i64> {
+fn count_changes(texts: Vec<Vec<u8>>, change: i64) -> BTreeMap<Vec<u8>, i64> {
     let mut changes = BTreeMap::new();
     for key_text in texts {
         *changes.entry(key_text).or_insert(0) += change;
@@ -123,7 +123,7 @@ fn counted(texts: Vec<Vec<u8>>, change: i64) -> BTreeMap<Vec<u8>, i64> {
 
 pub fn entry_keys_came(view: &View, out: &mut Out, book: u64, entry: u64) -> Result<(), StoreError> {
     let texts = key_texts_of(view, book, entry)?;
-    change_key_items(view, out, book, entry, counted(texts, 1))
+    change_key_items(view, out, book, entry, count_changes(texts, 1))
 }
 
 pub fn key_written(
@@ -153,7 +153,7 @@ pub fn key_written(
 
 pub fn entry_deleted(view: &View, out: &mut Out, book: u64, entry: u64) -> Result<(), StoreError> {
     let texts = key_texts_of(view, book, entry)?;
-    change_key_items(view, out, book, entry, counted(texts, -1))
+    change_key_items(view, out, book, entry, count_changes(texts, -1))
 }
 
 // The lorebook conversion's first step: every count and index of keys and names goes, for the steps to build again.

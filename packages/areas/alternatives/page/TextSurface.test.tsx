@@ -19,7 +19,7 @@ test('renders synchronously and disposes its reader on change or removal', () =>
         card: null,
         opening: null,
         macros: null,
-        written: null,
+        authorship: null,
     });
     const stopped = vi.fn();
     const rendered = vi.fn();

@@ -3,7 +3,7 @@ import { For, Match, Show, Switch, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useUi } from '@st/page/context';
 import { ask } from '@st/page/dialog';
-import { LOOP_CHECK_VISITS_PER_WRITE, SELECTION_COUNTED_UP_TO } from '../protocol.ts';
+import { LOOP_CHECK_VISITS_PER_WRITE, SELECTION_COUNT_LIMIT } from '../protocol.ts';
 import type {
     BulkAction,
     Deleted,
@@ -402,12 +402,12 @@ function NumberCell(props: {
 }
 
 const isCapped = (selection: Selected): boolean =>
-    selection.matchingCapped || (selection.matching ?? 0) >= SELECTION_COUNTED_UP_TO;
+    selection.matchingCapped || (selection.matching ?? 0) >= SELECTION_COUNT_LIMIT;
 
 export function selectedWords(selection: Selected, t: (text: string) => string): string {
     if (selection.base === 'none') return fill(t('${0} selected'), count(selection.except.length));
     const all = isCapped(selection)
-        ? `${count(SELECTION_COUNTED_UP_TO)}+`
+        ? `${count(SELECTION_COUNT_LIMIT)}+`
         : count((selection.matching ?? 0) + selection.except.length);
     return selection.except.length === 0
         ? fill(t('All ${0} matching'), all)
@@ -417,7 +417,7 @@ export function selectedWords(selection: Selected, t: (text: string) => string):
 // How many entries the selection is, in words, and whether it is one.
 const selectedCount = (selection: Selected): { words: string; one: boolean } => {
     if (selection.base === 'matching' && isCapped(selection))
-        return { words: `${count(SELECTION_COUNTED_UP_TO)}+`, one: false };
+        return { words: `${count(SELECTION_COUNT_LIMIT)}+`, one: false };
     const selected = selection.base === 'none' ? selection.except.length : (selection.matching ?? 0);
     return { words: count(selected), one: selected === 1 };
 };

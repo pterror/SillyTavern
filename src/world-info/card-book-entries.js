@@ -117,7 +117,7 @@ export function cardBookRefusal(fields) {
  * @param {Record<string, any>} after
  * @returns {Record<string, any> | { refused: string }}
  */
-export function cardEntryWritten(card, before, after) {
+export function cardEntryToStore(card, before, after) {
     const written = structuredClone(card);
     const extensions = () => {
         if (!isPlainObject(written.extensions)) written.extensions = {};
@@ -155,5 +155,5 @@ export function cardEntryWritten(card, before, after) {
 export function newCardEntry(id, entry) {
     const empty = { id, keys: [], content: '', enabled: true, insertion_order: 100, extensions: {} };
     const before = cardEntryAsWorld(empty, 0);
-    return cardEntryWritten(empty, before, { ...before, ...entry, uid: id });
+    return cardEntryToStore(empty, before, { ...before, ...entry, uid: id });
 }

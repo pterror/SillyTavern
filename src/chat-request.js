@@ -19,7 +19,7 @@ import { messageWriter } from './message-writer.js';
  * @property {({ owner: import('./chat-drafts.js').DraftOwner } & import('./chat-engine.js').DraftSave) | null} [draftSent]
  *   the draft whose text the request's action took, with the changes it was written with: the write that stores what it
  *   sent takes that text out of the draft
- * @property {(origin?: 'model' | 'person' | 'upstream') => import('./written-messages.js').MessageWriter} [writer] who
+ * @property {(origin?: 'model' | 'person' | 'upstream') => import('./message-authorship.js').MessageWriter} [writer] who
  *   the request's writes of messages are by: a person's by default
  */
 

@@ -34,7 +34,7 @@ const PLAIN: Read = Read {
     steps: usize::MAX,
 };
 
-fn cells(store: &Store, read: &Read, asked: Vec<(Vec<AxisFilter>, usize)>) -> Vec<Js> {
+fn cells(store: &Store, read: &Read, requested: Vec<(Vec<AxisFilter>, usize)>) -> Vec<Js> {
     let found = store
         .world_cells(&CellsRead {
             book: 1,
@@ -42,7 +42,7 @@ fn cells(store: &Store, read: &Read, asked: Vec<(Vec<AxisFilter>, usize)>) -> Ve
             card_text_characters: 5,
             clauses: words(read.query, None),
             chips: read.chips.clone(),
-            cells: asked
+            cells: requested
                 .into_iter()
                 .map(|(filters, limit)| CellAsk { filters, limit })
                 .collect(),

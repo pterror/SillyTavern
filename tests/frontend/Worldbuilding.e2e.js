@@ -285,10 +285,10 @@ test.describe('worlds page', () => {
         await openCoast(page, name);
         await openEntry(page, 'The Tidegate');
         await pane(page).locator('.wb-rels-add').click();
-        const asked = pane(page).getByRole('dialog', { name: 'New relation' });
-        await asked.getByRole('tab', { name: 'in', exact: true }).click();
-        await asked.getByLabel('Search entries').fill('Lantern');
-        await asked.getByRole('option', { name: /The Lantern House/ }).click();
+        const dialog = pane(page).getByRole('dialog', { name: 'New relation' });
+        await dialog.getByRole('tab', { name: 'in', exact: true }).click();
+        await dialog.getByLabel('Search entries').fill('Lantern');
+        await dialog.getByRole('option', { name: /The Lantern House/ }).click();
         await expect(pane(page).locator('.wb-rels')).toContainText('in:The Lantern House');
         await pane(page).locator('.wb-rel-target', { hasText: 'The Lantern House' }).click();
         await expect(pane(page).locator('.wb-entry .wb-entry-name')).toContainText('The Lantern House');

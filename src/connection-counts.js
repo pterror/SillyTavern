@@ -62,7 +62,7 @@ export async function countWithConnection(directories, settingsContext, texts) {
     const counts = await Promise.all(texts.map(text => (typeof text !== 'string' || text.length === 0
         ? 0
         : state.api === 'openai' ? counter.countChatMessage([{ content: text }]) : counter.countText(text))));
-    tokenizer.writeCounted().catch(error => console.error('Failed to store token counts:', error));
+    tokenizer.writeTokenCounts().catch(error => console.error('Failed to store token counts:', error));
     const warnings = tokenizerResponseWarnings(state, tokenizer.resolved, tokenizer.outcome);
     return { counts, tokenizer: tokenizerAnswer(state, tokenizer.resolved, tokenizer.outcome), ...(warnings.length > 0 ? { warnings } : {}) };
 }

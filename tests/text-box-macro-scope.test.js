@@ -12,7 +12,7 @@ jest.unstable_mockModule('../public/scripts/macro-values.js', () => ({
             this.scope = scope;
             made.push(this);
         }
-        want() {
+        requestMacrosIn() {
             return Promise.resolve(false);
         }
         get valueOf() {

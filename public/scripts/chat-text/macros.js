@@ -2,7 +2,7 @@ import { lookChanged, state as cmState, syntaxTree, view as cmView, walk } from 
 import { macroDescription, macroPersonCard, macroPill, macroPillContent, macroTooltipAttributes } from '../macro-pill.js';
 import { withFilledAbout } from '../safe-macros.js';
 
-/** @typedef {import('../written-text.js').WrittenAt} WrittenAt */
+/** @typedef {import('../text-authorship.js').AuthorshipLookup} AuthorshipLookup */
 
 const { StateEffect, StateField } = cmState;
 const { EditorView, ViewPlugin, showTooltip } = cmView;
@@ -22,7 +22,7 @@ const { EditorView, ViewPlugin, showTooltip } = cmView;
  * @param {string} source
  * @returns {Piece} a macro drawn as the text it is
  */
-function writtenMacroPiece(source) {
+function literalMacroPiece(source) {
     const piece = {
         same: (/** @type {Piece} */ other) => 'literal' in other && 'source' in other && other.source === source,
         source,
@@ -52,14 +52,14 @@ function macroNameOf(source) {
  * @param {MacroValueSource} values
  * @param {(macroName: string) => MacroPerson | null} person
  * @param {import('../macro-pill.js').Translate} t
- * @param {WrittenAt} [written]
+ * @param {AuthorshipLookup} [authorship]
  * @returns {(source: string, from: number) => Piece}
  */
-export function macroValuePieces(values, person, t, written) {
+export function macroValuePieces(values, person, t, authorship) {
     return (source, from) => {
-        if (written?.literal(from, from + source.length)) return writtenMacroPiece(source);
+        if (authorship?.literal(from, from + source.length)) return literalMacroPiece(source);
         const name = macroNameOf(source);
-        const fixed = written?.fixed(from);
+        const fixed = authorship?.fixed(from);
         return {
             same: other => 'source' in other && other.source === source && 'fixed' in other && other.fixed === fixed,
             source,
@@ -82,15 +82,15 @@ export function macroValuePieces(values, person, t, written) {
  * @param {MacroValueSource} values
  * @param {(macroName: string) => MacroPerson | null} person
  * @param {import('../macro-pill.js').Translate} t
- * @param {() => boolean} asWritten whether macros are shown as written now
+ * @param {() => boolean} rawMacros whether macros are shown as written now
  * @param {(from: number) => boolean} [opened] whether the macro starting at a position is open for editing as written
- * @param {() => WrittenAt | undefined} [written] where the text's macros are a model's or have values kept with it now
+ * @param {() => AuthorshipLookup | undefined} [authorship] where the text's macros are a model's or have values kept with it now
  * @returns {(source: string, from: number) => Piece | undefined}
  */
-export function macroPills(values, person, t, asWritten, opened = () => false, written = () => undefined) {
+export function macroPills(values, person, t, rawMacros, opened = () => false, authorship = () => undefined) {
     return (source, from) => {
-        const at = written();
-        if (asWritten() || opened(from) || at?.literal(from, from + source.length)) return undefined;
+        const at = authorship();
+        if (rawMacros() || opened(from) || at?.literal(from, from + source.length)) return undefined;
         const value = at?.fixed(from) ?? values.get(source);
         const name = macroNameOf(source);
         const macro = { source, name, value };
@@ -157,10 +157,10 @@ function macroAtCursor(state) {
  * @param {MacroValueSource} values
  * @param {(macroName: string) => MacroPerson | null} person
  * @param {import('../macro-pill.js').Translate} t
- * @param {() => WrittenAt | undefined} [written] as for `macroPills`; a macro in text a model wrote has no tooltip
+ * @param {() => AuthorshipLookup | undefined} [authorship] as for `macroPills`; a macro in text a model wrote has no tooltip
  * @returns {import('@codemirror/state').Extension}
  */
-export function macroCursorTooltip(values, person, t, written = () => undefined) {
+export function macroCursorTooltip(values, person, t, authorship = () => undefined) {
     const hasFocus = StateField.define({
         create: () => false,
         update: (value, tr) => tr.effects.reduce((now, effect) => (effect.is(focused) ? effect.value : now), value),
@@ -175,7 +175,7 @@ export function macroCursorTooltip(values, person, t, written = () => undefined)
             const macro = macroAtCursor(state);
             if (!macro) return;
             const source = state.sliceDoc(macro.from, macro.to);
-            const fixed = written()?.fixed(macro.from);
+            const fixed = authorship()?.fixed(macro.from);
             const key = JSON.stringify([source, values.get(source), fixed]);
             if (key === renderedKey) return;
             renderedKey = key;
@@ -189,7 +189,7 @@ export function macroCursorTooltip(values, person, t, written = () => undefined)
         EditorView.focusChangeEffect.of((_state, focusing) => focused.of(focusing)),
         showTooltip.compute([hasFocus, 'selection', 'doc'], (state) => {
             const macro = state.field(hasFocus) ? macroAtCursor(state) : null;
-            if (macro && written()?.literal(macro.from, macro.to)) return null;
+            if (macro && authorship()?.literal(macro.from, macro.to)) return null;
             return macro && { pos: state.selection.main.head, above: true, strictSide: false, arrow: false, create };
         }),
     ];
@@ -264,8 +264,8 @@ export function openableMacros(viewOf, redraw) {
 }
 
 /**
- * @typedef {object} WantedValues
- * @property {(sources: string[]) => Promise<boolean>} wantMacros asks for the values of macros, answering whether
+ * @typedef {object} MacroValueRequester
+ * @property {(sources: string[]) => Promise<boolean>} requestMacros asks for the values of macros, answering whether
  *   that changed what is shown
  * @property {(sources: string[]) => Promise<boolean>} [refresh] asks for the values of macros known again, answering
  *   whether any changed
@@ -277,11 +277,11 @@ export function openableMacros(viewOf, redraw) {
  * it asks for the values of its macros again, since they may depend on it.
  * @param {object} options
  * @param {MacroValueSource} options.values the values the text has
- * @param {WantedValues} options.wanted where the others are asked
+ * @param {MacroValueRequester} options.requester where the others are asked
  * @param {() => void} options.redraw draws the text's macros again
  * @returns {import('@codemirror/state').Extension}
  */
-export function macroValueRequests({ values, wanted, redraw }) {
+export function macroValueRequests({ values, requester, redraw }) {
     return ViewPlugin.fromClass(class {
         /** @param {import('@codemirror/view').EditorView} view */
         constructor(view) {
@@ -289,7 +289,7 @@ export function macroValueRequests({ values, wanted, redraw }) {
             /** @type {Set<string>} */
             this.sources = new Set();
             /** @type {Set<string>} */
-            this.asked = new Set();
+            this.requested = new Set();
             this.stopped = false;
             this.asking = setTimeout(() => this.ask(), 0);
             this.refreshing = 0;
@@ -302,9 +302,9 @@ export function macroValueRequests({ values, wanted, redraw }) {
             update.changes.iterChangedRanges((_fromA, _toA, fromB, toB) => this.collect(fromB, toB));
             clearTimeout(this.asking);
             this.asking = setTimeout(() => this.ask(), ASK_DELAY);
-            if (wanted.refresh) {
+            if (requester.refresh) {
                 clearTimeout(this.refreshing);
-                this.refreshing = setTimeout(() => void wanted.refresh?.(this.written()).then(changed => changed && !this.stopped && redraw()), REFRESH_DELAY);
+                this.refreshing = setTimeout(() => void requester.refresh?.(this.macroSources()).then(changed => changed && !this.stopped && redraw()), REFRESH_DELAY);
             }
         }
 
@@ -322,24 +322,24 @@ export function macroValueRequests({ values, wanted, redraw }) {
         }
 
         /** @returns {string[]} the macros in the text */
-        written() {
+        macroSources() {
             const { state } = this.view;
             /** @type {Set<string>} */
-            const written = new Set();
+            const found = new Set();
             walk(syntaxTree(state).topNode, 0, state.doc.length, node => {
                 if (node.name !== 'Macro') return true;
-                written.add(state.sliceDoc(node.from, node.to));
+                found.add(state.sliceDoc(node.from, node.to));
                 return false;
             });
-            return [...written];
+            return [...found];
         }
 
         ask() {
-            const missing = [...this.sources].filter(source => values.get(source) === undefined && !this.asked.has(source));
+            const missing = [...this.sources].filter(source => values.get(source) === undefined && !this.requested.has(source));
             this.sources.clear();
             if (missing.length === 0) return;
-            for (const source of missing) this.asked.add(source);
-            void wanted.wantMacros(missing).then(learned => learned && !this.stopped && redraw());
+            for (const source of missing) this.requested.add(source);
+            void requester.requestMacros(missing).then(learned => learned && !this.stopped && redraw());
         }
 
         destroy() {

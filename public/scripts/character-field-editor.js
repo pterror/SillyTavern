@@ -255,7 +255,7 @@ function mountFieldEditor(host, id, text, at) {
     const config = fieldConfigs.get(id);
     const loaded = (async () => {
         try {
-            const asked = values.want(text);
+            const requested = values.requestMacrosIn(text);
             const { chatEditor } = await loadChatEditor();
             if (holder.ended) return;
             const classes = config.previewClass.split(' ').filter(name => !name.startsWith('field_preview')).join(' ');
@@ -269,7 +269,7 @@ function mountFieldEditor(host, id, text, at) {
             });
             holder.editor.place(Math.min(at, text.length));
             holder.editor.view.focus();
-            if (await asked && !holder.ended) holder.editor.redraw();
+            if (await requested && !holder.ended) holder.editor.redraw();
         } catch (error) {
             if (holder.ended) return;
             console.error('The editor could not be loaded', error);
@@ -762,7 +762,7 @@ export function characterFieldsUi() {
                     show(text) {
                         const current = ++request;
                         host.textContent = text;
-                        void values.want(text).then(() => {
+                        void values.requestMacrosIn(text).then(() => {
                             if (!stopped && request === current) showText(host, text, fieldSetup(id, values));
                         });
                     },

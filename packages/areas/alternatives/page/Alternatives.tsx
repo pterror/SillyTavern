@@ -27,13 +27,13 @@ export type OldPage = {
     /** card: the card whose greetings the list is, which the item's macros are filled in from; none for a chat's list */
     reader(
         host: HTMLElement,
-        item: { name: string; role: Item['role']; macros: Item['macros']; written: Item['written'] },
+        item: { name: string; role: Item['role']; macros: Item['macros']; authorship: Item['authorship'] },
         mesId: number | null,
         card: string | null,
     ): TextReader;
     editor(
         host: HTMLElement,
-        item: { name: string; role: Item['role']; macros: Item['macros']; written: Item['written'] },
+        item: { name: string; role: Item['role']; macros: Item['macros']; authorship: Item['authorship'] },
         mesId: number | null,
         card: string | null,
         text: string,
@@ -387,8 +387,8 @@ function Dialog(props: {
         }
         setNotice(null);
         setPicked(n - 1);
-        const wanted = itemAt(n - 1);
-        if (wanted && hidden(wanted)) search('');
+        const requested = itemAt(n - 1);
+        if (requested && hidden(requested)) search('');
         queueMicrotask(() => scrollTo(n - 1, false));
     };
     const selectedWhy = () => {

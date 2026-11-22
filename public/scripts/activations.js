@@ -133,16 +133,16 @@ function peekOf(word) {
  * @param {boolean} tapped
  */
 async function peekAt(word, tapped) {
-    const wanted = peekOf(word);
-    if (!wanted) return;
+    const requested = peekOf(word);
+    if (!requested) return;
     const request = ++peekRequest;
-    if (wanted.reply && !word.matches('.chat-name')) {
-        const view = await peek(wanted.reply);
+    if (requested.reply && !word.matches('.chat-name')) {
+        const view = await peek(requested.reply);
         if (request !== peekRequest || !word.isConnected) return;
-        wanted.entries = targetsOf(word, view);
+        requested.entries = targetsOf(word, view);
     }
-    if (tapped) newUi().worldbuilding.tap(word, wanted);
-    else newUi().worldbuilding.peek(word, wanted);
+    if (tapped) newUi().worldbuilding.tap(word, requested);
+    else newUi().worldbuilding.peek(word, requested);
 }
 
 let peekRequest = 0;

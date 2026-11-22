@@ -1,5 +1,5 @@
 import { actions, COUNTS_VIEW, LIST_VIEW, MATCHES_VIEW, VIEWS } from './protocol.ts';
-import type { CardView, GreetingOp, Item, ListView, Target, TokenizerState, Written } from './protocol.ts';
+import type { CardView, GreetingOp, Item, ListView, Target, TokenizerState, Authorship } from './protocol.ts';
 import { defineArea, patch } from '@st/server-ui';
 import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-ui';
 
@@ -16,7 +16,7 @@ export type Alternative = {
     date: string | number | null;
     /** the values of the macros it draws, each macro's source to its value, null for one only known when sent */
     macros?: Record<string, string | null>;
-    written?: Written | null;
+    authorship?: Authorship | null;
 };
 
 /** a card's greetings, `ids[k]` the id of `greetings[k]` */
@@ -70,10 +70,10 @@ function freshLook(target: Target, tokenizer: TokenizerState | null): Look {
         current: null,
         cards: new Set(),
         addsTo: null,
-        counted: new Map(),
-        asked: new Set(),
+        tokenCounts: new Map(),
+        requested: new Set(),
         counting: null,
-        counted1: Promise.resolve(),
+        nextCount: Promise.resolve(),
         tell: () => {},
     };
     waitForCount(look);
@@ -81,7 +81,7 @@ function freshLook(target: Target, tokenizer: TokenizerState | null): Look {
 }
 
 function waitForCount(look: Look) {
-    look.counted1 = new Promise((resolve) => {
+    look.nextCount = new Promise((resolve) => {
         look.tell = () => {
             resolve();
             waitForCount(look);
@@ -98,10 +98,10 @@ type Look = {
     /** the cards the list's greeting operations may change */
     cards: Set<string>;
     addsTo: string | null;
-    counted: Map<string, number>;
-    asked: Set<string>;
+    tokenCounts: Map<string, number>;
+    requested: Set<string>;
     counting: Promise<void> | null;
-    counted1: Promise<void>;
+    nextCount: Promise<void>;
     tell: () => void;
 };
 
@@ -150,7 +150,7 @@ export function itemsOf(listed: Listed, hash: (text: string) => number): Item[] 
             card: placeOf(a.greeting),
             opening: at >= 0 ? at : null,
             macros: a.macros ?? null,
-            written: a.written ?? null,
+            authorship: a.authorship ?? null,
         };
     });
 }
@@ -214,7 +214,7 @@ export function alternativesArea(ports: Ports) {
         if (!tokenizer) return;
         await ports.counts.count(user, tokenizer, texts, (index, count) => {
             const text = texts[index];
-            if (text !== undefined && typeof count === 'number') look.counted.set(text, count);
+            if (text !== undefined && typeof count === 'number') look.tokenCounts.set(text, count);
             look.tell();
             return looks.get(session) === look;
         });
@@ -223,7 +223,7 @@ export function alternativesArea(ports: Ports) {
     const countsOf = (look: Look, sent: Set<string>) => {
         const counts: Record<string, number> = {};
         for (const item of look.items) {
-            const count = look.counted.get(item.text);
+            const count = look.tokenCounts.get(item.text);
             if (count === undefined || sent.has(item.id)) continue;
             counts[item.id] = count;
             sent.add(item.id);
@@ -238,16 +238,16 @@ export function alternativesArea(ports: Ports) {
             return;
         }
         const unknown = [...new Set(look.items.map((item) => item.text))].filter(
-            (text) => !look.counted.has(text) && !look.asked.has(text),
+            (text) => !look.tokenCounts.has(text) && !look.requested.has(text),
         );
         if (unknown.length > 0) {
             const stored = await ports.counts.stored(context.user, look.tokenizer, unknown);
             const misses: string[] = [];
             unknown.forEach((text, i) => {
                 const count = stored[i];
-                if (typeof count === 'number') look.counted.set(text, count);
+                if (typeof count === 'number') look.tokenCounts.set(text, count);
                 else misses.push(text);
-                look.asked.add(text);
+                look.requested.add(text);
             });
             if (misses.length > 0) {
                 const current = look.current ?? 0;
@@ -268,7 +268,7 @@ export function alternativesArea(ports: Ports) {
         yield { counts: countsOf(look, sent) };
         let last = performance.now();
         while (look.counting && lookOf(context) === look) {
-            await look.counted1;
+            await look.nextCount;
             const wait = last + COUNTS_PART_MS - performance.now();
             if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
             const fresh = countsOf(look, sent);

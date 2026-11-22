@@ -94,6 +94,6 @@ describe('failed group writes', () => {
         const result = await postRaw('/api/groups/create', { name: 'New' });
         expect(result.status).toBe(500);
         expect(typeof result.body?.error).toBe('string');
-        expect((await user.store.lib.query({ groupsOnly: true, wantTotal: true, wantRows: false })).total).toBe(0);
+        expect((await user.store.lib.query({ groupsOnly: true, includeTotal: true, includeRows: false })).total).toBe(0);
     });
 });

@@ -9,7 +9,7 @@ use super::derive::{AddMapKind, Out, View, apply};
 use super::entry_label::COMMENT;
 use super::kinds::{key, text_value};
 use super::relations::sortable_bits;
-use super::world_order_tree::{self as tree, Counted, LayeredWrites, ReadDerived, Tree, TreeKind};
+use super::world_order_tree::{self as tree, CountScope, LayeredWrites, ReadDerived, Tree, TreeKind};
 use crate::keyspace::val::{Val, get_bytes, get_u64, put_bytes, put_u64};
 use crate::log::format::FieldRef;
 
@@ -352,7 +352,7 @@ pub fn cleared(view: &View, out: &mut Out) -> Result<(), StoreError> {
 }
 
 pub fn count(view: &View, book: u64, sort: Sort) -> Result<u64, StoreError> {
-    tree::count(view, &sorted_tree(book, sort), Counted::Every)
+    tree::count(view, &sorted_tree(book, sort), CountScope::Every)
 }
 
 // The entities at ranks `skip..skip + amount` of the sort, read backward when `descending`.
@@ -366,14 +366,14 @@ pub fn from_rank(
 ) -> Result<Vec<u64>, StoreError> {
     let sorted = sorted_tree(book, sort);
     let (start, amount) = if descending {
-        let total = tree::count(view, &sorted, Counted::Every)?;
+        let total = tree::count(view, &sorted, CountScope::Every)?;
         let end = total.saturating_sub(skip);
         let start = end.saturating_sub(amount as u64);
         (start, (end - start) as usize)
     } else {
         (skip, amount)
     };
-    let mut found = tree::from_rank(view, &sorted, Counted::Every, start, amount)?
+    let mut found = tree::from_rank(view, &sorted, CountScope::Every, start, amount)?
         .iter()
         .map(|leaf| entity_of_leaf(leaf))
         .collect::<Result<Vec<_>, _>>()?;

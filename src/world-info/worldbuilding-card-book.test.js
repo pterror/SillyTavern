@@ -8,7 +8,7 @@ import { worldInfoGlobalsOf } from '../../public/scripts/world-info-globals.js';
 import { worldbuildingEntryPorts } from './worldbuilding-entries.js';
 import { CARD_BOOK_REFUSAL, worldbuildingWorldPorts } from './worldbuilding-worlds.js';
 import { worldbuildingSearchPorts } from './worldbuilding-search.js';
-import { NOT_IN_CARD_BOOKS, cardEntryAsWorld, cardEntryWritten } from './card-book-entries.js';
+import { NOT_IN_CARD_BOOKS, cardEntryAsWorld, cardEntryToStore } from './card-book-entries.js';
 import { CARD_ENTRY_STAYS } from './worldbuilding-entries.js';
 import { convertCharacterBook } from './candidate-resolution.js';
 
@@ -65,14 +65,14 @@ test('reads a card book entry as upstream does', () => {
     assert.equal(world.position, 1);
     assert.equal(cardEntryAsWorld({ keys: [] }, 3).uid, 3);
     const before = cardEntryAsWorld(inn, 0);
-    assert.deepEqual(cardEntryWritten(inn, before, { ...before, disable: true, order: 5, depth: 2, key: ['inn'], extensions: { ...before.extensions, names: ['inn'] } }), {
+    assert.deepEqual(cardEntryToStore(inn, before, { ...before, disable: true, order: 5, depth: 2, key: ['inn'], extensions: { ...before.extensions, names: ['inn'] } }), {
         ...inn,
         keys: ['inn'],
         enabled: false,
         insertion_order: 5,
         extensions: { ...inn.extensions, depth: 2, names: ['inn'] },
     });
-    assert.deepEqual(cardEntryWritten(inn, before, { ...before, characterFilter: { isExclude: true, names: ['Nia'], tags: [] } }), { refused: NOT_IN_CARD_BOOKS('characterFilter') });
+    assert.deepEqual(cardEntryToStore(inn, before, { ...before, characterFilter: { isExclude: true, names: ['Nia'], tags: [] } }), { refused: NOT_IN_CARD_BOOKS('characterFilter') });
 });
 
 test('opens the character book as an unlisted world', async () => {

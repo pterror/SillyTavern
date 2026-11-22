@@ -102,7 +102,7 @@ function card(name) {
 
 /** @param {string} id */
 async function readListRow(id) {
-    const page = await user.store.lib.query({ ids: [id], wantRows: true, limit: 1 });
+    const page = await user.store.lib.query({ ids: [id], includeRows: true, limit: 1 });
     return /** @type {any} */ (page.rows)[0].item;
 }
 

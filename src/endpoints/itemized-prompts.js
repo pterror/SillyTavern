@@ -45,7 +45,7 @@ router.post('/import-upstream', async function (request, response) {
             count: state.api === 'openai' ? text => counter.countChatMessage([{ content: text }]) : counter.countText,
             tokenizer: () => tokenizerAnswer(state, tokenizer.resolved, tokenizer.outcome),
         });
-        tokenizer.writeCounted().catch(error => console.error('Failed to store token counts:', error));
+        tokenizer.writeTokenCounts().catch(error => console.error('Failed to store token counts:', error));
         return response.send({ results });
     } catch (error) {
         console.error('Error importing upstream itemized prompts:', error);

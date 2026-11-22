@@ -21,7 +21,7 @@ import { topLevelMacroSpans } from '../safe-macros.js';
  * @property {readonly string[]} [reasoningMarkers] the reasoning prefix and suffix, drawn as text where they are
  * @property {(source: string) => string | null | undefined} [macroValue] a macro's value from its scope, which a macro
  *   in an HTML attribute is drawn as, as text; none, or none known, draws it as written
- * @property {() => import('../written-text.js').WrittenAt | undefined} [written] who wrote the text drawn
+ * @property {() => import('../text-authorship.js').AuthorshipLookup | undefined} [authorship] who wrote the text drawn
  */
 
 const MARK = { class: 'mark', mark: true };
@@ -109,10 +109,10 @@ function markdownBlockElement(block, read, html) {
 function askingAbout(rule, about) {
     if (typeof rule === 'function') return (/** @type {SyntaxNode} */ node, /** @type {Read} */ read, /** @type {any} */ surface) => about(node, read, () => rule(node, read, surface));
     if (!rule || typeof rule !== 'object') return rule;
-    const asked = { ...rule };
-    if (typeof rule.piece === 'function') asked.piece = (/** @type {SyntaxNode} */ node, /** @type {Read} */ read, /** @type {any} */ surface) => about(node, read, () => rule.piece(node, read, surface));
-    if (typeof rule.attributes === 'function') asked.attributes = (/** @type {SyntaxNode} */ node, /** @type {Read} */ read) => about(node, read, () => rule.attributes(node, read));
-    return asked;
+    const wrapped = { ...rule };
+    if (typeof rule.piece === 'function') wrapped.piece = (/** @type {SyntaxNode} */ node, /** @type {Read} */ read, /** @type {any} */ surface) => about(node, read, () => rule.piece(node, read, surface));
+    if (typeof rule.attributes === 'function') wrapped.attributes = (/** @type {SyntaxNode} */ node, /** @type {Read} */ read) => about(node, read, () => rule.attributes(node, read));
+    return wrapped;
 }
 
 /**
@@ -120,7 +120,7 @@ function askingAbout(rule, about) {
  * @returns {{ from: number, to: number }} where its attributes are written: an element's in its opening tag, a link's
  *   after its text
  */
-function attributesWritten(node) {
+function attributesRange(node) {
     if (node.name === 'Element' || node.name === 'HTMLMarkdownBlock') {
         const open = node.name === 'Element' ? node.firstChild : node.getChild('HTMLMarkdownTag');
         return open ? { from: open.from, to: open.to } : { from: node.from, to: node.to };
@@ -136,17 +136,17 @@ function attributesWritten(node) {
  * @param {SyntaxNode} node the element
  * @param {Read} read
  * @param {(source: string) => string | null | undefined} macroValue
- * @param {import('../written-text.js').WrittenAt | undefined} written
+ * @param {import('../text-authorship.js').AuthorshipLookup | undefined} authorship
  * @returns {Record<string, string>}
  */
-function filledAttributes(attributes, node, read, macroValue, written) {
-    const { from, to } = attributesWritten(node);
+function filledAttributes(attributes, node, read, macroValue, authorship) {
+    const { from, to } = attributesRange(node);
     const tag = read(from, to);
     /** @type {{ source: string, value: string | null }[]} */
     const macros = topLevelMacroSpans(tag).map(({ start, end }) => {
         const source = tag.slice(start, end);
-        if (written?.literal(from + start, from + end)) return { source, value: null };
-        const value = written?.fixed(from + start) ?? macroValue(source);
+        if (authorship?.literal(from + start, from + end)) return { source, value: null };
+        const value = authorship?.fixed(from + start) ?? macroValue(source);
         return { source, value: typeof value === 'string' ? value : null };
     });
     /** @type {Record<string, string>} */
@@ -191,7 +191,7 @@ function blockTagPiece(source) {
  * @param {LookOptions} options
  * @returns {Look}
  */
-export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers = [], macroValue, written = () => undefined }) {
+export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers = [], macroValue, authorship = () => undefined }) {
     /** @type {{ node: SyntaxNode, read: Read } | null} the element whose attributes the policy is asked about */
     let asking = null;
     /**
@@ -211,7 +211,7 @@ export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers =
         }
     };
     /** @type {Html} the policy, asked with the values of the macros in the element's attributes */
-    const html = (name, attributes, content) => policy(name, asking && macroValue ? filledAttributes(attributes, asking.node, asking.read, macroValue, written()) : attributes, content);
+    const html = (name, attributes, content) => policy(name, asking && macroValue ? filledAttributes(attributes, asking.node, asking.read, macroValue, authorship()) : attributes, content);
     const base = Object.fromEntries(Object.entries({ ...markdownLook(html), ...gfmLook(html), ...htmlLook(html) }).map(([selector, rule]) => [selector, askingAbout(rule, about)]));
     const markers = new Set(reasoningMarkers.map(marker => marker.trim()).filter(Boolean));
     /**
@@ -288,7 +288,7 @@ export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers =
             piece: (node, read, surface) => {
                 const source = read(node.from, node.to);
                 if (surface !== 'reader') return pill?.(source, node.from);
-                return written()?.literal(node.from, node.to) ? textPiece(source) : blockTagPiece(source);
+                return authorship()?.literal(node.from, node.to) ? textPiece(source) : blockTagPiece(source);
             },
         },
         MacroMark: MARK,

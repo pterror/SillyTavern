@@ -3,7 +3,7 @@ import type { Client } from '@st/page/client';
 import { useUi } from '@st/page/context';
 import { inTopLayer } from '@st/page/popover';
 import { CARD_ENTRIES_AT_MOST, CARD_VIEW } from '../protocol.ts';
-import type { CardAsked, CardView, EntryAt, HoverCard } from '../protocol.ts';
+import type { CardRequest, CardView, EntryAt, HoverCard } from '../protocol.ts';
 import { CARD_WIDTH, HoverItem, cardsFor } from './HoverCard.tsx';
 import { loadedView } from './views.ts';
 
@@ -27,31 +27,31 @@ export function chatCards(client: Client, open: (at: EntryAt) => void) {
     const view = loadedView<CardView>(client, CARD_VIEW);
     const [pointed, setPointed] = createSignal<Pointed | null>(null);
     let box: HTMLElement | undefined;
-    const askedOf = (peek: Peek): CardAsked => ({ entries: peek.entries, reply: peek.reply });
+    const requestOf = (peek: Peek): CardRequest => ({ entries: peek.entries, reply: peek.reply });
 
     const point = (next: Pointed | null) => {
         pointed()?.word.classList.remove(TAPPED_CLASS);
         if (next?.sheet === true) next.word.classList.add(TAPPED_CLASS);
         setPointed(next);
     };
-    const show = (word: HTMLElement, wanted: Peek, sheet: boolean) => {
+    const show = (word: HTMLElement, requested: Peek, sheet: boolean) => {
         const now = pointed();
-        if ((now?.word === word && now.sheet === sheet) || wanted.entries.length === 0) return;
-        const entries = wanted.entries.slice(0, CARD_ENTRIES_AT_MOST);
+        if ((now?.word === word && now.sheet === sheet) || requested.entries.length === 0) return;
+        const entries = requested.entries.slice(0, CARD_ENTRIES_AT_MOST);
         const at = word.getBoundingClientRect();
         const left = Math.max(EDGE, Math.min(at.left - 12, window.innerWidth - CARD_WIDTH - EDGE));
         const below = window.innerHeight - at.bottom;
         const above = below < CARD_HEIGHT_GUESS && at.top > below;
         const height = Math.max(80, Math.min(CARD_HEIGHT_GUESS, (above ? at.top : below) - 2 * EDGE));
-        point({ ...wanted, entries, word, left, top: above ? at.top : at.bottom, above, sheet, height });
-        void client.send('worldbuilding.showCard', askedOf({ ...wanted, entries }));
+        point({ ...requested, entries, word, left, top: above ? at.top : at.bottom, above, sheet, height });
+        void client.send('worldbuilding.showCard', requestOf({ ...requested, entries }));
     };
-    const peek = (word: HTMLElement, wanted: Peek) => {
+    const peek = (word: HTMLElement, requested: Peek) => {
         if (pointed()?.sheet === true) return;
-        show(word, wanted, false);
+        show(word, requested, false);
     };
-    const tap = (word: HTMLElement, wanted: Peek) => {
-        show(word, wanted, true);
+    const tap = (word: HTMLElement, requested: Peek) => {
+        show(word, requested, true);
     };
     const unpeek = (to: EventTarget | null) => {
         const visible = pointed();
@@ -61,7 +61,7 @@ export function chatCards(client: Client, open: (at: EntryAt) => void) {
     };
     const visible = () => {
         const at = pointed();
-        const cards = at ? cardsFor(view(), askedOf(at)) : null;
+        const cards = at ? cardsFor(view(), requestOf(at)) : null;
         return at && cards && cards.length > 0 ? { at, cards } : null;
     };
     const opened = (card: HoverCard) => {

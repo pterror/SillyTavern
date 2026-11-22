@@ -127,7 +127,7 @@ describe('POST /api/tags/restore assignments', () => {
         expect(await restore({ tag_map: { 'Bob.png': ['b'] } })).toEqual(NOTHING_LEFT_OUT);
 
         expect(await tagsFor(['Bob.png'])).toEqual({ 'Bob.png': ['a', 'b'] });
-        const page = await user.store.lib.query({ ids: ['Bob.png'], wantRows: true, limit: 1 });
+        const page = await user.store.lib.query({ ids: ['Bob.png'], includeRows: true, limit: 1 });
         expect(/** @type {any} */ (page.rows)[0].item.tag_ids).toEqual(['a', 'b']);
     });
 

@@ -32,7 +32,7 @@ export type Item = {
     /** the values of the macros it draws, each macro's source to its value, null for one only known when sent */
     macros: Record<string, string | null> | null;
     /** who wrote it, as its macros are drawn; none for a text whose macros are all drawn from the list's scope */
-    written: Written | null;
+    authorship: Authorship | null;
 };
 
 /**
@@ -40,7 +40,7 @@ export type Item = {
  * wrote, whose macros are drawn as written; and where each macro whose value was chosen when it was stored starts, with
  * that value
  */
-export type Written = { persona: string | null; generated: [number, number][]; fixed: [number, string][] };
+export type Authorship = { persona: string | null; generated: [number, number][]; fixed: [number, string][] };
 
 /** a card greeting by its character and id, with its text's hash as the card's operations take it, at `position` of its card */
 export type CardPlace = { avatar: string; id: number; position: number; hash: number };

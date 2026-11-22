@@ -149,8 +149,8 @@ test('opens a character on its last choices without a current chat', async () =>
         tree: await treeOf(user.store, { avatar: 'Ivy.png' }), treeSpeaker: null, after: openingId,
         contents: [{ name: 'User', is_user: true, mes: 'Kept?', send_date: 3, extra: {} }], sendKeys: ['key-stored'], actor: { user: 'u', session: newSessionKey() },
     });
-    const asked = await open({ avatar_url: 'Ivy.png', send_keys: ['key-stored', 'key-never-arrived'] });
-    assert.deepEqual(asked.body.stored_sends, ['key-stored']);
+    const response = await open({ avatar_url: 'Ivy.png', send_keys: ['key-stored', 'key-never-arrived'] });
+    assert.deepEqual(response.body.stored_sends, ['key-stored']);
     const otherOwner = await open({ avatar_url: 'Rex2.png', send_keys: ['key-stored'] });
     assert.deepEqual(otherOwner.body.stored_sends, [], 'another owner\'s key is not this one\'s');
 });
@@ -177,13 +177,13 @@ test('opens a group on its current or named chat', async () => {
 test('includes the whole group only when the page asks', async () => {
     await user.store.lib.writeGroup({ id: 'g2', name: 'Duo', members: ['Rex.png'], disabled_members: [] });
     const tab = newSessionKey();
-    const asked = await open({ group_id: 'g2', with_group: true }, tab);
-    assert.equal(asked.status, 200);
-    assert.equal(asked.body.group.id, 'g2');
-    assert.equal(asked.body.group.name, 'Duo');
-    assert.deepEqual(asked.body.group.members, ['Rex.png']);
-    assert.equal(asked.body.group.chat_id, asked.body.chat);
-    assert.deepEqual(asked.body.group.chats, asked.body.chats);
+    const response = await open({ group_id: 'g2', with_group: true }, tab);
+    assert.equal(response.status, 200);
+    assert.equal(response.body.group.id, 'g2');
+    assert.equal(response.body.group.name, 'Duo');
+    assert.deepEqual(response.body.group.members, ['Rex.png']);
+    assert.equal(response.body.group.chat_id, response.body.chat);
+    assert.deepEqual(response.body.group.chats, response.body.chats);
     assert.equal((await open({ group_id: 'g2' }, tab)).body.group, undefined);
 });
 
@@ -205,10 +205,10 @@ async function answerOf(route, method, body) {
 
 test('includes the whole card only when the page asks', async () => {
     await writeCharacter('Card.png', 'Card', 'Hi from Card.', { description: 'About Card.' });
-    const asked = await open({ avatar_url: 'Card.png', with_character: true });
-    assert.equal(asked.status, 200);
-    assert.equal(asked.body.character.avatar, 'Card.png');
-    assert.equal(asked.body.character.description, 'About Card.');
+    const response = await open({ avatar_url: 'Card.png', with_character: true });
+    assert.equal(response.status, 200);
+    assert.equal(response.body.character.avatar, 'Card.png');
+    assert.equal(response.body.character.description, 'About Card.');
     assert.equal((await open({ avatar_url: 'Card.png' })).body.character, undefined);
 });
 

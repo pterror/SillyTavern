@@ -88,11 +88,11 @@ function originalPath(directories, type, key) {
 /**
  * @param {import('../library-engine.js').LibraryEngine} lib
  * @param {import('../users.js').UserDirectoryList} directories
- * @param {{ hex: string, which: number }} wanted
+ * @param {{ hex: string, which: number }} requested
  * @returns {Promise<{ buffer: Buffer, type: number, key: string } | null>}
  */
-export async function originalOf(lib, directories, wanted) {
-    const ids = await lib.store.libraryByHash(wanted.which, Buffer.from(wanted.hex, 'hex'), CANDIDATES);
+export async function originalOf(lib, directories, requested) {
+    const ids = await lib.store.libraryByHash(requested.which, Buffer.from(requested.hex, 'hex'), CANDIDATES);
     const keys = ids.length ? await lib.store.libraryKeys(ids) : [];
     for (const found of keys) {
         if (!found) continue;
@@ -100,8 +100,8 @@ export async function originalOf(lib, directories, wanted) {
         if (file === null) continue;
         const buffer = await fs.promises.readFile(file).catch(() => null);
         if (buffer === null) continue;
-        const hex = wanted.which === HASH.animated ? animatedHash(buffer) : stillHash(buffer);
-        if (hex === wanted.hex) return { buffer, type: found.type, key: found.key };
+        const hex = requested.which === HASH.animated ? animatedHash(buffer) : stillHash(buffer);
+        if (hex === requested.hex) return { buffer, type: found.type, key: found.key };
     }
     return null;
 }
@@ -151,8 +151,8 @@ export async function renderThumbnail(buffer, spec, { crop = null, animate = fal
 router.get('/:name', async function (request, response) {
     try {
         const name = request.params.name;
-        const wanted = parseThumbnailName(name);
-        if (!wanted) return response.sendStatus(404);
+        const requested = parseThumbnailName(name);
+        if (!requested) return response.sendStatus(404);
         const directories = request.user.directories;
         const cached = path.join(directories.thumbnails, name);
         if (fs.existsSync(cached)) {
@@ -162,9 +162,9 @@ router.get('/:name', async function (request, response) {
             return response.sendFile(name, { root: directories.thumbnails });
         }
         const { lib } = await userStore(directories);
-        const original = await originalOf(lib, directories, wanted);
+        const original = await originalOf(lib, directories, requested);
         if (!original) return response.sendStatus(404);
-        const rendered = await renderThumbnail(original.buffer, wanted.spec, { crop: wanted.crop, animate: wanted.animate });
+        const rendered = await renderThumbnail(original.buffer, requested.spec, { crop: requested.crop, animate: requested.animate });
         await fs.promises.mkdir(directories.thumbnails, { recursive: true });
         await writeFileAtomic(cached, rendered);
         void accountCache(directories.thumbnails, rendered.length).catch(error => console.warn('[thumbnails] Evicting failed:', error));

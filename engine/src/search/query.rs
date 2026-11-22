@@ -19,7 +19,7 @@ use crate::store::{StoreError, StoreResult};
 
 const MAP_PAIRS_CACHED: usize = 1 << 22;
 
-const TIED_COUNTED: u64 = 128;
+const TIED_COUNT_LIMIT: u64 = 128;
 const TIED_COUNT_WORK: u64 = 16_384;
 
 pub const SEEK: u64 = 96;
@@ -2235,7 +2235,7 @@ impl Matcher {
             let mut agreed = true;
             for li in 0..self.lists.len() {
                 let x = match self.lists[li].next {
-                    Some((asked, answer)) if asked <= b && answer.is_none_or(|a| b <= a) => answer,
+                    Some((requested, answer)) if requested <= b && answer.is_none_or(|a| b <= a) => answer,
                     _ => {
                         let l = &self.lists[li];
                         let fields = (l.mask != self.mask_all()).then_some(l.mask);
@@ -3105,7 +3105,7 @@ impl Plan {
             let Some(t) = &self.pos[i].tagged else {
                 return Ok(Some(0));
             };
-            if t.count <= TIED_COUNTED {
+            if t.count <= TIED_COUNT_LIMIT {
                 return Ok(None);
             }
             least = least.min((t.count as f64).min(n));

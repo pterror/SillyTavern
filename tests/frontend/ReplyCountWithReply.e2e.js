@@ -20,7 +20,7 @@ async function enableCounts(page, streaming) {
  * @param {import('@playwright/test').Page} page
  * @returns {string[][]}
  */
-function countedTexts(page) {
+function countRequestTexts(page) {
     /** @type {string[][]} */
     const counted = [];
     page.on('request', (request) => {
@@ -81,7 +81,7 @@ for (const streaming of [false, true]) {
             await connectLlamaCpp(page, mock.url);
             await enableCounts(page, streaming);
 
-            const counted = countedTexts(page);
+            const counted = countRequestTexts(page);
             await chatBox(page).fill(`Hello ${s}`);
             await page.locator('#send_but').click();
             const reply = page.locator('#chat .mes[mesid="2"]');
@@ -114,7 +114,7 @@ test.describe('streamed reply token count', () => {
             await connectLlamaCpp(page, mock.url);
             await enableCounts(page, true);
 
-            const counted = countedTexts(page);
+            const counted = countRequestTexts(page);
             await chatBox(page).fill(`Hello ${s}`);
             await page.locator('#send_but').click();
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('one after another', { timeout: 30000 });
@@ -139,13 +139,13 @@ test.describe('streamed reply token count', () => {
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('Take 1.', { timeout: 30000 });
             await expect(page.locator('#send_but')).toBeVisible({ timeout: 30000 });
 
-            const swiped = countedTexts(page);
+            const swiped = countRequestTexts(page);
             await page.locator('#chat .mes[mesid="2"] .swipe_right').click();
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('Take 2.', { timeout: 30000 });
             await expectStoredCountVisible(page, 2, swiped);
 
             const before = await storedCount(page, 2);
-            const continued = countedTexts(page);
+            const continued = countRequestTexts(page);
             // @ts-ignore
             await page.evaluate(() => stTest.context().generate('continue'));
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('Take 3.', { timeout: 30000 });
@@ -167,7 +167,7 @@ test.describe('streamed reply token count', () => {
             await connectLlamaCpp(page, mock.url);
             await enableCounts(page, true);
 
-            const counted = countedTexts(page);
+            const counted = countRequestTexts(page);
             await chatBox(page).fill(`Hello ${s}`);
             await page.locator('#send_but').click();
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('word5', { timeout: 30000 });
@@ -202,7 +202,7 @@ test.describe('streamed reply token count', () => {
             expect(groupId).toBeTruthy();
             await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
 
-            const counted = countedTexts(page);
+            const counted = countRequestTexts(page);
             await chatBox(page).fill(`Hello ${s}`);
             await page.locator('#send_but').click();
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('one after another', { timeout: 30000 });

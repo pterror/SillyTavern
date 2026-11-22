@@ -421,7 +421,7 @@ fn narrow_reads_are_whole_reads(s: &Store, ids: &[u64]) {
     fields.sort_by_key(|f| format!("{f:?}"));
     fields.dedup();
     for half in 0..2 {
-        let asked: Vec<FieldRef> = fields
+        let requested: Vec<FieldRef> = fields
             .iter()
             .skip(half)
             .step_by(2)
@@ -429,10 +429,10 @@ fn narrow_reads_are_whole_reads(s: &Store, ids: &[u64]) {
             .chain([FieldRef::Key(b"none".to_vec())])
             .collect();
         let only = library_read::Only {
-            fields: asked.clone(),
+            fields: requested.clone(),
             lists: vec![half as u64, 2],
         };
-        narrow_is_whole(s, ids, &whole, &asked, &only);
+        narrow_is_whole(s, ids, &whole, &requested, &only);
     }
 }
 
@@ -440,7 +440,7 @@ fn narrow_is_whole(
     s: &Store,
     ids: &[u64],
     whole: &[Option<library_read::Entity>],
-    asked: &[FieldRef],
+    requested: &[FieldRef],
     only: &library_read::Only,
 ) {
     let narrow = s.library_entities_with(ids, Some(only)).unwrap();
@@ -481,7 +481,7 @@ fn narrow_is_whole(
         let want_values = w
             .values
             .iter()
-            .filter(|(f, _)| asked.contains(f) || item_listed(f))
+            .filter(|(f, _)| requested.contains(f) || item_listed(f))
             .map(|v| format!("{v:?}"))
             .collect();
         let got_values = n.values.iter().map(|v| format!("{v:?}")).collect();

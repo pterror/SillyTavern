@@ -807,8 +807,8 @@ impl Log {
             let mut scanner = Scanner::new(&self.shared.cfg, file, &reader, start, limit);
             let mut next = i;
             while next < j {
-                let wanted = split(positions[order[next]]).1 == scanner.at();
-                let Some((at, item)) = scanner.next_item(wanted)? else {
+                let requested = split(positions[order[next]]).1 == scanner.at();
+                let Some((at, item)) = scanner.next_item(requested)? else {
                     break;
                 };
                 if split(positions[order[next]]).1 < at {

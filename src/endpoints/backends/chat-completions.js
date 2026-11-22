@@ -2596,7 +2596,7 @@ export async function buildRawActionChatCompletionRequest(directories, {
         api: 'openai',
         preset: presetNameOf('openai', settings),
         sampler_config: samplerConfigOf(generate_data, ['messages']),
-        tokenizer: orchestratorInput.countedWith(),
+        tokenizer: orchestratorInput.countingTokenizer(),
         max_context: orchestratorInput.maxContext - orchestratorInput.maxTokens,
         padding: 0,
         rawPrompt: messages,

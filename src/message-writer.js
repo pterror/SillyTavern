@@ -4,13 +4,13 @@ import { messageScopeOf } from './message-scope.js';
 import { readSettingsFor, settingsContextOf } from './settings-reads.js';
 
 /**
- * Who a request's write of a chat's messages is by (`written-messages.js`): a person's records the persona the chat is
+ * Who a request's write of a chat's messages is by (`message-authorship.js`): a person's records the persona the chat is
  * with, as the page says it (`macro_facts`), and chooses the values of the varying macros it adds, in the message's scope at the chat's end, with what the
  * page knows (`macro_facts`)
  * @param {import('express').Request} request
  * @param {import('./chat-request.js').ChatContext} chat
  * @param {'model' | 'person' | 'upstream'} [origin]
- * @returns {import('./written-messages.js').MessageWriter}
+ * @returns {import('./message-authorship.js').MessageWriter}
  */
 export function messageWriter(request, chat, origin = 'person') {
     const directories = request.user.directories;

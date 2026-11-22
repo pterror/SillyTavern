@@ -17,13 +17,13 @@ import { metadata_keys } from './authors-note.js';
 /**
  * @param {import('express').Request} request
  * @param {OpenedChat} opened
- * @param {{ macro_facts?: unknown }} asked
+ * @param {{ macro_facts?: unknown }} requested
  */
-async function openedCardCounts(request, opened, asked) {
+async function openedCardCounts(request, opened, requested) {
     if (opened.avatar === null) return null;
     const card = await opened.card();
     if (!card) return null;
-    return cardTokenCounts(request, { avatar: opened.avatar, card, at: opened.at, chatId: opened.chatId, macroFacts: asked?.macro_facts });
+    return cardTokenCounts(request, { avatar: opened.avatar, card, at: opened.at, chatId: opened.chatId, macroFacts: requested?.macro_facts });
 }
 
 /**
@@ -34,7 +34,7 @@ function openedTextTokenCounts(request, opened) {
     return textTokenCounts(request.user.directories, settingsContextOf({ avatar: opened.avatar, groupId: opened.groupId }), { chatNote: String(opened.metadata?.[metadata_keys.prompt] ?? '') });
 }
 
-/** @type {Record<string, (request: import('express').Request, opened: OpenedChat, asked: any) => Promise<unknown>>} */
+/** @type {Record<string, (request: import('express').Request, opened: OpenedChat, requested: any) => Promise<unknown>>} */
 const PARTS = {
     card_token_counts: openedCardCounts,
     text_token_counts: openedTextTokenCounts,
@@ -44,13 +44,13 @@ const PARTS = {
 /**
  * @param {import('express').Request} request
  * @param {OpenedChat} opened
- * @param {unknown} asked
+ * @param {unknown} requested
  * @returns {Promise<Record<string, unknown>>}
  */
-export async function chatOpenParts(request, opened, asked) {
-    if (!asked || typeof asked !== 'object') return {};
-    const names = Object.keys(asked).filter(name => Object.hasOwn(PARTS, name));
-    const answers = await Promise.all(names.map(name => PARTS[name](request, opened, /** @type {any} */ (asked)[name]).catch((error) => {
+export async function chatOpenParts(request, opened, requested) {
+    if (!requested || typeof requested !== 'object') return {};
+    const names = Object.keys(requested).filter(name => Object.hasOwn(PARTS, name));
+    const answers = await Promise.all(names.map(name => PARTS[name](request, opened, /** @type {any} */ (requested)[name]).catch((error) => {
         console.error(`Could not answer the opened chat's ${name}:`, error);
         return null;
     })));

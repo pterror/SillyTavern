@@ -41,7 +41,7 @@ import { tabToken } from './tab-session.js';
  *   their macros in from
  * @property {string} label
  * @property {Parameters<typeof import('./chat-text/suggest.js').slashSuggestions>[0]} slashParser
- * @property {(text: string) => boolean} slashWanted
+ * @property {(text: string) => boolean} slashSuggestionsEnabled
  */
 
 const localDrafts = chatBoxLocalDrafts(guardedStorage(() => globalThis.localStorage));
@@ -212,7 +212,7 @@ export async function initChatBox(dependencies) {
         macroValues: values,
         label: page.label,
         slashParser: page.slashParser,
-        slashWanted: page.slashWanted,
+        slashSuggestionsEnabled: page.slashSuggestionsEnabled,
         maxHeight: '50dvh',
     });
     const view = editor.view;

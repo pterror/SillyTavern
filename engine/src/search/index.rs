@@ -496,7 +496,7 @@ pub fn tighten(
     term: &str,
     block: u64,
 ) -> Result<(), StoreError> {
-    let mut want = block_want(view, scope, term, block)?;
+    let mut target = block_target_maxima(view, scope, term, block)?;
     for level in 0..=top_level(block) {
         let node = node_of(block, level);
         let (group, first) = max_slot(node, false);
@@ -507,7 +507,7 @@ pub fn tighten(
             .iter_mut()
             .filter(|p| p.0 >> NODE_SLOT_BITS == first >> NODE_SLOT_BITS)
         {
-            let w = want.get(&(p.0 - first)).copied().unwrap_or(0);
+            let w = target.get(&(p.0 - first)).copied().unwrap_or(0);
             if w < p.1 {
                 p.1 = w;
                 fell = true;
@@ -522,16 +522,16 @@ pub fn tighten(
         } else {
             out.put(k, map_bytes(&m));
         }
-        want.clear();
+        target.clear();
         for &(sl, v) in &m {
-            let w = want.entry(sl & ((1 << NODE_SLOT_BITS) - 1)).or_insert(v);
+            let w = target.entry(sl & ((1 << NODE_SLOT_BITS) - 1)).or_insert(v);
             *w = (*w).max(v);
         }
     }
     Ok(())
 }
 
-pub fn block_want(
+pub fn block_target_maxima(
     view: &View,
     scope: Scope,
     term: &str,
@@ -545,12 +545,12 @@ pub fn block_want(
             .collect::<Result<_, StoreError>>()?,
         None => Vec::new(),
     };
-    want_of(scope, term, block, &posting, &tagged, |lblock| {
+    target_maxima_of(scope, term, block, &posting, &tagged, |lblock| {
         pairs(view.get(&length_block(scope, lblock))?)
     })
 }
 
-pub fn want_of(
+pub fn target_maxima_of(
     scope: Scope,
     term: &str,
     block: u64,
@@ -571,7 +571,7 @@ pub fn want_of(
             _ => docs.push((d, vec![hit])),
         }
     }
-    let mut want: HashMap<u32, u32> = HashMap::new();
+    let mut target: HashMap<u32, u32> = HashMap::new();
     let mut lens_at: Option<(u64, Vec<(u32, u32)>)> = None;
     for (d, hits) in &docs {
         let lblock = d >> LENGTH_BITS;
@@ -590,7 +590,7 @@ pub fn want_of(
         }
         let mut most = |sub: u32, v: f64| {
             let b = max_bits(v);
-            let w = want.entry(sub).or_insert(b);
+            let w = target.entry(sub).or_insert(b);
             *w = (*w).max(b);
         };
         for &r in readings(term) {
@@ -605,7 +605,7 @@ pub fn want_of(
             }
         }
     }
-    Ok(want)
+    Ok(target)
 }
 
 fn carried(view: &View, term: &str, as_prefix: bool, block: u64) -> Result<Vec<u64>, StoreError> {

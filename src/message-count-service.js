@@ -78,7 +78,7 @@ async function openCounting(directories, settingsContext) {
     }
     if (!state) return null;
     const opened = await openTokenizer(state, directories);
-    return countingWith(await opened.storedCounter(), state.api, await countingKey(state, opened), opened.writeCounted);
+    return countingWith(await opened.storedCounter(), state.api, await countingKey(state, opened), opened.writeTokenCounts);
 }
 
 /**
@@ -115,7 +115,7 @@ function countOnce(counting, text) {
 /**
  * @param {CountJob} job
  */
-function pushCounted(job) {
+function pushCounts(job) {
     if (job.timer) clearTimeout(job.timer);
     job.timer = null;
     if (!job.counted.length) return;
@@ -131,14 +131,14 @@ async function countItem(job, item) {
         const count = await countOnce(job.counting, item.text);
         if (typeof count === 'number') {
             job.counted.push({ node_id: item.node_id, hash: item.hash, key: job.counting.key, count });
-            job.timer ??= setTimeout(() => pushCounted(job), PUSH_EVERY_MS);
+            job.timer ??= setTimeout(() => pushCounts(job), PUSH_EVERY_MS);
         }
     } catch (error) {
         console.warn('Could not count a message:', error);
     } finally {
         job.left--;
         if (job.left === 0) {
-            pushCounted(job);
+            pushCounts(job);
             jobs.splice(jobs.indexOf(job), 1);
             job.counting.write().catch(error => console.error('Failed to store token counts:', error));
         }

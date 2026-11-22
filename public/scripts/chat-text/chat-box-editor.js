@@ -35,11 +35,11 @@ const { completionStatus } = cmAutocomplete;
  * @property {import('./surface.js').TextSetup} setup
  * @property {(source: string) => string | null | undefined} macroValue a macro's value, as the server sent it with the
  *   box's text: null when only known when sent, undefined when it sent none
- * @property {import('./macros.js').WantedValues} [macroValues] where the value of a macro the text has none for is
+ * @property {import('./macros.js').MacroValueRequester} [macroValues] where the value of a macro the text has none for is
  *   asked, when it is typed or pasted
  * @property {string} label what the field is, for assistive technology
  * @property {Parameters<typeof slashSuggestions>[0]} slashParser
- * @property {(text: string) => boolean} slashWanted whether slash command suggestions show for the text as typed
+ * @property {(text: string) => boolean} slashSuggestionsEnabled whether slash command suggestions show for the text as typed
  * @property {string} maxHeight how tall the box grows, a CSS length
  */
 
@@ -60,13 +60,13 @@ const { completionStatus } = cmAutocomplete;
  * @param {ChatBoxEditorOptions} options
  * @returns {ChatBoxEditor}
  */
-export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, label, slashParser, slashWanted, maxHeight }) {
+export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, label, slashParser, slashSuggestionsEnabled, maxHeight }) {
     const page = editorPage();
     /** @type {View} */
     let view;
     const opened = openableMacros(() => view, () => view.dispatch({ effects: lookChanged.of(undefined) }));
-    let asWritten = false;
-    const pill = macroPills({ get: macroValue }, name => page.person(name, ''), page.t, () => asWritten, opened.isOpen);
+    let rawMacros = false;
+    const pill = macroPills({ get: macroValue }, name => page.person(name, ''), page.t, () => rawMacros, opened.isOpen);
     const placeholders = new Compartment();
     const drawing = new Compartment();
     const editorHolder = document.createElement('div');
@@ -87,12 +87,12 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
             overtype(),
             liveSearch({ keysOf: displayedKeysOf }),
             pasteFor(setup),
-            suggestions([slashSuggestions(slashParser, slashWanted), macroSuggestions(macroValue, page.t), mentionSuggestions(name => page.person(name, ''))]),
+            suggestions([slashSuggestions(slashParser, slashSuggestionsEnabled), macroSuggestions(macroValue, page.t), mentionSuggestions(name => page.person(name, ''))]),
             boxSize(maxHeight),
             editorTooltips(),
             macroCursorTooltip({ get: macroValue }, name => page.person(name, ''), page.t),
             opened.extension,
-            ...(macroValues ? [macroValueRequests({ values: { get: macroValue }, wanted: macroValues, redraw: () => view.dispatch({ effects: lookChanged.of(undefined) }) })] : []),
+            ...(macroValues ? [macroValueRequests({ values: { get: macroValue }, requester: macroValues, redraw: () => view.dispatch({ effects: lookChanged.of(undefined) }) })] : []),
             escapePastPendingSuggestions(),
             placeholders.of([]),
         ],
@@ -100,11 +100,11 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
     view = made.view;
     redrawEditor(view.contentDOM, setup, next => view.dispatch({ effects: drawing.reconfigure(renderedWith(next, pill)) }));
     const toggleMacros = () => {
-        asWritten = !asWritten;
+        rawMacros = !rawMacros;
         view.dispatch({ effects: lookChanged.of(undefined) });
         return true;
     };
-    const byId = new Map([...formatTools(), macroTool(toggleMacros, () => asWritten), findTool(), ...editTools()].map(tool => [tool.id, tool]));
+    const byId = new Map([...formatTools(), macroTool(toggleMacros, () => rawMacros), findTool(), ...editTools()].map(tool => [tool.id, tool]));
     const stopKeys = commandKeys(view, byId);
     const bar = toolbarFor(view, visibleTools(byId));
     parent.prepend(bar.element);

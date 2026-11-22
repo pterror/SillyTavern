@@ -61,7 +61,7 @@ fn owner(view: &View, e: u64) -> Result<Option<Owner>, StoreError> {
     owner_of(view, kind, &k)
 }
 
-fn counted_book(view: &View, book: u64) -> Result<bool, StoreError> {
+fn tracked_book(view: &View, book: u64) -> Result<bool, StoreError> {
     Ok(match entity_info(view, book)? {
         Some((BOOK, _, _)) => true,
         Some((OWNED, bk, _)) => bk.ends_with(b":c"),
@@ -73,7 +73,7 @@ fn owner_of(view: &View, kind: u64, k: &[u8]) -> Result<Option<Owner>, StoreErro
     Ok(match kind {
         ENTRY => {
             let (book, own_key) = parse_entry_key(k)?;
-            counted_book(view, book)?.then_some(Owner::Entry { book, own_key })
+            tracked_book(view, book)?.then_some(Owner::Entry { book, own_key })
         }
         BOOK => Some(Owner::Book),
         OWNED if k.ends_with(b":c") => Some(Owner::Book),
@@ -110,7 +110,7 @@ fn add(out: &mut Out, structure: u64, id: u64, d: Stat) {
     }
 }
 
-pub fn entry_key_of_counted_book(
+pub fn entry_key_of_tracked_book(
     view: &View,
     k: &[u8],
 ) -> Result<Option<(u64, EntryKey)>, StoreError> {
@@ -120,7 +120,7 @@ pub fn entry_key_of_counted_book(
     })
 }
 
-pub fn entry_of_counted_book(view: &View, e: u64) -> Result<Option<(u64, EntryKey)>, StoreError> {
+pub fn entry_of_tracked_book(view: &View, e: u64) -> Result<Option<(u64, EntryKey)>, StoreError> {
     Ok(match owner(view, e)? {
         Some(Owner::Entry { book, own_key }) => Some((book, own_key)),
         _ => None,

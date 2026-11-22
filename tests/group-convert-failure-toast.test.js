@@ -32,10 +32,10 @@ const hydrateSwipesMock = jest.fn(async (mesId, { index = null, all = false } = 
     const message = chatState.chat[mesId];
     if (!message || !Array.isArray(message.swipes)) return false;
     const isHole = i => typeof message.swipes[i] !== 'string';
-    const wanted = all
+    const needsHydration = all
         ? message.swipes.some((_, i) => isHole(i))
         : (index !== null && index >= 0 && index < message.swipes.length && isHole(index));
-    return !wanted;
+    return !needsHydration;
 });
 const ensureOpeningRowMock = jest.fn(async () => null);
 const switchToNodeMock = jest.fn(async () => false);

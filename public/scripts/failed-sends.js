@@ -233,7 +233,7 @@ function markFailedSends() {
         if (index < 0) continue;
         const element = $(`#chat .mes[mesid="${index}"]`);
         element.addClass('failed_send').attr('title', deps.t`Not saved`);
-        const note = notices.get(entry.key)?.mode === 'moved' ? writtenAfterNote(entry) : '';
+        const note = notices.get(entry.key)?.mode === 'moved' ? movedNote(entry) : '';
         const noteElement = element.find('.failed_send_note');
         if (!note) {
             noteElement.remove();
@@ -246,7 +246,7 @@ function markFailedSends() {
 }
 
 /** @param {FailedSend} entry */
-function writtenAfterNote(entry) {
+function movedNote(entry) {
     return entry.after && chat.some(message => message.node_id === entry.after)
         ? deps.t`Not saved. Written after "${entry.afterText}".`
         : deps.t`Not saved. Written after a message that's no longer there.`;

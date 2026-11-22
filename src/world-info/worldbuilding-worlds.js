@@ -175,9 +175,9 @@ async function ownerOf(lib, handle) {
  * @param {string} wanted
  * @returns {Promise<string>}
  */
-export async function freeWorldName(lib, wanted) {
-    if (!(await lib.books.exists(wanted))) return wanted;
-    const stem = wanted.replace(/\s*\(\d+\)$/, '');
+export async function freeWorldName(lib, requested) {
+    if (!(await lib.books.exists(requested))) return requested;
+    const stem = requested.replace(/\s*\(\d+\)$/, '');
     for (let n = 1; ; n++) {
         const name = `${stem} (${n})`;
         if (!(await lib.books.exists(name))) return name;
@@ -207,10 +207,10 @@ export function worldbuildingWorldPorts({ libOf, booksChanged }) {
      * @param {Record<string, unknown>} data
      * @returns {Promise<import('@st/worldbuilding/server').NewWorld>}
      */
-    const writeNew = async (who, wanted, data) => {
+    const writeNew = async (who, requested, data) => {
         const lib = await libOf(who.user);
         for (;;) {
-            const name = await freeWorldName(lib, wanted);
+            const name = await freeWorldName(lib, requested);
             const refusal = worldNameRefusal(name);
             if (refusal) return { refused: refusal };
             const written = await lib.books.create(name, data, actorOf(who));
@@ -410,20 +410,20 @@ export function worldbuildingWorldPorts({ libOf, booksChanged }) {
         async setUsedInEveryChat({ user }, changes) {
             const lib = await libOf(user);
             /** @type {Map<bigint, { key: string, used: boolean }>} */
-            const wanted = new Map();
+            const requested = new Map();
             for (const { book, used } of changes) {
                 const id = BigInt(book);
                 if ((await lib.books.bookForm(id))?.form === 'card') return { refused: CARD_BOOK_REFUSAL };
                 const key = await worldKey(lib, id);
                 if (key === null) return 'missing';
-                wanted.set(id, { key, used });
+                requested.set(id, { key, used });
             }
             const owner = await ownerOf(lib, user.handle);
             if (owner === null) throw new Error(`${user.handle} has no settings to choose worlds in`);
             await booksChanged(user, async () => {
                 const before = await chosen(lib, owner, CHOICE.selected);
-                const kept = before.filter(b => wanted.get(b.id)?.used !== false).map(b => b.key);
-                const added = [...wanted.entries()].filter(([id, w]) => w.used && !before.some(b => b.id === id)).map(([, w]) => w.key);
+                const kept = before.filter(b => requested.get(b.id)?.used !== false).map(b => b.key);
+                const added = [...requested.entries()].filter(([id, w]) => w.used && !before.some(b => b.id === id)).map(([, w]) => w.key);
                 if (kept.length === before.length && added.length === 0) return { choosers: [] };
                 await lib.store.commit([chooseRecord(owner, CHOICE.selected, [...kept, ...added])]);
                 return { choosers: [{ owner, slot: CHOICE.selected, type: TYPE.user, key: user.handle }] };

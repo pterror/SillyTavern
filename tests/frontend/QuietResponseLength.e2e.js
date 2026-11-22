@@ -11,13 +11,13 @@ test('requests the response length and leaves the setting alone', async ({ page 
         const avatar = await createCharacter(page, `QuietLength-${Date.now()}`);
         await openCharacter(page, avatar);
         const before = await page.evaluate(async () => (await import('/scripts/generation-params.js')).amount_gen);
-        const asked = before + 7;
+        const requested = before + 7;
         await page.evaluate(async (responseLength) => {
             // @ts-ignore
             await stTest.context().generateQuietPrompt({ quietPrompt: 'Say hi.', responseLength });
-        }, asked);
+        }, requested);
         const completion = llama.log.filter(entry => entry.url.startsWith('/completion')).at(-1);
-        expect(completion?.body.n_predict).toBe(asked);
+        expect(completion?.body.n_predict).toBe(requested);
         expect(await page.evaluate(async () => (await import('/scripts/generation-params.js')).amount_gen)).toBe(before);
     } finally {
         await llama.close();
@@ -33,13 +33,13 @@ test('sets max_tokens from the quiet prompt over chat completion', async ({ page
         await openCharacter(page, avatar);
         // @ts-ignore
         const before = await page.evaluate(() => stTest.context().chatCompletionSettings.openai_max_tokens);
-        const asked = before + 7;
+        const requested = before + 7;
         await page.evaluate(async (responseLength) => {
             // @ts-ignore
             await stTest.context().generateQuietPrompt({ quietPrompt: 'Say hi.', responseLength });
-        }, asked);
+        }, requested);
         const completion = mock.log.filter(entry => entry.url.includes('/chat/completions')).at(-1);
-        expect(completion?.body.max_tokens).toBe(asked);
+        expect(completion?.body.max_tokens).toBe(requested);
         // @ts-ignore
         expect(await page.evaluate(() => stTest.context().chatCompletionSettings.openai_max_tokens)).toBe(before);
     } finally {

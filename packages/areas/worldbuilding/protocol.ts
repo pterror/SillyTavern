@@ -32,11 +32,11 @@ export const MENTIONS_PER_PAGE = 20;
 export const KEY_SHARERS_SHOWN = 20;
 // One read of the keys that start with what is typed: a key read each.
 export const KEY_SUGGESTIONS_LIMIT = 8;
-export const SELECTION_COUNTED_UP_TO = 1000;
+export const SELECTION_COUNT_LIMIT = 1000;
 // A board's or grid's columns and rows each, and the cards a cell draws first and adds each time more are asked for.
 export const AXIS_ITEMS_AT_MOST = 6;
 export const CELL_CARDS_PER_PAGE = 6;
-export const CELL_COUNTED_UP_TO = 1000;
+export const CELL_COUNT_LIMIT = 1000;
 // The region heads a cell draws above each entry in it (engine/src/store/world_cells.rs, HEADS_ABOVE): a cell draws at
 // most this many cards more than its entries for each of them.
 export const CELL_HEADS_ABOVE = 2;
@@ -68,7 +68,7 @@ export const READS_PER_MENTION_CHECK = 4 + READS_PER_LABEL + READS_PER_PICTURE;
 // The reads bounded by a count of labels: the key's sharers, the loops of the last change and of the jobs (each loop
 // its entry, its target and the entries it names), and the world header's example; and the targets found, each read
 // as a card with its picture.
-export const READS_OF_COUNTED_LABELS =
+export const READS_OF_BOUNDED_LABELS =
     (KEY_SHARERS_SHOWN + 2 * LOOPS_LIMIT * (2 + ENTRIES_NAMED_PER_LOOP) + 1) * READS_PER_LABEL +
     FOUND_PER_QUERY * (READS_PER_RENDERED_CARD + READS_PER_PICTURE);
 // An answer's first part holds the action's own work and the views it names its own; every other view is a later part
@@ -84,7 +84,7 @@ export const WALK_STEPS_PER_READ = READS_OF_ACTION;
 // The views of a part that draw names (the overview, the world, the worlds, the entry, what points at it, the last
 // change) each read the looks besides their things' own once.
 export const READS_OF_LOOKS_PER_PART = 6 * READS_OF_LOOKS_BESIDES_THINGS;
-export const READS_PER_VIEW = READS_PER_REQUEST - READS_OF_COUNTED_LABELS - READS_OF_ACTION - READS_OF_LOOKS_PER_PART;
+export const READS_PER_VIEW = READS_PER_REQUEST - READS_OF_BOUNDED_LABELS - READS_OF_ACTION - READS_OF_LOOKS_PER_PART;
 export const MAX_CARDS_PER_READ = Math.floor(READS_PER_VIEW / READS_PER_RENDERED_CARD);
 // The entry view reads the names its text writes and what mentions it, in halves. Looking for the names reads one key
 // per seek of the names index, per entry listed under a name found and per name checked one by one, and two (its case
@@ -423,10 +423,10 @@ export type HoverCard = EntryAt & {
     broughtUpBy: string[] | null;
 };
 
-export type CardAsked = { entries: EntryAt[]; reply: string | null };
+export type CardRequest = { entries: EntryAt[]; reply: string | null };
 
-// The cards of the entries `asked` names that are still there, in its order; `asked` null: none was asked for.
-export type CardView = { asked: CardAsked | null; cards: HoverCard[] };
+// The cards of the entries `requested` names that are still there, in its order; `requested` null: none was asked for.
+export type CardView = { requested: CardRequest | null; cards: HoverCard[] };
 
 export type ExportedWorld = { fileName: string; json: string };
 
@@ -510,7 +510,7 @@ export const shapeOf = (view: Pick<SavedView, 'drawing' | 'columns' | 'rows'>): 
 // where its members are is not `inCell`.
 export type CellCard = Omit<EntryCell, 'region'> & { inCell: boolean; region: CellCard[] };
 
-// `count` stops at CELL_COUNTED_UP_TO, or where one request's reads end; `capped` says there may be more. `drops`: the
+// `count` stops at CELL_COUNT_LIMIT, or where one request's reads end; `capped` says there may be more. `drops`: the
 // item is a relation to one entry, so a card dropped in its column or row gets that relation.
 export type AxisHeader = {
     item: AxisItem;
@@ -564,7 +564,7 @@ export type FoundEntry = { label: Named; picture: string | null; relations: Rela
 export type FoundView = { book: string; query: string; entries: FoundEntry[]; next: string | null } | { book: null };
 
 // `none`: the entries in `except` are selected; `matching`: what the shown filter (else the whole world) matches is,
-// but those in `except`. `matching` counts the selected up to SELECTION_COUNTED_UP_TO, `matchingCapped` saying there may
+// but those in `except`. `matching` counts the selected up to SELECTION_COUNT_LIMIT, `matchingCapped` saying there may
 // be more; it is null under `none`.
 export type SelectionView =
     | {

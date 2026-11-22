@@ -222,6 +222,12 @@ const SORTS = [
     ['chat_size', 'desc'], ['date_last_chat', 'desc'],
 ];
 
+/**
+ * The old store's recorded calls take its own parameter names.
+ * @param {Record<string, unknown>} params
+ */
+const oldStoreParams = (params) => Object.fromEntries(Object.entries(params).map(([key, value]) => [key.replace(/^include(Rows|Total|Hashes|Hidden)$/, 'want$1'), value]));
+
 async function bothPages(filter, sortField, sortOrder) {
     const read = async (/** @type {(p: any) => Promise<any>} */ query) => {
         const ids = [];
@@ -229,7 +235,7 @@ async function bothPages(filter, sortField, sortOrder) {
         let total;
         let approx;
         for (let page = 0; page < 20; page++) {
-            const r = await query({ ...filter, sortField, sortOrder, seed: 9, limit: 7, offset: cursor ? 0 : ids.length, cursor, wantTotal: page === 0 });
+            const r = await query({ ...filter, sortField, sortOrder, seed: 9, limit: 7, offset: cursor ? 0 : ids.length, cursor, includeTotal: page === 0 });
             if (page === 0) {
                 total = r.total;
                 approx = r.approxTotal;
@@ -240,7 +246,7 @@ async function bothPages(filter, sortField, sortOrder) {
         }
         return { ids, total, approx };
     };
-    const old = await read(p => metadataDb.queryEntities(directories, p));
+    const old = await read(p => metadataDb.queryEntities(directories, oldStoreParams(p)));
     const eng = await read(p => library.query(p));
     return { old, eng };
 }
@@ -348,7 +354,7 @@ describe('library engine', () => {
             }
         }
         const params = { groupsOnly: true, sortField: 'name', limit: 100 };
-        const oldRows = /** @type {any} */ (await metadataDb.queryEntities(directories, params)).rows;
+        const oldRows = /** @type {any} */ (await metadataDb.queryEntities(directories, oldStoreParams(params))).rows;
         const engRows = (await library.query(params)).rows;
         expect(engRows.map(r => r.id)).toEqual(oldRows.map(r => r.id));
         const files = Object.fromEntries(groups.map(g => [g.id, JSON.parse(fs.readFileSync(path.join(directories.groups, `${g.id}.json`), 'utf8'))]));
@@ -361,8 +367,8 @@ describe('library engine', () => {
             expect(item).toEqual(hydrated);
             expect(Object.keys(memberThumbnails)).toEqual((hydrated.members ?? []).slice(0, 4));
         }
-        const oldHashes = /** @type {any} */ (await metadataDb.queryEntities(directories, { ...params, wantRows: false, wantHashes: true })).hashRows;
-        const engHashes = /** @type {any[]} */ ((await library.query({ ...params, wantRows: false, wantHashes: true })).hashRows);
+        const oldHashes = /** @type {any} */ (await metadataDb.queryEntities(directories, { ...oldStoreParams(params), wantRows: false, wantHashes: true })).hashRows;
+        const engHashes = /** @type {any[]} */ ((await library.query({ ...params, includeRows: false, includeHashes: true })).hashRows);
         const batch = await library.groups(engHashes.map(h => h.id));
         for (const [i, h] of engHashes.entries()) {
             expect([h.favHash, h.tagIdsHash]).toEqual([oldHashes[i].favHash, oldHashes[i].tagIdsHash]);
@@ -476,7 +482,7 @@ describe('library engine', () => {
         await writeBoth(library50(7));
         await writeGroupsBoth(5, 7);
         for (const params of [{ includeGroups: true }, { includeGroups: false }, { groupsOnly: true }]) {
-            const r = await library.query({ ...params, tags: { include: ['t-red'] }, limit: 7, wantHidden: true });
+            const r = await library.query({ ...params, tags: { include: ['t-red'] }, limit: 7, includeHidden: true });
             const all = params.includeGroups === false
                 ? await metadataDb.queryCharacters(directories, { wantRows: false, wantTotal: true })
                 : await metadataDb.queryEntities(directories, { wantRows: false, wantTotal: true, groupsOnly: params.groupsOnly === true });

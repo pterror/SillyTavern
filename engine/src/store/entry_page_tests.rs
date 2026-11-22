@@ -86,7 +86,7 @@ fn also_brings_up(store: &Store, entity: u64) -> Vec<(String, f64)> {
         .collect()
 }
 
-fn counted(store: &Store, key_text: &str) -> Option<Vec<u8>> {
+fn key_items_of(store: &Store, key_text: &str) -> Option<Vec<u8>> {
     read(store, |view| view.get(&references::key_items_by_text_key(1, key_text.as_bytes())))
 }
 
@@ -121,11 +121,11 @@ fn key_counts_entries_it_triggers() {
     assert_eq!(also_brings_up(&store, 102), [("Varro".into(), 0.0)]);
     assert_eq!(read(&store, |view| entry_page::read_entry(view, 1, 103)), Js::Obj(vec![("deleted", Js::Bool(true))]));
     assert_eq!(read(&store, |view| entry_page::read_entry(view, 1, 999)), Js::Null);
-    assert_eq!(counted(&store, "Varro").is_some(), true);
+    assert_eq!(key_items_of(&store, "Varro").is_some(), true);
     store.commit_wait(vec![rec("valueDelete", vec![Value::Sel(0, 102), Value::Field(FieldRef::Code(library::ITEM_BASE)), Value::Absent, Value::Absent])]).unwrap();
-    assert_eq!(counted(&store, "Varro"), None, "a count that reaches nothing is no key at all");
+    assert_eq!(key_items_of(&store, "Varro"), None, "a count that reaches nothing is no key at all");
 
-    let before = counted(&store, "Ilse");
+    let before = key_items_of(&store, "Ilse");
     let indexes = [references::KEY_ENTRIES_BY_TEXT, references::NAMES_BY_FOLD, references::NAMES_CHECKED_ONE_BY_ONE];
     let dump = |store: &Store| {
         read(store, |view| {
@@ -158,7 +158,7 @@ fn key_counts_entries_it_triggers() {
             break;
         }
     }
-    assert_eq!(counted(&store, "Ilse"), before, "the conversion counts every key again, the same");
+    assert_eq!(key_items_of(&store, "Ilse"), before, "the conversion counts every key again, the same");
     assert_eq!(dump(&store), built, "the conversion lists every key's entries and every name again, the same");
     let unindexed = key::of(references::UNINDEXED_BEFORE_NAMES_INDEX);
     assert!(read(&store, |view| view.scan(&unindexed, &key::prefix_end(&unindexed), 1)).is_empty());

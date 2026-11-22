@@ -11,7 +11,7 @@ use super::kinds::key;
 use super::overview;
 use super::references::key_list;
 use super::relations;
-use super::world_order_tree::{self as tree, Counted};
+use super::world_order_tree::{self as tree, CountScope};
 use super::world_search::{self, Chip, Depth, Reach, SCANNED_AT_ONCE, reaches};
 use crate::search::Scope;
 use crate::search::query::{CheckFn, Clause, DocCheck, Filter, StatsCache, Tighten};
@@ -202,11 +202,11 @@ impl Walk<'_> {
         Ok(())
     }
 
-    fn in_world_order(&mut self, counted: Counted) -> Result<(), StoreError> {
+    fn in_world_order(&mut self, scope: CountScope) -> Result<(), StoreError> {
         let order = relations::order_tree_space(self.book);
         let mut skip = 0;
         loop {
-            let leaves = tree::from_rank(self.view, &order, counted, skip, SCANNED_AT_ONCE)?;
+            let leaves = tree::from_rank(self.view, &order, scope, skip, SCANNED_AT_ONCE)?;
             if leaves.is_empty() {
                 return Ok(());
             }
@@ -306,8 +306,8 @@ fn matched(
     match lead.is {
         Is::Target(target, Depth::Directly) => walk.sources(lead.kind, target)?,
         Is::Target(target, Depth::AnyDepth) => walk.region(lead.kind, target)?,
-        Is::Any => walk.in_world_order(Counted::StrongRelationOf(lead.kind))?,
-        Is::No => walk.in_world_order(Counted::TopLevel(Some(lead.kind)))?,
+        Is::Any => walk.in_world_order(CountScope::StrongRelationOf(lead.kind))?,
+        Is::No => walk.in_world_order(CountScope::TopLevel(Some(lead.kind)))?,
     }
     Ok(walk.matched)
 }

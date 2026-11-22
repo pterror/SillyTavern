@@ -23,11 +23,11 @@ test('shows a card only for the request it answers', () => {
         textCut: false,
         broughtUpBy: null,
     };
-    const asked = { entries: [{ book: '1', entry: '7' }], reply: 'r' };
-    const view: CardView = { asked, cards: [card] };
+    const requested = { entries: [{ book: '1', entry: '7' }], reply: 'r' };
+    const view: CardView = { requested, cards: [card] };
     expect(cardsFor(view, { entries: [{ book: '1', entry: '7' }], reply: 'r' })).toEqual([card]);
     expect(cardsFor(view, { entries: [{ book: '1', entry: '7' }], reply: null })).toBeNull();
     expect(cardsFor(view, { entries: [{ book: '1', entry: '8' }], reply: 'r' })).toBeNull();
-    expect(cardsFor({ asked: null, cards: [] }, asked)).toBeNull();
-    expect(cardsFor(undefined, asked)).toBeNull();
+    expect(cardsFor({ requested: null, cards: [] }, requested)).toBeNull();
+    expect(cardsFor(undefined, requested)).toBeNull();
 });
