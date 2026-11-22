@@ -1,8 +1,8 @@
 //! The store on the engine: every rule of the interface, kept in a log of records and the keyspace derived from
 //! them ([`Log`]). The log is the history: each position is a record, and what a position did is read back from
-//! it. What the store decodes is kept in the engine's cache, bounded in bytes with everything else it caches; what it
-//! holds in memory besides is the registry of indexes and what the operation running holds (its own entries until
-//! they are committed).
+//! it. Content nodes' encodings and graph nodes are kept in the engine's cache, bounded in bytes with everything else
+//! it caches; what the store holds in memory besides is the registry of indexes and declarations, and what the
+//! operation running holds (its own entries until they are committed, the ids of what it read back).
 //!
 //! A write runs in a [`Tx`] on a stage: what it reads is what it wrote over the snapshot the stage was made on, and
 //! the entries it derives (values with their history, index rows with the positions they hold between, list
@@ -31,7 +31,7 @@ use std::ops::Range as Span;
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub use disk::{Cache, Fault, Keys, Log, Records, Staging};
+pub use disk::{Cacheable, Fault, Keys, Log, Records, Staging};
 pub use keys::prefix;
 pub use ops::Replay;
 
@@ -101,22 +101,19 @@ struct Done {
     meta: Meta,
     reg: Arc<Registry>,
     gone_nodes: Vec<NodeId>,
-    declared: Vec<Name>,
 }
 
 impl<L: Log> Shared<L> {
-    fn decoded(&self) -> Decoded<'_> {
-        Decoded {
-            cache: self.log.cache(),
-            ns: Some(self.ns),
-        }
+    fn decoded<'a>(&self, ids: &'a tx::Ids) -> Decoded<'a> {
+        Decoded { ids, ns: Some(self.ns) }
     }
 
     fn read<T>(&self, f: impl FnOnce(&Tx<'_, L::View<'_>>) -> Result<T>) -> Result<T> {
         let st = self.st.borrow();
         let last = self.log.last();
+        let ids = tx::Ids::default();
         self.log.read(|keys| {
-            let tx = Tx::new(keys, last, st.meta.clone(), st.reg.clone(), &*self.run, self.config, self.decoded());
+            let tx = Tx::new(keys, last, st.meta.clone(), st.reg.clone(), &*self.run, self.config, self.decoded(&ids));
             f(&tx)
         })
     }
@@ -128,7 +125,8 @@ impl<L: Log> Shared<L> {
         let soft = matches!(op, Op::Prepare { .. });
         let mut stage = self.log.stage();
         let first = L::next(&stage);
-        let decoded = self.decoded();
+        let ids = tx::Ids::default();
+        let decoded = self.decoded(&ids);
         let (answer, out) = {
             let mut st = self.st.borrow_mut();
             let st = &mut *st;
@@ -187,7 +185,6 @@ impl<L: Log> Shared<L> {
                     meta: ran.meta,
                     reg: ran.reg,
                     gone_nodes: ran.gone_nodes,
-                    declared: ran.declared,
                 };
                 (ran.answer, Some((done, ran.emitted)))
             }
@@ -203,15 +200,10 @@ impl<L: Log> Shared<L> {
             st.reg = done.reg;
             st.dirty.clear();
         }
-        let d = self.decoded();
+        let d = self.decoded(&ids);
         for n in done.gone_nodes {
             if let Some(k) = d.own(tx::entry::GRAPH, &n.0.to_be_bytes()) {
-                d.cache.forget(&k);
-            }
-        }
-        for c in done.declared {
-            if let Some(k) = d.own(tx::entry::DECLS, c.as_bytes()) {
-                d.cache.forget(&k);
+                self.log.uncache(&k);
             }
         }
         let last = self.log.last();

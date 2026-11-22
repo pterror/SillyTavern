@@ -282,7 +282,6 @@ pub struct Ran {
     pub reg: Arc<Registry>,
     pub reg_dirty: BTreeSet<u64>,
     pub gone_nodes: Vec<NodeId>,
-    pub declared: Vec<Name>,
     pub emitted: Vec<(WatchId, Event)>,
 }
 
@@ -294,7 +293,6 @@ impl Ran {
             reg: tx.reg.clone(),
             reg_dirty: tx.reg_dirty.clone(),
             gone_nodes: std::mem::take(&mut tx.gone_nodes),
-            declared: std::mem::take(&mut tx.declared),
             emitted: std::mem::take(&mut tx.emitted),
         }
     }
@@ -409,7 +407,7 @@ fn op_declare<K: Staging>(tx: &mut Tx<'_, K>, c: &Name, decl: &Decl) -> Result<P
     let relist = tx.reg.rebuilding(c) && (listed(old.as_ref()) || listed(Some(decl)));
     tx.put_enc(keys::decl(c, pos), &state::DeclEntry(decl));
     tx.hold(Holder::Kept);
-    tx.declared.push(c.clone());
+    Arc::make_mut(tx.registry().decls.entry(c.clone()).or_default()).push((pos, decl.clone()));
     let mut rewrites = Vec::new();
     if decl.retention != Retention::Full {
         let mut cells = Vec::new();
@@ -1586,25 +1584,16 @@ pub struct Replay {
 impl Replay {
     /// Derives the commit whose records `records` reads, over the keyspace before it, writing what it makes into
     /// `stage`: [`run_op`], its module functions answered from what the records kept.
-    pub fn derive<S: Staging>(
-        &mut self,
-        records: &mut dyn Records,
-        stage: &mut S,
-        cache: &dyn super::disk::Cache,
-    ) -> std::result::Result<(), String> {
-        self.derive_in(records, stage, cache).map_err(|e| {
+    pub fn derive<S: Staging>(&mut self, records: &mut dyn Records, stage: &mut S) -> std::result::Result<(), String> {
+        self.derive_in(records, stage).map_err(|e| {
             self.carried = None;
             format!("a store commit doesn't derive: {e:?}")
         })
     }
 
-    fn derive_in<S: Staging>(
-        &mut self,
-        records: &mut dyn Records,
-        stage: &mut S,
-        cache: &dyn super::disk::Cache,
-    ) -> Result<()> {
-        let decoded = Decoded { cache, ns: None };
+    fn derive_in<S: Staging>(&mut self, records: &mut dyn Records, stage: &mut S) -> Result<()> {
+        let ids = super::tx::Ids::default();
+        let decoded = Decoded { ids: &ids, ns: None };
         let mut rd = CommitReader::open(records)?;
         let head = rd.frame()?.ok_or_else(|| corrupt("an empty store commit"))?;
         let mut r = R::new(&head);

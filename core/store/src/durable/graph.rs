@@ -3,10 +3,9 @@
 //! O(log d) per merge it passes. Each merge keeps its sides: the nodes above some of its parents but not all.
 
 use std::collections::HashSet;
-use std::sync::Arc;
 
 use super::codec::{Dec, Enc, R, Sink, W, u64_of};
-use super::disk::{Keys, Staging};
+use super::disk::{Cacheable, Keys, Staging};
 use super::keys;
 use super::tx::Tx;
 use crate::interface::*;
@@ -57,9 +56,11 @@ impl GNode {
         })
     }
 
-    /// The bytes it holds in memory.
-    pub fn held_bytes(&self) -> usize {
-        std::mem::size_of::<GNode>() + (self.parents.len() + self.jumps.len()) * std::mem::size_of::<NodeId>()
+}
+
+impl Cacheable for GNode {
+    fn heap(&self) -> usize {
+        (self.parents.capacity() + self.jumps.capacity()) * std::mem::size_of::<NodeId>()
     }
 }
 
@@ -82,11 +83,11 @@ impl Enc for Nodes<'_> {
 }
 
 impl<K: Keys> Tx<'_, K> {
-    pub fn gnode(&self, n: NodeId) -> Result<Option<Arc<GNode>>> {
+    pub fn gnode(&self, n: NodeId) -> Result<Option<K::Cached<GNode>>> {
         self.cached_node(n, GNode::decode)
     }
 
-    fn gn(&self, n: NodeId) -> Result<Arc<GNode>> {
+    fn gn(&self, n: NodeId) -> Result<K::Cached<GNode>> {
         self.gnode(n)?
             .ok_or_else(|| super::codec::corrupt("a node the graph names is missing"))
     }

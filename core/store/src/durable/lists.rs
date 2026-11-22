@@ -239,7 +239,7 @@ pub enum ListRead {
 
 impl<K: Keys> Tx<'_, K> {
     pub fn list_conf(&self, c: &str) -> Result<Option<ListConf>> {
-        let decls = self.decls(c)?;
+        let decls = self.decls(c);
         let find = |d: &Decl| {
             d.schema.as_ref().and_then(|s| {
                 s.indexes.iter().find_map(|i| match i {

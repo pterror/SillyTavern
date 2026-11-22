@@ -94,9 +94,6 @@ pub fn meta(name: &str) -> Vec<u8> {
 pub fn decl(c: &str, pos: u64) -> Vec<u8> {
     K::t(DECL).n(c).u(pos).k()
 }
-pub fn decls(c: &str) -> Vec<u8> {
-    K::t(DECL).n(c).k()
-}
 pub fn gnode(n: NodeId) -> Vec<u8> {
     K::t(GNODE).u(n.0).k()
 }
