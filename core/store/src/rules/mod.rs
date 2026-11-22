@@ -226,31 +226,6 @@ pub fn kept_in(v: &Value, out: &mut impl FnMut(Kept)) {
     }
 }
 
-/// The bytes a value holds in memory: its own and, through every `Arc` it holds, all below it, counted as if none
-/// were shared, so a bound on this bounds what it keeps alive.
-pub fn value_bytes(v: &Value) -> usize {
-    std::mem::size_of::<Value>()
-        + match v {
-            Value::Str(s) => s.len(),
-            Value::Bytes(b) => b.len(),
-            Value::List(l) => l.iter().map(value_bytes).sum(),
-            Value::Map(m) => m
-                .iter()
-                .map(|(k, v)| k.len() + std::mem::size_of::<Arc<str>>() + value_bytes(v))
-                .sum(),
-            Value::Nil | Value::Bool(_) | Value::Num(_) | Value::Ref(_) => 0,
-        }
-}
-
-/// The bytes a composed value holds in memory, as [`value_bytes`] counts them.
-pub fn merged_bytes(m: &Merged) -> usize {
-    value_bytes(&m.value)
-        + m.conflicts
-            .iter()
-            .map(|(p, vs)| p.len() * std::mem::size_of::<Arc<str>>() + vs.iter().map(value_bytes).sum::<usize>())
-            .sum::<usize>()
-}
-
 pub fn hash(bytes: &[u8]) -> Hash {
     Hash(*blake3::hash(bytes).as_bytes())
 }

@@ -2,14 +2,13 @@
 //! it wrote over what it read from; its entries and records go to the log as one commit only when every part of it
 //! succeeded.
 
-use std::any::Any;
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::codec::{Dec, Enc, Fill, W, prefix_end};
-use super::disk::{Cache, Keys, Staging};
+use super::disk::{Keys, Staging};
 use super::graph::GNode;
 use super::keys;
 use super::state::{Meta, Registry};
@@ -53,26 +52,24 @@ impl Hasher for IdHasher {
 
 pub type IdMap<K, V> = HashMap<K, V, BuildHasherDefault<IdHasher>>;
 
-/// What the store decodes, kept in the engine's cache. A value node's entry is the same for every store (it is kept
-/// by content id); graph nodes and declarations are kept under `ns`, the open store's own; values composed within
-/// one operation are kept under the generation of what it had written when it composed them.
+/// What one operation decodes and encodes by: the content ids of the values it read back, by where their subtrees
+/// are, so encoding a value made from them names those subtrees by id; and `ns`, the open store's own namespace in
+/// the engine's cache, where graph nodes are kept (`None` while a replay derives, which keeps only content nodes).
+/// The ids live as long as the operation, which holds each value it names, so no address is reused meanwhile.
 #[derive(Clone, Copy)]
 pub struct Decoded<'a> {
-    pub cache: &'a dyn Cache,
-    /// `None` while a replay derives, which keeps only value nodes.
+    pub ids: &'a Ids,
     pub ns: Option<u64>,
 }
 
+/// The content ids of values one operation read back, by the address of their subtrees, with the values.
+pub type Ids = std::cell::RefCell<HashMap<usize, (st_core_value::tree::Id, Value)>>;
+
 /// What kind of entry a key of the cache names: the first byte of every key the store gives it.
 pub mod entry {
-    /// A value node's decoded value, by content id.
+    /// A content node's encoding, by content id.
     pub const NODE: u8 = b'V';
-    /// The content id of a value read back, by where its subtrees are.
-    pub const ID: u8 = b'P';
     pub const GRAPH: u8 = b'G';
-    pub const DECLS: u8 = b'D';
-    /// A value composed within one operation.
-    pub const VALUE: u8 = b'M';
 }
 
 /// A namespace no other open store has.
@@ -81,21 +78,7 @@ pub fn namespace() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-/// A generation no other operation's writes have.
-fn generation() -> u64 {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    NEXT.fetch_add(1, Ordering::Relaxed)
-}
-
 impl Decoded<'_> {
-    pub fn get<T: Any + Send + Sync>(&self, key: &[u8]) -> Option<Arc<T>> {
-        self.cache.get(key)?.downcast::<T>().ok()
-    }
-
-    pub fn put<T: Any + Send + Sync>(&self, key: Vec<u8>, v: Arc<T>, bytes: usize) {
-        self.cache.put(key, v, bytes);
-    }
-
     /// A key under this store's namespace; `None` when it has none.
     pub fn own(&self, kind: u8, rest: &[u8]) -> Option<Vec<u8>> {
         let ns = self.ns?;
@@ -130,9 +113,8 @@ pub enum Holder {
 pub struct Tx<'a, K: Keys> {
     base: &'a mut K,
     wrote: bool,
-    /// Whether it wrote graph nodes or declarations, which the cache then may not hold as it reads them.
+    /// Whether it wrote graph nodes, which the cache then may not hold as it reads them.
     wrote_graph: bool,
-    wrote_decls: bool,
     /// The last position this operation reads as of: on a write, its own latest once it took one.
     pub last: u64,
     /// The position of the record a write is in, whether a step took it, and what it holds.
@@ -149,16 +131,12 @@ pub struct Tx<'a, K: Keys> {
     pub run: &'a dyn Run,
     pub config: Config,
     decoded: Decoded<'a>,
-    /// The generation values composed under what this operation has written are kept under.
-    era: u64,
     /// Indexes whose registry entry this operation changed.
     pub reg_dirty: BTreeSet<u64>,
     /// Blobs and holds a step left unnamed, to collect.
     pub unkept: Vec<Kept>,
     /// Graph nodes this operation took out, which the cache forgets once it commits.
     pub gone_nodes: Vec<NodeId>,
-    /// Components this operation declared, whose declarations the cache forgets once it commits.
-    pub declared: Vec<Name>,
     /// The live watches, and the events this operation's steps gave them.
     pub live: Vec<(WatchId, super::watch::Watch)>,
     pub emitted: Vec<(WatchId, Event)>,
@@ -168,6 +146,17 @@ pub struct Tx<'a, K: Keys> {
     /// While a record's frame is being written: the value nodes its stretch of the write touched, and whether each
     /// was stored before.
     pub touched: Option<HashMap<st_core_value::tree::Id, bool>>,
+    /// The components of the entity this operation read last, at one node and view, as composed, until it reads
+    /// another or writes: one row of a query reads its entity's components for its condition, its presence and its
+    /// order.
+    read_last: std::cell::RefCell<Option<ReadLast>>,
+}
+
+struct ReadLast {
+    n: NodeId,
+    e: EntityId,
+    v: super::cells::View,
+    comps: Vec<(Name, crate::rules::Merged)>,
 }
 
 impl<'a, K: Keys> Tx<'a, K> {
@@ -185,7 +174,6 @@ impl<'a, K: Keys> Tx<'a, K> {
             base,
             wrote: false,
             wrote_graph: false,
-            wrote_decls: false,
             last,
             current: last + 1,
             claimed: false,
@@ -197,15 +185,37 @@ impl<'a, K: Keys> Tx<'a, K> {
             run,
             config,
             decoded,
-            era: generation(),
             reg_dirty: BTreeSet::new(),
             unkept: Vec::new(),
             gone_nodes: Vec::new(),
-            declared: Vec::new(),
             live: Vec::new(),
             emitted: Vec::new(),
             set_now: (0, std::collections::HashSet::new()),
             touched: None,
+            read_last: std::cell::RefCell::new(None),
+        }
+    }
+
+    /// The entity's component as this operation composed it last, at `n` as of `v`, while it has read nothing of
+    /// another entity and written nothing since.
+    pub fn read_again(&self, n: NodeId, e: EntityId, c: &str, v: super::cells::View) -> Option<crate::rules::Merged> {
+        let last = self.read_last.borrow();
+        let r = last.as_ref().filter(|r| r.n == n && r.e == e && r.v == v)?;
+        r.comps.iter().find(|x| &*x.0 == c).map(|x| x.1.clone())
+    }
+
+    pub fn read_now(&self, n: NodeId, e: EntityId, c: &str, v: super::cells::View, m: &crate::rules::Merged) {
+        let mut last = self.read_last.borrow_mut();
+        match last.as_mut().filter(|r| r.n == n && r.e == e && r.v == v) {
+            Some(r) => r.comps.push((c.into(), m.clone())),
+            None => {
+                *last = Some(ReadLast {
+                    n,
+                    e,
+                    v,
+                    comps: vec![(c.into(), m.clone())],
+                })
+            }
         }
     }
 
@@ -260,19 +270,10 @@ impl<'a, K: Keys> Tx<'a, K> {
 
     fn wrote_key(&mut self, key: &[u8]) {
         self.wrote = true;
-        match key.first() {
-            Some(&keys::GNODE) => self.wrote_graph = true,
-            Some(&keys::DECL) => self.wrote_decls = true,
-            _ => {}
+        *self.read_last.get_mut() = None;
+        if key.first() == Some(&keys::GNODE) {
+            self.wrote_graph = true;
         }
-        self.era = generation();
-    }
-
-    /// The key a value composed now is kept under in the cache.
-    pub fn value_key(&self, rest: &[u8]) -> Option<Vec<u8>> {
-        let mut k = self.era.to_be_bytes().to_vec();
-        k.extend_from_slice(rest);
-        self.decoded.own(entry::VALUE, &k)
     }
 
     /// Up to `limit` entries of `[start, end)`, from the end when `rev`.
@@ -315,50 +316,25 @@ impl<'a, K: Keys> Tx<'a, K> {
         Ok(self.scan(start, end, 1, false)?.pop())
     }
 
-    pub fn cached_node(&self, n: NodeId, decode: impl Fn(&[u8]) -> Dec<GNode>) -> Result<Option<Arc<GNode>>> {
+    pub fn cached_node(&self, n: NodeId, decode: impl Fn(&[u8]) -> Dec<GNode>) -> Result<Option<K::Cached<GNode>>> {
+        let key = (!self.wrote_graph).then(|| self.decoded.own(entry::GRAPH, &n.0.to_be_bytes())).flatten();
         let read = |tx: &Self| -> Result<Option<GNode>> {
             tx.get_with(&keys::gnode(n), |b| b.map(&decode).transpose())?
         };
-        let key = (!self.wrote_graph).then(|| self.decoded.own(entry::GRAPH, &n.0.to_be_bytes())).flatten();
-        let Some(key) = key else {
-            return Ok(read(self)?.map(Arc::new));
-        };
-        if let Some(g) = self.decoded.get::<GNode>(&key) {
-            return Ok(Some(g));
+        match key {
+            Some(key) => {
+                if let Some(g) = self.base.cached::<GNode>(&key) {
+                    return Ok(Some(g));
+                }
+                Ok(read(self)?.map(|g| self.base.cache(&key, g)))
+            }
+            None => Ok(read(self)?.map(|g| self.base.uncached(g))),
         }
-        let Some(g) = read(self)? else {
-            return Ok(None);
-        };
-        let bytes = g.held_bytes();
-        let g = Arc::new(g);
-        self.decoded.put(key, g.clone(), bytes);
-        Ok(Some(g))
     }
 
     /// The component's declarations, each from the position it was made at.
-    pub fn decls(&self, c: &str) -> Result<Arc<Vec<(u64, Decl)>>> {
-        let key = (!self.wrote_decls).then(|| self.decoded.own(entry::DECLS, c.as_bytes())).flatten();
-        if let Some(k) = &key
-            && let Some(d) = self.decoded.get::<Vec<(u64, Decl)>>(k)
-        {
-            return Ok(d);
-        }
-        let mut out = Vec::new();
-        let mut bytes = 0;
-        self.visit(&keys::decls(c), &prefix_end(&keys::decls(c)), false, |k, v| {
-            bytes += k.len() + v.len();
-            out.push((k.to_vec(), v.to_vec()));
-            true
-        })?;
-        let out = out
-            .into_iter()
-            .map(|(k, v)| Ok((super::codec::u64_of(&k[k.len() - 8..])?, super::state::decode_decl(&v)?)))
-            .collect::<Result<Vec<_>>>()?;
-        let out = Arc::new(out);
-        if let Some(k) = key {
-            self.decoded.put(k, out.clone(), bytes);
-        }
-        Ok(out)
+    pub fn decls(&self, c: &str) -> Arc<Vec<(u64, Decl)>> {
+        self.reg.decls.get(c).cloned().unwrap_or_default()
     }
 
     pub fn registry(&mut self) -> &mut Registry {

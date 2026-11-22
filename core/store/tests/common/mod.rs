@@ -14,7 +14,8 @@ use st_core_engine::keyspace::KsConfig;
 use st_core_engine::keyspace::pool::Pool;
 use st_core_engine::log::LogConfig;
 use st_core_engine::unlock::Unlock;
-use st_core_store::durable::{self, DurableStore, Fault, Keys, Log, Replay, Staging};
+use st_core_engine::keyspace::cache::{Cache, Shared};
+use st_core_store::durable::{self, Cacheable, DurableStore, Fault, Keys, Log, Replay, Staging};
 use st_core_store::{Config, Run};
 
 /// What a store's adapters to the engine note of each call; `Quiet` notes nothing and compiles to nothing.
@@ -203,7 +204,26 @@ struct Over<'a, 'b> {
     out: &'a mut Out,
 }
 
+impl Over<'_, '_> {
+    fn cache(&self) -> &Cache {
+        self.view.cache()
+    }
+}
+
 impl Keys for Over<'_, '_> {
+    type Cached<T: Cacheable> = Shared<T>;
+    #[inline]
+    fn cached<T: Cacheable>(&self, key: &[u8]) -> Option<Shared<T>> {
+        CACHE.get(self.cache(), key)
+    }
+    #[inline]
+    fn cache<T: Cacheable>(&self, key: &[u8], value: T) -> Shared<T> {
+        CACHE.put(self.cache(), key, value)
+    }
+    #[inline]
+    fn uncached<T: Cacheable>(&self, value: T) -> Shared<T> {
+        Shared::new(value)
+    }
     #[inline]
     fn get<T>(&self, key: &[u8], f: impl FnOnce(Option<&[u8]>) -> T) -> Result<T, Fault> {
         self.out.get_in(self.view, key, f).map_err(|e| e.to_string())
@@ -277,48 +297,53 @@ pub struct StoreDeriver(std::sync::Mutex<Replay>);
 
 impl Deriver for StoreDeriver {
     fn derive(&self, _first: u64, records: &mut Records, view: &View, out: &mut Out) -> Result<(), String> {
-        let cache = EngineCache(view.cache());
-        self.0
-            .lock()
-            .unwrap()
-            .derive(&mut CommitRecords(records), &mut Over { view, out }, &cache)
+        self.0.lock().unwrap().derive(&mut CommitRecords(records), &mut Over { view, out })
     }
 }
 
-/// The engine's cache as the store keeps what it decodes in it.
-pub struct EngineCache<'a>(&'a st_core_engine::keyspace::cache::Cache);
+/// The engine's cache as the store keeps values in it: each weighed by its box, the heap it owns, and its key.
+struct StoreCache;
 
-/// The cache of an engine's pool, held as long as the store holds it.
-pub struct PoolCache(Arc<Pool>);
+const CACHE: StoreCache = StoreCache;
 
-impl durable::Cache for PoolCache {
-    fn get(&self, key: &[u8]) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
-        EngineCache(&self.0.cache).get(key)
+impl StoreCache {
+    #[inline]
+    fn get<T: Cacheable>(&self, cache: &Cache, key: &[u8]) -> Option<Shared<T>> {
+        cache.get::<T>(key)
     }
-    fn put(&self, key: Vec<u8>, value: Arc<dyn std::any::Any + Send + Sync>, bytes: usize) {
-        EngineCache(&self.0.cache).put(key, value, bytes);
-    }
-    fn forget(&self, key: &[u8]) {
-        EngineCache(&self.0.cache).forget(key);
-    }
-}
 
-impl durable::Cache for EngineCache<'_> {
-    fn get(&self, key: &[u8]) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
-        self.0.get_any(key)
-    }
-    fn put(&self, key: Vec<u8>, value: Arc<dyn std::any::Any + Send + Sync>, bytes: usize) {
-        self.0.insert_any(key, value, bytes);
-    }
-    fn forget(&self, key: &[u8]) {
-        self.0.remove_any(key);
+    #[inline]
+    fn put<T: Cacheable>(&self, cache: &Cache, key: &[u8], value: T) -> Shared<T> {
+        let heap = value.heap();
+        let v = Shared::new(value);
+        cache.insert(key, v.clone(), heap);
+        v
     }
 }
 
 /// The engine's view as the store reads it.
 pub struct ViewKeys<'a, P>(&'a View<'a>, PhantomData<P>);
 
+impl<P> ViewKeys<'_, P> {
+    fn cache(&self) -> &Cache {
+        self.0.cache()
+    }
+}
+
 impl<P: Probe> Keys for ViewKeys<'_, P> {
+    type Cached<T: Cacheable> = Shared<T>;
+    #[inline]
+    fn cached<T: Cacheable>(&self, key: &[u8]) -> Option<Shared<T>> {
+        CACHE.get(self.cache(), key)
+    }
+    #[inline]
+    fn cache<T: Cacheable>(&self, key: &[u8], value: T) -> Shared<T> {
+        CACHE.put(self.cache(), key, value)
+    }
+    #[inline]
+    fn uncached<T: Cacheable>(&self, value: T) -> Shared<T> {
+        Shared::new(value)
+    }
     #[inline]
     fn get<T>(&self, key: &[u8], f: impl FnOnce(Option<&[u8]>) -> T) -> Result<T, Fault> {
         P::get(key);
@@ -343,7 +368,26 @@ impl<P: Probe> Keys for ViewKeys<'_, P> {
 /// The engine's stage of a commit, as the store writes on it.
 pub struct EngineStage<P>(Stage, PhantomData<P>);
 
+impl<P> EngineStage<P> {
+    fn cache(&self) -> &Cache {
+        self.0.cache()
+    }
+}
+
 impl<P: Probe> Keys for EngineStage<P> {
+    type Cached<T: Cacheable> = Shared<T>;
+    #[inline]
+    fn cached<T: Cacheable>(&self, key: &[u8]) -> Option<Shared<T>> {
+        CACHE.get(self.cache(), key)
+    }
+    #[inline]
+    fn cache<T: Cacheable>(&self, key: &[u8], value: T) -> Shared<T> {
+        CACHE.put(self.cache(), key, value)
+    }
+    #[inline]
+    fn uncached<T: Cacheable>(&self, value: T) -> Shared<T> {
+        Shared::new(value)
+    }
     #[inline]
     fn get<T>(&self, key: &[u8], f: impl FnOnce(Option<&[u8]>) -> T) -> Result<T, Fault> {
         P::get(key);
@@ -413,7 +457,6 @@ impl<P: Probe> Staging for EngineStage<P> {
 
 pub struct EngineLog<P = Quiet> {
     pub engine: Engine,
-    pub cache: PoolCache,
     pub dir: PathBuf,
     /// Removes `dir` once the engine is closed.
     pub temporary: bool,
@@ -450,15 +493,14 @@ impl<P: Probe> Log for EngineLog<P> {
         self.engine.last()
     }
 
-    fn cache(&self) -> &dyn durable::Cache {
-        &self.cache
+    fn uncache(&self, key: &[u8]) {
+        self.engine.cache().remove(key);
     }
 }
 
 impl<P> EngineLog<P> {
     pub fn new(engine: Engine, dir: &Path, temporary: bool) -> EngineLog<P> {
         EngineLog {
-            cache: PoolCache(engine.keyspace().pool().clone()),
             engine,
             dir: dir.to_path_buf(),
             temporary,

@@ -16,7 +16,7 @@ use crate::interface::*;
 use crate::rules::{self, Facts, Merged};
 
 /// Which changes a read sees: those before `upto`, live and with their results as of `at`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
     pub upto: u64,
     pub at: u64,
@@ -409,7 +409,7 @@ impl<K: Keys> Tx<'_, K> {
     // ---------------------------------------------------------------- declarations
 
     pub fn decl_at(&self, c: &str, at: u64) -> Result<Option<Decl>> {
-        Ok(self.decls(c)?.iter().rev().find(|d| d.0 <= at).map(|d| d.1.clone()))
+        Ok(self.decls(c).iter().rev().find(|d| d.0 <= at).map(|d| d.1.clone()))
     }
 
     pub fn decl(&self, c: &str) -> Result<Option<Decl>> {
@@ -417,16 +417,18 @@ impl<K: Keys> Tx<'_, K> {
     }
 
     pub fn retention(&self, c: &str) -> Result<Retention> {
-        Ok(self.decl(c)?.map_or(Retention::Full, |d| d.retention))
+        Ok(self.decls(c).last().map_or(Retention::Full, |d| d.1.retention))
     }
 
     pub fn version_at(&self, c: &str, at: u64) -> Result<u32> {
-        Ok(self.decl_at(c, at)?.and_then(|d| d.schema).map_or(0, |s| s.version))
+        let decls = self.decls(c);
+        let d = decls.iter().rev().find(|d| d.0 <= at);
+        Ok(d.and_then(|d| d.1.schema.as_ref()).map_or(0, |s| s.version))
     }
 
     /// A stored value in the shape of the schema in force at `at`.
     pub fn shape(&self, c: &str, v: &Value, version: u32, at: u64) -> Result<Value> {
-        let decls = self.decls(c)?;
+        let decls = self.decls(c);
         match decls.iter().rev().find(|d| d.0 <= at).and_then(|d| d.1.schema.as_ref()) {
             Some(s) if version < s.version && *v != Value::Nil => match &s.reads {
                 Some(f) => self.call(f, &[v.clone(), Value::Num(f64::from(version))]),
@@ -606,19 +608,12 @@ impl<K: Keys> Tx<'_, K> {
     /// The entity's `c` at `n`: what its parents give (merged at a merge), with the node's own changes written over
     /// it in order, each at its path.
     pub fn value(&self, n: NodeId, e: EntityId, c: &str, v: View) -> Result<Merged> {
-        let mut k = W::new();
-        k.var(n.0).var(e.0).var(v.upto).var(v.at).name(c);
-        let key = self.value_key(&k.0);
-        let d = self.decoded();
-        if let Some(m) = key.as_ref().and_then(|k| d.get::<Merged>(k)) {
-            return Ok((*m).clone());
+        if let Some(m) = self.read_again(n, e, c, v) {
+            return Ok(m);
         }
         let mut cx = self.ctx(e, c, v)?;
         let m = self.value_in(&mut cx, n)?;
-        if let Some(k) = key {
-            let bytes = rules::merged_bytes(&m);
-            d.put(k, std::sync::Arc::new(m.clone()), bytes);
-        }
+        self.read_now(n, e, c, v, &m);
         Ok(m)
     }
 

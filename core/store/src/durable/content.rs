@@ -11,7 +11,7 @@ use std::sync::Arc;
 use st_core_value::tree::{self, Id, Kid, Memo, Node};
 
 use super::codec::{Enc, Sink, W, corrupt};
-use super::disk::{Keys, Staging};
+use super::disk::{Cacheable, Keys, Staging};
 use super::keys;
 use super::tx::{Decoded, Tx, entry};
 use crate::interface::*;
@@ -57,7 +57,7 @@ impl Tree {
     }
 }
 
-/// The ids of values read back, by where their subtrees are, while the cache holds them.
+/// Where a value's subtrees are, which names it among the values one operation read back.
 pub(super) fn ptr_of(v: &Value) -> Option<usize> {
     match v {
         Value::Str(s) => Some(s.as_ptr() as usize),
@@ -68,12 +68,24 @@ pub(super) fn ptr_of(v: &Value) -> Option<usize> {
     }
 }
 
+/// The ids of the values the operation read back, as encoding asks them.
 pub(super) struct Ids<'a>(pub Decoded<'a>);
 
-fn id_key(ptr: usize) -> Vec<u8> {
-    let mut k = vec![entry::ID];
-    k.extend_from_slice(&(ptr as u64).to_be_bytes());
-    k
+impl Memo for Ids<'_> {
+    fn id_of(&self, v: &Value) -> Option<Id> {
+        let ids = self.0.ids.borrow();
+        let held = ids.get(&ptr_of(v)?)?;
+        (ptr_of(&held.1) == ptr_of(v)).then_some(held.0)
+    }
+}
+
+/// A content node's encoding as the cache keeps it.
+pub struct Encoded(Box<[u8]>);
+
+impl Cacheable for Encoded {
+    fn heap(&self) -> usize {
+        self.0.len()
+    }
 }
 
 fn node_entry(id: &Id) -> Vec<u8> {
@@ -82,19 +94,10 @@ fn node_entry(id: &Id) -> Vec<u8> {
     k
 }
 
-impl Memo for Ids<'_> {
-    fn id_of(&self, v: &Value) -> Option<Id> {
-        let held = self.0.get::<(Id, Value)>(&id_key(ptr_of(v)?))?;
-        (ptr_of(&held.1) == ptr_of(v)).then_some(held.0)
-    }
-}
-
-/// Keeps a node's value read back in the cache, by its id, and its id by where its subtrees are; each entry holds the
-/// value whole, so each is weighed by all it holds. The id is kept for encoding only when the node, `len` bytes, is
-/// one an encoding of the value makes a node of its own (a root, such as an argument's, can be shorter): an encoding
-/// naming it by id where it would hold it inline would not be the value's own.
-fn hold_node(d: Decoded, id: Id, v: &Value, len: usize) {
-    let bytes = rules::value_bytes(v);
+/// Notes `id` as the content id of `v`, read back from a node of `len` bytes, for the rest of the operation. Only a
+/// node an encoding of the value makes a node of its own is noted (a root, such as an argument's, can be shorter):
+/// an encoding naming it by id where it would hold it inline would not be the value's own.
+fn note_id(d: Decoded, id: Id, v: &Value, len: usize) {
     let bound = match v {
         Value::Str(_) | Value::Bytes(_) => tree::LEAF_BYTES,
         _ => tree::ID_LEN,
@@ -102,9 +105,8 @@ fn hold_node(d: Decoded, id: Id, v: &Value, len: usize) {
     if len > bound
         && let Some(p) = ptr_of(v)
     {
-        d.put(id_key(p), Arc::new((id, v.clone())), bytes);
+        d.ids.borrow_mut().insert(p, (id, v.clone()));
     }
-    d.put(node_entry(&id), Arc::new(v.clone()), bytes);
 }
 
 /// A node's entry: the count of what names it, and its encoding.
@@ -130,13 +132,9 @@ impl<K: Keys> tree::Fetch for Fetcher<'_, '_, K> {
     type Err = Error;
 
     fn value(&mut self, id: &Id) -> Result<Value> {
-        let d = self.tx.decoded();
-        if let Some(v) = d.get::<Value>(&node_entry(id)) {
-            return Ok((*v).clone());
-        }
         let enc = self.node(id)?;
         let v = tree::decode(&enc, self)?;
-        hold_node(d, *id, &v, enc.len());
+        note_id(self.tx.decoded(), *id, &v, enc.len());
         Ok(v)
     }
 
@@ -144,9 +142,18 @@ impl<K: Keys> tree::Fetch for Fetcher<'_, '_, K> {
         if let Some(e) = self.extra.and_then(|x| x.get(id)) {
             return Ok(e.clone());
         }
-        self.tx
-            .get_with(&node_key(id), |b| b.map(|b| Arc::<[u8]>::from(&b[8..])))?
-            .ok_or_else(|| corrupt("a value's node is missing"))
+        let key = node_entry(id);
+        let base = self.tx.base();
+        if let Some(e) = base.cached::<Encoded>(&key) {
+            return Ok(Arc::from(&e.0[..]));
+        }
+        let enc = self
+            .tx
+            .get_with(&node_key(id), |b| b.map(|b| Box::<[u8]>::from(&b[8..])))?
+            .ok_or_else(|| corrupt("a value's node is missing"))?;
+        let out = Arc::from(&enc[..]);
+        base.cache(&key, Encoded(enc));
+        Ok(out)
     }
 
     fn bad(&self, what: &str) -> Error {

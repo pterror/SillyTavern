@@ -340,7 +340,7 @@ impl<K: Keys> Tx<'_, K> {
         } else {
             u64::MAX
         };
-        out.extend(self.decls(c)?.iter().map(|d| d.0).filter(|p| *p >= from && *p <= upto));
+        out.extend(self.decls(c).iter().map(|d| d.0).filter(|p| *p >= from && *p <= upto));
         out.sort();
         out.dedup();
         Ok(out)
@@ -361,7 +361,7 @@ impl<K: Keys> Tx<'_, K> {
                 ids.push((id, x.index.clone()));
             }
         }
-        let decls = self.decls(c)?;
+        let decls = self.decls(c);
         let declared_at = |i: &Index, t: u64| {
             decls
                 .iter()

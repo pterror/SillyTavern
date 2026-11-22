@@ -135,6 +135,9 @@ pub struct Registry {
     pub ix: BTreeMap<u64, Ix>,
     /// The components being made again, by name.
     pub rebuilds: BTreeMap<Name, Rebuild>,
+    /// Each declared component's declarations, each from the position it was made at, in order. Every operation
+    /// reads them, and nothing takes one away.
+    pub decls: BTreeMap<Name, std::sync::Arc<Vec<(u64, Decl)>>>,
 }
 
 impl Registry {
@@ -166,6 +169,24 @@ impl Registry {
                     reg.rebuilds.insert(c.into(), r);
                 }
                 (Err(e), _) | (_, Err(e)) => bad = Some(e),
+            }
+            bad.is_none()
+        })
+        .map_err(Error::Storage)?;
+        if let Some(e) = bad {
+            return Err(e);
+        }
+        let (s, e) = super::keys::table(super::keys::DECL);
+        k.visit(&s, &e, false, |key, v| {
+            let mut at = 1;
+            let c =
+                super::codec::get_esc(key, &mut at).and_then(|n| String::from_utf8(n).map_err(|_| corrupt("a name")));
+            let pos = super::codec::u64_of(&key[key.len() - 8..]);
+            match (c, pos, decode_decl(v)) {
+                (Ok(c), Ok(p), Ok(d)) => {
+                    std::sync::Arc::make_mut(reg.decls.entry(c.into()).or_default()).push((p, d));
+                }
+                (Err(e), ..) | (_, Err(e), _) | (.., Err(e)) => bad = Some(e),
             }
             bad.is_none()
         })

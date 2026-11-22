@@ -7,14 +7,28 @@
 //! need fit in memory. History is read back from the log by position ([`Keys::read_record`]).
 
 use std::any::Any;
-use std::sync::Arc;
+use std::ops::Deref;
 
 /// What a storage error says.
 pub type Fault = String;
 
-/// The derived keyspace as one read sees it, handing out what it holds in place, and the log as it sees it. A
-/// callback must not read the keyspace while it runs.
+/// A value the engine's cache can hold: one owning `heap` bytes of heap besides itself, exactly, so the cache's
+/// bound holds in memory.
+pub trait Cacheable: Any + Send + Sync {
+    fn heap(&self) -> usize;
+}
+
+/// The derived keyspace as one read sees it, handing out what it holds in place, the log as it sees it, and the
+/// engine's cache. A callback must not read the keyspace while it runs.
 pub trait Keys {
+    /// A value the cache holds, shared with it.
+    type Cached<T: Cacheable>: Deref<Target = T> + Clone;
+    /// The value the cache keeps at `key`, when it keeps a `T` there.
+    fn cached<T: Cacheable>(&self, key: &[u8]) -> Option<Self::Cached<T>>;
+    /// Keeps `value` at `key`, for as long as the cache does.
+    fn cache<T: Cacheable>(&self, key: &[u8], value: T) -> Self::Cached<T>;
+    /// `value` as one the cache would hand out, not kept.
+    fn uncached<T: Cacheable>(&self, value: T) -> Self::Cached<T>;
     /// Calls `f` with the bytes `key` holds; `None` when it holds nothing.
     fn get<T>(&self, key: &[u8], f: impl FnOnce(Option<&[u8]>) -> T) -> Result<T, Fault>;
     /// Calls `f` with each entry of `[start, end)` in key order (from the end when `rev`) until it returns false.
@@ -61,14 +75,6 @@ pub trait Records: std::io::Read {
     fn next_record(&mut self) -> Result<Option<u64>, Fault>;
 }
 
-/// What the store keeps decoded between reads, bounded in bytes with everything else the engine caches. An entry
-/// is kept by the key its maker gives, weighed by the bytes it holds, and may go at any time.
-pub trait Cache {
-    fn get(&self, key: &[u8]) -> Option<Arc<dyn Any + Send + Sync>>;
-    fn put(&self, key: Vec<u8>, value: Arc<dyn Any + Send + Sync>, bytes: usize);
-    fn forget(&self, key: &[u8]);
-}
-
 /// The log of records and the keyspace derived from them through [`Replay::derive`](super::Replay::derive).
 pub trait Log {
     type Stage: Staging;
@@ -87,6 +93,6 @@ pub trait Log {
     fn read<T>(&self, f: impl FnOnce(&mut Self::View<'_>) -> T) -> T;
     /// The last position durable and published.
     fn last(&self) -> u64;
-    /// The cache the store keeps what it decodes in.
-    fn cache(&self) -> &dyn Cache;
+    /// The cache lets go of what it keeps at `key`.
+    fn uncache(&self, key: &[u8]);
 }
