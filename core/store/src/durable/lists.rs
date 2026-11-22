@@ -59,54 +59,43 @@ struct Link {
 }
 
 impl Link {
-    fn encode(&self) -> [u8; 25] {
-        let mut b = [0u8; 25];
-        b[..8].copy_from_slice(&self.next.to_be_bytes());
-        b[8] = self.height as u8;
-        b[9..17].copy_from_slice(&self.span.to_be_bytes());
-        b[17..].copy_from_slice(&self.bspan.to_be_bytes());
-        b
+    fn encode(&self) -> Vec<u8> {
+        let mut w = W::new();
+        w.var(self.next).byte(self.height as u8).var(self.span).var(self.bspan);
+        w.done()
     }
 
     fn decode(b: &[u8]) -> Result<Link> {
-        if b.len() != 25 {
-            return Err(corrupt("a list link"));
-        }
+        let mut r = R::new(b);
         Ok(Link {
-            next: u64_of(&b[..8])?,
-            height: b[8] as usize,
-            span: u64_of(&b[9..17])?,
-            bspan: u64_of(&b[17..])?,
+            next: r.var()?,
+            height: r.byte()? as usize,
+            span: r.var()?,
+            bspan: r.var()?,
         })
     }
 }
 
-fn encode_prev(prev: u64, height: usize) -> [u8; 9] {
-    let mut b = [0u8; 9];
-    b[..8].copy_from_slice(&prev.to_be_bytes());
-    b[8] = height as u8;
-    b
+fn encode_prev(prev: u64, height: usize) -> Vec<u8> {
+    let mut w = W::new();
+    w.var(prev).byte(height as u8);
+    w.done()
 }
 
 fn decode_prev(b: &[u8]) -> Result<(u64, usize)> {
-    if b.len() != 9 {
-        return Err(corrupt("a list's back link"));
-    }
-    Ok((u64_of(&b[..8])?, b[8] as usize))
+    let mut r = R::new(b);
+    Ok((r.var()?, r.byte()? as usize))
 }
 
-fn encode_len(all: u64, base: u64) -> [u8; 16] {
-    let mut b = [0u8; 16];
-    b[..8].copy_from_slice(&all.to_be_bytes());
-    b[8..].copy_from_slice(&base.to_be_bytes());
-    b
+fn encode_len(all: u64, base: u64) -> Vec<u8> {
+    let mut w = W::new();
+    w.var(all).var(base);
+    w.done()
 }
 
 fn decode_len(b: &[u8]) -> Result<(u64, u64)> {
-    if b.len() != 16 {
-        return Err(corrupt("a list's length"));
-    }
-    Ok((u64_of(&b[..8])?, u64_of(&b[8..])?))
+    let mut r = R::new(b);
+    Ok((r.var()?, r.var()?))
 }
 
 impl Item {
@@ -119,23 +108,24 @@ impl Item {
             .var(self.entity.0)
             .var(self.node.0)
             .opt(self.after.map(|a| a.0))
-            .var(self.height as u64)
+            .var(self.height as u64 * 2 + self.base as u64)
             .var(self.ins)
-            .opt(self.rem)
-            .byte(self.base as u8);
+            .opt(self.rem);
     }
 
     fn decode(b: &[u8]) -> Result<Item> {
         let mut r = R::new(b);
+        let (list, entity, node, after) = (r.var()?, EntityId(r.var()?), NodeId(r.var()?), r.opt()?.map(EntityId));
+        let hb = r.var()?;
         Ok(Item {
-            list: r.var()?,
-            entity: EntityId(r.var()?),
-            node: NodeId(r.var()?),
-            after: r.opt()?.map(EntityId),
-            height: r.var()? as usize,
+            list,
+            entity,
+            node,
+            after,
+            height: (hb / 2) as usize,
+            base: hb % 2 == 1,
             ins: r.var()?,
             rem: r.opt()?,
-            base: r.byte()? != 0,
         })
     }
 }
@@ -310,16 +300,28 @@ impl<K: Keys> Tx<'_, K> {
         id
     }
 
-    /// The newest of the entries under `prefix` set at or before `at`.
-    fn versioned<T>(&self, prefix: Vec<u8>, at: u64, decode: impl FnOnce(&[u8]) -> Result<T>) -> Result<Option<T>> {
-        let mut end = prefix.clone();
-        end.extend_from_slice(&(at + 1).to_be_bytes());
-        let mut out = None;
-        self.visit(&prefix, &end, true, |_, v| {
-            out = Some(v.to_vec());
-            false
-        })?;
-        out.map(|v| decode(&v)).transpose()
+    /// What `now` held as of `at`: the first of what writes replaced under `history` after `at` (none where it
+    /// didn't exist yet), or what it holds now.
+    fn versioned<T>(
+        &self,
+        now: &[u8],
+        history: Vec<u8>,
+        at: u64,
+        decode: impl Fn(&[u8]) -> Result<T>,
+    ) -> Result<Option<T>> {
+        if !self.now(at) {
+            let mut start = history.clone();
+            start.extend_from_slice(&(at + 1).to_be_bytes());
+            let mut was: Option<Vec<u8>> = None;
+            self.visit(&start, &prefix_end(&history), false, |_, v| {
+                was = Some(v.to_vec());
+                false
+            })?;
+            if let Some(v) = was {
+                return if v.is_empty() { Ok(None) } else { decode(&v).map(Some) };
+            }
+        }
+        self.get_with(now, |b| b.map(&decode).transpose())?
     }
 
     /// Whether `at` reads the list as it is now.
@@ -327,61 +329,78 @@ impl<K: Keys> Tx<'_, K> {
         at >= self.meta.last
     }
 
-    fn link(&self, elem: u64, l: usize, at: u64) -> Result<Link> {
-        let found = if self.now(at) {
-            self.get_with(&keys::lnext(elem, l), |b| b.map(Link::decode).transpose())??
-        } else {
-            self.versioned(keys::llinks(elem, l), at, Link::decode)?
-        };
-        Ok(found.unwrap_or_default())
-    }
-
-    fn set_link(&mut self, elem: u64, l: usize, link: Link)
+    /// Sets `now` to `new`, keeping what it held (`old`) under `history` as what it held until this position, the
+    /// first time this position replaces it; where it held nothing, `absent` keeps that it didn't exist yet.
+    fn replace(&mut self, now: Vec<u8>, history: Vec<u8>, new: &[u8], old: Option<Vec<u8>>, absent: bool)
     where
         K: Staging,
     {
-        let b = link.encode();
-        self.put(keys::lnext(elem, l), &b);
-        self.put(keys::llink(elem, l, self.meta.last), &b);
+        if self.first_set_now(&now) {
+            match old {
+                Some(o) => self.put(history, &o),
+                None if absent => self.put(history, &[]),
+                None => {}
+            }
+        }
+        self.put(now, new);
+    }
+
+    fn link(&self, elem: u64, l: usize, at: u64) -> Result<Link> {
+        Ok(self
+            .versioned(&keys::lnext(elem, l), keys::llinks(elem, l), at, Link::decode)?
+            .unwrap_or_default())
+    }
+
+    /// The link now where one was set.
+    fn link_now(&self, elem: u64, l: usize) -> Result<Option<Link>> {
+        self.get_with(&keys::lnext(elem, l), |b| b.map(Link::decode).transpose())?
+    }
+
+    /// Sets the element's link at `l`, which was `old` (`None` for a new element's, or the head's never set).
+    fn set_link(&mut self, m: &ListMeta, elem: u64, l: usize, link: Link, old: Option<Link>)
+    where
+        K: Staging,
+    {
+        let until = keys::llink(elem, l, self.meta.last);
+        self.replace(keys::lnext(elem, l), until, &link.encode(), old.map(|o| o.encode()), elem == m.head);
     }
 
     fn prev(&self, elem: u64, l: usize, at: u64) -> Result<(u64, usize)> {
-        let found = if self.now(at) {
-            self.get_with(&keys::lpnow(elem, l), |b| b.map(decode_prev).transpose())??
-        } else {
-            self.versioned(keys::lprevs(elem, l), at, decode_prev)?
-        };
-        Ok(found.unwrap_or((END, 0)))
+        Ok(self
+            .versioned(&keys::lpnow(elem, l), keys::lprevs(elem, l), at, decode_prev)?
+            .unwrap_or((END, 0)))
     }
 
-    fn set_prev(&mut self, elem: u64, l: usize, to: u64, height: usize)
+    /// Sets what comes before the element at `l`, which was `old` (`None` for a new element).
+    fn set_prev(&mut self, elem: u64, l: usize, to: (u64, usize), old: Option<(u64, usize)>)
     where
         K: Staging,
     {
         if elem != END {
-            let b = encode_prev(to, height);
-            self.put(keys::lpnow(elem, l), &b);
-            self.put(keys::lprev(elem, l, self.meta.last), &b);
+            let until = keys::lprev(elem, l, self.meta.last);
+            let was = old.map(|o| encode_prev(o.0, o.1));
+            self.replace(keys::lpnow(elem, l), until, &encode_prev(to.0, to.1), was, false);
         }
     }
 
     /// How many elements the list holds as of `at`, and how many of them are base elements.
     fn lens(&self, list: u64, at: u64) -> Result<(u64, u64)> {
-        let found = if self.now(at) {
-            self.get_with(&keys::llnow(list), |b| b.map(decode_len).transpose())??
-        } else {
-            self.versioned(keys::llens(list), at, decode_len)?
-        };
-        Ok(found.unwrap_or((0, 0)))
+        Ok(self
+            .versioned(&keys::llnow(list), keys::llens(list), at, decode_len)?
+            .unwrap_or((0, 0)))
     }
 
-    fn set_lens(&mut self, list: u64, all: u64, base: u64)
+    /// Adds to the list's lengths now.
+    fn add_lens(&mut self, list: u64, all: i64, base: i64) -> Result<()>
     where
         K: Staging,
     {
-        let b = encode_len(all, base);
-        self.put(keys::llnow(list), &b);
-        self.put(keys::llen(list, self.meta.last), &b);
+        let old = self.get_with(&keys::llnow(list), |b| b.map(decode_len).transpose())??;
+        let (n, b) = old.unwrap_or((0, 0));
+        let new = encode_len(n.wrapping_add_signed(all), b.wrapping_add_signed(base));
+        let until = keys::llen(list, self.meta.last);
+        self.replace(keys::llnow(list), until, &new, old.map(|o| encode_len(o.0, o.1)), true);
+        Ok(())
     }
 
     /// The element's place (the head is 0, the first element 1), and the base elements up to it, it included.
@@ -498,7 +517,8 @@ impl<K: Keys> Tx<'_, K> {
         self.meta.elems += 1;
         self.put_enc(keys::litem(slot), &item);
         for (l, &(u, uh, up, ub)) in path.iter().enumerate() {
-            let old = self.link(u, l, u64::MAX)?;
+            let was = self.link_now(u, l)?;
+            let old = was.unwrap_or_default();
             if l < h {
                 let mine = if old.next == END {
                     Link::default()
@@ -510,33 +530,26 @@ impl<K: Keys> Tx<'_, K> {
                         bspan: ub + old.bspan + is_base - base,
                     }
                 };
-                self.set_link(slot, l, mine);
-                self.set_prev(old.next, l, slot, h);
-                self.set_link(
-                    u,
-                    l,
-                    Link {
-                        next: slot,
-                        height: h,
-                        span: place - up,
-                        bspan: base - ub,
-                    },
-                );
-                self.set_prev(slot, l, u, uh);
+                self.set_link(m, slot, l, mine, None);
+                self.set_prev(old.next, l, (slot, h), Some((u, uh)));
+                let to_new = Link {
+                    next: slot,
+                    height: h,
+                    span: place - up,
+                    bspan: base - ub,
+                };
+                self.set_link(m, u, l, to_new, was);
+                self.set_prev(slot, l, (u, uh), None);
             } else if old.next != END {
-                self.set_link(
-                    u,
-                    l,
-                    Link {
-                        span: old.span + 1,
-                        bspan: old.bspan + is_base,
-                        ..old
-                    },
-                );
+                let wider = Link {
+                    span: old.span + 1,
+                    bspan: old.bspan + is_base,
+                    ..old
+                };
+                self.set_link(m, u, l, wider, was);
             }
         }
-        let (n, b) = self.lens(list, u64::MAX)?;
-        self.set_lens(list, n + 1, b + is_base);
+        self.add_lens(list, 1, is_base as i64)?;
         if h > m.top {
             m.top = h;
             self.put_enc(keys::lmeta(list), m);
@@ -569,7 +582,8 @@ impl<K: Keys> Tx<'_, K> {
             }
             if l < item.height {
                 let (u, uh) = self.prev(h, l, u64::MAX)?;
-                let ul = self.link(u, l, u64::MAX)?;
+                let was = self.link_now(u, l)?;
+                let ul = was.unwrap_or_default();
                 let hl = self.link(h, l, u64::MAX)?;
                 let joined = if hl.next == END {
                     Link::default()
@@ -581,26 +595,23 @@ impl<K: Keys> Tx<'_, K> {
                         bspan: ul.bspan + hl.bspan - is_base,
                     }
                 };
-                self.set_link(u, l, joined);
-                self.set_prev(hl.next, l, u, uh);
+                self.set_link(m, u, l, joined, was);
+                self.set_prev(hl.next, l, (u, uh), Some((h, item.height)));
                 cur = (u, uh);
             } else {
-                let ul = self.link(cur.0, l, u64::MAX)?;
+                let was = self.link_now(cur.0, l)?;
+                let ul = was.unwrap_or_default();
                 if ul.next != END {
-                    self.set_link(
-                        cur.0,
-                        l,
-                        Link {
-                            span: ul.span - 1,
-                            bspan: ul.bspan - is_base,
-                            ..ul
-                        },
-                    );
+                    let narrower = Link {
+                        span: ul.span - 1,
+                        bspan: ul.bspan - is_base,
+                        ..ul
+                    };
+                    self.set_link(m, cur.0, l, narrower, was);
                 }
             }
         }
-        let (n, b) = self.lens(list, u64::MAX)?;
-        self.set_lens(list, n - 1, b - is_base);
+        self.add_lens(list, -1, -(is_base as i64))?;
         item.rem = Some(self.meta.last);
         self.put_enc(keys::litem(h), &item);
         Ok(())

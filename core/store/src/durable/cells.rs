@@ -400,17 +400,6 @@ impl<K: Keys> Tx<'_, K> {
             }
             self.unlink_tree(t)?;
         }
-        let had = |t: u64| {
-            old.is_some_and(|o| t == pos || o.toggles.iter().any(|x| x.0 == t) || o.results.iter().any(|x| x.0 == t))
-        };
-        let times: BTreeSet<u64> = std::iter::once(pos)
-            .chain(r.toggles.iter().map(|t| t.0))
-            .chain(r.results.iter().map(|t| t.0))
-            .filter(|t| !had(*t))
-            .collect();
-        for t in times {
-            self.put(keys::event(r.entity, r.comp.as_deref(), t), &[]);
-        }
         self.put_enc(r.key(pos), r);
         self.tag_entity(r.entity);
         Ok(())

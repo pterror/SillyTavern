@@ -76,6 +76,9 @@ pub struct Tx<'a, K: Keys> {
     pub live: Vec<(WatchId, super::watch::Watch)>,
     pub emitted: Vec<(WatchId, Event)>,
     pub sums: RefCell<HashMap<EntityId, Rc<super::cells::Sum>>>,
+    /// The keys of list links this position set, with the position: the first set at a position keeps what the
+    /// link was before it.
+    set_now: (u64, std::collections::HashSet<Vec<u8>>),
     /// Values composed since this operation last wrote.
     pub values: RefCell<HashMap<ValueAt, crate::rules::Merged>>,
 }
@@ -107,6 +110,7 @@ impl<'a, K: Keys> Tx<'a, K> {
             declared: false,
             live: Vec::new(),
             emitted: Vec::new(),
+            set_now: (0, std::collections::HashSet::new()),
             sums: RefCell::new(HashMap::new()),
             values: RefCell::new(HashMap::new()),
         }
@@ -250,6 +254,14 @@ impl<'a, K: Keys> Tx<'a, K> {
 
     pub fn registry(&mut self) -> &mut Registry {
         Rc::make_mut(&mut self.reg)
+    }
+
+    /// Whether this is the first time the current position sets `key`.
+    pub fn first_set_now(&mut self, key: &[u8]) -> bool {
+        if self.set_now.0 != self.meta.last {
+            self.set_now = (self.meta.last, std::collections::HashSet::new());
+        }
+        self.set_now.1.insert(key.to_vec())
     }
 
     pub fn take_pos(&mut self) -> u64 {

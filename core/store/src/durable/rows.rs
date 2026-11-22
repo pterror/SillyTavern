@@ -323,27 +323,21 @@ impl<K: Keys> Tx<'_, K> {
         Ok(ns.into_iter().collect())
     }
 
-    /// Up to `limit` positions from `from` on the value of the entity's `c` may change at, in order: its changes',
-    /// toggles' and results' (some may be of changes gone), and the component's declarations'.
+    /// Up to `limit` positions from `from` on the value of the entity's `c` may change at, in order: those of the
+    /// entity's log entries (its changes, reverts and markers, whose positions are those of every toggle and result
+    /// of its changes too), and the component's declarations'.
     fn events_from(&self, e: EntityId, c: &str, from: u64, limit: usize) -> Result<Vec<u64>> {
-        let mut out: Vec<u64> = Vec::new();
-        let mut upto = u64::MAX;
-        for prefix in [keys::events(e, Some(c)), keys::events(e, None)] {
-            let mut start = prefix.clone();
-            start.extend_from_slice(&from.to_be_bytes());
-            let mut got = Vec::new();
-            self.visit(&start, &prefix_end(&prefix), false, |k, _| {
-                got.push(u64_of(&k[k.len() - 8..]));
-                got.len() < limit
-            })?;
-            let got: Vec<u64> = got.into_iter().collect::<Result<_>>()?;
-            if got.len() == limit {
-                upto = upto.min(*got.last().unwrap());
-            }
-            out.extend(got);
-        }
-        out.extend(self.decls(c)?.iter().map(|d| d.0).filter(|p| *p >= from));
-        out.retain(|p| *p <= upto);
+        let prefix = keys::eposes(e);
+        let mut start = prefix.clone();
+        start.extend_from_slice(&from.to_be_bytes());
+        let mut got = Vec::new();
+        self.visit(&start, &prefix_end(&prefix), false, |k, _| {
+            got.push(u64_of(&k[k.len() - 8..]));
+            got.len() < limit
+        })?;
+        let mut out: Vec<u64> = got.into_iter().collect::<Result<_>>()?;
+        let upto = if out.len() == limit { *out.last().unwrap() } else { u64::MAX };
+        out.extend(self.decls(c)?.iter().map(|d| d.0).filter(|p| *p >= from && *p <= upto));
         out.sort();
         out.dedup();
         Ok(out)
@@ -493,7 +487,7 @@ impl<K: Keys> Tx<'_, K> {
     {
         if from < to {
             self.put(keys::hist(id, k, e, y, from), &to.to_be_bytes());
-            self.put(keys::rhist(id, e, y, to, from, k), &to.to_be_bytes());
+            self.put(keys::rhist(id, e, y, to, from, k), &[]);
         }
     }
 

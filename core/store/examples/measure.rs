@@ -26,20 +26,25 @@ struct Counting;
 
 static ALLOCS: AtomicU64 = AtomicU64::new(0);
 static ALLOC_BYTES: AtomicU64 = AtomicU64::new(0);
+static LIVE: AtomicU64 = AtomicU64::new(0);
 
 // SAFETY: forwards to the system allocator, only counting.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         ALLOCS.fetch_add(1, Relaxed);
         ALLOC_BYTES.fetch_add(l.size() as u64, Relaxed);
+        LIVE.fetch_add(l.size() as u64, Relaxed);
         unsafe { System.alloc(l) }
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        LIVE.fetch_sub(l.size() as u64, Relaxed);
         unsafe { System.dealloc(p, l) }
     }
     unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
         ALLOCS.fetch_add(1, Relaxed);
         ALLOC_BYTES.fetch_add(n as u64, Relaxed);
+        LIVE.fetch_add(n as u64, Relaxed);
+        LIVE.fetch_sub(l.size() as u64, Relaxed);
         unsafe { System.realloc(p, l, n) }
     }
 }
@@ -122,6 +127,18 @@ fn boundary(
         );
         let _ = (a, b);
     }
+}
+
+/// What the heap holds, and how much of it the engine's buffers, block cache and runs' top index blocks are.
+fn held(e: &engine::Engine) {
+    let ks = e.stats().ks;
+    println!(
+        "heap {} kB: engine buffers {} kB, block cache {} kB, top index blocks {} kB",
+        LIVE.load(Relaxed) >> 10,
+        ks.buffer_bytes >> 10,
+        ks.cache_bytes >> 10,
+        ks.top_bytes >> 10
+    );
 }
 
 fn message(i: u64, after: Option<EntityId>) -> Value {
@@ -243,6 +260,7 @@ fn main() {
         disk / n,
         rss()
     );
+    held(&s.log().engine);
 
     let chain = s.entity().unwrap();
     let append = |k: u64| Change::Write {
@@ -378,6 +396,7 @@ fn main() {
         s.query(root, &y, &[], None, 20).unwrap();
     });
     println!("store on disk {} MiB; memory {}", du(&dir) >> 20, rss());
+    held(&s.log().engine);
 
     drop(then);
     drop(s);
