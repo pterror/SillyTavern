@@ -344,20 +344,20 @@ pub fn released(pos: u64) -> Vec<u8> {
 pub fn blobrec(h: &Hash) -> Vec<u8> {
     K::t(BLOBREC).b(&h.0).k()
 }
-/// How long the prefix of `k` is: the table and the fields naming the one thing a range read of the table reads the
-/// keys of (an entity's cells, an entity's rows of an index, a list element's links at a level), for a table whose
-/// keys are few for each such thing. A key's prefix is decided by the prefix's own bytes. 0 for a table read only by
-/// key or across such things, or whose keys are many for one (a node's, a list's, an index key's), and for a key
-/// too short to hold one.
+/// How long the prefix of `k` is: the table and the fields naming the one thing its reads read the keys of (a node,
+/// an entity's summary or cells, an entity's rows of an index, a list, a list element and its links), for a table
+/// whose keys are few for each such thing. A key's prefix is decided by the prefix's own bytes. 0 for a table read across such
+/// things, or whose keys are many for one (a node's, a list's, an index key's), and for a key too short to hold one.
 pub fn prefix(k: &[u8]) -> usize {
     let Some(&tag) = k.first() else { return 0 };
     let name = |at: usize| Some(at + super::codec::esc_len(k.get(at..)?)?);
     let n = match tag {
-        CELL | DELS | EPOS | EMERGE | EXNODE | LENT | RECENT | REVS => Some(9),
+        GNODE | MERGES | SUM | CELL | DELS | EPOS | EMERGE | EXNODE | LENT | RECENT | REVS | LMETA | LITEM | LNEXT
+        | LPNOW | LLNOW | LBNODE => Some(9),
         LLINK | LPREV => Some(10),
         BACK | RHIST => Some(17),
         BLOBREC => Some(33),
-        LROWS | LOF => name(1).map(|n| n + 8),
+        LROWS | LOF | LID => name(1).map(|n| n + 8),
         _ => None,
     };
     n.filter(|n| *n <= k.len()).unwrap_or(0)
@@ -382,6 +382,9 @@ mod tests {
             (llink(8, 2, 11), llinks(8, 2)),
             (lrows("m\0x", e, x), lrows_of("m\0x", e)),
             (lof("m", e, 6), lofs("m", e)),
+            (lnext(8, 2), lnext(8, 0)),
+            (lid("m", 2, &[4, 1]), lid("m", 2, &[3])),
+            (lbnode(4, x), lbnodes(4)),
         ] {
             let n = prefix(&whole);
             assert!(n > 0 && n <= read.len(), "{whole:?}");
@@ -392,7 +395,7 @@ mod tests {
             log(3),
             row(1, &[4], e, x),
             kids(x),
-            sum(e),
+            llen(4, 9),
             vec![CELL, 1, 2],
             lrows_of("m", e)[..4].to_vec(),
         ] {

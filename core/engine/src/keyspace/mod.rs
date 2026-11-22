@@ -719,7 +719,7 @@ impl Keyspace {
         let name = run_name(seq, seq);
         let tmp = self.dir.join(name.replace(".run", ".tmp"));
         let _ = remove(&tmp);
-        let mut w = self.writer(&tmp, self.prefixes_in(&m))?;
+        let mut w = self.writer(&tmp)?;
         let mut dead = 0;
         for (k, v) in m.iter() {
             dead += self.shadows(k, &v, &older)?;
@@ -928,7 +928,7 @@ impl Keyspace {
             sources.push(Box::new(RunIter::new(r.clone(), &[], None, None)?));
         }
         let _ = remove(&tmp);
-        let w = self.writer(&tmp, inputs.iter().map(|r| r.prefix_bound()).sum())?;
+        let w = self.writer(&tmp)?;
         Ok(MergeJob {
             inputs,
             merge: Merge::new(sources),
@@ -1012,7 +1012,7 @@ impl Keyspace {
     /// Writes `mem` as a run outside the keyspace, for a writer whose entries don't fit in memory until they
     /// can be published; `install` publishes it.
     pub fn spill(&self, mem: &Mem) -> KsResult<Arc<Run>> {
-        let (path, mut w) = self.spill_writer(self.prefixes_in(mem))?;
+        let (path, mut w) = self.spill_writer()?;
         for (k, v) in mem.iter() {
             w.add(k, &v)?;
         }
@@ -1029,7 +1029,7 @@ impl Keyspace {
             sources.push(Box::new(RunIter::new(r.clone(), &[], Some(&self.pool.cache), Some(&self.counts))?));
         }
         let mut merge: Merge<RunIter> = Merge::new(sources);
-        let mut mem_free = self.spill_writer(runs.iter().map(|r| r.prefix_bound()).sum())?;
+        let mut mem_free = self.spill_writer()?;
         while let Some((k, v)) = merge.next_entry()? {
             mem_free.1.add(&k, &v)?;
         }
@@ -1043,38 +1043,23 @@ impl Keyspace {
         Ok(run)
     }
 
-    /// How many distinct prefixes the keys of `mem` have.
-    fn prefixes_in(&self, mem: &Mem) -> u64 {
-        let Some(prefix) = self.cfg.prefix else { return 0 };
-        let (mut n, mut last): (u64, Option<&[u8]>) = (0, None);
-        for k in mem.keys() {
-            if let Some(p) = prefix.of(k)
-                && last != Some(p)
-            {
-                n += 1;
-                last = Some(p);
-            }
-        }
-        n
-    }
-
-    /// A writer of a run at `path` keeping a filter of its prefixes, made for at most `expect` of them.
-    fn writer(&self, path: &Path, expect: u64) -> io::Result<RunWriter> {
+    /// A writer of a run at `path` keeping a filter of its prefixes.
+    fn writer(&self, path: &Path) -> io::Result<RunWriter> {
         let mut w = RunWriter::create(path, self.cfg.block_size, &self.seal)?;
         if let Some(p) = self.cfg.prefix {
-            w.filter_prefixes(p, expect);
+            w.filter_prefixes(p);
         }
         Ok(w)
     }
 
-    fn spill_writer(&self, expect: u64) -> KsResult<(PathBuf, RunWriter)> {
+    fn spill_writer(&self) -> KsResult<(PathBuf, RunWriter)> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let path = self.dir.join(format!(
             "pend-{:016x}-{:08x}.run",
             NEXT.fetch_add(1, Ordering::Relaxed),
             std::process::id()
         ));
-        let w = self.writer(&path, expect)?;
+        let w = self.writer(&path)?;
         Ok((path, w))
     }
 

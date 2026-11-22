@@ -897,13 +897,17 @@ fn a_read_inside_one_prefix_reads_only_the_runs_holding_it() {
     let dir = temp_dir("prefix");
     let cfg = KsConfig {
         fan_in: 64,
-        prefix: Some(Prefix { tag: 7, len: |_| 7 }),
+        prefix: Some(Prefix {
+            tag: 7,
+            len: |rest| rest.first().map_or(0, |&n| usize::from(n)),
+        }),
         ..SMALL
     };
     let ks = open_with(&dir, cfg);
     let mut end = 0;
-    for group in 0..6u64 {
-        let entries: Vec<_> = (0..40).map(|i| (key(group << 8 | i), Val::Put(vec![group as u8; 20]))).collect();
+    for group in 1..7u64 {
+        let mut entries: Vec<_> = (0..40).map(|i| (key(group << 8 | i), Val::Put(vec![group as u8; 20]))).collect();
+        entries.push((key(1 << 40 | group), Val::Put(vec![0; 20])));
         end += 1;
         ks.insert(entries, Some((end, 1)));
         ks.freeze_at(end);
@@ -915,8 +919,8 @@ fn a_read_inside_one_prefix_reads_only_the_runs_holding_it() {
         f();
         ks.counts.blocks.load(Ordering::Relaxed) - before
     };
-    let wide = blocks(&|| assert_eq!(ks.scan(&key(0), &key(6 << 8), usize::MAX).unwrap().len(), 240));
-    for group in 0..6u64 {
+    let wide = blocks(&|| assert_eq!(ks.scan(&key(1 << 8), &key(7 << 8), usize::MAX).unwrap().len(), 240));
+    for group in 1..7u64 {
         let (s, e) = (key(group << 8), key((group + 1) << 8));
         let read = ks.scan(&s, &e, usize::MAX).unwrap();
         assert_eq!(read.len(), 40);
