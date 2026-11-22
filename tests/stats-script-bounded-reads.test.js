@@ -43,7 +43,7 @@ beforeAll(async () => {
     });
     app.use('/api/characters', (await import('../src/endpoints/characters.js')).router);
     app.use('/api/tags', (await import('../src/endpoints/tags.js')).router);
-    app.use('/api/ui/read', (await import('../src/ui-wiring.js')).ui.readRouter);
+    app.use('/api/ui/query', (await import('../src/ui-wiring.js')).ui.queryRouter);
     server = app.listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));
 
@@ -80,7 +80,7 @@ describe('scripts/stats.js', () => {
         const tags = requested.filter(a => a.route === '/api/tags/query');
         expect(tags).toHaveLength(1);
         expect(tags[0].body.pageSize).toBe(10);
-        expect(requested.every(a => a.route.endsWith('/query') ? a.body.pageSize <= 10 || a.body.pageSize === 1 : true)).toBe(true);
+        expect(requested.every(a => a.route.endsWith('/query') && a.route !== '/api/ui/query' ? a.body.pageSize <= 10 || a.body.pageSize === 1 : true)).toBe(true);
     });
 
     test('prints the overview totals', () => {
@@ -93,8 +93,8 @@ describe('scripts/stats.js', () => {
     });
 
     test('requests message counts without a session', () => {
-        const read = requested.filter(a => a.route === '/api/ui/read');
-        expect(read).toEqual([{ route: '/api/ui/read', body: { type: 'usageStats.read', payload: { of: 'all' } } }]);
+        const queryRequests = requested.filter(a => a.route === '/api/ui/query');
+        expect(queryRequests).toEqual([{ route: '/api/ui/query', body: { type: 'usageStats.get', payload: { of: 'all' } } }]);
     });
 
     test('lists the 10 highest rows of each top-10 section', () => {

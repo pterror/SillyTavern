@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::library::{
     self, ADDED, BY_NAME, CHARACTER, CHAT_SIZE, CREATED, DATA, GROUP, LAST_CHAT, NAME, TAG,
 };
-use super::library_read::{Filter, Page, Query, RangeField, Sort, permute, unpermute};
+use super::library_query::{Filter, Page, Query, RangeField, Sort, permute, unpermute};
 use super::*;
 use crate::log::format::{FieldRef, Record, Value, kind_by_name};
 
@@ -428,7 +428,7 @@ fn narrow_reads_are_whole_reads(s: &Store, ids: &[u64]) {
             .cloned()
             .chain([FieldRef::Key(b"none".to_vec())])
             .collect();
-        let only = library_read::Only {
+        let only = library_query::Only {
             fields: requested.clone(),
             lists: vec![half as u64, 2],
         };
@@ -439,9 +439,9 @@ fn narrow_reads_are_whole_reads(s: &Store, ids: &[u64]) {
 fn narrow_is_whole(
     s: &Store,
     ids: &[u64],
-    whole: &[Option<library_read::Entity>],
+    whole: &[Option<library_query::Entity>],
     requested: &[FieldRef],
-    only: &library_read::Only,
+    only: &library_query::Only,
 ) {
     let narrow = s.library_entities_with(ids, Some(only)).unwrap();
     let sorted = |mut v: Vec<String>| {
@@ -865,7 +865,7 @@ fn merged_tag_carriers_read_as_target() {
 
 #[test]
 fn field_has_one_head() {
-    use super::library_read::Stored;
+    use super::library_query::Stored;
     let dir = temp_dir("one-head");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let f = FieldRef::Key(b"ext:x".to_vec());
@@ -1107,9 +1107,9 @@ fn bulk_load_numbers_every_scope() {
 }
 
 fn entity_feed(s: &Store, after: u64) -> Vec<(u64, Option<String>)> {
-    use super::chat_read::Js;
+    use super::chat_query::Js;
     let js = s
-        .chat_read(|v| super::chat_read::entity_changes(v, after, 100))
+        .chat_query(|v| super::chat_query::entity_changes(v, after, 100))
         .unwrap();
     let Js::Obj(fields) = js else { panic!() };
     let Js::Arr(entries) = &fields[0].1 else {
@@ -1192,7 +1192,7 @@ fn local_import_records_follow_paths() {
     ])
     .unwrap();
     let paths = |after: Option<&str>| {
-        s.chat_read(|v| local_import::mtime_paths_after(v, after.map(str::as_bytes), 10))
+        s.chat_query(|v| local_import::mtime_paths_after(v, after.map(str::as_bytes), 10))
             .unwrap()
             .into_iter()
             .map(|p| String::from_utf8(p).unwrap())
@@ -1201,12 +1201,12 @@ fn local_import_records_follow_paths() {
     assert_eq!(paths(None), ["/a/x.png", "/a/y.png", "/b/z.png"]);
     assert_eq!(paths(Some("/a/x.png")), ["/a/y.png", "/b/z.png"]);
     assert_eq!(
-        s.chat_read(|v| local_import::mtime(v, b"/a/y.png"))
+        s.chat_query(|v| local_import::mtime(v, b"/a/y.png"))
             .unwrap(),
         Some((11.0, Some(1)))
     );
     assert_eq!(
-        s.chat_read(|v| local_import::skip(v, b"/a/n.txt")).unwrap(),
+        s.chat_query(|v| local_import::skip(v, b"/a/n.txt")).unwrap(),
         Some((3.0, b"not a card".to_vec()))
     );
     s.commit_wait(vec![mtime("/a/x.png", None, None)]).unwrap();
@@ -1217,7 +1217,7 @@ fn local_import_records_follow_paths() {
     drop(s);
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     assert_eq!(
-        s.chat_read(|v| local_import::mtime_paths_after(v, None, 10))
+        s.chat_query(|v| local_import::mtime_paths_after(v, None, 10))
             .unwrap(),
         vec![b"/b/z.png".to_vec()]
     );

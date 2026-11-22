@@ -51,16 +51,16 @@ async function readEntry(file, uid, { args, unnamed, callbackName }) {
         warn(callbackName, args, unnamed, t`Valid World Info file name is required`);
         return null;
     }
-    const read = await post('entry/get', { name: file, uid });
-    if (read.status === 404) {
+    const entryResponse = await post('entry/get', { name: file, uid });
+    if (entryResponse.status === 404) {
         warn(callbackName, args, unnamed, t`Valid UID is required`);
         return null;
     }
-    if (!read.ok) {
+    if (!entryResponse.ok) {
         toastr.error(t`The entry could not be read. Check the server connection and try again.`);
         return null;
     }
-    return read.answer;
+    return entryResponse.answer;
 }
 
 /**
@@ -223,13 +223,13 @@ async function findBookEntryCallback(args, text) {
  */
 async function getEntryFieldCallback(args, uid) {
     const field = args.field || 'content';
-    const read = await readEntry(String(args.file ?? ''), String(uid ?? ''), { args, unnamed: { uid }, callbackName: 'getEntryFieldCallback' });
-    if (!read) return '';
+    const fetchedEntry = await readEntry(String(args.file ?? ''), String(uid ?? ''), { args, unnamed: { uid }, callbackName: 'getEntryFieldCallback' });
+    if (!fetchedEntry) return '';
     if (!Object.hasOwn(newWorldInfoEntryDefinition, field)) {
         warn('getEntryFieldCallback', args, { uid }, t`Valid field name is required`);
         return '';
     }
-    const { entry } = read;
+    const { entry } = fetchedEntry;
     let fieldValue;
     switch (field) {
         case 'characterFilterNames':
@@ -355,13 +355,13 @@ const isTimedEffect = effect => typeof effect === 'string' && TIMED_EFFECTS.incl
 async function getTimedEffectCallback(args, uid) {
     if (!getCurrentChatId()) throw new Error('This command can only be used in chat');
     const file = String(args.file ?? '');
-    const read = await readEntry(file, String(uid ?? ''), { args, unnamed: { uid }, callbackName: 'getTimedEffectCallback' });
-    if (!read) return '';
+    const fetchedEntry = await readEntry(file, String(uid ?? ''), { args, unnamed: { uid }, callbackName: 'getTimedEffectCallback' });
+    if (!fetchedEntry) return '';
     if (!isTimedEffect(args.effect)) {
         warn('getTimedEffectCallback', args, { uid }, t`Valid effect type is required`);
         return '';
     }
-    const effect = chat_metadata.timedWorldInfo?.[args.effect.trim().toLowerCase()]?.[`${file}.${read.entry.uid ?? uid}`];
+    const effect = chat_metadata.timedWorldInfo?.[args.effect.trim().toLowerCase()]?.[`${file}.${fetchedEntry.entry.uid ?? uid}`];
     if (String(args.format).trim().toLowerCase() === ARGUMENT_TYPE.NUMBER) {
         return String(effect ? (effect.end - scannedMessages()) : 0);
     }
@@ -379,14 +379,14 @@ async function setTimedEffectCallback(args, value) {
         return '';
     }
     const file = String(args.file ?? '');
-    const read = await readEntry(file, String(args.uid ?? ''), { args, unnamed: { value }, callbackName: 'setTimedEffectCallback' });
-    if (!read) return '';
+    const fetchedEntry = await readEntry(file, String(args.uid ?? ''), { args, unnamed: { value }, callbackName: 'setTimedEffectCallback' });
+    if (!fetchedEntry) return '';
     if (!isTimedEffect(args.effect)) {
         warn('setTimedEffectCallback', args, { value }, t`Valid effect type is required`);
         return '';
     }
     const type = args.effect.trim().toLowerCase();
-    const { entry, hash } = read;
+    const { entry, hash } = fetchedEntry;
     if (!entry[type]) {
         warn('setTimedEffectCallback', args, { value }, t`This entry does not have the selected effect. Configure it in the editor first.`);
         return '';

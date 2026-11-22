@@ -140,8 +140,8 @@ describe('book deletion', () => {
 
         expect((await chats.metadata(tree, null)).world_info).toBeUndefined();
         expect(/** @type {any} */ ((await lib.cards(['linker.png']))[0]).data.extensions.world).toBeUndefined();
-        expect(await lib.store.worldRead('linkers', { book: book?.id, limit: 10 })).toEqual({ ids: [], more: false });
-        expect(await lib.store.worldRead('chatLinks', { book: book?.id, limit: 10 })).toEqual({ changes: [], more: false });
+        expect(await lib.store.worldQuery('linkers', { book: book?.id, limit: 10 })).toEqual({ ids: [], more: false });
+        expect(await lib.store.worldQuery('chatLinks', { book: book?.id, limit: 10 })).toEqual({ changes: [], more: false });
         await saveBook({ name: 'Linked', data: { entries: {} } });
         expect(/** @type {any} */ (await lib.books.deleted('Linked')).entries).toEqual([]);
         expect((await chats.metadata(tree, null)).world_info).toBeUndefined();
@@ -273,7 +273,7 @@ describe('lorebook actions', () => {
         const linkOf = async () => {
             const [id] = await lib.ids(0, ['wi-linker.png']);
             const [e] = await lib.entities([id]);
-            const [r] = await lib.store.worldRead('resolved', { ids: [/** @type {any} */ (e).link.book] });
+            const [r] = await lib.store.worldQuery('resolved', { ids: [/** @type {any} */ (e).link.book] });
             return r;
         };
 
@@ -326,13 +326,13 @@ describe('slash command entry endpoints', () => {
         await saveBook({ name: 'Slash', data: { entries: { 0: makeEntry(0, 'Alpha') } } });
         const made = await (await postJson('/api/worldinfo/entry/create', { name: 'Slash', data: { key: ['beacon'], content: 'Bright' } })).json();
         expect(made).toEqual({ ok: true, entry: { uid: 1 } });
-        const read = await (await postJson('/api/worldinfo/entry/get', { name: 'Slash', uid: 1 })).json();
-        expect(read.entry).toMatchObject({ uid: 1, key: ['beacon'], content: 'Bright' });
-        expect(typeof read.hash).toBe('number');
+        const entryWithHash = await (await postJson('/api/worldinfo/entry/get', { name: 'Slash', uid: 1 })).json();
+        expect(entryWithHash.entry).toMatchObject({ uid: 1, key: ['beacon'], content: 'Bright' });
+        expect(typeof entryWithHash.hash).toBe('number');
         expect((await postJson('/api/worldinfo/entry/set', { name: 'Slash', uid: '1', fields: { content: 'Dim', characterFilter: { isExclude: true } } })).status).toBe(200);
         const changed = await (await postJson('/api/worldinfo/entry/get', { name: 'Slash', uid: 1 })).json();
         expect(changed.entry).toMatchObject({ content: 'Dim', characterFilter: { isExclude: true, names: [], tags: [] } });
-        expect(changed.hash).not.toBe(read.hash);
+        expect(changed.hash).not.toBe(entryWithHash.hash);
         expect(await (await postJson('/api/worldinfo/entry/find', { name: 'Slash', field: 'key', text: 'beacon' })).json()).toEqual({ uid: 1 });
         expect(await (await postJson('/api/worldinfo/entry/find', { name: 'Slash', field: 'content', text: 'nothing like it' })).json()).toEqual({ uid: null });
     });

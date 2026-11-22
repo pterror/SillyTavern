@@ -205,7 +205,7 @@ pub fn run_taking(
     let mut plan = Plan::new(&mut ctx, q, take, names)?;
     let plan_micros = started.elapsed().as_micros() as u64;
     let mut found = match &q.order {
-        Order::Relevance => plan.by_relevance(&mut ctx, q, Read::Chosen, names)?,
+        Order::Relevance => plan.by_relevance(&mut ctx, q, RunMode::Chosen, names)?,
         Order::Key(k) => plan.by_key(&mut ctx, q, k.as_ref())?,
     };
     if !plan.complete {
@@ -236,25 +236,25 @@ pub fn run_taking(
 
 #[cfg(test)]
 pub(super) fn run_counting(view: &View, q: &Query, cache: &StatsCache) -> StoreResult<Found> {
-    run_read(view, q, cache, Read::Counting)
+    run_read(view, q, cache, RunMode::Counting)
 }
 
 #[cfg(test)]
 pub(super) fn run_ranked(view: &View, q: &Query, cache: &StatsCache) -> StoreResult<Found> {
-    run_read(view, q, cache, Read::Ranked)
+    run_read(view, q, cache, RunMode::Ranked)
 }
 
 #[cfg(test)]
 pub(super) fn run_chosen(view: &View, q: &Query, cache: &StatsCache) -> StoreResult<Found> {
-    run_read(view, q, cache, Read::Chosen)
+    run_read(view, q, cache, RunMode::Chosen)
 }
 
 #[cfg(test)]
-fn run_read(view: &View, q: &Query, cache: &StatsCache, read: Read) -> StoreResult<Found> {
+fn run_read(view: &View, q: &Query, cache: &StatsCache, mode: RunMode) -> StoreResult<Found> {
     let mut ctx = Ctx::new(view, Some(cache));
     let names = TagNames::default();
     let mut plan = Plan::new(&mut ctx, q, Take::Untied, &names)?;
-    let found = plan.by_relevance(&mut ctx, q, read, &names)?;
+    let found = plan.by_relevance(&mut ctx, q, mode, &names)?;
     Ok(Found {
         work: ctx.work,
         gets: ctx.gets,
@@ -2852,7 +2852,7 @@ struct Walk {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Read {
+enum RunMode {
     Chosen,
     #[cfg(test)]
     Ranked,
@@ -3810,7 +3810,7 @@ impl Plan {
         &mut self,
         ctx: &mut Ctx,
         q: &Query,
-        read: Read,
+        mode: RunMode,
         names: &TagNames,
     ) -> StoreResult<Found> {
         let (after, resumed) = match &q.after {
@@ -3830,7 +3830,7 @@ impl Plan {
             skipped,
         };
         if let Some(p) = resumed {
-            return self.walk_relevance(ctx, q, read, after, best, p.from, p.total, p.skipped, partial);
+            return self.walk_relevance(ctx, q, mode, after, best, p.from, p.total, p.skipped, partial);
         }
         let mut docs = None;
         if self.pos.len() == 1
@@ -3846,9 +3846,9 @@ impl Plan {
             || !self.exclude.is_empty()
             || !self.neg.is_empty()
             || !ctx.checks.is_empty();
-        let mut counting = read == Read::Counting;
+        let mut counting = mode == RunMode::Counting;
         if !counting && !whole && self.pos.len() == 1 && self.pos[0].single().is_some() {
-            let led = read == Read::Chosen && !self.include.is_empty();
+            let led = mode == RunMode::Chosen && !self.include.is_empty();
             let mut limit = q.limits.ranked;
             if led {
                 let term = self.pos[0].lists[0].term.clone();
@@ -3908,7 +3908,7 @@ impl Plan {
         sq.clauses[self.pos_at[0]].fields = Some(fields_of(self.scope, short).collect());
         let none = TagNames::default();
         let mut sub = Plan::new(ctx, &sq, Take::All, &none)?;
-        let found = sub.by_relevance(ctx, &sq, Read::Chosen, &none)?;
+        let found = sub.by_relevance(ctx, &sq, RunMode::Chosen, &none)?;
         if found.hits.is_empty() {
             return Ok(());
         }
@@ -3933,7 +3933,7 @@ impl Plan {
         &mut self,
         ctx: &mut Ctx,
         q: &Query,
-        read: Read,
+        mode: RunMode,
         after: Option<Ranked>,
         mut best: Best,
         from: u64,
@@ -3948,7 +3948,7 @@ impl Plan {
         for &(s, d) in resumed.map_or(&[][..], |p| p.best.as_slice()) {
             best.push(Ranked(s, d));
         }
-        self.walk_relevance_from(ctx, q, after, best, from, total, skipped, read == Read::Counting, None, partial)
+        self.walk_relevance_from(ctx, q, after, best, from, total, skipped, mode == RunMode::Counting, None, partial)
     }
 
     #[allow(clippy::too_many_arguments)]

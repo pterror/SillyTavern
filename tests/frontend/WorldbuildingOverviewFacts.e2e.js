@@ -38,8 +38,8 @@ const card = (/** @type {import('@playwright/test').Page} */ page, /** @type {nu
 async function storedEntry(page, uid) {
     return page.evaluate(async (uid) => {
         const { getRequestHeaders } = await import('/scripts/request-headers.js');
-        const read = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name: 'Big World', uid }) });
-        return (await read.json()).entry;
+        const entryResponse = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name: 'Big World', uid }) });
+        return (await entryResponse.json()).entry;
     }, uid);
 }
 

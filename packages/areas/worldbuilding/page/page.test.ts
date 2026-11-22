@@ -1,5 +1,5 @@
 import { expect, test } from 'vite-plus/test';
-import { readFitsTheBudget } from '../protocol.ts';
+import { requestFitsBudget } from '../protocol.ts';
 import { gistOf } from './Cards.tsx';
 import { pageLayout } from './layout.ts';
 import { chanceOf, comesOf } from './Placement.tsx';
@@ -57,7 +57,7 @@ test('fits one full top-level entry within a request', () => {
         { columns: 1, rows: 4 },
     ]);
     for (const width of [390, 800, 1280, 4000]) {
-        expect(readFitsTheBudget(1, pageLayout(width).overview)).toBe(true);
+        expect(requestFitsBudget(1, pageLayout(width).overview)).toBe(true);
     }
 });
 

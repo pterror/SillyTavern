@@ -39,13 +39,13 @@ const GROUP_ID = '1700000000000';
 
 async function itemizationsOf(owner, name) {
     const tree = await treeOf(store, owner);
-    const [b] = await store.lib.store.chatRead('bookmarksNamed', { tree, name });
-    const [row] = await store.lib.store.chatRead('bookmarks', { ids: [BigInt(b)] });
+    const [b] = await store.lib.store.chatQuery('bookmarksNamed', { tree, name });
+    const [row] = await store.lib.store.chatQuery('bookmarks', { ids: [BigInt(b)] });
     const at = row.at === null ? null : (await store.chats.externalIds([row.at]))[0];
     const found = [];
     for (const [index, message] of ((await store.chats.load({ tree, at }))?.messages ?? []).entries()) {
-        const read = await store.chats.readItemization({ node_id: message.node_id });
-        if (read) found.push([index, read.entry.rawPrompt]);
+        const itemization = await store.chats.readItemization({ node_id: message.node_id });
+        if (itemization) found.push([index, itemization.entry.rawPrompt]);
     }
     return found;
 }

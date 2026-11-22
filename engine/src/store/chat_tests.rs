@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 
 use super::chat::{self, FOLLOWING, MES, PINNED};
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::kinds::{Owner, key, parse_loc, text_value_of};
 use super::sessions::{self, Fork};
 use super::*;
@@ -782,7 +782,7 @@ impl Model {
             let mut paged = Vec::new();
             let mut after = None;
             loop {
-                let Js::Obj(page) = super::chat_read::itemized(v, after, 3)? else {
+                let Js::Obj(page) = super::chat_query::itemized(v, after, 3)? else {
                     unreachable!()
                 };
                 let (Js::Arr(ids), Js::Bool(more)) = (&page[0].1, &page[1].1) else {
@@ -1682,7 +1682,7 @@ fn sessionless_position_is_landing_spot() {
         Some((sessions::NO_SESSION, Some(0)))
     );
     assert!(matches!(
-        s.derived(|v| super::chat_read::user_in_tree(v, 2, 7)).unwrap(),
+        s.derived(|v| super::chat_query::user_in_tree(v, 2, 7)).unwrap(),
         Js::Obj(ref o) if matches!(o[0], ("session", Js::Null))
     ));
     s.commit_wait(vec![rec(
@@ -2899,10 +2899,10 @@ fn deleting_subtree_reads_as_deleted() {
         );
         assert_eq!(chat::path_to(v, Some(end))?, vec![0, 1]);
         assert_eq!(chat::shapes(v, &[1])?[0].replies, 0);
-        let Js::Arr(read) = super::chat_read::messages(v, &[1, 2, end, side])? else {
+        let Js::Arr(found_messages) = super::chat_query::messages(v, &[1, 2, end, side])? else {
             unreachable!()
         };
-        assert!(read[0] != Js::Null && read[1..].iter().all(|m| *m == Js::Null));
+        assert!(found_messages[0] != Js::Null && found_messages[1..].iter().all(|m| *m == Js::Null));
         let clauses = [crate::search::query::Clause {
             text: text("saxophone"),
             fields: None,
@@ -2925,7 +2925,7 @@ fn deleting_subtree_reads_as_deleted() {
             found.hits.is_empty() && found.scanned.is_empty(),
             "{found:?}"
         );
-        let Js::Obj(st) = super::chat_read::chat_stats(v, &[1])? else {
+        let Js::Obj(st) = super::chat_query::chat_stats(v, &[1])? else {
             unreachable!()
         };
         let Js::Arr(owners) = &st[0].1 else {
@@ -3005,7 +3005,7 @@ fn deleting_subtree_reads_as_deleted() {
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
     model.check(&s);
     s.derived(|v| {
-        let Js::Obj(st) = super::chat_read::chat_stats(v, &[1])? else {
+        let Js::Obj(st) = super::chat_query::chat_stats(v, &[1])? else {
             unreachable!()
         };
         let Js::Arr(owners) = &st[0].1 else {
@@ -3110,7 +3110,7 @@ fn send_key_of_deleting_message_stores_new() {
     }
     s.commit_wait(recs).unwrap();
     let sent = |s: &Store| {
-        s.derived(|v| super::chat_read::sent(v, 1, std::slice::from_ref(&key)))
+        s.derived(|v| super::chat_query::sent(v, 1, std::slice::from_ref(&key)))
             .unwrap()
     };
     assert_eq!(sent(&s), Js::Arr(vec![Js::Big(n - 1)]));
@@ -3176,7 +3176,7 @@ fn root_bookmark_follows_new_greeting() {
         assert_eq!(chat::root_bookmarks(v, 7)?, vec![10, 11]);
         assert_eq!(chat::bookmarks_named(v, 7, b"empty")?, vec![10, 11]);
         assert!(chat::bookmarks_named(v, 7, b"kept")?.is_empty());
-        let Js::Arr(rows) = super::chat_read::tree_bookmarks(v, 7, None, 10)? else {
+        let Js::Arr(rows) = super::chat_query::tree_bookmarks(v, 7, None, 10)? else {
             panic!("a list");
         };
         assert_eq!(rows.len(), 2);
@@ -3402,7 +3402,7 @@ fn place_moves_message_among_swipes() {
     assert_eq!(replies(&s), vec![1, 3, 2], "a refused place changes nothing");
 
     let places = s
-        .derived(|v| super::chat_read::places(v, &[1, 3, 2, 4, 99]))
+        .derived(|v| super::chat_query::places(v, &[1, 3, 2, 4, 99]))
         .unwrap();
     let want = |p: f64, t: f64| Js::Obj(vec![("place", Js::Num(p)), ("total", Js::Num(t)), ("group", Js::Big(0))]);
     assert_eq!(

@@ -76,34 +76,36 @@ export const READS_OF_BOUNDED_LABELS =
 // The action's work: a write's loop check walks up from each source it changed (at most a step's) and, sharing one
 // visited set, about one ancestor of each; a step crossing top-level entries, or the results' walk, gets as much.
 export const LOOP_CHECK_VISITS_PER_WRITE = 2 * RELATION_CHANGES_PER_STEP;
-export const READS_OF_ACTION = LOOP_CHECK_VISITS_PER_WRITE * READS_PER_LOOP_CHECK_VISIT;
-export const STEP_CARDS_AT_MOST = Math.floor(READS_OF_ACTION / READS_PER_CARD);
+export const READS_PER_ACTION = LOOP_CHECK_VISITS_PER_WRITE * READS_PER_LOOP_CHECK_VISIT;
+export const STEP_CARDS_AT_MOST = Math.floor(READS_PER_ACTION / READS_PER_CARD);
 // A walk of a chip's region (the results, a selection's count, a bulk chunk with no words) reads a key a step.
-export const WALK_STEPS_PER_READ = READS_OF_ACTION;
+export const WALK_STEPS_PER_REQUEST = READS_PER_ACTION;
 // One view's bounded reads: the rest of a part.
 // The views of a part that draw names (the overview, the world, the worlds, the entry, what points at it, the last
 // change) each read the looks besides their things' own once.
 export const READS_OF_LOOKS_PER_PART = 6 * READS_OF_LOOKS_BESIDES_THINGS;
-export const READS_PER_VIEW = READS_PER_REQUEST - READS_OF_BOUNDED_LABELS - READS_OF_ACTION - READS_OF_LOOKS_PER_PART;
-export const MAX_CARDS_PER_READ = Math.floor(READS_PER_VIEW / READS_PER_RENDERED_CARD);
+export const READS_PER_VIEW = READS_PER_REQUEST - READS_OF_BOUNDED_LABELS - READS_PER_ACTION - READS_OF_LOOKS_PER_PART;
+export const MAX_CARDS_PER_REQUEST = Math.floor(READS_PER_VIEW / READS_PER_RENDERED_CARD);
 // The entry view reads the names its text writes and what mentions it, in halves. Looking for the names reads one key
 // per seek of the names index, per entry listed under a name found and per name checked one by one, and two (its case
 // and whole-word flags) per entry it names, whose look and picture are one more each.
 const READS_PER_LINKED_ENTRY = READS_PER_LOOK + READS_PER_PICTURE;
-export const TEXT_LINK_READS_PER_READ = Math.floor(READS_PER_VIEW / 2 / (1 + READS_PER_LINKED_ENTRY / 2));
-export const READS_OF_TEXT_LINKS =
-    TEXT_LINK_READS_PER_READ + Math.ceil(TEXT_LINK_READS_PER_READ / 2) * READS_PER_LINKED_ENTRY;
+export const TEXT_LINK_READS_PER_REQUEST = Math.floor(READS_PER_VIEW / 2 / (1 + READS_PER_LINKED_ENTRY / 2));
+export const TEXT_LINK_READ_BUDGET =
+    TEXT_LINK_READS_PER_REQUEST + Math.ceil(TEXT_LINK_READS_PER_REQUEST / 2) * READS_PER_LINKED_ENTRY;
 // An old answer that carries a chat's messages (its open, a reply, an edit, a swipe, messages shown later) looks through
 // them for the names of the entries of the chat's worlds, newest first, in one part's budget, besides the looks of the
 // chat's speakers and of the entries named: a read as the entry's text does, and for every two (an entry named) its
 // look and where it opens.
 export const READS_PER_CHAT_LINKED_ENTRY = READS_PER_LOOK + 1;
-export const CHAT_TEXT_LINK_READS_PER_ANSWER = Math.floor(
+export const CHAT_TEXT_LINK_READS_PER_RESPONSE = Math.floor(
     (READS_PER_REQUEST - 2 * READS_OF_LOOKS_BESIDES_THINGS) / (1 + READS_PER_CHAT_LINKED_ENTRY / 2),
 );
-export const MENTION_CHECKS_PER_READ = Math.floor((READS_PER_VIEW - READS_OF_TEXT_LINKS) / READS_PER_MENTION_CHECK);
-export const MENTION_PAGES_AT_MOST = Math.floor(MAX_CARDS_PER_READ / MENTIONS_PER_PAGE);
-export const PICKED_AT_MOST = MAX_CARDS_PER_READ;
+export const MENTION_CHECKS_PER_REQUEST = Math.floor(
+    (READS_PER_VIEW - TEXT_LINK_READ_BUDGET) / READS_PER_MENTION_CHECK,
+);
+export const MENTION_PAGES_AT_MOST = Math.floor(MAX_CARDS_PER_REQUEST / MENTIONS_PER_PAGE);
+export const PICKED_AT_MOST = MAX_CARDS_PER_REQUEST;
 // The selection's count checks each picked entry it leaves out (one read each), then walks.
 export const SELECTION_WALK_STEPS = READS_PER_VIEW - PICKED_AT_MOST;
 
@@ -253,7 +255,7 @@ export type Sentence = { before: string; mention: string; after: string };
 
 // A page read at `cursor` (null: the first), and the cursor of the page after it (null: the last). `lookedThrough`
 // counts the entries looked through from the first page to this one's end; `stoppedForBound` says the page ended at
-// the read's MENTION_CHECKS_PER_READ with more to look through, not because it filled or the world ended.
+// the read's MENTION_CHECKS_PER_REQUEST with more to look through, not because it filled or the world ended.
 export type MentionsPage = {
     cursor: string | null;
     entries: { from: Named; picture: string | null; sentence: Sentence }[];
@@ -263,12 +265,12 @@ export type MentionsPage = {
 };
 
 // The run of pages the page asked for: the first at the cursor asked from, each next the page after the one before.
-// One read looks through at most MENTION_CHECKS_PER_READ entries in all, so the run ends at a page that stopped for
+// One read looks through at most MENTION_CHECKS_PER_REQUEST entries in all, so the run ends at a page that stopped for
 // it.
 export type MentionedIn = { pages: MentionsPage[] };
 
 // Where the entry's text names another entry: `from` and `to` are UTF-16 offsets into `text`, in order, never overlapping.
-// `linksComplete` is false when the read stopped at TEXT_LINK_READS_PER_READ before it had looked for every name, so
+// `linksComplete` is false when the read stopped at TEXT_LINK_READS_PER_REQUEST before it had looked for every name, so
 // words it hadn't reached may be names it doesn't link. `picture` is the linked entry's own picture.
 export type TextLink = { entry: string; from: number; to: number; picture: string | null };
 
@@ -593,19 +595,19 @@ export function cardsPerTopLevelEntry(levels: RegionLayout[]): number {
     for (const { columns, rows } of levels) {
         atLevel *= columns * rows;
         cards += atLevel;
-        if (cards > MAX_CARDS_PER_READ) return Infinity;
+        if (cards > MAX_CARDS_PER_REQUEST) return Infinity;
     }
     return cards;
 }
 
-export function readFitsTheBudget(topLevelEntries: number, layout: OverviewLayout): boolean {
+export function requestFitsBudget(topLevelEntries: number, layout: OverviewLayout): boolean {
     if (topLevelEntries === 0) return true;
-    return topLevelEntries * cardsPerTopLevelEntry(layout.regionsByNestingLevel) <= MAX_CARDS_PER_READ;
+    return topLevelEntries * cardsPerTopLevelEntry(layout.regionsByNestingLevel) <= MAX_CARDS_PER_REQUEST;
 }
 
 // How many top-level entries one read draws under `layout`, each with its regions as full as the layout lets them be.
-export function topLevelPerRead(layout: OverviewLayout): number {
-    return Math.max(1, Math.floor(MAX_CARDS_PER_READ / cardsPerTopLevelEntry(layout.regionsByNestingLevel)));
+export function topLevelPerRequest(layout: OverviewLayout): number {
+    return Math.max(1, Math.floor(MAX_CARDS_PER_REQUEST / cardsPerTopLevelEntry(layout.regionsByNestingLevel)));
 }
 
 export function stepFitsTheBudget(topLevelEntriesCrossed: number, layout: OverviewLayout): boolean {
@@ -631,7 +633,7 @@ const rangeFields = { firstRank: topLevelRank, endRank: topLevelRank };
 type Range = v.InferOutput<v.ObjectSchema<typeof rangeFields, undefined>>;
 const rangeRunsForward = <T extends Range>(range: T) => range.endRank >= range.firstRank;
 const RANGE_REFUSAL = 'The range must end after it starts.';
-export const READ_REFUSAL = `Too many cards (max ${MAX_CARDS_PER_READ}). Show fewer entries, levels, columns or rows.`;
+export const CARD_LIMIT_ERROR = `Too many cards (max ${MAX_CARDS_PER_REQUEST}). Show fewer entries, levels, columns or rows.`;
 
 const betweenMembers = { after: v.nullable(entityId), before: v.nullable(entityId) };
 const relationNamed = { book: entityId, entry: entityId, kind: kindId, target: entityId };
@@ -641,19 +643,20 @@ const entryNamed = { book: entityId, entry: entityId };
 const entryVersion = v.pipe(v.string(), v.regex(/^\d{1,20}$/));
 const editedEntry = { ...entryNamed, version: entryVersion };
 const worldName = v.pipe(v.string(), v.trim(), v.minLength(1, 'Enter a world name.'));
-const fitsOneEntry = <T extends { layout: OverviewLayout }>(read: T) => readFitsTheBudget(1, read.layout);
+const fitsOneEntry = <T extends { layout: OverviewLayout }>(overviewRequest: T) =>
+    requestFitsBudget(1, overviewRequest.layout);
 // `ahead`: how many top-level entries the page wants read to begin with, as many as fill some screens of it.
 const visibleOverview = v.pipe(
     v.strictObject({ layout, ahead: positiveWholeNumber }),
-    v.check(fitsOneEntry, READ_REFUSAL),
+    v.check(fitsOneEntry, CARD_LIMIT_ERROR),
 );
 const opensWorld = { overview: visibleOverview };
 const pointingAtShown = v.pipe(
     v.object({ endRank: topLevelRank, layout }),
     v.check(
         <T extends { endRank: number; layout: OverviewLayout }>(range: T) =>
-            readFitsTheBudget(range.endRank, range.layout),
-        READ_REFUSAL,
+            requestFitsBudget(range.endRank, range.layout),
+        CARD_LIMIT_ERROR,
     ),
 );
 // A destination identifies what to show. Loading parameters use the same envelope for every destination.
@@ -840,11 +843,11 @@ export const actions = {
         book: entityId,
         query: v.string(),
         chips: v.array(chip),
-        pageSize: v.pipe(positiveWholeNumber, v.maxValue(MAX_CARDS_PER_READ)),
+        pageSize: v.pipe(positiveWholeNumber, v.maxValue(MAX_CARDS_PER_REQUEST)),
     }),
     'worldbuilding.showResults': v.object({
         from: v.nullable(cursor),
-        pages: v.pipe(positiveWholeNumber, v.maxValue(MAX_CARDS_PER_READ)),
+        pages: v.pipe(positiveWholeNumber, v.maxValue(MAX_CARDS_PER_REQUEST)),
     }),
     'worldbuilding.findEntries': v.object({ book: entityId, query: v.string() }),
     'worldbuilding.select': v.object({

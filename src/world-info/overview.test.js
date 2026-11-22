@@ -36,7 +36,7 @@ async function idsOf(book) {
     return new Map((await lib.books.storedEntries(book)).map(({ entity }) => [Number(entity.key.split(':')[1]), entity.id]));
 }
 
-const overview = (book, groupBy) => lib.store.worldRead('worldbuildingOverview', { book, groupBy, firstRank: 0, endRank: 20, stepLandedOn: null, ...LAYOUT });
+const overview = (book, groupBy) => lib.store.worldQuery('worldbuildingOverview', { book, groupBy, firstRank: 0, endRank: 20, stepLandedOn: null, ...LAYOUT });
 
 test('groups the overview by relation kinds and round-trips them', async () => {
     const entries = [
@@ -61,7 +61,7 @@ test('groups the overview by relation kinds and round-trips them', async () => {
     ]);
     assert.deepEqual(view.entries[0].keys, ['name 1']);
 
-    const stepped = await lib.store.worldRead('worldbuildingStep', { book: found.id, groupBy: IN, from: `${a}/${b}`, by: 1, regionColumns: [2], regionRows: [2] });
+    const stepped = await lib.store.worldQuery('worldbuildingStep', { book: found.id, groupBy: IN, from: `${a}/${b}`, by: 1, regionColumns: [2], regionRows: [2] });
     assert.deepEqual(stepped, { occurrence: d, topLevelRank: 1 });
 
     const back = await lib.books.read('World');
@@ -75,18 +75,18 @@ test('derives entry names from marked keys in key order', async () => {
     const named = { uid: 1, key: ['Varro', 'Ilse', 'lamp'], comment: '', content: 'Ilse Varro keeps the lamp.', displayIndex: 0, extensions: { names: ['Ilse', 'nobody', 'Varro', 'Ilse'] } };
     const odd = { uid: 2, key: ['x'], comment: '', content: 'Second line\nfirst', displayIndex: 1, extensions: { names: { by: 'another tool' } } };
     await lib.books.write('Names', { entries: { 1: named, 2: odd } });
-    let read = await lib.books.read('Names');
-    assert.deepEqual(read.entries[1].extensions.names, ['Varro', 'Ilse']);
-    assert.deepEqual(read.entries[2].extensions.names, { by: 'another tool' });
+    let worldFile = await lib.books.read('Names');
+    assert.deepEqual(worldFile.entries[1].extensions.names, ['Varro', 'Ilse']);
+    assert.deepEqual(worldFile.entries[2].extensions.names, { by: 'another tool' });
     const { id: book } = await lib.books.find('Names');
     let view = await overview(book, null);
     assert.deepEqual(view.entries.map(e => [e.names, e.label]), [
         [['Varro', 'Ilse'], { thing: view.entries[0].entry, text: 'Varro', labelKind: 'name' }],
         [[], { thing: view.entries[1].entry, text: 'Second line', labelKind: 'opening' }],
     ]);
-    await lib.books.editEntry('Names', 1, { ...read.entries[1], key: ['Ilse', 'lamp'], comment: 'Ilse' });
-    read = await lib.books.read('Names');
-    assert.deepEqual(read.entries[1].extensions.names, ['Ilse'], 'a name that is no longer a key is no longer a name');
+    await lib.books.editEntry('Names', 1, { ...worldFile.entries[1], key: ['Ilse', 'lamp'], comment: 'Ilse' });
+    worldFile = await lib.books.read('Names');
+    assert.deepEqual(worldFile.entries[1].extensions.names, ['Ilse'], 'a name that is no longer a key is no longer a name');
     view = await overview(book, null);
     assert.deepEqual(view.entries[0].label, { thing: view.entries[0].entry, text: 'Ilse', labelKind: 'name' });
     const { convertCharacterBook } = await import('./candidate-resolution.js');
@@ -135,9 +135,9 @@ test('applies relation actions and finds unheld loops', async () => {
     const keys = [];
     outline(view.entries[0], keys);
     assert.deepEqual(keys, [String(y), `${y}/${x}`, `${y}/${z}`]);
-    const read = await lib.books.read('Loops');
-    assert.deepEqual(read.relationKinds, [{ id: 1, name: 'in' }, { id: 2, name: 'inside' }]);
-    assert.deepEqual(read.entries[2].extensions.relations.map(r => [r.kind, r.target, r.weak ?? false]), [[1, 1, true]]);
+    const worldFile = await lib.books.read('Loops');
+    assert.deepEqual(worldFile.relationKinds, [{ id: 1, name: 'in' }, { id: 2, name: 'inside' }]);
+    assert.deepEqual(worldFile.entries[2].extensions.relations.map(r => [r.kind, r.target, r.weak ?? false]), [[1, 1, true]]);
     assert.equal(await lib.books.deleteRelationKind(book, kind), 'in use');
     assert.equal(await lib.books.deleteRelationKind(book, 2), 'ok');
     assert.equal(await lib.books.deleteRelationKind(book, 2), 'no kind');
@@ -178,15 +178,15 @@ test('disables relations to a deleted entry until restored', async () => {
     const hash = async uid => (await import('../../public/scripts/hash-utils.js')).jsonHash((await lib.books.read('Deletes')).entries[uid]);
     const result = await lib.books.apply('Deletes', [{ uid: 1, base_hash: await hash(1), data: null }], []);
     assert.ok(result && typeof result === 'object' && result.ok);
-    let read = await lib.books.read('Deletes');
+    let worldFile = await lib.books.read('Deletes');
     const third = ids.get(3);
-    assert.deepEqual(read.entries[2].extensions.relations, [{ kind: OWES, target: 3, position: 'a' }], 'a relation kept while its target is deleted is in no read or export');
-    assert.ok(!JSON.stringify(read).includes('targetEntry'));
+    assert.deepEqual(worldFile.entries[2].extensions.relations, [{ kind: OWES, target: 3, position: 'a' }], 'a relation kept while its target is deleted is in no read or export');
+    assert.ok(!JSON.stringify(worldFile).includes('targetEntry'));
     const view = await overview(book, IN);
     assert.equal(view.topLevelCount, 2);
     assert.deepEqual(view.entries[0].relations.map(r => [r.targetDeleted, r.inUse]), [[true, false], [false, true]]);
 
-    const saved = await lib.books.apply('Deletes', [{ uid: 2, base_hash: await hash(2), data: { ...read.entries[2], comment: 'saved whole' } }], []);
+    const saved = await lib.books.apply('Deletes', [{ uid: 2, base_hash: await hash(2), data: { ...worldFile.entries[2], comment: 'saved whole' } }], []);
     assert.ok(saved && typeof saved === 'object' && saved.ok);
     await lib.books.editEntry('Deletes', 2, { ...(await lib.books.read('Deletes')).entries[2], content: 'edited whole' });
     await lib.books.write('Deletes', await lib.books.read('Deletes'));
@@ -199,17 +199,17 @@ test('disables relations to a deleted entry until restored', async () => {
     const restored = await lib.books.restore('Deletes', third);
     assert.ok(typeof restored === 'object');
     await lib.books.jobs.settled();
-    read = await lib.books.read('Deletes');
+    worldFile = await lib.books.read('Deletes');
     assert.ok(typeof restored === 'object' && restored.uid !== '3');
-    assert.deepEqual(read.entries[restored.uid].extensions.relations, [], 'its own relation to entry 1, deleted since, is kept out of sight');
-    assert.deepEqual(read.entries[2].extensions.relations, [{ kind: OWES, target: Number(restored.uid), position: 'a' }], 'the restored entry, under its new key, not the new entry under its old one');
+    assert.deepEqual(worldFile.entries[restored.uid].extensions.relations, [], 'its own relation to entry 1, deleted since, is kept out of sight');
+    assert.deepEqual(worldFile.entries[2].extensions.relations, [{ kind: OWES, target: Number(restored.uid), position: 'a' }], 'the restored entry, under its new key, not the new entry under its old one');
 
     const restoredFirst = await lib.books.restore('Deletes', ids.get(1));
     assert.ok(typeof restoredFirst === 'object');
     await lib.books.jobs.settled();
-    read = await lib.books.read('Deletes');
-    assert.deepEqual(read.entries[2].extensions.relations.map(r => [r.kind, r.target]).sort(), [[IN, 1], [OWES, Number(restored.uid)]].sort());
-    assert.deepEqual(read.entries[restored.uid].extensions.relations, [{ kind: IN, target: 1, position: 'b' }]);
+    worldFile = await lib.books.read('Deletes');
+    assert.deepEqual(worldFile.entries[2].extensions.relations.map(r => [r.kind, r.target]).sort(), [[IN, 1], [OWES, Number(restored.uid)]].sort());
+    assert.deepEqual(worldFile.entries[restored.uid].extensions.relations, [{ kind: IN, target: 1, position: 'b' }]);
 });
 
 test('removes a kept relation only by its own removal', async () => {
@@ -286,10 +286,10 @@ test('merges a relation kind into another', async () => {
     assert.equal(await lib.books.mergeRelationKind(book, OWES, IN), 'ok');
     assert.equal(await lib.books.mergeRelationKind(book, OWES, IN), 'being merged');
     await lib.books.jobs.settled();
-    const read = await lib.books.read('Merging');
-    assert.deepEqual(read.relationKinds, [{ id: IN, name: 'in' }]);
-    assert.deepEqual(read.entries[2].extensions.relations, [{ kind: IN, target: 1, position: 'a', note: 'kept' }]);
-    assert.deepEqual(read.entries[3].extensions.relations, [{ kind: IN, target: 1, position: 'b' }]);
+    const worldFile = await lib.books.read('Merging');
+    assert.deepEqual(worldFile.relationKinds, [{ id: IN, name: 'in' }]);
+    assert.deepEqual(worldFile.entries[2].extensions.relations, [{ kind: IN, target: 1, position: 'a', note: 'kept' }]);
+    assert.deepEqual(worldFile.entries[3].extensions.relations, [{ kind: IN, target: 1, position: 'b' }]);
 });
 
 test('drops relations when moving an entry to another world', async () => {
@@ -317,7 +317,7 @@ test('reads incoming relations per kind in ranked sections', async () => {
     const { id: book } = await lib.books.find('Pointed');
     const ids = await idsOf(book);
     const [a, b, c, d] = [1, 2, 3, 4].map(uid => String(ids.get(uid)));
-    const read = loaded => lib.store.worldRead('worldbuildingPointingAt', { book, entry: ids.get(1), defaultEndRank: 10, maxCards: 100, loaded, ...LAYOUT });
+    const read = loaded => lib.store.worldQuery('worldbuildingPointingAt', { book, entry: ids.get(1), defaultEndRank: 10, maxCards: 100, loaded, ...LAYOUT });
     const { sections } = await read([]);
     assert.deepEqual(sections.map(section => [section.kind, section.kindName, section.count, section.firstRank]), [['1', 'in', 2, 0], ['2', 'owes', 1, 0]]);
     const keys = [];
@@ -327,9 +327,9 @@ test('reads incoming relations per kind in ranked sections', async () => {
     const narrowed = await read([{ kind: IN, firstRank: 1, endRank: 2, stepLandedOn: `1@${a}/${b}` }]);
     assert.deepEqual(narrowed.sections[0].entries.map(cell => [cell.occurrence, cell.topLevelRank]), [[`1@${a}/${b}`, 1]]);
     assert.deepEqual(narrowed.sections[0].stepLanding, { occurrence: `1@${a}/${b}`, topLevelRank: 1 });
-    const stepped = await lib.store.worldRead('worldbuildingStep', { book, entry: ids.get(1), groupBy: IN, from: `1@${a}/${c}`, by: 2, regionColumns: [2], regionRows: [2] });
+    const stepped = await lib.store.worldQuery('worldbuildingStep', { book, entry: ids.get(1), groupBy: IN, from: `1@${a}/${c}`, by: 2, regionColumns: [2], regionRows: [2] });
     assert.deepEqual(stepped, { occurrence: `1@${a}/${b}`, topLevelRank: 1 });
-    assert.equal(await lib.store.worldRead('worldbuildingPointingAt', { book, entry: 999_999n, defaultEndRank: 10, maxCards: 100, loaded: [], ...LAYOUT }), null);
+    assert.equal(await lib.store.worldQuery('worldbuildingPointingAt', { book, entry: 999_999n, defaultEndRank: 10, maxCards: 100, loaded: [], ...LAYOUT }), null);
 });
 
 after(async () => {

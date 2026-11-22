@@ -945,7 +945,7 @@ fn meta_value_reads_back_until_removed() {
 fn part_counts_not_doubled_after_crash() {
     use crate::keyspace::val::counter_value;
     let parts = |s: &Store| -> Vec<i64> {
-        s.chat_read(|v| {
+        s.chat_query(|v| {
             let mut out = Vec::new();
             for (f, u) in [(false, false), (true, false), (false, true), (true, true)] {
                 out.push(

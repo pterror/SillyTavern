@@ -435,7 +435,7 @@ test('stores an unanswered greeting on an empty send but not on a quiet one', as
     const otherTree = await treeOf(user.store, { avatar: other });
     const kept = await user.store.chats.openings(otherTree);
     assert.deepEqual(kept.map(o => o.message.mes), ['Hi.'], 'a quiet generation that sets a chat variable stores the greeting with it');
-    const read = await user.store.chats.stateAt({ tree: otherTree, at: user.store.chats.externalId(kept[0].stored), session: null });
-    assert.equal(/** @type {any} */ (read).state.variables.mood, 'calm');
+    const chatState = await user.store.chats.stateAt({ tree: otherTree, at: user.store.chats.externalId(kept[0].stored), session: null });
+    assert.equal(/** @type {any} */ (chatState).state.variables.mood, 'calm');
     assert.ok(markedReply.stored.some(s => s.ref === 'o'));
 });

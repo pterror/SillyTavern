@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::book_stats::{self, book_stat, entry_stat};
 use super::books::{self, BOOK, ENTRY, EntryKey, OWNED};
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::library::{self, CHARACTER};
 use super::references::{self, CONTENT_FIELD, KEY_FIELD};
 use super::*;
@@ -135,7 +135,7 @@ fn append(e: u64, f: u64, at: usize, t: &str) -> Record {
 }
 
 fn read<T>(s: &Store, f: impl FnOnce(&derive::View) -> StoreResult<T>) -> T {
-    s.chat_read(f).unwrap()
+    s.chat_query(f).unwrap()
 }
 
 fn field<'a>(o: &'a Js, name: &str) -> &'a Js {

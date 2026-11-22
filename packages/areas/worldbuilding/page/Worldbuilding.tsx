@@ -7,7 +7,7 @@ import {
     ENTRY_VIEW,
     LAST_CHANGE_VIEW,
     LOOP_CHECK_VISITS_PER_WRITE,
-    MAX_CARDS_PER_READ,
+    MAX_CARDS_PER_REQUEST,
     OVERVIEW_VIEW,
     POINTING_AT_VIEW,
     RELATION_KINDS_VIEW,
@@ -98,7 +98,7 @@ function Page(props: Props) {
     const layout = createMemo<PageLayout>(() => pageLayout(width() > 0 ? width() : 1280), {
         equals: (a, b) => sameLayout(a.overview, b.overview) && a.columns === b.columns,
     });
-    const resultsPageSize = () => Math.min(MAX_CARDS_PER_READ, 2 * PLAIN_ROWS_PER_SCREEN * layout().columns);
+    const resultsPageSize = () => Math.min(MAX_CARDS_PER_REQUEST, 2 * PLAIN_ROWS_PER_SCREEN * layout().columns);
     const pointingAtShown = (): PointingAtShown => ({ endRank: POINTING_AT_SHOWN, layout: layout().overview });
 
     const currentWorld = () => {
@@ -137,12 +137,12 @@ function Page(props: Props) {
         return done;
     };
     const edit: Wb['edit'] = (type, payload, text) => editEntry({ act }, t, type, payload, text);
-    const firstRead = () => ({
+    const overviewWindow = () => ({
         layout: layout().overview,
         ahead: aheadIn(height() > 0 ? height() : 820, layout().columns),
     });
     const navigate = (to: NavigationTarget) =>
-        act('worldbuilding.navigate', { to, overview: firstRead(), pointingAt: pointingAtShown() });
+        act('worldbuilding.navigate', { to, overview: overviewWindow(), pointingAt: pointingAtShown() });
     const openWorld = (book: string | null, groupBy?: string | null) =>
         navigate({ kind: 'world', book, groupBy, around: null });
     const open = (entry: string) => {
@@ -156,7 +156,7 @@ function Page(props: Props) {
         edit,
         offerUndo,
         layout: () => layout().overview,
-        firstRead,
+        overviewWindow,
         pointingAt: pointingAtShown,
         open,
         say,
@@ -269,7 +269,7 @@ function Page(props: Props) {
                 pane()?.scrollTo({ top: 0 });
                 const result =
                     'import' in target
-                        ? await act('worldbuilding.importWorld', { overview: firstRead() }, target.import)
+                        ? await act('worldbuilding.importWorld', { overview: overviewWindow() }, target.import)
                         : await navigate(target);
                 props.onTargetOpened(target, result);
             })();
@@ -280,7 +280,7 @@ function Page(props: Props) {
         (_now, before) => {
             const current = currentOverview();
             if (!before || !current || !props.visible) return;
-            void act('worldbuilding.setViewport', firstRead());
+            void act('worldbuilding.setViewport', overviewWindow());
         },
         { defer: true },
     );

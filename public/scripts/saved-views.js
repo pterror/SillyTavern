@@ -12,7 +12,7 @@ const PAGE_SIZE = 50;
 /** @typedef {{ id: string, name: string, view: import('./character-view.js').CharacterView }} SavedView */
 
 /**
- * @typedef {object} FolderReads
+ * @typedef {object} FolderQueries
  * @property {(term: string, cursor: string | null) => Promise<{ rows: OpenFolder[], cursor: string | null } | null>} list
  * @property {(id: string) => Promise<OpenFolder | null | undefined>} get
  */
@@ -21,7 +21,7 @@ const PAGE_SIZE = 50;
  * @typedef {{ id: string, name: string, thing?: string }} OpenFolder `thing`: its tag's, which its look is drawn by
  */
 
-/** @type {{ getView: () => import('./character-view.js').CharacterView, setView: (view: import('./character-view.js').CharacterView) => void, sameView: (a: any, b: any) => boolean, headers: () => Record<string, string>, storage: { getItem(key: string): string|null, setItem(key: string, value: string): void, removeItem(key: string): void }, folders: FolderReads, pinView: (id: string, view: import('./character-view.js').CharacterView | null) => void } | null} */
+/** @type {{ getView: () => import('./character-view.js').CharacterView, setView: (view: import('./character-view.js').CharacterView) => void, sameView: (a: any, b: any) => boolean, headers: () => Record<string, string>, storage: { getItem(key: string): string|null, setItem(key: string, value: string): void, removeItem(key: string): void }, folders: FolderQueries, pinView: (id: string, view: import('./character-view.js').CharacterView | null) => void } | null} */
 let deps = null;
 
 const FOLDER_VIEW_PREFIX = 'folder:';

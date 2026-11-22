@@ -77,14 +77,14 @@ test.describe('tag rendered without its definition', () => {
         }, `uncached-${stamp}`);
         expect(cachedTag).toBe(false);
 
-        const read = page.waitForRequest(request => new URL(request.url()).pathname === '/api/tags/by-ids'
+        const byIdsRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/api/tags/by-ids'
             && request.postDataJSON()?.ids?.includes(`uncached-${stamp}`));
         await openCharacterManagementDrawer(page);
         await page.evaluate(async () => {
             const { printCharacters } = await import('./scripts/character-list.js');
             await printCharacters(true);
         });
-        await read;
+        await byIdsRequest;
         const row = page.locator(`#rm_print_characters_block .character_select[data-avatar="${avatar}"]`);
         await expect(row.locator('.tag')).toHaveText([`Uncached ${stamp}`]);
     });

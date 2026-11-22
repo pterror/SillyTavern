@@ -33,7 +33,7 @@ const write = (/** @type {string} */ rel, /** @type {string} */ text) => {
 
 async function chatNamed(owner, name) {
     const tree = await treeOf(store, owner);
-    const [b] = await store.lib.store.chatRead('bookmarksNamed', { tree, name });
+    const [b] = await store.lib.store.chatQuery('bookmarksNamed', { tree, name });
     assert.ok(b, `a bookmark named ${name}`);
     const page = await store.chats.bookmarks({ tree, limit: 500 });
     const row = page.rows.find(r => String(r.id) === String(b.id ?? b));

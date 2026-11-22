@@ -8173,7 +8173,7 @@ async function greetingEditSnapshot(avatar, payload) {
 
 /** @param {string} avatar */
 async function readGreetingSnapshot(avatar) {
-    const response = await fetch('/api/characters/greetings/read', {
+    const response = await fetch('/api/characters/greetings/get', {
         method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, opening_owner: currentChatOwner() }),
     });
     if (!response.ok) throw new Error('Could not refresh the stale greeting list');

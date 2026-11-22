@@ -132,8 +132,8 @@ test('reports loops from job steps and resumes on store open', async () => {
         { kind: 'textValue', entity: resumed.book, field: '\u0001bulkJobCursor:4', text: JSON.stringify({ cursor: null, done: 0 }) },
     ]);
     assert.deepEqual(await lib.books.bulkJobs(resumed.book), [{ job: 4, action: { set: { order: 3 } }, done: 0 }]);
-    const read = await lib.books.read('Resumed');
-    await lib.books.write('Resumed', read);
+    const worldFile = await lib.books.read('Resumed');
+    await lib.books.write('Resumed', worldFile);
     assert.equal((await lib.books.bulkJobs(resumed.book)).length, 1, 'a whole-world save keeps a running job');
     await lib.books.jobs.resume();
     await lib.books.jobs.settled();

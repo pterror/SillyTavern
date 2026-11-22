@@ -41,7 +41,7 @@ export function displayedTagIds(tagIds) {
  * @param {{ deleted?: unknown[], merged?: Record<string, unknown> }} answer
  * @returns {{ id: string, replaceWithId?: string }[]}
  */
-export function tagReadDrops(answer) {
+export function deletedAndMergedTags(answer) {
     /** @type {{ id: string, replaceWithId?: string }[]} */
     const drops = (Array.isArray(answer.deleted) ? answer.deleted : []).map(id => ({ id: String(id) }));
     for (const [id, target] of Object.entries(answer.merged ?? {})) {

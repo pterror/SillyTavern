@@ -3,7 +3,7 @@ use std::ops::Range;
 
 use super::StoreError;
 use super::books::{self, ENTRY, EntryKey};
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::commit_checks;
 use super::derive::{Out, View};
 use super::kinds::{key, text_value};

@@ -171,7 +171,7 @@ async function runImport(store, directories) {
             report.present.push({ file: where, why: `imported before, as ${map.chats[where]}` });
             return;
         }
-        const named = await store.lib.store.chatRead('bookmarksNamed', { tree, name });
+        const named = await store.lib.store.chatQuery('bookmarksNamed', { tree, name });
         if (named.length) {
             report.present.push({ file: where, why: `its owner has a chat named "${name}" already` });
             return;
@@ -310,8 +310,8 @@ export function importedChatBookmarks(root) {
  */
 function readMap(mapPath) {
     try {
-        const read = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
-        if (read && typeof read.chats === 'object' && read.chats !== null) return { chats: read.chats };
+        const importMap = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
+        if (importMap && typeof importMap.chats === 'object' && importMap.chats !== null) return { chats: importMap.chats };
     } catch {
         // None yet.
     }

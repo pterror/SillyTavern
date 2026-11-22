@@ -137,9 +137,9 @@ fn records_read_back_across_files() {
     for (p, r) in positions.iter().zip(&recs) {
         assert_eq!(&log.read(*p).unwrap(), r);
     }
-    let read: Vec<_> = all(&log);
-    assert_eq!(read.iter().map(|(p, _)| *p).collect::<Vec<_>>(), positions);
-    assert_eq!(read.into_iter().map(|(_, r)| r).collect::<Vec<_>>(), recs);
+    let logged: Vec<_> = all(&log);
+    assert_eq!(logged.iter().map(|(p, _)| *p).collect::<Vec<_>>(), positions);
+    assert_eq!(logged.into_iter().map(|(_, r)| r).collect::<Vec<_>>(), recs);
     let files = fs::read_dir(&dir).unwrap().count();
     assert!(files > 3, "rolled over into {files} files");
     log.close();
@@ -154,10 +154,10 @@ fn batch_reads_match_single_reads() {
     let positions: Vec<u64> = commit_all(&log, &recs).concat();
     let mut picked: Vec<usize> = (0..recs.len()).rev().filter(|i| i % 3 == 1).collect();
     picked.extend([7, 7, 250]);
-    let read = log
+    let logged = log
         .read_many(&picked.iter().map(|&i| positions[i]).collect::<Vec<_>>())
         .unwrap();
-    for (&i, (r, len)) in picked.iter().zip(&read) {
+    for (&i, (r, len)) in picked.iter().zip(&logged) {
         assert_eq!(r, &recs[i]);
         assert_eq!(*len, log.read_sized(positions[i]).unwrap().1);
     }
@@ -198,9 +198,9 @@ fn reopened_log_continues_at_end() {
         log.close();
     }
     let log = Log::open(&dir, SMALL).unwrap();
-    let read = all(&log);
-    assert_eq!(read.iter().map(|(p, _)| *p).collect::<Vec<_>>(), positions);
-    assert_eq!(read.into_iter().map(|(_, r)| r).collect::<Vec<_>>(), recs);
+    let logged = all(&log);
+    assert_eq!(logged.iter().map(|(p, _)| *p).collect::<Vec<_>>(), positions);
+    assert_eq!(logged.into_iter().map(|(_, r)| r).collect::<Vec<_>>(), recs);
     log.close();
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -248,16 +248,16 @@ fn truncation_reopens_to_whole_groups() {
             fs::metadata(copy.join(file_name(&cfg, 0))).unwrap().len(),
             end
         );
-        let read = all(&log);
+        let logged = all(&log);
         assert_eq!(
-            read.iter().map(|(p, _)| *p).collect::<Vec<_>>(),
+            logged.iter().map(|(p, _)| *p).collect::<Vec<_>>(),
             whole
                 .iter()
                 .flat_map(|(p, _)| p.clone())
                 .collect::<Vec<_>>()
         );
         assert_eq!(
-            read.into_iter().map(|(_, r)| r).collect::<Vec<_>>(),
+            logged.into_iter().map(|(_, r)| r).collect::<Vec<_>>(),
             recs[..whole.len() * 3]
         );
         let p = log.append_wait(records(3)).unwrap();
@@ -319,13 +319,13 @@ fn damage_before_whole_groups_fails_open() {
             }
             Ok(log) => {
                 opened += 1;
-                let read = all(&log);
+                let logged = all(&log);
                 assert_eq!(
-                    read.iter().map(|(p, _)| *p).collect::<Vec<_>>(),
+                    logged.iter().map(|(p, _)| *p).collect::<Vec<_>>(),
                     positions,
                     "byte {i}"
                 );
-                assert_eq!(read.into_iter().map(|(_, r)| r).collect::<Vec<_>>(), recs);
+                assert_eq!(logged.into_iter().map(|(_, r)| r).collect::<Vec<_>>(), recs);
                 log.close();
                 assert_eq!(fs::read(copy.join(&name)).unwrap(), damaged);
             }

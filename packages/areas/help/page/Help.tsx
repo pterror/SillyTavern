@@ -125,11 +125,11 @@ function createCatalogue(old: OldPage): Catalogue {
         alive = false;
     });
     return (kind) => {
-        let read = lists.get(kind);
-        if (!read) {
+        let kindRows = lists.get(kind);
+        if (!kindRows) {
             const [rows, setRows] = createSignal<HelpEntry[] | null>();
-            read = rows;
-            lists.set(kind, read);
+            kindRows = rows;
+            lists.set(kind, kindRows);
             void old
                 .entries(kind)
                 .then((answer) => {
@@ -139,7 +139,7 @@ function createCatalogue(old: OldPage): Catalogue {
                     if (alive) setRows(null);
                 });
         }
-        return read();
+        return kindRows();
     };
 }
 

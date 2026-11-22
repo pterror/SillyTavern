@@ -3,7 +3,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::state::{self, Entry, Hang, VARIABLE};
 use super::*;
 use crate::log::format::{Value, kind_by_name};
@@ -491,8 +491,8 @@ fn reply_changes_read_back() {
         ],
     )])
     .unwrap();
-    let read = s
-        .derived(|v| super::chat_read::produced(v, &[0, 1]))
+    let produced_values = s
+        .derived(|v| super::chat_query::produced(v, &[0, 1]))
         .unwrap();
     let c = |key: &str, variable: bool, value: Option<&str>| {
         Js::Obj(vec![
@@ -505,7 +505,7 @@ fn reply_changes_read_back() {
         ])
     };
     assert_eq!(
-        read,
+        produced_values,
         Js::Arr(vec![
             Js::Arr(vec![]),
             Js::Arr(vec![c("hp", true, Some("3")), c("scene", false, None)]),
@@ -737,7 +737,7 @@ fn unset_clears_value_and_book_link() {
     assert_eq!(world_at(&s, 1, Some(1)), None);
     assert_eq!(world_at(&s, 1, Some(0)).as_deref(), Some(&b"\x01100"[..]));
     assert!(refused(vec![unset(1, None)]), "a cleared change holds no value");
-    let active = s.derived(|v| super::chat_read::active_changes(v, 1)).unwrap();
+    let active = s.derived(|v| super::chat_query::active_changes(v, 1)).unwrap();
     let Js::Arr(rows) = active else { panic!() };
     let row = rows
         .iter()

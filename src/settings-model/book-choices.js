@@ -48,9 +48,9 @@ export async function readChoices(lib, owners) {
     for (let i = 0; i < owners.length; i += PAGE) {
         const part = owners.slice(i, i + PAGE);
         /** @type {{ slot: number, books: { id: bigint, key: string | null }[] }[][]} */
-        const read = await lib.store.worldRead('choices', { owners: part });
+        const ownerSlots = await lib.store.worldQuery('choices', { owners: part });
         part.forEach((owner, n) => {
-            out.set(owner, new Map(read[n].map(s => [s.slot, s.books.map(b => b.key).filter(k => typeof k === 'string')])));
+            out.set(owner, new Map(ownerSlots[n].map(s => [s.slot, s.books.map(b => b.key).filter(k => typeof k === 'string')])));
         });
     }
     return out;

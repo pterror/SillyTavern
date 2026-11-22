@@ -10,10 +10,10 @@ test('opens a created character without searching the list', async ({ page }) =>
     await page.locator('#character_name_pole').fill(name);
 
     /** @type {string[]} */
-    const listReads = [];
+    const listRequests = [];
     page.on('request', request => {
         const path = new URL(request.url()).pathname;
-        if (path === '/api/characters/query') listReads.push(request.postData() ?? '');
+        if (path === '/api/characters/query') listRequests.push(request.postData() ?? '');
     });
     const createResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/characters/create');
     // @ts-ignore
@@ -25,7 +25,7 @@ test('opens a created character without searching the list', async ({ page }) =>
         // @ts-ignore
         await expect.poll(() => page.evaluate(() => stTest.context().name2)).toBe(name);
         await expect(page.locator('#toast-container .toast', { hasText: 'Character Created' })).toHaveCount(0);
-        expect(listReads.filter(body => /"(?:pageSize|limit|perPage)"\s*:\s*1000\b/.test(body))).toEqual([]);
+        expect(listRequests.filter(body => /"(?:pageSize|limit|perPage)"\s*:\s*1000\b/.test(body))).toEqual([]);
     } finally {
         await page.evaluate(async (avatarUrl) => {
             // @ts-ignore

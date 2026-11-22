@@ -511,7 +511,7 @@ fn driver(view: &View, f: &Filter, r: &Resolved, union: bool) -> Result<Driver, 
 
 type Members = Vec<(u64, u64, bool)>;
 
-enum Read {
+enum Access {
     Walk(Option<KeyRange>),
     Set(u64, Members),
 }
@@ -559,13 +559,13 @@ fn range_set(
     Ok(Some(out))
 }
 
-fn plan(view: &View, q: &Query, d: &Driver, r: &Resolved) -> Result<(Read, u64), StoreError> {
+fn plan(view: &View, q: &Query, d: &Driver, r: &Resolved) -> Result<(Access, u64), StoreError> {
     let own = match q.sort {
         Sort::Key { sort, .. } => r.keys.iter().find(|k| k.sort == sort).copied(),
         _ => None,
     };
     if own.is_some() || r.keys.is_empty() {
-        return Ok((Read::Walk(own), 0));
+        return Ok((Access::Walk(own), 0));
     }
     let page = (q.limit as u64).saturating_add(q.offset).max(1);
     let mut most = q.cap.min(page.saturating_mul(d.size.max(0) as u64).isqrt());
@@ -573,13 +573,13 @@ fn plan(view: &View, q: &Query, d: &Driver, r: &Resolved) -> Result<(Read, u64),
     for k in &r.keys {
         if let Some(set) = range_set(view, &q.filter, d, k, most)? {
             most = (set.len() as u64).saturating_sub(1);
-            best = Some(Read::Set(k.sort, set));
+            best = Some(Access::Set(k.sort, set));
         }
     }
     let over = if r.keys.len() == 1 { most } else { 0 };
     Ok(match best {
         Some(set) => (set, 0),
-        None => (Read::Walk(None), over),
+        None => (Access::Walk(None), over),
     })
 }
 
@@ -1598,7 +1598,7 @@ fn random_page(
     q: &Query,
     d: &Driver,
     chk: &mut Checker,
-    read: &Read,
+    access: &Access,
     seed: u64,
     desc: bool,
 ) -> Result<(Walked, Option<u64>), StoreError> {
@@ -1631,7 +1631,7 @@ fn random_page(
             }
         }
         filtered = Some(s);
-    } else if let Read::Set(_, set) = read {
+    } else if let Access::Set(_, set) = access {
         let mut s = Vec::new();
         for &(e, kind, fav) in set {
             if chk.passes(e, kind, fav)?
@@ -1811,18 +1811,18 @@ fn total(
             sample.extend(num.range(view, *s, SAMPLE_RUN)?);
         }
     }
-    let read = sample.len() as u64;
+    let sampled = sample.len() as u64;
     let mut hits = 0u64;
     for (_, e, kind, fav) in sample {
         if chk.passes(e, kind, fav)? {
             hits += 1;
         }
     }
-    if read >= n {
+    if sampled >= n {
         return Ok((hits, true));
     }
     Ok((
-        ((hits as f64) * (n as f64) / (read.max(1) as f64)).round() as u64,
+        ((hits as f64) * (n as f64) / (sampled.max(1) as f64)).round() as u64,
         false,
     ))
 }
@@ -1857,20 +1857,20 @@ pub fn page_with<'a>(
         count: q.count && !searched,
         ..q.clone()
     };
-    let (read, range_over) = if q.filter.ids.is_some() {
-        (Read::Walk(None), 0)
+    let (access, range_over) = if q.filter.ids.is_some() {
+        (Access::Walk(None), 0)
     } else {
         plan(view, q, &d, &chk.r)?
     };
-    chk.decided = match &read {
-        Read::Walk(k) => k.map(|k| k.sort),
-        Read::Set(sort, _) => Some(*sort),
+    chk.decided = match &access {
+        Access::Walk(k) => k.map(|k| k.sort),
+        Access::Set(sort, _) => Some(*sort),
     };
-    let ((ids, more, cursor), known) = match (q.sort, &read) {
-        (Sort::Random { seed, desc }, _) => random_page(view, q, &d, &mut chk, &read, seed, desc)?,
+    let ((ids, more, cursor), known) = match (q.sort, &access) {
+        (Sort::Random { seed, desc }, _) => random_page(view, q, &d, &mut chk, &access, seed, desc)?,
         _ if q.filter.ids.is_some() => (ids_page(q, &mut chk)?, None),
-        (_, Read::Walk(range)) => sorted_page(view, q, &d, &mut chk, *range)?,
-        (_, Read::Set(_, set)) => set_page(view, q, &mut chk, set)?,
+        (_, Access::Walk(range)) => sorted_page(view, q, &d, &mut chk, *range)?,
+        (_, Access::Set(_, set)) => set_page(view, q, &mut chk, set)?,
     };
     chk.decided = None;
     let (total, total_exact) = match (q.count, known) {

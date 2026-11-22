@@ -84,13 +84,13 @@ export async function chatNamePosition(chat, name) {
     if (found !== null && await isOwnChat(chat, found)) return chats.landingOf(chat.tree, chat.session.reader());
     if (found !== null && 'derived' in found) return chats.landingOf(chat.tree, { user: chat.session?.user ?? '', session: found.session });
     if (found !== null && 'bookmark' in found) {
-        const [b] = await chats.store.chatRead('bookmarks', { ids: [found.bookmark] });
+        const [b] = await chats.store.chatQuery('bookmarks', { ids: [found.bookmark] });
         if (!b) return undefined;
         return b.at === null ? null : (await chats.externalIds([b.at]))[0];
     }
     const sid = await chats.sessionId(found?.session ?? name);
     if (sid === null) return undefined;
-    const where = await chats.store.chatRead('sessionInTree', { session: sid, tree: chat.tree });
+    const where = await chats.store.chatQuery('sessionInTree', { session: sid, tree: chat.tree });
     if (!where) return undefined;
     return where.at === null ? null : (await chats.externalIds([where.at]))[0];
 }
@@ -103,7 +103,7 @@ async function rootIsCurrent(chat) {
     if (!await chats.hasOpenings(chat.tree)) return true;
     const sid = await chats.sessionId(chat.session.reader().session ?? undefined);
     if (sid === null) return false;
-    const where = await chats.store.chatRead('sessionInTree', { session: sid, tree: chat.tree });
+    const where = await chats.store.chatQuery('sessionInTree', { session: sid, tree: chat.tree });
     return where !== null && where.at === null;
 }
 

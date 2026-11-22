@@ -1,6 +1,6 @@
 import { For, Show, onSettled } from 'solid-js';
 import { useUi } from '@st/page/context';
-import { MAX_CARDS_PER_READ } from '../protocol.ts';
+import { MAX_CARDS_PER_REQUEST } from '../protocol.ts';
 import type { Chip, ResultsView } from '../protocol.ts';
 import { Cell } from './Cards.tsx';
 import type { CardActions } from './Cards.tsx';
@@ -67,7 +67,7 @@ export function Results(props: {
         const watch = new IntersectionObserver((seen) => {
             if (!seen.some((one) => one.isIntersecting) || !more()) return;
             const pages = props.view.pages.length + 1;
-            if (pages * props.pageSize <= MAX_CARDS_PER_READ) props.onMore(pages);
+            if (pages * props.pageSize <= MAX_CARDS_PER_REQUEST) props.onMore(pages);
         });
         if (end) watch.observe(end);
         return () => watch.disconnect();

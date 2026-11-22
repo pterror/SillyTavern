@@ -290,7 +290,7 @@ export function looksPorts({ libOf }) {
         if (thing.startsWith(BOOKMARK_THING)) {
             const bookmark = thing.slice(BOOKMARK_THING.length);
             const key = BOOKMARK_LOOK + bookmark;
-            const [found] = await lib.store.chatRead('bookmarks', { ids: [BigInt(bookmark)] });
+            const [found] = await lib.store.chatQuery('bookmarks', { ids: [BigInt(bookmark)] });
             if (!isBookmark(found)) return 'missing';
             return lib.serialized(TYPE.look, key, async () => {
                 const records = [];
@@ -355,7 +355,7 @@ export function looksPorts({ libOf }) {
             /** @type {Map<string, unknown>} */
             const bookmarkLooks = new Map();
             if (bookmarks.length > 0) {
-                const found = await lib.store.chatRead('bookmarks', { ids: bookmarks.map(BigInt) });
+                const found = await lib.store.chatQuery('bookmarks', { ids: bookmarks.map(BigInt) });
                 const live = bookmarks.filter((_, i) => isBookmark(found[i]));
                 const lookIds = await lib.ids(TYPE.look, live.map(b => BOOKMARK_LOOK + b));
                 const looks = await lib.entities(lookIds, { fields: [LOOK_FIELD], lists: [] });
@@ -378,17 +378,17 @@ export function looksPorts({ libOf }) {
             /** @param {string} text */
             const named = text => ({ thing, text, labelKind: /** @type {const} */ ('name') });
             if (kind === 'bookmark') {
-                const [row] = await lib.store.chatRead('bookmarks', { ids: [BigInt(thing.slice(BOOKMARK_THING.length))] });
+                const [row] = await lib.store.chatQuery('bookmarks', { ids: [BigInt(thing.slice(BOOKMARK_THING.length))] });
                 return isBookmark(row) ? { named: named(String(row.name ?? '')), picture: null } : null;
             }
             const [entity] = await lib.entities([BigInt(thing)]);
             if (!entity) return null;
             if (entity.type === TYPE.entry) {
                 const book = BigInt(entity.key.slice(0, entity.key.indexOf(':')));
-                const [label] = await lib.store.worldRead('worldbuildingLabels', { book, entities: [entity.id] });
+                const [label] = await lib.store.worldQuery('worldbuildingLabels', { book, entities: [entity.id] });
                 if (!label) return null;
                 /** @type {(string | null)[]} */
-                const [picture] = await lib.store.worldRead('worldbuildingPictures', { book, entities: [entity.id] });
+                const [picture] = await lib.store.worldQuery('worldbuildingPictures', { book, entities: [entity.id] });
                 return { named: label, picture: picture ? lookImageUrl(picture) : null };
             }
             if (entity.type === TYPE.book) {

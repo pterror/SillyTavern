@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use st_engine::log::format::{FieldRef, Record, Value, kind_by_name};
 use st_engine::store::library::{BY_NAME, CHARACTER, CREATED, DATA, NAME, TAG, WORLD};
-use st_engine::store::library_read::{Filter, Query, RangeField, Sort};
+use st_engine::store::library_query::{Filter, Query, RangeField, Sort};
 use st_engine::store::{Store, StoreConfig};
 
 fn rec(kind: &str, values: Vec<Value>) -> Record {

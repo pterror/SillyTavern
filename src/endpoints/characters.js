@@ -37,7 +37,7 @@ import { savedViewsEvents } from '../saved-views.js';
 import { getAtPath, getStringHash, normalizeFav, setAtPath } from '../../public/scripts/hash-utils.js';
 import { applyGreetingsModelToCard } from '../greeting-list.js';
 import { defaultPositionOf, greetingOperation, hashGreetingText } from '../greeting-ops.js';
-import { cardGreetingsReadOf, greetingOpeningEdit, openingState } from '../opening-state.js';
+import { cardGreetingListOf, greetingOpeningEdit, openingState } from '../opening-state.js';
 import { countedOpeningState, countSent, MESSAGE_COUNTS_EVENT } from '../message-count-service.js';
 import { CHAT_LINKS_EVENT } from '../chat-links.js';
 import { showGreeting } from '../tab-views.js';
@@ -461,7 +461,7 @@ export async function characterObjects(request, avatars, { shallow }) {
         const allow = e.values.find(v => v.field === FIELD.allow_global_styles);
         if (allow?.json !== undefined) character.allow_global_styles = !!JSON.parse(allow.json);
         if (shallow) return toShallow(character);
-        const greetings = cardGreetingsReadOf(e);
+        const greetings = cardGreetingListOf(e);
         character.card_greetings = { ids: greetings.ids, texts: greetings.texts, default_index: greetings.defaultIndex, revision: String(e.version) };
         return character;
     }));
@@ -1333,13 +1333,13 @@ router.post('/greetings/count', validateAvatarUrlMiddleware, async (request, res
     }
 });
 
-router.post('/greetings/read', validateAvatarUrlMiddleware, async (request, response) => {
+router.post('/greetings/get', validateAvatarUrlMiddleware, async (request, response) => {
     try {
         const store = await requestStore(request);
         const avatar = String(request.body.avatar_url || '');
         const e = await store.lib.entity(TYPE.character, avatar);
         if (!e) return response.sendStatus(404);
-        const model = cardGreetingsReadOf(e);
+        const model = cardGreetingListOf(e);
         let opening;
         const owner = request.body.opening_owner;
         if (owner && sessionHeaderOf(request) !== undefined) {
@@ -2272,7 +2272,7 @@ const FEED_TYPES = new Set([TYPE.character, TYPE.group]);
 async function feedChanged(lib, from, to) {
     let after = BigInt(from);
     for (;;) {
-        const page = await lib.store.chatRead('entityChanges', { after, limit: 256 });
+        const page = await lib.store.chatQuery('entityChanges', { after, limit: 256 });
         const entries = page.entries.filter((/** @type {any} */ e) => Number(e.pos) <= to);
         if (entries.some((/** @type {any} */ e) => e.deleted !== null && FEED_TYPES.has(e.deleted.kind))) return true;
         const live = entries.filter((/** @type {any} */ e) => e.deleted === null);
@@ -2461,14 +2461,14 @@ async function tabStreamSession(request, store, send) {
             }
         }
         if (!touched) return;
-        const read = await chats.stateAt({ tree: here.tree, at: here.at, session });
-        if (read === null || !('state' in read)) return;
+        const chatState = await chats.stateAt({ tree: here.tree, at: here.at, session });
+        if (chatState === null || !('state' in chatState)) return;
         const place = `${here.tree}:${here.at ?? ''}`;
-        if (statePushed?.place === place && statePushed.hash === read.hash) return;
+        if (statePushed?.place === place && statePushed.hash === chatState.hash) return;
         const tree = await ownerOf(here.tree);
         if (!tree) return;
-        statePushed = { place, hash: read.hash };
-        send({ type: 'state', tree, at: here.at, state: read.state });
+        statePushed = { place, hash: chatState.hash };
+        send({ type: 'state', tree, at: here.at, state: chatState.state });
     };
     /** @type {{ tree: bigint, json: string } | null} */
     let openingsPushed = null;

@@ -63,7 +63,7 @@ export function grammarOf(options) {
  * @param {Overlay[]} overlays
  * @returns {Reader}
  */
-function readerOf(setup, overlays) {
+function createReader(setup, overlays) {
     const made = reader({
         grammar: grammarOf(setup.grammar),
         look: lookOf(setup),
@@ -207,7 +207,7 @@ export function showText(container, text, setup, { fade = false } = {}) {
         current?.reader.stop();
         // Text the container already shows doesn't fade in again in a new reader
         const fader = current?.fade ?? fadeIn();
-        const made = { key: setup.key, reader: readerOf(setup, [fader, ...(setup.overlays?.() ?? [])]), fade: fader, text: current?.text ?? '' };
+        const made = { key: setup.key, reader: createReader(setup, [fader, ...(setup.overlays?.() ?? [])]), fade: fader, text: current?.text ?? '' };
         redraws.set(made.reader.element, () => {
             const next = setup.now?.();
             if (next && next.key !== made.key && displayed.get(container) === made) showText(container, made.text, next);
@@ -264,7 +264,7 @@ export const PLAIN_TEXT = { key: 'plain', grammar: { encodeTags: true }, html: (
  */
 export function textReader(setup, host = null) {
     let current = setup;
-    let made = readerOf(setup, setup.overlays?.() ?? []);
+    let made = createReader(setup, setup.overlays?.() ?? []);
     if (host) host.append(made.element);
     /** @type {string | null} */
     let text = null;
@@ -273,7 +273,7 @@ export function textReader(setup, host = null) {
         if (!next || next.key === current.key) return;
         const was = made;
         current = next;
-        made = readerOf(next, next.overlays?.() ?? []);
+        made = createReader(next, next.overlays?.() ?? []);
         redraws.set(made.element, redraw);
         if (text !== null) made.show(text);
         was.element.replaceWith(made.element);
@@ -300,7 +300,7 @@ export function textReader(setup, host = null) {
  * @returns {HTMLElement}
  */
 export function renderedText(text, setup) {
-    const rendering = readerOf(setup, setup.overlays?.() ?? []);
+    const rendering = createReader(setup, setup.overlays?.() ?? []);
     rendering.show(text);
     return rendering.element;
 }

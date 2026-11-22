@@ -1,9 +1,9 @@
 use std::collections::HashSet;
 use std::fs;
 
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::relations_tests::{IN, drop_value, set_json, set_text, soft_delete};
-use super::world_bulk::{self, BulkAction, BulkRead};
+use super::world_bulk::{self, BulkAction, BulkQuery};
 use super::world_search::{Selected, walk_selected};
 use super::world_search_tests::{SMALL, field, list, pool, set_code_text, text_of, words, world};
 use super::*;
@@ -37,7 +37,7 @@ fn walk(
 ) -> (Vec<u64>, Option<String>) {
     let cache = StatsCache::default();
     let walked = store
-        .chat_read(|view| walk_selected(view, &cache, 1, selected, cursor.as_deref(), limit, usize::MAX))
+        .chat_query(|view| walk_selected(view, &cache, 1, selected, cursor.as_deref(), limit, usize::MAX))
         .unwrap();
     (walked.entries, walked.next)
 }
@@ -61,7 +61,7 @@ fn lamp() -> Selected {
 
 fn chunk(store: &Store, selected: Selected, action: BulkAction) -> Js {
     let cache = StatsCache::default();
-    let read = BulkRead {
+    let query = BulkQuery {
         book: 1,
         selected,
         except: HashSet::new(),
@@ -71,7 +71,7 @@ fn chunk(store: &Store, selected: Selected, action: BulkAction) -> Js {
         action,
     };
     store
-        .chat_read(|view| world_bulk::bulk_chunk(view, &cache, &read))
+        .chat_query(|view| world_bulk::bulk_chunk(view, &cache, &query))
         .unwrap()
 }
 
@@ -113,7 +113,7 @@ fn position_of(json: &str, target: u64) -> String {
 #[test]
 fn running_bulk_job_found_by_marker() {
     let store = opened("marker");
-    let running = || store.chat_read(world_bulk::running_jobs).unwrap();
+    let running = || store.chat_query(world_bulk::running_jobs).unwrap();
     store
         .commit_wait(vec![
             set_text(1, job_field("3"), "{}"),

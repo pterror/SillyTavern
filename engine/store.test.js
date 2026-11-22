@@ -347,7 +347,7 @@ for (const [name, engine] of Object.entries(bindings)) {
             { kind: 'positionName', id: 9n, name: 'Checkpoint' },
             { kind: 'itemization', message: 1n, raw: true, data: Buffer.from([1, 2, 3]) },
         ]);
-        const [m0, m1, none] = await store.chatRead('messages', { ids: [0n, 1n, 77n] });
+        const [m0, m1, none] = await store.chatQuery('messages', { ids: [0n, 1n, 77n] });
         assert.equal(none, null);
         assert.equal(m0.parent, null);
         assert.deepEqual(m0.texts, [{ field: 1, text: 'Hello' }]);
@@ -358,15 +358,15 @@ for (const [name, engine] of Object.entries(bindings)) {
         assert.deepEqual(m1.itemized, { raw: true });
         assert.deepEqual(m1.branches, [9n]);
         assert.deepEqual(m1.sendKey, Buffer.alloc(16, 1));
-        assert.deepEqual(await store.chatRead('children', { parent: 0n, tree: 3n, limit: 1 }), { ids: [1n], more: true, total: 2 });
-        assert.deepEqual(await store.chatRead('children', { tree: 3n, limit: 5 }), { ids: [0n], more: false, total: 1 });
-        assert.deepEqual(await store.chatRead('path', { tree: 3n, at: 1n }), [0n, 1n]);
-        assert.equal(await store.chatRead('landing', { tree: 3n, session: 1n }), 1n);
-        assert.deepEqual((await store.chatRead('sessions', { ids: [1n, 5n] }))[1], null);
-        assert.deepEqual(await store.chatRead('userInTree', { user: 1n, tree: 3n }), { session: 1n, at: 1n });
-        assert.deepEqual(await store.chatRead('history', { session: 1n, limit: 10 }), [{ n: 1, target: 1n, tree: null, deleted: false }]);
-        assert.equal((await store.chatRead('recent', { limit: 10 }))[0].session, 1n);
-        assert.deepEqual(await store.chatRead('messageCount', { tree: 3n, at: 1n }), { count: 2, estimate: false });
+        assert.deepEqual(await store.chatQuery('children', { parent: 0n, tree: 3n, limit: 1 }), { ids: [1n], more: true, total: 2 });
+        assert.deepEqual(await store.chatQuery('children', { tree: 3n, limit: 5 }), { ids: [0n], more: false, total: 1 });
+        assert.deepEqual(await store.chatQuery('path', { tree: 3n, at: 1n }), [0n, 1n]);
+        assert.equal(await store.chatQuery('landing', { tree: 3n, session: 1n }), 1n);
+        assert.deepEqual((await store.chatQuery('sessions', { ids: [1n, 5n] }))[1], null);
+        assert.deepEqual(await store.chatQuery('userInTree', { user: 1n, tree: 3n }), { session: 1n, at: 1n });
+        assert.deepEqual(await store.chatQuery('history', { session: 1n, limit: 10 }), [{ n: 1, target: 1n, tree: null, deleted: false }]);
+        assert.equal((await store.chatQuery('recent', { limit: 10 }))[0].session, 1n);
+        assert.deepEqual(await store.chatQuery('messageCount', { tree: 3n, at: 1n }), { count: 2, estimate: false });
         await store.commit([
             { kind: 'entityCreate', entity: 40n, type: 0, key: 'drafted.png', added: 0 },
             { kind: 'draftValue', message: 1n, text: 'after reply one' },
@@ -374,28 +374,28 @@ for (const [name, engine] of Object.entries(bindings)) {
             { kind: 'draftValue', tree: 40n, greeting: 2, text: 'after greeting 2' },
             { kind: 'draftEdit', tree: 40n, greeting: 2, offset: 0, removed: 1, text: 'A' },
         ]);
-        assert.equal(await store.chatRead('draft', { message: 1n }), 'after reply one');
-        assert.equal(await store.chatRead('draft', { message: 0n }), null);
-        assert.equal(await store.chatRead('draft', { tree: 40n }), 'at the root');
-        assert.equal(await store.chatRead('draft', { tree: 40n, greeting: 2 }), 'After greeting 2');
+        assert.equal(await store.chatQuery('draft', { message: 1n }), 'after reply one');
+        assert.equal(await store.chatQuery('draft', { message: 0n }), null);
+        assert.equal(await store.chatQuery('draft', { tree: 40n }), 'at the root');
+        assert.equal(await store.chatQuery('draft', { tree: 40n, greeting: 2 }), 'After greeting 2');
         await store.commit([{ kind: 'draftValue', message: 1n, text: '' }]);
-        assert.equal(await store.chatRead('draft', { message: 1n }), null);
-        assert.deepEqual(await store.chatRead('ids', { space: 1, keys: ['0190a1b2-0000-7000-8000-00000000000a', 'nope'] }), [1n, null]);
-        assert.deepEqual(await store.chatRead('keyStates', { space: 1, keys: ['0190a1b2-0000-7000-8000-00000000000a', 'nope'] }), [{ id: 1n }, null]);
-        assert.deepEqual(await store.chatRead('nextIds', {}), { message: 3n, position: 10n, user: 2n, change: 2n });
-        const [b] = await store.chatRead('treeBookmarks', { tree: 3n, limit: 10 });
+        assert.equal(await store.chatQuery('draft', { message: 1n }), null);
+        assert.deepEqual(await store.chatQuery('ids', { space: 1, keys: ['0190a1b2-0000-7000-8000-00000000000a', 'nope'] }), [1n, null]);
+        assert.deepEqual(await store.chatQuery('keyStates', { space: 1, keys: ['0190a1b2-0000-7000-8000-00000000000a', 'nope'] }), [{ id: 1n }, null]);
+        assert.deepEqual(await store.chatQuery('nextIds', {}), { message: 3n, position: 10n, user: 2n, change: 2n });
+        const [b] = await store.chatQuery('treeBookmarks', { tree: 3n, limit: 10 });
         assert.deepEqual(b, { id: 9n, at: 1n, root: null, mode: 2, name: 'Checkpoint', createdAt: 1n, session: 1n, user: 1n });
-        assert.deepEqual(await store.chatRead('state', { tree: 3n, at: 1n }), [
+        assert.deepEqual(await store.chatQuery('state', { tree: 3n, at: 1n }), [
             { variable: true, field: 'x', json: '1' },
             { variable: false, field: 'note', json: '"hi"' },
         ]);
-        assert.deepEqual(await store.chatRead('state', { tree: 3n, at: 2n }), [{ variable: true, field: 'x', json: '1' }]);
-        const { owners: [s3] } = await store.chatRead('stats', { owners: [3n] });
+        assert.deepEqual(await store.chatQuery('state', { tree: 3n, at: 2n }), [{ variable: true, field: 'x', json: '1' }]);
+        const { owners: [s3] } = await store.chatQuery('stats', { owners: [3n] });
         assert.equal(s3.charMsgs, 2);
         assert.equal(s3.swipes, 1);
-        assert.deepEqual(await store.chatRead('itemization', { message: 1n }), { raw: true, data: Buffer.from([1, 2, 3]) });
-        assert.deepEqual(await store.chatRead('sent', { owner: 3n, keys: [Buffer.alloc(16, 1), Buffer.alloc(16, 2)] }), [1n, null]);
-        assert.throws(() => store.chatRead('nope', {}), /no chat read/);
+        assert.deepEqual(await store.chatQuery('itemization', { message: 1n }), { raw: true, data: Buffer.from([1, 2, 3]) });
+        assert.deepEqual(await store.chatQuery('sent', { owner: 3n, keys: [Buffer.alloc(16, 1), Buffer.alloc(16, 2)] }), [1n, null]);
+        assert.throws(() => store.chatQuery('nope', {}), /no chat read/);
         await store.close();
     });
 }
@@ -493,20 +493,20 @@ for (const [name, engine] of Object.entries(bindings)) {
         const ids = records.filter(r => r.kind === 'messageAppend').map(r => r.id);
         const read = async (/** @type {any} */ s) => {
             const keys = TREES.flatMap((owner, o) => Array.from({ length: 60 }, (_, i) => [`old-${owner}-${i}`, messageId(o, i)]));
-            const out = { messages: await s.chatRead('messages', { ids }), stats: await s.chatRead('stats', { owners: TREES }), keys: await s.chatRead('ids', { space: 0, keys: keys.map(k => k[0]) }) };
+            const out = { messages: await s.chatQuery('messages', { ids }), stats: await s.chatQuery('stats', { owners: TREES }), keys: await s.chatQuery('ids', { space: 0, keys: keys.map(k => k[0]) }) };
             assert.deepEqual(out.keys, keys.map(k => k[1]));
             for (const tree of TREES) {
-                out[`roots ${tree}`] = await s.chatRead('children', { tree, limit: 100 });
+                out[`roots ${tree}`] = await s.chatQuery('children', { tree, limit: 100 });
                 out[`search ${tree}`] = await s.search({ scope: { chat: tree }, clauses: [{ text: 'dragon' }], limit: 100 });
-                out[`state ${tree}`] = await s.chatRead('state', { tree });
-                out[`sent ${tree}`] = await s.chatRead('sent', { owner: tree, keys: [Buffer.from(`key-${tree}-9`), Buffer.from(`key-${tree}-18`)] });
+                out[`state ${tree}`] = await s.chatQuery('state', { tree });
+                out[`sent ${tree}`] = await s.chatQuery('sent', { owner: tree, keys: [Buffer.from(`key-${tree}-9`), Buffer.from(`key-${tree}-18`)] });
             }
             for (const m of ids) {
                 const tree = TREES[Number((m - 50_000n) % 4_096n)];
-                out[`children ${m}`] = await s.chatRead('children', { tree, parent: m, limit: 100 });
-                out[`path ${m}`] = await s.chatRead('path', { tree, at: m });
-                out[`state at ${m}`] = await s.chatRead('state', { tree, at: m });
-                out[`count ${m}`] = await s.chatRead('messageCount', { tree, at: m });
+                out[`children ${m}`] = await s.chatQuery('children', { tree, parent: m, limit: 100 });
+                out[`path ${m}`] = await s.chatQuery('path', { tree, at: m });
+                out[`state at ${m}`] = await s.chatQuery('state', { tree, at: m });
+                out[`count ${m}`] = await s.chatQuery('messageCount', { tree, at: m });
             }
             return withoutPositions(out);
         };

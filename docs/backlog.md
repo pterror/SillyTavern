@@ -2,7 +2,7 @@
 
 ## Architecture
 
-- Replace `POST /api/ui/action` and `POST /api/ui/read` (`packages/server-ui`) with one HTTP endpoint per operation
+- Replace `POST /api/ui/action` and `POST /api/ui/query` (`packages/server-ui`) with one HTTP endpoint per operation
   (`packages/README.md`).
 - Worldbuilding job steps reach the tabs through store events (`worldbuildingJobStep`, `src/user-stores.js` to
   `src/ui-wiring.js`); there is no event bus: being told about a change is a store watch.

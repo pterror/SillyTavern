@@ -14,8 +14,8 @@ const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locat
 async function storedEntry(page, name, uid) {
     return page.evaluate(async ({ name, uid }) => {
         const { getRequestHeaders } = await import('/scripts/request-headers.js');
-        const read = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name, uid }) });
-        return (await read.json()).entry;
+        const entryResponse = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name, uid }) });
+        return (await entryResponse.json()).entry;
     }, { name, uid });
 }
 

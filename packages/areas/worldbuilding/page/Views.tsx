@@ -455,7 +455,7 @@ export const viewsOf = (view: ViewsView | undefined, book: string | null): OpenV
     view && view.book !== null && view.book === book ? view : null;
 
 export function viewActions(wb: Wb, book: () => string | null) {
-    const overview = () => wb.firstRead();
+    const overview = () => wb.overviewWindow();
     const send = (type: string, payload: object = {}) => {
         const currentView = book();
         if (currentView !== null) void wb.act(type, { book: currentView, ...payload });

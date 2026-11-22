@@ -1,4 +1,4 @@
-import { actions, reads, VIEW } from './protocol.ts';
+import { actions, queries, VIEW } from './protocol.ts';
 import type { Counts, StatsOf, StatsView, Stats } from './protocol.ts';
 import { defineArea } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
@@ -54,9 +54,9 @@ export function usageStatsArea(ports: Ports) {
     const area = defineArea({
         schemas: actions,
         views: { [VIEW]: read },
-        readSchemas: reads,
-        reads: {
-            'usageStats.read': async ({ user }, of) => statsOf(user, of),
+        querySchemas: queries,
+        queries: {
+            'usageStats.get': async ({ user }, of) => statsOf(user, of),
         },
         sessionClosed: (session) => {
             openStats.delete(session);

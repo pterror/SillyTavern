@@ -4,9 +4,9 @@ use std::sync::atomic::AtomicU64;
 
 use super::books::{self, BOOK, ENTRY};
 use super::chat;
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::history::{self, PURGE_SLICE};
-use super::library_read::Stored;
+use super::library_query::Stored;
 use super::*;
 use crate::log::format::{FieldRef, Record, Value, kind_by_name};
 use crate::search::Scope;
@@ -266,7 +266,7 @@ fn get<'a>(o: &'a Js, name: &str) -> &'a Js {
 
 fn changes(s: &Store, f: Option<&FieldRef>) -> Vec<(u64, String)> {
     let page = s
-        .chat_read(|v| history::history_page(v, ENTRY_ID, f, None, 1000))
+        .chat_query(|v| history::history_page(v, ENTRY_ID, f, None, 1000))
         .unwrap();
     let Js::Arr(rows) = get(&page, "changes") else {
         panic!()
@@ -282,7 +282,7 @@ fn changes(s: &Store, f: Option<&FieldRef>) -> Vec<(u64, String)> {
 }
 
 fn at(s: &Store, f: &FieldRef, c: u64) -> Option<Option<String>> {
-    match s.chat_read(|v| history::history_value(v, ENTRY_ID, f, c)) {
+    match s.chat_query(|v| history::history_value(v, ENTRY_ID, f, c)) {
         Ok(Js::Null) => Some(None),
         Ok(o) => {
             let Js::Text(t) = get(&o, "value") else {
@@ -508,7 +508,7 @@ fn each_write_is_own_change() {
     assert_eq!(at(&s, &f, 102), Some(Some(long(" ty"))));
     assert_eq!(count(&live_kinds(&s), "histEdit"), 4);
     let page = s
-        .chat_read(|v| history::history_page(v, ENTRY_ID, Some(&f), None, 2))
+        .chat_query(|v| history::history_page(v, ENTRY_ID, Some(&f), None, 2))
         .unwrap();
     let Js::Arr(rows) = get(&page, "changes") else {
         panic!()
@@ -518,7 +518,7 @@ fn each_write_is_own_change() {
     assert_eq!(*get(&rows[1], "session"), Js::Big(OTHER_TAB));
     assert_eq!(*get(&rows[1], "user"), Js::Big(USER));
     let page = s
-        .chat_read(|v| history::history_page(v, ENTRY_ID, Some(&f), Some(103), 10))
+        .chat_query(|v| history::history_page(v, ENTRY_ID, Some(&f), Some(103), 10))
         .unwrap();
     let Js::Arr(rows) = get(&page, "changes") else {
         panic!()
@@ -645,7 +645,7 @@ fn deleted_entry_restores_values() {
     assert!(found(&s, "dragon").is_empty());
     assert!(found(&s, "wyrm").is_empty());
     let page = s
-        .chat_read(|v| history::deleted_page(v, BOOK_ID, None, 10))
+        .chat_query(|v| history::deleted_page(v, BOOK_ID, None, 10))
         .unwrap();
     let Js::Arr(rows) = get(&page, "entries") else {
         panic!()
@@ -688,7 +688,7 @@ fn deleted_entry_restores_values() {
         vec![(105, "restored".into()), (104, "deleted".into())]
     );
     let page = s
-        .chat_read(|v| history::deleted_page(v, BOOK_ID, None, 10))
+        .chat_query(|v| history::deleted_page(v, BOOK_ID, None, 10))
         .unwrap();
     assert_eq!(*get(&page, "entries"), Js::Arr(Vec::new()));
     assert!(refused(&s, vec![restore(106, "1:2")]));
@@ -1322,7 +1322,7 @@ fn erase() -> Record {
 
 fn deleted_ids(s: &Store) -> Vec<u64> {
     let page = s
-        .chat_read(|v| history::deleted_page(v, BOOK_ID, None, 100))
+        .chat_query(|v| history::deleted_page(v, BOOK_ID, None, 100))
         .unwrap();
     let Js::Arr(rows) = get(&page, "entries") else {
         panic!()
@@ -1428,7 +1428,7 @@ fn live_entry_erases_in_one_record() {
 
 fn since(s: &Store, c: u64, session: Option<u64>) -> Vec<Js> {
     let Js::Arr(rows) = s
-        .chat_read(|v| history::changes_since(v, ENTRY_ID, c, session))
+        .chat_query(|v| history::changes_since(v, ENTRY_ID, c, session))
         .unwrap()
     else {
         panic!()
@@ -1448,12 +1448,12 @@ fn version_is_newest_change() {
     let f = content();
     let title = FieldRef::Code(UID);
     let key = super::library::item_field(KEYS, 1);
-    assert_eq!(s.chat_read(|v| history::last_change(v, ENTRY_ID)).unwrap(), 0);
+    assert_eq!(s.chat_query(|v| history::last_change(v, ENTRY_ID)).unwrap(), 0);
     s.commit_wait(vec![set(100, &f, "the old text", false, by(TAB))])
         .unwrap();
     s.commit_wait(vec![set(101, &title, "1", true, by(TAB))])
         .unwrap();
-    assert_eq!(s.chat_read(|v| history::last_change(v, ENTRY_ID)).unwrap(), 101);
+    assert_eq!(s.chat_query(|v| history::last_change(v, ENTRY_ID)).unwrap(), 101);
     assert!(since(&s, 101, None).is_empty(), "nothing changed since the newest");
 
     s.commit_wait(vec![edit(102, &f, 4, 3, "new", by(OTHER_TAB))])
@@ -1463,7 +1463,7 @@ fn version_is_newest_change() {
         set(104, &key, "dragon", false, by(OTHER_TAB)),
     ])
     .unwrap();
-    assert_eq!(s.chat_read(|v| history::last_change(v, ENTRY_ID)).unwrap(), 104);
+    assert_eq!(s.chat_query(|v| history::last_change(v, ENTRY_ID)).unwrap(), 104);
 
     let rows = since(&s, 101, Some(TAB));
     assert_eq!(rows.len(), 2, "{rows:?}");
@@ -1561,14 +1561,14 @@ fn kept_version_matches_random_changes() {
             next += 1;
             newest = c;
             assert_eq!(
-                s.chat_read(|v| history::last_change(v, ENTRY_ID)).unwrap(),
+                s.chat_query(|v| history::last_change(v, ENTRY_ID)).unwrap(),
                 newest,
                 "seed {seed} step {step}"
             );
         }
         drop(s);
         let s = open(&dir);
-        assert_eq!(s.chat_read(|v| history::last_change(v, ENTRY_ID)).unwrap(), newest);
+        assert_eq!(s.chat_query(|v| history::last_change(v, ENTRY_ID)).unwrap(), newest);
         drop(s);
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -1601,7 +1601,7 @@ fn deleted_in(e: u64, set: u64) -> Record {
 
 fn listed(s: &Store, set: u64) -> Vec<u64> {
     let Js::Arr(rows) = s
-        .chat_read(|v| history::deleted_in(v, BOOK_ID, set, 10))
+        .chat_query(|v| history::deleted_in(v, BOOK_ID, set, 10))
         .unwrap()
     else {
         panic!()
@@ -1644,7 +1644,7 @@ fn conversion_keeps_versions_and_deletions() {
         out.del(super::kinds::key::id(history::LAST, ENTRY_ID));
         Ok(())
     });
-    assert_eq!(s.chat_read(|v| history::last_change(v, ENTRY_ID)).unwrap(), 0);
+    assert_eq!(s.chat_query(|v| history::last_change(v, ENTRY_ID)).unwrap(), 0);
     assert_eq!(listed(&s, history::EARLIER_SET), Vec::<u64>::new());
     let mut after = None;
     loop {
@@ -1656,7 +1656,7 @@ fn conversion_keeps_versions_and_deletions() {
         }
         after = next;
     }
-    assert_eq!(s.chat_read(|v| history::last_change(v, ENTRY_ID)).unwrap(), 102);
+    assert_eq!(s.chat_query(|v| history::last_change(v, ENTRY_ID)).unwrap(), 102);
     assert_eq!(listed(&s, history::EARLIER_SET), vec![ENTRY_ID]);
     drop(s);
     fs::remove_dir_all(&dir).unwrap();

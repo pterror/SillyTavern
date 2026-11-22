@@ -353,8 +353,8 @@ pub fn chat_links_page(
     book: u64,
     after: Option<u64>,
     limit: usize,
-) -> Result<super::chat_read::Js, StoreError> {
-    use super::chat_read::Js;
+) -> Result<super::chat_query::Js, StoreError> {
+    use super::chat_query::Js;
     let prefix = key::id(CHAT_BOOK, book);
     let start = match after {
         Some(a) => chat_book_key(book, a + 1),

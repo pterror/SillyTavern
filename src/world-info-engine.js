@@ -3,7 +3,7 @@ import { POSITION_GAP, historyWrites, pushAll, valueRecords } from './entity-val
 import { LOOK_FIELD, TYPE } from './library-codes.js';
 import { cardEntryAsWorld, cardEntryToStore, newCardEntry } from './world-info/card-book-entries.js';
 import { bookKey } from './world-info-keys.js';
-import { LOOP_CHECK_VISITS_PER_WRITE, RELATION_CHANGES_PER_STEP, WALK_STEPS_PER_READ } from '@st/worldbuilding/protocol';
+import { LOOP_CHECK_VISITS_PER_WRITE, RELATION_CHANGES_PER_STEP, WALK_STEPS_PER_REQUEST } from '@st/worldbuilding/protocol';
 import { WorldbuildingJobs } from './world-info/worldbuilding-jobs.js';
 import { SHARED_LOOK_ID, SHARED_LOOK_NAME_AT_MOST, storedLook } from '@st/looks/look';
 import { filterClauses } from './world-info/worldbuilding-search.js';
@@ -63,10 +63,10 @@ export { RELATION_CHANGES_PER_STEP };
 const NOT_OFFERED = 'This world offers no names to mark.';
 
 /**
- * @param {NamesOfferRead} read
+ * @param {NamesOfferRead} nameSuggestion
  * @returns {boolean}
  */
-export const namesOfferShown = read => read.state === null && read.namedEntries === 0 && read.offeredEntries > 0;
+export const namesOfferShown = nameSuggestion => nameSuggestion.state === null && nameSuggestion.namedEntries === 0 && nameSuggestion.offeredEntries > 0;
 
 /**
  * @typedef {{ state: 'marking' | 'done' | 'declined' | 'undoing' | null, namedEntries: number, offeredEntries: number, marks: number, example: { thing: string, text: string, labelKind: 'name' | 'title' | 'opening' } | null }} NamesOfferRead
@@ -224,7 +224,7 @@ const transferTargetOf = action => ('moveToWorld' in action ? BigInt(action.move
 // The world's picture: the id of an image in the user's image store. Not part of a world file.
 export const WORLD_PICTURE_FIELD = `${EXTENSION_MARK}picture`;
 // The reader's layer over the world's views: never part of a world file.
-export const READER_VIEWS_FIELD = `${EXTENSION_MARK}views`;
+export const USER_VIEWS_FIELD = `${EXTENSION_MARK}views`;
 const BULK_JOB_FIELD = `${EXTENSION_MARK}bulkJob:`;
 const BULK_JOB_CURSOR_FIELD = `${EXTENSION_MARK}bulkJobCursor:`;
 const isBulkJobField = (/** @type {unknown} */ field) => typeof field === 'string' && (field.startsWith(BULK_JOB_FIELD) || field.startsWith(BULK_JOB_CURSOR_FIELD));
@@ -510,7 +510,7 @@ function storedTargetsOf(stored) {
  */
 function withBookOwnFields(next, stored) {
     for (const value of stored?.values ?? []) {
-        if ((value.field === NAMES_OFFER_FIELD || value.field === WORLD_PICTURE_FIELD || value.field === READER_VIEWS_FIELD || isBulkJobField(value.field) || isFontField(value.field)) && value.text !== undefined) {
+        if ((value.field === NAMES_OFFER_FIELD || value.field === WORLD_PICTURE_FIELD || value.field === USER_VIEWS_FIELD || isBulkJobField(value.field) || isFontField(value.field)) && value.text !== undefined) {
             next.values.set(value.field, { text: value.text });
             continue;
         }
@@ -798,7 +798,7 @@ export class WorldInfoEngine {
         if (!key) return null;
         const [id] = await this.lib.ids(TYPE.book, [key]);
         if (id === null) return null;
-        const [r] = await this.store.worldRead('resolved', { ids: [id] });
+        const [r] = await this.store.worldQuery('resolved', { ids: [id] });
         return { id, defined: r?.id === id && r.defined, key };
     }
 
@@ -827,7 +827,7 @@ export class WorldInfoEngine {
         const places = [];
         let after;
         for (;;) {
-            const page = await this.store.worldRead('entries', { book, after, limit: 1000 });
+            const page = await this.store.worldQuery('entries', { book, after, limit: 1000 });
             pushAll(places, page.entries);
             if (!page.more) break;
             after = places[places.length - 1].position;
@@ -893,7 +893,7 @@ export class WorldInfoEngine {
         const books = [];
         let after;
         for (;;) {
-            const page = await this.store.worldRead('books', { after, limit: 1000 });
+            const page = await this.store.worldQuery('books', { after, limit: 1000 });
             pushAll(books, page.books);
             if (!page.more) break;
             after = books[books.length - 1].key;
@@ -1070,7 +1070,7 @@ export class WorldInfoEngine {
         const found = [];
         let after;
         for (;;) {
-            const page = await this.store.worldRead('choosers', { book, after, limit: 1000 });
+            const page = await this.store.worldQuery('choosers', { book, after, limit: 1000 });
             pushAll(found, page.choosers);
             if (!page.more) break;
             after = found[found.length - 1].owner;
@@ -1088,14 +1088,14 @@ export class WorldInfoEngine {
             const found = await this.find(name);
             if (!found?.defined) return null;
             /** @type {bigint[]} */
-            const resolving = await this.store.worldRead('resolving', { book: found.id });
+            const resolving = await this.store.worldQuery('resolving', { book: found.id });
             const { records, changed } = await this.lib.unlinkRecords([...new Set(await this.linkers(found.id))], new Set(resolving));
             /** @type {Set<bigint>} */
             const trees = new Set();
             for (const book of resolving) {
                 let after;
                 for (;;) {
-                    const page = await this.store.worldRead('chatLinks', { book, after, limit: 1000 });
+                    const page = await this.store.worldQuery('chatLinks', { book, after, limit: 1000 });
                     for (const c of page.changes) {
                         records.push({ kind: 'stateUnset', id: c.id, ...(c.message === null ? { tree: c.tree } : { message: c.message }) });
                         trees.add(c.tree);
@@ -1121,7 +1121,7 @@ export class WorldInfoEngine {
         const records = [...s.entries.values()].map(x => ({ kind: 'entityDelete', entity: x.entity.id }));
         let after;
         for (;;) {
-            const page = await this.store.worldRead('deleted', { book: s.id, ...(after === undefined ? {} : { after }), limit: 1000 });
+            const page = await this.store.worldQuery('deleted', { book: s.id, ...(after === undefined ? {} : { after }), limit: 1000 });
             for (const d of page.entries) records.push({ kind: 'entityDelete', entity: d.id });
             if (!page.more) break;
             after = page.entries[page.entries.length - 1].id;
@@ -1190,7 +1190,7 @@ export class WorldInfoEngine {
      * @returns {Promise<{ scanned: number, copies: string[], after: string | undefined, more: boolean }>}
      */
     async cardCopyPage({ after, limit = 1000 } = {}) {
-        const page = await this.store.worldRead('books', { after, limit });
+        const page = await this.store.worldQuery('books', { after, limit });
         /** @type {{ id: bigint, key: string }[]} */
         const books = page.books;
         const entities = await this.lib.entities(books.map(b => b.id));
@@ -1209,10 +1209,10 @@ export class WorldInfoEngine {
      */
     async linkers(book) {
         const out = [];
-        for (const b of await this.store.worldRead('resolving', { book })) {
+        for (const b of await this.store.worldQuery('resolving', { book })) {
             let after;
             for (;;) {
-                const page = await this.store.worldRead('linkers', { book: b, after, limit: 1000 });
+                const page = await this.store.worldQuery('linkers', { book: b, after, limit: 1000 });
                 pushAll(out, page.ids);
                 if (!page.more) break;
                 after = page.ids[page.ids.length - 1];
@@ -1313,9 +1313,9 @@ export class WorldInfoEngine {
             const e = index === -1 ? null : entities[index];
             return e ? [e.id] : [];
         });
-        const sourcesOfDeleted = deletedEntities.length === 0 ? [] : await this.store.worldRead('worldbuildingSourcesTargeting', { book, entities: deletedEntities, limit: RELATION_CHANGES_PER_STEP });
+        const sourcesOfDeleted = deletedEntities.length === 0 ? [] : await this.store.worldQuery('worldbuildingSourcesTargeting', { book, entities: deletedEntities, limit: RELATION_CHANGES_PER_STEP });
         if (writes.size > 0) {
-            const numbers = await this.store.worldRead('numbers', { book });
+            const numbers = await this.store.worldQuery('numbers', { book });
             let last = numbers.lastPosition ?? 0;
             /** @type {Map<string, bigint>} */
             const entityOfWrite = new Map([...writes.keys()].map(k => [k, touched.get(k)?.entity.id ?? this.lib.nextId++]));
@@ -1394,7 +1394,7 @@ export class WorldInfoEngine {
         return this.lane([key], async () => {
             const found = await this.find(name);
             if (!found?.defined) return 'missing';
-            const numbers = await this.store.worldRead('numbers', { book: found.id });
+            const numbers = await this.store.worldQuery('numbers', { book: found.id });
             const requested = uid === undefined ? null : (await this.lib.ids(TYPE.entry, [`${found.id}:${uid}`]))[0] === null ? uid : null;
             const at = requested ?? numbers.freeKey;
             if (at >= MAX_UID) return 'full';
@@ -1506,11 +1506,11 @@ export class WorldInfoEngine {
      * @returns {Promise<{ next: Record<string, unknown> | { refused: string } } | { conflict: EntryConflict }>}
      */
     async editOver(e, form, current, edit, actor, madeAt) {
-        const [version] = await this.store.worldRead('lastChanges', { entities: [e.id] });
+        const [version] = await this.store.worldQuery('lastChanges', { entities: [e.id] });
         if (version === madeAt) return { next: edit(current) };
-        const [session] = actor?.session ? await this.store.chatRead('ids', { space: SPACE.session, keys: [actor.session] }) : [null];
+        const [session] = actor?.session ? await this.store.chatQuery('ids', { space: SPACE.session, keys: [actor.session] }) : [null];
         /** @type {import('./world-info/entry-merge.js').SlotSince[]} */
-        const since = await this.store.worldRead('entryChangesSince', { entity: e.id, since: madeAt, ...(session === null ? {} : { session }) });
+        const since = await this.store.worldQuery('entryChangesSince', { entity: e.id, since: madeAt, ...(session === null ? {} : { session }) });
         if (since.length === 0) return { next: edit(current) };
         const was = entityAsOf(e, since);
         const base = was ? entryAsWorld(was, form) : current;
@@ -1536,7 +1536,7 @@ export class WorldInfoEngine {
             if (!e) return 'no entry';
             if (after === entry) return 'ok';
             /** @type {{ refused: string } | { displayIndex: number, moved: { entry: bigint, displayIndex: number }[] }} */
-            const placed = await this.store.worldRead('worldbuildingPlaceAfter', { book, after, first: after === null });
+            const placed = await this.store.worldQuery('worldbuildingPlaceAfter', { book, after, first: after === null });
             if ('refused' in placed) return { refused: placed.refused };
             const records = [
                 { kind: 'entryIndex', entry: e.id, book, index: placed.displayIndex },
@@ -1564,7 +1564,7 @@ export class WorldInfoEngine {
             const sorted = [];
             for (;;) {
                 /** @type {bigint[]} */
-                const page = await this.store.worldRead('worldbuildingSorted', { book, sort: sort.by, descending: sort.descending, firstRank: sorted.length, limit: RELATION_CHANGES_PER_STEP });
+                const page = await this.store.worldQuery('worldbuildingSorted', { book, sort: sort.by, descending: sort.descending, firstRank: sorted.length, limit: RELATION_CHANGES_PER_STEP });
                 sorted.push(...page);
                 if (page.length < RELATION_CHANGES_PER_STEP) break;
             }
@@ -1637,16 +1637,16 @@ export class WorldInfoEngine {
      * @returns {Promise<{ entry: bigint, uid: string, unreachedLoops: UnreachedLoop[] } | { refused: string }>}
      */
     async createInLane(book, form, commit, { after, entry, relation }, loopCheckLimit, actor) {
-        const numbers = await this.store.worldRead('numbers', { book });
+        const numbers = await this.store.worldQuery('numbers', { book });
         if (numbers.freeKey >= MAX_UID) return { refused: 'This world has no free entry number left.' };
         /** @type {{ refused: string } | { displayIndex: number, moved: { entry: bigint, displayIndex: number }[] }} */
-        const placed = await this.store.worldRead('worldbuildingPlaceAfter', { book, after });
+        const placed = await this.store.worldQuery('worldbuildingPlaceAfter', { book, after });
         if ('refused' in placed) return { refused: placed.refused };
         /** @type {unknown[]} */
         let relations = [];
         if (relation) {
             /** @type {{ refused: string } | { json: string }} */
-            const made = await this.store.worldRead('worldbuildingRelationsOfNewEntry', { book, kind: relation.kind, target: relation.target });
+            const made = await this.store.worldQuery('worldbuildingRelationsOfNewEntry', { book, kind: relation.kind, target: relation.target });
             if ('refused' in made) return { refused: made.refused };
             relations = JSON.parse(made.json);
         }
@@ -1711,7 +1711,7 @@ export class WorldInfoEngine {
                 const stamp = await this.stamper(actor, records);
                 records.push({ kind: 'histEntityDelete', entity: e.id, ...stamp() });
                 if (deleteSet !== null) records.push({ kind: 'deletedIn', entry: e.id, book, set: deleteSet });
-                const sources = await this.store.worldRead('worldbuildingSourcesTargeting', { book, entities: [e.id], limit: RELATION_CHANGES_PER_STEP });
+                const sources = await this.store.worldQuery('worldbuildingSourcesTargeting', { book, entities: [e.id], limit: RELATION_CHANGES_PER_STEP });
                 await commit(records);
                 this.jobs.start(book);
                 return { unreachedLoops: await this.unreachedLoops(book, records, sources) };
@@ -1743,7 +1743,7 @@ export class WorldInfoEngine {
             const [id] = await this.lib.ids(TYPE.entry, [`${from.id}:${String(uid)}`]);
             const [e] = id === null ? [null] : await this.lib.entities([id]);
             if (!e) return 'no entry';
-            const numbers = await this.store.worldRead('numbers', { book: to.id });
+            const numbers = await this.store.worldQuery('numbers', { book: to.id });
             if (numbers.freeKey >= MAX_UID) return 'full';
             const moved = /** @type {Record<string, unknown>} */ (entryObject(e, false));
             if (isPlainObject(moved.extensions)) {
@@ -1766,7 +1766,7 @@ export class WorldInfoEngine {
                 { kind: 'itemPlace', entity: to.id, list: 0, item: nid, position: (numbers.lastPosition ?? 0) + POSITION_GAP },
                 ...(entry.displayIndex === null ? [] : [{ kind: 'entryIndex', entry: nid, book: to.id, index: entry.displayIndex }]),
             );
-            const sources = deleteOriginal ? await this.store.worldRead('worldbuildingSourcesTargeting', { book: from.id, entities: [e.id], limit: RELATION_CHANGES_PER_STEP }) : [];
+            const sources = deleteOriginal ? await this.store.worldQuery('worldbuildingSourcesTargeting', { book: from.id, entities: [e.id], limit: RELATION_CHANGES_PER_STEP }) : [];
             if (deleteOriginal) records.push({ kind: 'histEntityDelete', entity: e.id, ...stamp() });
             await this.store.commit(records);
             if (deleteOriginal) this.jobs.start(from.id);
@@ -1866,7 +1866,7 @@ export class WorldInfoEngine {
      * @param {{ before?: bigint, limit?: number }} [page]
      */
     history(entity, field, { before, limit = 50 } = {}) {
-        return this.store.worldRead('history', { entity, field, ...(before === undefined ? {} : { before }), limit });
+        return this.store.worldQuery('history', { entity, field, ...(before === undefined ? {} : { before }), limit });
     }
 
     /**
@@ -1876,7 +1876,7 @@ export class WorldInfoEngine {
      * @returns {Promise<{ json: boolean, value: string } | null>}
      */
     historyValue(entity, field, change) {
-        return this.store.worldRead('historyValue', { entity, field, id: change });
+        return this.store.worldQuery('historyValue', { entity, field, id: change });
     }
 
     /**
@@ -1884,7 +1884,7 @@ export class WorldInfoEngine {
      * @param {{ after?: number | string | null, limit?: number }} [page]
      */
     historyFields(entity, { after, limit = 100 } = {}) {
-        return this.store.worldRead('historyFields', { entity, ...(after === undefined ? {} : { after }), limit });
+        return this.store.worldQuery('historyFields', { entity, ...(after === undefined ? {} : { after }), limit });
     }
 
     /**
@@ -1895,7 +1895,7 @@ export class WorldInfoEngine {
     async deleted(name, { after, limit = 100 } = {}) {
         const found = await this.find(name);
         if (!found?.defined) return 'missing';
-        const page = await this.store.worldRead('deleted', { book: found.id, ...(after === undefined ? {} : { after }), limit });
+        const page = await this.store.worldQuery('deleted', { book: found.id, ...(after === undefined ? {} : { after }), limit });
         return {
             entries: page.entries.map((/** @type {any} */ d) => ({ id: d.id, uid: d.key, position: d.position, index: d.index })),
             more: page.more,
@@ -1967,11 +1967,11 @@ export class WorldInfoEngine {
      * @returns {Promise<{ uid: string, records: object[] } | 'no entry' | 'full'>}
      */
     async restoreOne(book, id, commit, actor) {
-        const page = await this.store.worldRead('deleted', { book, after: id - 1n, limit: 1 });
+        const page = await this.store.worldQuery('deleted', { book, after: id - 1n, limit: 1 });
         const d = page.entries[0];
         if (!d || d.id !== id) return 'no entry';
         let uid = /** @type {string} */ (d.key);
-        const numbers = await this.store.worldRead('numbers', { book });
+        const numbers = await this.store.worldQuery('numbers', { book });
         const [taken] = await this.lib.ids(TYPE.entry, [`${book}:${uid}`]);
         if (taken !== null) {
             if (numbers.freeKey >= MAX_UID) return 'full';
@@ -1980,13 +1980,13 @@ export class WorldInfoEngine {
         /** @type {number | null} */
         let position = d.position;
         if (position !== null) {
-            const there = await this.store.worldRead('entries', { book, ...(position > 0 ? { after: position - 1 } : {}), limit: 1 });
+            const there = await this.store.worldQuery('entries', { book, ...(position > 0 ? { after: position - 1 } : {}), limit: 1 });
             if (there.entries[0]?.position === position) position = null;
         }
         /** @type {object[]} */
         const records = [];
         const stamp = await this.stamper(actor, records);
-        const kept = await this.store.worldRead('worldbuildingRelationsRetained', { book, entity: id });
+        const kept = await this.store.worldQuery('worldbuildingRelationsRetained', { book, entity: id });
         records.push(
             { kind: 'histRestore', entity: id, type: TYPE.entry, key: `${book}:${uid}`, added: 0, ...stamp() },
             ...(kept === null ? [] : historyWrites(stamp).json(id, RELATIONS_FIELD, kept.json, kept.before)),
@@ -2049,7 +2049,7 @@ export class WorldInfoEngine {
     async restoreChunk(book, job, state, commit, stored) {
         const set = BigInt(/** @type {{ restoreSet: string }} */ (state.action).restoreSet);
         /** @type {bigint[]} */
-        const ids = await this.store.worldRead('deletedIn', { book, set, limit: RELATION_CHANGES_PER_STEP });
+        const ids = await this.store.worldQuery('deletedIn', { book, set, limit: RELATION_CHANGES_PER_STEP });
         /** @type {object[]} */
         const records = [];
         const back = [];
@@ -2093,7 +2093,7 @@ export class WorldInfoEngine {
             const [e] = await this.lib.entities([id]);
             const live = e !== null && e.type === TYPE.entry && e.key.startsWith(`${found.id}:`);
             if (!live) {
-                const page = await this.store.worldRead('deleted', { book: found.id, after: id - 1n, limit: 1 });
+                const page = await this.store.worldQuery('deleted', { book: found.id, after: id - 1n, limit: 1 });
                 if (page.entries[0]?.id !== id) return 'no entry';
             }
             /** @type {object[]} */
@@ -2125,7 +2125,7 @@ export class WorldInfoEngine {
             if (record.field === RELATIONS_FIELD && typeof record.entity === 'bigint') changed.add(record.entity);
         }
         if (changed.size === 0) return [];
-        return this.store.worldRead('worldbuildingUnreachedAmong', { book, entries: [...changed], limit });
+        return this.store.worldQuery('worldbuildingUnreachedAmong', { book, entries: [...changed], limit });
     }
 
     /**
@@ -2168,7 +2168,7 @@ export class WorldInfoEngine {
         for (const value of stored?.values ?? []) {
             if (typeof value.field !== 'string' || !value.field.startsWith(RELATION_KIND_FIELD) || value.text === undefined || next.values.has(value.field)) continue;
             const kind = Number(value.field.slice(RELATION_KIND_FIELD.length));
-            if (await this.store.worldRead('worldbuildingRelationKindRetained', { book, kind })) next.values.set(value.field, { text: value.text });
+            if (await this.store.worldQuery('worldbuildingRelationKindRetained', { book, kind })) next.values.set(value.field, { text: value.text });
         }
         return next;
     }
@@ -2194,7 +2194,7 @@ export class WorldInfoEngine {
             .filter(entity => !liveAfter.has(entity) && !deletedHere.has(entity) && /^\d+$/.test(entity));
         if (named.length > 0) {
             /** @type {bigint[]} */
-            const live = await this.store.worldRead('worldbuildingLiveEntriesOf', { book, entities: named.map(BigInt) });
+            const live = await this.store.worldQuery('worldbuildingLiveEntriesOf', { book, entities: named.map(BigInt) });
             for (const entity of live) liveAfter.add(String(entity));
         }
         return { entityOfKey, liveAfter };
@@ -2325,7 +2325,7 @@ export class WorldInfoEngine {
             const found = kinds.find(existing => existing.id === kind);
             if (!found) return 'no kind';
             if (found.mergingInto !== undefined || kinds.some(other => other.mergingInto === kind)) return 'being merged';
-            if (await this.store.worldRead('worldbuildingRelationKindInUse', { book, kind })) return 'in use';
+            if (await this.store.worldQuery('worldbuildingRelationKindInUse', { book, kind })) return 'in use';
             await commit([{ kind: 'valueDelete', entity: book, field: relationKindField(kind) }]);
             return 'ok';
         });
@@ -2356,7 +2356,7 @@ export class WorldInfoEngine {
      * @returns {Promise<NamesOfferRead>}
      */
     namesOffer(book) {
-        return this.store.worldRead('worldbuildingNamesOffer', { book });
+        return this.store.worldQuery('worldbuildingNamesOffer', { book });
     }
 
     /**
@@ -2380,21 +2380,21 @@ export class WorldInfoEngine {
      * @param {bigint} book
      */
     markTitleKeysAsNames(book) {
-        return this.changeNamesOffer(book, read => (namesOfferShown(read) ? null : NOT_OFFERED), 'marking');
+        return this.changeNamesOffer(book, nameSuggestion => (namesOfferShown(nameSuggestion) ? null : NOT_OFFERED), 'marking');
     }
 
     /**
      * @param {bigint} book
      */
     declineNamesOffer(book) {
-        return this.changeNamesOffer(book, read => (read.state === null ? null : NOT_OFFERED), 'declined');
+        return this.changeNamesOffer(book, nameSuggestion => (nameSuggestion.state === null ? null : NOT_OFFERED), 'declined');
     }
 
     /**
      * @param {bigint} book
      */
     undoMarkTitleKeysAsNames(book) {
-        return this.changeNamesOffer(book, read => (read.state === 'marking' || read.state === 'done' ? null : 'Nothing was marked to take back.'), 'undoing');
+        return this.changeNamesOffer(book, nameSuggestion => (nameSuggestion.state === 'marking' || nameSuggestion.state === 'done' ? null : 'Nothing was marked to take back.'), 'undoing');
     }
 
     /**
@@ -2416,7 +2416,7 @@ export class WorldInfoEngine {
      */
     async namesOfferChunk(book, commit) {
         /** @type {{ job: 'marking' | 'undoing' | null, entries: { entity: bigint, before: string | null, names: string[], marked: string[] }[] }} */
-        const chunk = await this.store.worldRead('worldbuildingNamesOfferChunk', { book, limit: RELATION_CHANGES_PER_STEP });
+        const chunk = await this.store.worldQuery('worldbuildingNamesOfferChunk', { book, limit: RELATION_CHANGES_PER_STEP });
         if (chunk.job === null) return { ran: false, ended: true };
         const rewrites = chunk.entries.map(entry => ({ entity: entry.entity, before: entry.before, json: JSON.stringify(entry.names) }));
         const written = await this.rewriteRecords(NAMES_FIELD, rewrites.filter(rewrite => rewrite.json !== rewrite.before), await this.stamper(null, []));
@@ -2519,7 +2519,7 @@ export class WorldInfoEngine {
      * @returns {Promise<{ matching: number, capped: boolean }>}
      */
     selectionCount(book, { selected, except }, cap, walkSteps) {
-        return this.store.worldRead('worldbuildingSelectionCount', { book, ...selectedArgs(selected, except), cap, walkSteps });
+        return this.store.worldQuery('worldbuildingSelectionCount', { book, ...selectedArgs(selected, except), cap, walkSteps });
     }
 
     /**
@@ -2537,12 +2537,12 @@ export class WorldInfoEngine {
         const relation = 'moveTo' in action ? action.moveTo : 'alsoPutIn' in action ? action.alsoPutIn : null;
         const verb = 'delete' in action ? 'delete' : 'set' in action || 'fillTitles' in action ? 'set' : 'moveTo' in action ? 'moveTo' : 'alsoPutIn';
         /** @type {{ ended: string | null, entities: bigint[], rewrites: { entity: bigint, before: string | null, json: string }[], next: string | null }} */
-        const chunk = await this.store.worldRead('worldbuildingBulkChunk', {
+        const chunk = await this.store.worldQuery('worldbuildingBulkChunk', {
             book,
             ...selectedArgs(state.selected, state.except),
             cursor: at.cursor,
             limit: RELATION_CHANGES_PER_STEP,
-            walkSteps: WALK_STEPS_PER_READ,
+            walkSteps: WALK_STEPS_PER_REQUEST,
             action: verb,
             ...(relation ? { kind: Number(relation.kind), target: BigInt(relation.target) } : {}),
         });
@@ -2624,12 +2624,12 @@ export class WorldInfoEngine {
     async transferChunk(book, toBook, job, state, at, stored) {
         const moving = 'moveToWorld' in state.action;
         /** @type {{ ended: string | null, entities: bigint[], next: string | null }} */
-        const chunk = await this.store.worldRead('worldbuildingBulkChunk', {
+        const chunk = await this.store.worldQuery('worldbuildingBulkChunk', {
             book,
             ...selectedArgs(state.selected, state.except),
             cursor: at.cursor,
             limit: RELATION_CHANGES_PER_STEP,
-            walkSteps: WALK_STEPS_PER_READ,
+            walkSteps: WALK_STEPS_PER_REQUEST,
             action: moving ? 'delete' : 'set',
         });
         const removed = stored ? [
@@ -2641,7 +2641,7 @@ export class WorldInfoEngine {
             return { ended: chunk.ended };
         }
         const entities = (await this.lib.entities(chunk.entities)).filter(e => e !== null && e.type === TYPE.entry && e.key.startsWith(`${book}:`));
-        const numbers = await this.store.worldRead('numbers', { book: toBook });
+        const numbers = await this.store.worldQuery('numbers', { book: toBook });
         if (numbers.freeKey + entities.length > MAX_UID) {
             if (removed.length > 0) await this.store.commit(removed);
             return { ended: 'That world has no free entry number left.' };
@@ -2656,7 +2656,7 @@ export class WorldInfoEngine {
         const stamp = await this.stamper(state.actor, records);
         entities.forEach((e, i) => pushAll(records, this.copyRecords(e, toBook, numbers, i, stamp)));
         const sources = moving && entities.length > 0
-            ? await this.store.worldRead('worldbuildingSourcesTargeting', { book, entities: entities.map(e => e.id), limit: RELATION_CHANGES_PER_STEP })
+            ? await this.store.worldQuery('worldbuildingSourcesTargeting', { book, entities: entities.map(e => e.id), limit: RELATION_CHANGES_PER_STEP })
             : [];
         if (moving) for (const e of entities) records.push({ kind: 'histEntityDelete', entity: e.id, ...stamp() });
         await this.store.commit([...records, ...also]);
@@ -2702,11 +2702,11 @@ export class WorldInfoEngine {
         const step = await this.store.worldbuildingRelationStep(RELATION_CHANGES_PER_STEP);
         if (step) return { book: step.book, changedSources: step.changedSources, touched: 'relations' };
         /** @type {{ merges: { book: bigint, kind: number, into: number }[], mergeRecordsDue: { book: bigint, kind: number }[], namesOffers: { book: bigint }[], bulkJobs: { book: bigint, job: number }[] }} */
-        const pending = await this.store.worldRead('worldbuildingPendingJobs', {});
+        const pending = await this.store.worldQuery('worldbuildingPendingJobs', {});
         for (const merge of pending.merges) {
             const done = await this.inWorld(merge.book, async (form, commit) => {
                 /** @type {RelationRewrites} */
-                const chunk = await this.store.worldRead('worldbuildingKindMergeRewrites', { book: merge.book, kind: merge.kind, into: merge.into, limit: RELATION_CHANGES_PER_STEP });
+                const chunk = await this.store.worldQuery('worldbuildingKindMergeRewrites', { book: merge.book, kind: merge.kind, into: merge.into, limit: RELATION_CHANGES_PER_STEP });
                 if (chunk.rewrites.length > 0) {
                     await commit(await this.rewriteRecords(RELATIONS_FIELD, chunk.rewrites, await this.stamper(null, [])));
                     return { book: merge.book, changedSources: chunk.rewrites.map(rewrite => rewrite.entity), touched: /** @type {const} */ ('relations') };
@@ -2739,7 +2739,7 @@ export class WorldInfoEngine {
      */
     async anyWorldbuildingJob() {
         /** @type {{ booksWithRelationSteps: bigint[], merges: unknown[], mergeRecordsDue: unknown[], namesOffers: unknown[], bulkJobs: unknown[] }} */
-        const pending = await this.store.worldRead('worldbuildingPendingJobs', {});
+        const pending = await this.store.worldQuery('worldbuildingPendingJobs', {});
         return pending.booksWithRelationSteps.length + pending.merges.length + pending.mergeRecordsDue.length + pending.namesOffers.length + pending.bulkJobs.length > 0;
     }
 
@@ -2770,7 +2770,7 @@ export class WorldInfoEngine {
             let edited = null;
             for (const one of edits) {
                 /** @type {{ refused: string } | { before: string | null, json: string }} */
-                const next = await this.store.worldRead('worldbuildingRelationEdit', { book, ...one, ...(edited ? { over: edited.json } : {}) });
+                const next = await this.store.worldQuery('worldbuildingRelationEdit', { book, ...one, ...(edited ? { over: edited.json } : {}) });
                 if ('refused' in next) return { refused: next.refused };
                 edited = next;
             }
@@ -2806,10 +2806,10 @@ export class WorldInfoEngine {
      */
     async ownedAfter(owner, slot, records) {
         /** @type {{ character: any, book: any, entries: { entity: any, position: number }[] }} */
-        const read = await this.store.cardPreview(records, owner, slot);
-        if (!read.book) return { character: read.character, book: undefined };
-        const entries = new Map(read.entries.map(x => [x.entity.key.slice(x.entity.key.indexOf(':') + 1), x]));
-        return { character: read.character, book: this.assemble({ id: read.book.id, entity: read.book, entries, original: null }, false) };
+        const preview = await this.store.cardPreview(records, owner, slot);
+        if (!preview.book) return { character: preview.character, book: undefined };
+        const entries = new Map(preview.entries.map(x => [x.entity.key.slice(x.entity.key.indexOf(':') + 1), x]));
+        return { character: preview.character, book: this.assemble({ id: preview.book.id, entity: preview.book, entries, original: null }, false) };
     }
 
     /**
@@ -2866,7 +2866,7 @@ function assembleBook(s, world) {
             continue;
         }
         if (typeof v.field !== 'string') continue;
-        if ((v.field.startsWith(RELATION_KIND_FIELD) || v.field.startsWith(RELATION_KIND_MERGE_FIELD) || v.field === NAMES_OFFER_FIELD || v.field === WORLD_PICTURE_FIELD || v.field === READER_VIEWS_FIELD || isBulkJobField(v.field) || isFontField(v.field)) && v.text !== undefined) continue;
+        if ((v.field.startsWith(RELATION_KIND_FIELD) || v.field.startsWith(RELATION_KIND_MERGE_FIELD) || v.field === NAMES_OFFER_FIELD || v.field === WORLD_PICTURE_FIELD || v.field === USER_VIEWS_FIELD || isBulkJobField(v.field) || isFontField(v.field)) && v.text !== undefined) continue;
         if (v.field.startsWith(SHARED_LOOK_FIELD)) continue;
         found.set(v.field === LOOK_FIELD ? LOOK : ownKeyOfField(v.field), v.text !== undefined ? v.text : JSON.parse(/** @type {string} */ (v.json)));
     }
@@ -2893,15 +2893,15 @@ function assembleBook(s, world) {
 }
 
 /**
- * @param {any} read
+ * @param {any} bookWithEntries
  * @returns {StoredBook}
  */
-function storedOfRead(read) {
+function storedBookFrom(bookWithEntries) {
     return {
-        id: read.id,
-        entity: read.entity,
-        entries: new Map(read.entries.map((/** @type {any} */ x) => [x.entity.key.slice(x.entity.key.indexOf(':') + 1), x])),
-        original: read.original ? storedOfRead(read.original) : null,
+        id: bookWithEntries.id,
+        entity: bookWithEntries.entity,
+        entries: new Map(bookWithEntries.entries.map((/** @type {any} */ x) => [x.entity.key.slice(x.entity.key.indexOf(':') + 1), x])),
+        original: bookWithEntries.original ? storedBookFrom(bookWithEntries.original) : null,
     };
 }
 
@@ -2923,8 +2923,8 @@ export function bookExistsHere(store, name) {
 export function readBookHere(store, name) {
     const key = bookKey(name);
     if (!key) return null;
-    const read = store.worldBookSync(key);
-    return read ? assembleBook(storedOfRead(read), true) : null;
+    const bookWithEntries = store.worldBookSync(key);
+    return bookWithEntries ? assembleBook(storedBookFrom(bookWithEntries), true) : null;
 }
 
 /**

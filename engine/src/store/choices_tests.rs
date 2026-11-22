@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::books::{self, BOOK};
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::library::{self, CHARACTER, GROUP};
 use super::*;
 use crate::log::format::{FieldRef, Record, Value, kind_by_name};
@@ -131,10 +131,10 @@ fn field<'a>(o: &'a Js, name: &str) -> &'a Js {
 }
 
 fn chosen(s: &Store, owner: u64) -> Vec<(u64, Vec<(u64, String)>)> {
-    let read = s
-        .chat_read(|v| super::choices::choices(v, &[owner]))
+    let owner_choices = s
+        .chat_query(|v| super::choices::choices(v, &[owner]))
         .unwrap();
-    let Js::Arr(owners) = read else { panic!() };
+    let Js::Arr(owners) = owner_choices else { panic!() };
     let Js::Arr(slots) = &owners[0] else {
         panic!()
     };
@@ -166,7 +166,7 @@ fn choosers(
     limit: usize,
 ) -> (Vec<(u64, u64, u64, String)>, bool) {
     let page = s
-        .chat_read(|v| super::choices::choosers_page(v, book, after, limit))
+        .chat_query(|v| super::choices::choosers_page(v, book, after, limit))
         .unwrap();
     let Js::Arr(list) = field(&page, "choosers") else {
         panic!()
@@ -381,7 +381,7 @@ fn holder_delete_removes_choices() {
     s.close();
     drop(s);
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
-    s.chat_read(|v| {
+    s.chat_query(|v| {
         assert_eq!(library::entity_info(v, 1)?, None);
         assert!(!super::choices::is_chosen(v, 2)?);
         Ok(())

@@ -53,7 +53,7 @@ async function fresh(engine) {
     const edit = (/** @type {string} */ node, /** @type {string} */ mes, finished = true) => chats.editMessages({ tree: t, treeSpeaker: ivy, edits: [{ node_id: node, patch: { mes }, finished }], actor: a });
     const card = async () => chats.cardGreetings(t);
     const chosen = async () => {
-        const [session] = await store.chatRead('ids', { space: 1, keys: [a.session] });
+        const [session] = await store.chatQuery('ids', { space: 1, keys: [a.session] });
         return chats.cardChoice(session, t);
     };
     return { store, chats, t, id, send, visiblePath, textOf, edit, card, chosen };

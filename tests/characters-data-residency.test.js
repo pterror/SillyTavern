@@ -210,7 +210,7 @@ describe('image writes', () => {
 });
 
 /** The card's greetings with their ids and hashes, as the server holds them. */
-const greetingList = async (/** @type {string} */ avatar) => (await post('greetings/read', { avatar_url: avatar })).json();
+const greetingList = async (/** @type {string} */ avatar) => (await post('greetings/get', { avatar_url: avatar })).json();
 
 describe('greeting operations', () => {
     test('chains add, edit and delete without a 409', async () => {
@@ -395,7 +395,7 @@ describe('greeting edit responses', () => {
         expect(edit.greetings).toBeUndefined();
         expect(edit.hashes).toBeUndefined();
         expect(edit.revision).not.toBe(edit.base_revision);
-        const refreshed = await body(await post('greetings/read', { avatar_url: 'Alice.png' }));
+        const refreshed = await body(await post('greetings/get', { avatar_url: 'Alice.png' }));
         expect(refreshed.greetings).toEqual(['hello', 'second-edited', 'third']);
         expect(refreshed.revision).toBe(edit.revision);
 

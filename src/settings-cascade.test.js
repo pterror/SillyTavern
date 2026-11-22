@@ -13,7 +13,7 @@ const BUNDLES = {
 /** @type {Record<string, Record<string, string>>} */
 const PROFILES = { 'profile:Work': { preset: 'preset:Q', instruct: 'instruct:ChatML' } };
 const GROUPS = { temp: 'preset', top_p: 'preset', rep_pen: 'preset', input_sequence: 'instruct', blur: 'theme', font_scale: 'theme' };
-const KINDS = { blur: 'reader', font_scale: 'reader', background: 'background', tts_voice: 'browser' };
+const KINDS = { blur: 'appearance', font_scale: 'appearance', background: 'background', tts_voice: 'browser' };
 
 /** @type {import('./settings-cascade.js').Catalog} */
 const catalog = {

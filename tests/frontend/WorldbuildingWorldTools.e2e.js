@@ -115,8 +115,8 @@ test.describe('world tools', () => {
         await expect(pane(page).locator('.wb-tr[data-entry]', { hasText: /^Book 1(?!\d)/ })).toHaveCount(1);
         await expect.poll(() => page.evaluate(async () => {
             const { getRequestHeaders } = await import('/scripts/request-headers.js');
-            const read = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name: 'Shelf', uid: 297 }) });
-            return (await read.json()).entry.comment;
+            const entryResponse = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name: 'Shelf', uid: 297 }) });
+            return (await entryResponse.json()).entry.comment;
         })).toBe('thing297, alias297');
     });
 });

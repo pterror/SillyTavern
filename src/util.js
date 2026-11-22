@@ -836,15 +836,15 @@ export async function forEachBodyText(body, onText) {
     let failure = null;
     try {
         for (;;) {
-            let read;
+            let chunk;
             try {
-                read = await reader.read();
+                chunk = await reader.read();
             } catch (error) {
                 failure = error;
                 break;
             }
-            if (read.done) break;
-            const text = decoder.decode(read.value, { stream: true });
+            if (chunk.done) break;
+            const text = decoder.decode(chunk.value, { stream: true });
             if (text) onText(text);
         }
         const rest = decoder.decode();

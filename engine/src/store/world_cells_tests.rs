@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 use std::fs;
 
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::relations_tests::{IN, OWES};
-use super::world_cells::{AxisFilter, CellAsk, CellsRead, Is};
+use super::world_cells::{AxisFilter, CellAsk, CellsQuery, Is};
 use super::world_search::{Chip, Depth};
 use super::world_search_tests::{SMALL, field, list, pool, text_of, words, world};
 use super::*;
@@ -18,7 +18,7 @@ fn filter(kind: u64, is: Is) -> AxisFilter {
     AxisFilter { kind, is }
 }
 
-struct Read<'a> {
+struct CellsCase<'a> {
     query: &'a str,
     chips: Vec<Chip>,
     grouping: Option<u64>,
@@ -26,7 +26,7 @@ struct Read<'a> {
     steps: usize,
 }
 
-const PLAIN: Read = Read {
+const PLAIN: CellsCase = CellsCase {
     query: "",
     chips: Vec::new(),
     grouping: None,
@@ -34,20 +34,20 @@ const PLAIN: Read = Read {
     steps: usize::MAX,
 };
 
-fn cells(store: &Store, read: &Read, requested: Vec<(Vec<AxisFilter>, usize)>) -> Vec<Js> {
+fn cells(store: &Store, case: &CellsCase, requested: Vec<(Vec<AxisFilter>, usize)>) -> Vec<Js> {
     let found = store
-        .world_cells(&CellsRead {
+        .world_cells(&CellsQuery {
             book: 1,
-            grouping_kind: read.grouping,
+            grouping_kind: case.grouping,
             card_text_characters: 5,
-            clauses: words(read.query, None),
-            chips: read.chips.clone(),
+            clauses: words(case.query, None),
+            chips: case.chips.clone(),
             cells: requested
                 .into_iter()
                 .map(|(filters, limit)| CellAsk { filters, limit })
                 .collect(),
-            count_up_to: read.up_to,
-            walk_steps: read.steps,
+            count_up_to: case.up_to,
+            walk_steps: case.steps,
         })
         .unwrap();
     list(&found).to_vec()
@@ -98,12 +98,12 @@ fn count_reports_cap_or_walk_stop() {
     let dir = temp_dir("counts");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);
-    let capped = Read { up_to: 2, ..PLAIN };
+    let capped = CellsCase { up_to: 2, ..PLAIN };
     let found = cells(&store, &capped, vec![(vec![filter(IN, Is::Any)], 1), (vec![filter(IN, Is::Any)], 0)]);
     assert_eq!(entries_of(&found[0]), ["102"]);
     assert_eq!(count_of(&found[0]), (2.0, true));
     assert_eq!(entries_of(&found[1]), Vec::<String>::new());
-    let walked = Read { steps: 3, ..PLAIN };
+    let walked = CellsCase { steps: 3, ..PLAIN };
     let found = cells(&store, &walked, vec![(vec![filter(IN, Is::Any)], 10)]);
     assert_eq!(count_of(&found[0]), (3.0, true));
 }
@@ -113,7 +113,7 @@ fn view_filter_narrows_every_cell() {
     let dir = temp_dir("narrowed");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);
-    let read = Read {
+    let case = CellsCase {
         chips: vec![Chip {
             kind: IN,
             target: 101,
@@ -121,9 +121,9 @@ fn view_filter_narrows_every_cell() {
         }],
         ..PLAIN
     };
-    let found = cells(&store, &read, vec![(vec![filter(IN, Is::Target(102, Depth::Directly))], 10)]);
+    let found = cells(&store, &case, vec![(vec![filter(IN, Is::Target(102, Depth::Directly))], 10)]);
     assert_eq!(entries_of(&found[0]), ["104", "109"]);
-    let words = Read { query: "lamp", ..PLAIN };
+    let words = CellsCase { query: "lamp", ..PLAIN };
     let found = cells(&store, &words, vec![(vec![filter(IN, Is::No)], 10)]);
     assert_eq!(entries_of(&found[0]).into_iter().collect::<BTreeSet<_>>(), set(&["105", "108", "111"]));
 }
@@ -133,7 +133,7 @@ fn cell_entries_rendered_in_head_regions() {
     let dir = temp_dir("grouped");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);
-    let grouped = Read {
+    let grouped = CellsCase {
         grouping: Some(IN),
         ..PLAIN
     };

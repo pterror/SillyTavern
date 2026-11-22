@@ -178,7 +178,7 @@ export function looksArea(ports: Ports) {
     };
     const who = (context: ActionContext): Who => ({ user: context.user, session: context.session });
 
-    async function resolve(user: User, things: string[], read?: Theme): Promise<Map<string, ResolvedLook>> {
+    async function resolve(user: User, things: string[], givenTheme?: Theme): Promise<Map<string, ResolvedLook>> {
         const unique = [...new Set(things)];
         const out = new Map<string, ResolvedLook>();
         if (unique.length === 0) return out;
@@ -189,7 +189,7 @@ export function looksArea(ports: Ports) {
         ].filter((w) => !records.has(w));
         if (worlds.length > 0)
             (await ports.readThings(user, worlds)).forEach((r, i) => records.set(worlds[i] as string, r));
-        const theme = lookOf((read ?? (await ports.readTheme(user))).look);
+        const theme = lookOf((givenTheme ?? (await ports.readTheme(user))).look);
         const looks = new Map<string, StoredLook>();
         for (const [thing, r] of records) if (r) looks.set(thing, lookOf(r.look));
         const requested = new Map<string | null, Set<string>>();
@@ -284,8 +284,8 @@ export function looksArea(ports: Ports) {
             item: { kind: 'shared', level: { shared: { id: used.id, world: used.world } }, name: used.name, by },
             look: used.look ?? {},
         });
-        const read = await ports.readTheme(user);
-        const theme: Leveled = { item: { kind: 'theme', level: { theme: true } }, look: lookOf(read.look) };
+        const storedTheme = await ports.readTheme(user);
+        const theme: Leveled = { item: { kind: 'theme', level: { theme: true } }, look: lookOf(storedTheme.look) };
         const ofWorld: Leveled[] =
             world !== null && worldLook !== null
                 ? [
@@ -299,7 +299,7 @@ export function looksArea(ports: Ports) {
             ...uses.map((u) => shared(u, 'thing')),
             { item: { kind: 'thing', level: { thing } }, look: own },
         ];
-        return { record, own, uses, levels, theme: read };
+        return { record, own, uses, levels, theme: storedTheme };
     }
 
     async function readLookView(context: ViewContext): Promise<LookView> {

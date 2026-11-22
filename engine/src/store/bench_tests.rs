@@ -3,8 +3,8 @@ use std::time::Instant;
 
 use super::derive::View;
 use super::kinds::key;
-use super::library_read::{self, Only};
-use super::{Store, StoreConfig, chat_read, tags};
+use super::library_query::{self, Only};
+use super::{Store, StoreConfig, chat_query, tags};
 
 fn rng(state: &mut u64) -> u64 {
     *state ^= *state << 13;
@@ -69,7 +69,7 @@ fn reads_on_real_store() {
             let entities = sample_ids(view, key::ENTITY, 2_000_000, 2000, &mut seed);
             let (mut one, mut whole) = (Vec::new(), Vec::new());
             for &e in &entities {
-                let Some(ent) = library_read::entity(view, e)? else {
+                let Some(ent) = library_query::entity(view, e)? else {
                     continue;
                 };
                 if ent.values.is_empty() {
@@ -83,18 +83,18 @@ fn reads_on_real_store() {
                     lists: Vec::new(),
                 };
                 one.push(timed(cold, || {
-                    library_read::entities_only(view, &[e], &only).unwrap()
+                    library_query::entities_only(view, &[e], &only).unwrap()
                 }));
-                whole.push(timed(cold, || library_read::entity(view, e).unwrap()));
+                whole.push(timed(cold, || library_query::entity(view, e).unwrap()));
             }
             report("field read (entities_only, one field)", one);
             report("whole entity (entity)", whole);
 
             let mut lib = Vec::new();
             for i in 0..50u64 {
-                let q = library_read::Query {
+                let q = library_query::Query {
                     filter: Default::default(),
-                    sort: library_read::Sort::Key {
+                    sort: library_query::Sort::Key {
                         sort: super::library::BY_NAME,
                         desc: false,
                     },
@@ -104,7 +104,7 @@ fn reads_on_real_store() {
                     count: false,
                     cap: 20_000,
                 };
-                lib.push(timed(cold, || library_read::page(view, &q).unwrap()));
+                lib.push(timed(cold, || library_query::page(view, &q).unwrap()));
             }
             report("library page of 50", lib);
 
@@ -121,20 +121,20 @@ fn reads_on_real_store() {
             let messages = sample_ids(view, key::MESSAGE, 2_000_000, 50 * 40, &mut seed);
             let mut chat = Vec::new();
             for c in messages.chunks(50) {
-                chat.push(timed(cold, || chat_read::messages(view, c).unwrap()));
+                chat.push(timed(cold, || chat_query::messages(view, c).unwrap()));
             }
             report("chat messages, 50 per read", chat);
             let mut paths = Vec::new();
             for &m in messages.iter().take(200) {
-                paths.push(timed(cold, || chat_read::path(view, Some(m)).unwrap()));
+                paths.push(timed(cold, || chat_query::path(view, Some(m)).unwrap()));
             }
             report("chat path to a message", paths);
 
             let (mut recent, mut convos) = (Vec::new(), Vec::new());
             for _ in 0..50 {
-                recent.push(timed(cold, || chat_read::recent(view, None, 50).unwrap()));
+                recent.push(timed(cold, || chat_query::recent(view, None, 50).unwrap()));
                 convos.push(timed(cold, || {
-                    chat_read::conversations(view, None, 50).unwrap()
+                    chat_query::conversations(view, None, 50).unwrap()
                 }));
             }
             report("recent sessions, 50", recent);

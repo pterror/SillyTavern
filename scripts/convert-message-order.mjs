@@ -50,7 +50,7 @@ for (const handle of users) {
         const chats = await ChatEngine.open(lib.store, libraryPeople(lib), await lib.nextIds());
         let after = null;
         do {
-            const page = await lib.store.chatRead('ungroupedTrees', { ...(after === null ? {} : { after }), limit: TREES });
+            const page = await lib.store.chatQuery('ungroupedTrees', { ...(after === null ? {} : { after }), limit: TREES });
             for (const tree of page.trees) grouped += await chats.groupOpenings({ tree, actor: { user: handle } });
             after = page.next;
         } while (after !== null);

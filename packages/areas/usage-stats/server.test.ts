@@ -103,15 +103,15 @@ test('validates the show target', () => {
 test('responds to a stats request like a show without a tab', async () => {
     const { area, showing } = stand();
     const user: User = { handle: 'u', directories: { root: '/u' } };
-    const read = area.reads['usageStats.read']!;
-    expect(v.safeParse(read.schema, { of: 'all' }).success).toBe(true);
-    expect(v.safeParse(read.schema, { of: 'character' }).success).toBe(false);
-    expect(await read.run({ user }, { of: 'all' })).toMatchObject({
+    const statsQuery = area.queries['usageStats.get']!;
+    expect(v.safeParse(statsQuery.schema, { of: 'all' }).success).toBe(true);
+    expect(v.safeParse(statsQuery.schema, { of: 'character' }).success).toBe(false);
+    expect(await statsQuery.run({ user }, { of: 'all' })).toMatchObject({
         of: 'all',
         counts: { userMessages: 3, characterMessages: 3 },
         oldStatsFile: 'stats.pre-derived.json',
     });
-    expect(await read.run({ user }, { of: 'character', avatar: 'rex.png' })).toMatchObject({
+    expect(await statsQuery.run({ user }, { of: 'character', avatar: 'rex.png' })).toMatchObject({
         of: 'character',
         avatar: 'rex.png',
         counts: { userMessages: 1 },

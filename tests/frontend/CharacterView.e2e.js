@@ -70,12 +70,12 @@ test.describe('character view', () => {
         });
 
         await expect.poll(async () => (await lastQuery(page))?.filter).toMatchObject({ fav: false, search: 'creator:alice castle' });
-        const read = await page.evaluate(async () => {
+        const storedFilters = await page.evaluate(async () => {
             const { entitiesFilter } = await import('/script.js');
             const { FILTER_TYPES } = await import('/scripts/filters.js');
             return { search: entitiesFilter.getFilterData(FILTER_TYPES.SEARCH), fav: entitiesFilter.getFilterData(FILTER_TYPES.FAV) };
         });
-        expect(read).toEqual({ search: 'creator:alice castle', fav: 'EXCLUDED' });
+        expect(storedFilters).toEqual({ search: 'creator:alice castle', fav: 'EXCLUDED' });
         await expect(page.locator('#character_search_bar')).toHaveValue('castle');
         await expect(page.locator('#character_search_pills .search_pill[data-field]')).toHaveText(['Creatorcontainsalice']);
     });

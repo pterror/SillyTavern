@@ -161,14 +161,14 @@ test.describe('tag assignments from another tab', () => {
             await cacheCharacters(page, [avatar]);
             await page.waitForTimeout(STREAM_SETTLE_MS);
             const requested = [];
-            const listReads = [];
+            const listRequests = [];
             page.on('request', (request) => {
                 const path = new URL(request.url()).pathname;
                 if (path === '/api/tags/assignment-changes') requested.push(path);
-                else if (path.startsWith('/api/characters/') && path !== '/api/characters/merge-attributes') listReads.push(path);
+                else if (path.startsWith('/api/characters/') && path !== '/api/characters/merge-attributes') listRequests.push(path);
             });
             await api(other, '/api/characters/merge-attributes', { avatar, description: 'edited elsewhere', data: { description: 'edited elsewhere' } });
-            await expect.poll(() => listReads.length, { timeout: 15000 }).toBeGreaterThan(0);
+            await expect.poll(() => listRequests.length, { timeout: 15000 }).toBeGreaterThan(0);
             await page.waitForTimeout(STREAM_SETTLE_MS);
             expect(requested).toEqual([]);
         } finally {

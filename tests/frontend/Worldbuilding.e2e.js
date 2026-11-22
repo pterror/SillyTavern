@@ -47,8 +47,8 @@ const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locat
 async function storedEntry(page, world, uid) {
     return page.evaluate(async ({ world, uid }) => {
         const { getRequestHeaders } = await import('/scripts/request-headers.js');
-        const read = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name: world, uid }) });
-        return (await read.json()).entry;
+        const entryResponse = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name: world, uid }) });
+        return (await entryResponse.json()).entry;
     }, { world, uid });
 }
 
@@ -346,8 +346,8 @@ test.describe('worlds page', () => {
         await expect(button.locator('.wb-dot')).toHaveCount(1);
         const stored = await page.evaluate(async (name) => {
             const { getRequestHeaders } = await import('/scripts/request-headers.js');
-            const read = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name, uid: 2 }) });
-            return (await read.json()).entry.position;
+            const entryResponse = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name, uid: 2 }) });
+            return (await entryResponse.json()).entry.position;
         }, name);
         expect(stored).toBe(1);
         await deleteWorld(page, name);

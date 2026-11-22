@@ -3,7 +3,7 @@ import express from 'express';
 import type { Request, Response, Router } from 'express';
 import * as v from 'valibot';
 import { viewActions } from '@st/protocol';
-import type { ActionAnswer, ActionSchemas, ChatOwner, ReadAnswer, ViewFrame, ViewPush } from '@st/protocol';
+import type { ActionAnswer, ActionSchemas, ChatOwner, QueryValueOrError, ViewFrame, ViewPush } from '@st/protocol';
 
 export type User = { handle: string; directories: { root: string } & Record<string, string> };
 
@@ -28,19 +28,19 @@ type Handlers<S extends ActionSchemas> = {
 export type ViewReader = (context: ViewContext) => Promise<unknown> | AsyncIterable<unknown>;
 
 // What a read knows of its caller: only the user, as a caller that isn't a tab has no session and shows nothing.
-export type ReadContext = { user: User };
+export type QueryContext = { user: User };
 
-type Readers<S extends ActionSchemas> = {
-    [T in keyof S]: (context: ReadContext, payload: v.InferOutput<S[T]>) => Promise<unknown>;
+type QueryHandlers<S extends ActionSchemas> = {
+    [T in keyof S]: (context: QueryContext, payload: v.InferOutput<S[T]>) => Promise<unknown>;
 };
 
 export type Area = {
     schemas: ActionSchemas;
     views: Record<string, ViewReader>;
     actions: Record<string, (context: ActionContext, payload: unknown) => Promise<ActionResult>>;
-    reads: Record<
+    queries: Record<
         string,
-        { schema: v.GenericSchema; run: (context: ReadContext, payload: unknown) => Promise<unknown> }
+        { schema: v.GenericSchema; run: (context: QueryContext, payload: unknown) => Promise<unknown> }
     >;
     followChat: string[];
     // Open in every tab from its start, with no view.open.
@@ -52,23 +52,23 @@ export function defineArea<S extends ActionSchemas, R extends ActionSchemas = Re
     schemas: S;
     views: Area['views'];
     actions: Handlers<S>;
-    readSchemas?: R;
-    reads?: Readers<R>;
+    querySchemas?: R;
+    queries?: QueryHandlers<R>;
     followChat?: string[];
     openFromStart?: string[];
     sessionClosed?: (session: string) => void;
 }): Area {
-    const reads: Area['reads'] = {};
-    for (const [type, schema] of Object.entries(area.readSchemas ?? {})) {
-        const run = area.reads?.[type];
+    const queries: Area['queries'] = {};
+    for (const [type, schema] of Object.entries(area.querySchemas ?? {})) {
+        const run = area.queries?.[type];
         if (!run) throw new Error(`The read ${type} has no handler`);
-        reads[type] = { schema, run: run as Area['reads'][string]['run'] };
+        queries[type] = { schema, run: run as Area['queries'][string]['run'] };
     }
     return {
         schemas: area.schemas,
         views: area.views,
         actions: area.actions as Area['actions'],
-        reads,
+        queries,
         followChat: area.followChat ?? [],
         openFromStart: area.openFromStart ?? [],
         sessionClosed: area.sessionClosed ?? (() => {}),
@@ -111,7 +111,7 @@ export type UiOptions = {
 export type Ui = {
     router: Router;
     // `POST` a `{ type, payload }` to read what an area answers for a caller that isn't a tab.
-    readRouter: Router;
+    queryRouter: Router;
     attach(user: User, session: string, push: (push: ViewPush) => void): () => void;
     showChat(user: User, session: string, chat: ChatRef | null): Promise<ViewFrame[]>;
     chatMoved(user: User, session: string): Promise<void>;
@@ -137,11 +137,11 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
         }
         for (const key of area.followChat) followChat.add(key);
     }
-    const reads = new Map<string, Area['reads'][string]>();
+    const queries = new Map<string, Area['queries'][string]>();
     for (const area of areas) {
-        for (const [type, read] of Object.entries(area.reads)) {
-            if (reads.has(type)) throw new Error(`Two areas define the read ${type}`);
-            reads.set(type, read);
+        for (const [type, query] of Object.entries(area.queries)) {
+            if (queries.has(type)) throw new Error(`Two areas define the read ${type}`);
+            queries.set(type, query);
         }
     }
 
@@ -269,9 +269,9 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
                 if (response.destroyed) break;
                 if (rest === null || !rest.tab.open.has(key)) continue;
                 try {
-                    const read = await frame(rest.tab, key);
-                    response.write(`${JSON.stringify({ views: read.frames })}\n`);
-                    draining.push(...read.later.map(drain));
+                    const viewFrames = await frame(rest.tab, key);
+                    response.write(`${JSON.stringify({ views: viewFrames.frames })}\n`);
+                    draining.push(...viewFrames.later.map(drain));
                 } catch (error) {
                     console.error(`[ui] the view ${key} not read after the answer:`, error);
                 }
@@ -311,8 +311,8 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
                     return;
                 }
                 tab.chat = type === 'chat.show' ? await chatOf(user, parsed.output as ChatOwner) : null;
-                const read = await framesOf(tab, followChat);
-                await answer({ ok: true, views: read.frames }, 200, read.later);
+                const viewFrames = await framesOf(tab, followChat);
+                await answer({ ok: true, views: viewFrames.frames }, 200, viewFrames.later);
                 return;
             }
             if (type === 'view.open' || type === 'view.close') {
@@ -327,8 +327,8 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
                     return;
                 }
                 tab.open.add(parsed.output.key);
-                const read = await frame(tab, parsed.output.key);
-                await answer({ ok: true, views: read.frames }, 200, read.later);
+                const viewFrames = await frame(tab, parsed.output.key);
+                await answer({ ok: true, views: viewFrames.frames }, 200, viewFrames.later);
                 return;
             }
             const action = actions.get(type);
@@ -390,35 +390,35 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
         });
     });
 
-    const readOf = async (request: Request): Promise<{ status: number; result: ReadAnswer }> => {
+    const handleQuery = async (request: Request): Promise<{ status: number; result: QueryValueOrError }> => {
         const body = request.body as { type?: unknown; payload?: unknown } | undefined;
         const type = typeof body?.type === 'string' ? body.type : '';
         const user = userOf(request);
         if (!user) return { status: 400, result: { ok: false, error: 'no user' } };
-        const read = reads.get(type);
-        if (!read) return { status: 400, result: { ok: false, error: `no read ${type}` } };
-        const parsed = v.safeParse(read.schema, body?.payload);
+        const query = queries.get(type);
+        if (!query) return { status: 400, result: { ok: false, error: `no read ${type}` } };
+        const parsed = v.safeParse(query.schema, body?.payload);
         if (!parsed.success) {
             const issue = parsed.issues.map((i) => `${v.getDotPath(i) ?? type}: ${i.message}`).join('; ');
             return { status: 400, result: { ok: false, error: issue } };
         }
         try {
-            return { status: 200, result: { ok: true, value: await read.run({ user }, parsed.output) } };
+            return { status: 200, result: { ok: true, value: await query.run({ user }, parsed.output) } };
         } catch (error) {
             console.error(`[ui] the read ${type} failed:`, error);
             return { status: 500, result: { ok: false, error: 'internal' } };
         }
     };
-    const readRouter = express.Router();
-    readRouter.post('/', (request: Request, response: Response) => {
-        void readOf(request).then(({ status, result }) => {
+    const queryRouter = express.Router();
+    queryRouter.post('/', (request: Request, response: Response) => {
+        void handleQuery(request).then(({ status, result }) => {
             response.status(status).send(result);
         });
     });
 
     return {
         router,
-        readRouter,
+        queryRouter,
         attach(user, session, push) {
             const tab = tabOf(user, session);
             tab.streams.add(push);
@@ -434,9 +434,9 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
             const tab = tabOf(user, session);
             if (tab.chat?.tree === chat?.tree) return [];
             tab.chat = chat;
-            const read = await framesOf(tab, followChat);
-            push(tab, { frames: [], later: read.later });
-            return read.frames;
+            const viewFrames = await framesOf(tab, followChat);
+            push(tab, { frames: [], later: viewFrames.later });
+            return viewFrames.frames;
         },
         async chatMoved(user, session) {
             if (tabs.get(session)?.chat) await pushTo(user, session, followChat);

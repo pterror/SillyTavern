@@ -93,7 +93,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.equal(stored.speaker, bo.id, 'the opening records its member');
         assert.equal(message.original_avatar, 'bo.png');
         assert.equal(typeof message.extra.greeting_hash, 'number');
-        assert.deepEqual((await store.chatRead('rootGroups', { tree: t })).map((/** @type {any} */ g) => g.group), [greetingGroup(t, bo.id, 4)]);
+        assert.deepEqual((await store.chatQuery('rootGroups', { tree: t })).map((/** @type {any} */ g) => g.group), [greetingGroup(t, bo.id, 4)]);
         const { all, current } = await listed();
         assert.deepEqual(all, [['ann.png', 'Ann 0', false], ['ann.png', 'Ann 1', false], ['bo.png', 'Bo 0', false], ['bo.png', 'Bo 4', true]]);
         assert.equal(current?.node_id, node, 'the session is at what it stored');
@@ -111,7 +111,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
             ['ann.png', 'Bo 4', true], [null, 'Ann 0', true],
         ]);
         await chats.select({ tree: t, node_id: node, actor: a });
-        const [session] = await store.chatRead('ids', { space: 1, keys: [a.session] });
+        const [session] = await store.chatQuery('ids', { space: 1, keys: [a.session] });
         assert.equal(await chats.cardChoice(session, t), null);
         await store.close();
     });
@@ -119,13 +119,13 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
     test(`${kind}: shows a chosen greeting until the card's default changes`, async () => {
         const { store, chats, t, current } = await fresh(engine);
         await chats.chooseCardGreeting({ tree: t, greeting: { card: bo.id, id: 4 }, actor: a });
-        const [session] = await store.chatRead('ids', { space: 1, keys: [a.session] });
+        const [session] = await store.chatQuery('ids', { space: 1, keys: [a.session] });
         assert.deepEqual(await chats.cardChoice(session, t), { card: bo.id, id: 4, epoch: 0 });
         assert.equal(await current(), 'Bo 4');
         assert.deepEqual(await chats.endOwner({ tree: t, actor: a }), { tree: bo.id, greeting: 4 });
         await chats.chooseCardGreeting({ tree: t, greeting: { card: ann.id, id: 0 }, actor: a });
         assert.equal(await current(), 'Ann 0');
-        assert.equal(await store.chatRead('openingChoice', { session, tree: t, card: bo.id }), null, 'the member\'s earlier choice is gone');
+        assert.equal(await store.chatQuery('openingChoice', { session, tree: t, card: bo.id }), null, 'the member\'s earlier choice is gone');
         await chats.chooseCardGreeting({ tree: t, greeting: { card: bo.id, id: 4 }, actor: a });
         models.set(bo.id, { ...models.get(bo.id), defaultEpoch: 1, defaultId: 4 });
         assert.equal(await current(), 'Ann 1', 'a choice ends when its card\'s default changes');
@@ -151,7 +151,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.deepEqual([done.applied, done.switched], [0, [{ node_id: node, same: { greeting_id: 4, avatar: 'bo.png' } }]], 'a finished edit to the member\'s other greeting goes to it');
         assert.equal((await decodedOf(node)).message.mes, 'Ann 1', 'and is not stored');
         assert.deepEqual((await listed()).all, offered, 'with nothing after the opening, nothing is stored');
-        const [session] = await store.chatRead('ids', { space: 1, keys: [a.session] });
+        const [session] = await store.chatQuery('ids', { space: 1, keys: [a.session] });
         assert.deepEqual(await chats.cardChoice(session, t), { card: bo.id, id: 4, epoch: 0 });
 
         await chats.select({ tree: t, node_id: node, actor: a });

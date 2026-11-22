@@ -574,7 +574,7 @@ export function createRecords(lib, { owner, key, name, view, position }) {
  * @returns {Promise<{ entries: { id: bigint, position: number }[], more: boolean }>}
  */
 export function viewPlaces(lib, owner, { after = null, before, limit }) {
-    return lib.store.worldRead('entries', { book: owner, ...(after === null ? {} : { after }), ...(before === undefined ? {} : { before }), limit });
+    return lib.store.worldQuery('entries', { book: owner, ...(after === null ? {} : { after }), ...(before === undefined ? {} : { before }), limit });
 }
 
 /** @param {{ root: string }} directories */
@@ -656,7 +656,7 @@ export async function createSavedView(directories, { name, view }) {
     const canonical = /** @type {Record<string, unknown>} */ (view);
     await lane(lib, async () => {
         const owner = await viewOwner(lib);
-        const last = owner === null ? null : (await lib.store.worldRead('numbers', { book: owner })).lastPosition;
+        const last = owner === null ? null : (await lib.store.worldQuery('numbers', { book: owner })).lastPosition;
         const { records } = createRecords(lib, { owner, key, name, view: canonical, position: (last ?? 0) + POSITION_GAP });
         await lib.store.commit(records);
     });
@@ -730,7 +730,7 @@ export async function moveSavedView(directories, id, { anchor, side }) {
         const [vid, aid] = await lib.ids(TYPE.view, [id, anchor]);
         if (owner === null || vid === null || aid === null) return 'missing';
         if (vid === aid) return 'unchanged';
-        const [at, from] = await lib.store.worldRead('itemPlaces', { entity: owner, list: VIEWS, items: [aid, vid] });
+        const [at, from] = await lib.store.worldQuery('itemPlaces', { entity: owner, list: VIEWS, items: [aid, vid] });
         if (at === null || from === null) return 'missing';
         const near = (await viewPlaces(lib, owner, side === 'after' ? { after: at, limit: 2 } : { before: at, limit: 2 })).entries;
         if (near[0]?.id === vid) return 'unchanged';

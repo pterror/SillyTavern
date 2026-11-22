@@ -59,12 +59,12 @@ function answeringWithout(target, methods, strip) {
 
 // The engine's definitions name their entity (`thing`), and it keeps upstream's colors in a tag's look; the old store
 // did neither, so each side is compared without what only it has.
-const OLD_DEFINITION_READS = ['createTagDefinition', 'deleteTagDefinition', 'getTagDefinitionsByIds', 'queryTags', 'findTagsByNames', 'getTagChangesSince', 'streamTagDefinitionBatches'];
-const ENGINE_DEFINITION_READS = ['create', 'delete', 'byIds', 'query', 'findByNames', 'changes'];
+const OLD_DEFINITION_METHODS = ['createTagDefinition', 'deleteTagDefinition', 'getTagDefinitionsByIds', 'queryTags', 'findTagsByNames', 'getTagChangesSince', 'streamTagDefinitionBatches'];
+const ENGINE_DEFINITION_METHODS = ['create', 'delete', 'byIds', 'query', 'findByNames', 'changes'];
 
 beforeAll(async () => {
     oracle = await oldStoreOracle('library-engine-tags', 'character-metadata-db.js', () => directories);
-    metadataDb = answeringWithout(oracle.store, OLD_DEFINITION_READS, withoutDefinitionKeys(['color', 'color2']));
+    metadataDb = answeringWithout(oracle.store, OLD_DEFINITION_METHODS, withoutDefinitionKeys(['color', 'color2']));
     lib = await import('../src/library-engine.js');
     engine = (await import('../engine/load.js')).loadEngine().binding;
 });
@@ -83,7 +83,7 @@ beforeEach(async () => {
         fs.mkdirSync(dir, { recursive: true });
     }
     library = await lib.LibraryEngine.open(engine, path.join(tempDir, 'store'));
-    library.tags = answeringWithout(library.tags, ENGINE_DEFINITION_READS, withoutDefinitionKeys(['thing']));
+    library.tags = answeringWithout(library.tags, ENGINE_DEFINITION_METHODS, withoutDefinitionKeys(['thing']));
 });
 
 afterEach(async () => {
@@ -630,7 +630,7 @@ describe('reorder pass', () => {
         await library.tags.lane(() => library.tags.passStep());
         await library.close();
         library = await lib.LibraryEngine.open(engine, path.join(directories.root, 'store'));
-        library.tags = answeringWithout(library.tags, ENGINE_DEFINITION_READS, withoutDefinitionKeys(['thing']));
+        library.tags = answeringWithout(library.tags, ENGINE_DEFINITION_METHODS, withoutDefinitionKeys(['thing']));
         expect((await library.store.tagPass()).n).toBe(8);
         await library.tags.startPass();
         await compareManual();

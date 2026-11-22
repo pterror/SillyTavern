@@ -1,6 +1,6 @@
 use super::StoreError;
 use super::books::{self, BOOK};
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::derive::{Deriver, Loc, Out, View};
 use super::kinds::{bytes, dead, id, key, loc_bytes};
 use super::library::entity_info;

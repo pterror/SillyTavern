@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use super::StoreError;
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::derive::View;
 use super::entry_label;
 use super::kinds::key;
@@ -42,7 +42,7 @@ pub struct Chip {
     pub depth: Depth,
 }
 
-pub struct ResultsRead {
+pub struct ResultsQuery {
     pub book: u64,
     pub grouping_kind: Option<u64>,
     pub card_text_characters: usize,
@@ -417,21 +417,21 @@ fn region_page(
 fn page_of(
     view: &View,
     cache: &StatsCache,
-    read: &ResultsRead,
+    query: &ResultsQuery,
     cursor: Option<&str>,
     tighten: &mut Vec<Tighten>,
     steps_left: &mut usize,
 ) -> Result<Page, StoreError> {
-    let scope = Scope::book(read.book);
-    if !read.clauses.is_empty() {
-        let filters = if read.chips.is_empty() {
+    let scope = Scope::book(query.book);
+    if !query.clauses.is_empty() {
+        let filters = if query.chips.is_empty() {
             Vec::new()
         } else {
-            vec![Filter::Check(Arc::new(ChipCheck(read.chips.clone())))]
+            vec![Filter::Check(Arc::new(ChipCheck(query.chips.clone())))]
         };
-        return relevance_page(view, cache, scope, &read.clauses, filters, cursor, read.limit, tighten);
+        return relevance_page(view, cache, scope, &query.clauses, filters, cursor, query.limit, tighten);
     }
-    chip_led_page(view, read.book, &read.chips, cursor, read.limit, steps_left)
+    chip_led_page(view, query.book, &query.chips, cursor, query.limit, steps_left)
 }
 
 fn chip_led_page(
@@ -617,20 +617,20 @@ pub fn walk_selected(
 pub fn read_results(
     view: &View,
     cache: &StatsCache,
-    read: &ResultsRead,
+    query: &ResultsQuery,
 ) -> Result<(Js, Vec<Tighten>), StoreError> {
-    let keys_list = key_list(view, read.book)?;
+    let keys_list = key_list(view, query.book)?;
     let mut tighten = Vec::new();
-    let mut chips = Vec::with_capacity(read.chips.len());
-    for chip in &read.chips {
+    let mut chips = Vec::with_capacity(query.chips.len());
+    for chip in &query.chips {
         chips.push(Js::Obj(vec![
             (
                 "kindName",
-                relations::relation_kind_name(view, read.book, chip.kind)?.map_or(Js::Null, Js::Text),
+                relations::relation_kind_name(view, query.book, chip.kind)?.map_or(Js::Null, Js::Text),
             ),
             (
                 "target",
-                match overview::uid_in(view, read.book, chip.target)? {
+                match overview::uid_in(view, query.book, chip.target)? {
                     Some(_) => entry_label::named(view, keys_list, chip.target)?.js(),
                     None => Js::Null,
                 },
@@ -638,10 +638,10 @@ pub fn read_results(
         ]));
     }
     let mut pages = Vec::new();
-    let mut cursor = read.from.clone();
-    let mut steps_left = read.walk_steps;
-    while pages.len() < read.pages {
-        let page = match page_of(view, cache, read, cursor.as_deref(), &mut tighten, &mut steps_left) {
+    let mut cursor = query.from.clone();
+    let mut steps_left = query.walk_steps;
+    while pages.len() < query.pages {
+        let page = match page_of(view, cache, query, cursor.as_deref(), &mut tighten, &mut steps_left) {
             Err(StoreError::Refused(_)) => Page {
                 entries: Vec::new(),
                 next: None,
@@ -652,9 +652,9 @@ pub fn read_results(
         for (entity, occurrence) in page.entries {
             cards.push(overview::lone_card(
                 view,
-                read.book,
-                read.grouping_kind,
-                read.card_text_characters,
+                query.book,
+                query.grouping_kind,
+                query.card_text_characters,
                 keys_list,
                 entity,
                 occurrence,

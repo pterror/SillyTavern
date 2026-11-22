@@ -8,14 +8,14 @@ import { avatarRefString } from './avatar-refs.js';
 /**
  * A character's card greetings, for the page's list of them, in card order: `ids[k]` is the id of `texts[k]`, an empty
  * greeting's included
- * @typedef {{ ids: number[], texts: string[], defaultIndex: number | null, name: string }} CardGreetingsRead
+ * @typedef {{ ids: number[], texts: string[], defaultIndex: number | null, name: string }} CardGreetingList
  */
 
 /**
  * @param {import('./entity-values.js').StoredEntity} entity a character's
- * @returns {CardGreetingsRead}
+ * @returns {CardGreetingList}
  */
-export function cardGreetingsReadOf(entity) {
+export function cardGreetingListOf(entity) {
     const model = greetingModelOf(entity);
     const defaultIndex = model.greetings.findIndex(g => g.id === model.defaultId);
     return {
@@ -29,12 +29,12 @@ export function cardGreetingsReadOf(entity) {
 /**
  * @param {import('./user-stores.js').UserStore} store
  * @param {string} avatar
- * @returns {Promise<CardGreetingsRead | null>}
+ * @returns {Promise<CardGreetingList | null>}
  */
 export async function readCardGreetings(store, avatar) {
     try {
         const entity = await store.lib.entity(TYPE.character, avatar);
-        return entity ? cardGreetingsReadOf(entity) : null;
+        return entity ? cardGreetingListOf(entity) : null;
     } catch (error) {
         console.error(`Error reading card greetings for "${avatar}":`, error);
         return null;
@@ -44,7 +44,7 @@ export async function readCardGreetings(store, avatar) {
 /**
  * @param {import('./user-stores.js').UserStore} store
  * @param {string} avatar
- * @returns {Promise<CardGreetingsRead>}
+ * @returns {Promise<CardGreetingList>}
  */
 export async function cardGreetingsOf(store, avatar) {
     return (await readCardGreetings(store, avatar)) ?? { ids: [], texts: [], defaultIndex: null, name: '' };
@@ -80,7 +80,7 @@ export async function greetingOpeningEdit(store, tree, card, avatar, edit, moves
     const groups = new Set([target, ...own.flatMap(move => [move.from_group, move.to_group])]);
     const changed = [];
     for (const group of groups) {
-        const state = await store.lib.store.chatRead('rootGroup', { tree, group: BigInt(group) });
+        const state = await store.lib.store.chatQuery('rootGroup', { tree, group: BigInt(group) });
         let greetingStored;
         if (group === target) {
             const [first] = state.first === null ? [] : await store.chats.decoded([(await store.chats.stored([state.first])).get(state.first)]);

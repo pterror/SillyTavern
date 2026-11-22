@@ -110,13 +110,13 @@ test.describe('message live editor', () => {
             const { left, top } = range.getBoundingClientRect();
             return { left, top };
         };
-        const read = await mes.locator('.mes_text .chat-text').evaluate(textAt);
+        const textPosition = await mes.locator('.mes_text .chat-text').evaluate(textAt);
         await mes.locator('.mes_edit').click();
         const editor = mes.locator('.cm-editor');
         await expect(editor).toBeVisible();
         expect(await editor.evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
         const edited = await mes.locator('.cm-content').evaluate(textAt);
-        expect(Math.abs(edited.left - read.left)).toBeLessThan(1);
+        expect(Math.abs(edited.left - textPosition.left)).toBeLessThan(1);
         const icon = mes.locator('.chat-editor-toolbar button[data-tool="bold"] i');
         await expect(icon).toBeVisible();
         expect(await icon.evaluate(element => getComputedStyle(element, '::before').content)).not.toBe('none');

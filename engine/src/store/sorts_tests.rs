@@ -119,13 +119,13 @@ fn check(store: &Store, model: &BTreeMap<u64, Entry>, when: &str) {
     for sort in SORTS {
         let want = expected(model, sort);
         let got = store
-            .chat_read(|view| sorts::from_rank(view, B, sort, false, 0, usize::MAX >> 1))
+            .chat_query(|view| sorts::from_rank(view, B, sort, false, 0, usize::MAX >> 1))
             .unwrap();
         assert_eq!(got, want, "{sort:?} after {when}");
-        let total = store.chat_read(|view| sorts::count(view, B, sort)).unwrap();
+        let total = store.chat_query(|view| sorts::count(view, B, sort)).unwrap();
         assert_eq!(total as usize, want.len(), "{sort:?}'s count after {when}");
         if want.len() > 2 {
-            let back = store.chat_read(|view| sorts::from_rank(view, B, sort, true, 1, 2)).unwrap();
+            let back = store.chat_query(|view| sorts::from_rank(view, B, sort, true, 1, 2)).unwrap();
             let reversed: Vec<u64> = want.iter().rev().skip(1).take(2).copied().collect();
             assert_eq!(back, reversed, "{sort:?} read backward after {when}");
         }

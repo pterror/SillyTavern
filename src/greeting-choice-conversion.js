@@ -16,7 +16,7 @@ const PAGE = 500;
  * @returns {Promise<number>} how many choices were rewritten
  */
 export async function convertGreetingChoices(lib, handle) {
-    const [user] = await lib.store.chatRead('ids', { space: SPACE.user, keys: [handle] });
+    const [user] = await lib.store.chatQuery('ids', { space: SPACE.user, keys: [handle] });
     if (user === null || user === undefined) return 0;
     /** @type {Map<bigint, { ids: number[], epoch: number } | null>} */
     const greetingsOf = new Map();
@@ -33,11 +33,11 @@ export async function convertGreetingChoices(lib, handle) {
     /** @type {bigint | undefined} */
     let before;
     for (;;) {
-        const page = /** @type {{ position: bigint, session: bigint | null, tree: bigint }[]} */ (await lib.store.chatRead('conversations', { ...(before === undefined ? {} : { before }), limit: PAGE }));
+        const page = /** @type {{ position: bigint, session: bigint | null, tree: bigint }[]} */ (await lib.store.chatQuery('conversations', { ...(before === undefined ? {} : { before }), limit: PAGE }));
         if (page.length === 0) break;
         for (const { session, tree } of page) {
             if (session === null) continue;
-            const place = await lib.store.chatRead('openingChoice', { session, tree });
+            const place = await lib.store.chatQuery('openingChoice', { session, tree });
             if (place === null || place === undefined) continue;
             const card = await idsOf(tree);
             if (card === null) continue;
@@ -163,12 +163,12 @@ export async function convertDuplicateGreetings(lib, chats, handle, directories)
     }
     if (!changed.size) return 0;
 
-    const [user] = await lib.store.chatRead('ids', { space: SPACE.user, keys: [handle] });
+    const [user] = await lib.store.chatQuery('ids', { space: SPACE.user, keys: [handle] });
     const choices = [];
     /** @type {bigint | undefined} */
     let before;
     for (;;) {
-        const page = /** @type {{ position: bigint, session: bigint | null, tree: bigint }[]} */ (await lib.store.chatRead('conversations', { ...(before === undefined ? {} : { before }), limit: PAGE }));
+        const page = /** @type {{ position: bigint, session: bigint | null, tree: bigint }[]} */ (await lib.store.chatQuery('conversations', { ...(before === undefined ? {} : { before }), limit: PAGE }));
         if (page.length === 0) break;
         for (const { session, tree } of page) {
             const card = changed.get(tree);

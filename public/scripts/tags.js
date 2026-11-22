@@ -27,7 +27,7 @@ import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandE
 import { contentHashOf } from './hash-utils.js';
 import { refreshUnderlayClips, registerUnderlayClip, scrollContainerOf, underlayClip } from './util/underlay-clip.js';
 import { dropOldTagsCache } from './tags-cache.js';
-import { mergedTagTarget, displayedTagIds, tagReadDrops, takeInMergedTags } from './tag-merges.js';
+import { mergedTagTarget, displayedTagIds, deletedAndMergedTags, takeInMergedTags } from './tag-merges.js';
 import { beginLocalTagChange, isFetchedTagIdsCurrent, tagFetchStamp } from './tag-fetch-stamps.js';
 import { characterRepository } from './character-repository.js';
 import { newUi, newUiStarted } from './new-ui-page.js';
@@ -615,7 +615,7 @@ function queueUnassignSave(key, tagId) {
 async function readEntityTagIds(key) {
     const cached = resolveTagIdsArray(key);
     if (cached) return [...cached];
-    const answer = await postTagsRead('/api/tags/for', { ids: [key] });
+    const answer = await fetchTags('/api/tags/for', { ids: [key] });
     if (!answer) return null;
     const ids = answer[key];
     return Array.isArray(ids) ? ids.filter(id => typeof id === 'string') : [];
@@ -1034,7 +1034,7 @@ async function editTagOnServer(id, patch, tag, applyStored) {
     }
 }
 
-const TAG_READ_MAX_IDS = 500;
+const TAG_REQUEST_MAX_IDS = 500;
 
 /**
  * @param {object} body
@@ -1066,7 +1066,7 @@ async function postTagQuery(body) {
  * @param {object} body
  * @returns {Promise<any>}
  */
-async function postTagsRead(path, body) {
+async function fetchTags(path, body) {
     const response = await fetch(path, {
         method: 'POST',
         headers: getRequestHeaders(),
@@ -1110,7 +1110,7 @@ const TAG_FIELD_REDRAWS = {
  * @param {string} id
  */
 async function resyncRefusedTag(id) {
-    const answer = await postTagsRead('/api/tags/by-ids', { ids: [id] });
+    const answer = await fetchTags('/api/tags/by-ids', { ids: [id] });
     if (!answer || !Array.isArray(answer.tags)) {
         console.error(`Could not re-read refused tag ${id}`);
         return;
@@ -1148,8 +1148,8 @@ function takeServerTagFields(local, serverTag) {
 async function readTagDefinitionsFromServer(ids) {
     let changed = false;
     try {
-        for (let i = 0; i < ids.length; i += TAG_READ_MAX_IDS) {
-            const answer = await postTagsRead('/api/tags/by-ids', { ids: ids.slice(i, i + TAG_READ_MAX_IDS) });
+        for (let i = 0; i < ids.length; i += TAG_REQUEST_MAX_IDS) {
+            const answer = await fetchTags('/api/tags/by-ids', { ids: ids.slice(i, i + TAG_REQUEST_MAX_IDS) });
             if (!answer || !Array.isArray(answer.tags)) return false;
             for (const serverTag of answer.tags) {
                 if (!serverTag || typeof serverTag.id !== 'string') continue;
@@ -1357,9 +1357,9 @@ async function rereadResidentEntityTagIds(onlyKeys) {
     const uncachedRowsToRedraw = new Map();
 
     try {
-        for (let i = 0; i < keys.length; i += TAG_READ_MAX_IDS) {
+        for (let i = 0; i < keys.length; i += TAG_REQUEST_MAX_IDS) {
             const fetchStamp = tagFetchStamp();
-            const answer = await postTagsRead('/api/tags/for', { ids: keys.slice(i, i + TAG_READ_MAX_IDS) });
+            const answer = await fetchTags('/api/tags/for', { ids: keys.slice(i, i + TAG_REQUEST_MAX_IDS) });
             if (!answer) {
                 console.error('Could not re-read the tags of resident characters and groups');
                 return false;
@@ -1396,8 +1396,8 @@ async function rereadResidentEntityTagIds(onlyKeys) {
         }
 
         const toFetch = [...unknownTagIds];
-        for (let i = 0; i < toFetch.length; i += TAG_READ_MAX_IDS) {
-            const answer = await postTagsRead('/api/tags/by-ids', { ids: toFetch.slice(i, i + TAG_READ_MAX_IDS) });
+        for (let i = 0; i < toFetch.length; i += TAG_REQUEST_MAX_IDS) {
+            const answer = await fetchTags('/api/tags/by-ids', { ids: toFetch.slice(i, i + TAG_REQUEST_MAX_IDS) });
             if (!answer || !Array.isArray(answer.tags)) {
                 console.error('Could not read the definitions of tags resident characters and groups now carry');
                 return false;
@@ -1447,7 +1447,7 @@ let entityTagChangesChain = Promise.resolve();
  */
 async function takeInEntityTagChanges() {
     for (;;) {
-        const page = await postTagsRead('/api/tags/assignment-changes', entityTagChangesCursor ?? {});
+        const page = await fetchTags('/api/tags/assignment-changes', entityTagChangesCursor ?? {});
         if (!page || typeof page.seq !== 'number' || typeof page.groupsVersion !== 'number') return;
 
         const rowsLeft = (page.endSeq - page.seq) + (page.endGroupsVersion - page.groupsVersion);
@@ -2218,7 +2218,7 @@ const FIND_TAG_RESULT_LIMIT = 50;
  */
 async function findTagSuggestions(needle, assignedIds) {
     const skipIds = new Set(assignedIds);
-    const pageSize = Math.min(FIND_TAG_RESULT_LIMIT + skipIds.size, TAG_READ_MAX_IDS);
+    const pageSize = Math.min(FIND_TAG_RESULT_LIMIT + skipIds.size, TAG_REQUEST_MAX_IDS);
     const [page, exact] = await Promise.all([
         searchTagsByName(needle, { pageSize }),
         needle.trim() ? findTagByName(needle) : null,
@@ -2395,7 +2395,7 @@ export async function findTagsByNames(names) {
         const slice = distinct.slice(i, i + TAG_BY_NAMES_MAX);
         let answer = null;
         try {
-            answer = await postTagsRead('/api/tags/by-names', { names: slice });
+            answer = await fetchTags('/api/tags/by-names', { names: slice });
         } catch (error) {
             console.error('Could not look up tags by name:', error);
         }
@@ -2434,8 +2434,8 @@ export async function readTagsForIds(ids) {
         if (cached) found.set(id, cached);
         else missing.push(id);
     }
-    for (let i = 0; i < missing.length; i += TAG_READ_MAX_IDS) {
-        const answer = await postTagsRead('/api/tags/by-ids', { ids: missing.slice(i, i + TAG_READ_MAX_IDS) }).catch((error) => {
+    for (let i = 0; i < missing.length; i += TAG_REQUEST_MAX_IDS) {
+        const answer = await fetchTags('/api/tags/by-ids', { ids: missing.slice(i, i + TAG_REQUEST_MAX_IDS) }).catch((error) => {
             console.error('Could not read tags by id:', error);
             return null;
         });
@@ -2455,9 +2455,9 @@ const tagIdsWithoutDefinition = new Set();
 
 /** @type {Set<string>} */
 const missingTagIds = new Set();
-let missingTagReadQueued = false;
+let missingTagFetchQueued = false;
 /** @type {Promise<void>} */
-let missingTagReads = Promise.resolve();
+let missingTagFetches = Promise.resolve();
 
 /**
  * @param {string[]} tagIds
@@ -2478,22 +2478,22 @@ function cachedTagsForIds(tagIds) {
 function noteMissingTagDefinition(id) {
     if (typeof id !== 'string' || id === '' || tagIdsWithoutDefinition.has(id)) return;
     missingTagIds.add(id);
-    if (missingTagReadQueued) return;
-    missingTagReadQueued = true;
+    if (missingTagFetchQueued) return;
+    missingTagFetchQueued = true;
     queueMicrotask(() => {
-        missingTagReads = missingTagReads.then(readMissingTagDefinitions)
+        missingTagFetches = missingTagFetches.then(readMissingTagDefinitions)
             .catch(error => console.error('Could not read the definitions of tags on screen:', error));
     });
 }
 
 async function readMissingTagDefinitions() {
-    missingTagReadQueued = false;
+    missingTagFetchQueued = false;
     const ids = [...missingTagIds].filter(id => !tagsStore.has(id));
     missingTagIds.clear();
     let readAny = false;
-    for (let i = 0; i < ids.length; i += TAG_READ_MAX_IDS) {
-        const chunk = ids.slice(i, i + TAG_READ_MAX_IDS);
-        const answer = await postTagsRead('/api/tags/by-ids', { ids: chunk });
+    for (let i = 0; i < ids.length; i += TAG_REQUEST_MAX_IDS) {
+        const chunk = ids.slice(i, i + TAG_REQUEST_MAX_IDS);
+        const answer = await fetchTags('/api/tags/by-ids', { ids: chunk });
         if (!answer || !Array.isArray(answer.tags)) break;
         const answered = new Set(answer.tags.filter(isTagObject).map(tag => tag.id));
         for (const id of chunk) {
@@ -2549,7 +2549,7 @@ export async function searchTagsByName(term, { pageSize = FIND_TAG_RESULT_LIMIT,
     return { rows: answer.rows.filter(isTagObject), cursor: answer.cursor ?? null };
 }
 
-const TAG_SEARCH_READS_MAX = 5;
+const TAG_SEARCH_REQUESTS_MAX = 5;
 
 /**
  * @param {string} name
@@ -2562,7 +2562,7 @@ export async function findUsedTagIdByName(name) {
     for (const match of [{ name: term }, { search: term }, { contains: term }]) {
         /** @type {string | null} */
         let cursor = null;
-        for (let reads = 0; reads < TAG_SEARCH_READS_MAX; reads++) {
+        for (let requestCount = 0; requestCount < TAG_SEARCH_REQUESTS_MAX; requestCount++) {
             const answer = await postTagQuery({ filter: { used: true, ...match }, sort: { field }, pageSize: 1, cursor });
             if (!answer || answer === 'invalid-cursor' || !Array.isArray(answer.rows)) return undefined;
             const row = answer.rows.find(isTagObject);
@@ -2952,13 +2952,13 @@ function onUsedTagBarMoreClick(_filterHelper, event) {
 function onUsedTagBarRetryClick(_filterHelper, event) {
     event.stopPropagation();
     usedTagBar.failedAt = 0;
-    savedFilterTagReads.failedAt = 0;
+    savedFilterTagFetch.failedAt = 0;
     usedTagBar.stale = true;
     readUsedTagsIfNeeded();
     readSavedFilterTagsIfNeeded();
 }
 
-const savedFilterTagReads = {
+const savedFilterTagFetch = {
     /** @type {Set<string>} */
     unreadable: new Set(),
     reading: false,
@@ -2966,47 +2966,47 @@ const savedFilterTagReads = {
 };
 
 function readSavedFilterTagsIfNeeded() {
-    const reads = savedFilterTagReads;
-    if (reads.reading) return;
-    if (reads.failedAt && Date.now() - reads.failedAt < USED_TAG_BAR_RETRY_MS) return;
+    const tagFetch = savedFilterTagFetch;
+    if (tagFetch.reading) return;
+    if (tagFetch.failedAt && Date.now() - tagFetch.failedAt < USED_TAG_BAR_RETRY_MS) return;
 
     /** @type {Set<string>} */
     const ids = new Set();
     for (const helper of [groupCandidatesFilter, groupMembersFilter, entitiesFilter]) {
         const data = helper.getFilterData(FILTER_TYPES.TAG);
         for (const id of [...(data?.selected ?? []), ...(data?.excluded ?? [])]) {
-            if (!tagsStore.has(id) && !reads.unreadable.has(id) && !tagIdsBeingCreated.has(id)) ids.add(id);
+            if (!tagsStore.has(id) && !tagFetch.unreadable.has(id) && !tagIdsBeingCreated.has(id)) ids.add(id);
         }
     }
     if (!ids.size) return;
 
-    reads.reading = true;
+    tagFetch.reading = true;
     readSavedFilterTags([...ids])
         .catch(error => {
             console.error('Error reading the tags of saved filters:', error);
-            reads.failedAt = Date.now();
+            tagFetch.failedAt = Date.now();
         })
-        .finally(() => { reads.reading = false; });
+        .finally(() => { tagFetch.reading = false; });
 }
 
 /** @param {string[]} ids */
 async function readSavedFilterTags(ids) {
-    const reads = savedFilterTagReads;
+    const tagFetch = savedFilterTagFetch;
     /** @type {string[]} */
     const gone = [];
     let failed = false;
-    for (let i = 0; i < ids.length && !failed; i += TAG_READ_MAX_IDS) {
-        const slice = ids.slice(i, i + TAG_READ_MAX_IDS);
-        const answer = await postTagsRead('/api/tags/by-ids', { ids: slice });
+    for (let i = 0; i < ids.length && !failed; i += TAG_REQUEST_MAX_IDS) {
+        const slice = ids.slice(i, i + TAG_REQUEST_MAX_IDS);
+        const answer = await fetchTags('/api/tags/by-ids', { ids: slice });
         if (!answer || !Array.isArray(answer.tags) || !Array.isArray(answer.deleted)) {
             failed = true;
             break;
         }
         mergeServerTagDefinitions(answer.tags);
-        const drops = new Map(tagReadDrops(answer).map(drop => [drop.id, drop.replaceWithId]));
+        const drops = new Map(deletedAndMergedTags(answer).map(drop => [drop.id, drop.replaceWithId]));
         for (const id of slice) {
             if (!drops.has(id)) {
-                if (!tagsStore.has(id)) reads.unreadable.add(id);
+                if (!tagsStore.has(id)) tagFetch.unreadable.add(id);
             } else if (drops.get(id) === undefined) {
                 gone.push(id);
             } else {
@@ -3014,7 +3014,7 @@ async function readSavedFilterTags(ids) {
             }
         }
     }
-    reads.failedAt = failed ? Date.now() : 0;
+    tagFetch.failedAt = failed ? Date.now() : 0;
     removeDeletedTagFilters(gone);
     printAllTagFilters();
 }
@@ -3124,7 +3124,7 @@ function printTagFilters(type = tag_filter_type.character) {
 
     let tagsToDisplay = withSavedFilterTags(expanded ? used : used.slice(0, USED_TAG_BAR_FIRST), filterHelper);
     /** @type {'more' | 'failed' | null} */
-    let tail = usedTagBar.failedAt || savedFilterTagReads.failedAt ? 'failed'
+    let tail = usedTagBar.failedAt || savedFilterTagFetch.failedAt ? 'failed'
         : (moreToRead || (!expanded && used.length > USED_TAG_BAR_FIRST)) ? 'more' : null;
 
     let actionTags = Object.values(ACTIONABLE_TAGS);
@@ -3207,7 +3207,7 @@ export function groupTagFilterUi(kind) {
         },
         moreTags(_element, retry) {
             if (retry) {
-                usedTagBar.failedAt = savedFilterTagReads.failedAt = 0;
+                usedTagBar.failedAt = savedFilterTagFetch.failedAt = 0;
                 usedTagBar.stale = true;
                 readSavedFilterTagsIfNeeded();
             }
@@ -3470,7 +3470,7 @@ async function onViewTagsListClick() {
             surface, rows: [], search: '', statusKind: '',
             sort: power_user.tag_sort_mode,
             contains: '', beforeFirstId: null, trail: [], trailCut: false,
-            endCursor: undefined, emptyReads: 0, ownIds: new Set(),
+            endCursor: undefined, emptyCappedPages: 0, ownIds: new Set(),
             dragging: false, stale: false, queued: new Set(), chain: Promise.resolve(), observer: null,
         };
         viewTagList = state;
@@ -3645,18 +3645,18 @@ async function rereadTagDefinitions() {
     /** @type {{ id: string, replaceWithId?: string }[]} */
     const gone = [];
     let readAll = true;
-    for (let i = 0; i < ids.length; i += TAG_READ_MAX_IDS) {
-        const chunk = ids.slice(i, i + TAG_READ_MAX_IDS);
+    for (let i = 0; i < ids.length; i += TAG_REQUEST_MAX_IDS) {
+        const chunk = ids.slice(i, i + TAG_REQUEST_MAX_IDS);
         /** @type {Record<string, string>} */
         const known = {};
         for (const id of chunk) known[id] = contentHashOf(storedTagFields.get(id));
-        const answer = await postTagsRead('/api/tags/by-ids', { ids: chunk, known });
+        const answer = await fetchTags('/api/tags/by-ids', { ids: chunk, known });
         if (!answer || !Array.isArray(answer.tags) || !Array.isArray(answer.deleted)) {
             readAll = false;
             break;
         }
         if (takeInServerTagDefinitions(answer.tags).sortOrderChanged) sortOrderChanged = true;
-        gone.push(...tagReadDrops(answer));
+        gone.push(...deletedAndMergedTags(answer));
     }
     await dropTagsLocally(gone);
     if (sortOrderChanged) redrawAfterTagSortOrderChange();
@@ -3673,7 +3673,7 @@ let tagChangesAskQueued = false;
 
 async function takeInTagChanges() {
     for (;;) {
-        const page = await postTagsRead('/api/tags/changes', { sinceSeq: tagChangesSeq });
+        const page = await fetchTags('/api/tags/changes', { sinceSeq: tagChangesSeq });
         if (!page || typeof page.seq !== 'number') return;
         if (page.reset) {
             if (await rereadTagDefinitions()) tagChangesSeq = page.seq;
@@ -4208,7 +4208,7 @@ const VIEW_TAG_PAGE_SIZE = 100;
 const VIEW_TAG_MAX_ROWS = 300;
 const VIEW_TAG_MAX_PAGE_SIZE = 500;
 const VIEW_TAG_TRAIL_MAX = 100;
-const VIEW_TAG_EMPTY_READS = 5;
+const VIEW_TAG_EMPTY_CAPPED_PAGES = 5;
 const VIEW_TAG_PINNED_MAX = 50;
 
 /**
@@ -4233,7 +4233,7 @@ const VIEW_TAG_PINNED_MAX = 50;
  * @property {boolean} trailCut The trail's oldest entries were dropped.
  * @property {string | null | undefined} endCursor The cursor after the last list row. null: the list ends there.
  *   undefined: not known, and read by that row's id when needed.
- * @property {number} emptyReads Reads in a row that the server's work cap cut short with nothing found.
+ * @property {number} emptyCappedPages Reads in a row that the server's work cap cut short with nothing found.
  * @property {Set<string>} ownIds Tags created or renamed here since the list was last loaded from its start.
  * @property {boolean} dragging A row is being dragged.
  * @property {boolean} stale The rows need re-reading, which waits until the user is done typing or dragging.
@@ -4407,7 +4407,7 @@ async function reloadViewTags(state) {
     state.trail = [];
     state.trailCut = false;
     state.endCursor = answer.cursor;
-    state.emptyReads = 0;
+    state.emptyCappedPages = 0;
     state.stale = false;
     await syncPinnedViewTags(state);
     setViewTagStatus(state, answer.cursor === null ? 'end' : '');
@@ -4450,7 +4450,7 @@ async function loadViewTagsAfter(state) {
     state.rows = [...state.rows, ...rows];
     publishViewTagList(state);
     state.endCursor = answer.cursor;
-    state.emptyReads = answer.rows.length === 0 && answer.more ? state.emptyReads + 1 : 0;
+    state.emptyCappedPages = answer.rows.length === 0 && answer.more ? state.emptyCappedPages + 1 : 0;
 
     const listRows = viewTagListRows(state);
     const extra = listRows.length - VIEW_TAG_MAX_ROWS;
@@ -4474,8 +4474,8 @@ async function loadViewTagsAfter(state) {
         setViewTagStatus(state, 'end');
         return false;
     }
-    if (state.emptyReads >= VIEW_TAG_EMPTY_READS) {
-        state.emptyReads = 0;
+    if (state.emptyCappedPages >= VIEW_TAG_EMPTY_CAPPED_PAGES) {
+        state.emptyCappedPages = 0;
         setViewTagStatus(state, 'paused');
         return false;
     }
@@ -4589,7 +4589,7 @@ async function refreshViewTags(state) {
         if (scroller) scroller.scrollTop = scrollTop;
     }
     state.endCursor = answer.cursor;
-    state.emptyReads = 0;
+    state.emptyCappedPages = 0;
     await syncPinnedViewTags(state);
     setViewTagStatus(state, answer.cursor === null ? 'end' : '');
     return true;
@@ -4607,8 +4607,8 @@ function askForViewTags(kind) {
     state.chain = state.chain.then(async () => {
         state.queued.delete(kind);
         if (viewTagList !== state) return;
-        const reads = { reload: reloadViewTags, refresh: refreshViewTags, after: loadViewTagsAfter, before: loadViewTagsBefore };
-        const mayHaveMore = await reads[kind](state);
+        const loaders = { reload: reloadViewTags, refresh: refreshViewTags, after: loadViewTagsAfter, before: loadViewTagsBefore };
+        const mayHaveMore = await loaders[kind](state);
         if (mayHaveMore && viewTagList === state) recheckViewTagEdges(state);
     }).catch(error => console.error('Error reading tags for Manage Tags:', error));
     return state.chain;
@@ -4878,12 +4878,12 @@ function registerTagsSlashCommands() {
                 toastr.error(t`The server could not be asked which tags it has.`);
                 return '';
             }
-            const read = await readTagsForIds(ids);
-            if (!read) {
+            const fetchedTags = await readTagsForIds(ids);
+            if (!fetchedTags) {
                 toastr.error(t`The server could not be asked which tags it has.`);
                 return '';
             }
-            const tags = [...read.tags.values()].sort(compareTagsForSort);
+            const tags = [...fetchedTags.tags.values()].sort(compareTagsForSort);
             return tags.map(x => x.name).join(', ');
         },
         namedArgumentList: [

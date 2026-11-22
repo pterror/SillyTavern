@@ -1,6 +1,6 @@
 use super::StoreError;
 use super::books::{ENTRY, EntryKey, parse_entry_key};
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::derive::View;
 use super::entry_label::{self, COMMENT, CONTENT};
 use super::kinds::{key, text_value};
@@ -752,7 +752,7 @@ pub fn read_pointing_at(
     let mut sections = Vec::new();
     for (kind, (first_rank, end_rank, step_landed_on)) in ranges {
         let grouping = Grouping::PointingAt { book, kind, entry };
-        let Js::Obj(read) = read_overview(view, grouping, layout, first_rank, end_rank, step_landed_on)? else {
+        let Js::Obj(overview_fields) = read_overview(view, grouping, layout, first_rank, end_rank, step_landed_on)? else {
             unreachable!("an overview's read is an object")
         };
         let mut section = vec![
@@ -762,7 +762,7 @@ pub fn read_pointing_at(
                 relations::relation_kind_name(view, book, kind)?.map_or(Js::Null, Js::Text),
             ),
         ];
-        for (name, value) in read {
+        for (name, value) in overview_fields {
             section.push((if name == "topLevelCount" { "count" } else { name }, value));
         }
         sections.push(Js::Obj(section));

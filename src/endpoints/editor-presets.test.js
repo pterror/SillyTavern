@@ -58,8 +58,8 @@ test('mints an id on save and keeps the hash until a change', async () => {
     assert.deepEqual(again.data, { unchanged: true, hash: saved.data.hash });
     const edited = await post(app, '/save-preset', { id: saved.data.preset.id, name: 'Dashes', find: '[—–]', flags: 'g', replace: '-' });
     assert.notEqual(edited.data.hash, saved.data.hash);
-    const read = await post(app, '/get', { hash: saved.data.hash });
-    assert.equal(read.data.presets[0].find, '[—–]');
+    const getResponse = await post(app, '/get', { hash: saved.data.hash });
+    assert.equal(getResponse.data.presets[0].find, '[—–]');
 });
 
 test('writes nothing when saving an unchanged preset', async () => {
@@ -85,9 +85,9 @@ test('removes a deleted preset from every list', async () => {
     const list = (await post(app, '/save-list', { name: 'both', presetIds: [b.id, a.id, 'builtin:smart-quotes'] })).data.list;
     assert.deepEqual(list.presetIds, [b.id, a.id, 'builtin:smart-quotes']);
     await post(app, '/delete-preset', { id: b.id });
-    const read = (await post(app, '/get', {})).data;
-    assert.deepEqual(read.presets.map(p => p.id), [a.id]);
-    assert.deepEqual(read.lists[0].presetIds, [a.id, 'builtin:smart-quotes']);
+    const editorPresets = (await post(app, '/get', {})).data;
+    assert.deepEqual(editorPresets.presets.map(p => p.id), [a.id]);
+    assert.deepEqual(editorPresets.lists[0].presetIds, [a.id, 'builtin:smart-quotes']);
     assert.equal((await post(app, '/delete-list', { id: list.id })).data.deleted, true);
     assert.deepEqual((await post(app, '/get', {})).data.lists, []);
 });

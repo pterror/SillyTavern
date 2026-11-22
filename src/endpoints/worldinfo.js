@@ -172,9 +172,9 @@ router.post('/entry/get', storeRoute('reading a World Info entry', async (reques
     const named = entryNamed(request.body);
     if (!named) return response.status(400).send({ error: 'name and uid are required' });
     const { lib } = await requestStore(request);
-    const read = await lib.books.entryOfFile(named.name, named.uid);
-    if (typeof read === 'string') return noEntry(response, named.name, named.uid, read);
-    return response.send({ entry: read.entry, hash: timedEffectHash(bookKey(named.name), read.entry) });
+    const fileEntry = await lib.books.entryOfFile(named.name, named.uid);
+    if (typeof fileEntry === 'string') return noEntry(response, named.name, named.uid, fileEntry);
+    return response.send({ entry: fileEntry.entry, hash: timedEffectHash(bookKey(named.name), fileEntry.entry) });
 }));
 
 const NO_FILTER = Object.freeze({ isExclude: false, names: [], tags: [] });
@@ -219,8 +219,8 @@ router.post('/entry/find', storeRoute('finding a World Info entry', async (reque
     if (!found?.defined) return response.status(404).send({ error: `Lorebook '${name}' not found` });
     const clauses = searchClauses(text).map(clause => ({ ...clause, fields: [FOUND_BY_FIELD[/** @type {keyof typeof FOUND_BY_FIELD} */ (field)]] }));
     /** @type {{ entries: { label: { thing: string } }[] }} */
-    const read = clauses.length ? await lib.store.worldRead('worldbuildingFind', { book: found.id, clauses, limit: 1 }) : { entries: [] };
-    const [first] = read.entries.length ? await lib.entities([BigInt(read.entries[0].label.thing)]) : [null];
+    const foundPage = clauses.length ? await lib.store.worldQuery('worldbuildingFind', { book: found.id, clauses, limit: 1 }) : { entries: [] };
+    const [first] = foundPage.entries.length ? await lib.entities([BigInt(foundPage.entries[0].label.thing)]) : [null];
     const uid = first ? first.key.slice(first.key.indexOf(':') + 1) : null;
     return response.send({ uid: uid === null ? null : Number(uid) });
 }));

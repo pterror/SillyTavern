@@ -116,10 +116,10 @@ describe('recording and reading one message', () => {
         }, 'a new reply');
         assert.ok(persisted?.node_id);
 
-        const read = await post('message', { node_id: persisted.node_id });
-        assert.equal(read.status, 200);
-        assert.deepEqual(read.body.entry, itemization);
-        assert.equal(read.body.previous_node_id, null, 'nothing above it has a raw prompt');
+        const messageResponse = await post('message', { node_id: persisted.node_id });
+        assert.equal(messageResponse.status, 200);
+        assert.deepEqual(messageResponse.body.entry, itemization);
+        assert.equal(messageResponse.body.previous_node_id, null, 'nothing above it has a raw prompt');
     });
 
     test('keeps the reply and reports an itemization that cannot be stored', async () => {

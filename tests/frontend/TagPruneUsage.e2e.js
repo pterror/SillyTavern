@@ -229,15 +229,15 @@ test.describe('tag prune', () => {
             return { tag, card };
         });
 
-        const usageReads = [];
+        const usageRequests = [];
         page.on('request', request => {
-            if (new URL(request.url()).pathname === '/api/tags/usage') usageReads.push(request.url());
+            if (new URL(request.url()).pathname === '/api/tags/usage') usageRequests.push(request.url());
         });
         await loadApp(page);
         await openTagManagement(page);
         await pruneAndAccept(page);
 
-        expect(usageReads).toEqual([]);
+        expect(usageRequests).toEqual([]);
         expect(await serverTagIds(page)).toContain(fixture.tag);
     });
     test('sends no request when prune is cancelled', async ({ page }) => {

@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::StoreError;
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::derive::View;
 use super::kinds::key;
 use super::overview;
@@ -50,7 +50,7 @@ pub struct CellAsk {
     pub limit: usize,
 }
 
-pub struct CellsRead {
+pub struct CellsQuery {
     pub book: u64,
     pub grouping_kind: Option<u64>,
     pub card_text_characters: usize,
@@ -247,12 +247,12 @@ fn leading(filters: &[AxisFilter]) -> Option<usize> {
 fn matched(
     view: &View,
     cache: &StatsCache,
-    read: &CellsRead,
+    query: &CellsQuery,
     filters: Vec<AxisFilter>,
     limit: usize,
     tighten: &mut Vec<Tighten>,
 ) -> Result<Matched, StoreError> {
-    if !read.clauses.is_empty() {
+    if !query.clauses.is_empty() {
         let filters = if filters.is_empty() {
             Vec::new()
         } else {
@@ -261,11 +261,11 @@ fn matched(
         let page = world_search::relevance_page(
             view,
             cache,
-            Scope::book(read.book),
-            &read.clauses,
+            Scope::book(query.book),
+            &query.clauses,
             filters,
             None,
-            read.count_up_to,
+            query.count_up_to,
             tighten,
         )?;
         let count = page.entries.len();
@@ -291,11 +291,11 @@ fn matched(
         .collect();
     let mut walk = Walk {
         view,
-        book: read.book,
+        book: query.book,
         checks: Checks::new(others),
         limit,
-        up_to: read.count_up_to,
-        steps_left: read.walk_steps,
+        up_to: query.count_up_to,
+        steps_left: query.walk_steps,
         seen: HashSet::new(),
         matched: Matched {
             entries: Vec::new(),
@@ -320,7 +320,7 @@ struct Node {
 // The cell's entries under the region heads of the grouping kind: an entry with a relation of that kind is drawn in
 // its target's region, and that target in its own target's, up to HEADS_ABOVE heads; a head that isn't in the cell is
 // drawn for where its members are.
-fn grouped(view: &View, read: &CellsRead, keys_list: Option<u64>, hits: &[u64]) -> Result<Vec<Js>, StoreError> {
+fn grouped(view: &View, query: &CellsQuery, keys_list: Option<u64>, hits: &[u64]) -> Result<Vec<Js>, StoreError> {
     let mut nodes: HashMap<u64, Node> = HashMap::new();
     let mut roots: Vec<u64> = Vec::new();
     let mut placed: HashSet<u64> = HashSet::new();
@@ -367,14 +367,14 @@ fn grouped(view: &View, read: &CellsRead, keys_list: Option<u64>, hits: &[u64]) 
         Ok(())
     }
     for &hit in hits {
-        place(view, read.grouping_kind, hit, cap, &mut Vec::new(), &mut nodes, &mut roots, &mut placed)?;
+        place(view, query.grouping_kind, hit, cap, &mut Vec::new(), &mut nodes, &mut roots, &mut placed)?;
         if let Some(node) = nodes.get_mut(&hit) {
             node.in_cell = true;
         }
     }
     fn draw(
         view: &View,
-        read: &CellsRead,
+        query: &CellsQuery,
         keys_list: Option<u64>,
         nodes: &HashMap<u64, Node>,
         entity: u64,
@@ -384,9 +384,9 @@ fn grouped(view: &View, read: &CellsRead, keys_list: Option<u64>, hits: &[u64]) 
         let occurrence = path.iter().map(u64::to_string).collect::<Vec<_>>().join("/");
         let card = overview::lone_card(
             view,
-            read.book,
-            read.grouping_kind,
-            read.card_text_characters,
+            query.book,
+            query.grouping_kind,
+            query.card_text_characters,
             keys_list,
             entity,
             occurrence,
@@ -395,7 +395,7 @@ fn grouped(view: &View, read: &CellsRead, keys_list: Option<u64>, hits: &[u64]) 
         let mut members = Vec::new();
         for &member in &node.members {
             if !path.contains(&member) {
-                members.push(draw(view, read, keys_list, nodes, member, path)?);
+                members.push(draw(view, query, keys_list, nodes, member, path)?);
             }
         }
         path.pop();
@@ -409,27 +409,27 @@ fn grouped(view: &View, read: &CellsRead, keys_list: Option<u64>, hits: &[u64]) 
     }
     let mut rendered = Vec::with_capacity(roots.len());
     for root in roots {
-        rendered.push(draw(view, read, keys_list, &nodes, root, &mut Vec::new())?);
+        rendered.push(draw(view, query, keys_list, &nodes, root, &mut Vec::new())?);
     }
     Ok(rendered)
 }
 
-pub fn read_cells(view: &View, cache: &StatsCache, read: &CellsRead) -> Result<(Js, Vec<Tighten>), StoreError> {
-    let keys_list = key_list(view, read.book)?;
+pub fn read_cells(view: &View, cache: &StatsCache, query: &CellsQuery) -> Result<(Js, Vec<Tighten>), StoreError> {
+    let keys_list = key_list(view, query.book)?;
     let mut tighten = Vec::new();
-    let mut cells = Vec::with_capacity(read.cells.len());
-    for ask in &read.cells {
-        let filters: Vec<AxisFilter> = read
+    let mut cells = Vec::with_capacity(query.cells.len());
+    for ask in &query.cells {
+        let filters: Vec<AxisFilter> = query
             .chips
             .iter()
             .map(|chip| AxisFilter::from(*chip))
             .chain(ask.filters.iter().copied())
             .collect();
-        let found = matched(view, cache, read, filters, ask.limit, &mut tighten)?;
+        let found = matched(view, cache, query, filters, ask.limit, &mut tighten)?;
         let entries = if found.entries.is_empty() {
             Vec::new()
         } else {
-            grouped(view, read, keys_list, &found.entries)?
+            grouped(view, query, keys_list, &found.entries)?
         };
         cells.push(Js::Obj(vec![
             ("entries", Js::Arr(entries)),

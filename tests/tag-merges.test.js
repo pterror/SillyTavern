@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeEach } from '@jest/globals';
 
-import { clearMergedTags, mergedTagTarget, displayedTagIds, tagReadDrops, takeInMergedTags } from '../public/scripts/tag-merges.js';
+import { clearMergedTags, mergedTagTarget, displayedTagIds, deletedAndMergedTags, takeInMergedTags } from '../public/scripts/tag-merges.js';
 
 beforeEach(() => clearMergedTags());
 
@@ -13,12 +13,12 @@ describe('merged tag ids', () => {
     });
 
     test('replaces cached merged tags with their targets on fetch', () => {
-        expect(tagReadDrops({ tags: [], deleted: ['d'], merged: { x: 'y' } })).toEqual([{ id: 'd' }, { id: 'x', replaceWithId: 'y' }]);
-        expect(tagReadDrops({ tags: [], deleted: [] })).toEqual([]);
+        expect(deletedAndMergedTags({ tags: [], deleted: ['d'], merged: { x: 'y' } })).toEqual([{ id: 'd' }, { id: 'x', replaceWithId: 'y' }]);
+        expect(deletedAndMergedTags({ tags: [], deleted: [] })).toEqual([]);
     });
 
     test('moves a saved filter to the merge target', () => {
-        const drops = new Map(tagReadDrops({ deleted: [], merged: { x: 'y' } }).map(drop => [drop.id, drop.replaceWithId]));
+        const drops = new Map(deletedAndMergedTags({ deleted: [], merged: { x: 'y' } }).map(drop => [drop.id, drop.replaceWithId]));
         expect(drops.get('x')).toBe('y');
     });
 

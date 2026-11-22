@@ -138,16 +138,16 @@ test.describe('tag filter bar', () => {
             const card = await createCharacter(other, `TagFilterBar-${stamp}`);
             await api(other, '/api/tags/assign', { id: card, tagId: used });
         });
-        const usageReads = [];
+        const usageRequests = [];
         page.on('request', request => {
-            if (new URL(request.url()).pathname === '/api/tags/usage') usageReads.push(request.url());
+            if (new URL(request.url()).pathname === '/api/tags/usage') usageRequests.push(request.url());
         });
         await loadApp(page);
 
         await openBar(page);
         await expect(pill(page, used)).toBeVisible();
         await expect(pill(page, unused)).toHaveCount(0);
-        expect(usageReads).toEqual([]);
+        expect(usageRequests).toEqual([]);
     });
 
     test('shows a tag used in another tab without refetching unchanged pages', async ({ browser, page }) => {

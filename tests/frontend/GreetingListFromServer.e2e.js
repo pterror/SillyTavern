@@ -146,8 +146,8 @@ test.describe('greeting list after a save', () => {
         const greetings = Array.from({ length: 1000 }, (_, i) => `Greeting ${i} ${suffix}`);
         const avatar = await createCharacter(page, `Compact-${suffix}`, greetings);
         await openCharacter(page, avatar);
-        const fullReads = [];
-        const record = request => fullReads.push(request.url());
+        const fullCharacterRequests = [];
+        const record = request => fullCharacterRequests.push(request.url());
         page.on('request', record);
         const edited = page.waitForResponse(response => response.url().endsWith('/api/characters/greetings/edit'));
         const synced = page.waitForResponse(response => response.url().endsWith('/api/characters/changes'), { timeout: 15000 });
@@ -163,7 +163,7 @@ test.describe('greeting list after a save', () => {
         expect(JSON.stringify(payload).length).toBeLessThan(2000);
         await synced;
         page.off('request', record);
-        expect(fullReads.filter(url => /\/api\/characters\/(get|batch)$/.test(new URL(url).pathname))).toEqual([]);
+        expect(fullCharacterRequests.filter(url => /\/api\/characters\/(get|batch)$/.test(new URL(url).pathname))).toEqual([]);
         await expect(page.locator('.greeting-pager-total')).toHaveText('/1000');
         await expectPageMatchesServerList(page, avatar);
     });

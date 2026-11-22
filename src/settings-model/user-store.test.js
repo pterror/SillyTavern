@@ -135,9 +135,9 @@ test('keeps chosen books by id', async () => {
     const again = await writeUserModel(lib, 'default-user', next, { previous: back });
     assert.deepEqual(again.warnings, []);
     assert.deepEqual(again.chosen.selected, ['Ann lore', 'Renamed lore']);
-    const read = /** @type {any} */ (await readUserModel(lib, 'default-user'));
-    assert.equal(read.entities.find((/** @type {any} */ e) => e.type === TYPE.persona).values.lorebook, 'Ann lore');
-    assert.deepEqual(read.user.overrides['world_info_settings.world_info'], { globalSelect: ['Ann lore', 'Renamed lore'] });
+    const userModel = /** @type {any} */ (await readUserModel(lib, 'default-user'));
+    assert.equal(userModel.entities.find((/** @type {any} */ e) => e.type === TYPE.persona).values.lorebook, 'Ann lore');
+    assert.deepEqual(userModel.user.overrides['world_info_settings.world_info'], { globalSelect: ['Ann lore', 'Renamed lore'] });
 });
 
 test('carries over name-based book choices once', async () => {

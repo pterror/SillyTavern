@@ -780,7 +780,7 @@ await testCase('computeLogitBias at a custom llama.cpp URL: with a storedEncoder
     const { TOKEN_KEY_KINDS, tokenKeyHash, readCount, readIdsRow, writeBack } = await import('../token-count-store.js');
     const directories = { root: dataRoot };
     const identity = 'llamacpp:["/models/current.gguf","b1-abc"]';
-    const idsRowsRunning = async () => Number(await (await stores.userStore(directories)).lib.store.chatRead('tokenCacheCount', { table: 1 }));
+    const idsRowsRunning = async () => Number(await (await stores.userStore(directories)).lib.store.chatQuery('tokenCacheCount', { table: 1 }));
     const stored = async (read) => {
         for (let i = 0; i < 200; i++) {
             const value = await read();

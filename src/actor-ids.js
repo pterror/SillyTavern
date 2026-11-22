@@ -11,7 +11,7 @@ export const SPACE = Object.freeze({ message: 0, session: 1, user: 2 });
  * @param {object[]} records
  */
 export async function idOf(store, next, space, key, counter, records) {
-    const [id] = await store.chatRead('ids', { space, keys: [key] });
+    const [id] = await store.chatQuery('ids', { space, keys: [key] });
     if (id !== null) return id;
     const made = next[counter]++;
     records.push({ kind: 'keyMap', [space === SPACE.user ? 'user' : 'session']: made, key: Buffer.from(key, 'utf8') });

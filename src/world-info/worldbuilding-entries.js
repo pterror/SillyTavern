@@ -301,8 +301,8 @@ function characterLabel(entity) {
 async function picturesOf(lib, book, entries) {
     if (entries.length === 0) return [];
     /** @type {(string | null)[]} */
-    const read = await lib.store.worldRead('worldbuildingPictures', { book, entities: entries });
-    return read.map(id => (id === null ? null : lookImageUrl(id)));
+    const pictureIds = await lib.store.worldQuery('worldbuildingPictures', { book, entities: entries });
+    return pictureIds.map(id => (id === null ? null : lookImageUrl(id)));
 }
 
 /**
@@ -336,28 +336,28 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
     const mentionsOf = async (user, book, entry, { from, pages }, checks) => {
         const references = await referencesOf(user);
         /** @type {{ cursor: string | null, found: { entry: bigint, text: string, span: [number, number] | undefined }[], next: string | null, lookedThrough: number, stoppedForBound: boolean }[]} */
-        const read = [];
+        const referencePages = [];
         /** @type {string | null} */
         let cursor = from;
         let checksLeft = checks;
-        while (read.length < pages) {
+        while (referencePages.length < pages) {
             const page = await references.to(book, entry, { ...(cursor === null ? {} : { cursor }), limit: MENTIONS_PER_PAGE, withText: true, checksAtMost: checksLeft });
             if (!page) break;
             const found = page.references.map(reference => ({ entry: reference.entry, text: reference.text ?? '', span: reference.spans[0] }));
-            read.push({ cursor, found, next: page.next, lookedThrough: page.lookedThrough, stoppedForBound: page.stoppedForBound });
+            referencePages.push({ cursor, found, next: page.next, lookedThrough: page.lookedThrough, stoppedForBound: page.stoppedForBound });
             checksLeft -= page.checked;
             if (page.next === null || page.stoppedForBound) break;
             cursor = page.next;
         }
-        const sources = read.flatMap(page => page.found.map(found => found.entry));
+        const sources = referencePages.flatMap(page => page.found.map(found => found.entry));
         const lib = await libOf(user);
         /** @type {(import('@st/worldbuilding/protocol').Named | null)[]} */
-        const labels = sources.length === 0 ? [] : await lib.store.worldRead('worldbuildingLabels', { book, entities: sources });
+        const labels = sources.length === 0 ? [] : await lib.store.worldQuery('worldbuildingLabels', { book, entities: sources });
         const pictures = await picturesOf(lib, book, sources);
         let at = 0;
         return {
-            pages: read.map(({ cursor: readAt, found, next, lookedThrough, stoppedForBound }) => ({
-                cursor: readAt,
+            pages: referencePages.map(({ cursor: pageCursor, found, next, lookedThrough, stoppedForBound }) => ({
+                cursor: pageCursor,
                 entries: found.flatMap(({ text, span }) => {
                     const picture = pictures[at];
                     const source = labels[at++];
@@ -397,7 +397,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             const b = BigInt(book);
             const form = await lib.books.bookForm(b);
             /** @type {bigint[]} */
-            const versions = await lib.store.worldRead('lastChanges', { entities: entries.map(BigInt) });
+            const versions = await lib.store.worldQuery('lastChanges', { entities: entries.map(BigInt) });
             const stored = await Promise.all(entries.map(entry => lib.books.entryIn(b, BigInt(entry))));
             const worlds = stored.map(one => (one && form ? entryAsWorld(one, form.form) : null));
             const counts = tokens ? await countTokens(user, worlds.flatMap(world => (world ? [String(world.content ?? '')] : []))) : null;
@@ -422,20 +422,20 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
         async readEntry(user, book, entry, { mentions, mentionChecks, textLinkReads }) {
             const lib = await libOf(user);
             const [b, e] = [BigInt(book), BigInt(entry)];
-            const read = await lib.store.worldRead('worldbuildingEntry', { book: b, entry: e });
-            if (read === null) return null;
-            if (read.deleted) return { deleted: true };
+            const entryContent = await lib.store.worldQuery('worldbuildingEntry', { book: b, entry: e });
+            if (entryContent === null) return null;
+            if (entryContent.deleted) return { deleted: true };
             const [stored, form] = await Promise.all([lib.books.entryIn(b, e), lib.books.bookForm(b)]);
             const asWorld = stored && form ? entryAsWorld(stored, form.form) : {};
             const { placement, differs } = placementOf(asWorld);
-            const counts = await countTokens(user, [read.text]);
-            const found = (await (await referencesOf(user)).links(b, e, read.text, { readsAtMost: textLinkReads })) ?? { links: [], complete: true };
+            const counts = await countTokens(user, [entryContent.text]);
+            const found = (await (await referencesOf(user)).links(b, e, entryContent.text, { maxReads: textLinkReads })) ?? { links: [], complete: true };
             const linked = [...new Set(found.links.map(link => link.entry))];
             const linkedPictures = new Map((await picturesOf(lib, b, linked)).map((picture, i) => [linked[i], picture]));
             return {
-                ...read,
-                version: String(read.version),
-                picture: read.picture === null ? null : lookImageUrl(read.picture),
+                ...entryContent,
+                version: String(entryContent.version),
+                picture: entryContent.picture === null ? null : lookImageUrl(entryContent.picture),
                 links: found.links.map(link => ({ ...link, entry: String(link.entry), picture: linkedPictures.get(link.entry) ?? null })),
                 linksComplete: found.complete,
                 placement: /** @type {import('@st/worldbuilding/protocol').Placement} */ (placement),
@@ -463,11 +463,11 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
         },
         async readKeySuggestions(user, { book, typed, limit }) {
             const lib = await libOf(user);
-            return lib.store.worldRead('worldbuildingKeySuggestions', { book: BigInt(book), typed, limit });
+            return lib.store.worldQuery('worldbuildingKeySuggestions', { book: BigInt(book), typed, limit });
         },
         async readKeySharers(user, { book, entry, key, limit }) {
             const lib = await libOf(user);
-            return lib.store.worldRead('worldbuildingKeySharers', { book: BigInt(book), entry: BigInt(entry), key, limit });
+            return lib.store.worldQuery('worldbuildingKeySharers', { book: BigInt(book), entry: BigInt(entry), key, limit });
         },
         async editEntry(who, book, entry, edit, version) {
             const lib = await libOf(who.user);
@@ -491,7 +491,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             const [b, e] = [BigInt(book), BigInt(entry)];
             if ((await lib.books.bookForm(b)) === null) return 'missing';
             /** @type {(import('@st/worldbuilding/protocol').Named | null)[]} */
-            const [label] = await lib.store.worldRead('worldbuildingLabels', { book: b, entities: [e] });
+            const [label] = await lib.store.worldQuery('worldbuildingLabels', { book: b, entities: [e] });
             if (!label) return 'no entry';
             const set = await lib.books.newDeleteSet();
             const done = await lib.books.deleteEntryById(b, e, actorOf(who), set);

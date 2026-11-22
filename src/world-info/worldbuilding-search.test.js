@@ -3,7 +3,7 @@ import { after, test } from 'node:test';
 
 import { filterClauses, findClauses, worldbuildingSearchPorts } from './worldbuilding-search.js';
 import { WORLD_FIELD } from '../search-clauses.js';
-import { WALK_STEPS_PER_READ } from '@st/worldbuilding/protocol';
+import { WALK_STEPS_PER_REQUEST } from '@st/worldbuilding/protocol';
 
 const { emptyUser } = await import('../../tests/converted-user.fixture.js');
 const user = await emptyUser('st-worldbuilding-search-test-');
@@ -41,17 +41,17 @@ test('shows results, chips and found entries over the store', async () => {
     const B = String(book);
 
     assert.deepEqual(await ports.labelEntries(uiUser, B, [id(1), '424242']), [{ thing: id(1), text: 'Saltmarrow', labelKind: 'name' }, null]);
-    const query = { book: B, groupBy: String(IN), layout: LAYOUT, pageSize: 10, from: null, pages: 1, walkSteps: WALK_STEPS_PER_READ };
-    const read = await ports.readResults(uiUser, { ...query, query: 'lamp', chips: [{ kind: String(IN), target: id(1), depth: 'anyDepth' }] });
-    assert.deepEqual(read.chips, [{ kindName: 'in', target: { thing: id(1), text: 'Saltmarrow', labelKind: 'name' } }]);
-    assert.deepEqual(new Set(read.pages[0].entries.map(card => card.entry)), new Set([id(2), id(3), id(4)]));
-    const card = /** @type {any} */ (read.pages[0].entries.find(found => found.entry === id(4)));
+    const query = { book: B, groupBy: String(IN), layout: LAYOUT, pageSize: 10, from: null, pages: 1, walkSteps: WALK_STEPS_PER_REQUEST };
+    const searchResults = await ports.readResults(uiUser, { ...query, query: 'lamp', chips: [{ kind: String(IN), target: id(1), depth: 'anyDepth' }] });
+    assert.deepEqual(searchResults.chips, [{ kindName: 'in', target: { thing: id(1), text: 'Saltmarrow', labelKind: 'name' } }]);
+    assert.deepEqual(new Set(searchResults.pages[0].entries.map(card => card.entry)), new Set([id(2), id(3), id(4)]));
+    const card = /** @type {any} */ (searchResults.pages[0].entries.find(found => found.entry === id(4)));
     assert.equal(card.occurrence, id(4));
     assert.equal(card.text, 'an old l');
     assert.equal(card.textCut, true);
     assert.deepEqual(card.relations.map((/** @type {any} */ relation) => relation.target.text), ['The Docks']);
     assert.deepEqual(card.region, []);
-    assert.equal(read.pages[0].next, null);
+    assert.equal(searchResults.pages[0].next, null);
 
     const titled = await ports.readResults(uiUser, { ...query, query: 'title:lamp', chips: [] });
     assert.deepEqual(new Set(titled.pages[0].entries.map(found => found.entry)), new Set([id(3), id(5)]));

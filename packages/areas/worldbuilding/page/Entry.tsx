@@ -2,7 +2,7 @@ import { For, Match, Show, Switch, createEffect, createSignal, onSettled } from 
 import { useUi } from '@st/page/context';
 import { ask } from '@st/page/dialog';
 import { Name } from '@st/page/name';
-import { LOOP_CHECK_VISITS_PER_WRITE, MAX_CARDS_PER_READ, MENTION_PAGES_AT_MOST } from '../protocol.ts';
+import { LOOP_CHECK_VISITS_PER_WRITE, MAX_CARDS_PER_REQUEST, MENTION_PAGES_AT_MOST } from '../protocol.ts';
 import type {
     Deleted,
     MentionsPage,
@@ -323,7 +323,7 @@ function PointingAt(props: { section: PointingAtSection; entry: OpenEntryView; a
         const watch = new IntersectionObserver((seen) => {
             if (!seen.some((one) => one.isIntersecting) || visibleEnd() >= props.section.count) return;
             const endRank = Math.min(props.section.count, Math.max(visibleEnd() * 2, visibleEnd() + 8));
-            const firstRank = Math.max(0, Math.min(props.section.firstRank, endRank - MAX_CARDS_PER_READ));
+            const firstRank = Math.max(0, Math.min(props.section.firstRank, endRank - MAX_CARDS_PER_REQUEST));
             void wb.act('worldbuilding.showPointingAtRange', { kind: props.section.kind, firstRank, endRank });
         });
         if (end) watch.observe(end);
