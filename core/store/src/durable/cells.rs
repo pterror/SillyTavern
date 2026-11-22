@@ -2,13 +2,13 @@
 //! and its toggles (when it was live), the log of every position, and the value of a component at a node,
 //! composed from the changes above it as of any position.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 use super::codec::{Dec, Enc, R, Sink, W, corrupt, u64_of};
 use super::content::Tree;
 use super::disk::{Keys, Staging};
 use super::keys;
-use super::tx::Tx;
+use super::tx::{IdMap, Tx};
 use crate::interface::*;
 use crate::rules::{self, Facts, Merged};
 
@@ -339,9 +339,9 @@ pub struct Ctx {
     pub v: View,
     pub cands: Vec<NodeId>,
     dels: Vec<NodeId>,
-    own: HashMap<NodeId, std::rc::Rc<Vec<(u64, Rec)>>>,
-    above: HashMap<(NodeId, NodeId), bool>,
-    memo: HashMap<NodeId, Merged>,
+    own: IdMap<NodeId, std::rc::Rc<Vec<(u64, Rec)>>>,
+    above: IdMap<(NodeId, NodeId), bool>,
+    memo: IdMap<NodeId, Merged>,
 }
 
 fn pos_of(k: &[u8]) -> Dec<u64> {
@@ -596,9 +596,9 @@ impl<K: Keys> Tx<'_, K> {
             v,
             cands,
             dels: sum.dels.clone(),
-            own: HashMap::new(),
-            above: HashMap::new(),
-            memo: HashMap::new(),
+            own: IdMap::default(),
+            above: IdMap::default(),
+            memo: IdMap::default(),
         })
     }
 

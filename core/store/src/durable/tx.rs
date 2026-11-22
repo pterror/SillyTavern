@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
+use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 
 use super::codec::{Dec, Enc, Fill, W, prefix_end};
@@ -12,11 +13,48 @@ use super::keys;
 use super::state::{Meta, Registry};
 use crate::interface::*;
 
+/// Hashes the store's own ids and names for its maps in memory, which no outside input chooses the keys of.
+#[derive(Default)]
+pub struct IdHasher(u64);
+
+impl Hasher for IdHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        let mut chunks = bytes.chunks_exact(8);
+        for c in &mut chunks {
+            self.write_u64(u64::from_le_bytes(c.try_into().unwrap()));
+        }
+        let rest = chunks.remainder();
+        if !rest.is_empty() {
+            let mut b = [0u8; 8];
+            b[..rest.len()].copy_from_slice(rest);
+            self.write_u64(u64::from_le_bytes(b));
+        }
+    }
+
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+
+    fn write_u8(&mut self, n: u8) {
+        self.write_u64(u64::from(n));
+    }
+
+    fn write_usize(&mut self, n: usize) {
+        self.write_u64(n as u64);
+    }
+}
+
+pub type IdMap<K, V> = HashMap<K, V, BuildHasherDefault<IdHasher>>;
+
 /// Graph nodes and declarations as last committed, and values' nodes as read, each cache cleared whole when it
 /// outgrows its bound.
 #[derive(Default)]
 pub struct Caches {
-    pub graph: HashMap<NodeId, Rc<GNode>>,
+    pub graph: IdMap<NodeId, Rc<GNode>>,
     pub decls: HashMap<Name, Rc<Vec<(u64, Decl)>>>,
     /// Values of nodes by id; a node's value is the same wherever and whenever it is read.
     pub nodes: HashMap<st_core_value::tree::Id, Value>,
@@ -79,12 +117,12 @@ pub struct Tx<'a, K: Keys> {
     /// The live watches, and the events this operation's steps gave them.
     pub live: Vec<(WatchId, super::watch::Watch)>,
     pub emitted: Vec<(WatchId, Event)>,
-    pub sums: RefCell<HashMap<EntityId, Rc<super::cells::Sum>>>,
+    pub sums: RefCell<IdMap<EntityId, Rc<super::cells::Sum>>>,
     /// The keys of list links this position set, with the position: the first set at a position keeps what the
     /// link was before it.
     set_now: (u64, std::collections::HashSet<Vec<u8>>),
     /// Values composed since this operation last wrote.
-    pub values: RefCell<HashMap<ValueAt, crate::rules::Merged>>,
+    pub values: RefCell<IdMap<ValueAt, crate::rules::Merged>>,
     /// While a record's frame is being written: the value nodes its stretch of the write touched, and whether each
     /// was stored before.
     pub touched: Option<HashMap<st_core_value::tree::Id, bool>>,
@@ -120,8 +158,8 @@ impl<'a, K: Keys> Tx<'a, K> {
             live: Vec::new(),
             emitted: Vec::new(),
             set_now: (0, std::collections::HashSet::new()),
-            sums: RefCell::new(HashMap::new()),
-            values: RefCell::new(HashMap::new()),
+            sums: RefCell::new(IdMap::default()),
+            values: RefCell::new(IdMap::default()),
             touched: None,
         }
     }
@@ -218,13 +256,10 @@ impl<'a, K: Keys> Tx<'a, K> {
         Ok(self.scan(start, end, 1, false)?.pop())
     }
 
-    pub fn cached_node(
-        &self,
-        n: NodeId,
-        key: &[u8],
-        decode: impl Fn(&[u8]) -> Dec<GNode>,
-    ) -> Result<Option<Rc<GNode>>> {
-        let read = |tx: &Self| -> Result<Option<GNode>> { tx.get_with(key, |b| b.map(&decode).transpose())? };
+    pub fn cached_node(&self, n: NodeId, decode: impl Fn(&[u8]) -> Dec<GNode>) -> Result<Option<Rc<GNode>>> {
+        let read = |tx: &Self| -> Result<Option<GNode>> {
+            tx.get_with(&keys::gnode(n), |b| b.map(&decode).transpose())?
+        };
         if self.wrote_graph {
             return Ok(read(self)?.map(Rc::new));
         }
