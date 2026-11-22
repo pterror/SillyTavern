@@ -3,7 +3,7 @@ import type { ActionSchemas } from '@st/protocol';
 import type { Looks, Named } from '@st/protocol/looks';
 
 export const VIEW = 'activations.panel';
-export const PEEK_VIEW = 'activations.peek';
+export const PREVIEW_VIEW = 'activations.preview';
 
 // Exact targets resolved by the server; null means the recorded entry is unavailable.
 export type Opener = { book: string; entry: string } | null;
@@ -30,5 +30,5 @@ export type PanelView = { message: string | null; entries: PanelEntry[]; cut: Cu
 export const actions = {
     'activations.open': v.object({ message: v.pipe(v.string(), v.minLength(1)) }),
     'activations.close': v.object({}),
-    'activations.peek': v.object({ message: v.pipe(v.string(), v.minLength(1)) }),
+    'activations.preview': v.object({ message: v.pipe(v.string(), v.minLength(1)) }),
 } satisfies ActionSchemas;

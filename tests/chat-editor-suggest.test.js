@@ -19,9 +19,9 @@ const reader = text => (from, to) => text.slice(from, to);
 describe('mention suggestions', () => {
     test('offers each person after @ as their macro', async () => {
         const mentions = suggest.mentionSuggestions(name => (name === 'char' ? { name: 'Seraphina', avatarUrl: '', about: '' } : null));
-        const answer = await mentions(reader('hi @se'), 6, false);
-        expect(answer?.from).toBe(4);
-        expect(answer?.options.map(option => [option.label, option.detail])).toEqual([['user', '{{user}}'], ['Seraphina', '{{char}}']]);
+        const completions = await mentions(reader('hi @se'), 6, false);
+        expect(completions?.from).toBe(4);
+        expect(completions?.options.map(option => [option.label, option.detail])).toEqual([['user', '{{user}}'], ['Seraphina', '{{char}}']]);
     });
 
     test('offers nothing without an @ starting a word', async () => {
@@ -32,11 +32,11 @@ describe('mention suggestions', () => {
 
     test('replaces the @ and typed text with the macro', async () => {
         const mentions = suggest.mentionSuggestions(() => null);
-        const answer = await mentions(reader('hi @us'), 6, false);
+        const completions = await mentions(reader('hi @us'), 6, false);
         /** @type {any[]} */
         const dispatched = [];
         const view = /** @type {any} */ ({ dispatch: (/** @type {any} */ spec) => dispatched.push(spec) });
-        answer?.options[0].apply(view, 4, 6);
+        completions?.options[0].apply(view, 4, 6);
         expect(dispatched[0].changes).toEqual({ from: 3, to: 6, insert: '{{user}}' });
     });
 });
@@ -54,17 +54,17 @@ describe('slash command suggestions', () => {
 
     test('offers the commands the parser names at the cursor', async () => {
         const slash = suggest.slashSuggestions(() => ({ getNameAt: async () => named('he', 1, [option('help'), option('hidden', { isSelectable: false })]) }), () => true);
-        const answer = await slash(reader('/he'), 3, false);
-        expect(answer?.from).toBe(1);
-        expect(answer?.to).toBe(3);
-        expect(answer?.options.map(o => o.label)).toEqual(['help']);
+        const completions = await slash(reader('/he'), 3, false);
+        expect(completions?.from).toBe(1);
+        expect(completions?.to).toBe(3);
+        expect(completions?.options.map(o => o.label)).toEqual(['help']);
     });
 
     test('offers arguments and values past the command name', async () => {
         const slash = suggest.slashSuggestions(() => ({ getNameAt: async () => named('echo', 1, [option('echo')], named('', 6, [option('title=')])) }), () => true);
-        const answer = await slash(reader('/echo '), 6, false);
-        expect(answer?.from).toBe(6);
-        expect(answer?.options.map(o => o.label)).toEqual(['title=']);
+        const completions = await slash(reader('/echo '), 6, false);
+        expect(completions?.from).toBe(6);
+        expect(completions?.options.map(o => o.label)).toEqual(['title=']);
     });
 
     test('offers nothing outside a command or while disabled', async () => {

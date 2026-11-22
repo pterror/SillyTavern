@@ -82,7 +82,7 @@ try {
     await go('r2');
     await send(null, ['a'], { user: 'default-user', session: OTHER }, amy);
 
-    await act('chat.show', { avatar: 'rex.png' });
+    await act('chat.open', { avatar: 'rex.png' });
     const chatName = await store.chats.compatChatId(SESSION, SESSION, rex);
     const entriesOf = (/** @type {any} */ view) => view.entries.map((/** @type {any} */ e) => [e.message.text, e.split, e.others]);
 

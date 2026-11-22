@@ -253,7 +253,7 @@ function Editor(props: {
             if (now) base = now;
             sent = null;
             typedSince = null;
-            if (edited.done !== 'refused') send();
+            if (edited.done !== 'rejected') send();
         })();
     };
     const settled = async () => {

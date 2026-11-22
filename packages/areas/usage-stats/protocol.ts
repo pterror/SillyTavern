@@ -29,7 +29,7 @@ const of = v.variant('of', [
 ]);
 
 export const actions = {
-    'usageStats.show': of,
+    'usageStats.open': of,
     'usageStats.close': v.object({}),
 } satisfies ActionSchemas;
 

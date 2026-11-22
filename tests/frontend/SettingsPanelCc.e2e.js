@@ -45,7 +45,7 @@ test.describe('chat completion settings panel', () => {
         await expect(page.locator('#temp_counter_openai')).toBeAttached();
         const before = await page.locator('#temp_counter_openai').inputValue();
         await edit(page, '#temp_counter_openai', '9');
-        await expect(page.locator('[data-field="temp_openai"] .settings_refusal')).toContainText('at most');
+        await expect(page.locator('[data-field="temp_openai"] .settings_error')).toContainText('at most');
         await expect(page.locator('#temp_counter_openai')).toHaveValue(before);
     });
 

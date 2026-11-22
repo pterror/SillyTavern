@@ -29,17 +29,17 @@ async function twoSwipes(page, url) {
 }
 
 /**
- * Holds every answer to `pattern` until `answer` is called: as a slow connection would
+ * Holds every answer to `pattern` until `respond` is called: as a slow connection would
  * @param {import('@playwright/test').Page} page
  * @param {string} pattern
  */
-async function holdAnswers(page, pattern) {
-    const held = { arrived: false, answer: (/** @type {'continue' | 'refuse'} */ _how) => {} };
-    const answered = new Promise(resolve => { held.answer = resolve; });
+async function holdResponses(page, pattern) {
+    const held = { arrived: false, respond: (/** @type {'continue' | 'reject'} */ _how) => {} };
+    const responded = new Promise(resolve => { held.respond = resolve; });
     await page.route(pattern, async route => {
         held.arrived = true;
-        const how = await answered;
-        if (how === 'refuse') await route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":true}' });
+        const how = await responded;
+        if (how === 'reject') await route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":true}' });
         else await route.continue();
     });
     return held;
@@ -70,7 +70,7 @@ test.describe('immediate chat moves', () => {
         page.on('request', request => {
             if (request.url().includes('/api/chats/message/edit')) edits.push(request.postDataJSON());
         });
-        const held = await holdAnswers(page, '**/api/chats/message/select');
+        const held = await holdResponses(page, '**/api/chats/message/select');
         await chatBox(page).click();
         await page.keyboard.press('ArrowLeft');
         await expect.poll(() => held.arrived).toBe(true);
@@ -81,7 +81,7 @@ test.describe('immediate chat moves', () => {
         await page.keyboard.press('Control+Enter');
         await expect(page.locator('#chat .mes_editor')).toHaveCount(0);
         await expect.poll(() => edits.length).toBe(1);
-        held.answer('continue');
+        held.respond('continue');
         await swipeDone(page);
 
         expect(edits[0].node_id).toBe(first);
@@ -107,7 +107,7 @@ test.describe('immediate chat moves', () => {
         page.on('request', request => {
             if (request.url().includes('/api/chats/message/edit')) edits.push(request.postDataJSON());
         });
-        const held = await holdAnswers(page, '**/api/chats/message/select');
+        const held = await holdResponses(page, '**/api/chats/message/select');
         await chatBox(page).click();
         await page.keyboard.press('ArrowLeft');
         await expect.poll(() => held.arrived).toBe(true);
@@ -115,7 +115,7 @@ test.describe('immediate chat moves', () => {
         await expect(page.locator('#chat .last_mes .mes_editor')).toHaveCount(1);
         await page.keyboard.press('End');
         await page.keyboard.type(' edited');
-        held.answer('refuse');
+        held.respond('reject');
         await swipeDone(page);
         await page.evaluate(async () => {
             const done = document.querySelector('#chat .last_mes .mes_edit_done');
@@ -140,7 +140,7 @@ test.describe('immediate chat moves', () => {
     test('sends the text as typed when Send is pressed during a swipe', async ({ page }) => {
         test.setTimeout(90000);
         await twoSwipes(page, mock.url);
-        const held = await holdAnswers(page, '**/api/chats/message/select');
+        const held = await holdResponses(page, '**/api/chats/message/select');
         await chatBox(page).click();
         await page.keyboard.press('ArrowLeft');
         await expect.poll(() => held.arrived).toBe(true);
@@ -150,7 +150,7 @@ test.describe('immediate chat moves', () => {
         await expect(page.locator('#send_but')).toHaveClass(/send_queued/);
         await chatBox(page).click();
         await page.keyboard.type('typed after');
-        held.answer('continue');
+        held.respond('continue');
 
         expect((await generate).postDataJSON().user_message?.mes).toBe('pressed text');
         await expect(page.locator('#chat .last_mes .mes_text')).toContainText('Mock reply', { timeout: 30000 });
@@ -160,12 +160,12 @@ test.describe('immediate chat moves', () => {
     test('undoes a rejected swipe with a notice and keeps the typing', async ({ page }) => {
         test.setTimeout(90000);
         const { avatar, second } = await twoSwipes(page, mock.url);
-        const held = await holdAnswers(page, '**/api/chats/message/select');
+        const held = await holdResponses(page, '**/api/chats/message/select');
         await chatBox(page).click();
         await page.keyboard.press('ArrowLeft');
         await expect.poll(() => held.arrived).toBe(true);
         await page.keyboard.type('typed meanwhile');
-        held.answer('refuse');
+        held.respond('reject');
         await swipeDone(page);
 
         await expect(page.locator('#toast-container')).toContainText('Not saved');
@@ -196,12 +196,12 @@ test.describe('immediate chat moves', () => {
         await swipeDone(page);
         await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('second reply');
 
-        const held = await holdAnswers(page, '**/api/chats/message/select');
+        const held = await holdResponses(page, '**/api/chats/message/select');
         await page.evaluate(branch => { void import('/script.js').then(script => script.switchToNode(branch)); }, branch);
         await expect.poll(() => held.arrived).toBe(true);
         await chatBox(page).click();
         await page.keyboard.type('typed on the way');
-        held.answer('continue');
+        held.respond('continue');
 
         await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('on the first branch');
         expect(await boxText(page)).toBe('typed on the way');

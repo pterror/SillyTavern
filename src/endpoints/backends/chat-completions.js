@@ -75,7 +75,7 @@ import { attachStoredReply, persistAssistantReply, replyTextAsPageShows, unreada
 import { noteReplyReasoning, noteReplyText, readReplyFinishSettings } from '../../reply-reasoning.js';
 import { noteReplyImages } from '../../reply-images.js';
 import { presetNameOf, samplerConfigOf, startItemizing, promptSummaryOf } from '../../prompt-itemization.js';
-import { answerSessionOnHeaders, chatContext } from '../../chat-request.js';
+import { setSessionHeaders, chatContext } from '../../chat-request.js';
 import { storedForm } from '../../chat-engine.js';
 import { storeUserMessage, withStoredMessages } from '../../stored-messages.js';
 import {
@@ -3083,8 +3083,8 @@ async function resolvePendingToolResults(chat, nodeId, toolResults) {
         tree: chat.tree, treeSpeaker: chat.treeSpeaker, actor: chat.session.actor(),
         edits: [{ node_id: nodeId, content: storedForm({ ...nodeContent, extra: { ...nodeContent.extra, tool_invocations: invocations } }) }],
     });
-    if (editResult.refused.length) {
-        console.error('Failed to persist tool_result:', editResult.refused[0].reason);
+    if (editResult.rejected.length) {
+        console.error('Failed to persist tool_result:', editResult.rejected[0].reason);
         return { ok: false, status: 500, message: 'Failed to persist the submitted tool result onto the chat.' };
     }
     return { ok: true };
@@ -3123,7 +3123,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
             if (!chat) {
                 return response.status(400).send({ error: true, message: groupId ? `Group not found: ${groupId}` : `Character not found: ${characterAvatar}` });
             }
-            answerSessionOnHeaders(response, chat.session);
+            setSessionHeaders(response, chat.session);
             const turn = await generateTurnOf(response, chat, request.body);
             if (!turn) return;
             const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageContext, pageInjections, skipWorldInfoAndNote } = turn;

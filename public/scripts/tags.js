@@ -214,10 +214,10 @@ function tagDefinitionToStore(tag) {
 
 /**
  * Holds the looks of the tags an answer carries.
- * @param {any} answer
+ * @param {any} withLooks
  */
-function holdTagLooks(answer) {
-    if (answer?.looks) addLooks(TAG_LOOKS, answer.looks);
+function holdTagLooks(withLooks) {
+    if (withLooks?.looks) addLooks(TAG_LOOKS, withLooks.looks);
 }
 
 /** @enum {number} */
@@ -495,7 +495,7 @@ async function reportTagAssignsNotAsRequested() {
     for (const { tagId, assigned } of notAsRequested) {
         if (!tagsStore.has(tagId)) continue;
         if (assigned !== null && assigned !== tagId) await dropTagLocally(tagId, { replaceWithId: assigned });
-        else await resyncRefusedTag(tagId);
+        else await resyncRejectedTag(tagId);
     }
     await rereadResidentEntityTagIds(notAsRequested.map(x => x.key).filter(onlyUnique));
 
@@ -575,15 +575,15 @@ function redrawTagsOfKey(key, tagId) {
  */
 function queueAssignSave(key, tagId) {
     return queueTagSave(key, async () => {
-        const answer = await assignTagOnServer(key, tagId);
-        if (answer?.assigned === tagId) {
-            if (!answer.defined && storedTagFields.has(tagId)) {
+        const assignment = await assignTagOnServer(key, tagId);
+        if (assignment?.assigned === tagId) {
+            if (!assignment.defined && storedTagFields.has(tagId)) {
                 tagAssignsNotAsRequested.push({ key, tagId, tagName: String(tagsStore.get(tagId)?.name ?? tagId), assigned: tagId });
             }
             return true;
         }
-        if (answer) {
-            tagAssignsNotAsRequested.push({ key, tagId, tagName: String(tagsStore.get(tagId)?.name ?? tagId), assigned: answer.assigned });
+        if (assignment) {
+            tagAssignsNotAsRequested.push({ key, tagId, tagName: String(tagsStore.get(tagId)?.name ?? tagId), assigned: assignment.assigned });
         } else {
             tagSavesNotStored.push({ key, tagId, assign: true });
         }
@@ -615,9 +615,9 @@ function queueUnassignSave(key, tagId) {
 async function readEntityTagIds(key) {
     const cached = resolveTagIdsArray(key);
     if (cached) return [...cached];
-    const answer = await fetchTags('/api/tags/for', { ids: [key] });
-    if (!answer) return null;
-    const ids = answer[key];
+    const tagIdsByKey = await fetchTags('/api/tags/for', { ids: [key] });
+    if (!tagIdsByKey) return null;
+    const ids = tagIdsByKey[key];
     return Array.isArray(ids) ? ids.filter(id => typeof id === 'string') : [];
 }
 
@@ -883,7 +883,7 @@ function rebuildTagStores() {
     }
 }
 
-const TAG_REFUSAL_REASONS = {
+const TAG_REJECTION_REASONS = {
     exists: 'already exists',
     deleted: 'was deleted',
     missing: 'no longer exists',
@@ -892,13 +892,13 @@ const TAG_REFUSAL_REASONS = {
 };
 
 /**
- * @param {{ id: string, reason: string }[]} refused
+ * @param {{ id: string, reason: string }[]} rejected
  * @param {Tag} tag
  * @param {string} title
  */
-function warnRefusedTags(refused, tag, title) {
-    if (!refused?.length) return;
-    const lines = refused.map(r => `${escapeHtml(tag.name)}: ${TAG_REFUSAL_REASONS[r.reason]}`);
+function warnRejectedTags(rejected, tag, title) {
+    if (!rejected?.length) return;
+    const lines = rejected.map(r => `${escapeHtml(tag.name)}: ${TAG_REJECTION_REASONS[r.reason]}`);
     toastr.warning(`Tag not saved:<br />${lines.join('<br />')}`, title, { escapeHtml: false });
 }
 
@@ -906,7 +906,7 @@ function warnRefusedTags(refused, tag, title) {
  * @param {Tag} tag
  * @param {object} [options]
  * @param {boolean} [options.freeName]
- * @returns {Promise<'stored' | 'refused' | 'failed'>}
+ * @returns {Promise<'stored' | 'rejected' | 'failed'>}
  */
 async function createTagOnServer(tag, { freeName = false } = {}) {
     tagIdsBeingCreated.add(tag.id);
@@ -922,10 +922,10 @@ async function createTagOnServer(tag, { freeName = false } = {}) {
             throw new Error(`Failed to create tag: ${response.statusText}`);
         }
 
-        const answer = await response.json();
-        holdTagLooks(answer);
-        const { refused, tag: stored } = answer;
-        const reason = refused?.[0]?.reason;
+        const tagWrite = await response.json();
+        holdTagLooks(tagWrite);
+        const { rejected, tag: stored } = tagWrite;
+        const reason = rejected?.[0]?.reason;
         if (!reason && isTagObject(stored)) Object.assign(tag, stored);
         if (!reason || reason === 'exists') {
             addStoredTag(tag);
@@ -934,9 +934,9 @@ async function createTagOnServer(tag, { freeName = false } = {}) {
             invalidateGroupsFuseIndex();
         }
         if (!reason) return 'stored';
-        warnRefusedTags(refused, tag, t`Creating Tag`);
-        if (reason === 'exists') await resyncRefusedTag(tag.id);
-        return 'refused';
+        warnRejectedTags(rejected, tag, t`Creating Tag`);
+        if (reason === 'exists') await resyncRejectedTag(tag.id);
+        return 'rejected';
     } catch (error) {
         console.error(`Error creating tag ${tag?.id}:`, error);
         return 'failed';
@@ -953,7 +953,7 @@ const tagFieldEditsInFlight = new Map();
  * @param {string} field
  * @param {any} value
  * @param {(stored: any) => void} [onStored]
- * @returns {Promise<'stored' | 'refused' | 'failed' | 'unchanged' | 'waiting'>}
+ * @returns {Promise<'stored' | 'rejected' | 'failed' | 'unchanged' | 'waiting'>}
  */
 async function storeTagField(id, field, value, onStored) {
     const key = `${id}\n${field}`;
@@ -966,7 +966,7 @@ async function storeTagField(id, field, value, onStored) {
     const state = { valueToSend: value };
     tagFieldEditsInFlight.set(key, state);
     try {
-        /** @type {'stored' | 'refused' | 'failed' | 'unchanged'} */
+        /** @type {'stored' | 'rejected' | 'failed' | 'unchanged'} */
         let outcome = 'unchanged';
         for (;;) {
             const tag = tagsStore.get(id);
@@ -1001,7 +1001,7 @@ function tellTagEditFailed(id, notSaved) {
  * @param {Partial<Tag>} patch
  * @param {Tag} tag
  * @param {() => void} [applyStored]
- * @returns {Promise<'stored' | 'refused' | 'failed'>}
+ * @returns {Promise<'stored' | 'rejected' | 'failed'>}
  */
 async function editTagOnServer(id, patch, tag, applyStored) {
     const before = folderEntrySignaturesOf([id]);
@@ -1017,12 +1017,12 @@ async function editTagOnServer(id, patch, tag, applyStored) {
             throw new Error(`Failed to edit tag: ${response.statusText}`);
         }
 
-        const { refused } = await response.json();
-        if (!refused?.length) applyStored?.();
-        warnRefusedTags(refused, tag, 'Editing Tag');
-        if (refused?.length) {
-            await resyncRefusedTag(id);
-            return 'refused';
+        const { rejected } = await response.json();
+        if (!rejected?.length) applyStored?.();
+        warnRejectedTags(rejected, tag, 'Editing Tag');
+        if (rejected?.length) {
+            await resyncRejectedTag(id);
+            return 'rejected';
         }
         await eventSource.emit(event_types.SETTINGS_UPDATED);
         refreshUsedTagBars();
@@ -1051,10 +1051,10 @@ async function postTagQuery(body) {
         const reason = response.ok ? null : (await response.clone().json().catch(() => null))?.reason;
         if (response.status === 400 && reason === 'invalid-cursor') return 'invalid-cursor';
         if (!response.ok) throw new Error(response.statusText);
-        const answer = await response.json();
-        if (answer?.unchanged !== true && !Array.isArray(answer?.rows)) throw new Error('no rows in the answer');
-        holdTagLooks(answer);
-        return answer;
+        const tagPage = await response.json();
+        if (tagPage?.unchanged !== true && !Array.isArray(tagPage?.rows)) throw new Error('no rows in the answer');
+        holdTagLooks(tagPage);
+        return tagPage;
     } catch (error) {
         console.error('Error reading a page of tags:', error);
         return null;
@@ -1077,10 +1077,10 @@ async function fetchTags(path, body) {
         console.error(`${path} failed: ${response.statusText}`);
         return null;
     }
-    const answer = await response.json();
-    holdTagLooks(answer);
-    takeInMergedTags(answer?.merged);
-    return answer;
+    const tagLookup = await response.json();
+    holdTagLooks(tagLookup);
+    takeInMergedTags(tagLookup?.merged);
+    return tagLookup;
 }
 
 const TAG_FIELD_REDRAWS = {
@@ -1109,18 +1109,18 @@ const TAG_FIELD_REDRAWS = {
 /**
  * @param {string} id
  */
-async function resyncRefusedTag(id) {
-    const answer = await fetchTags('/api/tags/by-ids', { ids: [id] });
-    if (!answer || !Array.isArray(answer.tags)) {
+async function resyncRejectedTag(id) {
+    const tagLookup = await fetchTags('/api/tags/by-ids', { ids: [id] });
+    if (!tagLookup || !Array.isArray(tagLookup.tags)) {
         console.error(`Could not re-read refused tag ${id}`);
         return;
     }
 
-    const serverTag = answer.tags.find(t => t?.id === id);
+    const serverTag = tagLookup.tags.find(t => t?.id === id);
     if (serverTag) {
         await replaceTagFromServer(id, serverTag);
     } else {
-        const target = answer.merged?.[id];
+        const target = tagLookup.merged?.[id];
         await dropTagLocally(id, typeof target === 'string' ? { replaceWithId: target } : {});
     }
 }
@@ -1149,9 +1149,9 @@ async function readTagDefinitionsFromServer(ids) {
     let changed = false;
     try {
         for (let i = 0; i < ids.length; i += TAG_REQUEST_MAX_IDS) {
-            const answer = await fetchTags('/api/tags/by-ids', { ids: ids.slice(i, i + TAG_REQUEST_MAX_IDS) });
-            if (!answer || !Array.isArray(answer.tags)) return false;
-            for (const serverTag of answer.tags) {
+            const tagLookup = await fetchTags('/api/tags/by-ids', { ids: ids.slice(i, i + TAG_REQUEST_MAX_IDS) });
+            if (!tagLookup || !Array.isArray(tagLookup.tags)) return false;
+            for (const serverTag of tagLookup.tags) {
                 if (!serverTag || typeof serverTag.id !== 'string') continue;
                 const local = tagsStore.get(serverTag.id);
                 if (local) {
@@ -1359,12 +1359,12 @@ async function rereadResidentEntityTagIds(onlyKeys) {
     try {
         for (let i = 0; i < keys.length; i += TAG_REQUEST_MAX_IDS) {
             const fetchStamp = tagFetchStamp();
-            const answer = await fetchTags('/api/tags/for', { ids: keys.slice(i, i + TAG_REQUEST_MAX_IDS) });
-            if (!answer) {
+            const tagIdsByKey = await fetchTags('/api/tags/for', { ids: keys.slice(i, i + TAG_REQUEST_MAX_IDS) });
+            if (!tagIdsByKey) {
                 console.error('Could not re-read the tags of resident characters and groups');
                 return false;
             }
-            for (const [key, serverIds] of Object.entries(answer)) {
+            for (const [key, serverIds] of Object.entries(tagIdsByKey)) {
                 if (!Array.isArray(serverIds)) continue;
                 const ids = resolveTagIdsArray(key);
                 const rowIds = ids ? undefined : uncachedRows.get(key);
@@ -1397,12 +1397,12 @@ async function rereadResidentEntityTagIds(onlyKeys) {
 
         const toFetch = [...unknownTagIds];
         for (let i = 0; i < toFetch.length; i += TAG_REQUEST_MAX_IDS) {
-            const answer = await fetchTags('/api/tags/by-ids', { ids: toFetch.slice(i, i + TAG_REQUEST_MAX_IDS) });
-            if (!answer || !Array.isArray(answer.tags)) {
+            const tagLookup = await fetchTags('/api/tags/by-ids', { ids: toFetch.slice(i, i + TAG_REQUEST_MAX_IDS) });
+            if (!tagLookup || !Array.isArray(tagLookup.tags)) {
                 console.error('Could not read the definitions of tags resident characters and groups now carry');
                 return false;
             }
-            mergeServerTagDefinitions(answer.tags);
+            mergeServerTagDefinitions(tagLookup.tags);
         }
         return true;
     } finally {
@@ -1486,7 +1486,7 @@ export function onEntityTagsChanged() {
  * nothing in this tab.
  * @param {string} id
  * @param {string | null} mergeInto
- * @returns {Promise<{ refused: { id: string, reason: string }[], mergedInto: string | null, target: Tag | null } | null>}
+ * @returns {Promise<{ rejected: { id: string, reason: string }[], mergedInto: string | null, target: Tag | null } | null>}
  *   the server's answer (see /api/tags/delete), or null if the request failed
  */
 async function deleteTagOnServer(id, mergeInto) {
@@ -1502,10 +1502,10 @@ async function deleteTagOnServer(id, mergeInto) {
             throw new Error(`Failed to delete tag: ${response.statusText}`);
         }
 
-        const answer = await response.json();
-        holdTagLooks(answer);
-        const { refused, mergedInto, target } = answer;
-        return { refused: refused ?? [], mergedInto: mergedInto ?? null, target: target ?? null };
+        const tagWrite = await response.json();
+        holdTagLooks(tagWrite);
+        const { rejected, mergedInto, target } = tagWrite;
+        return { rejected: rejected ?? [], mergedInto: mergedInto ?? null, target: target ?? null };
     } catch (error) {
         console.error(`Error deleting tag ${id}:`, error);
         return null;
@@ -1547,9 +1547,9 @@ async function assignTagOnServer(id, tagId) {
         if (!response.ok) {
             throw new Error(`Failed to assign tag: ${response.statusText}`);
         }
-        const answer = await response.json();
+        const assignment = await response.json();
         updateEntityRowTags([id]);
-        return { assigned: answer.assigned ?? null, defined: answer.defined !== false };
+        return { assigned: assignment.assigned ?? null, defined: assignment.defined !== false };
     } catch (error) {
         console.error(`Error assigning tag ${tagId} to ${id}:`, error);
         return null;
@@ -1796,8 +1796,8 @@ function chooseBogusFolder(_source, tagId, remove = false) {
         return;
     }
     if (showFolderCase && tagId !== 'back' && !tagsStore.get(tagId)) {
-        void readTagsForIds([tagId]).then(answer => {
-            if (answer?.tags.get(tagId)?.folder_type === 'CLOSED') showFolderCase?.(remove ? 'none' : tagId);
+        void readTagsForIds([tagId]).then(tagLookup => {
+            if (tagLookup?.tags.get(tagId)?.folder_type === 'CLOSED') showFolderCase?.(remove ? 'none' : tagId);
             else chooseTagFilterFolder(tagId, remove);
         });
         return;
@@ -2393,18 +2393,18 @@ export async function findTagsByNames(names) {
     const distinct = [...new Set(names)];
     for (let i = 0; i < distinct.length; i += TAG_BY_NAMES_MAX) {
         const slice = distinct.slice(i, i + TAG_BY_NAMES_MAX);
-        let answer = null;
+        let tagLookup = null;
         try {
-            answer = await fetchTags('/api/tags/by-names', { names: slice });
+            tagLookup = await fetchTags('/api/tags/by-names', { names: slice });
         } catch (error) {
             console.error('Could not look up tags by name:', error);
         }
-        if (!Array.isArray(answer?.tags)) {
+        if (!Array.isArray(tagLookup?.tags)) {
             for (const name of slice) found.set(name, getTag(name) ?? null);
             continue;
         }
-        mergeServerTagDefinitions(answer.tags.map(entry => entry?.tag).filter(isTagObject));
-        for (const { name, tag } of answer.tags) {
+        mergeServerTagDefinitions(tagLookup.tags.map(entry => entry?.tag).filter(isTagObject));
+        for (const { name, tag } of tagLookup.tags) {
             found.set(name, isTagObject(tag) ? (tagsStore.get(tag.id) ?? null) : null);
         }
     }
@@ -2435,13 +2435,13 @@ export async function readTagsForIds(ids) {
         else missing.push(id);
     }
     for (let i = 0; i < missing.length; i += TAG_REQUEST_MAX_IDS) {
-        const answer = await fetchTags('/api/tags/by-ids', { ids: missing.slice(i, i + TAG_REQUEST_MAX_IDS) }).catch((error) => {
+        const tagLookup = await fetchTags('/api/tags/by-ids', { ids: missing.slice(i, i + TAG_REQUEST_MAX_IDS) }).catch((error) => {
             console.error('Could not read tags by id:', error);
             return null;
         });
-        if (!answer || !Array.isArray(answer.tags) || !Array.isArray(answer.deletedIds)) return null;
-        mergeServerTagDefinitions(answer.tags);
-        for (const id of answer.deletedIds) gone.add(String(id));
+        if (!tagLookup || !Array.isArray(tagLookup.tags) || !Array.isArray(tagLookup.deletedIds)) return null;
+        mergeServerTagDefinitions(tagLookup.tags);
+        for (const id of tagLookup.deletedIds) gone.add(String(id));
     }
     for (const id of missing) {
         const tag = tagsStore.get(mergedTagTarget(id));
@@ -2493,14 +2493,14 @@ async function readMissingTagDefinitions() {
     let readAny = false;
     for (let i = 0; i < ids.length; i += TAG_REQUEST_MAX_IDS) {
         const chunk = ids.slice(i, i + TAG_REQUEST_MAX_IDS);
-        const answer = await fetchTags('/api/tags/by-ids', { ids: chunk });
-        if (!answer || !Array.isArray(answer.tags)) break;
-        const answered = new Set(answer.tags.filter(isTagObject).map(tag => tag.id));
+        const tagLookup = await fetchTags('/api/tags/by-ids', { ids: chunk });
+        if (!tagLookup || !Array.isArray(tagLookup.tags)) break;
+        const returnedIds = new Set(tagLookup.tags.filter(isTagObject).map(tag => tag.id));
         for (const id of chunk) {
-            if (!answered.has(mergedTagTarget(id))) tagIdsWithoutDefinition.add(id);
+            if (!returnedIds.has(mergedTagTarget(id))) tagIdsWithoutDefinition.add(id);
         }
-        if (answered.size) {
-            mergeServerTagDefinitions(answer.tags);
+        if (returnedIds.size) {
+            mergeServerTagDefinitions(tagLookup.tags);
             readAny = true;
         }
     }
@@ -2539,14 +2539,14 @@ export async function searchTagsByName(term, { pageSize = FIND_TAG_RESULT_LIMIT,
     const filter = contains ? { contains } : {};
     if (used) filter.used = true;
     if (folderType) filter.folderType = folderType;
-    const answer = await postTagQuery({
+    const tagPage = await postTagQuery({
         filter,
         sort: { field: tagQuerySortField() },
         pageSize,
         cursor,
     });
-    if (!answer || answer === 'invalid-cursor' || !Array.isArray(answer.rows)) return null;
-    return { rows: answer.rows.filter(isTagObject), cursor: answer.cursor ?? null };
+    if (!tagPage || tagPage === 'invalid-cursor' || !Array.isArray(tagPage.rows)) return null;
+    return { rows: tagPage.rows.filter(isTagObject), cursor: tagPage.cursor ?? null };
 }
 
 const TAG_SEARCH_REQUESTS_MAX = 5;
@@ -2563,12 +2563,12 @@ export async function findUsedTagIdByName(name) {
         /** @type {string | null} */
         let cursor = null;
         for (let requestCount = 0; requestCount < TAG_SEARCH_REQUESTS_MAX; requestCount++) {
-            const answer = await postTagQuery({ filter: { used: true, ...match }, sort: { field }, pageSize: 1, cursor });
-            if (!answer || answer === 'invalid-cursor' || !Array.isArray(answer.rows)) return undefined;
-            const row = answer.rows.find(isTagObject);
+            const tagPage = await postTagQuery({ filter: { used: true, ...match }, sort: { field }, pageSize: 1, cursor });
+            if (!tagPage || tagPage === 'invalid-cursor' || !Array.isArray(tagPage.rows)) return undefined;
+            const row = tagPage.rows.find(isTagObject);
             if (row) return row.id;
-            cursor = answer.cursor ?? null;
-            if (cursor === null || !answer.more) break;
+            cursor = tagPage.cursor ?? null;
+            if (cursor === null || !tagPage.more) break;
         }
     }
     return undefined;
@@ -2866,14 +2866,14 @@ async function readUsedTags() {
     let cursor = null;
     for (let i = 0; i < sizes.length; i++) {
         const before = old[i]?.from === cursor && old[i].size === sizes[i] ? old[i] : null;
-        const answer = await postTagQuery({
+        const tagPage = await postTagQuery({
             filter: { used: true },
             sort: { field: sort },
             pageSize: sizes[i],
             cursor,
             ifHash: before?.hash ?? '',
         });
-        if (answer === 'invalid-cursor' && !restarted) {
+        if (tagPage === 'invalid-cursor' && !restarted) {
             restarted = true;
             old = [];
             chunks.length = 0;
@@ -2881,17 +2881,17 @@ async function readUsedTags() {
             i = -1;
             continue;
         }
-        if (!answer || answer === 'invalid-cursor' || typeof answer.hash !== 'string') {
+        if (!tagPage || tagPage === 'invalid-cursor' || typeof tagPage.hash !== 'string') {
             usedTagBar.stale = true;
             usedTagBar.failedAt = Date.now();
             return !hadFailed;
         }
-        if (answer.unchanged && before) {
+        if (tagPage.unchanged && before) {
             chunks.push(before);
         } else {
-            const rows = (answer.rows ?? []).filter(isTagObject);
+            const rows = (tagPage.rows ?? []).filter(isTagObject);
             mergeServerTagDefinitions(rows.filter(row => !tagIdsBeingCreated.has(row.id)));
-            chunks.push({ from: cursor, size: sizes[i], ids: rows.map(row => row.id), cursor: answer.cursor ?? null, hash: answer.hash });
+            chunks.push({ from: cursor, size: sizes[i], ids: rows.map(row => row.id), cursor: tagPage.cursor ?? null, hash: tagPage.hash });
             changed = true;
         }
         cursor = chunks[chunks.length - 1].cursor;
@@ -2997,13 +2997,13 @@ async function readSavedFilterTags(ids) {
     let failed = false;
     for (let i = 0; i < ids.length && !failed; i += TAG_REQUEST_MAX_IDS) {
         const slice = ids.slice(i, i + TAG_REQUEST_MAX_IDS);
-        const answer = await fetchTags('/api/tags/by-ids', { ids: slice });
-        if (!answer || !Array.isArray(answer.tags) || !Array.isArray(answer.deletedIds)) {
+        const tagLookup = await fetchTags('/api/tags/by-ids', { ids: slice });
+        if (!tagLookup || !Array.isArray(tagLookup.tags) || !Array.isArray(tagLookup.deletedIds)) {
             failed = true;
             break;
         }
-        mergeServerTagDefinitions(answer.tags);
-        const drops = new Map(deletedAndMergedTags(answer).map(drop => [drop.id, drop.replaceWithId]));
+        mergeServerTagDefinitions(tagLookup.tags);
+        const drops = new Map(deletedAndMergedTags(tagLookup).map(drop => [drop.id, drop.replaceWithId]));
         for (const id of slice) {
             if (!drops.has(id)) {
                 if (!tagsStore.has(id)) tagFetch.unreadable.add(id);
@@ -3505,20 +3505,20 @@ function tagNameForWarning(id) {
 /**
  * @param {string} id
  * @param {string} anchorId
- * @param {{ id: string, reason: string }} refusal
+ * @param {{ id: string, reason: string }} rejection
  */
-function tagMoveRefusedText(id, anchorId, refusal) {
+function tagMoveRejectedText(id, anchorId, rejection) {
     const tag = tagNameForWarning(id);
     const anchor = tagNameForWarning(anchorId);
     const prefix = `Couldn't move tag "${tag}" next to "${anchor}": `;
-    const refused = tagNameForWarning(refusal.id);
-    switch (refusal.reason) {
+    const rejected = tagNameForWarning(rejection.id);
+    switch (rejection.reason) {
         case 'deleted':
-        case 'missing': return `${prefix}"${refused}" was deleted.`;
-        case 'unreadable': return `${prefix}the stored data of "${refused}" couldn't be read.`;
+        case 'missing': return `${prefix}"${rejected}" was deleted.`;
+        case 'unreadable': return `${prefix}the stored data of "${rejected}" couldn't be read.`;
         case 'unordered': return `${prefix}"${anchor}" is too far into the tags with no order.`;
         case 'no-room': return `${prefix}there was no room left in the order.`;
-        default: return `${prefix}${refusal.reason}.`;
+        default: return `${prefix}${rejection.reason}.`;
     }
 }
 
@@ -3533,7 +3533,7 @@ async function moveTagOnServer(id, placement, mode) {
     const manual = mode === tag_sort_mode.MANUAL;
     const movesFolderEntries = folderEntrySignature(id) !== '' || showsFolderEntry(id);
     const anchorId = 'before' in placement ? placement.before : placement.after;
-    let answer;
+    let tagMove;
     try {
         const response = await fetch(manual ? '/api/tags/move' : '/api/tags/reorder', {
             method: 'POST',
@@ -3544,7 +3544,7 @@ async function moveTagOnServer(id, placement, mode) {
         if (!response.ok) {
             throw new Error(`Failed to move tag: ${response.statusText}`);
         }
-        answer = await response.json();
+        tagMove = await response.json();
     } catch (error) {
         console.error(`Error moving tag ${id}:`, error);
         toastr.error(`Couldn't move tag "${tagNameForWarning(id)}": the request failed. The order is unchanged.`, 'Moving Tag');
@@ -3552,11 +3552,11 @@ async function moveTagOnServer(id, placement, mode) {
         return;
     }
 
-    if (answer.refused?.length) {
-        toastr.warning(answer.refused.map(r => escapeHtml(tagMoveRefusedText(id, anchorId, r))).join('<br />'), 'Moving Tag', { escapeHtml: false });
+    if (tagMove.rejected?.length) {
+        toastr.warning(tagMove.rejected.map(r => escapeHtml(tagMoveRejectedText(id, anchorId, r))).join('<br />'), 'Moving Tag', { escapeHtml: false });
         refreshViewTagList();
-        for (const refusal of answer.refused) {
-            if (refusal.reason === 'deleted' || refusal.reason === 'missing') await resyncRefusedTag(refusal.id);
+        for (const rejection of tagMove.rejected) {
+            if (rejection.reason === 'deleted' || rejection.reason === 'missing') await resyncRejectedTag(rejection.id);
         }
         return;
     }
@@ -3576,10 +3576,10 @@ async function moveTagOnServer(id, placement, mode) {
     refreshUsedTagBars();
     if (switchesToManual || movesFolderEntries) onFolderListChanged();
 
-    if (answer.queued) return;
+    if (tagMove.queued) return;
 
     let changed = false;
-    for (const { id: tagId, sort_order } of answer.sortOrders ?? []) {
+    for (const { id: tagId, sort_order } of tagMove.sortOrders ?? []) {
         const tag = tagsStore.get(tagId);
         if (!tag || tag.sort_order === sort_order) continue;
         tag.sort_order = sort_order;
@@ -3650,13 +3650,13 @@ async function rereadTagDefinitions() {
         /** @type {Record<string, string>} */
         const known = {};
         for (const id of chunk) known[id] = contentHashOf(storedTagFields.get(id));
-        const answer = await fetchTags('/api/tags/by-ids', { ids: chunk, known });
-        if (!answer || !Array.isArray(answer.tags) || !Array.isArray(answer.deletedIds)) {
+        const tagLookup = await fetchTags('/api/tags/by-ids', { ids: chunk, known });
+        if (!tagLookup || !Array.isArray(tagLookup.tags) || !Array.isArray(tagLookup.deletedIds)) {
             readAll = false;
             break;
         }
-        if (takeInServerTagDefinitions(answer.tags).sortOrderChanged) sortOrderChanged = true;
-        gone.push(...deletedAndMergedTags(answer));
+        if (takeInServerTagDefinitions(tagLookup.tags).sortOrderChanged) sortOrderChanged = true;
+        gone.push(...deletedAndMergedTags(tagLookup));
     }
     await dropTagsLocally(gone);
     if (sortOrderChanged) redrawAfterTagSortOrderChange();
@@ -3975,8 +3975,8 @@ async function onTagCreateClick() {
 async function onTagLookClick(id) {
     const thing = tagsStore.get(id)?.thing;
     if (!thing) return;
-    const refused = await newUi().looks.open(thing);
-    if (refused) toastr.error(refused);
+    const rejected = await newUi().looks.open(thing);
+    if (rejected) toastr.error(rejected);
 }
 
 /** @param {string} id */
@@ -4027,25 +4027,25 @@ async function onTagDeleteClick(id) {
     const mergeTagName = selected?.name ?? null;
     const title = t`Delete Tag`;
 
-    const answer = await deleteTagOnServer(id, mergeTagId);
-    if (!answer) {
+    const deletion = await deleteTagOnServer(id, mergeTagId);
+    if (!deletion) {
         toastr.error(t`'${tag.name}' could not be deleted.`, title);
         return;
     }
 
-    const refusal = answer.refused[0];
-    if (refusal) {
-        const reason = TAG_REFUSAL_REASONS[refusal.reason] ?? refusal.reason;
-        if (refusal.id === mergeTagId) {
+    const rejection = deletion.rejected[0];
+    if (rejection) {
+        const reason = TAG_REJECTION_REASONS[rejection.reason] ?? rejection.reason;
+        if (rejection.id === mergeTagId) {
             toastr.warning(t`'${tag.name}' was not deleted: '${mergeTagName}', the tag to merge it into, ${reason}.`, title);
         } else {
             toastr.warning(t`'${tag.name}' ${reason}.`, title);
         }
-        await resyncRefusedTag(refusal.id);
+        await resyncRejectedTag(rejection.id);
         return;
     }
 
-    const { mergedInto, target } = answer;
+    const { mergedInto, target } = deletion;
     if (target) mergeServerTagDefinitions([target]);
     const filters = await dropTagLocally(id, { replaceWithId: mergedInto ?? undefined });
     await eventSource.emit(event_types.SETTINGS_UPDATED);
@@ -4329,30 +4329,30 @@ async function queryViewTags(state, { cursor = null, pageSize, ids, counts = tru
  * @returns {Promise<string | null | undefined>}
  */
 async function viewTagCursorAfter(state, id) {
-    const answer = await queryViewTags(state, { ids: [id], pageSize: 1, counts: false });
-    if (!answer || answer === 'invalid-cursor') return undefined;
-    return answer.rows.length && typeof answer.cursor === 'string' ? answer.cursor : null;
+    const tagPage = await queryViewTags(state, { ids: [id], pageSize: 1, counts: false });
+    if (!tagPage || tagPage === 'invalid-cursor') return undefined;
+    return tagPage.rows.length && typeof tagPage.cursor === 'string' ? tagPage.cursor : null;
 }
 
 /**
- * @param {{ rows: Tag[], counts?: Record<string, number>, approximate?: string[] }} answer
+ * @param {{ rows: Tag[], counts?: Record<string, number>, approximate?: string[] }} tagPage
  * @param {(id: string) => boolean} [keepsId]
  * @returns {{ id: string, count: string, pinned: boolean }[]}
  */
-function makeViewTagRows(answer, keepsId = () => true) {
-    mergeServerTagDefinitions(answer.rows.filter(row => isTagObject(row) && !tagIdsBeingCreated.has(row.id)));
-    return answer.rows.filter(row => isTagObject(row) && keepsId(row.id) && tagsStore.has(row.id))
-        .map(row => ({ id: row.id, count: viewTagCountText(answer, row.id), pinned: false }));
+function makeViewTagRows(tagPage, keepsId = () => true) {
+    mergeServerTagDefinitions(tagPage.rows.filter(row => isTagObject(row) && !tagIdsBeingCreated.has(row.id)));
+    return tagPage.rows.filter(row => isTagObject(row) && keepsId(row.id) && tagsStore.has(row.id))
+        .map(row => ({ id: row.id, count: viewTagCountText(tagPage, row.id), pinned: false }));
 }
 
 /**
- * @param {{ counts?: Record<string, number>, approximate?: string[] }} answer
+ * @param {{ counts?: Record<string, number>, approximate?: string[] }} tagPage
  * @param {string} id
  * @returns {string}
  */
-function viewTagCountText(answer, id) {
-    const count = answer.counts?.[id] ?? 0;
-    return answer.approximate?.includes(id) ? `~${count}` : String(count);
+function viewTagCountText(tagPage, id) {
+    const count = tagPage.counts?.[id] ?? 0;
+    return tagPage.approximate?.includes(id) ? `~${count}` : String(count);
 }
 
 /**
@@ -4367,10 +4367,10 @@ async function syncPinnedViewTags(state) {
     state.rows = state.rows.filter(row => !row.pinned || kept.includes(row.id));
     const missing = kept.filter(id => !state.rows.some(row => row.pinned && row.id === id));
     if (!missing.length) return;
-    const answer = await queryViewTags(state, { ids: missing, pageSize: missing.length });
-    if (!answer || answer === 'invalid-cursor') return;
+    const tagPage = await queryViewTags(state, { ids: missing, pageSize: missing.length });
+    if (!tagPage || tagPage === 'invalid-cursor') return;
     const stillListed = new Set(listedViewTags(state).map(row => row.id));
-    const rows = makeViewTagRows(answer, id => !stillListed.has(id)).map(row => ({ ...row, pinned: true }));
+    const rows = makeViewTagRows(tagPage, id => !stillListed.has(id)).map(row => ({ ...row, pinned: true }));
     const firstListRow = viewTagListRows(state)[0];
     changeViewTagRowsInPlace(state, firstListRow, () => {
         state.rows = [...state.rows.filter(row => row.pinned), ...rows, ...listedViewTags(state)];
@@ -4395,22 +4395,22 @@ async function reloadViewTags(state) {
     state.sort = power_user.tag_sort_mode;
     state.contains = state.search.trim();
     setViewTagStatus(state, 'loading');
-    const answer = await queryViewTags(state, { pageSize: VIEW_TAG_PAGE_SIZE });
-    if (!answer || answer === 'invalid-cursor') {
+    const tagPage = await queryViewTags(state, { pageSize: VIEW_TAG_PAGE_SIZE });
+    if (!tagPage || tagPage === 'invalid-cursor') {
         setViewTagStatus(state, 'failed');
         return false;
     }
 
-    const rows = makeViewTagRows(answer);
+    const rows = makeViewTagRows(tagPage);
     state.rows = [...state.rows.filter(row => row.pinned), ...rows];
     state.beforeFirstId = null;
     state.trail = [];
     state.trailCut = false;
-    state.endCursor = answer.cursor;
+    state.endCursor = tagPage.cursor;
     state.emptyCappedPages = 0;
     state.stale = false;
     await syncPinnedViewTags(state);
-    setViewTagStatus(state, answer.cursor === null ? 'end' : '');
+    setViewTagStatus(state, tagPage.cursor === null ? 'end' : '');
     return true;
 }
 
@@ -4424,7 +4424,7 @@ async function loadViewTagsAfter(state) {
 
     let cursor = state.endCursor;
     /** @type {Awaited<ReturnType<typeof queryViewTags>>} */
-    let answer = null;
+    let tagPage = null;
     for (let attempt = 0; attempt < 2; attempt++) {
         if (cursor === undefined) {
             const lastId = viewTagListRows(state).last().attr('id');
@@ -4436,21 +4436,21 @@ async function loadViewTagsAfter(state) {
             }
             if (cursor === undefined) break;
         }
-        answer = await queryViewTags(state, { cursor, pageSize: VIEW_TAG_PAGE_SIZE });
-        if (answer !== 'invalid-cursor') break;
+        tagPage = await queryViewTags(state, { cursor, pageSize: VIEW_TAG_PAGE_SIZE });
+        if (tagPage !== 'invalid-cursor') break;
         cursor = undefined;
     }
-    if (!answer || answer === 'invalid-cursor') {
+    if (!tagPage || tagPage === 'invalid-cursor') {
         setViewTagStatus(state, 'failed');
         return false;
     }
 
     const listed = new Set(viewTagListRows(state).map((_, el) => el.id).get());
-    const rows = makeViewTagRows(answer, id => !listed.has(id));
+    const rows = makeViewTagRows(tagPage, id => !listed.has(id));
     state.rows = [...state.rows, ...rows];
     publishViewTagList(state);
-    state.endCursor = answer.cursor;
-    state.emptyCappedPages = answer.rows.length === 0 && answer.more ? state.emptyCappedPages + 1 : 0;
+    state.endCursor = tagPage.cursor;
+    state.emptyCappedPages = tagPage.rows.length === 0 && tagPage.more ? state.emptyCappedPages + 1 : 0;
 
     const listRows = viewTagListRows(state);
     const extra = listRows.length - VIEW_TAG_MAX_ROWS;
@@ -4470,7 +4470,7 @@ async function loadViewTagsAfter(state) {
     }
     await syncPinnedViewTags(state);
 
-    if (answer.cursor === null) {
+    if (tagPage.cursor === null) {
         setViewTagStatus(state, 'end');
         return false;
     }
@@ -4511,23 +4511,23 @@ async function loadViewTagsBefore(state) {
         afterId = null;
     }
 
-    const answer = await queryViewTags(state, { cursor, pageSize: VIEW_TAG_PAGE_SIZE });
-    if (!answer || answer === 'invalid-cursor') return false;
+    const tagPage = await queryViewTags(state, { cursor, pageSize: VIEW_TAG_PAGE_SIZE });
+    if (!tagPage || tagPage === 'invalid-cursor') return false;
     state.trail.pop();
 
     const listRows = viewTagListRows(state);
     const listed = new Set(listRows.map((_, el) => el.id).get());
-    const reachesRows = answer.rows.findIndex(row => listed.has(row?.id));
-    const reachesFirst = reachesRows !== -1 || answer.rows.at(-1)?.id === state.beforeFirstId;
+    const reachesRows = tagPage.rows.findIndex(row => listed.has(row?.id));
+    const reachesFirst = reachesRows !== -1 || tagPage.rows.at(-1)?.id === state.beforeFirstId;
     state.beforeFirstId = afterId;
     if (!reachesFirst) {
-        const rows = makeViewTagRows(answer);
+        const rows = makeViewTagRows(tagPage);
         state.rows = [...state.rows.filter(row => row.pinned), ...rows];
         publishViewTagList(state);
-        state.endCursor = answer.cursor;
+        state.endCursor = tagPage.cursor;
     } else {
-        const before = reachesRows === -1 ? answer.rows : answer.rows.slice(0, reachesRows);
-        const rows = makeViewTagRows({ ...answer, rows: before }, id => !listed.has(id));
+        const before = reachesRows === -1 ? tagPage.rows : tagPage.rows.slice(0, reachesRows);
+        const rows = makeViewTagRows({ ...tagPage, rows: before }, id => !listed.has(id));
         changeViewTagRowsInPlace(state, listRows[0], () => {
             state.rows = [...state.rows.filter(row => row.pinned), ...rows, ...listedViewTags(state)];
             publishViewTagList(state);
@@ -4565,33 +4565,33 @@ async function refreshViewTags(state) {
     }
     const onScreen = viewTagListRows(state).map((_, el) => el.id).get();
     const pageSize = Math.min(VIEW_TAG_MAX_PAGE_SIZE, Math.max(VIEW_TAG_PAGE_SIZE, onScreen.length));
-    const answer = await queryViewTags(state, { cursor, pageSize });
-    if (!answer || answer === 'invalid-cursor') return false;
+    const tagPage = await queryViewTags(state, { cursor, pageSize });
+    if (!tagPage || tagPage === 'invalid-cursor') return false;
     if (isViewTagListInUse(state)) {
         state.stale = true;
         return false;
     }
     state.stale = false;
 
-    mergeServerTagDefinitions(answer.rows.filter(row => isTagObject(row) && !tagIdsBeingCreated.has(row.id)));
-    const pageIds = answer.rows.filter(row => isTagObject(row) && tagsStore.has(row.id)).map(row => row.id);
+    mergeServerTagDefinitions(tagPage.rows.filter(row => isTagObject(row) && !tagIdsBeingCreated.has(row.id)));
+    const pageIds = tagPage.rows.filter(row => isTagObject(row) && tagsStore.has(row.id)).map(row => row.id);
     if (pageIds.length === onScreen.length && pageIds.every((id, i) => id === onScreen[i])) {
         for (const id of pageIds) {
             const row = state.rows.find(row => row.id === id);
-            if (row) row.count = viewTagCountText(answer, id);
+            if (row) row.count = viewTagCountText(tagPage, id);
         }
     } else {
         const scroller = viewTagScroller(state);
         const scrollTop = scroller?.scrollTop;
-        const rows = makeViewTagRows(answer);
+        const rows = makeViewTagRows(tagPage);
         state.rows = [...state.rows.filter(row => row.pinned), ...rows];
         publishViewTagList(state);
         if (scroller) scroller.scrollTop = scrollTop;
     }
-    state.endCursor = answer.cursor;
+    state.endCursor = tagPage.cursor;
     state.emptyCappedPages = 0;
     await syncPinnedViewTags(state);
-    setViewTagStatus(state, answer.cursor === null ? 'end' : '');
+    setViewTagStatus(state, tagPage.cursor === null ? 'end' : '');
     return true;
 }
 

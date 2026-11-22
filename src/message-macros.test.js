@@ -23,8 +23,8 @@ test('resolves the macros of sent texts once per speaker', async () => {
         { name: 'Ann', is_user: false, mes: 'Hello {{user}} {{random::a::b}}', extra: { reasoning: 'Think of {{user}}' } },
         { name: 'Ann', is_user: false, mes: 'And {{char}}', extra: {} },
     ];
-    const answered = await sentMacroValues(/** @type {any} */ ({}), owner, { messages });
-    assert.deepEqual(answered, [
+    const scopeValues = await sentMacroValues(/** @type {any} */ ({}), owner, { messages });
+    assert.deepEqual(scopeValues, [
         { speaker: null, values: { '{{char}}': '{{char}}@card', '{{charCreatorNotes}}': '{{charCreatorNotes}}@card' } },
         { speaker: 'Ann', values: { '{{user}}': '{{user}}@Ann', '{{random::a::b}}': null, '{{persona}}': '{{persona}}@Ann', '{{char}}': '{{char}}@Ann', '{{charCreatorNotes}}': '{{charCreatorNotes}}@Ann' } },
     ]);

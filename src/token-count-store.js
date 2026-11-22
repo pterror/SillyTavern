@@ -115,7 +115,7 @@ async function readOrMiss(read) {
  * @property {PendingTokenRows} pending
  */
 
-/** @typedef {{ tokenizer?: import('./tokenizer-resolve.js').ResolvedTokenizer | import('./tokenizer-resolve.js').LocalTokenizer | null }} AnsweredOut */
+/** @typedef {{ tokenizer?: import('./tokenizer-resolve.js').ResolvedTokenizer | import('./tokenizer-resolve.js').LocalTokenizer | null }} TokenizerSlot */
 
 /**
  * @param {object} args
@@ -125,8 +125,8 @@ async function readOrMiss(read) {
  * @param {import('./tokenizer-resolve.js').EncodeWithTokenizerTypeOptions} [args.encodeOptions]
  * @param {import('./tokenizer-resolve.js').TokenizerConnection} [args.tokenizerConnection]
  * @param {PendingTokenRows} [args.pending]
- * @param {(text: string, answeredOut: AnsweredOut) => Promise<ArrayLike<number> | null>} [args.encode]
- * @param {(messages: object[], answeredOut: AnsweredOut) => Promise<number>} [args.countMessages]
+ * @param {(text: string, tokenizerSlot: TokenizerSlot) => Promise<ArrayLike<number> | null>} [args.encode]
+ * @param {(messages: object[], tokenizerSlot: TokenizerSlot) => Promise<number>} [args.countMessages]
  * @param {boolean} [args.recount]
  * @returns {StoredCounter}
  */
@@ -142,11 +142,11 @@ export function createStoredCounter({
     recount = false,
 }) {
     const compute = {
-        [TOKEN_KEY_KINDS.TEXT]: (text, answeredOut) => countWithTokenizer(resolved, text, { ...encodeOptions, answeredOut }),
-        [TOKEN_KEY_KINDS.PROMPT]: (text, answeredOut) => countWithTokenizer(resolved, text, { ...encodeOptions, promptStart: true, answeredOut }),
-        [TOKEN_KEY_KINDS.IDS]: encode ?? ((text, answeredOut) => encodeWithTokenizer(resolved, text, { ...encodeOptions, answeredOut })),
+        [TOKEN_KEY_KINDS.TEXT]: (text, tokenizerSlot) => countWithTokenizer(resolved, text, { ...encodeOptions, tokenizerSlot }),
+        [TOKEN_KEY_KINDS.PROMPT]: (text, tokenizerSlot) => countWithTokenizer(resolved, text, { ...encodeOptions, promptStart: true, tokenizerSlot }),
+        [TOKEN_KEY_KINDS.IDS]: encode ?? ((text, tokenizerSlot) => encodeWithTokenizer(resolved, text, { ...encodeOptions, tokenizerSlot })),
         [TOKEN_KEY_KINDS.CC_MESSAGE]: countMessages
-            ?? ((messages, answeredOut) => countChatCompletionMessages(resolved, messages, encodeOptions.outcome, directories, answeredOut)),
+            ?? ((messages, tokenizerSlot) => countChatCompletionMessages(resolved, messages, encodeOptions.outcome, directories, tokenizerSlot)),
     };
 
     if (identity === null || identity === undefined) {
@@ -214,20 +214,20 @@ export function createStoredCounter({
             return storedCount;
         }
 
-        /** @type {AnsweredOut} */
-        const answeredOut = { tokenizer: null };
-        const result = await compute[kind](input, answeredOut);
-        const answered = answeredOut.tokenizer;
-        if (answered === null || answered === undefined || (kind === TOKEN_KEY_KINDS.IDS && result === null)) {
+        /** @type {TokenizerSlot} */
+        const tokenizerSlot = { tokenizer: null };
+        const result = await compute[kind](input, tokenizerSlot);
+        const actualTokenizer = tokenizerSlot.tokenizer;
+        if (actualTokenizer === null || actualTokenizer === undefined || (kind === TOKEN_KEY_KINDS.IDS && result === null)) {
             return result;
         }
-        const answeredIdentity = answered === resolved ? identity : await tokenizerIdentity(answered, tokenizerConnection);
-        if (answeredIdentity === null) {
+        const actualIdentity = actualTokenizer === resolved ? identity : await tokenizerIdentity(actualTokenizer, tokenizerConnection);
+        if (actualIdentity === null) {
             return result;
         }
-        const writeHash = tokenKeyHash(kind, keyText(kind, answered, input));
-        if (!seen.has(`${answeredIdentity}\n${writeHash}`)) {
-            push(kind, answeredIdentity, writeHash, kind === TOKEN_KEY_KINDS.IDS ? Array.from(result) : result);
+        const writeHash = tokenKeyHash(kind, keyText(kind, actualTokenizer, input));
+        if (!seen.has(`${actualIdentity}\n${writeHash}`)) {
+            push(kind, actualIdentity, writeHash, kind === TOKEN_KEY_KINDS.IDS ? Array.from(result) : result);
         }
         return result;
     };
@@ -266,21 +266,21 @@ export function createStoredCounter({
             return idsRow;
         }
 
-        /** @type {AnsweredOut} */
-        const answeredOut = { tokenizer: null };
-        const result = await encodeWithTokenizerAndChunks(resolved, text, { ...encodeOptions, answeredOut });
-        const answered = answeredOut.tokenizer;
-        if (answered === null || answered === undefined || result.ids === null) {
+        /** @type {TokenizerSlot} */
+        const tokenizerSlot = { tokenizer: null };
+        const result = await encodeWithTokenizerAndChunks(resolved, text, { ...encodeOptions, tokenizerSlot });
+        const actualTokenizer = tokenizerSlot.tokenizer;
+        if (actualTokenizer === null || actualTokenizer === undefined || result.ids === null) {
             return result;
         }
-        const answeredIdentity = answered === resolved ? identity : await tokenizerIdentity(answered, tokenizerConnection);
-        if (answeredIdentity === null) {
+        const actualIdentity = actualTokenizer === resolved ? identity : await tokenizerIdentity(actualTokenizer, tokenizerConnection);
+        if (actualIdentity === null) {
             return result;
         }
-        const writeKey = `${answeredIdentity}\n${hash}`;
+        const writeKey = `${actualIdentity}\n${hash}`;
         if (!seenWithChunks.has(writeKey)) {
             const value = { ids: Array.from(result.ids), chunks: result.chunks ?? null };
-            pending.ids.push({ identity: answeredIdentity, hash, ...value });
+            pending.ids.push({ identity: actualIdentity, hash, ...value });
             seen.set(writeKey, value.ids);
             seenWithChunks.set(writeKey, value);
         }
@@ -299,7 +299,7 @@ export function createStoredCounter({
     };
 }
 
-/** @typedef {(resolved: import('./tokenizer-resolve.js').ResolvedTokenizer, encode: (text: string, answeredOut: AnsweredOut) => Promise<ArrayLike<number> | null>) => Promise<(text: string) => Promise<ArrayLike<number> | null>>} StoredEncoder */
+/** @typedef {(resolved: import('./tokenizer-resolve.js').ResolvedTokenizer, encode: (text: string, tokenizerSlot: TokenizerSlot) => Promise<ArrayLike<number> | null>) => Promise<(text: string) => Promise<ArrayLike<number> | null>>} StoredEncoder */
 
 /**
  * @param {object} args

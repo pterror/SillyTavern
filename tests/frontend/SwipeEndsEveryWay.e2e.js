@@ -25,9 +25,9 @@ test('keeps the message and swiping intact after a rejected swipe generation', a
         await page.keyboard.press('Escape');
         await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement)?.blur());
 
-        const refused = page.waitForResponse(response => response.url().endsWith('/api/generation/generate'));
+        const rejected = page.waitForResponse(response => response.url().endsWith('/api/generation/generate'));
         await page.keyboard.press('ArrowRight');
-        await (await refused).finished();
+        await (await rejected).finished();
         await expect.poll(() => page.evaluate(async () => (await import('/script.js')).swipeState)).toBe('none');
         await expect.poll(last).toEqual({ id: 1, count: 2, text: 'second reply' });
         await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('second reply');

@@ -107,13 +107,13 @@ async function putByHash(dir, bytes, format) {
  * Keeps an uploaded image in the user's image store, by its content's hash.
  * @param {string} root the user's folder
  * @param {import('@st/server-ui').Upload} file
- * @returns {Promise<{ id: string } | { refused: string }>}
+ * @returns {Promise<{ id: string } | { rejected: string }>}
  */
 export async function storeImage(root, file) {
-    if (file.size > IMAGE_BYTES_AT_MOST) return { refused: `An image is at most ${IMAGE_BYTES_AT_MOST / 1024 / 1024} MB.` };
+    if (file.size > IMAGE_BYTES_AT_MOST) return { rejected: `An image is at most ${IMAGE_BYTES_AT_MOST / 1024 / 1024} MB.` };
     const bytes = await fs.promises.readFile(file.path);
     const format = imageFormatOf(bytes);
-    if (format === null) return { refused: 'That file is no image: send a PNG, JPEG, WebP or GIF.' };
+    if (format === null) return { rejected: 'That file is no image: send a PNG, JPEG, WebP or GIF.' };
     return { id: await putByHash(lookImagesDirectory(root), bytes, format) };
 }
 
@@ -250,7 +250,7 @@ export function looksPorts({ libOf }) {
      * A field of the user's looks; an empty value clears it.
      * @param {LibraryEngine} lib
      * @param {string} field
-     * @param {(current: unknown) => object | { refused: string }} edit
+     * @param {(current: unknown) => object | { rejected: string }} edit
      * @returns {Promise<import('@st/looks/server').LookWriteStatus>}
      */
     const editUserField = (lib, field, edit) => lib.serialized(TYPE.look, USER_LOOKS, async () => {
@@ -258,7 +258,7 @@ export function looksPorts({ libOf }) {
         const { id, entity } = await lookEntity(lib, USER_LOOKS, [field]);
         const before = jsonOf(entity, field);
         const next = edit(before);
-        if ('refused' in next) return /** @type {{ refused: string }} */ (next);
+        if ('rejected' in next) return /** @type {{ rejected: string }} */ (next);
         const owner = created(lib, id, USER_LOOKS, records);
         records.push(...fieldRecords(owner, field, before, Object.keys(next).length === 0 ? undefined : next, null));
         if (records.length > 0) await lib.store.commit(records);
@@ -279,7 +279,7 @@ export function looksPorts({ libOf }) {
                 const before = /** @type {{ name: string, look: unknown } | undefined} */ (jsonOf(entity, field));
                 if (!before) return 'missing';
                 const next = edit(before.look);
-                if ('refused' in next) return next;
+                if ('rejected' in next) return next;
                 records.push(...fieldRecords(owner, field, before, { name: before.name, look: next }, null));
                 if (records.length > 0) await commit(records);
                 return 'ok';
@@ -297,7 +297,7 @@ export function looksPorts({ libOf }) {
                 const { id, entity } = await lookEntity(lib, key, [LOOK_FIELD]);
                 const before = jsonOf(entity, LOOK_FIELD);
                 const next = edit(before);
-                if ('refused' in next) return next;
+                if ('rejected' in next) return next;
                 if (isEmptyLook(next)) {
                     if (id !== null) records.push({ kind: 'entityDelete', entity: id });
                 } else {
@@ -311,22 +311,22 @@ export function looksPorts({ libOf }) {
         if (!entity) return 'missing';
         if (entity.type === TYPE.entry) {
             const book = BigInt(entity.key.slice(0, entity.key.indexOf(':')));
-            /** @type {{ refused: string } | null} */
-            let refused = null;
+            /** @type {{ rejected: string } | null} */
+            let rejected = null;
             const done = await lib.books.editEntryById(book, entity.id, current => {
                 const extensions = typeof current.extensions === 'object' && current.extensions !== null && !Array.isArray(current.extensions)
                     ? /** @type {Record<string, unknown>} */ (current.extensions)
                     : {};
                 const next = edit(extensions.look);
-                if ('refused' in next) {
-                    refused = next;
+                if ('rejected' in next) {
+                    rejected = next;
                     return next;
                 }
                 const rest = { ...extensions };
                 delete rest.look;
                 return { ...current, extensions: isEmptyLook(next) ? rest : { ...rest, look: next } };
             }, actor);
-            if (refused) return refused;
+            if (rejected) return rejected;
             return done === 'ok' ? 'ok' : typeof done === 'object' ? done : 'missing';
         }
         if (!KINDS.has(entity.type)) return 'missing';
@@ -336,7 +336,7 @@ export function looksPorts({ libOf }) {
             if (!stored) return 'missing';
             const before = jsonOf(stored, LOOK_FIELD);
             const next = edit(before);
-            if ('refused' in next) return next;
+            if ('rejected' in next) return next;
             const writes = TYPES_WITH_HISTORY.has(entity.type) ? historyWrites(await lib.stamper(actor, records)) : null;
             records.push(...fieldRecords(entity.id, LOOK_FIELD, before, isEmptyLook(next) ? undefined : next, writes));
             if (records.length > 0) await commit(records);
@@ -504,7 +504,7 @@ export function looksPorts({ libOf }) {
                 if (!shared) return 'missing';
                 const intoOwner = to === null ? created(lib, userLooks, USER_LOOKS, records) : BigInt(to);
                 const [target] = await lib.entities([intoOwner], { fields: [into], lists: [] });
-                if (jsonOf(target, into) !== undefined) return { refused: 'A shared look of that name is there already.' };
+                if (jsonOf(target, into) !== undefined) return { rejected: 'A shared look of that name is there already.' };
                 const fonts = to === null ? new Set() : new Set(fontsOfBook((await lib.entities([intoOwner]))[0]).map(f => f.id));
                 const look = storedLook(shared.look, fonts).look ?? {};
                 records.push({ kind: 'valueDelete', entity: fromOwner, field: from });
@@ -515,9 +515,9 @@ export function looksPorts({ libOf }) {
         },
         async uploadFont(who, world, file, name) {
             const lib = await libOf(who.user);
-            if (file.size > FONT_BYTES_AT_MOST) return { refused: `A font is at most ${FONT_BYTES_AT_MOST / 1024 / 1024} MB.` };
+            if (file.size > FONT_BYTES_AT_MOST) return { rejected: `A font is at most ${FONT_BYTES_AT_MOST / 1024 / 1024} MB.` };
             const id = await putFont(who.user.directories.root, await fs.promises.readFile(file.path));
-            if (id === null) return { refused: 'That file is no font: send a WOFF2, WOFF, TTF or OTF file.' };
+            if (id === null) return { rejected: 'That file is no font: send a WOFF2, WOFF, TTF or OTF file.' };
             const done = await lib.books.inWorld(BigInt(world), async (form, commit) => {
                 await commit(fontRecords(BigInt(world), [{ id, name }]));
                 return 'ok';

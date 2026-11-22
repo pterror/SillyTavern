@@ -566,10 +566,10 @@ fn entry_sources_ranked_with_regions() {
     assert_eq!(step(Some("1@101/102"), OverviewStep::ToFirstChild), landing("1@101/102/106", 0.0));
     assert_eq!(step(Some("1@108/109"), OverviewStep::InReadingOrder(1)), None, "another list's occurrence");
     assert_eq!(step(Some("1@101/111"), OverviewStep::InReadingOrder(1)), None, "not a source of this list");
-    let refused = store.chat_query(|view| {
+    let rejected = store.chat_query(|view| {
         overview::step_in_reading_order(view, backlinks_of(101), &TWO_BY_TWO_THEN_ONE, Some("102"), OverviewStep::ToParent)
     });
-    assert!(matches!(refused, Err(StoreError::Refused(_))), "a key of the world's overview names no list here");
+    assert!(matches!(rejected, Err(StoreError::Rejected(_))), "a key of the world's overview names no list here");
     store.close();
     let _ = fs::remove_dir_all(&dir);
 }

@@ -288,7 +288,7 @@ fn damage_before_whole_groups_fails_open() {
     let original = fs::read(dir.join(&name)).unwrap();
     let last_group = ends[ends.len() - 2];
     let copy = temp_dir("damage-copy");
-    let (mut refused, mut opened) = (0, 0);
+    let (mut rejected, mut opened) = (0, 0);
     for i in 0..last_group as usize {
         let mut damaged = original.clone();
         damaged[i] ^= 0x40;
@@ -297,7 +297,7 @@ fn damage_before_whole_groups_fails_open() {
         fs::write(copy.join(&name), &damaged).unwrap();
         match Log::open(&copy, cfg) {
             Err(LogError::Corrupt(c)) => {
-                refused += 1;
+                rejected += 1;
                 assert_eq!(
                     fs::read(copy.join(&name)).unwrap(),
                     damaged,
@@ -332,7 +332,7 @@ fn damage_before_whole_groups_fails_open() {
             Err(e) => panic!("byte {i}: {e}"),
         }
     }
-    assert!(refused > opened, "{refused} refused, {opened} opened");
+    assert!(rejected > opened, "{rejected} refused, {opened} opened");
     fs::remove_dir_all(&dir).unwrap();
     fs::remove_dir_all(&copy).unwrap();
 }

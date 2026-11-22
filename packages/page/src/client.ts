@@ -1,11 +1,11 @@
 import { createSignal, flush } from 'solid-js';
 import type { Accessor, Signal } from 'solid-js';
 import { createStore, reconcile } from 'solid-js';
-import type { ActionAnswer, ChatOwner, ViewFrame, ViewPush } from '@st/protocol';
+import type { ActionViews, ChatOwner, ViewFrame, ViewPush } from '@st/protocol';
 import { isLooks } from './looks.ts';
 import type { LookSheet } from './looks.ts';
 
-export type ActionResult = { ok: true; answer?: unknown } | { ok: false; error: string; answer?: unknown };
+export type ActionResult = { ok: true; outcome?: unknown } | { ok: false; error: string; outcome?: unknown };
 
 export type Client = {
     send(type: string, payload: unknown, file?: File): Promise<ActionResult>;
@@ -105,22 +105,22 @@ export function createClient({ headers, looks }: ClientOptions): Client {
         });
     };
 
-    const post = async (type: string, payload: unknown, file?: File): Promise<ActionAnswer> => {
+    const post = async (type: string, payload: unknown, file?: File): Promise<ActionViews> => {
         try {
-            const answer = (await request(type, payload, file, apply)) as {
+            const body = (await request(type, payload, file, apply)) as {
                 ok?: unknown;
                 error?: unknown;
                 views?: ViewFrame[];
-                answer?: unknown;
+                outcome?: unknown;
             } | null;
-            const views = Array.isArray(answer?.views) ? answer.views : [];
-            if (answer?.ok === true)
-                return { ok: true, views, ...(answer.answer === undefined ? {} : { answer: answer.answer }) };
+            const views = Array.isArray(body?.views) ? body.views : [];
+            if (body?.ok === true)
+                return { ok: true, views, ...(body.outcome === undefined ? {} : { outcome: body.outcome }) };
             return {
                 ok: false,
-                error: typeof answer?.error === 'string' ? answer.error : 'Request refused.',
+                error: typeof body?.error === 'string' ? body.error : 'Request refused.',
                 views,
-                ...(answer?.answer === undefined ? {} : { answer: answer.answer }),
+                ...(body?.outcome === undefined ? {} : { outcome: body.outcome }),
             };
         } catch {
             return { ok: false, error: "The server can't be reached.", views: [] };
@@ -147,15 +147,15 @@ export function createClient({ headers, looks }: ClientOptions): Client {
             head['Content-Type'] = 'application/json';
         }
         const response = await fetch(ENDPOINT, { method: 'POST', headers: head, body });
-        const refused = { ok: false, error: `Server error (${response.status}).` };
+        const rejected = { ok: false, error: `Server error (${response.status}).` };
         if (!(response.headers.get('Content-Type') ?? '').includes('ndjson') || !response.body) {
-            return response.json().catch(() => refused);
+            return response.json().catch(() => rejected);
         }
         const lines = readLines(response.body);
         const first = await lines.next();
-        if (first.done === true) return refused;
-        const answer = JSON.parse(first.value) as unknown;
-        if (isRecord(answer) && Array.isArray(answer['views'])) later(answer['views'] as ViewFrame[]);
+        if (first.done === true) return rejected;
+        const firstPart = JSON.parse(first.value) as unknown;
+        if (isRecord(firstPart) && Array.isArray(firstPart['views'])) later(firstPart['views'] as ViewFrame[]);
         void (async () => {
             for await (const line of { [Symbol.asyncIterator]: () => lines }) {
                 const part = JSON.parse(line) as { views?: ViewFrame[] };
@@ -164,7 +164,7 @@ export function createClient({ headers, looks }: ClientOptions): Client {
         })().catch(() => {
             // The answer was cut off: the views keep what came; the stream's next push or a reread brings the rest.
         });
-        return answer;
+        return firstPart;
     };
 
     const open = async (key: string) => {
@@ -173,13 +173,13 @@ export function createClient({ headers, looks }: ClientOptions): Client {
 
     return {
         async send(type, payload, file) {
-            const answer = await post(type, payload, file);
-            apply(answer.views);
-            if (answer.ok) return { ok: true, answer: answer.answer };
+            const body = await post(type, payload, file);
+            apply(body.views);
+            if (body.ok) return { ok: true, outcome: body.outcome };
             return {
                 ok: false,
-                error: answer.error,
-                ...(answer.answer === undefined ? {} : { answer: answer.answer }),
+                error: body.error,
+                ...(body.outcome === undefined ? {} : { outcome: body.outcome }),
             };
         },
         view<T>(key: string) {
@@ -194,7 +194,7 @@ export function createClient({ headers, looks }: ClientOptions): Client {
         async reconnected(chat) {
             receivedVersions.clear();
             for (const [, setVersion] of versions.values()) setVersion(0);
-            apply((await post(chat ? 'chat.show' : 'chat.close', chat ?? {})).views);
+            apply((await post(chat ? 'chat.open' : 'chat.close', chat ?? {})).views);
             await Promise.all([...views.keys()].map((key) => open(key)));
         },
         reread: (key) => open(key),

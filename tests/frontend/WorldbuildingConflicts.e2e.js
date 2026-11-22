@@ -107,12 +107,12 @@ test.describe('two tabs on one entry', () => {
         await deleteWorld(page, name);
     });
 
-    /** @type {{ choice: string, kept: string, answer: (dialog: import('@playwright/test').Locator, page: import('@playwright/test').Page) => Promise<void> }[]} */
-    const answers = [
+    /** @type {{ choice: string, kept: string, choose: (dialog: import('@playwright/test').Locator, page: import('@playwright/test').Page) => Promise<void> }[]} */
+    const cases = [
         {
             choice: 'Keep mine',
             kept: 'A iron lock on the delta.',
-            answer: async (dialog, page) => {
+            choose: async (dialog, page) => {
                 await page.screenshot({ path: `${SHOTS ?? 'test-results'}/conflict-dialog.png` });
                 await dialog.getByRole('button', { name: 'Keep mine' }).click();
             },
@@ -120,12 +120,12 @@ test.describe('two tabs on one entry', () => {
         {
             choice: 'Keep theirs',
             kept: 'A brick lock on the delta.',
-            answer: dialog => dialog.getByRole('button', { name: 'Keep theirs' }).click(),
+            choose: dialog => dialog.getByRole('button', { name: 'Keep theirs' }).click(),
         },
         {
             choice: 'Edit merged',
             kept: 'A brass lock on the delta.',
-            answer: async (dialog, page) => {
+            choose: async (dialog, page) => {
                 await dialog.getByRole('button', { name: 'Edit merged…' }).click();
                 const field = page.locator('dialog[open] textarea');
                 await expect(field).toHaveValue('A brickiron lock on the delta.');
@@ -134,7 +134,7 @@ test.describe('two tabs on one entry', () => {
             },
         },
     ];
-    for (const { choice, kept, answer } of answers) {
+    for (const { choice, kept, choose } of cases) {
         test(`asks which to keep for the same change in both (${choice})`, async ({ page }) => {
             const name = unique('Conflict');
             await makeWorld(page, name, ENTRIES);
@@ -149,7 +149,7 @@ test.describe('two tabs on one entry', () => {
             await expect(dialog).toContainText('Changed in another tab');
             await expect(dialog.locator('.wb-diff-mine', { hasText: 'iron' })).toBeVisible();
             await expect(dialog.locator('.wb-diff-theirs', { hasText: 'brick' })).toBeVisible();
-            await answer(dialog, other);
+            await choose(dialog, other);
             await expect(other.locator('dialog[open]')).toHaveCount(0);
             await expect.poll(() => storedText(page, name)).toBe(kept);
             await holdPushes(other, false);

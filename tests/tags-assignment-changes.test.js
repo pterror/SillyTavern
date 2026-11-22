@@ -87,7 +87,7 @@ async function seedGroup(id) {
 /** @param {string[]} ids */
 async function createTags(ids) {
     for (const id of ids) {
-        expect((await user.store.lib.tags.create({ id, name: id })).refused).toEqual([]);
+        expect((await user.store.lib.tags.create({ id, name: id })).rejected).toEqual([]);
     }
 }
 
@@ -228,8 +228,8 @@ describe('POST /api/tags/assign', () => {
         await createTags(['x', 'y', 'd']);
         await seedCharacter('Alice.png');
         await seedGroup('1001');
-        expect((await user.store.lib.tags.delete('x', 'y')).refused).toEqual([]);
-        expect((await user.store.lib.tags.delete('d')).refused).toEqual([]);
+        expect((await user.store.lib.tags.delete('x', 'y')).rejected).toEqual([]);
+        expect((await user.store.lib.tags.delete('d')).rejected).toEqual([]);
 
         expect((await post('/api/tags/assign', { id: 'Alice.png', tagId: 'x' })).body).toEqual({ result: 'ok', assigned: 'y', reason: 'merged', defined: true });
         expect((await post('/api/tags/assign', { id: '1001', tagId: 'x' })).body).toEqual({ result: 'ok', assigned: 'y', reason: 'merged', defined: true });

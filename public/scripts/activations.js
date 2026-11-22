@@ -137,7 +137,7 @@ async function peekAt(word, tapped) {
     if (!wordPeek) return;
     const request = ++peekRequest;
     if (wordPeek.reply && !word.matches('.chat-name')) {
-        const view = await peek(wordPeek.reply);
+        const view = await preview(wordPeek.reply);
         if (request !== peekRequest || !word.isConnected) return;
         wordPeek.entries = targetsOf(word, view);
     }
@@ -177,9 +177,9 @@ function targetsOf(mark, view) {
  * @param {string} reply
  * @returns {Promise<import('@st/activations/protocol').PanelView | null>}
  */
-async function peek(reply) {
-    const view = await newUi().activations.peek(reply);
-    if (view) newUi().names.set('activation-peek', view.looks);
+async function preview(reply) {
+    const view = await newUi().activations.preview(reply);
+    if (view) newUi().names.set('activation-preview', view.looks);
     return view;
 }
 
@@ -193,7 +193,7 @@ async function openMarked(mark) {
         newUi().activations.open(reply, mark instanceof HTMLElement ? mark : undefined);
         return;
     }
-    const targets = targetsOf(mark, await peek(reply));
+    const targets = targetsOf(mark, await preview(reply));
     if (targets.length === 1) {
         const target = targets[0];
         activationsOldPage.openEntryAt(target.book, target.entry);

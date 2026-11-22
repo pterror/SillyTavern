@@ -332,14 +332,14 @@ function registerPersonaListRedraw() {
 askOnChatOpen('personas', () => ({}));
 
 /**
- * @typedef {{avatars: string[], thumbnails: Record<string, string>, thumbnails_still?: Record<string, string>, refs: Record<string, string>, crops?: Record<string, { x: number, y: number, width: number, height: number }>, things?: Record<string, string>, looks?: import('@st/protocol/looks').Looks}} UserAvatarsAnswer
+ * @typedef {{avatars: string[], thumbnails: Record<string, string>, thumbnails_still?: Record<string, string>, refs: Record<string, string>, crops?: Record<string, { x: number, y: number, width: number, height: number }>, things?: Record<string, string>, looks?: import('@st/protocol/looks').Looks}} UserAvatarList
  */
 
 /**
  * Gets a list of user avatars.
  * @param {boolean} doRender Whether to render the list
  * @param {string} openPageAt Item to be opened at
- * @param {UserAvatarsAnswer|null} [given]
+ * @param {UserAvatarList|null} [given]
  * @returns {Promise<string[]>} List of avatar file names
  */
 export async function getUserAvatars(doRender = true, openPageAt = '', given = null) {
@@ -348,7 +348,7 @@ export async function getUserAvatars(doRender = true, openPageAt = '', given = n
         headers: getRequestHeaders({ omitContentType: true }),
     });
     if (given || response?.ok) {
-        /** @type {UserAvatarsAnswer} */
+        /** @type {UserAvatarList} */
         const data = given ?? await response.json();
         const allEntities = data?.avatars;
 

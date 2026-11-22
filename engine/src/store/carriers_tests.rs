@@ -964,11 +964,11 @@ fn carrier_queries() -> Vec<Query> {
 
 type Page = (Vec<(u64, u64)>, u64, bool, bool, bool, Option<u64>);
 
-struct Answers {
+struct QueryPages {
     pages: Vec<Vec<Page>>,
 }
 
-fn answers(v: &derive::View) -> StoreResult<Answers> {
+fn query_pages(v: &derive::View) -> StoreResult<QueryPages> {
     use crate::search::query::{StatsCache, TagNames, run};
     let page = |q: &Query| -> StoreResult<(Page, Option<After>)> {
         let f = run(v, q, &StatsCache::default(), &TagNames::default())?;
@@ -1003,14 +1003,14 @@ fn answers(v: &derive::View) -> StoreResult<Answers> {
         }
         pages.push(got);
     }
-    Ok(Answers { pages })
+    Ok(QueryPages { pages })
 }
 
 fn same_page(p: &Page, q: &Page) -> bool {
     (&p.0, p.3, p.4, p.5) == (&q.0, q.3, q.4, q.5) && (!(p.2 && q.2) || p.1 == q.1)
 }
 
-fn differ(a: &Answers, b: &Answers) -> String {
+fn differ(a: &QueryPages, b: &QueryPages) -> String {
     let qs = carrier_queries();
     assert_eq!(a.pages.len(), b.pages.len());
     for (i, (x, y)) in a.pages.iter().zip(&b.pages).enumerate() {
@@ -1078,9 +1078,9 @@ impl Flown {
     }
 }
 
-fn answers_through_steps(s: &Store, flown: &mut Flown) -> Answers {
+fn query_pages_through_steps(s: &Store, flown: &mut Flown) -> QueryPages {
     s.derived(|v| {
-        let first = answers(v)?;
+        let first = query_pages(v)?;
         flown.note(v)?;
         let mut layer = BTreeMap::new();
         let (mut steps, mut next) = (0, 1);
@@ -1097,7 +1097,7 @@ fn answers_through_steps(s: &Store, flown: &mut Flown) -> Answers {
                 next = steps + 1 + steps / 10;
                 let lv = v.with_layer(&layer);
                 flown.note(&lv)?;
-                let d = differ(&answers(&lv)?, &first);
+                let d = differ(&query_pages(&lv)?, &first);
                 assert!(d.is_empty(), "after {steps} steps: {d}");
             }
             if !stepped {
@@ -1126,11 +1126,11 @@ fn paused_round(
     s.pause_carriers(true);
     commit(s, m);
     wait_folds(s);
-    let paused_answers = answers_through_steps(s, flown);
+    let paused_pages = query_pages_through_steps(s, flown);
     s.pause_carriers(false);
     settle(s, m, at);
-    let settled = s.derived(answers).unwrap();
-    let d = differ(&paused_answers, &settled);
+    let settled = s.derived(query_pages).unwrap();
+    let d = differ(&paused_pages, &settled);
     assert!(d.is_empty(), "{at}: {d}");
 }
 

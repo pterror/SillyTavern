@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { test as base, expect } from '@playwright/test';
-import { refusedLogOf, startServer } from '../e2e-st-server.js';
+import { rejectedLogOf, startServer } from '../e2e-st-server.js';
 import { leavesMachine } from '../e2e-loopback-only.js';
 import { FAILED_MARKER, WORKER_DONE_MARKER } from '../e2e-run-root.js';
 import { installTestContext } from './test-context.js';
@@ -25,13 +25,13 @@ function awaitTestContextOnNavigation(page) {
 const installedContexts = new WeakSet();
 
 /** @type {string[]} what a page of this worker's test asked for past loopback, which the browser's proxy refused */
-const refusedByPages = [];
+const rejectedByPages = [];
 
 /**
  * The proxy the browser sends everything but loopback to: it ends each connection unanswered
  * @returns {Promise<{ port: number, close: () => Promise<void> }>}
  */
-function refusingProxy() {
+function rejectingProxy() {
     const server = net.createServer(socket => socket.destroy());
     return new Promise((resolve, reject) => {
         server.once('error', reject);
@@ -47,7 +47,7 @@ async function installInContext(context) {
     if (installedContexts.has(context)) return;
     installedContexts.add(context);
     context.on('request', request => {
-        if (leavesMachine(new URL(request.url()))) refusedByPages.push(request.url());
+        if (leavesMachine(new URL(request.url()))) rejectedByPages.push(request.url());
     });
     await context.addInitScript(installTestContext);
     context.pages().forEach(awaitTestContextOnNavigation);
@@ -108,7 +108,7 @@ export const test = base.extend({
     }, { scope: 'worker', auto: true, timeout: 180000 }],
 
     launchOptions: [async ({ launchOptions }, use) => {
-        const proxy = await refusingProxy();
+        const proxy = await rejectingProxy();
         try {
             await use({
                 ...launchOptions,
@@ -121,15 +121,15 @@ export const test = base.extend({
     }, { scope: 'worker' }],
 
     pastLoopback: [async ({ stServer }, use) => {
-        const log = refusedLogOf(stServer.dataRoot);
+        const log = rejectedLogOf(stServer.dataRoot);
         const sizeOf = () => (fs.existsSync(log) ? fs.statSync(log).size : 0);
         let from = sizeOf();
-        refusedByPages.length = 0;
+        rejectedByPages.length = 0;
         const take = () => {
             const size = sizeOf();
             const byServer = size > from ? fs.readFileSync(log).subarray(from, size).toString().split('\n').filter(Boolean) : [];
             from = size;
-            return [...refusedByPages.splice(0).map(url => `the page asked for ${url}`), ...byServer.map(target => `the server asked for ${target}`)];
+            return [...rejectedByPages.splice(0).map(url => `the page asked for ${url}`), ...byServer.map(target => `the server asked for ${target}`)];
         };
         await use({ take });
         const left = take();

@@ -84,8 +84,8 @@ test.describe('server character name search', () => {
         const first = `Staleone${stamp}`;
         const avatar = await createUncachedCharacter(page, first);
         try {
-            let laterAnswered;
-            const later = new Promise(resolve => { laterAnswered = resolve; });
+            let respondLater;
+            const later = new Promise(resolve => { respondLater = resolve; });
             let searches = 0;
             await page.route('**/api/characters/query', async (route) => {
                 const body = route.request().postDataJSON();
@@ -97,7 +97,7 @@ test.describe('server character name search', () => {
                 }
                 const response = await route.fetch();
                 await route.fulfill({ response });
-                laterAnswered();
+                respondLater();
             });
             const input = chatBox(page);
             await input.click();

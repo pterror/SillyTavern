@@ -10,7 +10,7 @@ const MODEL = 'sysgen-model';
 const REPLY = 'Sunny.';
 
 function startLlamaCpp() {
-    const state = { prompts: /** @type {string[]} */ ([]), refuse: false };
+    const state = { prompts: /** @type {string[]} */ ([]), reject: false };
     const server = http.createServer((req, res) => {
         let body = '';
         req.on('data', chunk => { body += chunk; });
@@ -27,7 +27,7 @@ function startLlamaCpp() {
                 return json({ tokens: content.split(/(?=\s)/).filter(Boolean).map((_, i) => 100 + i) });
             }
             if (path === '/completion') {
-                if (state.refuse) return req.socket.destroy();
+                if (state.reject) return req.socket.destroy();
                 state.prompts.push(String(JSON.parse(body || '{}').prompt ?? ''));
                 return json({ content: REPLY, stop: true, model: MODEL, tokens_predicted: 2, tokens_evaluated: 10 });
             }
@@ -108,11 +108,11 @@ function stamp() {
 }
 
 test.describe('quiet generation and backend errors', () => {
-    /** @type {{ url: string, state: { prompts: string[], refuse: boolean }, close: () => Promise<void> }} */
+    /** @type {{ url: string, state: { prompts: string[], reject: boolean }, close: () => Promise<void> }} */
     let mock;
     test.beforeAll(async () => { mock = await startLlamaCpp(); });
     test.afterAll(async () => { await mock.close(); });
-    test.beforeEach(() => { mock.state.refuse = false; });
+    test.beforeEach(() => { mock.state.reject = false; });
 
     test('sends the /sysgen instruction to the backend', async ({ page }) => {
         await testSetup.awaitST({ page });
@@ -173,7 +173,7 @@ test.describe('quiet generation and backend errors', () => {
             const avatar = await createCharacter(page, `Refused-${stamp()}`);
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url, streaming);
-            mock.state.refuse = true;
+            mock.state.reject = true;
             await page.evaluate(async () => {
                 // @ts-ignore
                 await stTest.context().generate('normal').catch(() => {});

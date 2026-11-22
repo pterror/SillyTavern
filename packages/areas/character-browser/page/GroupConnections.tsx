@@ -31,8 +31,8 @@ export function GroupConnections(props: {
                             ].map((name) => ({ value: name, label: name })),
                         ]}
                         disabled={props.busy()}
-                        onChange={(value, refuse) => {
-                            refuse();
+                        onChange={(value, reject) => {
+                            reject();
                             props.run(() => props.old.lore(value));
                         }}
                     />
@@ -65,8 +65,8 @@ export function GroupConnections(props: {
                     { value: 'allow', label: t('Allow for this group') },
                     { value: 'forbid', label: t('Forbid for this group') },
                 ]}
-                onChange={(value, refuse) => {
-                    refuse();
+                onChange={(value, reject) => {
+                    reject();
                     if (value === 'global' || value === 'allow' || value === 'forbid')
                         props.run(() => props.old.media(value));
                 }}

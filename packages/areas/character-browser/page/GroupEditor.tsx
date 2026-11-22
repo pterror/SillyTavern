@@ -172,8 +172,8 @@ function Editor(props: EditorProps) {
                                         [1, 'List order'],
                                         [3, 'Pooled order'],
                                     ].map(([value, label]) => ({ value: String(value), label: t(String(label)) }))}
-                                    onChange={(value, refuse) => {
-                                        refuse();
+                                    onChange={(value, reject) => {
+                                        reject();
                                         change({ activation_strategy: Number(value) });
                                     }}
                                 />
@@ -190,8 +190,8 @@ function Editor(props: EditorProps) {
                                         'Join character cards (exclude muted)',
                                         'Join character cards (include muted)',
                                     ].map((label, value) => ({ value: String(value), label: t(label) }))}
-                                    onChange={(value, refuse) => {
-                                        refuse();
+                                    onChange={(value, reject) => {
+                                        reject();
                                         change({ generation_mode: Number(value) });
                                     }}
                                 />

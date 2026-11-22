@@ -1819,7 +1819,7 @@ const byPath = new Map(FIELDS.map((field) => [field.path, field]));
 
 export const fieldAt = (path: string): Field | undefined => byPath.get(path);
 
-export function refusalOf(field: Field, value: unknown, range: Range): string | null {
+export function errorOf(field: Field, value: unknown, range: Range): string | null {
     switch (field.kind) {
         case 'range':
         case 'number': {

@@ -3,7 +3,7 @@ import { lookCss, lookPlacementCss, markCss, markVisible } from '@st/protocol/lo
 import {
     MAX_USES,
     declarationsOfCss,
-    isRefusal,
+    isRejection,
     resolveLevels,
     resolveMark,
     sanitizeDeclaration,
@@ -16,11 +16,11 @@ const HASH = 'a'.repeat(64);
 const FONT = `${HASH}.woff2`;
 const ok = (property: string, value: string, fonts: ReadonlySet<string> | 'any' = new Set()) => {
     const d = sanitizeDeclaration(property, value, fonts);
-    if (isRefusal(d)) throw new Error(`${property}: ${value} refused: ${d.why}`);
+    if (isRejection(d)) throw new Error(`${property}: ${value} refused: ${d.why}`);
     return d;
 };
-const refused = (property: string, value: string, fonts: ReadonlySet<string> | 'any' = new Set()) =>
-    isRefusal(sanitizeDeclaration(property, value, fonts));
+const rejected = (property: string, value: string, fonts: ReadonlySet<string> | 'any' = new Set()) =>
+    isRejection(sanitizeDeclaration(property, value, fonts));
 
 test('keeps colors, gradients and background-clipped text as written', () => {
     expect(ok('color', 'rgb(200 10 10 / 50%)')).toEqual({ property: 'color', value: 'rgb(200 10 10 / 50%)' });
@@ -30,53 +30,53 @@ test('keeps colors, gradients and background-clipped text as written', () => {
         'background-image',
     );
     expect(ok('background-image', 'url("https://example.com/a.png")').value).toBe('url("https://example.com/a.png")');
-    expect(refused('background-image', 'url(data:image/png;base64,AAAA)')).toBe(true);
+    expect(rejected('background-image', 'url(data:image/png;base64,AAAA)')).toBe(true);
     expect(ok('background-image', 'url("data:image/png;base64,AAAA")')).toBeTruthy();
     expect(ok('background-clip', 'text').value).toBe('text');
     expect(ok('-webkit-text-fill-color', 'transparent').value).toBe('transparent');
-    expect(refused('color', '#abcde')).toBe(true);
-    expect(refused('background-clip', 'margin-box')).toBe(true);
+    expect(rejected('color', '#abcde')).toBe(true);
+    expect(rejected('background-clip', 'margin-box')).toBe(true);
 });
 
 test('keeps only effects that render on the span itself', () => {
     expect(ok('text-shadow', '0 0 4px gold, 1px 1px 0 rgba(0, 0, 0, 0.5)')).toBeTruthy();
     expect(ok('filter', 'drop-shadow(0 0 2px red) blur(0.5px)')).toBeTruthy();
     expect(ok('filter', 'none')).toBeTruthy();
-    expect(refused('filter', 'grayscale(1)')).toBe(true);
-    expect(refused('filter', 'url(#f)')).toBe(true);
+    expect(rejected('filter', 'grayscale(1)')).toBe(true);
+    expect(rejected('filter', 'url(#f)')).toBe(true);
     expect(ok('-webkit-text-stroke', '1px black')).toBeTruthy();
     expect(ok('paint-order', 'stroke fill')).toBeTruthy();
     expect(ok('text-decoration-line', 'underline')).toBeTruthy();
     for (const style of ['solid', 'double', 'wavy']) expect(ok('text-decoration-style', style)).toBeTruthy();
-    expect(refused('text-decoration-style', 'dotted')).toBe(true);
-    expect(refused('text-decoration-style', 'dashed')).toBe(true);
-    expect(refused('text-decoration', 'underline dotted')).toBe(true);
+    expect(rejected('text-decoration-style', 'dotted')).toBe(true);
+    expect(rejected('text-decoration-style', 'dashed')).toBe(true);
+    expect(rejected('text-decoration', 'underline dotted')).toBe(true);
     expect(ok('text-decoration-thickness', '2px')).toBeTruthy();
 });
 
 test('keeps letter spacing within bounds, weight, italic and small caps', () => {
     expect(ok('letter-spacing', '0.1em')).toBeTruthy();
     expect(ok('word-spacing', '4px')).toBeTruthy();
-    expect(refused('letter-spacing', '3em')).toBe(true);
-    expect(refused('letter-spacing', '500px')).toBe(true);
-    expect(refused('letter-spacing', '10vw')).toBe(true);
+    expect(rejected('letter-spacing', '3em')).toBe(true);
+    expect(rejected('letter-spacing', '500px')).toBe(true);
+    expect(rejected('letter-spacing', '10vw')).toBe(true);
     expect(ok('font-weight', '650')).toBeTruthy();
     expect(ok('font-weight', 'bold')).toBeTruthy();
-    expect(refused('font-weight', '2000')).toBe(true);
+    expect(rejected('font-weight', '2000')).toBe(true);
     expect(ok('font-style', 'italic')).toBeTruthy();
     expect(ok('font-variant-caps', 'small-caps')).toBeTruthy();
     expect(ok('opacity', '0.6')).toBeTruthy();
-    expect(refused('opacity', '2')).toBe(true);
+    expect(rejected('opacity', '2')).toBe(true);
 });
 
 test("accepts only the app's fonts or the world's", () => {
     expect(ok('font-family', 'noto-sans, serif')).toEqual({ property: 'font-family', value: 'noto-sans, serif' });
     expect(ok('font-family', `"${FONT}", sans-serif`, new Set([FONT]))).toBeTruthy();
-    expect(refused('font-family', `"${FONT}"`)).toBe(true);
+    expect(rejected('font-family', `"${FONT}"`)).toBe(true);
     expect(ok('font-family', `"${FONT}"`, 'any')).toBeTruthy();
-    expect(refused('font-family', 'Comic Sans MS')).toBe(true);
-    expect(refused('font-family', 'noto-sans, noto-sans-mono')).toBe(true);
-    expect(refused('font-family', `${FONT}`, 'any')).toBe(true);
+    expect(rejected('font-family', 'Comic Sans MS')).toBe(true);
+    expect(rejected('font-family', 'noto-sans, noto-sans-mono')).toBe(true);
+    expect(rejected('font-family', `${FONT}`, 'any')).toBe(true);
 });
 
 test("accepts only the app's animations", () => {
@@ -84,8 +84,8 @@ test("accepts only the app's animations", () => {
     expect(ok('animation-duration', '2s')).toBeTruthy();
     expect(ok('animation-timing-function', 'cubic-bezier(0.2, 0, 0.2, 1)')).toBeTruthy();
     expect(ok('animation-iteration-count', 'infinite')).toBeTruthy();
-    expect(refused('animation-name', 'spin')).toBe(true);
-    expect(refused('animation', 'shimmer 2s')).toBe(true);
+    expect(rejected('animation-name', 'spin')).toBe(true);
+    expect(rejected('animation', 'shimmer 2s')).toBe(true);
 });
 
 test('drops properties that move, size or escape the span', () => {
@@ -105,34 +105,34 @@ test('drops properties that move, size or escape the span', () => {
         ['top', '0'],
         ['z-index', '9'],
     ])
-        expect(refused(property as string, value as string), property).toBe(true);
+        expect(rejected(property as string, value as string), property).toBe(true);
 });
 
 test('rejects hostile values', () => {
-    expect(refused('color', 'red /* */')).toBe(true);
-    expect(refused('color', 'red; position: fixed')).toBe(true);
-    expect(refused('color', 'red} body { display: none')).toBe(true);
-    expect(refused('color', 'red !important')).toBe(true);
-    expect(refused('color', '\\72 ed')).toBe(true);
-    expect(refused('color', 'expression(alert(1))')).toBe(true);
-    expect(refused('color', 'red‮')).toBe(true);
-    expect(refused('color', '@import url(x)')).toBe(true);
-    expect(refused('color', 'attr(title)')).toBe(true);
-    expect(refused('background-image', 'url(javascript:alert(1))')).toBe(true);
-    expect(refused('background-image', 'url("javascript:alert(1)")')).toBe(true);
-    expect(refused('background-image', 'url(a) b) ;')).toBe(true);
-    expect(refused('background-image', 'url("a" ) )')).toBe(true);
-    expect(refused('background-image', 'url(a b)')).toBe(true);
-    expect(refused('background-image', 'url("x\\"); }")')).toBe(true);
-    expect(refused('background-image', "url('x'\")")).toBe(true);
-    expect(refused('background-image', 'image-set("a.png" 1x)')).toBe(true);
-    expect(refused('background-image', 'url(data:text/html,x)')).toBe(true);
-    expect(refused('col\\6fr', 'red')).toBe(true);
-    expect(refused('cоlor', 'red')).toBe(true);
-    expect(refused('color', 'rgb(1, 2, 3')).toBe(true);
-    expect(refused('color', 'red)')).toBe(true);
-    expect(refused('color', '"red"')).toBe(true);
-    expect(refused('color', '')).toBe(true);
+    expect(rejected('color', 'red /* */')).toBe(true);
+    expect(rejected('color', 'red; position: fixed')).toBe(true);
+    expect(rejected('color', 'red} body { display: none')).toBe(true);
+    expect(rejected('color', 'red !important')).toBe(true);
+    expect(rejected('color', '\\72 ed')).toBe(true);
+    expect(rejected('color', 'expression(alert(1))')).toBe(true);
+    expect(rejected('color', 'red‮')).toBe(true);
+    expect(rejected('color', '@import url(x)')).toBe(true);
+    expect(rejected('color', 'attr(title)')).toBe(true);
+    expect(rejected('background-image', 'url(javascript:alert(1))')).toBe(true);
+    expect(rejected('background-image', 'url("javascript:alert(1)")')).toBe(true);
+    expect(rejected('background-image', 'url(a) b) ;')).toBe(true);
+    expect(rejected('background-image', 'url("a" ) )')).toBe(true);
+    expect(rejected('background-image', 'url(a b)')).toBe(true);
+    expect(rejected('background-image', 'url("x\\"); }")')).toBe(true);
+    expect(rejected('background-image', "url('x'\")")).toBe(true);
+    expect(rejected('background-image', 'image-set("a.png" 1x)')).toBe(true);
+    expect(rejected('background-image', 'url(data:text/html,x)')).toBe(true);
+    expect(rejected('col\\6fr', 'red')).toBe(true);
+    expect(rejected('cоlor', 'red')).toBe(true);
+    expect(rejected('color', 'rgb(1, 2, 3')).toBe(true);
+    expect(rejected('color', 'red)')).toBe(true);
+    expect(rejected('color', '"red"')).toBe(true);
+    expect(rejected('color', '')).toBe(true);
 });
 
 test('parses CSS text as declarations only', () => {
@@ -140,14 +140,14 @@ test('parses CSS text as declarations only', () => {
         { property: 'color', value: 'red' },
         { property: 'text-shadow', value: '0 0 2px gold' },
     ]);
-    expect(declarationsOfCss('color: red } body { color: blue')).toHaveProperty('refused');
-    expect(declarationsOfCss('@import url(x); color: red')).toHaveProperty('refused');
-    expect(declarationsOfCss('@media print { color: red }')).toHaveProperty('refused');
+    expect(declarationsOfCss('color: red } body { color: blue')).toHaveProperty('rejected');
+    expect(declarationsOfCss('@import url(x); color: red')).toHaveProperty('rejected');
+    expect(declarationsOfCss('@media print { color: red }')).toHaveProperty('rejected');
     expect(declarationsOfCss('')).toEqual([]);
 });
 
 test('keeps the valid parts of a stored style and reports rejections', () => {
-    const { look, refused: out } = storedLook(
+    const { look, rejected: out } = storedLook(
         {
             rest: [
                 { property: 'color', value: 'red' },

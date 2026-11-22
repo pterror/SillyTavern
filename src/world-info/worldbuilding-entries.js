@@ -139,15 +139,15 @@ const isPattern = key => parseRegexFromString(key) !== null;
  * @param {string[]} keys
  * @param {string} key
  * @param {string} to
- * @returns {Record<string, unknown> | { refused: string }}
+ * @returns {Record<string, unknown> | { rejected: string }}
  */
 function renamedKey(entry, keys, key, to) {
-    if (!keys.includes(key)) return { refused: NO_SUCH_KEY };
+    if (!keys.includes(key)) return { rejected: NO_SUCH_KEY };
     if (to === key) return entry;
-    if (keys.includes(to)) return { refused: KEY_TAKEN };
+    if (keys.includes(to)) return { rejected: KEY_TAKEN };
     const stored = namesOf(entry);
     const isName = Array.isArray(stored) && stored.includes(key);
-    if (isName && isPattern(to)) return { refused: NOT_A_NAME };
+    if (isName && isPattern(to)) return { rejected: NOT_A_NAME };
     const renamed = { ...entry, key: keys.map(k => (k === key ? to : k)) };
     if (!isName) return renamed;
     const extensions = /** @type {Record<string, unknown>} */ (entry.extensions);
@@ -158,7 +158,7 @@ export const CARD_ENTRY_STAYS = 'An entry doesn\'t move into or out of a charact
 /**
  * @param {Record<string, unknown>} current
  * @param {import('@st/worldbuilding/server').EntryEdit} edit
- * @returns {Record<string, unknown> | { refused: string }}
+ * @returns {Record<string, unknown> | { rejected: string }}
  */
 export function editedEntry(current, edit) {
     const keys = keysOfEntry(current);
@@ -168,7 +168,7 @@ export function editedEntry(current, edit) {
         case 'title':
             return { ...current, comment: edit.title };
         case 'addKeys': {
-            if (edit.as === 'name' && edit.keys.some(isPattern)) return { refused: NOT_A_NAME };
+            if (edit.as === 'name' && edit.keys.some(isPattern)) return { rejected: NOT_A_NAME };
             const added = [...new Set(edit.keys)];
             const all = [...keys, ...added.filter(key => !keys.includes(key))];
             return added.reduce((entry, key) => withKeyAs(entry, all, key, edit.as), current);
@@ -176,10 +176,10 @@ export function editedEntry(current, edit) {
         case 'renameKey':
             return renamedKey(current, keys, edit.key, edit.to);
         case 'setKeyAs':
-            if (edit.as === 'name' && isPattern(edit.key)) return { refused: NOT_A_NAME };
-            return keys.includes(edit.key) ? withKeyAs(current, keys, edit.key, edit.as) : { refused: NO_SUCH_KEY };
+            if (edit.as === 'name' && isPattern(edit.key)) return { rejected: NOT_A_NAME };
+            return keys.includes(edit.key) ? withKeyAs(current, keys, edit.key, edit.as) : { rejected: NO_SUCH_KEY };
         case 'removeKey':
-            return keys.includes(edit.key) ? { ...current, key: keys.filter(k => k !== edit.key) } : { refused: NO_SUCH_KEY };
+            return keys.includes(edit.key) ? { ...current, key: keys.filter(k => k !== edit.key) } : { rejected: NO_SUCH_KEY };
         case 'settings':
             return { ...current, ...edit.fields };
         case 'characterFilter':
@@ -380,15 +380,15 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
     const transferEntry = async (who, book, entry, toBook, keep) => {
         const lib = await libOf(who.user);
         const [from, to] = [await worldKey(lib, BigInt(book)), await worldKey(lib, BigInt(toBook))];
-        if (from === null) return (await lib.books.bookForm(BigInt(book))) === null ? 'missing' : { refused: CARD_ENTRY_STAYS };
-        if (to === null) return (await lib.books.bookForm(BigInt(toBook))) === null ? { refused: 'That world no longer exists.' } : { refused: CARD_ENTRY_STAYS };
+        if (from === null) return (await lib.books.bookForm(BigInt(book))) === null ? 'missing' : { rejected: CARD_ENTRY_STAYS };
+        if (to === null) return (await lib.books.bookForm(BigInt(toBook))) === null ? { rejected: 'That world no longer exists.' } : { rejected: CARD_ENTRY_STAYS };
         const e = await lib.books.entryIn(BigInt(book), BigInt(entry));
         if (!e) return 'no entry';
         const moved = await lib.books.transplant({ source: from, target: to, uid: e.key.slice(e.key.indexOf(':') + 1), deleteOriginal: !keep }, actorOf(who));
         if (moved === 'no source') return 'missing';
         if (moved === 'no entry') return 'no entry';
-        if (moved === 'no target') return { refused: 'That world no longer exists.' };
-        if (moved === 'full') return { refused: 'That world has no free entry number left.' };
+        if (moved === 'no target') return { rejected: 'That world no longer exists.' };
+        if (moved === 'full') return { rejected: 'That world has no free entry number left.' };
         return { entry: String(moved.id), unreachableLoops: moved.unreachableLoops };
     };
     return {
@@ -483,7 +483,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
                 entry,
                 relation: relation === null ? null : { kind: Number(relation.kind), target: BigInt(relation.target) },
             }, loopCheckLimit, actorOf(who));
-            if (made === 'missing' || 'refused' in made) return made;
+            if (made === 'missing' || 'rejected' in made) return made;
             return { entry: String(made.entry), unreachableLoops: made.unreachableLoops };
         },
         async deleteEntry(who, book, entry) {
@@ -495,13 +495,13 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             if (!label) return 'no entry';
             const set = await lib.books.newDeleteSet();
             const done = await lib.books.deleteEntryById(b, e, actorOf(who), set);
-            if (typeof done === 'string' || 'refused' in done) return done;
+            if (typeof done === 'string' || 'rejected' in done) return done;
             return { label, set: String(set), unreachableLoops: done.unreachableLoops };
         },
         async restoreEntry(who, book, entry) {
             const lib = await libOf(who.user);
             const done = await lib.books.restoreIn(BigInt(book), BigInt(entry), actorOf(who));
-            if (done === 'full') return { refused: 'This world has no free entry number left.' };
+            if (done === 'full') return { rejected: 'This world has no free entry number left.' };
             if (typeof done === 'string') return done;
             return { unreachableLoops: done.unreachableLoops };
         },
@@ -518,7 +518,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
         async duplicateEntry(who, book, entry, loopCheckLimit) {
             const lib = await libOf(who.user);
             const made = await lib.books.duplicateIn(BigInt(book), BigInt(entry), loopCheckLimit, actorOf(who));
-            if (typeof made === 'string' || 'refused' in made) return made;
+            if (typeof made === 'string' || 'rejected' in made) return made;
             return { entry: String(made.entry), unreachableLoops: made.unreachableLoops };
         },
     };

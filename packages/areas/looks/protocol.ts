@@ -18,9 +18,9 @@ import {
     SHARED_LOOK_ID,
     SHARED_LOOK_NAME_AT_MOST,
 } from './look.ts';
-import type { Refusal, StoredLook, StoredMark } from './look.ts';
+import type { Rejection, StoredLook, StoredMark } from './look.ts';
 
-export type { Refusal, StoredLook, StoredMark };
+export type { Rejection, StoredLook, StoredMark };
 
 export const LOOK_VIEW = 'looks.look';
 // The theme settings' part: the trigger mark and the user's own shared looks.

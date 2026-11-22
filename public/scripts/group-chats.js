@@ -68,9 +68,9 @@ import {
     chatElement,
     ensureMessageMediaIsArray,
     requestChatOpen,
-    takeChatOpenAnswer,
+    takeOpenedChat,
     chatOpenAsk,
-    chatOpenRefused,
+    chatOpenRejected,
     _snapshotMessages,
 } from '../script.js';
 import { getCharacters, printCharactersDebounced, queryWithSortFallback } from './character-list.js';
@@ -458,7 +458,7 @@ export async function getGroupChat(groupId, reload = false) {
 
 /**
  * @param {string} groupId
- * @param {{ chat?: string|null, makeCurrent?: boolean, reload?: boolean, opened?: import('../script.js').ChatOpenAnswer|null }} [options]
+ * @param {{ chat?: string|null, makeCurrent?: boolean, reload?: boolean, opened?: import('../script.js').OpenedChat|null }} [options]
  * @returns {Promise<void>}
  */
 async function openGroupConversation(groupId, { chat: requested = null, makeCurrent = false, reload = false, opened = null } = {}) {
@@ -471,24 +471,24 @@ async function openGroupConversation(groupId, { chat: requested = null, makeCurr
     await validateGroup(group);
     if (groupId === selected_group) await cacheOpenGroupMembers();
 
-    /** @type {import('../script.js').ChatOpenAnswer} */
-    let answer;
+    /** @type {import('../script.js').OpenedChat} */
+    let openedChat;
     try {
-        answer = opened ?? await requestChatOpen({ group_id: groupId, chat: requested, make_current: makeCurrent });
+        openedChat = opened ?? await requestChatOpen({ group_id: groupId, chat: requested, make_current: makeCurrent });
     } catch (error) {
         console.error('Could not open the group chat:', error);
         toastr.error(t`The chat could not be opened. Check the server connection and try again.`, t`Chat not opened`);
         return;
     }
-    groupsStore.update(group.id, { chat_id: answer.chat, chats: answer.chats ?? group.chats, date_last_chat: answer.date_last_chat ?? group.date_last_chat });
+    groupsStore.update(group.id, { chat_id: openedChat.chat, chats: openedChat.chats ?? group.chats, date_last_chat: openedChat.date_last_chat ?? group.date_last_chat });
 
-    const data = Array.isArray(answer.messages) ? answer.messages : [];
-    const metadata = answer.chat_metadata ?? {};
+    const data = Array.isArray(openedChat.messages) ? openedChat.messages : [];
+    const metadata = openedChat.chat_metadata ?? {};
 
     chat.splice(0, chat.length, ...data);
     chat.forEach(ensureMessageMediaIsArray);
     chatElement.find('.mes').remove();
-    await takeFirstMessageSwipes({ group_id: groupId }, answer, { render: false });
+    await takeFirstMessageSwipes({ group_id: groupId }, openedChat, { render: false });
     await printMessages();
     if (!data.length && chat.length === 1) {
         await eventSource.emit(event_types.MESSAGE_RECEIVED, 0, 'first_message');
@@ -1705,7 +1705,7 @@ export async function openGroupById(groupId) {
         return false;
     }
 
-    /** @type {import('../script.js').ChatOpenAnswer|null} */
+    /** @type {import('../script.js').OpenedChat|null} */
     let opened = null;
     if (!groupsStore.has(groupId)) {
         try {
@@ -1842,7 +1842,7 @@ export async function createNewGroupChat(groupId, { replace = null } = {}) {
         body: JSON.stringify({ group_id: group.id, ...(replace ? { replace } : {}), ...chatOpenAsk({ group_id: group.id }) }),
     });
     if (!response.ok) {
-        chatOpenRefused({ group_id: group.id });
+        chatOpenRejected({ group_id: group.id });
         toastr.error(t`The new chat was not created. Check the server console for details.`, t`Group chat could not be created`);
         console.error('Group chat could not be created', response);
         return;
@@ -1854,7 +1854,7 @@ export async function createNewGroupChat(groupId, { replace = null } = {}) {
     _setCurrentTarget(chat_id, null, { group_id: groupId });
     groupsStore.update(group.id, { chats: group.chats, chat_id: group.chat_id });
 
-    await openGroupConversation(group.id, { opened: opened ? takeChatOpenAnswer({ group_id: group.id }, opened) : null });
+    await openGroupConversation(group.id, { opened: opened ? takeOpenedChat({ group_id: group.id }, opened) : null });
     for (const chatId of Array.isArray(deleted) ? deleted : []) {
         await eventSource.emit(event_types.GROUP_CHAT_DELETED, chatId);
     }
@@ -1863,7 +1863,7 @@ export async function createNewGroupChat(groupId, { replace = null } = {}) {
 /**
  * Draws the group's chat as an action that opened it answered
  * @param {string} groupId
- * @param {import('../script.js').ChatOpenAnswer} opened the answer, taken on with takeChatOpenAnswer()
+ * @param {import('../script.js').OpenedChat} opened the answer, taken on with takeOpenedChat()
  * @returns {Promise<void>}
  */
 export async function showOpenedGroupChat(groupId, opened) {
@@ -1877,8 +1877,8 @@ export async function showOpenedGroupChat(groupId, opened) {
  * Opens a specific group chat for the specified group by its ID.
  * @param {string} groupId Group ID
  * @param {string} chatId Chat ID
- * @param {{ opened?: import('../script.js').ChatOpenAnswer|null }} [options] `opened`: the answer of an action that
- * already opened it (taken on with takeChatOpenAnswer()), drawn instead of asking the server again.
+ * @param {{ opened?: import('../script.js').OpenedChat|null }} [options] `opened`: the answer of an action that
+ * already opened it (taken on with takeOpenedChat()), drawn instead of asking the server again.
  * @returns {Promise<void>}
  */
 export async function openGroupChat(groupId, chatId, { opened = null } = {}) {

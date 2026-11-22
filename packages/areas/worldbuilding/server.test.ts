@@ -396,7 +396,7 @@ function world(
         portCalls.nameSuggestion.push([change, book]);
         if (!worlds.has(book)) return 'missing' as const;
         const changed = to(suggestions.get(book) ?? null);
-        if (typeof changed === 'string') return { refused: changed };
+        if (typeof changed === 'string') return { rejected: changed };
         suggestions.set(book, changed);
         return 'ok' as const;
     };
@@ -410,7 +410,7 @@ function world(
     let nextWorld = 10;
     const made = (name: string) => {
         if ([...worlds.values()].some((w) => w.name === name))
-            return { refused: `A world named "${name}" already exists.` };
+            return { rejected: `A world named "${name}" already exists.` };
         const id = String(nextWorld++);
         worlds.set(id, { id, name, entries: 0, isGlobal: false, picture: null });
         return { book: id };
@@ -554,7 +554,7 @@ function world(
             const world = worlds.get(book);
             if (!world) return 'missing';
             if (file?.name.endsWith('.txt') === true)
-                return { refused: 'That file is no image: send a PNG, JPEG, WebP or GIF.' };
+                return { rejected: 'That file is no image: send a PNG, JPEG, WebP or GIF.' };
             const url = file === null ? null : `/look-images/${file.name}`;
             if (entry === null) {
                 world.picture = url;
@@ -613,7 +613,7 @@ function world(
             const found = worlds.get(book);
             if (!found) return 'missing';
             if ([...worlds.values()].some((w) => w.name === name && w.id !== book))
-                return { refused: `A world named "${name}" already exists.` };
+                return { rejected: `A world named "${name}" already exists.` };
             found.name = name;
             return 'ok';
         },
@@ -629,7 +629,7 @@ function world(
         },
         importWorld: async (_w, file) => {
             portCalls.imported.push(file);
-            return file.name.endsWith('.txt') ? { refused: "This file isn't a world." } : made(file.name.slice(0, -5));
+            return file.name.endsWith('.txt') ? { rejected: "This file isn't a world." } : made(file.name.slice(0, -5));
         },
         exportWorld: async (_u, book) => {
             const found = worlds.get(book);
@@ -751,7 +751,7 @@ function world(
             portCalls.bulk.push({ selection, action, loopCheckLimit, session });
             if (selection.book !== '1') return 'missing';
             if ('moveTo' in action && action.moveTo.target === '999') {
-                return { refused: "The target isn't an entry of this world." };
+                return { rejected: "The target isn't an entry of this world." };
             }
             bulkJobs.push({ job: String(bulkJobs.length + 1), action, target: null, done: 1000 });
             if ('delete' in action)
@@ -821,14 +821,14 @@ function world(
             const found = entries.get(entry);
             if (!found || found.deleted) return 'no entry';
             if (edit.change === 'setKeyAs' && edit.key !== `name ${entry}`)
-                return { refused: 'That entry has no such key.' };
+                return { rejected: 'That entry has no such key.' };
             if (edit.change === 'text') found.text = edit.text;
             return 'ok';
         },
         createEntry: async (_w, book, creation, loopCheckLimit) => {
             portCalls.created.push({ book, creation, loopCheckLimit });
             if (book !== '1') return 'missing';
-            if (creation.relation?.target === '999') return { refused: "The target isn't an entry of this world." };
+            if (creation.relation?.target === '999') return { rejected: "The target isn't an entry of this world." };
             const entry = String(nextEntry++);
             entries.set(entry, { text: '', deleted: false, picture: null });
             return {
@@ -854,7 +854,7 @@ function world(
         },
         moveEntryToWorld: async (_w, book, entry, toBook) => {
             portCalls.moved.push({ entry, toBook });
-            if (toBook === '3') return { refused: 'The world to move it to no longer exists.' };
+            if (toBook === '3') return { rejected: 'The world to move it to no longer exists.' };
             if (book !== '1' || !entries.has(entry)) return 'no entry';
             entries.delete(entry);
             return { entry: '90', unreachableLoops: [] };
@@ -883,7 +883,7 @@ function world(
             const change = changes.at(-1);
             if (!change) return { unreachableLoops: [] };
             if (changes.some((one) => one.target === '999'))
-                return { refused: "The target isn't an entry of this world." };
+                return { rejected: "The target isn't an entry of this world." };
             if (change.entry === '8') {
                 return {
                     unreachableLoops: [
@@ -1241,7 +1241,7 @@ test('lists every world in name order with entries and usage', async () => {
     });
     expect((await w.view<WorldsView>(WORLDS_VIEW)).worlds[1]?.isGlobal).toBe(true);
     expect(await w.act('worldbuilding.setGlobal', { changes: [{ book: '9', isGlobal: true }] })).toEqual({
-        refused: 'World not found.',
+        rejected: 'World not found.',
         changed: [WORLDS_VIEW],
     });
 });
@@ -1272,7 +1272,7 @@ test('creates and opens a named world and rejects a taken name', async () => {
         endRank: 20,
     });
     expect(await w.act('worldbuilding.createWorld', { name: 'Saltmarrow', overview: worldRange })).toEqual({
-        refused: 'A world named "Saltmarrow" already exists.',
+        rejected: 'A world named "Saltmarrow" already exists.',
     });
     expect(await listedNames(w)).toEqual(['Saltmarrow', 'World 1', 'World 2']);
 });
@@ -1285,10 +1285,10 @@ test('renames a world and rejects a taken name or deleted world', async () => {
     });
     expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ id: '1', name: 'Lantern' });
     expect(await w.act('worldbuilding.renameWorld', { book: '2', name: 'Lantern' })).toEqual({
-        refused: 'A world named "Lantern" already exists.',
+        rejected: 'A world named "Lantern" already exists.',
     });
     expect(await w.act('worldbuilding.renameWorld', { book: '9', name: 'x' })).toEqual({
-        refused: 'World not found.',
+        rejected: 'World not found.',
         changed: [WORLDS_VIEW],
     });
 });
@@ -1301,11 +1301,11 @@ test('duplicates or imports a world and opens it', async () => {
     });
     expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ id: '10', name: 'World 1 (1)' });
     expect(await w.act('worldbuilding.duplicateWorld', { book: '9', overview: worldRange })).toEqual({
-        refused: 'World not found.',
+        rejected: 'World not found.',
         changed: [WORLDS_VIEW],
     });
     expect(await w.act('worldbuilding.importWorld', { overview: worldRange })).toEqual({
-        refused: 'Choose a file to import.',
+        rejected: 'Choose a file to import.',
     });
     const file: Upload = { path: '/tmp/upload', name: 'Ashfall.json', type: 'application/json', size: 20 };
     expect(await w.act('worldbuilding.importWorld', { overview: worldRange }, file)).toMatchObject({
@@ -1315,7 +1315,7 @@ test('duplicates or imports a world and opens it', async () => {
     expect(w.portCalls.imported).toEqual([file]);
     expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ id: '11', name: 'Ashfall' });
     expect(await w.act('worldbuilding.importWorld', { overview: worldRange }, { ...file, name: 'notes.txt' })).toEqual({
-        refused: "This file isn't a world.",
+        rejected: "This file isn't a world.",
     });
     expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ id: '11' });
 });
@@ -1404,7 +1404,7 @@ test('leaves another tab with no world when its world is deleted', async () => {
     expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ id: '2' });
     expect(await listedNames(w)).toEqual(['World 2']);
     expect(await w.act('worldbuilding.deleteWorld', { book: '1' })).toEqual({
-        refused: 'World not found.',
+        rejected: 'World not found.',
         changed: [WORLDS_VIEW],
     });
 });
@@ -1413,10 +1413,10 @@ test("returns an exported world's file in the action response", async () => {
     const w = world(3);
     expect(await w.act('worldbuilding.exportWorld', { book: '1' })).toEqual({
         changed: [],
-        answer: { fileName: 'World 1.json', json: '{"entries":{}}' },
+        outcome: { fileName: 'World 1.json', json: '{"entries":{}}' },
     });
     expect(await w.act('worldbuilding.exportWorld', { book: '9' })).toEqual({
-        refused: 'World not found.',
+        rejected: 'World not found.',
         changed: [WORLDS_VIEW],
     });
 });
@@ -1439,7 +1439,7 @@ test('validates world schemas', () => {
 test('creates, renames and deletes kinds in their world', async () => {
     const w = world(3);
     expect(await w.act('worldbuilding.createRelationKind', { book: '2', name: 'In' })).toEqual({
-        refused: 'World not found.',
+        rejected: 'World not found.',
     });
     expect(await w.act('worldbuilding.showRelationKinds', { book: '1' })).toEqual({
         changed: [],
@@ -1461,13 +1461,13 @@ test('creates, renames and deletes kinds in their world', async () => {
         own: [RELATION_KINDS_VIEW],
     });
     expect(await w.act('worldbuilding.renameRelationKind', { book: '1', kind: '9', name: 'x' })).toMatchObject({
-        refused: 'Relation type not found.',
+        rejected: 'Relation type not found.',
     });
     expect(await w.act('worldbuilding.deleteRelationKind', { book: '1', kind: '1' })).toEqual({
-        refused: 'Relations of this type still exist.',
+        rejected: 'Relations of this type still exist.',
     });
     expect(await w.act('worldbuilding.mergeRelationKind', { book: '1', kind: '2', into: '2' })).toEqual({
-        refused: 'A relation type can’t be merged into itself.',
+        rejected: 'A relation type can’t be merged into itself.',
     });
     expect(await w.act('worldbuilding.mergeRelationKind', { book: '1', kind: '2', into: '1' })).toEqual({
         changed: [RELATION_KINDS_VIEW, OVERVIEW_VIEW, RESULTS_VIEW, BACKLINKS_VIEW],
@@ -1479,7 +1479,7 @@ test('creates, renames and deletes kinds in their world', async () => {
         mergingInto: '1',
     });
     expect(await w.act('worldbuilding.mergeRelationKind', { book: '1', kind: '2', into: '1' })).toEqual({
-        refused: 'That relation type is being merged.',
+        rejected: 'That relation type is being merged.',
     });
 });
 
@@ -1580,7 +1580,7 @@ test('reports unreached loops from a relation change', async () => {
             target: '999',
             loopCheckLimit: 10,
         }),
-    ).toEqual({ refused: "The target isn't an entry of this world." });
+    ).toEqual({ rejected: "The target isn't an entry of this world." });
 });
 
 test('fits as many top-level entries in a page as one request renders', async () => {
@@ -1675,7 +1675,7 @@ test('opens an entry view with its keys, placement and mentions', async () => {
     expect(w.portCalls.entryQueries.length).toBe(3);
     expect(pagesOf(entryOpen(await w.view<EntryView>(ENTRY_VIEW)))).toEqual([[null, '2.p1', ['m0']]]);
     expect(await w.act('worldbuilding.showMentions', { from: '1.p1', pages: 1 })).toEqual({
-        refused: 'Mentions are out of date.',
+        rejected: 'Mentions are out of date.',
         changed: [ENTRY_VIEW],
     });
     expect(await w.act('worldbuilding.navigate', navigation({ kind: 'back' }))).toEqual({
@@ -1683,7 +1683,7 @@ test('opens an entry view with its keys, placement and mentions', async () => {
     });
     expect(await w.view<EntryView>(ENTRY_VIEW)).toEqual({ book: null });
     expect(await w.act('worldbuilding.showMentions', { from: null, pages: 1 })).toEqual({
-        refused: 'No entry open.',
+        rejected: 'No entry open.',
     });
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '404' }, { backlinks }));
     expect(await w.view<EntryView>(ENTRY_VIEW)).toEqual({ book: null });
@@ -1719,7 +1719,7 @@ test('edits an entry and explains a rejection', async () => {
     expect(
         await w.act('worldbuilding.setKeyAs', { version: '1', book: '1', entry: '7', key: 'x', as: 'name' }),
     ).toEqual({
-        refused: 'That entry has no such key.',
+        rejected: 'That entry has no such key.',
     });
     expect(
         await w.act('worldbuilding.renameKey', { version: '1', book: '1', entry: '7', key: 'name 7', to: ' name 8 ' }),
@@ -1736,12 +1736,12 @@ test('edits an entry and explains a rejection', async () => {
         }),
     ).toEqual(both);
     expect(await w.act('worldbuilding.setEntryText', { version: '1', book: '1', entry: '404', text: '' })).toEqual({
-        refused: 'Entry not found.',
+        rejected: 'Entry not found.',
         changed: [OVERVIEW_VIEW, RESULTS_VIEW, ENTRY_VIEW, BACKLINKS_VIEW, SELECTION_VIEW, AXES_VIEW, FOUND_VIEW],
         own: [],
     });
     expect(await w.act('worldbuilding.setEntryText', { version: '1', book: '2', entry: '7', text: '' })).toEqual({
-        refused: 'World not found.',
+        rejected: 'World not found.',
     });
     expect(w.portCalls.edits.map(({ edit }) => edit)).toEqual([
         { change: 'text', text: 'Ilse left.' },
@@ -1756,13 +1756,13 @@ test('edits an entry and explains a rejection', async () => {
         { change: 'text', text: '' },
     ]);
     expect(w.portCalls.edits[0]).toMatchObject({ book: '1', entry: '7', session: 's', version: '1' });
-    const refused = await w.act('worldbuilding.setEntrySettings', {
+    const rejected = await w.act('worldbuilding.setEntrySettings', {
         book: '1',
         entry: '7',
         version: '0',
         fields: { depth: 1 },
     });
-    expect(refused).toMatchObject({ refused: 'Changed in another tab.', answer: { conflict: { version: '2' } } });
+    expect(rejected).toMatchObject({ rejected: 'Changed in another tab.', outcome: { conflict: { version: '2' } } });
 });
 
 test('creates an entry and reports what it made', async () => {
@@ -1818,10 +1818,10 @@ test('creates an entry and reports what it made', async () => {
         },
     ]);
     expect(await w.act('worldbuilding.createEntry', { ...related, relation: { kind: '1', target: '999' } })).toEqual({
-        refused: "The target isn't an entry of this world.",
+        rejected: "The target isn't an entry of this world.",
     });
     expect(await w.act('worldbuilding.createEntry', { ...make, book: '2', open: null })).toEqual({
-        refused: 'World not found.',
+        rejected: 'World not found.',
     });
 });
 
@@ -1845,11 +1845,11 @@ test('closes a deleted open entry and returns its undo', async () => {
     expect(await w.act('worldbuilding.deleteEntry', { book: '1', entry: '7' })).toEqual({
         ...all,
         own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW, ENTRY_VIEW, BACKLINKS_VIEW],
-        answer: { deleted: { book: '1', set: '57', one: named('7', 'name 7') } },
+        outcome: { deleted: { book: '1', set: '57', one: named('7', 'name 7') } },
     });
     expect(await w.view<EntryView>(ENTRY_VIEW)).toEqual({ book: null });
     expect(await w.act('worldbuilding.deleteEntry', { book: '1', entry: '7' })).toEqual({
-        refused: 'Entry not found.',
+        rejected: 'Entry not found.',
         changed: [OVERVIEW_VIEW, RESULTS_VIEW, ENTRY_VIEW, BACKLINKS_VIEW, SELECTION_VIEW, AXES_VIEW, FOUND_VIEW],
         own: [],
     });
@@ -1863,7 +1863,7 @@ test('closes a deleted open entry and returns its undo', async () => {
         unreachableLoops: [LOOP_OF_7],
     });
     expect(await w.act('worldbuilding.restoreEntry', { book: '1', entry: '7' })).toMatchObject({
-        refused: 'Entry not found.',
+        rejected: 'Entry not found.',
     });
 });
 
@@ -1872,10 +1872,10 @@ test("opens a key's other entries with the key", async () => {
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     const ask = { book: '1', entry: '7', key: 'Ilse' };
     expect(await w.view<KeyEntriesView>(KEY_ENTRIES_VIEW)).toEqual({ book: null });
-    expect(await w.act('worldbuilding.showKeyEntries', ask)).toEqual({ refused: 'No entry open.' });
+    expect(await w.act('worldbuilding.showKeyEntries', ask)).toEqual({ rejected: 'No entry open.' });
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
     expect(await w.act('worldbuilding.showKeyEntries', { ...ask, entry: '8' })).toEqual({
-        refused: 'No entry open.',
+        rejected: 'No entry open.',
     });
     expect(await w.act('worldbuilding.showKeyEntries', ask)).toEqual({ changed: [], opensViews: [KEY_ENTRIES_VIEW] });
     expect(await w.view<KeyEntriesView>(KEY_ENTRIES_VIEW)).toEqual({
@@ -1926,10 +1926,10 @@ test('opens the target world when moving the open entry', async () => {
     await w.act('worldbuilding.navigate', overviewNavigation({ ...open }));
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
     expect(await w.act('worldbuilding.moveEntryToWorld', { book: '1', entry: '7', toBook: '1' })).toEqual({
-        refused: 'The entry is already in that world.',
+        rejected: 'The entry is already in that world.',
     });
     expect(await w.act('worldbuilding.moveEntryToWorld', { book: '1', entry: '7', toBook: '3' })).toEqual({
-        refused: 'The world to move it to no longer exists.',
+        rejected: 'The world to move it to no longer exists.',
     });
     expect(await w.act('worldbuilding.moveEntryToWorld', { book: '1', entry: '7', toBook: '2' })).toEqual({
         changed: [FOUND_VIEW, WORLDS_VIEW, ENTRY_VIEW, BACKLINKS_VIEW],
@@ -1959,7 +1959,7 @@ test('copies an entry without leaving the tab', async () => {
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
     expect(await w.act('worldbuilding.copyEntryToWorld', { book: '1', entry: '7', toBook: '1' })).toEqual({
-        refused: 'The entry is already in that world.',
+        rejected: 'The entry is already in that world.',
     });
     expect(await w.act('worldbuilding.copyEntryToWorld', { book: '1', entry: '7', toBook: '2' })).toMatchObject({
         own: [WORLDS_VIEW, LAST_CHANGE_VIEW],
@@ -1984,7 +1984,7 @@ test('duplicates an entry in one write', async () => {
     ).toMatchObject({ own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW] });
     expect(w.portCalls.duplicated).toEqual([{ entry: '7', loopCheckLimit: LOOP_CHECK_VISITS_PER_WRITE }]);
     expect(await w.act('worldbuilding.duplicateEntry', { book: '1', entry: '404', loopCheckLimit: 1 })).toMatchObject({
-        refused: expect.any(String),
+        rejected: expect.any(String),
     });
 });
 
@@ -2013,7 +2013,7 @@ test('keeps the open entry when moving another', async () => {
 test('closes the open entry when another world opens', async () => {
     const w = world(3);
     expect(await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }))).toEqual({
-        refused: 'No world open.',
+        rejected: 'No world open.',
     });
     expect(
         await w.act('worldbuilding.createEntry', {
@@ -2024,7 +2024,7 @@ test('closes the open entry when another world opens', async () => {
             open: { backlinks },
             loopCheckLimit: 10,
         }),
-    ).toEqual({ refused: 'That world isn’t open.' });
+    ).toEqual({ rejected: 'That world isn’t open.' });
     expect(w.portCalls.created).toEqual([]);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
@@ -2141,7 +2141,7 @@ test("caches a section's range per session until another entry opens", async () 
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     expect(await w.act('worldbuilding.showBacklinksRange', { kind: '1', firstRank: 0, endRank: 5 })).toEqual({
-        refused: 'No entry open.',
+        rejected: 'No entry open.',
     });
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
     expect(await w.act('worldbuilding.showBacklinksRange', { kind: '1', firstRank: 300, endRank: 320 })).toEqual({
@@ -2161,7 +2161,7 @@ test("caches a section's range per session until another entry opens", async () 
     expect(await w.otherView<BacklinksView>(BACKLINKS_VIEW)).toEqual({ book: null });
     const fits = Math.floor(MAX_CARDS_PER_REQUEST / cardsPerTopLevelEntry(LAYOUT.regionsByNestingLevel));
     expect(await w.act('worldbuilding.showBacklinksRange', { kind: '1', firstRank: 0, endRank: fits + 1 })).toEqual({
-        refused: CARD_LIMIT_ERROR,
+        rejected: CARD_LIMIT_ERROR,
     });
     await w.act(
         'worldbuilding.navigate',
@@ -2175,7 +2175,7 @@ test("steps a section's range and rejects out-of-budget steps", async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     expect(await w.act('worldbuilding.stepBacklinks', { kind: '1', from: '1@7/1000', by: 1 })).toEqual({
-        refused: 'No entry open.',
+        rejected: 'No entry open.',
     });
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
     expect(await w.act('worldbuilding.stepBacklinks', { kind: '1', from: '1@7/1005', by: 1 })).toEqual({
@@ -2200,12 +2200,12 @@ test("steps a section's range and rejects out-of-budget steps", async () => {
         changed: [BACKLINKS_VIEW],
     });
     expect(await w.act('worldbuilding.stepBacklinks', { kind: '1', from: '2@7/1000', by: 1 })).toEqual({
-        refused: 'That list is out of date.',
+        rejected: 'That list is out of date.',
         changed: [BACKLINKS_VIEW],
     });
     const far = Math.floor(MAX_CARDS_PER_REQUEST / cardsPerTopLevelEntry(LAYOUT.regionsByNestingLevel));
     expect(await w.act('worldbuilding.stepBacklinks', { kind: '1', from: '1@7/1000', by: far })).toEqual({
-        refused: CARD_LIMIT_ERROR,
+        rejected: CARD_LIMIT_ERROR,
     });
 });
 
@@ -2262,14 +2262,14 @@ const filter = { book: '1', query: 'lamp', chips: [inSaltmarrow], pageSize: 2 };
 
 test('opens filter results at their first page', async () => {
     const w = world(3);
-    expect(await w.act('worldbuilding.setFilter', filter)).toEqual({ refused: 'No world open.' });
+    expect(await w.act('worldbuilding.setFilter', filter)).toEqual({ rejected: 'No world open.' });
     expect(await w.view<ResultsView>(RESULTS_VIEW)).toEqual({ book: null });
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     expect(await w.act('worldbuilding.setFilter', { ...filter, book: '2' })).toEqual({
-        refused: 'That world isn’t open.',
+        rejected: 'That world isn’t open.',
     });
     expect(await w.act('worldbuilding.setFilter', { ...filter, chips: [{ ...inSaltmarrow, target: '999' }] })).toEqual({
-        refused: 'Entry not found.',
+        rejected: 'Entry not found.',
     });
     expect(await w.act('worldbuilding.setFilter', filter)).toEqual({
         changed: [AXES_VIEW],
@@ -2335,13 +2335,13 @@ test('caches the requested pages from the first cursor', async () => {
     expect(w.portCalls.results.at(-1)).toMatchObject({ from: 'c2', pages: 1 });
     await w.act('worldbuilding.setFilter', { ...filter, query: 'oil' });
     expect(await w.act('worldbuilding.showResults', { from: '1.c2', pages: 1 })).toEqual({
-        refused: 'Results are out of date.',
+        rejected: 'Results are out of date.',
         changed: [RESULTS_VIEW],
     });
     expect(await w.view<ResultsView>(RESULTS_VIEW)).toMatchObject({ generation: 2 });
     expect(pagesOf(await w.view<ResultsView>(RESULTS_VIEW))).toEqual([[null, '2.c2', ['300', '301']]]);
     expect(await w.other('worldbuilding.showResults', { from: null, pages: 1 })).toEqual({
-        refused: 'Nothing to search for.',
+        rejected: 'Nothing to search for.',
         changed: [RESULTS_VIEW],
     });
 });
@@ -2353,7 +2353,7 @@ test("rejects a run over one request's budget", async () => {
     await w.act('worldbuilding.setFilter', { ...filter, pageSize: half });
     expect(await w.act('worldbuilding.showResults', { from: null, pages: 2 })).toEqual({ changed: [RESULTS_VIEW] });
     expect(await w.act('worldbuilding.showResults', { from: `1.c${half}`, pages: 3 })).toEqual({
-        refused: CARD_LIMIT_ERROR,
+        rejected: CARD_LIMIT_ERROR,
     });
 });
 
@@ -2472,7 +2472,7 @@ test('marks an imported book from its header suggestion', async () => {
     });
     expect(await w.otherView<LastChangeView>(LAST_CHANGE_VIEW)).toEqual(NOTHING_CHANGED);
     expect(await w.act('worldbuilding.markTitleKeysAsNames', { book: '1' })).toEqual({
-        refused: 'This world offers no names to mark.',
+        rejected: 'This world offers no names to mark.',
         changed: [WORLD_VIEW],
     });
     expect(await w.act('worldbuilding.undoMarkTitleKeysAsNames', { book: '1' })).toEqual({
@@ -2482,11 +2482,11 @@ test('marks an imported book from its header suggestion', async () => {
     expect(await w.view<LastChangeView>(LAST_CHANGE_VIEW)).toEqual(NOTHING_CHANGED);
     expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ nameSuggestion: { running: 'undoing' } });
     expect(await w.act('worldbuilding.undoMarkTitleKeysAsNames', { book: '1' })).toEqual({
-        refused: 'Nothing was marked to take back.',
+        rejected: 'Nothing was marked to take back.',
         changed: [WORLD_VIEW],
     });
     expect(await w.act('worldbuilding.markTitleKeysAsNames', { book: '9' })).toEqual({
-        refused: 'World not found.',
+        rejected: 'World not found.',
         changed: [WORLDS_VIEW],
     });
 });
@@ -2505,10 +2505,10 @@ test('picks entries as exceptions to an empty selection', async () => {
     const w = world(3);
     const pick = (entries: string[], selected: boolean, book = '1') =>
         w.act('worldbuilding.select', { book, entries, selected });
-    expect(await pick(['7'], true)).toEqual({ refused: 'No world open.' });
+    expect(await pick(['7'], true)).toEqual({ rejected: 'No world open.' });
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     expect(await w.view<SelectionView>(SELECTION_VIEW)).toEqual({ book: null });
-    expect(await pick(['7', '8'], true, '2')).toEqual({ refused: 'That world isn’t open.' });
+    expect(await pick(['7', '8'], true, '2')).toEqual({ rejected: 'That world isn’t open.' });
     expect(await pick(['7', '8', '7'], true)).toEqual({ changed: [SELECTION_VIEW] });
     expect(await w.view<SelectionView>(SELECTION_VIEW)).toEqual({
         book: '1',
@@ -2586,7 +2586,7 @@ test('caps picking at one request of cards', async () => {
         changed: [SELECTION_VIEW],
     });
     expect(await w.act('worldbuilding.select', { book: '1', entries: ['7'], selected: true })).toEqual({
-        refused: `Select up to ${PICKED_AT_MOST} entries one at a time, or use Select all.`,
+        rejected: `Select up to ${PICKED_AT_MOST} entries one at a time, or use Select all.`,
     });
     await w.act('worldbuilding.selectAllMatching', { book: '1' });
     expect(await w.act('worldbuilding.select', { book: '1', entries: many, selected: false })).toEqual({
@@ -2600,20 +2600,22 @@ test('restores each delete once by its own undo', async () => {
     const del = async (entry: string) => {
         await w.act('worldbuilding.select', { book: '1', entries: [entry], selected: true });
         return (await w.act('worldbuilding.bulk', { book: '1', action: { delete: true }, loopCheckLimit: 10 })) as {
-            answer: { deleted: { book: string; set: string } };
+            outcome: { deleted: { book: string; set: string } };
         };
     };
     const first = await del('7');
-    expect(first.answer).toEqual({ deleted: { book: '1', set: '101', one: null } });
+    expect(first.outcome).toEqual({ deleted: { book: '1', set: '101', one: null } });
     const second = await del('8');
     expect(await w.act('worldbuilding.undoDelete', { book: '1', set: '101' })).toMatchObject({
         changed: expect.any(Array),
     });
-    expect(await w.act('worldbuilding.undoDelete', { book: '1', set: '101' })).toEqual({ refused: 'Nothing to undo.' });
-    expect(await w.act('worldbuilding.undoDelete', second.answer.deleted)).toMatchObject({
+    expect(await w.act('worldbuilding.undoDelete', { book: '1', set: '101' })).toEqual({
+        rejected: 'Nothing to undo.',
+    });
+    expect(await w.act('worldbuilding.undoDelete', second.outcome.deleted)).toMatchObject({
         changed: expect.any(Array),
     });
-    expect(await w.act('worldbuilding.undoDelete', { book: '1', set: '0' })).toEqual({ refused: 'Nothing to undo.' });
+    expect(await w.act('worldbuilding.undoDelete', { book: '1', set: '0' })).toEqual({ rejected: 'Nothing to undo.' });
     expect(w.portCalls.restoredDeleted).toEqual([
         { book: '1', set: '101', session: 's' },
         { book: '1', set: '101', session: 's' },
@@ -2626,14 +2628,14 @@ test('runs a bulk action over the selection and clears it', async () => {
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     const moveTo = { moveTo: { kind: '1', target: '8' } };
     expect(await w.act('worldbuilding.bulk', { book: '1', action: moveTo, loopCheckLimit: 400 })).toEqual({
-        refused: 'Nothing selected.',
+        rejected: 'Nothing selected.',
         changed: [SELECTION_VIEW],
     });
     await w.act('worldbuilding.selectAllMatching', { book: '1' });
     await w.act('worldbuilding.select', { book: '1', entries: ['7'], selected: false });
-    const refused = { moveTo: { kind: '1', target: '999' } };
-    expect(await w.act('worldbuilding.bulk', { book: '1', action: refused, loopCheckLimit: 400 })).toEqual({
-        refused: "The target isn't an entry of this world.",
+    const rejected = { moveTo: { kind: '1', target: '999' } };
+    expect(await w.act('worldbuilding.bulk', { book: '1', action: rejected, loopCheckLimit: 400 })).toEqual({
+        rejected: "The target isn't an entry of this world.",
     });
     expect(await w.view<SelectionView>(SELECTION_VIEW)).toMatchObject({ base: 'matching', except: ['7'] });
 
@@ -2709,7 +2711,7 @@ async function atTheMost() {
         ['worldbuilding.showKeyEntries', { book: '1', entry: '7', key: 'Ilse' }],
         ['worldbuilding.findEntries', { book: '1', query: 'lamp' }],
     ] as const) {
-        expect(await w.act(type, payload)).not.toHaveProperty('refused');
+        expect(await w.act(type, payload)).not.toHaveProperty('rejected');
     }
     return { w, widest, widestRange };
 }
@@ -2730,7 +2732,7 @@ test("keeps every action's first part within one part's budget", async () => {
     const relation = { book: '1', entry: '7', kind: '1', target: '8', loopCheckLimit: most };
     const farthest = Math.floor(STEP_CARDS_AT_MOST / cardsPerTopLevelEntry(LAYOUT.regionsByNestingLevel));
     // Each action, with what another tab did first.
-    const answers: [string, (view: Awaited<ReturnType<typeof atTheMost>>) => unknown, [string, unknown]?][] = [
+    const cases: [string, (view: Awaited<ReturnType<typeof atTheMost>>) => unknown, [string, unknown]?][] = [
         [
             'worldbuilding.navigate',
             ({ widestRange }) => navigation({ kind: 'entry', entry: '8' }, { backlinks: widestRange }),
@@ -2793,18 +2795,18 @@ test("keeps every action's first part within one part's budget", async () => {
         ['worldbuilding.deleteWorld', () => ({ book: '1' })],
         ['worldbuilding.deleteWorld', () => ({ book: '2' })],
     ];
-    for (const [type, payload, before] of answers) {
+    for (const [type, payload, before] of cases) {
         const view = await atTheMost();
         if (before) await view.w.other(...before);
-        let refused: string | null = null;
+        let rejected: string | null = null;
         const reads = await firstPartReads(view.w, async () => {
             const result = await view.w.act(type, payload(view));
-            refused = 'refused' in result ? result.refused : null;
+            rejected = 'rejected' in result ? result.rejected : null;
             return result;
         });
-        expect({ type, refused, withinTheBudget: reads <= READS_PER_REQUEST }).toEqual({
+        expect({ type, rejected, withinTheBudget: reads <= READS_PER_REQUEST }).toEqual({
             type,
-            refused: null,
+            rejected: null,
             withinTheBudget: true,
         });
     }
@@ -2882,13 +2884,13 @@ test('opens a world and entry by name and uid', async () => {
                 { overview: currentWorld, backlinks: backlinks },
             ),
         ),
-    ).toEqual({ refused: 'World not found.', changed: [WORLDS_VIEW] });
+    ).toEqual({ rejected: 'World not found.', changed: [WORLDS_VIEW] });
     expect(
         await w.act(
             'worldbuilding.navigate',
             navigation({ kind: 'named', world: 'World 1', uid: 3 }, { overview: currentWorld, backlinks: backlinks }),
         ),
-    ).toEqual({ refused: 'Entry not found.' });
+    ).toEqual({ rejected: 'Entry not found.' });
     expect(
         await w.act(
             'worldbuilding.navigate',
@@ -2929,7 +2931,7 @@ test("opens a character's lorebook as a world naming its character", async () =>
             navigation({ kind: 'character', character: '43' }, { overview: currentWorld }),
         ),
     ).toEqual({
-        refused: 'This character has no lorebook.',
+        rejected: 'This character has no lorebook.',
     });
 });
 
@@ -2948,7 +2950,7 @@ test('sets the world description in one action', async () => {
     });
     expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ description: 'A drowned delta.' });
     expect(await w.act('worldbuilding.setWorldDescription', { book: '3', description: '' })).toEqual({
-        refused: 'World not found.',
+        rejected: 'World not found.',
         changed: [WORLDS_VIEW],
     });
 });
@@ -2957,7 +2959,7 @@ test('uploads and removes world and entry pictures', async () => {
     const w = world(1000);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     expect(await w.act('worldbuilding.setPicture', { book: '1', entry: null })).toEqual({
-        refused: 'Choose a picture.',
+        rejected: 'Choose a picture.',
     });
     expect(await w.act('worldbuilding.setPicture', { book: '1', entry: null }, upload('coast.png'))).toEqual({
         changed: [WORLD_VIEW, WORLDS_VIEW],
@@ -2972,12 +2974,12 @@ test('uploads and removes world and entry pictures', async () => {
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { backlinks }));
     expect(await w.view<OpenEntryView>(ENTRY_VIEW)).toMatchObject({ picture: '/look-images/ilse.png' });
     expect(await w.act('worldbuilding.setPicture', { book: '1', entry: '7' }, upload('notes.txt'))).toEqual({
-        refused: 'That file is no image: send a PNG, JPEG, WebP or GIF.',
+        rejected: 'That file is no image: send a PNG, JPEG, WebP or GIF.',
     });
     await w.act('worldbuilding.removePicture', { book: '1', entry: '7' });
     expect(await w.view<OpenEntryView>(ENTRY_VIEW)).toMatchObject({ picture: null });
     expect(await w.act('worldbuilding.removePicture', { book: '1', entry: '404' })).toMatchObject({
-        refused: 'Entry not found.',
+        rejected: 'Entry not found.',
     });
     expect(w.portCalls.pictures.at(-2)).toEqual({ book: '1', entry: '7', file: null });
 });
@@ -3056,7 +3058,7 @@ test('opens a world and entry by id', async () => {
             navigation({ kind: 'at', book: '1', entry: '404' }, { overview: currentWorld, backlinks: backlinks }),
         ),
     ).toEqual({
-        refused: 'Entry not found.',
+        rejected: 'Entry not found.',
     });
 });
 
@@ -3086,8 +3088,8 @@ test("lists a world's views in tab order", async () => {
         },
     });
     const { groupBy: _left, ...withoutGrouping } = open;
-    const answer = await w.act('worldbuilding.navigate', overviewNavigation(withoutGrouping));
-    expect(answer).toMatchObject({ own: expect.arrayContaining([VIEWS_VIEW]) });
+    const navigated = await w.act('worldbuilding.navigate', overviewNavigation(withoutGrouping));
+    expect(navigated).toMatchObject({ own: expect.arrayContaining([VIEWS_VIEW]) });
     const cards = await w.view<OverviewView>(OVERVIEW_VIEW);
     expect(entriesOf(cards)[0]).toMatchObject({ cardSettings: { comesIn: 'keyword', tokens: null } });
     const views = await w.view<ViewsView>(VIEWS_VIEW);
@@ -3106,7 +3108,7 @@ test("lists a world's views in tab order", async () => {
     const rows = await w.view<OverviewView>(OVERVIEW_VIEW);
     expect(entriesOf(rows)[0]).toMatchObject({ cardSettings: { comesIn: 'keyword', tokens: 10 } });
     expect(await w.act('worldbuilding.showView', { book: '1', view: 'gone', overview: visibleRange })).toMatchObject({
-        refused: 'View not found.',
+        rejected: 'View not found.',
     });
 });
 
@@ -3140,7 +3142,7 @@ test("moves an entry in the world's order in one action", async () => {
         { entry: '7', after: '8' },
     ]);
     expect(await w.act('worldbuilding.placeInWorldOrder', { book: '1', entry: '404', after: null })).toMatchObject({
-        refused: 'Entry not found.',
+        rejected: 'Entry not found.',
     });
 });
 
@@ -3150,13 +3152,13 @@ test("renumbers the order by the visible view's sort", async () => {
     await w.act('worldbuilding.navigate', overviewNavigation({ ...open, groupBy: undefined }));
     const numbering = { book: '1', start: 100, step: 1, ascending: false };
     expect(await w.act('worldbuilding.applySortAsOrder', numbering)).toMatchObject({
-        refused: 'Choose a field sort with grouping off.',
+        rejected: 'Choose a field sort with grouping off.',
     });
     const sort = { by: 'depth', descending: false } as const;
     await w.act('worldbuilding.changeView', { book: '1', change: { groupBy: null, sort }, overview: visibleRange });
     expect(await w.act('worldbuilding.applySortAsOrder', numbering)).toMatchObject({
         own: [OVERVIEW_VIEW],
-        answer: { changed: 3 },
+        outcome: { changed: 3 },
     });
     expect(w.portCalls.renumbered).toEqual([{ book: '1', sort, start: 100, step: 1, ascending: false }]);
 });
@@ -3201,7 +3203,7 @@ test("starts a new view from the current one as the reader's own", async () => {
         tabs: [{ id: 'places' }, { id: 'own-1', name: 'New view', own: true }],
     });
     expect(await w.act('worldbuilding.resetView', { book: '1', overview: visibleRange })).toMatchObject({
-        refused: expect.stringContaining('your own'),
+        rejected: expect.stringContaining('your own'),
     });
 });
 
@@ -3218,7 +3220,7 @@ test('shows no views for a world without them', async () => {
     expect(
         await w.act('worldbuilding.changeView', { book: '1', change: { groupBy: null }, overview: visibleRange }),
     ).toMatchObject({
-        refused: 'No view open.',
+        rejected: 'No view open.',
     });
 });
 
@@ -3254,7 +3256,7 @@ test("fetches board and grid cells under the tab's filter", async () => {
     await w.view(AXES_VIEW);
     expect(w.portCalls.cells.at(-1)?.cells.map((cell) => cell.limit)).toEqual([0, 0, 0, 6, 12]);
     expect(await w.act('worldbuilding.showMoreInCell', { book: '1', column: 2, row: 0 })).toMatchObject({
-        refused: 'Cell not found.',
+        rejected: 'Cell not found.',
     });
     await w.act('worldbuilding.setFilter', { book: '1', query: 'lamp', chips: [], pageSize: 10 });
     await w.view(AXES_VIEW);
@@ -3266,12 +3268,12 @@ test("changes view axes in the tab's draft only", async () => {
     w.storedViews.set('1', { world: [savedView('places', 'Places')], userViews: { changed: {}, own: [] } });
     await w.act('worldbuilding.navigate', overviewNavigation({ ...open, groupBy: undefined }));
     expect(await w.view(AXES_VIEW)).toEqual({ book: null });
-    const answer = await w.act('worldbuilding.changeView', {
+    const viewChange = await w.act('worldbuilding.changeView', {
         book: '1',
         change: { columns: [directly('1', '8')] },
         overview: visibleRange,
     });
-    expect(answer).toMatchObject({ changed: expect.arrayContaining([AXES_VIEW, VIEWS_VIEW]) });
+    expect(viewChange).toMatchObject({ changed: expect.arrayContaining([AXES_VIEW, VIEWS_VIEW]) });
     expect(await w.view<ViewsView>(VIEWS_VIEW)).toMatchObject({ unsaved: true, tabs: [{ shape: 'board' }] });
     expect(await w.view(AXES_VIEW)).toMatchObject({ book: '1', columns: [{ item: directly('1', '8') }] });
 });
@@ -3321,7 +3323,7 @@ test('updates relations when a card moves to another cell', async () => {
         { change: 'move', entry: '50', kind: '1', target: '7', newTarget: '7', after: '60', before: null },
     ]);
     expect(await drop({ column: 0, row: 0 }, { column: 2, row: 0 })).toMatchObject({
-        refused: expect.stringContaining('can only be dropped'),
+        rejected: expect.stringContaining('can only be dropped'),
     });
     expect(changes()).toEqual([]);
 });
@@ -3386,14 +3388,14 @@ test('renames and deletes reader and world views', async () => {
     await w.act('worldbuilding.showView', { book: '1', view: 'debts', overview: visibleRange });
     expect(
         await w.act('worldbuilding.deleteView', { book: '1', view: 'debts', overview: visibleRange }),
-    ).not.toHaveProperty('refused');
+    ).not.toHaveProperty('rejected');
     expect(w.storedViews.get('1')?.world.map((view) => view.id)).toEqual(['places']);
     expect(w.storedViews.get('1')?.userViews.changed).toEqual({});
     expect(await w.view<ViewsView>(VIEWS_VIEW)).toMatchObject({ current: 'places' });
     await w.act('worldbuilding.deleteView', { book: '1', view: 'own-1', overview: visibleRange });
     expect(w.storedViews.get('1')?.userViews.own).toEqual([]);
     expect(await w.act('worldbuilding.deleteView', { book: '1', view: 'gone', overview: visibleRange })).toEqual({
-        refused: 'View not found.',
+        rejected: 'View not found.',
         changed: [VIEWS_VIEW],
     });
     expect(v.safeParse(actions['worldbuilding.renameView'], { book: '1', view: 'places', name: '  ' }).success).toBe(

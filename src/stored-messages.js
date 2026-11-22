@@ -26,7 +26,7 @@ export function recordStored(response, stored) {
     if (typeof stored.ref !== 'string' || stored.ref === '') return;
     response.locals.storedMessages ??= [];
     response.locals.storedMessages.push(stored);
-    reportStoredOnErrorAnswers(response);
+    reportStoredOnErrorResponses(response);
     if (isStoredMessage(stored)) countStoredSoon(response);
 }
 
@@ -102,7 +102,7 @@ export const STORED_HEADER = 'X-ST-Stored';
 /**
  * @param {import('express').Response} response
  */
-function reportStoredOnErrorAnswers(response) {
+function reportStoredOnErrorResponses(response) {
     if (response.locals.reportsStoredOnErrors) return;
     response.locals.reportsStoredOnErrors = true;
 

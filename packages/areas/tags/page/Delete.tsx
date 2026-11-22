@@ -38,19 +38,19 @@ export function DeleteTag(props: { tag: MergeTag; old: DeletePorts }) {
             setCursor(null);
         }
         try {
-            const answer = await props.old.search(term().trim(), more ? cursor() : null);
+            const tagPage = await props.old.search(term().trim(), more ? cursor() : null);
             if (current !== request) return;
-            if (answer === null) {
+            if (tagPage === null) {
                 setFailed(true);
                 return;
             }
-            const found = answer.rows.filter((tag) => tag.id !== props.tag.id);
+            const found = tagPage.rows.filter((tag) => tag.id !== props.tag.id);
             setRows((previous) => {
                 const unique = new Map((more ? previous : []).map((tag) => [tag.id, tag]));
                 for (const tag of found) unique.set(tag.id, tag);
                 return [...unique.values()];
             });
-            setCursor(answer.cursor);
+            setCursor(tagPage.cursor);
         } catch {
             if (current === request) setFailed(true);
         } finally {

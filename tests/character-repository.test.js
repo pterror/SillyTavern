@@ -151,8 +151,8 @@ function addGroup(group) {
     return group;
 }
 
-function queueQuery({ ids = [], total = undefined, approxTotal = false, seq, token = null, unchanged = false, more = false, cursor = undefined, refused = undefined, leadRows = [] }) {
-    server.queryResponses.push({ ids, total, approxTotal, seq, token, unchanged, more, cursor, refused, leadRows });
+function queueQuery({ ids = [], total = undefined, approxTotal = false, seq, token = null, unchanged = false, more = false, cursor = undefined, rejected = undefined, leadRows = [] }) {
+    server.queryResponses.push({ ids, total, approxTotal, seq, token, unchanged, more, cursor, rejected, leadRows });
 }
 
 function jsonResponse(data) {
@@ -176,7 +176,7 @@ async function fakeFetch(url, init) {
     if (url === '/api/characters/query') {
         const next = server.queryResponses.shift();
         if (!next) throw new Error('unexpected /api/characters/query call');
-        if (next.refused) return { ok: false, status: 400, json: async () => ({ error: true, reason: next.refused }) };
+        if (next.rejected) return { ok: false, status: 400, json: async () => ({ error: true, reason: next.rejected }) };
         if (next.unchanged) return jsonResponse({ seq: next.seq, token: next.token, unchanged: true });
         if (!body.want.includes('hashes')) {
             const payload = { seq: next.seq, token: next.token };
@@ -522,7 +522,7 @@ describe('query()', () => {
         addCharacter({ avatar: 'a', name: 'A' });
         addCharacter({ avatar: 'b', name: 'B' });
         queueQuery({ ids: ['a'], seq: 1, cursor: 'end-of-1' });
-        queueQuery({ refused: 'invalid-cursor' });
+        queueQuery({ rejected: 'invalid-cursor' });
         queueQuery({ ids: ['b'], seq: 1 });
 
         await repo.query({ search: 'x' }, { field: 'name', order: 'asc' }, 1, 1, ['rows']);

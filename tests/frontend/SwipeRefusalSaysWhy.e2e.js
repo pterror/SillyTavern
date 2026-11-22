@@ -111,10 +111,10 @@ async function messageAndSwipe(page, mesId) {
  * @param {import('@playwright/test').Page} page
  * @param {number} mesId
  * @param {number} swipeId
- * @param {{ answered?: boolean }} [options] answered: false when the switch gets no answer
+ * @param {{ responds?: boolean }} [options] responds: false when the switch gets no answer
  */
-async function swipeTo(page, mesId, swipeId, { answered = true } = {}) {
-    const switchReply = answered ? page.waitForResponse(r => ['/api/chats/first-message/choose', '/api/chats/message/select'].includes(new URL(r.url()).pathname), { timeout: 10000 }) : Promise.resolve(null);
+async function swipeTo(page, mesId, swipeId, { responds = true } = {}) {
+    const switchReply = responds ? page.waitForResponse(r => ['/api/chats/first-message/choose', '/api/chats/message/select'].includes(new URL(r.url()).pathname), { timeout: 10000 }) : Promise.resolve(null);
     await page.evaluate(async ({ mesId, swipeId }) => {
         const { swipe } = await import('/script.js');
         const { SWIPE_DIRECTION, SWIPE_SOURCE } = await import('/scripts/constants.js');
@@ -126,8 +126,8 @@ async function swipeTo(page, mesId, swipeId, { answered = true } = {}) {
     return response ? { status: response.status(), body: await response.json().catch(() => null) } : null;
 }
 
-/** @param {{ status: number, body: unknown }} answer */
-const answerOf = answer => (answer.status === 200 ? '200' : `${answer.status} ${JSON.stringify(answer.body)}`);
+/** @param {{ status: number, body: unknown }} switchReply */
+const describeReply = switchReply => (switchReply.status === 200 ? '200' : `${switchReply.status} ${JSON.stringify(switchReply.body)}`);
 
 const notSaved = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#toast-container .toast-warning', { hasText: 'Not saved' });
 
@@ -152,7 +152,7 @@ test.describe('swipe switch errors', () => {
         const notice = page.locator('#toast-container .toast', { hasText: 'SillyTavern was updated. Reload to keep going.' });
         await expect(notice).toHaveCount(1);
         await expect(notice.getByRole('button', { name: 'Reload' })).toBeVisible();
-        expect(await swipeTo(page, 0, 1, { answered: false })).toBeNull();
+        expect(await swipeTo(page, 0, 1, { responds: false })).toBeNull();
         await expect.poll(() => messageAndSwipe(page, 0)).toEqual({ mes: g[0], swipe_id: 0 });
         await chatBox(page).click();
         await page.keyboard.type(`typed ${s}`);
@@ -175,11 +175,11 @@ test.describe('swipe switch errors', () => {
         const avatar = await createCharacter(page, `Gone-${s}`, g);
         await openCharacter(page, avatar);
         const other = await otherTab(page);
-        expect(answerOf(await post(other, '/api/characters/greetings/delete', { avatar_url: avatar, greeting_id: 2, expected_hash: hashGreetingText(g[2]) }))).toBe('200');
+        expect(describeReply(await post(other, '/api/characters/greetings/delete', { avatar_url: avatar, greeting_id: 2, expected_hash: hashGreetingText(g[2]) }))).toBe('200');
         await other.close();
 
-        const answer = await swipeTo(page, 0, 2);
-        expect(answer).toMatchObject({ status: 409, body: { ok: false, reason: 'no such greeting' } });
+        const switchReply = await swipeTo(page, 0, 2);
+        expect(switchReply).toMatchObject({ status: 409, body: { ok: false, reason: 'no such greeting' } });
         await expect(notSaved(page)).toContainText('The switch to this greeting wasn\'t saved, because the greeting was deleted from the character\'s card. The message is back as it was.');
         expect((await messageAndSwipe(page, 0)).mes).toBe(g[0]);
     });
@@ -190,11 +190,11 @@ test.describe('swipe switch errors', () => {
         const avatar = await createCharacter(page, `Changed-${s}`, g);
         await openCharacter(page, avatar);
         const other = await otherTab(page);
-        expect(answerOf(await post(other, '/api/characters/greetings/edit', { avatar_url: avatar, greeting_id: 1, expected_hash: hashGreetingText(g[1]), text: `One edited ${s}` }))).toBe('200');
+        expect(describeReply(await post(other, '/api/characters/greetings/edit', { avatar_url: avatar, greeting_id: 1, expected_hash: hashGreetingText(g[1]), text: `One edited ${s}` }))).toBe('200');
         await other.close();
 
-        const answer = await swipeTo(page, 0, 1);
-        expect(answer).toMatchObject({ status: 409, body: { ok: false, reason: 'the greeting changed' } });
+        const switchReply = await swipeTo(page, 0, 1);
+        expect(switchReply).toMatchObject({ status: 409, body: { ok: false, reason: 'the greeting changed' } });
         await expect(notSaved(page)).toContainText('The switch to this greeting wasn\'t saved, because its text was changed elsewhere since this page showed it. The message is back as it was; reopen the chat to see the greeting as it is now.');
         expect((await messageAndSwipe(page, 0)).mes).toBe(g[0]);
     });
@@ -205,11 +205,11 @@ test.describe('swipe switch errors', () => {
         const bo = await createCharacter(page, `MemberBo-${s}`, [`Bo ${s}`]);
         const groupId = await openNewGroup(page, [ann, bo]);
         const other = await otherTab(page);
-        expect(answerOf(await post(other, '/api/groups/members', { id: groupId, op: 'remove', avatar: bo }))).toBe('200');
+        expect(describeReply(await post(other, '/api/groups/members', { id: groupId, op: 'remove', avatar: bo }))).toBe('200');
         await other.close();
 
-        const answer = await swipeTo(page, 0, 1);
-        expect(answer).toMatchObject({ status: 409, body: { ok: false, reason: 'not in this chat' } });
+        const switchReply = await swipeTo(page, 0, 1);
+        expect(switchReply).toMatchObject({ status: 409, body: { ok: false, reason: 'not in this chat' } });
         await expect(notSaved(page)).toContainText('The switch to this greeting wasn\'t saved, because its character is no longer in this chat. The message is back as it was.');
     });
 
@@ -232,11 +232,11 @@ test.describe('swipe switch errors', () => {
         const other = await otherTab(page);
         const deleted = await post(other, '/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: first, preview: true });
         expect(deleted.status).toBe(200);
-        expect(answerOf(await post(other, '/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: first, confirm: deleted.body.confirm }))).toBe('200');
+        expect(describeReply(await post(other, '/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: first, confirm: deleted.body.confirm }))).toBe('200');
         await other.close();
 
-        const answer = await swipeTo(page, 2, 0);
-        expect(answer).toMatchObject({ status: 409, body: { ok: false, reason: 'unknown node' } });
+        const switchReply = await swipeTo(page, 2, 0);
+        expect(switchReply).toMatchObject({ status: 409, body: { ok: false, reason: 'unknown node' } });
         await expect(notSaved(page)).toContainText('The switch to this swipe wasn\'t saved, because the swipe was deleted. The message is back as it was.');
         expect(await messageAndSwipe(page, 2)).toEqual({ mes: `second ${s}`, swipe_id: 1 });
     });
@@ -248,7 +248,7 @@ test.describe('swipe switch errors', () => {
         await openCharacter(page, avatar);
         await page.route('**/api/chats/first-message/choose', route => route.abort('connectionrefused'));
 
-        await swipeTo(page, 0, 1, { answered: false });
+        await swipeTo(page, 0, 1, { responds: false });
         await expect(notSaved(page)).toContainText('The switch to this swipe wasn\'t saved, because the server couldn\'t be reached. The message is back as it was.');
         await expect.poll(() => messageAndSwipe(page, 0)).toEqual({ mes: g[0], swipe_id: 0 });
     });
@@ -267,8 +267,8 @@ test.describe('greeting macros', () => {
             setUserName(`Someone else ${Date.now()}`);
         });
 
-        const answer = await swipeTo(page, 0, 1);
-        expect(answer?.status).toBe(200);
+        const switchReply = await swipeTo(page, 0, 1);
+        expect(switchReply?.status).toBe(200);
         expect((await messageAndSwipe(page, 0)).mes).toBe(g[1]);
         await page.evaluate(async (s) => {
             // @ts-ignore

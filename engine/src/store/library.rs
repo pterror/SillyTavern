@@ -693,14 +693,14 @@ impl Deriver for EntityCreate {
             _ => unreachable!("checked by Record::new"),
         };
         if kind > LAST_TYPE {
-            return Err(StoreError::Refused(format!("no entity type {kind}")));
+            return Err(StoreError::Rejected(format!("no entity type {kind}")));
         }
         if view.get(&key::id(key::ENTITY, e))?.is_some() {
-            return Err(StoreError::Refused(format!("entity {e} exists")));
+            return Err(StoreError::Rejected(format!("entity {e} exists")));
         }
         let kk = entity_key_key(kind, k);
         if view.get(&kk)?.is_some() {
-            return Err(StoreError::Refused(format!(
+            return Err(StoreError::Rejected(format!(
                 "an entity of type {kind} has that key already"
             )));
         }
@@ -756,16 +756,16 @@ impl Deriver for EntityUpdate {
             _ => unreachable!("checked by Record::new"),
         };
         let Some((old_kind, old_k, old_added)) = entity_info(view, e)? else {
-            return Err(StoreError::Refused(format!("no entity {e}")));
+            return Err(StoreError::Rejected(format!("no entity {e}")));
         };
         if kind != old_kind {
-            return Err(StoreError::Refused(format!(
+            return Err(StoreError::Rejected(format!(
                 "entity {e} is of type {old_kind}, not {kind}"
             )));
         }
         if k != old_k.as_slice() {
             if kind == books::ENTRY || kind == books::OWNED {
-                return Err(StoreError::Refused(format!(
+                return Err(StoreError::Rejected(format!(
                     "an entity of type {kind} keeps its key"
                 )));
             }
@@ -774,7 +774,7 @@ impl Deriver for EntityUpdate {
             }
             let kk = entity_key_key(kind, k);
             if view.get(&kk)?.is_some() {
-                return Err(StoreError::Refused(format!(
+                return Err(StoreError::Rejected(format!(
                     "an entity of type {kind} has that key already"
                 )));
             }
@@ -886,15 +886,15 @@ impl Deriver for EntityDelete {
             return Ok(());
         }
         let Some((kind, k, _)) = entity_info(view, e)? else {
-            return Err(StoreError::Refused(format!("no entity {e}")));
+            return Err(StoreError::Rejected(format!("no entity {e}")));
         };
         if kind == TAG && view.get(&key::id(key::MERGE, e))?.is_none() {
-            return Err(StoreError::Refused(format!(
+            return Err(StoreError::Rejected(format!(
                 "tag {e} goes with a tagMerge first"
             )));
         }
         if kind == books::BOOK {
-            books::refuse_referenced(view, e)?;
+            books::reject_referenced(view, e)?;
         }
         dead(out, at);
         delete_entity(view, out, e, kind, &k, at)
@@ -1235,13 +1235,13 @@ impl Deriver for ItemPlace {
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
         let (e, list, item, position) = (id(rec, 0), id(rec, 1), id(rec, 2), id(rec, 3));
         if list >= LISTS {
-            return Err(StoreError::Refused(format!("no list {list}")));
+            return Err(StoreError::Rejected(format!("no list {list}")));
         }
         let ik = item_key(e, list, position);
         if let Some(b) = view.get(&ik)?
             && parse_uvarint(&b)? != item
         {
-            return Err(StoreError::Refused(format!(
+            return Err(StoreError::Rejected(format!(
                 "position {position} of list {list} holds another item"
             )));
         }
@@ -1437,14 +1437,14 @@ impl Deriver for TagMerge {
         let tag = id(rec, 0);
         let mk = key::id(key::MERGE, tag);
         if view.get(&mk)?.is_some() {
-            return Err(StoreError::Refused(format!("tag {tag} is merged already")));
+            return Err(StoreError::Rejected(format!("tag {tag} is merged already")));
         }
         let target = match rec.values[1] {
             Value::Id(into) => resolve_tag(view, into)?,
             _ => None,
         };
         if target == Some(tag) {
-            return Err(StoreError::Refused(format!(
+            return Err(StoreError::Rejected(format!(
                 "tag {tag} can't merge into itself"
             )));
         }

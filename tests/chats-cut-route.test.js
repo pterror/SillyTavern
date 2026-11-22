@@ -69,9 +69,9 @@ describe('POST /api/chats/message/cut', () => {
         const preview = await post('/api/chats/message/cut', { first_node_id: b2, last_node_id: b2, preview: true });
         expect(preview.status).toBe(200);
         expect(preview.data.drops.bookmarks.map((/** @type {any} */ b) => b.name)).toEqual(['At b2']);
-        const refused = await post('/api/chats/message/cut', { first_node_id: b2, last_node_id: b2 });
-        expect(refused.status).toBe(409);
-        expect(refused.data.reason).toBe('confirm');
+        const rejected = await post('/api/chats/message/cut', { first_node_id: b2, last_node_id: b2 });
+        expect(rejected.status).toBe(409);
+        expect(rejected.data.reason).toBe('confirm');
         expect((await sessionMessages()).texts).toEqual(['g', 'u1', 'u2', 'b2']);
         const confirm = { bookmarks: preview.data.drops.bookmarks.map((/** @type {any} */ b) => b.id), changes: [] };
         expect((await post('/api/chats/message/cut', { first_node_id: b2, last_node_id: b2, confirm })).status).toBe(200);

@@ -9,7 +9,7 @@ let pageMacroContext = () => ({});
  * @typedef {object} SettingsCarrier the page's settings changes the server hasn't been sent, which a request for values
  *   carries so the values are filled in from the settings as the page has them
  * @property {() => SettingsChanges | undefined} take
- * @property {(answer: any, sent: Record<string, any>) => Promise<void>} saved
+ * @property {(macroFill: any, sent: Record<string, any>) => Promise<void>} saved
  * @property {(conflictingKeys?: string[]) => Promise<void>} conflicted
  * @property {(changes: SettingsChanges) => void} returned
  */
@@ -87,15 +87,15 @@ async function send(batch) {
             headers: getRequestHeaders(),
             body: JSON.stringify({ ...scope, macros, all, page_macro_context: pageMacroContext(), ...(changes ? { settings_changes: changes } : {}) }),
         });
-        const answer = await response.json().catch(() => null);
+        const macroFill = await response.json().catch(() => null);
         if (changes) {
             const saved = settingsSavedOf(response);
             if (saved) await settingsCarrier.saved(saved, changes.keys);
-            else if (answer?.settings_not_saved) await settingsCarrier.conflicted(answer.conflictingKeys ?? undefined);
+            else if (macroFill?.settings_not_saved) await settingsCarrier.conflicted(macroFill.conflictingKeys ?? undefined);
             else settingsCarrier.returned(changes);
         }
         if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-        const values = answer?.values;
+        const values = macroFill?.values;
         if (!Array.isArray(values)) throw new Error('The answer carries no values');
         return macros.map((_, i) => (typeof values[i] === 'string' ? values[i] : null));
     } catch (error) {
@@ -117,13 +117,13 @@ export async function fetchMacroValues(macros, scope, { all = false } = {}) {
     const key = JSON.stringify([scope, all]);
     let batch = batches.get(key);
     if (!batch) {
-        batch = { scope, all, macros: [], answer: null };
-        batch.answer = send(batch);
+        batch = { scope, all, macros: [], valuesPromise: null };
+        batch.valuesPromise = send(batch);
         batches.set(key, batch);
     }
     const start = batch.macros.length;
     batch.macros.push(...macros);
-    const values = await batch.answer;
+    const values = await batch.valuesPromise;
     return values.slice(start, start + macros.length);
 }
 
@@ -259,11 +259,11 @@ export const speakerScope = (owner, speaker, persona = null) => {
 /**
  * Takes the values of macros an answer carries, for the chat or card it answers about
  * @param {MacroScope} owner the chat or card: `avatar_url` or `group_id`
- * @param {unknown} answered the answer's `ScopeValues` list
+ * @param {unknown} scopeValues the answer's `ScopeValues` list
  */
-export function takeMacroValues(owner, answered) {
-    if (!Array.isArray(answered)) return;
-    for (const each of answered) {
+export function takeMacroValues(owner, scopeValues) {
+    if (!Array.isArray(scopeValues)) return;
+    for (const each of scopeValues) {
         if (!each || typeof each !== 'object' || (each.speaker !== null && typeof each.speaker !== 'string')) continue;
         const values = valuesIn(each.values);
         if (values.length) learn(cachedScope(speakerScope(owner, each.speaker, each.persona)), values);
@@ -323,12 +323,12 @@ export function cachedPersonMacroSources() {
  * (`cachedMacroSources`): they replace the page's, and a scope's the answer has none of are dropped, to be asked for
  * again where they are drawn. A question asked before is answered into nothing, and the texts of its scope drawn again,
  * to ask it again.
- * @param {unknown} answered the answer's list: each scope's name (`CachedScopeName`) with its `values`
+ * @param {unknown} scopeValues the answer's list: each scope's name (`CachedScopeName`) with its `values`
  */
-export function replaceMacroValues(answered) {
+export function replaceMacroValues(scopeValues) {
     /** @type {Map<string, { scope: MacroScope, values: Map<string, string | null> }>} */
     const fresh = new Map();
-    for (const each of Array.isArray(answered) ? answered : []) {
+    for (const each of Array.isArray(scopeValues) ? scopeValues : []) {
         if (!each || typeof each !== 'object' || (each.speaker !== null && typeof each.speaker !== 'string')) continue;
         const owner = { ...(named(each.avatar_url) ? { avatar_url: each.avatar_url } : {}), ...(named(each.group_id) ? { group_id: each.group_id } : {}) };
         const scope = speakerScope(owner, each.speaker, each.persona);
@@ -336,12 +336,12 @@ export function replaceMacroValues(answered) {
     }
     let any = false;
     for (const [key, entry] of cachedScopes) {
-        const unanswered = entry.pendingFetches.size > 0;
+        const hasRequests = entry.pendingFetches.size > 0;
         entry.pendingFetches = new Map();
         entry.epoch = {};
         const values = fresh.get(key)?.values ?? new Map();
         fresh.delete(key);
-        if (!unanswered && values.size === entry.values.size && [...values].every(([source, value]) => entry.values.has(source) && entry.values.get(source) === value)) continue;
+        if (!hasRequests && values.size === entry.values.size && [...values].every(([source, value]) => entry.values.has(source) && entry.values.get(source) === value)) continue;
         entry.values = values;
         entry.version += 1;
         any = true;

@@ -1,4 +1,4 @@
-import { actions, PEEK_VIEW, VIEW } from './protocol.ts';
+import { actions, PREVIEW_VIEW, VIEW } from './protocol.ts';
 import type { Cut, Label, PanelView, PanelEntry } from './protocol.ts';
 import { defineArea } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
@@ -14,7 +14,7 @@ const thingsOf = (labels: Label[]): string[] => labels.flatMap((label) => (label
 export function activationsArea(ports: Ports) {
     /** By session, until its tab is gone. */
     const open = new Map<string, string>();
-    const peeked = new Map<string, string>();
+    const previewed = new Map<string, string>();
 
     const reader =
         (held: Map<string, string>, view: string) =>
@@ -29,10 +29,10 @@ export function activationsArea(ports: Ports) {
 
     return defineArea({
         schemas: actions,
-        views: { [VIEW]: reader(open, VIEW), [PEEK_VIEW]: reader(peeked, PEEK_VIEW) },
+        views: { [VIEW]: reader(open, VIEW), [PREVIEW_VIEW]: reader(previewed, PREVIEW_VIEW) },
         sessionClosed: (session) => {
             open.delete(session);
-            peeked.delete(session);
+            previewed.delete(session);
         },
         actions: {
             'activations.open': async (context, { message }) => {
@@ -43,9 +43,9 @@ export function activationsArea(ports: Ports) {
                 open.delete(context.session);
                 return { changed: [VIEW] };
             },
-            'activations.peek': async (context, { message }) => {
-                peeked.set(context.session, message);
-                return { changed: [PEEK_VIEW] };
+            'activations.preview': async (context, { message }) => {
+                previewed.set(context.session, message);
+                return { changed: [PREVIEW_VIEW] };
             },
         },
     });

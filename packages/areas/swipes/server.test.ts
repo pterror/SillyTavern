@@ -55,7 +55,7 @@ function world(listed: (target: Target) => Listed | null, stored: Record<string,
         counted: [] as string[][],
         ops: [] as [string, GreetingChange][],
         moves: [] as [string, { after: string } | { first: true }][],
-        refuse: null as string | null,
+        reject: null as string | null,
         hold: null as Promise<void> | null,
     };
     const ports: Ports = {
@@ -77,12 +77,12 @@ function world(listed: (target: Target) => Listed | null, stored: Record<string,
                 return at < 0 ? null : [at, at + query.length];
             }),
         greeting: async (_u, avatar, op) => {
-            if (state.refuse !== null) return { ok: false, reason: state.refuse };
+            if (state.reject !== null) return { ok: false, reason: state.reject };
             state.ops.push([avatar, op]);
             return { ok: true, firstMessage: null };
         },
         move: async (_c, nodeId, insertAt) => {
-            if (state.refuse !== null) return { ok: false, reason: state.refuse };
+            if (state.reject !== null) return { ok: false, reason: state.reject };
             state.moves.push([nodeId, insertAt]);
             return { ok: true };
         },
@@ -169,7 +169,7 @@ test('returns empty views and rejects search when nothing is open', async () => 
     });
     expect(await w.counts()).toEqual({ counts: {} });
     expect(await w.matches()).toEqual({ query: '', matches: null, checked: 0, total: 0 });
-    expect(await w.act('swipes.search', { query: 'x' })).toMatchObject({ refused: expect.any(String) });
+    expect(await w.act('swipes.search', { query: 'x' })).toMatchObject({ rejected: expect.any(String) });
 });
 
 test('lists nothing for a missing target but echoes the request', async () => {
@@ -427,7 +427,7 @@ test('applies greeting operations to the card they name', async () => {
         }),
     ).toEqual({
         changed: ['swipes.list', 'swipes.counts', 'swipes.matches'],
-        answer: { firstMessage: null },
+        outcome: { firstMessage: null },
     });
     await w.act('swipes.greeting', {
         op: 'edit',
@@ -479,10 +479,10 @@ test("updates each group member's card by its own greetings only", async () => {
     await w.act('swipes.greeting', { op: 'edit', avatar: 'bo.png', id: 0, hash: hash('Yo'), text: 'Yo2' });
     await w.act('swipes.greeting', { op: 'default', avatar: 'ann.png', id: 0, hash: hash('Hi') });
     expect(await w.act('swipes.greeting', { op: 'add', avatar: 'ann.png', text: 'x' })).toMatchObject({
-        refused: expect.any(String),
+        rejected: expect.any(String),
     });
     expect(await w.act('swipes.greeting', { op: 'delete', avatar: 'cara.png', id: 0, hash: hash('Hi') })).toMatchObject(
-        { refused: expect.any(String) },
+        { rejected: expect.any(String) },
     );
     expect(w.state.ops).toEqual([
         ['bo.png', { op: 'edit', id: 0, hash: hash('Yo'), text: 'Yo2' }],
@@ -495,7 +495,7 @@ test("rejects greeting operations on a message's swipes", async () => {
     await w.act('swipes.open', { target: { message: 'n0' }, tokenizer });
     await w.list();
     expect(await w.act('swipes.greeting', { op: 'add', avatar: 'cara.png', text: 'x' })).toMatchObject({
-        refused: expect.any(String),
+        rejected: expect.any(String),
     });
     expect(w.state.ops).toEqual([]);
 });
@@ -504,9 +504,9 @@ test('explains a rejected operation and refetches the views', async () => {
     const w = greetingsWorld(['A']);
     await w.act('swipes.open', { target: { greetings: 'cara.png' }, tokenizer });
     await w.list();
-    w.state.refuse = 'expected_hash does not match';
+    w.state.reject = 'expected_hash does not match';
     expect(await w.act('swipes.greeting', { op: 'delete', avatar: 'cara.png', id: 0, hash: 1 })).toEqual({
-        refused: 'expected_hash does not match',
+        rejected: 'expected_hash does not match',
         changed: ['swipes.list', 'swipes.counts', 'swipes.matches'],
     });
 });
@@ -517,7 +517,7 @@ test("responds to a greeting change with the character's greetings", async () =>
     await w.list();
     expect(await w.act('swipes.greeting', { op: 'add', avatar: 'cara.png', text: 'Hi' })).toEqual({
         changed: ['swipes.list', 'swipes.counts', 'swipes.matches'],
-        answer: { firstMessage: null },
+        outcome: { firstMessage: null },
     });
     expect(w.state.ops).toEqual([['cara.png', { op: 'add', text: 'Hi' }]]);
 });
@@ -591,13 +591,13 @@ test("moves a swipe among its message's swipes and reports the current one", asy
     await w.act('swipes.open', { target: { message: 'n1' }, tokenizer });
     await w.list();
     expect(await w.act('swipes.move', { nodeId: 'n3', side: 'after', target: 'n0' })).toMatchObject({
-        answer: { current: 2 },
+        outcome: { current: 2 },
     });
     expect(await w.act('swipes.move', { nodeId: 'n2', side: 'before', target: 'n1' })).toMatchObject({
-        answer: { current: 2 },
+        outcome: { current: 2 },
     });
     expect(await w.act('swipes.move', { nodeId: 'n1', side: 'before', target: 'n0' })).toMatchObject({
-        answer: { current: 0 },
+        outcome: { current: 0 },
     });
     expect(w.state.moves).toEqual([
         ['n3', { after: 'n0' }],
@@ -605,7 +605,7 @@ test("moves a swipe among its message's swipes and reports the current one", asy
         ['n1', { first: true }],
     ]);
     expect(await w.act('swipes.move', { nodeId: 'n1', side: 'after', target: 'n9' })).toMatchObject({
-        refused: expect.any(String),
+        rejected: expect.any(String),
     });
 });
 
@@ -613,7 +613,7 @@ test('rejects moving greetings', async () => {
     const w = world(() => swipes(['one', 'two']));
     await w.act('swipes.open', { target: { firstMessage: true }, tokenizer });
     expect(await w.act('swipes.move', { nodeId: 'n1', side: 'before', target: 'n0' })).toMatchObject({
-        refused: expect.any(String),
+        rejected: expect.any(String),
     });
     expect(w.state.moves).toEqual([]);
 });

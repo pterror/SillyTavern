@@ -230,7 +230,7 @@ fn preview_reads_without_writing() {
     assert_eq!(seen, (Some(text("yéllo")), Some(text("new"))));
     assert!(matches!(
         s.preview(vec![edit(1, 1, 40, 0, "x")], |_| Ok(())),
-        Err(StoreError::Refused(_))
+        Err(StoreError::Rejected(_))
     ));
     assert_eq!(s.durable_end(), end);
     assert_eq!(s.text(1, &FieldRef::Code(1)).unwrap(), Some(text("héllo")));
@@ -250,7 +250,7 @@ fn failed_commit_writes_nothing() {
         vec![edit(1, 1, 2, 0, "x")],
         vec![rec("moved", vec![Value::Id(0)])],
     ] {
-        assert!(matches!(s.commit_wait(bad), Err(StoreError::Refused(_))));
+        assert!(matches!(s.commit_wait(bad), Err(StoreError::Rejected(_))));
     }
     assert_eq!(s.durable_end(), end);
     assert_eq!(s.fav(3).unwrap(), None);
@@ -704,7 +704,7 @@ fn abandoned_bulk_load_leaves_store_unchanged() {
     {
         let mut l = s.loader().unwrap();
         l.add(library(10, 40)).unwrap();
-        assert!(matches!(s.loader(), Err(StoreError::Refused(_))));
+        assert!(matches!(s.loader(), Err(StoreError::Rejected(_))));
         s.commit_wait(vec![fav(3, true)]).unwrap();
         s.commit_wait(vec![fav(3, false)]).unwrap();
     }
@@ -713,13 +713,13 @@ fn abandoned_bulk_load_leaves_store_unchanged() {
     let mut l = s.loader().unwrap();
     assert!(matches!(
         l.add(vec![edit(1, 2, 0, 0, "x")]),
-        Err(StoreError::Refused(_))
+        Err(StoreError::Rejected(_))
     ));
     assert!(l.finish().is_err());
     let mut l = s.loader().unwrap();
     l.add(library(10, 40)).unwrap();
     s.commit_wait(vec![fav(25, true)]).unwrap();
-    assert!(matches!(l.finish(), Err(StoreError::Refused(_))));
+    assert!(matches!(l.finish(), Err(StoreError::Rejected(_))));
     assert_eq!(s.fav(25).unwrap(), Some(true));
     assert_eq!(
         s.text(30, &FieldRef::Code(kinds::test_codes::LIBRARY))

@@ -251,7 +251,7 @@ function WorldsMenu(props: {
                             onClick={() =>
                                 run(async () => {
                                     const done = await wb.act('worldbuilding.exportWorld', { book: world.id });
-                                    if (done.ok && done.answer !== undefined) download(done.answer as ExportedWorld);
+                                    if (done.ok && done.outcome !== undefined) download(done.outcome as ExportedWorld);
                                 })
                             }
                         >

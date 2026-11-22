@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { pipeLlamaCppCompactStream, createBackpressureWriter, createGenerationRecord, createResumableWriter, detachFromResponse, encodeContent, encodeStoredReplyFrame, encodeIndexFrame, encodeReasoningFrame, encodeProbabilitiesFrame, encodeControlFrame, writeStoredMessagesFrame } from './llamacpp-compact-stream.js';
 import { resolveTextGenBackend } from '../../textgen-backend-resolve.js';
 import { readSettingsFor, settingsContextOf } from '../../settings-reads.js';
-import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, tokenizerAnswer, tokenizerIdentity } from '../../tokenizer-resolve.js';
+import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../../tokenizer-resolve.js';
 import { createLlamaCppPropsCheck, llamaCppPropsModelName } from '../../llamacpp-props.js';
 import { createStoredCounter, writeBack } from '../../token-count-store.js';
 import { fetchTextgenStatus, lookupBackendModel, rememberRemoteTokenization } from '../../backend-status.js';
@@ -32,7 +32,7 @@ import { readCardContent } from '../characters.js';
 import { getGroupsByIds } from '../groups.js';
 import { attachStoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning } from '../../assistant-reply-persist.js';
 import { noteReplyReasoning, noteReplyText, readReplyFinishSettings } from '../../reply-reasoning.js';
-import { answerSessionOnHeaders, chatContext } from '../../chat-request.js';
+import { setSessionHeaders, chatContext } from '../../chat-request.js';
 import { logBackendFailure } from '../../backend-unreachable.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStop, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
 import { pageContextOf, macroVariableChanges, storeMacroVariables } from '../../macro-context.js';
@@ -489,7 +489,7 @@ export async function buildRawActionTextCompletionRequest(directories, {
         tokenCountRows: tokenizer.pending,
         name1: orchestratorInput.name1, name2: orchestratorInput.name2,
         warnings: tokenizer.warnings(assembled.droppedEntries),
-        itemize: async () => ({ ...(await assembled.itemize()), tokenizer: tokenizer.answer() }),
+        itemize: async () => ({ ...(await assembled.itemize()), tokenizer: tokenizer.describe() }),
         countText: tokenizer.countTokens,
     };
 }
@@ -521,7 +521,7 @@ export async function textgenTokenizer(directories, { request, backend, settings
         encodeTokens: storedCounter.encodeText, countTokens: storedCounter.countText, countPromptTokens: storedCounter.countPromptText,
         identity, llamaCppProps, pending: storedCounter.pending,
         warnings: (/** @type {string[]} */ dropped) => sendTokenizerWarnings(tokenizerState, resolvedTokenizer, tokenizerOutcome, dropped),
-        answer: () => tokenizerAnswer(tokenizerState, resolvedTokenizer, tokenizerOutcome),
+        describe: () => describeTokenizer(tokenizerState, resolvedTokenizer, tokenizerOutcome),
     };
 }
 
@@ -582,7 +582,7 @@ export const generateTextCompletion = withGenerationStop(async function (request
             if (!chat) {
                 return response.status(400).send({ error: true, message: groupId ? `Group not found: ${groupId}` : `Character not found: ${characterAvatar}` });
             }
-            answerSessionOnHeaders(response, chat.session);
+            setSessionHeaders(response, chat.session);
             const turn = await generateTurnOf(response, chat, request.body);
             if (!turn) return;
             const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageContext, pageInjections, skipWorldInfoAndNote, forceName2 } = turn;

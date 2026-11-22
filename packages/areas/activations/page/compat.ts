@@ -1,20 +1,20 @@
 import { snapshot } from 'solid-js';
 import type { Accessor, Setter } from 'solid-js';
 import type { Client } from '@st/page/client';
-import { PEEK_VIEW } from '../protocol.ts';
+import { PREVIEW_VIEW } from '../protocol.ts';
 import type { PanelView } from '../protocol.ts';
 import type { Look } from './Activations.tsx';
 
 export function activationsCompat(client: Client, setLook: Setter<Look | null>) {
-    let peekView: Accessor<PanelView | undefined> | null = null;
+    let previewView: Accessor<PanelView | undefined> | null = null;
     const held = (message: string) => {
-        const now = peekView?.();
+        const now = previewView?.();
         return now && now.message === message ? (structuredClone(snapshot(now)) as PanelView) : null;
     };
-    const peek = async (message: string): Promise<PanelView | null> => {
-        peekView ??= client.view<PanelView>(PEEK_VIEW);
-        const answer = await client.send('activations.peek', { message });
-        return answer.ok ? held(message) : null;
+    const preview = async (message: string): Promise<PanelView | null> => {
+        previewView ??= client.view<PanelView>(PREVIEW_VIEW);
+        const previewPanel = await client.send('activations.preview', { message });
+        return previewPanel.ok ? held(message) : null;
     };
     return {
         open: (message: string, anchor?: HTMLElement) => {
@@ -23,7 +23,7 @@ export function activationsCompat(client: Client, setLook: Setter<Look | null>) 
         close: () => {
             setLook(null);
         },
-        peek,
+        preview,
     };
 }
 

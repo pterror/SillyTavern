@@ -141,7 +141,7 @@ export { TOKENIZER_TYPE_KEYS };
  * @property {import('./tokenizer-loader.js').RegistryTokenizerOptions['loadPinned']} [loadPinned]
  * @property {boolean} [promptStart]
  * @property {{ pieces?: Array<string|number[]> }} [piecesOut]
- * @property {{ tokenizer?: ResolvedTokenizer|LocalTokenizer|null }} [answeredOut]
+ * @property {{ tokenizer?: ResolvedTokenizer|LocalTokenizer|null }} [tokenizerSlot]
  */
 
 export class TokenizerFailure extends Error {
@@ -491,7 +491,7 @@ function registryIdentity(source, registry) {
  */
 export async function countWithTokenizer(resolved, text, options = {}) {
     if (resolved.kind === 'estimate') {
-        if (options.answeredOut) options.answeredOut.tokenizer = null;
+        if (options.tokenizerSlot) options.tokenizerSlot.tokenizer = null;
         return estimateTokenCount(text);
     }
     const ids = await encodeWithTokenizer(resolved, text, options);
@@ -510,24 +510,24 @@ export async function countWithTokenizer(resolved, text, options = {}) {
  */
 export async function encodeWithTokenizer(resolved, text, options = {}) {
     const str = String(text ?? '');
-    const { outcome, answeredOut } = options;
-    if (answeredOut) answeredOut.tokenizer = null;
+    const { outcome, tokenizerSlot } = options;
+    if (tokenizerSlot) tokenizerSlot.tokenizer = null;
     if (resolved.kind === 'estimate') {
         return null;
     }
     try {
         const ids = await encodeWithLocalOrType(resolved, str, options);
-        if (answeredOut) answeredOut.tokenizer = resolved;
+        if (tokenizerSlot) tokenizerSlot.tokenizer = resolved;
         return ids;
     } catch (error) {
         if (!error?.unreachable) console.warn(`Tokenizer ${resolved.name} failed:`, error.message);
     }
-    const copyCanAnswer = !(options.promptStart && isLlamaCppTokenizer(resolved, options));
-    if (resolved.kind === 'remote' && resolved.localCopy && copyCanAnswer) {
+    const copyCanCount = !(options.promptStart && isLlamaCppTokenizer(resolved, options));
+    if (resolved.kind === 'remote' && resolved.localCopy && copyCanCount) {
         try {
             const ids = await encodeWithLocalOrType(resolved.localCopy, str, options);
             if (outcome) outcome.usedCopy = resolved.localCopy;
-            if (answeredOut) answeredOut.tokenizer = resolved.localCopy;
+            if (tokenizerSlot) tokenizerSlot.tokenizer = resolved.localCopy;
             return ids;
         } catch (error) {
             console.warn(`Tokenizer ${resolved.localCopy.name} failed:`, error.message);
@@ -701,9 +701,9 @@ function failedTokenizerName(resolved) {
  * @param {TokenizerOutcome} outcome
  * @returns {{ id: number, name: string, model?: string, basis: ResolvedTokenizer['basis'], key: string, messages: { dropped: { one: string, many: string }, trimEstimate: string, unknownModel: string } }}
  */
-export function tokenizerAnswer(state, resolved, outcome) {
+export function describeTokenizer(state, resolved, outcome) {
     const used = outcome.usedCopy ?? resolved;
-    const answer = {
+    const description = {
         id: used.id,
         name: used.name,
         basis: tokenizerOutcomeBasis(resolved, outcome),
@@ -715,9 +715,9 @@ export function tokenizerAnswer(state, resolved, outcome) {
         },
     };
     if (used.model) {
-        answer.model = used.model;
+        description.model = used.model;
     }
-    return answer;
+    return description;
 }
 
 /**

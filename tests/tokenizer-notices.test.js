@@ -188,7 +188,7 @@ const trimEstimate = 'The backend\'s tokenizer failed, so the prompt was fitted 
 /**
  * @param {string} basis
  */
-function answer(basis) {
+function tokenizerDescription(basis) {
     const estimated = basis === 'failed' || basis === 'unknown';
     return {
         id: estimated ? (basis === 'failed' ? tokenizerIds.API_TEXTGENERATIONWEBUI : tokenizerIds.NONE) : tokenizerIds.GEMMA,
@@ -217,7 +217,7 @@ function warningsFor(tokenizer) {
  */
 function respondWith(basis) {
     return (url, body) => {
-        const tokenizer = answer(basis);
+        const tokenizer = tokenizerDescription(basis);
         const warnings = warningsFor(tokenizer);
         const extra = warnings.length > 0 ? { warnings } : {};
         switch (url) {
@@ -306,7 +306,7 @@ describe('renderCountBasis', () => {
 
     test('marks an unknown basis with ~ and a titled marker', () => {
         const { parent, counter } = makeCounter('120');
-        renderCountBasis(counter, answer('unknown'));
+        renderCountBasis(counter, tokenizerDescription('unknown'));
         expect(layout(parent)).toEqual(['token_count_approx:~', 'token_counter:120', 'token_count_basis:']);
         const icon = parent.children[2].children[0];
         expect(icon.tag).toBe('i');
@@ -316,19 +316,19 @@ describe('renderCountBasis', () => {
 
     test('marks a failed basis like an unknown one', () => {
         const { parent, counter } = makeCounter('120');
-        renderCountBasis(new FakeQuery([counter]), answer('failed'));
+        renderCountBasis(new FakeQuery([counter]), tokenizerDescription('failed'));
         expect(layout(parent)).toEqual(['token_count_approx:~', 'token_counter:120', 'token_count_basis:']);
         expect(parent.children[2].children[0].className).toBe('fa-solid fa-circle-question');
     });
 
     test('omits the marker title without wording in the response', () => {
         const { parent, counter } = makeCounter('120');
-        renderCountBasis(counter, { ...answer('unknown'), messages: {} });
+        renderCountBasis(counter, { ...tokenizerDescription('unknown'), messages: {} });
         expect(parent.children[2].children[0].attrs.title).toBeUndefined();
     });
 
     test('renders nothing for other bases or no response', () => {
-        for (const tokenizer of [answer('fallback'), answer('none'), answer('remote'), answer('local'), null, undefined]) {
+        for (const tokenizer of [tokenizerDescription('fallback'), tokenizerDescription('none'), tokenizerDescription('remote'), tokenizerDescription('local'), null, undefined]) {
             const { parent, counter } = makeCounter('120');
             renderCountBasis(counter, tokenizer);
             expect(layout(parent)).toEqual(['token_count_approx:', 'token_counter:120', 'token_count_basis:']);
@@ -338,13 +338,13 @@ describe('renderCountBasis', () => {
 
     test('reuses its siblings on re-render', () => {
         const { parent, counter } = makeCounter('120');
-        renderCountBasis(counter, answer('unknown'));
-        renderCountBasis(counter, answer('fallback'));
-        renderCountBasis(new FakeQuery([counter]), answer('failed'));
+        renderCountBasis(counter, tokenizerDescription('unknown'));
+        renderCountBasis(counter, tokenizerDescription('fallback'));
+        renderCountBasis(new FakeQuery([counter]), tokenizerDescription('failed'));
         expect(parent.children).toHaveLength(3);
         expect(layout(parent)).toEqual(['token_count_approx:~', 'token_counter:120', 'token_count_basis:']);
         expect(parent.children[2].children).toHaveLength(1);
-        renderCountBasis(counter, answer('remote'));
+        renderCountBasis(counter, tokenizerDescription('remote'));
         expect(layout(parent)).toEqual(['token_count_approx:', 'token_counter:120', 'token_count_basis:']);
         expect(counter.textContent).toBe('120');
     });

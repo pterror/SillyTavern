@@ -266,7 +266,7 @@ describe('/query with an id list and excluded tags', () => {
         expect(await query({ ids, tags: { include: ['t1'], exclude: ['t2'] }, includeGroups: true })).toEqual({ total: 2, rows: ['b.png', 'ga'] });
         expect(await query({ ids, tags: { exclude: ['t2'] }, includeGroups: true })).toEqual({ total: 4, rows: ['b.png', 'c.png', 'ga', 'gc'] });
 
-        expect(await user.store.lib.tags.delete('t2', 't1')).toMatchObject({ refused: [] });
+        expect(await user.store.lib.tags.delete('t2', 't1')).toMatchObject({ rejected: [] });
         expect(await query({ ids, tags: { exclude: ['t1'] }, includeGroups: true })).toEqual({ total: 2, rows: ['c.png', 'gc'] });
         expect(await query({ ids, tags: { exclude: ['t2'] } })).toEqual({ total: 1, rows: ['c.png'] });
     });

@@ -142,7 +142,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.deepEqual((await listed()).all, [['ann.png', 'Ann 0', false], ['ann.png', 'Ann 1', false], ['bo.png', 'Bo 0', false], ['bo.png', 'Bo 0, edited', true], ['bo.png', 'Bo 4', false]]);
 
         const typed = await edit(node, 'Bo 4', false);
-        assert.deepEqual(typed.refused.map((/** @type {any} */ r) => r.same), [{ greeting_id: 4, avatar: 'bo.png' }], 'typing through the member\'s other greeting is refused');
+        assert.deepEqual(typed.rejected.map((/** @type {any} */ r) => r.same), [{ greeting_id: 4, avatar: 'bo.png' }], 'typing through the member\'s other greeting is refused');
         assert.deepEqual((await edit(node, 'Ann 1')).sameTextSwipes, [], 'another member\'s greeting is another author\'s');
         assert.equal((await decodedOf(node)).message.mes, 'Ann 1');
         const offered = [['ann.png', 'Ann 0', false], ['ann.png', 'Ann 1', false], ['bo.png', 'Bo 0', false], ['bo.png', 'Ann 1', true], ['bo.png', 'Bo 4', false]];

@@ -172,7 +172,7 @@ fn large_edits_rewrite_draft_whole() {
     assert!(cleared.iter().all(|&p| !live(&s, p)));
     assert!(matches!(
         s.commit_wait(vec![edit(ROOT, 5, 0, "x")]),
-        Err(StoreError::Refused(_))
+        Err(StoreError::Rejected(_))
     ));
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
@@ -183,7 +183,7 @@ fn draft_needs_and_follows_its_parent() {
     let dir = temp_dir("goes");
     let s = open(&dir);
     for bad in [value(Owner::Message(7), "x"), value(Owner::Root(11), "x"), value(Owner::Greeting(11, 0), "x")] {
-        assert!(matches!(s.commit_wait(vec![bad]), Err(StoreError::Refused(_))));
+        assert!(matches!(s.commit_wait(vec![bad]), Err(StoreError::Rejected(_))));
     }
     s.commit_wait(vec![card(10), card(11), append(0, None, 10), append(1, Some(0), 10)]).unwrap();
     let [a, _] = at(M);
@@ -192,7 +192,7 @@ fn draft_needs_and_follows_its_parent() {
             "draftValue",
             vec![a, Value::UInt(0), Value::Text(b"x".to_vec()), Value::Absent, Value::Absent]
         )]),
-        Err(StoreError::Refused(_))
+        Err(StoreError::Rejected(_))
     ));
     let long = "a draft long enough to be edited";
     let kept = s

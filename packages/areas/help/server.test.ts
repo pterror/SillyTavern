@@ -60,7 +60,7 @@ test('opens help only in the tab that opened it', async () => {
 test('shows the requested topic on show or reopen', async () => {
     const { run, read } = stand();
     await run('help.open', tab('a'), { name: 'format' });
-    expect(await run('help.show', tab('a'), { topic: 'hotkeys' })).toEqual({ changed: [PANEL_VIEW] });
+    expect(await run('help.setTopic', tab('a'), { topic: 'hotkeys' })).toEqual({ changed: [PANEL_VIEW] });
     expect(await read(PANEL_VIEW, tab('a'))).toEqual({ open: true, topic: 'hotkeys' });
     await run('help.open', tab('a'), { name: '' });
     expect(await read(PANEL_VIEW, tab('a'))).toEqual({ open: true, topic: 'overview' });
@@ -68,8 +68,8 @@ test('shows the requested topic on show or reopen', async () => {
 
 test('ignores topics while closed', async () => {
     const { run, read } = stand();
-    expect(await run('help.show', tab('a'), { topic: 'slash' })).toEqual({
-        refused: 'Help is not open.',
+    expect(await run('help.setTopic', tab('a'), { topic: 'slash' })).toEqual({
+        rejected: 'Help is not open.',
         changed: [PANEL_VIEW],
     });
     await run('help.open', tab('a'), { name: 'slash' });

@@ -336,9 +336,9 @@ const remoteUnmappedState = { ...remoteGemmaState, model: 'some-unheard-of-model
 await testCase('/current/*: each route names the tokenizer it used', async () => {
     const llama3Ids = await encodeTextByLocalTokenizerType('llama3', text);
     const expected = { id: tokenizers.LLAMA3, name: 'Llama 3', basis: 'local' };
-    const check = (answer, route) => {
-        assert.deepEqual({ id: answer.id, name: answer.name, basis: answer.basis }, expected, route);
-        assert.equal(typeof answer.key, 'string', route);
+    const check = (description, route) => {
+        assert.deepEqual({ id: description.id, name: description.name, basis: description.basis }, expected, route);
+        assert.equal(typeof description.key, 'string', route);
     };
 
     const counted = await postCurrent('count', { state: llama3State, texts: ['', text], padding: 2 });
@@ -358,9 +358,9 @@ await testCase('/current/*: each route names the tokenizer it used', async () =>
     const trimmed = await postCurrent('trim', { state: llama3State, text, limit: 3, direction: 'start' });
     check(trimmed.tokenizer, 'trim');
 
-    const answered = await postCurrent('tokenizer', { state: llama3State });
-    check(answered.tokenizer, 'tokenizer');
-    assert.deepEqual(Object.keys(answered), ['tokenizer']);
+    const tokenizerReply = await postCurrent('tokenizer', { state: llama3State });
+    check(tokenizerReply.tokenizer, 'tokenizer');
+    assert.deepEqual(Object.keys(tokenizerReply), ['tokenizer']);
 });
 
 await testCase('/current/*: a registry entry picked in Advanced Formatting is named by the answer', async () => {
@@ -370,7 +370,7 @@ await testCase('/current/*: a registry entry picked in Advanced Formatting is na
     const standInIds = await encodeTextByLocalTokenizerType('llama3', text);
     const state = { ...llama3State, tokenizerSetting: tokenizers.QWEN3 };
     const expected = { id: tokenizers.QWEN3, name: 'Qwen3 (official)', basis: 'local', key: 'textgenerationwebui|generic|http://127.0.0.1:1|x|qwen3' };
-    const named = (answer) => ({ id: answer.id, name: answer.name, basis: answer.basis, key: answer.key });
+    const named = (description) => ({ id: description.id, name: description.name, basis: description.basis, key: description.key });
 
     const counted = await postCurrent('count', { state, texts: [text] });
     assert.deepEqual(counted.counts, [standInIds.length]);
@@ -394,7 +394,7 @@ await testCase('/current/*: explicitTokenizer names the tokenizer on every api, 
     const standInIds = await encodeTextByLocalTokenizerType('llama3', text);
     const state = { api: 'openai', source: 'openai', model: 'gpt-4o' };
     const expected = { id: tokenizers.QWEN3, name: 'Qwen3 (official)', basis: 'local', key: 'openai|openai||gpt-4o|qwen3' };
-    const named = (answer) => ({ id: answer.id, name: answer.name, basis: answer.basis, key: answer.key });
+    const named = (description) => ({ id: description.id, name: description.name, basis: description.basis, key: description.key });
 
     const encoded = await postCurrent('encode', { state, texts: [text], explicitTokenizer: tokenizers.QWEN3 });
     assert.deepEqual(encoded.ids, [standInIds]);
@@ -461,12 +461,12 @@ await testCase('/current/*: the answer carries the server-built `trim-estimate` 
     const { sendTokenizerWarnings, createTokenizerOutcome } = await import('../tokenizer-resolve.js');
     const unknownModel = 'No tokenizer is known for this model, so token counts are estimates. A tokenizer can be picked in Advanced Formatting → Tokenizer.';
     for (const state of [llama3State, remoteGemmaState]) {
-        const answer = (await postCurrent('tokenizer', { state })).tokenizer;
+        const tokenizerDescription = (await postCurrent('tokenizer', { state })).tokenizer;
         const resolved = await resolveTokenizer(state, {});
         const outcome = { ...createTokenizerOutcome(), countEstimated: true };
         const sendWarning = sendTokenizerWarnings(state, resolved, outcome, []).find(w => w.kind === 'trim-estimate');
-        assert.equal(answer.messages.trimEstimate, sendWarning.message, `trimEstimate for ${state.type}`);
-        assert.equal(answer.messages.unknownModel, unknownModel, `unknownModel for ${state.type}`);
+        assert.equal(tokenizerDescription.messages.trimEstimate, sendWarning.message, `trimEstimate for ${state.type}`);
+        assert.equal(tokenizerDescription.messages.unknownModel, unknownModel, `unknownModel for ${state.type}`);
     }
     const remote = (await postCurrent('tokenizer', { state: remoteGemmaState })).tokenizer;
     assert.equal(remote.messages.trimEstimate, 'The backend\'s tokenizer failed, so the prompt was fitted to the context by an estimated token count.');
@@ -551,21 +551,21 @@ await testCase('llama3.json: chat-completion message counts give the reference c
 await testCase('/current/*: a working remote tokenizer with an exact local copy decodes and trims with the copy', async () => {
     fakeTokenizeMode = 'ok';
     const gemmaIds = await encodeTextByLocalTokenizerType('gemma', text);
-    const remoteAnswer = { id: tokenizers.API_TEXTGENERATIONWEBUI, basis: 'remote' };
+    const remoteTokenizer = { id: tokenizers.API_TEXTGENERATIONWEBUI, basis: 'remote' };
 
     const counted = await postCurrent('count', { state: remoteGemmaState, texts: [text] });
     assert.deepEqual(counted.counts, [text.length], 'counted by the remote');
-    assert.deepEqual({ id: counted.tokenizer.id, basis: counted.tokenizer.basis }, remoteAnswer);
+    assert.deepEqual({ id: counted.tokenizer.id, basis: counted.tokenizer.basis }, remoteTokenizer);
 
     const decoded = await postCurrent('decode', { state: remoteGemmaState, ids: gemmaIds });
     assert.equal(decoded.text, text);
-    assert.deepEqual({ id: decoded.tokenizer.id, basis: decoded.tokenizer.basis }, remoteAnswer);
+    assert.deepEqual({ id: decoded.tokenizer.id, basis: decoded.tokenizer.basis }, remoteTokenizer);
 
     const limit = 4;
     const { text: expected } = await postCurrent('decode', { state: { ...llama3State, tokenizerSetting: tokenizers.GEMMA }, ids: gemmaIds.slice(-limit) });
     const trimmed = await postCurrent('trim', { state: remoteGemmaState, text, limit, direction: 'end' });
     assert.equal(trimmed.text, expected);
-    assert.deepEqual({ id: trimmed.tokenizer.id, basis: trimmed.tokenizer.basis }, remoteAnswer);
+    assert.deepEqual({ id: trimmed.tokenizer.id, basis: trimmed.tokenizer.basis }, remoteTokenizer);
 });
 
 await testCase('/current/*: a working remote tokenizer with no local copy decodes to \'\' and trims by proportion of its count', async () => {
@@ -580,8 +580,8 @@ await testCase('/current/*: a working remote tokenizer with no local copy decode
     assert.equal(trimmed.text, text.substring(0, text.length - trimIndex));
     assert.equal(trimmed.tokenizer.basis, 'remote');
 
-    const answered = await postCurrent('tokenizer', { state: remoteUnmappedState });
-    assert.deepEqual({ id: answered.tokenizer.id, basis: answered.tokenizer.basis }, { id: tokenizers.API_TEXTGENERATIONWEBUI, basis: 'remote' });
+    const tokenizerReply = await postCurrent('tokenizer', { state: remoteUnmappedState });
+    assert.deepEqual({ id: tokenizerReply.tokenizer.id, basis: tokenizerReply.tokenizer.basis }, { id: tokenizers.API_TEXTGENERATIONWEBUI, basis: 'remote' });
 });
 
 await testCase('/current/*: a request without state answers 400', async () => {
@@ -706,31 +706,31 @@ await testCase('/current/count, chat completion at a custom llama.cpp URL with n
     assert.equal(stepFake.requests.some(r => r.path === '/v1/models'), false);
 });
 
-await testCase('countChatCompletionMessages: answeredOut names the tokenizer that counted, null for the estimate', async () => {
+await testCase('countChatCompletionMessages: tokenizerSlot names the tokenizer that counted, null for the estimate', async () => {
     resetStepFake();
     const gpt4 = { id: tokenizers.OPENAI, model: 'gpt-4', name: 'OpenAI' };
     const llamaCpp = { url: stepUrl, model: 'gemma-2-9b-it', headers: {} };
     const remote = { kind: 'remote', id: tokenizers.API_TEXTGENERATIONWEBUI, name: 'API (Text Completion)', basis: 'remote', model: 'gemma-2-9b-it', llamaCpp, localCopy: gpt4 };
-    const answeredBy = async (resolved) => {
-        const answeredOut = { tokenizer: 'unset' };
-        const count = await countChatCompletionMessages(resolved, messages, undefined, undefined, answeredOut);
-        return { count, tokenizer: answeredOut.tokenizer };
+    const countWith = async (resolved) => {
+        const tokenizerSlot = { tokenizer: 'unset' };
+        const count = await countChatCompletionMessages(resolved, messages, undefined, undefined, tokenizerSlot);
+        return { count, tokenizer: tokenizerSlot.tokenizer };
     };
 
     const local = { kind: 'local', ...gpt4, basis: 'local', localCopy: null };
-    assert.equal((await answeredBy(local)).tokenizer, local, 'a local resolution');
-    const answered = await answeredBy(remote);
-    assert.equal(answered.tokenizer, remote, 'a working remote');
-    assert.equal(answered.count, Buffer.byteLength(`user\n\n${text}`));
+    assert.equal((await countWith(local)).tokenizer, local, 'a local resolution');
+    const counting = await countWith(remote);
+    assert.equal(counting.tokenizer, remote, 'a working remote');
+    assert.equal(counting.count, Buffer.byteLength(`user\n\n${text}`));
 
     stepFake.fail = true;
-    const byCopy = await answeredBy(remote);
+    const byCopy = await countWith(remote);
     assert.equal(byCopy.tokenizer, gpt4, 'a failing remote answered by its copy');
     assert.equal(byCopy.count, await countChatCompletionMessages(local, messages));
 
     const estimate = { kind: 'estimate', id: tokenizers.NONE, name: 'Estimate', basis: 'unknown', localCopy: null };
-    assert.deepEqual(await answeredBy(estimate), { count: guesstimate(JSON.stringify(messages)), tokenizer: null }, 'an estimate resolution');
-    assert.deepEqual(await answeredBy({ ...remote, localCopy: null }), { count: guesstimate(JSON.stringify(messages)), tokenizer: null }, 'everything failing');
+    assert.deepEqual(await countWith(estimate), { count: guesstimate(JSON.stringify(messages)), tokenizer: null }, 'an estimate resolution');
+    assert.deepEqual(await countWith({ ...remote, localCopy: null }), { count: guesstimate(JSON.stringify(messages)), tokenizer: null }, 'everything failing');
     resetStepFake();
 });
 

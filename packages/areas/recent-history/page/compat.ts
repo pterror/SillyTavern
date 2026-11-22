@@ -8,8 +8,8 @@ export function recentHistoryCompat(client: Client) {
         openHistory,
         /** @returns why it didn't open, or null */
         async open(of: Of): Promise<string | null> {
-            const answer = await client.send('recentHistory.open', { of });
-            if (!answer.ok) return answer.error;
+            const historyPanel = await client.send('recentHistory.open', { of });
+            if (!historyPanel.ok) return historyPanel.error;
             setOpenHistory(of);
             return null;
         },

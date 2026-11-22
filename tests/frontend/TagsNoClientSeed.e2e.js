@@ -5,7 +5,7 @@ test('loads only server tags and creates none', async ({ page }) => {
     /** @type {string[]} */
     const creates = [];
     /** @type {Set<string>} */
-    const answered = new Set();
+    const returnedIds = new Set();
     page.on('request', (request) => {
         if (new URL(request.url()).pathname === '/api/tags/create') creates.push(request.postData() ?? '');
     });
@@ -15,7 +15,7 @@ test('loads only server tags and creates none', async ({ page }) => {
         const body = await response.json().catch(() => null);
         for (const tag of [...(body?.tags ?? []), ...(body?.rows ?? [])]) {
             const id = tag?.tag?.id ?? tag?.id;
-            if (id) answered.add(id);
+            if (id) returnedIds.add(id);
         }
     });
 
@@ -32,7 +32,7 @@ test('loads only server tags and creates none', async ({ page }) => {
             const { tagsStore } = await import('./scripts/tags.js');
             return tagsStore.getAll().map(tag => tag.id);
         });
-        return cachedIds.filter(id => !answered.has(id));
+        return cachedIds.filter(id => !returnedIds.has(id));
     }).toEqual([]);
     expect(creates).toEqual([]);
 });

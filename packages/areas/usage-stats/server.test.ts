@@ -46,7 +46,7 @@ function stand() {
 
 test('counts totals once per reply across swipes', async () => {
     const { act, read } = stand();
-    expect(await act('usageStats.show', { of: 'all' })).toEqual({ changed: [VIEW], opensViews: [VIEW] });
+    expect(await act('usageStats.open', { of: 'all' })).toEqual({ changed: [VIEW], opensViews: [VIEW] });
     expect(await read()).toEqual({
         of: 'all',
         counts: {
@@ -65,7 +65,7 @@ test('counts totals once per reply across swipes', async () => {
 
 test("reads only a character's stats by its avatar", async () => {
     const { act, read, statsQueries } = stand();
-    await act('usageStats.show', { of: 'character', avatar: 'rex.png' });
+    await act('usageStats.open', { of: 'character', avatar: 'rex.png' });
     const view = await read();
     expect(view).toMatchObject({
         of: 'character',
@@ -78,8 +78,8 @@ test("reads only a character's stats by its avatar", async () => {
 test('keeps visible stats per tab and clears them on close', async () => {
     const { area, act, read, showing } = stand();
     expect(await read()).toEqual({ of: null });
-    await act('usageStats.show', { of: 'all' }, 'a');
-    await act('usageStats.show', { of: 'character', avatar: 'cara.png' }, 'b');
+    await act('usageStats.open', { of: 'all' }, 'a');
+    await act('usageStats.open', { of: 'character', avatar: 'cara.png' }, 'b');
     expect((await read('a')).of).toBe('all');
     expect((await read('b')).of).toBe('character');
     expect(showing('/u')).toBe(true);
@@ -92,12 +92,12 @@ test('keeps visible stats per tab and clears them on close', async () => {
 });
 
 test('validates the show target', () => {
-    const show = actions['usageStats.show'];
-    expect(v.safeParse(show, { of: 'all' }).success).toBe(true);
-    expect(v.safeParse(show, { of: 'character', avatar: 'rex.png' }).success).toBe(true);
-    expect(v.safeParse(show, { of: 'character', avatar: '' }).success).toBe(false);
-    expect(v.safeParse(show, { of: 'character' }).success).toBe(false);
-    expect(v.safeParse(show, {}).success).toBe(false);
+    const open = actions['usageStats.open'];
+    expect(v.safeParse(open, { of: 'all' }).success).toBe(true);
+    expect(v.safeParse(open, { of: 'character', avatar: 'rex.png' }).success).toBe(true);
+    expect(v.safeParse(open, { of: 'character', avatar: '' }).success).toBe(false);
+    expect(v.safeParse(open, { of: 'character' }).success).toBe(false);
+    expect(v.safeParse(open, {}).success).toBe(false);
 });
 
 test('responds to a stats request like a show without a tab', async () => {

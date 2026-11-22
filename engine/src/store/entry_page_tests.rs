@@ -200,8 +200,8 @@ fn new_entry_inserts_after_another() {
     assert_eq!(position_after_of(&store, None), (8.0, vec![]));
     assert_eq!(position_after_of(&store, Some(104)), (5.0, vec![(105, 6.0), (106, 6.0)]));
     assert_eq!(position_after_of(&store, Some(106)), (6.0, vec![]));
-    let refused = read(&store, |view| entry_page::position_after(view, 1, Some(999)));
-    assert_eq!(field(&refused, "refused"), &Js::Text(b"That entry isn't in this world.".to_vec()));
+    let rejected = read(&store, |view| entry_page::position_after(view, 1, Some(999)));
+    assert_eq!(field(&rejected, "rejected"), &Js::Text(b"That entry isn't in this world.".to_vec()));
     let first = read(&store, |view| entry_page::position_first(view, 1));
     assert_eq!(field(&first, "displayIndex"), &Js::Num(-1.0));
     store.close();
@@ -224,10 +224,10 @@ fn new_relation_goes_last_of_kind() {
     let parsed = relations::parse_relations_field(json);
     let position = &parsed.get(&(IN, 101)).unwrap().position;
     assert!(position.as_slice() > b"m".as_slice());
-    let refused = read(&store, |view| relations::relations_of_new_entry(view, 1, 77, 101));
-    assert_eq!(field(&refused, "refused"), &Js::Text(b"This world has no such relation kind.".to_vec()));
+    let rejected = read(&store, |view| relations::relations_of_new_entry(view, 1, 77, 101));
+    assert_eq!(field(&rejected, "rejected"), &Js::Text(b"This world has no such relation kind.".to_vec()));
     let missing = read(&store, |view| relations::relations_of_new_entry(view, 1, IN, 999));
-    assert_eq!(field(&missing, "refused"), &Js::Text(b"The target isn't an entry of this world.".to_vec()));
+    assert_eq!(field(&missing, "rejected"), &Js::Text(b"The target isn't an entry of this world.".to_vec()));
     store.close();
     let _ = fs::remove_dir_all(&dir);
 }

@@ -59,7 +59,7 @@ export function pageHash(page) {
  * @param {Page} page
  * @param {string | undefined} ifHash
  */
-export function pageAnswer(page, ifHash) {
+export function pageOrUnchanged(page, ifHash) {
     if (ifHash === undefined) return page;
     const hash = pageHash(page);
     return hash === ifHash ? { unchanged: true, hash } : { ...page, hash };
@@ -82,7 +82,7 @@ export function catalogRouter(sourceOf, what) {
             if ('reason' in parsed) return response.status(400).send({ error: true, ...parsed });
             const page = await (await sourceOf(request)).query(parsed.request, request.body?.filter ?? {});
             if (page === 'invalid-cursor') return response.status(400).send({ error: true, reason: 'invalid-cursor' });
-            response.send(pageAnswer(page, parsed.request.ifHash));
+            response.send(pageOrUnchanged(page, parsed.request.ifHash));
         } catch (err) {
             console.error(`Could not query ${what}`, err);
             response.status(500).send({ error: true });

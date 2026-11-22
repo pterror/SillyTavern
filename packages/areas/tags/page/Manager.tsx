@@ -222,8 +222,8 @@ export function TagManager(props: { manager: Manager; old: ManagerPorts }) {
                             { value: 'alphabetical', label: t('Alphabetical (A-Z)') },
                             { value: 'by_entries', label: t('Most Used (By Count)') },
                         ]}
-                        onChange={(value, refuse) => {
-                            refuse();
+                        onChange={(value, reject) => {
+                            reject();
                             props.old.sort(value);
                         }}
                     />

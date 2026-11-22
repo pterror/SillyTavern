@@ -161,8 +161,8 @@ for (const streaming of [true, false]) {
         test(`stores reply reasoning apart from the text and shows it after reopening (${format.name}, ${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
             const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
             const reasoning = `Weighing the road ${stamp}.`;
-            const answer = `Two days on foot ${stamp}.`;
-            const mock = await startLlamaCpp(() => `${format.prefix}\n${reasoning}\n${format.suffix}\n\n${answer}`);
+            const reply = `Two days on foot ${stamp}.`;
+            const mock = await startLlamaCpp(() => `${format.prefix}\n${reasoning}\n${format.suffix}\n\n${reply}`);
             try {
                 await testSetup.awaitST({ page });
                 const avatar = await createCharacter(page, `Thinker-${stamp}`);
@@ -185,12 +185,12 @@ for (const streaming of [true, false]) {
                 }), { timeout: 10000 }).toBe(true);
 
                 const want = {
-                    mes: answer,
+                    mes: reply,
                     reasoning,
-                    renderedText: answer,
+                    renderedText: reply,
                     renderedReasoning: reasoning,
                     reasoningVisible: true,
-                    stored: { mes: answer, reasoning, type: 'parsed' },
+                    stored: { mes: reply, reasoning, type: 'parsed' },
                 };
                 await expect.poll(() => lastReply(page), { timeout: 10000 }).toEqual(want);
 

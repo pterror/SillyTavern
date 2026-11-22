@@ -138,8 +138,8 @@ test('ignores keyboard moves while one is pending', async () => {
     let reject!: (reason: Error) => void;
     const move = vi.fn(
         () =>
-            new Promise<void>((_resolve, refuse) => {
-                reject = refuse;
+            new Promise<void>((_resolve, rejectPromise) => {
+                reject = rejectPromise;
             }),
     );
     const s = mount(move);

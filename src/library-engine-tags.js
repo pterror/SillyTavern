@@ -51,13 +51,13 @@ export function tagDefinition(entity) {
 
 /**
  * @typedef {{ id: bigint, state: 'live' | 'undefined' | 'deleted', into?: string }} TagStatus
- * @typedef {{ id: string, reason: string }} TagRefusal
+ * @typedef {{ id: string, reason: string }} TagRejection
  */
 
 /**
  * @typedef {{ seq: number, tag: bigint, after: boolean, anchor?: bigint, value?: string }} Queued
  * @typedef {{ value: number | null } | { anchor: string, g: -1 | 1, i: number, valued?: number | null }} QueuedPosition
- * @typedef {{ tagId: string, tagName: string | null, anchorId: string | null, anchorName: string | null, refusedId: string, reason: string }} TagMoveFailed
+ * @typedef {{ tagId: string, tagName: string | null, anchorId: string | null, anchorName: string | null, rejectedId: string, reason: string }} TagMoveFailed
  * @typedef {{ id: bigint, key: string, name: unknown, order: number | null, raw: unknown, hasRaw: boolean }} OrderInfo
  */
 
@@ -253,7 +253,7 @@ export class LibraryTags extends EventEmitter {
     /**
      * @param {unknown} rawTag
      * @param {{ freeName?: boolean }} [options]
-     * @returns {Promise<{ refused: TagRefusal[], tag?: Record<string, unknown> } | null>}
+     * @returns {Promise<{ rejected: TagRejection[], tag?: Record<string, unknown> } | null>}
      */
     create(rawTag, { freeName = false } = {}) {
         const given = /** @type {Record<string, unknown> | null} */ (rawTag);
@@ -261,8 +261,8 @@ export class LibraryTags extends EventEmitter {
         const id = given.id;
         return this.lane(async () => {
             const [status] = await this.status([id]);
-            if (status?.state === 'deleted') return { refused: [{ id, reason: 'deleted' }] };
-            if (status?.state === 'live') return { refused: [{ id, reason: 'exists' }] };
+            if (status?.state === 'deleted') return { rejected: [{ id, reason: 'deleted' }] };
+            if (status?.state === 'live') return { rejected: [{ id, reason: 'exists' }] };
             const tag = { ...given };
             if (freeName) tag.name = await this.freeName(typeof given.name === 'string' ? given.name : '');
             const assignOrder = !Object.hasOwn(tag, 'sort_order');
@@ -270,7 +270,7 @@ export class LibraryTags extends EventEmitter {
             const seq = !assignOrder && !(await this.settled()) ? await this.nextSeq() : null;
             const written = await this.lib.writeTag(/** @type {any} */ (tag), seq === null ? {} : { extra: id => [queueRecord(seq, id, { value: tag.sort_order })] });
             const [stored] = await this.definitions([written]);
-            return { refused: [], tag: stored ?? tag };
+            return { rejected: [], tag: stored ?? tag };
         });
     }
 
@@ -308,13 +308,13 @@ export class LibraryTags extends EventEmitter {
     /**
      * @param {string} id
      * @param {Record<string, unknown>} patch
-     * @returns {Promise<{ refused: TagRefusal[] }>}
+     * @returns {Promise<{ rejected: TagRejection[] }>}
      */
     edit(id, patch) {
         return this.lane(async () => {
             const [status] = await this.status([id]);
-            if (status?.state === 'deleted') return { refused: [{ id, reason: 'deleted' }] };
-            if (status?.state !== 'live') return { refused: [{ id, reason: 'missing' }] };
+            if (status?.state === 'deleted') return { rejected: [{ id, reason: 'deleted' }] };
+            if (status?.state !== 'live') return { rejected: [{ id, reason: 'missing' }] };
             const [old] = await this.definitions([status.id]);
             const { sort_order: patchedOrder, ...rest } = patch;
             const seq = Object.hasOwn(patch, 'sort_order') && !(await this.settled()) ? await this.nextSeq() : null;
@@ -322,14 +322,14 @@ export class LibraryTags extends EventEmitter {
             const merged = { ...old, ...(seq === null ? patch : rest), id };
             if (JSON.stringify(merged) !== JSON.stringify(old)) await this.lib.writeTag(/** @type {any} */ (merged), { extra: () => queued });
             else if (queued.length > 0) await this.store.commit(queued);
-            return { refused: [] };
+            return { rejected: [] };
         });
     }
 
     /**
      * @param {string} id
      * @param {string | null} [mergeInto]
-     * @returns {Promise<{ refused: TagRefusal[], mergedInto: string | null, target: Record<string, unknown> | null }>}
+     * @returns {Promise<{ rejected: TagRejection[], mergedInto: string | null, target: Record<string, unknown> | null }>}
      */
     delete(id, mergeInto = null) {
         return this.lane(async () => {
@@ -337,25 +337,25 @@ export class LibraryTags extends EventEmitter {
              * @param {string} tag
              * @param {string} reason
              */
-            const refuse = (tag, reason) => ({ refused: [{ id: tag, reason }], mergedInto: null, target: null });
+            const reject = (tag, reason) => ({ rejected: [{ id: tag, reason }], mergedInto: null, target: null });
             const [status] = await this.status([id]);
-            if (status?.state === 'deleted') return refuse(id, 'deleted');
-            if (status?.state !== 'live') return refuse(id, 'missing');
+            if (status?.state === 'deleted') return reject(id, 'deleted');
+            if (status?.state !== 'live') return reject(id, 'missing');
             /** @type {string | null} */
             let target = null;
             /** @type {Record<string, unknown> | null} */
             let definition = null;
             if (typeof mergeInto === 'string' && mergeInto) {
-                if (mergeInto === id) return refuse(mergeInto, 'same');
+                if (mergeInto === id) return reject(mergeInto, 'same');
                 const [into] = await this.status([mergeInto]);
-                if (into?.state === 'deleted' && into.into === undefined) return refuse(mergeInto, 'deleted');
+                if (into?.state === 'deleted' && into.into === undefined) return reject(mergeInto, 'deleted');
                 target = into?.state === 'deleted' ? /** @type {string} */ (into.into) : mergeInto;
                 const [targetStatus] = into?.state === 'deleted' ? await this.status([target]) : [into];
-                if (targetStatus?.state !== 'live') return refuse(mergeInto, 'missing');
+                if (targetStatus?.state !== 'live') return reject(mergeInto, 'missing');
                 [definition] = await this.definitions([targetStatus.id]);
             }
             await this.lib.deleteTag(id, target);
-            return { refused: [], mergedInto: target, target: definition };
+            return { rejected: [], mergedInto: target, target: definition };
         });
     }
 
@@ -765,18 +765,18 @@ export class LibraryTags extends EventEmitter {
     /**
      * @param {string} key
      * @param {string} anchorKey
-     * @returns {Promise<{ refused: TagRefusal[], moved?: bigint, anchor?: bigint }>}
+     * @returns {Promise<{ rejected: TagRejection[], moved?: bigint, anchor?: bigint }>}
      */
     async readMove(key, anchorKey) {
-        if (key === anchorKey) return { refused: [{ id: key, reason: 'same' }] };
+        if (key === anchorKey) return { rejected: [{ id: key, reason: 'same' }] };
         const statuses = await this.status([key, anchorKey]);
-        /** @type {TagRefusal[]} */
-        const refused = [];
+        /** @type {TagRejection[]} */
+        const rejected = [];
         [key, anchorKey].forEach((k, i) => {
-            if (statuses[i]?.state === 'deleted') refused.push({ id: k, reason: 'deleted' });
-            else if (statuses[i]?.state !== 'live') refused.push({ id: k, reason: 'missing' });
+            if (statuses[i]?.state === 'deleted') rejected.push({ id: k, reason: 'deleted' });
+            else if (statuses[i]?.state !== 'live') rejected.push({ id: k, reason: 'missing' });
         });
-        return { refused, moved: statuses[0]?.id, anchor: statuses[1]?.id };
+        return { rejected, moved: statuses[0]?.id, anchor: statuses[1]?.id };
     }
 
     /**
@@ -875,15 +875,15 @@ export class LibraryTags extends EventEmitter {
      * @param {string} key
      * @param {string} anchorKey
      * @param {'before' | 'after'} side
-     * @returns {Promise<{ refused: TagRefusal[], records: object[], sortOrders: { id: string, sort_order: number }[], warnings: string[] }>}
+     * @returns {Promise<{ rejected: TagRejection[], records: object[], sortOrders: { id: string, sort_order: number }[], warnings: string[] }>}
      */
     async applyMove(key, anchorKey, side) {
         const tagMove = await this.readMove(key, anchorKey);
-        if (tagMove.refused.length > 0) return { refused: tagMove.refused, records: [], sortOrders: [], warnings: [] };
+        if (tagMove.rejected.length > 0) return { rejected: tagMove.rejected, records: [], sortOrders: [], warnings: [] };
         const ids = /** @type {bigint[]} */ ([tagMove.moved, tagMove.anchor]);
         let [moved, anchor] = await this.orderInfo(ids);
-        const none = { refused: [], records: [], sortOrders: [], warnings: [] };
-        const noRoom = () => ({ ...none, refused: [{ id: key, reason: 'no-room' }], warnings: [`[library-engine-tags] Couldn't move tag ${label(moved)} ${side} ${label(anchor)}: there is no room for a sort_order there.`] });
+        const none = { rejected: [], records: [], sortOrders: [], warnings: [] };
+        const noRoom = () => ({ ...none, rejected: [{ id: key, reason: 'no-room' }], warnings: [`[library-engine-tags] Couldn't move tag ${label(moved)} ${side} ${label(anchor)}: there is no room for a sort_order there.`] });
         /** @type {{ info: OrderInfo, value: number }[]} */
         let tail = [];
         if (anchor.order === null) {
@@ -893,7 +893,7 @@ export class LibraryTags extends EventEmitter {
                 if (previous === moved.id) return none;
             }
             const numbered = await this.numberTail(anchor, moved);
-            if (numbered === 'unordered') return { ...none, refused: [{ id: anchorKey, reason: 'unordered' }] };
+            if (numbered === 'unordered') return { ...none, rejected: [{ id: anchorKey, reason: 'unordered' }] };
             if (numbered === 'no-room') return noRoom();
             tail = numbered;
             await this.store.commit(tail.flatMap(w => this.orderRecords(w.info, w.value)));
@@ -906,7 +906,7 @@ export class LibraryTags extends EventEmitter {
         }
         const replaced = tail.filter(w => w.info.hasRaw).map(w => `  ${label(w.info)}: ${JSON.stringify(w.info.raw)}`);
         return {
-            refused: [],
+            rejected: [],
             records: placed.flatMap(w => this.orderRecords(w.info, w.value)),
             sortOrders: [...tail, ...placed].map(w => ({ id: w.info.key, sort_order: w.value })),
             warnings: replaced.length === 0 ? [] : [`[library-engine-tags] Tag move: ${replaced.length} tag(s) whose sort_order had no order (non-numeric, NaN or an object) were given one; their old values:\n${replaced.join('\n')}`],
@@ -916,7 +916,7 @@ export class LibraryTags extends EventEmitter {
     /**
      * @param {string} key
      * @param {{ before?: string, after?: string }} placement
-     * @returns {Promise<{ refused: TagRefusal[], sortOrders: { id: string, sort_order: number }[], queued?: true }>}
+     * @returns {Promise<{ rejected: TagRejection[], sortOrders: { id: string, sort_order: number }[], queued?: true }>}
      */
     moveDefinition(key, placement) {
         const side = placement.before !== undefined ? 'before' : 'after';
@@ -924,14 +924,14 @@ export class LibraryTags extends EventEmitter {
         return this.lane(async () => {
             if (!(await this.settled())) {
                 const tagMove = await this.readMove(key, anchorKey);
-                if (tagMove.refused.length > 0) return { refused: tagMove.refused, sortOrders: [] };
+                if (tagMove.rejected.length > 0) return { rejected: tagMove.rejected, sortOrders: [] };
                 await this.store.commit([queueRecord(await this.nextSeq(), /** @type {bigint} */ (tagMove.moved), { after: side === 'after', anchor: tagMove.anchor })]);
-                return { refused: [], sortOrders: [], queued: /** @type {const} */ (true) };
+                return { rejected: [], sortOrders: [], queued: /** @type {const} */ (true) };
             }
             const result = await this.applyMove(key, anchorKey, side);
             if (result.records.length > 0) await this.store.commit(result.records);
             for (const line of result.warnings) console.warn(line);
-            return { refused: result.refused, sortOrders: [...new Map(result.sortOrders.map(w => [w.id, w])).values()] };
+            return { rejected: result.rejected, sortOrders: [...new Map(result.sortOrders.map(w => [w.id, w])).values()] };
         });
     }
 
@@ -939,20 +939,20 @@ export class LibraryTags extends EventEmitter {
      * @param {string} key
      * @param {{ before?: string, after?: string }} placement
      * @param {'alphabetical' | 'by_entries'} mode
-     * @returns {Promise<{ refused: TagRefusal[], queued: boolean }>}
+     * @returns {Promise<{ rejected: TagRejection[], queued: boolean }>}
      */
     reorderDefinitions(key, placement, mode) {
         const side = placement.before !== undefined ? 'before' : 'after';
         const anchorKey = /** @type {string} */ (placement.before ?? placement.after);
         return this.lane(async () => {
             const tagMove = await this.readMove(key, anchorKey);
-            if (tagMove.refused.length > 0) return { refused: tagMove.refused, queued: false };
+            if (tagMove.rejected.length > 0) return { rejected: tagMove.rejected, queued: false };
             const { pass } = await this.store.tagPass();
             await this.store.commit([
                 { kind: 'tagPass', pass: pass + 1, mode: TAG_SORTS[mode], phase: PHASE.walk, n: 0 },
                 queueRecord(await this.nextSeq(), /** @type {bigint} */ (tagMove.moved), { after: side === 'after', anchor: tagMove.anchor }),
             ]);
-            return { refused: [], queued: true };
+            return { rejected: [], queued: true };
         });
     }
 
@@ -1076,14 +1076,14 @@ export class LibraryTags extends EventEmitter {
         await this.store.commit([...result.records, pop]);
         for (const line of result.warnings) console.warn(line);
         if (result.sortOrders.length > 0) this.emit('tag-changes');
-        const dropped = result.refused.some(r => r.reason === 'same' || (r.id === key && (r.reason === 'deleted' || r.reason === 'missing')));
-        if (result.refused.length === 0 || dropped) return;
+        const dropped = result.rejected.some(r => r.reason === 'same' || (r.id === key && (r.reason === 'deleted' || r.reason === 'missing')));
+        if (result.rejected.length === 0 || dropped) return;
         const pair = /** @type {string[]} */ ([key, anchorKey]);
         const names = await this.definitions((await this.status(pair)).map(st => (st?.state === 'live' ? st.id : 0n)));
         const nameOf = (/** @type {Record<string, unknown> | null} */ d) => (typeof d?.name === 'string' ? d.name : null);
-        for (const r of result.refused) {
+        for (const r of result.rejected) {
             /** @type {TagMoveFailed} */
-            const failed = { tagId: key, tagName: nameOf(names[0]), anchorId: anchorKey, anchorName: nameOf(names[1]), refusedId: r.id, reason: r.reason === 'missing' ? 'deleted' : r.reason };
+            const failed = { tagId: key, tagName: nameOf(names[0]), anchorId: anchorKey, anchorName: nameOf(names[1]), rejectedId: r.id, reason: r.reason === 'missing' ? 'deleted' : r.reason };
             console.warn(`[library-engine-tags] Couldn't move tag ${key} next to ${anchorKey}: ${failed.reason} (${r.id}).`);
             this.emit('tag-move-failed', failed);
         }

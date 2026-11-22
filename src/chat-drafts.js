@@ -16,7 +16,7 @@ import { draftWriteOf } from './chat-engine.js';
 /**
  * A draft as an answer carries it: the end of the chat the answer leaves the page at, the text written after it, and
  * the values of the macros in it (`draftWithMacros`), each null when only known when sent
- * @typedef {{ owner: WireDraftOwner, text: string, macro_values?: Record<string, string | null> }} DraftAnswer
+ * @typedef {{ owner: WireDraftOwner, text: string, macro_values?: Record<string, string | null> }} WireDraft
  */
 
 /**
@@ -76,7 +76,7 @@ export async function wireOwnerOf(store, owner) {
 /**
  * The draft at the end of the chat the session is at (`ChatEngine.endOwner`)
  * @param {import('./chat-request.js').ChatContext} chat
- * @returns {Promise<DraftAnswer | undefined>}
+ * @returns {Promise<WireDraft | undefined>}
  */
 export async function endDraft(chat) {
     const owner = await chat.store.chats.endOwner({ tree: chat.tree, actor: chat.session.reader() });

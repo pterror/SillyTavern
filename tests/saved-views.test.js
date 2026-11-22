@@ -280,20 +280,20 @@ describe('/api/views', () => {
     });
 
     test('rejects an invalid view with its location and reason', async () => {
-        const refused = async (/** @type {object} */ view) => {
+        const rejected = async (/** @type {object} */ view) => {
             const { status, body } = await post('create', { name: 'X', view });
             expect(status).toBe(400);
             expect(body.reason).toBe('invalid-view');
             return body.detail;
         };
-        expect(await refused({ conditions: [{ field: 'name', op: 'contains', value: 'a' }, { field: 'name', op: 'is', value: 'a' }] }))
+        expect(await rejected({ conditions: [{ field: 'name', op: 'contains', value: 'a' }, { field: 'name', op: 'is', value: 'a' }] }))
             .toBe('conditions[1]: op is not contains or not_contains');
-        expect(await refused({ conditions: [{ field: 'name', op: 'contains', value: 'a', more: 1 }] })).toBe('conditions[0]: has keys a condition doesn\'t have (more)');
-        expect(await refused({ conditions: 'name:a' })).toBe('conditions: not a list');
-        expect(await refused({ fav: 'yes' })).toBe('fav: not a boolean');
-        expect(await refused({ tags: { include: [1] } })).toBe('tags.include: an item isn\'t a string');
-        expect(await refused({ sort: { field: 'name', colour: 'red' } })).toBe('sort.colour: not a key a view has');
-        expect(await refused({ ranges: { tokens: { min: '1' } } })).toBe('ranges.tokens.min: not a number');
+        expect(await rejected({ conditions: [{ field: 'name', op: 'contains', value: 'a', more: 1 }] })).toBe('conditions[0]: has keys a condition doesn\'t have (more)');
+        expect(await rejected({ conditions: 'name:a' })).toBe('conditions: not a list');
+        expect(await rejected({ fav: 'yes' })).toBe('fav: not a boolean');
+        expect(await rejected({ tags: { include: [1] } })).toBe('tags.include: an item isn\'t a string');
+        expect(await rejected({ sort: { field: 'name', colour: 'red' } })).toBe('sort.colour: not a key a view has');
+        expect(await rejected({ ranges: { tokens: { min: '1' } } })).toBe('ranges.tokens.min: not a number');
         expect(await listNames()).toEqual([]);
     });
 });

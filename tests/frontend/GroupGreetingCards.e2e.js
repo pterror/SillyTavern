@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 import { cardToGreetingsModel } from '../../src/greeting-list.js';
-import { greetingAnswer, answerOf } from './swipes-list.js';
+import { waitForGreetingResponse, bodyOf } from './swipes-list.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -158,9 +158,9 @@ const rows = (/** @type {import('@playwright/test').Page} */ page) => list(page)
  * @param {() => Promise<void>} act
  */
 async function operate(page, act) {
-    const answer = greetingAnswer(page);
+    const greetingResponse = waitForGreetingResponse(page);
     await act();
-    expect((await answerOf(await answer)).ok).toBe(true);
+    expect((await bodyOf(await greetingResponse)).ok).toBe(true);
 }
 
 test.describe('group chat greeting cards', () => {

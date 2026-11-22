@@ -2235,7 +2235,7 @@ impl Matcher {
             let mut agreed = true;
             for li in 0..self.lists.len() {
                 let x = match self.lists[li].next {
-                    Some((from_block, answer)) if from_block <= b && answer.is_none_or(|a| b <= a) => answer,
+                    Some((from_block, next_block)) if from_block <= b && next_block.is_none_or(|a| b <= a) => next_block,
                     _ => {
                         let l = &self.lists[li];
                         let fields = (l.mask != self.mask_all()).then_some(l.mask);
@@ -2895,7 +2895,7 @@ impl Plan {
         let one_word = scored == [1];
         let mut weights = match &q.weights {
             Some(w) if w.len() != if one_word { 0 } else { scored.iter().sum() } => {
-                return Err(StoreError::Refused(
+                return Err(StoreError::Rejected(
                     "invalid cursor: its weights don't match the query's words".into(),
                 ));
             }

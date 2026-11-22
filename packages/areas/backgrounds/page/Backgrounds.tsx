@@ -226,8 +226,8 @@ export function Backgrounds(props: {
     const autoSelect = async () => {
         setBusy(t('Choosing a background…'));
         try {
-            const refused = await pickByModel(client, view, props.options.quietPrompt, t);
-            if (refused !== null) setNotice(refused);
+            const rejected = await pickByModel(client, view, props.options.quietPrompt, t);
+            if (rejected !== null) setNotice(rejected);
         } finally {
             setBusy(null);
         }

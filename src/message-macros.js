@@ -102,13 +102,13 @@ export async function scopeMacroValues(directories, owner, macroRequests) {
     if (!byScope.size) return [];
     const { macroValuesIn } = await import('./endpoints/macros.js');
     /** @type {ScopeValues[]} */
-    const answered = [];
+    const scopeValues = [];
     for (const { speaker, persona, sources } of byScope.values()) {
         const list = [...sources];
         const filled = await macroValuesIn(directories, { ...owner, name2: speaker, persona }, list);
-        answered.push({ speaker, ...(persona === null ? {} : { persona }), values: Object.fromEntries(list.map((source, i) => [source, INPUT.test(source) ? null : filled[i] ?? null])) });
+        scopeValues.push({ speaker, ...(persona === null ? {} : { persona }), values: Object.fromEntries(list.map((source, i) => [source, INPUT.test(source) ? null : filled[i] ?? null])) });
     }
-    return answered;
+    return scopeValues;
 }
 
 /**
@@ -119,8 +119,8 @@ export async function scopeMacroValues(directories, owner, macroRequests) {
  * @returns {Promise<ScopeValues[] | undefined>} none when they draw none
  */
 export async function sentMacroValues(directories, owner, sources) {
-    const answered = await scopeMacroValues(directories, owner, displayedMacrosOf(sources));
-    return answered.length ? answered : undefined;
+    const scopeValues = await scopeMacroValues(directories, owner, displayedMacrosOf(sources));
+    return scopeValues.length ? scopeValues : undefined;
 }
 
 /**
@@ -157,16 +157,16 @@ export async function storedMessageMacros(request, chat, nodeIds) {
  * @returns {Promise<Record<string, string | null>>}
  */
 async function boxMacroValues(request, chat, sources) {
-    const [answered] = await scopeMacroValues(request.user.directories, chatMacroOwner(request, chat), [{ sources, speaker: null }]);
-    return answered?.values ?? {};
+    const [scopeValues] = await scopeMacroValues(request.user.directories, chatMacroOwner(request, chat), [{ sources, speaker: null }]);
+    return scopeValues?.values ?? {};
 }
 
 /**
  * The draft of where an answer leaves the chat ending, with the values of the macros it draws (`macro_values`)
  * @param {import('express').Request} request
  * @param {import('./chat-request.js').ChatContext} chat
- * @param {import('./chat-drafts.js').DraftAnswer | undefined} draft
- * @returns {Promise<import('./chat-drafts.js').DraftAnswer | undefined>}
+ * @param {import('./chat-drafts.js').WireDraft | undefined} draft
+ * @returns {Promise<import('./chat-drafts.js').WireDraft | undefined>}
  */
 export async function draftWithMacros(request, chat, draft) {
     const sources = draft ? macrosIn(draft.text) : [];
@@ -210,16 +210,16 @@ export async function displayedMacroValues(request, displayedMacros) {
     }
     try {
         /** @type {(ScopeValues & { avatar_url?: string, group_id?: string })[]} */
-        const answered = [];
+        const scopeValues = [];
         for (const { avatar, groupId, macroRequests } of byOwner.values()) {
             const chat = avatar !== null || groupId !== null ? await chatContext(request, { avatar, group: groupId }) : null;
             const isOpen = avatar === named(openAvatar) && groupId === named(openGroup);
             const owner = { avatar, groupId, chat, at: isOpen && typeof at === 'string' && at !== '' ? at : null, pageContext: pageContextOf(request) };
             for (const each of await scopeMacroValues(request.user.directories, owner, macroRequests)) {
-                answered.push({ ...(avatar ? { avatar_url: avatar } : {}), ...(groupId ? { group_id: groupId } : {}), ...each });
+                scopeValues.push({ ...(avatar ? { avatar_url: avatar } : {}), ...(groupId ? { group_id: groupId } : {}), ...each });
             }
         }
-        return { macro_values: answered };
+        return { macro_values: scopeValues };
     } catch (error) {
         console.warn('Could not fill in the macros the page shows:', error);
         return {};

@@ -114,8 +114,8 @@ async function queryIds(tags) {
 describe('POST /api/tags/delete', () => {
     test('returns the merge target and its definition', async () => {
         await seedLibrary();
-        expect(await deleteTag('x', 'y')).toMatchObject({ result: 'ok', refused: [], mergedInto: 'y', target: { id: 'y', name: 'name-y' } });
-        expect(await deleteTag('d')).toEqual({ result: 'ok', refused: [], mergedInto: null, target: null });
+        expect(await deleteTag('x', 'y')).toMatchObject({ result: 'ok', rejected: [], mergedInto: 'y', target: { id: 'y', name: 'name-y' } });
+        expect(await deleteTag('d')).toEqual({ result: 'ok', rejected: [], mergedInto: null, target: null });
     });
 
     test('rejects an invalid merge target without writing', async () => {
@@ -123,9 +123,9 @@ describe('POST /api/tags/delete', () => {
         await deleteTag('d');
         const before = (await (await post('/api/tags/manifest')).json()).changesSeq;
 
-        expect(await deleteTag('x', 'nope')).toEqual({ result: 'ok', refused: [{ id: 'nope', reason: 'missing' }], mergedInto: null, target: null });
-        expect(await deleteTag('z', 'z')).toEqual({ result: 'ok', refused: [{ id: 'z', reason: 'same' }], mergedInto: null, target: null });
-        expect(await deleteTag('x', 'd')).toEqual({ result: 'ok', refused: [{ id: 'd', reason: 'deleted' }], mergedInto: null, target: null });
+        expect(await deleteTag('x', 'nope')).toEqual({ result: 'ok', rejected: [{ id: 'nope', reason: 'missing' }], mergedInto: null, target: null });
+        expect(await deleteTag('z', 'z')).toEqual({ result: 'ok', rejected: [{ id: 'z', reason: 'same' }], mergedInto: null, target: null });
+        expect(await deleteTag('x', 'd')).toEqual({ result: 'ok', rejected: [{ id: 'd', reason: 'deleted' }], mergedInto: null, target: null });
 
         expect((await (await post('/api/tags/manifest')).json()).changesSeq).toBe(before);
         expect((await tagsFor(['c1.png', 'c2.png', 'g1']))).toEqual({ 'c1.png': ['x'], 'c2.png': ['x', 'y'], g1: ['x'] });
@@ -134,7 +134,7 @@ describe('POST /api/tags/delete', () => {
     test('follows a deleted merge target to its own target', async () => {
         await seedLibrary();
         await deleteTag('y', 'z');
-        expect(await deleteTag('x', 'y')).toMatchObject({ refused: [], mergedInto: 'z', target: { id: 'z' } });
+        expect(await deleteTag('x', 'y')).toMatchObject({ rejected: [], mergedInto: 'z', target: { id: 'z' } });
     });
 
     test('moves tags merged into the deleted tag onto its target', async () => {
@@ -147,14 +147,14 @@ describe('POST /api/tags/delete', () => {
     test('keeps the first merge target on a second delete', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
-        expect(await deleteTag('x', 'z')).toEqual({ result: 'ok', refused: [{ id: 'x', reason: 'deleted' }], mergedInto: null, target: null });
+        expect(await deleteTag('x', 'z')).toEqual({ result: 'ok', rejected: [{ id: 'x', reason: 'deleted' }], mergedInto: null, target: null });
         expect(await tagsFor(['c1.png'])).toEqual({ 'c1.png': ['y'] });
     });
 
     test('writes nothing for an unknown id', async () => {
         await seedLibrary();
         const before = (await (await post('/api/tags/manifest')).json()).changesSeq;
-        expect(await deleteTag('ghost', 'y')).toEqual({ result: 'ok', refused: [{ id: 'ghost', reason: 'missing' }], mergedInto: null, target: null });
+        expect(await deleteTag('ghost', 'y')).toEqual({ result: 'ok', rejected: [{ id: 'ghost', reason: 'missing' }], mergedInto: null, target: null });
         expect((await (await post('/api/tags/manifest')).json()).changesSeq).toBe(before);
     });
 
@@ -203,11 +203,11 @@ describe('entity tag lists', () => {
         await deleteTag('x', 'y');
         await deleteTag('y', 'z');
         await deleteTag('d');
-        const answer = await (await post('/api/tags/by-ids', { ids: ['x', 'd'] })).json();
-        expect(answer.merged).toEqual({ x: 'z' });
-        expect(answer.deletedIds).toEqual(['d']);
-        expect(answer.tags.map(tag => tag.id)).toEqual(['z']);
-        expect(answer.tags.every(tag => typeof tag.name === 'string')).toBe(true);
+        const tagLookup = await (await post('/api/tags/by-ids', { ids: ['x', 'd'] })).json();
+        expect(tagLookup.merged).toEqual({ x: 'z' });
+        expect(tagLookup.deletedIds).toEqual(['d']);
+        expect(tagLookup.tags.map(tag => tag.id)).toEqual(['z']);
+        expect(tagLookup.tags.every(tag => typeof tag.name === 'string')).toBe(true);
     });
 });
 
@@ -298,7 +298,7 @@ describe('writes naming a deleted tag', () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         const edited = await post('/api/tags/edit', { id: 'x', patch: { name: 'renamed' } });
-        expect(await edited.json()).toEqual({ result: 'ok', refused: [{ id: 'x', reason: 'deleted' }] });
+        expect(await edited.json()).toEqual({ result: 'ok', rejected: [{ id: 'x', reason: 'deleted' }] });
         expect(await listedTagIds()).toEqual(['d', 'y', 'z']);
     });
 
@@ -318,7 +318,7 @@ describe('writes naming a deleted tag', () => {
         await deleteTag('x', 'y');
         expect(await user.store.lib.tags.unassign('c2.png', 'x')).toBe('deleted');
         const routed = await post('/api/tags/unassign', { id: 'c1.png', tagId: 'x' });
-        expect(await routed.json()).toEqual({ result: 'ok', refused: [{ id: 'x', reason: 'deleted' }] });
+        expect(await routed.json()).toEqual({ result: 'ok', rejected: [{ id: 'x', reason: 'deleted' }] });
         expect(await tagsFor(['c1.png', 'c2.png'])).toEqual({ 'c1.png': ['y'], 'c2.png': ['y'] });
     });
 
@@ -375,9 +375,9 @@ describe('POST /api/tags/create and /api/tags/edit', () => {
         jest.spyOn(console, 'warn').mockImplementation(() => {});
         const created = await post('/api/tags/create', { tag: { id: 'n', name: 'New' } });
         expect(created.status).toBe(200);
-        expect(await created.json()).toEqual({ result: 'ok', refused: [], tag: { id: 'n', name: 'New', sort_order: 1, thing: A_THING }, looks: NO_LOOKS });
-        expect(await (await post('/api/tags/create', { tag: { id: 'n', name: 'Again' } })).json()).toEqual({ result: 'ok', refused: [{ id: 'n', reason: 'exists' }] });
-        expect(await (await post('/api/tags/create', { tag: { id: 'm', name: 'Back' } })).json()).toEqual({ result: 'ok', refused: [{ id: 'm', reason: 'deleted' }] });
+        expect(await created.json()).toEqual({ result: 'ok', rejected: [], tag: { id: 'n', name: 'New', sort_order: 1, thing: A_THING }, looks: NO_LOOKS });
+        expect(await (await post('/api/tags/create', { tag: { id: 'n', name: 'Again' } })).json()).toEqual({ result: 'ok', rejected: [{ id: 'n', reason: 'exists' }] });
+        expect(await (await post('/api/tags/create', { tag: { id: 'm', name: 'Back' } })).json()).toEqual({ result: 'ok', rejected: [{ id: 'm', reason: 'deleted' }] });
         expect((await storedTagDefinitions(user.store.lib)).find(t => t.id === 'n')).toEqual({ id: 'n', name: 'New', sort_order: 1, thing: A_THING });
     });
 
@@ -387,9 +387,9 @@ describe('POST /api/tags/create and /api/tags/edit', () => {
         jest.spyOn(console, 'warn').mockImplementation(() => {});
         const edited = await post('/api/tags/edit', { id: 'a', patch: { id: 'a', color: 'red' } });
         expect(edited.status).toBe(200);
-        expect(await edited.json()).toEqual({ result: 'ok', refused: [] });
-        expect(await (await post('/api/tags/edit', { id: 'ghost', patch: { name: 'G' } })).json()).toEqual({ result: 'ok', refused: [{ id: 'ghost', reason: 'missing' }] });
-        expect(await (await post('/api/tags/edit', { id: 'm', patch: { name: 'M' } })).json()).toEqual({ result: 'ok', refused: [{ id: 'm', reason: 'deleted' }] });
+        expect(await edited.json()).toEqual({ result: 'ok', rejected: [] });
+        expect(await (await post('/api/tags/edit', { id: 'ghost', patch: { name: 'G' } })).json()).toEqual({ result: 'ok', rejected: [{ id: 'ghost', reason: 'missing' }] });
+        expect(await (await post('/api/tags/edit', { id: 'm', patch: { name: 'M' } })).json()).toEqual({ result: 'ok', rejected: [{ id: 'm', reason: 'deleted' }] });
         expect((await storedTagDefinitions(user.store.lib)).find(t => t.id === 'a')).toEqual({ id: 'a', name: 'name-a', sort_order: 1, thing: A_THING });
         expect(await storedTagLook(user.store.lib, 'a')).toEqual({ rest: [{ property: 'background-color', value: 'red' }] });
         expect((await storedTagDefinitions(user.store.lib)).find(t => t.id === 'ghost')).toBeUndefined();

@@ -36,8 +36,8 @@ test.describe('character editor counts', () => {
         await fillCardField(page, 'description_textarea', `A test character who keeps a lantern lit. ${marker}`);
         const saved = page.waitForResponse(response => response.url().endsWith('/api/characters/merge-attributes') && response.ok());
         await page.locator('.field_edit_done[data-for="description_textarea"]').click();
-        const answer = await (await saved).json();
-        expect(Array.isArray(answer.card_token_counts?.counts)).toBe(true);
+        const cardSave = await (await saved).json();
+        expect(Array.isArray(cardSave.card_token_counts?.counts)).toBe(true);
         await expect(page.locator('[data-token-counter="description_textarea"]')).toHaveText(/^[1-9]\d*$/);
         await expect(page.locator('#result_info_total_tokens')).toHaveText(/^[1-9]\d*$/);
         expect(counted.filter(line => line.includes(marker))).toEqual([]);
@@ -55,9 +55,9 @@ test.describe('character editor counts', () => {
         const saved = page.waitForResponse(response => response.url().endsWith('/api/settings/save-partial') && response.ok()
             && (response.request().postData() ?? '').includes('tokenizer'));
         await page.evaluate(() => $('#tokenizer').val('1').trigger('change'));
-        const answer = await (await saved).json();
-        expect(Array.isArray(answer.card_token_counts?.counts)).toBe(true);
-        expect(answer.card_token_counts.tokenizer?.id).toBe(1);
+        const cardSave = await (await saved).json();
+        expect(Array.isArray(cardSave.card_token_counts?.counts)).toBe(true);
+        expect(cardSave.card_token_counts.tokenizer?.id).toBe(1);
         expect(counted.filter(line => line.includes('/count'))).toEqual([]);
     });
 });

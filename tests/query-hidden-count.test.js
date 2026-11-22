@@ -180,16 +180,16 @@ describe('/query want: hidden', () => {
         await seedCharacter('Human.png', { name: 'Human', file: true });
         const body = { filter: { search: 'vampire', includeGroups: true }, sort: { field: 'search' }, page: 1, pageSize: 2, want: ['rows', 'total', 'hidden'] };
 
-        let answer;
+        let queryPage;
         const deadline = Date.now() + 10000;
         do {
-            answer = await queryJson(body);
-            if (answer.total === 20) break;
+            queryPage = await queryJson(body);
+            if (queryPage.total === 20) break;
             await new Promise(resolve => setTimeout(resolve, 100));
         } while (Date.now() < deadline);
 
-        expect(answer.total).toBe(20);
-        expect(answer.rows).toHaveLength(2);
-        expect(answer.hidden).toBe(19);
+        expect(queryPage.total).toBe(20);
+        expect(queryPage.rows).toHaveLength(2);
+        expect(queryPage.hidden).toBe(19);
     }, 30000);
 });

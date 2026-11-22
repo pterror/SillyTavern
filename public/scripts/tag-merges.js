@@ -38,13 +38,13 @@ export function displayedTagIds(tagIds) {
 }
 
 /**
- * @param {{ deletedIds?: unknown[], merged?: Record<string, unknown> }} answer
+ * @param {{ deletedIds?: unknown[], merged?: Record<string, unknown> }} tagLookup
  * @returns {{ id: string, replaceWithId?: string }[]}
  */
-export function deletedAndMergedTags(answer) {
+export function deletedAndMergedTags(tagLookup) {
     /** @type {{ id: string, replaceWithId?: string }[]} */
-    const drops = (Array.isArray(answer.deletedIds) ? answer.deletedIds : []).map(id => ({ id: String(id) }));
-    for (const [id, target] of Object.entries(answer.merged ?? {})) {
+    const drops = (Array.isArray(tagLookup.deletedIds) ? tagLookup.deletedIds : []).map(id => ({ id: String(id) }));
+    for (const [id, target] of Object.entries(tagLookup.merged ?? {})) {
         if (typeof target === 'string') drops.push({ id, replaceWithId: target });
     }
     return drops;

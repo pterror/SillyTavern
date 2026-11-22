@@ -6,7 +6,7 @@ import { References } from './references.js';
 import { matchDefaultsOf } from './key-matching.js';
 import { worldInfoGlobalsOf } from '../../public/scripts/world-info-globals.js';
 import { worldbuildingEntryPorts } from './worldbuilding-entries.js';
-import { CARD_BOOK_REFUSAL, worldbuildingWorldPorts } from './worldbuilding-worlds.js';
+import { CARD_BOOK_ERROR, worldbuildingWorldPorts } from './worldbuilding-worlds.js';
 import { worldbuildingSearchPorts } from './worldbuilding-search.js';
 import { NOT_IN_CARD_BOOKS, cardEntryAsWorld, cardEntryToStore } from './card-book-entries.js';
 import { CARD_ENTRY_STAYS } from './worldbuilding-entries.js';
@@ -72,7 +72,7 @@ test('reads a card book entry as upstream does', () => {
         insertion_order: 5,
         extensions: { ...inn.extensions, depth: 2, names: ['inn'] },
     });
-    assert.deepEqual(cardEntryToStore(inn, before, { ...before, characterFilter: { isExclude: true, names: ['Nia'], tags: [] } }), { refused: NOT_IN_CARD_BOOKS('characterFilter') });
+    assert.deepEqual(cardEntryToStore(inn, before, { ...before, characterFilter: { isExclude: true, names: ['Nia'], tags: [] } }), { rejected: NOT_IN_CARD_BOOKS('characterFilter') });
 });
 
 test('opens the character book as an unlisted world', async () => {
@@ -87,19 +87,19 @@ test('opens the character book as an unlisted world', async () => {
     assert.equal(await ports.openWorld(who, id), id);
     assert.equal(await ports.openWorld(who, null), plain, 'opening it leaves the world opened last as it was');
     assert.deepEqual((await ports.readWorlds(uiUser)).map(w => w.name), ['Plain']);
-    for (const refused of [
+    for (const rejected of [
         await ports.renameWorld(who, id, 'Other'),
         await ports.duplicateWorld(who, id),
         await ports.setGlobal(who, [{ book: id, isGlobal: true }]),
-    ]) assert.deepEqual(refused, { refused: CARD_BOOK_REFUSAL });
+    ]) assert.deepEqual(rejected, { rejected: CARD_BOOK_ERROR });
     const exported = /** @type {{ fileName: string, json: string }} */ (await ports.exportWorld(uiUser, id));
     assert.equal(exported.fileName, 'Nia\'s notes.json');
     const file = JSON.parse(exported.json);
     assert.equal(file.name, 'Nia\'s notes');
     assert.deepEqual(Object.values(file.entries).map(entry => /** @type {any} */ (entry).content).sort(), ['An inn by the river.', 'The river.'].sort());
     const [inn] = await entryIds(id);
-    assert.deepEqual(await ports.moveEntryToWorld(who, id, inn, plain), { refused: CARD_ENTRY_STAYS });
-    assert.deepEqual(await ports.moveEntryToWorld(who, plain, (await entryIds(plain))[0], id), { refused: CARD_ENTRY_STAYS });
+    assert.deepEqual(await ports.moveEntryToWorld(who, id, inn, plain), { rejected: CARD_ENTRY_STAYS });
+    assert.deepEqual(await ports.moveEntryToWorld(who, plain, (await entryIds(plain))[0], id), { rejected: CARD_ENTRY_STAYS });
     assert.deepEqual((await ports.findEntries(uiUser, { book: id, query: 'river', limit: 5 })).entries.map(e => e.label.text), ['The river.']);
 });
 
@@ -117,7 +117,7 @@ test('writes character book edits to the card fields', async () => {
     assert.equal(await edit(id, inn, { change: 'title', title: 'The Lantern' }), 'ok');
     assert.equal(await edit(id, inn, { change: 'setKeyAs', key: 'Lantern Inn', as: 'name' }), 'ok');
     assert.equal(await edit(id, river, { change: 'settings', fields: { disable: false, order: 7, probability: 40 } }), 'ok');
-    assert.deepEqual(await edit(id, river, { change: 'settings', fields: { characterFilter: { isExclude: false, names: ['Nia'], tags: [] } } }), { refused: NOT_IN_CARD_BOOKS('characterFilter') });
+    assert.deepEqual(await edit(id, river, { change: 'settings', fields: { characterFilter: { isExclude: false, names: ['Nia'], tags: [] } } }), { rejected: NOT_IN_CARD_BOOKS('characterFilter') });
     const made = await ports.createEntry(who, id, { after: river, name: 'Bridge', relation: null }, 100);
     assert.ok(typeof made === 'object' && 'entry' in made);
 
@@ -148,7 +148,7 @@ test('writes character book edits to the card fields', async () => {
 test('rejects a bulk change of the character book', async () => {
     const id = BigInt(/** @type {string} */ (await ports.characterBook(uiUser, character)));
     const all = { selected: { world: /** @type {const} */ (true) }, except: [] };
-    assert.deepEqual(await lib.books.startBulk(id, all, { set: { disable: true } }, 100), { refused: 'A character\'s own lorebook is changed one entry at a time.' });
+    assert.deepEqual(await lib.books.startBulk(id, all, { set: { disable: true } }, 100), { rejected: 'A character\'s own lorebook is changed one entry at a time.' });
 });
 
 test('exports character book relations with the card', async () => {

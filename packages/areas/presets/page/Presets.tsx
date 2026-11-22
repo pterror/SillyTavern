@@ -227,8 +227,8 @@ export function Presets(props: { family: Family; old: PresetsCompat; id: string 
                         ...(catalog()?.presets ?? []).map((preset) => ({ value: preset.name, label: preset.name })),
                     ]}
                     disabled={busy() || !catalog()}
-                    onChange={(name, refuse) => {
-                        refuse();
+                    onChange={(name, reject) => {
+                        reject();
                         void run(() => send('presets.select', { name }));
                     }}
                 />

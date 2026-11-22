@@ -111,16 +111,16 @@ test("writes a set to the range's top level for the tab's chat", async () => {
 test('rejects an invalid value without writing', async () => {
     const w = world();
     expect(await w.act('settings.set', { path: 'oai_settings.temp_openai', value: 'hot' })).toMatchObject({
-        refused: expect.any(String),
+        rejected: expect.any(String),
     });
     expect(await w.act('settings.set', { path: 'oai_settings.temp_openai', value: 99 })).toMatchObject({
-        refused: expect.stringMatching(/at most/),
+        rejected: expect.stringMatching(/at most/),
     });
     expect(await w.act('settings.set', { path: 'oai_settings.names_behavior', value: 7 })).toMatchObject({
-        refused: expect.any(String),
+        rejected: expect.any(String),
     });
     expect(await w.act('settings.set', { path: 'nowhere.at_all', value: 1 })).toMatchObject({
-        refused: expect.any(String),
+        rejected: expect.any(String),
     });
     expect(w.writes).toEqual([]);
 });
@@ -129,7 +129,7 @@ test('rejects a context size past the locked limit until unlocked', async () => 
     const w = world();
     const big = LIMITS.context.locked.max + 64;
     expect(await w.act('settings.set', { path: 'max_context', value: big })).toMatchObject({
-        refused: expect.any(String),
+        rejected: expect.any(String),
     });
     w.levels.user['power_user.max_context_unlocked'] = true;
     expect(await w.act('settings.set', { path: 'max_context', value: big })).toEqual({ changed: ['settings'] });
@@ -143,14 +143,14 @@ test('removes a value at the top level but not from the defaults', async () => {
     expect((await w.view()).values['oai_settings.temp_openai']).toBe(1);
     await w.act('settings.range', { from: 'default', to: 'default' });
     expect(await w.act('settings.unset', { path: 'oai_settings.temp_openai' })).toMatchObject({
-        refused: expect.any(String),
+        rejected: expect.any(String),
     });
 });
 
 test('orders a range from farther to closer', async () => {
     const w = world();
     expect(await w.act('settings.range', { from: 'character', to: 'user' })).toMatchObject({
-        refused: expect.any(String),
+        rejected: expect.any(String),
     });
 });
 
@@ -162,7 +162,7 @@ test('derives ranges from the chat completion source and model', async () => {
     expect(view.ranges['openai_max_context']?.max).toBe(200_000);
     expect(view.ranges['temp_openai']?.max).toBe(1);
     expect(await w.act('settings.set', { path: 'oai_settings.temp_openai', value: 1.5 })).toMatchObject({
-        refused: expect.stringMatching(/at most 1/),
+        rejected: expect.stringMatching(/at most 1/),
     });
     w.levels.user['oai_settings.chat_completion_source'] = 'cohere';
     expect((await w.view()).ranges['pres_pen_openai']).toMatchObject({ min: 0, max: 1 });
@@ -172,14 +172,14 @@ test('derives ranges from the chat completion source and model', async () => {
     view = await w.view();
     expect(view.ranges['openai_max_context']?.max).toBe(32_000);
     expect(await w.act('settings.set', { path: 'oai_settings.openai_max_context', value: 40_000 })).toMatchObject({
-        refused: expect.any(String),
+        rejected: expect.any(String),
     });
 });
 
 test('frees named ranges and their validation in lab mode', async () => {
     const w = world();
     expect(await w.act('settings.set', { path: 'oai_settings.tool_call_recurse_limit', value: 500 })).toMatchObject({
-        refused: expect.any(String),
+        rejected: expect.any(String),
     });
     w.levels.user['power_user.enableLabMode'] = true;
     expect((await w.view()).ranges['tool_call_recurse_limit']).toEqual(LAB_RANGE);
@@ -210,7 +210,7 @@ test('follows the text backend for top K off and mirostat modes', async () => {
     expect(view.ranges['mirostat_mode_textgenerationwebui']).toMatchObject({ step: 2 });
     expect(await w.act('settings.set', { path: 'textgenerationwebui_settings.mirostat_mode', value: 1 })).toMatchObject(
         {
-            refused: expect.any(String),
+            rejected: expect.any(String),
         },
     );
     w.levels.user['textgenerationwebui_settings.type'] = 'llamacpp';
@@ -255,7 +255,7 @@ test('fits the context to a model in one write', async () => {
     await w.act('settings.fitContext', { size: 32768 });
     expect(w.batches.at(-1)).toBe(2);
     expect(w.levels.user['power_user.max_context_unlocked']).toBe(true);
-    expect(await w.act('settings.fitContext', { size: 10_000_000 })).toMatchObject({ refused: expect.any(String) });
+    expect(await w.act('settings.fitContext', { size: 10_000_000 })).toMatchObject({ rejected: expect.any(String) });
 });
 
 const DEPTH = 'world_info_settings.world_info_depth';
@@ -284,7 +284,7 @@ test('requires a World Info count to be a whole number in range', async () => {
         ['world_info_settings.world_info_recursive', 1],
     ] as const)
         expect(await w.act('settings.set', { path, value }), `${path} ${value}`).toMatchObject({
-            refused: expect.any(String),
+            rejected: expect.any(String),
         });
     expect(w.writes).toEqual([]);
     await w.act('settings.set', { path: DEPTH, value: 1000 });

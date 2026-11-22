@@ -36,8 +36,8 @@ pub const EARLIER_SET: u64 = 0;
 
 pub const PURGE_SLICE: usize = 256;
 
-fn refused(why: String) -> StoreError {
-    StoreError::Refused(why)
+fn rejected(why: String) -> StoreError {
+    StoreError::Rejected(why)
 }
 
 fn corrupt(why: &str) -> StoreError {
@@ -724,7 +724,7 @@ fn set_position(
             if let Some(b) = view.get(&ik)?
                 && parse_uvarint(&b)? != item
             {
-                return Err(refused(format!(
+                return Err(rejected(format!(
                     "position {p} of list {list} holds another item"
                 )));
             }
@@ -742,9 +742,9 @@ fn deletion(view: &View, e: u64) -> Result<Option<[u64; 3]>, StoreError> {
         .transpose()
 }
 
-fn refuse_deleted(view: &View, e: u64) -> Result<(), StoreError> {
+fn reject_deleted(view: &View, e: u64) -> Result<(), StoreError> {
     if deletion(view, e)?.is_some() {
-        return Err(refused(format!("entity {e} is deleted: restore it first")));
+        return Err(rejected(format!("entity {e} is deleted: restore it first")));
     }
     Ok(())
 }
@@ -811,7 +811,7 @@ fn place_change(
         Some(l) => {
             let (old, _) = view.record(l.pos)?;
             if family(&old) != Some(fam) || id(&old, 0) != e || slot_of(&old).as_ref() != slot {
-                return Err(refused(format!("change {c} exists")));
+                return Err(rejected(format!("change {c} exists")));
             }
             dead(out, l);
             Ok(true)
@@ -820,7 +820,7 @@ fn place_change(
             if let Some((last, _)) = latest(view, e, slot, part_of(fam))?
                 && last >= c
             {
-                return Err(refused(format!(
+                return Err(rejected(format!(
                     "change {c} is older than change {last} of the same field"
                 )));
             }
@@ -952,9 +952,9 @@ impl Deriver for ValueChange {
         let (e, f) = (id(&rec, 0), field(&rec, 1).clone());
         let m = Meta::of(&rec);
         if change_loc(view, m.change())?.is_some() {
-            return Err(refused(format!("change {} exists", m.change())));
+            return Err(rejected(format!("change {} exists", m.change())));
         }
-        refuse_deleted(view, e)?;
+        reject_deleted(view, e)?;
         let cur = current(view, e, &f)?;
         let new: Got = match rec.kind.name {
             "histSet" => Some((bit(&rec, 3), bytes(&rec, 2).to_vec())),
@@ -962,25 +962,25 @@ impl Deriver for ValueChange {
             _ => {
                 let json = bit(&rec, 5);
                 let Some((cj, cv)) = &cur else {
-                    return Err(refused(format!(
+                    return Err(rejected(format!(
                         "an edit of entity {e}'s field with no value"
                     )));
                 };
                 if *cj != json {
-                    return Err(refused(format!(
+                    return Err(rejected(format!(
                         "an edit of entity {e}'s field as the other type"
                     )));
                 }
                 let (offset, removed) = (id(&rec, 2), id(&rec, 3));
                 let v = apply_edit(cv, offset, removed, bytes(&rec, 4)).ok_or_else(|| {
-                    refused(format!(
+                    rejected(format!(
                         "an edit of entity {e}: bytes {offset}..{} are outside its {} bytes",
                         offset.saturating_add(removed),
                         cv.len()
                     ))
                 })?;
                 if wtf8_to_utf16(&v).is_err() {
-                    return Err(refused(format!(
+                    return Err(rejected(format!(
                         "an edit of entity {e}: an offset falls inside a character"
                     )));
                 }
@@ -988,7 +988,7 @@ impl Deriver for ValueChange {
             }
         };
         if new == cur {
-            return Err(refused(format!(
+            return Err(rejected(format!(
                 "a change of entity {e} that changes nothing"
             )));
         }
@@ -1010,7 +1010,7 @@ impl Deriver for ValueChange {
             return if replaces {
                 Ok(())
             } else {
-                refuse_deleted(view, e)
+                reject_deleted(view, e)
             };
         }
         let lv = view.with_layer(&local);
@@ -1085,11 +1085,11 @@ impl Deriver for PlaceChange {
         let (e, list, item) = (id(&rec, 0), id(&rec, 1), id(&rec, 2));
         let m = Meta::of(&rec);
         if change_loc(view, m.change())?.is_some() {
-            return Err(refused(format!("change {} exists", m.change())));
+            return Err(rejected(format!("change {} exists", m.change())));
         }
-        refuse_deleted(view, e)?;
+        reject_deleted(view, e)?;
         if list >= LISTS {
-            return Err(refused(format!("no list {list}")));
+            return Err(rejected(format!("no list {list}")));
         }
         let position = opt_uint(&rec, 3);
         let now = view
@@ -1097,7 +1097,7 @@ impl Deriver for PlaceChange {
             .map(|b| parse_position(&b))
             .transpose()?;
         if now.map(|(p, _)| p) == position {
-            return Err(refused(format!(
+            return Err(rejected(format!(
                 "a change of entity {e} that changes nothing"
             )));
         }
@@ -1109,9 +1109,9 @@ impl Deriver for PlaceChange {
         let f = item_field(list, item);
         let m = Meta::of(rec);
         check_actor(view, m.session, m.user)?;
-        refuse_deleted(view, e)?;
+        reject_deleted(view, e)?;
         if list >= LISTS {
-            return Err(refused(format!("no list {list}")));
+            return Err(rejected(format!("no list {list}")));
         }
         place_change(view, out, e, Some(&f), Family::Place, m.change())?;
         let mut local = BTreeMap::new();
@@ -1159,10 +1159,10 @@ impl Deriver for EntityDelete {
         let m = Meta::of(rec);
         check_actor(view, m.session, m.user)?;
         let Some((kind, k, _)) = entity_info(view, e)? else {
-            return Err(refused(format!("no entity {e}")));
+            return Err(rejected(format!("no entity {e}")));
         };
         if !library::has_history(kind) {
-            return Err(refused(format!(
+            return Err(rejected(format!(
                 "entity {e} is of type {kind}: only a world-info entry or a settings entity is deleted with its history kept"
             )));
         }
@@ -1350,11 +1350,11 @@ impl Deriver for Restore {
         let m = Meta::of(rec);
         check_actor(view, m.session, m.user)?;
         let Some([gp, _, deleted_at]) = deletion(view, e)? else {
-            return Err(refused(format!("entity {e} isn't deleted")));
+            return Err(rejected(format!("entity {e} isn't deleted")));
         };
         let (was, _) = view.record(gp)?;
         if id(&was, 1) != kind || !library::has_history(kind) {
-            return Err(refused(format!(
+            return Err(rejected(format!(
                 "entity {e} was of type {}, not {kind}",
                 id(&was, 1)
             )));
@@ -1363,14 +1363,14 @@ impl Deriver for Restore {
             let (book, _) = books::parse_entry_key(&k)?;
             let (from, _) = books::parse_entry_key(bytes(&was, 2))?;
             if book != from {
-                return Err(refused(format!("entry {e} is of book {from}, not {book}")));
+                return Err(rejected(format!("entry {e} is of book {from}, not {book}")));
             }
             Some(book)
         } else {
             None
         };
         if view.get(&entity_key_key(kind, &k))?.is_some() {
-            return Err(refused(format!(
+            return Err(rejected(format!(
                 "an entity of type {kind} has that key already"
             )));
         }
@@ -1447,10 +1447,10 @@ impl Deriver for Revert {
         let (e, f, target) = (id(&rec, 0), field(&rec, 1).clone(), id(&rec, 2));
         let m = Meta::of(&rec);
         if change_loc(view, m.change())?.is_some() {
-            return Err(refused(format!("change {} exists", m.change())));
+            return Err(rejected(format!("change {} exists", m.change())));
         }
-        refuse_deleted(view, e)?;
-        let no_change = || refused(format!("entity {e}'s field has no change {target}"));
+        reject_deleted(view, e)?;
+        let no_change = || rejected(format!("entity {e}'s field has no change {target}"));
         let Some((part, None)) = entry_of(view, e, Some(&f), target)? else {
             return Err(no_change());
         };
@@ -1463,7 +1463,7 @@ impl Deriver for Revert {
                 let want = value_at(view, e, &f, target)?;
                 let cur = current(view, e, &f)?;
                 if want == cur {
-                    return Err(refused(format!(
+                    return Err(rejected(format!(
                         "entity {e}'s field is as change {target} left it"
                     )));
                 }
@@ -1481,7 +1481,7 @@ impl Deriver for Revert {
     }
 
     fn derive(&self, _: &Record, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
-        Err(refused(
+        Err(rejected(
             "histRevert is logged as the change it makes".into(),
         ))
     }
@@ -1618,14 +1618,14 @@ fn purge_parts(rec: &Record) -> Result<PurgeParts, StoreError> {
     };
     let marker = Meta::of(rec).id;
     if bit(rec, 3) != marker.is_some() {
-        return Err(refused(
+        return Err(rejected(
             "a purge has an id exactly when it leaves a marker".into(),
         ));
     }
     let what = match (f, target) {
         (f, Some(_)) => Some(f),
         (None, None) => None,
-        (Some(_), None) => return Err(refused("a purge of a field names its change".into())),
+        (Some(_), None) => return Err(rejected("a purge of a field names its change".into())),
     };
     Ok(PurgeParts {
         e,
@@ -1650,10 +1650,10 @@ impl Deriver for Purge {
         if let Some(m) = marker
             && change_loc(view, m)?.is_some()
         {
-            return Err(refused(format!("change {m} exists")));
+            return Err(rejected(format!("change {m} exists")));
         }
         if pending_purge(view, e)?.is_some() {
-            return Err(refused(format!(
+            return Err(rejected(format!(
                 "entity {e}'s history is being forgotten already"
             )));
         }
@@ -1675,13 +1675,13 @@ impl Deriver for Purge {
         };
         let c = target.expect("a target");
         let Some((part, old)) = entry_of(view, e, slot.as_ref(), c)? else {
-            return Err(refused(format!("entity {e} has no change {c} there")));
+            return Err(rejected(format!("entity {e} has no change {c} there")));
         };
         if old.is_some() {
             return Ok(out);
         }
         if latest(view, e, slot.as_ref(), part)?.map(|(l, _)| l) == Some(c) {
-            return Err(refused(format!(
+            return Err(rejected(format!(
                 "change {c} is the current one: it can't be forgotten"
             )));
         }
@@ -1735,7 +1735,7 @@ impl Deriver for Purge {
         let m = Meta::of(rec);
         check_actor(view, m.session, m.user)?;
         if pending_purge(view, e)?.is_some() {
-            return Err(refused(format!(
+            return Err(rejected(format!(
                 "entity {e}'s history is being forgotten already"
             )));
         }
@@ -1784,7 +1784,7 @@ impl Deriver for Purge {
         };
         let c = target.expect("a target");
         let Some((part, old)) = entry_of(view, e, slot.as_ref(), c)? else {
-            return Err(refused(format!("entity {e} has no change {c} there")));
+            return Err(rejected(format!("entity {e} has no change {c} there")));
         };
         let entry = Entry {
             e,
@@ -1996,7 +1996,7 @@ pub fn history_page(
 }
 
 pub fn history_value(view: &View, e: u64, f: &FieldRef, c: u64) -> Result<Js, StoreError> {
-    let no_change = || refused(format!("entity {e}'s field has no value change {c}"));
+    let no_change = || rejected(format!("entity {e}'s field has no value change {c}"));
     if view.get(&hist_key(e, Some(f), VALUES, c))? != Some(Vec::new())
         || hidden(view, e, &pending_purge(view, e)?, Some(f), VALUES, c)?
     {
@@ -2226,7 +2226,7 @@ impl Deriver for DeletedIn {
     fn derive(&self, rec: &Record, _: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
         let (e, book, set) = (id(rec, 0), id(rec, 1), id(rec, 2));
         if !is_deleted_entry_of_book(view, book, e)? {
-            return Err(refused(format!("entry {e} isn't a deleted entry of book {book}")));
+            return Err(rejected(format!("entry {e} isn't a deleted entry of book {book}")));
         }
         unfile_from_set(view, out, e)?;
         file_in_set(out, book, set, e);

@@ -106,8 +106,8 @@ test('replaces relations with Move to and adds with Also put in', async () => {
     const loop = await lib.books.startBulk(book, { selected: { entries: [id(4)] }, except: [] }, { moveTo: { kind: String(IN), target: id(3) } }, LOOPS);
     assert.ok('unreachableLoops' in loop && loop.unreachableLoops.some(found => found.entries.includes(id(3)) && found.entries.includes(id(4))), 'C in D and D in C hold each other and nothing else');
 
-    assert.deepEqual(await lib.books.startBulk(book, picked, { moveTo: { kind: String(IN), target: '999999' } }, LOOPS), { refused: 'The target isn\'t an entry of this world.' });
-    assert.deepEqual(await lib.books.startBulk(book, picked, { alsoPutIn: { kind: '9', target: id(1) } }, LOOPS), { refused: 'This world has no such relation kind.' });
+    assert.deepEqual(await lib.books.startBulk(book, picked, { moveTo: { kind: String(IN), target: '999999' } }, LOOPS), { rejected: 'The target isn\'t an entry of this world.' });
+    assert.deepEqual(await lib.books.startBulk(book, picked, { alsoPutIn: { kind: '9', target: id(1) } }, LOOPS), { rejected: 'This world has no such relation kind.' });
 });
 
 test('reports loops from job steps and resumes on store open', async () => {
@@ -169,7 +169,7 @@ test('copies selected entries to another world without relations', async () => {
     assert.equal('1' in left || '2' in left, false, 'a move takes the entries out of their world');
     assert.equal(Object.keys(await entriesOf('Library')).length, count + 3);
 
-    assert.deepEqual(await lib.books.startBulk(from.book, some, { moveToWorld: String(from.book) }, LOOPS), { refused: 'The entries are in that world already.' });
+    assert.deepEqual(await lib.books.startBulk(from.book, some, { moveToWorld: String(from.book) }, LOOPS), { rejected: 'The entries are in that world already.' });
 });
 
 test('inserts a duplicate after its entry', async () => {

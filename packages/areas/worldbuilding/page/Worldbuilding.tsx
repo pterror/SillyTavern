@@ -131,7 +131,7 @@ function Page(props: Props) {
     };
     const act: Wb['act'] = async (type, payload, file) => {
         const done = await client.send(type, payload, file);
-        if (!done.ok && !isConflict(done.answer)) say(done.error);
+        if (!done.ok && !isConflict(done.outcome)) say(done.error);
         return done;
     };
     const edit: Wb['edit'] = (type, payload, text) => editEntry({ act }, t, type, payload, text);

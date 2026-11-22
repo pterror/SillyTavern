@@ -241,9 +241,9 @@ describe('/query filter.folder', () => {
         await seed();
         const body = await query({ filter: { folder: 'none' }, pageSize: 1 });
         expect(body.cursor.startsWith('f')).toBe(true);
-        const refused = await post('/api/characters/query', { filter: { includeGroups: true, folder: 'closedA' }, pageSize: 1, cursor: body.cursor });
-        expect(refused.status).toBe(400);
-        expect((await refused.json()).reason).toBe('invalid-cursor');
+        const rejected = await post('/api/characters/query', { filter: { includeGroups: true, folder: 'closedA' }, pageSize: 1, cursor: body.cursor });
+        expect(rejected.status).toBe(400);
+        expect((await rejected.json()).reason).toBe('invalid-cursor');
     });
 });
 

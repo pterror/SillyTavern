@@ -1180,7 +1180,7 @@ async function runGreetingOperation(directories, avatar, op) {
     if (!result.ok) {
         return { ok: false, reason: result.reason, status: 409, ...(Number.isInteger(result.same) ? { same: result.same, sameId: result.sameId } : {}) };
     }
-    const answer = {
+    const editedGreetings = {
         ok: true,
         baseRevision,
         revision: baseRevision,
@@ -1193,9 +1193,9 @@ async function runGreetingOperation(directories, avatar, op) {
         sourcePosition: result.sourcePosition,
         targetPosition: result.targetPosition,
     };
-    if (result.model === model) return answer;
+    if (result.model === model) return editedGreetings;
 
-    applyGreetingsModelToCard(character, { greetings: answer.greetings, defaultIndex: answer.defaultPosition });
+    applyGreetingsModelToCard(character, { greetings: editedGreetings.greetings, defaultIndex: editedGreetings.defaultPosition });
 
     const validator = new TavernCardValidator(character);
     if (!validator.validate()) {
@@ -1207,10 +1207,10 @@ async function runGreetingOperation(directories, avatar, op) {
     const [card] = await store.people.trees([{ avatar }]);
     if (card !== null && card !== undefined) {
         const { relinkCardFirstMessages } = await import('../relink-card-first-messages.js');
-        await relinkCardFirstMessages(store, card, answer.greetings.map((text, i) => ({ id: answer.ids[i], text })));
+        await relinkCardFirstMessages(store, card, editedGreetings.greetings.map((text, i) => ({ id: editedGreetings.ids[i], text })));
     }
-    answer.revision = String((await lib.entity(TYPE.character, avatar)).version);
-    return answer;
+    editedGreetings.revision = String((await lib.entity(TYPE.character, avatar)).version);
+    return editedGreetings;
 }
 
 /**
@@ -1245,11 +1245,11 @@ export function changeGreetings(p) {
  * @param {{directories: import('../users.js').UserDirectoryList, pageContext?: unknown}} options
  */
 async function greetingFirstMessageAnswer(store, tree, card, avatar, edit, moves, { directories, pageContext }) {
-    const answer = await greetingFirstMessageEdit(store, tree, card, avatar, edit, moves);
-    const owner = answer.owner;
+    const greetingEdit = await greetingFirstMessageEdit(store, tree, card, avatar, edit, moves);
+    const owner = greetingEdit.owner;
     const first_message_macros = await sentMacroValues(directories, { avatar: 'avatar_url' in owner ? owner.avatar_url : null,
-        groupId: 'group_id' in owner ? owner.group_id : null, pageContext }, { swipes: [{ ...answer.speaker, mes: edit.text, is_user: false }] });
-    return { ...answer, first_message_macros };
+        groupId: 'group_id' in owner ? owner.group_id : null, pageContext }, { swipes: [{ ...greetingEdit.speaker, mes: edit.text, is_user: false }] });
+    return { ...greetingEdit, first_message_macros };
 }
 
 /** @param {GreetingChangeRequest} p */

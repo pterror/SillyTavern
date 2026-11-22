@@ -83,9 +83,9 @@ describe('POST /api/tags/move', () => {
         await seedOrdered(['a', 'x']);
         const moved = await post('move', { id: 'x', before: 'a' });
         expect(moved.status).toBe(200);
-        expect(moved.body).toMatchObject({ result: 'ok', refused: [], queued: false });
+        expect(moved.body).toMatchObject({ result: 'ok', rejected: [], queued: false });
         expect(moved.body.sortOrders.map(w => w.id)).toContain('x');
-        expect(await post('move', { id: 'x', after: 'nope' })).toEqual({ status: 200, body: { result: 'ok', refused: [{ id: 'nope', reason: 'missing' }], sortOrders: [], queued: false } });
+        expect(await post('move', { id: 'x', after: 'nope' })).toEqual({ status: 200, body: { result: 'ok', rejected: [{ id: 'nope', reason: 'missing' }], sortOrders: [], queued: false } });
     });
 
     test('places the tag before or after an anchor', async () => {
@@ -104,9 +104,9 @@ describe('POST /api/tags/move', () => {
         await user.store.lib.tags.delete('b');
         jest.spyOn(console, 'warn').mockImplementation(() => {});
         const before = (await post('manifest', {})).body.changesSeq;
-        expect((await post('move', { id: 'a', before: 'a' })).body.refused).toEqual([{ id: 'a', reason: 'same' }]);
-        expect((await post('move', { id: 'nope', after: 'a' })).body.refused).toEqual([{ id: 'nope', reason: 'missing' }]);
-        expect((await post('move', { id: 'a', after: 'b' })).body.refused).toEqual([{ id: 'b', reason: 'deleted' }]);
+        expect((await post('move', { id: 'a', before: 'a' })).body.rejected).toEqual([{ id: 'a', reason: 'same' }]);
+        expect((await post('move', { id: 'nope', after: 'a' })).body.rejected).toEqual([{ id: 'nope', reason: 'missing' }]);
+        expect((await post('move', { id: 'a', after: 'b' })).body.rejected).toEqual([{ id: 'b', reason: 'deleted' }]);
         expect((await post('manifest', {})).body.changesSeq).toBe(before);
     });
 });
@@ -129,7 +129,7 @@ describe('POST /api/tags/reorder', () => {
         // The pass otherwise starts on the reorder and may write before the next request.
         await user.store.lib.tags.stopPass();
         const before = (await post('manifest', {})).body.changesSeq;
-        expect(await post('reorder', { id: 'c', before: 'a', mode: 'alphabetical' })).toEqual({ status: 200, body: { result: 'ok', refused: [], queued: true } });
+        expect(await post('reorder', { id: 'c', before: 'a', mode: 'alphabetical' })).toEqual({ status: 200, body: { result: 'ok', rejected: [], queued: true } });
         expect((await post('manifest', {})).body.changesSeq).toBe(before);
         while (await user.store.lib.tags.passStep());
         expect(await manual()).toEqual(['c', 'a', 'b']);
@@ -140,15 +140,15 @@ describe('POST /api/tags/reorder', () => {
         await user.store.lib.tags.create({ id: 'd', name: 'd', sort_order: 2 });
         await user.store.lib.tags.delete('d');
         jest.spyOn(console, 'warn').mockImplementation(() => {});
-        const refusals = [
+        const rejections = [
             [{ id: 'a', before: 'a' }, [{ id: 'a', reason: 'same' }]],
             [{ id: 'd', before: 'a' }, [{ id: 'd', reason: 'deleted' }]],
             [{ id: 'a', after: 'd' }, [{ id: 'd', reason: 'deleted' }]],
             [{ id: 'nope', after: 'a' }, [{ id: 'nope', reason: 'missing' }]],
             [{ id: 'a', after: 'nope' }, [{ id: 'nope', reason: 'missing' }]],
         ];
-        for (const [body, refused] of refusals) {
-            expect(await post('reorder', { ...body, mode: 'alphabetical' })).toEqual({ status: 200, body: { result: 'ok', refused, queued: false } });
+        for (const [body, rejected] of rejections) {
+            expect(await post('reorder', { ...body, mode: 'alphabetical' })).toEqual({ status: 200, body: { result: 'ok', rejected, queued: false } });
         }
     });
 });

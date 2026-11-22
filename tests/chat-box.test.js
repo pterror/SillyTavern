@@ -234,7 +234,7 @@ function memoryStorage() {
 }
 
 /** A browser storage that refuses everything, as in a private window */
-const refusing = {
+const rejecting = {
     getItem() {
         throw new Error('refused');
     },
@@ -295,7 +295,7 @@ describe('chatBoxLocalDrafts', () => {
     });
 
     test('keeps nothing and never throws when storage is blocked', () => {
-        const localDrafts = chatBoxLocalDrafts(guardedStorage(() => /** @type {any} */ (refusing)));
+        const localDrafts = chatBoxLocalDrafts(guardedStorage(() => /** @type {any} */ (rejecting)));
         expect(() => localDrafts.write(ada, { message: '1' }, 'one', one)).not.toThrow();
         expect(localDrafts.read(ada, { message: '1' }, 'one')).toBeNull();
         expect(localDraftsOf(localDrafts, ada)).toEqual([]);
@@ -491,7 +491,7 @@ describe('chat box drafts', () => {
     });
 
     test('keeps its text when storage is blocked', async () => {
-        globalThis.localStorage = /** @type {any} */ (refusing);
+        globalThis.localStorage = /** @type {any} */ (rejecting);
         box.arriveChatBox({ group_id: 'g' }, { owner: { message: '8' }, text: '' });
         await settle();
         box.writeChatBox('no storage');

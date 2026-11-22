@@ -585,9 +585,9 @@ async function run() {
         const logged = [];
         const realWarn = console.warn;
         console.warn = (...args) => { logged.push(args.map(String).join(' ')); };
-        let answer;
+        let reply;
         try {
-            answer = await postGenerate(buildTestApp(), {
+            reply = await postGenerate(buildTestApp(), {
                 owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
                 type: 'normal', user_message: { is_user: true, name: 'User', mes: `Question for ${chatName}?` }, stream: false,
             });
@@ -597,7 +597,7 @@ async function run() {
             writeAllSettings(directories, buildSettingsFixture());
         }
 
-        const { status, data } = answer;
+        const { status, data } = reply;
         assert.equal(status, 200);
         assert.equal(data.unexpected_field, 'Secret unreadable reply.', 'the answer still reaches the page unchanged');
         assert.equal(data.assistant_node_id, undefined, 'nothing was stored, so no node is named');
@@ -669,12 +669,12 @@ async function run() {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(value));
     };
-    const llamaCppBackend = (answer) => (req, res, body) => {
+    const llamaCppBackend = (reply) => (req, res, body) => {
         const route = (req.url ?? '').split('?')[0];
         res.writeHead(200, { 'Content-Type': route === '/completion' && JSON.parse(body || '{}').stream ? 'text/event-stream' : 'application/json' });
         if (route === '/props') return res.end(JSON.stringify({ model_path: '/models/stored.gguf', build_info: 'b-stored', default_generation_settings: { n_ctx: 8192 } }));
         if (route === '/tokenize') return res.end(JSON.stringify({ tokens: String(JSON.parse(body || '{}').content ?? '').split(/(?=\s)/).filter(Boolean).map((_, i) => i) }));
-        if (route === '/completion') return res.end(answer);
+        if (route === '/completion') return res.end(reply);
         res.end('{}');
     };
 
@@ -708,7 +708,7 @@ async function run() {
     const storedErrorFailures = [];
     /**
      * @param {string} name
-     * @param {{ stream: boolean, point: (url: string) => void, handler?: (req: any, res: any, body: string) => void, expect: (answer: { status: number, headers: Headers, text: string }, stored: object[]) => void }} options
+     * @param {{ stream: boolean, point: (url: string) => void, handler?: (req: any, res: any, body: string) => void, expect: (reply: { status: number, headers: Headers, text: string }, stored: object[]) => void }} options
      */
     async function storedErrorCase(name, { stream, point, handler, expect }) {
         const chatName = `stored-error-${name.replace(/\W+/g, '-')}`;
@@ -732,13 +732,13 @@ async function run() {
                     type: 'normal', user_message: { is_user: true, name: 'User', mes: `Question for ${chatName}?` }, user_message_ref: ref, stream,
                 }),
             });
-            const answer = { status: res.status, headers: res.headers, text: await res.text() };
+            const reply = { status: res.status, headers: res.headers, text: await res.text() };
             const branchAfter = await loadBranch(user.store, { avatar: ownerId }, chatName);
             const added = branchAfter.messages.slice(branchBefore.messages.length);
             assert.deepEqual(added.map(m => m.mes), [`Question for ${chatName}?`], 'only the user message was stored');
             const stored = [{ ref, node_id: added[0].node_id }];
-            assert.deepEqual(JSON.parse(answer.headers.get('X-ST-Stored') ?? 'null'), stored, `the X-ST-Stored header names the stored user message (status ${answer.status}, body ${answer.text})`);
-            expect(answer, stored);
+            assert.deepEqual(JSON.parse(reply.headers.get('X-ST-Stored') ?? 'null'), stored, `the X-ST-Stored header names the stored user message (status ${reply.status}, body ${reply.text})`);
+            expect(reply, stored);
             console.log(`  pass: ${name}`);
         } catch (error) {
             storedErrorFailures.push(name);
@@ -762,31 +762,31 @@ async function run() {
 
     await storedErrorCase('generic, non-streaming, backend error (200 error body)', {
         stream: false, point: pointBackendAt, handler: backendError,
-        expect: (answer, stored) => {
-            assert.equal(answer.status, 200);
-            assert.deepEqual(JSON.parse(answer.text), { error: true, status: 500, response: 'backend exploded', stored });
+        expect: (reply, stored) => {
+            assert.equal(reply.status, 200);
+            assert.deepEqual(JSON.parse(reply.text), { error: true, status: 500, response: 'backend exploded', stored });
         },
     });
     await storedErrorCase('generic, non-streaming, backend unreachable (catch-all)', {
         stream: false, point: pointBackendAt,
-        expect: (answer, stored) => {
-            const body = JSON.parse(answer.text);
+        expect: (reply, stored) => {
+            const body = JSON.parse(reply.text);
             assert.equal(body.error, true);
             assert.deepEqual(body.stored, stored);
         },
     });
     await storedErrorCase('generic, streaming, backend error passed on', {
         stream: true, point: pointBackendAt, handler: backendError,
-        expect: (answer) => {
-            assert.equal(answer.status, 500, 'the backend\'s status is kept');
-            assert.equal(answer.text, 'backend exploded', 'the backend\'s body is kept exactly');
+        expect: (reply) => {
+            assert.equal(reply.status, 500, 'the backend\'s status is kept');
+            assert.equal(reply.text, 'backend exploded', 'the backend\'s body is kept exactly');
         },
     });
     await storedErrorCase('llama.cpp, streaming, backend error passed on', {
         stream: true, point: pointLlamaCppBackendAt, handler: llamaCppError,
-        expect: (answer) => {
-            assert.equal(answer.status, 500, 'the backend\'s status is kept');
-            assert.equal(answer.text, 'backend exploded', 'the backend\'s body is kept exactly');
+        expect: (reply) => {
+            assert.equal(reply.status, 500, 'the backend\'s status is kept');
+            assert.equal(reply.text, 'backend exploded', 'the backend\'s body is kept exactly');
         },
     });
 
@@ -2123,10 +2123,10 @@ async function run() {
             res.end(JSON.stringify({ content: 'Yes.', choices: [{ text: 'Yes.' }] }));
         });
         const realFetch = globalThis.fetch;
-        let refused = 0;
+        let rejected = 0;
         globalThis.fetch = /** @type {typeof fetch} */ (async (url, ...rest) => {
             if (String(url).endsWith('/completion')) {
-                refused++;
+                rejected++;
                 throw new TypeError('fetch failed', { cause: new Error('refused before sending') });
             }
             return realFetch(url, ...rest);
@@ -2134,7 +2134,7 @@ async function run() {
         try {
             const { data } = await postGenerate(buildTestApp(), body);
             assert.equal(data.error, true, 'the generation failed');
-            assert.equal(refused, 1, 'the backend request threw');
+            assert.equal(rejected, 1, 'the backend request threw');
             assert.ok(urls.includes('/tokenize'), 'the generation tokenized');
             assert.ok(!urls.includes('/completion'), 'the backend never received the generation');
             await new Promise(resolve => setTimeout(resolve, 200));

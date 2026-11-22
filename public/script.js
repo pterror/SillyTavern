@@ -210,7 +210,7 @@ import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
 import { initTextGenModels } from './scripts/textgen-models.js';
 import { embedMessageFile, hideChatMessageRange, hasPendingFileAttachment, populateFileAttachment, isExternalMediaAllowed, preserveNeutralChat, restoreNeutralChat, creatorNotesStyleScope, warnExternalMediaBlocked, initChatUtilities, addDOMPurifyHooks, initMessageMediaVolume, showMediaLightbox } from './scripts/chats.js';
-import { arriveChatBox, chatBoxFollowEnd, chatBoxLeft, chatBoxMoveRefused, chatBoxText, focusChatBox, dropChatBoxChat, giveBackChatBoxText, initChatBox, moveChatBox, takeChatBoxPush, takeChatBoxText, writeChatBox } from './scripts/chat-box.js';
+import { arriveChatBox, chatBoxFollowEnd, chatBoxLeft, chatBoxMoveRejected, chatBoxText, focusChatBox, dropChatBoxChat, giveBackChatBoxText, initChatBox, moveChatBox, takeChatBoxPush, takeChatBoxText, writeChatBox } from './scripts/chat-box.js';
 import { endOwnerOf } from './scripts/chat-box-draft-owner.js';
 import { chatBoxSetup } from './scripts/message-text.js';
 import { initChatEditors, loadChatEditor } from './scripts/chat-text/editors.js';
@@ -248,7 +248,7 @@ import { hasItemizedPrompt, initItemizedPrompts, itemizedPrompts, showMessageIte
 import { getSystemMessageByType, initSystemMessages, SAFETY_CHAT, sendSystemMessage, system_message_types } from './scripts/system-messages.js';
 import { event_types, eventSource } from './scripts/events.js';
 import { token, setToken, getRequestHeaders, setMacroContextHeader } from './scripts/request-headers.js';
-import { observeSessionAnswers, onChangeStream, prepareTabSession } from './scripts/tab-session.js';
+import { observeSessionHeaders, onChangeStream, prepareTabSession } from './scripts/tab-session.js';
 import { onStoppedReply, wholeReplyOf } from './scripts/generation-request.js';
 import { chat, chat_metadata, setChatMetadata } from './scripts/chat-state.js';
 import { active_character, active_group, name1, default_user_name, setActiveCharacter, setActiveGroup, setActiveCharacterAndGroupFromSettings, setName1Raw } from './scripts/app-selection-state.js';
@@ -887,16 +887,16 @@ const getCharactersDebounced = debounce(() => getCharacters({ keepListPosition: 
 
 /**
  * The warning for a queued tag move the server couldn't apply.
- * @param {{ tagId: string, tagName: string | null, anchorId: string | null, anchorName: string | null, refusedId: string, reason: string }} message
+ * @param {{ tagId: string, tagName: string | null, anchorId: string | null, anchorName: string | null, rejectedId: string, reason: string }} message
  */
-function tagMoveFailedText({ tagId, tagName, anchorId, anchorName, refusedId, reason }) {
+function tagMoveFailedText({ tagId, tagName, anchorId, anchorName, rejectedId, reason }) {
     const tag = tagName ?? tagId;
     if (anchorId === null) return `Couldn't set the order of tag "${tag}": its stored data couldn't be read.`;
     const anchor = anchorName ?? anchorId;
     const prefix = `Couldn't move tag "${tag}" next to "${anchor}": `;
     switch (reason) {
         case 'deleted': return `${prefix}"${anchor}" was deleted.`;
-        case 'unreadable': return `${prefix}the stored data of "${refusedId === tagId ? tag : refusedId === anchorId ? anchor : refusedId}" couldn't be read.`;
+        case 'unreadable': return `${prefix}the stored data of "${rejectedId === tagId ? tag : rejectedId === anchorId ? anchor : rejectedId}" couldn't be read.`;
         case 'unordered': return `${prefix}"${anchor}" is too far into the tags with no order.`;
         case 'no-room': return `${prefix}there was no room left in the order.`;
     }
@@ -1191,7 +1191,7 @@ $.ajaxPrefilter((options, originalOptions, xhr) => {
 
 //MARK: firstLoadInit
 async function firstLoadInit() {
-    observeSessionAnswers();
+    observeSessionHeaders();
     try {
         const tokenResponse = await fetch('/csrf-token');
         const tokenData = await tokenResponse.json();
@@ -1576,7 +1576,7 @@ export async function selectCharacterByAvatar(avatar, { switchMenu = true, toast
             toastr.info(t`Please wait until the current generation finishes before switching characters.`, t`Generation in progress...`);
             return true;
         }
-        /** @type {ChatOpenAnswer|null} */
+        /** @type {OpenedChat|null} */
         let opened = null;
         let entity = charactersStore.get(avatar);
         if (!entity) {
@@ -1630,14 +1630,14 @@ async function delChat(chatfile) {
             ...(isCurrent ? { open: true, ...chatOpenAsk({ avatar_url: avatar }) } : {}),
         }),
     });
-    if (response.ok !== true && isCurrent) chatOpenRefused({ avatar_url: avatar });
+    if (response.ok !== true && isCurrent) chatOpenRejected({ avatar_url: avatar });
     if (response.ok === true) {
-        const answer = await response.json().catch(() => null);
+        const deletion = await response.json().catch(() => null);
         if (isCurrent) {
             setChatMetadata({});
             _resetMetadataSaveSnapshot();
             await clearChat({ clearData: true });
-            const opened = answer?.opened ? takeChatOpenAnswer({ avatar_url: avatar }, answer.opened) : null;
+            const opened = deletion?.opened ? takeOpenedChat({ avatar_url: avatar }, deletion.opened) : null;
             await openCharacterConversation({ opened });
         }
         await eventSource.emit(event_types.CHAT_DELETED, name);
@@ -1687,10 +1687,10 @@ async function pointToFreshChat(replace = null) {
             body: JSON.stringify({ avatar_url: getCurrentCharacter().avatar, chat: storedNodeId, ...(replace ? { replace } : {}) }),
         });
         if (!response.ok) throw new Error(String(response.status));
-        const answer = await response.json();
-        if (typeof answer.chat === 'string') current = answer.chat;
-        arriveChatBox({ avatar_url: getCurrentCharacter().avatar }, answer.draft);
-        for (const name of answer.deleted ?? []) await eventSource.emit(event_types.CHAT_DELETED, name);
+        const newChat = await response.json();
+        if (typeof newChat.chat === 'string') current = newChat.chat;
+        arriveChatBox({ avatar_url: getCurrentCharacter().avatar }, newChat.draft);
+        for (const name of newChat.deleted ?? []) await eventSource.emit(event_types.CHAT_DELETED, name);
     } catch (error) {
         console.error('Failed to start the new chat', error);
         toastr.error(t`Failed to save active chat.`);
@@ -3792,7 +3792,7 @@ export async function generateRaw({ prompt = '', instructOverride = false, quiet
     const stop = () => stopController.abort(new Error('Cancelled by stop event'));
     eventSource.on(event_types.GENERATION_STOPPED, stop);
     try {
-        const answer = await sendCarryingSettings({
+        const generation = await sendCarryingSettings({
             character_avatar: typeof avatar === 'string' && avatar !== '' ? avatar : undefined,
             group_id: selected_group != null ? String(selected_group) : undefined,
             prompt, system_prompt: systemPrompt, prefill,
@@ -3802,21 +3802,21 @@ export async function generateRaw({ prompt = '', instructOverride = false, quiet
             json_schema: jsonSchema ?? undefined,
             page_macro_context: pageMacroContext(),
         }, stopController.signal, '/api/generation/raw');
-        const data = answer.stream ? await wholeReplyOf(answer.stream) : answer.data;
+        const data = generation.stream ? await wholeReplyOf(generation.stream) : generation.data;
 
         if (jsonSchema) {
-            return extractJsonFromData(data, { mainApi: answer.connection, returnInvalidJson: jsonSchema.returnInvalid });
+            return extractJsonFromData(data, { mainApi: generation.connection, returnInvalidJson: jsonSchema.returnInvalid });
         }
 
         const message = cleanUpMessage({
-            getMessage: extractMessageFromData(data, answer.connection),
+            getMessage: extractMessageFromData(data, generation.connection),
             isImpersonate: false,
             isContinue: false,
             displayIncompleteSentences: true,
             includeUserPromptBias: false,
             trimNames: trimNames,
             trimWrongNames: trimNames,
-            api: answer.connection,
+            api: generation.connection,
         });
 
         if (!message) {
@@ -5644,7 +5644,7 @@ export function buildAvatarList(block, entities, { templateId = 'inline_avatar_t
 }
 
 /**
- * @typedef {object} ChatOpenAnswer
+ * @typedef {object} OpenedChat
  * @property {string} chat
  * @property {ChatMetadata} chat_metadata
  * @property {ChatMessage[]} messages
@@ -5669,10 +5669,10 @@ export function buildAvatarList(block, entities, { templateId = 'inline_avatar_t
 
 /**
  * @param {{ avatar_url?: string, group_id?: string, chat?: string|null, make_current?: boolean, fresh?: boolean, with_group?: boolean, with_character?: boolean }} body
- * @returns {Promise<ChatOpenAnswer>}
+ * @returns {Promise<OpenedChat>}
  */
 export async function requestChatOpen(body) {
-    let answer;
+    let openedChat;
     try {
         const response = await fetch('/api/chats/open', {
             method: 'POST',
@@ -5681,12 +5681,12 @@ export async function requestChatOpen(body) {
             body: JSON.stringify({ ...body, ...chatOpenAsk(body) }),
         });
         if (!response.ok) throw Object.assign(new Error(`/api/chats/open responded ${response.status}`), { status: response.status });
-        answer = await response.json();
+        openedChat = await response.json();
     } catch (error) {
-        chatOpenRefused(body);
+        chatOpenRejected(body);
         throw error;
     }
-    return takeChatOpenAnswer(body, answer);
+    return takeOpenedChat(body, openedChat);
 }
 
 /**
@@ -5702,8 +5702,8 @@ const chatBoxChatOf = body => (body.group_id ? { group_id: body.group_id } : { a
 
 /**
  * What a request that opens a chat asks with it, and the chat box's text the server hasn't confirmed: the box moves to
- * the chat as it is asked (`moveChatBox`), which the answer confirms (`takeChatOpenAnswer`) or a refusal undoes
- * (`chatOpenRefused`)
+ * the chat as it is asked (`moveChatBox`), which the answer confirms (`takeOpenedChat`) or a refusal undoes
+ * (`chatOpenRejected`)
  * @param {{ avatar_url?: string, group_id?: string }} body
  * @returns {{ send_keys: string[], parts: Record<string, unknown>, leaving: import('./scripts/chat-box.js').LeftDraft[] | undefined }}
  */
@@ -5717,43 +5717,43 @@ export function chatOpenAsk(body) {
  * A request that asked to open a chat (`chatOpenAsk`) was refused
  * @param {{ avatar_url?: string, group_id?: string }} body
  */
-export function chatOpenRefused(body) {
-    chatBoxMoveRefused(chatBoxChatOf(body));
+export function chatOpenRejected(body) {
+    chatBoxMoveRejected(chatBoxChatOf(body));
 }
 
 /**
  * @param {{ avatar_url?: string, group_id?: string }} body
- * @param {ChatOpenAnswer} answer
- * @returns {ChatOpenAnswer}
+ * @param {OpenedChat} openedChat
+ * @returns {OpenedChat}
  */
-export function takeChatOpenAnswer(body, answer) {
-    chatBoxLeft(answer.left);
-    arriveChatBox(chatBoxChatOf(body), answer.draft);
-    if (answer.group) cacheGroup(answer.group);
-    if (body.avatar_url) takeSelectedGreeting(String(body.avatar_url), answer.greeting_selected ?? null);
-    takeChatOpenParts(answer.chat, answer.parts);
-    takeViews(answer.ui_views);
-    if (answer.looks) holdLooks(CHAT_LOOKS, answer.looks);
-    takeMacroValues(body.group_id ? { group_id: body.group_id } : { avatar_url: body.avatar_url }, answer.macro_values);
-    takeChatLinks(answer.links, { replace: true });
-    clearStoredSends(chatOpenOwner(body), Array.isArray(answer.stored_sends) ? answer.stored_sends : []);
-    setActiveCharacter(answer.active_character);
-    setActiveGroup(answer.active_group);
-    seedKeyHashes(serverKeyHashes, answer.active_character, 'active_character');
-    seedKeyHashes(serverKeyHashes, answer.active_group, 'active_group');
-    if (answer.settings_hash != null) knownServerSettingsHash = answer.settings_hash;
-    return answer;
+export function takeOpenedChat(body, openedChat) {
+    chatBoxLeft(openedChat.left);
+    arriveChatBox(chatBoxChatOf(body), openedChat.draft);
+    if (openedChat.group) cacheGroup(openedChat.group);
+    if (body.avatar_url) takeSelectedGreeting(String(body.avatar_url), openedChat.greeting_selected ?? null);
+    takeChatOpenParts(openedChat.chat, openedChat.parts);
+    takeViews(openedChat.ui_views);
+    if (openedChat.looks) holdLooks(CHAT_LOOKS, openedChat.looks);
+    takeMacroValues(body.group_id ? { group_id: body.group_id } : { avatar_url: body.avatar_url }, openedChat.macro_values);
+    takeChatLinks(openedChat.links, { replace: true });
+    clearStoredSends(chatOpenOwner(body), Array.isArray(openedChat.stored_sends) ? openedChat.stored_sends : []);
+    setActiveCharacter(openedChat.active_character);
+    setActiveGroup(openedChat.active_group);
+    seedKeyHashes(serverKeyHashes, openedChat.active_character, 'active_character');
+    seedKeyHashes(serverKeyHashes, openedChat.active_group, 'active_group');
+    if (openedChat.settings_hash != null) knownServerSettingsHash = openedChat.settings_hash;
+    return openedChat;
 }
 
 
 /**
- * @param {{ chat?: string|null, makeCurrent?: boolean, fresh?: boolean, opened?: ChatOpenAnswer|null }} [options]
+ * @param {{ chat?: string|null, makeCurrent?: boolean, fresh?: boolean, opened?: OpenedChat|null }} [options]
  */
 async function openCharacterConversation({ chat: requested = null, makeCurrent = false, fresh = false, opened = null } = {}) {
-    /** @type {ChatOpenAnswer|null} */
-    let answer = opened;
+    /** @type {OpenedChat|null} */
+    let openedChat = opened;
     try {
-        answer ??= await requestChatOpen({ avatar_url: getCurrentCharacter().avatar, chat: requested, make_current: makeCurrent, fresh });
+        openedChat ??= await requestChatOpen({ avatar_url: getCurrentCharacter().avatar, chat: requested, make_current: makeCurrent, fresh });
     } catch (error) {
         console.error('Could not open the chat:', error);
         toastr.error(t`The chat could not be opened. Check the server connection and try again.`, t`Chat not opened`);
@@ -5761,13 +5761,13 @@ async function openCharacterConversation({ chat: requested = null, makeCurrent =
         return;
     }
 
-    setChatMetadata(answer.chat_metadata ?? {});
-    _setCurrentTarget(answer.chat, chat_metadata.integrity ?? null);
+    setChatMetadata(openedChat.chat_metadata ?? {});
+    _setCurrentTarget(openedChat.chat, chat_metadata.integrity ?? null);
     _resetMetadataSaveSnapshot();
-    chat.splice(0, chat.length, ...answer.messages);
+    chat.splice(0, chat.length, ...openedChat.messages);
     chat.forEach(ensureMessageMediaIsArray);
     _snapshotMessages();
-    await getChatResult({ firstMessage: answer });
+    await getChatResult({ firstMessage: openedChat });
 
     _snapshotMessages();
 
@@ -5783,7 +5783,7 @@ async function openCharacterConversation({ chat: requested = null, makeCurrent =
 }
 
 /**
- * @param {{ firstMessage?: ChatOpenAnswer|null }} [options]
+ * @param {{ firstMessage?: OpenedChat|null }} [options]
  */
 async function getChatResult({ firstMessage = null } = {}) {
     const character = getCurrentCharacter();
@@ -5815,8 +5815,8 @@ async function saveActiveChat(avatar, chat) {
         });
         if (!response.ok) throw new Error(String(response.status));
         /** @type {{ chat: string }} */
-        const answer = await response.json();
-        return answer;
+        const savedChat = await response.json();
+        return savedChat;
     } catch (error) {
         console.error('Failed to save active chat', error);
         toastr.error(t`Failed to save active chat.`);
@@ -5826,7 +5826,7 @@ async function saveActiveChat(avatar, chat) {
 
 /**
  * @param {string} file_name
- * @param {{ opened?: ChatOpenAnswer|null }} [options]
+ * @param {{ opened?: OpenedChat|null }} [options]
  */
 export async function openCharacterChat(file_name, { opened = null } = {}) {
     await clearChat({ clearData: true });
@@ -6306,21 +6306,21 @@ export function returnPendingSettingsChanges(changes) {
 
 /**
  * Takes the server's answer to settings changes it applied, as a save's or an action's that carried them.
- * @param {{ keyHashes?: Record<string, number>, settingsHash?: number, text_token_counts?: any, card_token_counts?: any, macro_values?: any }} answer
+ * @param {{ keyHashes?: Record<string, number>, settingsHash?: number, text_token_counts?: any, card_token_counts?: any, macro_values?: any }} saveReceipt
  * @param {Record<string, any>} sent The changes as they were sent, by key.
  */
-export async function noteSettingsChangesSaved(answer, sent) {
-    if ('macro_values' in answer) replaceMacroValues(answer.macro_values);
-    if (!takeServerKeyHashes(answer.keyHashes, Object.keys(sent).map(key => key.split('.')[0]))) {
+export async function noteSettingsChangesSaved(saveReceipt, sent) {
+    if ('macro_values' in saveReceipt) replaceMacroValues(saveReceipt.macro_values);
+    if (!takeServerKeyHashes(saveReceipt.keyHashes, Object.keys(sent).map(key => key.split('.')[0]))) {
         for (const [key, value] of Object.entries(sent)) {
             seedSettingsHashes(value, key);
         }
     }
-    if (answer.settingsHash != null) {
-        knownServerSettingsHash = answer.settingsHash;
+    if (saveReceipt.settingsHash != null) {
+        knownServerSettingsHash = saveReceipt.settingsHash;
     }
-    takeTextTokenCounts(answer.text_token_counts);
-    takeCardCounts(answer.card_token_counts);
+    takeTextTokenCounts(saveReceipt.text_token_counts);
+    takeCardCounts(saveReceipt.card_token_counts);
     await eventSource.emit(event_types.SETTINGS_UPDATED);
 }
 
@@ -6364,8 +6364,8 @@ async function performSave({ full }) {
             });
 
             if (result.status === 409) {
-                const refused = await result.json().catch(() => ({}));
-                await settingsChangesConflicted(refused.conflictingKeys);
+                const rejected = await result.json().catch(() => ({}));
+                await settingsChangesConflicted(rejected.conflictingKeys);
                 return;
             }
 
@@ -6483,7 +6483,7 @@ function undoGreetingEdit(mesId, greeting, node, { redraw }) {
     toastr.warning(t`The edit couldn't be stored as a new opening, so the card's greeting is shown as it is.`, t`Not saved`, { preventDuplicates: true });
 }
 
-function refuseEditElsewhere() {
+function rejectEditElsewhere() {
     toastr.warning(t`The message this edit was opened on isn't shown here anymore, so the edit wasn't saved.`, t`Not saved`, { preventDuplicates: true });
 }
 
@@ -6709,7 +6709,7 @@ export async function messageEdit(editMessageId, selection, reasoningAt) {
         },
         save: async (now) => {
             if (!editingWhatWasOpened()) {
-                refuseEditElsewhere();
+                rejectEditElsewhere();
                 return;
             }
             const { node, greeting } = /** @type {NonNullable<typeof messageEditing>} */ (messageEditing);
@@ -6810,7 +6810,7 @@ async function messageEditDone(div) {
         return;
     }
     if (messageEditing && !editingWhatWasOpened()) {
-        refuseEditElsewhere();
+        rejectEditElsewhere();
         return;
     }
 
@@ -8251,7 +8251,7 @@ async function applyGreetingOpSuccess(character, result) {
     if (result.edit) void fetch('/api/characters/greetings/count', {
         method: 'POST', headers: getRequestHeaders(),
         body: JSON.stringify({ avatar_url: character.avatar, greeting_id: result.edit.id, expected_hash: result.edit.hash, first_message_owner: currentChatOwner() }),
-    }).then(response => response.ok ? response.json() : null).then(answer => { takeGreetingTokenCount(answer); takeMessageCounts(answer?.message_counts); }).catch(error => console.warn('Could not count the edited greeting:', error));
+    }).then(response => response.ok ? response.json() : null).then(greetingCount => { takeGreetingTokenCount(greetingCount); takeMessageCounts(greetingCount?.message_counts); }).catch(error => console.warn('Could not count the edited greeting:', error));
     refreshFirstMessageActions(chatElement.children('.mes[mesid="0"]'), 0);
 }
 
@@ -8493,38 +8493,38 @@ async function useSelectedGreetingInChat() {
     }
     const { index, ids, hashes } = greetingPagerState;
     const avatar = /** @type {string} */ (greetingPagerState.owner);
-    let answer = null;
+    let greetingSwitch = null;
     try {
         const response = await fetch('/api/chats/first-message/use-greeting', {
             method: 'POST',
             headers: getRequestHeaders(),
             body: JSON.stringify({ avatar_url: avatar, ...owner, greeting_id: ids[index], expected_hash: hashes[index], ...chatOpenAsk(owner) }),
         });
-        answer = response.ok ? await response.json() : null;
+        greetingSwitch = response.ok ? await response.json() : null;
     } catch (error) {
         console.error('[greetings] Could not use the greeting in the chat:', error);
     }
-    if (!answer?.opened) {
-        chatOpenRefused(owner);
+    if (!greetingSwitch?.opened) {
+        chatOpenRejected(owner);
         toastr.error(t`The greeting could not be used in the chat. Reopen the character to see its current greetings.`, t`Greeting not used`);
         return;
     }
     if ('group_id' in owner) {
         if (selected_group !== owner.group_id) {
-            chatOpenRefused(owner);
+            chatOpenRejected(owner);
             return;
         }
-        await showOpenedGroupChat(owner.group_id, takeChatOpenAnswer(owner, answer.opened));
+        await showOpenedGroupChat(owner.group_id, takeOpenedChat(owner, greetingSwitch.opened));
         return;
     }
     if (selected_group || getCurrentCharacter()?.avatar !== avatar) {
-        chatOpenRefused(owner);
+        chatOpenRejected(owner);
         return;
     }
     await clearChat({ clearData: true });
     setChatMetadata({});
     _resetMetadataSaveSnapshot();
-    await openCharacterConversation({ opened: takeChatOpenAnswer(owner, answer.opened) });
+    await openCharacterConversation({ opened: takeOpenedChat(owner, greetingSwitch.opened) });
 }
 
 /**
@@ -8569,29 +8569,29 @@ export function canShowFirstMessageInCharacterInfo(mesId) {
 export async function showFirstMessageInCharacterInfo(mesId) {
     const link = firstMessageGreetingLink(mesId);
     if (!link || blockWhileFieldEditing()) return;
-    let answer = null;
+    let greetingDisplay = null;
     try {
         const response = await fetch('/api/characters/greetings/select', {
             method: 'POST',
             headers: getRequestHeaders(),
             body: JSON.stringify({ avatar_url: link.avatar, greeting_id: link.id, expected_hash: link.hash, order: nextGreetingSelectionOrder() }),
         });
-        answer = response.ok ? await response.json() : null;
+        greetingDisplay = response.ok ? await response.json() : null;
     } catch (error) {
         console.error('[greetings] Could not show the greeting in character info:', error);
     }
-    if (!answer?.greeting_selected) {
+    if (!greetingDisplay?.greeting_selected) {
         toastr.error(t`This opening's greeting could not be shown. It may have changed meanwhile.`, t`Greeting not shown`);
         return;
     }
-    takeSelectedGreeting(link.avatar, answer.greeting_selected);
+    takeSelectedGreeting(link.avatar, greetingDisplay.greeting_selected);
     if (selected_group && getCurrentCharacter()?.avatar !== link.avatar && !is_group_generating && charactersStore.has(link.avatar)) setCharacterId(link.avatar);
     if (getCurrentCharacter()?.avatar !== link.avatar) return;
     if (menu_type !== 'character_edit' || greetingPagerState.owner !== link.avatar) {
         selected_button = 'character_edit';
         select_selected_character(link.avatar);
     }
-    greetingPagerState.index = selectedGreetingIndex({ owner: link.avatar, index: 0, id: answer.greeting_selected.id }, link.avatar, greetingPagerState.ids, greetingPagerState.greetings.length);
+    greetingPagerState.index = selectedGreetingIndex({ owner: link.avatar, index: 0, id: greetingDisplay.greeting_selected.id }, link.avatar, greetingPagerState.ids, greetingPagerState.greetings.length);
     renderGreetingPager();
     const tab = document.querySelector('#charInfoTabs input[name="charInfoTabs_tab"][value="greeting"]');
     if (tab instanceof HTMLInputElement && !tab.checked) {
@@ -9985,8 +9985,8 @@ export async function updateRemoteChatName(avatar, newName) {
         console.warn(`Character not found: ${avatar}`);
         return;
     }
-    const answer = await saveActiveChat(character.avatar, newName);
-    if (answer) charactersStore.update(character.avatar, { chat: answer.chat });
+    const savedChat = await saveActiveChat(character.avatar, newName);
+    if (savedChat) charactersStore.update(character.avatar, { chat: savedChat.chat });
 }
 
 
@@ -10772,8 +10772,8 @@ jQuery(async function () {
     $(document).on('click', '#character_look_inline', async () => {
         const thing = currentThing();
         if (!thing) return;
-        const refused = await newUi().looks.open(thing);
-        if (refused) toastr.error(refused);
+        const rejected = await newUi().looks.open(thing);
+        if (rejected) toastr.error(rejected);
     });
 
     $(document).on('click', '.renameChatButton', async function (e) {
@@ -10955,8 +10955,8 @@ jQuery(async function () {
                 await previewFullPrompt();
             }
         } else if (id === 'option_help') {
-            const refused = await newUi().help.open('');
-            if (refused) toastr.warning(refused);
+            const rejected = await newUi().help.open('');
+            if (rejected) toastr.warning(rejected);
         } else if (id === 'option_recent_history') {
             newUi().recentHistory.open();
         } else if (id == 'option_delete_mes') {

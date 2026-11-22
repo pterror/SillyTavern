@@ -70,9 +70,9 @@ function Panel(props: { of: Of; old: OldPage; onShow: (of: Of) => void; onClose:
     createEffect(list, () => queueMicrotask(fill));
 
     const go = async (chat: Chat, message: Message) => {
-        const refused = await props.old.go(chat, message.nodeId);
-        if (refused !== null) {
-            props.old.failed(refused);
+        const rejected = await props.old.go(chat, message.nodeId);
+        if (rejected !== null) {
+            props.old.failed(rejected);
             return;
         }
         close();

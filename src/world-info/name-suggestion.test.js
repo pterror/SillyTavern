@@ -24,12 +24,12 @@ test('suggests title keys as names for an imported book', async () => {
     const suggestion = await lib.books.nameSuggestion(book);
     assert.deepEqual({ ...suggestion, example: suggestion.example?.text }, { state: null, namedEntries: 0, suggestedEntries: count, marks: 0, example: 'Person 0' });
 
-    assert.equal(await lib.books.undoMarkTitleKeysAsNames(book).then(done => typeof done === 'object' && done.refused), 'Nothing was marked to take back.');
+    assert.equal(await lib.books.undoMarkTitleKeysAsNames(book).then(done => typeof done === 'object' && done.rejected), 'Nothing was marked to take back.');
     assert.equal(await lib.books.markTitleKeysAsNames(book), 'ok');
     const right = await lib.books.nameSuggestion(book);
     assert.equal(right.state, 'marking', 'the answer comes before the rest of the job');
     assert.equal(right.marks, RELATION_CHANGES_PER_STEP, 'the action marks the first chunk in its own request');
-    assert.equal(await lib.books.markTitleKeysAsNames(book).then(done => typeof done === 'object' && done.refused), 'This world offers no names to mark.');
+    assert.equal(await lib.books.markTitleKeysAsNames(book).then(done => typeof done === 'object' && done.rejected), 'This world offers no names to mark.');
     await lib.books.jobs.settled();
     const done = await lib.books.nameSuggestion(book);
     assert.deepEqual({ ...done, example: done.example }, { state: 'done', namedEntries: count, suggestedEntries: 0, marks: count, example: null });
@@ -72,7 +72,7 @@ test('resumes a job found on store open', async () => {
     const { id: left } = await lib.books.find('Left');
     assert.equal(await lib.books.declineNameSuggestion(left), 'ok');
     assert.equal((await lib.books.nameSuggestion(left)).state, 'declined');
-    assert.equal(await lib.books.markTitleKeysAsNames(left).then(done => typeof done === 'object' && done.refused), 'This world offers no names to mark.');
+    assert.equal(await lib.books.markTitleKeysAsNames(left).then(done => typeof done === 'object' && done.rejected), 'This world offers no names to mark.');
 });
 
 after(async () => {

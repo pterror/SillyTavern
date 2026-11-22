@@ -1,7 +1,7 @@
 import express from 'express';
 
 import { readTokenizerState } from '../connection-state-header.js';
-import { tokenizerAnswer } from '../tokenizer-resolve.js';
+import { describeTokenizer } from '../tokenizer-resolve.js';
 import { openTokenizer } from './tokenizers-current.js';
 import { importUpstreamItemizations } from '../upstream-itemizations.js';
 import { requestStore } from '../user-stores.js';
@@ -43,7 +43,7 @@ router.post('/import-upstream', async function (request, response) {
         const counter = await tokenizer.storedCounter();
         const results = await importUpstreamItemizations(await requestStore(request), request.user.directories.root, chats, {
             count: state.api === 'openai' ? text => counter.countChatMessage([{ content: text }]) : counter.countText,
-            tokenizer: () => tokenizerAnswer(state, tokenizer.resolved, tokenizer.outcome),
+            tokenizer: () => describeTokenizer(state, tokenizer.resolved, tokenizer.outcome),
         });
         tokenizer.writeTokenCounts().catch(error => console.error('Failed to store token counts:', error));
         return response.send({ results });

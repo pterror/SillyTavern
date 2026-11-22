@@ -436,7 +436,7 @@ fn shift_tails(
 /// Puts `x`, not yet in the list, where `to` says.
 pub fn insert(w: &mut Writes, list: List, x: u64, to: Where) -> Result<(), StoreError> {
     if contains(w, list, x)? {
-        return Err(StoreError::Refused(format!("{x} is already in the list")));
+        return Err(StoreError::Rejected(format!("{x} is already in the list")));
     }
     let n = count(w, list)?;
     let h = height(x);
@@ -474,7 +474,7 @@ pub fn insert(w: &mut Writes, list: List, x: u64, to: Where) -> Result<(), Store
             let from = match to {
                 Where::After(a) => {
                     if !contains(w, list, a)? {
-                        return Err(StoreError::Refused(format!("{a} is in another list")));
+                        return Err(StoreError::Rejected(format!("{a} is in another list")));
                     }
                     At::Node(a)
                 }
@@ -537,7 +537,7 @@ pub fn insert(w: &mut Writes, list: List, x: u64, to: Where) -> Result<(), Store
 /// Takes `x` out of the list.
 pub fn remove(w: &mut Writes, list: List, x: u64) -> Result<(), StoreError> {
     let Some(l0) = link(w, list, At::Node(x), 0)? else {
-        return Err(StoreError::Refused(format!("{x} isn't in the list")));
+        return Err(StoreError::Rejected(format!("{x} isn't in the list")));
     };
     let (p, d) = predecessors(w, list, l0.prev)?;
     let rank = rank_after(w, list, &p, &d)?;

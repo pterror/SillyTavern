@@ -131,14 +131,14 @@ test("locks the user's background when none is named", async () => {
 
 test('rejects chat actions and omits the chat part with no chat open', async () => {
     const w = world([{ file: 'a.png' }], {}, null);
-    expect(await w.act('backgrounds.lock', { background: null })).toMatchObject({ refused: expect.any(String) });
+    expect(await w.act('backgrounds.lock', { background: null })).toMatchObject({ rejected: expect.any(String) });
     expect(
         await w.act(
             'backgrounds.upload',
             { chat: true },
             { path: '/tmp/x', name: 'x.png', type: 'image/png', size: 1 },
         ),
-    ).toMatchObject({ refused: expect.any(String) });
+    ).toMatchObject({ rejected: expect.any(String) });
     expect((await w.view()).chat).toBeNull();
 });
 
@@ -172,7 +172,7 @@ test('keeps the extension on rename and rejects a taken name', async () => {
     await w.act('backgrounds.rename', { file: 'a.png', name: 'forest' });
     expect(w.state.options.name).toBe('forest.png');
     expect(await w.act('backgrounds.rename', { file: 'forest.png', name: 'b' })).toMatchObject({
-        refused: expect.any(String),
+        rejected: expect.any(String),
     });
 });
 
@@ -311,7 +311,7 @@ test('rejects a non-image upload', async () => {
             { chat: false },
             { path: '/tmp/x', name: 'x.html', type: 'text/html', size: 1 },
         ),
-    ).toMatchObject({ refused: expect.any(String) });
+    ).toMatchObject({ rejected: expect.any(String) });
 });
 
 test('locks a model-picked background when the chat is locked', async () => {

@@ -45,7 +45,7 @@ pub fn linked_book(rec: &Record) -> Result<Option<u64>, StoreError> {
         .flatten()
         .map(Some)
         .ok_or_else(|| {
-            StoreError::Refused(
+            StoreError::Rejected(
                 "a lorebook link in world_info is 0x01, then a book's id in decimal, then optionally a space and its name"
                     .into(),
             )
@@ -138,14 +138,14 @@ fn repoint_change(
 
 fn check_author(author: u64, bits: u64) -> Result<(), StoreError> {
     if author & !bits > AUTHOR_MIGRATION {
-        return Err(StoreError::Refused(format!("no author kind {author}")));
+        return Err(StoreError::Rejected(format!("no author kind {author}")));
     }
     Ok(())
 }
 
 fn new_id(view: &View, c: u64) -> Result<(), StoreError> {
     if change_loc(view, c)?.is_some() {
-        return Err(StoreError::Refused(format!("change {c} exists")));
+        return Err(StoreError::Rejected(format!("change {c} exists")));
     }
     Ok(())
 }
@@ -160,7 +160,7 @@ impl Deriver for StateChange {
         check_author(author, VARIABLE | PRODUCED)?;
         let hang = Hang::of(rec);
         if author & PRODUCED != 0 && matches!(hang, Hang::Tree(_)) {
-            return Err(StoreError::Refused(
+            return Err(StoreError::Rejected(
                 "a change on a tree's root can't be a reply's".into(),
             ));
         }
@@ -168,7 +168,7 @@ impl Deriver for StateChange {
             Hang::Message(m) => {
                 let (_, r) = require_message(view, m)?;
                 let owner = super::kinds::id(&r, super::chat::APPEND_OWNER);
-                super::prune::refuse_doomed(view, owner, m)?;
+                super::prune::reject_doomed(view, owner, m)?;
                 super::chat::shape_add(out, m, super::chat::SHAPE_EXTRA);
                 owner
             }
@@ -179,7 +179,7 @@ impl Deriver for StateChange {
         match linked_book(rec)? {
             Some(b) => {
                 if !view.is_bulk() && !super::books::is_linkable(view, b)? {
-                    return Err(StoreError::Refused(format!("no book {b}")));
+                    return Err(StoreError::Rejected(format!("no book {b}")));
                 }
                 out.put(hang.key(c), super::library::uvarint(b));
                 out.put(chat_book_key(b, c), varints(&[tree, hang.which(), hang.id()]));
@@ -225,7 +225,7 @@ impl Deriver for StateRevert {
             None => false,
         };
         if !is_state || clearing(view, target)? {
-            return Err(StoreError::Refused(format!("no change {target}")));
+            return Err(StoreError::Rejected(format!("no change {target}")));
         }
         sessions::check_actor(view, opt_id(rec, 5), opt_id(rec, 6))?;
         out.put(key::id(CHANGE, c), loc_bytes(at));
@@ -258,7 +258,7 @@ const COPIED: [usize; 8] = [1, 2, 3, 4, 5, 6, 8, 9];
 const VALUE: usize = 7;
 
 fn changed_record(view: &View, c: u64) -> Result<(Loc, Record), StoreError> {
-    let no_value = || StoreError::Refused(format!("change {c} holds no value to unset"));
+    let no_value = || StoreError::Rejected(format!("change {c} holds no value to unset"));
     let l = change_loc(view, c)?.ok_or_else(no_value)?;
     let (r, _) = view.record(l.pos)?;
     if r.kind.name != "stateChange" || !matches!(r.values[VALUE], Value::Text(_)) {
@@ -280,7 +280,7 @@ impl Deriver for StateUnset {
         let mut values = was.values.clone();
         values[VALUE] = Value::Absent;
         if !matches!(rec.values[1], Value::Absent) && rec.values[1] != was.values[1] {
-            return Err(StoreError::Refused(format!(
+            return Err(StoreError::Rejected(format!(
                 "change {c} hangs elsewhere"
             )));
         }
@@ -288,11 +288,11 @@ impl Deriver for StateUnset {
             crate::log::format::kind_by_name("stateCleared").expect("a state kind"),
             values,
         )
-        .map_err(|e| StoreError::Refused(e.to_string()))
+        .map_err(|e| StoreError::Rejected(e.to_string()))
     }
 
     fn derive(&self, _: &Record, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
-        Err(StoreError::Refused(
+        Err(StoreError::Rejected(
             "stateUnset is logged as the stateCleared it makes".into(),
         ))
     }
@@ -315,7 +315,7 @@ impl Deriver for StateCleared {
         if COPIED.iter().any(|i| rec.values[*i] != was.values[*i])
             || !matches!(rec.values[VALUE], Value::Absent)
         {
-            return Err(StoreError::Refused(format!(
+            return Err(StoreError::Rejected(format!(
                 "a stateCleared is change {c} as it was, without its value"
             )));
         }

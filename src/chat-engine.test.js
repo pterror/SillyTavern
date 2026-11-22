@@ -141,11 +141,11 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
 
         const edited = { ...bot1b, mes: 'What brings you here, traveler?', extra: { api: 'x' } };
         await tree.editMessage(directories, owner, ob, edited);
-        assert.deepEqual((await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: nb, content: edited }], actor })).refused, []);
+        assert.deepEqual((await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: nb, content: edited }], actor })).rejected, []);
         const edit = new Map([['bot1b', []]]);
         await compare('after an edit, which makes the text the person\'s', edit);
-        const refused = await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: nb, content: { ...edited, mes: '' } }, { node_id: nb, content: bot1 }], actor });
-        assert.deepEqual(refused.refused.map(r => r.reason), ['refused to blank stored text', 'an alternative with this text already exists']);
+        const rejected = await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: nb, content: { ...edited, mes: '' } }, { node_id: nb, content: bot1 }], actor });
+        assert.deepEqual(rejected.rejected.map(r => r.reason), ['refused to blank stored text', 'an alternative with this text already exists']);
 
         const oldStats = (await tree.readMessageStats(directories, [owner])).owners.get(owner);
         const { owners: [newStats] } = await store.chatQuery('stats', { owners: [t] });

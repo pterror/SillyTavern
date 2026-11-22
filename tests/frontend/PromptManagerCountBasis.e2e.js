@@ -16,7 +16,7 @@ if (process.env.PLAYWRIGHT_BASIC_AUTH_USER) {
 /**
  * @param {import('@playwright/test').Page} page
  */
-async function answerUnknownTokenizer(page) {
+async function respondWithUnknownTokenizer(page) {
     const tokenizer = {
         id: 0,
         name: 'None / Estimated',
@@ -33,8 +33,8 @@ async function answerUnknownTokenizer(page) {
         return route.fulfill({ json: { count: 7, tokenizer } });
     });
     await page.route('**/api/generation/prompt', async (route) => {
-        const answer = await (await route.fetch()).json();
-        return route.fulfill({ json: { ...answer, itemization: { ...answer.itemization, tokenizer } } });
+        const itemization = await (await route.fetch()).json();
+        return route.fulfill({ json: { ...itemization, itemization: { ...itemization.itemization, tokenizer } } });
     });
 }
 
@@ -57,7 +57,7 @@ async function openPromptManagerWithCounts(page) {
 
 test.describe('prompt manager per-prompt count basis', () => {
     test.beforeEach(async ({ page }) => {
-        await answerUnknownTokenizer(page);
+        await respondWithUnknownTokenizer(page);
         await testSetup.awaitST({ page });
     });
 

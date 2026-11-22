@@ -112,7 +112,7 @@ test.describe('rejected tag save', () => {
         const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
             const deleted = await createTag(setup, `tag-refused-deleted-${stamp}`, `deleted-${stamp}`);
-            const card = await createCharacter(setup, `TagRefusedResync-${stamp}`);
+            const card = await createCharacter(setup, `TagRejectedResync-${stamp}`);
             await api(setup, '/api/tags/assign', { id: card, tagId: deleted });
             return { deleted, card, target: `tag-refused-target-${stamp}` };
         });

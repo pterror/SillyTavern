@@ -40,7 +40,7 @@ test('reads a NovelAI lorebook from an upstream PNG text chunk', () => {
     const png = Buffer.from(encode([{ name: 'IHDR', data: new Uint8Array(13) }, text, { name: 'IEND', data: new Uint8Array(0) }]));
     assert.deepEqual(entriesOf(worldFromFile(png))[0].key, ['Ilse', 'Varro']);
     const plain = Buffer.from(encode([{ name: 'IHDR', data: new Uint8Array(13) }, { name: 'IEND', data: new Uint8Array(0) }]));
-    assert.deepEqual(worldFromFile(plain), { refused: 'This picture has no world in it.' });
+    assert.deepEqual(worldFromFile(plain), { rejected: 'This picture has no world in it.' });
 });
 
 test('imports an Agnai memory book', () => {
@@ -76,8 +76,8 @@ test('imports a Risu lorebook', () => {
 test('accepts upstream world files as they are and rejects others', () => {
     const file = { entries: { 3: { uid: 3, key: ['Ilse'], content: 'Keeper.' } }, relationKinds: [{ id: 1, name: 'in' }] };
     assert.deepEqual(worldFromFile(Buffer.concat([Buffer.from('﻿'), json(file)])), { world: file });
-    const refused = { refused: 'This file isn\'t a world: it holds no entries SillyTavern, NovelAI, Agnai or Risu can make.' };
-    assert.deepEqual(worldFromFile(Buffer.from('not json')), refused);
-    assert.deepEqual(worldFromFile(json({ entries: [] })), refused);
-    assert.deepEqual(worldFromFile(json([1, 2])), refused);
+    const rejected = { rejected: 'This file isn\'t a world: it holds no entries SillyTavern, NovelAI, Agnai or Risu can make.' };
+    assert.deepEqual(worldFromFile(Buffer.from('not json')), rejected);
+    assert.deepEqual(worldFromFile(json({ entries: [] })), rejected);
+    assert.deepEqual(worldFromFile(json([1, 2])), rejected);
 });

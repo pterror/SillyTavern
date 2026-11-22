@@ -132,8 +132,8 @@ function createCatalogue(old: OldPage): Catalogue {
             lists.set(kind, kindRows);
             void old
                 .entries(kind)
-                .then((answer) => {
-                    if (alive) setRows(answer);
+                .then((helpRows) => {
+                    if (alive) setRows(helpRows);
                 })
                 .catch(() => {
                     if (alive) setRows(null);
@@ -169,7 +169,7 @@ function Panel(props: Handlers & { view: Accessor<Open> }) {
     const searching = createMemo(() => query() !== '');
     const show = (next: Topic) => {
         setTyped('');
-        void client.send('help.show', { topic: next });
+        void client.send('help.setTopic', { topic: next });
     };
 
     let content: HTMLDivElement | undefined;

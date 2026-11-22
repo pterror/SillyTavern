@@ -22,11 +22,11 @@ const TIMED_EFFECTS = ['sticky', 'cooldown'];
 /**
  * @param {string} path
  * @param {unknown} body
- * @returns {Promise<{ ok: boolean, status: number, answer: any }>}
+ * @returns {Promise<{ ok: boolean, status: number, body: any }>}
  */
 async function post(path, body) {
     const response = await fetch(`/api/worldinfo/${path}`, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
-    return { ok: response.ok, status: response.status, answer: await response.json().catch(() => ({})) };
+    return { ok: response.ok, status: response.status, body: await response.json().catch(() => ({})) };
 }
 
 /**
@@ -60,7 +60,7 @@ async function readEntry(file, uid, { args, unnamed, callbackName }) {
         toastr.error(t`The entry could not be read. Check the server connection and try again.`);
         return null;
     }
-    return entryResponse.answer;
+    return entryResponse.body;
 }
 
 /**
@@ -73,7 +73,7 @@ async function createWorldWithName(possibleName, fallbackName) {
     const made = await post('create', { name: hasExplicitName ? possibleName : (fallbackName ?? `Lorebook (${uuidv4()})`), unique: !hasExplicitName });
     if (made.status === 409) throw new Error('This World Info file name is already in use');
     if (!made.ok) throw new Error('Failed to create World Info file');
-    return String(made.answer.name);
+    return String(made.body.name);
 }
 
 /**
@@ -120,9 +120,9 @@ async function setWorldsCallback(args, text) {
         changes.push({ book: world.id, isGlobal });
         done.push(isGlobal ? t`Activated world: ${world.name}` : t`Deactivated world: ${world.name}`);
     }
-    const refused = changes.length ? await newUi().worldbuilding.setGlobal(changes) : null;
-    if (refused) {
-        toastr.error(refused);
+    const rejected = changes.length ? await newUi().worldbuilding.setGlobal(changes) : null;
+    if (rejected) {
+        toastr.error(rejected);
         return '';
     }
     for (const message of done) said(true, message);
@@ -211,10 +211,10 @@ async function findBookEntryCallback(args, text) {
     }
     const found = await post('entry/find', { name: file, field: args.field || 'key', text: String(text ?? '') });
     if (!found.ok) {
-        warn('findBookEntryCallback', args, { text }, found.answer?.error ?? t`The entry could not be found.`);
+        warn('findBookEntryCallback', args, { text }, found.body?.error ?? t`The entry could not be found.`);
         return '';
     }
-    return found.answer.uid === null ? '' : String(found.answer.uid);
+    return found.body.uid === null ? '' : String(found.body.uid);
 }
 
 /**
@@ -279,7 +279,7 @@ async function createEntryCallback(args, content) {
         logSlashCommandWarn('createEntryCallback: Failed to create a new World Info entry', args);
         return '';
     }
-    return String(made.answer.entry.uid);
+    return String(made.body.entry.uid);
 }
 
 /**
@@ -332,7 +332,7 @@ async function setEntryFieldCallback(args, value) {
     if (set.status === 404) {
         warn('setEntryFieldCallback', args, { value }, t`Valid UID is required`);
     } else if (!set.ok) {
-        toastr.error(set.answer?.error ?? t`The entry was not changed.`);
+        toastr.error(set.body?.error ?? t`The entry was not changed.`);
     }
     return '';
 }

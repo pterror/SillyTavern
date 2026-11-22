@@ -57,7 +57,7 @@ export function privateAddressConnector({ privateAddressWhitelist, logBlocked, l
      * @param {string} address
      * @returns {Error|null} Why a connection to `address` is refused, or null when it isn't.
      */
-    const refusal = (address) => {
+    const rejection = (address) => {
         if (!privateIpRanges.some(range => range.matches(address))) return null;
         if (allowed.some(match => match.matches(address))) {
             if (logAllowed) console.info(color.green(FILTER_LOG_HEADER), 'Allowed request to private IP address:', color.blue(address));
@@ -79,8 +79,8 @@ export function privateAddressConnector({ privateAddressWhitelist, logBlocked, l
             }
             const addresses = Array.isArray(address) ? address.map(entry => entry.address) : [address];
             for (const resolved of addresses) {
-                const refused = refusal(resolved);
-                if (refused) return callback(refused, address, family);
+                const rejected = rejection(resolved);
+                if (rejected) return callback(rejected, address, family);
             }
             callback(null, address, family);
         });
@@ -89,8 +89,8 @@ export function privateAddressConnector({ privateAddressWhitelist, logBlocked, l
     const direct = buildConnector({ lookup });
     /** @type {import('undici').buildConnector.connector} */
     const connect = (options, callback) => {
-        const refused = net.isIP(options.hostname) ? refusal(options.hostname) : null;
-        if (refused) return callback(refused, null);
+        const rejected = net.isIP(options.hostname) ? rejection(options.hostname) : null;
+        if (rejected) return callback(rejected, null);
         return direct(options, callback);
     };
     return { connect, allowed };

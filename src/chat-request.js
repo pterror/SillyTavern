@@ -136,10 +136,10 @@ export async function loadChatHistory(chat, { nodeId }) {
  * @param {import('express').Response} response
  * @param {import('./request-session.js').RequestSession} session
  */
-export function answerSessionOnHeaders(response, session) {
+export function setSessionHeaders(response, session) {
     const writeHead = response.writeHead;
     response.writeHead = /** @type {any} */ (function (/** @type {any[]} */ ...args) {
-        if (!response.headersSent) session.answer(response);
+        if (!response.headersSent) session.setHeaders(response);
         return writeHead.apply(this, args);
     });
 }
@@ -175,12 +175,12 @@ export async function moveToChatNamed(request, response, owner, chat) {
     const context = { store, tree, treeSpeaker: null, session };
     if (chat === null || chat === '') {
         await store.chats.startChat({ tree, actor: session.actor(), group: owner.group !== undefined });
-        session.answer(response, { moved: true });
+        session.setHeaders(response, { moved: true });
         return context;
     }
     if (typeof chat !== 'string') return context;
     await openChatNamed(context, chat);
-    session.answer(response, { moved: true });
+    session.setHeaders(response, { moved: true });
     return context;
 }
 
@@ -223,9 +223,9 @@ export async function chatNamesOf(store, tree) {
 }
 
 /**
- * @param {{ drops?: { bookmarks: unknown[], changes: unknown[] } }} answer
+ * @param {{ drops?: { bookmarks: unknown[], changes: unknown[] } }} withDrops
  */
-export function droppedOf(answer) {
-    const d = answer.drops;
+export function droppedOf(withDrops) {
+    const d = withDrops.drops;
     return d && (d.bookmarks.length || d.changes.length) ? d : null;
 }

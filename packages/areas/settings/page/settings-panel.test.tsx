@@ -39,13 +39,13 @@ function viewOf(over: Partial<SettingsView> = {}): SettingsView {
     };
 }
 
-function stand(view: SettingsView, answer: { ok: true } | { ok: false; error: string } = { ok: true }) {
+function stand(view: SettingsView, settingChange: { ok: true } | { ok: false; error: string } = { ok: true }) {
     const [current, setCurrent] = createSignal<SettingsView>(view);
     const sent: { type: string; payload: unknown }[] = [];
     const client: Client = {
         send: async (type, payload) => {
             sent.push({ type, payload });
-            return answer;
+            return settingChange;
         },
         view: <T,>() => current as unknown as () => T | undefined,
         receive: () => {},
@@ -59,9 +59,9 @@ function stand(view: SettingsView, answer: { ok: true } | { ok: false; error: st
 function mount(
     view: SettingsView,
     surface: () => JSX.Element,
-    answer: { ok: true } | { ok: false; error: string } = { ok: true },
+    settingChange: { ok: true } | { ok: false; error: string } = { ok: true },
 ) {
-    const stood = stand(view, answer);
+    const stood = stand(view, settingChange);
     const host = document.createElement('div');
     host.id = 'openai_settings';
     document.body.append(host);
@@ -132,7 +132,7 @@ test('sends an edit and reverts a rejected one with its reason', async () => {
     await settle();
     expect(sent).toEqual([{ type: 'settings.set', payload: { path: 'oai_settings.temp_openai', value: 1.9 } }]);
     expect(temp.value).toBe('1.2');
-    expect(host.querySelector('.settings_refusal')?.textContent).toBe('Temperature: at most 2');
+    expect(host.querySelector('.settings_error')?.textContent).toBe('Temperature: at most 2');
 });
 
 test('renders a choice as radios under their old ids', () => {

@@ -46,7 +46,7 @@ export type OldPage = {
     remove(mesId: number, index: number): Promise<void>;
     confirmRemove(): boolean;
     copy(text: string): Promise<void>;
-    greetingsChanged(card: CardView, answer: unknown): void;
+    greetingsChanged(card: CardView, outcome: unknown): void;
     reordered(mesId: number, current: number): void;
     editAt(event: MouseEvent, rendered: HTMLElement): number | null;
 };
@@ -111,8 +111,8 @@ function Dialog(props: {
 
     const isOurs = (list: ListView | undefined) => !!list?.target && keyOf(list.target) === key;
     const [seen, setSeen] = createSignal<Seen | null>(null);
-    void props.seen.find(key).then((answer) => {
-        if (active) setSeen(answer);
+    void props.seen.find(key).then((seenEntry) => {
+        if (active) setSeen(seenEntry);
     });
     const list = createMemo(() => {
         const live = props.views.list();
@@ -451,7 +451,7 @@ function Dialog(props: {
         const result = await client.send('swipes.greeting', op);
         const card = cardOf(op.avatar);
         if (!result.ok) {
-            const found = (result.answer as { same?: { id?: unknown; position?: unknown } } | undefined)?.same;
+            const found = (result.outcome as { same?: { id?: unknown; position?: unknown } } | undefined)?.same;
             if (at !== undefined && typeof found?.id === 'number' && typeof found.position === 'number') {
                 setNotice(null);
                 setSame({ at, avatar: op.avatar, id: found.id, position: found.position });
@@ -462,7 +462,7 @@ function Dialog(props: {
         }
         setNotice(null);
         if (at !== undefined) clearSame(at);
-        if (card) props.old.greetingsChanged(structuredClone(snapshot(card)), result.answer);
+        if (card) props.old.greetingsChanged(structuredClone(snapshot(card)), result.outcome);
         return true;
     };
     const add = async (text: string) => {
@@ -513,7 +513,7 @@ function Dialog(props: {
             void client.send('swipes.move', { nodeId: item.nodeId, side, target: target.nodeId }).then((result) => {
                 if (!result.ok) return setNotice(result.error);
                 setNotice(null);
-                const current = (result.answer as { current?: unknown } | undefined)?.current;
+                const current = (result.outcome as { current?: unknown } | undefined)?.current;
                 if (typeof current === 'number' && mesId !== null) props.old.reordered(mesId, current);
             });
             return;

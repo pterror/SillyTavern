@@ -82,9 +82,9 @@ test('stores an entry style sanitized on every write', async () => {
     const entry = await entryOf(book, 0);
     const [stored] = await lib.entities([BigInt(entry)], { fields: [LOOK_FIELD], lists: [] });
     assert.deepEqual(JSON.parse(stored.values[0].json), { rest: [{ property: 'color', value: 'teal' }] });
-    const answer = await set({ thing: entry }, 'wordPointed', [{ property: 'text-shadow', value: '0 0 2px gold' }, { property: 'width', value: '9px' }]);
-    assert.deepEqual(answer.changed, ['looks.look', 'looks.rendered']);
-    assert.deepEqual(answer.answer, { refused: [{ property: 'width', value: '9px', why: 'This property can’t be set.' }] });
+    const declarationsChange = await set({ thing: entry }, 'wordPointed', [{ property: 'text-shadow', value: '0 0 2px gold' }, { property: 'width', value: '9px' }]);
+    assert.deepEqual(declarationsChange.changed, ['looks.look', 'looks.rendered']);
+    assert.deepEqual(declarationsChange.outcome, { rejected: [{ property: 'width', value: '9px', why: 'This property can’t be set.' }] });
     const exported = JSON.parse((await worlds.exportWorld(uiUser, book)).json);
     assert.deepEqual(exported.entries[0].extensions.look, {
         rest: [{ property: 'color', value: 'teal' }],
@@ -97,8 +97,8 @@ test('resolves styles from theme, world and shared styles, then the item', async
     const [a, b] = [await entryOf(book, 0), await entryOf(book, 1)];
     await set({ theme: true }, 'rest', [{ property: 'color', value: 'gray' }, { property: 'font-style', value: 'italic' }]);
     await set({ thing: book }, 'rest', [{ property: 'color', value: 'teal' }]);
-    const house = (await act('looks.makeShared', { name: 'House', world: book, usedBy: a })).answer.id;
-    const everywhere = (await act('looks.makeShared', { name: 'Everywhere', world: null, usedBy: null })).answer.id;
+    const house = (await act('looks.makeShared', { name: 'House', world: book, usedBy: a })).outcome.id;
+    const everywhere = (await act('looks.makeShared', { name: 'Everywhere', world: null, usedBy: null })).outcome.id;
     await set({ shared: { id: house, world: book } }, 'rest', [{ property: 'color', value: 'gold' }, { property: 'font-weight', value: 'bold' }]);
     await set({ shared: { id: everywhere, world: null } }, 'rest', [{ property: 'font-weight', value: '300' }]);
     await act('looks.use', { thing: a, shared: everywhere, before: null });
@@ -115,8 +115,8 @@ test('resolves styles from theme, world and shared styles, then the item', async
     assert.equal((await renderedLooks([a]))[a].layers.rest.find(d => d.property === 'font-weight').value, 'bold');
     const other = await importWorld({ entries: { 0: { uid: 0, key: ['C'], content: 'c' } } }, 'Elsewhere');
     const c = await entryOf(other, 0);
-    assert.equal((await act('looks.use', { thing: c, shared: house, before: null })).refused, 'That shared look isn’t available here.');
-    assert.equal((await act('looks.makeShared', { name: 'Stray', world: book, usedBy: c })).refused, 'That shared look isn’t available here.');
+    assert.equal((await act('looks.use', { thing: c, shared: house, before: null })).rejected, 'That shared look isn’t available here.');
+    assert.equal((await act('looks.makeShared', { name: 'Stray', world: book, usedBy: c })).rejected, 'That shared look isn’t available here.');
     assert.deepEqual(lookCss(a, (await renderedLooks([a]))[a]).split('\n')[0], `.look-${a} { font-style: italic; color: gold; font-weight: bold; }`);
     await set({ theme: true }, 'rest', []);
     await act('looks.setDeclarations', { level: { theme: true }, state: 'rest', set: [], reset: ['color', 'font-style'] });
@@ -125,7 +125,7 @@ test('resolves styles from theme, world and shared styles, then the item', async
 test('moves a shared style between world and user without rewriting its uses', async () => {
     const book = await importWorld({ entries: { 0: { uid: 0, key: ['A'], content: 'a' } } }, 'Mover');
     const a = await entryOf(book, 0);
-    const id = (await act('looks.makeShared', { name: 'Moving', world: book, usedBy: a })).answer.id;
+    const id = (await act('looks.makeShared', { name: 'Moving', world: book, usedBy: a })).outcome.id;
     await set({ shared: { id, world: book } }, 'rest', red);
     assert.deepEqual((await renderedLooks([a]))[a].layers.rest, red);
     assert.deepEqual((await act('looks.moveShared', { shared: { id, world: book }, to: null })).changed, ['looks.look', 'looks.rendered', 'looks.theme']);
@@ -154,17 +154,17 @@ test('stores world fonts once by hash and exports them with the world', async ()
     const hash = crypto.createHash('sha256').update(bytes).digest('hex');
     const one = await act('looks.uploadFont', { world: book, name: 'Gothic' }, upload('g.woff2', bytes));
     const two = await act('looks.uploadFont', { world: second, name: 'Gothic too' }, upload('g2.woff2', bytes));
-    assert.equal(one.answer.id, `${hash}.woff2`);
-    assert.equal(two.answer.id, one.answer.id);
+    assert.equal(one.outcome.id, `${hash}.woff2`);
+    assert.equal(two.outcome.id, one.outcome.id);
     assert.deepEqual(fs.readdirSync(fontsDirectory(user.directories.root)), [`${hash}.woff2`]);
-    assert.equal((await act('looks.uploadFont', { world: book, name: 'No' }, upload('n.txt', 'hello'))).refused, 'That file is no font: send a WOFF2, WOFF, TTF or OTF file.');
+    assert.equal((await act('looks.uploadFont', { world: book, name: 'No' }, upload('n.txt', 'hello'))).rejected, 'That file is no font: send a WOFF2, WOFF, TTF or OTF file.');
     const a = await entryOf(book, 0);
-    const font = one.answer.id;
-    assert.equal((await set({ thing: (await entryOf(book, 0)) }, 'rest', [{ property: 'font-family', value: `"${font}", serif` }])).answer.refused.length, 0);
+    const font = one.outcome.id;
+    assert.equal((await set({ thing: (await entryOf(book, 0)) }, 'rest', [{ property: 'font-family', value: `"${font}", serif` }])).outcome.rejected.length, 0);
     const look = (await renderedLooks([a]))[a];
     assert.deepEqual(look.fonts, [{ family: `look-font-${hash.slice(0, 16)}`, url: `/fonts/${font}`, format: 'woff2' }]);
-    assert.equal((await set({ theme: true }, 'rest', [{ property: 'font-family', value: `"${font}"` }])).answer.refused.length, 1);
-    const shared = (await act('looks.makeShared', { name: 'Gothic look', world: book, usedBy: null })).answer.id;
+    assert.equal((await set({ theme: true }, 'rest', [{ property: 'font-family', value: `"${font}"` }])).outcome.rejected.length, 1);
+    const shared = (await act('looks.makeShared', { name: 'Gothic look', world: book, usedBy: null })).outcome.id;
     await set({ shared: { id: shared, world: book } }, 'rest', [{ property: 'font-family', value: `"${font}"` }, { property: 'color', value: 'plum' }]);
     await set({ thing: book }, 'rest', red);
     const file = JSON.parse((await worlds.exportWorld(uiUser, book)).json);
@@ -233,7 +233,7 @@ test('serves a font by id with an immutable cache', async () => {
     });
     app.use('/fonts', router);
     const bytes = woff2('served');
-    const id = (await act('looks.uploadFont', { world: await importWorld({ entries: {} }, 'Served'), name: 'S' }, upload('s.woff2', bytes))).answer.id;
+    const id = (await act('looks.uploadFont', { world: await importWorld({ entries: {} }, 'Served'), name: 'S' }, upload('s.woff2', bytes))).outcome.id;
     const server = app.listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));
     try {
@@ -256,7 +256,7 @@ test('shows every state across levels on the Look screen', async () => {
     const ilse = await entryOf(book, 0);
     await set({ theme: true }, 'rest', [{ property: 'color', value: 'gray' }]);
     await set({ thing: book }, 'wordPointed', [{ property: 'text-shadow', value: '0 0 2px gold' }]);
-    const regulars = (await act('looks.makeShared', { name: 'Regulars', world: book, usedBy: ilse })).answer.id;
+    const regulars = (await act('looks.makeShared', { name: 'Regulars', world: book, usedBy: ilse })).outcome.id;
     await set({ shared: { id: regulars, world: book } }, 'rest', [{ property: 'color', value: 'gold' }]);
     await set({ thing: ilse }, 'selected', red);
     await act('looks.setNote', { level: { thing: ilse }, note: 'the innkeeper' });
@@ -306,7 +306,7 @@ test('moves an effect between the levels that render a name', async () => {
     assert.deepEqual((await renderedLooks([a]))[a].layers.wordPointed, teal);
     assert.deepEqual((await renderedLooks([b]))[b].layers.rest, teal);
     await act('looks.applyTo', { thing: a, what: { note: true }, from: { thing: a }, to: { thing: book } });
-    assert.equal((await act('looks.applyTo', { thing: a, what: { note: true }, from: { thing: b }, to: { theme: true } })).refused, 'That look isn’t applied to this name.');
+    assert.equal((await act('looks.applyTo', { thing: a, what: { note: true }, from: { thing: b }, to: { theme: true } })).rejected, 'That look isn’t applied to this name.');
     await act('looks.setPicture', { level: { thing: a }, before: true, after: null });
     await act('looks.applyTo', { thing: a, what: { picture: true }, from: { thing: a }, to: { thing: book } });
     assert.deepEqual((await renderedLooks([b]))[b].picture, { before: true, after: false, crop: null, image: null });
@@ -321,8 +321,8 @@ test('crops a thumbnail from the item picture or another image', async () => {
     await act('looks.setPicture', { level: { thing: a }, before: true, after: null });
     await act('looks.cropPicture', { thing: a, crop });
     assert.deepEqual((await renderedLooks([a]))[a].picture, { before: true, after: false, crop, image: null });
-    assert.equal((await act('looks.cropPicture', { thing: a, crop: { x: 0.9, y: 0, width: 0.5, height: 0.5 } })).refused, 'The crop must cover at least 5% of each side.');
-    assert.equal((await act('looks.uploadPicture', { thing: a }, upload('n.txt', 'hello'))).refused, 'That file is no image: send a PNG, JPEG, WebP or GIF.');
+    assert.equal((await act('looks.cropPicture', { thing: a, crop: { x: 0.9, y: 0, width: 0.5, height: 0.5 } })).rejected, 'The crop must cover at least 5% of each side.');
+    assert.equal((await act('looks.uploadPicture', { thing: a }, upload('n.txt', 'hello'))).rejected, 'That file is no image: send a PNG, JPEG, WebP or GIF.');
     const sent = await act('looks.uploadPicture', { thing: a }, upload('i.png', image));
     assert.deepEqual(sent.changed, ['looks.look', 'looks.rendered']);
     const id = `${crypto.createHash('sha256').update(image).digest('hex')}.png`;
@@ -391,7 +391,7 @@ test('renders the theme trigger mark per state in every view', async () => {
     assert.deepEqual((await looks.area.views['looks.look'](context)).mark, theme.mark);
     await act('looks.close', {});
 
-    assert.equal((await act('looks.setMark', { change: { rest: { color: 'red; position: fixed' } } })).refused.startsWith('Highlight color'), true);
+    assert.equal((await act('looks.setMark', { change: { rest: { color: 'red; position: fixed' } } })).rejected.startsWith('Highlight color'), true);
     await act('looks.setMark', { change: { rest: { style: null }, messagePointed: { color: null } } });
     assert.deepEqual((await looks.area.views['looks.theme'](context)).mark.stored, { messagePointed: { style: 'dashed' } });
     await act('looks.resetMark', {});
@@ -415,7 +415,7 @@ test('writes state CSS to the levels that set each declaration', async () => {
         replaces: ['text-shadow', 'letter-spacing', 'font-weight'],
         newAt: { thing: book },
     });
-    assert.deepEqual(written.answer.refused, [{ property: 'width', value: '9px', why: 'This property can’t be set.' }]);
+    assert.deepEqual(written.outcome.rejected, [{ property: 'width', value: '9px', why: 'This property can’t be set.' }]);
     await act('looks.open', { thing: entry });
     const effectiveDeclarations = (await looks.area.views['looks.look'](context)).effectiveDeclarations.rest.map(d => [d.property, d.value, d.level]);
     assert.deepEqual(effectiveDeclarations.sort(), [['font-style', 'italic', 1], ['letter-spacing', '1px', 2], ['text-shadow', '0 0 2px gold', 0]]);
@@ -423,14 +423,14 @@ test('writes state CSS to the levels that set each declaration', async () => {
     await act('looks.writeCss', { thing: entry, state: 'rest', css: 'letter-spacing: 2px', replaces: ['text-shadow', 'letter-spacing', 'font-style'], newAt: { thing: entry } });
     const after = (await looks.area.views['looks.look'](context)).effectiveDeclarations.rest.map(d => [d.property, d.value, d.level]);
     assert.deepEqual(after, [['letter-spacing', '2px', 2]]);
-    assert.equal((await act('looks.writeCss', { thing: entry, state: 'rest', css: '', replaces: [], newAt: { thing: '1' } })).refused, 'That look isn’t applied to this name.');
+    assert.equal((await act('looks.writeCss', { thing: entry, state: 'rest', css: '', replaces: [], newAt: { thing: '1' } })).rejected, 'That look isn’t applied to this name.');
     await act('looks.close', {});
     await act('looks.setDeclarations', { level: { thing: entry }, state: 'rest', set: [], reset: ['letter-spacing'] });
 });
 
 test('lists, renames and deletes user shared styles in theme settings', async () => {
     const made = await act('looks.makeShared', { name: 'Gilded', world: null, usedBy: null });
-    const shared = { id: made.answer.id, world: null };
+    const shared = { id: made.outcome.id, world: null };
     assert.equal((await looks.area.views['looks.theme'](context)).shared.some(s => s.id === shared.id && s.name === 'Gilded'), true);
     await act('looks.renameShared', { shared, name: 'Gilt' });
     assert.equal((await looks.area.views['looks.theme'](context)).shared.find(s => s.id === shared.id)?.name, 'Gilt');

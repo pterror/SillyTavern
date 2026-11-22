@@ -25,8 +25,8 @@ async function setBackgroundCallback(_, bg) {
     }
 
     const { file, chat } = result[0].item;
-    const refused = await newUi().backgrounds.selectBackground(file, chat);
-    if (refused) toastr.warning(refused);
+    const rejected = await newUi().backgrounds.selectBackground(file, chat);
+    if (rejected) toastr.warning(rejected);
     return '';
 }
 

@@ -76,7 +76,7 @@ async function seedGroup(id) {
 /** @param {object[]} tags */
 async function seedTags(tags) {
     for (const tag of tags) {
-        expect((await user.store.lib.tags.create({ ...tag })).refused).toEqual([]);
+        expect((await user.store.lib.tags.create({ ...tag })).rejected).toEqual([]);
     }
 }
 

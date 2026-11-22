@@ -3,7 +3,7 @@ import express from 'express';
 import { delay } from '../../util.js';
 import { getOverrideHeaders, setAdditionalHeaders } from '../../additional-headers.js';
 import { readSettingsFor, settingsContextOf } from '../../settings-reads.js';
-import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, tokenizerAnswer, tokenizerIdentity } from '../../tokenizer-resolve.js';
+import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../../tokenizer-resolve.js';
 import { createStoredCounter, writeBack } from '../../token-count-store.js';
 import { fetchKoboldStatus, koboldCanUseTokenization, koboldFlagsFor, koboldFlagsOf, lookupBackendModel, rememberKoboldFlags, rememberRemoteTokenization } from '../../backend-status.js';
 import { readTextCompletionConnection, resolveTextCompletionGenerationInput } from '../../text-completion-generation-input.js';
@@ -17,7 +17,7 @@ import { readCardContent } from '../characters.js';
 import { getGroupsByIds } from '../groups.js';
 import { attachStoredReply, persistAssistantReply } from '../../assistant-reply-persist.js';
 import { readReplyFinishSettings } from '../../reply-reasoning.js';
-import { answerSessionOnHeaders, chatContext } from '../../chat-request.js';
+import { setSessionHeaders, chatContext } from '../../chat-request.js';
 import { withGenerationStop } from '../../generation-stop.js';
 import { forwardAndPersistCompactStream } from './text-completions.js';
 import { pageContextOf, macroVariableChanges, storeMacroVariables } from '../../macro-context.js';
@@ -111,7 +111,7 @@ export async function buildRawActionKoboldRequest(directories, {
         name1: orchestratorInput.name1, name2: orchestratorInput.name2,
         warnings: tokenizer.warnings(assembled.droppedEntries),
         macroVariables: macroVariableChanges(orchestratorInput.chatMetadata, orchestratorInput.generationContext.globalVariables, orchestratorInput.variablesBefore),
-        itemize: async () => ({ ...(await assembled.itemize()), tokenizer: tokenizer.answer() }),
+        itemize: async () => ({ ...(await assembled.itemize()), tokenizer: tokenizer.describe() }),
         countText: tokenizer.countTokens,
     };
 }
@@ -138,7 +138,7 @@ export async function koboldTokenizer(directories, { request, settingsContext, i
     return {
         encodeTokens: storedCounter.encodeText, countTokens: storedCounter.countText, koboldFlags, pending: storedCounter.pending,
         warnings: (/** @type {string[]} */ dropped) => sendTokenizerWarnings(tokenizerState, resolvedTokenizer, tokenizerOutcome, dropped),
-        answer: () => tokenizerAnswer(tokenizerState, resolvedTokenizer, tokenizerOutcome),
+        describe: () => describeTokenizer(tokenizerState, resolvedTokenizer, tokenizerOutcome),
     };
 }
 
@@ -199,7 +199,7 @@ export const generateKobold = withGenerationStop(async function (request, respon
         if (!chat) {
             return response_generate.status(400).send({ error: true, message: groupId ? `Group not found: ${groupId}` : `Character not found: ${characterAvatar}` });
         }
-        answerSessionOnHeaders(response_generate, chat.session);
+        setSessionHeaders(response_generate, chat.session);
         const turn = await generateTurnOf(response_generate, chat, request.body);
         if (!turn) return;
         const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageContext, pageInjections, skipWorldInfoAndNote, forceName2 } = turn;

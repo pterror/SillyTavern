@@ -42,18 +42,18 @@ function startMockLlamaCpp({ completion = n => ({ content: `Mock reply ${n}.` })
                 return json({ tokens });
             }
             if (path === '/completion') {
-                const answer = completion(++replies);
-                if (answer === null) {
+                const reply = completion(++replies);
+                if (reply === null) {
                     res.writeHead(500, { 'Content-Type': 'text/plain' });
                     return res.end('mock llama.cpp error');
                 }
                 if (JSON.parse(body || '{}').stream) {
                     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-                    res.write(`data: ${JSON.stringify({ ...answer, stop: false })}\n\n`);
+                    res.write(`data: ${JSON.stringify({ ...reply, stop: false })}\n\n`);
                     const end = () => res.end(`data: ${JSON.stringify({ content: '', stop: true })}\n\n`);
                     return streamDelayMs ? void setTimeout(end, streamDelayMs) : end();
                 }
-                return json(answer);
+                return json(reply);
             }
             if (path === '/health' || path === '/slots') {
                 return json({});
@@ -329,15 +329,15 @@ test.describe('raw-action send request log', () => {
         });
     }
 
-    const answers = [
-        { name: '200 with an error body', answer: stored => ({ status: 200, body: { error: true, status: 500, response: 'failed', stored } }) },
-        { name: '400', answer: stored => ({ status: 400, body: { error: { message: 'failed' }, stored } }) },
-        { name: '500', answer: stored => ({ status: 500, body: { error: { message: 'failed' }, stored } }) },
-        { name: '400 with a plain-text body', answer: () => ({ status: 400, text: 'Bad Request' }) },
-        { name: '500 from the backend, passed on', answer: () => ({ status: 500, text: 'backend exploded' }) },
+    const replies = [
+        { name: '200 with an error body', respond: stored => ({ status: 200, body: { error: true, status: 500, response: 'failed', stored } }) },
+        { name: '400', respond: stored => ({ status: 400, body: { error: { message: 'failed' }, stored } }) },
+        { name: '500', respond: stored => ({ status: 500, body: { error: { message: 'failed' }, stored } }) },
+        { name: '400 with a plain-text body', respond: () => ({ status: 400, text: 'Bad Request' }) },
+        { name: '500 from the backend, passed on', respond: () => ({ status: 500, text: 'backend exploded' }) },
     ];
-    const senders = answers.map(({ name, answer }) => ({
-        name: `a generation answered ${name}`, url: '**/api/generation/generate', answer,
+    const senders = replies.map(({ name, respond }) => ({
+        name: `a generation answered ${name}`, url: '**/api/generation/generate', respond,
         call: async () => {
             const { sendGeneration } = await import('/scripts/generation-request.js');
             return sendGeneration({ character_avatar: 'x' }, new AbortController().signal);
@@ -358,11 +358,11 @@ test.describe('raw-action send request log', () => {
             expect(typeof ref).toBe('string');
             const stored = [{ ref, node_id: `adopted-${stamp}` }];
             await page.route(sender.url, async (route) => {
-                const answer = sender.answer(stored);
+                const reply = sender.respond(stored);
                 await route.fulfill({
-                    status: answer.status,
-                    headers: { 'X-ST-Stored': JSON.stringify(stored), 'Content-Type': answer.body ? 'application/json' : 'text/plain' },
-                    body: answer.body ? JSON.stringify(answer.body) : answer.text,
+                    status: reply.status,
+                    headers: { 'X-ST-Stored': JSON.stringify(stored), 'Content-Type': reply.body ? 'application/json' : 'text/plain' },
+                    body: reply.body ? JSON.stringify(reply.body) : reply.text,
                 });
             });
 

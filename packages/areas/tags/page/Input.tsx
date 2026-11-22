@@ -33,8 +33,8 @@ export function TagInput(props: { config: InputConfig; old: InputPorts }) {
             setError('');
             void props.old
                 .search(state.term)
-                .then((answer) => {
-                    if (current === request) setRows(answer);
+                .then((suggestions) => {
+                    if (current === request) setRows(suggestions);
                 })
                 .catch(() => {
                     if (current === request) setError(t('The tags could not be loaded.'));

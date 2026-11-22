@@ -103,7 +103,7 @@ fn tag_status(v: &View, k: &[u8]) -> StoreResult<Option<TagStatus>> {
 
 #[derive(Debug)]
 pub enum StoreError {
-    Refused(String),
+    Rejected(String),
     Log(LogError),
     Ks(KsError),
     Entry(String),
@@ -116,7 +116,7 @@ pub enum StoreError {
 impl std::fmt::Display for StoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            StoreError::Refused(why) => write!(f, "refused: {why}"),
+            StoreError::Rejected(why) => write!(f, "refused: {why}"),
             StoreError::Log(e) => e.fmt(f),
             StoreError::Ks(e) => e.fmt(f),
             StoreError::Entry(why) => write!(f, "derived entry inconsistent: {why}"),
@@ -450,7 +450,7 @@ impl Store {
 
     pub fn commit(&self, records: Vec<Record>, done: CommitDone) {
         if let Some(r) = records.iter().find(|r| r.kind.internal) {
-            return done(Err(StoreError::Refused(format!(
+            return done(Err(StoreError::Rejected(format!(
                 "{} records are written by the engine only",
                 r.kind.name
             ))));
@@ -553,7 +553,7 @@ impl Store {
         f: impl FnOnce(&View) -> StoreResult<T>,
     ) -> StoreResult<T> {
         if let Some(r) = records.iter().find(|r| r.kind.internal) {
-            return Err(StoreError::Refused(format!(
+            return Err(StoreError::Rejected(format!(
                 "{} records are written by the engine only",
                 r.kind.name
             )));
@@ -1331,7 +1331,7 @@ impl Inner {
             return Err(StoreError::Failed(why.clone()));
         }
         if p.loading.is_some() {
-            return Err(StoreError::Refused(
+            return Err(StoreError::Rejected(
                 "nothing is previewed while a load runs".into(),
             ));
         }
@@ -1905,7 +1905,7 @@ impl Inner {
             }
             let size = layout.offset() - mark.offset();
             if size > max_commit(&self.cfg.log) {
-                return Err(StoreError::Refused(format!(
+                return Err(StoreError::Rejected(format!(
                     "a commit of {size} bytes is larger than a log file can hold"
                 )));
             }

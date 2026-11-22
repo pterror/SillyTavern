@@ -7,7 +7,7 @@ import tls from 'node:tls';
  * The e2e harness reaches loopback only: no test may reach a real service. Loaded into each e2e server (`--import`,
  * `e2e-st-server.js`), it refuses the server's outgoing requests to anything else, before any name is looked up or
  * connection made (fetch, name lookups, and TCP and TLS connections), and writes each one to the file
- * `ST_E2E_REFUSED_LOG` names, which fails the test that made it (`frontend/fixtures.js`). The page's own requests are
+ * `ST_E2E_REJECTED_LOG` names, which fails the test that made it (`frontend/fixtures.js`). The page's own requests are
  * kept in there too. The default API, AI Horde, which every new account and every page's status check asks, is
  * answered as it is when it can't be reached, and isn't counted: a test that wants replies connects a local mock.
  */
@@ -29,17 +29,17 @@ export function leavesMachine(url) {
     return ['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol) && !isLoopbackHost(url.hostname);
 }
 
-const REFUSED_CODE = 'E2E_NOT_LOOPBACK';
+const REJECTED_CODE = 'E2E_NOT_LOOPBACK';
 
-const log = process.env.ST_E2E_REFUSED_LOG;
+const log = process.env.ST_E2E_REJECTED_LOG;
 
 /** @param {URL} url */
 const isUnreachableHorde = url => url.hostname === 'aihorde.net' || url.href === 'https://raw.githubusercontent.com/db0/AI-Horde-text-model-reference/main/db.json';
 
 /** @param {string} target */
-function refused(target) {
+function rejected(target) {
     if (log) fs.appendFileSync(log, `${target}\n`);
-    return Object.assign(new Error(`The e2e harness reaches loopback only, so ${target} was refused`), { code: REFUSED_CODE });
+    return Object.assign(new Error(`The e2e harness reaches loopback only, so ${target} was refused`), { code: REJECTED_CODE });
 }
 
 if (log) {
@@ -47,7 +47,7 @@ if (log) {
     globalThis.fetch = async function loopbackFetch(input, init) {
         const url = new URL(input instanceof Request ? input.url : String(input));
         if (isUnreachableHorde(url)) throw new TypeError('fetch failed', { cause: Object.assign(new Error(`getaddrinfo ENOTFOUND ${url.hostname}`), { code: 'ENOTFOUND' }) });
-        if (leavesMachine(url)) throw new TypeError('fetch failed', { cause: refused(url.origin) });
+        if (leavesMachine(url)) throw new TypeError('fetch failed', { cause: rejected(url.origin) });
         return realFetch(input, init);
     };
 
@@ -71,23 +71,23 @@ if (log) {
      * @param {string} hostname
      * @returns {NodeJS.ErrnoException | null} why a lookup of it is refused; null when it may be looked up
      */
-    const lookupRefusal = hostname => {
+    const lookupError = hostname => {
         if (isLoopbackHost(hostname)) return null;
         if (hostname === 'aihorde.net') return Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), { code: 'ENOTFOUND' });
-        return refused(hostname);
+        return rejected(hostname);
     };
     const lookup = dns.lookup;
     dns.lookup = /** @type {typeof dns.lookup} */ (/** @type {unknown} */ (function (/** @type {string} */ hostname, /** @type {any[]} */ ...rest) {
-        const refusal = lookupRefusal(hostname);
-        if (!refusal) return lookup.call(dns, hostname, ...rest);
+        const rejection = lookupError(hostname);
+        if (!rejection) return lookup.call(dns, hostname, ...rest);
         const callback = rest.at(-1);
-        if (typeof callback === 'function') process.nextTick(() => callback(refusal));
+        if (typeof callback === 'function') process.nextTick(() => callback(rejection));
         return undefined;
     }));
     const lookupPromise = dns.promises.lookup;
     dns.promises.lookup = /** @type {typeof dns.promises.lookup} */ (/** @type {unknown} */ (async function (/** @type {string} */ hostname, /** @type {any[]} */ ...rest) {
-        const refusal = lookupRefusal(hostname);
-        if (refusal) throw refusal;
+        const rejection = lookupError(hostname);
+        if (rejection) throw rejection;
         return lookupPromise.call(dns.promises, hostname, ...rest);
     }));
 
@@ -97,7 +97,7 @@ if (log) {
             const host = hostOf(args);
             if (host === null || isLoopbackHost(host)) return connect.apply(module, /** @type {any} */ (args));
             const socket = new net.Socket();
-            const error = refused(host);
+            const error = rejected(host);
             process.nextTick(() => socket.destroy(error));
             return socket;
         }));

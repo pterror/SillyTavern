@@ -323,8 +323,8 @@ export function BrowserPagination(props: Props & { id?: string; label?: string; 
                     value: String(size),
                     label: String(size),
                 }))}
-                onChange={(value, refuse) => {
-                    refuse();
+                onChange={(value, reject) => {
+                    reject();
                     void act(() => props.old.size(Number(value)));
                 }}
             />

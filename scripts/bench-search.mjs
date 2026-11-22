@@ -299,8 +299,8 @@ async function readTopTags(session) {
  * @returns {Promise<'asc'|'desc'>}
  */
 async function readSearchOrder(session) {
-    const answer = await postJson(session, '/api/settings/get', {});
-    const settings = typeof answer.settings === 'string' ? JSON.parse(answer.settings) : answer.settings;
+    const settingsReply = await postJson(session, '/api/settings/get', {});
+    const settings = typeof settingsReply.settings === 'string' ? JSON.parse(settingsReply.settings) : settingsReply.settings;
     return settings?.power_user?.sort_order === 'desc' ? 'desc' : 'asc';
 }
 

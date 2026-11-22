@@ -382,7 +382,7 @@ function getRememberedTokenizer() {
 /**
  * @returns {CurrentTokenizer|null}
  */
-export function getRememberedTokenizerAnswer() {
+export function getRememberedTokenizerDescription() {
     return getRememberedTokenizer();
 }
 
@@ -582,10 +582,10 @@ export async function countWithConnection(texts) {
             headers: getRequestHeaders(),
             body: JSON.stringify({ texts }),
         });
-        const answer = response.ok ? await response.json() : null;
-        showResponseWarnings(answer);
-        const counts = Array.isArray(answer?.counts) ? answer.counts.map(Number) : texts.map(text => guesstimate(text));
-        const tokenizer = answer?.tokenizer ?? null;
+        const tokenCounts = response.ok ? await response.json() : null;
+        showResponseWarnings(tokenCounts);
+        const counts = Array.isArray(tokenCounts?.counts) ? tokenCounts.counts.map(Number) : texts.map(text => guesstimate(text));
+        const tokenizer = tokenCounts?.tokenizer ?? null;
         if (tokenizer) rememberTokenizer(JSON.stringify(getTokenizerState()), tokenizer);
         return { counts, tokenizer };
     } catch (error) {

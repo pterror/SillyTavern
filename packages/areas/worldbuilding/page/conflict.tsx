@@ -26,8 +26,8 @@ const FIELD_LABELS: Record<string, string> = {
     'characterFilter.tags': 'Character filter',
 };
 
-export const isConflict = (answer: unknown): answer is { conflict: EntryConflict } =>
-    typeof answer === 'object' && answer !== null && 'conflict' in answer;
+export const isConflict = (outcome: unknown): outcome is { conflict: EntryConflict } =>
+    typeof outcome === 'object' && outcome !== null && 'conflict' in outcome;
 
 const valueText = (value: unknown, t: (text: string) => string): string => {
     if (value === null || value === undefined || value === '') return '—';
@@ -108,7 +108,7 @@ export type EntryEditPayload = { book: string; entry: string; version: EntryVers
 export type Edited =
     | { done: 'saved'; text: string | null }
     | { done: 'theirs'; conflict: EntryConflict }
-    | { done: 'refused' };
+    | { done: 'rejected' };
 
 // Sends an entry edit; when another tab changed the same thing since the edit's version, asks which side to keep and
 // sends again against the version the refusal named. For a text field (`text`, the payload's key for it), the text is
@@ -131,8 +131,8 @@ export async function editEntry(
             if (of) localDrafts.confirm(of, written() ?? '');
             return { done: 'saved', text: written() };
         }
-        if (!isConflict(done.answer)) return { done: 'refused' };
-        const { conflict } = done.answer;
+        if (!isConflict(done.outcome)) return { done: 'rejected' };
+        const { conflict } = done.outcome;
         const resolved = await resolve(conflict, t);
         if (resolved === 'mine') {
             sending = { ...sending, version: conflict.version };

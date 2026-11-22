@@ -296,14 +296,14 @@ describe('POST /api/characters/import - PNG avatar', () => {
 
         expect(stored.equals(sourceCard)).toBe(true);
 
-        const answer = await fetch(`${baseUrl}/avatar/${data.file_name}.png`);
-        expect(answer.headers.get('content-type')).toBe('image/png');
-        const sent = Buffer.from(await answer.arrayBuffer());
+        const avatarResponse = await fetch(`${baseUrl}/avatar/${data.file_name}.png`);
+        expect(avatarResponse.headers.get('content-type')).toBe('image/png');
+        const sent = Buffer.from(await avatarResponse.arrayBuffer());
         const sentChunks = extract(new Uint8Array(sent));
         expect(sentChunks.map(c => c.name)).not.toContain('tEXt');
         const imageChunks = extract(new Uint8Array(sourceCard)).filter(c => c.name !== 'tEXt');
         expect(sentChunks.map(c => c.name)).toEqual(imageChunks.map(c => c.name));
-        const again = await fetch(`${baseUrl}/avatar/${data.file_name}.png`, { headers: { 'If-None-Match': String(answer.headers.get('etag')), 'Cache-Control': 'max-age=0' } });
+        const again = await fetch(`${baseUrl}/avatar/${data.file_name}.png`, { headers: { 'If-None-Match': String(avatarResponse.headers.get('etag')), 'Cache-Control': 'max-age=0' } });
         expect(again.status).toBe(304);
     });
 });

@@ -57,7 +57,7 @@ test('adds, switches and removes keys on the stored entry', () => {
     assert.deepEqual(editedEntry(entry, { change: 'addKeys', keys: ['Varro'], as: 'name' }), { key: ['Ilse', 'lamp', 'Varro'], extensions: { names: ['Ilse', 'Varro'], relations: [] } });
     assert.deepEqual(editedEntry(entry, { change: 'addKeys', keys: ['Ilse'], as: 'trigger' }), { key: ['Ilse', 'lamp'], extensions: { names: [], relations: [] } });
     assert.deepEqual(editedEntry(entry, { change: 'setKeyAs', key: 'lamp', as: 'name' }).extensions, { names: ['Ilse', 'lamp'], relations: [] });
-    assert.deepEqual(editedEntry(entry, { change: 'setKeyAs', key: 'nope', as: 'name' }), { refused: 'That entry has no such key.' });
+    assert.deepEqual(editedEntry(entry, { change: 'setKeyAs', key: 'nope', as: 'name' }), { rejected: 'That entry has no such key.' });
     assert.deepEqual(editedEntry(entry, { change: 'removeKey', key: 'Ilse' }).key, ['lamp']);
     const odd = { key: ['x'], extensions: { names: 'by another tool' } };
     assert.deepEqual(editedEntry(odd, { change: 'addKeys', keys: ['y'], as: 'trigger' }), { key: ['x', 'y'], extensions: { names: 'by another tool' } });
@@ -70,13 +70,13 @@ test('adds several keys and renames one in place', () => {
     assert.deepEqual(editedEntry(entry, { change: 'renameKey', key: 'Ilse', to: 'Ilsa' }), { key: ['Ilsa', 'lamp'], extensions: { names: ['Ilsa'], relations: [] } });
     assert.deepEqual(editedEntry(entry, { change: 'renameKey', key: 'lamp', to: 'torch' }), { key: ['Ilse', 'torch'], extensions: { names: ['Ilse'], relations: [] } });
     assert.deepEqual(editedEntry(entry, { change: 'renameKey', key: 'lamp', to: 'lamp' }), entry);
-    assert.deepEqual(editedEntry(entry, { change: 'renameKey', key: 'lamp', to: 'Ilse' }), { refused: 'That entry already has that key.' });
-    assert.deepEqual(editedEntry(entry, { change: 'renameKey', key: 'nope', to: 'x' }), { refused: 'That entry has no such key.' });
-    const refused = { refused: 'A pattern can only be a trigger, not a name.' };
-    assert.deepEqual(editedEntry(entry, { change: 'addKeys', keys: ['a', '/b+/i'], as: 'name' }), refused);
+    assert.deepEqual(editedEntry(entry, { change: 'renameKey', key: 'lamp', to: 'Ilse' }), { rejected: 'That entry already has that key.' });
+    assert.deepEqual(editedEntry(entry, { change: 'renameKey', key: 'nope', to: 'x' }), { rejected: 'That entry has no such key.' });
+    const rejected = { rejected: 'A pattern can only be a trigger, not a name.' };
+    assert.deepEqual(editedEntry(entry, { change: 'addKeys', keys: ['a', '/b+/i'], as: 'name' }), rejected);
     assert.deepEqual(editedEntry(entry, { change: 'addKeys', keys: ['/b+/i'], as: 'trigger' }).key, ['Ilse', 'lamp', '/b+/i']);
-    assert.deepEqual(editedEntry({ key: ['/b+/'], extensions: {} }, { change: 'setKeyAs', key: '/b+/', as: 'name' }), refused);
-    assert.deepEqual(editedEntry(entry, { change: 'renameKey', key: 'Ilse', to: '/I.se/' }), refused);
+    assert.deepEqual(editedEntry({ key: ['/b+/'], extensions: {} }, { change: 'setKeyAs', key: '/b+/', as: 'name' }), rejected);
+    assert.deepEqual(editedEntry(entry, { change: 'renameKey', key: 'Ilse', to: '/I.se/' }), rejected);
     assert.deepEqual(editedEntry(entry, { change: 'renameKey', key: 'lamp', to: '/l.mp/' }).key, ['Ilse', '/l.mp/']);
 });
 
@@ -145,7 +145,7 @@ test('edits, deletes, restores and moves entries over the store', async () => {
     assert.deepEqual(/** @type {any} */ (await ports.readEntry(uiUser, B, first, FIRST)).keys[0], { text: 'Ilse', isName: false, alsoBringsUp: 0 });
     assert.equal(await edit(B, first, { change: 'settings', fields: { depth: 4 } }), 'ok');
     assert.equal(/** @type {any} */ (await ports.readEntry(uiUser, B, first, FIRST)).settingsDifferFromDefaults, false);
-    assert.deepEqual(await edit(B, first, { change: 'setKeyAs', key: 'nope', as: 'name' }), { refused: 'That entry has no such key.' });
+    assert.deepEqual(await edit(B, first, { change: 'setKeyAs', key: 'nope', as: 'name' }), { rejected: 'That entry has no such key.' });
     assert.equal(await edit(String(other), first, { change: 'text', text: '' }), 'no entry');
     assert.equal(await edit(B, first, { change: 'text', text: 'Varro keeps the lamp.' }), 'ok');
     assert.equal((await lib.books.read('Entries')).entries[1].content, 'Varro keeps the lamp.');
@@ -161,7 +161,7 @@ test('edits, deletes, restores and moves entries over the store', async () => {
     const createdEntryView = await ports.readEntry(uiUser, B, made.entry, FIRST);
     assert.ok(createdEntryView && !createdEntryView.deleted);
     assert.deepEqual(createdEntryView.relations.map(r => [r.kind, r.targetEntry, r.target?.text]), [['1', second, 'The Lantern House']]);
-    assert.deepEqual(await ports.createEntry(who, B, { after: null, name: null, relation: { kind: '9', target: second } }, 100), { refused: 'This world has no such relation kind.' });
+    assert.deepEqual(await ports.createEntry(who, B, { after: null, name: null, relation: { kind: '9', target: second } }, 100), { rejected: 'This world has no such relation kind.' });
 
     const deleted = await ports.deleteEntry(who, B, second);
     assert.ok(typeof deleted === 'object' && 'label' in deleted);

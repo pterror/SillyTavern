@@ -24,7 +24,7 @@ export function helpArea() {
 
     const show = (session: string, topic: Topic) => void open.set(session, { topic });
 
-    const notOpen = { refused: 'Help is not open.', changed: [PANEL_VIEW] };
+    const notOpen = { rejected: 'Help is not open.', changed: [PANEL_VIEW] };
 
     return defineArea({
         schemas: actions,
@@ -40,7 +40,7 @@ export function helpArea() {
                 show(context.session, topicNamed(name));
                 return { changed: [], opensViews: [PANEL_VIEW] };
             },
-            'help.show': async (context, { topic }) => {
+            'help.setTopic': async (context, { topic }) => {
                 if (!open.has(context.session)) return notOpen;
                 show(context.session, topic);
                 return { changed: [PANEL_VIEW] };

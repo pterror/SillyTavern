@@ -150,8 +150,8 @@ test('returns a draft with its macro values', async () => {
     assert.deepEqual({ ...opened.body.draft, macro_values: undefined }, { owner: { root: true }, text: 'Hi {{char}}, {{input}}', macro_values: undefined });
     assert.equal(opened.body.draft.macro_values['{{char}}'], 'Mac');
     assert.equal(opened.body.draft.macro_values['{{input}}'], null);
-    const answered = await post('displayed-macros', { displayedMacros: { avatar_url: 'Mac.png', scopes: [{ avatar_url: 'Mac.png', speaker: null, sources: ['{{char}}', '{{user}}', '{{input}}'] }] } }, tab);
-    const [person] = answered.body.macro_values;
+    const macrosReply = await post('displayed-macros', { displayedMacros: { avatar_url: 'Mac.png', scopes: [{ avatar_url: 'Mac.png', speaker: null, sources: ['{{char}}', '{{user}}', '{{input}}'] }] } }, tab);
+    const [person] = macrosReply.body.macro_values;
     assert.deepEqual([person.avatar_url, person.speaker, person.values['{{char}}'], person.values['{{user}}'], person.values['{{input}}']], ['Mac.png', null, 'Mac', 'Tester', null], 'an answer that may change them carries the values of the macros the page holds, the person\'s with the box\'s');
     await post('draft', { avatar_url: 'Mac.png', owner: { root: true }, ...over('Hi {{char}}, {{input}}', 'plain') }, tab);
     assert.deepEqual((await post('open', { avatar_url: 'Mac.png' }, tab)).body.draft, { owner: { root: true }, text: 'plain' }, 'one with no macros comes with none');
@@ -201,17 +201,17 @@ test('keeps an empty chat\'s draft at the root', async () => {
     assert.deepEqual((await post('open', { avatar_url: 'Cy.png' }, tab)).body.draft, { owner: { root: true }, text: 'first words' });
     assert.deepEqual((await post('draft', { avatar_url: 'Cy.png', owner: { greeting: 0, avatar: 'Ada.png' }, ...over('', 'x') }, tab)).body, { ok: true, left: 'missing' });
     assert.deepEqual((await post('draft', { avatar_url: 'Cy.png', owner: { message: 'nope' }, ...over('', 'x') }, tab)).body, { ok: true, left: 'missing' });
-    const refused = [
+    const rejected = [
         { text: 'x' },
         { text: 'abc', changes: [{ from: 0, to: 1, insert: 'Z', deleted: 'a' }] },
         { text: 'abc', changes: [{ from: 0, to: 2, insert: 'a', deleted: 'q' }] },
         { text: 'abc', changes: [{ from: 1, to: 1, insert: 'b', deleted: '' }, { from: 0, to: 0, insert: 'a', deleted: '' }] },
         { text: 'abc', changes: 'all of it' },
     ];
-    for (const save of refused) {
+    for (const save of rejected) {
         assert.equal((await post('draft', { avatar_url: 'Cy.png', owner: { root: true }, ...save }, tab)).status, 400, JSON.stringify(save));
     }
-    const carried = await post('open', { avatar_url: 'Cy.png', leaving: [{ avatar_url: 'Cy.png', owner: { root: true }, ...refused[1] }] }, tab);
+    const carried = await post('open', { avatar_url: 'Cy.png', leaving: [{ avatar_url: 'Cy.png', owner: { root: true }, ...rejected[1] }] }, tab);
     assert.deepEqual(carried.body.left.map((/** @type {any} */ l) => l.left), [null], 'one carried with an open is not kept, and the page keeps its copy');
     assert.equal(carried.body.draft.text, 'first words');
 });
@@ -252,10 +252,10 @@ test('keeps concurrent saves of one greeting\'s draft from two chats', async () 
     const owner = (await post('open', { avatar_url: 'Gil.png' }, own)).body.draft.owner;
     assert.deepEqual((await post('new', { group_id: 'gg' }, inGroup)).body.opened.draft.owner, owner, 'both chats end at the same greeting');
     const texts = Array.from({ length: 20 }, (_, i) => `[written ${i}]`);
-    const answers = await Promise.all(texts.map((text, i) => (i % 2
+    const saves = await Promise.all(texts.map((text, i) => (i % 2
         ? post('draft', { group_id: 'gg', owner, ...over('', text) }, inGroup)
         : post('draft', { avatar_url: 'Gil.png', owner, ...over('', text) }, own))));
-    assert.ok(answers.every(a => a.status === 200 && a.body.left === 'saved'));
+    assert.ok(saves.every(a => a.status === 200 && a.body.left === 'saved'));
     const [gil] = await user.store.lib.ids(0, ['Gil.png']);
     const draft = await user.store.chats.draftOf({ tree: gil, greeting: owner.greeting });
     for (const text of texts) assert.ok(draft.includes(text), `${text} is kept`);

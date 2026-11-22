@@ -426,8 +426,8 @@ export function start(options: StartOptions) {
 
     const recentHistory = recentHistoryCompat(client);
     const showRecentHistory = (of: 'chat' | 'all') => {
-        void recentHistory.open(of).then((refused) => {
-            if (refused !== null) options.recentHistory.failed(refused);
+        void recentHistory.open(of).then((rejected) => {
+            if (rejected !== null) options.recentHistory.failed(rejected);
         });
     };
     const openRecentHistory = () => {
@@ -865,8 +865,8 @@ export function start(options: StartOptions) {
                 set: Declaration[],
                 reset: string[],
             ): Promise<string | null> => {
-                const answer = await client.send('looks.setDeclarations', { level, state, set, reset });
-                return answer.ok ? null : answer.error;
+                const declarationsChange = await client.send('looks.setDeclarations', { level, state, set, reset });
+                return declarationsChange.ok ? null : declarationsChange.error;
             },
         },
         settings: {

@@ -196,8 +196,8 @@ fn choosers(
     (rows, *more)
 }
 
-fn refused(s: &Store, r: Vec<Record>) -> bool {
-    matches!(s.commit_wait(r), Err(StoreError::Refused(_)))
+fn rejected(s: &Store, r: Vec<Record>) -> bool {
+    matches!(s.commit_wait(r), Err(StoreError::Rejected(_)))
 }
 
 fn seeded(dir: &std::path::Path) -> Store {
@@ -269,7 +269,7 @@ fn choice_keeps_defined_books_by_id() {
     assert_eq!(chosen(&s, 10), Vec::new());
     assert_eq!(choosers(&s, 2, None, 10).0, Vec::new());
     assert!(
-        refused(&s, vec![choose(99, SELECTED, &["Lore"])]),
+        rejected(&s, vec![choose(99, SELECTED, &["Lore"])]),
         "a choice needs its holder"
     );
     let refs = |t: &str| {
@@ -279,7 +279,7 @@ fn choice_keeps_defined_books_by_id() {
         )
     };
     assert!(
-        refused(&s, vec![refs("2")]),
+        rejected(&s, vec![refs("2")]),
         "bookRefs is only made by a choose"
     );
     drop(s);
@@ -317,9 +317,9 @@ fn unchoosing_book_keeps_the_rest() {
             false
         )
     );
-    assert!(refused(&s, vec![delete(1)]), "settings choose it");
+    assert!(rejected(&s, vec![delete(1)]), "settings choose it");
     assert!(
-        refused(
+        rejected(
             &s,
             vec![
                 unchoose(10, SELECTED, 1),
@@ -331,7 +331,7 @@ fn unchoosing_book_keeps_the_rest() {
         "a group still chooses it"
     );
     assert!(
-        refused(&s, vec![defined(1, false)]),
+        rejected(&s, vec![defined(1, false)]),
         "a chosen book stays defined"
     );
     s.commit_wait(vec![

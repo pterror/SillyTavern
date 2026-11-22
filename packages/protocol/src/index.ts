@@ -4,9 +4,9 @@ export type ViewFrame =
     | { key: string; version: number; value: unknown }
     | { key: string; version: number; patch: unknown };
 
-export type ActionAnswer =
-    | { ok: true; views: ViewFrame[]; answer?: unknown }
-    | { ok: false; error: string; views: ViewFrame[]; answer?: unknown };
+export type ActionViews =
+    | { ok: true; views: ViewFrame[]; outcome?: unknown }
+    | { ok: false; error: string; views: ViewFrame[]; outcome?: unknown };
 
 export type ViewPush = { type: 'views'; views: ViewFrame[] };
 
@@ -25,7 +25,7 @@ export type ChatOwner = v.InferOutput<typeof chatOwner>;
 export const viewActions = {
     'view.open': v.object({ key: v.string() }),
     'view.close': v.object({ key: v.string() }),
-    'chat.show': chatOwner,
+    'chat.open': chatOwner,
     'chat.close': v.object({}),
 } satisfies ActionSchemas;
 

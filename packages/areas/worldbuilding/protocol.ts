@@ -458,7 +458,7 @@ export type ConflictField = {
     diff: DiffRun[] | null;
 };
 export type DiffRun = { text: string; in: 'both' | 'mine' | 'theirs' };
-export type ConflictAnswer = { conflict: EntryConflict };
+export type ConflictNotice = { conflict: EntryConflict };
 
 export type CardSettings = {
     version: EntryVersion;
@@ -632,7 +632,7 @@ const layout = v.object({
 const rangeFields = { firstRank: topLevelRank, endRank: topLevelRank };
 type Range = v.InferOutput<v.ObjectSchema<typeof rangeFields, undefined>>;
 const rangeRunsForward = <T extends Range>(range: T) => range.endRank >= range.firstRank;
-const RANGE_REFUSAL = 'The range must end after it starts.';
+const RANGE_ERROR = 'The range must end after it starts.';
 export const CARD_LIMIT_ERROR = `Too many cards (max ${MAX_CARDS_PER_REQUEST}). Show fewer entries, levels, columns or rows.`;
 
 const betweenMembers = { after: v.nullable(entityId), before: v.nullable(entityId) };
@@ -757,7 +757,7 @@ export const actions = {
     'worldbuilding.setRelationWeak': v.object({ ...relationNamed, weak: v.boolean(), loopCheckLimit }),
     'worldbuilding.showBacklinksRange': v.pipe(
         v.object({ kind: kindId, ...rangeFields }),
-        v.check(rangeRunsForward, RANGE_REFUSAL),
+        v.check(rangeRunsForward, RANGE_ERROR),
     ),
     'worldbuilding.stepBacklinks': v.union([
         v.object({ kind: kindId, from: v.nullable(backlinksOccurrenceKey), by: v.pipe(v.number(), v.integer()) }),

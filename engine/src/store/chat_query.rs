@@ -211,7 +211,7 @@ pub fn children(
     let start = match (after, from) {
         (Some(a), _) => {
             if !order::contains(view, list, a)? {
-                return Err(StoreError::Refused(format!("message {a} isn't among these")));
+                return Err(StoreError::Rejected(format!("message {a} isn't among these")));
             }
             order::next(view, list, a)?
         }

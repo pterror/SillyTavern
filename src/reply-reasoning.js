@@ -293,10 +293,10 @@ function continuedReasoningPrefix(pending) {
 /**
  * @param {object} pending
  * @param {string} generatedText
- * @param {{data?: any}} [answer]
+ * @param {{data?: any}} [completion]
  * @returns {{mes: string, extra: {reasoning: string, reasoning_duration: number|null, reasoning_signature: string|null, reasoning_type?: string, api?: string, model?: string}}}
  */
-export function finishReply(pending, generatedText, answer = {}) {
+export function finishReply(pending, generatedText, completion = {}) {
     /** @type {any} */
     const settings = pending.finish ?? {
         mainApi: '', source: null, showThoughts: false, hiddenReasoningModel: false, autoParse: false, prefix: '', suffix: '', promptPrefix: '',
@@ -309,9 +309,9 @@ export function finishReply(pending, generatedText, answer = {}) {
     const endedAt = stream?.reasoningEndedAt ?? Date.now();
     const measured = streamed && Number.isFinite(startedAt) ? Math.max(0, endedAt - startedAt) : null;
 
-    let native = streamed ? stream.reasoning : (answer.data !== undefined ? extractReasoningFromData(answer.data, settings) : '');
+    let native = streamed ? stream.reasoning : (completion.data !== undefined ? extractReasoningFromData(completion.data, settings) : '');
     native = typeof native === 'string' ? native : '';
-    const signature = streamed ? stream.signature : (answer.data !== undefined ? extractReasoningSignatureFromData(answer.data, settings) : null);
+    const signature = streamed ? stream.signature : (completion.data !== undefined ? extractReasoningSignatureFromData(completion.data, settings) : null);
 
     const continuedPrefix = pending.isContinue ? continuedReasoningPrefix(pending) : '';
     let mes;

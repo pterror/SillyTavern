@@ -390,7 +390,7 @@ function swipeEntry(nodeId, o, itemized) {
 
 /**
  * @typedef {{ bookmarks: { id: string, name: string | null, node_id: string }[], changes: { id: string, key: string | number, variable: boolean, node_id: string | null }[] }} Drops
- * @typedef {{ ok: true, preview?: true, drops?: Drops, copied?: Record<string, string> } | { ok: false, reason: string, drops?: Drops }} EditAnswer
+ * @typedef {{ ok: true, preview?: true, drops?: Drops, copied?: Record<string, string> } | { ok: false, reason: string, drops?: Drops }} EditOutcome
  */
 
 /**
@@ -1037,7 +1037,7 @@ export class ChatEngine {
         if (!edits.length) return 0;
         const treeSpeaker = (await this.people.speakers([tree])).get(tree) ?? null;
         const done = await this.editMessages({ tree, treeSpeaker, edits, actor, asStart: (content, speaker) => linkedToCard(content, own, firstMessageCard(tree, speaker)) });
-        return edits.length - done.refused.length;
+        return edits.length - done.rejected.length;
     }
 
     /**
@@ -1163,9 +1163,9 @@ export class ChatEngine {
             o.extra = { ...(o.extra ?? {}), greeting_id: card.ids[k] };
             return { ...swipeEntry(/** @type {any} */ (null), o, false), greeting: greetingOf(k) };
         };
-        const answer = { has_saved_chats: segments.length > 0 && storedCount > 0, total, stored: storedCount, default_index: defaultIndex };
+        const swipeListHead = { has_saved_chats: segments.length > 0 && storedCount > 0, total, stored: storedCount, default_index: defaultIndex };
         if (range.unstored === true) {
-            return { ...answer, swipes: segments.flatMap((seg, i) => (slot(seg) ? [{ ...cardEntry(/** @type {number} */ (seg.card)), index: starts[i] }] : [])) };
+            return { ...swipeListHead, swipes: segments.flatMap((seg, i) => (slot(seg) ? [{ ...cardEntry(/** @type {number} */ (seg.card)), index: starts[i] }] : [])) };
         }
         const width = Number.isInteger(range.limit) ? /** @type {number} */ (range.limit) : 11;
         const from = Number.isInteger(range.offset) ? Math.max(0, /** @type {number} */ (range.offset)) : Math.max(0, defaultIndex - Math.floor(width / 2));
@@ -1198,7 +1198,7 @@ export class ChatEngine {
             const entry = { ...swipeEntry(this.externalId(row), message, false), is_system: !!message?.is_system, greeting: e.cardGreeting === null ? null : greetingOf(e.cardGreeting) };
             return row.itemized ? { ...entry, extra: { ...(entry.extra && typeof entry.extra === 'object' ? entry.extra : {}), [ITEMIZED_PROMPT_FLAG]: true } } : entry;
         });
-        return { ...answer, offset: from, swipes };
+        return { ...swipeListHead, offset: from, swipes };
     }
 
     /**
@@ -1409,9 +1409,9 @@ export class ChatEngine {
                 if (records.length) await this.store.commit(records);
             });
             const external = await this.externalIds(ids);
-            const answer = { ok: true, node_ids: external };
-            if (already.length) answer.already_stored = already.map(id => external[ids.indexOf(id)]);
-            return answer;
+            const appendedIds = { ok: true, node_ids: external };
+            if (already.length) appendedIds.already_stored = already.map(id => external[ids.indexOf(id)]);
+            return appendedIds;
         }));
     }
 
@@ -1846,7 +1846,7 @@ export class ChatEngine {
             const stored = await this.stored(ids.filter(id => id !== null));
             const decoded = new Map((await this.decoded([...stored.values()])).map((d, i) => [[...stored.keys()][i], d]));
             let applied = 0;
-            const refused = [];
+            const rejected = [];
             /** @type {{ node_id: string, same: SameSwipe }[]} */
             const went = [];
             const roots = new Set();
@@ -1854,7 +1854,7 @@ export class ChatEngine {
                 const id = ids[i];
                 const s = id === null ? undefined : stored.get(id);
                 if (!s || s.owner !== tree) {
-                    refused.push({ node_id: edit.node_id, reason: 'unknown node' });
+                    rejected.push({ node_id: edit.node_id, reason: 'unknown node' });
                     continue;
                 }
                 const now = /** @type {Record<string, any>} */ (decoded.get(id));
@@ -1862,7 +1862,7 @@ export class ChatEngine {
                 const started = patched !== null && s.parent === null ? (asStart ?? await this.startWriter(tree))(patched, (await this.speakerFor(patched, treeSpeaker))?.id ?? null) : patched;
                 const next = started === null ? null : await authoredContent(now, started, writer);
                 if (next === null) {
-                    refused.push({ node_id: edit.node_id, reason: 'no content' });
+                    rejected.push({ node_id: edit.node_id, reason: 'no content' });
                     continue;
                 }
                 const recordProduced = async () => {
@@ -1882,7 +1882,7 @@ export class ChatEngine {
                     continue;
                 }
                 if (typeof now.mes === 'string' && now.mes.length > 0 && (next.mes ?? '') === '') {
-                    refused.push({ node_id: edit.node_id, reason: 'refused to blank stored text' });
+                    rejected.push({ node_id: edit.node_id, reason: 'refused to blank stored text' });
                     continue;
                 }
                 const speaker = await this.speakerFor(next, treeSpeaker);
@@ -1890,7 +1890,7 @@ export class ChatEngine {
                 const same = typeof next.mes === 'string' && next.mes !== now.mes && !isToolTurn(next) ? await this.sameSwipe(tree, s.parent, { text: next.mes, author }, { node: id }) : null;
                 if (same !== null) {
                     if (edit.finished !== true || session === null) {
-                        refused.push({ node_id: edit.node_id, reason: 'an alternative with this text already exists', same: await this.sameNamed(tree, same) });
+                        rejected.push({ node_id: edit.node_id, reason: 'an alternative with this text already exists', same: await this.sameNamed(tree, same) });
                         continue;
                     }
                     const path = await this.currentPath(tree, session);
@@ -1943,7 +1943,7 @@ export class ChatEngine {
                         swipe: { ...swipeEntry(this.externalId(after.get(id)), messages[i], !!after.get(id).itemized), is_system: !!messages[i].is_system } })) };
             }
             const sameTextSwipes = await Promise.all(went.map(async w => ({ node_id: w.node_id, same: await this.sameNamed(tree, w.same) })));
-            return { ok: true, applied, refused, sameTextSwipes, ...(first_message_edit ? { first_message_edit } : {}) };
+            return { ok: true, applied, rejected, sameTextSwipes, ...(first_message_edit ? { first_message_edit } : {}) };
         }));
     }
 
@@ -2262,7 +2262,7 @@ export class ChatEngine {
      * @param {object[]} p.keys
      * @param {boolean} [p.preview]
      * @param {{ bookmarks?: string[], changes?: string[] }} [p.confirm]
-     * @returns {Promise<EditAnswer>}
+     * @returns {Promise<EditOutcome>}
      */
     async applyEdit({ tree, plan, who, keys, preview, confirm }) {
         const drops = await this.dropsOf(tree, plan.roots, plan.keep ?? [], plan.root);
@@ -2334,7 +2334,7 @@ export class ChatEngine {
      * @param {boolean} [p.preview]
      * @param {{ bookmarks?: string[], changes?: string[] } | 'any'} [p.confirm]
      * @param {(who: { user: bigint, session: bigint | null }) => Promise<{ roots: bigint[], keep?: bigint[], records?: object[], root?: boolean } | { ok: false, reason: string }>} plan
-     * @returns {Promise<EditAnswer>}
+     * @returns {Promise<EditOutcome>}
      */
     edit({ tree, actor, preview, confirm }, plan) {
         return this.serialized(tree, async () => {

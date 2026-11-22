@@ -14,7 +14,7 @@ import { newUi } from './new-ui-page.js';
 import { promptTextPorts } from './text-box-editor.js';
 import { t } from './i18n.js';
 import { isMobile } from './RossAscends-mods.js';
-import { getRememberedTokenizerAnswer } from './tokenizers.js';
+import { getRememberedTokenizerDescription } from './tokenizers.js';
 import { renderCountBasis } from './tokenizer-notices.js';
 
 function debouncePromise(func, delay) {
@@ -1492,9 +1492,9 @@ class PromptManager {
 
         promptManagerList.insertAdjacentHTML('beforeend', listItemHtml);
 
-        const tokenizerAnswer = this.countBasis ?? getRememberedTokenizerAnswer();
+        const describeTokenizer = this.countBasis ?? getRememberedTokenizerDescription();
         promptManagerList.querySelectorAll('.prompt_manager_prompt_tokens[data-pm-tokens]:not([data-pm-tokens="-"])').forEach(el => {
-            renderCountBasis(el, tokenizerAnswer);
+            renderCountBasis(el, describeTokenizer);
         });
 
         // Now that the new elements are in the DOM, you can add the event listeners.

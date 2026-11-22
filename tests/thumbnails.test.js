@@ -389,7 +389,7 @@ describe('message avatars', () => {
             tree, treeSpeaker: speaker, edits: [{ node_id: storedMessage.node_id, content: { ...storedMessage, mes: 'hello' } }],
             actor: { user: 'u', session: (await import('../src/chat-engine.js')).newSessionKey() },
         });
-        expect(edited).toMatchObject({ ok: true, applied: 1, refused: [] });
+        expect(edited).toMatchObject({ ok: true, applied: 1, rejected: [] });
         const after = await readBack();
         expect(after.mes).toBe('hello');
         expect(after.force_avatar).toBe(ref);

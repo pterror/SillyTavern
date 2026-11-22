@@ -79,7 +79,7 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, worl
     const page = started;
     attachNewPage({ views: views => page.receive({ type: 'views', views }), connected: () => void page.reconnected() });
     const backgrounds = started.backgrounds;
-    const say = (/** @type {Promise<string | null>} */ refused) => refused.then(reason => {
+    const say = (/** @type {Promise<string | null>} */ rejected) => rejected.then(reason => {
         if (reason) toastr.warning(reason);
         return '';
     });

@@ -146,7 +146,7 @@ export async function itemizedParams(itemizedPrompts, thisPromptSet, incomingMes
         apiUsed: apiUsed ? getFriendlyName(apiUsed) : apiUsed,
         presetName: set.preset || t`(Unknown)`,
         samplerConfig: JSON.stringify(set.sampler_config ?? {}, null, 2),
-        tokenizerAnswer: set.tokenizer ?? null,
+        describeTokenizer: set.tokenizer ?? null,
         selectedTokenizer: set.tokenizer?.name ?? '',
         parts,
         total,
@@ -192,7 +192,7 @@ export async function promptItemize(itemizedPrompts, requestedMesId, { loadPrevi
 
     const popup = new Popup(template, POPUP_TYPE.TEXT);
 
-    renderCountBasis(popup.dlg.querySelector('#itemizationTokenizerName'), params.tokenizerAnswer);
+    renderCountBasis(popup.dlg.querySelector('#itemizationTokenizerName'), params.describeTokenizer);
 
     /** @type {HTMLElement} */
     const diffPrevPrompt = popup.dlg.querySelector('#diffPrevPrompt');

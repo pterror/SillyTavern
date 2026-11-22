@@ -88,10 +88,10 @@ async function createCharacter(page, name) {
  * @param {string} term
  */
 async function search(page, term) {
-    const answered = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tags/query'
+    const responded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tags/query'
         && response.request().postDataJSON()?.filter?.contains === term);
     await page.locator('#tag_view_search').fill(term);
-    await answered;
+    await responded;
     await expect(page.locator('#tag_view_list .tag_view_list_status')).not.toHaveAttribute('data-status', 'loading');
 }
 
@@ -191,11 +191,11 @@ test.describe('paged Manage Tags', () => {
         await expect.poll(() => visibleOrder(page)).toEqual([ids[217]]);
 
         for (const mode of /** @type {const} */ (['manual', 'alphabetical', 'by_entries'])) {
-            const answered = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tags/query'
+            const responded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tags/query'
                 && response.request().postDataJSON()?.filter?.contains === stamp && response.request().postDataJSON()?.sort?.field === mode);
             await chooseTagSort(page, mode);
             await page.locator('#tag_view_search').fill(stamp);
-            await answered;
+            await responded;
             const { rows } = await api(page, '/api/tags/query', { filter: { contains: stamp }, sort: { field: mode }, pageSize: 100 });
             const pageIds = rows.map(tag => tag.id);
             expect(pageIds.length).toBe(100);

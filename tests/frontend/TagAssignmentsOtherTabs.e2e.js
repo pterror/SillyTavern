@@ -43,10 +43,10 @@ async function openOtherTab(browser) {
  * @param {string} id
  */
 async function createTag(page, id) {
-    const answer = await api(page, '/api/tags/create', {
+    const creation = await api(page, '/api/tags/create', {
         tag: { id, name: id, folder_type: 'NONE', is_hidden_on_character_card: false, create_date: Date.now() },
     });
-    expect(answer.refused).toEqual([]);
+    expect(creation.rejected).toEqual([]);
 }
 
 /**
@@ -318,8 +318,8 @@ test.describe('tag assignments from another tab', () => {
             await api(other, '/api/tags/delete', { id: merged, mergeInto: target });
             await api(other, '/api/tags/delete', { id: gone });
             await expect.poll(async () => {
-                const answer = await api(other, '/api/tags/by-ids', { ids: [merged, gone] });
-                return [answer.deletedIds, answer.merged];
+                const tagLookup = await api(other, '/api/tags/by-ids', { ids: [merged, gone] });
+                return [tagLookup.deletedIds, tagLookup.merged];
             }, { timeout: 15000 }).toEqual([[gone], { [merged]: target }]);
             await page.waitForTimeout(STREAM_SETTLE_MS);
             const cachedDefinitions = () => page.evaluate(async (ids) => {

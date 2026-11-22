@@ -1120,13 +1120,13 @@ export class LibraryEngine {
     /**
      * Upstream's colors (`color`, `color2`) are written into the tag's look, not as fields of their own.
      * @param {{ id: string, [key: string]: unknown }} tag
-     * @returns {Promise<{ id: bigint, records: object[], refused: number }>} `refused`: the declarations of its colors
+     * @returns {Promise<{ id: bigint, records: object[], rejected: number }>} `rejected`: the declarations of its colors
      * the look's sanitizer didn't let in
      */
     async tagRecords(tag) {
         const stored = await this.entity(TYPE.tag, tag.id);
         const id = stored ? stored.id : this.nextId++;
-        const { look, changed, refused } = tagLookWritten(stored, tag);
+        const { look, changed, rejected } = tagLookWritten(stored, tag);
         /** @type {Map<number | string, { text?: string, json?: string }>} */
         const values = new Map();
         for (const [k, v] of Object.entries(tag)) {
@@ -1143,7 +1143,7 @@ export class LibraryEngine {
             records.splice(marker === -1 ? records.length : marker, 0, { kind: 'tagOrder', tag: id, ...(order === null ? {} : { order }) });
         }
         if (!stored) records.push({ kind: 'entityCreate', entity: id, type: TYPE.tag, key: tag.id, added: Date.now() });
-        return { id, records, refused };
+        return { id, records, rejected };
     }
 
     /**

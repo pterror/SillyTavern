@@ -69,7 +69,7 @@ describe('POST /api/tags/create with freeName', () => {
         for (const id of ['a', 'b', 'c']) {
             const { status, body } = await post('/api/tags/create', { tag: { id, name: 'New Tag' }, freeName: true });
             expect(status).toBe(200);
-            expect(body.refused).toEqual([]);
+            expect(body.rejected).toEqual([]);
             expect(body.tag.id).toBe(id);
             names.push(body.tag.name);
             expect(await storedName(id)).toBe(body.tag.name);
@@ -106,9 +106,9 @@ describe('POST /api/tags/create with freeName', () => {
     });
 
     test('stores the name as given without freeName', async () => {
-        expect((await post('/api/tags/create', { tag: { id: 'x', name: 'New Tag' } })).body).toEqual({ result: 'ok', refused: [], tag: { id: 'x', name: 'New Tag', sort_order: 1, thing: A_THING }, looks: NO_LOOKS });
-        expect((await post('/api/tags/create', { tag: { id: 'y', name: 'New Tag' } })).body).toEqual({ result: 'ok', refused: [], tag: { id: 'y', name: 'New Tag', sort_order: 2, thing: A_THING }, looks: NO_LOOKS });
-        expect((await post('/api/tags/create', { tag: { id: 'z', name: 'New Tag' }, freeName: false })).body).toEqual({ result: 'ok', refused: [], tag: { id: 'z', name: 'New Tag', sort_order: 3, thing: A_THING }, looks: NO_LOOKS });
+        expect((await post('/api/tags/create', { tag: { id: 'x', name: 'New Tag' } })).body).toEqual({ result: 'ok', rejected: [], tag: { id: 'x', name: 'New Tag', sort_order: 1, thing: A_THING }, looks: NO_LOOKS });
+        expect((await post('/api/tags/create', { tag: { id: 'y', name: 'New Tag' } })).body).toEqual({ result: 'ok', rejected: [], tag: { id: 'y', name: 'New Tag', sort_order: 2, thing: A_THING }, looks: NO_LOOKS });
+        expect((await post('/api/tags/create', { tag: { id: 'z', name: 'New Tag' }, freeName: false })).body).toEqual({ result: 'ok', rejected: [], tag: { id: 'z', name: 'New Tag', sort_order: 3, thing: A_THING }, looks: NO_LOOKS });
         expect(await storedName('z')).toBe('New Tag');
     });
 
@@ -116,7 +116,7 @@ describe('POST /api/tags/create with freeName', () => {
         expect((await post('/api/tags/create', { tag: { id: 'x', name: 'New Tag' } })).status).toBe(200);
 
         const { body } = await post('/api/tags/create', { tag: { id: 'x', name: 'Other' }, freeName: true });
-        expect(body).toEqual({ result: 'ok', refused: [{ id: 'x', reason: 'exists' }] });
+        expect(body).toEqual({ result: 'ok', rejected: [{ id: 'x', reason: 'exists' }] });
         expect(await storedName('x')).toBe('New Tag');
     });
 

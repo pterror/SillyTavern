@@ -70,17 +70,17 @@ const { convertTagColors } = await import('../src/tag-look-conversion.js');
 const engine = loadEngine().binding;
 let tags = 0;
 let converted = 0;
-let refused = 0;
+let rejected = 0;
 for (const dir of stores) {
     const lib = await LibraryEngine.open(engine, dir);
     try {
         const done = await convertTagColors(lib);
         tags += done.tags;
         converted += done.converted;
-        refused += done.refused;
+        rejected += done.rejected;
     } finally {
         await lib.close();
     }
 }
 
-console.log(`Users: ${stores.length}. Tags looked at: ${tags}. Tags whose colors moved into their look: ${converted}. Colors left out as no look can hold them: ${refused}.`);
+console.log(`Users: ${stores.length}. Tags looked at: ${tags}. Tags whose colors moved into their look: ${converted}. Colors left out as no look can hold them: ${rejected}.`);

@@ -224,7 +224,7 @@ export const SESSION_DELETED_HEADER = 'X-ST-Session-Deleted';
 /**
  * @param {(name: string) => string | null | undefined} header
  */
-export function takeSessionAnswer(header) {
+export function takeSessionHeaders(header) {
     if (header(SESSION_DELETED_HEADER)) sessionDeleted();
     const moved = header(SESSION_MOVED_HEADER);
     if (moved) sessionMoved(moved);
@@ -235,7 +235,7 @@ let observing = false;
 /**
  * @param {any} [scope]
  */
-export function observeSessionAnswers(scope = globalThis) {
+export function observeSessionHeaders(scope = globalThis) {
     if (observing) return;
     observing = true;
     const fetch = scope.fetch;
@@ -243,7 +243,7 @@ export function observeSessionAnswers(scope = globalThis) {
         scope.fetch = async function (...args) {
             const response = await fetch.apply(this, args);
             try {
-                takeSessionAnswer(name => response.headers?.get(name));
+                takeSessionHeaders(name => response.headers?.get(name));
             } catch (err) {
                 console.error('Reading the session headers failed:', err);
             }
@@ -251,7 +251,7 @@ export function observeSessionAnswers(scope = globalThis) {
         };
     }
     scope.jQuery?.(scope.document).ajaxComplete((/** @type {unknown} */ _event, /** @type {any} */ xhr) => {
-        takeSessionAnswer(name => xhr?.getResponseHeader?.(name));
+        takeSessionHeaders(name => xhr?.getResponseHeader?.(name));
     });
 }
 

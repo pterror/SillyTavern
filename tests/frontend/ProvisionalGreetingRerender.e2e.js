@@ -455,7 +455,7 @@ test.describe('provisional greeting rerender', () => {
         expect(requests.writes).toEqual([]);
         expect(requests.firstMessageBodies).toEqual([]);
         const storedAfter = await fetchFirstMessageSwipes(page, avatar);
-        const rows = (/** @type {any} */ answer) => answer.swipes.filter(x => x.node_id).map(x => `${x.node_id} ${x.mes}`).sort();
+        const rows = (/** @type {any} */ swipeList) => swipeList.swipes.filter(x => x.node_id).map(x => `${x.node_id} ${x.mes}`).sort();
         expect(rows(storedAfter)).toEqual(rows(storedBefore));
     });
 });

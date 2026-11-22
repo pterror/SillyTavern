@@ -1686,7 +1686,7 @@ export async function findCharAsync({ name = null, allowAvatar = true, insensiti
 
     const tags = Array.isArray(filteredByTags) && filteredByTags.length > 0 ? filteredByTags : null;
     /** @type {{ ids: string[], capped: boolean }} */
-    let answer;
+    let nameMatches;
     try {
         const response = await fetch('/api/characters/find', {
             method: 'POST',
@@ -1696,26 +1696,26 @@ export async function findCharAsync({ name = null, allowAvatar = true, insensiti
         if (!response.ok) {
             throw new Error(`/api/characters/find failed with ${response.status}`);
         }
-        answer = await response.json();
+        nameMatches = await response.json();
     } catch (error) {
         console.warn('findCharAsync: the server could not be asked, so only the characters this page holds were searched.', error);
         return findChar({ name, allowAvatar, insensitive, filteredByTags, preferCurrentChar: false, quiet });
     }
 
-    if (answer.ids.length > 1) {
+    if (nameMatches.ids.length > 1) {
         if (!quiet) toastr.warning(t`Multiple characters found for given conditions.`);
         else console.warn(t`Multiple characters found for given conditions. Returning the first match.`);
     }
-    if (answer.capped) {
+    if (nameMatches.capped) {
         const message = t`The search stopped before it had checked every character, so a matching character may have been missed.`;
         if (!quiet) toastr.warning(message);
         else console.warn(message);
     }
-    if (answer.ids.length === 0) {
+    if (nameMatches.ids.length === 0) {
         return null;
     }
     const { characterRepository } = await import('./character-repository.js');
-    return (await characterRepository.full(answer.ids[0])) ?? null;
+    return (await characterRepository.full(nameMatches.ids[0])) ?? null;
 }
 
 /**

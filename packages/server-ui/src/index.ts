@@ -3,7 +3,7 @@ import express from 'express';
 import type { Request, Response, Router } from 'express';
 import * as v from 'valibot';
 import { viewActions } from '@st/protocol';
-import type { ActionAnswer, ActionSchemas, ChatOwner, QueryValueOrError, ViewFrame, ViewPush } from '@st/protocol';
+import type { ActionViews, ActionSchemas, ChatOwner, QueryValueOrError, ViewFrame, ViewPush } from '@st/protocol';
 
 export type User = { handle: string; directories: { root: string } & Record<string, string> };
 
@@ -18,8 +18,8 @@ export type ActionContext = ViewContext & { upload: Upload | null };
 // `own`: the views of `changed` and `opensViews` that show what the action did, answered first; the rest follow in the
 // same answer, each a later part of its own, in the order listed. Without it every view is the action's own.
 export type ActionResult =
-    | { changed: string[]; opensViews?: string[]; own?: string[]; answer?: unknown }
-    | { refused: string; changed?: string[]; own?: string[]; answer?: unknown };
+    | { changed: string[]; opensViews?: string[]; own?: string[]; outcome?: unknown }
+    | { rejected: string; changed?: string[]; own?: string[]; outcome?: unknown };
 
 type Handlers<S extends ActionSchemas> = {
     [T in keyof S]: (context: ActionContext, payload: v.InferOutput<S[T]>) => Promise<ActionResult>;
@@ -232,8 +232,8 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
     };
 
     const act = async (request: Request, response: Response) => {
-        const answer = async (
-            result: ActionAnswer,
+        const respond = async (
+            result: ActionViews,
             status = 200,
             later: AsyncIterable<ViewFrame>[] = [],
             rest: { tab: Tab; keys: string[]; pushed: string[] } | null = null,
@@ -291,7 +291,7 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
             const user = userOf(request);
             const session = request.get(SESSION_HEADER);
             if (!user || session === undefined || !SESSION.test(session)) {
-                await answer({ ok: false, error: 'no session', views: [] }, 400);
+                await respond({ ok: false, error: 'no session', views: [] }, 400);
                 return;
             }
             tab = tabOf(user, session);
@@ -300,46 +300,46 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
                 try {
                     payload = JSON.parse(payload);
                 } catch {
-                    await answer({ ok: false, error: 'the payload is not JSON', views: [] }, 400);
+                    await respond({ ok: false, error: 'the payload is not JSON', views: [] }, 400);
                     return;
                 }
             }
-            if (type === 'chat.show' || type === 'chat.close') {
+            if (type === 'chat.open' || type === 'chat.close') {
                 const parsed = v.safeParse(viewActions[type], payload);
                 if (!parsed.success) {
-                    await answer({ ok: false, error: 'not a chat', views: [] }, 400);
+                    await respond({ ok: false, error: 'not a chat', views: [] }, 400);
                     return;
                 }
-                tab.chat = type === 'chat.show' ? await chatOf(user, parsed.output as ChatOwner) : null;
+                tab.chat = type === 'chat.open' ? await chatOf(user, parsed.output as ChatOwner) : null;
                 const viewFrames = await framesOf(tab, followChat);
-                await answer({ ok: true, views: viewFrames.frames }, 200, viewFrames.later);
+                await respond({ ok: true, views: viewFrames.frames }, 200, viewFrames.later);
                 return;
             }
             if (type === 'view.open' || type === 'view.close') {
                 const parsed = v.safeParse(viewActions[type], payload);
                 if (!parsed.success || !views.has(parsed.output.key)) {
-                    await answer({ ok: false, error: 'no such view', views: [] }, 400);
+                    await respond({ ok: false, error: 'no such view', views: [] }, 400);
                     return;
                 }
                 if (type === 'view.close') {
                     tab.open.delete(parsed.output.key);
-                    await answer({ ok: true, views: [] });
+                    await respond({ ok: true, views: [] });
                     return;
                 }
                 tab.open.add(parsed.output.key);
                 const viewFrames = await frame(tab, parsed.output.key);
-                await answer({ ok: true, views: viewFrames.frames }, 200, viewFrames.later);
+                await respond({ ok: true, views: viewFrames.frames }, 200, viewFrames.later);
                 return;
             }
             const action = actions.get(type);
             if (!action) {
-                await answer({ ok: false, error: `no action ${type}`, views: [] }, 400);
+                await respond({ ok: false, error: `no action ${type}`, views: [] }, 400);
                 return;
             }
             const parsed = v.safeParse(action.schema, payload);
             if (!parsed.success) {
                 const issue = parsed.issues.map((i) => `${v.getDotPath(i) ?? type}: ${i.message}`).join('; ');
-                await answer({ ok: false, error: issue, views: [] }, 400);
+                await respond({ ok: false, error: issue, views: [] }, 400);
                 return;
             }
             mayHaveChanged = action.views;
@@ -357,15 +357,15 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
             }
             const first = await framesOf(tab, own);
             const rest = changed.filter((key) => !own.includes(key));
-            await answer(
-                'refused' in result
+            await respond(
+                'rejected' in result
                     ? {
                           ok: false,
-                          error: result.refused,
+                          error: result.rejected,
                           views: first.frames,
-                          ...(result.answer === undefined ? {} : { answer: result.answer }),
+                          ...(result.outcome === undefined ? {} : { outcome: result.outcome }),
                       }
-                    : { ok: true, views: first.frames, ...('answer' in result ? { answer: result.answer } : {}) },
+                    : { ok: true, views: first.frames, ...('outcome' in result ? { outcome: result.outcome } : {}) },
                 200,
                 first.later,
                 { tab, keys: rest, pushed: [...own, ...rest] },
@@ -376,7 +376,7 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
             if (response.headersSent) return;
             const rest =
                 tab && mayHaveChanged.length > 0 ? { tab, keys: mayHaveChanged, pushed: mayHaveChanged } : null;
-            await answer({ ok: false, error: 'internal', views: [] }, 500, [], rest);
+            await respond({ ok: false, error: 'internal', views: [] }, 500, [], rest);
             return;
         } finally {
             if (upload) await fs.rm(upload.path, { force: true });

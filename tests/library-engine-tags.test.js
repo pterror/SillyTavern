@@ -39,19 +39,19 @@ const withoutDefinitionKeys = keys => {
  * @param {string[]} methods
  * @param {(value: any) => any} strip
  */
-function answeringWithout(target, methods, strip) {
+function returningWithout(target, methods, strip) {
     return new Proxy(target, {
         get(object, key, receiver) {
             const value = Reflect.get(object, key, receiver);
             if (typeof key !== 'string' || !methods.includes(key) || typeof value !== 'function') return value;
-            const batches = (/** @type {any} */ answer) => (async function* () {
-                for await (const batch of answer) yield strip(batch);
+            const batches = (/** @type {any} */ returned) => (async function* () {
+                for await (const batch of returned) yield strip(batch);
             })();
-            const isBatches = (/** @type {any} */ answer) => answer && typeof answer[Symbol.asyncIterator] === 'function';
+            const isBatches = (/** @type {any} */ returned) => returned && typeof returned[Symbol.asyncIterator] === 'function';
             return (/** @type {any[]} */ ...args) => {
-                const answer = value.apply(object, args);
-                if (isBatches(answer)) return batches(answer);
-                return Promise.resolve(answer).then(resolved => (isBatches(resolved) ? batches(resolved) : strip(resolved)));
+                const returned = value.apply(object, args);
+                if (isBatches(returned)) return batches(returned);
+                return Promise.resolve(returned).then(resolved => (isBatches(resolved) ? batches(resolved) : strip(resolved)));
             };
         },
     });
@@ -64,7 +64,7 @@ const ENGINE_DEFINITION_METHODS = ['create', 'delete', 'byIds', 'query', 'findBy
 
 beforeAll(async () => {
     oracle = await oldStoreOracle('library-engine-tags', 'character-metadata-db.js', () => directories);
-    metadataDb = answeringWithout(oracle.store, OLD_DEFINITION_METHODS, withoutDefinitionKeys(['color', 'color2']));
+    metadataDb = returningWithout(oracle.store, OLD_DEFINITION_METHODS, withoutDefinitionKeys(['color', 'color2']));
     lib = await import('../src/library-engine.js');
     engine = (await import('../engine/load.js')).loadEngine().binding;
 });
@@ -83,7 +83,7 @@ beforeEach(async () => {
         fs.mkdirSync(dir, { recursive: true });
     }
     library = await lib.LibraryEngine.open(engine, path.join(tempDir, 'store'));
-    library.tags = answeringWithout(library.tags, ENGINE_DEFINITION_METHODS, withoutDefinitionKeys(['thing']));
+    library.tags = returningWithout(library.tags, ENGINE_DEFINITION_METHODS, withoutDefinitionKeys(['thing']));
 });
 
 afterEach(async () => {
@@ -306,7 +306,7 @@ describe('tags against the old store', () => {
             expect(e).toEqual(o);
             tagIds.push(tag.id);
         }
-        expect((await both.create({ id: tagIds[0], name: 'again' }))).toEqual([{ refused: [{ id: tagIds[0], reason: 'exists' }] }, { refused: [{ id: tagIds[0], reason: 'exists' }] }]);
+        expect((await both.create({ id: tagIds[0], name: 'again' }))).toEqual([{ rejected: [{ id: tagIds[0], reason: 'exists' }] }, { rejected: [{ id: tagIds[0], reason: 'exists' }] }]);
         for (const key of keys) {
             for (const tag of tagIds.filter(() => r() < 0.07)) {
                 const [o, e] = await both.assign(key, tag);
@@ -321,7 +321,7 @@ describe('tags against the old store', () => {
             const [o, e] = await both.edit(id, patch);
             expect(e).toEqual(o);
         }
-        expect(await both.edit('nobody', { name: 'x' })).toEqual([{ refused: [{ id: 'nobody', reason: 'missing' }] }, { refused: [{ id: 'nobody', reason: 'missing' }] }]);
+        expect(await both.edit('nobody', { name: 'x' })).toEqual([{ rejected: [{ id: 'nobody', reason: 'missing' }] }, { rejected: [{ id: 'nobody', reason: 'missing' }] }]);
         await both.unassign(keys[2], tagIds[3]);
         await both.unassign(keys[2], 'nobody');
         expect(await metadataDb.copyEntityTags(directories, keys[3], keys[4])).toBe('ok');
@@ -459,7 +459,7 @@ describe('moves and reorders against the old store', () => {
             const old = /** @type {any} */ (await metadataDb.moveTagDefinition(directories, id, placement));
             const eng = await library.tags.moveDefinition(id, placement);
             const byId = (/** @type {any[]} */ w) => [...w].sort((a, b) => (a.id < b.id ? -1 : 1));
-            expect({ id, placement, refused: eng.refused, sortOrders: byId(eng.sortOrders) }).toEqual({ id, placement, refused: old.refused, sortOrders: byId(old.sortOrders) });
+            expect({ id, placement, rejected: eng.rejected, sortOrders: byId(eng.sortOrders) }).toEqual({ id, placement, rejected: old.rejected, sortOrders: byId(old.sortOrders) });
         }
         await compareManual();
         await compareOrders(ids);
@@ -473,7 +473,7 @@ describe('moves and reorders against the old store', () => {
             const old = /** @type {any} */ (await metadataDb.moveTagDefinition(directories, id, placement));
             const eng = await library.tags.moveDefinition(id, placement);
             const byId = (/** @type {any[]} */ w) => [...w].sort((x, y) => (x.id < y.id ? -1 : 1));
-            expect({ id, placement, refused: eng.refused, sortOrders: byId(eng.sortOrders) }).toEqual({ id, placement, refused: old.refused, sortOrders: byId(old.sortOrders) });
+            expect({ id, placement, rejected: eng.rejected, sortOrders: byId(eng.sortOrders) }).toEqual({ id, placement, rejected: old.rejected, sortOrders: byId(old.sortOrders) });
             if (eng.sortOrders.length > 1) spread++;
             return eng;
         };
@@ -630,7 +630,7 @@ describe('reorder pass', () => {
         await library.tags.lane(() => library.tags.passStep());
         await library.close();
         library = await lib.LibraryEngine.open(engine, path.join(directories.root, 'store'));
-        library.tags = answeringWithout(library.tags, ENGINE_DEFINITION_METHODS, withoutDefinitionKeys(['thing']));
+        library.tags = returningWithout(library.tags, ENGINE_DEFINITION_METHODS, withoutDefinitionKeys(['thing']));
         expect((await library.store.tagPass()).n).toBe(8);
         await library.tags.startPass();
         await compareManual();

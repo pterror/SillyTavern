@@ -1,5 +1,5 @@
 import { cardTokenCounts } from './card-token-counts.js';
-import { personaImagesAnswer } from './endpoints/avatars.js';
+import { personaImages } from './endpoints/avatars.js';
 import { textTokenCounts } from './text-token-counts.js';
 import { settingsContextOf } from './settings-reads.js';
 import { metadata_keys } from './authors-note.js';
@@ -38,7 +38,7 @@ function openedTextTokenCounts(request, opened) {
 const PARTS = {
     card_token_counts: openedCardCounts,
     text_token_counts: openedTextTokenCounts,
-    personas: request => personaImagesAnswer(request),
+    personas: request => personaImages(request),
 };
 
 /**
@@ -50,9 +50,9 @@ const PARTS = {
 export async function chatOpenParts(request, opened, partRequests) {
     if (!partRequests || typeof partRequests !== 'object') return {};
     const names = Object.keys(partRequests).filter(name => Object.hasOwn(PARTS, name));
-    const answers = await Promise.all(names.map(name => PARTS[name](request, opened, /** @type {any} */ (partRequests)[name]).catch((error) => {
+    const parts = await Promise.all(names.map(name => PARTS[name](request, opened, /** @type {any} */ (partRequests)[name]).catch((error) => {
         console.error(`Could not answer the opened chat's ${name}:`, error);
         return null;
     })));
-    return Object.fromEntries(names.map((name, i) => [name, answers[i]]).filter(([, answer]) => answer !== null));
+    return Object.fromEntries(names.map((name, i) => [name, parts[i]]).filter(([, part]) => part !== null));
 }

@@ -331,7 +331,7 @@ function ChoiceDrawer(props: {
                             </label>
                         )}
                     </For>
-                    <Show when={field.refusal()}>{(text) => <small class="settings_refusal">{text()}</small>}</Show>
+                    <Show when={field.error()}>{(text) => <small class="settings_error">{text()}</small>}</Show>
                 </div>
             </div>
         </Show>
@@ -809,8 +809,8 @@ function ClaudePrefills() {
                         name="assistant_impersonation"
                         placeholder={t('Start Claude’s reply with…')}
                     />
-                    <Show when={prefill.refusal() ?? impersonation.refusal()}>
-                        {(text) => <small class="settings_refusal">{text()}</small>}
+                    <Show when={prefill.error() ?? impersonation.error()}>
+                        {(text) => <small class="settings_error">{text()}</small>}
                     </Show>
                 </div>
                 <Show when={warn()}>

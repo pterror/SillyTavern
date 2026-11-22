@@ -697,12 +697,12 @@ pub fn check_actor(view: &View, s: Option<u64>, u: Option<u64>) -> Result<(), St
     if let Some(s) = s
         && !chat::is_session(view, s)?
     {
-        return Err(StoreError::Refused(format!("no session {s}")));
+        return Err(StoreError::Rejected(format!("no session {s}")));
     }
     if let Some(u) = u
         && view.get(&chat::key_of_key(chat::KEYED_USER, u))?.is_none()
     {
-        return Err(StoreError::Refused(format!("no user {u}")));
+        return Err(StoreError::Rejected(format!("no user {u}")));
     }
     Ok(())
 }
@@ -964,12 +964,12 @@ pub fn stepped(
     time: i64,
 ) -> Result<(), StoreError> {
     let Some([t, deleted, _, _]) = get_vals::<4>(view, &entry_key(view, s, n)?)? else {
-        return Err(StoreError::Refused(format!(
+        return Err(StoreError::Rejected(format!(
             "session {s} has no history entry {n}"
         )));
     };
     if deleted == 1 {
-        return Err(StoreError::Refused(format!(
+        return Err(StoreError::Rejected(format!(
             "history entry {n} of session {s} is gone"
         )));
     }
@@ -978,7 +978,7 @@ pub fn stepped(
         Target::Root(tree) => (tree, None),
     };
     if let Some(m) = target {
-        super::prune::refuse_doomed(view, tree, m)?;
+        super::prune::reject_doomed(view, tree, m)?;
     }
     pointer_moved(view, out, s, u, tree, Spot::of(target, time), at, false, None)?;
     set_cursor_entry(view, out, s, n, Some(at))
@@ -998,16 +998,16 @@ pub fn forked(
 ) -> Result<(), StoreError> {
     check_actor(view, Some(s), Some(u))?;
     if s == from || !chat::is_session(view, from)? {
-        return Err(StoreError::Refused(format!("no session {from} to fork")));
+        return Err(StoreError::Rejected(format!("no session {from} to fork")));
     }
     if view.get(&key::id(HISTORY_N, s))?.is_some()
         || session_pointer(view, s)?.is_some()
         || fork_base(view, s)?.is_some()
     {
-        return Err(StoreError::Refused(format!("session {s} isn't new")));
+        return Err(StoreError::Rejected(format!("session {s} isn't new")));
     }
     if c == 0 || c > len || len > history_len(view, from)? {
-        return Err(StoreError::Refused(format!(
+        return Err(StoreError::Rejected(format!(
             "session {from} has no history entry {c} of {len}"
         )));
     }

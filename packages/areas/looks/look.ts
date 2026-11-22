@@ -76,7 +76,7 @@ export type StoredLook = Partial<Record<LookState, Declaration[]>> & {
     uses?: string[];
 };
 
-export type Refusal = { property: string; value: string; why: string };
+export type Rejection = { property: string; value: string; why: string };
 
 // Besides the app's fonts: a world's own, or (`any`) every font id, for an import that brings its world's fonts later.
 export type FontsAllowed = ReadonlySet<string> | 'any';
@@ -239,7 +239,7 @@ function tokens(value: string): Token[] | string {
     return out;
 }
 
-function urlRefusal(url: string): string | null {
+function urlError(url: string): string | null {
     if (/["'()\\]/.test(url)) return 'a URL holds a quote, a parenthesis or a backslash';
     const scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(url);
     if (!scheme) return null;
@@ -368,7 +368,7 @@ export const PROPERTIES: Readonly<Record<string, Rule>> = Object.freeze({
     'animation-play-state': { functions: [], keywords: ['running', 'paused'] },
 });
 
-function fontFamilyRefusal(parts: Token[], fonts: FontsAllowed): string | null {
+function fontFamilyError(parts: Token[], fonts: FontsAllowed): string | null {
     const items: Token[][] = [[]];
     for (const p of parts) {
         if (p.t === 'comma') items.push([]);
@@ -391,55 +391,55 @@ function fontFamilyRefusal(parts: Token[], fonts: FontsAllowed): string | null {
     return named > 1 ? 'a look names one font' : null;
 }
 
-export function sanitizeDeclaration(property: string, value: string, fonts: FontsAllowed): Declaration | Refusal {
-    const refuse = (why: string): Refusal => ({ property, value, why });
+export function sanitizeDeclaration(property: string, value: string, fonts: FontsAllowed): Declaration | Rejection {
+    const reject = (why: string): Rejection => ({ property, value, why });
     const name = property.trim().toLowerCase();
     if (!/^-?[a-z]+(-[a-z]+)*$/.test(name) || !Object.hasOwn(PROPERTIES, name))
-        return refuse('This property can’t be set.');
+        return reject('This property can’t be set.');
     const rule = PROPERTIES[name] as Rule;
     const written = value.trim().replace(/\s+/g, ' ');
-    if (written === '') return refuse('The value is empty.');
+    if (written === '') return reject('The value is empty.');
     if (written.length > VALUE_LENGTH_AT_MOST)
-        return refuse(`Values are limited to ${VALUE_LENGTH_AT_MOST} characters.`);
+        return reject(`Values are limited to ${VALUE_LENGTH_AT_MOST} characters.`);
     const parts = tokens(written);
-    if (typeof parts === 'string') return refuse(parts);
+    if (typeof parts === 'string') return reject(parts);
     let depth = 0;
     const allowed = new Set(rule.functions);
     for (const p of parts) {
         if (p.t === 'function') {
-            if (!allowed.has(p.v)) return refuse(`\`${p.v}()\` is not allowed here`);
+            if (!allowed.has(p.v)) return reject(`\`${p.v}()\` is not allowed here`);
             depth++;
         } else if (p.t === 'close') {
-            if (depth === 0) return refuse('Unmatched `)`.');
+            if (depth === 0) return reject('Unmatched `)`.');
             depth--;
         } else if (p.t === 'url') {
-            if (rule.urls !== true) return refuse('`url()` is not allowed here');
-            const why = urlRefusal(p.v);
-            if (why !== null) return refuse(why);
+            if (rule.urls !== true) return reject('`url()` is not allowed here');
+            const why = urlError(p.v);
+            if (why !== null) return reject(why);
         } else if (p.t === 'string') {
-            if (name !== 'font-family') return refuse('Strings aren’t allowed here.');
+            if (name !== 'font-family') return reject('Strings aren’t allowed here.');
         } else if (p.t === 'ident' && depth === 0) {
             const word = p.v.toLowerCase();
             if (rule.keywords !== 'any' && !rule.keywords.includes(word) && !CSS_WIDE.has(word))
-                return refuse(`\`${p.v}\` is not allowed here`);
+                return reject(`\`${p.v}\` is not allowed here`);
         }
     }
-    if (depth !== 0) return refuse('Unclosed `(`.');
-    const why = name === 'font-family' ? fontFamilyRefusal(parts, fonts) : (rule.check?.(parts) ?? null);
-    if (why !== null) return refuse(why);
+    if (depth !== 0) return reject('Unclosed `(`.');
+    const why = name === 'font-family' ? fontFamilyError(parts, fonts) : (rule.check?.(parts) ?? null);
+    if (why !== null) return reject(why);
     return { property: name, value: written };
 }
 
-export const isRefusal = (d: Declaration | Refusal): d is Refusal => 'why' in d;
+export const isRejection = (d: Declaration | Rejection): d is Rejection => 'why' in d;
 
 // Anything but declarations refuses the whole text.
-export function declarationsOfCss(css: string): { property: string; value: string }[] | { refused: string } {
-    if (css.length > CSS_LENGTH_AT_MOST) return { refused: `CSS is limited to ${CSS_LENGTH_AT_MOST} characters.` };
-    if (/[{}]/.test(css)) return { refused: 'Declarations only: no selectors, braces or at-rules.' };
+export function declarationsOfCss(css: string): { property: string; value: string }[] | { rejected: string } {
+    if (css.length > CSS_LENGTH_AT_MOST) return { rejected: `CSS is limited to ${CSS_LENGTH_AT_MOST} characters.` };
+    if (/[{}]/.test(css)) return { rejected: 'Declarations only: no selectors, braces or at-rules.' };
     const sheet = parse(`x{${css}}`, { silent: true }).stylesheet;
     const [rule, ...others] = sheet.rules;
     if ((sheet.parsingErrors ?? []).length > 0 || others.length > 0 || rule === undefined || rule.type !== 'rule')
-        return { refused: 'Declarations only: no selectors, braces or at-rules.' };
+        return { rejected: 'Declarations only: no selectors, braces or at-rules.' };
     const found: { property: string; value: string }[] = [];
     for (const d of rule.declarations) {
         if (d.type !== 'declaration') continue;
@@ -452,20 +452,20 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> =>
     typeof v === 'object' && v !== null && !Array.isArray(v);
 
 // A value of another shape is no look.
-export function storedLook(raw: unknown, fonts: FontsAllowed): { look: StoredLook | null; refused: Refusal[] } {
-    if (!isPlainObject(raw)) return { look: null, refused: [] };
+export function storedLook(raw: unknown, fonts: FontsAllowed): { look: StoredLook | null; rejected: Rejection[] } {
+    if (!isPlainObject(raw)) return { look: null, rejected: [] };
     const look: StoredLook = {};
-    const refused: Refusal[] = [];
+    const rejected: Rejection[] = [];
     for (const state of LOOK_STATES) {
         const layer = raw[state];
         if (layer === undefined) continue;
-        if (!Array.isArray(layer)) return { look: null, refused: [] };
+        if (!Array.isArray(layer)) return { look: null, rejected: [] };
         const kept = new Map<string, Declaration>();
         for (const d of layer) {
             if (!isPlainObject(d) || typeof d['property'] !== 'string' || typeof d['value'] !== 'string')
-                return { look: null, refused: [] };
+                return { look: null, rejected: [] };
             const checked = sanitizeDeclaration(d['property'], d['value'], fonts);
-            if (isRefusal(checked)) refused.push(checked);
+            if (isRejection(checked)) rejected.push(checked);
             else {
                 kept.delete(checked.property);
                 kept.set(checked.property, checked);
@@ -490,7 +490,7 @@ export function storedLook(raw: unknown, fonts: FontsAllowed): { look: StoredLoo
         const ids = [...new Set(uses.filter((u): u is string => typeof u === 'string' && SHARED_LOOK_ID.test(u)))];
         if (ids.length > 0) look.uses = ids.slice(0, MAX_USES);
     }
-    return { look, refused };
+    return { look, rejected };
 }
 
 export const SHARED_LOOK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -551,9 +551,9 @@ export const isMarkStyle = (value: unknown): value is MarkStyle =>
     typeof value === 'string' && (MARK_STYLES as readonly string[]).includes(value);
 
 // The color as stored, or why it isn't one.
-export const markColor = (color: string): { color: string } | { refused: string } => {
+export const markColor = (color: string): { color: string } | { rejected: string } => {
     const checked = sanitizeDeclaration('text-decoration-color', color, new Set());
-    return isRefusal(checked) ? { refused: checked.why } : { color: checked.value };
+    return isRejection(checked) ? { rejected: checked.why } : { color: checked.value };
 };
 
 export const isMarkOpacity = (value: unknown): value is number =>

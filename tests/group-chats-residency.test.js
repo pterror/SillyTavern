@@ -98,9 +98,9 @@ jest.unstable_mockModule('../public/scripts/character-repository.js', () => ({
 jest.unstable_mockModule('../public/script.js', () => ({
     _snapshotMessages: jest.fn(),
     requestChatOpen: jest.fn(),
-    takeChatOpenAnswer: jest.fn((_owner, answer) => answer),
+    takeOpenedChat: jest.fn((_owner, openedChat) => openedChat),
     chatOpenAsk: jest.fn(() => ({})),
-    chatOpenRefused: jest.fn(),
+    chatOpenRejected: jest.fn(),
     sendSystemMessage: jest.fn(),
     printMessages: jest.fn(),
     substituteParams: jest.fn(),

@@ -573,9 +573,9 @@ export class CharacterRepository {
         }
 
         if (result?.unchanged === true && cached) {
-            const answer = 'rows' in cached || !storedQuery ? /** @type {CharacterQueryResult} */ (cached) : await this.#resultFromStoredQuery(storedQuery, includeGroups);
-            stampRowsTagFetch(answer, fetchStamp);
-            return answer;
+            const queryPage = 'rows' in cached || !storedQuery ? /** @type {CharacterQueryResult} */ (cached) : await this.#resultFromStoredQuery(storedQuery, includeGroups);
+            stampRowsTagFetch(queryPage, fetchStamp);
+            return queryPage;
         }
 
         if (result?.more === true) {

@@ -34,7 +34,7 @@ function imageUrlsOf(images) {
  * @param {{ mainApi?: string, source?: string | null }} settings
  * @returns {string[]}
  */
-export function imagesOfAnswer(data, { mainApi, source }) {
+export function imagesInCompletion(data, { mainApi, source }) {
     if (mainApi !== 'openai' || !data) return [];
     switch (source) {
         case CHAT_COMPLETION_SOURCES.VERTEXAI:
@@ -65,7 +65,7 @@ export function noteReplyImages(pending, json) {
  * @returns {Promise<void>}
  */
 export async function storeReplyImages(pending, extra) {
-    const urls = [...new Set([...(pending.replyImages ?? []), ...imagesOfAnswer(pending.answer?.data, pending.finish ?? {})])];
+    const urls = [...new Set([...(pending.replyImages ?? []), ...imagesInCompletion(pending.completion?.data, pending.finish ?? {})])];
     if (!urls.length || !pending.directories) return;
     const kept = pending.isContinue ? pending.anchorContent?.extra?.media : extra.media;
     const media = Array.isArray(kept) ? [...kept] : [];
