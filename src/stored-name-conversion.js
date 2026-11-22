@@ -2,12 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { LibraryEngine } from './library-engine.js';
-import { TYPE } from './library-codes.js';
+import { NAME_STYLE_FIELD, TYPE } from './library-codes.js';
 import { historyWrites } from './entity-values.js';
-import { STORE_DIR, STORED_NAMES_ACTIVATIONS, STORED_NAMES_SETTINGS, STORED_NAMES_WORLDBUILDING } from './user-stores.js';
+import { STORE_DIR, STORED_NAMES_ACTIVATIONS, STORED_NAMES_IMAGES, STORED_NAMES_NAME_STYLES, STORED_NAMES_SETTINGS, STORED_NAMES_WORLDBUILDING } from './user-stores.js';
 import { actorIds } from './actor-ids.js';
 import { extraField } from './chat-codec.js';
-import { NAME_SUGGESTION_FIELD, USER_VIEWS_FIELD } from './world-info-engine.js';
+import { NAME_SUGGESTION_FIELD, SHARED_NAME_STYLE_FIELD, USER_VIEWS_FIELD } from './world-info-engine.js';
+import { MARK_FIELD, STORED_IMAGES_DIRECTORY, THEME_FIELD, USER_NAME_STYLES, USER_SHARED_FIELD } from './name-styles-store.js';
 import { WORLD_VIEWS_FIELD } from './world-info/worldbuilding-views.js';
 
 // Under each user's folder: one folder per run that converted something, named by its start time, holding a copy of
@@ -25,6 +26,10 @@ const COMMAND_IDS = Object.freeze({
 });
 const OLD_NAME_SUGGESTION_FIELD = '\u0001namesOffer';
 const ROW_FIELDS = Object.freeze({ comesIn: 'status', goes: 'position' });
+const OLD_NAME_STYLE_FIELD = '\u0001look';
+const OLD_SHARED_NAME_STYLE_FIELD = '\u0001sharedLook:';
+const OLD_STORED_IMAGES_DIRECTORY = 'look-images';
+const STATES = Object.freeze({ messagePointed: 'messageHover', wordPointed: 'wordHover' });
 const PAGE = 500;
 
 const isRecord = (/** @type {unknown} */ value) => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -255,11 +260,159 @@ async function convertActivationReasons(lib, { handle }) {
     return counts;
 }
 
+/**
+ * A stored name style or trigger mark with its states under their names; `renamed` says whether one was under an old
+ * name. A value of another shape is kept as it is.
+ * @param {unknown} style
+ */
+function withStates(style) {
+    if (!isRecord(style)) return { style, renamed: false };
+    const { renamed, count } = renameKeys(/** @type {Record<string, unknown>} */ (style), STATES);
+    return { style: renamed, renamed: count > 0 };
+}
+
+/**
+ * A shared name style, `{ name, nameStyle }`, from one stored as `{ name, look }` or already converted.
+ * @param {unknown} shared
+ */
+function sharedWithNameStyle(shared) {
+    if (!isRecord(shared)) return { shared, renamed: false };
+    const { renamed: named, count } = renameKeys(/** @type {Record<string, unknown>} */ (shared), { look: 'nameStyle' });
+    const states = withStates(named.nameStyle);
+    return { shared: { ...named, ...(Object.hasOwn(named, 'nameStyle') ? { nameStyle: states.style } : {}) }, renamed: count > 0 || states.renamed };
+}
+
+/**
+ * The records that move an entity's name style from `OLD_NAME_STYLE_FIELD` to `NAME_STYLE_FIELD`, and its shared
+ * styles and the user's theme and mark to their converted shapes.
+ * @param {import('./entity-values.js').StoredEntity} entity
+ * @param {ReturnType<typeof historyWrites> | null} writes for an entity whose values keep their history
+ * @param {Counts} counts
+ */
+function nameStyleRecords(entity, writes, counts) {
+    /** @type {object[]} */
+    const records = [];
+    const valueOf = (/** @type {string} */ field) => entity.values.find(v => v.field === field);
+    const put = (/** @type {string} */ field, /** @type {unknown} */ value, /** @type {string | undefined} */ before) => {
+        const json = JSON.stringify(value);
+        records.push(...(writes ? writes.json(entity.id, field, json, before) : [{ kind: 'jsonValue', entity: entity.id, field, json }]));
+    };
+    const remove = (/** @type {string} */ field) => records.push(...(writes ? writes.delete(entity.id, field) : [{ kind: 'valueDelete', entity: entity.id, field }]));
+    const old = valueOf(OLD_NAME_STYLE_FIELD);
+    const current = valueOf(NAME_STYLE_FIELD);
+    if (old) {
+        remove(OLD_NAME_STYLE_FIELD);
+        if (!current && old.json !== undefined) put(NAME_STYLE_FIELD, withStates(parsed(old.json)).style, undefined);
+        counts.nameStyles++;
+    }
+    if (current?.json !== undefined) {
+        const next = withStates(parsed(current.json));
+        if (next.renamed) put(NAME_STYLE_FIELD, next.style, current.json);
+    }
+    for (const value of entity.values) {
+        if (typeof value.field !== 'string' || value.json === undefined) continue;
+        if (value.field.startsWith(OLD_SHARED_NAME_STYLE_FIELD)) {
+            remove(value.field);
+            const field = SHARED_NAME_STYLE_FIELD + value.field.slice(OLD_SHARED_NAME_STYLE_FIELD.length);
+            if (!valueOf(field)) put(field, sharedWithNameStyle(parsed(value.json)).shared, undefined);
+            counts.sharedNameStyles++;
+        } else if (value.field.startsWith(SHARED_NAME_STYLE_FIELD) || (entity.type === TYPE.nameStyle && value.field.startsWith(USER_SHARED_FIELD))) {
+            const next = sharedWithNameStyle(parsed(value.json));
+            if (!next.renamed) continue;
+            put(value.field, next.shared, value.json);
+            if (value.field.startsWith(USER_SHARED_FIELD)) counts.sharedNameStyles++;
+        } else if (entity.type === TYPE.nameStyle && entity.key === USER_NAME_STYLES && (value.field === THEME_FIELD || value.field === MARK_FIELD)) {
+            const next = withStates(parsed(value.json));
+            if (next.renamed) put(value.field, next.style, value.json);
+        }
+    }
+    return records;
+}
+
+/**
+ * Every name style under `NAME_STYLE_FIELD` (an entry's under `extensions.nameStyle`), every shared one under
+ * `SHARED_NAME_STYLE_FIELD` as `{ name, nameStyle }`, and each style's, the theme's and the trigger mark's hover
+ * states as `messageHover` and `wordHover`.
+ * @param {LibraryEngine} lib
+ * @param {StoredUser} user
+ * @returns {Promise<Counts>}
+ */
+async function convertNameStyles(lib, { handle }) {
+    const counts = { nameStyles: 0, sharedNameStyles: 0 };
+    const actor = { user: handle };
+    const fields = [OLD_NAME_STYLE_FIELD, NAME_STYLE_FIELD];
+    await eachEntity(lib, [TYPE.character, TYPE.tag, TYPE.group], fields, async entity => {
+        const records = nameStyleRecords(entity, null, counts);
+        if (records.length > 0) await lib.store.commit(records);
+    });
+    await eachEntity(lib, [TYPE.persona], fields, async entity => {
+        /** @type {object[]} */
+        const keyed = [];
+        const records = nameStyleRecords(entity, historyWrites(await lib.stamper(actor, keyed)), counts);
+        if (records.length > 0) await lib.store.commit([...keyed, ...records]);
+    });
+    for (const type of [TYPE.book, TYPE.ownedBook, TYPE.nameStyle]) {
+        /** @type {string | null} */
+        let after = null;
+        for (;;) {
+            const { entities, more } = await lib.store.libraryOfType(type, after, PAGE);
+            for (const entity of await lib.entities(entities.map((/** @type {{ id: bigint }} */ e) => e.id))) {
+                if (!entity) continue;
+                const records = nameStyleRecords(entity, null, counts);
+                if (records.length === 0) continue;
+                if (type === TYPE.nameStyle) await lib.store.commit(records);
+                else await lib.books.inWorld(entity.id, (/** @type {unknown} */ form, /** @type {(records: object[]) => Promise<unknown>} */ commit) => commit(records));
+            }
+            if (!more || entities.length === 0) break;
+            after = entities[entities.length - 1].key;
+        }
+    }
+    await eachEntity(lib, [TYPE.entry], fields, async entry => {
+        const old = entry.values.find(v => v.field === OLD_NAME_STYLE_FIELD);
+        const current = entry.values.find(v => v.field === NAME_STYLE_FIELD);
+        if (!old && !withStates(parsed(current?.json)).renamed) return;
+        const book = BigInt(entry.key.slice(0, entry.key.indexOf(':')));
+        const done = await lib.books.editEntryById(book, entry.id, (/** @type {Record<string, unknown>} */ written) => {
+            if (!isRecord(written.extensions)) return written;
+            const { renamed: extensions } = renameKeys(/** @type {Record<string, unknown>} */ (written.extensions), { look: 'nameStyle' });
+            return { ...written, extensions: { ...extensions, nameStyle: withStates(extensions.nameStyle).style } };
+        }, actor);
+        if (done === 'ok' && old) counts.nameStyles++;
+    });
+    return counts;
+}
+
+/**
+ * Moves the user's image store from `OLD_STORED_IMAGES_DIRECTORY` to `STORED_IMAGES_DIRECTORY`. An image is named by its
+ * bytes' hash, so one in both is the same image.
+ * @param {LibraryEngine} lib
+ * @param {StoredUser} user
+ * @returns {Promise<Counts>}
+ */
+async function moveStoredImages(lib, { root }) {
+    const counts = { storedImages: 0 };
+    const from = path.join(root, OLD_STORED_IMAGES_DIRECTORY);
+    if (!fs.existsSync(from)) return counts;
+    const to = path.join(root, STORED_IMAGES_DIRECTORY);
+    counts.storedImages = fs.readdirSync(from).length;
+    if (!fs.existsSync(to)) {
+        fs.renameSync(from, to);
+        return counts;
+    }
+    for (const name of fs.readdirSync(from)) {
+        if (!fs.existsSync(path.join(to, name))) fs.renameSync(path.join(from, name), path.join(to, name));
+    }
+    fs.rmSync(from, { recursive: true });
+    return counts;
+}
+
 /** @type {readonly Step[]} */
 export const STORED_NAME_STEPS = Object.freeze([
     { marker: STORED_NAMES_SETTINGS, changes: [STORE_DIR], convert: convertSettingNames },
     { marker: STORED_NAMES_WORLDBUILDING, changes: [STORE_DIR], convert: convertWorldNames },
     { marker: STORED_NAMES_ACTIVATIONS, changes: [STORE_DIR], convert: convertActivationReasons },
+    { marker: STORED_NAMES_NAME_STYLES, changes: [STORE_DIR], convert: convertNameStyles },
+    { marker: STORED_NAMES_IMAGES, changes: [OLD_STORED_IMAGES_DIRECTORY], convert: moveStoredImages },
 ]);
 
 /**

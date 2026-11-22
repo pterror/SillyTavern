@@ -589,8 +589,8 @@ export function storedMark(raw: unknown): StoredMark {
 const MARK_OVER: Record<MarkState, MarkState | null> = {
     rest: null,
     earlierReply: 'rest',
-    messagePointed: 'rest',
-    wordPointed: 'messagePointed',
+    messageHover: 'rest',
+    wordHover: 'messageHover',
 };
 
 // Each state is its own settings over the state it goes over.

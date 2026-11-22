@@ -232,9 +232,9 @@ const relationKindField = (/** @type {number} */ id) => `${RELATION_KIND_FIELD}$
 const relationKindMergeField = (/** @type {number} */ id) => `${RELATION_KIND_MERGE_FIELD}${id}`;
 const isWholeId = (/** @type {unknown} */ n) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0;
 
-const NAME_STYLE_KEY = 'look';
-const SHARED_NAME_STYLES_KEY = 'sharedLooks';
-export const SHARED_NAME_STYLE_FIELD = `${EXTENSION_MARK}sharedLook:`;
+const NAME_STYLE_KEY = 'nameStyle';
+const SHARED_NAME_STYLES_KEY = 'sharedNameStyles';
+export const SHARED_NAME_STYLE_FIELD = `${EXTENSION_MARK}sharedNameStyle:`;
 export const FONT_FIELD = `${EXTENSION_MARK}font:`;
 const isFontField = (/** @type {unknown} */ field) => typeof field === 'string' && field.startsWith(FONT_FIELD);
 
@@ -245,7 +245,7 @@ const isFontField = (/** @type {unknown} */ field) => typeof field === 'string' 
 export const nameStyleToStore = value => storedNameStyle(value, 'any').nameStyle ?? value;
 
 /**
- * @typedef {{ id: string, name: string, look: unknown }} SharedNameStyle
+ * @typedef {{ id: string, name: string, nameStyle: unknown }} SharedNameStyle
  */
 
 /**
@@ -258,7 +258,7 @@ function sharedNameStylesOf(value) {
     for (const shared of value) {
         if (!isPlainObject(shared) || typeof shared.id !== 'string' || !SHARED_NAME_STYLE_ID.test(shared.id) || seen.has(shared.id)) return null;
         if (typeof shared.name !== 'string' || shared.name.trim() === '' || shared.name.length > SHARED_NAME_STYLE_NAME_AT_MOST) return null;
-        if (Object.keys(shared).some(field => field !== 'id' && field !== 'name' && field !== 'look')) return null;
+        if (Object.keys(shared).some(field => field !== 'id' && field !== 'name' && field !== 'nameStyle')) return null;
         seen.add(shared.id);
     }
     return /** @type {SharedNameStyle[]} */ (value);
@@ -273,8 +273,8 @@ export function sharedNameStylesOfFields(values) {
     const found = [];
     for (const value of values) {
         if (typeof value.field !== 'string' || !value.field.startsWith(SHARED_NAME_STYLE_FIELD) || value.json === undefined) continue;
-        const { name, look } = JSON.parse(value.json);
-        found.push({ id: value.field.slice(SHARED_NAME_STYLE_FIELD.length), name, look });
+        const { name, nameStyle } = JSON.parse(value.json);
+        found.push({ id: value.field.slice(SHARED_NAME_STYLE_FIELD.length), name, nameStyle });
     }
     return found.sort((one, other) => (one.name < other.name ? -1 : one.name > other.name ? 1 : one.id < other.id ? -1 : 1));
 }
@@ -739,7 +739,7 @@ function bookValues(book, defined) {
         }
         const shared = k === SHARED_NAME_STYLES_KEY ? sharedNameStylesOf(book[k]) : null;
         if (shared) {
-            for (const { id, name, look } of shared) values.set(SHARED_NAME_STYLE_FIELD + id, { json: JSON.stringify({ name, look: nameStyleToStore(look ?? {}) }) });
+            for (const { id, name, nameStyle } of shared) values.set(SHARED_NAME_STYLE_FIELD + id, { json: JSON.stringify({ name, nameStyle: nameStyleToStore(nameStyle ?? {}) }) });
             continue;
         }
         if (k === 'fonts' && isFontList(book[k])) continue;

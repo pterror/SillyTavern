@@ -7,13 +7,13 @@ The area is `@st/name-styles` (`packages/areas/name-styles`), its store side `sr
 ## What is stored
 
 A thing is named by its `thing`: an entity id, or `bookmark-<id>` for a bookmark, which is a chat position and not an
-entity. Each thing's look is a field of its own record (`\u0001look`; an entry's is `extensions.look` and travels with
+entity. Each thing's look is a field of its own record (`\u0001nameStyle`; an entry's is `extensions.nameStyle` and travels with
 world files and card books; a bookmark's is an entity of its own). A thing's other writes never touch its look.
 
 ```json
 {
   "rest": [{ "property": "color", "value": "teal" }],
-  "messagePointed": [], "wordPointed": [], "selected": [],
+  "messageHover": [], "wordHover": [], "selected": [],
   "picture": { "before": true, "after": false, "crop": { "x": 0.25, "y": 0.1, "width": 0.5, "height": 0.33 } },
   "note": "the heir",
   "uses": ["8a4e7c1e-0f63-4d2b-9a8e-2b7c3d1f5e60"]
@@ -22,11 +22,11 @@ world files and card books; a bookmark's is an entity of its own). A thing's oth
 
 - Every part is optional; a level that leaves one out takes it from the levels under it. A layer is at most 32
   declarations, one per property. `note` is at most 80 characters. `uses` names at most 3 shared looks.
-- A value of another shape is kept as written (a third party's `look` extension isn't ours to rewrite) and draws
+- A value of another shape is kept as written (a third party's `nameStyle` extension isn't ours to rewrite) and draws
   nothing.
 - **Small picture**: the thing's own picture, a crop of it, or another image. Images and fonts are stored once by their
   bytes' hash and served with a cache that never asks again. Nothing removes one yet.
-- **Shared looks** are `{ name, look }` under a random UUID, made in a world (travels with its export) or at the user's
+- **Shared looks** are `{ name, nameStyle }` under a random UUID, made in a world (travels with its export) or at the user's
   level (with the theme; every world; not exported). A thing names a shared look by id; resolution looks in the thing's
   world, then the user's, so moving one between the two rewrites nothing that uses it.
 - **Tags**: a tag's formatting is its look. Upstream's `color` and `color2` are written into the look's rest layer as

@@ -132,8 +132,8 @@ test('applies the styles a client view carries and its patches', async () => {
 const markOf = (style: 'dotted' | 'dashed' | 'none'): ResolvedMark => ({
     rest: { style, color: 'currentColor', opacity: 1 },
     earlierReply: { style, color: 'currentColor', opacity: 1 },
-    messagePointed: { style, color: 'currentColor', opacity: 1 },
-    wordPointed: { style, color: 'currentColor', opacity: 1 },
+    messageHover: { style, color: 'currentColor', opacity: 1 },
+    wordHover: { style, color: 'currentColor', opacity: 1 },
 });
 
 test('renders the newest trigger mark and reports visibility changes', async () => {

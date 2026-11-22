@@ -184,7 +184,7 @@ test('resolves levels from theme to thing per layer and property', () => {
         ],
     };
     const shared: StoredNameStyle = {
-        wordPointed: [{ property: 'text-shadow', value: '0 0 4px gold' }],
+        wordHover: [{ property: 'text-shadow', value: '0 0 4px gold' }],
         note: 'house',
     };
     const thing: StoredNameStyle = {
@@ -199,7 +199,7 @@ test('resolves levels from theme to thing per layer and property', () => {
             { property: 'font-style', value: 'italic' },
             { property: 'font-family', value: `"name-style-font-${HASH.slice(0, 16)}"` },
         ],
-        wordPointed: [{ property: 'text-shadow', value: '0 0 4px gold' }],
+        wordHover: [{ property: 'text-shadow', value: '0 0 4px gold' }],
     });
     expect(resolved.picture).toEqual({ before: false, after: true, crop: null, image: null });
     expect(resolved.note).toBeNull();
@@ -219,8 +219,8 @@ test('orders state rules above rest at single-class specificity', () => {
     const css = nameStyleCss('42', {
         layers: {
             rest: [{ property: 'color', value: 'teal' }],
-            messagePointed: [{ property: 'color', value: 'gold' }],
-            wordPointed: [{ property: 'text-shadow', value: '0 0 2px gold' }],
+            messageHover: [{ property: 'color', value: 'gold' }],
+            wordHover: [{ property: 'text-shadow', value: '0 0 2px gold' }],
             selected: [{ property: 'color', value: 'white' }],
         },
         picture: { before: false, after: false, crop: null, image: null },
@@ -270,27 +270,27 @@ test('renders the trigger mark dotted at rest with states layered on top', () =>
     expect(resolveMark({})).toEqual({
         rest: { style: 'dotted', color: 'currentColor', opacity: 1 },
         earlierReply: { style: 'dotted', color: 'currentColor', opacity: 1 },
-        messagePointed: { style: 'dotted', color: 'currentColor', opacity: 1 },
-        wordPointed: { style: 'dotted', color: 'currentColor', opacity: 1 },
+        messageHover: { style: 'dotted', color: 'currentColor', opacity: 1 },
+        wordHover: { style: 'dotted', color: 'currentColor', opacity: 1 },
     });
-    const pointing = resolveMark({ rest: { style: 'none' }, messagePointed: { style: 'dotted', opacity: 0.5 } });
+    const pointing = resolveMark({ rest: { style: 'none' }, messageHover: { style: 'dotted', opacity: 0.5 } });
     expect(pointing.rest).toEqual({ style: 'none', color: 'currentColor', opacity: 1 });
-    expect(pointing.messagePointed).toEqual({ style: 'dotted', color: 'currentColor', opacity: 0.5 });
-    expect(pointing.wordPointed).toEqual(pointing.messagePointed);
-    const word = resolveMark({ rest: { style: 'dashed', color: '#ff0000' }, wordPointed: { style: 'large-dots' } });
-    expect(word.messagePointed).toEqual({ style: 'dashed', color: '#ff0000', opacity: 1 });
-    expect(word.wordPointed).toEqual({ style: 'large-dots', color: '#ff0000', opacity: 1 });
+    expect(pointing.messageHover).toEqual({ style: 'dotted', color: 'currentColor', opacity: 0.5 });
+    expect(pointing.wordHover).toEqual(pointing.messageHover);
+    const word = resolveMark({ rest: { style: 'dashed', color: '#ff0000' }, wordHover: { style: 'large-dots' } });
+    expect(word.messageHover).toEqual({ style: 'dashed', color: '#ff0000', opacity: 1 });
+    expect(word.wordHover).toEqual({ style: 'large-dots', color: '#ff0000', opacity: 1 });
     expect(word.earlierReply).toEqual(word.rest);
     const earlier = resolveMark({ rest: { color: '#ff0000' }, earlierReply: { style: 'dashed', opacity: 0.5 } });
     expect(earlier.earlierReply).toEqual({ style: 'dashed', color: '#ff0000', opacity: 0.5 });
-    expect(earlier.messagePointed).toEqual(earlier.rest);
+    expect(earlier.messageHover).toEqual(earlier.rest);
 });
 
 test('keeps only mark settings in a stored mark', () => {
     expect(
         storedMark({
             rest: { style: 'dashed', color: ' #00ff00 ', opacity: 0.4, width: 9 },
-            messagePointed: { style: 'wavy', color: 'red; position: fixed', opacity: 2 },
+            messageHover: { style: 'wavy', color: 'red; position: fixed', opacity: 2 },
             selected: { style: 'none' },
         }),
     ).toEqual({ rest: { style: 'dashed', color: '#00ff00', opacity: 0.4 } });
@@ -298,7 +298,7 @@ test('keeps only mark settings in a stored mark', () => {
 });
 
 test('emits mark rules at zero specificity in state order', () => {
-    const css = markCss(resolveMark({ rest: { style: 'none' }, messagePointed: { style: 'dashed', opacity: 0.5 } }));
+    const css = markCss(resolveMark({ rest: { style: 'none' }, messageHover: { style: 'dashed', opacity: 0.5 } }));
     const [rest, earlier, message, word] = css.split('\n');
     expect(rest).toBe(':where(.trigger-mark) { text-decoration-line: none; }');
     expect(earlier).toBe(':where(.trigger-mark.trigger-mark-earlier) { text-decoration-line: none; }');
@@ -318,6 +318,6 @@ test('emits mark rules at zero specificity in state order', () => {
 
 test('skips a mark that no state renders', () => {
     expect(markVisible(resolveMark({}))).toBe(true);
-    expect(markVisible(resolveMark({ rest: { style: 'none' }, messagePointed: { style: 'dotted' } }))).toBe(true);
+    expect(markVisible(resolveMark({ rest: { style: 'none' }, messageHover: { style: 'dotted' } }))).toBe(true);
     expect(markVisible(resolveMark({ rest: { style: 'none' } }))).toBe(false);
 });

@@ -172,7 +172,7 @@ test('stores world and entry pictures outside the world file', async () => {
     const id = `${crypto.createHash('sha256').update(PNG).digest('hex')}.png`;
     assert.equal((await ports.readWorld(uiUser, book))?.picture, `/stored-images/${id}`);
     assert.equal((await ports.readWorlds(uiUser)).find(w => w.id === book)?.picture, `/stored-images/${id}`);
-    assert.ok(fs.existsSync(path.join(user.directories.root, 'look-images', id)));
+    assert.ok(fs.existsSync(path.join(user.directories.root, 'stored-images', id)));
 
     const [{ entity: ilse }] = await lib.books.storedEntries(BigInt(book));
     assert.equal(await ports.setPicture(who, book, String(ilse.id), image('ilse.png', PNG)), 'ok');

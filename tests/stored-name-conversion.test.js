@@ -197,3 +197,60 @@ test('renames the reasons in each message\'s activation record', async () => {
         api: 'openai',
     });
 });
+
+test('moves name styles to their new fields and renames their hover states', async () => {
+    const shared = '8a4e7c1e-0f63-4d2b-9a8e-2b7c3d1f5e60';
+    const red = [{ property: 'color', value: 'red' }];
+    const gold = [{ property: 'color', value: 'gold' }];
+    const old = { rest: red, messagePointed: gold, wordPointed: red, note: 'the heir', uses: [shared] };
+    const renamed = { rest: red, messageHover: gold, wordHover: red, note: 'the heir', uses: [shared] };
+    /** @type {Record<string, bigint>} */
+    const ids = {};
+    const user = await oldUser(async (lib, { directories }) => {
+        const card = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'Nia', data: { name: 'Nia', description: '', first_mes: '', extensions: {} } });
+        await lib.writeCard(directories, 'nia.png', card);
+        ids.character = /** @type {bigint} */ ((await lib.ids(codes.TYPE.character, ['nia.png']))[0]);
+        await lib.books.write('Atlas', { entries: { 0: { uid: 0, key: ['harbor'], content: 'A harbor.', extensions: { position: 1, look: old } } } });
+        ids.book = /** @type {bigint} */ ((await lib.books.find('Atlas')).id);
+        ids.entry = /** @type {bigint} */ ((await lib.ids(codes.TYPE.entry, [`${ids.book}:0`]))[0]);
+        await lib.store.commit([
+            { kind: 'jsonValue', entity: ids.character, field: '\u0001look', json: JSON.stringify(old) },
+            { kind: 'jsonValue', entity: ids.book, field: '\u0001look', json: JSON.stringify({ rest: gold }) },
+            { kind: 'jsonValue', entity: ids.book, field: `\u0001sharedLook:${shared}`, json: JSON.stringify({ name: 'House', look: { messagePointed: red } }) },
+        ]);
+        await storeFields(lib, codes.TYPE.nameStyle, 'user', {
+            theme: { wordPointed: gold },
+            mark: { rest: { style: 'dotted' }, messagePointed: { style: 'none' }, wordPointed: { opacity: 0.5 } },
+            [`shared:${shared}`]: { name: 'Gold', look: { rest: gold, messagePointed: red } },
+        });
+        fs.mkdirSync(path.join(directories.root, 'look-images'));
+        fs.writeFileSync(path.join(directories.root, 'look-images', 'a.png'), 'an image');
+    });
+
+    expect((await conversion.convertStoredNames({ engine, dataRoot: user.dataRoot, now: new Date('2026-11-23T00:00:00.000Z') })).counts).toMatchObject({
+        nameStyles: 3, sharedNameStyles: 2, storedImages: 1,
+    });
+
+    const fieldsOf = (/** @type {import('../src/library-engine.js').LibraryEngine} */ lib, /** @type {bigint} */ id) => lib.entities([id]).then(([entity]) => Object.fromEntries((entity?.values ?? []).map(v => [String(v.field), v.json !== undefined && v.json !== '' ? JSON.parse(v.json) : v.text])));
+    const read = await readStore(user.root, async lib => ({
+        character: await fieldsOf(lib, ids.character),
+        book: await fieldsOf(lib, ids.book),
+        user: await storedFields(lib, codes.TYPE.nameStyle, 'user'),
+        world: await lib.books.read('Atlas'),
+    }));
+    expect(read.character['\u0001look']).toBeUndefined();
+    expect(read.character['\u0001nameStyle']).toEqual(renamed);
+    expect(read.book['\u0001look']).toBeUndefined();
+    expect(read.book[`\u0001sharedLook:${shared}`]).toBeUndefined();
+    expect(read.world.nameStyle).toEqual({ rest: gold });
+    expect(read.world.sharedNameStyles).toEqual([{ id: shared, name: 'House', nameStyle: { messageHover: red } }]);
+    expect(read.world.entries[0].extensions).toEqual({ position: 1, nameStyle: renamed });
+    expect(read.user).toMatchObject({
+        theme: { wordHover: gold },
+        mark: { rest: { style: 'dotted' }, messageHover: { style: 'none' }, wordHover: { opacity: 0.5 } },
+        [`shared:${shared}`]: { name: 'Gold', nameStyle: { rest: gold, messageHover: red } },
+    });
+    expect(fs.existsSync(path.join(user.root, 'look-images'))).toBe(false);
+    expect(fs.readFileSync(path.join(user.root, 'stored-images', 'a.png'), 'utf8')).toBe('an image');
+    expect(fs.readFileSync(path.join(user.root, conversion.STORED_NAMES_BACKUPS, '2026-11-23T00-00-00-000Z', 'look-images', 'a.png'), 'utf8')).toBe('an image');
+});

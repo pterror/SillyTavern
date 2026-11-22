@@ -368,18 +368,18 @@
     display: none;
 }
 
-.name-style-sth-messagePointed .name-style-stl,
-.name-style-sth-wordPointed .name-style-stl {
+.name-style-sth-messageHover .name-style-stl,
+.name-style-sth-wordHover .name-style-stl {
     background: var(--name-style-tone-5);
 }
 
-.name-style-sth-messagePointed .name-style-cur {
+.name-style-sth-messageHover .name-style-cur {
     display: block;
     right: 16px;
     bottom: 9px;
 }
 
-.name-style-sth-wordPointed .name-style-cur {
+.name-style-sth-wordHover .name-style-cur {
     display: block;
     left: 58px;
     bottom: 6px;

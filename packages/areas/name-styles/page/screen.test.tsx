@@ -61,10 +61,10 @@ const effectiveAt = (property: string, value: string, state: NameStyleState, lev
 });
 
 test('edits an effect at the level that sets it', () => {
-    const declarations = [effectiveAt('filter', 'drop-shadow(0 0 4px #9cc3f0)', 'wordPointed', 0)];
-    expect(supplierOf('glow', 'wordPointed', declarations, 2)).toBe(0);
+    const declarations = [effectiveAt('filter', 'drop-shadow(0 0 4px #9cc3f0)', 'wordHover', 0)];
+    expect(supplierOf('glow', 'wordHover', declarations, 2)).toBe(0);
     expect(supplierOf('glow', 'selected', declarations, 2)).toBe(2);
-    expect(supplierOf('color', 'wordPointed', declarations, 2)).toBe(2);
+    expect(supplierOf('color', 'wordHover', declarations, 2)).toBe(2);
 });
 
 const VIEW: NameStyleView = {
@@ -81,18 +81,18 @@ const VIEW: NameStyleView = {
     ],
     effectiveDeclarations: {
         rest: [effectiveAt('color', '#ffcf7a', 'rest', 2)],
-        messagePointed: [effectiveAt('color', '#ffcf7a', 'rest', 2)],
-        wordPointed: [
+        messageHover: [effectiveAt('color', '#ffcf7a', 'rest', 2)],
+        wordHover: [
             effectiveAt('color', '#ffcf7a', 'rest', 2),
-            effectiveAt('filter', 'drop-shadow(0 0 12px #ffd27a)', 'wordPointed', 3),
+            effectiveAt('filter', 'drop-shadow(0 0 12px #ffd27a)', 'wordHover', 3),
         ],
         selected: [
             effectiveAt('color', '#ffcf7a', 'rest', 2),
-            effectiveAt('filter', 'drop-shadow(0 0 12px #ffd27a)', 'wordPointed', 3),
+            effectiveAt('filter', 'drop-shadow(0 0 12px #ffd27a)', 'wordHover', 3),
         ],
     },
     placement: { before: null, after: null, note: { value: 'the innkeeper', level: 3 } },
-    own: { wordPointed: [{ property: 'filter', value: 'drop-shadow(0 0 12px #ffd27a)' }], note: 'the innkeeper' },
+    own: { wordHover: [{ property: 'filter', value: 'drop-shadow(0 0 12px #ffd27a)' }], note: 'the innkeeper' },
     uses: [{ id: 'a', world: '1', name: 'Lantern House regulars', nameStyle: {} }],
     available: [{ id: 'b', world: null, name: 'Soft glow' }],
     fonts: [{ id: 'noto-sans', name: 'Noto Sans', uploaded: false, family: 'Noto Sans', face: null }],
@@ -101,8 +101,8 @@ const VIEW: NameStyleView = {
         effectiveMark: {
             rest: { style: 'dotted', color: 'currentColor', opacity: 1 },
             earlierReply: { style: 'dotted', color: 'currentColor', opacity: 1 },
-            messagePointed: { style: 'dotted', color: 'currentColor', opacity: 1 },
-            wordPointed: { style: 'dotted', color: 'currentColor', opacity: 1 },
+            messageHover: { style: 'dotted', color: 'currentColor', opacity: 1 },
+            wordHover: { style: 'dotted', color: 'currentColor', opacity: 1 },
         },
     },
     nameStyles: { styles: {}, things: {} },
@@ -163,7 +163,7 @@ test("turns on a dim tool's effect for this name in one action", () => {
             type: 'nameStyles.setDeclarations',
             payload: {
                 level: { thing: '7' },
-                state: 'wordPointed',
+                state: 'wordHover',
                 set: [
                     { property: '-webkit-text-stroke-width', value: '1px' },
                     { property: '-webkit-text-stroke-color', value: '#2a1208' },
@@ -198,7 +198,7 @@ test('moves an effect to the chosen level and resets it', () => {
         type: 'nameStyles.applyTo',
         payload: {
             thing: '7',
-            what: { state: 'wordPointed', properties: ['filter'] },
+            what: { state: 'wordHover', properties: ['filter'] },
             from: { thing: '7' },
             to: { theme: true },
         },
@@ -207,7 +207,7 @@ test('moves an effect to the chosen level and resets it', () => {
     flushSync();
     expect(sent.at(-1)).toEqual({
         type: 'nameStyles.setDeclarations',
-        payload: { level: { thing: '7' }, state: 'wordPointed', set: [], reset: ['filter'] },
+        payload: { level: { thing: '7' }, state: 'wordHover', set: [], reset: ['filter'] },
     });
 });
 
@@ -226,7 +226,7 @@ test("sends typed CSS for the thing's level", () => {
         type: 'nameStyles.writeCss',
         payload: {
             thing: '7',
-            state: 'wordPointed',
+            state: 'wordHover',
             css: 'word-spacing: 2px;',
             replaces: [],
             newAt: { thing: '7' },
