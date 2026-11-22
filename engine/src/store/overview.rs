@@ -87,7 +87,7 @@ struct RenderedEntry {
 
 enum RegionCell {
     RelatedEntry(RenderedEntry),
-    OverflowTile { occurrence: String, hidden: u64 },
+    OverflowTile { occurrence: String, hidden_relations: u64 },
 }
 
 fn refused(why: String) -> StoreError {
@@ -127,7 +127,7 @@ fn draw_entry(
     };
     let occurrence = occurrence_key(grouping, path);
     let already_open_above = path[..path.len() - 1].contains(&entity);
-    let mut rendered = RenderedEntry {
+    let mut rendered_entry = RenderedEntry {
         entity,
         occurrence,
         grouping_kind_relations_targeting_this: 0,
@@ -137,47 +137,47 @@ fn draw_entry(
         own_key,
     };
     let Some(kind) = grouping.kind() else {
-        return Ok(rendered);
+        return Ok(rendered_entry);
     };
-    rendered.grouping_kind_relations_targeting_this =
+    rendered_entry.grouping_kind_relations_targeting_this =
         relations::count_of_relations_of_kind_targeting(view, book, kind, entity)?;
     let level = path.len() - 1 - usize::from(grouping.root().is_some());
     let Some(region) = layout.get(level) else {
-        return Ok(rendered);
+        return Ok(rendered_entry);
     };
-    if already_open_above || rendered.grouping_kind_relations_targeting_this == 0 {
-        return Ok(rendered);
+    if already_open_above || rendered_entry.grouping_kind_relations_targeting_this == 0 {
+        return Ok(rendered_entry);
     }
     let cells = region.columns.saturating_mul(region.rows);
     if cells == 0 {
-        return Ok(rendered);
+        return Ok(rendered_entry);
     }
-    let visible = if rendered.grouping_kind_relations_targeting_this <= cells {
-        rendered.grouping_kind_relations_targeting_this
+    let fitting_relations = if rendered_entry.grouping_kind_relations_targeting_this <= cells {
+        rendered_entry.grouping_kind_relations_targeting_this
     } else {
         cells - 1
     };
     let prefix = relations::relations_of_kind_targeting_prefix(book, kind, entity);
-    for (stored_key, _) in view.scan(&prefix, &key::prefix_end(&prefix), visible as usize)? {
+    for (stored_key, _) in view.scan(&prefix, &key::prefix_end(&prefix), fitting_relations as usize)? {
         let (_, source) =
             relations::position_and_source_of_relation_of_kind_targeting(&prefix, &stored_key)?;
         path.push(source);
         let related = draw_entry(view, grouping, layout, path);
         path.pop();
-        rendered.cells.push(RegionCell::RelatedEntry(related?));
+        rendered_entry.cells.push(RegionCell::RelatedEntry(related?));
     }
-    if rendered.grouping_kind_relations_targeting_this > visible {
-        rendered.cells.push(RegionCell::OverflowTile {
-            occurrence: format!("{}/+", rendered.occurrence),
-            hidden: rendered.grouping_kind_relations_targeting_this - visible,
+    if rendered_entry.grouping_kind_relations_targeting_this > fitting_relations {
+        rendered_entry.cells.push(RegionCell::OverflowTile {
+            occurrence: format!("{}/+", rendered_entry.occurrence),
+            hidden_relations: rendered_entry.grouping_kind_relations_targeting_this - fitting_relations,
         });
     }
-    Ok(rendered)
+    Ok(rendered_entry)
 }
 
-fn reading_order(rendered: &RenderedEntry, out: &mut Vec<String>) {
-    out.push(rendered.occurrence.clone());
-    for cell in &rendered.cells {
+fn reading_order(entry: &RenderedEntry, out: &mut Vec<String>) {
+    out.push(entry.occurrence.clone());
+    for cell in &entry.cells {
         match cell {
             RegionCell::RelatedEntry(related) => reading_order(related, out),
             RegionCell::OverflowTile { occurrence, .. } => out.push(occurrence.clone()),
@@ -185,11 +185,11 @@ fn reading_order(rendered: &RenderedEntry, out: &mut Vec<String>) {
     }
 }
 
-fn find_occurrence<'d>(rendered: &'d RenderedEntry, requested_occurrence: &str) -> Option<&'d RenderedEntry> {
-    if rendered.occurrence == requested_occurrence {
-        return Some(rendered);
+fn find_occurrence<'d>(entry: &'d RenderedEntry, requested_occurrence: &str) -> Option<&'d RenderedEntry> {
+    if entry.occurrence == requested_occurrence {
+        return Some(entry);
     }
-    rendered.cells.iter().find_map(|cell| match cell {
+    entry.cells.iter().find_map(|cell| match cell {
         RegionCell::RelatedEntry(related)
             if requested_occurrence.starts_with(&format!("{}/", related.occurrence))
                 || related.occurrence == requested_occurrence =>
@@ -366,15 +366,15 @@ fn locate_occurrence(
     let Some(rank) = top_level_rank_of(view, grouping, top)? else {
         return Ok(None);
     };
-    let rendered = draw_entry(view, grouping, layout, &mut grouping.path_from(top))?;
+    let top_entry = draw_entry(view, grouping, layout, &mut grouping.path_from(top))?;
     let mut order = Vec::new();
-    reading_order(&rendered, &mut order);
+    reading_order(&top_entry, &mut order);
     let found = (1..=parts.len())
         .rev()
         .map(|length| grouping.occurrence_of(&parts[..length]))
         .find(|requested_occurrence| order.contains(requested_occurrence))
-        .unwrap_or_else(|| rendered.occurrence.clone());
-    Ok(Some((rendered, found, rank)))
+        .unwrap_or_else(|| top_entry.occurrence.clone());
+    Ok(Some((top_entry, found, rank)))
 }
 
 fn reading_order_at_rank(
@@ -384,8 +384,8 @@ fn reading_order_at_rank(
     rank: u64,
 ) -> Result<Vec<String>, StoreError> {
     let mut order = Vec::new();
-    if let Some(rendered) = top_level_entry_at(view, grouping, layout, rank)? {
-        reading_order(&rendered, &mut order);
+    if let Some(top_entry) = top_level_entry_at(view, grouping, layout, rank)? {
+        reading_order(&top_entry, &mut order);
     }
     Ok(order)
 }
@@ -408,7 +408,7 @@ pub fn step_in_reading_order(
     if total == 0 {
         return Ok(Js::Null);
     }
-    let (rendered, occurrence, rank) = match from {
+    let (top_entry, occurrence, rank) = match from {
         Some(requested_occurrence) => {
             match locate_occurrence(view, grouping, layout, requested_occurrence)? {
                 Some(found) => found,
@@ -429,8 +429,8 @@ pub fn step_in_reading_order(
     match step {
         OverviewStep::ToParent => Ok(step_landing(parent_of(grouping, &occurrence), rank)),
         OverviewStep::ToFirstChild => {
-            let first = find_occurrence(&rendered, &occurrence)
-                .and_then(|rendered| rendered.cells.first())
+            let first = find_occurrence(&top_entry, &occurrence)
+                .and_then(|top_entry| top_entry.cells.first())
                 .map(|cell| match cell {
                     RegionCell::RelatedEntry(related) => related.occurrence.clone(),
                     RegionCell::OverflowTile { occurrence, .. } => occurrence.clone(),
@@ -439,7 +439,7 @@ pub fn step_in_reading_order(
         }
         OverviewStep::InReadingOrder(steps) => {
             let mut order = Vec::new();
-            reading_order(&rendered, &mut order);
+            reading_order(&top_entry, &mut order);
             let at = order
                 .iter()
                 .position(|requested_occurrence| *requested_occurrence == occurrence)
@@ -538,44 +538,44 @@ fn card(
     grouping: Grouping,
     layout: &OverviewLayout,
     keys_list: Option<u64>,
-    rendered: &RenderedEntry,
+    entry: &RenderedEntry,
 ) -> Result<Vec<(&'static str, Js)>, StoreError> {
-    if rendered.place_of_deleted_entry {
+    if entry.place_of_deleted_entry {
         return Ok(vec![
             ("cell", Js::Text(b"placeOfDeletedEntry".to_vec())),
-            ("occurrence", Js::Text(rendered.occurrence.clone().into_bytes())),
-            ("entryKey", rendered.own_key.as_ref().map_or(Js::Null, |own_key| Js::Text(own_key.text()))),
+            ("occurrence", Js::Text(entry.occurrence.clone().into_bytes())),
+            ("entryKey", entry.own_key.as_ref().map_or(Js::Null, |own_key| Js::Text(own_key.text()))),
             (
                 "groupingKindRelationsTargetingThis",
-                Js::Num(rendered.grouping_kind_relations_targeting_this as f64),
+                Js::Num(entry.grouping_kind_relations_targeting_this as f64),
             ),
-            ("alreadyOpenAbove", Js::Bool(rendered.already_open_above)),
+            ("alreadyOpenAbove", Js::Bool(entry.already_open_above)),
         ]);
     }
-    let content = text_value(view, rendered.entity, &FieldRef::Code(CONTENT))?.unwrap_or_default();
+    let content = text_value(view, entry.entity, &FieldRef::Code(CONTENT))?.unwrap_or_default();
     let (text, text_cut) = cut_text(&content, layout.card_text_characters);
-    let keys = entry_label::keys_of(view, keys_list, rendered.entity)?;
-    let names = entry_label::names_among(view, rendered.entity, &keys)?;
-    let title = text_value(view, rendered.entity, &FieldRef::Code(COMMENT))?;
-    let label = entry_label::label(rendered.entity, title.as_deref(), &names, || Ok(content.clone()))?;
+    let keys = entry_label::keys_of(view, keys_list, entry.entity)?;
+    let names = entry_label::names_among(view, entry.entity, &keys)?;
+    let title = text_value(view, entry.entity, &FieldRef::Code(COMMENT))?;
+    let label = entry_label::label(entry.entity, title.as_deref(), &names, || Ok(content.clone()))?;
     Ok(vec![
         ("cell", Js::Text(b"entry".to_vec())),
         (
             "occurrence",
-            Js::Text(rendered.occurrence.clone().into_bytes()),
+            Js::Text(entry.occurrence.clone().into_bytes()),
         ),
-        ("entry", Js::Text(rendered.entity.to_string().into_bytes())),
-        ("entryKey", rendered.own_key.as_ref().map_or(Js::Null, |own_key| Js::Text(own_key.text()))),
+        ("entry", Js::Text(entry.entity.to_string().into_bytes())),
+        ("entryKey", entry.own_key.as_ref().map_or(Js::Null, |own_key| Js::Text(own_key.text()))),
         ("label", label.js()),
-        ("picture", entry_label::picture(view, rendered.entity)?),
+        ("picture", entry_label::picture(view, entry.entity)?),
         ("title", title.map_or(Js::Null, Js::Text)),
         ("text", Js::Text(text)),
         ("textCut", Js::Bool(text_cut)),
         ("keys", Js::Arr(keys.into_iter().map(Js::Text).collect())),
         ("names", Js::Arr(names.into_iter().map(Js::Text).collect())),
-        ("relations", Js::Arr(relations_line(view, grouping.book(), keys_list, rendered.entity)?)),
-        ("groupingKindRelationsTargetingThis", Js::Num(rendered.grouping_kind_relations_targeting_this as f64)),
-        ("alreadyOpenAbove", Js::Bool(rendered.already_open_above)),
+        ("relations", Js::Arr(relations_line(view, grouping.book(), keys_list, entry.entity)?)),
+        ("groupingKindRelationsTargetingThis", Js::Num(entry.grouping_kind_relations_targeting_this as f64)),
+        ("alreadyOpenAbove", Js::Bool(entry.already_open_above)),
     ])
 }
 
@@ -584,20 +584,20 @@ fn rendered_js(
     grouping: Grouping,
     layout: &OverviewLayout,
     keys_list: Option<u64>,
-    rendered: &RenderedEntry,
+    entry: &RenderedEntry,
 ) -> Result<Js, StoreError> {
-    let mut fields = card(view, grouping, layout, keys_list, rendered)?;
+    let mut fields = card(view, grouping, layout, keys_list, entry)?;
     let mut cells = Vec::new();
-    for cell in &rendered.cells {
+    for cell in &entry.cells {
         cells.push(match cell {
             RegionCell::RelatedEntry(related) => rendered_js(view, grouping, layout, keys_list, related)?,
             RegionCell::OverflowTile {
                 occurrence,
-                hidden,
+                hidden_relations,
             } => Js::Obj(vec![
                 ("cell", Js::Text(b"overflowTile".to_vec())),
                 ("occurrence", Js::Text(occurrence.clone().into_bytes())),
-                ("groupingKindRelationsTargetingRegionEntryHidden", Js::Num(*hidden as f64)),
+                ("groupingKindRelationsTargetingRegionEntryHidden", Js::Num(*hidden_relations as f64)),
             ]),
         });
     }
@@ -622,9 +622,9 @@ pub fn lone_card(
         regions_by_nesting_level: &[],
         card_text_characters,
     };
-    let mut rendered = draw_entry(view, grouping, &[], &mut vec![entity])?;
-    rendered.occurrence = occurrence;
-    rendered_js(view, grouping, &layout, keys_list, &rendered)
+    let mut top_entry = draw_entry(view, grouping, &[], &mut vec![entity])?;
+    top_entry.occurrence = occurrence;
+    rendered_js(view, grouping, &layout, keys_list, &top_entry)
 }
 
 pub fn read_overview(
@@ -643,8 +643,8 @@ pub fn read_overview(
     let levels = layout.regions_by_nesting_level;
     let found = top_level_from_rank(view, grouping, first_rank, (end_rank - first_rank) as usize)?;
     for (index, top) in found.into_iter().enumerate() {
-        let rendered = draw_entry(view, grouping, levels, &mut grouping.path_from(top))?;
-        let Js::Obj(mut fields) = rendered_js(view, grouping, layout, keys_list, &rendered)? else {
+        let top_entry = draw_entry(view, grouping, levels, &mut grouping.path_from(top))?;
+        let Js::Obj(mut fields) = rendered_js(view, grouping, layout, keys_list, &top_entry)? else {
             unreachable!("a card is an object")
         };
         fields.push(("topLevelRank", Js::Num((first_rank + index as u64) as f64)));
@@ -683,8 +683,8 @@ pub fn read_sorted_overview(
     let mut entries = Vec::new();
     let found = super::sorts::from_rank(view, book, sort, descending, first_rank, (end_rank - first_rank) as usize)?;
     for (index, top) in found.into_iter().enumerate() {
-        let rendered = draw_entry(view, grouping, &[], &mut grouping.path_from(top))?;
-        let Js::Obj(mut fields) = rendered_js(view, grouping, layout, keys_list, &rendered)? else {
+        let top_entry = draw_entry(view, grouping, &[], &mut grouping.path_from(top))?;
+        let Js::Obj(mut fields) = rendered_js(view, grouping, layout, keys_list, &top_entry)? else {
             unreachable!("a card is an object")
         };
         fields.push(("topLevelRank", Js::Num((first_rank + index as u64) as f64)));
@@ -714,14 +714,14 @@ pub fn cards_per_top_level_entry(regions: &[RegionLayout]) -> u64 {
     cards
 }
 
-// `loaded` comes most recently asked first; a range is cut, in that order and then the unrequested sections' in kind
+// `loaded_ranges` comes most recently asked first; a range is cut, in that order and then the unrequested sections' in kind
 // order, so the whole read draws at most `max_cards` cards.
 pub fn read_pointing_at(
     view: &View,
     book: u64,
     entry: u64,
     layout: &OverviewLayout,
-    loaded: &[LoadedRange],
+    loaded_ranges: &[LoadedRange],
     default_end_rank: u64,
     max_cards: u64,
 ) -> Result<Js, StoreError> {
@@ -732,12 +732,12 @@ pub fn read_pointing_at(
     let per_source = cards_per_top_level_entry(layout.regions_by_nesting_level).max(1);
     let mut cards_left = max_cards;
     let mut ranges = std::collections::BTreeMap::new();
-    let requested = loaded.iter().filter(|range| kinds.contains(&range.kind));
+    let kind_ranges = loaded_ranges.iter().filter(|range| kinds.contains(&range.kind));
     let unrequested = kinds
         .iter()
-        .filter(|kind| !loaded.iter().any(|range| range.kind == **kind))
+        .filter(|kind| !loaded_ranges.iter().any(|range| range.kind == **kind))
         .map(|kind| (*kind, 0, default_end_rank, None));
-    let in_turn = requested
+    let in_turn = kind_ranges
         .map(|range| (range.kind, range.first_rank, range.end_rank, range.step_landed_on.as_deref()))
         .chain(unrequested);
     for (kind, first_rank, end_rank, step_landed_on) in in_turn {

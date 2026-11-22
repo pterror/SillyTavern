@@ -242,9 +242,9 @@ const backgroundPorts = {
                 const file = userImageFile(directories, p);
                 return file ? userImageKey(clientRelativePath(directories.root, file)) : '';
             });
-            const displayed = await imageThumbnails(lib, TYPE.userImage, keys, 'bg');
+            const backgroundThumbnails = await imageThumbnails(lib, TYPE.userImage, keys, 'bg');
             return Object.fromEntries(paths.map((p, i) => {
-                const found = displayed.get(keys[i]);
+                const found = backgroundThumbnails.get(keys[i]);
                 return [p, { thumbnail: found?.thumbnail ?? null, thumbnail_still: found?.thumbnail_still ?? null, animated: (found?.thumbnail_still ?? null) !== null }];
             }));
         },
@@ -443,17 +443,17 @@ async function listedAlternatives(context, target) {
  */
 async function withMacroValues(context, target, listed) {
     if (!listed) return listed;
-    const requested = listed.alternatives.map(a => ({
+    const macroRequests = listed.alternatives.map(a => ({
         sources: scopedMacroSources(a.text, a.authorship ?? null),
         speaker: a.isUser ? null : a.name,
         persona: a.authorship?.persona ?? null,
     }));
-    if (!requested.some(each => each.sources.length > 0)) return listed;
+    if (!macroRequests.some(each => each.sources.length > 0)) return listed;
     const chat = await chatOfTab(context);
     const owner = 'greetings' in target ? { avatar: target.greetings, groupId: null, pageFacts: undefined } : { avatar: chat?.avatar ?? null, groupId: chat?.groupId ?? null, pageFacts: undefined };
     const key = (/** @type {{ speaker: string | null, persona?: string | null }} */ each) => JSON.stringify([each.speaker, each.persona ?? null]);
-    const byScope = new Map((await scopeMacroValues(directoriesOf(context.user), owner, requested)).map(each => [key(each), each.values]));
-    return { ...listed, alternatives: listed.alternatives.map((a, i) => ({ ...a, macros: byScope.get(key(requested[i])) ?? {} })) };
+    const byScope = new Map((await scopeMacroValues(directoriesOf(context.user), owner, macroRequests)).map(each => [key(each), each.values]));
+    return { ...listed, alternatives: listed.alternatives.map((a, i) => ({ ...a, macros: byScope.get(key(macroRequests[i])) ?? {} })) };
 }
 
 /** @type {import('@st/alternatives/server').Ports} */
@@ -745,8 +745,8 @@ const worldbuildingPorts = {
     async broughtUpBy(context, reply, entries) {
         if (!context.chat) return entries.map(() => null);
         const store = await userStore(directoriesOf(context.user), context.user.handle);
-        const displayed = await store.chats.displayedMessage(BigInt(context.chat.tree), reply);
-        return keysThatBroughtUp(displayed ? await resolvedActivations(store, reply) : null, entries);
+        const replyMessage = await store.chats.displayedMessage(BigInt(context.chat.tree), reply);
+        return keysThatBroughtUp(replyMessage ? await resolvedActivations(store, reply) : null, entries);
     },
     async entryIn(user, book, entry) {
         return (await (await libOf(user)).books.entryIn(BigInt(book), BigInt(entry))) !== null;
@@ -789,14 +789,14 @@ const worldbuildingPorts = {
         const lib = await libOf(user);
         return lib.store.worldQuery('worldbuildingStep', { book: BigInt(book), groupBy: groupBy === null ? null : Number(groupBy), ...regionLayout(layout), ...step });
     },
-    async readPointingAt(user, { book, entry, layout, endRank, loaded, maxCards }) {
+    async readPointingAt(user, { book, entry, layout, endRank, loadedRanges, maxCards }) {
         const lib = await libOf(user);
         const backlinks = await lib.store.worldQuery('worldbuildingPointingAt', {
             book: BigInt(book),
             entry: BigInt(entry),
             defaultEndRank: endRank,
             maxCards,
-            loaded: loaded.map(range => ({ ...range, kind: Number(range.kind) })),
+            loadedRanges: loadedRanges.map(range => ({ ...range, kind: Number(range.kind) })),
             cardTextCharacters: layout.cardTextCharacters,
             ...regionLayout(layout),
         });
@@ -867,9 +867,9 @@ export const ui = createUi([backgroundsArea(backgroundPorts), settings, presetsA
  */
 export async function pageLooks(request, scope, things, { adding = false } = {}) {
     const session = sessionHeaderOf(request);
-    const rendered = [...new Set(things.filter(t => t !== null && t !== undefined).map(String))];
+    const thingIds = [...new Set(things.filter(t => t !== null && t !== undefined).map(String))];
     if (!request.user || session === undefined || session === 'none') return { styles: {}, things: {} };
-    return looks.looksOf({ user: uiUser(request), session, chat: null }, scope, rendered, { adding });
+    return looks.looksOf({ user: uiUser(request), session, chat: null }, scope, thingIds, { adding });
 }
 
 /**

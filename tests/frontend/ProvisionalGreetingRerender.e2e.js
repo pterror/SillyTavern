@@ -285,14 +285,14 @@ test.describe('provisional greeting rerender', () => {
          * @param {string[]} swipes
          * @param {number} swipeId
          */
-        const expectShowing = async (swipes, swipeId, expected = g1) => {
+        const expectShowing = async (swipes, swipeId, expectedText = g1) => {
             await expect.poll(async () => (await openingState(page)).swipes, { timeout: 10000 }).toEqual(swipes);
-            await expect.poll(async () => (await openingState(page)).mes, { timeout: 10000 }).toBe(expected);
+            await expect.poll(async () => (await openingState(page)).mes, { timeout: 10000 }).toBe(expectedText);
             const state = await openingState(page);
             expect(state.length).toBe(1);
-            if (expected === g1) expect(state.node_id).toBe(displayedId);
+            if (expectedText === g1) expect(state.node_id).toBe(displayedId);
             expect(state.swipe_id).toBe(swipeId);
-            await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(expected);
+            await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(expectedText);
         };
 
         const g3 = `Three ${s}`;

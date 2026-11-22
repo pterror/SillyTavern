@@ -388,13 +388,13 @@ impl Model {
                 v.1 = to;
             }
         }
-        let deleted: Vec<u64> = self
+        let doomed_bookmarks: Vec<u64> = self
             .bookmarks
             .iter()
             .filter(|(_, b)| doomed.contains(&b.at))
             .map(|(id, _)| *id)
             .collect();
-        for b in deleted {
+        for b in doomed_bookmarks {
             let bm = self.bookmarks.get_mut(&b).unwrap();
             if bm.mode == FOLLOWING
                 && let Some(p) = parent

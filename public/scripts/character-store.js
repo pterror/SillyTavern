@@ -73,8 +73,8 @@ charactersStore.onChange((change) => {
  * @returns {Character}
  */
 export function cacheCharacter(character) {
-    const cached = charactersStore.get(character.avatar);
-    if (cached) return cached;
+    const cachedCharacter = charactersStore.get(character.avatar);
+    if (cachedCharacter) return cachedCharacter;
     if (character.shallow === true) {
         throw new TypeError(`Only a full character can be cached, not the shallow row of ${character.avatar}`);
     }

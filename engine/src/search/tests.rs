@@ -1139,9 +1139,9 @@ fn walk_sees_one_state_during_publish() {
     let c = |t: &str| clause(t, None, false, false);
     let q = query(vec![c("dark"), c("knight")], 5);
     let (want, total) = brute::search(&world, &q);
-    let deleted: Vec<u64> = want.iter().take(5).map(|x| x.0).collect();
+    let deleted_ids: Vec<u64> = want.iter().take(5).map(|x| x.0).collect();
     let f = read_across_a_write(&store, &q, "walk", move |s| {
-        let recs = deleted
+        let recs = deleted_ids
             .iter()
             .flat_map(|&d| (0..10).map(move |f| text_value(d, test_codes::LIBRARY + f, "")))
             .collect();

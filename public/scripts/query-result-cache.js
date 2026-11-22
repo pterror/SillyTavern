@@ -165,22 +165,22 @@ export async function writeQueryCursor(key, cursor) {
  * @param {string[]} keys
  */
 export async function pinQueryCache(owner, keys) {
-    const requested = new Set(keys);
+    const pinKeys = new Set(keys);
     await serialized(async () => {
         const index = await readIndex();
         let changed = false;
         for (const [key, item] of Object.entries(index)) {
             const has = item.pins.includes(owner);
-            if (has && !requested.has(key)) {
+            if (has && !pinKeys.has(key)) {
                 item.pins = item.pins.filter(pin => pin !== owner);
                 if (item.size === 0 && item.pins.length === 0) delete index[key];
                 changed = true;
-            } else if (!has && requested.has(key)) {
+            } else if (!has && pinKeys.has(key)) {
                 item.pins = [...item.pins, owner];
                 changed = true;
             }
         }
-        for (const key of requested) {
+        for (const key of pinKeys) {
             if (index[key]) continue;
             index[key] = { size: 0, used: Date.now(), pins: [owner] };
             changed = true;

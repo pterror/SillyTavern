@@ -911,7 +911,7 @@ pub fn entity_changes(view: &View, after: u64, limit: usize) -> Result<Js, Store
         let mut at = p.len();
         let pos = get_u64(&k, &mut at).ok_or_else(bad)?;
         let id = get_u64(&k, &mut at).ok_or_else(bad)?;
-        let deleted = if v.is_empty() {
+        let deleted_entity = if v.is_empty() {
             Js::Null
         } else {
             let mut i = 0;
@@ -924,7 +924,7 @@ pub fn entity_changes(view: &View, after: u64, limit: usize) -> Result<Js, Store
         entries.push(Js::Obj(vec![
             ("pos", Js::Big(pos)),
             ("id", Js::Big(id)),
-            ("deleted", deleted),
+            ("deletedEntity", deleted_entity),
         ]));
     }
     let end = match view

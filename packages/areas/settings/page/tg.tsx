@@ -174,8 +174,8 @@ function SamplerSelectDialog(props: { onClose: () => void }) {
         return current ? samplerSelectOf(current) : { manual: false, shown: [] };
     };
     const toggle = (name: string, on: boolean) => {
-        const selected = select().shown.filter((each) => each !== name);
-        void client.send('settings.samplers', { shown: on ? [...selected, name] : selected });
+        const selectedSamplers = select().shown.filter((each) => each !== name);
+        void client.send('settings.samplers', { shown: on ? [...selectedSamplers, name] : selectedSamplers });
     };
     return (
         <dialog

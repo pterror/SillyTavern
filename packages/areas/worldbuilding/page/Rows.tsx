@@ -142,7 +142,7 @@ function Row(props: { cell: EntryCell; depth: number; context: RowsContext }) {
             .map((relation) => `${relation.kindName ?? ''}: ${relation.target?.text ?? ''}`)
             .join(', ');
     const cellOf = (field: RowField): JSX.Element => {
-        const current = facts();
+        const entryMetadata = facts();
         switch (field) {
             case 'relations':
                 return <span title={relations()}>{relations() === '' ? '—' : relations()}</span>;
@@ -152,7 +152,7 @@ function Row(props: { cell: EntryCell; depth: number; context: RowsContext }) {
                         <KeyChips
                             book={props.context.book}
                             entry={props.cell.entry}
-                            version={current?.version ?? null}
+                            version={entryMetadata?.version ?? null}
                             kind="name"
                             chips={props.cell.names.map((text) => ({ text }))}
                             compact
@@ -167,29 +167,29 @@ function Row(props: { cell: EntryCell; depth: number; context: RowsContext }) {
                             entry={props.cell.entry}
                             keys={props.cell.keys}
                             names={props.cell.names}
-                            facts={current}
+                            facts={entryMetadata}
                         />
                     </span>
                 );
             case 'comesIn':
-                return current ? (
-                    <ComesCell book={props.context.book} entry={props.cell.entry} facts={current} />
+                return entryMetadata ? (
+                    <ComesCell book={props.context.book} entry={props.cell.entry} facts={entryMetadata} />
                 ) : (
                     <span />
                 );
             case 'goes':
-                return current ? (
-                    <GoesCell book={props.context.book} entry={props.cell.entry} facts={current} />
+                return entryMetadata ? (
+                    <GoesCell book={props.context.book} entry={props.cell.entry} facts={entryMetadata} />
                 ) : (
                     <span />
                 );
             case 'order':
-                return current ? (
+                return entryMetadata ? (
                     <NumberCell
                         book={props.context.book}
                         entry={props.cell.entry}
-                        version={current.version}
-                        value={current.order}
+                        version={entryMetadata.version}
+                        value={entryMetadata.order}
                         label={t('Order')}
                         set={(order) => ({ order })}
                     />
@@ -197,12 +197,12 @@ function Row(props: { cell: EntryCell; depth: number; context: RowsContext }) {
                     <span />
                 );
             case 'chance':
-                return current ? (
+                return entryMetadata ? (
                     <NumberCell
                         book={props.context.book}
                         entry={props.cell.entry}
-                        version={current.version}
-                        value={current.chance}
+                        version={entryMetadata.version}
+                        value={entryMetadata.chance}
                         label={t('Probability')}
                         suffix="%"
                         set={(chance) => ({ probability: Math.max(0, Math.min(100, chance)), useProbability: true })}
@@ -211,7 +211,11 @@ function Row(props: { cell: EntryCell; depth: number; context: RowsContext }) {
                     <span />
                 );
             case 'tokens':
-                return <span class="wb-num">{current?.tokens === null || !current ? '' : count(current.tokens)}</span>;
+                return (
+                    <span class="wb-num">
+                        {entryMetadata?.tokens === null || !entryMetadata ? '' : count(entryMetadata.tokens)}
+                    </span>
+                );
         }
     };
     return (
@@ -257,12 +261,12 @@ function Row(props: { cell: EntryCell; depth: number; context: RowsContext }) {
             </span>
             <span>
                 <Show when={facts()}>
-                    {(current) => (
+                    {(entryMetadata) => (
                         <OnOff
                             book={props.context.book}
                             entry={props.cell.entry}
                             name={props.cell.label.text}
-                            facts={current()}
+                            facts={entryMetadata()}
                         />
                     )}
                 </Show>

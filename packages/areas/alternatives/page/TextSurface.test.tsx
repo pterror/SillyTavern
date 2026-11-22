@@ -22,10 +22,10 @@ test('renders synchronously and disposes its reader on change or removal', () =>
         authorship: null,
     });
     const stopped = vi.fn();
-    const rendered = vi.fn();
+    const renderSpy = vi.fn();
     const reader = vi.fn((host: HTMLElement) => ({
         show(text: string, spans: readonly number[] | null) {
-            rendered(text, spans);
+            renderSpy(text, spans);
             host.textContent = text;
         },
         stop: stopped,
@@ -46,12 +46,12 @@ test('renders synchronously and disposes its reader on change or removal', () =>
     const spans = [0, 3];
     state.show('Rendered', spans);
     expect(host.textContent).toBe('Rendered');
-    expect(rendered).toHaveBeenCalledTimes(1);
+    expect(renderSpy).toHaveBeenCalledTimes(1);
     const widget = reader.mock.calls[0]![0];
     const stamp = state.key();
     spans.push(4, 6);
     expect(state.key()).toBe(stamp);
-    expect(rendered.mock.calls[0]?.[1]).toEqual([0, 3]);
+    expect(renderSpy.mock.calls[0]?.[1]).toEqual([0, 3]);
     state.show('Updated', spans);
     expect(host.textContent).toBe('Updated');
     expect(reader.mock.calls[0]?.[0]).toBe(widget);
@@ -63,7 +63,7 @@ test('renders synchronously and disposes its reader on change or removal', () =>
     dispose();
     host.remove();
     expect(stopped).toHaveBeenCalledTimes(2);
-    const calls = rendered.mock.calls.length;
+    const calls = renderSpy.mock.calls.length;
     state.show('Late', null);
-    expect(rendered).toHaveBeenCalledTimes(calls);
+    expect(renderSpy).toHaveBeenCalledTimes(calls);
 });

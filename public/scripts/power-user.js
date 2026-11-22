@@ -2660,8 +2660,8 @@ async function getRandomCharacterAvatar(tagName) {
 function randomTagEnumProvider() {
     const toOption = tag => new SlashCommandEnumValue(tag.name, null, enumTypes.enum, enumIcons.tag);
     const provider = () => {
-        const cached = getCachedAssignedTagIds();
-        return tagsStore.getAll().filter(tag => cached.has(tag.id)).map(toOption);
+        const cachedTagIds = getCachedAssignedTagIds();
+        return tagsStore.getAll().filter(tag => cachedTagIds.has(tag.id)).map(toOption);
     };
     provider.enumSearchProvider = searchUsedTagOptions(toOption);
     return provider;

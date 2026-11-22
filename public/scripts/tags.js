@@ -945,7 +945,7 @@ async function createTagOnServer(tag, { freeName = false } = {}) {
     }
 }
 
-/** @type {Map<string, { requested: any }>} */
+/** @type {Map<string, { valueToSend: any }>} */
 const tagFieldEditsInFlight = new Map();
 
 /**
@@ -959,18 +959,18 @@ async function storeTagField(id, field, value, onStored) {
     const key = `${id}\n${field}`;
     const inFlight = tagFieldEditsInFlight.get(key);
     if (inFlight) {
-        inFlight.requested = value;
+        inFlight.valueToSend = value;
         return 'waiting';
     }
 
-    const state = { requested: value };
+    const state = { valueToSend: value };
     tagFieldEditsInFlight.set(key, state);
     try {
         /** @type {'stored' | 'refused' | 'failed' | 'unchanged'} */
         let outcome = 'unchanged';
         for (;;) {
             const tag = tagsStore.get(id);
-            const sending = state.requested;
+            const sending = state.valueToSend;
             if (!tag || sameTagValue(sending, tag[field])) return outcome;
             outcome = await editTagOnServer(id, { [field]: sending }, tag, () => {
                 const current = tagsStore.get(id);
@@ -1200,10 +1200,10 @@ async function replaceTagFromServer(id, serverTag) {
 /**
  * @param {string} fromId
  * @param {string} [toId]
- * @returns {{ filtered: boolean, moved: boolean }}
+ * @returns {{ hadFilter: boolean, moved: boolean }}
  */
 function moveTagFilters(fromId, toId) {
-    let filtered = false;
+    let hadFilter = false;
     let moved = true;
     for (const helper of [groupCandidatesFilter, groupMembersFilter, entitiesFilter]) {
         const { selected, excluded } = helper.getFilterData(FILTER_TYPES.TAG);
@@ -1233,19 +1233,19 @@ function moveTagFilters(fromId, toId) {
             if (target && isMainCharacterList(helper)) setTagFilterState(target, state);
         }
         if (changed) {
-            filtered = true;
+            hadFilter = true;
             helper.setFilterData(FILTER_TYPES.TAG, { selected, excluded });
         }
     }
-    return { filtered, moved: filtered && moved };
+    return { hadFilter, moved: hadFilter && moved };
 }
 
 /**
  * @param {{ id: string, replaceWithId?: string }[]} drops
- * @returns {Promise<Map<string, { filtered: boolean, moved: boolean }>>}
+ * @returns {Promise<Map<string, { hadFilter: boolean, moved: boolean }>>}
  */
 async function dropTagsLocally(drops) {
-    /** @type {Map<string, { filtered: boolean, moved: boolean }>} */
+    /** @type {Map<string, { hadFilter: boolean, moved: boolean }>} */
     const filters = new Map();
     if (!drops.length) return filters;
     const reachesFolderEntries = drops.some(({ id }) => folderEntryFacts(id) !== '' || showsFolderEntry(id));
@@ -1312,7 +1312,7 @@ async function dropTagsLocally(drops) {
  * dropTagsLocally() for one tag.
  * @param {string} id
  * @param {{ replaceWithId?: string }} [options]
- * @returns {Promise<{ filtered: boolean, moved: boolean }>} what became of the tag filters on `id` (moveTagFilters())
+ * @returns {Promise<{ hadFilter: boolean, moved: boolean }>} what became of the tag filters on `id` (moveTagFilters())
  */
 async function dropTagLocally(id, { replaceWithId } = {}) {
     return (await dropTagsLocally([{ id, replaceWithId }])).get(id);
@@ -2439,9 +2439,9 @@ export async function readTagsForIds(ids) {
             console.error('Could not read tags by id:', error);
             return null;
         });
-        if (!answer || !Array.isArray(answer.tags) || !Array.isArray(answer.deleted)) return null;
+        if (!answer || !Array.isArray(answer.tags) || !Array.isArray(answer.deletedIds)) return null;
         mergeServerTagDefinitions(answer.tags);
-        for (const id of answer.deleted) gone.add(String(id));
+        for (const id of answer.deletedIds) gone.add(String(id));
     }
     for (const id of missing) {
         const tag = tagsStore.get(mergedTagTarget(id));
@@ -2781,12 +2781,12 @@ function runTagFilters(listElement) {
     const tagIds = [...($(listElement).find('.tag.selected:not(.actionable)').map((_, el) => $(el).attr('id')))];
     const excludedTagIds = [...($(listElement).find('.tag.excluded:not(.actionable)').map((_, el) => $(el).attr('id')))];
     const filterHelper = getFilterHelper($(listElement));
-    const rendered = new Set($(listElement).find('.tag:not(.actionable)').map((_, el) => $(el).attr('id')).get());
+    const renderedTagIds = new Set($(listElement).find('.tag:not(.actionable)').map((_, el) => $(el).attr('id')).get());
     const current = filterHelper.getFilterData(FILTER_TYPES.TAG);
-    const unrendered = (/** @type {string[]} */ ids) => (Array.isArray(ids) ? ids : []).filter(id => !rendered.has(id));
+    const unrenderedIds = (/** @type {string[]} */ ids) => (Array.isArray(ids) ? ids : []).filter(id => !renderedTagIds.has(id));
     setFilterDataFromUser(filterHelper, FILTER_TYPES.TAG, {
-        excluded: [...excludedTagIds, ...unrendered(current?.excluded)],
-        selected: [...tagIds, ...unrendered(current?.selected)],
+        excluded: [...excludedTagIds, ...unrenderedIds(current?.excluded)],
+        selected: [...tagIds, ...unrenderedIds(current?.selected)],
     });
 }
 
@@ -2998,7 +2998,7 @@ async function readSavedFilterTags(ids) {
     for (let i = 0; i < ids.length && !failed; i += TAG_REQUEST_MAX_IDS) {
         const slice = ids.slice(i, i + TAG_REQUEST_MAX_IDS);
         const answer = await fetchTags('/api/tags/by-ids', { ids: slice });
-        if (!answer || !Array.isArray(answer.tags) || !Array.isArray(answer.deleted)) {
+        if (!answer || !Array.isArray(answer.tags) || !Array.isArray(answer.deletedIds)) {
             failed = true;
             break;
         }
@@ -3074,10 +3074,10 @@ function savedFilterStandIn(storagePrefix, id) {
  * @param {FilterHelper} filterHelper
  * @returns {Tag[]}
  */
-function withSavedFilterTags(listed, filterHelper) {
+function withSavedFilterTags(listedTags, filterHelper) {
     const data = filterHelper.getFilterData(FILTER_TYPES.TAG);
     const storagePrefix = getFilterStorageKey(filterHelper);
-    const visibleIds = new Set(listed.map(tag => tag.id));
+    const visibleIds = new Set(listedTags.map(tag => tag.id));
     /** @type {Tag[]} */
     const extra = [];
     for (const [state, ids] of /** @type {[string, string[]][]} */ ([['SELECTED', data?.selected], ['EXCLUDED', data?.excluded]])) {
@@ -3090,7 +3090,7 @@ function withSavedFilterTags(listed, filterHelper) {
             extra.push(tag);
         }
     }
-    return extra.length ? [...listed, ...extra.sort(compareTagsForSort)] : listed;
+    return extra.length ? [...listedTags, ...extra.sort(compareTagsForSort)] : listedTags;
 }
 
 const groupFilterExpanded = new Set();
@@ -3579,11 +3579,11 @@ async function moveTagOnServer(id, placement, mode) {
     if (answer.queued) return;
 
     let changed = false;
-    for (const { id: updatedId, sort_order } of answer.updated ?? []) {
-        const tag = tagsStore.get(updatedId);
+    for (const { id: tagId, sort_order } of answer.sortOrders ?? []) {
+        const tag = tagsStore.get(tagId);
         if (!tag || tag.sort_order === sort_order) continue;
         tag.sort_order = sort_order;
-        noteStoredTagFields(updatedId, { sort_order });
+        noteStoredTagFields(tagId, { sort_order });
         changed = true;
     }
     if (changed) {
@@ -3651,7 +3651,7 @@ async function rereadTagDefinitions() {
         const known = {};
         for (const id of chunk) known[id] = contentHashOf(storedTagFields.get(id));
         const answer = await fetchTags('/api/tags/by-ids', { ids: chunk, known });
-        if (!answer || !Array.isArray(answer.tags) || !Array.isArray(answer.deleted)) {
+        if (!answer || !Array.isArray(answer.tags) || !Array.isArray(answer.deletedIds)) {
             readAll = false;
             break;
         }
@@ -4055,7 +4055,7 @@ async function onTagDeleteClick(id) {
     if (mergedInto && mergedInto !== mergeTagId) {
         lines.push(t`'${mergeTagName}' had itself been merged into '${target.name}'.`);
     }
-    if (filters.filtered) {
+    if (filters.hadFilter) {
         if (filters.moved) lines.push(t`The filter on it now filters by '${target.name}'.`);
         else if (mergedInto) lines.push(t`The filter on it was removed: '${target.name}' keeps its own.`);
         else lines.push(t`The filter on it was removed.`);
@@ -4336,12 +4336,12 @@ async function viewTagCursorAfter(state, id) {
 
 /**
  * @param {{ rows: Tag[], counts?: Record<string, number>, approximate?: string[] }} answer
- * @param {(id: string) => boolean} [requested]
+ * @param {(id: string) => boolean} [keepsId]
  * @returns {{ id: string, count: string, pinned: boolean }[]}
  */
-function makeViewTagRows(answer, requested = () => true) {
+function makeViewTagRows(answer, keepsId = () => true) {
     mergeServerTagDefinitions(answer.rows.filter(row => isTagObject(row) && !tagIdsBeingCreated.has(row.id)));
-    return answer.rows.filter(row => isTagObject(row) && requested(row.id) && tagsStore.has(row.id))
+    return answer.rows.filter(row => isTagObject(row) && keepsId(row.id) && tagsStore.has(row.id))
         .map(row => ({ id: row.id, count: viewTagCountText(answer, row.id), pinned: false }));
 }
 
@@ -4574,9 +4574,9 @@ async function refreshViewTags(state) {
     state.stale = false;
 
     mergeServerTagDefinitions(answer.rows.filter(row => isTagObject(row) && !tagIdsBeingCreated.has(row.id)));
-    const requested = answer.rows.filter(row => isTagObject(row) && tagsStore.has(row.id)).map(row => row.id);
-    if (requested.length === onScreen.length && requested.every((id, i) => id === onScreen[i])) {
-        for (const id of requested) {
+    const pageIds = answer.rows.filter(row => isTagObject(row) && tagsStore.has(row.id)).map(row => row.id);
+    if (pageIds.length === onScreen.length && pageIds.every((id, i) => id === onScreen[i])) {
+        for (const id of pageIds) {
             const row = state.rows.find(row => row.id === id);
             if (row) row.count = viewTagCountText(answer, id);
         }

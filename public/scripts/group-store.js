@@ -68,8 +68,8 @@ export function getGroupRows(ids) {
  * @returns {Group}
  */
 export function cacheGroup(group) {
-    const cached = groupsStore.get(group.id);
-    if (cached) return cached;
+    const cachedGroup = groupsStore.get(group.id);
+    if (cachedGroup) return cachedGroup;
     groupsStore.create(group);
     return group;
 }

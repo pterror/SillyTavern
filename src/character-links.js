@@ -59,9 +59,9 @@ export function linkList(main, extras) {
 export function linkListRecords(entity, before, after, nextItem = 1 + Math.max(0, ...before.map(l => l.item))) {
     const list = LINKS;
     const had = new Map(before.map(l => [l.book, l]));
-    const requested = new Set(after);
+    const afterBooks = new Set(after);
     const records = [];
-    for (const l of before) if (!requested.has(l.book)) records.push({ kind: 'itemDelete', entity, list, item: l.item });
+    for (const l of before) if (!afterBooks.has(l.book)) records.push({ kind: 'itemDelete', entity, list, item: l.item });
     const kept = after.map(b => had.get(b)).filter(l => l !== undefined);
     const best = kept.map(() => 1);
     const from = kept.map(() => -1);
@@ -77,7 +77,7 @@ export function linkListRecords(entity, before, after, nextItem = 1 + Math.max(0
     for (let i = best.indexOf(Math.max(0, ...best)); i !== -1 && kept.length > 0; i = from[i]) anchors.add(kept[i].book);
     /** @type {(number | null)[]} */
     const places = after.map(b => (anchors.has(b) ? /** @type {any} */ (had.get(b)).position : null));
-    const existing = new Map(before.filter(l => requested.has(l.book) && !anchors.has(l.book)).map(l => [l.position, l.book]));
+    const bookByPosition = new Map(before.filter(l => afterBooks.has(l.book) && !anchors.has(l.book)).map(l => [l.position, l.book]));
     let fits = true;
     for (let i = 0; i < after.length;) {
         if (places[i] !== null) {
@@ -91,7 +91,7 @@ export function linkListRecords(entity, before, after, nextItem = 1 + Math.max(0
         const step = Math.floor((hi - lo) / (j - i + 1));
         for (let k = i; k < j; k++) places[k] = lo + step * (k - i + 1);
         for (let k = i; k < j; k++) {
-            const by = existing.get(/** @type {number} */ (places[k]));
+            const by = bookByPosition.get(/** @type {number} */ (places[k]));
             if (by !== undefined && by !== after[k]) fits = false;
         }
         if (step < 1) fits = false;

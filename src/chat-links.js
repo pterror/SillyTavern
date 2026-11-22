@@ -171,11 +171,11 @@ export function resolveChatLinkLooks(resolve) {
 
 /**
  * @param {string} session
- * @param {TrackedLinks} tracked
+ * @param {TrackedLinks} sessionLinks
  */
-function track(session, tracked) {
+function track(session, sessionLinks) {
     trackedBySession.delete(session);
-    trackedBySession.set(session, tracked);
+    trackedBySession.set(session, sessionLinks);
     for (const old of trackedBySession.keys()) {
         if (trackedBySession.size <= TRACKED_SESSIONS_MAX) break;
         trackedBySession.delete(old);
@@ -254,8 +254,8 @@ export async function chatLinks(directories, chat, messages, { adding = true, me
         const text = displayedText(message);
         return typeof message?.node_id === 'string' && message.node_id !== '' && text !== null ? [{ nodeId: message.node_id, text }] : [];
     });
-    const displayed = metadata ?? await landingMetadata(chat.store, chat.tree, chat.session.reader());
-    return linksFor(directories, chat.store, { session, tree: chat.tree, metadata: displayed }, texts, { adding, handle: chat.session.user });
+    const chatMetadata = metadata ?? await landingMetadata(chat.store, chat.tree, chat.session.reader());
+    return linksFor(directories, chat.store, { session, tree: chat.tree, metadata: chatMetadata }, texts, { adding, handle: chat.session.user });
 }
 
 /**
@@ -276,8 +276,8 @@ export async function storedChatLinks(directories, chat, nodeIds) {
  */
 async function displayedMessages(store, tree, nodeIds) {
     const ids = [...new Set(nodeIds.filter(id => typeof id === 'string' && id !== ''))].map(String);
-    const displayed = await Promise.all(ids.map(id => store.chats.displayedMessage(tree, id)));
-    return displayed.flatMap((message, i) => (message ? [{ ...message, node_id: ids[i] }] : []));
+    const storedMessages = await Promise.all(ids.map(id => store.chats.displayedMessage(tree, id)));
+    return storedMessages.flatMap((message, i) => (message ? [{ ...message, node_id: ids[i] }] : []));
 }
 
 /**
@@ -316,14 +316,14 @@ async function touchesNames(lib, records) {
 
 /**
  * @param {string} session
- * @param {TrackedLinks} tracked
+ * @param {TrackedLinks} sessionLinks
  * @param {import('./user-stores.js').UserStore} store
  */
-async function relink(session, tracked, store) {
-    const messages = await displayedMessages(store, tracked.tree, [...tracked.nodeIds].reverse());
+async function relink(session, sessionLinks, store) {
+    const messages = await displayedMessages(store, sessionLinks.tree, [...sessionLinks.nodeIds].reverse());
     const texts = [...messages].reverse().flatMap(m => (typeof m.mes === 'string' ? [{ nodeId: m.node_id, text: m.mes }] : []));
-    const metadata = await landingMetadata(store, tracked.tree, { user: tracked.handle, session });
-    const links = await linksFor(tracked.directories, store, { session, tree: tracked.tree, metadata }, texts, { adding: false, handle: tracked.handle });
+    const metadata = await landingMetadata(store, sessionLinks.tree, { user: sessionLinks.handle, session });
+    const links = await linksFor(sessionLinks.directories, store, { session, tree: sessionLinks.tree, metadata }, texts, { adding: false, handle: sessionLinks.handle });
     store.events.emit(CHAT_LINKS_EVENT, { session, links });
 }
 
@@ -349,9 +349,9 @@ onUserStoreOpened(({ events, lib, root }) => {
             const seen = pending;
             pending = null;
             if (!await touchesNames(lib, seen)) continue;
-            for (const [session, tracked] of [...trackedBySession]) {
-                if (tracked.directories.root !== root) continue;
-                await relink(session, tracked, await userStore(tracked.directories, tracked.handle));
+            for (const [session, sessionLinks] of [...trackedBySession]) {
+                if (sessionLinks.directories.root !== root) continue;
+                await relink(session, sessionLinks, await userStore(sessionLinks.directories, sessionLinks.handle));
             }
         }
     };

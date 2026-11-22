@@ -36,7 +36,7 @@ test('matches fresh projections with stored edit deltas', async () => {
                     edits: [{ node_id: sent.node_ids[0], patch: { mes: text }, finished: true }] });
             } finally { chats.openingAlternatives = alternatives; }
             assert.equal(result.refused.length, 0);
-            if (result.switched.length) {
+            if (result.sameTextSwipes.length) {
                 assert.equal(result.opening_edit, undefined);
                 state = await openingState({ store: user.store, tree, actor });
                 const reshown = openingView(state, page);

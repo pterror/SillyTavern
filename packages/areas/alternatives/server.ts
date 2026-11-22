@@ -71,7 +71,7 @@ function freshLook(target: Target, tokenizer: TokenizerState | null): Look {
         cards: new Set(),
         addsTo: null,
         tokenCounts: new Map(),
-        requested: new Set(),
+        textsBeingCounted: new Set(),
         counting: null,
         nextCount: Promise.resolve(),
         tell: () => {},
@@ -99,7 +99,7 @@ type Look = {
     cards: Set<string>;
     addsTo: string | null;
     tokenCounts: Map<string, number>;
-    requested: Set<string>;
+    textsBeingCounted: Set<string>;
     counting: Promise<void> | null;
     nextCount: Promise<void>;
     tell: () => void;
@@ -238,7 +238,7 @@ export function alternativesArea(ports: Ports) {
             return;
         }
         const unknown = [...new Set(look.items.map((item) => item.text))].filter(
-            (text) => !look.tokenCounts.has(text) && !look.requested.has(text),
+            (text) => !look.tokenCounts.has(text) && !look.textsBeingCounted.has(text),
         );
         if (unknown.length > 0) {
             const stored = await ports.counts.stored(context.user, look.tokenizer, unknown);
@@ -247,7 +247,7 @@ export function alternativesArea(ports: Ports) {
                 const count = stored[i];
                 if (typeof count === 'number') look.tokenCounts.set(text, count);
                 else misses.push(text);
-                look.requested.add(text);
+                look.textsBeingCounted.add(text);
             });
             if (misses.length > 0) {
                 const current = look.current ?? 0;

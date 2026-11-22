@@ -16,7 +16,7 @@ const { writeAllSettings } = await import('../settings-store.js');
 const { newSessionKey, greetingGroup } = await import('../chat-engine.js');
 const { SESSION_HEADER } = await import('../request-session.js');
 const { draftFrames } = await import('../chat-drafts.js');
-const { displayedMacrosResponse } = await import('../message-macros.js');
+const { displayedMacroValues } = await import('../message-macros.js');
 const { convertedUser, writeLibraryCard, treeOf } = await import('../../tests/converted-user.fixture.js');
 
 const user = await convertedUser('st-chats-draft-test-');
@@ -47,7 +47,7 @@ app.use((req, _res, next) => {
     next();
 });
 app.use('/api/chats', router);
-app.post('/api/chats/displayed-macros', async (req, res) => res.send(await displayedMacrosResponse(req, req.body.displayedMacros)));
+app.post('/api/chats/displayed-macros', async (req, res) => res.send(await displayedMacroValues(req, req.body.displayedMacros)));
 const server = app.listen(0, '127.0.0.1');
 await new Promise(resolve => server.once('listening', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;

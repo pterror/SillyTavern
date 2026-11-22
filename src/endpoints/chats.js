@@ -574,15 +574,15 @@ export function compatChatEdits(messages) {
         }
         const swipes = Array.isArray(msg.swipes) ? msg.swipes : null;
         const info = Array.isArray(msg.swipe_info) ? msg.swipe_info : [];
-        const displayed = Number.isInteger(msg.swipe_id) ? msg.swipe_id : 0;
+        const displayedSwipeId = Number.isInteger(msg.swipe_id) ? msg.swipe_id : 0;
         const id = idOf(msg.node_id);
-        const displayedSlot = swipes ? idOf(info[displayed]?.node_id) : null;
+        const displayedSlot = swipes ? idOf(info[displayedSwipeId]?.node_id) : null;
         if (id === null) notSaved.push({ index, reason: 'no id' });
         else if (displayedSlot !== null && displayedSlot !== id) notSaved.push({ index, reason: 'the shown swipe names another message' });
         else add(id, { content: storedForm(msg) }, { index });
         if (!swipes) continue;
         for (let k = 0; k < swipes.length; k++) {
-            if (k === displayed || typeof swipes[k] !== 'string') continue;
+            if (k === displayedSwipeId || typeof swipes[k] !== 'string') continue;
             const slot = info[k] && typeof info[k] === 'object' ? info[k] : {};
             const slotId = idOf(slot.node_id);
             if (slotId === null) {
@@ -857,7 +857,7 @@ async function endAnswer(response, chat) {
  * @param {string | null} parent the edited message's parent; null for a first message
  * @param {{ node_id: string } | { greeting_id: number }} same the alternative it went to
  */
-async function switchedResponse(request, response, chat, parent, same) {
+async function loadSameSwipe(request, response, chat, parent, same) {
     const { chats } = chat.store;
     const actor = chat.session.actor();
     chat.session.answer(response, { moved: true });
@@ -1189,9 +1189,9 @@ router.post('/message/edit', validateAvatarUrlMiddleware, async function (reques
         const result = await chat.store.chats.editMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, edits: [edit], actor: chat.session.actor(), writer: chat.writer?.() ?? null });
         const refused = result.refused[0];
         if (refused) return response.status(409).send({ ok: false, ...refused });
-        if (result.switched[0]) {
+        if (result.sameTextSwipes[0]) {
             const parent = before?.parent == null ? null : (await chat.store.chats.externalIds([before.parent]))[0];
-            return response.send({ ok: true, switched: await switchedResponse(request, response, chat, parent, result.switched[0].same) });
+            return response.send({ ok: true, sameSwipe: await loadSameSwipe(request, response, chat, parent, result.sameTextSwipes[0].same) });
         }
         return response.send({ ok: true, message_counts: await storedMessageCounts(request, chat, [nodeId]), macro_values: await storedMessageMacros(request, chat, [nodeId]), authorship: await storedAuthorship(chat, [nodeId]), links: await storedChatLinks(request.user.directories, chat, [nodeId]), ...(result.opening_edit ? { opening_edit: result.opening_edit } : {}) });
     } catch (error) {
@@ -1238,7 +1238,7 @@ router.post('/message/append', validateAvatarUrlMiddleware, async function (requ
         const contents = (Array.isArray(request.body.messages) ? request.body.messages : []).map(storedForm);
         if (request.body.typed === true && contents.length === 1) {
             const same = await chat.store.chats.showSameAlternative({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, content: contents[0], typing: false, actor: chat.session.actor() });
-            if (same !== null) return response.send({ ok: true, switched: await switchedResponse(request, response, chat, after, same) });
+            if (same !== null) return response.send({ ok: true, sameSwipe: await loadSameSwipe(request, response, chat, after, same) });
         }
         const sendKeys = Array.isArray(request.body.send_keys) ? request.body.send_keys : [];
         const result = await chat.store.chats.appendMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, contents, sendKeys, actor: chat.session.actor(), draftSent: chat.draftSent ?? null, writer: chat.writer?.() ?? null });
@@ -1354,7 +1354,7 @@ router.post('/message/alternative', validateAvatarUrlMiddleware, async function 
         if (request.body.typed === true && contents.length === 1) {
             const after = opening || s?.parent == null ? null : (await chats.externalIds([s.parent]))[0];
             const same = await chats.showSameAlternative({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, content: contents[0], typing: false, actor: chat.session.actor() });
-            if (same !== null) return response.send({ ok: true, switched: await switchedResponse(request, response, chat, after, same) });
+            if (same !== null) return response.send({ ok: true, sameSwipe: await loadSameSwipe(request, response, chat, after, same) });
         }
         try {
             if (opening || s?.parent === null) {
@@ -1447,7 +1447,7 @@ router.post('/message/select', validateAvatarUrlMiddleware, async function (requ
             const typing = request.body.typing === true;
             const same = await chat.store.chats.showSameAlternative({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after: null, content: storedForm(openingMessages[0]), typing, actor: chat.session.actor() });
             if (same !== null && typing) return response.status(409).send({ ok: false, reason: 'an alternative with this text already exists', same });
-            if (same !== null) return response.send({ ok: true, switched: await switchedResponse(request, response, chat, null, same) });
+            if (same !== null) return response.send({ ok: true, sameSwipe: await loadSameSwipe(request, response, chat, null, same) });
         }
         if (!child && request.body.opening) {
             const written = await applyPageWrites(response, chat, { node_id: null, opening: request.body.opening, page_metadata: request.body.page_metadata });
@@ -1882,9 +1882,9 @@ router.post('/recent', async function (request, response) {
         }
         if (paged) {
             const last = recent.rows.length ? recent.rows[recent.rows.length - 1] : null;
-            const displayed = [...pinned, ...rows];
-            const looks = await pageLooks(request, RECENT_LOOKS, displayed.flatMap(c => [c.thing, c.label_thing]), { adding: before !== undefined });
-            return response.send({ chats: displayed, looks, next: recent.more && last !== null ? String(last.position) : null });
+            const recentChats = [...pinned, ...rows];
+            const looks = await pageLooks(request, RECENT_LOOKS, recentChats.flatMap(c => [c.thing, c.label_thing]), { adding: before !== undefined });
+            return response.send({ chats: recentChats, looks, next: recent.more && last !== null ? String(last.position) : null });
         }
         return response.send([...pinned, ...rows]);
     } catch (error) {

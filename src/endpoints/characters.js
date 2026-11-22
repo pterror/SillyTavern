@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { pageFactsOf } from '../macro-facts.js';
-import { displayedMacrosResponse, sentMacroValues } from '../message-macros.js';
+import { displayedMacroValues, sentMacroValues } from '../message-macros.js';
 import { cardTokenCounts, greetingTokenCount } from '../card-token-counts.js';
 import fs from 'node:fs';
 import { promises as fsPromises } from 'node:fs';
@@ -1121,7 +1121,7 @@ router.post('/merge-attributes', getFileNameValidationFunction('avatar'), async 
 
         if (result.ok) {
             const counts = await savedCardCounts(request, update.avatar);
-            response.status(200).json({ ...(result.hashes ? { hashes: result.hashes } : {}), ...(counts ? { card_token_counts: counts } : {}), ...await displayedMacrosResponse(request, displayedMacros) });
+            response.status(200).json({ ...(result.hashes ? { hashes: result.hashes } : {}), ...(counts ? { card_token_counts: counts } : {}), ...await displayedMacroValues(request, displayedMacros) });
         } else if (result.error === 'conflict' && result.conflictingFields) {
             response.status(409).json({ error: 'conflict', conflictingFields: result.conflictingFields });
         } else if (result.error === 'greeting-fields-forbidden') {
@@ -2274,8 +2274,8 @@ async function feedChanged(lib, from, to) {
     for (;;) {
         const page = await lib.store.chatQuery('entityChanges', { after, limit: 256 });
         const entries = page.entries.filter((/** @type {any} */ e) => Number(e.pos) <= to);
-        if (entries.some((/** @type {any} */ e) => e.deleted !== null && FEED_TYPES.has(e.deleted.kind))) return true;
-        const live = entries.filter((/** @type {any} */ e) => e.deleted === null);
+        if (entries.some((/** @type {any} */ e) => e.deletedEntity !== null && FEED_TYPES.has(e.deletedEntity.kind))) return true;
+        const live = entries.filter((/** @type {any} */ e) => e.deletedEntity === null);
         const keys = live.length ? await lib.store.libraryKeys(live.map((/** @type {any} */ e) => e.id)) : [];
         if (keys.some((/** @type {any} */ k) => k !== null && FEED_TYPES.has(k.type))) return true;
         if (!page.more || entries.length < page.entries.length || entries.length === 0) return false;
@@ -2411,12 +2411,12 @@ const SESSION_KINDS = new Set(['pointerMove', 'pointerRoot', 'historyStep', 'ses
 async function tabStreamSession(request, store, send) {
     const token = typeof request.query.token === 'string' && TAB_TOKEN.test(request.query.token) ? request.query.token : null;
     if (token === null) return null;
-    const requested = typeof request.query.session === 'string' && SESSION_KEY.test(request.query.session) ? request.query.session : null;
-    if (requested === null && request.query.claim !== '1') return null;
+    const requestedSession = typeof request.query.session === 'string' && SESSION_KEY.test(request.query.session) ? request.query.session : null;
+    if (requestedSession === null && request.query.claim !== '1') return null;
     const { chats } = store;
     let closed = false;
     request.once('close', () => closed = true);
-    const claim = await claimTabSession({ root: request.user.directories.root, user: request.user.profile.handle, chats, requested, token });
+    const claim = await claimTabSession({ root: request.user.directories.root, user: request.user.profile.handle, chats, requestedSession, token });
     if (closed) {
         claim.release();
         return null;

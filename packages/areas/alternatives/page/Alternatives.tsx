@@ -387,8 +387,8 @@ function Dialog(props: {
         }
         setNotice(null);
         setPicked(n - 1);
-        const requested = itemAt(n - 1);
-        if (requested && hidden(requested)) search('');
+        const pickedSwipe = itemAt(n - 1);
+        if (pickedSwipe && hidden(pickedSwipe)) search('');
         queueMicrotask(() => scrollTo(n - 1, false));
     };
     const selectedWhy = () => {

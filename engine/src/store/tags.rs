@@ -394,7 +394,7 @@ fn defined(view: &View, out: &mut Out, tag: u64, at: Loc, on: bool) -> Result<()
             placed(view, out, tag, at)
         }
         (Some(p), false) => {
-            super::searched::deleted(view, out, tag, TAG, &k)?;
+            super::searched::entity_deleted(view, out, tag, TAG, &k)?;
             if !view.is_bulk() {
                 let c = carriers(view, tag)?;
                 reposition(out, tag, Some((&p, c)), None);
@@ -424,7 +424,7 @@ fn placed(view: &View, out: &mut Out, tag: u64, at: Loc) -> Result<(), StoreErro
     touched(view, out, tag, at)
 }
 
-pub fn deleted(view: &View, out: &mut Out, tag: u64, k: &[u8], at: Loc) -> Result<(), StoreError> {
+pub fn tag_deleted(view: &View, out: &mut Out, tag: u64, k: &[u8], at: Loc) -> Result<(), StoreError> {
     if let Some(p) = place(view, tag)? {
         if !view.is_bulk() {
             let c = carriers(view, tag)?;

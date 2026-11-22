@@ -438,8 +438,8 @@ describe('chat text image clicks', () => {
     async function clickImage(html, type = 'click') {
         const { initImageLightbox, onLightboxImageClick } = await import('../public/scripts/image-lightbox.js');
         /** @type {string[]} */
-        const opened = [];
-        initImageLightbox(url => opened.push(url));
+        const openedUrls = [];
+        initImageLightbox(url => openedUrls.push(url));
         const rendered = document.createElement('div');
         rendered.innerHTML = html;
         const image = /** @type {HTMLImageElement} */ (rendered.querySelector('img'));
@@ -458,26 +458,26 @@ describe('chat text image clicks', () => {
         rendered.addEventListener(type, event => { edit = surface.editPosition(/** @type {MouseEvent} */ (event), rendered, true); });
         const event = new window.MouseEvent(type, { bubbles: true, cancelable: true });
         image.dispatchEvent(event);
-        return { opened, prevented: event.defaultPrevented, edit };
+        return { openedUrls, prevented: event.defaultPrevented, edit };
     }
 
     test('opens the lightbox without an edit', async () => {
-        const { opened, prevented, edit } = await clickImage('<p><img src="http://localhost:8000/x.png"></p>');
-        expect(opened).toEqual(['http://localhost:8000/x.png']);
+        const { openedUrls, prevented, edit } = await clickImage('<p><img src="http://localhost:8000/x.png"></p>');
+        expect(openedUrls).toEqual(['http://localhost:8000/x.png']);
         expect(prevented).toBe(true);
         expect(edit).toBeNull();
     });
 
     test('opens one lightbox on a double-click', async () => {
-        const { opened, prevented, edit } = await clickImage('<p><img src="http://localhost:8000/x.png"></p>', 'dblclick');
-        expect(opened).toEqual([]);
+        const { openedUrls, prevented, edit } = await clickImage('<p><img src="http://localhost:8000/x.png"></p>', 'dblclick');
+        expect(openedUrls).toEqual([]);
         expect(prevented).toBe(true);
         expect(edit).toBeNull();
     });
 
     test('follows a link around the image', async () => {
-        const { opened, prevented, edit } = await clickImage('<p><a href="http://example.com/"><img src="http://localhost:8000/x.png"></a></p>');
-        expect(opened).toEqual([]);
+        const { openedUrls, prevented, edit } = await clickImage('<p><a href="http://example.com/"><img src="http://localhost:8000/x.png"></a></p>');
+        expect(openedUrls).toEqual([]);
         expect(prevented).toBe(false);
         expect(edit).toBeNull();
     });

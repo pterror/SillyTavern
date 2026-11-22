@@ -321,9 +321,9 @@ class BulkTagPopupHandler {
         if (!prepared) return;
         const run = async () => {
             if (this.#prepared !== prepared) return;
-            const listed = [];
-            const result = await runPrepared(prepared, action, options, t`Bulk tag edit`, line => void listed.push(line.avatar));
-            if (listed.length) await rereadResidentEntityTagIds(listed);
+            const editedAvatars = [];
+            const result = await runPrepared(prepared, action, options, t`Bulk tag edit`, line => void editedAvatars.push(line.avatar));
+            if (editedAvatars.length) await rereadResidentEntityTagIds(editedAvatars);
             reportBulkProblems(t`Bulk tag edit`, result);
             if (this.#prepared === prepared) await this.refresh();
         };
@@ -584,11 +584,11 @@ class BulkEditOverlay {
 
             if (prepared.containsCurrent && !await closeCurrentChat()) return;
 
-            const cached = new Map(charactersStore.getAll().map(character => [character.avatar, character]));
+            const cachedByAvatar = new Map(charactersStore.getAll().map(character => [character.avatar, character]));
             /** @type {Map<string, any[]>} */
             const pastChats = new Map();
             if (deleteChats) {
-                for (const avatar of cached.keys()) {
+                for (const avatar of cachedByAvatar.keys()) {
                     pastChats.set(avatar, await getPastCharacterChats(avatar));
                 }
             }
@@ -599,7 +599,7 @@ class BulkEditOverlay {
             const removedRows = [];
             const result = await runPrepared(prepared, 'delete', { deleteChats }, t`Bulk Delete`, async (line) => {
                 removedRows.push(line.avatar);
-                const character = cached.get(line.avatar);
+                const character = cachedByAvatar.get(line.avatar);
                 if (!character) return;
                 accountStorage.removeItem(`mediaWarningShown:${character.avatar}`);
                 removeEntityTags(character.avatar);

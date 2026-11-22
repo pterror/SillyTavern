@@ -50,23 +50,23 @@ export function useField(id: string) {
             return typeof current === 'string' ? current : typeof current === 'number' ? String(current) : '';
         },
         visible: () => {
-            const viewed = view();
-            return !!viewed && isVisible(field, viewed.api, samplerSelectOf(viewed));
+            const settingsView = view();
+            return !!settingsView && isVisible(field, settingsView.api, samplerSelectOf(settingsView));
         },
         zen: () => view()?.zen === true,
         level: (): Level | 'unset' | undefined => {
-            const viewed = view();
-            if (!viewed) return undefined;
-            return viewed.sources[field.path] ?? (viewed.range.from === 'default' ? undefined : 'unset');
+            const settingsView = view();
+            if (!settingsView) return undefined;
+            return settingsView.sources[field.path] ?? (settingsView.range.from === 'default' ? undefined : 'unset');
         },
         range,
         disabled: () => (view()?.range.to ?? 'default') === 'default',
         unsettable: () => {
-            const viewed = view();
+            const settingsView = view();
             return (
-                !!viewed &&
-                ['group', 'character'].includes(viewed.range.to) &&
-                viewed.sources[field.path] === viewed.range.to
+                !!settingsView &&
+                ['group', 'character'].includes(settingsView.range.to) &&
+                settingsView.sources[field.path] === settingsView.range.to
             );
         },
         refusal,

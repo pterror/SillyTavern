@@ -926,10 +926,10 @@ fn delete_entity(
 ) -> Result<(), StoreError> {
     super::greeting_index::identity_changed(out, e, true);
     if kind == TAG {
-        tags::deleted(view, out, e, k, at)?;
+        tags::tag_deleted(view, out, e, k, at)?;
     }
-    searched::deleted(view, out, e, kind, k)?;
-    super::book_stats::deleted(view, out, e, kind, k, true)?;
+    searched::entity_deleted(view, out, e, kind, k)?;
+    super::book_stats::entity_deleted(view, out, e, kind, k, true)?;
     tags::entity_deleted(view, out, e)?;
     super::local_import::entity_deleted(view, out, e)?;
     super::choices::owner_deleted(view, out, e)?;
@@ -1457,7 +1457,7 @@ impl Deriver for TagMerge {
                 super::derive::apply(&mut layer, mk.clone(), v.clone());
             }
             out.entries.extend(moving.entries);
-            searched::deleted(&view.with_layer(&layer), out, tag, TAG, &k)?;
+            searched::entity_deleted(&view.with_layer(&layer), out, tag, TAG, &k)?;
         }
         if counter(view, &key::id(key::MEMBER_COUNT, tag))? > 0 {
             out.put(key::id(key::FOLD, tag), Vec::new());

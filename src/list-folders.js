@@ -83,8 +83,8 @@ async function scanFolders(lib, { order, matcher, after, skip, take }) {
     let skipped = 0;
     let cursor = after;
     for (;;) {
-        const requested = (skip - skipped) + (take - rows.length);
-        if (requested <= 0) return { rows, skipped, cursor, exhausted: false };
+        const rowsNeeded = (skip - skipped) + (take - rows.length);
+        if (rowsNeeded <= 0) return { rows, skipped, cursor, exhausted: false };
         // A page never holds more than is still wanted, so every match in it is used and its cursor is exact.
         const answer = await lib.tags.query({
             sort: order,
@@ -92,7 +92,7 @@ async function scanFolders(lib, { order, matcher, after, skip, take }) {
             folderType: 'CLOSED',
             contains: matcher.contains,
             counts: take > rows.length,
-            pageSize: Math.min(requested, SCAN_BATCH),
+            pageSize: Math.min(rowsNeeded, SCAN_BATCH),
             cursor,
         });
         if (answer === 'invalid-cursor') return answer;

@@ -231,7 +231,7 @@ async function open(directories, handle) {
      * @param {Record<string, any>} saved
      */
     const saveInContext = async (context, range, saved) => {
-        const effective = document.view(context, range).settings;
+        const viewedSettings = document.view(context, range).settings;
         /** @type {Map<string, ReturnType<typeof unitOfPath>>} */
         const units = new Map();
         const walk = (/** @type {unknown} */ before, /** @type {unknown} */ after, /** @type {string[]} */ keys) => {
@@ -250,7 +250,7 @@ async function open(directories, handle) {
                 walk(isObject(before) ? before[key] : undefined, isObject(after) ? after[key] : undefined, [...keys, key]);
             }
         };
-        walk(effective, saved, []);
+        walk(viewedSettings, saved, []);
         const user = structuredClone(document.settings);
         let userChanged = false;
         for (const [path] of units) {
@@ -267,8 +267,8 @@ async function open(directories, handle) {
             if (unit.kind !== 'selection' || route.to !== 'level') continue;
             const name = getAtPath(saved, path);
             const file = typeof name === 'string' ? await bundleFileFromStore(lib, unit.group, name, userConnections(current)) : undefined;
-            const owned = file ? ownedFieldsOf(unit.group, file) : [];
-            if (owned.length) await document.writeLevel(route.owner, { delete: owned.map(({ field }) => field) });
+            const ownedFields = file ? ownedFieldsOf(unit.group, file) : [];
+            if (ownedFields.length) await document.writeLevel(route.owner, { delete: ownedFields.map(({ field }) => field) });
         }
         if (userChanged) await document.replace(user);
     };
@@ -407,24 +407,24 @@ async function open(directories, handle) {
         },
         replace(next) {
             const before = document.settings;
-            const effective = structuredClone(next);
-            document.settings = effective;
+            const nextSettings = structuredClone(next);
+            document.settings = nextSettings;
             const mine = ++latest;
             const run = writing.then(async () => {
-                const bundles = await bundlesOf(lib, effective, userConnections(current));
+                const bundles = await bundlesOf(lib, nextSettings, userConnections(current));
                 const was = new Map(selectedBundles(before).map(({ group, name }) => [group, name]));
                 const lengthsSet = new Set();
-                for (const { group, name } of selectedBundles(effective)) {
+                for (const { group, name } of selectedBundles(nextSettings)) {
                     const file = was.get(group) === name ? undefined : bundles(group, name);
                     for (const { path, key } of file ? ownedFieldsOf(group, file) : []) {
-                        setAtPath(effective, path, structuredClone(file?.[key]));
+                        setAtPath(nextSettings, path, structuredClone(file?.[key]));
                         lengthsSet.add(path);
                     }
                 }
-                const needsUnlock = (lengthsSet.has('amount_gen') && Number(effective.amount_gen) > LIMITS.response.locked.max)
-                    || (lengthsSet.has('max_context') && Number(effective.max_context) > LIMITS.context.locked.max);
-                if (needsUnlock) setAtPath(effective, 'power_user.max_context_unlocked', true);
-                const nextModel = importUpstream(structuredClone(effective), { bundles, newKey });
+                const needsUnlock = (lengthsSet.has('amount_gen') && Number(nextSettings.amount_gen) > LIMITS.response.locked.max)
+                    || (lengthsSet.has('max_context') && Number(nextSettings.max_context) > LIMITS.context.locked.max);
+                if (needsUnlock) setAtPath(nextSettings, 'power_user.max_context_unlocked', true);
+                const nextModel = importUpstream(structuredClone(nextSettings), { bundles, newKey });
                 nextModel.statements.levels = current.statements.levels;
                 for (const { connection, value } of nextModel.secrets) {
                     const entity = nextModel.entities.find(e => e.key === connection);

@@ -193,9 +193,9 @@ export async function convertDuplicateGreetings(lib, chats, handle, directories)
         for (const view of await lib.entities(entities.map((/** @type {{ id: bigint }} */ e) => e.id))) {
             for (const v of view?.values ?? []) {
                 if (typeof v.field !== 'string' || !v.field.startsWith(SELECTED_GREETING_FIELD) || v.json === undefined) continue;
-                const selected = JSON.parse(v.json);
-                const id = byAvatar.get(v.field.slice(SELECTED_GREETING_FIELD.length))?.get(selected?.id);
-                if (id !== undefined) records.push({ kind: 'jsonValue', entity: /** @type {any} */ (view).id, field: v.field, json: JSON.stringify({ ...selected, id }) });
+                const selectedGreeting = JSON.parse(v.json);
+                const id = byAvatar.get(v.field.slice(SELECTED_GREETING_FIELD.length))?.get(selectedGreeting?.id);
+                if (id !== undefined) records.push({ kind: 'jsonValue', entity: /** @type {any} */ (view).id, field: v.field, json: JSON.stringify({ ...selectedGreeting, id }) });
             }
         }
         if (records.length) await lib.store.commit(records);

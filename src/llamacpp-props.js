@@ -77,16 +77,16 @@ export async function fetchLlamaCppProps(backend) {
  */
 export function createLlamaCppPropsCheck({ reuse }) {
     /** @type {Map<string, Promise<object|null>>} */
-    const requested = new Map();
+    const propsRequests = new Map();
     /** @type {LlamaCppPropsCheck} */
     const check = {
         props: undefined,
         ask(backend) {
             const key = backendKey(backend);
-            if (!requested.has(key)) {
-                requested.set(key, askProps(backend, key, reuse));
+            if (!propsRequests.has(key)) {
+                propsRequests.set(key, askProps(backend, key, reuse));
             }
-            return requested.get(key).then(props => {
+            return propsRequests.get(key).then(props => {
                 check.props = props;
                 return props;
             });
@@ -103,9 +103,9 @@ export function createLlamaCppPropsCheck({ reuse }) {
  */
 async function askProps(backend, key, reuse) {
     evictStaleResponses(Date.now());
-    const cached = recent.get(key);
-    if (reuse && cached) {
-        return cached.props;
+    const lastFetch = recent.get(key);
+    if (reuse && lastFetch) {
+        return lastFetch.props;
     }
     const props = await fetchLlamaCppProps(backend);
     if (props) {

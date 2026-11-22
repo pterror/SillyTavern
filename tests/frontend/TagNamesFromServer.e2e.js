@@ -43,8 +43,8 @@ async function createUncachedTags(page, list) {
             tag: { id, name, folder_type: 'NONE', is_hidden_on_character_card: false, create_date: 1 },
         })));
     }
-    const cached = await page.evaluate(async ids => (await import('/scripts/tags.js')).tagsStore.getAll().filter(tag => ids.includes(tag.id)).length, list.map(x => x.id));
-    expect(cached).toBe(0);
+    const cachedCount = await page.evaluate(async ids => (await import('/scripts/tags.js')).tagsStore.getAll().filter(tag => ids.includes(tag.id)).length, list.map(x => x.id));
+    expect(cachedCount).toBe(0);
 }
 
 /**

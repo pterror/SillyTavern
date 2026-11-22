@@ -32,11 +32,11 @@ async function createUncachedCharacter(page, name, cardTags = '') {
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
         return response.text();
     }, { name, cardTags });
-    const cached = await page.evaluate(async (avatar) => {
+    const isCached = await page.evaluate(async (avatar) => {
         const { charactersStore } = await import('./scripts/character-store.js');
         return charactersStore.has(avatar);
     }, avatar);
-    expect(cached).toBe(false);
+    expect(isCached).toBe(false);
     return avatar;
 }
 
@@ -96,11 +96,11 @@ test.describe('tag slash commands on an unloaded character', () => {
         expect(await run(page, `/tag-exists name="${name}" "${tagA}"`)).toBe('false');
         expect(await run(page, `/tag-remove name="${name}" "${tagA}"`)).toBe('false');
 
-        const cached = await page.evaluate(async (avatar) => {
+        const isCached = await page.evaluate(async (avatar) => {
             const { charactersStore } = await import('./scripts/character-store.js');
             return charactersStore.has(avatar);
         }, avatar);
-        expect(cached).toBe(false);
+        expect(isCached).toBe(false);
     });
 
     test('imports card tags with /tag-import', async ({ page }) => {

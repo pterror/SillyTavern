@@ -136,8 +136,8 @@ test('answers a view opened by an action in the same request', async () => {
     const heard: ViewPush[] = [];
     const stop = ui.attach(bob, fresh, (push) => heard.push(push));
     expect((await send(fresh, 'count.add', { by: 1 }, 'bob')).answer).toEqual({ ok: true, views: [] });
-    const result = await send(fresh, 'count.show', {}, 'bob');
-    expect(result.answer).toMatchObject({ ok: true, views: [{ key: 'count', value: { count: 1 } }] });
+    const countShow = await send(fresh, 'count.show', {}, 'bob');
+    expect(countShow.answer).toMatchObject({ ok: true, views: [{ key: 'count', value: { count: 1 } }] });
     await send(sessions.b1, 'count.add', { by: 1 }, 'bob');
     await settled();
     expect(heard).toMatchObject([{ type: 'views', views: [{ key: 'count', value: { count: 2 } }] }]);
@@ -225,8 +225,8 @@ test('pushes views changed for one tab only to that tab', async () => {
 
 test("answers a tab's views for the chat it reports", async () => {
     await send(sessions.a1, 'view.open', { key: 'count' });
-    const result = await send(sessions.a1, 'chat.show', { avatar: 'cara.png' });
-    expect(result.answer).toMatchObject({ ok: true, views: [{ key: 'count', value: { chat: 'c:cara.png' } }] });
+    const chatShow = await send(sessions.a1, 'chat.show', { avatar: 'cara.png' });
+    expect(chatShow.answer).toMatchObject({ ok: true, views: [{ key: 'count', value: { chat: 'c:cara.png' } }] });
     expect((await send(sessions.a1, 'chat.show', { nobody: 1 })).status).toBe(400);
 });
 

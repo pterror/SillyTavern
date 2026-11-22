@@ -1395,8 +1395,8 @@ export class WorldInfoEngine {
             const found = await this.find(name);
             if (!found?.defined) return 'missing';
             const numbers = await this.store.worldQuery('numbers', { book: found.id });
-            const requested = uid === undefined ? null : (await this.lib.ids(TYPE.entry, [`${found.id}:${uid}`]))[0] === null ? uid : null;
-            const at = requested ?? numbers.freeKey;
+            const requestedUid = uid === undefined ? null : (await this.lib.ids(TYPE.entry, [`${found.id}:${uid}`]))[0] === null ? uid : null;
+            const at = requestedUid ?? numbers.freeKey;
             if (at >= MAX_UID) return 'full';
             const id = this.lib.nextId++;
             await this.store.commit([
@@ -1653,13 +1653,13 @@ export class WorldInfoEngine {
         const k = String(numbers.freeKey);
         const id = this.lib.nextId++;
         const extensions = isPlainObject(entry.extensions) ? /** @type {Record<string, unknown>} */ (entry.extensions) : {};
-        const requested = {
+        const newEntry = {
             ...entry,
             uid: numbers.freeKey,
             displayIndex: placed.displayIndex,
             ...(relations.length > 0 ? { extensions: { ...extensions, relations } } : {}),
         };
-        const written = form === 'card' ? newCardEntry(numbers.freeKey, requested) : requested;
+        const written = form === 'card' ? newCardEntry(numbers.freeKey, newEntry) : newEntry;
         if (typeof written.refused === 'string') return { refused: written.refused };
         const created = await this.relationTargets(book, [written], [], new Map([[k, id]]), new Set());
         if (relation) created.liveAfter.add(String(relation.target));
@@ -1824,8 +1824,8 @@ export class WorldInfoEngine {
             const book = books.get(world);
             return book === null || book === undefined ? null : `${book}:${String(uid)}`;
         });
-        const requested = keys.filter(k => k !== null);
-        const ids = requested.length ? await this.lib.ids(TYPE.entry, requested) : [];
+        const entryKeys = keys.filter(k => k !== null);
+        const ids = entryKeys.length ? await this.lib.ids(TYPE.entry, entryKeys) : [];
         let next = 0;
         return keys.map((key, i) => {
             if (key === null) return null;

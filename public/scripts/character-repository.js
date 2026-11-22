@@ -424,8 +424,8 @@ export class CharacterRepository {
         /** @type {string[]} */
         const missing = [];
         for (const id of ids) {
-            const cached = this.peek(id);
-            if (cached) result.set(id, cached);
+            const cachedCharacter = this.peek(id);
+            if (cachedCharacter) result.set(id, cachedCharacter);
             else missing.push(id);
         }
         for (const [id, character] of await this.readFull(missing)) {
@@ -488,17 +488,17 @@ export class CharacterRepository {
 
         const cached = useHashMode ? undefined : queryResponseCache.get(signature);
         setQueryCacheUser(getCacheUserHandle());
-        const stored = !cached && useHashMode ? await readQueryCache(signature) : null;
-        if (stored && onFresh) {
-            const stale = await this.#resultFromStored(stored, includeGroups);
-            void this.#fetchQuery(requestShape, signature, stale, stored, useHashMode, includeGroups)
+        const storedQuery = !cached && useHashMode ? await readQueryCache(signature) : null;
+        if (storedQuery && onFresh) {
+            const stale = await this.#resultFromStoredQuery(storedQuery, includeGroups);
+            void this.#fetchQuery(requestShape, signature, stale, storedQuery, useHashMode, includeGroups)
                 .then(fresh => {
                     if (fresh !== stale) onFresh(fresh);
                 })
                 .catch(error => console.warn('[query] revalidating a stored page failed:', error));
             return stale;
         }
-        return this.#fetchQuery(requestShape, signature, cached ?? (stored ? { token: stored.token } : undefined), stored, useHashMode, includeGroups);
+        return this.#fetchQuery(requestShape, signature, cached ?? (storedQuery ? { token: storedQuery.token } : undefined), storedQuery, useHashMode, includeGroups);
     }
 
     /**
@@ -523,23 +523,23 @@ export class CharacterRepository {
     }
 
     /**
-     * @param {import('./query-result-cache.js').QueryCacheEntry} stored
+     * @param {import('./query-result-cache.js').QueryCacheEntry} storedQuery
      * @param {boolean} includeGroups
      * @returns {Promise<CharacterQueryResult>}
      */
-    async #resultFromStored(stored, includeGroups) {
+    async #resultFromStoredQuery(storedQuery, includeGroups) {
         /** @type {CharacterQueryResult} */
-        const [rows, favs] = await this.#resolveHashRowSets([stored.hashRows, stored.favHashRows], includeGroups);
+        const [rows, favs] = await this.#resolveHashRowSets([storedQuery.hashRows, storedQuery.favHashRows], includeGroups);
         /** @type {CharacterQueryResult} */
-        const result = { seq: stored.seq, token: stored.token, rows: [...folderRows(stored.leadRows), ...rows] };
-        if (stored.leadRows) resultLeadRows.set(result, stored.leadRows);
+        const result = { seq: storedQuery.seq, token: storedQuery.token, rows: [...folderRows(storedQuery.leadRows), ...rows] };
+        if (storedQuery.leadRows) resultLeadRows.set(result, storedQuery.leadRows);
         for (const field of /** @type {const} */ (['total', 'hidden', 'cursor'])) {
-            if (stored[field] !== undefined) result[field] = stored[field];
+            if (storedQuery[field] !== undefined) result[field] = storedQuery[field];
         }
-        resultHashRows.set(result, stored.hashRows);
+        resultHashRows.set(result, storedQuery.hashRows);
         if (favs) {
             result.favs = favs;
-            resultFavHashRows.set(result, stored.favHashRows);
+            resultFavHashRows.set(result, storedQuery.favHashRows);
         }
         return result;
     }
@@ -548,12 +548,12 @@ export class CharacterRepository {
      * @param {{filter: object, sort: object|undefined, page: number, pageSize: number, want: string[]}} requestShape
      * @param {string} signature
      * @param {CharacterQueryResult | { token: string } | undefined} cached
-     * @param {import('./query-result-cache.js').QueryCacheEntry | null} stored
+     * @param {import('./query-result-cache.js').QueryCacheEntry | null} storedQuery
      * @param {boolean} useHashMode
      * @param {boolean} includeGroups
      * @returns {Promise<CharacterQueryResult>}
      */
-    async #fetchQuery(requestShape, signature, cached, stored, useHashMode, includeGroups) {
+    async #fetchQuery(requestShape, signature, cached, storedQuery, useHashMode, includeGroups) {
         const { page } = requestShape;
 
         const fetchStamp = tagFetchStamp();
@@ -573,7 +573,7 @@ export class CharacterRepository {
         }
 
         if (result?.unchanged === true && cached) {
-            const answer = 'rows' in cached || !stored ? /** @type {CharacterQueryResult} */ (cached) : await this.#resultFromStored(stored, includeGroups);
+            const answer = 'rows' in cached || !storedQuery ? /** @type {CharacterQueryResult} */ (cached) : await this.#resultFromStoredQuery(storedQuery, includeGroups);
             stampRowsTagFetch(answer, fetchStamp);
             return answer;
         }
@@ -721,11 +721,11 @@ export class CharacterRepository {
         if (hashRows.length === 0) return result;
 
         const keys = hashRows.map(characterRowKey);
-        const stored = await readRows(/** @type {string[]} */ (keys.filter(key => key !== null)));
+        const storedQuery = await readRows(/** @type {string[]} */ (keys.filter(key => key !== null)));
         const staleRows = [];
 
         hashRows.forEach((hr, i) => {
-            const row = keys[i] === null ? undefined : stored.get(/** @type {string} */ (keys[i]));
+            const row = keys[i] === null ? undefined : storedQuery.get(/** @type {string} */ (keys[i]));
             if (row) {
                 result.set(hr.id, { avatar: hr.id, ...projectCachedCharacter(row), ...liveFieldsFromHashRow(hr), shallow: true });
             } else {
@@ -761,11 +761,11 @@ export class CharacterRepository {
         if (hashRows.length === 0) return result;
 
         const keys = hashRows.map(groupRowKey);
-        const stored = await readRows(keys);
+        const storedQuery = await readRows(keys);
         const staleRows = [];
 
         hashRows.forEach((hr, i) => {
-            const row = stored.get(keys[i]);
+            const row = storedQuery.get(keys[i]);
             if (row) {
                 result.set(hr.id, { ...row, ...liveFieldsFromHashRow(hr), id: hr.id });
             } else {

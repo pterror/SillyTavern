@@ -292,19 +292,19 @@ impl Model {
         assert_eq!(sources_trees(store), sources_by_group);
     }
 
-    fn pointers_rewritten(&self, deleted: u64) -> Vec<(u64, String)> {
+    fn pointers_rewritten(&self, deleted_entity: u64) -> Vec<(u64, String)> {
         let mut out = Vec::new();
         for entity in self.entries.keys() {
-            if *entity == deleted {
+            if *entity == deleted_entity {
                 continue;
             }
             let set = self.set(*entity);
-            if !set.keys().any(|(_, target)| *target == deleted) {
+            if !set.keys().any(|(_, target)| *target == deleted_entity) {
                 continue;
             }
             let kept: Vec<(u64, u64, String, bool)> = set
                 .iter()
-                .filter(|((_, target), _)| *target != deleted)
+                .filter(|((_, target), _)| *target != deleted_entity)
                 .map(|((kind, target), relation)| {
                     (
                         *kind,

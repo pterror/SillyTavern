@@ -601,7 +601,7 @@ impl Run {
         counts: &ReadCounts,
     ) -> KsResult<Vec<Option<Val>>> {
         let mut out = vec![None; keys.len()];
-        let mut cached: Option<(Arc<Block>, Vec<u8>)> = None;
+        let mut cached_child: Option<(Arc<Block>, Vec<u8>)> = None;
         for (i, key) in keys.iter().enumerate() {
             if *key > self.max_key.as_slice() {
                 break;
@@ -609,8 +609,8 @@ impl Run {
             if !self.may_contain(key, key) {
                 continue;
             }
-            if cached.as_ref().is_none_or(|(_, last)| *key > last.as_slice()) {
-                cached = None;
+            if cached_child.as_ref().is_none_or(|(_, last)| *key > last.as_slice()) {
+                cached_child = None;
                 let mut block = self.top.clone();
                 for level in (0..self.levels).rev() {
                     let c = Cursor::seek(block, key).map_err(|e| self.corrupt(e))?;
@@ -621,13 +621,13 @@ impl Run {
                     let child =
                         self.read_block(self.child(&c)?, kind, Some(cache), Some(counts))?;
                     if level == 0 {
-                        cached = Some((child, c.key.clone()));
+                        cached_child = Some((child, c.key.clone()));
                         break;
                     }
                     block = child;
                 }
             }
-            let Some((block, _)) = &cached else { continue };
+            let Some((block, _)) = &cached_child else { continue };
             let c = Cursor::seek(block.clone(), key).map_err(|e| self.corrupt(e))?;
             if c.valid && c.key.as_slice() == *key {
                 out[i] = Some(c.val().map_err(|e| self.corrupt(e))?);

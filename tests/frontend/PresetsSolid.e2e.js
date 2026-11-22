@@ -99,9 +99,9 @@ test.describe('Solid preset controls', () => {
             const names = manager.getAllPresets().reverse();
             power_user.preset_order.openai = names;
             await manager.applyOrder();
-            return { names, listed: manager.getAllPresets(), selected: manager.getSelectedPresetName() };
+            return { names, listedPresets: manager.getAllPresets(), selected: manager.getSelectedPresetName() };
         }, name);
-        expect(result.listed).toEqual(result.names);
+        expect(result.listedPresets).toEqual(result.names);
         expect(result.selected).toBe(name);
         const settings = await stored(page);
         expect(settings.oai_settings).toMatchObject({ preset_settings_openai: name, temp_openai: 0.51 });
@@ -156,11 +156,11 @@ test.describe('Solid preset controls', () => {
                 await manager.selectPreset(manager.findPreset(another));
                 const value = manager.findPreset(name);
                 await manager.selectPreset(value);
-                return { names: manager.getAllPresets(), selected: manager.getSelectedPresetName(), value: manager.getSelectedPreset(), requested: value };
+                return { names: manager.getAllPresets(), selected: manager.getSelectedPresetName(), value: manager.getSelectedPreset(), chosenPreset: value };
             }, { family, name });
             expect(catalog.names).toContain(name);
             expect(catalog.selected).toBe(name);
-            expect(catalog.value).toBe(catalog.requested);
+            expect(catalog.value).toBe(catalog.chosenPreset);
             expect(await stored(page)).toMatchObject(expected);
 
         });

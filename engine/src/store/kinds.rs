@@ -358,10 +358,10 @@ pub(super) fn version_deleted(
     if let Some(b) = view.get(&vk)? {
         out.del(key::ids(key::ENTITY_CHANGE, parse_pos(&b)?, entity));
     }
-    let mut deleted = Vec::new();
-    put_uvarint(&mut deleted, kind);
-    deleted.extend_from_slice(k);
-    out.put(key::ids(key::ENTITY_CHANGE, at.pos, entity), deleted);
+    let mut deleted_value = Vec::new();
+    put_uvarint(&mut deleted_value, kind);
+    deleted_value.extend_from_slice(k);
+    out.put(key::ids(key::ENTITY_CHANGE, at.pos, entity), deleted_value);
     out.del(vk);
     Ok(())
 }

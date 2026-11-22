@@ -147,12 +147,12 @@ function CharacterPicker(props: { leaveOut: string[]; onPick: (item: FilterItem)
             },
         });
     });
-    const current = () => {
+    const foundForQuery = () => {
         const view = found();
         return view && view.query !== null && query().trim() !== '' && view.query === query() ? view : null;
     };
     const rows = (): Row[] => {
-        const view = current();
+        const view = foundForQuery();
         if (!view) return [];
         return [
             ...view.characters.map((c) => ({ item: { character: c.key }, key: c.key })),
@@ -180,8 +180,8 @@ function CharacterPicker(props: { leaveOut: string[]; onPick: (item: FilterItem)
                 <span class="wb-pick-rows list-group" role="listbox" aria-label={heading}>
                     <For each={rows()}>
                         {(row, index) => {
-                            const character = () => current()?.characters.find((c) => c.key === row.key) ?? null;
-                            const tag = () => current()?.tags.find((g) => g.key === row.key) ?? null;
+                            const character = () => foundForQuery()?.characters.find((c) => c.key === row.key) ?? null;
+                            const tag = () => foundForQuery()?.tags.find((g) => g.key === row.key) ?? null;
                             return (
                                 <button
                                     type="button"

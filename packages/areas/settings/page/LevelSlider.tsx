@@ -10,9 +10,9 @@ export function LevelSlider() {
     const from = () => index(view()?.range.from ?? 'default');
     const to = () => index(view()?.range.to ?? 'user');
     const move = (which: 'from' | 'to', position: number, input: HTMLInputElement) => {
-        const viewed = view();
-        if (!viewed) return;
-        let next = { ...viewed.range, [which]: LEVELS[position] ?? viewed.range[which] };
+        const settingsView = view();
+        if (!settingsView) return;
+        let next = { ...settingsView.range, [which]: LEVELS[position] ?? settingsView.range[which] };
         if (index(next.from) > index(next.to)) next = { from: next.to, to: next.from };
         void client.send('settings.range', next).then((result) => {
             if (!result.ok) input.value = String(which === 'from' ? from() : to());

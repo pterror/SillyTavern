@@ -15,16 +15,16 @@ const originalFetch = globalThis.fetch;
 /** @type {Map<string, object>} */
 let served;
 /** @type {[string, any][]} */
-let requested;
+let fetches;
 
 beforeEach(() => {
     jest.useFakeTimers();
     for (const group of [...groupStore.groups]) groupStore.groupsStore.remove(group.id);
     served = new Map();
-    requested = [];
+    fetches = [];
     globalThis.fetch = jest.fn(async (url, options) => {
         const body = JSON.parse(options.body);
-        requested.push([url, body]);
+        fetches.push([url, body]);
         if (url === '/api/groups/batch') {
             return { ok: true, status: 200, json: async () => body.ids.filter(id => served.has(id)).map(id => structuredClone(served.get(id))) };
         }
@@ -49,16 +49,16 @@ describe('group cache', () => {
         served.set('g2', { id: 'g2', name: 'Two' });
         groupStore.groupsStore.create({ id: 'g0', name: 'Zero' });
 
-        const cached = await groupStore.getGroups(['g0', 'g1', 'g2', 'gone']);
+        const cachedGroups = await groupStore.getGroups(['g0', 'g1', 'g2', 'gone']);
 
-        expect(requested).toEqual([['/api/groups/batch', { ids: ['g1', 'g2', 'gone'] }]]);
-        expect([...cached.keys()].sort()).toEqual(['g0', 'g1', 'g2']);
+        expect(fetches).toEqual([['/api/groups/batch', { ids: ['g1', 'g2', 'gone'] }]]);
+        expect([...cachedGroups.keys()].sort()).toEqual(['g0', 'g1', 'g2']);
         expect(cachedIds()).toEqual(['g0', 'g1', 'g2']);
-        expect(cached.get('g1')).toBe(groupStore.groupsStore.get('g1'));
+        expect(cachedGroups.get('g1')).toBe(groupStore.groupsStore.get('g1'));
 
-        requested = [];
+        fetches = [];
         await groupStore.getGroups(['g1']);
-        expect(requested).toEqual([]);
+        expect(fetches).toEqual([]);
     });
 
     test('does not cache rows fetched for display', async () => {
@@ -92,7 +92,7 @@ describe('group cache', () => {
 
         expect(await groupStore.findGroupByName('Party')).toBe('g7');
         expect(await groupStore.findGroupByName('Held')).toBe(null);
-        expect(requested).toEqual([
+        expect(fetches).toEqual([
             ['/api/characters/find', { type: 'group', name: 'Party' }],
             ['/api/characters/find', { type: 'group', name: 'Held' }],
         ]);

@@ -39,19 +39,19 @@ export function TopLevel(props: {
     const hasMore = () => allIn() && entries().length < props.view.topLevelCount;
     let list: HTMLDivElement | undefined;
     // What the last ask asked for, and how many were drawn then: fewer drawn now, or another overview, asks afresh.
-    let requested = { to: 0, rendered: 0 };
+    let lastRequest = { to: 0, renderedCount: 0 };
     const askIfNear = () => {
         if (!list || !hasMore()) return;
         const screen = props.pane.clientHeight;
-        const rendered = entries().length;
-        if (rendered < requested.rendered) requested = { to: 0, rendered: 0 };
+        const renderedCount = entries().length;
+        if (renderedCount < lastRequest.renderedCount) lastRequest = { to: 0, renderedCount: 0 };
         const tall = list.getBoundingClientRect();
         const below = tall.bottom - props.pane.getBoundingClientRect().bottom;
         if (below > SCREENS_AHEAD * screen || tall.height === 0) return;
-        const perScreen = Math.max(1, Math.ceil((rendered * screen) / tall.height));
-        const to = rendered + SCREENS_AHEAD * perScreen;
-        if (to <= requested.to) return;
-        requested = { to, rendered };
+        const perScreen = Math.max(1, Math.ceil((renderedCount * screen) / tall.height));
+        const to = renderedCount + SCREENS_AHEAD * perScreen;
+        if (to <= lastRequest.to) return;
+        lastRequest = { to, renderedCount };
         props.onMore(to);
     };
     onSettled(() => {
@@ -63,7 +63,7 @@ export function TopLevel(props: {
     createEffect(
         () => [props.view.book, props.view.groupBy, props.view.pageSize],
         () => {
-            requested = { to: 0, rendered: 0 };
+            lastRequest = { to: 0, renderedCount: 0 };
         },
     );
     createEffect(

@@ -505,9 +505,9 @@ fn counts_under(
         None => (Vec::new(), Vec::new()),
     };
     for (digit, amount) in &mut counts {
-        let visible = (*amount + count_at_digit(&places, *digit))
+        let visible_count = (*amount + count_at_digit(&places, *digit))
             .checked_sub(count_at_digit(&with_kind, *digit) + count_at_digit(&deleted, *digit));
-        *amount = visible.ok_or_else(|| corrupt("more entries held or deleted than in the tree"))?;
+        *amount = visible_count.ok_or_else(|| corrupt("more entries held or deleted than in the tree"))?;
     }
     counts.retain(|(_, amount)| *amount > 0);
     Ok(counts)

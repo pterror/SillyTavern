@@ -29,27 +29,27 @@ pub struct Staged {
 
 #[derive(Default)]
 pub struct StagedRecords {
-    cached: std::sync::Mutex<(Pending, u64)>,
+    record_cache: std::sync::Mutex<(Pending, u64)>,
     budget: u64,
 }
 
 impl StagedRecords {
     pub fn new(budget: u64) -> StagedRecords {
         StagedRecords {
-            cached: std::sync::Mutex::new((HashMap::new(), 0)),
+            record_cache: std::sync::Mutex::new((HashMap::new(), 0)),
             budget,
         }
     }
 
     pub fn get(&self, pos: u64) -> Option<(Record, u64)> {
-        self.cached.lock().unwrap().0.get(&pos).cloned()
+        self.record_cache.lock().unwrap().0.get(&pos).cloned()
     }
 
     pub fn put(&self, pos: u64, rec: &Record, len: u64) {
         if len > self.budget {
             return;
         }
-        let mut h = self.cached.lock().unwrap();
+        let mut h = self.record_cache.lock().unwrap();
         if h.1 + len > self.budget {
             h.0.clear();
             h.1 = 0;

@@ -105,11 +105,11 @@ test.describe('unloaded visible row', () => {
         });
         const row = page.locator(`#rm_print_characters_block .character_select[data-avatar="${avatar}"]`);
         await expect(row).toBeVisible();
-        const cached = await page.evaluate(async (avatar) => {
+        const isCached = await page.evaluate(async (avatar) => {
             const { charactersStore } = await import('./scripts/character-store.js');
             return charactersStore.has(avatar);
         }, avatar);
-        expect(cached).toBe(false);
+        expect(isCached).toBe(false);
 
         await createTag(page, `rowtag-${stamp}`, `RowTag ${stamp}`);
         await createTag(page, `target-${stamp}`, `Target ${stamp}`);

@@ -44,11 +44,11 @@ async function createUncachedCharacter(page, name) {
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
         return response.text();
     }, name);
-    const cached = await page.evaluate(async (avatar) => {
+    const isCached = await page.evaluate(async (avatar) => {
         const { charactersStore } = await import('./scripts/character-store.js');
         return charactersStore.has(avatar);
     }, avatar);
-    expect(cached).toBe(false);
+    expect(isCached).toBe(false);
     return avatar;
 }
 
@@ -117,20 +117,20 @@ test.describe('bulk tag popup on unloaded characters', () => {
 
     test('tags a loaded and an unloaded character together', async ({ page }) => {
         const stamp = `${Date.now()}`;
-        const cached = await createUncachedCharacter(page, `BulkTagCached ${stamp}`);
-        await cacheCharacters(page, [cached]);
-        const uncached = await createUncachedCharacter(page, `BulkTagMixed ${stamp}`);
+        const cachedAvatar = await createUncachedCharacter(page, `BulkTagCached ${stamp}`);
+        await cacheCharacters(page, [cachedAvatar]);
+        const uncachedAvatar = await createUncachedCharacter(page, `BulkTagMixed ${stamp}`);
         await createUncachedTag(page, `mixed-${stamp}`, `Mixed ${stamp}`);
 
-        await openBulkTagPopup(page, [cached, uncached]);
+        await openBulkTagPopup(page, [cachedAvatar, uncachedAvatar]);
         await page.locator('#bulkTagInput').fill(`Mixed ${stamp}`);
         await page.locator('.st-autocomplete-menu [role="option"]').getByText(`Mixed ${stamp}`, { exact: true }).click();
-        await expect.poll(() => serverTagsOf(page, uncached)).toEqual([`mixed-${stamp}`]);
-        await expect.poll(() => serverTagsOf(page, cached)).toContain(`mixed-${stamp}`);
-        await expect.poll(() => page.evaluate(async (cached) => {
+        await expect.poll(() => serverTagsOf(page, uncachedAvatar)).toEqual([`mixed-${stamp}`]);
+        await expect.poll(() => serverTagsOf(page, cachedAvatar)).toContain(`mixed-${stamp}`);
+        await expect.poll(() => page.evaluate(async (cachedAvatar) => {
             const { charactersStore } = await import('./scripts/character-store.js');
-            return charactersStore.get(cached).tag_ids;
-        }, cached)).toContain(`mixed-${stamp}`);
+            return charactersStore.get(cachedAvatar).tag_ids;
+        }, cachedAvatar)).toContain(`mixed-${stamp}`);
     });
 
     test('removes a shared tag and resets on the server', async ({ page }) => {

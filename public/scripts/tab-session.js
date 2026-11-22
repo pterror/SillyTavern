@@ -48,18 +48,18 @@ function write(storage, key, value) {
  * @returns {string | null}
  */
 export function tabSession() {
-    let stored;
+    let sessionId;
     try {
-        stored = globalThis.sessionStorage.getItem(TAB_KEY);
+        sessionId = globalThis.sessionStorage.getItem(TAB_KEY);
     } catch {
         return inMemory;
     }
-    return stored === null || stored === '' ? null : stored;
+    return sessionId === null || sessionId === '' ? null : sessionId;
 }
 
 export function tabToken() {
-    const stored = read(globalThis.sessionStorage, TOKEN_KEY) ?? tokenInMemory;
-    if (stored) return stored;
+    const storedToken = read(globalThis.sessionStorage, TOKEN_KEY) ?? tokenInMemory;
+    if (storedToken) return storedToken;
     const b = new Uint8Array(16);
     globalThis.crypto.getRandomValues(b);
     const made = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
@@ -199,8 +199,8 @@ function setSession(session, { keepPlace = false, follow = true } = {}) {
 }
 
 export function sessionHeaderValue() {
-    const stored = tabSession();
-    if (stored !== null) return stored;
+    const sessionId = tabSession();
+    if (sessionId !== null) return sessionId;
     if (!ready || streamMissing) return 'none';
     const made = newSessionId();
     setSession(made);

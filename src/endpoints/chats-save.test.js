@@ -174,13 +174,13 @@ test('applies a whole save to a bookmark without deleting or moving messages', a
     assert.equal(saved.status, 200);
     assert.equal(saved.data.chat_id, 'Moving Chat');
     assert.equal(saved.data.not_saved, undefined);
-    const loaded = await chatNamed({ group: 'group-6' }, 'Moving Chat', tab);
-    assert.deepEqual(loaded.messages.map(m => m.mes), ['seed, edited', 'more']);
-    assert.equal(loaded.messages[0].node_id, seed.node_id);
-    assert.equal(loaded.metadata.note_prompt, 'kept');
+    const movedChat = await chatNamed({ group: 'group-6' }, 'Moving Chat', tab);
+    assert.deepEqual(movedChat.messages.map(m => m.mes), ['seed, edited', 'more']);
+    assert.equal(movedChat.messages[0].node_id, seed.node_id);
+    assert.equal(movedChat.metadata.note_prompt, 'kept');
 
     const without = await save([chatHeader({ note_prompt: 'kept' })], other);
-    assert.deepEqual(without.data.not_deleted, loaded.messages.map(m => m.node_id));
+    assert.deepEqual(without.data.not_deleted, movedChat.messages.map(m => m.node_id));
     assert.deepEqual((await chatNamed({ group: 'group-6' }, 'Moving Chat', tab)).messages.map(m => m.mes), ['seed, edited', 'more']);
     assert.deepEqual(await bookmarkNames({ group: 'group-6' }), ['Moving Chat']);
 });

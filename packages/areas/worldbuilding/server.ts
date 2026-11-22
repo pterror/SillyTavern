@@ -140,7 +140,7 @@ export type PointingAtQuery = {
     entry: string;
     layout: OverviewLayout;
     endRank: number;
-    loaded: PointingAtRange[];
+    loadedRanges: PointingAtRange[];
     maxCards: number;
 };
 
@@ -348,7 +348,7 @@ export type Ports = {
         changes: RelationChange[],
         loopCheckLimit: number,
     ): Promise<RelationChangeAnswer>;
-    readEntry(user: User, book: string, entry: string, requested: EntryRequest): Promise<EntryContent>;
+    readEntry(user: User, book: string, entry: string, entryRequest: EntryRequest): Promise<EntryContent>;
     readKeySharers(
         user: User,
         query: { book: string; entry: string; key: string; limit: number },
@@ -446,7 +446,7 @@ const NOTHING_FOUND: FoundView = { book: null };
 
 const NO_WORLD: WorldView = { id: null };
 
-const NO_CARD: CardView = { requested: null, cards: [] };
+const NO_CARD: CardView = { cardRequest: null, cards: [] };
 
 const NOTHING_SELECTED: SelectionView = { book: null };
 
@@ -562,7 +562,7 @@ const NO_SESSION_STATE: SessionState = {
     selection: null,
 };
 
-type CurrentEntry = { book: string; current: OpenEntry };
+type CurrentEntry = { book: string; openEntry: OpenEntry };
 
 const FIRST_PAGE: PagesRun = { from: null, pages: 1 };
 
@@ -583,16 +583,16 @@ const opened = (entry: string, { endRank, layout }: PointingAtShown, generation:
     sharersOf: null,
 });
 
-const withRange = (current: ShownPointingAt, range: PointingAtRange): ShownPointingAt => ({
-    ...current,
-    ranges: [range, ...current.ranges.filter((other) => other.kind !== range.kind)],
+const withRange = (pointingAt: ShownPointingAt, range: PointingAtRange): ShownPointingAt => ({
+    ...pointingAt,
+    ranges: [range, ...pointingAt.ranges.filter((otherRange) => otherRange.kind !== range.kind)],
 });
 
-const rangeOf = (current: ShownPointingAt, kind: string): PointingAtRange =>
-    current.ranges.find((other) => other.kind === kind) ?? {
+const rangeOf = (pointingAt: ShownPointingAt, kind: string): PointingAtRange =>
+    pointingAt.ranges.find((otherRange) => otherRange.kind === kind) ?? {
         kind,
         firstRank: 0,
-        endRank: current.endRank,
+        endRank: pointingAt.endRank,
         stepLandedOn: null,
     };
 
@@ -685,7 +685,7 @@ export function worldbuildingArea(ports: Ports) {
 
     const entryOf = (session: string): CurrentEntry | null => {
         const world = stateOf(session).world;
-        return world?.entry ? { book: world.overview.book, current: world.entry } : null;
+        return world?.entry ? { book: world.overview.book, openEntry: world.entry } : null;
     };
 
     const rememberEntry = (session: string, entry: OpenEntry | null, change: Partial<SessionState> = {}) => {
@@ -702,18 +702,18 @@ export function worldbuildingArea(ports: Ports) {
 
     const reportedLoops = async (user: User, book: string | null, loops: UnreachedLoop[]): Promise<ReportedLoops> => {
         if (book === null || loops.length === 0) return { unreachedLoops: [], moreUnreachedLoops: 0 };
-        const current = loops.slice(0, LOOPS_LIMIT);
+        const firstLoops = loops.slice(0, LOOPS_LIMIT);
         const targetOf = (loop: UnreachedLoop) => loop.entries[1] ?? null;
         const named = (loop: UnreachedLoop) => loop.entries.slice(0, ENTRIES_NAMED_PER_LOOP);
-        const requested = [...new Set(current.flatMap((loop) => [loop.entry, targetOf(loop), ...named(loop)]))].filter(
-            (entry) => entry !== null,
-        );
+        const loopEntries = [
+            ...new Set(firstLoops.flatMap((loop) => [loop.entry, targetOf(loop), ...named(loop)])),
+        ].filter((entry) => entry !== null);
         const [labels, kinds] = await Promise.all([
-            ports.labelEntries(user, book, requested),
+            ports.labelEntries(user, book, loopEntries),
             ports.readRelationKinds(user, book),
         ]);
-        const labelOf = new Map(requested.map((entry, at) => [entry, labels[at] ?? null]));
-        const unreachedLoops = current.flatMap((loop): ReportedLoop[] => {
+        const labelOf = new Map(loopEntries.map((entry, at) => [entry, labels[at] ?? null]));
+        const unreachedLoops = firstLoops.flatMap((loop): ReportedLoop[] => {
             const entry = labelOf.get(loop.entry);
             if (!entry) return [];
             const target = targetOf(loop);
@@ -728,7 +728,7 @@ export function worldbuildingArea(ports: Ports) {
                 },
             ];
         });
-        return { unreachedLoops, moreUnreachedLoops: loops.length - current.length };
+        return { unreachedLoops, moreUnreachedLoops: loops.length - firstLoops.length };
     };
 
     const withOverview =
@@ -753,8 +753,8 @@ export function worldbuildingArea(ports: Ports) {
 
     // The shown view's rows show each entry's tokens.
     const rowsShowTokens = async (user: User, session: string): Promise<boolean> => {
-        const current = (await currentView(user, session))?.view;
-        return current?.drawing === 'rows' && current.fields.includes('tokens');
+        const savedView = (await currentView(user, session))?.view;
+        return savedView?.drawing === 'rows' && savedView.fields.includes('tokens');
     };
 
     const withFacts = async (
@@ -785,7 +785,7 @@ export function worldbuildingArea(ports: Ports) {
         overview: { layout: OverviewLayout; ahead: number },
     ): Promise<ActionResult> => {
         remember(context.session, { view: { book, id, draft }, cellPages: null });
-        const current = await showWorld(context, book, {
+        const worldChanges = await showWorld(context, book, {
             ...overview,
             groupBy: view ? view.groupBy : (overviewOf(context.session)?.groupBy ?? null),
             around: null,
@@ -794,9 +794,9 @@ export function worldbuildingArea(ports: Ports) {
         const filterChanged = await setFilterOf(context, book, view?.query ?? '', view?.chips ?? [], null);
         if ('refused' in filterChanged) return filterChanged;
         return {
-            changed: [...current.changed, ...filterChanged.changed, VIEWS_VIEW, AXES_VIEW],
-            opensViews: [...current.opensViews, ...(filterChanged.opensViews ?? [])],
-            own: [...new Set([...current.own, VIEWS_VIEW, AXES_VIEW])],
+            changed: [...worldChanges.changed, ...filterChanged.changed, VIEWS_VIEW, AXES_VIEW],
+            opensViews: [...worldChanges.opensViews, ...(filterChanged.opensViews ?? [])],
+            own: [...new Set([...worldChanges.own, VIEWS_VIEW, AXES_VIEW])],
         };
     };
 
@@ -821,16 +821,16 @@ export function worldbuildingArea(ports: Ports) {
             book,
             chips.map((chip) => chip.target),
         );
-        const labeled: LabeledChip[] = [];
+        const labeledChips: LabeledChip[] = [];
         for (const [at, chip] of chips.entries()) {
             const label = labels[at];
             if (!label) return { refused: NO_SUCH_ENTRY };
-            labeled.push({ ...chip, label });
+            labeledChips.push({ ...chip, label });
         }
         const closes = entryOf(context.session) !== null;
         const size = pageSize ?? filter?.pageSize ?? RESULTS_PAGE_SIZE;
         rememberEntry(context.session, null, {
-            filter: { book, query, chips: labeled, pageSize: size, generation: ++filtersSet, run: FIRST_PAGE },
+            filter: { book, query, chips: labeledChips, pageSize: size, generation: ++filtersSet, run: FIRST_PAGE },
             ...selectionChange,
         });
         return {
@@ -879,15 +879,16 @@ export function worldbuildingArea(ports: Ports) {
     const readEntryView = async (context: ViewContext): Promise<EntryView> => {
         const open = entryOf(context.session);
         if (!open) return NO_ENTRY;
-        const { book, current } = open;
-        const { generation, ...mentions } = current.mentions;
-        const entryContent = await ports.readEntry(context.user, book, current.entry, {
+        const { book, openEntry } = open;
+        const { generation, ...mentions } = openEntry.mentions;
+        const entryContent = await ports.readEntry(context.user, book, openEntry.entry, {
             mentions,
             mentionChecks: MENTION_CHECKS_PER_REQUEST,
             textLinkReads: TEXT_LINK_READS_PER_REQUEST,
         });
         if (entryContent === null) return NO_ENTRY;
-        if (entryContent.deleted === true) return { book, entry: current.entry, deleted: true, label: current.label };
+        if (entryContent.deleted === true)
+            return { book, entry: openEntry.entry, deleted: true, label: openEntry.label };
         const taggedCursor = tagged(generation);
         const mentionedIn = {
             pages: entryContent.mentionedIn.pages.map((page) => ({
@@ -898,26 +899,26 @@ export function worldbuildingArea(ports: Ports) {
         };
         const state = stateOf(context.session);
         const world = state.world;
-        if (world?.overview.book === book && world.entry?.entry === current.entry) {
+        if (world?.overview.book === book && world.entry?.entry === openEntry.entry) {
             bySession.set(context.session, {
                 ...state,
                 world: { ...world, entry: { ...world.entry, label: entryContent.label } },
             });
         }
-        return { book, entry: current.entry, ...entryContent, mentionedIn };
+        return { book, entry: openEntry.entry, ...entryContent, mentionedIn };
     };
 
     const readPointingAtView = async (context: ViewContext): Promise<PointingAtView> => {
         const open = entryOf(context.session);
         if (!open) return NOTHING_POINTED_AT;
         const { book } = open;
-        const { entry, pointingAt } = open.current;
+        const { entry, pointingAt } = open.openEntry;
         const sections = await ports.readPointingAt(context.user, {
             book,
             entry,
             layout: pointingAt.layout,
             endRank: pointingAt.endRank,
-            loaded: pointingAt.ranges,
+            loadedRanges: pointingAt.ranges,
             maxCards: MAX_CARDS_PER_REQUEST,
         });
         await withFacts(
@@ -929,20 +930,20 @@ export function worldbuildingArea(ports: Ports) {
     };
 
     const readResultsView = async (context: ViewContext): Promise<ResultsView> => {
-        const current = stateOf(context.session).filter;
+        const filter = stateOf(context.session).filter;
         const overview = overviewOf(context.session);
-        if (!current || overview?.book !== current.book) return NO_RESULTS;
+        if (!filter || overview?.book !== filter.book) return NO_RESULTS;
         const searchResults = await ports.readResults(context.user, {
-            book: current.book,
+            book: filter.book,
             groupBy: overview.groupBy,
             layout: overview.layout,
-            query: current.query,
-            chips: current.chips.map(({ kind, target, depth }) => ({ kind, target, depth })),
-            pageSize: current.pageSize,
-            ...current.run,
+            query: filter.query,
+            chips: filter.chips.map(({ kind, target, depth }) => ({ kind, target, depth })),
+            pageSize: filter.pageSize,
+            ...filter.run,
             walkSteps: WALK_STEPS_PER_REQUEST,
         });
-        const chips = current.chips.map((chip, at) => {
+        const chips = filter.chips.map((chip, at) => {
             const target = searchResults.chips[at]?.target ?? null;
             return {
                 ...chip,
@@ -951,10 +952,10 @@ export function worldbuildingArea(ports: Ports) {
                 targetDeleted: !target,
             };
         });
-        const taggedCursor = tagged(current.generation);
+        const taggedCursor = tagged(filter.generation);
         await withFacts(
             context,
-            current.book,
+            filter.book,
             searchResults.pages.flatMap((page) => entryCellsOf(page.entries)),
         );
         const pages = searchResults.pages.map((page) => ({
@@ -962,16 +963,16 @@ export function worldbuildingArea(ports: Ports) {
             entries: page.entries,
             next: taggedCursor(page.next),
         }));
-        const state = stateOf(context.session);
-        if (state.filter === current) {
-            const labeled = chips.map(({ kind, target, depth, label }) => ({ kind, target, depth, label }));
-            bySession.set(context.session, { ...state, filter: { ...current, chips: labeled } });
+        const sessionState = stateOf(context.session);
+        if (sessionState.filter === filter) {
+            const labeledChips = chips.map(({ kind, target, depth, label }) => ({ kind, target, depth, label }));
+            bySession.set(context.session, { ...sessionState, filter: { ...filter, chips: labeledChips } });
         }
         return {
-            book: current.book,
-            generation: current.generation,
+            book: filter.book,
+            generation: filter.generation,
             filter: {
-                query: current.query,
+                query: filter.query,
                 chips: chips.map(({ kind, kindName, label, targetDeleted, depth }) => ({
                     kind,
                     kindName,
@@ -992,22 +993,22 @@ export function worldbuildingArea(ports: Ports) {
     // A board's or grid's headers and cells, each under the tab's filter: headers count only, cells draw their first
     // pages. One request's walk is shared out among them.
     const readAxesView = async (context: ViewContext): Promise<AxesView> => {
-        const current = await currentView(context.user, context.session);
+        const tabView = await currentView(context.user, context.session);
         const overview = overviewOf(context.session);
-        if (!current || !overview || overview.book !== current.state.book) return NO_AXES;
-        const { columns, rows } = current.view;
+        if (!tabView || !overview || overview.book !== tabView.state.book) return NO_AXES;
+        const { columns, rows } = tabView.view;
         if (columns.length === 0 && rows.length === 0) return NO_AXES;
-        const book = current.state.book;
+        const book = tabView.state.book;
         const filter = stateOf(context.session).filter;
         const filtered = filter?.book === book ? filter : null;
         const pages = stateOf(context.session).cellPages;
         const pagesOf = (column: number | null, row: number | null) =>
-            pages && pages.book === book && pages.view === current.state.id
+            pages && pages.book === book && pages.view === tabView.state.id
                 ? (pages.pages[cellKey(column, row)] ?? 1)
                 : 1;
         const cells = cellsOf(columns.length, rows.length);
         const cardsAtMost = Math.floor(MAX_CARDS_PER_REQUEST / ((1 + CELL_HEADS_ABOVE) * Math.max(1, cells.length)));
-        const requested = [
+        const cellQueries = [
             ...[...columns, ...rows].map((item) => ({ items: [item], limit: 0 })),
             ...cells.map(({ column, row }) => ({
                 items: [
@@ -1024,9 +1025,9 @@ export function worldbuildingArea(ports: Ports) {
                 layout: overview.layout,
                 query: filtered?.query ?? '',
                 chips: (filtered?.chips ?? []).map(({ kind, target, depth }) => ({ kind, target, depth })),
-                cells: requested,
+                cells: cellQueries,
                 countUpTo: CELL_COUNT_LIMIT,
-                walkSteps: Math.max(1, Math.floor(WALK_STEPS_PER_REQUEST / requested.length)),
+                walkSteps: Math.max(1, Math.floor(WALK_STEPS_PER_REQUEST / cellQueries.length)),
             }),
             ports.readRelationKinds(context.user, book),
             ports.labelEntries(
@@ -1205,15 +1206,15 @@ export function worldbuildingArea(ports: Ports) {
             const opensViews = [WORLD_VIEW, WORLDS_VIEW];
             return { changed, opensViews, own: [...changed, ...opensViews] };
         }
-        const cached = stateOf(context.session).view;
+        const openView = stateOf(context.session).view;
         const views = await ports.readViews(context.user, opened);
         const tabs = views ? tabsOf(views) : [];
         const viewId =
-            cached?.book === opened &&
-            (cached.id === null ? tabs.length === 0 : tabs.some((tab) => tab.id === cached.id))
-                ? cached.id
+            openView?.book === opened &&
+            (openView.id === null ? tabs.length === 0 : tabs.some((tab) => tab.id === openView.id))
+                ? openView.id
                 : (tabs[0]?.id ?? null);
-        const draft = cached?.book === opened && cached.id === viewId ? cached.draft : null;
+        const draft = openView?.book === opened && openView.id === viewId ? openView.draft : null;
         const view = draft ?? tabs.find((tab) => tab.id === viewId) ?? null;
         const grouping =
             groupBy !== undefined
@@ -1271,15 +1272,15 @@ export function worldbuildingArea(ports: Ports) {
         overview: { layout: OverviewLayout; ahead: number },
         pointingAt: PointingAtShown,
     ): Promise<ActionResult> => {
-        const cached = overviewOf(context.session);
-        const groupBy = cached?.book === book ? cached.groupBy : undefined;
-        const current = await showWorld(context, book, { ...overview, groupBy, around: entry }, false);
-        if (entry === null) return current;
+        const previousOverview = overviewOf(context.session);
+        const groupBy = previousOverview?.book === book ? previousOverview.groupBy : undefined;
+        const worldChanges = await showWorld(context, book, { ...overview, groupBy, around: entry }, false);
+        if (entry === null) return worldChanges;
         rememberEntry(context.session, openedNow(entry, pointingAt));
         const entryViews = [ENTRY_VIEW, POINTING_AT_VIEW];
         return {
-            changed: current.changed.filter((view) => !entryViews.includes(view)),
-            opensViews: [...current.opensViews, ...entryViews],
+            changed: worldChanges.changed.filter((view) => !entryViews.includes(view)),
+            opensViews: [...worldChanges.opensViews, ...entryViews],
             own: [WORLD_VIEW, ENTRY_VIEW],
         };
     };
@@ -1291,25 +1292,25 @@ export function worldbuildingArea(ports: Ports) {
     ): Promise<ActionResult> => {
         if (made === 'missing') return { refused: WORLD_MISSING, changed: [WORLDS_VIEW] };
         if ('refused' in made) return { refused: made.refused };
-        const current = await showWorld(context, made.book, { ...overview, around: null });
+        const worldChanges = await showWorld(context, made.book, { ...overview, around: null });
         return {
-            ...current,
-            changed: [...current.changed, WORLDS_VIEW],
-            own: [...new Set([...current.own, WORLDS_VIEW])],
+            ...worldChanges,
+            changed: [...worldChanges.changed, WORLDS_VIEW],
+            own: [...new Set([...worldChanges.own, WORLDS_VIEW])],
         };
     };
 
     const dropWorldState = (book: string) => {
         for (const [session, state] of bySession) {
-            const current = state.world?.overview.book;
+            const openBook = state.world?.overview.book;
             const cardShows = state.card?.entries.some((at) => at.book === book) === true;
-            if (![current, state.kindsOfBook, state.finding?.book].includes(book) && !cardShows) continue;
+            if (![openBook, state.kindsOfBook, state.finding?.book].includes(book) && !cardShows) continue;
             bySession.set(session, {
                 ...state,
                 card: cardShows ? null : state.card,
-                world: current === book ? null : state.world,
+                world: openBook === book ? null : state.world,
                 kindsOfBook: state.kindsOfBook === book ? null : state.kindsOfBook,
-                filter: current === book ? null : state.filter,
+                filter: openBook === book ? null : state.filter,
                 finding: state.finding?.book === book ? null : state.finding,
                 selection: state.selection?.book === book ? null : state.selection,
             });
@@ -1373,20 +1374,22 @@ export function worldbuildingArea(ports: Ports) {
                 return world ? { ...world, usedInThisChat } : NO_WORLD;
             },
             [CARD_VIEW]: async (context: ViewContext): Promise<CardView> => {
-                const requested = stateOf(context.session).card;
-                if (requested === null) return NO_CARD;
+                const cardRequest = stateOf(context.session).card;
+                if (cardRequest === null) return NO_CARD;
                 const limits = { relations: CARD_RELATIONS_LIMIT };
                 const [fetchedCards, why] = await Promise.all([
-                    Promise.all(requested.entries.map((at) => ports.readCard(context.user, at.book, at.entry, limits))),
-                    requested.reply === null
-                        ? requested.entries.map(() => null)
-                        : ports.broughtUpBy(context, requested.reply, requested.entries),
+                    Promise.all(
+                        cardRequest.entries.map((at) => ports.readCard(context.user, at.book, at.entry, limits)),
+                    ),
+                    cardRequest.reply === null
+                        ? cardRequest.entries.map(() => null)
+                        : ports.broughtUpBy(context, cardRequest.reply, cardRequest.entries),
                 ]);
-                const cards = requested.entries.flatMap((at, i): HoverCard[] => {
+                const cards = cardRequest.entries.flatMap((at, i): HoverCard[] => {
                     const card = fetchedCards[i];
                     return card ? [{ ...at, ...card, broughtUpBy: why[i] ?? null }] : [];
                 });
-                return { requested, cards };
+                return { cardRequest, cards };
             },
             [OVERVIEW_VIEW]: readOverviewView,
             [VIEWS_VIEW]: async (context: ViewContext): Promise<ViewsView> => {
@@ -1403,12 +1406,12 @@ export function worldbuildingArea(ports: Ports) {
                     changed: stored.userViews.changed[view.id] !== undefined,
                 }));
                 const saved = tabsOf(stored).find((view) => view.id === state.id) ?? null;
-                const current = state.draft ?? saved;
+                const viewDefinition = state.draft ?? saved;
                 return {
                     book: state.book,
                     tabs,
                     current: saved ? state.id : null,
-                    currentView: current,
+                    currentView: viewDefinition,
                     unsaved: saved !== null && state.draft !== null && !sameView(state.draft, saved),
                 };
             },
@@ -1420,9 +1423,9 @@ export function worldbuildingArea(ports: Ports) {
             [ENTRY_VIEW]: readEntryView,
             [KEY_SHARERS_VIEW]: async (context: ViewContext): Promise<KeySharersView> => {
                 const open = entryOf(context.session);
-                if (!open || open.current.sharersOf === null) return NO_KEY_SHARERS;
+                if (!open || open.openEntry.sharersOf === null) return NO_KEY_SHARERS;
                 const { book } = open;
-                const { entry, sharersOf: key } = open.current;
+                const { entry, sharersOf: key } = open.openEntry;
                 const sharingEntries = await ports.readKeySharers(context.user, {
                     book,
                     entry,
@@ -1432,13 +1435,13 @@ export function worldbuildingArea(ports: Ports) {
                 return sharingEntries ? { book, entry, key, ...sharingEntries } : NO_KEY_SHARERS;
             },
             [KEY_SUGGESTIONS_VIEW]: async (context: ViewContext): Promise<KeySuggestionsView> => {
-                const requested = stateOf(context.session).suggestingKeys;
-                if (!requested) return NO_KEY_SUGGESTIONS;
+                const keySuggestionQuery = stateOf(context.session).suggestingKeys;
+                if (!keySuggestionQuery) return NO_KEY_SUGGESTIONS;
                 const keySuggestions = await ports.readKeySuggestions(context.user, {
-                    ...requested,
+                    ...keySuggestionQuery,
                     limit: KEY_SUGGESTIONS_LIMIT,
                 });
-                return keySuggestions ? { ...requested, suggestions: keySuggestions } : NO_KEY_SUGGESTIONS;
+                return keySuggestions ? { ...keySuggestionQuery, suggestions: keySuggestions } : NO_KEY_SUGGESTIONS;
             },
             [POINTING_AT_VIEW]: readPointingAtView,
             [RESULTS_VIEW]: readResultsView,
@@ -1498,8 +1501,8 @@ export function worldbuildingArea(ports: Ports) {
                     case 'character': {
                         const book = await ports.characterBook(context.user, to.character);
                         if (book === null) return { refused: NO_CHARACTER_BOOK };
-                        const cached = overviewOf(context.session);
-                        const groupBy = cached?.book === book ? cached.groupBy : undefined;
+                        const previousOverview = overviewOf(context.session);
+                        const groupBy = previousOverview?.book === book ? previousOverview.groupBy : undefined;
                         return showWorld(context, book, { ...overview, groupBy, around: null }, false);
                     }
                     case 'entry':
@@ -1557,35 +1560,38 @@ export function worldbuildingArea(ports: Ports) {
                 relationChanged(context, { change: 'remove', ...relation }),
             'worldbuilding.setRelationWeak': (context, relation) =>
                 relationChanged(context, { change: 'setWeak', ...relation }),
-            'worldbuilding.showPointingAtRange': withOpenEntry(async (context, { current }, { kind, ...range }) => {
+            'worldbuilding.showPointingAtRange': withOpenEntry(async (context, { openEntry }, { kind, ...range }) => {
                 const { firstRank, endRank } = range;
-                if (!requestFitsBudget(endRank - firstRank, current.pointingAt.layout))
+                if (!requestFitsBudget(endRank - firstRank, openEntry.pointingAt.layout))
                     return { refused: CARD_LIMIT_ERROR };
-                const currentRange = { ...rangeOf(current.pointingAt, kind), firstRank, endRank };
-                rememberEntry(context.session, { ...current, pointingAt: withRange(current.pointingAt, currentRange) });
+                const currentRange = { ...rangeOf(openEntry.pointingAt, kind), firstRank, endRank };
+                rememberEntry(context.session, {
+                    ...openEntry,
+                    pointingAt: withRange(openEntry.pointingAt, currentRange),
+                });
                 return { changed: [POINTING_AT_VIEW] };
             }),
-            'worldbuilding.stepPointingAt': withOpenEntry(async (context, { book, current }, { kind, ...step }) => {
-                const { layout } = current.pointingAt;
+            'worldbuilding.stepPointingAt': withOpenEntry(async (context, { book, openEntry }, { kind, ...step }) => {
+                const { layout } = openEntry.pointingAt;
                 const crossed = 'by' in step ? Math.abs(step.by) + 1 : 1;
                 if (!stepFitsTheBudget(crossed, layout)) return { refused: CARD_LIMIT_ERROR };
-                const { entry } = current;
+                const { entry } = openEntry;
                 const landed = await ports.stepPointingAt(context.user, { book, entry, kind, layout, ...step });
                 if (!landed) return { refused: 'That list is out of date.', changed: [POINTING_AT_VIEW] };
-                const currentRange = rangeOf(current.pointingAt, kind);
+                const currentRange = rangeOf(openEntry.pointingAt, kind);
                 const range = {
                     kind,
                     ...rangeAround(landed.topLevelRank, currentRange.firstRank, currentRange.endRank),
                     stepLandedOn: landed.occurrence,
                 };
-                rememberEntry(context.session, { ...current, pointingAt: withRange(current.pointingAt, range) });
+                rememberEntry(context.session, { ...openEntry, pointingAt: withRange(openEntry.pointingAt, range) });
                 return { changed: [POINTING_AT_VIEW] };
             }),
-            'worldbuilding.showMentions': withOpenEntry(async (context, { current }, { from, pages }) => {
-                const { generation } = current.mentions;
+            'worldbuilding.showMentions': withOpenEntry(async (context, { openEntry }, { from, pages }) => {
+                const { generation } = openEntry.mentions;
                 const stored = untagged(generation, from);
                 if (stored === undefined) return { refused: MENTIONS_STALE, changed: [ENTRY_VIEW] };
-                rememberEntry(context.session, { ...current, mentions: { from: stored, pages, generation } });
+                rememberEntry(context.session, { ...openEntry, mentions: { from: stored, pages, generation } });
                 return { changed: [ENTRY_VIEW] };
             }),
             'worldbuilding.setEntryText': (context, { text, ...at }) =>
@@ -1601,8 +1607,8 @@ export function worldbuildingArea(ports: Ports) {
             'worldbuilding.removeKey': (context, { key, ...at }) =>
                 entryEdited(context, at, { change: 'removeKey', key }),
             'worldbuilding.showKeySharers': withOpenEntry(async (context, open, { book, entry, key }) => {
-                if (open.book !== book || open.current.entry !== entry) return { refused: NO_ENTRY_OPEN };
-                rememberEntry(context.session, { ...open.current, sharersOf: key });
+                if (open.book !== book || open.openEntry.entry !== entry) return { refused: NO_ENTRY_OPEN };
+                rememberEntry(context.session, { ...open.openEntry, sharersOf: key });
                 return { changed: [], opensViews: [KEY_SHARERS_VIEW] };
             }),
             'worldbuilding.suggestKeys': async (context, { book, typed }) => {
@@ -1639,7 +1645,7 @@ export function worldbuildingArea(ports: Ports) {
                 if (typeof done === 'string' || 'refused' in done) return refusedWrite(done);
                 const open = entryOf(context.session);
                 const lastChange = { ...NOTHING_CHANGED, loops: { book, found: done.unreachedLoops } };
-                const closes = open?.book === book && open.current.entry === entry;
+                const closes = open?.book === book && open.openEntry.entry === entry;
                 if (closes) rememberEntry(context.session, null, { lastChange });
                 else remember(context.session, { lastChange });
                 const answer: Deleted = { deleted: { book, set: done.set, one: done.label } };
@@ -1656,10 +1662,10 @@ export function worldbuildingArea(ports: Ports) {
                     lastChange: { ...NOTHING_CHANGED, loops: { book, found: done.unreachedLoops } },
                 });
                 const open = entryOf(context.session);
-                const current = open?.book === book && open.current.entry === entry ? ENTRY_VIEW : OVERVIEW_VIEW;
+                const ownView = open?.book === book && open.openEntry.entry === entry ? ENTRY_VIEW : OVERVIEW_VIEW;
                 return {
                     changed: [...VIEWS_COUNTING_ENTRIES, ENTRY_VIEW, POINTING_AT_VIEW, LAST_CHANGE_VIEW],
-                    own: [current, LAST_CHANGE_VIEW],
+                    own: [ownView, LAST_CHANGE_VIEW],
                 };
             },
             'worldbuilding.moveEntryToWorld': async (context, { book, entry, toBook }) => {
@@ -1674,21 +1680,21 @@ export function worldbuildingArea(ports: Ports) {
                 const changed = [...VIEWS_COUNTING_ENTRIES, ENTRY_VIEW, POINTING_AT_VIEW, LAST_CHANGE_VIEW];
                 const open = entryOf(context.session);
                 const overview = overviewOf(context.session);
-                if (!overview || open?.book !== book || open.current.entry !== entry) {
+                if (!overview || open?.book !== book || open.openEntry.entry !== entry) {
                     remember(context.session, { lastChange });
                     return { changed, own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW] };
                 }
-                const current = await showWorld(context, toBook, {
+                const worldChanges = await showWorld(context, toBook, {
                     layout: overview.layout,
                     ahead: overview.endRank,
                     around: moved.entry,
                 });
-                rememberEntry(context.session, openedNow(moved.entry, open.current.pointingAt), { lastChange });
+                rememberEntry(context.session, openedNow(moved.entry, open.openEntry.pointingAt), { lastChange });
                 return {
-                    changed: [...new Set([...changed, ...current.changed])].filter(
-                        (view) => !current.opensViews.includes(view),
+                    changed: [...new Set([...changed, ...worldChanges.changed])].filter(
+                        (view) => !worldChanges.opensViews.includes(view),
                     ),
-                    opensViews: current.opensViews,
+                    opensViews: worldChanges.opensViews,
                     own: [WORLD_VIEW, LAST_CHANGE_VIEW],
                 };
             },
@@ -1762,15 +1768,15 @@ export function worldbuildingArea(ports: Ports) {
             'worldbuilding.duplicateWorld': async (context, { book, overview }) =>
                 showNewWorld(context, await ports.duplicateWorld(who(context), book), overview),
             'worldbuilding.deleteWorld': async (context, { book }) => {
-                const current = overviewOf(context.session);
+                const openOverview = overviewOf(context.session);
                 const done = await ports.deleteWorld(who(context), book);
                 if (done === 'missing') return { refused: WORLD_MISSING, changed: [WORLDS_VIEW] };
                 if ('refused' in done) return { refused: done.refused };
                 dropWorldState(book);
-                if (current?.book === book) {
+                if (openOverview?.book === book) {
                     const opened = await showWorld(context, done.next, {
-                        layout: current.layout,
-                        ahead: current.endRank,
+                        layout: openOverview.layout,
+                        ahead: openOverview.endRank,
                         around: null,
                     });
                     const changed = [RESULTS_VIEW, FOUND_VIEW, ENTRY_VIEW, POINTING_AT_VIEW, WORLDS_VIEW];
@@ -1829,12 +1835,12 @@ export function worldbuildingArea(ports: Ports) {
                 return setFilterOf(context, book, query, chips, pageSize);
             }),
             'worldbuilding.showResults': async (context, { from, pages }) => {
-                const current = stateOf(context.session).filter;
-                if (!current) return { refused: NO_FILTER, changed: [RESULTS_VIEW] };
-                if (pages * current.pageSize > MAX_CARDS_PER_REQUEST) return { refused: CARD_LIMIT_ERROR };
-                const stored = untagged(current.generation, from);
+                const filter = stateOf(context.session).filter;
+                if (!filter) return { refused: NO_FILTER, changed: [RESULTS_VIEW] };
+                if (pages * filter.pageSize > MAX_CARDS_PER_REQUEST) return { refused: CARD_LIMIT_ERROR };
+                const stored = untagged(filter.generation, from);
                 if (stored === undefined) return { refused: RESULTS_STALE, changed: [RESULTS_VIEW] };
-                remember(context.session, { filter: { ...current, run: { from: stored, pages } } });
+                remember(context.session, { filter: { ...filter, run: { from: stored, pages } } });
                 return { changed: [RESULTS_VIEW] };
             },
             'worldbuilding.changeCharacterFilter': (context, { change, ...at }) =>
@@ -1849,23 +1855,34 @@ export function worldbuildingArea(ports: Ports) {
             },
             'worldbuilding.select': withOverview(async (context, overview, { book, entries, selected: picked }) => {
                 if (overview.book !== book) return { refused: WORLD_NOT_OPEN };
-                const cached = currentSelection(context.session) ?? { book, base: 'none', filter: null, except: [] };
-                const adding = (cached.base === 'none') === picked;
+                const sessionSelection = currentSelection(context.session) ?? {
+                    book,
+                    base: 'none',
+                    filter: null,
+                    except: [],
+                };
+                const adding = (sessionSelection.base === 'none') === picked;
                 const named = new Set(entries);
                 const except = adding
-                    ? [...cached.except, ...[...named].filter((entry) => !cached.except.includes(entry))]
-                    : cached.except.filter((entry) => !named.has(entry));
+                    ? [
+                          ...sessionSelection.except,
+                          ...[...named].filter((entry) => !sessionSelection.except.includes(entry)),
+                      ]
+                    : sessionSelection.except.filter((entry) => !named.has(entry));
                 if (except.length > PICKED_AT_MOST) return { refused: TOO_MANY_PICKED };
-                return selected(context, cached.base === 'none' && except.length === 0 ? null : { ...cached, except });
+                return selected(
+                    context,
+                    sessionSelection.base === 'none' && except.length === 0 ? null : { ...sessionSelection, except },
+                );
             }),
             'worldbuilding.selectAllMatching': withOverview(async (context, overview, { book }) => {
                 if (overview.book !== book) return { refused: WORLD_NOT_OPEN };
-                const current = stateOf(context.session).filter;
+                const openFilter = stateOf(context.session).filter;
                 const filter =
-                    current?.book === book
+                    openFilter?.book === book
                         ? {
-                              query: current.query,
-                              chips: current.chips.map(({ kind, target, depth }) => ({ kind, target, depth })),
+                              query: openFilter.query,
+                              chips: openFilter.chips.map(({ kind, target, depth }) => ({ kind, target, depth })),
                           }
                         : null;
                 return selected(context, { book, base: 'matching', filter, except: [] });
@@ -1884,10 +1901,10 @@ export function worldbuildingArea(ports: Ports) {
                 return showViewOf(context, book, view, null, chosen, overview);
             },
             'worldbuilding.changeView': async (context, { book, change, overview }) => {
-                const current = await currentView(context.user, context.session);
-                if (!current || current.state.book !== book) return { refused: NO_VIEW_OPEN, changed: [VIEWS_VIEW] };
+                const tabView = await currentView(context.user, context.session);
+                if (!tabView || tabView.state.book !== book) return { refused: NO_VIEW_OPEN, changed: [VIEWS_VIEW] };
                 const draft: SavedView = {
-                    ...current.view,
+                    ...tabView.view,
                     ...(change.groupBy === undefined ? {} : { groupBy: change.groupBy }),
                     ...(change.sort === undefined ? {} : { sort: change.sort }),
                     ...(change.drawing === undefined ? {} : { drawing: change.drawing }),
@@ -1898,57 +1915,57 @@ export function worldbuildingArea(ports: Ports) {
                 if (change.groupBy === undefined && change.sort === undefined) {
                     const axesChanged = change.columns !== undefined || change.rows !== undefined;
                     remember(context.session, {
-                        view: { ...current.state, draft },
+                        view: { ...tabView.state, draft },
                         ...(axesChanged ? { cellPages: null } : {}),
                     });
                     return { changed: [VIEWS_VIEW, OVERVIEW_VIEW, RESULTS_VIEW, AXES_VIEW] };
                 }
-                return showViewOf(context, book, current.state.id, draft, draft, overview);
+                return showViewOf(context, book, tabView.state.id, draft, draft, overview);
             },
             'worldbuilding.saveView': async (context, { book }) => {
-                const current = await currentView(context.user, context.session);
-                if (!current || current.state.book !== book) return { refused: NO_VIEW_OPEN, changed: [VIEWS_VIEW] };
-                if (!current.state.draft) return { changed: [VIEWS_VIEW] };
-                const { userViews } = current.stored;
-                const own = userViews.own.some((view) => view.id === current.state.id);
+                const tabView = await currentView(context.user, context.session);
+                if (!tabView || tabView.state.book !== book) return { refused: NO_VIEW_OPEN, changed: [VIEWS_VIEW] };
+                if (!tabView.state.draft) return { changed: [VIEWS_VIEW] };
+                const { userViews } = tabView.stored;
+                const own = userViews.own.some((view) => view.id === tabView.state.id);
                 const next = own
                     ? {
                           ...userViews,
-                          own: userViews.own.map((view) => (view.id === current.state.id ? current.view : view)),
+                          own: userViews.own.map((view) => (view.id === tabView.state.id ? tabView.view : view)),
                       }
-                    : { ...userViews, changed: { ...userViews.changed, [current.saved.id]: current.view } };
+                    : { ...userViews, changed: { ...userViews.changed, [tabView.saved.id]: tabView.view } };
                 const done = await ports.writeUserViews(who(context), book, next);
                 if (done === 'missing') return { refused: WORLD_MISSING, changed: [WORLDS_VIEW] };
-                remember(context.session, { view: { ...current.state, draft: null } });
+                remember(context.session, { view: { ...tabView.state, draft: null } });
                 return { changed: [VIEWS_VIEW] };
             },
             'worldbuilding.discardView': async (context, { book, overview }) => {
-                const current = await currentView(context.user, context.session);
-                if (!current || current.state.book !== book) return { refused: NO_VIEW_OPEN, changed: [VIEWS_VIEW] };
-                return showViewOf(context, book, current.state.id, null, current.saved, overview);
+                const tabView = await currentView(context.user, context.session);
+                if (!tabView || tabView.state.book !== book) return { refused: NO_VIEW_OPEN, changed: [VIEWS_VIEW] };
+                return showViewOf(context, book, tabView.state.id, null, tabView.saved, overview);
             },
             'worldbuilding.resetView': async (context, { book, overview }) => {
-                const current = await currentView(context.user, context.session);
-                if (!current || current.state.book !== book) return { refused: NO_VIEW_OPEN, changed: [VIEWS_VIEW] };
-                const { userViews, world } = current.stored;
-                const worlds = world.find((view) => view.id === current.state.id);
+                const tabView = await currentView(context.user, context.session);
+                if (!tabView || tabView.state.book !== book) return { refused: NO_VIEW_OPEN, changed: [VIEWS_VIEW] };
+                const { userViews, world } = tabView.stored;
+                const worlds = world.find((view) => view.id === tabView.state.id);
                 if (!worlds) return { refused: NOT_THE_WORLDS_VIEW };
-                const { [current.saved.id]: _dropped, ...changed } = userViews.changed;
+                const { [tabView.saved.id]: _dropped, ...changed } = userViews.changed;
                 const done = await ports.writeUserViews(who(context), book, { ...userViews, changed });
                 if (done === 'missing') return { refused: WORLD_MISSING, changed: [WORLDS_VIEW] };
-                return showViewOf(context, book, current.state.id, null, worlds, overview);
+                return showViewOf(context, book, tabView.state.id, null, worlds, overview);
             },
             'worldbuilding.addView': async (context, { book, overview }) => {
                 const stored = await ports.readViews(context.user, book);
                 if (!stored) return { refused: WORLD_MISSING, changed: [WORLDS_VIEW] };
-                const current = await currentView(context.user, context.session);
+                const tabView = await currentView(context.user, context.session);
                 const ids = new Set(tabsOf(stored).map((view) => view.id));
                 let n = stored.userViews.own.length + 1;
                 while (ids.has(`own-${n}`)) n++;
                 const groupBy = overviewOf(context.session)?.groupBy ?? null;
                 const made: SavedView = {
-                    ...(current?.state.book === book
-                        ? current.view
+                    ...(tabView?.state.book === book
+                        ? tabView.view
                         : {
                               groupBy,
                               sort: WORLD_SORT,
@@ -1973,7 +1990,7 @@ export function worldbuildingArea(ports: Ports) {
                 const stored = await ports.readViews(context.user, book);
                 if (!stored) return { refused: WORLD_MISSING, changed: [WORLDS_VIEW] };
                 const { userViews } = stored;
-                const renamed = <T extends { name: string }>(item: T): T => ({ ...item, name });
+                const renamed = <T extends { name: string }>(savedView: T): T => ({ ...savedView, name });
                 const done = userViews.own.some((own) => own.id === view)
                     ? await ports.writeUserViews(who(context), book, {
                           ...userViews,
@@ -1987,9 +2004,9 @@ export function worldbuildingArea(ports: Ports) {
                           {
                               ...userViews,
                               changed: Object.fromEntries(
-                                  Object.entries(userViews.changed).map(([id, item]) => [
+                                  Object.entries(userViews.changed).map(([id, savedView]) => [
                                       id,
-                                      id === view ? renamed(item) : item,
+                                      id === view ? renamed(savedView) : savedView,
                                   ]),
                               ),
                           },
@@ -2005,12 +2022,12 @@ export function worldbuildingArea(ports: Ports) {
                 const stored = await ports.readViews(context.user, book);
                 if (!stored) return { refused: WORLD_MISSING, changed: [WORLDS_VIEW] };
                 const { userViews } = stored;
-                const own = userViews.own.some((item) => item.id === view);
+                const own = userViews.own.some((savedView) => savedView.id === view);
                 const { [view]: _dropped, ...changed } = userViews.changed;
                 const done = own
                     ? await ports.writeUserViews(who(context), book, {
                           ...userViews,
-                          own: userViews.own.filter((item) => item.id !== view),
+                          own: userViews.own.filter((savedView) => savedView.id !== view),
                       })
                     : await ports.changeWorldView(
                           who(context),
@@ -2028,16 +2045,17 @@ export function worldbuildingArea(ports: Ports) {
                 return showViewOf(context, book, next?.id ?? null, null, next, overview);
             },
             'worldbuilding.showMoreInCell': async (context, { book, column, row }) => {
-                const current = await currentView(context.user, context.session);
-                if (!current || current.state.book !== book) return { refused: NO_VIEW_OPEN, changed: [VIEWS_VIEW] };
-                const { columns, rows } = current.view;
+                const tabView = await currentView(context.user, context.session);
+                if (!tabView || tabView.state.book !== book) return { refused: NO_VIEW_OPEN, changed: [VIEWS_VIEW] };
+                const { columns, rows } = tabView.view;
                 if (!cellsOf(columns.length, rows.length).some((cell) => cell.column === column && cell.row === row))
                     return { refused: NOT_A_CELL, changed: [AXES_VIEW] };
-                const cached = stateOf(context.session).cellPages;
-                const pages = cached && cached.book === book && cached.view === current.state.id ? cached.pages : {};
+                const cellPages = stateOf(context.session).cellPages;
+                const pages =
+                    cellPages && cellPages.book === book && cellPages.view === tabView.state.id ? cellPages.pages : {};
                 const key = cellKey(column, row);
                 remember(context.session, {
-                    cellPages: { book, view: current.state.id, pages: { ...pages, [key]: (pages[key] ?? 1) + 1 } },
+                    cellPages: { book, view: tabView.state.id, pages: { ...pages, [key]: (pages[key] ?? 1) + 1 } },
                 });
                 return { changed: [AXES_VIEW] };
             },
@@ -2045,9 +2063,9 @@ export function worldbuildingArea(ports: Ports) {
                 context,
                 { book, entry, from, to, keepBoth, after, before, loopCheckLimit },
             ) => {
-                const current = await currentView(context.user, context.session);
-                if (!current || current.state.book !== book) return { refused: NO_VIEW_OPEN, changed: [VIEWS_VIEW] };
-                const { columns, rows } = current.view;
+                const tabView = await currentView(context.user, context.session);
+                if (!tabView || tabView.state.book !== book) return { refused: NO_VIEW_OPEN, changed: [VIEWS_VIEW] };
+                const { columns, rows } = tabView.view;
                 const cells = cellsOf(columns.length, rows.length);
                 const isCell = (at: { column: number | null; row: number | null }) =>
                     cells.some((cell) => cell.column === at.column && cell.row === at.row);

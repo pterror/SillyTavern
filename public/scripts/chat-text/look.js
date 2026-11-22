@@ -41,11 +41,11 @@ function decoded(text) {
  * @param {import('@pterror/interact-markdown/look').HtmlElement} shown
  * @returns {Piece}
  */
-function elementPiece(rendered) {
+function elementPiece(piece) {
     return {
         draw() {
-            const made = document.createElement(rendered.name);
-            for (const [name, value] of Object.entries(rendered.attributes)) made.setAttribute(name, value);
+            const made = document.createElement(piece.name);
+            for (const [name, value] of Object.entries(piece.attributes)) made.setAttribute(name, value);
             return made;
         },
         same: () => false,
@@ -109,10 +109,10 @@ function markdownBlockElement(block, read, html) {
 function askingAbout(rule, about) {
     if (typeof rule === 'function') return (/** @type {SyntaxNode} */ node, /** @type {Read} */ read, /** @type {any} */ surface) => about(node, read, () => rule(node, read, surface));
     if (!rule || typeof rule !== 'object') return rule;
-    const wrapped = { ...rule };
-    if (typeof rule.piece === 'function') wrapped.piece = (/** @type {SyntaxNode} */ node, /** @type {Read} */ read, /** @type {any} */ surface) => about(node, read, () => rule.piece(node, read, surface));
-    if (typeof rule.attributes === 'function') wrapped.attributes = (/** @type {SyntaxNode} */ node, /** @type {Read} */ read) => about(node, read, () => rule.attributes(node, read));
-    return wrapped;
+    const wrappedRule = { ...rule };
+    if (typeof rule.piece === 'function') wrappedRule.piece = (/** @type {SyntaxNode} */ node, /** @type {Read} */ read, /** @type {any} */ surface) => about(node, read, () => rule.piece(node, read, surface));
+    if (typeof rule.attributes === 'function') wrappedRule.attributes = (/** @type {SyntaxNode} */ node, /** @type {Read} */ read) => about(node, read, () => rule.attributes(node, read));
+    return wrappedRule;
 }
 
 /**
@@ -157,8 +157,8 @@ function filledAttributes(attributes, node, read, macroValue, authorship) {
         for (const { start, end } of topLevelMacroSpans(value)) {
             const source = value.slice(start, end);
             const at = macros.findIndex(macro => macro.source === source);
-            const rendered = at >= 0 ? macros.splice(at, 1)[0].value : macroValue(source);
-            out += value.slice(cursor, start) + (typeof rendered === 'string' ? rendered : source);
+            const macroText = at >= 0 ? macros.splice(at, 1)[0].value : macroValue(source);
+            out += value.slice(cursor, start) + (typeof macroText === 'string' ? macroText : source);
             cursor = end;
         }
         filled[name] = out + value.slice(cursor);
@@ -243,14 +243,14 @@ export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers =
             const altText = alt && altEnd ? read(alt.to, altEnd.from) : '';
             const title = target ? childText(target, 'LinkTitle', read) : undefined;
             const size = parseImageSize((target ? childText(target, 'ImageSize', read) ?? '' : '').slice(1)) ?? {};
-            const rendered = html('img', {
+            const imageElement = html('img', {
                 alt: decoded(altText),
                 src: src ?? '',
                 ...(title === undefined ? {} : { title: decoded(title.slice(1, -1)) }),
                 ...size,
             }, undefined);
-            if (src === undefined || rendered === undefined) return undefined;
-            return elementPiece(rendered);
+            if (src === undefined || imageElement === undefined) return undefined;
+            return elementPiece(imageElement);
         },
     };
     return {
@@ -273,8 +273,8 @@ export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers =
         CommentBlock: { block: true, element: 'div', class: 'html-block' },
         HTMLBlock: { block: true, element: 'div', class: 'html-block' },
         HTMLMarkdownBlock: (node, read) => {
-            const rendered = about(node, read, () => markdownBlockElement(node, read, html));
-            return rendered && { block: true, element: rendered.name, attributes: () => rendered.attributes };
+            const block = about(node, read, () => markdownBlockElement(node, read, html));
+            return block && { block: true, element: block.name, attributes: () => block.attributes };
         },
         HTMLMarkdownTag: (node, read) => (node.parent && markdownBlockElement(node.parent, read, policy) ? MARK : undefined),
         Image: askingAbout(image, about),

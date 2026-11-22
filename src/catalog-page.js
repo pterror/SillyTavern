@@ -103,9 +103,9 @@ export function listSource(rows, keyOf, nameOf = keyOf) {
     const sorted = [...rows].sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
     return {
         async query({ pageSize, cursor, ids, search }) {
-            const requested = ids ? new Set(ids) : null;
+            const idFilter = ids ? new Set(ids) : null;
             const prefix = search ? fold(search) : null;
-            const matching = sorted.filter(row => (!requested || requested.has(keyOf(row))) && (!prefix || fold(nameOf(row)).startsWith(prefix)));
+            const matching = sorted.filter(row => (!idFilter || idFilter.has(keyOf(row))) && (!prefix || fold(nameOf(row)).startsWith(prefix)));
             const start = cursor === null ? 0 : matching.findIndex(row => keyOf(row) > cursor);
             const from = start === -1 ? matching.length : start;
             const page = matching.slice(from, from + pageSize);

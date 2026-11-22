@@ -251,13 +251,13 @@ impl Mem {
         if slot.older.is_empty() {
             return;
         }
-        let mut retained = Vec::new();
+        let mut retained_indexes = Vec::new();
         let mut freed = 0;
         let older = std::mem::take(&mut slot.older);
         for (i, (s, v)) in older.iter().enumerate() {
             let next = older.get(i + 1).map_or(slot.seq, |x| x.0);
             if readers.reads(*s, next) {
-                retained.push(i);
+                retained_indexes.push(i);
             } else {
                 freed += OLDER_OVERHEAD
                     + match v {
@@ -270,7 +270,7 @@ impl Mem {
         slot.older = older
             .into_iter()
             .enumerate()
-            .filter(|(i, _)| retained.contains(i))
+            .filter(|(i, _)| retained_indexes.contains(i))
             .map(|(_, x)| x)
             .collect();
         self.bytes -= freed;

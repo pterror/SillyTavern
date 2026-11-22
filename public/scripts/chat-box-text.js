@@ -30,7 +30,7 @@ export function boxText(initial = '', changed = () => {}) {
     let current = initial;
     /** @type {string | undefined} */
     let latest;
-    let saved = { text: initial, includes: latest };
+    let lastSave = { text: initial, includes: latest };
     /** @type {(() => string) | null} */
     let read = null;
     let replaced = false;
@@ -41,7 +41,7 @@ export function boxText(initial = '', changed = () => {}) {
     };
     return {
         port: {
-            get: () => saved,
+            get: () => lastSave,
             watch(listener) {
                 listeners.add(listener);
                 return () => listeners.delete(listener);
@@ -57,7 +57,7 @@ export function boxText(initial = '', changed = () => {}) {
         latest: () => latest,
         replace(text) {
             current = text;
-            saved = { text, includes: latest };
+            lastSave = { text, includes: latest };
             tell();
             if (read) {
                 replaced = true;
@@ -67,11 +67,11 @@ export function boxText(initial = '', changed = () => {}) {
             }
         },
         rebased(text, id) {
-            saved = { text, includes: undefined };
+            lastSave = { text, includes: undefined };
             latest = id ?? latest;
         },
         heard(text, includes) {
-            saved = { text, includes };
+            lastSave = { text, includes };
             if (!read) current = text;
             tell();
         },

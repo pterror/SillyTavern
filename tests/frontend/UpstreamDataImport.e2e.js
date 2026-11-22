@@ -40,11 +40,11 @@ test.describe('upstream data import', () => {
             await openCharacterChat('Upstream chat');
         }, avatar);
         await expect(page.locator('#chat .mes .mes_text').last()).toHaveText('Swipe two.', { timeout: 15000 });
-        const displayed = await page.evaluate(() => {
+        const chatState = await page.evaluate(() => {
             // @ts-ignore
             const { chat } = stTest.context();
             return { mes: chat.map(m => m.mes), swipes: chat[chat.length - 1].swipes, swipeId: chat[chat.length - 1].swipe_id };
         });
-        expect(displayed).toEqual({ mes: ['From upstream.', 'Hi.', 'Swipe two.'], swipes: ['Swipe one.', 'Swipe two.', 'Swipe three.'], swipeId: 1 });
+        expect(chatState).toEqual({ mes: ['From upstream.', 'Hi.', 'Swipe two.'], swipes: ['Swipe one.', 'Swipe two.', 'Swipe three.'], swipeId: 1 });
     });
 });

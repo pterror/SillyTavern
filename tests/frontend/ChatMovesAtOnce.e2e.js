@@ -34,10 +34,10 @@ async function twoAlternatives(page, url) {
  * @param {string} pattern
  */
 async function holdAnswers(page, pattern) {
-    const held = { requested: false, answer: (/** @type {'continue' | 'refuse'} */ _how) => {} };
+    const held = { arrived: false, answer: (/** @type {'continue' | 'refuse'} */ _how) => {} };
     const answered = new Promise(resolve => { held.answer = resolve; });
     await page.route(pattern, async route => {
-        held.requested = true;
+        held.arrived = true;
         const how = await answered;
         if (how === 'refuse') await route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":true}' });
         else await route.continue();
@@ -73,7 +73,7 @@ test.describe('immediate chat moves', () => {
         const held = await holdAnswers(page, '**/api/chats/message/select');
         await chatBox(page).click();
         await page.keyboard.press('ArrowLeft');
-        await expect.poll(() => held.requested).toBe(true);
+        await expect.poll(() => held.arrived).toBe(true);
         await page.keyboard.press('ArrowUp');
         await expect(page.locator('#chat .last_mes .mes_editor')).toHaveCount(1);
         await page.keyboard.press('End');
@@ -110,7 +110,7 @@ test.describe('immediate chat moves', () => {
         const held = await holdAnswers(page, '**/api/chats/message/select');
         await chatBox(page).click();
         await page.keyboard.press('ArrowLeft');
-        await expect.poll(() => held.requested).toBe(true);
+        await expect.poll(() => held.arrived).toBe(true);
         await page.keyboard.press('ArrowUp');
         await expect(page.locator('#chat .last_mes .mes_editor')).toHaveCount(1);
         await page.keyboard.press('End');
@@ -143,7 +143,7 @@ test.describe('immediate chat moves', () => {
         const held = await holdAnswers(page, '**/api/chats/message/select');
         await chatBox(page).click();
         await page.keyboard.press('ArrowLeft');
-        await expect.poll(() => held.requested).toBe(true);
+        await expect.poll(() => held.arrived).toBe(true);
         await page.keyboard.type('pressed text');
         const generate = page.waitForRequest('**/api/generation/generate');
         await page.locator('#send_but').click();
@@ -163,7 +163,7 @@ test.describe('immediate chat moves', () => {
         const held = await holdAnswers(page, '**/api/chats/message/select');
         await chatBox(page).click();
         await page.keyboard.press('ArrowLeft');
-        await expect.poll(() => held.requested).toBe(true);
+        await expect.poll(() => held.arrived).toBe(true);
         await page.keyboard.type('typed meanwhile');
         held.answer('refuse');
         await swipeDone(page);
@@ -198,7 +198,7 @@ test.describe('immediate chat moves', () => {
 
         const held = await holdAnswers(page, '**/api/chats/message/select');
         await page.evaluate(branch => { void import('/script.js').then(script => script.switchToNode(branch)); }, branch);
-        await expect.poll(() => held.requested).toBe(true);
+        await expect.poll(() => held.arrived).toBe(true);
         await chatBox(page).click();
         await page.keyboard.type('typed on the way');
         held.answer('continue');

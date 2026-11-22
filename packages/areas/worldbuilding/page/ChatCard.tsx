@@ -34,32 +34,32 @@ export function chatCards(client: Client, open: (at: EntryAt) => void) {
         if (next?.sheet === true) next.word.classList.add(TAPPED_CLASS);
         setPointed(next);
     };
-    const show = (word: HTMLElement, requested: Peek, sheet: boolean) => {
+    const show = (word: HTMLElement, wordPeek: Peek, sheet: boolean) => {
         const now = pointed();
-        if ((now?.word === word && now.sheet === sheet) || requested.entries.length === 0) return;
-        const entries = requested.entries.slice(0, CARD_ENTRIES_AT_MOST);
+        if ((now?.word === word && now.sheet === sheet) || wordPeek.entries.length === 0) return;
+        const entries = wordPeek.entries.slice(0, CARD_ENTRIES_AT_MOST);
         const at = word.getBoundingClientRect();
         const left = Math.max(EDGE, Math.min(at.left - 12, window.innerWidth - CARD_WIDTH - EDGE));
         const below = window.innerHeight - at.bottom;
         const above = below < CARD_HEIGHT_GUESS && at.top > below;
         const height = Math.max(80, Math.min(CARD_HEIGHT_GUESS, (above ? at.top : below) - 2 * EDGE));
-        point({ ...requested, entries, word, left, top: above ? at.top : at.bottom, above, sheet, height });
-        void client.send('worldbuilding.showCard', requestOf({ ...requested, entries }));
+        point({ ...wordPeek, entries, word, left, top: above ? at.top : at.bottom, above, sheet, height });
+        void client.send('worldbuilding.showCard', requestOf({ ...wordPeek, entries }));
     };
-    const peek = (word: HTMLElement, requested: Peek) => {
+    const peek = (word: HTMLElement, wordPeek: Peek) => {
         if (pointed()?.sheet === true) return;
-        show(word, requested, false);
+        show(word, wordPeek, false);
     };
-    const tap = (word: HTMLElement, requested: Peek) => {
-        show(word, requested, true);
+    const tap = (word: HTMLElement, wordPeek: Peek) => {
+        show(word, wordPeek, true);
     };
     const unpeek = (to: EventTarget | null) => {
-        const visible = pointed();
-        if (!visible || visible.sheet) return;
-        if (to instanceof Node && (box?.contains(to) === true || visible.word.contains(to))) return;
+        const pointedWord = pointed();
+        if (!pointedWord || pointedWord.sheet) return;
+        if (to instanceof Node && (box?.contains(to) === true || pointedWord.word.contains(to))) return;
         point(null);
     };
-    const visible = () => {
+    const pointedCards = () => {
         const at = pointed();
         const cards = at ? cardsFor(view(), requestOf(at)) : null;
         return at && cards && cards.length > 0 ? { at, cards } : null;
@@ -71,7 +71,7 @@ export function chatCards(client: Client, open: (at: EntryAt) => void) {
     const fromWord = inTopLayer(() => pointed()?.word);
 
     const Card = () => (
-        <Show when={visible()}>
+        <Show when={pointedCards()}>
             {(both) => (
                 <Show
                     when={both().at.sheet}

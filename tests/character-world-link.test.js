@@ -97,12 +97,12 @@ describe('resolveCharacterWorldLink', () => {
     });
 
     test('looks up only the linked name', () => {
-        const requested = [];
+        const lookedUpNames = [];
         resolveCharacterWorldLink(card('Book', embeddedBook('Inner Name')), (name) => {
-            requested.push(name);
+            lookedUpNames.push(name);
             return false;
         });
-        expect(requested).toEqual(['Book']);
+        expect(lookedUpNames).toEqual(['Book']);
     });
 });
 

@@ -1430,11 +1430,11 @@ fn members(tag: u64) -> Members {
     Members::new(tag)
 }
 
-fn mark_matching(mask: u64, pairs: &[(u32, u32)], matching: &mut BlockBits) {
+fn mark_matching(mask: u64, pairs: &[(u32, u32)], matching_bits: &mut BlockBits) {
     for &(sl, _) in pairs {
         if mask >> (sl & ((1 << FIELD_BITS) - 1)) & 1 == 1 {
             let place = (sl >> FIELD_BITS) as usize;
-            matching[place >> 6] |= 1 << (place & 63);
+            matching_bits[place >> 6] |= 1 << (place & 63);
         }
     }
 }
@@ -2235,7 +2235,7 @@ impl Matcher {
             let mut agreed = true;
             for li in 0..self.lists.len() {
                 let x = match self.lists[li].next {
-                    Some((requested, answer)) if requested <= b && answer.is_none_or(|a| b <= a) => answer,
+                    Some((from_block, answer)) if from_block <= b && answer.is_none_or(|a| b <= a) => answer,
                     _ => {
                         let l = &self.lists[li];
                         let fields = (l.mask != self.mask_all()).then_some(l.mask);
@@ -2399,7 +2399,7 @@ impl Matcher {
         if self.lead() == Lead::Carriers {
             return Ok(([0; 1 << (BLOCK_BITS - 6)], carried));
         }
-        let mut matching = [0u64; 1 << (BLOCK_BITS - 6)];
+        let mut matching_bits = [0u64; 1 << (BLOCK_BITS - 6)];
         for li in 0..self.lists.len() {
             self.lists[li].dir.seek(ctx, block << BLOCK_BITS)?;
             if self.lists[li].dir.block != Some(block) {
@@ -2410,9 +2410,9 @@ impl Matcher {
                 self.lists[li].shortest = Some((block, lens));
             }
             let l = &self.lists[li];
-            mark_matching(l.mask, &l.dir.pairs, &mut matching);
+            mark_matching(l.mask, &l.dir.pairs, &mut matching_bits);
         }
-        Ok((matching, carried))
+        Ok((matching_bits, carried))
     }
 
     fn carried_in(&mut self, ctx: &mut Ctx, block: u64) -> StoreResult<BlockBits> {
@@ -3756,15 +3756,15 @@ impl Plan {
             let block = node;
             ctx.posting_blocks += 1;
             let pairs = ctx.map(posting_block(scope, &term, block))?;
-            let mut matching = [0u64; 1 << (BLOCK_BITS - 6)];
-            mark_matching(mask, &pairs, &mut matching);
+            let mut matching_bits = [0u64; 1 << (BLOCK_BITS - 6)];
+            mark_matching(mask, &pairs, &mut matching_bits);
             let lens = shortest_lens(ctx, scope, mask, block)?;
             let carried = self.pos[0].carried_in(ctx, block)?;
             let mut scored: HashMap<u64, [u8; 1 << FIELD_BITS]> = HashMap::new();
             let mut bounds = [0.0f64; 1 << BLOCK_BITS];
-            self.pos[0].bounds_of(&[(mask, &pairs, lens)], &matching, &carried, &mut bounds);
+            self.pos[0].bounds_of(&[(mask, &pairs, lens)], &matching_bits, &carried, &mut bounds);
             let first = block << BLOCK_BITS;
-            for (w, &bits) in matching.iter().enumerate() {
+            for (w, &bits) in matching_bits.iter().enumerate() {
                 let mut b = bits;
                 while b != 0 {
                     let i = w * 64 + b.trailing_zeros() as usize;

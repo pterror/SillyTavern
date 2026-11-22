@@ -188,8 +188,8 @@ async function persistReply(pending, generatedText) {
         }
     }
     if (!result || 'error' in result) return result;
-    const displayed = await pending.chat.store.chats.displayedMessage(pending.chat.tree, result.node_id);
-    const stored = displayed ? { node_id: result.node_id, mes: displayed.mes, extra: displayed.extra ?? {} } : result;
+    const replyMessage = await pending.chat.store.chats.displayedMessage(pending.chat.tree, result.node_id);
+    const stored = replyMessage ? { node_id: result.node_id, mes: replyMessage.mes, extra: replyMessage.extra ?? {} } : result;
     return withReplyMacros(pending, await withReplyLinks(pending, await withReplyCounts(pending, stored)));
 }
 

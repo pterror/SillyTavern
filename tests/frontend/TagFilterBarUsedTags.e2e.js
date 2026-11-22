@@ -170,8 +170,8 @@ test.describe('tag filter bar', () => {
 
         const reread = page.waitForResponse(async (response) => {
             if (new URL(response.url()).pathname !== '/api/tags/query') return false;
-            const requested = response.request().postDataJSON();
-            return requested?.filter?.used === true && typeof requested.ifHash === 'string' && requested.ifHash.length > 0;
+            const queryBody = response.request().postDataJSON();
+            return queryBody?.filter?.used === true && typeof queryBody.ifHash === 'string' && queryBody.ifHash.length > 0;
         }, { timeout: 30000 });
         const other = await elsewhere(browser, async (other) => {
             const second = await createCharacter(other, `TagFilterBarLive2-${stamp}`);

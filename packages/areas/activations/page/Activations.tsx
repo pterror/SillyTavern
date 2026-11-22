@@ -75,7 +75,7 @@ function Panel(props: { look: Look; view: Accessor<PanelView | undefined>; old: 
         };
     });
 
-    const current = () => {
+    const panelView = () => {
         const live = props.view();
         return live && live.message === props.look.message ? live : null;
     };
@@ -162,7 +162,7 @@ function Panel(props: { look: Look; view: Accessor<PanelView | undefined>; old: 
                     onClick={() => props.onClose()}
                 />
             </header>
-            <Show when={current()} fallback={<p class="activations-note">{t('Loading…')}</p>}>
+            <Show when={panelView()} fallback={<p class="activations-note">{t('Loading…')}</p>}>
                 {(panel) => (
                     <>
                         <Show when={panel().entries.length === 0}>

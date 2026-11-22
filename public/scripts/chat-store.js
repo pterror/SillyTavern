@@ -415,7 +415,7 @@ export function updateIn(mesId, path, value) {
 }
 
 
-/** @type {Map<string|undefined, { done: Promise<'answered' | 'switched' | 'same'>, typing: boolean }>} */
+/** @type {Map<string|undefined, { done: Promise<'answered' | 'sameSwipe' | 'same'>, typing: boolean }>} */
 const _openingRowInFlight = new Map();
 
 /** @type {Map<string, ChatMessage>} each unstored opening an opening request sent, by its store ref, until it is adopted */
@@ -474,27 +474,27 @@ export function _setCurrentTarget(chatId, integrity = null, owner = null) {
  * @returns {{ opening: { refs: string[], messages: object[] }, page_metadata?: object } | null}
  */
 export function openingForRequest(mesId) {
-    const displayed = _chatAt(mesId);
-    if (!displayed || !isProvisionalNodeId(displayed.node_id)) return null;
+    const greetingMessage = _chatAt(mesId);
+    if (!greetingMessage || !isProvisionalNodeId(greetingMessage.node_id)) return null;
     const owner = _currentOwner();
     if (!owner) return null;
-    if (String(displayed.mes ?? '').trim() === '') return null;
+    if (String(greetingMessage.mes ?? '').trim() === '') return null;
 
-    let ref = storeRefOf(displayed);
+    let ref = storeRefOf(greetingMessage);
     if (ref === undefined) {
         ref = uuidv4();
-        setStoreRef(displayed, ref);
+        setStoreRef(greetingMessage, ref);
     }
-    _openingsSent.set(ref, JSON.parse(JSON.stringify(displayed)));
+    _openingsSent.set(ref, JSON.parse(JSON.stringify(greetingMessage)));
     const message = {
-        name: displayed.name ?? getCurrentCharacter()?.name,
-        is_user: displayed.is_user === true,
-        is_system: displayed.is_system === true,
-        send_date: displayed.send_date ?? getMessageTimeStamp(),
-        mes: displayed.mes,
-        extra: displayed.extra ?? {},
-        ...(typeof displayed.original_avatar === 'string' ? { original_avatar: displayed.original_avatar } : {}),
-        ...(typeof displayed.force_avatar === 'string' ? { force_avatar: displayed.force_avatar } : {}),
+        name: greetingMessage.name ?? getCurrentCharacter()?.name,
+        is_user: greetingMessage.is_user === true,
+        is_system: greetingMessage.is_system === true,
+        send_date: greetingMessage.send_date ?? getMessageTimeStamp(),
+        mes: greetingMessage.mes,
+        extra: greetingMessage.extra ?? {},
+        ...(typeof greetingMessage.original_avatar === 'string' ? { original_avatar: greetingMessage.original_avatar } : {}),
+        ...(typeof greetingMessage.force_avatar === 'string' ? { force_avatar: greetingMessage.force_avatar } : {}),
     };
     const opening = { refs: [ref], messages: [message] };
     if ('avatar_url' in owner) return { opening };
@@ -513,8 +513,8 @@ export async function ensureOpeningRow(mesId = 0) {
 }
 
 /**
- * @typedef {{ node: string, switched?: true } | { same: true } | null} EditSaved what saving a message came to: the node it
- *   is now, which with `switched` is the alternative with the text of the edit, that the edit went to; `same` when the
+ * @typedef {{ node: string, sameSwipe?: true } | { same: true } | null} EditSaved what saving a message came to: the node it
+ *   is now, which with `sameSwipe` is the alternative with the text of the edit, that the edit went to; `same` when the
  *   edit, still being typed, has the text of another alternative, so it isn't saved yet; null when nothing was saved
  */
 
@@ -539,7 +539,7 @@ async function _storeOpening(mesId, { typing }) {
     const request = openingForRequest(mesId);
     const owner = _currentOwner();
     if (!request || !owner) return null;
-    /** @type {Promise<'answered' | 'switched' | 'same'>} */
+    /** @type {Promise<'answered' | 'sameSwipe' | 'same'>} */
     const done = (async () => {
         const response = await fetch('/api/chats/message/select', {
             method: 'POST',
@@ -552,9 +552,9 @@ async function _storeOpening(mesId, { typing }) {
         });
         const answer = response.ok || response.status === 409 ? await response.json().catch(() => null) : null;
         if (answer?.ok === false && answer.same) return 'same';
-        if (response.ok && answer?.switched) {
-            await followSameAlternative(mesId, answer.switched);
-            return 'switched';
+        if (response.ok && answer?.sameSwipe) {
+            await followSameAlternative(mesId, answer.sameSwipe);
+            return 'sameSwipe';
         }
         if (!response.ok) return 'answered';
         adoptStored(answer?.stored);
@@ -575,33 +575,33 @@ async function _storeOpening(mesId, { typing }) {
 
 /**
  * @param {number} mesId
- * @param {'answered' | 'switched' | 'same'} came what the opening's request came to
+ * @param {'answered' | 'sameSwipe' | 'same'} came what the opening's request came to
  * @returns {EditSaved}
  */
 function _openingSaved(mesId, came) {
     if (came === 'same') return { same: true };
     const node = _chatAt(mesId)?.node_id;
-    if (came === 'switched') return typeof node === 'string' ? { node, switched: true } : null;
+    if (came === 'sameSwipe') return typeof node === 'string' ? { node, sameSwipe: true } : null;
     return isStoredNodeId(node) ? { node } : null;
 }
 
 /**
  * Shows what the server answered once an edit of message `mesId` went to the alternative with its text, and says so
  * @param {number} mesId
- * @param {any} switched the answer's `switched`: the messages from `mesId` down, and for a first message its openings
+ * @param {any} sameSwipe the answer's `sameSwipe`: the messages from `mesId` down, and for a first message its openings
  */
-export async function followSameAlternative(mesId, switched) {
+export async function followSameAlternative(mesId, sameSwipe) {
     const owner = _currentOwner();
     forgetStored(chat.slice(mesId).map(m => m.node_id).filter(isStoredNodeId));
-    chat.splice(mesId, chat.length - mesId, ...(Array.isArray(switched.messages) ? switched.messages : []));
+    chat.splice(mesId, chat.length - mesId, ...(Array.isArray(sameSwipe.messages) ? sameSwipe.messages : []));
     for (const message of chat.slice(mesId)) {
         if (isStoredNodeId(message.node_id)) markStoredAs(message.node_id, message);
     }
-    if (owner) await takeOpenings(owner, switched, { render: false });
-    if (owner) takeMacroValues(owner, switched.macro_values);
-    takeChatLinks(switched.links);
-    if (switched.chat_metadata) (await import('./metadata-store.js')).takeServerState(switched.chat_metadata);
-    if (owner) arriveChatBox(owner, switched.draft);
+    if (owner) await takeOpenings(owner, sameSwipe, { render: false });
+    if (owner) takeMacroValues(owner, sameSwipe.macro_values);
+    takeChatLinks(sameSwipe.links);
+    if (sameSwipe.chat_metadata) (await import('./metadata-store.js')).takeServerState(sameSwipe.chat_metadata);
+    if (owner) arriveChatBox(owner, sameSwipe.draft);
     await redisplayChat({ startIndex: mesId });
     updateViewMessageIds();
     refreshSwipeButtons(true);
@@ -628,15 +628,15 @@ export async function rememberCardOpening(info) {
     const greeting = info?.greeting;
     if (!owner || !greeting || !Number.isInteger(greeting.id) || typeof greeting.avatar !== 'string' || greeting.avatar === '') return { answer: null };
     const move = moveChatBox({ chat: owner });
-    const result = await askSwitch('/api/chats/openings/choose', { ...owner, greeting_avatar: greeting.avatar, greeting_id: greeting.id, expected_hash: greeting.hash, leaving: move.leaving });
-    if (!('answer' in result)) {
+    const switchReply = await askSwitch('/api/chats/openings/choose', { ...owner, greeting_avatar: greeting.avatar, greeting_id: greeting.id, expected_hash: greeting.hash, leaving: move.leaving });
+    if (!('answer' in switchReply)) {
         move.undo();
-        return result;
+        return switchReply;
     }
-    chatBoxLeft(result.answer.left);
-    await takeOpenings(owner, result.answer);
-    move.arrive(result.answer.draft);
-    return result;
+    chatBoxLeft(switchReply.answer.left);
+    await takeOpenings(owner, switchReply.answer);
+    move.arrive(switchReply.answer.draft);
+    return switchReply;
 }
 
 /**
@@ -990,7 +990,7 @@ export async function chatOpEdit(mesId, { typing = false } = {}) {
     let msg = _chatAt(mesId);
     if (isProvisionalNodeId(msg?.node_id)) {
         const opening = await _storeOpening(mesId, { typing });
-        if (opening === null || !('node' in opening) || opening.switched) return opening;
+        if (opening === null || !('node' in opening) || opening.sameSwipe) return opening;
         // The row may have been made by a request already under way, from the text before this edit: the edit goes onto it.
         msg = _chatAt(mesId);
     }
@@ -1014,10 +1014,10 @@ export async function chatOpEdit(mesId, { typing = false } = {}) {
             _reportChatOpFailure();
             throw new Error(`The edit was refused: ${answer.reason}`);
         }
-        if (answer?.switched) {
-            await followSameAlternative(mesId, answer.switched);
+        if (answer?.sameSwipe) {
+            await followSameAlternative(mesId, answer.sameSwipe);
             const node = _chatAt(mesId)?.node_id;
-            return typeof node === 'string' ? { node, switched: true } : null;
+            return typeof node === 'string' ? { node, sameSwipe: true } : null;
         }
         _stopWaitingHere([mesId]);
     }
@@ -1048,15 +1048,15 @@ export async function chatOpStoreComposed(mesId) {
     if (mesId === 0) {
         updateMessage(0, { node_id: composedOpeningNodeId() });
         const saved = await _storeOpening(0, { typing: false });
-        if (saved !== null && 'node' in saved && saved.switched) return saved.node;
+        if (saved !== null && 'node' in saved && saved.sameSwipe) return saved.node;
         nodeId = saved !== null && 'node' in saved && isStoredNodeId(saved.node) ? saved.node : null;
         if (nodeId === null) updateMessage(0, { node_id: undefined });
     } else {
         const after = appendTarget(mesId);
         if (after === null) return null;
         const result = await _chatOpPost('/api/chats/message/append', { ...(typeof after === 'string' ? { after_node_id: after, typed: true } : after), messages: [_messageContent(msg)], send_keys: [null] });
-        if (result?.switched) {
-            await followSameAlternative(mesId, result.switched);
+        if (result?.sameSwipe) {
+            await followSameAlternative(mesId, result.sameSwipe);
             return _chatAt(mesId)?.node_id ?? null;
         }
         nodeId = result.node_ids?.[0] ?? null;
@@ -1316,7 +1316,7 @@ export async function chatOpPatch(edits) {
  * @param {{ next?: boolean, typed?: boolean }} [options] next: right after the alternative shown (an opening shown from
  *     the card goes first, so it follows that greeting); otherwise last. typed: the text is an edit of the message, so
  *     with the text of another of its alternatives it goes to that one, not stored
- * @returns {Promise<string | { switched: object } | null>} the new alternative's node; `switched`: the answer saying which
+ * @returns {Promise<string | { sameSwipe: object } | null>} the new alternative's node; `sameSwipe`: the answer saying which
  *     alternative a typed one went to (`followSameAlternative`)
  */
 export async function chatOpAddAlternative(mesId, text, { next = false, typed = false } = {}) {
@@ -1335,7 +1335,7 @@ export async function chatOpAddAlternative(mesId, text, { next = false, typed = 
             ...(typed ? { typed: true } : {}),
         });
     }
-    if (created?.switched) return { switched: created.switched };
+    if (created?.sameSwipe) return { sameSwipe: created.sameSwipe };
     return created?.node_ids?.[0] ?? null;
 }
 

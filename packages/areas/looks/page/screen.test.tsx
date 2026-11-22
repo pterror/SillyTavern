@@ -12,16 +12,16 @@ import { LookScreen, glyphDeclarations, supplierOf } from './LookScreen.tsx';
 const layer = (entries: [string, string][]) => new Map(entries);
 
 test('keeps other filter parts when writing glow, shadow or blur', () => {
-    const effective = layer([['filter', 'blur(0.5px) drop-shadow(2px 2px 3px #000000)']]);
-    expect(readEffect('glow', effective)).toBe(null);
-    expect(readEffect('shadow', effective)).toEqual({ color: '#000000', distance: 2, softness: 3 });
-    expect(changeOf('glow', effective, { color: '#ffd27a', size: 12 })).toEqual({
+    const filterLayer = layer([['filter', 'blur(0.5px) drop-shadow(2px 2px 3px #000000)']]);
+    expect(readEffect('glow', filterLayer)).toBe(null);
+    expect(readEffect('shadow', filterLayer)).toEqual({ color: '#000000', distance: 2, softness: 3 });
+    expect(changeOf('glow', filterLayer, { color: '#ffd27a', size: 12 })).toEqual({
         set: [
             { property: 'filter', value: 'blur(0.5px) drop-shadow(0 0 12px #ffd27a) drop-shadow(2px 2px 3px #000000)' },
         ],
         cleared: [],
     });
-    expect(withoutEffect('shadow', effective)).toEqual({
+    expect(withoutEffect('shadow', filterLayer)).toEqual({
         set: [{ property: 'filter', value: 'blur(0.5px)' }],
         reset: [],
     });
@@ -61,10 +61,10 @@ const effectiveAt = (property: string, value: string, state: LookState, level: n
 });
 
 test('edits an effect at the level that sets it', () => {
-    const effective = [effectiveAt('filter', 'drop-shadow(0 0 4px #9cc3f0)', 'wordPointed', 0)];
-    expect(supplierOf('glow', 'wordPointed', effective, 2)).toBe(0);
-    expect(supplierOf('glow', 'selected', effective, 2)).toBe(2);
-    expect(supplierOf('color', 'wordPointed', effective, 2)).toBe(2);
+    const declarations = [effectiveAt('filter', 'drop-shadow(0 0 4px #9cc3f0)', 'wordPointed', 0)];
+    expect(supplierOf('glow', 'wordPointed', declarations, 2)).toBe(0);
+    expect(supplierOf('glow', 'selected', declarations, 2)).toBe(2);
+    expect(supplierOf('color', 'wordPointed', declarations, 2)).toBe(2);
 });
 
 const VIEW: LookView = {
@@ -79,7 +79,7 @@ const VIEW: LookView = {
         { kind: 'shared', level: { shared: { id: 'a', world: '1' } }, name: 'Lantern House regulars', by: 'thing' },
         { kind: 'thing', level: { thing: '7' } },
     ],
-    effective: {
+    effectiveDeclarations: {
         rest: [effectiveAt('color', '#ffcf7a', 'rest', 2)],
         messagePointed: [effectiveAt('color', '#ffcf7a', 'rest', 2)],
         wordPointed: [
@@ -98,7 +98,7 @@ const VIEW: LookView = {
     fonts: [{ id: 'noto-sans', name: 'Noto Sans', uploaded: false, family: 'Noto Sans', face: null }],
     mark: {
         stored: {},
-        effective: {
+        effectiveMark: {
             rest: { style: 'dotted', color: 'currentColor', opacity: 1 },
             earlierReply: { style: 'dotted', color: 'currentColor', opacity: 1 },
             messagePointed: { style: 'dotted', color: 'currentColor', opacity: 1 },

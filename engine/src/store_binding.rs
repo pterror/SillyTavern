@@ -3113,9 +3113,9 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                 };
                 let characters = req_integer(a, "cardTextCharacters")? as usize;
                 let (default_end_rank, max_cards) = (req_integer(a, "defaultEndRank")?, req_integer(a, "maxCards")?);
-                let mut loaded = Vec::new();
-                for range in a.get::<Vec<Object>>("loaded")?.unwrap_or_default() {
-                    loaded.push(overview::LoadedRange {
+                let mut loaded_ranges = Vec::new();
+                for range in a.get::<Vec<Object>>("loadedRanges")?.unwrap_or_default() {
+                    loaded_ranges.push(overview::LoadedRange {
                         kind: req_integer(&range, "kind")?,
                         first_rank: req_integer(&range, "firstRank")?,
                         end_rank: req_integer(&range, "endRank")?,
@@ -3139,7 +3139,7 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                                 regions_by_nesting_level: &regions,
                                 card_text_characters: characters,
                             };
-                            overview::read_pointing_at(view, book, entry, &layout, &loaded, default_end_rank, max_cards)
+                            overview::read_pointing_at(view, book, entry, &layout, &loaded_ranges, default_end_rank, max_cards)
                         })
                         .map(JsTree)
                 })

@@ -5,12 +5,12 @@ import type { Alternative, GreetingChange, Listed, Ports } from './server.ts';
 import { patchOf } from '@st/server-ui';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
 
-function merged(current: unknown, change: unknown): unknown {
+function merged(view: unknown, change: unknown): unknown {
     const isRecord = (value: unknown): value is Record<string, unknown> =>
         typeof value === 'object' && value !== null && !Array.isArray(value);
-    if (!isRecord(current) || !isRecord(change)) return change;
-    const out: Record<string, unknown> = { ...current };
-    for (const [key, value] of Object.entries(change)) out[key] = merged(current[key], value);
+    if (!isRecord(view) || !isRecord(change)) return change;
+    const out: Record<string, unknown> = { ...view };
+    for (const [key, value] of Object.entries(change)) out[key] = merged(view[key], value);
     return out;
 }
 

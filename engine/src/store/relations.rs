@@ -1494,9 +1494,9 @@ pub fn rewrites_merging_relation_kind(
         }
     }
     if !more {
-        let retained = retained_by_kind_prefix(book, merged);
-        for (stored_key, _) in view.scan(&retained, &key::prefix_end(&retained), usize::MAX)? {
-            let source = get_u64(&stored_key, &mut retained.len())
+        let retained_prefix = retained_by_kind_prefix(book, merged);
+        for (stored_key, _) in view.scan(&retained_prefix, &key::prefix_end(&retained_prefix), usize::MAX)? {
+            let source = get_u64(&stored_key, &mut retained_prefix.len())
                 .ok_or_else(|| corrupt("a kept relation key doesn't decode"))?;
             if !sources.contains(&source) && sources.len() == limit {
                 more = true;

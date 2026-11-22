@@ -597,9 +597,9 @@ fn entry_page_fits_one_read_budget() {
         regions_by_nesting_level: &[],
         card_text_characters: 10,
     };
-    let sections = |entry: u64, loaded: Vec<overview::LoadedRange>, default_end_rank: u64, max_cards: u64| {
+    let sections = |entry: u64, loaded_ranges: Vec<overview::LoadedRange>, default_end_rank: u64, max_cards: u64| {
         read(&store, move |view| {
-            overview::read_pointing_at(view, 1, entry, &flat, &loaded, default_end_rank, max_cards)
+            overview::read_pointing_at(view, 1, entry, &flat, &loaded_ranges, default_end_rank, max_cards)
         })
     };
     let both = sections(108, Vec::new(), 10, 100);
@@ -610,13 +610,13 @@ fn entry_page_fits_one_read_budget() {
             ("owes".to_string(), 1.0, 0.0, vec!["2@108/105".to_string()]),
         ]
     );
-    let loaded = |kind: u64, first_rank: u64, end_rank: u64| overview::LoadedRange {
+    let loaded_range = |kind: u64, first_rank: u64, end_rank: u64| overview::LoadedRange {
         kind,
         first_rank,
         end_rank,
         step_landed_on: None,
     };
-    let owes_requested = sections(108, vec![loaded(OWES, 0, 1)], 10, 1);
+    let owes_requested = sections(108, vec![loaded_range(OWES, 0, 1)], 10, 1);
     assert_eq!(
         sections_of(&owes_requested),
         [
@@ -625,7 +625,7 @@ fn entry_page_fits_one_read_budget() {
         ],
         "the range asked last is read first; what is left of the budget goes to the rest"
     );
-    let lantern = sections(101, vec![loaded(IN_KIND, 1, 3), loaded(OWES, 0, 5)], 10, 100);
+    let lantern = sections(101, vec![loaded_range(IN_KIND, 1, 3), loaded_range(OWES, 0, 5)], 10, 100);
     assert_eq!(
         sections_of(&lantern),
         [("in".to_string(), 5.0, 1.0, vec!["1@101/103".to_string(), "1@101/104".to_string()])],

@@ -191,7 +191,7 @@ export function readerSelection(rendered) {
 }
 
 /** @type {WeakMap<Element, { key: string, reader: Reader, fade: ReturnType<typeof fadeIn>, text: string }>} */
-const displayed = new WeakMap();
+const readersByContainer = new WeakMap();
 
 /**
  * Shows a text in a container through the reader it keeps there, drawing only what changed since it last showed one.
@@ -202,30 +202,30 @@ const displayed = new WeakMap();
  * @returns {Reader}
  */
 export function showText(container, text, setup, { fade = false } = {}) {
-    let current = displayed.get(container);
-    if (!current || current.key !== setup.key) {
-        current?.reader.stop();
+    let containerSurface = readersByContainer.get(container);
+    if (!containerSurface || containerSurface.key !== setup.key) {
+        containerSurface?.reader.stop();
         // Text the container already shows doesn't fade in again in a new reader
-        const fader = current?.fade ?? fadeIn();
-        const made = { key: setup.key, reader: createReader(setup, [fader, ...(setup.overlays?.() ?? [])]), fade: fader, text: current?.text ?? '' };
+        const fader = containerSurface?.fade ?? fadeIn();
+        const made = { key: setup.key, reader: createReader(setup, [fader, ...(setup.overlays?.() ?? [])]), fade: fader, text: containerSurface?.text ?? '' };
         redraws.set(made.reader.element, () => {
             const next = setup.now?.();
-            if (next && next.key !== made.key && displayed.get(container) === made) showText(container, made.text, next);
+            if (next && next.key !== made.key && readersByContainer.get(container) === made) showText(container, made.text, next);
         });
-        current = made;
-        displayed.set(container, current);
+        containerSurface = made;
+        readersByContainer.set(container, containerSurface);
     }
     if (fade) {
         let start = 0;
-        while (start < current.text.length && start < text.length && current.text[start] === text[start]) start++;
-        current.fade.added(start, text.length);
+        while (start < containerSurface.text.length && start < text.length && containerSurface.text[start] === text[start]) start++;
+        containerSurface.fade.added(start, text.length);
     }
-    current.text = text;
-    current.reader.show(text);
-    if (container.firstChild !== current.reader.element || container.childNodes.length !== 1) {
-        container.replaceChildren(current.reader.element);
+    containerSurface.text = text;
+    containerSurface.reader.show(text);
+    if (container.firstChild !== containerSurface.reader.element || container.childNodes.length !== 1) {
+        container.replaceChildren(containerSurface.reader.element);
     }
-    return current.reader;
+    return containerSurface.reader;
 }
 
 /**
@@ -233,8 +233,8 @@ export function showText(container, text, setup, { fade = false } = {}) {
  * @param {Element} container
  */
 export function stopText(container) {
-    displayed.get(container)?.reader.stop();
-    displayed.delete(container);
+    readersByContainer.get(container)?.reader.stop();
+    readersByContainer.delete(container);
 }
 
 /**
@@ -300,7 +300,7 @@ export function textReader(setup, host = null) {
  * @returns {HTMLElement}
  */
 export function renderedText(text, setup) {
-    const rendering = createReader(setup, setup.overlays?.() ?? []);
-    rendering.show(text);
-    return rendering.element;
+    const surfaceReader = createReader(setup, setup.overlays?.() ?? []);
+    surfaceReader.show(text);
+    return surfaceReader.element;
 }

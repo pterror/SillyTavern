@@ -252,7 +252,7 @@ function Panel(props: Handlers & { view: Accessor<Open> }) {
                         when={found()}
                         fallback={
                             <Show when={topic()} keyed>
-                                {(opened) => <TopicSection topic={opened} catalogue={catalogue} onTopic={show} />}
+                                {(openTopic) => <TopicSection topic={openTopic} catalogue={catalogue} onTopic={show} />}
                             </Show>
                         }
                     >

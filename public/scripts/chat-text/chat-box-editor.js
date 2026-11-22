@@ -128,8 +128,8 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
         redraw() {
             view.dispatch({ effects: lookChanged.of(undefined) });
         },
-        placeholder(value) {
-            view.dispatch({ effects: placeholders.reconfigure(value ? placeholderText(value) : []) });
+        placeholder(hint) {
+            view.dispatch({ effects: placeholders.reconfigure(hint ? placeholderText(hint) : []) });
         },
         stop() {
             stopKeys();

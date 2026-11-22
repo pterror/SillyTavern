@@ -34,7 +34,7 @@ const PLAIN: CellsCase = CellsCase {
     steps: usize::MAX,
 };
 
-fn cells(store: &Store, case: &CellsCase, requested: Vec<(Vec<AxisFilter>, usize)>) -> Vec<Js> {
+fn cells(store: &Store, case: &CellsCase, cell_queries: Vec<(Vec<AxisFilter>, usize)>) -> Vec<Js> {
     let found = store
         .world_cells(&CellsQuery {
             book: 1,
@@ -42,7 +42,7 @@ fn cells(store: &Store, case: &CellsCase, requested: Vec<(Vec<AxisFilter>, usize
             card_text_characters: 5,
             clauses: words(case.query, None),
             chips: case.chips.clone(),
-            cells: requested
+            cells: cell_queries
                 .into_iter()
                 .map(|(filters, limit)| CellAsk { filters, limit })
                 .collect(),

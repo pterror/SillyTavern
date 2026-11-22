@@ -94,7 +94,7 @@ test("sets a picked system background as the user's", async () => {
     });
     const view = await w.view();
     expect(view.selected).toEqual({ file: 'b.png', chat: false });
-    expect(view.current.url).toBe('backgrounds/b.png');
+    expect(view.background.url).toBe('backgrounds/b.png');
     expect(w.state.options).toMatchObject({ name: 'b.png', url: 'url("backgrounds/b.png")' });
 });
 
@@ -108,7 +108,7 @@ test('changes the chat lock when locked unless forUser is set', async () => {
     expect(w.state.chat?.locked).toBe('url("backgrounds/b.png")');
     expect(w.state.options.name).toBe('a.png');
     await w.act('backgrounds.select', { file: 'a.png', chat: false, forUser: true });
-    expect((await w.view()).current.url).toBe('backgrounds/b.png');
+    expect((await w.view()).background.url).toBe('backgrounds/b.png');
     expect(w.state.options.name).toBe('a.png');
 });
 
@@ -117,10 +117,10 @@ test("locks a chat's own background over the user's", async () => {
     await w.act('backgrounds.select', { file: 'user/images/Cara/x y.png', chat: true, forUser: true });
     const view = await w.view();
     expect(view.chat?.locked).toEqual({ file: 'user/images/Cara/x y.png', chat: true });
-    expect(view.current.url).toBe('user/images/Cara/x%20y.png');
+    expect(view.background.url).toBe('user/images/Cara/x%20y.png');
     expect(view.selected.file).toBe('a.png');
     await w.act('backgrounds.unlock', {});
-    expect((await w.view()).current.url).toBe('backgrounds/a.png');
+    expect((await w.view()).background.url).toBe('backgrounds/a.png');
 });
 
 test("locks the user's background when none is named", async () => {

@@ -192,16 +192,16 @@ test.describe('unstored card greeting save', () => {
         /** @type {() => void} */
         let answer = () => {};
         const answered = new Promise(resolve => { answer = () => resolve(undefined); });
-        let requested = false;
+        let selectSent = false;
         await page.route('**/api/chats/message/select', async route => {
-            requested = true;
+            selectSent = true;
             await answered;
             await route.continue();
         });
 
         await page.locator('#chat .mes[mesid="0"] .mes_edit').click();
         await page.locator('.mes_editor .cm-content').fill(`Zero edited ${s}`);
-        await expect.poll(() => requested, { timeout: 10000 }).toBe(true);
+        await expect.poll(() => selectSent, { timeout: 10000 }).toBe(true);
         await page.locator('.mes_editor .cm-content').fill(`Zero edited more ${s}`);
         await page.locator('#chat .mes[mesid="0"] .mes_edit_done').click();
         answer();
