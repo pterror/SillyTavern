@@ -2,7 +2,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::{Duration, Instant};
 
 use super::block::{Block, BlockBuilder, Cursor, KIND_DATA, RevCursor};
-use super::cache::Cache;
+use super::cache::{Cache, Shared};
 use super::run::{ReadCounts, Run, RunIter, RunRevIter, RunWriter, Source};
 use super::val::{self, Val, count_bytes, map_bytes, put_u64};
 use super::*;
@@ -190,7 +190,7 @@ fn entries(rng: &mut Rng, n: u64) -> Vec<(Vec<u8>, Val)> {
         .collect()
 }
 
-fn read_block(b: Arc<Block>, rng: &mut Rng, keys: &[Vec<u8>]) {
+fn read_block(b: Shared<Block>, rng: &mut Rng, keys: &[Vec<u8>]) {
     if let Ok(mut c) = Cursor::first(b.clone()) {
         let mut n = 0;
         while c.valid && n < 100_000 {
@@ -252,7 +252,7 @@ fn fuzz_blocks_read_back_and_damaged_ones_never_panic() {
         }
         let bytes = bb.finish(KIND_DATA);
         let keys: Vec<Vec<u8>> = es.iter().map(|(k, _)| k.clone()).collect();
-        let b = Arc::new(Block::parse(bytes.clone()).unwrap());
+        let b = Shared::new(Block::parse(bytes.clone()).unwrap());
         let mut c = Cursor::first(b.clone()).unwrap();
         for (k, v) in &es {
             assert!(c.valid);
@@ -266,7 +266,7 @@ fn fuzz_blocks_read_back_and_damaged_ones_never_panic() {
             let mut d = bytes.clone();
             mutate(&mut rng, &mut d);
             if let Ok(b) = Block::parse(d) {
-                read_block(Arc::new(b), &mut rng, &keys);
+                read_block(Shared::new(b), &mut rng, &keys);
             }
         }
     });

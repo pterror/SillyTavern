@@ -320,6 +320,11 @@ impl Stage {
         })
     }
 
+    /// The cache the stage reads runs through, which holds the engine user's values too.
+    pub fn cache(&self) -> &Cache {
+        self.pin.keyspace().cache()
+    }
+
     /// Reads the keyspace as it was published when the stage was made, without what the stage holds.
     pub fn before<T>(&self, f: impl FnOnce(&View) -> T) -> T {
         f(&View {

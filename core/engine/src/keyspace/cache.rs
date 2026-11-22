@@ -1,89 +1,323 @@
-use std::any::Any;
-use std::collections::{BTreeMap, HashMap};
-use std::hash::{BuildHasherDefault, Hasher};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+//! The engine's one cache: run blocks, log blocks and its user's values, bounded together in bytes of heap, the
+//! least recently used going first.
+//!
+//! What it charges is what it allocated: for an entry, the box its value is shared in (`Layout::for_value`), the
+//! heap the value owns (given exactly by whoever makes it) and the key's bytes; for itself, its slots and buckets
+//! as allocated (`capacity` times the element's size, as `Vec` allocates). So the bound holds in memory.
 
-use super::block::Block;
+use std::alloc::Layout;
+use std::any::{Any, TypeId};
+use std::hash::{BuildHasher, RandomState};
+use std::ops::Deref;
+use std::ptr::NonNull;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering, fence};
 
-type BlockKey = (u64, u64);
+/// A run's uid, or a log file's number with [`LOG`] set, and a block's offset in it.
+pub type BlockKey = (u64, u64);
 
-/// A value of the cache's user, in place of a block.
-pub type AnyValue = Arc<dyn Any + Send + Sync>;
+/// Set in the first part of a log block's key, which run uids never reach.
+pub const LOG: u64 = 1 << 63;
 
-/// Hashes the run and offset of a block's key, which no outside input chooses.
-#[derive(Default)]
-struct KeyHasher(u64);
+/// A value shared by count in one allocation, its box, whose size is `Layout::for_value` of it.
+pub struct Shared<T: ?Sized> {
+    ptr: NonNull<SharedBox<T>>,
+}
 
-impl Hasher for KeyHasher {
-    fn finish(&self) -> u64 {
-        self.0
-    }
+struct SharedBox<T: ?Sized> {
+    count: AtomicUsize,
+    value: T,
+}
 
-    fn write(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            self.write_u64(u64::from(b));
+// SAFETY: a `Shared` hands out only `&T` and drops `T` once, on the thread that drops the last count, as `Arc` does.
+unsafe impl<T: ?Sized + Send + Sync> Send for Shared<T> {}
+// SAFETY: as above.
+unsafe impl<T: ?Sized + Send + Sync> Sync for Shared<T> {}
+
+impl<T> Shared<T> {
+    pub fn new(value: T) -> Shared<T> {
+        let b = Box::new(SharedBox {
+            count: AtomicUsize::new(1),
+            value,
+        });
+        Shared {
+            ptr: NonNull::from(Box::leak(b)),
         }
-    }
-
-    fn write_u64(&mut self, n: u64) {
-        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x517c_c1b7_2722_0a95);
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+impl<T: Any + Send + Sync> Shared<T> {
+    fn erase(self) -> Shared<dyn Any + Send + Sync> {
+        let ptr: *mut SharedBox<dyn Any + Send + Sync> = self.ptr.as_ptr();
+        std::mem::forget(self);
+        // SAFETY: `ptr` is the box `self` held, unsized in place.
+        Shared {
+            ptr: unsafe { NonNull::new_unchecked(ptr) },
+        }
+    }
+}
+
+impl Shared<dyn Any + Send + Sync> {
+    fn downcast<T: Any>(&self) -> Option<Shared<T>> {
+        let v: &(dyn Any + Send + Sync) = &self.inner().value;
+        if v.type_id() != TypeId::of::<T>() {
+            return None;
+        }
+        self.inner().count.fetch_add(1, Ordering::Relaxed);
+        Some(Shared { ptr: self.ptr.cast() })
+    }
+}
+
+impl<T: ?Sized> Shared<T> {
+    fn inner(&self) -> &SharedBox<T> {
+        // SAFETY: the box lives while any count does, and this is one.
+        unsafe { self.ptr.as_ref() }
+    }
+
+    /// The bytes its box takes.
+    pub fn box_bytes(this: &Self) -> usize {
+        Layout::for_value(this.inner()).size()
+    }
+}
+
+impl<T: ?Sized> Clone for Shared<T> {
+    fn clone(&self) -> Self {
+        self.inner().count.fetch_add(1, Ordering::Relaxed);
+        Shared { ptr: self.ptr }
+    }
+}
+
+impl<T: ?Sized> Drop for Shared<T> {
+    fn drop(&mut self) {
+        if self.inner().count.fetch_sub(1, Ordering::Release) != 1 {
+            return;
+        }
+        fence(Ordering::Acquire);
+        // SAFETY: this was the last count, so nothing else reaches the box, which `Box::leak` made.
+        drop(unsafe { Box::from_raw(self.ptr.as_ptr()) });
+    }
+}
+
+impl<T: ?Sized> Deref for Shared<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.inner().value
+    }
+}
+
+impl<T: ?Sized + std::fmt::Debug> std::fmt::Debug for Shared<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        (**self).fmt(f)
+    }
+}
+
 enum Key {
     Block(BlockKey),
-    Any(Arc<[u8]>),
+    User(Box<[u8]>),
+}
+
+impl Key {
+    fn heap(&self) -> usize {
+        match self {
+            Key::Block(_) => 0,
+            Key::User(k) => k.len(),
+        }
+    }
+}
+
+const NONE: u32 = u32::MAX;
+
+struct Slot {
+    key: Key,
+    value: Option<Shared<dyn Any + Send + Sync>>,
+    /// What it is charged: its value's box and heap, and its key's bytes.
+    weight: usize,
+    hash: u64,
+    /// The slots used just before (`newer`) and after it; the next slot in its bucket, or in the free list.
+    newer: u32,
+    older: u32,
+    chain: u32,
 }
 
 #[derive(Default)]
 struct Inner {
-    blocks: HashMap<BlockKey, (Arc<Block>, u64), BuildHasherDefault<KeyHasher>>,
-    /// Values keyed by bytes the user chooses, so hashed with a key of the process's own.
-    any: HashMap<Arc<[u8]>, (AnyValue, usize, u64)>,
-    /// Each entry by the tick it was placed at; an entry used since sits here at an older tick until eviction
-    /// reaches it and moves it to its last use.
-    by_use: BTreeMap<u64, Key>,
-    bytes: usize,
-    tick: u64,
+    slots: Vec<Slot>,
+    buckets: Vec<u32>,
+    free: Option<u32>,
+    newest: Option<u32>,
+    oldest: Option<u32>,
+    live: usize,
+    /// The weights of the live slots, summed.
+    held: usize,
 }
 
 impl Inner {
-    fn used(&self, k: &Key) -> Option<u64> {
-        match k {
-            Key::Block(b) => self.blocks.get(b).map(|e| e.1),
-            Key::Any(a) => self.any.get(a).map(|e| e.2),
+    fn bytes(&self) -> usize {
+        self.held + self.slots.capacity() * size_of::<Slot>() + self.buckets.capacity() * size_of::<u32>()
+    }
+
+    fn bucket(&self, hash: u64) -> usize {
+        (hash as usize) & (self.buckets.len() - 1)
+    }
+
+    fn find(&self, hash: u64, key: &KeyRef) -> Option<u32> {
+        if self.buckets.is_empty() {
+            return None;
+        }
+        let mut at = self.buckets[self.bucket(hash)];
+        while at != NONE {
+            let s = &self.slots[at as usize];
+            if s.hash == hash && key.is(&s.key) {
+                return Some(at);
+            }
+            at = s.chain;
+        }
+        None
+    }
+
+    fn unlink_use(&mut self, i: u32) {
+        let (newer, older) = (self.slots[i as usize].newer, self.slots[i as usize].older);
+        match newer {
+            NONE => self.newest = (older != NONE).then_some(older),
+            n => self.slots[n as usize].older = older,
+        }
+        match older {
+            NONE => self.oldest = (newer != NONE).then_some(newer),
+            o => self.slots[o as usize].newer = newer,
         }
     }
 
-    fn remove(&mut self, k: &Key) {
-        let freed = match k {
-            Key::Block(b) => self.blocks.remove(b).map(|(b, _)| b.size()),
-            Key::Any(a) => self.any.remove(a).map(|(_, n, _)| n),
-        };
-        self.bytes -= freed.unwrap_or(0);
+    fn link_newest(&mut self, i: u32) {
+        let old = self.newest.unwrap_or(NONE);
+        let s = &mut self.slots[i as usize];
+        (s.newer, s.older) = (NONE, old);
+        if old != NONE {
+            self.slots[old as usize].newer = i;
+        }
+        self.newest = Some(i);
+        if self.oldest.is_none() {
+            self.oldest = Some(i);
+        }
     }
 
-    fn place(&mut self, k: Key, capacity: usize) {
-        self.by_use.insert(self.tick, k);
-        while self.bytes > capacity {
-            let (placed, k) = self.by_use.pop_first().unwrap();
-            let Some(used) = self.used(&k) else { continue };
-            if used > placed {
-                self.by_use.entry(used).or_insert(k);
-                continue;
+    fn used(&mut self, i: u32) {
+        if self.newest != Some(i) {
+            self.unlink_use(i);
+            self.link_newest(i);
+        }
+    }
+
+    /// Takes the slot `i` out, dropping its value.
+    fn remove(&mut self, i: u32) {
+        self.unlink_use(i);
+        let b = self.bucket(self.slots[i as usize].hash);
+        let mut at = self.buckets[b];
+        if at == i {
+            self.buckets[b] = self.slots[i as usize].chain;
+        } else {
+            while self.slots[at as usize].chain != i {
+                at = self.slots[at as usize].chain;
             }
-            self.remove(&k);
+            self.slots[at as usize].chain = self.slots[i as usize].chain;
+        }
+        let s = &mut self.slots[i as usize];
+        self.held -= s.weight;
+        s.weight = 0;
+        s.value = None;
+        s.key = Key::Block((0, 0));
+        s.chain = self.free.unwrap_or(NONE);
+        self.free = Some(i);
+        self.live -= 1;
+    }
+
+    /// A slot for a new entry: a free one, or one more, the slots doubling when full.
+    fn take_slot(&mut self) -> Option<u32> {
+        if let Some(i) = self.free {
+            let next = self.slots[i as usize].chain;
+            self.free = (next != NONE).then_some(next);
+            return Some(i);
+        }
+        if self.slots.len() >= NONE as usize {
+            return None;
+        }
+        if self.slots.len() == self.slots.capacity() {
+            self.slots.reserve_exact(self.slots.capacity().max(16));
+        }
+        self.slots.push(Slot {
+            key: Key::Block((0, 0)),
+            value: None,
+            weight: 0,
+            hash: 0,
+            newer: NONE,
+            older: NONE,
+            chain: NONE,
+        });
+        Some((self.slots.len() - 1) as u32)
+    }
+
+    /// Doubles the buckets once the live slots outnumber them, so a bucket holds one slot on average.
+    fn grow_buckets(&mut self) {
+        if self.live < self.buckets.len() {
+            return;
+        }
+        let n = (self.buckets.len() * 2).max(16);
+        let mut b = Vec::with_capacity(n);
+        b.resize(n, NONE);
+        self.buckets = b;
+        let mut at = self.newest.unwrap_or(NONE);
+        while at != NONE {
+            let k = self.bucket(self.slots[at as usize].hash);
+            self.slots[at as usize].chain = self.buckets[k];
+            self.buckets[k] = at;
+            at = self.slots[at as usize].older;
+        }
+    }
+
+    fn put(&mut self, hash: u64, key: Key, value: Shared<dyn Any + Send + Sync>, weight: usize, capacity: usize) {
+        let Some(i) = self.take_slot() else { return };
+        {
+            let s = &mut self.slots[i as usize];
+            (s.key, s.value, s.weight, s.hash) = (key, Some(value), weight, hash);
+        }
+        self.live += 1;
+        self.held += weight;
+        self.grow_buckets();
+        let b = self.bucket(hash);
+        self.slots[i as usize].chain = self.buckets[b];
+        self.buckets[b] = i;
+        self.link_newest(i);
+        while self.bytes() > capacity {
+            match self.oldest {
+                Some(o) => self.remove(o),
+                None => break,
+            }
         }
     }
 }
 
-/// The engine's one cache: run blocks and its user's values, bounded together in bytes, the least recently used
-/// going first.
+/// A key as a lookup gives it, borrowed.
+enum KeyRef<'a> {
+    Block(BlockKey),
+    User(&'a [u8]),
+}
+
+impl KeyRef<'_> {
+    fn is(&self, k: &Key) -> bool {
+        match (self, k) {
+            (KeyRef::Block(a), Key::Block(b)) => a == b,
+            (KeyRef::User(a), Key::User(b)) => *a == &b[..],
+            _ => false,
+        }
+    }
+}
+
+/// The engine's one cache; see the module's description.
 pub struct Cache {
     capacity: usize,
     inner: Mutex<Inner>,
+    /// Hashes the keys the user chooses with a key of the process's own.
+    hasher: RandomState,
     pub hits: AtomicU64,
     pub misses: AtomicU64,
 }
@@ -93,168 +327,152 @@ impl Cache {
         Cache {
             capacity,
             inner: Mutex::new(Inner::default()),
+            hasher: RandomState::new(),
             hits: AtomicU64::new(0),
             misses: AtomicU64::new(0),
         }
     }
 
-    fn count(&self, hit: bool) {
-        let n = if hit { &self.hits } else { &self.misses };
+    fn hash(&self, key: &KeyRef) -> u64 {
+        match key {
+            KeyRef::Block((a, b)) => {
+                let h = (a.rotate_left(29) ^ b).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                h ^ (h >> 31)
+            }
+            KeyRef::User(k) => self.hasher.hash_one(k),
+        }
+    }
+
+    fn lookup<T: Any>(&self, key: KeyRef) -> Option<Shared<T>> {
+        let hash = self.hash(&key);
+        let mut g = self.inner.lock().unwrap();
+        let found = g.find(hash, &key).and_then(|i| {
+            g.used(i);
+            g.slots[i as usize].value.as_ref().and_then(|v| v.downcast::<T>())
+        });
+        drop(g);
+        let n = if found.is_some() { &self.hits } else { &self.misses };
         n.fetch_add(1, Ordering::Relaxed);
-    }
-
-    pub fn get(&self, key: BlockKey) -> Option<Arc<Block>> {
-        let mut g = self.inner.lock().unwrap();
-        let inner = &mut *g;
-        inner.tick += 1;
-        let tick = inner.tick;
-        let found = inner.blocks.get_mut(&key).map(|(block, used)| {
-            *used = tick;
-            block.clone()
-        });
-        drop(g);
-        self.count(found.is_some());
         found
     }
 
-    pub fn insert(&self, key: BlockKey, block: Arc<Block>) {
-        if block.size() > self.capacity {
-            return;
+    fn keep<T: Any + Send + Sync>(&self, key: KeyRef, value: Shared<T>, heap: usize) {
+        let hash = self.hash(&key);
+        let weight = Shared::box_bytes(&value) + heap + match key {
+            KeyRef::Block(_) => 0,
+            KeyRef::User(k) => k.len(),
+        };
+        let mut g = self.inner.lock().unwrap();
+        if let Some(i) = g.find(hash, &key) {
+            g.remove(i);
         }
-        let mut g = self.inner.lock().unwrap();
-        let inner = &mut *g;
-        inner.tick += 1;
-        inner.bytes += block.size();
-        if let Some((old, _)) = inner.blocks.insert(key, (block, inner.tick)) {
-            inner.bytes -= old.size();
-        }
-        inner.place(Key::Block(key), self.capacity);
-    }
-
-    /// The value [`Cache::insert_any`] last put at `key`, while the cache keeps it. Every keyspace of a pool shares
-    /// its cache, and with it these keys.
-    pub fn get_any(&self, key: &[u8]) -> Option<AnyValue> {
-        let mut g = self.inner.lock().unwrap();
-        let inner = &mut *g;
-        inner.tick += 1;
-        let tick = inner.tick;
-        let found = inner.any.get_mut(key).map(|(v, _, used)| {
-            *used = tick;
-            v.clone()
-        });
-        drop(g);
-        self.count(found.is_some());
-        found
-    }
-
-    /// Keeps `value` at `key`, weighing `bytes` (what it holds) and the key's own bytes against the capacity it
-    /// shares with the blocks. A value heavier than the whole cache isn't kept, and takes what `key` held with it.
-    pub fn insert_any(&self, key: Vec<u8>, value: AnyValue, bytes: usize) {
-        let weight = bytes.saturating_add(key.len());
-        let mut g = self.inner.lock().unwrap();
-        let inner = &mut *g;
-        let key: Arc<[u8]> = key.into();
         if weight > self.capacity {
-            inner.remove(&Key::Any(key));
             return;
         }
-        inner.tick += 1;
-        inner.bytes += weight;
-        if let Some((_, old, _)) = inner.any.insert(key.clone(), (value, weight, inner.tick)) {
-            inner.bytes -= old;
-        }
-        inner.place(Key::Any(key), self.capacity);
+        let key = match key {
+            KeyRef::Block(b) => Key::Block(b),
+            KeyRef::User(k) => Key::User(k.into()),
+        };
+        debug_assert_eq!(key.heap() + Shared::box_bytes(&value) + heap, weight);
+        g.put(hash, key, value.erase(), weight, self.capacity);
     }
 
-    pub fn remove_any(&self, key: &[u8]) {
+    /// The value kept at a block's key, when it is a `T`.
+    pub fn get_at<T: Any>(&self, key: BlockKey) -> Option<Shared<T>> {
+        self.lookup(KeyRef::Block(key))
+    }
+
+    /// Keeps `value` at a block's key; `heap` is the bytes of heap it owns, besides its box.
+    pub fn insert_at<T: Any + Send + Sync>(&self, key: BlockKey, value: Shared<T>, heap: usize) {
+        self.keep(KeyRef::Block(key), value, heap);
+    }
+
+    /// The value kept at `key`, a key the cache's user chose, when it is a `T`. Every keyspace of a pool shares
+    /// its cache, and with it these keys.
+    pub fn get<T: Any>(&self, key: &[u8]) -> Option<Shared<T>> {
+        self.lookup(KeyRef::User(key))
+    }
+
+    /// Keeps `value` at `key`; `heap` is the bytes of heap it owns, besides its box. A value heavier than the whole
+    /// cache isn't kept, and takes what `key` held with it.
+    pub fn insert<T: Any + Send + Sync>(&self, key: &[u8], value: Shared<T>, heap: usize) {
+        self.keep(KeyRef::User(key), value, heap);
+    }
+
+    pub fn remove(&self, key: &[u8]) {
+        let k = KeyRef::User(key);
+        let hash = self.hash(&k);
         let mut g = self.inner.lock().unwrap();
-        if let Some((_, n, _)) = g.any.remove(key) {
-            g.bytes -= n;
+        if let Some(i) = g.find(hash, &k) {
+            g.remove(i);
         }
     }
 
+    /// The bytes of heap it holds: its entries' and its own.
     pub fn bytes(&self) -> usize {
-        self.inner.lock().unwrap().bytes
+        self.inner.lock().unwrap().bytes()
+    }
+
+    /// How many entries it holds.
+    pub fn len(&self) -> usize {
+        self.inner.lock().unwrap().live
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keyspace::block::{BlockBuilder, KIND_DATA};
-    use crate::keyspace::val::Val;
-
-    fn block() -> Arc<Block> {
-        let mut b = BlockBuilder::default();
-        b.add(b"k", &Val::Put(vec![0; 100]));
-        Arc::new(Block::parse(b.finish(KIND_DATA)).unwrap())
-    }
 
     #[test]
-    fn the_least_recently_used_block_goes_first_and_the_bytes_stay_in_bounds() {
-        let size = block().size();
-        let cache = Cache::new(size * 3);
+    fn the_least_recently_used_entry_goes_first_and_the_bytes_stay_in_bounds() {
+        let probe = Cache::new(usize::MAX);
+        probe.insert_at((1, 0), Shared::new([0u8; 100]), 0);
+        let own = probe.bytes() - Shared::box_bytes(&Shared::new([0u8; 100]));
+        let one = Shared::box_bytes(&Shared::new([0u8; 100]));
+        // Room for three entries beside the cache's own slots and buckets.
+        let cache = Cache::new(own + one * 3);
         for i in 0..3 {
-            cache.insert((1, i), block());
+            cache.insert_at((1, i), Shared::new([0u8; 100]), 0);
         }
-        assert!(cache.get((1, 0)).is_some());
-        cache.insert((1, 3), block());
-        assert!(cache.get((1, 1)).is_none());
-        assert!(cache.get((1, 0)).is_some());
-        cache.insert((1, 2), block());
-        assert_eq!(cache.bytes(), size * 3);
-        cache.get((1, 0));
-        cache.insert((1, 4), block());
-        assert!(cache.get((1, 3)).is_none());
-        for k in [(1, 2), (1, 4), (1, 0)] {
-            assert!(cache.get(k).is_some(), "{k:?}");
-        }
-        assert_eq!(cache.bytes(), size * 3);
-        for i in 5..200 {
-            cache.insert((2, i), block());
-            cache.get((2, i - 1));
-            assert!(cache.get((1, 0)).is_some(), "{i}");
-            assert!(cache.bytes() <= size * 3);
+        assert_eq!(cache.len(), 3);
+        assert!(cache.get_at::<[u8; 100]>((1, 0)).is_some());
+        cache.insert_at((1, 3), Shared::new([0u8; 100]), 0);
+        assert!(cache.get_at::<[u8; 100]>((1, 1)).is_none(), "the least recently used went");
+        assert!(cache.get_at::<[u8; 100]>((1, 0)).is_some());
+        assert!(cache.get_at::<u8>((1, 0)).is_none(), "an entry of another type reads as none");
+        for i in 4..200 {
+            cache.insert_at((2, i), Shared::new([0u8; 100]), 0);
+            assert!(cache.get_at::<[u8; 100]>((1, 0)).is_some(), "{i}");
+            assert!(cache.bytes() <= own + one * 3);
         }
     }
 
     #[test]
-    fn values_of_any_type_share_the_bound_and_the_order_of_use_with_blocks() {
-        let size = block().size();
-        let cache = Cache::new(size * 4);
-        cache.insert((1, 0), block());
-        cache.insert((1, 1), block());
-        let weight = size - 3;
-        cache.insert_any(b"one".to_vec(), Arc::new(String::from("one")), weight);
-        cache.insert_any(b"two".to_vec(), Arc::new(7u64), weight);
-        assert_eq!(cache.bytes(), size * 4);
-        let got = cache.get_any(b"one").expect("a value kept");
-        assert_eq!(got.downcast_ref::<String>().map(String::as_str), Some("one"));
-        assert!(cache.get((1, 0)).is_some());
-        cache.insert((1, 2), block());
-        assert!(cache.get((1, 1)).is_none(), "the block used least goes first");
-        assert!(cache.get_any(b"two").is_some());
-        cache.insert_any(b"three".to_vec(), Arc::new(3u8), weight);
-        assert!(cache.get_any(b"one").is_none(), "then the value used least");
-        assert!(cache.bytes() <= size * 4);
-        for i in 0..50 {
-            cache.insert((3, i), block());
-            assert!(cache.bytes() <= size * 4, "{i}");
-        }
-        assert!(cache.get_any(b"two").is_none() && cache.get_any(b"three").is_none());
-
-        let cache = Cache::new(size * 4);
-        cache.insert_any(b"k".to_vec(), Arc::new(1u8), 10);
+    fn the_users_values_share_the_bound_and_a_value_put_again_replaces_the_old() {
+        let cache = Cache::new(1 << 20);
+        cache.insert(b"k", Shared::new(String::from("one")), 3);
         let before = cache.bytes();
-        cache.insert_any(b"k".to_vec(), Arc::new(2u8), 20);
-        assert_eq!(cache.bytes(), before + 10, "a value put again weighs what the new one holds");
-        assert_eq!(cache.get_any(b"k").unwrap().downcast_ref::<u8>(), Some(&2));
-        cache.remove_any(b"k");
-        assert!(cache.get_any(b"k").is_none());
-        assert_eq!(cache.bytes(), before - 11);
-        cache.insert_any(b"k".to_vec(), Arc::new(1u8), 10);
-        cache.insert_any(b"k".to_vec(), Arc::new(2u8), size * 5);
-        assert!(cache.get_any(b"k").is_none(), "a value heavier than the cache takes the old one with it");
-        assert_eq!(cache.bytes(), before - 11);
+        cache.insert(b"k", Shared::new(String::from("seven")), 5);
+        assert_eq!(cache.bytes(), before + 2);
+        assert_eq!(cache.get::<String>(b"k").as_deref().map(String::as_str), Some("seven"));
+        cache.remove(b"k");
+        assert!(cache.get::<String>(b"k").is_none());
+        cache.insert(b"k", Shared::new(1u8), 0);
+        cache.insert(b"k", Shared::new(2u8), 2 << 20);
+        assert!(cache.get::<u8>(b"k").is_none(), "a value heavier than the cache takes the old one with it");
+        assert_eq!(cache.len(), 0);
+    }
+
+    #[test]
+    fn a_value_lives_while_a_reader_holds_it_after_the_cache_let_it_go() {
+        let cache = Cache::new(1 << 20);
+        cache.insert(b"v", Shared::new(vec![7u8; 10]), 10);
+        let held = cache.get::<Vec<u8>>(b"v").unwrap();
+        cache.remove(b"v");
+        assert_eq!(*held, vec![7u8; 10]);
     }
 }
