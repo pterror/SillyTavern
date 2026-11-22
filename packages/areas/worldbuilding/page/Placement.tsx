@@ -2,7 +2,7 @@ import { For, Match, Show, Switch, createSignal, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useUi } from '@st/page/context';
 import { TRIGGERS } from '../protocol.ts';
-import type { CharacterFilterShown, Placement } from '../protocol.ts';
+import type { CharacterFilterView, Placement } from '../protocol.ts';
 import { CharacterFilterSentence, filterIsSet } from './CharacterFilter.tsx';
 import type { FilterChange } from './CharacterFilter.tsx';
 import { dismissOn } from './dismiss.ts';
@@ -286,7 +286,7 @@ const typedChange = (extra: Extract<Extra, { kind: 'number' | 'text' }>, typed: 
 };
 
 function Token(props: {
-    shown: string;
+    display: string;
     value: string;
     label: string;
     wide?: boolean;
@@ -300,7 +300,7 @@ function Token(props: {
             when={editing()}
             fallback={
                 <button type="button" class="wb-tok" aria-label={props.label} onClick={() => setEditing(true)}>
-                    {props.shown}
+                    {props.display}
                 </button>
             }
         >
@@ -329,9 +329,9 @@ function TokenField(props: { value: string; label: string; wide: boolean; onDone
     };
     onSettled(() => {
         if (!field) return;
-        const shown = field;
-        shown.select();
-        return focusActions.attach(shown, { confirm: () => finish(shown.value), cancel: () => finish(null) });
+        const input = field;
+        input.select();
+        return focusActions.attach(input, { confirm: () => finish(input.value), cancel: () => finish(null) });
     });
     return (
         <input
@@ -444,7 +444,7 @@ function ExtraSentence(props: {
                     <p>
                         {t(extra().before)}
                         <Token
-                            shown={extraValue(p(), extra()) ?? ''}
+                            display={extraValue(p(), extra()) ?? ''}
                             value={extraValue(p(), extra()) ?? ''}
                             label={t(extra().offer)}
                             wide={extra().kind === 'text'}
@@ -501,7 +501,7 @@ function ExtraSentence(props: {
                 <p>
                     {t('Delay until recursion, level ')}
                     <Token
-                        shown={level() === '' ? t('any') : level()}
+                        display={level() === '' ? t('any') : level()}
                         value={level()}
                         label={t('Recursion level')}
                         onSet={(typedWords) => {
@@ -614,7 +614,7 @@ export function LogicToken(props: { placement: Placement; onSet: (change: Change
 
 export function PlacementPopover(props: {
     placement: Placement;
-    characterFilter: CharacterFilterShown;
+    characterFilter: CharacterFilterView;
     tokens: number | null;
     opener: () => HTMLElement | undefined;
     onSet: (fields: Change) => void;
@@ -625,14 +625,14 @@ export function PlacementPopover(props: {
     const [list, setList] = createSignal<'more' | null>(null);
     const [adding, setAdding] = createSignal<ExtraField | null>(null);
     const [filtering, setFiltering] = createSignal(false);
-    const filterShown = () => filterIsSet(props.characterFilter) || filtering();
+    const filterVisible = () => filterIsSet(props.characterFilter) || filtering();
     let box: HTMLDivElement | undefined;
     dismissOn(() => box, props.onClose, props.opener);
     const p = () => props.placement;
     const chance = () => chanceOf(p());
     const wheres = () => [...WHERES, { position: OUTLET, words: 'Outlet' }];
     const toggle = (which: 'more') => setList(list() === which ? null : which);
-    const shownExtras = () => EXTRAS.filter((extra) => extraValue(p(), extra) !== null || adding() === extra.field);
+    const visibleExtras = () => EXTRAS.filter((extra) => extraValue(p(), extra) !== null || adding() === extra.field);
     const offered = () => EXTRAS.filter((extra) => extraValue(p(), extra) === null && adding() !== extra.field);
     const add = (extra: Extra) => {
         setList(null);
@@ -763,7 +763,7 @@ export function PlacementPopover(props: {
                 </div>
                 <div class="wb-place-advanced">
                     <b>{t('Advanced settings')}</b>
-                    <For each={shownExtras()}>
+                    <For each={visibleExtras()}>
                         {(extra) => (
                             <ExtraSentence
                                 extra={extra}
@@ -774,7 +774,7 @@ export function PlacementPopover(props: {
                             />
                         )}
                     </For>
-                    <Show when={filterShown()}>
+                    <Show when={filterVisible()}>
                         <CharacterFilterSentence
                             filter={props.characterFilter}
                             adding={filtering()}
@@ -782,7 +782,7 @@ export function PlacementPopover(props: {
                             onChange={props.onFilter}
                         />
                     </Show>
-                    <Show when={offered().length > 0 || !filterShown()}>
+                    <Show when={offered().length > 0 || !filterVisible()}>
                         <button
                             type="button"
                             class="menu_button margin0 whitespacenowrap wb-place-more"
@@ -804,7 +804,7 @@ export function PlacementPopover(props: {
                                         </button>
                                     )}
                                 </For>
-                                <Show when={!filterShown()}>
+                                <Show when={!filterVisible()}>
                                     <button
                                         type="button"
                                         class="list-group-item wb-choice"

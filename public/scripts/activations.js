@@ -50,22 +50,22 @@ function chatMarks() {
 /**
  * The lore keys matched in a message's text, marked over it. It stops hearing changes once the element the text is
  * shown in is taken off the page.
- * @param {Element} shownIn where the message's text is shown
+ * @param {Element} displayedIn where the message's text is shown
  * @param {() => Record<string, any> | undefined} message the message the text is
  * @returns {import('@pterror/interact-editor/reader').Overlay}
  */
-export function loreMarks(shownIn, message) {
+export function loreMarks(displayedIn, message) {
     return {
         ranges(from, to, { read }) {
-            const shown = message();
-            const nodeId = shown?.node_id;
+            const displayed = message();
+            const nodeId = displayed?.node_id;
             if (typeof nodeId !== 'string' || !isStoredNodeId(nodeId)) return [];
             const text = read(from, to);
-            if (from !== 0 || text !== shown.mes) return [];
+            if (from !== 0 || text !== displayed.mes) return [];
             return loreMarkRanges(chatMarks(), nodeId, text);
         },
         watch(listener) {
-            listeners.set(listener, shownIn);
+            listeners.set(listener, displayedIn);
             return () => listeners.delete(listener);
         },
     };
@@ -78,8 +78,8 @@ function syncLoreMarks() {
     queued = true;
     queueMicrotask(() => {
         queued = false;
-        for (const [listener, shownIn] of listeners) {
-            if (shownIn.isConnected) listener();
+        for (const [listener, displayedIn] of listeners) {
+            if (displayedIn.isConnected) listener();
             else listeners.delete(listener);
         }
     });

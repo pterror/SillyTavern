@@ -247,11 +247,11 @@ export function stackMismatches(page, {
 } = {}) {
     return page.evaluate(async ({ layers, overlays, step }) => {
         const { drawerOrder } = await import('/scripts/drawer-stack.js');
-        const shown = (/** @type {HTMLElement} */ el) => getComputedStyle(el).display !== 'none'
+        const isDisplayed = (/** @type {HTMLElement} */ el) => getComputedStyle(el).display !== 'none'
             && getComputedStyle(el).visibility !== 'hidden' && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0;
-        const ordered = /** @type {HTMLElement[]} */ ([...document.querySelectorAll(layers)]).filter(shown)
+        const ordered = /** @type {HTMLElement[]} */ ([...document.querySelectorAll(layers)]).filter(isDisplayed)
             .sort((a, b) => drawerOrder(a) - drawerOrder(b) || Number(b.id === 'sheld') - Number(a.id === 'sheld'));
-        const all = [...ordered, ...(overlays ? /** @type {HTMLElement[]} */ ([...document.querySelectorAll(overlays)]).filter(shown) : [])];
+        const all = [...ordered, ...(overlays ? /** @type {HTMLElement[]} */ ([...document.querySelectorAll(overlays)]).filter(isDisplayed) : [])];
         const distance = (/** @type {HTMLElement} */ el, x, y) => {
             const r = el.getBoundingClientRect();
             const style = getComputedStyle(el);

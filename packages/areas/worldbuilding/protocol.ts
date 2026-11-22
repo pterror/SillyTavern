@@ -25,13 +25,13 @@ export const AXES_VIEW = 'worldbuilding.axes';
 export const FOUND_PER_QUERY = 20;
 export const CHARACTERS_FOUND_PER_QUERY = 20;
 // Characters and tags an entry's filter names that its page labels; past them it says how many more.
-export const FILTER_ITEMS_SHOWN = 50;
+export const FILTER_ITEMS_LIMIT = 50;
 // One `/world` command's worlds, set used in every chat or not in one request.
 export const WORLDS_CHANGED_AT_MOST = 1000;
 export const MENTIONS_PER_PAGE = 20;
 export const KEY_SHARERS_SHOWN = 20;
 // One read of the keys that start with what is typed: a key read each.
-export const KEY_SUGGESTIONS_SHOWN = 8;
+export const KEY_SUGGESTIONS_LIMIT = 8;
 export const SELECTION_COUNTED_UP_TO = 1000;
 // A board's or grid's columns and rows each, and the cards a cell draws first and adds each time more are asked for.
 export const AXIS_ITEMS_AT_MOST = 6;
@@ -40,9 +40,9 @@ export const CELL_COUNTED_UP_TO = 1000;
 // The region heads a cell draws above each entry in it (engine/src/store/world_cells.rs, HEADS_ABOVE): a cell draws at
 // most this many cards more than its entries for each of them.
 export const CELL_HEADS_ABOVE = 2;
-export const LOOPS_SHOWN = 3;
+export const LOOPS_LIMIT = 3;
 // Relations are bounded; the preview carries the complete body and entry metadata.
-export const CARD_RELATIONS_SHOWN = 32;
+export const CARD_RELATIONS_LIMIT = 32;
 // The entries one hover card shows: a word can bring up several.
 export const CARD_ENTRIES_AT_MOST = 8;
 export const ENTRIES_NAMED_PER_LOOP = 3;
@@ -57,7 +57,7 @@ export const READS_PER_CARD = 10;
 // A drawn name's look reads the thing's own look; the theme, its world's and the shared looks are read once per view.
 export const READS_PER_LOOK = 1;
 // A drawn card's own name and its relation's target, each in its look.
-export const READS_PER_DRAWN_CARD = READS_PER_CARD + 2 * READS_PER_LOOK;
+export const READS_PER_RENDERED_CARD = READS_PER_CARD + 2 * READS_PER_LOOK;
 // A label reads the entry's title, keys, names and, with neither a title nor a name, its text; and its look.
 export const READS_PER_LABEL = 4 + READS_PER_LOOK;
 export const READS_PER_LOOP_CHECK_VISIT = 2;
@@ -69,8 +69,8 @@ export const READS_PER_MENTION_CHECK = 4 + READS_PER_LABEL + READS_PER_PICTURE;
 // its entry, its target and the entries it names), and the world header's example; and the targets found, each read
 // as a card with its picture.
 export const READS_OF_COUNTED_LABELS =
-    (KEY_SHARERS_SHOWN + 2 * LOOPS_SHOWN * (2 + ENTRIES_NAMED_PER_LOOP) + 1) * READS_PER_LABEL +
-    FOUND_PER_QUERY * (READS_PER_DRAWN_CARD + READS_PER_PICTURE);
+    (KEY_SHARERS_SHOWN + 2 * LOOPS_LIMIT * (2 + ENTRIES_NAMED_PER_LOOP) + 1) * READS_PER_LABEL +
+    FOUND_PER_QUERY * (READS_PER_RENDERED_CARD + READS_PER_PICTURE);
 // An answer's first part holds the action's own work and the views it names its own; every other view is a later part
 // of its own. So a part holds at most one view's bounded reads and one action's work, besides the counted labels.
 // The action's work: a write's loop check walks up from each source it changed (at most a step's) and, sharing one
@@ -85,7 +85,7 @@ export const WALK_STEPS_PER_READ = READS_OF_ACTION;
 // change) each read the looks besides their things' own once.
 export const READS_OF_LOOKS_PER_PART = 6 * READS_OF_LOOKS_BESIDES_THINGS;
 export const READS_PER_VIEW = READS_PER_REQUEST - READS_OF_COUNTED_LABELS - READS_OF_ACTION - READS_OF_LOOKS_PER_PART;
-export const MAX_CARDS_PER_READ = Math.floor(READS_PER_VIEW / READS_PER_DRAWN_CARD);
+export const MAX_CARDS_PER_READ = Math.floor(READS_PER_VIEW / READS_PER_RENDERED_CARD);
 // The entry view reads the names its text writes and what mentions it, in halves. Looking for the names reads one key
 // per seek of the names index, per entry listed under a name found and per name checked one by one, and two (its case
 // and whole-word flags) per entry it names, whose look and picture are one more each.
@@ -130,7 +130,7 @@ export const WORLD_LABELS = Object.freeze({
 export type { Named };
 
 // Every view of the area carries the looks of the names it draws.
-export type Drawn<T> = T & { looks: Looks };
+export type WithLooks<T> = T & { looks: Looks };
 
 export type RelationOnCard = {
     kind: string;
@@ -172,13 +172,13 @@ export type PlaceOfDeletedEntryCell = {
     region: RegionCell[];
 };
 
-export type NotShownTile = {
-    cell: 'notShownTile';
+export type OverflowTile = {
+    cell: 'overflowTile';
     occurrence: string;
-    groupingKindRelationsTargetingRegionEntryNotShown: number;
+    groupingKindRelationsTargetingRegionEntryHidden: number;
 };
 
-export type RegionCell = EntryCell | PlaceOfDeletedEntryCell | NotShownTile;
+export type RegionCell = EntryCell | PlaceOfDeletedEntryCell | OverflowTile;
 
 export type StepLanding = { occurrence: string; topLevelRank: number };
 
@@ -222,7 +222,7 @@ export type UnreachedLoop = { entry: string; kind: string; entries: string[] };
 
 // `entry`'s relation of `kind` to `target` is the one its loop check walked first; `entries` are the first
 // ENTRIES_NAMED_PER_LOOP the loop holds, `moreEntries` how many more it does.
-export type ShownLoop = {
+export type ReportedLoop = {
     entry: Named;
     kind: string;
     kindName: string | null;
@@ -231,9 +231,9 @@ export type ShownLoop = {
     moreEntries: number;
 };
 
-export type ShownLoops = { unreachedLoops: ShownLoop[]; moreUnreachedLoops: number };
+export type ReportedLoops = { unreachedLoops: ReportedLoop[]; moreUnreachedLoops: number };
 
-export type LoopsLeftByJobsView = { book: string | null } & ShownLoops;
+export type LoopsLeftByJobsView = { book: string | null } & ReportedLoops;
 
 export type ChangedRelation = v.InferOutput<v.ObjectSchema<typeof relationNamed, undefined>>;
 
@@ -245,7 +245,7 @@ export type LastChangeView = {
     createdEntry: EntryAt | null;
     movedEntry: (EntryAt & { toBook: string; newEntry: string }) | null;
     markedTitleKeys: { book: string } | null;
-} & ShownLoops;
+} & ReportedLoops;
 
 export type KeyOfEntry = { text: string; isName: boolean; alsoBringsUp: number };
 
@@ -335,7 +335,7 @@ export type OpenEntryView = EntryAt & {
     placement: Placement;
     placementDiffersFromDefaults: boolean;
     tokens: number | null;
-    characterFilter: CharacterFilterShown;
+    characterFilter: CharacterFilterView;
     mentionedIn: MentionedIn;
 };
 
@@ -343,7 +343,7 @@ export type OpenEntryView = EntryAt & {
 // `named` is null for one this user has no character or tag for.
 export type FilteredCharacter = { key: string; named: Named | null; picture: string | null };
 export type FilteredTag = { key: string; named: Named | null };
-export type CharacterFilterShown = {
+export type CharacterFilterView = {
     exclude: boolean;
     characters: FilteredCharacter[];
     tags: FilteredTag[];
@@ -373,7 +373,7 @@ export type PointingAtShown = v.InferOutput<typeof pointingAtShown>;
 
 export type EntryView = OpenEntryView | DeletedEntryView | { book: null };
 
-// The world's keys that start with `typed`, in byte order, the first KEY_SUGGESTIONS_SHOWN of them, each with the number
+// The world's keys that start with `typed`, in byte order, the first KEY_SUGGESTIONS_LIMIT of them, each with the number
 // of keys of the world with that text.
 export type KeySuggestionsView =
     | { book: string; typed: string; suggestions: { text: string; keys: number }[] }
@@ -407,7 +407,7 @@ export type OpenWorldView = World & {
 
 export type WorldView = OpenWorldView | { id: null };
 
-// What pointing at an entry's name shows: its metadata, body and first CARD_RELATIONS_SHOWN relations.
+// What pointing at an entry's name shows: its metadata, body and first CARD_RELATIONS_LIMIT relations.
 // `broughtUpBy`: the keys that brought it into the reply the card was asked about, in
 // the order activation found them; null when no reply was named or the entry didn't come up for it.
 export type HoverCard = EntryAt & {
@@ -537,19 +537,25 @@ export type AxesView = { book: string; columns: AxisHeader[]; rows: AxisHeader[]
 // `own`: the reader's own view; `changed`: the reader keeps a changed copy of the world's view.
 export type ViewTab = { id: string; name: string; shape: ViewShape; own: boolean; changed: boolean };
 
-// `shown`: the current view as the tab draws it, `unsaved` saying it differs from what is saved for the reader.
+// `currentView`: the current view as the tab draws it, `unsaved` saying it differs from what is saved for the reader.
 export type ViewsView =
-    | { book: string; tabs: ViewTab[]; current: string | null; shown: SavedView | null; unsaved: boolean }
+    | { book: string; tabs: ViewTab[]; current: string | null; currentView: SavedView | null; unsaved: boolean }
     | { book: null };
 
-export type ShownChip = { kind: string; kindName: string | null; target: Named; targetDeleted: boolean; depth: Depth };
+export type ResolvedChip = {
+    kind: string;
+    kindName: string | null;
+    target: Named;
+    targetDeleted: boolean;
+    depth: Depth;
+};
 
 export type ResultsPage = { cursor: string | null; entries: EntryCell[]; next: string | null };
 
 // `generation` counts the filters set, so the page tells a new filter from the one it shows; `pages` are the run the page
 // asked for, as MentionedIn's are.
 export type ResultsView =
-    | { book: string; generation: number; filter: { query: string; chips: ShownChip[] }; pages: ResultsPage[] }
+    | { book: string; generation: number; filter: { query: string; chips: ResolvedChip[] }; pages: ResultsPage[] }
     | { book: null };
 
 // An entry a search for a target found: its label, picture and relations, so the page can say where it sits.
@@ -637,16 +643,16 @@ const editedEntry = { ...entryNamed, version: entryVersion };
 const worldName = v.pipe(v.string(), v.trim(), v.minLength(1, 'Enter a world name.'));
 const fitsOneEntry = <T extends { layout: OverviewLayout }>(read: T) => readFitsTheBudget(1, read.layout);
 // `ahead`: how many top-level entries the page wants read to begin with, as many as fill some screens of it.
-const shownOverview = v.pipe(
+const visibleOverview = v.pipe(
     v.strictObject({ layout, ahead: positiveWholeNumber }),
     v.check(fitsOneEntry, READ_REFUSAL),
 );
-const opensWorld = { overview: shownOverview };
+const opensWorld = { overview: visibleOverview };
 const pointingAtShown = v.pipe(
     v.object({ endRank: topLevelRank, layout }),
     v.check(
-        <T extends { endRank: number; layout: OverviewLayout }>(shown: T) =>
-            readFitsTheBudget(shown.endRank, shown.layout),
+        <T extends { endRank: number; layout: OverviewLayout }>(range: T) =>
+            readFitsTheBudget(range.endRank, range.layout),
         READ_REFUSAL,
     ),
 );
@@ -675,7 +681,7 @@ const navigationTarget = v.variant('kind', [
     v.object({ kind: v.literal('back') }),
 ]);
 export type NavigationTarget = v.InferOutput<typeof navigationTarget>;
-const navigation = v.strictObject({ to: navigationTarget, overview: shownOverview, pointingAt: pointingAtShown });
+const navigation = v.strictObject({ to: navigationTarget, overview: visibleOverview, pointingAt: pointingAtShown });
 
 const keyText = v.pipe(v.string(), v.trim(), v.minLength(1));
 const keyAs = v.picklist(['name', 'trigger']);
@@ -731,7 +737,7 @@ const bulkAction = v.union([
 export const actions = {
     // Navigation is explicit; viewport updates never select a world or clear navigation state.
     'worldbuilding.navigate': navigation,
-    'worldbuilding.setViewport': shownOverview,
+    'worldbuilding.setViewport': visibleOverview,
     'worldbuilding.showRelationKinds': v.object({ book: entityId }),
     'worldbuilding.createRelationKind': v.object({ book: entityId, name: kindName }),
     'worldbuilding.renameRelationKind': v.object({ book: entityId, kind: kindId, name: kindName }),
@@ -852,19 +858,19 @@ export const actions = {
     // `set`: the delete's own id, as its answer named it.
     'worldbuilding.undoDelete': v.object({ book: entityId, set: entryVersion }),
     // Shows a saved view of the shown world (null: none, as a world with no views is shown).
-    'worldbuilding.showView': v.object({ book: entityId, view: v.nullable(viewId), overview: shownOverview }),
+    'worldbuilding.showView': v.object({ book: entityId, view: v.nullable(viewId), overview: visibleOverview }),
     // Changes the shown view for this tab only, until it is saved or discarded.
-    'worldbuilding.changeView': v.object({ book: entityId, change: viewChange, overview: shownOverview }),
+    'worldbuilding.changeView': v.object({ book: entityId, change: viewChange, overview: visibleOverview }),
     'worldbuilding.saveView': v.object({ book: entityId }),
-    'worldbuilding.discardView': v.object({ book: entityId, overview: shownOverview }),
+    'worldbuilding.discardView': v.object({ book: entityId, overview: visibleOverview }),
     // Drops the reader's changed copy of the world's view.
-    'worldbuilding.resetView': v.object({ book: entityId, overview: shownOverview }),
+    'worldbuilding.resetView': v.object({ book: entityId, overview: visibleOverview }),
     // A view of the reader's own, starting as the shown view is drawn.
-    'worldbuilding.addView': v.object({ book: entityId, overview: shownOverview }),
+    'worldbuilding.addView': v.object({ book: entityId, overview: visibleOverview }),
     // A reader's own view is renamed or deleted outright; a world's view is renamed or deleted in the world, and the
     // reader's changed copy of it goes with it.
     'worldbuilding.renameView': v.object({ book: entityId, view: viewId, name: viewName }),
-    'worldbuilding.deleteView': v.object({ book: entityId, view: viewId, overview: shownOverview }),
+    'worldbuilding.deleteView': v.object({ book: entityId, view: viewId, overview: visibleOverview }),
     'worldbuilding.showMoreInCell': v.object({ book: entityId, ...cellAt.entries }),
     // A card dropped from one cell of a board or grid into another: the relations of the axes it crossed change.
     'worldbuilding.moveBetweenCells': v.object({

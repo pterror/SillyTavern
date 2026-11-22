@@ -90,10 +90,10 @@ export function Search(props: Props) {
             };
         },
     );
-    const shownTags = createMemo(() => {
+    const visibleTags = createMemo(() => {
         const seen = new Set<string>();
         const first = (id: string) => {
-            const canonical = knownTags()[id]?.shownAs ?? id;
+            const canonical = knownTags()[id]?.canonicalId ?? id;
             if (seen.has(canonical)) return false;
             seen.add(canonical);
             return true;
@@ -244,7 +244,7 @@ export function Search(props: Props) {
                         when={tag()?.thing}
                         fallback={tag()?.deleted === true ? t('(deleted tag)') : (tag()?.name ?? '…')}
                     >
-                        {(thing) => <Name named={{ thing: thing(), text: tag()?.name ?? '', shownAs: 'name' }} />}
+                        {(thing) => <Name named={{ thing: thing(), text: tag()?.name ?? '', labelKind: 'name' }} />}
                     </Show>
                 </button>
                 <button
@@ -309,7 +309,7 @@ export function Search(props: Props) {
     return (
         <>
             <div id="character_search_pills">
-                <For each={shownTags().include}>
+                <For each={visibleTags().include}>
                     {(id, index) => (
                         <>
                             <Show when={index() > 0}>
@@ -328,7 +328,7 @@ export function Search(props: Props) {
                         </>
                     )}
                 </For>
-                <For each={shownTags().exclude}>{(id) => tagPill(id, false)}</For>
+                <For each={visibleTags().exclude}>{(id) => tagPill(id, false)}</For>
                 <Show when={typeof view()?.fav === 'boolean'}>
                     <span class="search_pill view_fav_pill" data-fav={String(view()?.fav)}>
                         <span class="search_pill_label">{t('Favorite')}</span>
@@ -584,7 +584,7 @@ function TagPicker(props: { read: (term: string) => Promise<Tag[] | null>; pick:
                             onClick={() => props.pick(tag)}
                         >
                             <Show when={tag.thing} fallback={tag.name}>
-                                {(thing) => <Name named={{ thing: thing(), text: tag.name, shownAs: 'name' }} />}
+                                {(thing) => <Name named={{ thing: thing(), text: tag.name, labelKind: 'name' }} />}
                             </Show>
                         </button>
                     )}

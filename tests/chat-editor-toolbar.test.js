@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, jest, test } from '@jest/globals';
 
 const stubs = {
     'lib.js': ['DOMPurify'],
-    'scripts/chat-text/surface.js': ['drawnText', 'grammarOf', 'lookOf', 'redrawEditor', 'TEXT_CLASS'],
+    'scripts/chat-text/surface.js': ['renderedText', 'grammarOf', 'lookOf', 'redrawEditor', 'TEXT_CLASS'],
     'scripts/chat-text/search.js': ['liveSearch', 'showPresets'],
     'scripts/chat-text/suggest.js': ['macroSuggestions', 'mentionSuggestions'],
     'scripts/chat-text/tooltips.js': ['editorTooltips'],
@@ -31,17 +31,17 @@ describe('editor toolbar tools', () => {
     test('includes every formatting command and find and replace by default', () => {
         chosen = [];
         const all = toolsById([...formatting, 'macros', 'find', 'presets']);
-        expect(editor.shownTools(all).get().map(tool => tool.id)).toEqual([...formatting, 'find']);
+        expect(editor.visibleTools(all).get().map(tool => tool.id)).toEqual([...formatting, 'find']);
     });
 
     test('omits find and replace in an editor without it', () => {
         chosen = [];
-        expect(editor.shownTools(toolsById(formatting)).get().map(tool => tool.id)).toEqual(formatting);
+        expect(editor.visibleTools(toolsById(formatting)).get().map(tool => tool.id)).toEqual(formatting);
     });
 
     test('follows the chosen tools and their order', () => {
         chosen = ['presets', 'bold', 'nothing'];
-        expect(editor.shownTools(toolsById([...formatting, 'find', 'presets'])).get().map(tool => tool.id)).toEqual(['presets', 'bold']);
+        expect(editor.visibleTools(toolsById([...formatting, 'find', 'presets'])).get().map(tool => tool.id)).toEqual(['presets', 'bold']);
     });
 });
 

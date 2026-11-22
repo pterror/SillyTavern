@@ -66,7 +66,7 @@ test('removes an older style when a newer holder has none', async () => {
     const { looks, last } = sheet();
     looks.hold('chat', looksOf({ 7: look('gold') }));
     flushSync();
-    looks.hold('looks.drawn', looksOf({ 7: none }));
+    looks.hold('looks.rendered', looksOf({ 7: none }));
     flushSync();
     await settled();
     expect(last()).not.toContain('.look-7');
@@ -139,9 +139,9 @@ const markOf = (style: 'dotted' | 'dashed' | 'none'): ResolvedMark => ({
 test('renders the newest trigger mark and reports visibility changes', async () => {
     const { looks, last } = sheet();
     const told: boolean[] = [];
-    looks.onMarkShown((shown) => told.push(shown));
-    expect(looks.markShown()).toBe(true);
-    looks.hold('looks.drawn', { styles: {}, things: {}, mark: markOf('dashed') });
+    looks.onMarkVisible((visible) => told.push(visible));
+    expect(looks.markVisible()).toBe(true);
+    looks.hold('looks.rendered', { styles: {}, things: {}, mark: markOf('dashed') });
     flushSync();
     await settled();
     expect(last()).toContain(markCss(markOf('dashed')));
@@ -150,12 +150,12 @@ test('renders the newest trigger mark and reports visibility changes', async () 
     flushSync();
     await settled();
     expect(last()).toContain(markCss(markOf('dashed')));
-    looks.hold('looks.drawn', { styles: {}, things: {}, mark: markOf('none') });
+    looks.hold('looks.rendered', { styles: {}, things: {}, mark: markOf('none') });
     flushSync();
     await settled();
-    expect(looks.markShown()).toBe(false);
+    expect(looks.markVisible()).toBe(false);
     expect(told).toEqual([false]);
-    looks.hold('looks.drawn', { styles: {}, things: {}, mark: markOf('dotted') });
+    looks.hold('looks.rendered', { styles: {}, things: {}, mark: markOf('dotted') });
     flushSync();
     expect(told).toEqual([false, true]);
 });

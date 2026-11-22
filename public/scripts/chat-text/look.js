@@ -41,11 +41,11 @@ function decoded(text) {
  * @param {import('@pterror/interact-markdown/look').HtmlElement} shown
  * @returns {Piece}
  */
-function elementPiece(shown) {
+function elementPiece(rendered) {
     return {
         draw() {
-            const made = document.createElement(shown.name);
-            for (const [name, value] of Object.entries(shown.attributes)) made.setAttribute(name, value);
+            const made = document.createElement(rendered.name);
+            for (const [name, value] of Object.entries(rendered.attributes)) made.setAttribute(name, value);
             return made;
         },
         same: () => false,
@@ -157,8 +157,8 @@ function filledAttributes(attributes, node, read, macroValue, written) {
         for (const { start, end } of topLevelMacroSpans(value)) {
             const source = value.slice(start, end);
             const at = macros.findIndex(macro => macro.source === source);
-            const shown = at >= 0 ? macros.splice(at, 1)[0].value : macroValue(source);
-            out += value.slice(cursor, start) + (typeof shown === 'string' ? shown : source);
+            const rendered = at >= 0 ? macros.splice(at, 1)[0].value : macroValue(source);
+            out += value.slice(cursor, start) + (typeof rendered === 'string' ? rendered : source);
             cursor = end;
         }
         filled[name] = out + value.slice(cursor);
@@ -243,14 +243,14 @@ export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers =
             const altText = alt && altEnd ? read(alt.to, altEnd.from) : '';
             const title = target ? childText(target, 'LinkTitle', read) : undefined;
             const size = parseImageSize((target ? childText(target, 'ImageSize', read) ?? '' : '').slice(1)) ?? {};
-            const shown = html('img', {
+            const rendered = html('img', {
                 alt: decoded(altText),
                 src: src ?? '',
                 ...(title === undefined ? {} : { title: decoded(title.slice(1, -1)) }),
                 ...size,
             }, undefined);
-            if (src === undefined || shown === undefined) return undefined;
-            return elementPiece(shown);
+            if (src === undefined || rendered === undefined) return undefined;
+            return elementPiece(rendered);
         },
     };
     return {
@@ -273,8 +273,8 @@ export function chatLook({ html: policy, emojis, macro, pill, reasoningMarkers =
         CommentBlock: { block: true, element: 'div', class: 'html-block' },
         HTMLBlock: { block: true, element: 'div', class: 'html-block' },
         HTMLMarkdownBlock: (node, read) => {
-            const shown = about(node, read, () => markdownBlockElement(node, read, html));
-            return shown && { block: true, element: shown.name, attributes: () => shown.attributes };
+            const rendered = about(node, read, () => markdownBlockElement(node, read, html));
+            return rendered && { block: true, element: rendered.name, attributes: () => rendered.attributes };
         },
         HTMLMarkdownTag: (node, read) => (node.parent && markdownBlockElement(node.parent, read, policy) ? MARK : undefined),
         Image: askingAbout(image, about),

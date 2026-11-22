@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 import * as v from 'valibot';
 import { VIEW, actions } from './protocol.ts';
-import type { ShownView } from './protocol.ts';
+import type { StatsView } from './protocol.ts';
 import { usageStatsArea } from './server.ts';
 import type { Ports, Stored } from './server.ts';
 import type { ActionContext, User } from '@st/server-ui';
@@ -40,7 +40,7 @@ function stand() {
         upload: null,
     });
     const act = (type: string, payload: unknown, session = 's') => area.actions[type]!(context(session), payload);
-    const read = async (session = 's') => (await area.views[VIEW]!(context(session))) as ShownView;
+    const read = async (session = 's') => (await area.views[VIEW]!(context(session))) as StatsView;
     return { area, showing, act, read, asked };
 }
 

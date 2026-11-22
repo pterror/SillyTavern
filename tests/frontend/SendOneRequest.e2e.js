@@ -89,9 +89,9 @@ test.describe('sending a message', () => {
                         const message = stTest.context().chat[2];
                         const extra = message?.extra ?? {};
                         const seen = [];
-                        const drawnOld = (mes?.querySelector('.mes_text')?.textContent ?? '').includes(`Mock reply 1 ${s}`);
+                        const renderedOld = (mes?.querySelector('.mes_text')?.textContent ?? '').includes(`Mock reply 1 ${s}`);
                         // @ts-ignore
-                        if (message?.swipe_id !== newIndex || drawnOld) { if (!window.__staleDone) requestAnimationFrame(sample); return; }
+                        if (message?.swipe_id !== newIndex || renderedOld) { if (!window.__staleDone) requestAnimationFrame(sample); return; }
                         // @ts-ignore
                         window.__sampled = (window.__sampled ?? 0) + 1;
                         if (mes?.querySelector('.mes_media_wrapper img')) seen.push('media shown');
@@ -115,7 +115,7 @@ test.describe('sending a message', () => {
                 expect(stale.seen).toEqual([]);
                 expect(stale.sampled).toBeGreaterThan(30);
 
-                const shown = await page.evaluate(async (avatar) => {
+                const compared = await page.evaluate(async (avatar) => {
                     // @ts-ignore
                     const context = stTest.context();
                     const response = await fetch('/api/chats/open', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar }) });
@@ -124,8 +124,8 @@ test.describe('sending a message', () => {
                     const withoutCounts = (/** @type {Record<string, any>} */ extra) => Object.fromEntries(Object.entries(extra).filter(([key]) => !countFields.includes(key)));
                     return { page: JSON.parse(JSON.stringify(withoutCounts(context.chat[2].extra))), stored: withoutCounts(stored.extra), counted: typeof context.chat[2].extra.token_count === 'number' };
                 }, avatar);
-                expect(shown.page).toEqual(shown.stored);
-                expect(shown.counted).toBe(true);
+                expect(compared.page).toEqual(compared.stored);
+                expect(compared.counted).toBe(true);
             } finally {
                 await mock.close();
             }

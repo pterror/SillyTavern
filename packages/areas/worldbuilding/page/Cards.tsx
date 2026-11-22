@@ -163,7 +163,7 @@ const picked = (actions: CardActions, entry: string) => actions.pick?.isSelected
 
 // What a card says under the name: the text's first paragraph, or nothing when the name already is the opening.
 export const gistOf = (cell: Pick<EntryCell, 'label' | 'text'>): string =>
-    cell.label.shownAs === 'opening' ? '' : (cell.text.split(/\n/u).find((line) => line.trim() !== '') ?? '');
+    cell.label.labelKind === 'opening' ? '' : (cell.text.split(/\n/u).find((line) => line.trim() !== '') ?? '');
 
 export function Card(props: { cell: EntryCell; region: Membership; actions: CardActions }) {
     const arrange = arranging({
@@ -393,12 +393,12 @@ export function Cell(props: { cell: RegionCell; region: Membership; actions: Car
             <Match when={props.cell.cell === 'placeOfDeletedEntry' && props.cell}>
                 {(cell) => <DeletedRegion cell={cell() as PlaceOfDeletedEntryCell} actions={props.actions} />}
             </Match>
-            <Match when={props.cell.cell === 'notShownTile' && props.cell}>
+            <Match when={props.cell.cell === 'overflowTile' && props.cell}>
                 {(cell) => (
                     <MoreTile
                         count={
-                            (cell() as Extract<RegionCell, { cell: 'notShownTile' }>)
-                                .groupingKindRelationsTargetingRegionEntryNotShown
+                            (cell() as Extract<RegionCell, { cell: 'overflowTile' }>)
+                                .groupingKindRelationsTargetingRegionEntryHidden
                         }
                         onOpen={() => {
                             if (props.region !== null) props.actions.open(props.region.entry);

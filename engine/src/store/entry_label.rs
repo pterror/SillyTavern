@@ -26,7 +26,7 @@ pub fn picture(view: &View, entity: u64) -> Result<Js, StoreError> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ShownAs {
+pub enum LabelKind {
     Name,
     Title,
     Opening,
@@ -36,7 +36,7 @@ pub enum ShownAs {
 pub struct Named {
     pub thing: u64,
     pub text: Vec<u8>,
-    pub shown_as: ShownAs,
+    pub label_kind: LabelKind,
 }
 
 impl Named {
@@ -45,12 +45,12 @@ impl Named {
             ("thing", Js::Text(self.thing.to_string().into_bytes())),
             ("text", Js::Text(self.text.clone())),
             (
-                "shownAs",
+                "labelKind",
                 Js::Text(
-                    match self.shown_as {
-                        ShownAs::Name => b"name".to_vec(),
-                        ShownAs::Title => b"title".to_vec(),
-                        ShownAs::Opening => b"opening".to_vec(),
+                    match self.label_kind {
+                        LabelKind::Name => b"name".to_vec(),
+                        LabelKind::Title => b"title".to_vec(),
+                        LabelKind::Opening => b"opening".to_vec(),
                     },
                 ),
             ),
@@ -137,28 +137,28 @@ pub fn label(
 ) -> Result<Named, StoreError> {
     if let Some(title) = title.filter(|title| has_title(Some(title))) {
         let words = super::names_offer::trimmed(title);
-        let shown_as = if names.iter().any(|name| super::names_offer::trimmed(name) == words) {
-            ShownAs::Name
+        let label_kind = if names.iter().any(|name| super::names_offer::trimmed(name) == words) {
+            LabelKind::Name
         } else {
-            ShownAs::Title
+            LabelKind::Title
         };
         return Ok(Named {
             thing: entity,
             text: title.to_vec(),
-            shown_as,
+            label_kind,
         });
     }
     if let Some(name) = names.first() {
         return Ok(Named {
             thing: entity,
             text: name.clone(),
-            shown_as: ShownAs::Name,
+            label_kind: LabelKind::Name,
         });
     }
     Ok(Named {
         thing: entity,
         text: opening(&content()?),
-        shown_as: ShownAs::Opening,
+        label_kind: LabelKind::Opening,
     })
 }
 

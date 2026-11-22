@@ -74,7 +74,7 @@ const list = page => page.locator('dialog.alternatives');
 /** @param {import('@playwright/test').Page} page */
 const rows = page => list(page).locator('li.alternative');
 /** @param {import('@playwright/test').Page} page */
-const shownRows = page => list(page).locator('li.alternative:visible');
+const visibleRows = page => list(page).locator('li.alternative:visible');
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -190,20 +190,20 @@ test.describe('swipe list', () => {
         await expect(rows(page).nth(54)).toBeInViewport();
         const search = list(page).locator('.alternatives-search');
         await search.pressSequentially('lighth');
-        await expect(shownRows(page)).toHaveCount(5);
+        await expect(visibleRows(page)).toHaveCount(5);
         await search.fill('red LIGHTHOUSE');
-        await expect(shownRows(page)).toHaveCount(1);
-        await expect(shownRows(page).first().locator('.alternative-number')).toHaveText('#31');
-        const marks = shownRows(page).first().locator('.match');
+        await expect(visibleRows(page)).toHaveCount(1);
+        await expect(visibleRows(page).first().locator('.alternative-number')).toHaveText('#31');
+        const marks = visibleRows(page).first().locator('.match');
         await expect(marks).toHaveText(['red', 'Lighthouse']);
         await page.addStyleTag({ content: ':root { --match-color: rgb(1, 2, 3); }' });
         await expect(marks.first()).toHaveCSS('background-color', 'rgb(1, 2, 3)');
         await expect(list(page).locator('.alternatives-marker')).not.toHaveCount(0);
         await search.fill('no such words');
-        await expect(shownRows(page)).toHaveCount(0);
+        await expect(visibleRows(page)).toHaveCount(0);
         await expect(list(page)).toContainText('Nothing matches.');
         await search.fill('');
-        await expect(shownRows(page)).toHaveCount(60);
+        await expect(visibleRows(page)).toHaveCount(60);
         await expect(rows(page).nth(54)).toBeInViewport();
         await expect(list(page).locator('.match')).toHaveCount(0);
     });
@@ -752,11 +752,11 @@ test.describe('swipe list on a phone', () => {
                 await new Promise((resolve) => {
                     const check = () => {
                         const filtering = document.querySelector('dialog.alternatives .alternatives-list.filtering');
-                        const shown = document.querySelectorAll(`dialog.alternatives li.alternative${filtering ? '.matched' : ''}`).length;
+                        const visibleCount = document.querySelectorAll(`dialog.alternatives li.alternative${filtering ? '.matched' : ''}`).length;
                         const status = document.querySelector('dialog.alternatives .alternatives-found')?.textContent ?? '';
                         if (status.startsWith('Searching')) times.sawSearching = true;
-                        if (!times.first && shown > 0 && shown <= matching) times.first = performance.now() - start;
-                        if (shown === matching && status !== '' && !status.startsWith('Searching')) {
+                        if (!times.first && visibleCount > 0 && visibleCount <= matching) times.first = performance.now() - start;
+                        if (visibleCount === matching && status !== '' && !status.startsWith('Searching')) {
                             times.done = performance.now() - start;
                             resolve(undefined);
                         } else {

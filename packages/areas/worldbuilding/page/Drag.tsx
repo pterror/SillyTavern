@@ -64,12 +64,12 @@ export function slotAt(
     dragged: string,
     rows = false,
 ): Slot {
-    const shown = cells.filter((cell) => cell.entry !== dragged);
-    const at = shown.findIndex(({ rect }) =>
+    const visible = cells.filter((cell) => cell.entry !== dragged);
+    const at = visible.findIndex(({ rect }) =>
         rows ? y < rect.top + rect.height / 2 : y < rect.top || (y < rect.bottom && x < rect.left + rect.width / 2),
     );
-    if (at === -1) return { after: shown.at(-1)?.entry ?? null, before: null };
-    return { after: shown[at - 1]?.entry ?? null, before: shown[at]?.entry ?? null };
+    if (at === -1) return { after: visible.at(-1)?.entry ?? null, before: null };
+    return { after: visible[at - 1]?.entry ?? null, before: visible[at]?.entry ?? null };
 }
 
 const cellsOf = (region: HTMLElement) =>
@@ -100,13 +100,13 @@ export function dragControl(act: (type: string, payload: unknown) => Promise<Act
         const moved = cell.column !== cells.from.column || cell.row !== cells.from.row;
         if (moved && !cells.label(cells.from, cell, false)) return null;
         const grid = element.querySelector<HTMLElement>(':scope .wb-cell-cards');
-        const shown = grid
+        const visible = grid
             ? [...grid.querySelectorAll<HTMLElement>(':scope > [data-entry]')].map((card) => ({
                   entry: card.dataset['entry'] ?? '',
                   rect: card.getBoundingClientRect(),
               }))
             : [];
-        return { entry: '', name: '', element, slot: slotAt(shown, x, y, dragged.entry), cell };
+        return { entry: '', name: '', element, slot: slotAt(visible, x, y, dragged.entry), cell };
     };
 
     const topOver = (under: Element | null, x: number, y: number, dragged: Dragged): Over | null => {

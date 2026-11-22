@@ -1,11 +1,11 @@
 import { actions, PEEK_VIEW, VIEW } from './protocol.ts';
-import type { Cut, Label, PanelView, Shown } from './protocol.ts';
+import type { Cut, Label, PanelView, PanelEntry } from './protocol.ts';
 import { defineArea } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
 import type { Looks } from '@st/protocol/looks';
 
 export type Ports = {
-    panel(user: User, message: string): Promise<{ entries: Shown[]; cut: Cut[] } | null>;
+    panel(user: User, message: string): Promise<{ entries: PanelEntry[]; cut: Cut[] } | null>;
     looksOf(context: ViewContext, view: string, things: string[]): Promise<Looks>;
 };
 
@@ -23,8 +23,8 @@ export function activationsArea(ports: Ports) {
             const panel = message === null ? null : await ports.panel(context.user, message);
             const entries = panel?.entries ?? [];
             const cut = panel?.cut ?? [];
-            const drawn = thingsOf([...entries, ...cut].flatMap((e) => [e.label, e.world]));
-            return { message, entries, cut, looks: await ports.looksOf(context, view, drawn) };
+            const things = thingsOf([...entries, ...cut].flatMap((e) => [e.label, e.world]));
+            return { message, entries, cut, looks: await ports.looksOf(context, view, things) };
         };
 
     return defineArea({

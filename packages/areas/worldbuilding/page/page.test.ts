@@ -29,10 +29,10 @@ test('renders text as paragraphs with linked names', () => {
 });
 
 test('shows the first paragraph on a card unless it is just the name', () => {
-    expect(gistOf({ label: { thing: '1', text: 'Ilse', shownAs: 'name' }, text: '\nFirst line.\nSecond.' })).toBe(
+    expect(gistOf({ label: { thing: '1', text: 'Ilse', labelKind: 'name' }, text: '\nFirst line.\nSecond.' })).toBe(
         'First line.',
     );
-    expect(gistOf({ label: { thing: '1', text: 'Bells ring', shownAs: 'opening' }, text: 'Bells ring.' })).toBe('');
+    expect(gistOf({ label: { thing: '1', text: 'Bells ring', labelKind: 'opening' }, text: 'Bells ring.' })).toBe('');
 });
 
 test('builds the prompt sentence from upstream fields', () => {

@@ -50,31 +50,31 @@ function placedAt(anchor: Box, element: HTMLElement, align: Align): Box {
 export function float(element: () => HTMLElement | undefined, options: FloatOptions) {
     const { commands, focusActions, t } = useUi();
     onSettled(() => {
-        const shown = element();
-        if (shown?.isConnected !== true) return;
-        shown.classList.add(FLOAT_CLASS);
-        if (options.framed !== false) shown.classList.add(FLOATING_CLASS);
+        const el = element();
+        if (el?.isConnected !== true) return;
+        el.classList.add(FLOAT_CLASS);
+        if (options.framed !== false) el.classList.add(FLOATING_CLASS);
         const align = options.align ?? 'start';
         const point: Anchor = {
             getBoundingClientRect: () => {
                 const anchor = options.anchor()?.getBoundingClientRect() ?? { left: 0, top: 0, right: 0, bottom: 0 };
-                return placedAt(anchor, shown, align);
+                return placedAt(anchor, el, align);
             },
         };
         const stopShowing = popover({
-            element: shown,
+            element: el,
             anchor: point,
             open: { get: () => true, watch: () => () => undefined },
             side: 'right',
         });
         // `side: 'right'` puts the corner at the point's right and top, which placedAt made the corner itself.
         const stopDismissing = dismiss({
-            elements: [shown, ...(options.also?.() ?? []).filter((e): e is Element => e !== undefined)],
+            elements: [el, ...(options.also?.() ?? []).filter((e): e is Element => e !== undefined)],
             to: (open) => {
                 if (!open) options.close();
             },
         });
-        const detach = focusActions.attach(shown, {
+        const detach = focusActions.attach(el, {
             cancel: () => {
                 options.close();
             },
@@ -88,7 +88,7 @@ export function float(element: () => HTMLElement | undefined, options: FloatOpti
                     category: t('Panels'),
                     keys: ['Escape'],
                     typing: true,
-                    when: () => !shown.contains(document.activeElement),
+                    when: () => !el.contains(document.activeElement),
                     run: () => {
                         options.close();
                     },
@@ -123,8 +123,8 @@ export function inTopLayer(source?: () => HTMLElement | undefined) {
             (element as AnchoredPopover).showPopover(from ? { source: from } : {});
         },
     );
-    return (shown: HTMLElement) => {
-        element = shown;
+    return (el: HTMLElement) => {
+        element = el;
         element.popover = 'manual';
     };
 }

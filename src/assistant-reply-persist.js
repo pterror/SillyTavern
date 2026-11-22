@@ -188,8 +188,8 @@ async function persistReply(pending, generatedText) {
         }
     }
     if (!result || 'error' in result) return result;
-    const shown = await pending.chat.store.chats.shownMessage(pending.chat.tree, result.node_id);
-    const stored = shown ? { node_id: result.node_id, mes: shown.mes, extra: shown.extra ?? {} } : result;
+    const displayed = await pending.chat.store.chats.displayedMessage(pending.chat.tree, result.node_id);
+    const stored = displayed ? { node_id: result.node_id, mes: displayed.mes, extra: displayed.extra ?? {} } : result;
     return withReplyMacros(pending, await withReplyLinks(pending, await withReplyCounts(pending, stored)));
 }
 
@@ -205,7 +205,7 @@ async function withReplyMacros(pending, reply) {
     try {
         const { chat } = pending;
         const ids = [reply.node_id, ...(typeof pending.sentNodeId === 'string' ? [pending.sentNodeId] : [])];
-        const messages = /** @type {Record<string, any>[]} */ ((await Promise.all(ids.map(id => chat.store.chats.shownMessage(chat.tree, id)))).filter(Boolean));
+        const messages = /** @type {Record<string, any>[]} */ ((await Promise.all(ids.map(id => chat.store.chats.displayedMessage(chat.tree, id)))).filter(Boolean));
         const owner = { avatar: chat.avatar, groupId: chat.groupId, chat, at: reply.node_id, pageFacts: pending.pageFacts };
         const values = await sentMacroValues(directories, owner, { messages });
         return values ? { ...reply, macro_values: values } : reply;

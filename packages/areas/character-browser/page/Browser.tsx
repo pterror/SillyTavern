@@ -189,7 +189,7 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                 <div class={['wide100p character_name_block', { group_name_block: props.row.type === 'group' }]}>
                     <span class="ch_name" title={props.row.name}>
                         <Show when={props.row.thing !== ''} fallback={props.row.name}>
-                            <Name named={{ thing: props.row.thing, text: props.row.name, shownAs: 'name' }} />
+                            <Name named={{ thing: props.row.thing, text: props.row.name, labelKind: 'name' }} />
                         </Show>
                     </span>
                     <Show when={props.row.type === 'character'}>

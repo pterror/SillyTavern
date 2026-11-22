@@ -208,10 +208,10 @@ export async function createBranch(mesId, { swipeId = null } = {}) {
 
 /**
  * @param {number} mesId
- * @param {{ swipeId?: number|null, open?: boolean, alsoLabelShown?: boolean }} [options]
+ * @param {{ swipeId?: number|null, open?: boolean, alsoLabelCurrent?: boolean }} [options]
  * @returns {Promise<BookmarkAnswer|null|undefined>}
  */
-async function makeBranch(mesId, { swipeId = null, open = false, alsoLabelShown = false } = {}) {
+async function makeBranch(mesId, { swipeId = null, open = false, alsoLabelCurrent = false } = {}) {
     if (!chat.length) {
         toastr.warning('The chat is empty.', 'Branch creation failed');
         return;
@@ -242,11 +242,11 @@ async function makeBranch(mesId, { swipeId = null, open = false, alsoLabelShown 
             }
             nodeId = swipeNodeId;
         }
-        const shownNodeId = chat[mesId]?.node_id;
+        const currentNodeId = chat[mesId]?.node_id;
         const answer = await requestBookmark(mesId, {
             nodeId,
             unique: true,
-            alsoNodeId: alsoLabelShown && nodeId !== null && isStoredNodeId(shownNodeId) ? shownNodeId : null,
+            alsoNodeId: alsoLabelCurrent && nodeId !== null && isStoredNodeId(currentNodeId) ? currentNodeId : null,
             open,
         });
         if (!answer) {
@@ -490,7 +490,7 @@ export async function forkChat(mesId, { swipeId = null } = {}) {
         return null;
     }
 
-    return openBranch(await makeBranch(mesId, { swipeId, open: true, alsoLabelShown: !selected_group }));
+    return openBranch(await makeBranch(mesId, { swipeId, open: true, alsoLabelCurrent: !selected_group }));
 }
 
 function registerBookmarksSlashCommands() {

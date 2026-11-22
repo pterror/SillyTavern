@@ -55,10 +55,10 @@ async function seedChain() {
     const avatar = `owner-${counter}.png`;
     await user.store.lib.writeCard(user.directories, avatar, JSON.stringify({ name: 'Char', data: { name: 'Char' } }));
     await fixture.namedChat(user.store, { avatar }, 'chat', [makeMessage('m0'), makeMessage('m1'), makeMessage('m2')], { session: tab });
-    return { avatar, ids: (await shown(avatar)).map(m => m.node_id) };
+    return { avatar, ids: (await sessionMessages(avatar)).map(m => m.node_id) };
 }
 
-function shown(avatar) {
+function sessionMessages(avatar) {
     return fixture.sessionPath(user.store, { avatar }, tab);
 }
 
@@ -75,7 +75,7 @@ describe('POST /api/chats/message/graft', () => {
         expect(typeof res.body.node_id).toBe('string');
         expect(res.body.node_id).not.toBe(n0);
         expect(res.body.node_id).not.toBe(n1);
-        expect((await shown(avatar)).map(m => m.mes)).toEqual(['m0', 'grafted', 'm1', 'm2']);
+        expect((await sessionMessages(avatar)).map(m => m.mes)).toEqual(['m0', 'grafted', 'm1', 'm2']);
     });
 
     test('returns 400 when after_node_id is missing', async () => {
@@ -107,7 +107,7 @@ describe('POST /api/chats/message/cut', () => {
         const res = await postJson('/api/chats/message/cut', { avatar_url: avatar, first_node_id: n1, last_node_id: n1 });
         expect(res.status).toBe(200);
         expect(res.body.ok).toBe(true);
-        expect((await shown(avatar)).map(m => m.mes)).toEqual(['m0', 'm2']);
+        expect((await sessionMessages(avatar)).map(m => m.mes)).toEqual(['m0', 'm2']);
     });
 
     test('defaults last_node_id to first_node_id', async () => {
@@ -115,7 +115,7 @@ describe('POST /api/chats/message/cut', () => {
         const res = await postJson('/api/chats/message/cut', { avatar_url: avatar, first_node_id: n1 });
         expect(res.status).toBe(200);
         expect(res.body.ok).toBe(true);
-        expect((await shown(avatar)).map(m => m.mes)).toEqual(['m0', 'm2']);
+        expect((await sessionMessages(avatar)).map(m => m.mes)).toEqual(['m0', 'm2']);
     });
 
     test('returns 400 when first_node_id is missing', async () => {
@@ -132,14 +132,14 @@ describe('POST /api/chats/message/cut', () => {
         const res = await postJson('/api/chats/message/cut', { avatar_url: avatar, first_node_id: altId, last_node_id: altId });
         expect(res.status).toBe(409);
         expect(res.body.ok).toBe(false);
-        expect((await shown(avatar)).map(m => m.mes)).toEqual(['m0', 'm1', 'm2']);
+        expect((await sessionMessages(avatar)).map(m => m.mes)).toEqual(['m0', 'm1', 'm2']);
     });
 
     test('deletes the path end on a cut there', async () => {
         const { avatar, ids: [, , n2] } = await seedChain();
         const res = await postJson('/api/chats/message/cut', { avatar_url: avatar, first_node_id: n2, last_node_id: n2 });
         expect(res.status).toBe(200);
-        expect((await shown(avatar)).map(m => m.mes)).toEqual(['m0', 'm1']);
+        expect((await sessionMessages(avatar)).map(m => m.mes)).toEqual(['m0', 'm1']);
     });
 });
 
@@ -153,8 +153,8 @@ describe('POST /api/chats/message/alternative/delete', () => {
         const res = await postJson('/api/chats/message/alternative/delete', { avatar_url: avatar, node_id: altId });
         expect(res.status).toBe(200);
         expect(res.body.ok).toBe(true);
-        expect((await shown(avatar)).map(m => m.mes)).toEqual(['m0', 'm1', 'm2']);
-        expect((await fixture.repliesOf(user.store, { avatar }, (await shown(avatar))[0].node_id)).length).toBe(1);
+        expect((await sessionMessages(avatar)).map(m => m.mes)).toEqual(['m0', 'm1', 'm2']);
+        expect((await fixture.repliesOf(user.store, { avatar }, (await sessionMessages(avatar))[0].node_id)).length).toBe(1);
     });
 
     test('returns 400 when node_id is missing', async () => {
@@ -168,7 +168,7 @@ describe('POST /api/chats/message/alternative/delete', () => {
         const res = await postJson('/api/chats/message/alternative/delete', { avatar_url: avatar, node_id: n1 });
         expect(res.status).toBe(200);
         expect(res.body.ok).toBe(true);
-        expect((await shown(avatar)).map(m => m.mes)).toEqual(['m0']);
+        expect((await sessionMessages(avatar)).map(m => m.mes)).toEqual(['m0']);
     });
 
     test('deletes a swipe with its replies', async () => {
@@ -237,7 +237,7 @@ describe('POST /api/chats/message/alternative/delete', () => {
         expect(deleteRes.status).toBe(200);
         expect(deleteRes.body.ok).toBe(true);
 
-        const messages = await shown(avatar);
+        const messages = await sessionMessages(avatar);
         expect(messages.map(m => m.mes)).toEqual(['m0', 'm1', 'swipe-2']);
         expect(messages.map(m => m.node_id)).toContain(swipe2);
 

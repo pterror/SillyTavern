@@ -35,7 +35,7 @@ export function addLooks(holder, looks) {
  */
 function nameNode(thing, text, options = {}) {
     if (typeof thing !== 'string' || thing === '') return document.createTextNode(text);
-    return newUi().names.element({ thing, text, shownAs: 'name' }, options);
+    return newUi().names.element({ thing, text, labelKind: 'name' }, options);
 }
 
 /**

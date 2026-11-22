@@ -14,13 +14,13 @@ export type OldPage = {
 };
 
 export function RecentHistory(props: {
-    shown: Of | null;
+    visible: Of | null;
     old: OldPage;
     onShow: (of: Of) => void;
     onClose: () => void;
 }) {
     return (
-        <Show when={props.shown}>
+        <Show when={props.visible}>
             {(of) => <Panel of={of()} old={props.old} onShow={props.onShow} onClose={props.onClose} />}
         </Show>
     );
@@ -123,12 +123,12 @@ function Panel(props: { of: Of; old: OldPage; onShow: (of: Of) => void; onClose:
                     </div>
                 </header>
                 <Show when={list()} fallback={<p class="recent-history-note">{t('Loading…')}</p>}>
-                    {(shown) => (
+                    {(listed) => (
                         <Show
-                            when={shown().entries.length > 0}
+                            when={listed().entries.length > 0}
                             fallback={
                                 <p class="recent-history-note">
-                                    {props.of === 'chat' && !shown().chatOpen
+                                    {props.of === 'chat' && !listed().chatOpen
                                         ? t('No chat is open.')
                                         : t('Nothing yet.')}
                                 </p>
@@ -139,7 +139,7 @@ function Panel(props: { of: Of; old: OldPage; onShow: (of: Of) => void; onClose:
                                 ref={(el: HTMLOListElement) => (scroller = el)}
                                 onScroll={fill}
                             >
-                                <For each={shown().entries}>
+                                <For each={listed().entries}>
                                     {(entry) => (
                                         <li class="recent-history-entry">
                                             <Row
@@ -248,7 +248,7 @@ function Row(props: {
                     <small class="select_chat_block_filename">
                         <Show when={props.showChat}>{props.chat.name}</Show>
                         <Show when={props.current}>
-                            <span class="recent-history-now">{props.showChat ? ` · ${t('Now')}` : t('Now')}</span>
+                            <span class="recent-history-current">{props.showChat ? ` · ${t('Now')}` : t('Now')}</span>
                         </Show>
                     </small>
                     <Show when={props.message.date !== null}>

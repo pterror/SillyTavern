@@ -2,8 +2,8 @@ import { TYPE } from './library-codes.js';
 import { CROP_FIELDS, parseThumbnailUrl, thumbnailsOf } from './thumbnail-urls.js';
 
 const NONE = Object.freeze({ fields: [...CROP_FIELDS], lists: [] });
-export const SHOWN = 'force_avatar_url';
-export const SHOWN_STILL = 'force_avatar_url_still';
+export const RESOLVED_AVATAR = 'force_avatar_url';
+export const RESOLVED_AVATAR_STILL = 'force_avatar_url_still';
 /** @type {Readonly<Record<number, string>>} */
 const NO_IMAGE = Object.freeze({ [TYPE.character]: 'img/ai4.png', [TYPE.personaImage]: 'img/user-default.png' });
 const REF = /^\/thumbnail\?(.+)$/;
@@ -59,15 +59,15 @@ function apply(messages, refs, ids, entities) {
     /** @type {Map<string, { thumbnail: string, thumbnail_still: string | null }>} */
     const urls = new Map();
     [...refs.entries()].forEach(([value, ref], i) => {
-        const shown = ids[i] === null ? null : thumbnailsOf(byId.get(ids[i]), 'avatar');
-        urls.set(value, { thumbnail: shown?.thumbnail ?? NO_IMAGE[ref.type], thumbnail_still: shown?.thumbnail_still ?? null });
+        const resolved = ids[i] === null ? null : thumbnailsOf(byId.get(ids[i]), 'avatar');
+        urls.set(value, { thumbnail: resolved?.thumbnail ?? NO_IMAGE[ref.type], thumbnail_still: resolved?.thumbnail_still ?? null });
     });
     for (const m of messages) {
-        const shown = typeof m?.force_avatar === 'string' ? urls.get(m.force_avatar) : undefined;
-        if (shown === undefined) continue;
-        m[SHOWN] = shown.thumbnail;
-        if (shown.thumbnail_still) m[SHOWN_STILL] = shown.thumbnail_still;
-        else delete m[SHOWN_STILL];
+        const resolved = typeof m?.force_avatar === 'string' ? urls.get(m.force_avatar) : undefined;
+        if (resolved === undefined) continue;
+        m[RESOLVED_AVATAR] = resolved.thumbnail;
+        if (resolved.thumbnail_still) m[RESOLVED_AVATAR_STILL] = resolved.thumbnail_still;
+        else delete m[RESOLVED_AVATAR_STILL];
     }
     return messages;
 }
@@ -88,16 +88,16 @@ export async function resolveAvatars(store, messages) {
  * @param {Record<string, any>} message
  * @returns {Record<string, any>}
  */
-export function withoutShownAvatar(message) {
-    if (parseThumbnailUrl(message?.force_avatar) !== null) throw new ShownAvatarError();
-    if (!message || !(SHOWN in message || SHOWN_STILL in message)) return message;
+export function withoutResolvedAvatar(message) {
+    if (parseThumbnailUrl(message?.force_avatar) !== null) throw new ResolvedAvatarError();
+    if (!message || !(RESOLVED_AVATAR in message || RESOLVED_AVATAR_STILL in message)) return message;
     const stored = { ...message };
-    delete stored[SHOWN];
-    delete stored[SHOWN_STILL];
+    delete stored[RESOLVED_AVATAR];
+    delete stored[RESOLVED_AVATAR_STILL];
     return stored;
 }
 
-export class ShownAvatarError extends Error {
+export class ResolvedAvatarError extends Error {
     constructor() {
         super('force_avatar is the reference the message was given, not the thumbnail shown for it');
     }

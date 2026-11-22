@@ -84,11 +84,11 @@ try {
 
     await act('chat.show', { avatar: 'rex.png' });
     const chatName = await store.chats.compatChatId(SESSION, SESSION, rex);
-    const shown = (/** @type {any} */ view) => view.entries.map((/** @type {any} */ e) => [e.message.text, e.split, e.others]);
+    const entriesOf = (/** @type {any} */ view) => view.entries.map((/** @type {any} */ e) => [e.message.text, e.split, e.others]);
 
     const one = await act('recentHistory.open', { of: 'chat' });
     assert.equal(one.of, 'chat');
-    assert.deepEqual(shown(one), [['r2', null, 0], ['r3', { number: 1 }, 1]], 'where the chat is, then the lines it left off message 1, the swipes of the last message not among them');
+    assert.deepEqual(entriesOf(one), [['r2', null, 0], ['r3', { number: 1 }, 1]], 'where the chat is, then the lines it left off message 1, the swipes of the last message not among them');
     assert.deepEqual(one.entries[0].chat, { owner: { avatar: 'rex.png' }, name: chatName });
     assert.equal(one.entries[0].message.nodeId, id.r2);
     assert.equal(one.more, false);

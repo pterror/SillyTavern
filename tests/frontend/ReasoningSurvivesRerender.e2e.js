@@ -58,8 +58,8 @@ async function replyState(page, avatar) {
         return {
             mes: m?.mes,
             reasoning: m?.extra?.reasoning,
-            drawnReasoning: block?.querySelector('.mes_reasoning')?.textContent?.trim(),
-            drawnText: block?.querySelector('.mes_text')?.textContent?.trim(),
+            renderedReasoning: block?.querySelector('.mes_reasoning')?.textContent?.trim(),
+            renderedText: block?.querySelector('.mes_text')?.textContent?.trim(),
             storedMes: stored?.mes,
             storedReasoning: stored?.extra?.reasoning,
         };
@@ -69,8 +69,8 @@ async function replyState(page, avatar) {
 const WANT = {
     mes: 'Two days on foot.',
     reasoning: 'The road is long.',
-    drawnReasoning: 'The road is long.',
-    drawnText: 'Two days on foot.',
+    renderedReasoning: 'The road is long.',
+    renderedText: 'Two days on foot.',
     storedMes: 'Two days on foot.',
     storedReasoning: 'The road is long.',
 };

@@ -5,7 +5,7 @@ import { expect, test } from 'vite-plus/test';
 import type { Named } from '@st/protocol/looks';
 import { Name, inlineName, nameElement } from '../src/name.tsx';
 
-const ilse: Named = { thing: '42', text: 'Ilse Varro', shownAs: 'name' };
+const ilse: Named = { thing: '42', text: 'Ilse Varro', labelKind: 'name' };
 
 test("renders a style box around one span with the thing's class", () => {
     const host = document.createElement('div');
@@ -20,7 +20,7 @@ test("renders a style box around one span with the thing's class", () => {
     expect(span?.getAttribute('data-thing')).toBe('42');
     expect(span?.textContent).toBe('Ilse Varro');
     expect(span?.getAttribute('style')).toBeNull();
-    setNamed({ thing: '43', text: 'The tide goes out', shownAs: 'opening' });
+    setNamed({ thing: '43', text: 'The tide goes out', labelKind: 'opening' });
     flushSync();
     expect(host.firstElementChild).toBe(box);
     expect(box?.className).toBe('name-box look-box-43');

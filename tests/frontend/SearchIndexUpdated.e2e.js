@@ -76,11 +76,11 @@ async function instrument(page) {
                 this.addEventListener('open', () => record('open'));
             }
         };
-        window['__notice'] = { shownAt: null, removedAt: null };
+        window['__notice'] = { addedAt: null, removedAt: null };
         const isNotice = node => node instanceof Element && node.matches('.toast-warning') && node.textContent.includes('Live updates are disconnected');
         new MutationObserver(mutations => {
             for (const mutation of mutations) {
-                if (window['__notice'].shownAt === null && [...mutation.addedNodes].some(isNotice)) window['__notice'].shownAt = performance.now();
+                if (window['__notice'].addedAt === null && [...mutation.addedNodes].some(isNotice)) window['__notice'].addedAt = performance.now();
                 if (window['__notice'].removedAt === null && [...mutation.removedNodes].some(isNotice)) window['__notice'].removedAt = performance.now();
             }
         }).observe(document, { childList: true, subtree: true });
@@ -912,8 +912,8 @@ test.describe('change stream reconnection', () => {
         const lastOpen = events.filter(e => e.type === 'open' && e.at < failures[0].at).at(-1);
         const down = events.find(e => e.type === 'error' && e.at > lastOpen.at);
         const reopen = events.find(e => e.type === 'open' && e.at > failures[3].at);
-        expect(notice.shownAt - down.at).toBeGreaterThanOrEqual(10000);
-        expect(notice.shownAt).toBeLessThan(reopen.at);
+        expect(notice.addedAt - down.at).toBeGreaterThanOrEqual(10000);
+        expect(notice.addedAt).toBeLessThan(reopen.at);
         expect(notice.removedAt).toBeGreaterThanOrEqual(reopen.at);
     });
 
@@ -926,7 +926,7 @@ test.describe('change stream reconnection', () => {
         const { events, notice } = await page.evaluate(() => ({ events: window['__streamEvents'], notice: window['__notice'] }));
         const steady = [['create', EVENT_SOURCE_CONNECTING], ['open', EVENT_SOURCE_OPEN], ['error', EVENT_SOURCE_CONNECTING]];
         expect(events.map(e => [e.type, e.readyState])).toEqual([...steady, ...steady]);
-        expect(notice.shownAt - events[5].at).toBeGreaterThanOrEqual(10000);
+        expect(notice.addedAt - events[5].at).toBeGreaterThanOrEqual(10000);
 
         await fireStreamEvents(page, ['open']);
         await expect(disconnectedNotice(page)).toHaveCount(0);

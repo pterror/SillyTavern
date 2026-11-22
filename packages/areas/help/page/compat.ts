@@ -2,10 +2,10 @@ import { createSignal } from 'solid-js';
 import type { Client } from '@st/page/client';
 
 export function helpCompat(client: Client) {
-    const [shown, setShown] = createSignal(false);
+    const [visible, setVisible] = createSignal(false);
     let raise: (() => void) | null = null;
     return {
-        shown,
+        visible,
         onRaise(next: (() => void) | null) {
             raise = next;
         },
@@ -13,12 +13,12 @@ export function helpCompat(client: Client) {
         async open(name: string): Promise<string | null> {
             const answer = await client.send('help.open', { name });
             if (!answer.ok) return answer.error;
-            setShown(true);
+            setVisible(true);
             raise?.();
             return null;
         },
         close() {
-            setShown(false);
+            setVisible(false);
             void client.send('help.close', {});
         },
     };

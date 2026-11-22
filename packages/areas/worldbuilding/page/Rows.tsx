@@ -111,7 +111,7 @@ export function EntryRows(props: { cell: RegionCell; depth: number; context: Row
                     </>
                 )}
             </Match>
-            <Match when={props.cell.cell === 'notShownTile' && props.cell}>
+            <Match when={props.cell.cell === 'overflowTile' && props.cell}>
                 {(cell) => (
                     <div class="wb-tr wb-tr-more" style={{ 'padding-left': `${16 + props.depth * 20}px` }}>
                         <span />
@@ -119,8 +119,8 @@ export function EntryRows(props: { cell: RegionCell; depth: number; context: Row
                             {fill(
                                 t('+${0} more'),
                                 count(
-                                    (cell() as Extract<RegionCell, { cell: 'notShownTile' }>)
-                                        .groupingKindRelationsTargetingRegionEntryNotShown,
+                                    (cell() as Extract<RegionCell, { cell: 'overflowTile' }>)
+                                        .groupingKindRelationsTargetingRegionEntryHidden,
                                 ),
                             )}
                         </span>
@@ -142,7 +142,7 @@ function Row(props: { cell: EntryCell; depth: number; context: RowsContext }) {
             .map((relation) => `${relation.kindName ?? ''}: ${relation.target?.text ?? ''}`)
             .join(', ');
     const cellOf = (field: RowField): JSX.Element => {
-        const shown = facts();
+        const current = facts();
         switch (field) {
             case 'relations':
                 return <span title={relations()}>{relations() === '' ? '—' : relations()}</span>;
@@ -152,7 +152,7 @@ function Row(props: { cell: EntryCell; depth: number; context: RowsContext }) {
                         <KeyChips
                             book={props.context.book}
                             entry={props.cell.entry}
-                            version={shown?.version ?? null}
+                            version={current?.version ?? null}
                             kind="name"
                             chips={props.cell.names.map((text) => ({ text }))}
                             compact
@@ -167,25 +167,29 @@ function Row(props: { cell: EntryCell; depth: number; context: RowsContext }) {
                             entry={props.cell.entry}
                             keys={props.cell.keys}
                             names={props.cell.names}
-                            facts={shown}
+                            facts={current}
                         />
                     </span>
                 );
             case 'comesIn':
-                return shown ? (
-                    <ComesCell book={props.context.book} entry={props.cell.entry} facts={shown} />
+                return current ? (
+                    <ComesCell book={props.context.book} entry={props.cell.entry} facts={current} />
                 ) : (
                     <span />
                 );
             case 'goes':
-                return shown ? <GoesCell book={props.context.book} entry={props.cell.entry} facts={shown} /> : <span />;
+                return current ? (
+                    <GoesCell book={props.context.book} entry={props.cell.entry} facts={current} />
+                ) : (
+                    <span />
+                );
             case 'order':
-                return shown ? (
+                return current ? (
                     <NumberCell
                         book={props.context.book}
                         entry={props.cell.entry}
-                        version={shown.version}
-                        value={shown.order}
+                        version={current.version}
+                        value={current.order}
                         label={t('Order')}
                         set={(order) => ({ order })}
                     />
@@ -193,12 +197,12 @@ function Row(props: { cell: EntryCell; depth: number; context: RowsContext }) {
                     <span />
                 );
             case 'chance':
-                return shown ? (
+                return current ? (
                     <NumberCell
                         book={props.context.book}
                         entry={props.cell.entry}
-                        version={shown.version}
-                        value={shown.chance}
+                        version={current.version}
+                        value={current.chance}
                         label={t('Probability')}
                         suffix="%"
                         set={(chance) => ({ probability: Math.max(0, Math.min(100, chance)), useProbability: true })}
@@ -207,7 +211,7 @@ function Row(props: { cell: EntryCell; depth: number; context: RowsContext }) {
                     <span />
                 );
             case 'tokens':
-                return <span class="wb-num">{shown?.tokens === null || !shown ? '' : count(shown.tokens)}</span>;
+                return <span class="wb-num">{current?.tokens === null || !current ? '' : count(current.tokens)}</span>;
         }
     };
     return (
@@ -253,12 +257,12 @@ function Row(props: { cell: EntryCell; depth: number; context: RowsContext }) {
             </span>
             <span>
                 <Show when={facts()}>
-                    {(shown) => (
+                    {(current) => (
                         <OnOff
                             book={props.context.book}
                             entry={props.cell.entry}
                             name={props.cell.label.text}
-                            facts={shown()}
+                            facts={current()}
                         />
                     )}
                 </Show>

@@ -13,7 +13,7 @@ const card = (first = 'Hello', alternatives = []) => JSON.stringify({ name: 'Car
     creator_notes: '', system_prompt: '', post_history_instructions: '', tags: [], creator: '', character_version: '', extensions: {},
 } });
 const nodeId = alt => `greeting:${alt.greeting.avatar}:${alt.greeting.id}:${alt.greeting.hash}`;
-/** @type {import('../public/scripts/opening-view.js').ShownFirst} */
+/** @type {import('../public/scripts/opening-view.js').PageFirstMessage} */
 const page = { first: undefined, count: 1, speaker: 'Cara', sendDate: '', greetingNodeId: nodeId, isStored: id => typeof id === 'string' && !id.startsWith('greeting:'), isProvisional: id => typeof id === 'string' && id.startsWith('greeting:') };
 
 async function fixture() {
@@ -188,19 +188,19 @@ test('moves only the edited character\'s roots in a group delta', async () => {
             roots.push(sent.node_ids);
         }
         const before = await openingState({ store: user.store, tree, actor });
-        const shown = openingView(before, page);
-        assert.equal(shown.kind, 'show');
+        const view = openingView(before, page);
+        assert.equal(view.kind, 'show');
         const edit = await lib.editGreeting('Cara.png', 0, hashGreetingText('Hello'), 'Wanted');
         const moves = await chats.linkGreetingMatches(user.tree, { id: 0, text: 'Wanted' }, { user: 'u' });
         assert.equal(moves.length, 1);
         assert.equal(moves[0].node, roots[0][0]);
         const update = await greetingOpeningEdit(user.store, tree, user.tree, 'Cara.png', edit.edit, moves);
         assert.deepEqual(update.owner, { group_id: 'band' });
-        const delta = openingGreetingEdit(before.opening_layout, shown.message, update, { name: '', nodeId });
+        const delta = openingGreetingEdit(before.opening_layout, view.message, update, { name: '', nodeId });
         assert.ok(delta);
         const fresh = await openingState({ store: user.store, tree, actor });
         assert.deepEqual(delta.opening_layout, fresh.opening_layout);
-        assert.deepEqual(openingView(delta, { ...page, first: shown.message, count: 2 }), openingView(fresh, { ...page, first: shown.message, count: 2 }));
+        assert.deepEqual(openingView(delta, { ...page, first: view.message, count: 2 }), openingView(fresh, { ...page, first: view.message, count: 2 }));
         const other = await chats.load({ tree, at: roots[1][1] });
         assert.deepEqual(other.messages.map(message => message.mes), ['Wanted', 'Reply to Other.png']);
         assert.equal(other.messages[0].extra.greeting_id, undefined);

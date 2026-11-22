@@ -20,7 +20,7 @@ An entry's names are `extensions.names`, a list kept to strings that are keys of
 function every write passes (`withNamesOfItsKeys`). The engine reads names as the keys the field marks, so a name is
 always a key.
 
-An entry's **label** (`entry_label::label`, `{ thing, text, shownAs }`): its title when it has one, shown as a name when
+An entry's **label** (`entry_label::label`, `{ thing, text, labelKind }`): its title when it has one, shown as a name when
 one of its names has the title's words; else its first name; else the opening of its text (to the end of the line, at
 most 120 characters).
 

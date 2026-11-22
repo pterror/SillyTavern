@@ -422,9 +422,9 @@ export function worldInfoEngineTests(kind) {
                 chooseRecord(/** @type {bigint} */ (character), CHOICE.selected, ['Lore']),
                 chooseRecord(/** @type {bigint} */ (group), CHOICE.selected, ['Lore', 'Other']),
             ]);
-            const shown = async () => [...(await readChoices(library, holders)).values()].map(slots => Object.fromEntries(slots));
+            const choices = async () => [...(await readChoices(library, holders)).values()].map(slots => Object.fromEntries(slots));
             expect(await books.rename('Lore', 'Lore 2')).toBe('ok');
-            expect(await shown()).toEqual([{ 0: ['Other', 'Lore 2'] }, { 1: ['Lore 2'] }, { 0: ['Lore 2'] }, { 0: ['Lore 2', 'Other'] }]);
+            expect(await choices()).toEqual([{ 0: ['Other', 'Lore 2'] }, { 1: ['Lore 2'] }, { 0: ['Lore 2'] }, { 0: ['Lore 2', 'Other'] }]);
             const [id] = await library.ids(lib.TYPE.book, ['Lore 2']);
             const deleted = await books.delete('Lore 2');
             expect(deleted?.choosers.map(c => [c.holder, c.slot, c.type, c.key])).toEqual([
@@ -433,10 +433,10 @@ export function worldInfoEngineTests(kind) {
                 [character, CHOICE.selected, lib.TYPE.character, 'c.png'],
                 [group, CHOICE.selected, lib.TYPE.group, 'g1'],
             ].sort((a, b) => (a[0] < b[0] ? -1 : 1)));
-            expect(await shown()).toEqual([{ 0: ['Other'] }, {}, {}, { 0: ['Other'] }]);
+            expect(await choices()).toEqual([{ 0: ['Other'] }, {}, {}, { 0: ['Other'] }]);
             expect(await library.store.worldRead('choosers', { book: id, limit: 10 })).toEqual({ choosers: [], more: false });
             await books.write('Lore 2', { entries: {} });
-            expect(await shown()).toEqual([{ 0: ['Other'] }, {}, {}, { 0: ['Other'] }]);
+            expect(await choices()).toEqual([{ 0: ['Other'] }, {}, {}, { 0: ['Other'] }]);
         }, 120_000);
 
         test('writes and edits a large book per entry', async () => {

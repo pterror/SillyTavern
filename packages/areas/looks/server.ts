@@ -23,7 +23,7 @@ import {
     storedMark,
 } from './look.ts';
 import type { FontsAllowed, Picture, Refusal, StoredLook, StoredMark } from './look.ts';
-import { DRAWN_VIEW, LOOK_VIEW, SHARED_LOOKS_PER_READ, THEME_VIEW, actions } from './protocol.ts';
+import { RENDERED_VIEW, LOOK_VIEW, SHARED_LOOKS_PER_READ, THEME_VIEW, actions } from './protocol.ts';
 import type {
     FontItem,
     Level,
@@ -34,7 +34,7 @@ import type {
     Placement,
     SharedLookItem,
     SharedLookRef,
-    Shown,
+    EffectiveDeclaration,
     ThingKind,
     ThemeView,
     UsedLook,
@@ -110,7 +110,7 @@ type Theme = { look: unknown; mark: unknown };
 
 const markViewOf = (theme: Theme): MarkView => {
     const stored = storedMark(theme.mark);
-    return { stored, shown: resolveMark(stored) };
+    return { stored, effective: resolveMark(stored) };
 };
 
 const appFonts = (): FontItem[] =>
@@ -132,10 +132,10 @@ const levelKey = (level: Level): string =>
     'theme' in level ? 'theme' : 'thing' in level ? `thing:${level.thing}` : `shared:${level.shared.id}`;
 
 // Each state is its layer over the ones below it; in a layer the most specific level wins.
-export function shownOf(looks: StoredLook[]): Record<LookState, Shown[]> {
-    const out = {} as Record<LookState, Shown[]>;
+export function effectiveOf(looks: StoredLook[]): Record<LookState, EffectiveDeclaration[]> {
+    const out = {} as Record<LookState, EffectiveDeclaration[]>;
     LOOK_STATES.forEach((state, at) => {
-        const merged = new Map<string, Shown>();
+        const merged = new Map<string, EffectiveDeclaration>();
         for (const layer of LOOK_STATES.slice(0, at + 1)) {
             looks.forEach((look, level) => {
                 for (const d of look[layer] ?? []) {
@@ -163,7 +163,7 @@ export function placementOf(looks: StoredLook[]): Placement {
 
 export function looksArea(ports: Ports) {
     const sessions = new Map<string, Session>();
-    const drawnBy = new Map<string, Map<string, string[]>>();
+    const renderedBy = new Map<string, Map<string, string[]>>();
     const sessionOf = (session: string): Session => {
         let found = sessions.get(session);
         if (!found) {
@@ -245,10 +245,10 @@ export function looksArea(ports: Ports) {
         things: string[],
         { adding = false }: { adding?: boolean } = {},
     ): Promise<Looks> {
-        let views = drawnBy.get(context.session);
+        let views = renderedBy.get(context.session);
         if (!views) {
             views = new Map();
-            drawnBy.set(context.session, views);
+            renderedBy.set(context.session, views);
         }
         views.set(view, [...new Set([...(adding ? (views.get(view) ?? []) : []), ...things])]);
         return looksFor(context.user, things);
@@ -311,14 +311,14 @@ export function looksArea(ports: Ports) {
             thing,
             kind: record.kind,
             world: record.world,
-            named: described?.named ?? { thing, text: '', shownAs: 'name' },
+            named: described?.named ?? { thing, text: '', labelKind: 'name' },
             picture: {
                 own: described?.picture ?? null,
                 image: own.picture?.image === undefined ? null : lookImageUrl(own.picture.image),
                 crop: own.picture?.crop ?? null,
             },
             levels: levels.map((l) => l.item),
-            shown: shownOf(looks),
+            effective: effectiveOf(looks),
             placement: placementOf(looks),
             own,
             uses,
@@ -346,7 +346,7 @@ export function looksArea(ports: Ports) {
     const answered = (written: Written, refused: Refusal[] = [], theme = false): ActionResult => {
         if (written === 'missing') return { refused: NOT_FOUND, changed: [LOOK_VIEW] };
         if (typeof written === 'object') return { refused: written.refused, changed: [LOOK_VIEW] };
-        return { changed: [LOOK_VIEW, DRAWN_VIEW, ...(theme ? [THEME_VIEW] : [])], answer: { refused } };
+        return { changed: [LOOK_VIEW, RENDERED_VIEW, ...(theme ? [THEME_VIEW] : [])], answer: { refused } };
     };
 
     async function editLayer(
@@ -441,7 +441,7 @@ export function looksArea(ports: Ports) {
         const looks = chain.levels.map((l) => l.look);
         const takeOff = targetAt < fromAt || 'newShared' in to;
         if ('state' in what) {
-            const shown = new Map(shownOf(looks)[what.state].map((d) => [d.property, d.value]));
+            const effective = new Map(effectiveOf(looks)[what.state].map((d) => [d.property, d.value]));
             const own = new Map((fromLook[what.state] ?? []).map((d) => [d.property, d.value]));
             const fonts = await fontsAt(context.user, target);
             if (fonts === 'missing') return answered('missing');
@@ -450,7 +450,7 @@ export function looksArea(ports: Ports) {
             const put = await ports.editLook(who(context), target, (current) =>
                 withLayer(lookOf(current), what.state, (layer) => {
                     for (const property of what.properties) {
-                        const value = own.get(property) ?? shown.get(property);
+                        const value = own.get(property) ?? effective.get(property);
                         if (value === undefined) continue;
                         const checked = sanitizeDeclaration(property, value, fonts);
                         if (isRefusal(checked)) refused.push(checked);
@@ -508,27 +508,29 @@ export function looksArea(ports: Ports) {
         schemas: actions,
         views: {
             [LOOK_VIEW]: readLookView,
-            [DRAWN_VIEW]: async (context: ViewContext): Promise<{ looks: Looks }> => {
-                const things = [...(drawnBy.get(context.session)?.values() ?? [])].flat();
+            [RENDERED_VIEW]: async (context: ViewContext): Promise<{ looks: Looks }> => {
+                const things = [...(renderedBy.get(context.session)?.values() ?? [])].flat();
                 const theme = await ports.readTheme(context.user);
-                return { looks: { ...(await looksFor(context.user, things, theme)), mark: markViewOf(theme).shown } };
+                return {
+                    looks: { ...(await looksFor(context.user, things, theme)), mark: markViewOf(theme).effective },
+                };
             },
             [THEME_VIEW]: async (context: ViewContext): Promise<ThemeView> => ({
                 mark: markViewOf(await ports.readTheme(context.user)),
                 shared: await ports.listShared(context.user, null),
             }),
         },
-        openFromStart: [DRAWN_VIEW],
+        openFromStart: [RENDERED_VIEW],
         gone: (session) => {
             sessions.delete(session);
-            drawnBy.delete(session);
+            renderedBy.delete(session);
         },
         actions: {
             'looks.open': async (context, { thing }) => {
                 const [record] = await ports.readThings(context.user, [thing]);
                 if (!record) return { refused: NOT_FOUND, changed: [] };
                 sessionOf(context.session).open = thing;
-                return { changed: [], opensViews: [LOOK_VIEW, DRAWN_VIEW], own: [LOOK_VIEW] };
+                return { changed: [], opensViews: [LOOK_VIEW, RENDERED_VIEW], own: [LOOK_VIEW] };
             },
             'looks.close': async (context) => {
                 sessionOf(context.session).open = null;

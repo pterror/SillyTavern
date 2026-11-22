@@ -18,7 +18,7 @@ import {
 } from '@st/protocol/looks';
 import type { Declaration, LookState, MarkState, MarkStyle, PictureCrop } from '@st/protocol/looks';
 import { LOOK_VIEW } from '../protocol.ts';
-import type { LevelItem, LookView, Shown } from '../protocol.ts';
+import type { LevelItem, LookView, EffectiveDeclaration } from '../protocol.ts';
 import {
     CONTROLLED,
     EFFECTS,
@@ -27,7 +27,7 @@ import {
     changeOf,
     cssText,
     declareEffect,
-    drawnDeclarations,
+    renderedDeclarations,
     effects,
     hexOf,
     readEffect,
@@ -99,12 +99,18 @@ export function levelLabel(item: LevelItem, thingName: string, t: (text: string)
     }
 }
 
-const layerOf = (shown: readonly Shown[]): Map<string, string> => new Map(shown.map((d) => [d.property, d.value]));
+const layerOf = (current: readonly EffectiveDeclaration[]): Map<string, string> =>
+    new Map(current.map((d) => [d.property, d.value]));
 
 // The level an effect's controls write to in `state`: the most specific one that sets it in that state's own layer,
 // else the thing itself.
-export function supplierOf(id: EffectId, state: LookState, shown: readonly Shown[], thingLevel: number): number {
-    const own = shown.filter((d) => d.state === state && effects[id].properties.includes(d.property));
+export function supplierOf(
+    id: EffectId,
+    state: LookState,
+    current: readonly EffectiveDeclaration[],
+    thingLevel: number,
+): number {
+    const own = current.filter((d) => d.state === state && effects[id].properties.includes(d.property));
     return own.length === 0 ? thingLevel : Math.max(...own.map((d) => d.level));
 }
 
@@ -119,29 +125,29 @@ const hex = (color: string, fallback: string) =>
     /^currentcolor$/i.test(color.trim()) ? fallback : (hexOf(color, resolveColor) ?? fallback);
 
 // The view this tab holds once `looks.open` has answered it; reading it never opens it on its own.
-const shownView = <T,>(read: () => T | undefined, version: () => number): Accessor<T | undefined> =>
+const loadedView = <T,>(read: () => T | undefined, version: () => number): Accessor<T | undefined> =>
     createMemo(() => (version() > 0 ? read() : undefined));
 
 export function LookScreen() {
     const { client } = useUi();
-    const view = shownView(
+    const view = loadedView(
         () => client.view<LookView>(LOOK_VIEW)(),
         () => client.version(LOOK_VIEW),
     );
     const open = (): Open | null => {
-        const shown = view();
-        return shown !== undefined && shown.thing !== null ? shown : null;
+        const current = view();
+        return current !== undefined && current.thing !== null ? current : null;
     };
     return (
         <Show when={open()}>
-            {(shown) => {
+            {(current) => {
                 const modal = Array.from(document.querySelectorAll('dialog[open]')).at(-1);
                 return modal ? (
                     <Portal mount={modal}>
-                        <Screen view={shown()} />
+                        <Screen view={current()} />
                     </Portal>
                 ) : (
-                    <Screen view={shown()} />
+                    <Screen view={current()} />
                 );
             }}
         </Show>
@@ -155,16 +161,16 @@ function Screen(props: { view: Open }) {
     const [draft, setDraft] = createSignal<Declaration[] | null>(null);
     const thingLevel = () => props.view.levels.length - 1;
     const name = () => props.view.named.text;
-    const shown = () => props.view.shown[state()];
-    const layer = (): Layer => layerOf(shown());
+    const current = () => props.view.effective[state()];
+    const layer = (): Layer => layerOf(current());
     const families = () => new Map(props.view.fonts.map((f) => [f.id, f.family]));
     const send = (type: string, payload: unknown, file?: File) => client.send(type, payload, file);
     const close = () => void send('looks.close', {});
 
     const writeEffect = async <K extends EffectId>(id: K, next: Controls[K]) => {
-        const at = supplierOf(id, state(), shown(), thingLevel());
+        const at = supplierOf(id, state(), current(), thingLevel());
         const { set, cleared } = changeOf(id, layer(), next);
-        const suppliers = new Map(shown().map((d) => [d.property, d]));
+        const suppliers = new Map(current().map((d) => [d.property, d]));
         const reset = cleared.filter((p) => suppliers.get(p)?.level === at && suppliers.get(p)?.state === state());
         const neutral = cleared.filter((p) => !reset.includes(p)).map((property) => ({ property, value: NEUTRAL }));
         const level = props.view.levels[at]?.level;
@@ -177,7 +183,7 @@ function Screen(props: { view: Open }) {
     const draftCss = () => {
         const declarations = draft();
         if (declarations === null) return '';
-        const body = styleText(drawnDeclarations(declarations, families()));
+        const body = styleText(renderedDeclarations(declarations, families()));
         return `.look-draft .${lookClass(props.view.thing)} { ${body} }`;
     };
 
@@ -190,8 +196,8 @@ function Screen(props: { view: Open }) {
     // command run before the old page's drawers close.
     onSettled(() => {
         if (!screen) return;
-        const shown = screen;
-        const detach = focusActions.attach(shown, { cancel: back });
+        const current = screen;
+        const detach = focusActions.attach(current, { cancel: back });
         const unregister = commands.register(
             [
                 {
@@ -201,7 +207,7 @@ function Screen(props: { view: Open }) {
                     category: t('Look'),
                     keys: ['Escape'],
                     typing: true,
-                    when: () => !shown.contains(document.activeElement),
+                    when: () => !current.contains(document.activeElement),
                     run: back,
                 },
             ],
@@ -356,7 +362,7 @@ function Stage(props: { view: Open; state: LookState }) {
     const thing = () => ({ thing: props.view.thing });
     const placed = (side: 'before' | 'after') => props.view.placement[side]?.value === true;
     const moving = () =>
-        LOOK_STATES.some((state) => props.view.shown[state].some((d) => d.property === 'animation-name'));
+        LOOK_STATES.some((state) => props.view.effective[state].some((d) => d.property === 'animation-name'));
     const choose = async (): Promise<File | null> =>
         new Promise((resolve) => {
             const input = document.createElement('input');
@@ -512,15 +518,15 @@ function PicturePop(props: {
                 aria-hidden="true"
             >
                 <Show when={crop()}>
-                    {(shown) => (
+                    {(current) => (
                         <span
                             ref={(el) => (frame = el)}
                             class="look-hframe"
                             style={{
-                                left: `${shown().x * 100}%`,
-                                top: `${shown().y * 100}%`,
-                                width: `${shown().width * 100}%`,
-                                height: `${shown().height * 100}%`,
+                                left: `${current().x * 100}%`,
+                                top: `${current().y * 100}%`,
+                                width: `${current().width * 100}%`,
+                                height: `${current().height * 100}%`,
                             }}
                             onPointerDown={drag}
                         />
@@ -677,8 +683,9 @@ function SharedLookMenu(props: { opener: () => HTMLElement | undefined; onClose:
 
 // The effect's letter, drawn with the effect as the state shows it, or as it would be turned on.
 export function glyphDeclarations(id: EffectId, layer: Layer): Declaration[] {
-    const shown = readEffect(id, layer);
-    const own = shown === null ? declareEffect(id, effects[id].start, new Map()) : declareEffect(id, shown, new Map());
+    const current = readEffect(id, layer);
+    const own =
+        current === null ? declareEffect(id, effects[id].start, new Map()) : declareEffect(id, current, new Map());
     return id === 'color' ? own : [{ property: 'color', value: GLYPH_INK }, ...own];
 }
 
@@ -691,7 +698,7 @@ function Tool(props: {
 }) {
     const { t } = useUi();
     const on = () => readEffect(props.id, props.layer) !== null;
-    const style = () => styleText(drawnDeclarations(glyphDeclarations(props.id, props.layer), props.families));
+    const style = () => styleText(renderedDeclarations(glyphDeclarations(props.id, props.layer), props.families));
     return (
         <button
             type="button"
@@ -768,7 +775,7 @@ function EffectPanel(props: {
 }) {
     const { client, t } = useUi();
     const thingName = () => props.view.named.text;
-    const at = () => supplierOf(props.id, props.state, props.view.shown[props.state], props.view.levels.length - 1);
+    const at = () => supplierOf(props.id, props.state, props.view.effective[props.state], props.view.levels.length - 1);
     const controls = <K extends EffectId>(id: K): Controls[K] => readEffect(id, props.layer) ?? effects[id].start;
     const write = <K extends EffectId>(id: K, next: Controls[K]) => {
         props.onWrite(id, next);
@@ -780,7 +787,7 @@ function EffectPanel(props: {
         const from = props.view.levels[at()]?.level;
         if (!from) return;
         const properties = [...effects[props.id].properties].filter((p) =>
-            props.view.shown[props.state].some((d) => d.property === p),
+            props.view.effective[props.state].some((d) => d.property === p),
         );
         if (properties.length === 0) return;
         const what = { state: props.state, properties };
@@ -1095,7 +1102,7 @@ function EffectPanel(props: {
                                         <span
                                             class="look-motion-sample"
                                             style={styleText(
-                                                drawnDeclarations(
+                                                renderedDeclarations(
                                                     declareEffect(
                                                         'motion',
                                                         { motion, seconds: controls('motion').seconds },
@@ -1223,7 +1230,7 @@ const markStateOf = (state: LookState): MarkState => (state === 'selected' ? 'wo
 function MarkPanel(props: { view: Open; state: LookState }) {
     const { client, t } = useUi();
     const markState = () => markStateOf(props.state);
-    const shown = () => props.view.mark.shown[markState()];
+    const current = () => props.view.mark.effective[markState()];
     const set = (layer: Partial<{ style: MarkStyle | null; color: string | null; opacity: number | null }>) =>
         void client.send('looks.setMark', { change: { [markState()]: layer } });
     return (
@@ -1243,7 +1250,7 @@ function MarkPanel(props: { view: Open; state: LookState }) {
                     {([style, label]) => (
                         <button
                             type="button"
-                            class={['menu_button margin0 whitespacenowrap', { active: shown().style === style }]}
+                            class={['menu_button margin0 whitespacenowrap', { active: current().style === style }]}
                             onClick={() => set({ style })}
                         >
                             <span class={`look-mark-sample look-mark-${style}`}>{t(label)}</span>
@@ -1255,7 +1262,7 @@ function MarkPanel(props: { view: Open; state: LookState }) {
                 <label>{t('Color')}</label>
                 <ColorInput
                     label={t('Highlight color')}
-                    value={shown().color}
+                    value={current().color}
                     fallback="#e4e2dc"
                     onChange={(color) => set({ color })}
                 />
@@ -1265,7 +1272,7 @@ function MarkPanel(props: { view: Open; state: LookState }) {
                 min={0.2}
                 max={1}
                 step={0.05}
-                value={shown().opacity}
+                value={current().opacity}
                 onInput={() => undefined}
                 onChange={(opacity) => set({ opacity })}
             />

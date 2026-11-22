@@ -1151,8 +1151,8 @@ export class LibraryTags extends EventEmitter {
         const passing = async (/** @type {bigint[]} */ wanted) => (wanted.length === 0 ? new Set() : new Set((await this.store.tagPage({ ...filters, ids: wanted, limit: wanted.length })).ids.map(String)));
         const pageSize = params.pageSize;
         /** @type {{ id: bigint, key: OverlayKey, due: string | null }[]} */
-        const shown = [];
-        const done = (/** @type {boolean} */ more) => this.overlayResult(params, shown, baseTag, more, shown.length === pageSize || more);
+        const listed = [];
+        const done = (/** @type {boolean} */ more) => this.overlayResult(params, listed, baseTag, more, listed.length === pageSize || more);
 
         if (q.ids) {
             const wanted = [...(await passing(/** @type {bigint[]} */ (q.ids)))].map(BigInt);
@@ -1162,7 +1162,7 @@ export class LibraryTags extends EventEmitter {
                 ...own.flatMap((id, n) => (ownPos[n] ? [{ id, key: { pos: ownPos[n], g: 0, i: 0 }, due: null }] : [])),
                 ...wanted.filter(id => placed.has(String(id))).map(id => ({ id, ...(placed.get(String(id))) })),
             ].filter(e => !after || compareKeys(e.key, after) > 0).sort((x, y) => compareKeys(x.key, y.key));
-            shown.push(...all.slice(0, pageSize));
+            listed.push(...all.slice(0, pageSize));
             return done(false);
         }
 
@@ -1181,9 +1181,9 @@ export class LibraryTags extends EventEmitter {
         let rowAfter = after ? after.pos : undefined;
         let capped = false;
         let next = 0;
-        while (shown.length < pageSize) {
+        while (listed.length < pageSize) {
             if (rows.length === 0 && rowAfter !== null && !capped) {
-                const page = await this.store.tagPage({ ...filters, limit: pageSize - shown.length + 1, cap: WORK_CAP, ...(rowAfter ? { after: rowAfter } : {}) });
+                const page = await this.store.tagPage({ ...filters, limit: pageSize - listed.length + 1, cap: WORK_CAP, ...(rowAfter ? { after: rowAfter } : {}) });
                 const free = page.ids.filter((/** @type {bigint} */ id) => !placed.has(String(id)));
                 const pos = free.length > 0 ? await this.store.tagPositions(base, free.map((/** @type {bigint} */ id) => ({ id }))) : [];
                 free.forEach((/** @type {bigint} */ id, /** @type {number} */ n) => rows.push({ id, key: { pos: pos[n], g: 0, i: 0 }, due: null }));
@@ -1195,14 +1195,14 @@ export class LibraryTags extends EventEmitter {
             const item = overlay[next];
             if (capped && rows.length === 0) {
                 const stop = { pos: /** @type {Buffer} */ (rowAfter), g: 0, i: 0 };
-                while (overlay[next] && compareKeys(overlay[next].key, stop) < 0 && shown.length < pageSize) shown.push(overlay[next++]);
-                if (shown.length < pageSize) return this.overlayResult(params, [...shown, { id: -1n, key: stop, due: null }], baseTag, true, true);
+                while (overlay[next] && compareKeys(overlay[next].key, stop) < 0 && listed.length < pageSize) listed.push(overlay[next++]);
+                if (listed.length < pageSize) return this.overlayResult(params, [...listed, { id: -1n, key: stop, due: null }], baseTag, true, true);
                 return done(false);
             }
             if (!row && !item) return done(false);
-            if (row && (!item || compareKeys(row.key, item.key) < 0)) shown.push(/** @type {any} */ (rows.shift()));
+            if (row && (!item || compareKeys(row.key, item.key) < 0)) listed.push(/** @type {any} */ (rows.shift()));
             else {
-                shown.push(item);
+                listed.push(item);
                 next++;
             }
         }
@@ -1217,13 +1217,13 @@ export class LibraryTags extends EventEmitter {
      * @param {boolean} withCursor
      */
     async overlayResult(params, reached, baseTag, more, withCursor) {
-        const shownIds = reached.filter(e => e.id !== -1n).map(e => e.id);
-        const rows = /** @type {Record<string, unknown>[]} */ ((await this.definitions(shownIds)).filter(d => d !== null));
+        const listedIds = reached.filter(e => e.id !== -1n).map(e => e.id);
+        const rows = /** @type {Record<string, unknown>[]} */ ((await this.definitions(listedIds)).filter(d => d !== null));
         const last = reached[reached.length - 1];
         const cursor = withCursor && last ? encodeCursor({ base: baseTag, ...last.key, due: last.due }) : null;
         const result = { rows, cursor, more };
         if (!params.counts) return result;
-        return { ...result, ...(await this.counts(shownIds, rows.map(r => /** @type {string} */ (r.id)))) };
+        return { ...result, ...(await this.counts(listedIds, rows.map(r => /** @type {string} */ (r.id)))) };
     }
 
     /**

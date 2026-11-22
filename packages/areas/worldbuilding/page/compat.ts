@@ -14,7 +14,7 @@ export type OldPage = {
 };
 
 export function worldbuildingCompat(client: Client, old: OldPage) {
-    const [shown, setShown] = createSignal(false);
+    const [visible, setVisible] = createSignal(false);
     const [started, setStarted] = createSignal(false);
     const [target, setTarget] = createSignal<Target | null>(null);
     const worldsView = client.view<WorldsView>(WORLDS_VIEW);
@@ -25,7 +25,7 @@ export function worldbuildingCompat(client: Client, old: OldPage) {
     };
     const cards = chatCards(client, (at) => go({ kind: 'at', ...at }));
     return {
-        shown,
+        visible,
         started,
         target,
         targetOpened: (next: Target, result: ActionResult) => {
@@ -33,8 +33,8 @@ export function worldbuildingCompat(client: Client, old: OldPage) {
             setTarget(null);
             if (result.ok) old.showPane();
         },
-        paneShown(open: boolean) {
-            setShown(open);
+        setPaneVisible(open: boolean) {
+            setVisible(open);
             if (open) setStarted(true);
         },
         openWorld: (world: string) => {
@@ -51,7 +51,7 @@ export function worldbuildingCompat(client: Client, old: OldPage) {
         // On a phone: the card comes up from the bottom, with Open.
         tap: cards.tap,
         unpeek: cards.unpeek,
-        ChatCard: cards.Drawn,
+        ChatCard: cards.Card,
         openCharacterBook: (character: string) => {
             go({ kind: 'character', character });
         },

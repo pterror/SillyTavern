@@ -3,7 +3,7 @@ import { Portal } from '@solidjs/web';
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { shownBindings } from '@st/page/commands';
+import { displayedBindings } from '@st/page/commands';
 import type { Command } from '@st/page/commands';
 import { useUi } from '@st/page/context';
 import { PANEL_VIEW, TOPICS } from '../protocol.ts';
@@ -28,9 +28,9 @@ type Open = Extract<PanelView, { open: true }>;
 type Handlers = { old: OldPage; onRaise: (raise: (() => void) | null) => void; onClose: () => void };
 
 /** `shown`: from the answer that opened help until the user closes it, whatever the server answers to the close. */
-export function Help(props: Handlers & { shown: boolean }) {
+export function Help(props: Handlers & { visible: boolean }) {
     return (
-        <Show when={props.shown}>
+        <Show when={props.visible}>
             <Reader old={props.old} onRaise={props.onRaise} onClose={props.onClose} />
         </Show>
     );
@@ -69,7 +69,7 @@ function hotkeysMatching(commands: readonly Command[], query: string): HotkeyGro
     const needle = query.trim().toLowerCase();
     const groups = new Map<string, HotkeyGroup>();
     for (const command of commands) {
-        const bindings = shownBindings(command);
+        const bindings = displayedBindings(command);
         if (bindings.length === 0) continue;
         const keys = bindings.map((parts) => parts.join('+'));
         if (needle !== '' && ![command.label, command.category, ...keys].join(' ').toLowerCase().includes(needle))
@@ -252,7 +252,7 @@ function Panel(props: Handlers & { view: Accessor<Open> }) {
                         when={found()}
                         fallback={
                             <Show when={topic()} keyed>
-                                {(shown) => <TopicSection topic={shown} catalogue={catalogue} onTopic={show} />}
+                                {(opened) => <TopicSection topic={opened} catalogue={catalogue} onTopic={show} />}
                             </Show>
                         }
                     >

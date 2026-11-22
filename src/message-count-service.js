@@ -29,7 +29,7 @@ export const MESSAGE_COUNTS_EVENT = 'message-counts';
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./settings-reads.js').SettingsContext} settingsContext
  */
-export function messageCountsShown(directories, settingsContext) {
+export function messageCountsEnabled(directories, settingsContext) {
     try {
         return readSettingsFor(directories, settingsContext, ['power_user']).power_user?.message_token_count_enabled === true;
     } catch (error) {
@@ -222,7 +222,7 @@ export async function countForPage(store, counting, sources, { pushStored = fals
  */
 async function countFor(directories, store, owner, sources, options) {
     const context = settingsContextOf({ avatar: owner.avatar ?? null, groupId: owner.groupId ?? null });
-    if (!messageCountsShown(directories, context)) return {};
+    if (!messageCountsEnabled(directories, context)) return {};
     const counting = await openCounting(directories, context);
     return counting ? countForPage(store, counting, { avatar: owner.avatar ?? null, ...sources }, options) : {};
 }
@@ -261,8 +261,8 @@ export async function countedOpeningState(directories, p) {
  */
 async function storedMessages(chat, nodeIds) {
     const ids = [...new Set(nodeIds.filter(id => typeof id === 'string' && id !== ''))].map(String);
-    const shown = await Promise.all(ids.map(id => chat.store.chats.shownMessage(chat.tree, id)));
-    return shown.flatMap((message, i) => (message ? [{ ...message, node_id: ids[i] }] : []));
+    const displayed = await Promise.all(ids.map(id => chat.store.chats.displayedMessage(chat.tree, id)));
+    return displayed.flatMap((message, i) => (message ? [{ ...message, node_id: ids[i] }] : []));
 }
 
 /**

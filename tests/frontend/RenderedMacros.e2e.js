@@ -79,7 +79,7 @@ async function openGroup(page, avatars) {
  * @param {import('@playwright/test').Page} page
  * @param {number} mesId
  */
-const shown = (page, mesId) => page.locator(`#chat .mes[mesid="${mesId}"] .mes_text`);
+const messageText = (page, mesId) => page.locator(`#chat .mes[mesid="${mesId}"] .mes_text`);
 
 test('renders macros in code as values', async ({ page }) => {
     const s = stamp();
@@ -87,7 +87,7 @@ test('renders macros in code as values', async ({ page }) => {
     const avatar = await createCharacter(page, name, ['```text\n**literal** {{user}}\n```']);
     await openCharacter(page, avatar);
     await usePersona(page, `Ann ${s}`);
-    const text = shown(page, 0);
+    const text = messageText(page, 0);
     await expect(text.locator('code .macro-value')).toHaveText(`Ann ${s}`);
     await expect(text).toContainText('**literal**');
     await page.locator('#chat .mes[mesid="0"] .mes_edit').click();
@@ -108,9 +108,9 @@ test('renders the current persona in a greeting swiped to after a persona switch
     const avatar = await createCharacter(page, `Greeter ${s}`, ['Hi {{user}}.', 'Bye {{user}}.']);
     await openCharacter(page, avatar);
     await usePersona(page, `Ann ${s}`);
-    await expect(shown(page, 0)).toHaveText(`Hi Ann ${s}.`);
+    await expect(messageText(page, 0)).toHaveText(`Hi Ann ${s}.`);
     await showGreeting(page, 1);
-    await expect(shown(page, 0)).toHaveText(`Bye Ann ${s}.`);
+    await expect(messageText(page, 0)).toHaveText(`Bye Ann ${s}.`);
 });
 
 test('keeps rendering the persona in a greeting stored by a send', async ({ page }) => {
@@ -121,15 +121,15 @@ test('keeps rendering the persona in a greeting stored by a send', async ({ page
         const avatar = await createCharacter(page, `Stored ${s}`, ['Hi {{user}}.', 'Bye {{user}}, from {{char}}.']);
         await openCharacter(page, avatar);
         await usePersona(page, `Bo ${s}`);
-        await expect(shown(page, 0)).toHaveText(`Hi Bo ${s}.`);
+        await expect(messageText(page, 0)).toHaveText(`Hi Bo ${s}.`);
         await showGreeting(page, 1);
         await chatBox(page).fill('Me, {{user}}.');
         await page.keyboard.press('Escape');
         await page.locator('#send_but').click();
         await expect(page.locator('#chat .mes')).toHaveCount(3, { timeout: 15000 });
-        await expect(shown(page, 0)).toHaveText(`Bye Bo ${s}, from Stored ${s}.`);
-        await expect(shown(page, 1)).toHaveText(`Me, Bo ${s}.`);
-        await expect(shown(page, 2)).toHaveText('Hello {{user}}.');
+        await expect(messageText(page, 0)).toHaveText(`Bye Bo ${s}, from Stored ${s}.`);
+        await expect(messageText(page, 1)).toHaveText(`Me, Bo ${s}.`);
+        await expect(messageText(page, 2)).toHaveText('Hello {{user}}.');
     } finally {
         await mock.close();
     }
@@ -140,7 +140,7 @@ test('renders the current persona in the character info greeting preview', async
     const avatar = await createCharacter(page, `Previewed ${s}`, ['Hi {{user}}, I am {{char}}.']);
     await openCharacter(page, avatar);
     await usePersona(page, `Cy ${s}`);
-    await expect(shown(page, 0)).toHaveText(`Hi Cy ${s}, I am Previewed ${s}.`);
+    await expect(messageText(page, 0)).toHaveText(`Hi Cy ${s}, I am Previewed ${s}.`);
     await openInfoTab(page, 'greeting');
     await expect(page.locator('.field_preview[data-for="greeting_field"]')).toHaveText(`Hi Cy ${s}, I am Previewed ${s}.`);
 });
@@ -151,9 +151,9 @@ test('renders each group member greeting with its own {{char}}', async ({ page }
     const bea = await createCharacter(page, `Bea ${s}`, ['Me, {{char}}, greeting {{user}}.']);
     await openGroup(page, [ama, bea]);
     await usePersona(page, `Di ${s}`);
-    await expect(shown(page, 0)).toHaveText(`I am Ama ${s}, hi Di ${s}.`);
+    await expect(messageText(page, 0)).toHaveText(`I am Ama ${s}, hi Di ${s}.`);
     await showGreeting(page, 1);
-    await expect(shown(page, 0)).toHaveText(`Me, Bea ${s}, greeting Di ${s}.`);
+    await expect(messageText(page, 0)).toHaveText(`Me, Bea ${s}, greeting Di ${s}.`);
 });
 
 test('renders a macro in an HTML block as text', async ({ page }) => {
@@ -161,7 +161,7 @@ test('renders a macro in an HTML block as text', async ({ page }) => {
     const avatar = await createCharacter(page, `Boxed ${s}`, ['<div class="box">Hi {{user}}, from <b>{{char}}</b>.</div>']);
     await usePersona(page, `<i>Ed</i> ${s}`);
     await openCharacter(page, avatar);
-    const box = shown(page, 0).locator('div.custom-box');
+    const box = messageText(page, 0).locator('div.custom-box');
     await expect(box).toHaveText(`Hi <i>Ed</i> ${s}, from Boxed ${s}.`);
     await expect(box.locator('b')).toHaveText(`Boxed ${s}`);
     await expect(box.locator('i')).toHaveCount(0);

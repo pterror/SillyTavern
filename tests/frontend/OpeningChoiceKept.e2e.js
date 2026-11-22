@@ -47,7 +47,7 @@ async function openCharacter(page, avatar) {
 }
 
 /** @param {import('@playwright/test').Page} page */
-async function shownText(page) {
+async function displayedText(page) {
     return page.evaluate(() => {
         // @ts-ignore
         return stTest.context().chat[0]?.mes;
@@ -69,7 +69,7 @@ async function showSwipe(page, swipeId, text) {
         const direction = swipeId > current ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT;
         await swipe(null, direction, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSwipeId: swipeId });
     }, swipeId);
-    await expect.poll(() => shownText(page), { timeout: 10000 }).toBe(text);
+    await expect.poll(() => displayedText(page), { timeout: 10000 }).toBe(text);
     expect((await told).ok()).toBe(true);
 }
 
@@ -120,7 +120,7 @@ test.describe('first message selection', () => {
 
         await openCharacter(page, other);
         await openCharacter(page, avatar);
-        expect(await shownText(page)).toBe(g[2]);
+        expect(await displayedText(page)).toBe(g[2]);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(g[2]);
         expect((await openings(page, avatar)).stored).toBe(0);
     });
@@ -135,13 +135,13 @@ test.describe('first message selection', () => {
         await page.reload();
         await testSetup.awaitST({ page });
         await openCharacter(page, avatar);
-        expect(await shownText(page)).toBe(g[1]);
+        expect(await displayedText(page)).toBe(g[1]);
 
         await showSwipe(page, 0, g[0]);
         await page.reload();
         await testSetup.awaitST({ page });
         await openCharacter(page, avatar);
-        expect(await shownText(page)).toBe(g[0]);
+        expect(await displayedText(page)).toBe(g[0]);
     });
 
     test('shows the last chosen swipe with a stored first message', async ({ page }) => {
@@ -159,17 +159,17 @@ test.describe('first message selection', () => {
 
         await openCharacter(page, other);
         await openCharacter(page, avatar);
-        expect(await shownText(page)).toBe(g[2]);
+        expect(await displayedText(page)).toBe(g[2]);
 
         await showSwipe(page, await swipeIndexOf(page, g[1]), g[1]);
         await openCharacter(page, other);
         await openCharacter(page, avatar);
-        expect(await shownText(page)).toBe(g[1]);
+        expect(await displayedText(page)).toBe(g[1]);
 
         await showSwipe(page, await swipeIndexOf(page, g[2]), g[2]);
         await openCharacter(page, other);
         await openCharacter(page, avatar);
-        expect(await shownText(page)).toBe(g[2]);
+        expect(await displayedText(page)).toBe(g[2]);
         expect((await openings(page, avatar)).stored).toBe(1);
     });
 
@@ -190,11 +190,11 @@ test.describe('first message selection', () => {
         await row.locator('.alternative-editor .cm-content').fill(edited);
         await row.getByRole('button', { name: 'Save' }).click();
         await expect(row.locator('.alternative-text')).toContainText(edited);
-        await expect.poll(() => shownText(page), { timeout: 10000 }).toBe(edited);
+        await expect.poll(() => displayedText(page), { timeout: 10000 }).toBe(edited);
         await page.keyboard.press('Escape');
 
         await openCharacter(page, other);
         await openCharacter(page, avatar);
-        expect(await shownText(page)).toBe(edited);
+        expect(await displayedText(page)).toBe(edited);
     });
 });

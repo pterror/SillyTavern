@@ -10,16 +10,16 @@ import type { CardActions } from './Cards.tsx';
 import { useWb } from './context.ts';
 import { Editable } from './Editable.tsx';
 import { Icon } from './icons.tsx';
-import { TopLevel, drawnEntries } from './Overview.tsx';
+import { TopLevel, renderedEntries } from './Overview.tsx';
 import { Results } from './Search.tsx';
 import { EntryRows, RowsHead } from './Rows.tsx';
 import type { RowsContext } from './Rows.tsx';
 import { count, fill } from './words.ts';
 
-type Shown = OpenWorldView;
+type OpenWorld = OpenWorldView;
 
 export function WorldPage(props: {
-    world: Shown;
+    world: OpenWorld;
     overview: OverviewView | null;
     results: Extract<ResultsView, { book: string }> | null;
     kinds: RelationKind[];
@@ -54,7 +54,7 @@ export function WorldPage(props: {
     };
     return (
         <div class="wb-front wb-hover-host">
-            <hover.Drawn />
+            <hover.Card />
             <Show when={!props.rows && !props.axes}>
                 <div class="wb-front-head">
                     <Show when={props.world.picture}>{(url) => <Picture url={url()} class="wb-front-pic" />}</Show>
@@ -240,7 +240,7 @@ export function WorldPage(props: {
                     props.rows &&
                     !props.results &&
                     props.overview &&
-                    drawnEntries(props.overview).length < props.overview.topLevelCount
+                    renderedEntries(props.overview).length < props.overview.topLevelCount
                 }
             >
                 <div class="wb-tr wb-loadrow">

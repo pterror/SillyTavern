@@ -19,7 +19,7 @@ export type FilterView = {
     };
     folderCase: string;
 };
-export type Tag = { id: string; name: string; thing?: string; shownAs?: string };
+export type Tag = { id: string; name: string; thing?: string; canonicalId?: string };
 export type TagChip = Tag & { icon: string; className: string; title: string; state: string; action: boolean };
 export type TagBarView = {
     tags: TagChip[];

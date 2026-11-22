@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import type { ActionSchemas } from '@st/protocol';
-import { DRAWN_VIEW, LOOK_STATES, MARK_STYLES } from '@st/protocol/looks';
+import { RENDERED_VIEW, LOOK_STATES, MARK_STYLES } from '@st/protocol/looks';
 import type {
     Declaration,
     FontFace,
@@ -25,7 +25,7 @@ export type { Refusal, StoredLook, StoredMark };
 export const LOOK_VIEW = 'looks.look';
 // The theme settings' part: the trigger mark and the user's own shared looks.
 export const THEME_VIEW = 'looks.theme';
-export { DRAWN_VIEW };
+export { RENDERED_VIEW };
 
 // Distinct shared looks one resolution reads, at two reads each; past them a name is drawn without the rest.
 export const SHARED_LOOKS_PER_READ = 64;
@@ -60,7 +60,7 @@ export type LevelItem =
 
 // A declaration as a state shows it (that state's layer over the ones below it): the layer it comes from and the level
 // that sets it, an index into `levels`.
-export type Shown = Declaration & { state: LookState; level: number };
+export type EffectiveDeclaration = Declaration & { state: LookState; level: number };
 
 export type Placed<T> = { value: T; level: number };
 
@@ -75,7 +75,7 @@ export type Placement = {
 export type SmallPicture = { own: string | null; image: string | null; crop: PictureCrop | null };
 
 // The trigger mark as the theme stores it and as each state draws it.
-export type MarkView = { stored: StoredMark; shown: ResolvedMark };
+export type MarkView = { stored: StoredMark; effective: ResolvedMark };
 
 export type ThemeView = { mark: MarkView; shared: SharedLookItem[] };
 
@@ -87,7 +87,7 @@ export type LookView =
           named: Named;
           picture: SmallPicture;
           levels: LevelItem[];
-          shown: Record<LookState, Shown[]>;
+          effective: Record<LookState, EffectiveDeclaration[]>;
           placement: Placement;
           own: StoredLook;
           uses: UsedLook[];

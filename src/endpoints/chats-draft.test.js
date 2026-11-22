@@ -16,7 +16,7 @@ const { writeAllSettings } = await import('../settings-store.js');
 const { newSessionKey, greetingGroup } = await import('../chat-engine.js');
 const { SESSION_HEADER } = await import('../request-session.js');
 const { draftFrames } = await import('../chat-drafts.js');
-const { shownMacrosAnswer } = await import('../message-macros.js');
+const { displayedMacrosResponse } = await import('../message-macros.js');
 const { convertedUser, writeLibraryCard, treeOf } = await import('../../tests/converted-user.fixture.js');
 
 const user = await convertedUser('st-chats-draft-test-');
@@ -47,7 +47,7 @@ app.use((req, _res, next) => {
     next();
 });
 app.use('/api/chats', router);
-app.post('/api/chats/shown-macros', async (req, res) => res.send(await shownMacrosAnswer(req, req.body.shown)));
+app.post('/api/chats/displayed-macros', async (req, res) => res.send(await displayedMacrosResponse(req, req.body.displayedMacros)));
 const server = app.listen(0, '127.0.0.1');
 await new Promise(resolve => server.once('listening', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -150,7 +150,7 @@ test('returns a draft with its macro values', async () => {
     assert.deepEqual({ ...opened.body.draft, macro_values: undefined }, { owner: { root: true }, text: 'Hi {{char}}, {{input}}', macro_values: undefined });
     assert.equal(opened.body.draft.macro_values['{{char}}'], 'Mac');
     assert.equal(opened.body.draft.macro_values['{{input}}'], null);
-    const answered = await post('shown-macros', { shown: { avatar_url: 'Mac.png', scopes: [{ avatar_url: 'Mac.png', speaker: null, sources: ['{{char}}', '{{user}}', '{{input}}'] }] } }, tab);
+    const answered = await post('displayed-macros', { displayedMacros: { avatar_url: 'Mac.png', scopes: [{ avatar_url: 'Mac.png', speaker: null, sources: ['{{char}}', '{{user}}', '{{input}}'] }] } }, tab);
     const [person] = answered.body.macro_values;
     assert.deepEqual([person.avatar_url, person.speaker, person.values['{{char}}'], person.values['{{user}}'], person.values['{{input}}']], ['Mac.png', null, 'Mac', 'Tester', null], 'an answer that may change them carries the values of the macros the page holds, the person\'s with the box\'s');
     await post('draft', { avatar_url: 'Mac.png', owner: { root: true }, ...over('Hi {{char}}, {{input}}', 'plain') }, tab);
@@ -225,14 +225,14 @@ test('opens a new group chat on its first member\'s default greeting', async () 
     assert.equal(started.status, 200);
     const { openings } = started.body.opened;
     assert.deepEqual(openings.alternatives.map((/** @type {any} */ a) => [a.original_avatar, a.mes]), [['Dee.png', 'Dee here.'], ['Dee.png', 'Dee again.'], ['Dee.png', 'Dee once more.'], ['Eve.png', 'Eve here.']]);
-    const shown = openings.alternatives[openings.default_index];
-    assert.equal(shown.mes, 'Dee here.');
-    const owner = { greeting: shown.extra.greeting_id, avatar: 'Dee.png' };
+    const greeting = openings.alternatives[openings.default_index];
+    assert.equal(greeting.mes, 'Dee here.');
+    const owner = { greeting: greeting.extra.greeting_id, avatar: 'Dee.png' };
     assert.deepEqual(started.body.opened.draft, { owner, text: '' });
     await post('draft', { group_id: 'gd', owner, ...over('', 'hello both') }, tab);
     assert.deepEqual((await post('open', { group_id: 'gd' }, tab)).body.draft, { owner, text: 'hello both' });
 
-    const opening = { name: 'Dee', is_user: false, mes: shown.mes, send_date: 1, original_avatar: 'Dee.png', extra: { greeting_id: owner.greeting } };
+    const opening = { name: 'Dee', is_user: false, mes: greeting.mes, send_date: 1, original_avatar: 'Dee.png', extra: { greeting_id: owner.greeting } };
     const sent = await post('message/append', { group_id: 'gd', opening: { messages: [opening], refs: [''] }, messages: [said('hello both')], send_keys: ['kg'], draft_sent: { ...owner, ...over('hello both', 'hello both') } }, tab);
     assert.equal(sent.status, 200);
     const [dee] = await user.store.lib.ids(0, ['Dee.png']);

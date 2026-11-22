@@ -269,9 +269,9 @@ test('returns the character\'s styles again after a style edit', async () => {
     const uiUser = { handle: 'u', directories };
     const context = { user: uiUser, session: tab, chat: null, upload: null };
     const edit = await looks.area.actions['looks.setDeclarations'](context, { level: { thing: String(thing) }, state: 'rest', set: [{ property: 'color', value: 'teal' }], reset: [] });
-    assert.deepEqual(edit.changed, ['looks.look', 'looks.drawn']);
-    const drawn = await looks.area.views['looks.drawn'](context);
-    assert.deepEqual(drawn.looks.styles[drawn.looks.things[String(thing)]].layers.rest, [{ property: 'color', value: 'teal' }]);
+    assert.deepEqual(edit.changed, ['looks.look', 'looks.rendered']);
+    const rendered = await looks.area.views['looks.rendered'](context);
+    assert.deepEqual(rendered.looks.styles[rendered.looks.things[String(thing)]].layers.rest, [{ property: 'color', value: 'teal' }]);
 
     const untabbed = await open({ avatar_url: 'Looked.png' });
     assert.deepEqual(untabbed.body.looks, { styles: {}, things: {} });
@@ -323,7 +323,7 @@ test('picks a group greeting by id and character, never text', async () => {
         const res = await fetch(`${base}/api/chats/openings/choose`, { method: 'POST', headers: { 'Content-Type': 'application/json', [SESSION_HEADER]: tab }, body: JSON.stringify({ group_id: 'g-chosen', ...body }) });
         return [res.status, await res.json()];
     };
-    const shown = async () => {
+    const greetingShown = async () => {
         const { openings } = (await open({ group_id: 'g-chosen' }, tab)).body;
         const a = openings.alternatives[openings.default_index - (openings.offset ?? 0)];
         return [a.original_avatar, a.mes];
@@ -337,18 +337,18 @@ test('picks a group greeting by id and character, never text', async () => {
     assert.deepEqual(cardGreetings, { ids: pop.ids, texts: pop.texts, default_index: pop.defaultIndex }, 'the character the page gets has its greetings with their ids');
     const [hi, bye] = ['Hi.', 'Bye.'].map(text => pop.ids[pop.texts.indexOf(text)]);
 
-    assert.deepEqual(await shown(), ['Pip.png', 'Hi.']);
+    assert.deepEqual(await greetingShown(), ['Pip.png', 'Hi.']);
     assert.equal(await choose({ greeting_avatar: 'Pop.png', greeting_id: hi, expected_hash: hashGreetingText('Hi.') }), 200);
-    assert.deepEqual(await shown(), ['Pop.png', 'Hi.'], 'the second member\'s greeting with the first\'s text');
+    assert.deepEqual(await greetingShown(), ['Pop.png', 'Hi.'], 'the second member\'s greeting with the first\'s text');
     assert.equal(await choose({ greeting_avatar: 'Pop.png', greeting_id: bye, expected_hash: hashGreetingText('Bye.') }), 200);
-    assert.deepEqual(await shown(), ['Pop.png', 'Bye.'], 'the greeting after an empty one is its own');
+    assert.deepEqual(await greetingShown(), ['Pop.png', 'Bye.'], 'the greeting after an empty one is its own');
 
     assert.equal(await choose({ greeting_avatar: 'Pop.png', text: 'Hi.' }), 400, 'a text names no greeting');
     assert.deepEqual(await refusal({ greeting_avatar: 'Pop.png', greeting_id: hi, expected_hash: hashGreetingText('Hi!') }), [409, { ok: false, reason: 'the greeting changed' }], 'a greeting whose text changed is refused');
     assert.deepEqual(await refusal({ greeting_avatar: 'Pop.png', greeting_id: 99, expected_hash: hashGreetingText('Hi.') }), [409, { ok: false, reason: 'no such greeting' }], 'a greeting the card doesn\'t have is refused');
     assert.deepEqual(await refusal({ greeting_avatar: 'Out.png', greeting_id: 0, expected_hash: hashGreetingText('Hi.') }), [409, { ok: false, reason: 'not in this chat' }], 'a non-member\'s greeting is none the group offers');
     assert.deepEqual(await refusal({ greeting_avatar: 'Nobody.png', greeting_id: 0, expected_hash: hashGreetingText('Hi.') }), [409, { ok: false, reason: 'not in this chat' }], 'nor is an unknown character\'s');
-    assert.deepEqual(await shown(), ['Pop.png', 'Bye.']);
+    assert.deepEqual(await greetingShown(), ['Pop.png', 'Bye.']);
 
     const use = async (/** @type {string} */ avatar, /** @type {Record<string, unknown>} */ greeting, /** @type {string} */ text) => {
         const res = await fetch(`${base}/api/chats/openings/use-greeting`, { method: 'POST', headers: { 'Content-Type': 'application/json', [SESSION_HEADER]: tab }, body: JSON.stringify({ avatar_url: avatar, group_id: 'g-chosen', ...greeting, expected_hash: hashGreetingText(text) }) });
@@ -357,9 +357,9 @@ test('picks a group greeting by id and character, never text', async () => {
     const used = await use('Pip.png', { greeting_id: 0 }, 'Hi.');
     assert.equal(used.status, 200, 'a member\'s greeting is used in its group\'s chat');
     assert.equal(typeof used.body.opened, 'object');
-    assert.deepEqual(await shown(), ['Pip.png', 'Hi.']);
+    assert.deepEqual(await greetingShown(), ['Pip.png', 'Hi.']);
     assert.equal((await use('Pop.png', { greeting_id: bye }, 'Bye.')).status, 200, 'the greeting after an empty one is used by its id');
-    assert.deepEqual(await shown(), ['Pop.png', 'Bye.']);
+    assert.deepEqual(await greetingShown(), ['Pop.png', 'Bye.']);
     assert.equal((await use('Pop.png', { greeting_id: bye }, 'Hi.')).status, 409, 'a greeting whose text changed is refused, though another has that text');
     assert.equal((await use('Pop.png', { position: 0 }, 'Hi.')).status, 400, 'a position names no greeting');
     assert.equal((await use('Out.png', { greeting_id: 0 }, 'Hi.')).status, 409, 'a non-member\'s greeting is not the group\'s');

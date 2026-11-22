@@ -78,8 +78,8 @@ test('lists recent chats by last activity', async ({ page }) => {
     await page.evaluate(async () => (await import('/script.js')).closeCurrentChat());
     const titles = page.locator('.recentChat .chatName');
     await expect(titles.first()).toBeVisible();
-    const shown = await page.locator('.recentChat').evaluateAll(items => items.map(item => [item.getAttribute('data-avatar'), item.querySelector('.chatName')?.textContent?.replace(/\s+/g, ' ').trim()]));
-    expect(shown.filter(([avatar]) => [first, second].includes(String(avatar)))).toEqual([[second, `RecentTwo-${stamp} – RecentTwo-${stamp}`], [first, `RecentOne-${stamp} – RecentOne-${stamp}`]]);
+    const displayed = await page.locator('.recentChat').evaluateAll(items => items.map(item => [item.getAttribute('data-avatar'), item.querySelector('.chatName')?.textContent?.replace(/\s+/g, ' ').trim()]));
+    expect(displayed.filter(([avatar]) => [first, second].includes(String(avatar)))).toEqual([[second, `RecentTwo-${stamp} – RecentTwo-${stamp}`], [first, `RecentOne-${stamp} – RecentOne-${stamp}`]]);
 
     await speak(page, first, 'one again');
     const name = await page.evaluate(async () => {

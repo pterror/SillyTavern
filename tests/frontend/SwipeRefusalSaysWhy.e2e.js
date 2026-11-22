@@ -98,7 +98,7 @@ async function post(page, path, body) {
  * @param {import('@playwright/test').Page} page
  * @param {number} mesId
  */
-async function shown(page, mesId) {
+async function messageState(page, mesId) {
     return page.evaluate((mesId) => {
         // @ts-ignore
         const m = stTest.context().chat[mesId];
@@ -153,7 +153,7 @@ test.describe('swipe switch errors', () => {
         await expect(notice).toHaveCount(1);
         await expect(notice.getByRole('button', { name: 'Reload' })).toBeVisible();
         expect(await swipeTo(page, 0, 1, { answered: false })).toBeNull();
-        await expect.poll(() => shown(page, 0)).toEqual({ mes: g[0], swipe_id: 0 });
+        await expect.poll(() => messageState(page, 0)).toEqual({ mes: g[0], swipe_id: 0 });
         await chatBox(page).click();
         await page.keyboard.type(`typed ${s}`);
         const sent = await page.evaluate(async () => {
@@ -181,7 +181,7 @@ test.describe('swipe switch errors', () => {
         const answer = await swipeTo(page, 0, 2);
         expect(answer).toMatchObject({ status: 409, body: { ok: false, reason: 'no such greeting' } });
         await expect(notSaved(page)).toContainText('The switch to this greeting wasn\'t saved, because the greeting was deleted from the character\'s card. The message is back as it was.');
-        expect((await shown(page, 0)).mes).toBe(g[0]);
+        expect((await messageState(page, 0)).mes).toBe(g[0]);
     });
 
     test('explains a greeting edited in another tab', async ({ page }) => {
@@ -196,7 +196,7 @@ test.describe('swipe switch errors', () => {
         const answer = await swipeTo(page, 0, 1);
         expect(answer).toMatchObject({ status: 409, body: { ok: false, reason: 'the greeting changed' } });
         await expect(notSaved(page)).toContainText('The switch to this greeting wasn\'t saved, because its text was changed elsewhere since this page showed it. The message is back as it was; reopen the chat to see the greeting as it is now.');
-        expect((await shown(page, 0)).mes).toBe(g[0]);
+        expect((await messageState(page, 0)).mes).toBe(g[0]);
     });
 
     test('explains a group member removed in another tab', async ({ page }) => {
@@ -224,7 +224,7 @@ test.describe('swipe switch errors', () => {
             await run(`/sendas name={{char}} first ${s}`);
             await run(`/addswipe switch=true second ${s}`);
         }, s);
-        await expect.poll(() => shown(page, 2)).toEqual({ mes: `second ${s}`, swipe_id: 1 });
+        await expect.poll(() => messageState(page, 2)).toEqual({ mes: `second ${s}`, swipe_id: 1 });
         const first = await page.evaluate(() => {
             // @ts-ignore
             return stTest.context().chat[2].swipe_info[0].node_id;
@@ -238,7 +238,7 @@ test.describe('swipe switch errors', () => {
         const answer = await swipeTo(page, 2, 0);
         expect(answer).toMatchObject({ status: 409, body: { ok: false, reason: 'unknown node' } });
         await expect(notSaved(page)).toContainText('The switch to this swipe wasn\'t saved, because the swipe was deleted. The message is back as it was.');
-        expect(await shown(page, 2)).toEqual({ mes: `second ${s}`, swipe_id: 1 });
+        expect(await messageState(page, 2)).toEqual({ mes: `second ${s}`, swipe_id: 1 });
     });
 
     test('explains an unreachable server', async ({ page }) => {
@@ -250,7 +250,7 @@ test.describe('swipe switch errors', () => {
 
         await swipeTo(page, 0, 1, { answered: false });
         await expect(notSaved(page)).toContainText('The switch to this swipe wasn\'t saved, because the server couldn\'t be reached. The message is back as it was.');
-        await expect.poll(() => shown(page, 0)).toEqual({ mes: g[0], swipe_id: 0 });
+        await expect.poll(() => messageState(page, 0)).toEqual({ mes: g[0], swipe_id: 0 });
     });
 });
 
@@ -269,7 +269,7 @@ test.describe('greeting macros', () => {
 
         const answer = await swipeTo(page, 0, 1);
         expect(answer?.status).toBe(200);
-        expect((await shown(page, 0)).mes).toBe(g[1]);
+        expect((await messageState(page, 0)).mes).toBe(g[1]);
         await page.evaluate(async (s) => {
             // @ts-ignore
             await stTest.context().executeSlashCommandsWithOptions(`/send hi ${s}`);

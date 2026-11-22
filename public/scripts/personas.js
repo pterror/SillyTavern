@@ -1,10 +1,10 @@
-import { shownThumbnail } from './shown-thumbnail.js';
+import { displayedThumbnail } from './displayed-thumbnail.js';
 import {
     buildAvatarList,
     getCurrentCharacter,
     default_user_avatar,
     getCurrentChatId,
-    replaceShownImage,
+    replaceDisplayedImage,
     menu_type,
     name2,
     reloadCurrentChat,
@@ -199,7 +199,7 @@ function rememberPersonaThumbnail(avatar, thumbnail, still) {
     const had = personaThumbnails.has(avatar);
     const before = personaThumbnail(avatar);
     personaThumbnails.set(avatar, { thumbnail, ...(typeof still === 'string' ? { thumbnail_still: still } : {}) });
-    if (had) replaceShownImage(before, personaThumbnail(avatar));
+    if (had) replaceDisplayedImage(before, personaThumbnail(avatar));
 }
 
 /**
@@ -216,8 +216,8 @@ function rememberPersonaImage(avatar, saved) {
  * @returns {string}
  */
 export function personaThumbnail(avatar) {
-    const shown = avatar ? personaThumbnails.get(avatar) : undefined;
-    return (shown ? shownThumbnail(shown.thumbnail, shown.thumbnail_still) : undefined) ?? default_user_avatar;
+    const thumbnails = avatar ? personaThumbnails.get(avatar) : undefined;
+    return (thumbnails ? displayedThumbnail(thumbnails.thumbnail, thumbnails.thumbnail_still) : undefined) ?? default_user_avatar;
 }
 
 /**
@@ -226,9 +226,9 @@ export function personaThumbnail(avatar) {
  */
 export function personaAvatar(avatar) {
     const ref = avatar ? personaRefs.get(avatar) : undefined;
-    const shown = avatar ? personaThumbnails.get(avatar) : undefined;
+    const thumbnails = avatar ? personaThumbnails.get(avatar) : undefined;
     if (!ref) return { force_avatar: default_user_avatar, force_avatar_url: undefined };
-    return { force_avatar: ref, force_avatar_url: shown?.thumbnail ?? default_user_avatar, ...(shown?.thumbnail_still ? { force_avatar_url_still: shown.thumbnail_still } : {}) };
+    return { force_avatar: ref, force_avatar_url: thumbnails?.thumbnail ?? default_user_avatar, ...(thumbnails?.thumbnail_still ? { force_avatar_url_still: thumbnails.thumbnail_still } : {}) };
 }
 
 /**

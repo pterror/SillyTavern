@@ -89,7 +89,7 @@ test.describe('field-scoped character saves', () => {
             await expect.poll(async () => (await fetchStoredCharacter(page, avatar)).data.description).toBe('saved description');
 
             const fields = { ...mergeBodies[0] };
-            delete fields.shown_macros;
+            delete fields.displayed_macros;
             expect(fields).toEqual({
                 avatar,
                 description: 'saved description',

@@ -129,13 +129,13 @@ export function EntryPage(props: {
                             }
                         >
                             <Switch>
-                                <Match when={props.entry.label.shownAs === 'name'}>
+                                <Match when={props.entry.label.labelKind === 'name'}>
                                     <Name named={props.entry.label} />
                                 </Match>
-                                <Match when={props.entry.label.shownAs === 'title'}>
+                                <Match when={props.entry.label.labelKind === 'title'}>
                                     <span>{props.entry.label.text}</span>
                                 </Match>
-                                <Match when={props.entry.label.shownAs === 'opening'}>
+                                <Match when={props.entry.label.labelKind === 'opening'}>
                                     <span class="wb-ghost">{t('Title')}</span>
                                 </Match>
                             </Switch>
@@ -221,9 +221,9 @@ export function EntryPage(props: {
                 }
             />
             <Show when={selected()} keyed>
-                {(shown) => (
+                {(current) => (
                     <SelectionMenu
-                        selected={shown}
+                        selected={current}
                         book={props.entry.book}
                         entry={props.entry.entry}
                         kind={props.groupBy}
@@ -272,7 +272,7 @@ export function EntryPage(props: {
                 </Show>
             </button>
             <Mentions entry={props.entry} onEnter={hover.enter} onLeave={hover.leave} />
-            <hover.Drawn />
+            <hover.Card />
         </article>
     );
 }
@@ -287,9 +287,9 @@ function carryCopies(entry: () => OpenEntryView) {
             const { book, entry: id } = entry();
             void (async () => {
                 for (const copy of copies.of(book, id)) {
-                    const shown = entry();
-                    if (shown.book !== book || shown.entry !== id) return;
-                    const now = copy.field === 'text' ? shown.text : (shown.title ?? '');
+                    const current = entry();
+                    if (current.book !== book || current.entry !== id) return;
+                    const now = copy.field === 'text' ? current.text : (current.title ?? '');
                     if (copy.text !== now) {
                         const type =
                             copy.field === 'text' ? 'worldbuilding.setEntryText' : 'worldbuilding.setEntryTitle';
@@ -318,11 +318,11 @@ function PointingAt(props: { section: PointingAtSection; entry: OpenEntryView; a
     };
     const here = () => ({ entry: props.entry.entry, label: props.entry.label });
     let end: HTMLDivElement | undefined;
-    const shownEnd = () => props.section.firstRank + props.section.entries.length;
+    const visibleEnd = () => props.section.firstRank + props.section.entries.length;
     onSettled(() => {
         const watch = new IntersectionObserver((seen) => {
-            if (!seen.some((one) => one.isIntersecting) || shownEnd() >= props.section.count) return;
-            const endRank = Math.min(props.section.count, Math.max(shownEnd() * 2, shownEnd() + 8));
+            if (!seen.some((one) => one.isIntersecting) || visibleEnd() >= props.section.count) return;
+            const endRank = Math.min(props.section.count, Math.max(visibleEnd() * 2, visibleEnd() + 8));
             const firstRank = Math.max(0, Math.min(props.section.firstRank, endRank - MAX_CARDS_PER_READ));
             void wb.act('worldbuilding.showPointingAtRange', { kind: props.section.kind, firstRank, endRank });
         });
@@ -405,7 +405,7 @@ function Mentions(props: {
                                             named={{
                                                 thing: props.entry.entry,
                                                 text: row.sentence.mention,
-                                                shownAs: 'name',
+                                                labelKind: 'name',
                                             }}
                                             picture={props.entry.picture}
                                         />

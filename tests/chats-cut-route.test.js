@@ -45,7 +45,7 @@ async function post(url, body) {
 
 const msg = (/** @type {string} */ mes) => ({ name: mes.startsWith('u') ? 'You' : 'Bob', is_user: mes.startsWith('u'), is_system: false, mes, extra: {} });
 
-async function shown() {
+async function sessionMessages() {
     const tree = await fixture.treeOf(user.store, { avatar: 'Bob.png' });
     const at = (await user.store.chats.pointer(SESSION))?.at ?? null;
     const loaded = await user.store.chats.load({ tree, at });
@@ -59,7 +59,7 @@ describe('POST /api/chats/message/cut', () => {
         const cut = await post('/api/chats/message/cut', { first_node_id: b1, last_node_id: b1 });
         expect(cut.status).toBe(200);
         expect(Object.keys(cut.data.copied)).toEqual([u2]);
-        const after = await shown();
+        const after = await sessionMessages();
         expect(after.texts).toEqual(['g', 'u1', 'u2', 'b2']);
         expect(after.ids).toEqual([g, u1, cut.data.copied[u2], b2]);
 
@@ -72,9 +72,9 @@ describe('POST /api/chats/message/cut', () => {
         const refused = await post('/api/chats/message/cut', { first_node_id: b2, last_node_id: b2 });
         expect(refused.status).toBe(409);
         expect(refused.data.reason).toBe('confirm');
-        expect((await shown()).texts).toEqual(['g', 'u1', 'u2', 'b2']);
+        expect((await sessionMessages()).texts).toEqual(['g', 'u1', 'u2', 'b2']);
         const confirm = { bookmarks: preview.data.drops.bookmarks.map((/** @type {any} */ b) => b.id), changes: [] };
         expect((await post('/api/chats/message/cut', { first_node_id: b2, last_node_id: b2, confirm })).status).toBe(200);
-        expect((await shown()).texts).toEqual(['g', 'u1', 'u2']);
+        expect((await sessionMessages()).texts).toEqual(['g', 'u1', 'u2']);
     });
 });

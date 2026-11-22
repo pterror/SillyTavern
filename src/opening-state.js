@@ -90,6 +90,6 @@ export async function greetingOpeningEdit(store, tree, card, avatar, edit, moves
     }
     const [owner] = await store.lib.store.libraryKeys([tree]);
     const speaker = (await store.people.speakers([card])).get(card);
-    const drawn = { name: speaker?.name ?? '', ...(tree === card ? {} : { original_avatar: avatar, force_avatar: avatarRefString(TYPE.character, avatar) }) };
-    return { avatar, owner: owner?.type === TYPE.group ? { group_id: owner.key } : { avatar_url: owner?.key }, speaker: drawn, ...edit, groups: changed, moves: own.map(({ tree: _tree, id: _id, ...move }) => move) };
+    const speakerFields = { name: speaker?.name ?? '', ...(tree === card ? {} : { original_avatar: avatar, force_avatar: avatarRefString(TYPE.character, avatar) }) };
+    return { avatar, owner: owner?.type === TYPE.group ? { group_id: owner.key } : { avatar_url: owner?.key }, speaker: speakerFields, ...edit, groups: changed, moves: own.map(({ tree: _tree, id: _id, ...move }) => move) };
 }

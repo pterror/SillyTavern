@@ -182,7 +182,7 @@ export async function storedWritten(chat, nodeIds) {
     /** @type {Record<string, StoredWritten>} */
     const written = {};
     for (const id of ids) {
-        const message = await chat.store.chats.shownMessage(chat.tree, id);
+        const message = await chat.store.chats.displayedMessage(chat.tree, id);
         if (message) written[id] = writtenOfStored(message);
     }
     return Object.keys(written).length ? written : undefined;
@@ -195,7 +195,7 @@ export async function storedWritten(chat, nodeIds) {
  *   when it records none
  */
 export async function writtenRecordOf(chat, nodeId) {
-    const message = await chat.store.chats.shownMessage(chat.tree, nodeId);
+    const message = await chat.store.chats.displayedMessage(chat.tree, nodeId);
     const written = message ? writtenOfStored(message) : {};
     return Object.keys(written).length ? { written } : {};
 }

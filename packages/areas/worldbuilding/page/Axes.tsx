@@ -14,11 +14,12 @@ import { TriggerLine } from './Keys.tsx';
 import { TargetPicker } from './Picker.tsx';
 import { count, fill } from './words.ts';
 
-type Shown = Extract<AxesView, { book: string }>;
+type OpenAxes = Extract<AxesView, { book: string }>;
 
 const sameCell = (one: CellAt, other: CellAt) => one.column === other.column && one.row === other.row;
 
-const shownCount = (header: { count: number; capped: boolean }) => `${count(header.count)}${header.capped ? '+' : ''}`;
+const visibleCount = (header: { count: number; capped: boolean }) =>
+    `${count(header.count)}${header.capped ? '+' : ''}`;
 
 export function ItemValue(props: { header: AxisHeader }) {
     const { t } = useUi();
@@ -54,7 +55,7 @@ function SmallCard(props: { card: CellCard; cell: AxisCell; at: CardsAt }) {
     const wb = useWb();
     let root: HTMLDivElement | undefined;
     const gist = () =>
-        props.card.label.shownAs === 'opening'
+        props.card.label.labelKind === 'opening'
             ? ''
             : (props.card.text.split(/\n/u).find((line) => line.trim() !== '') ?? '');
     return (
@@ -157,7 +158,7 @@ function CellEntry(props: { card: CellCard; cell: AxisCell; at: CardsAt }) {
 function CellBody(props: { cell: AxisCell; drag: CellsDrag | null; book: string; hover: CardActions['hover'] }) {
     const { t } = useUi();
     const wb = useWb();
-    const drawn = () => {
+    const renderedCount = () => {
         let hits = 0;
         const walk = (cards: CellCard[]) => {
             for (const card of cards) {
@@ -191,7 +192,7 @@ function CellBody(props: { cell: AxisCell; drag: CellsDrag | null; book: string;
                 >
                     {fill(
                         t('+${0} more'),
-                        `${count(Math.max(0, props.cell.count - drawn()))}${props.cell.capped ? '+' : ''}`,
+                        `${count(Math.max(0, props.cell.count - renderedCount()))}${props.cell.capped ? '+' : ''}`,
                     )}
                 </button>
             </Show>
@@ -201,7 +202,7 @@ function CellBody(props: { cell: AxisCell; drag: CellsDrag | null; book: string;
 
 const cellAttributes = (cell: AxisCell) => ({ 'data-cell': `${cell.column ?? ''}:${cell.row ?? ''}` });
 
-export function Axes(props: { axes: Shown; onChange: AxesChange; hover: CardActions['hover'] }) {
+export function Axes(props: { axes: OpenAxes; onChange: AxesChange; hover: CardActions['hover'] }) {
     const { t } = useUi();
     const wb = useWb();
     const columns = () => props.axes.columns;
@@ -284,7 +285,7 @@ export function Axes(props: { axes: Shown; onChange: AxesChange; hover: CardActi
                                                     <DepthPill onToggle={toggle('columns', at())} />
                                                 </Show>
                                             </span>
-                                            <span class="wb-bct">{shownCount(cell())}</span>
+                                            <span class="wb-bct">{visibleCount(cell())}</span>
                                         </div>
                                         <CellBody
                                             cell={cell()}
@@ -315,7 +316,7 @@ export function Axes(props: { axes: Shown; onChange: AxesChange; hover: CardActi
                                 <Show when={anyDepth(header.item)}>
                                     <DepthPill onToggle={toggle('columns', at())} />
                                 </Show>
-                                <span class="wb-bct">{shownCount(header)}</span>
+                                <span class="wb-bct">{visibleCount(header)}</span>
                             </div>
                         )}
                     </For>
@@ -328,7 +329,7 @@ export function Axes(props: { axes: Shown; onChange: AxesChange; hover: CardActi
                                 <Show when={anyDepth(header.item)}>
                                     <DepthPill onToggle={toggle('rows', row())} />
                                 </Show>
-                                <span class="wb-bct">{shownCount(header)}</span>
+                                <span class="wb-bct">{visibleCount(header)}</span>
                             </div>
                             <For each={columns().length > 0 ? columns().map((_, at) => at) : [null]}>
                                 {(column) => (

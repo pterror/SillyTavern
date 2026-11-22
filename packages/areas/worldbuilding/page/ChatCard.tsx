@@ -5,7 +5,7 @@ import { inTopLayer } from '@st/page/popover';
 import { CARD_ENTRIES_AT_MOST, CARD_VIEW } from '../protocol.ts';
 import type { CardAsked, CardView, EntryAt, HoverCard } from '../protocol.ts';
 import { CARD_WIDTH, HoverItem, cardsFor } from './HoverCard.tsx';
-import { shownView } from './views.ts';
+import { loadedView } from './views.ts';
 
 const CARD_HEIGHT_GUESS = 480;
 const EDGE = 16;
@@ -24,7 +24,7 @@ const TAPPED_CLASS = 'wb-tapped';
 // on a phone, it comes up from the bottom with Open. Each word asks for its card in one action; the pointed card's box
 // reaches the word, so moving between them keeps it.
 export function chatCards(client: Client, open: (at: EntryAt) => void) {
-    const view = shownView<CardView>(client, CARD_VIEW);
+    const view = loadedView<CardView>(client, CARD_VIEW);
     const [pointed, setPointed] = createSignal<Pointed | null>(null);
     let box: HTMLElement | undefined;
     const askedOf = (peek: Peek): CardAsked => ({ entries: peek.entries, reply: peek.reply });
@@ -54,12 +54,12 @@ export function chatCards(client: Client, open: (at: EntryAt) => void) {
         show(word, wanted, true);
     };
     const unpeek = (to: EventTarget | null) => {
-        const shown = pointed();
-        if (!shown || shown.sheet) return;
-        if (to instanceof Node && (box?.contains(to) === true || shown.word.contains(to))) return;
+        const visible = pointed();
+        if (!visible || visible.sheet) return;
+        if (to instanceof Node && (box?.contains(to) === true || visible.word.contains(to))) return;
         point(null);
     };
-    const shown = () => {
+    const visible = () => {
         const at = pointed();
         const cards = at ? cardsFor(view(), askedOf(at)) : null;
         return at && cards && cards.length > 0 ? { at, cards } : null;
@@ -70,8 +70,8 @@ export function chatCards(client: Client, open: (at: EntryAt) => void) {
     };
     const fromWord = inTopLayer(() => pointed()?.word);
 
-    const Drawn = () => (
-        <Show when={shown()}>
+    const Card = () => (
+        <Show when={visible()}>
             {(both) => (
                 <Show
                     when={both().at.sheet}
@@ -121,7 +121,7 @@ export function chatCards(client: Client, open: (at: EntryAt) => void) {
             )}
         </Show>
     );
-    return { peek, tap, unpeek, Drawn };
+    return { peek, tap, unpeek, Card };
 }
 
 function Sheet(props: {

@@ -4,7 +4,7 @@ import { useUi } from '@st/page/context';
 import { Name } from '@st/page/name';
 import { LOOK_SCOPE_CLASS } from '@st/protocol/looks';
 import { VIEW } from '../protocol.ts';
-import type { Cut, Label, Opener, PanelView, Shown, Where } from '../protocol.ts';
+import type { Cut, Label, Opener, PanelView, PanelEntry, Where } from '../protocol.ts';
 
 export type OldPage = {
     messageNumber(nodeId: string): number | null;
@@ -26,7 +26,7 @@ export function Activations(props: { look: Look | null; old: OldPage; onClose: (
 function Labelled(props: { label: Label }) {
     return (
         <Show when={props.label.thing !== null && props.label} fallback={props.label.text}>
-            {(named) => <Name named={named() as Extract<Label, { shownAs: unknown }>} />}
+            {(named) => <Name named={named() as Extract<Label, { labelKind: unknown }>} />}
         </Show>
     );
 }
@@ -75,7 +75,7 @@ function Panel(props: { look: Look; view: Accessor<PanelView | undefined>; old: 
         };
     });
 
-    const shown = () => {
+    const current = () => {
         const live = props.view();
         return live && live.message === props.look.message ? live : null;
     };
@@ -89,7 +89,7 @@ function Panel(props: { look: Look; view: Accessor<PanelView | undefined>; old: 
         return t(INJECTS[place.inject] ?? 'an added instruction');
     };
 
-    const reason = (entry: Shown) => {
+    const reason = (entry: PanelEntry) => {
         switch (entry.why) {
             case 'always':
                 return t('Constant');
@@ -162,7 +162,7 @@ function Panel(props: { look: Look; view: Accessor<PanelView | undefined>; old: 
                     onClick={() => props.onClose()}
                 />
             </header>
-            <Show when={shown()} fallback={<p class="activations-note">{t('Loading…')}</p>}>
+            <Show when={current()} fallback={<p class="activations-note">{t('Loading…')}</p>}>
                 {(panel) => (
                     <>
                         <Show when={panel().entries.length === 0}>

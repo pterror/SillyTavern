@@ -1,4 +1,4 @@
-import { drawnMessageText } from '../message-text.js';
+import { renderedMessageText } from '../message-text.js';
 import { sendSystemMessage, system_message_types } from '../../script.js';
 import { callGenericPopup, POPUP_TYPE } from '../popup.js';
 import { addImageLightbox } from '../image-lightbox.js';
@@ -58,7 +58,7 @@ export const slashCommandReturnHelper = {
             case 'chat-html':
             case 'toast-text':
             case 'toast-html': {
-                const htmlOrNotHtml = shouldHtml ? drawnMessageText(stringValue, { name: '', isUser: true }).outerHTML : escapeHtml(stringValue);
+                const htmlOrNotHtml = shouldHtml ? renderedMessageText(stringValue, { name: '', isUser: true }).outerHTML : escapeHtml(stringValue);
 
                 if (type.startsWith('popup')) await callGenericPopup(htmlOrNotHtml, POPUP_TYPE.TEXT, '', { allowVerticalScrolling: true, wide: true, onOpen: popup => addImageLightbox(popup.content) });
                 if (type.startsWith('chat')) sendSystemMessage(system_message_types.GENERIC, htmlOrNotHtml);

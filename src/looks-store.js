@@ -376,7 +376,7 @@ export function looksPorts({ libOf }) {
         async describe(user, thing, kind) {
             const lib = await libOf(user);
             /** @param {string} text */
-            const named = text => ({ thing, text, shownAs: /** @type {const} */ ('name') });
+            const named = text => ({ thing, text, labelKind: /** @type {const} */ ('name') });
             if (kind === 'bookmark') {
                 const [row] = await lib.store.chatRead('bookmarks', { ids: [BigInt(thing.slice(BOOKMARK_THING.length))] });
                 return isBookmark(row) ? { named: named(String(row.name ?? '')), picture: null } : null;
@@ -399,8 +399,8 @@ export function looksPorts({ libOf }) {
             /** @param {StoredEntity | null | undefined} holder */
             const pictureOf = holder => {
                 if (!holder) return null;
-                const shown = thumbnailsOf(holder, 'avatar');
-                return shown.thumbnail_still ?? shown.thumbnail;
+                const thumbnails = thumbnailsOf(holder, 'avatar');
+                return thumbnails.thumbnail_still ?? thumbnails.thumbnail;
             };
             if (entity.type === TYPE.character) {
                 const name = jsonOf(entity, FIELD.name);

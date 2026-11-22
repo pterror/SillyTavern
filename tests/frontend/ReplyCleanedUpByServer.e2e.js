@@ -123,7 +123,7 @@ function lastReply(page) {
             const last = path[path.length - 1];
             stored = { mes: last.mes, api: last.extra?.api, model: last.extra?.model };
         }
-        return { mes: message?.mes, drawnText: block?.querySelector('.mes_text')?.textContent?.trim(), stored };
+        return { mes: message?.mes, renderedText: block?.querySelector('.mes_text')?.textContent?.trim(), stored };
     });
 }
 
@@ -159,7 +159,7 @@ for (const streaming of [true, false]) {
             }), { timeout: 10000 }).toBe(true);
 
             const text = `Ahoy ${stamp}, what a colour.`;
-            const want = { mes: text, drawnText: text, stored: { mes: text, api: 'llamacpp', model: MODEL } };
+            const want = { mes: text, renderedText: text, stored: { mes: text, api: 'llamacpp', model: MODEL } };
             await expect.poll(() => lastReply(page), { timeout: 10000 }).toEqual(want);
 
             const other = await createCharacter(page, `Other-${stamp}`);

@@ -67,9 +67,9 @@ test('stores and selects an unstored greeting in one request', async () => {
         opening: { refs: ['g2'], messages: [{ name: 'Bob', is_user: false, mes: 'Welcome aboard.', extra: {} }] },
     }, tab);
     assert.equal(again.status, 200);
-    assert.deepEqual(again.data.shown.same, { node_id: stored.node_id }, 'one with a stored opening\'s text goes to it');
+    assert.deepEqual(again.data.switched.same, { node_id: stored.node_id }, 'one with a stored opening\'s text goes to it');
     assert.equal(again.data.stored, undefined);
-    assert.deepEqual(again.data.shown.messages.map(m => m.node_id), [stored.node_id]);
+    assert.deepEqual(again.data.switched.messages.map(m => m.node_id), [stored.node_id]);
 
     const typing = await postJson('/api/chats/message/select', {
         avatar_url: 'bob.png', activate: true, typing: true,

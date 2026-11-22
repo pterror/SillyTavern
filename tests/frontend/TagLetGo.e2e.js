@@ -84,14 +84,14 @@ test.describe('tag unloading', () => {
 
     test('unloads tags shown in Manage Tags once it closes', async ({ browser, page }) => {
         const stamp = Date.now();
-        const shown = `letgo-shown-${stamp}`;
+        const listedTag = `letgo-shown-${stamp}`;
         const carried = `letgo-carried-${stamp}`;
         const context = await browser.newContext();
         let avatar;
         try {
             const setup = await context.newPage();
             await loadApp(setup);
-            await createTag(setup, shown);
+            await createTag(setup, listedTag);
             await createTag(setup, carried);
             avatar = await createCharacter(setup, `TagLetGo-${stamp}`);
             await api(setup, '/api/tags/assign', { id: avatar, tagId: carried });
@@ -106,12 +106,12 @@ test.describe('tag unloading', () => {
         await expect.poll(() => holds(page, carried)).toBe(true);
 
         await openTagManagementOn(page, `letgo-shown-${stamp}`);
-        await expect(page.locator(`#tag_view_list .tag_view_item[id="${shown}"]`)).toBeVisible();
-        expect(await holds(page, shown)).toBe(true);
+        await expect(page.locator(`#tag_view_list .tag_view_item[id="${listedTag}"]`)).toBeVisible();
+        expect(await holds(page, listedTag)).toBe(true);
 
         await page.locator('dialog[open]', { has: page.locator('#tag_view_list') }).locator('.popup-button-ok').click();
         await expect(page.locator('#tag_view_list')).toHaveCount(0);
-        await expect.poll(() => holds(page, shown), { timeout: SWEEP_TIMEOUT_MS }).toBe(false);
+        await expect.poll(() => holds(page, listedTag), { timeout: SWEEP_TIMEOUT_MS }).toBe(false);
         expect(await holds(page, carried)).toBe(true);
     });
 

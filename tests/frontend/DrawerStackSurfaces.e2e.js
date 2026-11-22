@@ -51,7 +51,7 @@ async function authorsNoteAt(page, box) {
  */
 function clipping(page, { surface, painted, cover }) {
     return page.evaluate(({ surface, painted, cover }) => {
-        const shown = document.querySelector(surface);
+        const target = document.querySelector(surface);
         const part = document.querySelector(painted).getBoundingClientRect();
         const over = document.querySelector(cover).getBoundingClientRect();
         let under = 0;
@@ -62,7 +62,7 @@ function clipping(page, { surface, painted, cover }) {
                 const fromEdge = Math.min(Math.abs(x - over.left), Math.abs(x - over.right), Math.abs(y - over.top), Math.abs(y - over.bottom));
                 if (fromEdge < 14) continue;
                 const covered = x > over.left && x < over.right && y > over.top && y < over.bottom;
-                const shows = shown.contains(document.elementFromPoint(x, y));
+                const shows = target.contains(document.elementFromPoint(x, y));
                 if (covered) under++; else beside++;
                 if (shows === covered) wrong.push(`${Math.round(x)},${Math.round(y)}: ${covered ? 'shows under the drawer' : 'cut where nothing covers it'}`);
             }
@@ -124,13 +124,13 @@ test.describe('stacked drawer surfaces', () => {
             await link.hover();
             const card = page.locator('.wb-chat-card');
             await expect(card).toBeVisible();
-            const shown = await card.boundingBox();
+            const target = await card.boundingBox();
             const word = await link.boundingBox();
             await page.mouse.move(700, 880);
             await expect(card).toBeHidden();
 
-            const left = shown.x + shown.width / 2;
-            const top = Math.max(shown.y - 20, word.y + word.height + 2);
+            const left = target.x + target.width / 2;
+            const top = Math.max(target.y - 20, word.y + word.height + 2);
             await authorsNoteAt(page, { left, top, width: 500, height: 400 });
             expect(await page.evaluate(async () => {
                 const { drawerOrder } = await import('/scripts/drawer-stack.js');
@@ -165,11 +165,11 @@ test.describe('stacked drawer surfaces', () => {
         const list = page.locator('#chat_box .cm-tooltip-autocomplete');
         await expect(list).toBeVisible();
         await settle(page);
-        const shown = await list.boundingBox();
+        const target = await list.boundingBox();
         const box = await page.locator('#chat_box').boundingBox();
 
-        const bottom = Math.min(shown.y + shown.height, box.y - 2);
-        await authorsNoteAt(page, { left: shown.x + shown.width / 2, top: shown.y - 40, width: 500, height: bottom - shown.y + 40 });
+        const bottom = Math.min(target.y + target.height, box.y - 2);
+        await authorsNoteAt(page, { left: target.x + target.width / 2, top: target.y - 40, width: 500, height: bottom - target.y + 40 });
         await expect(list).toBeVisible();
         const seen = await clipping(page, { surface: '#chat_box .cm-tooltip-autocomplete', painted: '#chat_box .cm-tooltip-autocomplete', cover: '#floatingPrompt' });
         expect(seen.wrong).toEqual([]);

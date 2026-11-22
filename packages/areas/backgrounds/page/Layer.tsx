@@ -8,9 +8,9 @@ export function BackgroundLayer(props: { element: HTMLElement }) {
     const view = client.view<BackgroundsView>(VIEW);
     const chatView = client.view<ChatBackgroundsView>(CHAT_VIEW);
     createEffect(
-        () => chatView()?.shown,
-        (shown) => {
-            if (shown) props.element.style.backgroundImage = `url("${shown.url}")`;
+        () => chatView()?.current,
+        (current) => {
+            if (current) props.element.style.backgroundImage = `url("${current.url}")`;
         },
     );
     createEffect(

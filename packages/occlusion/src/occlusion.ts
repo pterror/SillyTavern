@@ -5,7 +5,7 @@ import {
     comesAfter,
     inTopLayer,
     isPositioned,
-    isShown,
+    isVisible,
     paintedBoxes,
     paintsBefore,
     paintsOver,
@@ -97,8 +97,8 @@ export function createOcclusion(options: OcclusionOptions = {}): Occlusion {
         return null;
     };
 
-    const findOverlays = (members: ReadonlySet<Element>, shown: readonly Element[]): Layer[] => {
-        const lowest = Math.min(Infinity, ...shown.map((member) => rootZOf(childOf(member, root), root)));
+    const findOverlays = (members: ReadonlySet<Element>, visible: readonly Element[]): Layer[] => {
+        const lowest = Math.min(Infinity, ...visible.map((member) => rootZOf(childOf(member, root), root)));
         const out: Layer[] = [];
         for (const el of positioned) {
             if (!el.isConnected || !root.contains(el)) {
@@ -107,7 +107,7 @@ export function createOcclusion(options: OcclusionOptions = {}): Occlusion {
             }
             if (
                 members.has(el) ||
-                !isShown(el) ||
+                !isVisible(el) ||
                 !paintsOver(el) ||
                 [...members].some((member) => el.contains(member))
             )
@@ -196,12 +196,12 @@ export function createOcclusion(options: OcclusionOptions = {}): Occlusion {
         take(watcher.takeRecords());
         const before = new Set([...marked.keys()].filter((el) => el.getAttribute(STATE_ATTRIBUTE) === 'hidden'));
         const members = new Set(stack.members());
-        const shown = [...members].filter(isShown);
+        const visible = [...members].filter(isVisible);
         const previous = overlays;
-        overlays = findOverlays(members, shown);
-        const memberZ = new Map(shown.map((member) => [member, rootZOf(childOf(member, root), root)]));
+        overlays = findOverlays(members, visible);
+        const memberZ = new Map(visible.map((member) => [member, rootZOf(childOf(member, root), root)]));
         const layers: Layer[] = [
-            ...shown.map((el) => ({ el, member: el, top: false, z: memberZ.get(el) ?? 0 })),
+            ...visible.map((el) => ({ el, member: el, top: false, z: memberZ.get(el) ?? 0 })),
             ...overlays,
         ];
         const painted = new Map(
@@ -247,7 +247,7 @@ export function createOcclusion(options: OcclusionOptions = {}): Occlusion {
         if (!on || frame !== 0) return;
         frame = requestAnimationFrame(function step() {
             update();
-            const layers = [...stack.members(), ...overlays.map((layer) => layer.el)].filter(isShown);
+            const layers = [...stack.members(), ...overlays.map((layer) => layer.el)].filter(isVisible);
             const boxes = layers
                 .map((el) => {
                     const r = el.getBoundingClientRect();

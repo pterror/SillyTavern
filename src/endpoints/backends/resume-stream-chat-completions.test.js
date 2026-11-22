@@ -268,8 +268,8 @@ async function runResumeCase({ avatar, ownerId, userMessage, expectedText, start
     assert.ok(assistantNodeId, 'the assistant_node_id frame was received via the resume response - the generation completed and persisted for real');
 
     const branchAfter = await waitFor(async () => {
-        const shown = await sessionPath(user.store, { avatar }, branchBefore.session);
-        return shown.length === branchBefore.messages.length + 2 ? shown : null;
+        const messages = await sessionPath(user.store, { avatar }, branchBefore.session);
+        return messages.length === branchBefore.messages.length + 2 ? messages : null;
     });
     const assistantMsg = branchAfter[branchAfter.length - 1];
     assert.equal(assistantMsg.mes, expectedText, 'the real persisted tree message matches the resumed text exactly');

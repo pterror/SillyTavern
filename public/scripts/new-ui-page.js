@@ -45,7 +45,7 @@ export function setNewUi(page) {
  */
 export function watchKeys(id, listener) {
     return onceStarted(page => {
-        const tell = () => listener(page.commands.shownKeys(id));
+        const tell = () => listener(page.commands.displayedKeys(id));
         tell();
         return page.commands.watch(tell);
     });

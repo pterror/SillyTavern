@@ -64,10 +64,10 @@ export function recentHistoryArea(ports: Ports) {
             const read = await ports.entries(context, look.of, before, PAGE);
             if (read === null) break;
             for (const listed of read.entries) {
-                const { group, tips, ...shown } = listed;
+                const { group, tips, ...rest } = listed;
                 const pages = group === null ? undefined : look.expanded.get(listed.id);
                 entries.push({
-                    ...shown,
+                    ...rest,
                     others: Math.max(0, tips - 1),
                     tips: pages === undefined ? null : await tipsOf(context, listed, pages),
                 });

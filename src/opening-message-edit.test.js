@@ -24,9 +24,9 @@ test('matches fresh projections with stored edit deltas', async () => {
         ] });
         /** @type {any} */
         let state = await openingState({ store: user.store, tree, actor });
-        const shown = openingView(state, page);
-        assert.equal(shown.kind, 'show');
-        let first = shown.message;
+        const view = openingView(state, page);
+        assert.equal(view.kind, 'show');
+        let first = view.message;
         for (const text of ['Changed', 'Other', 'Again', 'Hello', 'Hello']) {
             const alternatives = chats.openingAlternatives;
             chats.openingAlternatives = () => { throw Error('full opening projection during edit'); };
@@ -36,7 +36,7 @@ test('matches fresh projections with stored edit deltas', async () => {
                     edits: [{ node_id: sent.node_ids[0], patch: { mes: text }, finished: true }] });
             } finally { chats.openingAlternatives = alternatives; }
             assert.equal(result.refused.length, 0);
-            if (result.shown.length) {
+            if (result.switched.length) {
                 assert.equal(result.opening_edit, undefined);
                 state = await openingState({ store: user.store, tree, actor });
                 const reshown = openingView(state, page);
@@ -63,9 +63,9 @@ test('matches fresh projections with stored edit deltas', async () => {
         const more = await chats.appendMessages({ tree, treeSpeaker: speaker, after: null, actor,
             contents: [{ name: 'Cara', mes: 'Another root', is_user: false, extra: {} }] });
         state = await openingState({ store: user.store, tree, actor });
-        const nextShown = openingView(state, page);
-        assert.equal(nextShown.kind, 'show');
-        first = nextShown.message;
+        const nextView = openingView(state, page);
+        assert.equal(nextView.kind, 'show');
+        first = nextView.message;
         const batch = await chats.editMessages({ tree, treeSpeaker: speaker, actor, edits: [
             { node_id: sent.node_ids[0], patch: { mes: 'Batch one' }, finished: true },
             { node_id: more.node_ids[0], patch: { mes: 'Batch two' }, finished: true },

@@ -133,11 +133,11 @@ describe('MacroValues', () => {
         const view = new values.MacroValues(() => ada);
         expect(view.read('{{user}}')).toBeUndefined();
         await settle();
-        const drawnWith = view.version();
+        const renderedWith = view.version();
         values.replaceMacroValues([{ ...ada, speaker: null, values: {} }]);
         await settle();
         expect(heard).toBe(1);
-        expect(view.version()).not.toBe(drawnWith);
+        expect(view.version()).not.toBe(renderedWith);
         asked[0].answer(['Stale', '']);
         await settle();
         expect(view.get('{{user}}')).toBeUndefined();

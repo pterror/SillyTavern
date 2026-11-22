@@ -71,8 +71,8 @@ test.describe('continue', () => {
             let finished = false;
             const done = continueReply(page).finally(() => { finished = true; });
             await expect.poll(async () => {
-                const shown = await replyText(page).textContent();
-                return finished ? 'the continuation finished streaming first' : (shown?.includes(' on the') ? shown : null);
+                const current = await replyText(page).textContent();
+                return finished ? 'the continuation finished streaming first' : (current?.includes(' on the') ? current : null);
             }, { timeout: 30000, intervals: [50] }).toMatch(new RegExp(`^${PARTIAL} on the`));
             expect(await done).toBe(PARTIAL + CONTINUATION);
             await expectContinuedEverywhere(page, chat);

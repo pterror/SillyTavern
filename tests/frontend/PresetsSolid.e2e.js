@@ -99,9 +99,9 @@ test.describe('Solid preset controls', () => {
             const names = manager.getAllPresets().reverse();
             power_user.preset_order.openai = names;
             await manager.applyOrder();
-            return { names, shown: manager.getAllPresets(), selected: manager.getSelectedPresetName() };
+            return { names, listed: manager.getAllPresets(), selected: manager.getSelectedPresetName() };
         }, name);
-        expect(result.shown).toEqual(result.names);
+        expect(result.listed).toEqual(result.names);
         expect(result.selected).toBe(name);
         const settings = await stored(page);
         expect(settings.oai_settings).toMatchObject({ preset_settings_openai: name, temp_openai: 0.51 });

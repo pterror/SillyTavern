@@ -475,17 +475,17 @@ async function refreshCurrentTokenizer({ recount = false } = {}) {
         return;
     }
     const stateKey = JSON.stringify(state);
-    const shown = power_user.message_token_count_enabled ? currentChatOwner() : null;
+    const owner = power_user.message_token_count_enabled ? currentChatOwner() : null;
     const countedKey = recount ? null : refreshedKey;
-    const data = shown
-        ? await postCurrent('tokenizer', { state, shown_chat: shown, counted_key: countedKey }, true, getRequestHeaders())
+    const data = owner
+        ? await postCurrent('tokenizer', { state, displayed_chat: owner, counted_key: countedKey }, true, getRequestHeaders())
         : await postCurrent('tokenizer', { state }, true);
     if (typeof data?.counted_key === 'string') refreshedKey = data.counted_key;
     rememberTokenizer(stateKey, data?.tokenizer);
     takeMessageCounts(data?.message_counts);
 }
 
-export function recountShownMessages() {
+export function recountVisibleMessages() {
     return refreshCurrentTokenizer({ recount: true });
 }
 

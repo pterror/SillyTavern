@@ -1,7 +1,7 @@
 // Popovers and modal dialogs as browsers have them and happy-dom doesn't: showing and hiding a popover, with its
 // `beforetoggle` before, `:popover-open` matching it shown, and `:modal` matching a dialog shown modal.
 
-const SHOWN = 'data-test-popover-open';
+const OPEN = 'data-test-popover-open';
 const MODAL = 'data-test-modal';
 
 const toggle = (element: HTMLElement, newState: 'open' | 'closed') =>
@@ -20,17 +20,17 @@ if (typeof HTMLElement.prototype.showPopover !== 'function') {
         value(this: Element, selectors: string) {
             return matches.call(
                 this,
-                selectors.replaceAll(':popover-open', `[${SHOWN}]`).replaceAll(':modal', `[${MODAL}]`),
+                selectors.replaceAll(':popover-open', `[${OPEN}]`).replaceAll(':modal', `[${MODAL}]`),
             );
         },
     });
     HTMLElement.prototype.showPopover = function (this: HTMLElement) {
         toggle(this, 'open');
-        this.setAttribute(SHOWN, '');
+        this.setAttribute(OPEN, '');
     };
     HTMLElement.prototype.hidePopover = function (this: HTMLElement) {
         toggle(this, 'closed');
-        this.removeAttribute(SHOWN);
+        this.removeAttribute(OPEN);
     };
     const method = (name: 'showModal' | 'close') =>
         Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, name)?.value as (

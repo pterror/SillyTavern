@@ -297,7 +297,7 @@ fn wordless_chip_reads_region_in_order() {
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);
     assert_eq!(all_pages(&store, "", &[directly(101)], 1), [["101/102"], ["101/103"]]);
-    let drawn = [
+    let expected = [
         "101/102",
         "101/102/104",
         "101/102/109",
@@ -305,10 +305,10 @@ fn wordless_chip_reads_region_in_order() {
         "101/103/108",
         "101/103/109",
     ];
-    assert_eq!(all_pages(&store, "", &[any_depth(101)], 100).concat(), drawn);
+    assert_eq!(all_pages(&store, "", &[any_depth(101)], 100).concat(), expected);
     let paged = all_pages(&store, "", &[any_depth(101)], 4);
     assert_eq!(paged[0].len(), 4);
-    assert_eq!(paged.concat(), drawn);
+    assert_eq!(paged.concat(), expected);
     assert_eq!(all_pages(&store, "", &[any_depth(106)], 100).concat(), ["106/107"]);
     assert_eq!(
         all_pages(&store, "", &[any_depth(101), directly(102)], 100).concat(),
@@ -317,7 +317,7 @@ fn wordless_chip_reads_region_in_order() {
     );
     let stepped = all_pages_walking(&store, "", &[any_depth(101)], 100, 2);
     assert!(stepped.len() > 1, "a page stops at its steps' bound and its cursor goes on");
-    assert_eq!(stepped.concat(), drawn);
+    assert_eq!(stepped.concat(), expected);
     assert_eq!(
         one_page(&store, "", &[any_depth(102)], Some("w0000000000000065".into()), 10),
         (Vec::<String>::new(), None),
@@ -332,7 +332,7 @@ fn page_run_shares_one_walk_bound() {
     let dir = temp_dir("run-bound");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);
-    let drawn = all_pages(&store, "", &[any_depth(101)], 100).concat();
+    let expected = all_pages(&store, "", &[any_depth(101)], 100).concat();
     for steps in 1..=4 {
         let run = results_walking(&store, "", &[any_depth(101)], None, 100, 1, steps);
         let pages = list(field(&run, "pages"));
@@ -345,7 +345,7 @@ fn page_run_shares_one_walk_bound() {
             read.extend(more);
             cursor = next;
         }
-        assert_eq!(read, drawn, "going on from where the run stopped reads the rest in order");
+        assert_eq!(read, expected, "going on from where the run stopped reads the rest in order");
     }
     store.close();
 }

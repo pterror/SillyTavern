@@ -3,7 +3,7 @@ import { expect, test } from 'vite-plus/test';
 import type { Client } from '@st/page/client';
 import { UiProvider } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
-import type { CharacterFilterShown } from '../protocol.ts';
+import type { CharacterFilterView } from '../protocol.ts';
 import { CharacterFilterSentence } from './CharacterFilter.tsx';
 
 const client: Client = {
@@ -16,11 +16,11 @@ const client: Client = {
 };
 
 test("renders a filter's tag by its thing or its key", () => {
-    const filter: CharacterFilterShown = {
+    const filter: CharacterFilterView = {
         exclude: false,
         characters: [],
         tags: [
-            { key: 'a1', named: { thing: '42', text: 'Rogue', shownAs: 'name' } },
+            { key: 'a1', named: { thing: '42', text: 'Rogue', labelKind: 'name' } },
             { key: 'gone-key', named: null },
         ],
         more: 0,

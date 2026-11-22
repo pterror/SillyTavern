@@ -335,7 +335,7 @@ export function hexOf(value: string, resolve: (color: string) => string | null =
 }
 
 // The declarations as the page draws them: an app motion and an app font by the names the look sheet gives them.
-export function drawnDeclarations(declarations: readonly Declaration[], families: ReadonlyMap<string, string>) {
+export function renderedDeclarations(declarations: readonly Declaration[], families: ReadonlyMap<string, string>) {
     return declarations.map(({ property, value }) => {
         if (property === 'animation-name')
             return d(property, MOTIONS.some((m) => m === value) ? `look-${value}` : value);

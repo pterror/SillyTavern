@@ -228,8 +228,8 @@ async function run() {
     assert.ok(assistantNodeId, 'the assistant_node_id frame was received via the resume response - the generation completed and persisted for real, and the client learned about it through the resumed connection');
 
     const branchAfter = await waitFor(async () => {
-        const shown = await sessionPath(user.store, { avatar }, branchBefore.session);
-        return shown.length === branchBefore.messages.length + 2 ? shown : null;
+        const messages = await sessionPath(user.store, { avatar }, branchBefore.session);
+        return messages.length === branchBefore.messages.length + 2 ? messages : null;
     });
     const assistantMsg = branchAfter[branchAfter.length - 1];
     assert.equal(assistantMsg.mes, expectedText, 'the real persisted tree message matches the resumed text exactly - the dropped connection did not truncate what got saved, because the upstream generation kept running/buffering in the background after the client disconnected');

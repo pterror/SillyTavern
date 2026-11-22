@@ -39,13 +39,13 @@ export type Looks = { styles: Record<string, ResolvedLook>; things: Record<strin
 
 export const NO_LOOK_STYLE = 'none';
 
-// What the name renderer draws: `thing` is the entity id (or `bookmark-<id>`), `shownAs` what the text is.
-export type Named = { thing: string; text: string; shownAs: 'name' | 'title' | 'opening' };
+// What the name renderer draws: `thing` is the entity id (or `bookmark-<id>`), `labelKind` what the text is.
+export type Named = { thing: string; text: string; labelKind: 'name' | 'title' | 'opening' };
 
 export const NO_LOOKS: Looks = { styles: {}, things: {} };
 
 // The looks of everything a tab draws, answered with every look's edit: each tab holds it open.
-export const DRAWN_VIEW = 'looks.drawn';
+export const RENDERED_VIEW = 'looks.rendered';
 
 // The element that counts as a name's message for "message pointed at": a chat message, a card, a row.
 export const LOOK_SCOPE_CLASS = 'look-scope';
@@ -69,8 +69,8 @@ export const namePictureClass = (side: 'before' | 'after'): string => `${NAME_PI
 // pictures are the box's ::before and the name's ::after.
 export const NAME_INLINE_CLASS = 'name-inline';
 
-export const nameClass = (named: Pick<Named, 'thing' | 'shownAs'>): string =>
-    `named named-${named.shownAs} ${lookClass(named.thing)}`;
+export const nameClass = (named: Pick<Named, 'thing' | 'labelKind'>): string =>
+    `named named-${named.labelKind} ${lookClass(named.thing)}`;
 
 // Every layer's selector has the specificity of one class, so the layers win by their order alone.
 export function lookSelector(thing: string, state: LookState): string {
@@ -170,7 +170,7 @@ export function markDeclarations({ style, color, opacity }: MarkLayer): string {
 export const markCss = (mark: ResolvedMark): string =>
     MARK_STATES.map((state) => `${markSelector(state)} { ${markDeclarations(mark[state])} }`).join('\n');
 
-export const markShown = (mark: ResolvedMark): boolean =>
+export const markVisible = (mark: ResolvedMark): boolean =>
     MARK_STATES.some((state) => mark[state].style !== 'none' && mark[state].opacity > 0);
 
 export const fontFaceCss = (face: FontFace): string =>

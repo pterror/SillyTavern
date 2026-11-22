@@ -67,7 +67,7 @@ async function twoChats(name) {
     return { tab, other };
 }
 
-async function shownBy(tab) {
+async function sessionTexts(tab) {
     return (await fixture.sessionPath(user.store, { avatar: 'Alice.png' }, tab)).map(m => m.mes);
 }
 
@@ -113,7 +113,7 @@ describe('POST /api/characters/chat', () => {
         const response = await setChat({ avatar: 'Alice.png', chat: 'Alice - Some Chat' }, tab);
         expect(response.status).toBe(200);
 
-        expect(await shownBy(tab)).toEqual(['in Alice - Some Chat']);
+        expect(await sessionTexts(tab)).toEqual(['in Alice - Some Chat']);
     });
 
     test('returns 404 for an unknown avatar', async () => {
@@ -147,7 +147,7 @@ describe('/merge-attributes chat field', () => {
         const card = JSON.parse(await readCardContent(directories, 'Alice.png'));
         expect(card.chat).toBeUndefined();
 
-        expect(await shownBy(tab)).toEqual(['in Alice - Merged Chat']);
+        expect(await sessionTexts(tab)).toEqual(['in Alice - Merged Chat']);
     });
 
     test('keeps active_chat when the payload has no chat', async () => {
@@ -159,7 +159,7 @@ describe('/merge-attributes chat field', () => {
         const mergeResponse = await mergeAttributes({ avatar: 'Alice.png', description: 'now merged' }, tab);
         expect(mergeResponse.status).toBe(200);
 
-        expect(await shownBy(tab)).toEqual(['in Alice - Original Chat']);
+        expect(await sessionTexts(tab)).toEqual(['in Alice - Original Chat']);
     });
 });
 

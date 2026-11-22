@@ -3112,7 +3112,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                     return Err(invalid("worldbuildingPointingAt takes the entry".into()));
                 };
                 let characters = req_integer(a, "cardTextCharacters")? as usize;
-                let (first_shown, max_cards) = (req_integer(a, "firstShown")?, req_integer(a, "maxCards")?);
+                let (default_end_rank, max_cards) = (req_integer(a, "defaultEndRank")?, req_integer(a, "maxCards")?);
                 let mut held = Vec::new();
                 for range in a.get::<Vec<Object>>("held")?.unwrap_or_default() {
                     held.push(overview::HeldRange {
@@ -3139,7 +3139,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                                 regions_by_nesting_level: &regions,
                                 card_text_characters: characters,
                             };
-                            overview::read_pointing_at(view, book, entry, &layout, &held, first_shown, max_cards)
+                            overview::read_pointing_at(view, book, entry, &layout, &held, default_end_rank, max_cards)
                         })
                         .map(JsTree)
                 })

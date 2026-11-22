@@ -25,7 +25,7 @@ import { textSettingsChanged } from './chat-text/surface.js';
 import { setActiveCharacter, setActiveGroup } from './app-selection-state.js';
 import { getRequestHeaders } from './request-headers.js';
 import { characters, charactersStore, setCharacterId } from './character-store.js';
-import { isMobile, renderHotswap, countCharTokensWhenShown, onCharacterEditorMaybeShown, onStackedDrawersChanged } from './RossAscends-mods.js';
+import { isMobile, renderHotswap, countCharTokensWhenVisible, onCharacterEditorMaybeVisible, onStackedDrawersChanged } from './RossAscends-mods.js';
 import { drawerStackChanged } from './drawer-stack.js';
 import {
     resetSelectedGroup,
@@ -41,7 +41,7 @@ import {
 } from './instruct-mode.js';
 
 import { getTagsList, tag_import_setting, tag_sort_mode, tagsStore, getHeldAssignedTagIds, searchUsedTagOptions, refreshTagsDrawerUnderlayClip, findUsedTagIdByName } from './tags.js';
-import { recountShownMessages, tokenizers } from './tokenizers.js';
+import { recountVisibleMessages, tokenizers } from './tokenizers.js';
 import { renderTemplateAsync } from './templates.js';
 
 import { debounce, delay, download, getFileText, getSanitizedFilename, getStringHash, isTrueBoolean, resetScrollHeight, sortMoments, stringToRange, timestampToMoment } from './utils.js';
@@ -1086,7 +1086,7 @@ function applyDrawerBarMobilePosition() {
 function switchForceMobileView() {
     $('body').toggleClass('forceMobileView', power_user.forceMobileView);
     $('#forceMobileView').prop('checked', power_user.forceMobileView);
-    onCharacterEditorMaybeShown();
+    onCharacterEditorMaybeVisible();
     drawerStackChanged();
 }
 
@@ -2998,7 +2998,7 @@ export function forceCharacterEditorTokenize() {
 
 export function markCharacterEditorCountsStale() {
     clearCharacterEditorCountHashes();
-    countCharTokensWhenShown();
+    countCharTokensWhenVisible();
 }
 
 jQuery(() => {
@@ -3466,7 +3466,7 @@ jQuery(() => {
         power_user.message_token_count_enabled = value;
         switchTokenCount();
         saveSettingsDebounced('power_user.message_token_count_enabled');
-        if (value) void recountShownMessages();
+        if (value) void recountVisibleMessages();
     });
 
     $('#expandMessageActions').on('input', function () {

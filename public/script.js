@@ -6,9 +6,9 @@ import {
     Popper,
 } from './lib.js';
 
-import { getMessageTimeStamp, dragElement, isMobile, initRossMods, countCharTokensWhenShown, onCharacterEditorMaybeShown, takeCardCounts, keepCardCountsBeforeGreetingEdit, takeGreetingTokenCount } from './scripts/RossAscends-mods.js';
+import { getMessageTimeStamp, dragElement, isMobile, initRossMods, countCharTokensWhenVisible, onCharacterEditorMaybeVisible, takeCardCounts, keepCardCountsBeforeGreetingEdit, takeGreetingTokenCount } from './scripts/RossAscends-mods.js';
 import { characters, charactersStore, this_avatar, setCharacterId, holdCharacter, keepHeldCharacters } from './scripts/character-store.js';
-import { printCharacters, characterBrowserUi, goToCharacterListPage, findCharacterListPage, getOneCharacter, getCharacterSource, startLibraryChangesAt, getCharacters, showCharacterSyncFailedToast, initCharacterSearch, characterSaved, removeCharacterListRow, renameCharacterListRow, refreshCharacterListCurrentPage, isCharacterListShowing, onCharacterListShown, entitiesFilter } from './scripts/character-list.js';
+import { printCharacters, characterBrowserUi, goToCharacterListPage, findCharacterListPage, getOneCharacter, getCharacterSource, startLibraryChangesAt, getCharacters, showCharacterSyncFailedToast, initCharacterSearch, characterSaved, removeCharacterListRow, renameCharacterListRow, refreshCharacterListCurrentPage, isCharacterListShowing, onCharacterListVisible, entitiesFilter } from './scripts/character-list.js';
 import { onSavedViewsChanged } from './scripts/saved-views.js';
 export { entitiesFilter };
 import {
@@ -203,7 +203,7 @@ import {
 } from './scripts/personas.js';
 import { addLooks, drawName, holdLooks } from './scripts/names.js';
 import { CHATS_LOOKS, CHAT_LOOKS } from './scripts/name-holders.js';
-import { frameImage, shownThumbnail } from './scripts/shown-thumbnail.js';
+import { frameImage, displayedThumbnail } from './scripts/displayed-thumbnail.js';
 import { startNewUi, takeViews, chatClosed, newUi, newUiStarted } from './scripts/new-ui.js';
 import { attachActions, registerCommands } from './scripts/new-ui-page.js';
 import { loader } from './scripts/action-loader.js';
@@ -259,7 +259,7 @@ import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
 import { AudioPlayer } from './scripts/audio-player.js';
 import { MacroEnvBuilder, pageMacroFacts } from './scripts/macros/engine/MacroEnvBuilder.js';
-import { editingIn, initMessageText, messageEditorSetup, redrawMessageText, shownMessageMacros, showBiasText, showMessageText } from './scripts/message-text.js';
+import { editingIn, initMessageText, messageEditorSetup, redrawMessageText, displayedMessageMacros, showBiasText, showMessageText } from './scripts/message-text.js';
 import { heldPersonMacroSources, macroScopesChanged, onMacroValuesChanged, replaceMacroValues, setSettingsCarrier, takeMacroValues } from './scripts/macro-values.js';
 import {
     updateMessage,
@@ -317,7 +317,7 @@ import {
     stampReplyNode, beginSwipeReply, isReplyGenerating,
 } from './scripts/generation.js';
 import { takeStoredReply } from './scripts/llamacpp-compact-stream.js';
-import { takeShownCounts } from './scripts/shown-text-counts.js';
+import { takeTextTokenCounts } from './scripts/text-token-counts.js';
 export {
     Generate,
     stopGeneration,
@@ -644,8 +644,8 @@ export function saveCharacterField(avatar, formId, value, baseline = undefined) 
         if (mapping.v1) setAtPath(mergeData, mapping.v1, converted.value);
         setAtPath(mergeData, mapping.v2, converted.value);
         mergeData._loadedFieldHashes = { [mapping.v2]: chain.hash };
-        const shownMacros = shownMessageMacros();
-        if (shownMacros) mergeData.shown_macros = shownMacros;
+        const displayedMacros = displayedMessageMacros();
+        if (displayedMacros) mergeData.displayed_macros = displayedMacros;
 
         try {
             const fetchResult = await fetch('/api/characters/merge-attributes', {
@@ -699,7 +699,7 @@ export function saveCharacterField(avatar, formId, value, baseline = undefined) 
                     const payload = await fetchResult.json();
                     savedHash = payload?.hashes?.[mapping.v2];
                     savedCounts = payload?.card_token_counts ?? null;
-                    if (shownMacros) replaceMacroValues(payload?.macro_values);
+                    if (displayedMacros) replaceMacroValues(payload?.macro_values);
                 } catch { /* no body, or not JSON - the fallback below covers it */ }
             }
 
@@ -1305,7 +1305,7 @@ async function firstLoadInit() {
     initChatUtilities();
     initCharacterFieldEditor({
         macroScope: () => (menu_type === 'create' ? {} : { ...openChatMacroScope(), avatar_url: getEditorCharacterAvatar() }),
-        notesStyleScope: shownIn => creatorNotesStyleScope(menu_type === 'create' ? '' : getCurrentCharacter()?.avatar, shownIn),
+        notesStyleScope: displayedIn => creatorNotesStyleScope(menu_type === 'create' ? '' : getCurrentCharacter()?.avatar, displayedIn),
         power_user,
         t,
         macroPerson: macroName => macroPerson(macroName, { avatar: menu_type === 'create' ? '' : getEditorCharacterAvatar(), name: String($('#character_name_pole').val() ?? '') }),
@@ -1321,7 +1321,7 @@ async function firstLoadInit() {
         saveExampleMessagesField,
         confirmDiscard: (title, text) => newUi().characterFields.confirmDiscard(title, text),
         onEdited: (id) => {
-            countCharTokensWhenShown();
+            countCharTokensWhenVisible();
             if (id === 'greeting_field') clearSameGreeting();
         },
         onEditStart: id => { if (id === 'greeting_field') beginGreetingPagerEdit(); },
@@ -1390,7 +1390,7 @@ async function firstLoadInit() {
         alternatives: alternativesOldPage,
         activations: activationsOldPage,
         worldbuilding: { showPane: () => ensureDrawerOpen('WI-SP-button'), notify: worldbuildingNotice },
-        shownCharacter: () => getCurrentCharacter()?.avatar ?? null,
+        currentCharacter: () => getCurrentCharacter()?.avatar ?? null,
         holdShowsKeys: () => power_user.hotkey_overlay !== false,
     });
     newUi().commands.keepBindingsIn({
@@ -2793,7 +2793,7 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
     //for non-user messages
     if (!mes.is_user) {
         if (mes.force_avatar) {
-            avatarImg = shownAvatar(mes);
+            avatarImg = displayedAvatar(mes);
         } else if (getSelectionState().type !== 'character') {
             avatarImg = system_avatar;
         } else {
@@ -2805,7 +2805,7 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
         //characterName = mes.is_system || mes.force_avatar ? mes.name : name2;
     } else if (mes.is_user && mes.force_avatar) {
         // Special case for persona images.
-        avatarImg = shownAvatar(mes);
+        avatarImg = displayedAvatar(mes);
     }
     const momentDate = timestampToMoment(mes.send_date);
     const timestamp = momentDate.isValid() ? momentDate.format('LL LT') : '';
@@ -3603,11 +3603,11 @@ export class StreamingProcessor {
         }
 
         if (this.type !== 'impersonate') {
-            const shown = applyStoredReply(messageId, takeStoredReply(this.assistantNodeId), { received: true });
-            if (shown) {
-                message = shown;
-                updateMessageBlock(messageId, shown);
-                if (Array.isArray(shown.extra?.media) && shown.extra.media.length) appendMediaToMessage(shown, $(this.messageDom));
+            const stored = applyStoredReply(messageId, takeStoredReply(this.assistantNodeId), { received: true });
+            if (stored) {
+                message = stored;
+                updateMessageBlock(messageId, stored);
+                if (Array.isArray(stored.extra?.media) && stored.extra.media.length) appendMediaToMessage(stored, $(this.messageDom));
             }
             if (isStoredNodeId(chat[messageId]?.node_id) && chat[messageId].node_id === this.assistantNodeId) {
                 markStoredAs(chat[messageId].node_id, chat[messageId]);
@@ -5225,10 +5225,10 @@ function syncSwipeToMes(messageId = null, swipeId = null, targetMessage = null) 
  */
 function swipeSpeaker(message, info) {
     if (typeof info?.name !== 'string') return {};
-    const drawn = info.force_avatar === message.force_avatar
+    const avatarFields = info.force_avatar === message.force_avatar
         ? {}
         : { force_avatar: info.force_avatar, force_avatar_url: undefined, force_avatar_url_still: undefined };
-    return { name: info.name, is_user: !!info.is_user, original_avatar: info.original_avatar, ...drawn };
+    return { name: info.name, is_user: !!info.is_user, original_avatar: info.original_avatar, ...avatarFields };
 }
 
 export function getGeneratingApi() {
@@ -5519,7 +5519,7 @@ async function read_avatar_load(input) {
             return;
         }
         await fetch(`/characters/${avatarKey}`, { method: 'GET', cache: 'reload' });
-        replaceShownImage(before, characterThumbnail(avatarKey));
+        replaceDisplayedImage(before, characterThumbnail(avatarKey));
     }
 }
 
@@ -5527,7 +5527,7 @@ async function read_avatar_load(input) {
  * @param {string} before
  * @param {string} after
  */
-export function replaceShownImage(before, after) {
+export function replaceDisplayedImage(before, after) {
     if (before === after) return;
     for (const img of document.querySelectorAll('img')) {
         if (img.getAttribute('src') === before) img.setAttribute('src', after);
@@ -5551,7 +5551,7 @@ function characterThumbnails(character) {
  */
 export function characterThumbnail(character) {
     const { thumbnail, thumbnail_still } = characterThumbnails(character);
-    return shownThumbnail(thumbnail, thumbnail_still) ?? default_avatar;
+    return displayedThumbnail(thumbnail, thumbnail_still) ?? default_avatar;
 }
 
 /**
@@ -5571,8 +5571,8 @@ export function characterAvatar(character) {
  * @param {{ force_avatar?: string, force_avatar_url?: string, force_avatar_url_still?: string }} mes
  * @returns {string | undefined}
  */
-function shownAvatar(mes) {
-    return typeof mes?.force_avatar_url === 'string' ? shownThumbnail(mes.force_avatar_url, mes.force_avatar_url_still) ?? undefined : mes?.force_avatar;
+function displayedAvatar(mes) {
+    return typeof mes?.force_avatar_url === 'string' ? displayedThumbnail(mes.force_avatar_url, mes.force_avatar_url_still) ?? undefined : mes?.force_avatar;
 }
 
 /**
@@ -5730,7 +5730,7 @@ export function takeChatOpenAnswer(body, answer) {
     chatBoxLeft(answer.left);
     arriveChatBox(chatBoxChatOf(body), answer.draft);
     if (answer.group) holdGroup(answer.group);
-    if (body.avatar_url) takeShownGreeting(String(body.avatar_url), answer.greeting_shown ?? null);
+    if (body.avatar_url) takeSelectedGreeting(String(body.avatar_url), answer.greeting_shown ?? null);
     takeChatOpenParts(answer.chat, answer.parts);
     takeViews(answer.ui_views);
     if (answer.looks) holdLooks(CHAT_LOOKS, answer.looks);
@@ -6283,7 +6283,7 @@ function partialChangesOf(payload, dirtyKeys) {
 /**
  * The settings changes the page holds that the server hasn't been sent, taken out of the waiting save, for an action
  * that the server answers from the settings to carry: the server applies them first.
- * @returns {{ keys: Record<string, any>, expectedHashes: Record<string, number>, shown?: ReturnType<typeof shownMessageMacros> }|undefined} the changes, and the macros the chat shows, for the answer to carry their values
+ * @returns {{ keys: Record<string, any>, expectedHashes: Record<string, number>, displayedMacros?: ReturnType<typeof displayedMessageMacros> }|undefined} the changes, and the macros the chat shows, for the answer to carry their values
  */
 export function takePendingSettingsChanges() {
     if (!settingsReady) return undefined;
@@ -6293,7 +6293,7 @@ export function takePendingSettingsChanges() {
     const dirtyKeys = full ? Object.keys(payload) : [...pendingSettingsKeys];
     pendingSettingsKeys.clear();
     const changes = partialChangesOf(payload, dirtyKeys);
-    return changes ? { ...changes, shown: shownMessageMacros() } : undefined;
+    return changes ? { ...changes, displayedMacros: displayedMessageMacros() } : undefined;
 }
 
 /**
@@ -6306,7 +6306,7 @@ export function returnPendingSettingsChanges(changes) {
 
 /**
  * Takes the server's answer to settings changes it applied, as a save's or an action's that carried them.
- * @param {{ keyHashes?: Record<string, number>, settingsHash?: number, shown_counts?: any, card_token_counts?: any, macro_values?: any }} answer
+ * @param {{ keyHashes?: Record<string, number>, settingsHash?: number, text_token_counts?: any, card_token_counts?: any, macro_values?: any }} answer
  * @param {Record<string, any>} sent The changes as they were sent, by key.
  */
 export async function noteSettingsChangesSaved(answer, sent) {
@@ -6319,7 +6319,7 @@ export async function noteSettingsChangesSaved(answer, sent) {
     if (answer.settingsHash != null) {
         knownServerSettingsHash = answer.settingsHash;
     }
-    takeShownCounts(answer.shown_counts);
+    takeTextTokenCounts(answer.text_token_counts);
     takeCardCounts(answer.card_token_counts);
     await eventSource.emit(event_types.SETTINGS_UPDATED);
 }
@@ -6359,7 +6359,7 @@ async function performSave({ full }) {
             const result = await fetch('/api/settings/save-partial', {
                 method: 'POST',
                 headers: getRequestHeaders(),
-                body: JSON.stringify({ keys: partialPayload, expectedHashes, shown_macros: shownMessageMacros() }),
+                body: JSON.stringify({ keys: partialPayload, expectedHashes, displayed_macros: displayedMessageMacros() }),
                 cache: 'no-cache',
             });
 
@@ -6412,7 +6412,7 @@ async function performSave({ full }) {
             if (saveResponse.settingsHash != null) {
                 knownServerSettingsHash = saveResponse.settingsHash;
             }
-            takeShownCounts(saveResponse.shown_counts);
+            takeTextTokenCounts(saveResponse.text_token_counts);
             takeCardCounts(saveResponse.card_token_counts);
             await eventSource.emit(event_types.SETTINGS_UPDATED);
         } catch (error) {
@@ -6953,7 +6953,7 @@ async function displayChats(searchQuery, currentChat, displayName, avatarImg, se
     let cursor = null;
     /** @type {string|null} */
     let scanCursor = null;
-    const shown = new Set();
+    const listed = new Set();
     let reading = false;
     let ended = false;
 
@@ -6980,8 +6980,8 @@ async function displayChats(searchQuery, currentChat, displayName, avatarImg, se
             if (list !== chatPickerList) return;
             if (page.looks) (cursor || scanCursor ? addLooks : holdLooks)(CHATS_LOOKS, page.looks);
             for (const chat of page.results) {
-                if (shown.has(chat.file_name)) continue;
-                shown.add(chat.file_name);
+                if (listed.has(chat.file_name)) continue;
+                listed.add(chat.file_name);
                 const isSelected = currentChat === chat.file_name;
                 const template = $chatTemplate.clone();
                 template.find('.select_chat_block').attr('file_name', chat.file_name).attr('chat_label', chat.label ?? '');
@@ -7060,17 +7060,17 @@ function onDrawersChanged() {
 }
 
 function onDrawerVisibilityChanged() {
-    onCharacterEditorMaybeShown();
-    onCharacterListMaybeShown();
-    if (newUiStarted()) newUi().worldbuilding.paneShown(Boolean(document.getElementById('Worldbuilding')?.classList.contains('openDrawer')));
+    onCharacterEditorMaybeVisible();
+    onCharacterListMaybeVisible();
+    if (newUiStarted()) newUi().worldbuilding.setPaneVisible(Boolean(document.getElementById('Worldbuilding')?.classList.contains('openDrawer')));
 }
 
-function onCharacterListMaybeShown() {
+function onCharacterListMaybeVisible() {
     const showing = isCharacterListShowing();
-    const becameShown = showing && !characterListWasShowing;
+    const becameVisible = showing && !characterListWasShowing;
     characterListWasShowing = showing;
-    if (!becameShown || characterListShowHandledByCaller) return;
-    onCharacterListShown();
+    if (!becameVisible || characterListShowHandledByCaller) return;
+    onCharacterListVisible();
 }
 
 /**
@@ -7211,7 +7211,7 @@ export function selectRightMenuWithAnimation(selectedMenuId) {
             });
         }
     });
-    onCharacterEditorMaybeShown();
+    onCharacterEditorMaybeVisible();
 }
 
 export function select_rm_info(type, charId, previousCharId = null) {
@@ -7801,8 +7801,8 @@ export async function deleteSwipe(swipeId = null, messageId = chat.length - 1, {
     messageId = Number(messageId);
     swipeId = Number(swipeId);
 
-    const isShownSwipe = swipeId === currentSwipeId;
-    const deletedNodeId = isShownSwipe ? message.node_id : message.swipe_info?.[swipeId]?.node_id;
+    const isCurrentSwipe = swipeId === currentSwipeId;
+    const deletedNodeId = isCurrentSwipe ? message.node_id : message.swipe_info?.[swipeId]?.node_id;
     let ticket = null;
     if (isStoredNodeId(deletedNodeId)) {
         ticket = await chatOpReadyAlternativeDelete(deletedNodeId, { ask }).catch(error => {
@@ -7812,7 +7812,7 @@ export async function deleteSwipe(swipeId = null, messageId = chat.length - 1, {
         if (ticket === null) return;
     }
 
-    if (!isShownSwipe && ticket) {
+    if (!isCurrentSwipe && ticket) {
         const deleted = await chatOpDeleteAlternativeNode(deletedNodeId, message.node_id, ticket, { ask }).catch(error => {
             console.error('Could not remove the deleted alternative from the tree:', error);
             return true;
@@ -7823,7 +7823,7 @@ export async function deleteSwipe(swipeId = null, messageId = chat.length - 1, {
 
     updateMessage(messageId, { swipe_id: newSwipeId, swipes: newSwipes, swipe_info: newSwipeInfo });
 
-    if (isShownSwipe) {
+    if (isCurrentSwipe) {
         const direction = (swipeId <= newSwipeId) ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT;
         // Animate swipe and swap displayed message when the currently visible swipe was deleted.
         await swipe(null, direction, { source: SWIPE_SOURCE.DELETE, repeated: false, forceMesId: messageId, forceSwipeId: newSwipeId });
@@ -8238,7 +8238,7 @@ async function applyGreetingOpSuccess(character, result) {
     character.card_greetings = { ids: result.ids.slice(), texts: result.greetings.slice(), default_index: result.defaultPosition, revision: result.revision, hashes: result.hashes.slice() };
     if (greetingPagerState.owner === character.avatar) {
         setGreetingPagerGreetings(character.avatar, { greetings: result.greetings, ids: result.ids, defaultIndex: result.defaultPosition, hashes: result.hashes });
-        if (!greetingPagerEdit) keepShownGreeting();
+        if (!greetingPagerEdit) keepSelectedGreeting();
     }
     run.character = character;
     if (result.openings?.greeting_edit) {
@@ -8410,7 +8410,7 @@ function endGreetingPagerEdit() {
         index: edit.position,
         id: edit.committed ? edit.id : undefined,
     });
-    keepShownGreeting();
+    keepSelectedGreeting();
 }
 
 /**
@@ -8431,7 +8431,7 @@ function dropUncommittedPagerSlot(position) {
         create_save.extensions[GREETING_DEFAULT_POSITION_KEY] = fields.greetingDefaultPosition;
     }
     renderGreetingPager();
-    keepShownGreeting();
+    keepSelectedGreeting();
 }
 
 /**
@@ -8446,14 +8446,14 @@ function setGreetingPagerGreetings(owner, card, selected) {
         return;
     }
     const { index } = greetingPagerState;
-    const shown = selected ?? pagerSelection({ owner: greetingPagerState.owner, index, id: greetingPagerState.ids[index] }, owner, owner === null ? undefined : shownGreetings.get(owner));
+    const selection = selected ?? pagerSelection({ owner: greetingPagerState.owner, index, id: greetingPagerState.ids[index] }, owner, owner === null ? undefined : selectedGreetings.get(owner));
     greetingPagerState.owner = owner;
     greetingPagerState.greetings = greetings.length > 0 ? greetings.slice() : [''];
     greetingPagerState.ids = greetings.length > 0 ? ids.slice() : [undefined];
     greetingPagerState.defaults = greetings.length > 0 ? greetings.map((_, i) => i === defaultIndex) : [true];
     greetingPagerState.hashes = greetings.length > 0 ? hashes.slice() : [];
     greetingPagerState.committed = greetings.length > 0 ? greetingPagerState.greetings.map(() => true) : [false];
-    greetingPagerState.index = selectedGreetingIndex(shown, owner, greetingPagerState.ids, greetingPagerState.greetings.length);
+    greetingPagerState.index = selectedGreetingIndex(selection, owner, greetingPagerState.ids, greetingPagerState.greetings.length);
     renderGreetingPager();
 }
 
@@ -8465,14 +8465,14 @@ function renderGreetingPager() {
     $('.greeting-pager-total').text(`/${greetings.length}`);
     $('.greeting-pager-delete').toggleClass('disabled', greetings.length === 1 && greetings[0] === '');
     refreshUseInChat();
-    countCharTokensWhenShown();
+    countCharTokensWhenVisible();
 }
 
 /**
  * The open chat the greeting the pager shows can be used in: the pager's character's own, or a group's it is a member of
  * @returns {{ avatar_url: string } | { group_id: string } | null}
  */
-function chatForShownGreeting() {
+function chatForSelectedGreeting() {
     const { owner, index, ids, hashes } = greetingPagerState;
     if (owner === null || getCurrentCharacter()?.avatar !== owner || !Number.isInteger(ids[index]) || !Number.isFinite(hashes[index])) return null;
     if (!selected_group) return { avatar_url: owner };
@@ -8480,12 +8480,12 @@ function chatForShownGreeting() {
 }
 
 function refreshUseInChat() {
-    const usable = chatForShownGreeting() !== null;
+    const usable = chatForSelectedGreeting() !== null;
     $('.greeting-pager-use').toggleClass('disabled', !usable).attr('aria-disabled', String(!usable));
 }
 
-async function useShownGreetingInChat() {
-    const owner = chatForShownGreeting();
+async function useSelectedGreetingInChat() {
+    const owner = chatForSelectedGreeting();
     if (owner === null || blockWhileFieldEditing()) return;
     if (is_send_press || is_group_generating) {
         toastr.warning(t`Wait for the reply to finish first.`);
@@ -8574,7 +8574,7 @@ export async function showOpeningInCharacterInfo(mesId) {
         const response = await fetch('/api/characters/greetings/show', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ avatar_url: link.avatar, greeting_id: link.id, expected_hash: link.hash, order: nextGreetingShownOrder() }),
+            body: JSON.stringify({ avatar_url: link.avatar, greeting_id: link.id, expected_hash: link.hash, order: nextGreetingSelectionOrder() }),
         });
         answer = response.ok ? await response.json() : null;
     } catch (error) {
@@ -8584,7 +8584,7 @@ export async function showOpeningInCharacterInfo(mesId) {
         toastr.error(t`This opening's greeting could not be shown. It may have changed meanwhile.`, t`Greeting not shown`);
         return;
     }
-    takeShownGreeting(link.avatar, answer.greeting_shown);
+    takeSelectedGreeting(link.avatar, answer.greeting_shown);
     if (selected_group && getCurrentCharacter()?.avatar !== link.avatar && !is_group_generating && charactersStore.has(link.avatar)) setCharacterId(link.avatar);
     if (getCurrentCharacter()?.avatar !== link.avatar) return;
     if (menu_type !== 'character_edit' || greetingPagerState.owner !== link.avatar) {
@@ -8607,41 +8607,41 @@ export async function showOpeningInCharacterInfo(mesId) {
 function navigateGreetingPager(newIndex) {
     const { greetings, index } = greetingPagerState;
     greetings[index] = String($('#greeting_field').val());
-    const shown = ((newIndex % greetings.length) + greetings.length) % greetings.length;
-    greetingPagerState.index = shown;
+    const nextIndex = ((newIndex % greetings.length) + greetings.length) % greetings.length;
+    greetingPagerState.index = nextIndex;
     renderGreetingPager();
-    keepShownGreeting();
+    keepSelectedGreeting();
 }
 
 /** Keeps selections made by paging, saving a new greeting, or removing the shown greeting. */
-function keepShownGreeting() {
+function keepSelectedGreeting() {
     const { owner, index, ids, hashes } = greetingPagerState;
     const id = ids[index];
     const hash = hashes[index];
-    if (owner === null || id === undefined || !Number.isFinite(hash) || shownGreetings.get(owner)?.id === id) return;
-    shownGreetings.set(owner, { id });
+    if (owner === null || id === undefined || !Number.isFinite(hash) || selectedGreetings.get(owner)?.id === id) return;
+    selectedGreetings.set(owner, { id });
     void fetch('/api/characters/greetings/show', {
         method: 'POST',
         headers: getRequestHeaders(),
         keepalive: true,
-        body: JSON.stringify({ avatar_url: owner, greeting_id: id, expected_hash: hash, order: nextGreetingShownOrder() }),
+        body: JSON.stringify({ avatar_url: owner, greeting_id: id, expected_hash: hash, order: nextGreetingSelectionOrder() }),
     }).then(response => {
         if (!response.ok) console.warn('[greetings] The shown greeting was not kept:', response.status);
     }, error => console.warn('[greetings] The shown greeting was not kept:', error));
 }
 
 /** @type {Map<string, { id: number }>} */
-const shownGreetings = new Map();
+const selectedGreetings = new Map();
 
-let lastGreetingShownOrder = 0;
+let lastGreetingSelectionOrder = 0;
 
 /**
  * @returns {number} the place of a move of the greeting shown among this tab's, which the server keeps the last of
  *   whatever order the moves reach it in: increasing, also across reloads of the tab
  */
-function nextGreetingShownOrder() {
-    lastGreetingShownOrder = Math.max(lastGreetingShownOrder + 1, Date.now());
-    return lastGreetingShownOrder;
+function nextGreetingSelectionOrder() {
+    lastGreetingSelectionOrder = Math.max(lastGreetingSelectionOrder + 1, Date.now());
+    return lastGreetingSelectionOrder;
 }
 
 /**
@@ -8663,9 +8663,9 @@ function clearSameGreeting() {
  * @param {string} avatar
  * @param {{ id: number } | null} shown
  */
-function takeShownGreeting(avatar, shown) {
-    if (shown && Number.isInteger(shown.id)) shownGreetings.set(avatar, { id: shown.id });
-    else shownGreetings.delete(avatar);
+function takeSelectedGreeting(avatar, selected) {
+    if (selected && Number.isInteger(selected.id)) selectedGreetings.set(avatar, { id: selected.id });
+    else selectedGreetings.delete(avatar);
 }
 
 /**
@@ -10156,8 +10156,8 @@ function doDrawerOpenClick() {
     const drawer = $(`#${targetDrawerID}`);
     const drawerToggle = drawer.find('.drawer-toggle');
     const content = drawerToggle.parent().find('.drawer-content')[0];
-    const drawerIsShown = content?.classList.contains('openDrawer') && getComputedStyle(content).visibility !== 'hidden';
-    if (drawerIsShown || drawer.hasClass('resizing')) { return; }
+    const drawerIsVisible = content?.classList.contains('openDrawer') && getComputedStyle(content).visibility !== 'hidden';
+    if (drawerIsVisible || drawer.hasClass('resizing')) { return; }
     doNavbarIconClick.call(drawerToggle);
 }
 
@@ -10667,7 +10667,7 @@ jQuery(async function () {
 
     $('#greeting_field').on('input', clearSameGreeting);
 
-    $('.greeting-pager-use').on('click', () => void useShownGreetingInChat());
+    $('.greeting-pager-use').on('click', () => void useSelectedGreetingInChat());
 
     $(document).on('click', '.mes_show_greeting', function () {
         void showOpeningInCharacterInfo(messageIdOf(this));
@@ -11198,7 +11198,7 @@ jQuery(async function () {
         }
         if (typeof created === 'object') {
             await messageEditCancel(mesId);
-            await followSameAlternative(mesId, created.shown);
+            await followSameAlternative(mesId, created.switched);
             return;
         }
         const createdId = created;

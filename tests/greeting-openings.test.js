@@ -100,7 +100,7 @@ async function frameArrives(frames, match, within = 4000) {
     return false;
 }
 
-const shownText = (/** @type {any} */ answer) => answer.openings.alternatives[answer.openings.default_index - answer.openings.offset]?.mes;
+const displayedText = (/** @type {any} */ answer) => answer.openings.alternatives[answer.openings.default_index - answer.openings.offset]?.mes;
 
 test('returns and pushes first messages after a greeting change', async () => {
     const stream = await openStream('?token=greetingtab01&claim=1');
@@ -116,7 +116,7 @@ test('returns and pushes first messages after a greeting change', async () => {
         expect(added.status).toBe(200);
         expect(added.body.default_position).toBe(0);
         expect(added.body.openings).toMatchObject({ total: 1, stored: 0, default_index: 0 });
-        expect(shownText(added.body)).toBe('Hi');
+        expect(displayedText(added.body)).toBe('Hi');
 
         const isOpenings = (/** @type {any} */ f) => f?.type === 'openings' && f.openings?.total === 2;
         const other = '0190a1b2-0000-7000-8000-0000000000cd';
@@ -125,7 +125,7 @@ test('returns and pushes first messages after a greeting change', async () => {
         const pushed = stream.frames.find(isOpenings);
         expect(pushed.avatar).toBe('Greeter.png');
         expect(pushed.openings.alternatives.map((/** @type {any} */ a) => a.mes)).toEqual(['Hi', 'Yo']);
-        expect(shownText(pushed)).toBe('Hi');
+        expect(displayedText(pushed)).toBe('Hi');
     } finally {
         stream.close();
     }
@@ -144,16 +144,16 @@ test('keeps a chosen greeting visible through the session\'s own changes', async
 
     const deleted = await post('greetings/delete', { avatar_url: 'Chooser.png', greeting_id: yo.body.ids[0], expected_hash: yo.body.hashes[0] }, session);
     expect(deleted.body.greetings).toEqual(['Yo', 'Hey']);
-    expect(shownText(deleted.body)).toBe('Hey');
+    expect(displayedText(deleted.body)).toBe('Hey');
 
     const edited = await post('greetings/edit', { avatar_url: 'Chooser.png', greeting_id: deleted.body.ids[1], expected_hash: deleted.body.hashes[1], text: 'Hey there' }, session);
     expect(edited.body.edit).toMatchObject({ id: deleted.body.ids[1], text: 'Hey there' });
     expect(edited.body.greetings).toBeUndefined();
-    expect(shownText(await stateOf('Chooser.png', session))).toBe('Hey there');
+    expect(displayedText(await stateOf('Chooser.png', session))).toBe('Hey there');
 
     const gone = await post('greetings/delete', { avatar_url: 'Chooser.png', greeting_id: edited.body.edit.id, expected_hash: edited.body.edit.hash }, session);
     expect(gone.body.greetings).toEqual(['Yo']);
-    expect(shownText(gone.body)).toBe('Yo');
+    expect(displayedText(gone.body)).toBe('Yo');
 });
 
 test('keeps a chosen greeting visible through other sessions\' changes', async () => {
@@ -171,7 +171,7 @@ test('keeps a chosen greeting visible through other sessions\' changes', async (
     const elsewhere = (/** @type {any} */ change) => changeGreetings({ directories: user.directories, store: user.store, actor: theirs, avatar: 'Shared.png', change });
     const mineNow = async () => {
         const { openingState } = await import('../src/opening-state.js');
-        return shownText(await openingState({ store: user.store, tree, actor: { user: theirs.user, session: mine }, avatar: 'Shared.png' }));
+        return displayedText(await openingState({ store: user.store, tree, actor: { user: theirs.user, session: mine }, avatar: 'Shared.png' }));
     };
 
     const [one, two, three] = before.greetings.map(g => g.id);
@@ -207,7 +207,7 @@ test('keeps a stored first message when its greeting changes or is deleted', asy
 
     const deleted = await post('greetings/delete', { avatar_url: 'Teller.png', greeting_id: edited.body.edit.id, expected_hash: edited.body.edit.hash }, session);
     expect(deleted.body.openings.alternatives.map((/** @type {any} */ a) => a.mes)).toEqual(['Twice', 'Once']);
-    expect(shownText(deleted.body)).toBe('Once');
+    expect(displayedText(deleted.body)).toBe('Once');
 });
 
 test('links a first message written with a greeting\'s text to that greeting', async () => {
@@ -259,8 +259,8 @@ test('shows a greeting by id in character info while it matches the first messag
     expect((await post('create', { ch_name: 'Shower', first_mes: 'First', file_name: 'Shower' }, session)).status).toBe(200);
     const second = await post('greetings/add', { avatar_url: 'Shower.png', append: true, text: 'Second' }, session);
     const { greetings } = await user.store.lib.greetingModel('Shower.png');
-    const shown = await post('greetings/show', { avatar_url: 'Shower.png', greeting_id: greetings[1].id, expected_hash: second.body.hashes[1], order: 1 }, session);
-    expect(shown.body).toEqual({ ok: true, greeting_shown: { id: greetings[1].id } });
+    const showResponse = await post('greetings/show', { avatar_url: 'Shower.png', greeting_id: greetings[1].id, expected_hash: second.body.hashes[1], order: 1 }, session);
+    expect(showResponse.body).toEqual({ ok: true, greeting_shown: { id: greetings[1].id } });
     const stale = await post('greetings/show', { avatar_url: 'Shower.png', greeting_id: greetings[1].id, expected_hash: second.body.hashes[0], order: 2 }, session);
     expect(stale.status).toBe(409);
     const otherWithText = await post('greetings/show', { avatar_url: 'Shower.png', greeting_id: greetings[0].id, expected_hash: second.body.hashes[1], order: 3 }, session);

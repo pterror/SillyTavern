@@ -20,7 +20,7 @@ test('includes aliases, keys, title and full body in previews', () => {
     const entry: HoverCard = {
         book: '1',
         entry: '7',
-        label: { thing: '7', text: 'Ilse', shownAs: 'name' },
+        label: { thing: '7', text: 'Ilse', labelKind: 'name' },
         title: 'Keeper of the lamp',
         picture: null,
         keys: [

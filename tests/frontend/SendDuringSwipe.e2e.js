@@ -35,8 +35,8 @@ test('queues a Send click during a swipe until the swipe ends', async ({ page })
             const script = await import('/script.js');
             const deadline = performance.now() + 5000;
             while (performance.now() < deadline) {
-                const shown = getComputedStyle(document.querySelector('#send_but')).display !== 'none';
-                if (script.swipeState !== 'none' && shown) {
+                const sendVisible = getComputedStyle(document.querySelector('#send_but')).display !== 'none';
+                if (script.swipeState !== 'none' && sendVisible) {
                     /** @type {HTMLElement} */ (document.querySelector('#send_but')).click();
                     return true;
                 }

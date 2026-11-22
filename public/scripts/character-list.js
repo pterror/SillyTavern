@@ -115,12 +115,12 @@ export function updateCharacterListRow(id) {
     return true;
 }
 
-const refreshSavedCharacterList = debounce(() => onCharacterListShown(), 100);
+const refreshSavedCharacterList = debounce(() => onCharacterListVisible(), 100);
 
 /**
  * Finish a successful character write. Re-query because an edit can change search
  * membership, ordering, counts and favorites, even when its row isn't on this page.
- * Hidden lists are refreshed by onCharacterListShown when opened.
+ * Hidden lists are refreshed by onCharacterListVisible when opened.
  * @param {Character} character
  * @returns {Promise<void>}
  */
@@ -198,7 +198,7 @@ let listPageSize = 25;
 let activeListQuery = null;
 let listRequest = 0;
 let pageFetchesInFlight = 0;
-let shownRefreshPending = false;
+let visibleRefreshPending = false;
 let serverPagedList = false;
 
 export function isCharacterListShowing() {
@@ -210,10 +210,10 @@ export function hasActiveCharacterSearch() {
     return String(entitiesFilter.getFilterData(FILTER_TYPES.SEARCH) ?? '').trim().length > 0;
 }
 
-export function onCharacterListShown() {
+export function onCharacterListVisible() {
     if (!isCharacterListShowing()) return;
     if (pageFetchesInFlight > 0) {
-        shownRefreshPending = true;
+        visibleRefreshPending = true;
         return;
     }
     if (!serverPagedList) return;
@@ -331,9 +331,9 @@ async function loadCharacterPage(page, size, { reset = false, keepScroll = false
         console.error('[characters] page query:', error);
     } finally {
         pageFetchesInFlight--;
-        if (pageFetchesInFlight === 0 && shownRefreshPending) {
-            shownRefreshPending = false;
-            onCharacterListShown();
+        if (pageFetchesInFlight === 0 && visibleRefreshPending) {
+            visibleRefreshPending = false;
+            onCharacterListVisible();
         }
     }
 }
@@ -361,7 +361,7 @@ function browserRow(entity, index) {
         position: listPageContext.pageOffset + index,
         count: folder ? `${item.countApprox ? '~' : ''}${item.count ?? 0}` : group ? `${members.length} ${members.length === 1 ? t`character` : t`characters`}` : '',
         tags: folder ? [] : inlineTagView(ids), groupAvatar: group ? getGroupAvatarView(item) : undefined,
-        members: members.map(member => ({ thing: String(member.thing ?? ''), text: member.name, shownAs: 'name' })),
+        members: members.map(member => ({ thing: String(member.thing ?? ''), text: member.name, labelKind: 'name' })),
     };
 }
 
@@ -424,7 +424,7 @@ export function characterBrowserUi() {
             },
             tagNames: async ids => {
                 const answer = await readTagsForIds(ids); if (!answer) return null;
-                return ids.map(id => { const tag = answer.tags.get(id); return { id, name: tag ? String(tag.name) : '', thing: tag?.thing, deleted: answer.gone.has(id), shownAs: tag?.id }; });
+                return ids.map(id => { const tag = answer.tags.get(id); return { id, name: tag ? String(tag.name) : '', thing: tag?.thing, deleted: answer.gone.has(id), canonicalId: tag?.id }; });
             },
             sort: setCharacterSort,
             reroll() { rerollRandomSortSeed(accountStorage); void printCharacters(true); },
@@ -790,10 +790,10 @@ async function readOpenFolderPage(term, cursor) {
  * Shows the rest case when the folder whose case is shown is no longer a closed folder.
  */
 async function leaveGoneFolderCase() {
-    const shown = getCharacterView().folderCase;
-    if (shown === 'none') return;
-    const folder = await readFolder(shown, 'CLOSED');
-    if (folder === null && getCharacterView().folderCase === shown) setCharacterView({ folderCase: 'none' });
+    const folderCase = getCharacterView().folderCase;
+    if (folderCase === 'none') return;
+    const folder = await readFolder(folderCase, 'CLOSED');
+    if (folder === null && getCharacterView().folderCase === folderCase) setCharacterView({ folderCase: 'none' });
 }
 
 /**

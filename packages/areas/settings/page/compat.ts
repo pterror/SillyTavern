@@ -18,8 +18,8 @@ export function settingsCompat(client: Client) {
                 let pending: { value: unknown } | null = null;
                 const read = () => {
                     if (pending) return pending.value;
-                    const shown = view();
-                    return shown ? shown.values[field.path] : loaded;
+                    const viewed = view();
+                    return viewed ? viewed.values[field.path] : loaded;
                 };
                 Object.defineProperty(object, key, {
                     enumerable: true,

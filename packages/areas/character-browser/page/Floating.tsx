@@ -19,8 +19,8 @@ export function Floating(props: { anchor: HTMLElement; close: () => void; class:
     return (
         <Portal>
             <div
-                ref={(shown) => {
-                    element = shown;
+                ref={(el) => {
+                    element = el;
                 }}
                 class={['view_pill_popover', props.class]}
             >

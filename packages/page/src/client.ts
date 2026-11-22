@@ -96,10 +96,10 @@ export function createClient({ headers, looks }: ClientOptions): Client {
                 else target.set(frame.value);
                 setVersion(frame.version);
                 const carried = 'patch' in frame ? frame.patch : frame.value;
-                const drawn = isRecord(carried) ? carried['looks'] : undefined;
-                if (looks && isLooks(drawn)) {
-                    if ('patch' in frame) looks.add(frame.key, drawn);
-                    else looks.hold(frame.key, drawn);
+                const carriedLooks = isRecord(carried) ? carried['looks'] : undefined;
+                if (looks && isLooks(carriedLooks)) {
+                    if ('patch' in frame) looks.add(frame.key, carriedLooks);
+                    else looks.hold(frame.key, carriedLooks);
                 }
             }
         });

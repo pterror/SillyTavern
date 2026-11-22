@@ -19,7 +19,7 @@ import { dismissOn } from './dismiss.ts';
 import { Icon } from './icons.tsx';
 import { fill } from './words.ts';
 
-type Shown = Extract<ViewsView, { book: string }>;
+type OpenViews = Extract<ViewsView, { book: string }>;
 
 const SHAPES: Record<ViewShape, string> = {
     cards: 'M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z',
@@ -71,7 +71,7 @@ function ShapeIcon(props: { shape: ViewShape }) {
 }
 
 export function ViewTabs(props: {
-    views: Shown;
+    views: OpenViews;
     onShow: (view: string) => void;
     onAdd: () => void;
     onRename: (view: string, name: string) => void;
@@ -213,7 +213,7 @@ function Control(props: { label: string; children: JSX.Element }) {
 }
 
 export function ViewBar(props: {
-    views: Shown;
+    views: OpenViews;
     kinds: RelationKind[];
     axes: Extract<AxesView, { book: string }> | null;
     onChange: (
@@ -225,10 +225,10 @@ export function ViewBar(props: {
     onReset: () => void;
 }) {
     const { t } = useUi();
-    const shown = () => props.views.shown;
+    const currentView = () => props.views.currentView;
     const tab = () => props.views.tabs.find((one) => one.id === props.views.current);
     return (
-        <Show when={shown()}>
+        <Show when={currentView()}>
             {(view) => (
                 <div class="wb-vbar">
                     <AxisControl
@@ -329,7 +329,7 @@ export function ViewBar(props: {
                             <input
                                 type="radio"
                                 class="invisible-radio"
-                                name="wb-drawn-as"
+                                name="wb-drawing"
                                 checked={view().drawing === 'cards'}
                                 onChange={() => props.onChange({ drawing: 'cards' })}
                             />
@@ -339,7 +339,7 @@ export function ViewBar(props: {
                             <input
                                 type="radio"
                                 class="invisible-radio"
-                                name="wb-drawn-as"
+                                name="wb-drawing"
                                 checked={view().drawing === 'rows'}
                                 onChange={() =>
                                     props.onChange(
@@ -451,14 +451,14 @@ function FieldsMenu(props: {
 }
 
 // The views a world shows: none until the server says which, so the tabs and bar never appear and then move.
-export const viewsOf = (view: ViewsView | undefined, book: string | null): Shown | null =>
+export const viewsOf = (view: ViewsView | undefined, book: string | null): OpenViews | null =>
     view && view.book !== null && view.book === book ? view : null;
 
 export function viewActions(wb: Wb, book: () => string | null) {
     const overview = () => wb.firstRead();
     const send = (type: string, payload: object = {}) => {
-        const shown = book();
-        if (shown !== null) void wb.act(type, { book: shown, ...payload });
+        const currentView = book();
+        if (currentView !== null) void wb.act(type, { book: currentView, ...payload });
     };
     return {
         show: (view: string) => {

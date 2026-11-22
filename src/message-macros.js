@@ -24,7 +24,7 @@ import { scopedMacroSources, writtenMacrosOf } from '../public/scripts/written-t
 /**
  * Macros the page draws and the scope they are filled in for: the speaker (null for the user) and the persona (null
  * for the chat's now)
- * @typedef {{ sources: string[], speaker: string | null, persona?: string | null }} Shown
+ * @typedef {{ sources: string[], speaker: string | null, persona?: string | null }} DisplayedMacros
  */
 
 /**
@@ -35,10 +35,10 @@ const extraOf = extra => (extra && typeof extra === 'object' && !Array.isArray(e
 
 /**
  * @param {Record<string, any>} message
- * @returns {Shown} the macros the page draws of a message: those a person wrote in its text whose values aren't kept
+ * @returns {DisplayedMacros} the macros the page draws of a message: those a person wrote in its text whose values aren't kept
  *   with it, and its bias's; its reasoning is the model's, drawn as written
  */
-function shownMessage(message) {
+function displayedMessage(message) {
     const bias = extraOf(message.extra).bias;
     return {
         sources: [...scopedMacroSources(String(message.mes ?? ''), writtenMacrosOf(message)), ...(typeof bias === 'string' ? macrosIn(bias) : [])],
@@ -49,25 +49,25 @@ function shownMessage(message) {
 /**
  * Each message, alternative and opening the page is sent, as the page draws its macros
  * @param {import('./message-counts.js').CountSources} sources
- * @returns {Shown[]}
+ * @returns {DisplayedMacros[]}
  */
-function shownOf({ messages = [], alternatives = [] }) {
-    /** @type {Shown[]} */
-    const shown = [];
+function displayedMacrosOf({ messages = [], alternatives = [] }) {
+    /** @type {DisplayedMacros[]} */
+    const displayed = [];
     for (const message of messages) {
         if (!message || typeof message !== 'object') continue;
-        shown.push(shownMessage(message));
+        displayed.push(displayedMessage(message));
         if (!Array.isArray(message.swipes) || !Array.isArray(message.swipe_info)) continue;
         message.swipe_info.forEach((/** @type {any} */ info, /** @type {number} */ k) => {
             const text = message.swipes[k];
             if (!info || typeof info !== 'object' || typeof text !== 'string') return;
-            shown.push(shownMessage({ ...message, ...info, mes: text, extra: extraOf(info.extra) }));
+            displayed.push(displayedMessage({ ...message, ...info, mes: text, extra: extraOf(info.extra) }));
         });
     }
     for (const alternative of alternatives) {
-        if (alternative && typeof alternative === 'object') shown.push(shownMessage(alternative));
+        if (alternative && typeof alternative === 'object') displayed.push(displayedMessage(alternative));
     }
-    return shown;
+    return displayed;
 }
 
 /** `{{input}}`: the chat box's text, which only the action that sends it carries, so it is only known when sent */
@@ -86,7 +86,7 @@ function withMentionAbouts(sources) {
  * The values of macros, filled in once for each scope
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {MacroOwner} owner
- * @param {Shown[]} wanted
+ * @param {DisplayedMacros[]} wanted
  * @returns {Promise<ScopeValues[]>} for each scope with macros
  */
 export async function scopeMacroValues(directories, owner, wanted) {
@@ -119,7 +119,7 @@ export async function scopeMacroValues(directories, owner, wanted) {
  * @returns {Promise<ScopeValues[] | undefined>} none when they draw none
  */
 export async function sentMacroValues(directories, owner, sources) {
-    const answered = await scopeMacroValues(directories, owner, shownOf(sources));
+    const answered = await scopeMacroValues(directories, owner, displayedMacrosOf(sources));
     return answered.length ? answered : undefined;
 }
 
@@ -144,8 +144,8 @@ export function chatMacroOwner(request, chat, messages = []) {
  */
 export async function storedMessageMacros(request, chat, nodeIds) {
     const ids = [...new Set(nodeIds.filter(id => typeof id === 'string' && id !== ''))].map(String);
-    const shown = await Promise.all(ids.map(id => chat.store.chats.shownMessage(chat.tree, id)));
-    const messages = shown.filter(message => message !== null && message !== undefined);
+    const displayed = await Promise.all(ids.map(id => chat.store.chats.displayedMessage(chat.tree, id)));
+    const messages = displayed.filter(message => message !== null && message !== undefined);
     return sentMacroValues(request.user.directories, chatMacroOwner(request, chat), { messages });
 }
 
@@ -184,16 +184,16 @@ const named = value => (typeof value === 'string' && value !== '' ? value : null
  * The answer's part for an action that may have changed the values of every macro the page holds: their values now, by
  * the scope the page listed each in
  * @param {import('express').Request} request
- * @param {unknown} shown the macros the page holds, as `shownMessageMacros` lists them (page): the open chat
+ * @param {unknown} displayed the macros the page holds, as `displayedMessageMacros` lists them (page): the open chat
  *   (`avatar_url` or `group_id`) with where it is read up to (`at`), and `scopes`: `[{ avatar_url?, group_id?, speaker,
  *   persona?, sources }]`
  * @returns {Promise<{ macro_values?: (ScopeValues & { avatar_url?: string, group_id?: string })[] }>}
  */
-export async function shownMacrosAnswer(request, shown) {
-    if (!shown || typeof shown !== 'object') return {};
-    const { avatar_url: openAvatar, group_id: openGroup, at, scopes } = /** @type {Record<string, unknown>} */ (shown);
+export async function displayedMacrosResponse(request, displayed) {
+    if (!displayed || typeof displayed !== 'object') return {};
+    const { avatar_url: openAvatar, group_id: openGroup, at, scopes } = /** @type {Record<string, unknown>} */ (displayed);
     if (!Array.isArray(scopes)) return {};
-    /** @type {Map<string, { avatar: string | null, groupId: string | null, wanted: Shown[] }>} */
+    /** @type {Map<string, { avatar: string | null, groupId: string | null, wanted: DisplayedMacros[] }>} */
     const byOwner = new Map();
     for (const each of scopes.slice(0, 1000)) {
         if (!each || typeof each !== 'object' || !Array.isArray(each.sources)) continue;

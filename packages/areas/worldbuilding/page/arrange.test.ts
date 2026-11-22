@@ -34,7 +34,9 @@ const relation = (kind: string, target: string, deleted = false): RelationOnCard
     kindName: kind === '1' ? 'in' : 'owes',
     targetKey: '1',
     targetEntry: target,
-    target: deleted ? null : { thing: target, text: target === '9' ? 'Saltmarrow' : 'The Pale Choir', shownAs: 'name' },
+    target: deleted
+        ? null
+        : { thing: target, text: target === '9' ? 'Saltmarrow' : 'The Pale Choir', labelKind: 'name' },
     targetDeleted: deleted,
     inUse: !deleted,
     weak: false,
@@ -42,7 +44,7 @@ const relation = (kind: string, target: string, deleted = false): RelationOnCard
 
 test('locates a found entry under the grouping by its first relation', () => {
     const found: FoundEntry = {
-        label: { thing: '3', text: 'The Lantern House', shownAs: 'name' },
+        label: { thing: '3', text: 'The Lantern House', labelKind: 'name' },
         picture: null,
         relations: [relation('2', '8'), relation('1', '7', true), relation('1', '9')],
     };

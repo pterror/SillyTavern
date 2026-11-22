@@ -4,8 +4,8 @@ import { onSettled } from 'solid-js';
 export function elementSetup<T extends Element>(setup: (element: T) => void | (() => void)): (element: T) => void {
     let element: T | undefined;
     onSettled(() => (element === undefined ? undefined : setup(element)));
-    return (shown) => {
-        element = shown;
+    return (el) => {
+        element = el;
     };
 }
 

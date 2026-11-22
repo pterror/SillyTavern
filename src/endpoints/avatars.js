@@ -33,9 +33,9 @@ export async function personaImagesAnswer(request) {
     /** @type {Record<string, import('../thumbnail-urls.js').Crop>} */
     const crops = {};
     for (const image of images) {
-        const shown = thumbnailsOf(image, 'avatar');
-        if (shown.thumbnail !== null) thumbnails[image.key] = shown.thumbnail;
-        if (shown.thumbnail_still !== null) stills[image.key] = shown.thumbnail_still;
+        const urls = thumbnailsOf(image, 'avatar');
+        if (urls.thumbnail !== null) thumbnails[image.key] = urls.thumbnail;
+        if (urls.thumbnail_still !== null) stills[image.key] = urls.thumbnail_still;
         const crop = cropOf(image);
         if (crop) crops[image.key] = crop;
     }
@@ -101,8 +101,8 @@ router.post('/from-character', getFileNameValidationFunction('overwrite_name'), 
         const crop = cropOf(await lib.entity(TYPE.character, avatar));
         const filename = sanitize(overwriteName);
         cacheBuster.bust(request, response);
-        const shown = await savePersonaImage(request, filename, image, crop);
-        return response.send({ path: filename, ...shown, ref: avatarRefString(TYPE.personaImage, filename) });
+        const saved = await savePersonaImage(request, filename, image, crop);
+        return response.send({ path: filename, ...saved, ref: avatarRefString(TYPE.personaImage, filename) });
     } catch (err) {
         console.error('Error making a persona image from a character:', err);
         return response.status(400).send('Is not a valid image');
@@ -120,9 +120,9 @@ router.post('/upload', getFileNameValidationFunction('overwrite_name'), async (r
         if (request.body.overwrite_name) cacheBuster.bust(request, response);
 
         const filename = sanitize(request.body.overwrite_name || `${Date.now()}.png`);
-        const shown = await savePersonaImage(request, filename, image, crop);
+        const saved = await savePersonaImage(request, filename, image, crop);
         fs.unlinkSync(pathToUpload);
-        return response.send({ path: filename, ...shown, ref: avatarRefString(TYPE.personaImage, filename) });
+        return response.send({ path: filename, ...saved, ref: avatarRefString(TYPE.personaImage, filename) });
     } catch (err) {
         console.error('Error uploading user avatar:', err);
         return response.status(400).send('Is not a valid image');

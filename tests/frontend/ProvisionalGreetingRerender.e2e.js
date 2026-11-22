@@ -276,7 +276,7 @@ test.describe('provisional greeting rerender', () => {
         const avatar = await createCharacter(page, `ProvOtherOps-${s}`, [g0, g1, g2]);
         await openCharacter(page, avatar);
         await showSwipe(page, 1, g1);
-        const shownId = (await openingState(page)).node_id;
+        const displayedId = (await openingState(page)).node_id;
 
         const requests = recordChatRequests(page);
         await openGreetingsPopup(page, 3);
@@ -285,14 +285,14 @@ test.describe('provisional greeting rerender', () => {
          * @param {string[]} swipes
          * @param {number} swipeId
          */
-        const expectShowing = async (swipes, swipeId, shown = g1) => {
+        const expectShowing = async (swipes, swipeId, expected = g1) => {
             await expect.poll(async () => (await openingState(page)).swipes, { timeout: 10000 }).toEqual(swipes);
-            await expect.poll(async () => (await openingState(page)).mes, { timeout: 10000 }).toBe(shown);
+            await expect.poll(async () => (await openingState(page)).mes, { timeout: 10000 }).toBe(expected);
             const state = await openingState(page);
             expect(state.length).toBe(1);
-            if (shown === g1) expect(state.node_id).toBe(shownId);
+            if (expected === g1) expect(state.node_id).toBe(displayedId);
             expect(state.swipe_id).toBe(swipeId);
-            await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(shown);
+            await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(expected);
         };
 
         const g3 = `Three ${s}`;

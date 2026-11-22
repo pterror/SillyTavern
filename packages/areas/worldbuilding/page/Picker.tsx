@@ -5,7 +5,7 @@ import type { FoundEntry, FoundView } from '../protocol.ts';
 import { Label, Picture } from './Label.tsx';
 import { useWb } from './context.ts';
 import { Icon } from './icons.tsx';
-import { shownView } from './views.ts';
+import { loadedView } from './views.ts';
 
 // Where a found entry sits under the grouping kind: "in Saltmarrow", its first live relation of that kind.
 export function whereItSits(found: FoundEntry, kind: string | null): string {
@@ -24,7 +24,7 @@ export function TargetPicker(props: {
 }) {
     const { client, focusActions, t } = useUi();
     const wb = useWb();
-    const found = shownView<FoundView>(client, FOUND_VIEW);
+    const found = loadedView<FoundView>(client, FOUND_VIEW);
     const [query, setQuery] = createSignal('');
     const [at, setAt] = createSignal(0);
     let field: HTMLInputElement | undefined;
@@ -41,9 +41,9 @@ export function TargetPicker(props: {
         });
     });
     const rows = (): FoundEntry[] => {
-        const shown = found();
-        if (!shown || shown.book !== props.book || query().trim() === '' || shown.query !== query()) return [];
-        return shown.entries.filter((entry) => !props.leaveOut.includes(entry.label.thing));
+        const current = found();
+        if (!current || current.book !== props.book || query().trim() === '' || current.query !== query()) return [];
+        return current.entries.filter((entry) => !props.leaveOut.includes(entry.label.thing));
     };
     const typed = (text: string) => {
         setQuery(text);

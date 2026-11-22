@@ -99,7 +99,7 @@ async function openTagManagement(page, mode, term) {
 }
 
 /** @param {import('@playwright/test').Page} page */
-function shownOrder(page) {
+function visibleOrder(page) {
     return page.locator('#tag_view_list .tag_view_item').evaluateAll(rows => rows.map(row => row.id));
 }
 
@@ -153,16 +153,16 @@ test.describe('tag drag in Manage Tags', () => {
         });
         await loadApp(page);
         await openTagManagement(page, 'manual', stamp);
-        await expect.poll(() => shownOrder(page)).toEqual([a, b, c]);
+        await expect.poll(() => visibleOrder(page)).toEqual([a, b, c]);
         const writes = recordTagWrites(page);
         const handle = page.locator(`.tag_view_item[id="${c}"] .drag-handle`);
         await handle.focus();
         await handle.press('ArrowUp');
-        await expect.poll(() => shownOrder(page)).toEqual([a, c, b]);
+        await expect.poll(() => visibleOrder(page)).toEqual([a, c, b]);
         await expect(page.locator('.tag_view_list_tags')).toHaveAttribute('aria-busy', 'false');
         await expect(handle).toBeFocused();
         await handle.press('ArrowUp');
-        await expect.poll(() => shownOrder(page)).toEqual([c, a, b]);
+        await expect.poll(() => visibleOrder(page)).toEqual([c, a, b]);
         await expect(page.locator('.tag_view_list_tags')).toHaveAttribute('aria-busy', 'false');
         await expect(handle).toBeFocused();
         await handle.press('ArrowUp');
@@ -182,7 +182,7 @@ test.describe('tag drag in Manage Tags', () => {
         });
         await loadApp(page);
         await openTagManagement(page, 'manual', stamp);
-        await expect.poll(() => shownOrder(page)).toEqual([a, b]);
+        await expect.poll(() => visibleOrder(page)).toEqual([a, b]);
         const writes = recordTagWrites(page);
         const from = await page.locator(`.tag_view_item[id="${b}"] .drag-handle`).boundingBox();
         const to = await page.locator(`.tag_view_item[id="${a}"]`).boundingBox();
@@ -196,7 +196,7 @@ test.describe('tag drag in Manage Tags', () => {
         await expect(page.locator('[data-reorder-dragging], [data-reorder-before]')).toHaveCount(0);
         await expect(page.locator('#tag_view_list')).toBeVisible();
         expect(writes).toEqual([]);
-        expect(await shownOrder(page)).toEqual([a, b]);
+        expect(await visibleOrder(page)).toEqual([a, b]);
     });
 
     test('sends one move in Manual mode and keeps unseen tags', async ({ browser, page }) => {
@@ -212,7 +212,7 @@ test.describe('tag drag in Manage Tags', () => {
         await elsewhere(browser, other => createTag(other, z, 9004));
 
         await openTagManagement(page, 'manual', stamp);
-        await expect.poll(() => shownOrder(page)).toEqual([a, b, c, z]);
+        await expect.poll(() => visibleOrder(page)).toEqual([a, b, c, z]);
         const writes = recordTagWrites(page);
 
         await drag(page, c, a);
@@ -221,7 +221,7 @@ test.describe('tag drag in Manage Tags', () => {
         expect(writes).toEqual([{ path: '/api/tags/move', body: { id: c, before: a } }]);
         expect((await api(page, '/api/tags/by-ids', { ids: [z] })).tags.map(tag => tag.id)).toEqual([z]);
         await expect.poll(() => pageHoldsServerOrders(page, [a, b, c]), { timeout: 30000 }).toBe(true);
-        expect(await shownOrder(page)).toEqual([c, a, b, z]);
+        expect(await visibleOrder(page)).toEqual([c, a, b, z]);
         await expect(page.locator('#tag_sort_mode_select')).toHaveAttribute('value', 'manual');
     });
 
@@ -238,14 +238,14 @@ test.describe('tag drag in Manage Tags', () => {
         const writes = recordTagWrites(page);
         for (const mode of /** @type {const} */ (['manual', 'alphabetical'])) {
             await chooseTagSort(page, mode);
-            await expect.poll(() => shownOrder(page)).toEqual([a, b]);
+            await expect.poll(() => visibleOrder(page)).toEqual([a, b]);
 
             await drag(page, b);
             await expect(page.locator('[data-reorder-dragging]')).toHaveCount(0);
 
             expect(writes, mode).toEqual([]);
             await expect(page.locator('#tag_sort_mode_select')).toHaveAttribute('value', mode);
-            expect(await shownOrder(page)).toEqual([a, b]);
+            expect(await visibleOrder(page)).toEqual([a, b]);
         }
     });
 
@@ -261,13 +261,13 @@ test.describe('tag drag in Manage Tags', () => {
         await cutOffTagChanges(page);
 
         await openTagManagement(page, 'manual', stamp);
-        await expect.poll(() => shownOrder(page)).toEqual([a, b, c]);
+        await expect.poll(() => visibleOrder(page)).toEqual([a, b, c]);
         await elsewhere(browser, other => api(other, '/api/tags/delete', { id: b }).then(() => {}));
 
         await drag(page, c, b);
 
         await expect(page.locator('#toast-container .toast-warning').filter({ hasText: `"${b}" was deleted` })).toBeVisible({ timeout: 30000 });
-        await expect.poll(() => shownOrder(page), { timeout: 30000 }).toEqual([a, c]);
+        await expect.poll(() => visibleOrder(page), { timeout: 30000 }).toEqual([a, c]);
         expect(await serverManualOrder(page, [a, c])).toEqual([a, c]);
         await expect(page.locator('#tag_sort_mode_select')).toHaveAttribute('value', 'manual');
     });
@@ -283,12 +283,12 @@ test.describe('tag drag in Manage Tags', () => {
         await page.route('**/api/tags/move', route => route.fulfill({ status: 500 }));
 
         await openTagManagement(page, 'manual', stamp);
-        await expect.poll(() => shownOrder(page)).toEqual([a, b]);
+        await expect.poll(() => visibleOrder(page)).toEqual([a, b]);
 
         await drag(page, b, a);
 
         await expect(page.locator('#toast-container .toast-error').filter({ hasText: 'The order is unchanged' })).toBeVisible({ timeout: 30000 });
-        await expect.poll(() => shownOrder(page), { timeout: 30000 }).toEqual([a, b]);
+        await expect.poll(() => visibleOrder(page), { timeout: 30000 }).toEqual([a, b]);
         expect(await serverManualOrder(page, [a, b])).toEqual([a, b]);
     });
 
@@ -303,7 +303,7 @@ test.describe('tag drag in Manage Tags', () => {
         await loadApp(page);
 
         await openTagManagement(page, 'alphabetical', stamp);
-        await expect.poll(() => shownOrder(page)).toEqual([a, b, c]);
+        await expect.poll(() => visibleOrder(page)).toEqual([a, b, c]);
         const writes = recordTagWrites(page);
 
         await drag(page, c, a);
@@ -312,6 +312,6 @@ test.describe('tag drag in Manage Tags', () => {
         expect(writes).toEqual([{ path: '/api/tags/reorder', body: { id: c, before: a, mode: 'alphabetical' } }]);
         await expect.poll(() => serverManualOrder(page, [a, b, c]), { timeout: 60000 }).toEqual([c, a, b]);
         await expect.poll(() => pageHoldsServerOrders(page, [a, b, c]), { timeout: 60000 }).toBe(true);
-        await expect.poll(() => shownOrder(page), { timeout: 30000 }).toEqual([c, a, b]);
+        await expect.poll(() => visibleOrder(page), { timeout: 30000 }).toEqual([c, a, b]);
     });
 });

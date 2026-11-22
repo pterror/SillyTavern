@@ -65,7 +65,7 @@ function GroupRow(props: { row: Row; old: GroupPorts }) {
                 <div class="character_name_block">
                     <span class="ch_name">
                         <Show when={props.row.thing !== ''} fallback={props.row.name}>
-                            <Name named={{ thing: props.row.thing, text: props.row.name, shownAs: 'name' }} />
+                            <Name named={{ thing: props.row.thing, text: props.row.name, labelKind: 'name' }} />
                         </Show>
                     </span>
                     <Show when={props.row.auxiliary !== ''}>

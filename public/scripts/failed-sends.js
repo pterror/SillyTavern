@@ -126,12 +126,12 @@ const recordedIn = new Map();
  * @param {string} key
  * @returns {FailedSend}
  */
-function entryFor(kind, shown, index, key) {
+function entryFor(kind, displayed, index, key) {
     const previous = index > 0 ? chat[index - 1] : null;
     return {
         key,
         kind,
-        message: plainMessage(shown),
+        message: plainMessage(displayed),
         after: previous?.node_id ?? null,
         before: kind === 'graft' && index >= 0 ? chat[index + 1]?.node_id ?? null : null,
         afterText: shortText(previous?.mes),
@@ -167,17 +167,17 @@ export function keepFailedSend({ key, kind, message = undefined }) {
     const index = open ? indexOfKey(key) : -1;
     const entries = readEntries(context);
     const recorded = entries.find(e => e.key === key);
-    const shown = index >= 0 ? chat[index] : message;
-    if (!recorded && !shown) return;
+    const displayed = index >= 0 ? chat[index] : message;
+    if (!recorded && !displayed) return;
     /** @type {FailedSend} */
     const entry = index >= 0 || !recorded
-        ? { ...entryFor(recorded?.kind ?? kind, shown, index, key), pending: false }
-        : { ...recorded, message: shown ? plainMessage(shown) : recorded.message, pending: false };
+        ? { ...entryFor(recorded?.kind ?? kind, displayed, index, key), pending: false }
+        : { ...recorded, message: displayed ? plainMessage(displayed) : recorded.message, pending: false };
     writeEntries(context, [...entries.filter(e => e.key !== key), entry]);
 
     if (index >= 0) {
         showNotice(entry, 'spot');
-        markShown();
+        markFailedSends();
     }
 }
 
@@ -209,7 +209,7 @@ function forget(key) {
         }
     }
     clearNotice(key);
-    markShown();
+    markFailedSends();
 }
 
 /** @param {string} key */
@@ -220,7 +220,7 @@ function clearNotice(key) {
     toastr.clear(notice.toast, { force: true });
 }
 
-function markShown() {
+function markFailedSends() {
     const keys = new Set(readEntries(deps.getCurrentChatContext()).map(entry => entry.key));
     $('#chat .mes.failed_send').each(function () {
         const index = Number($(this).attr('mesid'));
@@ -508,7 +508,7 @@ async function placeNow({ fromOtherTab = false } = {}) {
         deps.addOneMessage(chat[chat.length - 1]);
         showNotice(entry, 'moved');
     }
-    markShown();
+    markFailedSends();
 }
 
 /** @param {number} mesId */
@@ -522,7 +522,7 @@ function onEdited(mesId) {
     if (!entry) return;
     entry.message = plainMessage(message);
     writeEntries(context, entries);
-    markShown();
+    markFailedSends();
 }
 
 function onDeleted() {

@@ -127,7 +127,7 @@ async function restoreBackup(page, backup, { overwrite = false } = {}) {
     await page.locator('dialog.popup', { hasText: 'You have existing tags' }).locator(overwrite ? '.popup-button-ok' : '.popup-button-cancel').click();
     await restored;
     for (const tag of backup.tags) {
-        await expect.poll(async () => (await pageTagsNamed(page, tag.name)).some(shown => !overwrite || shown.marker === tag.marker), { timeout: 15000 }).toBe(true);
+        await expect.poll(async () => (await pageTagsNamed(page, tag.name)).some(row => !overwrite || row.marker === tag.marker), { timeout: 15000 }).toBe(true);
     }
 }
 

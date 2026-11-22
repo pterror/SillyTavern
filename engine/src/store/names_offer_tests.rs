@@ -3,7 +3,7 @@ use std::fs;
 
 use super::books::ENTRY;
 use super::chat_read::Js;
-use super::entry_label::{self, COMMENT, ShownAs};
+use super::entry_label::{self, COMMENT, LabelKind};
 use super::kinds::key;
 use super::names_offer::{self, NAMES_OFFER_COUNTS, NAMES_STATE_OF_ENTRY, OFFER_MARKS, OFFERED_ENTRIES};
 use super::relations;
@@ -440,7 +440,7 @@ fn suggestion_marks_last_until_names_rewritten() {
     let pending = store.chat_read(relations::pending_worldbuilding_jobs).unwrap();
     assert_eq!(texts_of_books(field(&pending, "namesOffers")), Vec::<u64>::new());
     let label = store.chat_read(|view| entry_label::named(view, Some(0), 101)).unwrap();
-    assert_eq!(label.shown_as, ShownAs::Name, "a name with the title's words shows the title as a name");
+    assert_eq!(label.label_kind, LabelKind::Name, "a name with the title's words shows the title as a name");
 
     store
         .commit_wait(vec![changes.set(102, entry_label::names_field(), r#"["Ilse","lamp"]"#, true)])

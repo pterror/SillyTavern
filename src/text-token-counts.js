@@ -2,7 +2,7 @@ import { readSettingsFor } from './settings-reads.js';
 import { countWithConnection } from './connection-counts.js';
 
 /**
- * @typedef {object} ShownTextCounts
+ * @typedef {object} TextTokenCounts
  * @property {number} persona The chosen persona's description.
  * @property {number} note_default The author's note new chats start with.
  * @property {number|null} note_chara The open character's own note; null when it has none.
@@ -16,9 +16,9 @@ import { countWithConnection } from './connection-counts.js';
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./settings-reads.js').SettingsContext} settingsContext
  * @param {{ chatNote?: string }} [chat] The open chat's author's note, when the action is in a chat.
- * @returns {Promise<ShownTextCounts|null>}
+ * @returns {Promise<TextTokenCounts|null>}
  */
-export async function shownTextCounts(directories, settingsContext, { chatNote } = {}) {
+export async function textTokenCounts(directories, settingsContext, { chatNote } = {}) {
     const {
         user_avatar: userAvatar, active_character: activeCharacter, power_user: powerUser = {}, extension_settings: extensionSettings = {},
     } = readSettingsFor(directories, settingsContext, ['user_avatar', 'active_character', 'power_user', 'extension_settings']);

@@ -13,7 +13,7 @@ let hovered = null;
 /** @type {Element | null} */
 let pointed = null;
 /** @type {Element | null} */
-let shownFor = null;
+let visibleFor = null;
 let hoverTimer = 0;
 let frame = 0;
 let placed = '';
@@ -61,7 +61,7 @@ function visibleBox(el) {
 
 function place() {
     frame = 0;
-    const el = shownFor;
+    const el = visibleFor;
     if (!el || !tooltip) return;
     const box = visibleBox(el);
     if (!box) {
@@ -83,8 +83,8 @@ function place() {
 
 function update() {
     const el = hovered;
-    if (el === shownFor) return;
-    shownFor = el;
+    if (el === visibleFor) return;
+    visibleFor = el;
     cancelAnimationFrame(frame);
     frame = 0;
     placed = '';

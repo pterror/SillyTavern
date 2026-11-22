@@ -4,9 +4,9 @@ import { after, test } from 'node:test';
 
 const { emptyUser } = await import('../tests/converted-user.fixture.js');
 const { writeAllSettings } = await import('./settings-store.js');
-const { shownTextCounts } = await import('./shown-text-counts.js');
+const { textTokenCounts } = await import('./text-token-counts.js');
 
-const user = await emptyUser('st-shown-counts-test-');
+const user = await emptyUser('st-text-token-counts-test-');
 after(() => user.close());
 
 /**
@@ -24,7 +24,7 @@ function settings(extra = {}) {
 
 test('counts visible texts with the chosen connection', async () => {
     writeAllSettings(user.directories, settings());
-    const counts = await shownTextCounts(user.directories, {}, { chatNote: 'It rains.' });
+    const counts = await textTokenCounts(user.directories, {}, { chatNote: 'It rains.' });
     assert.ok(counts);
     for (const key of ['persona', 'note_default', 'note_chara', 'chat_note']) {
         assert.ok(Number.isInteger(counts[key]) && counts[key] > 0, `${key}: ${counts[key]}`);
@@ -34,12 +34,12 @@ test('counts visible texts with the chosen connection', async () => {
 
 test('counts no note for a character without one', async () => {
     writeAllSettings(user.directories, settings({ active_character: 'ann.png' }));
-    const counts = await shownTextCounts(user.directories, {});
+    const counts = await textTokenCounts(user.directories, {});
     assert.equal(counts?.note_chara, null);
     assert.equal(counts && 'chat_note' in counts, false);
 });
 
 test('counts nothing without a chosen connection', async () => {
     writeAllSettings(user.directories, settings({ main_api: '' }));
-    assert.equal(await shownTextCounts(user.directories, {}), null);
+    assert.equal(await textTokenCounts(user.directories, {}), null);
 });

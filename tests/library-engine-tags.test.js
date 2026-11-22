@@ -543,10 +543,10 @@ describe('reorder pass', () => {
         await library.tags.moveDefinition(ids[12], { after: ids[11] });
         await library.tags.edit(ids[13], { sort_order: 'no order' });
         await library.tags.moveDefinition(ids[14], { before: ids[13] });
-        const shown = await engManual({}, 3);
+        const listed = await engManual({}, 3);
         const cursorBefore = /** @type {any} */ (await library.tags.query({ sort: 'manual', pageSize: 2 })).cursor;
         await library.tags.startPass();
-        expect(await storedManual()).toEqual(shown);
+        expect(await storedManual()).toEqual(listed);
         expect(await library.tags.query({ sort: 'manual', pageSize: 2, cursor: cursorBefore })).not.toBe('invalid-cursor');
     });
 

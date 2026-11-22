@@ -61,7 +61,7 @@ The agent reported the whole piece built and its touched tests passing. Decision
 
 **Status:** Candidate architectural workaround, not a confirmed defect.
 
-**Evidence:** L4 report, same transcript and line as 001, proposal 5: the page makes an extra request at startup because the server never sends `looks.drawn` on its own.
+**Evidence:** L4 report, same transcript and line as 001, proposal 5: the page makes an extra request at startup because the server never sends `looks.rendered` on its own.
 
 **Concern:** The report explains why the extra request makes the feature work, but does not establish why that delivery design is appropriate. This may be a missing part of the startup answer being handled locally.
 

@@ -5,23 +5,26 @@ import type { Client } from '@st/page/client';
 import { UiProvider } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
 import type { LookState } from '@st/protocol/looks';
-import type { LookView, Shown } from '../protocol.ts';
+import type { LookView, EffectiveDeclaration } from '../protocol.ts';
 import { changeOf, filterParts, readEffect, withoutEffect } from './effects.ts';
 import { LookScreen, glyphDeclarations, supplierOf } from './LookScreen.tsx';
 
 const layer = (entries: [string, string][]) => new Map(entries);
 
 test('keeps other filter parts when writing glow, shadow or blur', () => {
-    const shown = layer([['filter', 'blur(0.5px) drop-shadow(2px 2px 3px #000000)']]);
-    expect(readEffect('glow', shown)).toBe(null);
-    expect(readEffect('shadow', shown)).toEqual({ color: '#000000', distance: 2, softness: 3 });
-    expect(changeOf('glow', shown, { color: '#ffd27a', size: 12 })).toEqual({
+    const effective = layer([['filter', 'blur(0.5px) drop-shadow(2px 2px 3px #000000)']]);
+    expect(readEffect('glow', effective)).toBe(null);
+    expect(readEffect('shadow', effective)).toEqual({ color: '#000000', distance: 2, softness: 3 });
+    expect(changeOf('glow', effective, { color: '#ffd27a', size: 12 })).toEqual({
         set: [
             { property: 'filter', value: 'blur(0.5px) drop-shadow(0 0 12px #ffd27a) drop-shadow(2px 2px 3px #000000)' },
         ],
         cleared: [],
     });
-    expect(withoutEffect('shadow', shown)).toEqual({ set: [{ property: 'filter', value: 'blur(0.5px)' }], reset: [] });
+    expect(withoutEffect('shadow', effective)).toEqual({
+        set: [{ property: 'filter', value: 'blur(0.5px)' }],
+        reset: [],
+    });
     expect(withoutEffect('blur', layer([['filter', 'blur(1px)']]))).toEqual({ set: [], reset: ['filter'] });
     expect(filterParts('none')).toEqual({});
 });
@@ -50,7 +53,7 @@ test("previews each tool's effect on its letter", () => {
     expect(glyphDeclarations('color', layer([['color', 'teal']]))).toEqual([{ property: 'color', value: 'teal' }]);
 });
 
-const shownAt = (property: string, value: string, state: LookState, level: number): Shown => ({
+const effectiveAt = (property: string, value: string, state: LookState, level: number): EffectiveDeclaration => ({
     property,
     value,
     state,
@@ -58,17 +61,17 @@ const shownAt = (property: string, value: string, state: LookState, level: numbe
 });
 
 test('edits an effect at the level that sets it', () => {
-    const shown = [shownAt('filter', 'drop-shadow(0 0 4px #9cc3f0)', 'wordPointed', 0)];
-    expect(supplierOf('glow', 'wordPointed', shown, 2)).toBe(0);
-    expect(supplierOf('glow', 'selected', shown, 2)).toBe(2);
-    expect(supplierOf('color', 'wordPointed', shown, 2)).toBe(2);
+    const effective = [effectiveAt('filter', 'drop-shadow(0 0 4px #9cc3f0)', 'wordPointed', 0)];
+    expect(supplierOf('glow', 'wordPointed', effective, 2)).toBe(0);
+    expect(supplierOf('glow', 'selected', effective, 2)).toBe(2);
+    expect(supplierOf('color', 'wordPointed', effective, 2)).toBe(2);
 });
 
 const VIEW: LookView = {
     thing: '7',
     kind: 'entry',
     world: '1',
-    named: { thing: '7', text: 'Ilse Varro', shownAs: 'name' },
+    named: { thing: '7', text: 'Ilse Varro', labelKind: 'name' },
     picture: { own: null, image: null, crop: null },
     levels: [
         { kind: 'theme', level: { theme: true } },
@@ -76,16 +79,16 @@ const VIEW: LookView = {
         { kind: 'shared', level: { shared: { id: 'a', world: '1' } }, name: 'Lantern House regulars', by: 'thing' },
         { kind: 'thing', level: { thing: '7' } },
     ],
-    shown: {
-        rest: [shownAt('color', '#ffcf7a', 'rest', 2)],
-        messagePointed: [shownAt('color', '#ffcf7a', 'rest', 2)],
+    effective: {
+        rest: [effectiveAt('color', '#ffcf7a', 'rest', 2)],
+        messagePointed: [effectiveAt('color', '#ffcf7a', 'rest', 2)],
         wordPointed: [
-            shownAt('color', '#ffcf7a', 'rest', 2),
-            shownAt('filter', 'drop-shadow(0 0 12px #ffd27a)', 'wordPointed', 3),
+            effectiveAt('color', '#ffcf7a', 'rest', 2),
+            effectiveAt('filter', 'drop-shadow(0 0 12px #ffd27a)', 'wordPointed', 3),
         ],
         selected: [
-            shownAt('color', '#ffcf7a', 'rest', 2),
-            shownAt('filter', 'drop-shadow(0 0 12px #ffd27a)', 'wordPointed', 3),
+            effectiveAt('color', '#ffcf7a', 'rest', 2),
+            effectiveAt('filter', 'drop-shadow(0 0 12px #ffd27a)', 'wordPointed', 3),
         ],
     },
     placement: { before: null, after: null, note: { value: 'the innkeeper', level: 3 } },
@@ -95,7 +98,7 @@ const VIEW: LookView = {
     fonts: [{ id: 'noto-sans', name: 'Noto Sans', uploaded: false, family: 'Noto Sans', face: null }],
     mark: {
         stored: {},
-        shown: {
+        effective: {
             rest: { style: 'dotted', color: 'currentColor', opacity: 1 },
             earlierReply: { style: 'dotted', color: 'currentColor', opacity: 1 },
             messagePointed: { style: 'dotted', color: 'currentColor', opacity: 1 },

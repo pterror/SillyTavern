@@ -85,7 +85,7 @@ export function TagInput(props: { config: InputConfig; old: InputPorts }) {
                 return row?.thing === undefined ? (
                     value
                 ) : (
-                    <Name named={{ thing: row.thing, text: value, shownAs: 'name' }} />
+                    <Name named={{ thing: row.thing, text: value, labelKind: 'name' }} />
                 );
             }}
         />

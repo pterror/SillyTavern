@@ -379,12 +379,12 @@ export function alternativesArea(ports: Ports) {
                         : above === undefined || above === null
                           ? ({ first: true } as const)
                           : { after: above };
-                const shown = look.current === null ? null : (look.items[look.current]?.nodeId ?? null);
+                const currentNode = look.current === null ? null : (look.items[look.current]?.nodeId ?? null);
                 const result = await ports.move(context, nodeId, place);
                 if (!result.ok) return { refused: result.reason, changed: [...VIEWS] };
                 const order = look.items.map((item) => item.nodeId).filter((id) => id !== nodeId);
                 order.splice('first' in place ? 0 : order.indexOf(place.after) + 1, 0, nodeId);
-                return { ...all, answer: { current: shown === null ? null : order.indexOf(shown) } };
+                return { ...all, answer: { current: currentNode === null ? null : order.indexOf(currentNode) } };
             },
         },
     });

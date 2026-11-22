@@ -26,9 +26,9 @@ export function SearchBox(props: { typed: Typed; onType: (typed: Typed) => void 
         <label class={['wb-search text_pole', { 'wb-searching': props.typed.query !== '' || scope() !== null }]}>
             <Icon name="search" />
             <Show when={scope()}>
-                {(shown) => (
+                {(current) => (
                     <span class="tag wb-scope">
-                        {shown().label}
+                        {current().label}
                         <button
                             type="button"
                             aria-label={t('Search world')}

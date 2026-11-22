@@ -2,11 +2,11 @@ import { Show, createEffect, createSignal } from 'solid-js';
 import moment from 'moment';
 import { useUi } from '@st/page/context';
 import { VIEW } from '../protocol.ts';
-import type { Counts, Shown, ShownView } from '../protocol.ts';
+import type { Counts, StatsOf, StatsView } from '../protocol.ts';
 
 export type OldPage = {
     // The avatar of the character the character panel shows.
-    shownCharacter(): string | null;
+    currentCharacter(): string | null;
     failed(message: string): void;
     // Called whenever the stats dialog opens, starts closing or has closed, so the old page can keep its toasts above
     // the topmost open dialog.
@@ -19,7 +19,7 @@ export function UsageStats(props: { buttons: Buttons; old: OldPage }) {
     const { client, t } = useUi();
     const [opened, setOpened] = createSignal(false);
 
-    const show = async (of: Shown) => {
+    const show = async (of: StatsOf) => {
         const answer = await client.send('usageStats.show', of);
         if (!answer.ok) {
             props.old.failed(t('Couldn’t load stats. Reload the page.'));
@@ -29,7 +29,7 @@ export function UsageStats(props: { buttons: Buttons; old: OldPage }) {
     };
     const showAll = () => void show({ of: 'all' });
     const showCharacter = () => {
-        const avatar = props.old.shownCharacter();
+        const avatar = props.old.currentCharacter();
         if (avatar !== null) void show({ of: 'character', avatar });
     };
     const listen = (button: HTMLElement, click: () => void) => {
@@ -58,8 +58,8 @@ export function UsageStats(props: { buttons: Buttons; old: OldPage }) {
 // it closes at once and tells the server afterwards: what the server answers can't keep it open.
 function Panel(props: { old: Pick<OldPage, 'dialogsChanged'>; onClosed: () => void }) {
     const { client, t } = useUi();
-    const view = client.view<ShownView>(VIEW);
-    const [drawn, setDrawn] = createSignal<Exclude<ShownView, { of: null }> | null>(null);
+    const view = client.view<StatsView>(VIEW);
+    const [rendered, setRendered] = createSignal<Exclude<StatsView, { of: null }> | null>(null);
     let dialog: HTMLDialogElement | undefined;
     let closing = false;
 
@@ -94,7 +94,7 @@ function Panel(props: { old: Pick<OldPage, 'dialogsChanged'>; onClosed: () => vo
             hide();
             return;
         }
-        setDrawn(current);
+        setRendered(current);
         if (dialog && !dialog.open) {
             dialog.showModal();
             props.old.dialogsChanged();
@@ -117,7 +117,7 @@ function Panel(props: { old: Pick<OldPage, 'dialogsChanged'>; onClosed: () => vo
         >
             <div class="popup-body">
                 <div class="popup-content">
-                    <Show when={drawn()}>{(shown) => <Report shown={shown()} />}</Show>
+                    <Show when={rendered()}>{(report) => <Report report={report()} />}</Show>
                 </div>
                 <div class="popup-controls">
                     <button
@@ -166,10 +166,10 @@ function Block(props: { name: string; value: string | number }) {
     );
 }
 
-function Report(props: { shown: Exclude<ShownView, { of: null }> }) {
+function Report(props: { report: Exclude<StatsView, { of: null }> }) {
     const { t } = useUi();
-    const counts = (): Counts => props.shown.counts;
-    const isAll = () => props.shown.of === 'all';
+    const counts = (): Counts => props.report.counts;
+    const isAll = () => props.report.of === 'all';
     const kind = () => (isAll() ? t('User', 'stats_header_User') : t('Character', 'stats_header_Character'));
     const since = () => {
         const first = counts().firstChat;
@@ -182,7 +182,7 @@ function Report(props: { shown: Exclude<ShownView, { of: null }> }) {
             ? `${text} ${t('(+${0} replies without generation time)').replace('${0}', String(unknown))}`
             : text;
     };
-    const oldStatsFile = () => (props.shown.of === 'all' ? props.shown.oldStatsFile : null);
+    const oldStatsFile = () => (props.report.of === 'all' ? props.report.oldStatsFile : null);
     return (
         <>
             <h3>{t('${0} Stats').replace('${0}', kind())}</h3>

@@ -36,7 +36,7 @@ const valueWords = (value: unknown, t: (text: string) => string): string => {
     return typeof value === 'object' ? JSON.stringify(value) : String(value as string | number);
 };
 
-function FieldShown(props: { field: ConflictField; t: (text: string) => string }) {
+function ConflictFieldView(props: { field: ConflictField; t: (text: string) => string }) {
     return (
         <section class="wb-conflict-field">
             <h4>{props.t(FIELD_WORDS[props.field.field] ?? props.field.field)}</h4>
@@ -87,7 +87,7 @@ async function resolve(conflict: EntryConflict, t: (text: string) => string): Pr
             kind: 'pick',
             message: t('Changed in another tab'),
             detail: t('Both tabs changed this. Keep which?'),
-            body: () => <For each={conflict.fields}>{(field) => <FieldShown field={field} t={t} />}</For>,
+            body: () => <For each={conflict.fields}>{(field) => <ConflictFieldView field={field} t={t} />}</For>,
             options: [
                 { id: 'mine', label: t('Keep mine') },
                 { id: 'theirs', label: t('Keep theirs') },

@@ -32,7 +32,7 @@ export function TagChips(props: { view: TagChipsView; actions: TagChipsPorts }) 
                         class={[
                             'tag',
                             tag.className,
-                            tag.thing === undefined ? '' : nameClass({ thing: tag.thing, shownAs: 'name' }),
+                            tag.thing === undefined ? '' : nameClass({ thing: tag.thing, labelKind: 'name' }),
                             { 'tag-absent': tag.inactive, 'clickable-action': tag.actionable },
                         ]}
                         title={tag.title === '' ? undefined : tag.title}

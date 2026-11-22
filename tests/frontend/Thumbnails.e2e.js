@@ -164,8 +164,8 @@ test.describe('thumbnails', () => {
         }, avatar);
         await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar, { timeout: 10000 });
         const before = await page.evaluate(async (avatar) => (await import('/script.js')).characterThumbnail(avatar), avatar);
-        const shown = await page.locator(`img[src="${before}"]`).count();
-        expect(shown).toBeGreaterThan(0);
+        const found = await page.locator(`img[src="${before}"]`).count();
+        expect(found).toBeGreaterThan(0);
 
         await page.locator('#add_avatar_button').setInputFiles({ name: 'new.png', mimeType: 'image/png', buffer: solidPng(10, 200, 30) });
         await confirmCrop(page);
@@ -174,7 +174,7 @@ test.describe('thumbnails', () => {
         const after = await page.evaluate(async (avatar) => (await import('/script.js')).characterThumbnail(avatar), avatar);
         expect(after).toMatch(STILL);
         await expect(page.locator(`img[src="${before}"]`)).toHaveCount(0);
-        await expect(page.locator(`img[src="${after}"]`)).toHaveCount(shown - 1);
+        await expect(page.locator(`img[src="${after}"]`)).toHaveCount(found - 1);
         await expect(page.locator('#avatar_load_preview')).toHaveAttribute('src', /^data:image\//);
     });
 
@@ -186,9 +186,9 @@ test.describe('thumbnails', () => {
         });
         expect(personas.avatars.length).toBeGreaterThan(0);
         for (const avatar of personas.avatars) expect(personas.thumbnails[avatar]).toMatch(STILL);
-        const shown = await page.evaluate(async (avatar) => (await import('/scripts/personas.js')).personaThumbnail(avatar), personas.avatars[0]);
-        expect(shown).toBe(personas.thumbnails[personas.avatars[0]]);
-        expect((await page.request.get(shown)).headers()['cache-control']).toBe('public, max-age=31536000, immutable');
+        const found = await page.evaluate(async (avatar) => (await import('/scripts/personas.js')).personaThumbnail(avatar), personas.avatars[0]);
+        expect(found).toBe(personas.thumbnails[personas.avatars[0]]);
+        expect((await page.request.get(found)).headers()['cache-control']).toBe('public, max-age=31536000, immutable');
 
         await openBackgrounds(page);
         const tile = page.locator('#bg_menu_content .bg_example .thumbnail-clipper').first();
@@ -211,11 +211,11 @@ test.describe('thumbnails', () => {
         const first = await upload({ x: 0, y: 0, width: 20, height: 30 });
         expect(first).toMatch(/\.0-0-20-30\.webp$/);
         await expect.poll(() => page.locator(`img[src="${first}"]`).count()).toBeGreaterThan(0);
-        const shown = await page.locator(`img[src="${first}"]`).count();
+        const found = await page.locator(`img[src="${first}"]`).count();
         const second = await upload({ x: 40, y: 30, width: 20, height: 30 });
         expect(second).toMatch(/\.40-30-20-30\.webp$/);
         await expect(page.locator(`img[src="${first}"]`)).toHaveCount(0);
-        await expect(page.locator(`img[src="${second}"]`)).toHaveCount(shown);
+        await expect(page.locator(`img[src="${second}"]`)).toHaveCount(found);
         expect((await page.request.get(second)).status()).toBe(200);
     });
 

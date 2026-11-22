@@ -5,13 +5,13 @@ import type { Named } from '../protocol.ts';
 export function Label(props: { named: Named }) {
     return (
         <Switch>
-            <Match when={props.named.shownAs === 'name'}>
+            <Match when={props.named.labelKind === 'name'}>
                 <Name named={props.named} />
             </Match>
-            <Match when={props.named.shownAs === 'title'}>
+            <Match when={props.named.labelKind === 'title'}>
                 <span>{props.named.text}</span>
             </Match>
-            <Match when={props.named.shownAs === 'opening'}>
+            <Match when={props.named.labelKind === 'opening'}>
                 <span class="wb-opening">{props.named.text}</span>
             </Match>
         </Switch>

@@ -243,12 +243,12 @@ async function openWelcomeScreen({ force = false, expand = false } = {}) {
             return undefined;
         }),
     ]);
-    const stillShown = () => getCurrentChatId() === currentChatId;
-    if (!stillShown()) {
+    const stillCurrent = () => getCurrentChatId() === currentChatId;
+    if (!stillCurrent()) {
         console.debug('Chat changed while fetching recent chats.');
         return;
     }
-    shownRecentChats = recentChats;
+    listedRecentChats = recentChats;
 
     if (currentChatId === undefined && force) {
         console.debug('Forcing welcome screen open.');
@@ -256,7 +256,7 @@ async function openWelcomeScreen({ force = false, expand = false } = {}) {
         $('#chat').empty();
     }
 
-    if (!await sendWelcomePanel(recentChats, expand, { stillShown })) return;
+    if (!await sendWelcomePanel(recentChats, expand, { stillCurrent })) return;
     sendAssistantMessage(assistant);
     sendWelcomePrompt();
 }
@@ -306,7 +306,7 @@ function sendWelcomePrompt() {
 }
 
 /** @type {RecentChat[]} */
-let shownRecentChats = [];
+let listedRecentChats = [];
 let recentChatsNext = null;
 /** @type {Map<string, Group>} */
 const recentChatGroups = new Map();
@@ -314,20 +314,20 @@ const recentChatGroups = new Map();
 async function loadOlderRecentChats() {
     if (recentChatsNext === null) return;
     const older = await getRecentChats({ before: recentChatsNext });
-    const known = new Set(shownRecentChats.map(c => `${c.avatar}|${c.group}|${c.chat_name}`));
-    shownRecentChats = [...shownRecentChats, ...older.filter(c => !known.has(`${c.avatar}|${c.group}|${c.chat_name}`))];
-    await sendWelcomePanel(shownRecentChats, true, { replace: true });
+    const known = new Set(listedRecentChats.map(c => `${c.avatar}|${c.group}|${c.chat_name}`));
+    listedRecentChats = [...listedRecentChats, ...older.filter(c => !known.has(`${c.avatar}|${c.group}|${c.chat_name}`))];
+    await sendWelcomePanel(listedRecentChats, true, { replace: true });
 }
 
 /**
  * Sends the welcome panel to the chat.
  * @param {RecentChat[]} chats List of recent chats
  * @param {boolean} [expand=false] If true, expands the recent chats section
- * @param {{ replace?: boolean, stillShown?: () => boolean }} [options] `replace`: draw it again where it is;
- * `stillShown`: false once the chat it was drawn for is no longer the open one
+ * @param {{ replace?: boolean, stillCurrent?: () => boolean }} [options] `replace`: draw it again where it is;
+ * `stillCurrent`: false once the chat it was drawn for is no longer the open one
  * @returns {Promise<boolean>} Whether it was drawn
  */
-async function sendWelcomePanel(chats, expand = false, { replace = false, stillShown = () => true } = {}) {
+async function sendWelcomePanel(chats, expand = false, { replace = false, stillCurrent = () => true } = {}) {
     try {
         const chatElement = document.getElementById('chat');
         if (!chatElement) {
@@ -345,12 +345,12 @@ async function sendWelcomePanel(chats, expand = false, { replace = false, stillS
         const template = await renderTemplateAsync('welcomePanel', templateData);
         const fragment = document.createRange().createContextualFragment(template);
         fragment.querySelectorAll('.recentChat').forEach((element, i) => {
-            const shown = chats[i];
-            if (!shown) return;
+            const recentChat = chats[i];
+            if (!recentChat) return;
             const characterName = element.querySelector('.characterName');
-            if (characterName) drawName(characterName, shown.thing, shown.char_name);
+            if (characterName) drawName(characterName, recentChat.thing, recentChat.char_name);
             const label = element.querySelector('.recentChatLabel');
-            if (label) drawName(label, shown.label ? shown.label_thing : shown.thing, shown.display_name);
+            if (label) drawName(label, recentChat.label ? recentChat.label_thing : recentChat.thing, recentChat.display_name);
         });
         fragment.querySelectorAll('.welcomePanel').forEach((root) => {
             const recentHiddenClass = 'recentHidden';
@@ -483,9 +483,9 @@ async function sendWelcomePanel(chats, expand = false, { replace = false, stillS
                 await refreshWelcomeScreen({ flashChat: recentChat });
             });
         });
-        if (!stillShown()) return false;
-        const drawn = chatElement.querySelector('.welcomePanel');
-        if (drawn && replace) drawn.replaceWith(fragment.firstChild);
+        if (!stillCurrent()) return false;
+        const panel = chatElement.querySelector('.welcomePanel');
+        if (panel && replace) panel.replaceWith(fragment.firstChild);
         else chatElement.append(fragment.firstChild);
         if (expand) {
             chatElement.querySelectorAll('button.showMoreChats').forEach((button) => {

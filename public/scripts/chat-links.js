@@ -33,8 +33,8 @@ export function takeChatLinks(links, { replace = false } = {}) {
     }
     for (const [nodeId, message] of Object.entries(links.messages ?? {})) held.set(nodeId, message);
     for (const [thing, entry] of Object.entries(links.entries ?? {})) linked.set(thing, entry);
-    for (const [listener, shownIn] of listeners) {
-        if (shownIn.isConnected) listener();
+    for (const [listener, displayedIn] of listeners) {
+        if (displayedIn.isConnected) listener();
         else listeners.delete(listener);
     }
 }
@@ -48,11 +48,11 @@ export const linkedEntry = thing => linked.get(thing) ?? null;
 /**
  * Where a message's text writes names of entries, each wrapped in its entry's look and linked, while the text is the
  * one the server looked through. It stops hearing changes once the element the text is shown in is taken off the page.
- * @param {Element} shownIn where the message's text is shown
+ * @param {Element} displayedIn where the message's text is shown
  * @param {() => Record<string, any> | undefined} message the message the text is
  * @returns {import('@pterror/interact-editor/reader').Overlay}
  */
-export function chatLinkOverlay(shownIn, message) {
+export function chatLinkOverlay(displayedIn, message) {
     return {
         ranges(from, to, { read }) {
             const nodeId = message()?.node_id;
@@ -71,7 +71,7 @@ export function chatLinkOverlay(shownIn, message) {
             });
         },
         watch(listener) {
-            listeners.set(listener, shownIn);
+            listeners.set(listener, displayedIn);
             return () => listeners.delete(listener);
         },
     };

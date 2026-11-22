@@ -44,7 +44,7 @@ import type { PageLayout } from './layout.ts';
 import { NOTHING_TYPED, SearchBox, filterOf } from './Search.tsx';
 import type { Typed } from './Search.tsx';
 import { Switcher } from './Switcher.tsx';
-import { shownView } from './views.ts';
+import { loadedView } from './views.ts';
 import { WorldPage } from './WorldPage.tsx';
 import { ViewBar, ViewTabs, viewActions as viewActionsOf, viewsOf } from './Views.tsx';
 import { BulkBar, hasSelection } from './Rows.tsx';
@@ -56,7 +56,7 @@ const POINTING_AT_SHOWN = 12;
 // `notify`: the app's toast, for what the server refused; with `action`, a button on it.
 // `activationSettings`: how lorebook entries are brought into replies, for every world; another area draws it.
 type Props = {
-    shown: boolean;
+    visible: boolean;
     target: Target | null;
     onTargetOpened: (target: Target, result: ActionResult) => void;
     notify: (words: string, action?: { label: string; run: () => void }) => void;
@@ -68,7 +68,7 @@ export function Worldbuilding(props: Props & { started: boolean }) {
     return (
         <Show when={props.started}>
             <Page
-                shown={props.shown}
+                visible={props.visible}
                 target={props.target}
                 onTargetOpened={props.onTargetOpened}
                 notify={props.notify}
@@ -81,16 +81,16 @@ export function Worldbuilding(props: Props & { started: boolean }) {
 function Page(props: Props) {
     const { client, commands, t } = useUi();
     onSettled(() => commands.register(cardMoveCommands(t)));
-    const world = shownView<WorldView>(client, WORLD_VIEW);
-    const overview = shownView<OverviewView>(client, OVERVIEW_VIEW);
-    const kinds = shownView<RelationKindsView>(client, RELATION_KINDS_VIEW);
-    const entryView = shownView<EntryView>(client, ENTRY_VIEW);
-    const pointingAt = shownView<PointingAtView>(client, POINTING_AT_VIEW);
-    const results = shownView<ResultsView>(client, RESULTS_VIEW);
-    const lastChange = shownView<LastChangeView>(client, LAST_CHANGE_VIEW);
-    const views = shownView<ViewsView>(client, VIEWS_VIEW);
-    const selection = shownView<SelectionView>(client, SELECTION_VIEW);
-    const axes = shownView<AxesView>(client, AXES_VIEW);
+    const world = loadedView<WorldView>(client, WORLD_VIEW);
+    const overview = loadedView<OverviewView>(client, OVERVIEW_VIEW);
+    const kinds = loadedView<RelationKindsView>(client, RELATION_KINDS_VIEW);
+    const entryView = loadedView<EntryView>(client, ENTRY_VIEW);
+    const pointingAt = loadedView<PointingAtView>(client, POINTING_AT_VIEW);
+    const results = loadedView<ResultsView>(client, RESULTS_VIEW);
+    const lastChange = loadedView<LastChangeView>(client, LAST_CHANGE_VIEW);
+    const views = loadedView<ViewsView>(client, VIEWS_VIEW);
+    const selection = loadedView<SelectionView>(client, SELECTION_VIEW);
+    const axes = loadedView<AxesView>(client, AXES_VIEW);
 
     const [pane, setPane] = createSignal<HTMLElement>();
     const [width, setWidth] = createSignal(0);
@@ -101,29 +101,31 @@ function Page(props: Props) {
     const resultsPageSize = () => Math.min(MAX_CARDS_PER_READ, 2 * PLAIN_ROWS_PER_SCREEN * layout().columns);
     const pointingAtShown = (): PointingAtShown => ({ endRank: POINTING_AT_SHOWN, layout: layout().overview });
 
-    const shownWorld = () => {
-        const shown = world();
-        return shown && shown.id !== null ? shown : null;
+    const currentWorld = () => {
+        const current = world();
+        return current && current.id !== null ? current : null;
     };
-    const shownOverview = () => {
-        const shown = overview();
-        return shown && shown.book !== null && shown.book === shownWorld()?.id ? shown : null;
+    const currentOverview = () => {
+        const current = overview();
+        return current && current.book !== null && current.book === currentWorld()?.id ? current : null;
     };
-    const shownEntry = () => {
-        const shown = entryView();
-        return shown && shown.book !== null && !shown.deleted && shown.book === shownWorld()?.id ? shown : null;
+    const currentEntry = () => {
+        const current = entryView();
+        return current && current.book !== null && !current.deleted && current.book === currentWorld()?.id
+            ? current
+            : null;
     };
-    const shownResults = () => {
-        const shown = results();
-        return shown && shown.book !== null && shown.book === shownWorld()?.id ? shown : null;
+    const currentResults = () => {
+        const current = results();
+        return current && current.book !== null && current.book === currentWorld()?.id ? current : null;
     };
     const shownPointingAt = () => {
-        const shown = pointingAt();
-        return shown && shown.book !== null ? shown : null;
+        const current = pointingAt();
+        return current && current.book !== null ? current : null;
     };
-    const shownKinds = () => {
-        const shown = kinds();
-        return shown && shown.book !== null && shown.book === shownWorld()?.id ? shown.kinds : [];
+    const currentKinds = () => {
+        const current = kinds();
+        return current && current.book !== null && current.book === currentWorld()?.id ? current.kinds : [];
     };
 
     const say = (words: string) => {
@@ -160,44 +162,44 @@ function Page(props: Props) {
         say,
         drag,
     };
-    const shownViews = () => viewsOf(views(), shownWorld()?.id ?? null);
-    const viewActions = viewActionsOf(wb, () => shownWorld()?.id ?? null);
-    const shownSelection = () => {
-        const shown = selection();
-        return shown && shown.book !== null && shown.book === shownWorld()?.id ? shown : null;
+    const currentViews = () => viewsOf(views(), currentWorld()?.id ?? null);
+    const viewActions = viewActionsOf(wb, () => currentWorld()?.id ?? null);
+    const currentSelection = () => {
+        const current = selection();
+        return current && current.book !== null && current.book === currentWorld()?.id ? current : null;
     };
-    const shownAxes = () => {
-        const shown = axes();
-        const view = shownViews()?.shown;
+    const currentAxes = () => {
+        const current = axes();
+        const view = currentViews()?.currentView;
         const drawsAxes = view !== null && view !== undefined && (view.columns.length > 0 || view.rows.length > 0);
-        return drawsAxes && shown && shown.book !== null && shown.book === shownWorld()?.id ? shown : null;
+        return drawsAxes && current && current.book !== null && current.book === currentWorld()?.id ? current : null;
     };
     // The world's entries are drawn as cards or rows, which can be selected.
-    const listed = () => props.shown && Boolean(shownWorld()) && !shownEntry() && !shownAxes();
+    const listed = () => props.visible && Boolean(currentWorld()) && !currentEntry() && !currentAxes();
     const [root, setRoot] = createSignal<HTMLDivElement>();
     const pick = picking(
         wb,
-        () => shownWorld()?.id ?? '',
-        shownSelection,
+        () => currentWorld()?.id ?? '',
+        currentSelection,
         () => pane(),
         root,
         listed,
     );
     const rows = (): RowsContext | null => {
-        const shown = shownViews()?.shown;
-        const book = shownWorld()?.id;
+        const current = currentViews()?.currentView;
+        const book = currentWorld()?.id;
         if (
-            !shown ||
-            shown.drawing !== 'rows' ||
-            shown.columns.length > 0 ||
-            shown.rows.length > 0 ||
+            !current ||
+            current.drawing !== 'rows' ||
+            current.columns.length > 0 ||
+            current.rows.length > 0 ||
             book === undefined
         )
             return null;
         return {
             book,
-            fields: shown.fields,
-            selection: shownSelection(),
+            fields: current.fields,
+            selection: currentSelection(),
             pick,
             open,
             reorders: actions.worldOrder?.() === true ? book : null,
@@ -206,13 +208,13 @@ function Page(props: Props) {
 
     const [typed, setTyped] = createSignal<Typed>(NOTHING_TYPED);
     const type = (next: Typed) => {
-        const book = shownWorld()?.id;
+        const book = currentWorld()?.id;
         if (book === undefined) return;
         setTyped(next);
         void act('worldbuilding.setFilter', { book, ...filterOf(next), pageSize: resultsPageSize() });
     };
     createEffect(
-        () => shownWorld()?.id,
+        () => currentWorld()?.id,
         () => {
             setTyped(NOTHING_TYPED);
         },
@@ -221,20 +223,20 @@ function Page(props: Props) {
 
     const actions: CardActions = {
         open,
-        book: () => shownOverview()?.book ?? null,
+        book: () => currentOverview()?.book ?? null,
         searchIn(entry, label) {
-            const kind = shownOverview()?.groupBy;
+            const kind = currentOverview()?.groupBy;
             if (kind === null || kind === undefined) return;
             type({ ...typed(), scope: { chip: { kind, target: entry, depth: 'anyDepth' }, label } });
         },
         grouping() {
-            const shown = shownOverview();
-            const kind = shownKinds().find((one) => one.id === shown?.groupBy);
-            return shown && kind ? { book: shown.book ?? '', kind: kind.id, kindName: kind.name } : null;
+            const current = currentOverview();
+            const kind = currentKinds().find((one) => one.id === current?.groupBy);
+            return current && kind ? { book: current.book ?? '', kind: kind.id, kindName: kind.name } : null;
         },
         worldOrder() {
-            const sort = shownViews()?.shown?.sort;
-            return shownOverview()?.groupBy !== null || sort === undefined || sort.by === 'world';
+            const sort = currentViews()?.currentView?.sort;
+            return currentOverview()?.groupBy !== null || sort === undefined || sort.by === 'world';
         },
     };
 
@@ -252,7 +254,7 @@ function Page(props: Props) {
             watch.disconnect();
         };
         if (props.target) return stopObserving;
-        const held = shownOverview();
+        const held = currentOverview();
         void openWorld(held?.book ?? null, held ? held.groupBy : undefined);
         return stopObserving;
     });
@@ -276,8 +278,8 @@ function Page(props: Props) {
     createEffect(
         layout,
         (_now, before) => {
-            const shown = shownOverview();
-            if (!before || !shown || !props.shown) return;
+            const current = currentOverview();
+            if (!before || !current || !props.visible) return;
             void act('worldbuilding.setViewport', firstRead());
         },
         { defer: true },
@@ -285,17 +287,17 @@ function Page(props: Props) {
 
     return (
         <WbProvider value={wb}>
-            <div class={['wb', { 'wb-entry-shown': Boolean(shownEntry()) }]} ref={setRoot}>
+            <div class={['wb', { 'wb-entry-shown': Boolean(currentEntry()) }]} ref={setRoot}>
                 <div class="wb-head">
                     <Switcher
                         world={
-                            shownWorld()
+                            currentWorld()
                                 ? {
-                                      id: shownWorld()?.id ?? '',
-                                      name: shownWorld()?.name ?? '',
-                                      picture: shownWorld()?.picture ?? null,
-                                      usedInEveryChat: shownWorld()?.usedInEveryChat ?? false,
-                                      ownBookOf: shownWorld()?.cameWith?.text ?? null,
+                                      id: currentWorld()?.id ?? '',
+                                      name: currentWorld()?.name ?? '',
+                                      picture: currentWorld()?.picture ?? null,
+                                      usedInEveryChat: currentWorld()?.usedInEveryChat ?? false,
+                                      ownBookOf: currentWorld()?.cameWith?.text ?? null,
                                   }
                                 : null
                         }
@@ -308,9 +310,9 @@ function Page(props: Props) {
                         type="button"
                         class="menu_button menu_button_icon margin0 whitespacenowrap wb-btn wb-new-entry"
                         aria-label={t('New entry')}
-                        disabled={!shownWorld()}
+                        disabled={!currentWorld()}
                         onClick={() => {
-                            const book = shownWorld()?.id;
+                            const book = currentWorld()?.id;
                             if (book === undefined) return;
                             void act('worldbuilding.createEntry', {
                                 book,
@@ -326,23 +328,23 @@ function Page(props: Props) {
                         <span class="wb-wide-only">{t('New entry')}</span>
                     </button>
                 </div>
-                <Show when={!shownEntry() && shownViews()}>
-                    {(shown) => (
+                <Show when={!currentEntry() && currentViews()}>
+                    {(current) => (
                         <>
                             <ViewTabs
-                                views={shown()}
+                                views={current()}
                                 onShow={viewActions.show}
                                 onAdd={viewActions.add}
                                 onRename={viewActions.rename}
                                 onDelete={viewActions.delete}
-                                selectable={!shownAxes()}
+                                selectable={!currentAxes()}
                                 selecting={pick.selecting()}
                                 onSelecting={(on) => pick.setSelecting(on)}
                             />
                             <ViewBar
-                                views={shown()}
-                                kinds={shownKinds()}
-                                axes={shownAxes()}
+                                views={current()}
+                                kinds={currentKinds()}
+                                axes={currentAxes()}
                                 onChange={viewActions.change}
                                 onApplySort={viewActions.applySort}
                                 onSave={viewActions.save}
@@ -353,24 +355,27 @@ function Page(props: Props) {
                     )}
                 </Show>
                 <main class="wb-pane" ref={setPane}>
-                    <Show when={pane() && shownWorld()} fallback={<NoWorld shown={client.version(WORLD_VIEW) > 0} />}>
-                        {(shown) => (
+                    <Show
+                        when={pane() && currentWorld()}
+                        fallback={<NoWorld visible={client.version(WORLD_VIEW) > 0} />}
+                    >
+                        {(current) => (
                             <Show
-                                when={shownEntry()}
+                                when={currentEntry()}
                                 fallback={
                                     <WorldPage
-                                        world={shown()}
-                                        overview={shownOverview()}
-                                        results={shownResults()}
-                                        kinds={shownKinds()}
+                                        world={current()}
+                                        overview={currentOverview()}
+                                        results={currentResults()}
+                                        kinds={currentKinds()}
                                         lastChange={lastChange() ?? null}
                                         pane={pane() as HTMLElement}
                                         resultsPageSize={resultsPageSize()}
                                         actions={{ ...actions, pick }}
-                                        onGroupBy={(groupBy) => void openWorld(shown().id, groupBy)}
-                                        viewed={(shownViews()?.tabs.length ?? 0) > 0}
+                                        onGroupBy={(groupBy) => void openWorld(current().id, groupBy)}
+                                        viewed={(currentViews()?.tabs.length ?? 0) > 0}
                                         rows={rows()}
-                                        axes={shownAxes()}
+                                        axes={currentAxes()}
                                         onAxes={viewActions.change}
                                         onMore={(to) =>
                                             void act('worldbuilding.setViewport', {
@@ -380,7 +385,7 @@ function Page(props: Props) {
                                         }
                                         onMoreResults={(pages) =>
                                             void act('worldbuilding.showResults', {
-                                                from: shownResults()?.pages[0]?.cursor ?? null,
+                                                from: currentResults()?.pages[0]?.cursor ?? null,
                                                 pages,
                                             })
                                         }
@@ -391,9 +396,9 @@ function Page(props: Props) {
                                     <EntryPage
                                         entry={entry()}
                                         pointingAt={shownPointingAt()}
-                                        kinds={shownKinds()}
-                                        worldName={shown().name}
-                                        groupBy={shownOverview()?.groupBy ?? null}
+                                        kinds={currentKinds()}
+                                        worldName={current().name}
+                                        groupBy={currentOverview()?.groupBy ?? null}
                                         actions={actions}
                                         onWorld={() => void navigate({ kind: 'back' })}
                                     />
@@ -403,11 +408,11 @@ function Page(props: Props) {
                     </Show>
                 </main>
                 <DragLayer control={drag} />
-                <Show when={listed() && hasSelection(shownSelection())}>
+                <Show when={listed() && hasSelection(currentSelection())}>
                     <BulkBar
-                        selection={shownSelection() as NonNullable<ReturnType<typeof shownSelection>>}
-                        kinds={shownKinds()}
-                        groupBy={shownOverview()?.groupBy ?? null}
+                        selection={currentSelection() as NonNullable<ReturnType<typeof currentSelection>>}
+                        kinds={currentKinds()}
+                        groupBy={currentOverview()?.groupBy ?? null}
                     />
                 </Show>
             </div>
@@ -415,10 +420,10 @@ function Page(props: Props) {
     );
 }
 
-function NoWorld(props: { shown: boolean }) {
+function NoWorld(props: { visible: boolean }) {
     const { t } = useUi();
     return (
-        <Show when={props.shown}>
+        <Show when={props.visible}>
             <p class="wb-quiet wb-no-world">{t('No worlds yet. Create one from the world menu.')}</p>
         </Show>
     );

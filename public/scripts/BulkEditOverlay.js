@@ -321,9 +321,9 @@ class BulkTagPopupHandler {
         if (!prepared) return;
         const run = async () => {
             if (this.#prepared !== prepared) return;
-            const shown = [];
-            const result = await runPrepared(prepared, action, options, t`Bulk tag edit`, line => void shown.push(line.avatar));
-            if (shown.length) await rereadResidentEntityTagIds(shown);
+            const listed = [];
+            const result = await runPrepared(prepared, action, options, t`Bulk tag edit`, line => void listed.push(line.avatar));
+            if (listed.length) await rereadResidentEntityTagIds(listed);
             reportBulkProblems(t`Bulk tag edit`, result);
             if (this.#prepared === prepared) await this.refresh();
         };

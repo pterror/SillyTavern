@@ -126,7 +126,7 @@ const keepCopy = () => {
 const text = boxText('', () => queueMicrotask(keepCopy));
 /** @type {import('./chat-text/chat-box-editor.js').ChatBoxEditor | null} */
 let editor = null;
-let shownPlaceholder = '';
+let displayedPlaceholder = '';
 
 /**
  * @param {ChatOf} a
@@ -217,7 +217,7 @@ export async function initChatBox(dependencies) {
     });
     const view = editor.view;
     text.bind(() => view.state.doc.toString());
-    if (shownPlaceholder) editor.placeholder(shownPlaceholder);
+    if (displayedPlaceholder) editor.placeholder(displayedPlaceholder);
 }
 
 /**
@@ -480,9 +480,9 @@ export function forgetChatBoxChat(chat) {
 /**
  * @param {string} shown what the empty box says
  */
-export function setChatBoxPlaceholder(shown) {
-    shownPlaceholder = shown;
-    editor?.placeholder(shown);
+export function setChatBoxPlaceholder(placeholder) {
+    displayedPlaceholder = placeholder;
+    editor?.placeholder(placeholder);
 }
 
 export function focusChatBox() {

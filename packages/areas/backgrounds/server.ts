@@ -128,7 +128,7 @@ export function backgroundsArea(ports: Ports) {
             ports.options.read(context.user),
         ]);
         const options = optionsOf(stored);
-        const shownOf = (f: SystemFile) =>
+        const thumbnailOf = (f: SystemFile) =>
             (!options.animatedThumbnails && f.thumbnail_still !== null ? f.thumbnail_still : f.thumbnail) ??
             systemUrl(f.file);
         const system: Background[] = sortBy(
@@ -141,7 +141,7 @@ export function backgroundsArea(ports: Ports) {
             file: f.file,
             title: titleOf(f.file),
             url: systemUrl(f.file),
-            thumbnail: shownOf(f),
+            thumbnail: thumbnailOf(f),
             animated: f.animated,
             color: f.color,
             aspect: f.aspect,
@@ -164,14 +164,14 @@ export function backgroundsArea(ports: Ports) {
         const [stored, chat] = await Promise.all([ports.options.read(context.user), ports.chat.read(context)]);
         const { sortOrder, animatedThumbnails } = optionsOf(stored);
         const images = chat ? await ports.chat.images(context, chat.list) : {};
-        const shownOf = (path: string) => {
+        const thumbnailOf = (path: string) => {
             const image = images[path];
             const still = image?.thumbnail_still ?? null;
             const thumbnail = !animatedThumbnails && still !== null ? still : image?.thumbnail;
             return thumbnail ?? chatUrl(path);
         };
         const locked = chat ? refOfCss(chat.locked) : null;
-        const shown = locked ?? { file: fileOrDefault(stored.name), chat: false };
+        const current = locked ?? { file: fileOrDefault(stored.name), chat: false };
         return {
             chat: chat
                 ? {
@@ -185,7 +185,7 @@ export function backgroundsArea(ports: Ports) {
                           file: path,
                           title: titleOf(path),
                           url: chatUrl(path),
-                          thumbnail: shownOf(path),
+                          thumbnail: thumbnailOf(path),
                           animated: images[path]?.animated ?? false,
                           color: null,
                           aspect: null,
@@ -194,7 +194,7 @@ export function backgroundsArea(ports: Ports) {
                       locked,
                   }
                 : null,
-            shown: { url: shown.chat ? chatUrl(shown.file) : systemUrl(shown.file) },
+            current: { url: current.chat ? chatUrl(current.file) : systemUrl(current.file) },
         };
     };
 

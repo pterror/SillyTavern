@@ -5,7 +5,7 @@ import { newUi } from './new-ui-page.js';
  * @param {string | null | undefined} still
  * @returns {string | null | undefined}
  */
-export function shownThumbnail(thumbnail, still) {
+export function displayedThumbnail(thumbnail, still) {
     if (!still) return thumbnail;
     let animated = true;
     try {

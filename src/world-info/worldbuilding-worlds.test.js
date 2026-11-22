@@ -70,7 +70,7 @@ test('imports a file under a free name', async () => {
     assert.equal(await ports.markTitleKeysAsNames(who, ashfall), 'ok');
     assert.deepEqual((await ports.readWorld(uiUser, ashfall))?.namesOffer, null, 'a book of one chunk is marked in the action\'s own request');
     const thing = String(read?.namesOffer?.example?.thing);
-    assert.deepEqual(await lib.store.worldRead('worldbuildingLabels', { book: BigInt(ashfall), entities: [BigInt(thing)] }), [{ thing, text: ' Ilse', shownAs: 'name' }]);
+    assert.deepEqual(await lib.store.worldRead('worldbuildingLabels', { book: BigInt(ashfall), entities: [BigInt(thing)] }), [{ thing, text: ' Ilse', labelKind: 'name' }]);
     const again = bookOf(await ports.importWorld(who, upload('Ashfall.json', { kind: 'memory', entries: [{ name: 'Inn', entry: 'An inn.', keywords: ['inn'], weight: 1, enabled: true }] })));
     assert.deepEqual(await ports.readWorld(uiUser, again), { id: again, name: 'Ashfall (1)', entries: 1, usedInEveryChat: false, namesOffer: null, picture: null, description: '', cameWith: null });
     assert.deepEqual(await ports.importWorld(who, upload('notes.json', { notes: [] })), { refused: 'This file isn\'t a world: it holds no entries SillyTavern, NovelAI, Agnai or Risu can make.' });

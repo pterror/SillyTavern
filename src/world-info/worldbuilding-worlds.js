@@ -241,14 +241,14 @@ export function worldbuildingWorldPorts({ libOf, booksChanged }) {
             const id = BigInt(book);
             const [entity] = await lib.entities([id]);
             const card = await cardBookOf(lib, entity);
-            const shown = { picture: pictureOf(entity), description: descriptionOf(entity) };
+            const details = { picture: pictureOf(entity), description: descriptionOf(entity) };
             if (card !== null) {
-                const cameWith = { thing: String(card.character), text: card.characterName, shownAs: /** @type {const} */ ('name') };
-                return { id: book, name: card.bookName || card.characterName, entries: await entryCount(lib, id), usedInEveryChat: false, namesOffer: namesOfferOf(await lib.books.namesOffer(id)), ...shown, cameWith };
+                const cameWith = { thing: String(card.character), text: card.characterName, labelKind: /** @type {const} */ ('name') };
+                return { id: book, name: card.bookName || card.characterName, entries: await entryCount(lib, id), usedInEveryChat: false, namesOffer: namesOfferOf(await lib.books.namesOffer(id)), ...details, cameWith };
             }
             const key = await worldKey(lib, id);
             if (key === null) return null;
-            return { id: book, name: key, entries: await entryCount(lib, id), usedInEveryChat: await usedInEveryChat(user, id), namesOffer: namesOfferOf(await lib.books.namesOffer(id)), ...shown, cameWith: null };
+            return { id: book, name: key, entries: await entryCount(lib, id), usedInEveryChat: await usedInEveryChat(user, id), namesOffer: namesOfferOf(await lib.books.namesOffer(id)), ...details, cameWith: null };
         },
         async characterBook(user, character) {
             const lib = await libOf(user);

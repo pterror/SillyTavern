@@ -12,7 +12,7 @@ test('shows a card only for the request it answers', () => {
     const card: HoverCard = {
         book: '1',
         entry: '7',
-        label: { thing: '7', text: 'Ilse', shownAs: 'name' },
+        label: { thing: '7', text: 'Ilse', labelKind: 'name' },
         picture: null,
         relations: [],
         moreRelations: 0,

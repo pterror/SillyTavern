@@ -107,7 +107,7 @@ function TagRow(props: { row: Row; old: ManagerPorts; reorder: Reorder }) {
             <div
                 class={[
                     'tag_view_name tag',
-                    props.row.thing === undefined ? '' : nameClass({ thing: props.row.thing, shownAs: 'name' }),
+                    props.row.thing === undefined ? '' : nameClass({ thing: props.row.thing, labelKind: 'name' }),
                     { tag_view_name_unsaved: props.row.unsaved },
                 ]}
                 data-thing={props.row.thing}
