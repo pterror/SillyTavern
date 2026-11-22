@@ -565,11 +565,11 @@ const activationsPorts = {
         return {
             entries: record.entries.map(e => ({
                 ...described(e.ref),
-                why: e.why,
+                reason: e.reason,
                 keys: (Array.isArray(e.keys) ? e.keys : []).map(k => ({ key: String(k.key), where: whereOf(Array.isArray(k.in) ? k.in : []) })),
                 via: Array.isArray(e.via) ? e.via.filter(v => Number.isInteger(v)) : [],
             })),
-            cut: (Array.isArray(record.cut) ? record.cut : []).map(c => ({ ...described(c.ref), why: c.why })),
+            cut: (Array.isArray(record.cut) ? record.cut : []).map(c => ({ ...described(c.ref), reason: c.reason })),
         };
     },
 };

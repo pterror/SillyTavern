@@ -37,7 +37,7 @@ test('resolves regular and embedded references to exact targets', async () => {
     const record = { entries: [
         { ref: { card: 'missing' }, keys: [], via: [] },
         { ref: { card: '73' }, keys: [{ key: 'lamp' }], via: [0] },
-    ], cut: [{ ref: target, why: 'budget' }] };
+    ], cut: [{ ref: target, reason: 'budget' }] };
     await lib.writeGroup({ id: 'references-group', name: 'References', members: ['Keeper.png'] });
     const [groupReply] = await seedMessages(user.store, { group: 'references-group' }, null,
         [{ mes: 'Reply', is_user: false, original_avatar: 'Keeper.png', extra: { activations: record } }]);

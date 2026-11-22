@@ -279,7 +279,7 @@ export function applyStoredReply(mesId, stored, { received = false } = {}) {
     const updated = updateMessage(mesId, updates);
     if (received) markServerFinishedReply(mesId);
     const activations = storedExtra.activations;
-    if (received && newUi().settings.value('world_info_settings.world_info_overflow_alert') === true && activations?.cut?.some(c => c.why === 'budget')) {
+    if (received && newUi().settings.value('world_info_settings.world_info_overflow_alert') === true && activations?.cut?.some(c => c.reason === 'budget')) {
         toastr.warning(t`World info budget reached after ${activations.entries?.length ?? 0} entries.`, t`World Info`);
     }
     if (updated) updateMessageItemizedPromptButton(updated, { messageId: mesId });

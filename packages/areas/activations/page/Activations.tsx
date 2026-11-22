@@ -95,7 +95,7 @@ function Panel(props: {
     };
 
     const reason = (entry: PanelEntry) => {
-        switch (entry.why) {
+        switch (entry.reason) {
             case 'always':
                 return t('Constant');
             case 'sticky':
@@ -115,7 +115,7 @@ function Panel(props: {
     };
 
     const cutReason = (cut: Cut) => {
-        switch (cut.why) {
+        switch (cut.reason) {
             case 'budget':
                 return t('Budget full');
             case 'chance':

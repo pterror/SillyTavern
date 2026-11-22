@@ -4,7 +4,7 @@ import { entryObject, SLOT } from '../world-info-engine.js';
 /**
  * @typedef {{ book: string, entry: string }} EntryTarget
  * @typedef {Omit<import('./activation-record.js').RecordEntry, 'ref'> & { ref: EntryTarget | null }} ResolvedEntry
- * @typedef {{ entries: ResolvedEntry[], cut: { ref: EntryTarget | null, why: 'budget' | 'chance' | 'group' }[] }} ResolvedActivationRecord
+ * @typedef {{ entries: ResolvedEntry[], cut: { ref: EntryTarget | null, reason: 'budget' | 'chance' | 'group' }[] }} ResolvedActivationRecord
  */
 
 /**

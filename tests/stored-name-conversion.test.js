@@ -32,12 +32,12 @@ afterEach(async () => {
 
 /**
  * A user's store as an older server left it: `seed` writes into it, and the stored-names markers are taken away.
- * @param {(lib: import('../src/library-engine.js').LibraryEngine) => Promise<void>} seed
+ * @param {(lib: import('../src/library-engine.js').LibraryEngine, user: Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>) => Promise<void>} seed
  */
 async function oldUser(seed) {
     const user = await (await import('./converted-user.fixture.js')).emptyUser('st-stored-names-', stores);
     cleanups.push(user.close);
-    await seed(user.store.lib);
+    await seed(user.store.lib, user);
     await stores.closeUserStores();
     for (const marker of stores.STORED_NAMES_MARKERS) fs.rmSync(path.join(user.root, stores.STORE_DIR, marker));
     return user;
@@ -165,4 +165,35 @@ test('renames a world\'s name suggestion and its saved views\' row fields', asyn
     expect(JSON.parse(fields.views).map((/** @type {any} */ v) => v.fields)).toEqual([renamed, ['order']]);
     const userViews = JSON.parse(fields['\u0001views']);
     expect([userViews.changed.prompt.fields, userViews.own[0].fields]).toEqual([renamed, renamed]);
+});
+
+test('renames the reasons in each message\'s activation record', async () => {
+    const fixture = await import('./converted-user.fixture.js');
+    const ref = { book: '1', entry: '2' };
+    const record = {
+        entries: [{ ref, why: 'key', step: 1, keys: [], via: [], position: 0, depth: null, role: null }],
+        cut: [{ ref: { book: '1', entry: '3' }, why: 'budget' }],
+    };
+    /** @type {string[]} */
+    let nodes = [];
+    const user = await oldUser(async (lib, { store, directories }) => {
+        const card = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'Nia', data: { name: 'Nia', description: '', first_mes: '', extensions: {} } });
+        await lib.writeCard(directories, 'nia.png', card);
+        nodes = await fixture.seedMessages(store, { avatar: 'nia.png' }, null, [
+            { name: 'You', is_user: true, mes: 'The lantern?', extra: {} },
+            { name: 'Nia', is_user: false, mes: 'It glows.', extra: { activations: record, api: 'openai' } },
+        ]);
+    });
+
+    expect((await conversion.convertStoredNames({ engine, dataRoot: user.dataRoot })).counts).toMatchObject({ activationRecords: 1 });
+
+    const { chats } = await stores.userStore(user.directories, 'u');
+    const [, reply] = await chats.decoded([...(await chats.stored(await chats.messageIds(nodes))).values()]);
+    expect(reply.extra).toEqual({
+        activations: {
+            entries: [{ ref, reason: 'key', step: 1, keys: [], via: [], position: 0, depth: null, role: null }],
+            cut: [{ ref: { book: '1', entry: '3' }, reason: 'budget' }],
+        },
+        api: 'openai',
+    });
 });

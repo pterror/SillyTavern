@@ -7,7 +7,7 @@ import { getStringHash } from '../../public/scripts/hash-utils.js';
  * @typedef {{ node: string, spans: [number, number][], of: number } | { sent: true, spans: [number, number][], of: number } | { field: string } | { inject: string }} RecordSource
  * @typedef {{
  *   ref: EntryRef,
- *   why: import('./activation.js').ActivationReason,
+ *   reason: import('./activation.js').ActivationReason,
  *   step: number,
  *   keys: { key: string, in: RecordSource[] }[],
  *   via: number[],
@@ -15,7 +15,7 @@ import { getStringHash } from '../../public/scripts/hash-utils.js';
  *   depth: number | null,
  *   role: number | null,
  * }} RecordEntry
- * @typedef {{ entries: RecordEntry[], cut: { ref: EntryRef, why: 'budget' | 'chance' | 'group' }[] }} ActivationRecord
+ * @typedef {{ entries: RecordEntry[], cut: { ref: EntryRef, reason: 'budget' | 'chance' | 'group' }[] }} ActivationRecord
  */
 
 /**
@@ -60,7 +60,7 @@ export async function buildActivationRecord(trace, { messages, injects, books })
     /** @type {RecordEntry[]} */
     const entries = kept.map(a => ({
         ref: /** @type {EntryRef} */ (refs.get(a.entry)),
-        why: a.why,
+        reason: a.reason,
         step: a.step,
         keys: a.keys.map(({ key, sources }) => ({
             key,
@@ -87,7 +87,7 @@ export async function buildActivationRecord(trace, { messages, injects, books })
     }));
     const cut = trace.cut.flatMap(c => {
         const ref = refs.get(c.entry);
-        return ref ? [{ ref, why: c.why }] : [];
+        return ref ? [{ ref, reason: c.reason }] : [];
     });
     if (!entries.length && !cut.length) return null;
     return { entries, cut };

@@ -38,4 +38,4 @@ const { convertStoredNames } = await import('../src/stored-name-conversion.js');
 
 const { users, skipped, backedUp, counts } = await convertStoredNames({ engine: loadEngine().binding, dataRoot });
 const count = (/** @type {string} */ name) => counts[name] ?? 0;
-console.log(`Users: ${users} (${skipped} already converted, ${backedUp} backed up before converting). Keybindings renamed: ${count('keybindings')}. Sampler selections renamed: ${count('samplerSelections')}. Name suggestions renamed: ${count('nameSuggestions')}. Saved views whose row fields were renamed: ${count('savedViews')}.`);
+console.log(`Users: ${users} (${skipped} already converted, ${backedUp} backed up before converting). Keybindings renamed: ${count('keybindings')}. Sampler selections renamed: ${count('samplerSelections')}. Name suggestions renamed: ${count('nameSuggestions')}. Saved views whose row fields were renamed: ${count('savedViews')}. Activation records whose reasons were renamed: ${count('activationRecords')}.`);

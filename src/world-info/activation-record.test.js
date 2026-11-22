@@ -42,15 +42,15 @@ const books = {
     assert.ok(record);
     const byUid = Object.fromEntries(record.entries.map(e => [entryOf(e.ref), e]));
     const dragon = byUid['101'];
-    assert.equal(dragon.why, 'key');
+    assert.equal(dragon.reason, 'key');
     assert.deepEqual(dragon.ref, { book: '7', entry: '101' });
     assert.deepEqual(dragon.keys, [{ key: 'dragon', in: [{ sent: true, spans: [[8, 14]], of: getStringHash('I see a dragon') }] }]);
     assert.deepEqual([dragon.position, dragon.depth, dragon.role], [4, 2, 0]);
     const cave = byUid['102'];
-    assert.equal(cave.why, 'key');
+    assert.equal(cave.reason, 'key');
     assert.deepEqual(cave.keys, [{ key: 'cave', in: [] }], 'a key matched only in another entry is not placed in a message');
     assert.deepEqual(cave.via, [record.entries.indexOf(dragon)], 'the entry whose text brought it in');
-    assert.equal(byUid['103'].why, 'always');
+    assert.equal(byUid['103'].reason, 'always');
     assert.deepEqual(record.cut, []);
 
     const sent = withSentMessage(record, 'n2');
@@ -70,7 +70,7 @@ const books = {
     assert.ok(record);
     const activated = new Set(activatedEntries.map(e => e.uid));
     assert.deepEqual(record.entries.map(e => entryOf(e.ref)).sort(), [...activated].map(u => String(100 + Number(u))).sort());
-    const cut = Object.fromEntries(record.cut.map(c => [entryOf(c.ref), c.why]));
+    const cut = Object.fromEntries(record.cut.map(c => [entryOf(c.ref), c.reason]));
     assert.equal(cut['103'], 'chance');
     assert.ok(Object.values(cut).includes('budget'), 'an entry past the budget is recorded as cut');
 }
@@ -86,7 +86,7 @@ const books = {
     assert.equal(activatedEntries.length, 1);
     const record = await buildActivationRecord(trace, { messages: [{ nodeId: 'n', text: 'the tavern' }], injects: [], books });
     assert.equal(record?.cut.length, 1);
-    assert.equal(record?.cut[0].why, 'group');
+    assert.equal(record?.cut[0].reason, 'group');
 }
 
 {
@@ -113,18 +113,18 @@ const books = {
 {
     const before = {
         entries: [
-            { ref: { book: '1', entry: '1' }, why: 'key', step: 1, keys: [], via: [], position: null, depth: null, role: null },
-            { ref: { book: '1', entry: '2' }, why: 'key', step: 2, keys: [], via: [0], position: null, depth: null, role: null },
+            { ref: { book: '1', entry: '1' }, reason: 'key', step: 1, keys: [], via: [], position: null, depth: null, role: null },
+            { ref: { book: '1', entry: '2' }, reason: 'key', step: 2, keys: [], via: [0], position: null, depth: null, role: null },
         ],
-        cut: [{ ref: { book: '1', entry: '3' }, why: 'budget' }],
+        cut: [{ ref: { book: '1', entry: '3' }, reason: 'budget' }],
     };
     const after = {
-        entries: [{ ref: { book: '1', entry: '1' }, why: 'always', step: 1, keys: [], via: [], position: null, depth: null, role: null }],
+        entries: [{ ref: { book: '1', entry: '1' }, reason: 'always', step: 1, keys: [], via: [], position: null, depth: null, role: null }],
         cut: [],
     };
     const merged = mergeRecords(/** @type {any} */ (before), /** @type {any} */ (after));
     assert.deepEqual(merged.entries.map(e => e.ref.entry), ['1', '2']);
-    assert.equal(merged.entries[0].why, 'always', 'the continuation\'s reason wins');
+    assert.equal(merged.entries[0].reason, 'always', 'the continuation\'s reason wins');
     assert.deepEqual(merged.entries[1].via, [0], 'a reference to an entry the continuation replaced points at its replacement');
     assert.deepEqual(merged.cut.map(c => c.ref.entry), ['3']);
 }
