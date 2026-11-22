@@ -774,8 +774,11 @@ fn a_backup_opens_as_the_store_and_a_second_copies_only_what_changed() {
             }
         };
         commit(&e, &mut m, 120);
+        // Cleaning and merges done first, so what the second backup finds changed is what the commits wrote.
+        e.clean().unwrap();
         e.keyspace().freeze_at(e.inner.durable.lock().unwrap().loc);
         e.keyspace().wait_flushed().unwrap();
+        e.keyspace().wait_merged();
         let first = e.backup(&dest).unwrap();
         assert!(first.copied > 0 && first.kept == 0, "{first:?}");
         commit(&e, &mut m, 3);
