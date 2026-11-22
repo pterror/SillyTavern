@@ -222,11 +222,15 @@ impl Block {
         } else {
             self.entries_end
         };
+        let mut at = self.restart(i);
         seg.keys.clear();
         seg.ends.clear();
+        let first = self.restart_key(i)?.len();
+        seg.keys.reserve((end - at) + RESTART * first);
+        seg.ends.reserve(RESTART);
         let mut key = std::mem::take(&mut seg.scratch);
         key.clear();
-        let mut at = self.restart(i);
+        key.reserve(2 * first);
         while at < end {
             let (val_at, next) = self.decode(at, &mut key)?;
             seg.keys.extend_from_slice(&key);
@@ -249,7 +253,31 @@ struct Segment {
     scratch: Vec<u8>,
 }
 
+/// How many segments of ended reverse cursors a thread keeps for the next to decode into, and the most key bytes
+/// one it keeps holds room for.
+const SPARE_SEGMENTS: usize = 32;
+const SPARE_KEY_BYTES: usize = 16 << 10;
+
+thread_local! {
+    static SPARE: std::cell::RefCell<Vec<Segment>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 impl Segment {
+    fn spare() -> Segment {
+        SPARE.try_with(|s| s.borrow_mut().pop()).ok().flatten().unwrap_or_default()
+    }
+
+    fn give_back(self) {
+        if self.keys.capacity() <= SPARE_KEY_BYTES && self.scratch.capacity() <= SPARE_KEY_BYTES {
+            let _ = SPARE.try_with(|s| {
+                let mut s = s.borrow_mut();
+                if s.len() < SPARE_SEGMENTS {
+                    s.push(self);
+                }
+            });
+        }
+    }
+
     fn len(&self) -> usize {
         self.ends.len()
     }
@@ -282,12 +310,18 @@ pub struct RevCursor {
     pub valid: bool,
 }
 
+impl Drop for RevCursor {
+    fn drop(&mut self) {
+        std::mem::take(&mut self.entries).give_back();
+    }
+}
+
 impl RevCursor {
     fn at_segment(block: Arc<Block>, seg: Option<usize>, upto: Option<&[u8]>) -> Result<RevCursor, String> {
         let mut c = RevCursor {
             block,
             seg: 0,
-            entries: Segment::default(),
+            entries: Segment::spare(),
             at: 0,
             valid: false,
         };
@@ -377,9 +411,12 @@ pub struct Cursor {
 impl Cursor {
     pub fn first(block: Arc<Block>) -> Result<Cursor, String> {
         let mut c = Cursor {
+            key: Vec::with_capacity(match block.restarts {
+                0 => 0,
+                _ => 2 * block.restart_key(0)?.len(),
+            }),
             block,
             next: 0,
-            key: Vec::new(),
             val_at: 0,
             valid: false,
         };
@@ -405,15 +442,15 @@ impl Cursor {
                 hi = mid;
             }
         }
-        let start = if block.restarts == 0 {
-            block.entries_end
+        let (start, first) = if block.restarts == 0 {
+            (block.entries_end, 0)
         } else {
-            block.restart(lo)
+            (block.restart(lo), block.restart_key(lo)?.len())
         };
         let mut c = Cursor {
             block,
             next: start,
-            key: Vec::new(),
+            key: Vec::with_capacity(2 * first),
             val_at: 0,
             valid: false,
         };
