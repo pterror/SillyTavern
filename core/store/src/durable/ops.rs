@@ -2,6 +2,11 @@
 //! module function it called gave. The store runs it once, on the stage its commit derives on, to answer and to
 //! derive; a replay runs the same code on the state before it, with a [`Run`] that answers from those results
 //! alone. So nothing derived is in the log, and a replay derives exactly what the commit did.
+//!
+//! A record is frames, each a length and its bytes: a header, the operation, and for an apply a frame for each
+//! change and one after them. A frame holds what the functions run in its stretch of the write gave and the value
+//! nodes the keyspace lacks where that stretch starts, so a commit writes each frame as it goes and a replay reads
+//! one at a time: an apply of any size runs in bounded memory both ways.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range as Span;
@@ -11,9 +16,9 @@ use std::sync::Arc;
 use st_core_value::tree::Id;
 
 use super::built::Need;
-use super::content::Tree;
 use super::cells::{self, Ent};
 use super::codec::{Enc, R, W, corrupt, u64_of};
+use super::content::Tree;
 use super::disk::{Keys, Staging};
 use super::keys;
 use super::state::{self, Ix, Meta, Registry, get_index, put_index};
@@ -188,7 +193,8 @@ fn comp_at(b: &[u8]) -> Result<Option<Name>> {
 }
 
 impl<K: Keys> Tx<'_, K> {
-    pub fn perform(&mut self, op: &Op) -> Result<Answer>
+    /// Runs `op`; an apply's changes come from `changes`.
+    pub fn perform(&mut self, op: &Op, changes: &mut dyn Changes<K>) -> Result<Answer>
     where
         K: Staging,
     {
@@ -199,7 +205,7 @@ impl<K: Keys> Tx<'_, K> {
                 Answer::Unit
             }
             Op::Declare { c, decl } => Answer::Pos(op_declare(self, c, decl)?),
-            Op::Apply { node, changes, wanted } => Answer::Span(op_apply(self, *node, changes, wanted)?),
+            Op::Apply { node, wanted, .. } => Answer::Span(op_apply(self, *node, changes, wanted)?),
             Op::Squash {
                 node,
                 entity,
@@ -238,7 +244,7 @@ impl<K: Keys> Tx<'_, K> {
     }
 
     /// Writes the registry entries `ids` and the counters, as the end of every commit does.
-    fn finish(&mut self, ids: &BTreeSet<u64>)
+    pub fn finish(&mut self, ids: &BTreeSet<u64>)
     where
         K: Staging,
     {
@@ -276,39 +282,47 @@ pub struct Ran {
     pub emitted: Vec<(WatchId, Event)>,
 }
 
-/// The store's one derivation: runs the write `op` from `start` on `stage`, as the record at `pos`, calling module
-/// functions through `run`. A commit runs it with the modules, a replay with what the record kept of them. Once
-/// the write has run, `record` says how long its record is, or that it needn't be written (nothing then goes to
-/// the stage), given its answer and whether it wrote an entry.
+impl Ran {
+    pub fn of<S: Keys>(answer: Answer, tx: &mut Tx<'_, S>) -> Ran {
+        Ran {
+            answer,
+            meta: tx.meta.clone(),
+            reg: tx.reg.clone(),
+            reg_dirty: tx.reg_dirty.clone(),
+            cleared_graph: tx.cleared_graph,
+            declared: tx.declared,
+            emitted: std::mem::take(&mut tx.emitted),
+        }
+    }
+}
+
+/// Where an apply's changes come from: at commit, the handle's, each one's frame written once it ran; at a replay,
+/// the record's frames, each read before its change runs.
+pub trait Changes<S: Keys> {
+    fn next(&mut self, tx: &mut Tx<'_, S>) -> Result<Option<Change>>;
+    fn ran(&mut self, tx: &mut Tx<'_, S>, ch: &Change) -> Result<()>;
+}
+
+/// The store's one derivation: runs the write `op` from `start` on `stage` as the record at `pos`, calling module
+/// functions through `run`, an apply's changes from `changes`. A commit runs it with the modules, a replay with
+/// what the record kept of them. The write's [`Tx`] is handed back to end it: [`Tx::finish`] and [`Tx::settle`]
+/// write what every record ends with.
 #[allow(clippy::too_many_arguments)]
-pub fn run_write<S: Staging>(
-    stage: &mut S,
+pub fn run_op<'a, S: Staging>(
+    stage: &'a mut S,
     start: &Start,
-    run: &dyn Run,
-    cache: &std::cell::RefCell<Caches>,
+    run: &'a dyn Run,
+    cache: &'a std::cell::RefCell<Caches>,
     live: Vec<(WatchId, super::watch::Watch)>,
     op: &Op,
     pos: u64,
-    record: impl FnOnce(&Answer, bool, &Tx<'_, S>) -> Option<u64>,
-) -> Result<Ran> {
+    changes: &mut dyn Changes<S>,
+) -> Result<(Answer, Tx<'a, S>)> {
     let mut tx = Tx::new(stage, start.meta.clone(), start.reg.clone(), run, start.config, cache);
     tx.live = live;
-    let answer = tx.perform(op)?;
-    let len = record(&answer, tx.wrote(), &tx);
-    let ran = Ran {
-        answer,
-        meta: tx.meta.clone(),
-        reg: tx.reg.clone(),
-        reg_dirty: tx.reg_dirty.clone(),
-        cleared_graph: tx.cleared_graph,
-        declared: tx.declared,
-        emitted: std::mem::take(&mut tx.emitted),
-    };
-    if let Some(len) = len {
-        tx.finish(&start.dirty);
-        tx.settle(pos, len);
-    }
-    Ok(ran)
+    tx.record_pos = pos;
+    let answer = tx.perform(op, changes)?;
+    Ok((answer, tx))
 }
 
 fn op_node<K: Staging>(tx: &mut Tx<'_, K>, parents: &[NodeId]) -> Result<NodeId> {
@@ -389,17 +403,18 @@ fn op_declare<K: Staging>(tx: &mut Tx<'_, K>, c: &Name, decl: &Decl) -> Result<P
 fn op_apply<K: Staging>(
     tx: &mut Tx<'_, K>,
     node: NodeId,
-    changes: &[Change],
+    changes: &mut dyn Changes<K>,
     wanted: &[Need],
 ) -> Result<Span<Position>> {
     let start = tx.meta.last + 1;
-    for ch in changes {
-        let step = tx.step_of(node, ch)?;
+    while let Some(ch) = changes.next(tx)? {
+        let step = tx.step_of(node, &ch)?;
         let probes = tx.probe(&step)?;
         let pos = tx.take_pos();
-        let (dirty, rewrites) = tx.write(pos, node, ch)?;
+        let (dirty, rewrites) = tx.write(pos, node, &ch)?;
         settle(tx, dirty, rewrites)?;
         tx.report(&step, probes, pos)?;
+        changes.ran(tx, &ch)?;
     }
     tx.collect()?;
     tx.keep_space(wanted);
@@ -591,9 +606,11 @@ fn op_purge<K: Staging>(
     }
     for e in ents.keys() {
         tx.drop_comps(*e)?;
-        for (k, v) in tx.all(&keys::recent(*e))? {
-            tx.release_record(u64_of(&k[k.len() - 8..])?, u64_of(&v)?)?;
-            tx.del(k);
+        for (k, _) in tx.all(&keys::recent(*e))? {
+            if !tx.tags_this(&k) {
+                tx.release_record(u64_of(&k[k.len() - 8..])?)?;
+                tx.del(k);
+            }
         }
     }
     tx.collect()?;
@@ -703,12 +720,16 @@ impl Run for Recording<'_> {
     }
 }
 
-/// Answers each call from what the commit kept of it.
-struct Facts<'a>(HashMap<[u8; 32], Value>, &'a std::cell::RefCell<Caches>);
+/// Answers each call from what the frame of the record being derived kept of it.
+struct Facts<'a>(
+    std::cell::RefCell<HashMap<[u8; 32], Value>>,
+    &'a std::cell::RefCell<Caches>,
+);
 
 impl Run for Facts<'_> {
     fn run(&self, func: &Func, args: &[Value]) -> Outcome {
         self.0
+            .borrow()
             .get(&fact_key(func, args, self.1))
             .cloned()
             .ok_or_else(|| Fail::msg(format!("a store record lacks what {func:?} gave")))
@@ -717,7 +738,7 @@ impl Run for Facts<'_> {
 
 // ---------------------------------------------------------------- records
 
-const VERSION: u8 = 4;
+const VERSION: u8 = 5;
 
 fn put_names(w: &mut W, ns: &Option<Vec<Name>>) {
     match ns {
@@ -935,7 +956,7 @@ fn get_cond(r: &mut R) -> Result<Cond> {
     })
 }
 
-fn put_op(w: &mut W, op: &Op, tree: &mut dyn FnMut(&Value) -> Result<Vec<u8>>) -> Result<()> {
+fn put_op(w: &mut W, op: &Op) {
     match op {
         Op::Node { parents } => {
             w.byte(0);
@@ -949,9 +970,6 @@ fn put_op(w: &mut W, op: &Op, tree: &mut dyn FnMut(&Value) -> Result<Vec<u8>>) -
         }
         Op::Apply { node, changes, wanted } => {
             w.byte(3).var(node.0).var(changes.len() as u64);
-            for c in changes {
-                put_change(w, c, tree)?;
-            }
             put_needs(w, wanted);
         }
         Op::Squash {
@@ -1024,11 +1042,11 @@ fn put_op(w: &mut W, op: &Op, tree: &mut dyn FnMut(&Value) -> Result<Vec<u8>>) -
             w.byte(13);
         }
     }
-    Ok(())
 }
 
-fn get_op(r: &mut R, load: &dyn Fn(&[u8]) -> Result<Value>) -> Result<Op> {
-    Ok(match r.byte()? {
+/// An operation as its frame keeps it; for an apply, how many frames of changes follow.
+fn get_op(r: &mut R) -> Result<(Op, Option<u64>)> {
+    let op = match r.byte()? {
         0 => Op::Node { parents: get_nodes(r)? },
         1 => Op::Reserve { ents: r.var()? },
         2 => {
@@ -1041,12 +1059,14 @@ fn get_op(r: &mut R, load: &dyn Fn(&[u8]) -> Result<Value>) -> Result<Op> {
         3 => {
             let node = NodeId(r.var()?);
             let n = r.var()?;
-            let changes = (0..n).map(|_| get_change(r, load)).collect::<Result<_>>()?;
-            Op::Apply {
-                node,
-                changes,
-                wanted: get_needs(r)?,
-            }
+            return Ok((
+                Op::Apply {
+                    node,
+                    changes: Vec::new(),
+                    wanted: get_needs(r)?,
+                },
+                Some(n),
+            ));
         }
         4 => {
             let node = NodeId(r.var()?);
@@ -1135,30 +1155,48 @@ fn get_op(r: &mut R, load: &dyn Fn(&[u8]) -> Result<Value>) -> Result<Op> {
         }
         13 => Op::Flush,
         _ => return Err(corrupt("an operation")),
-    })
+    };
+    Ok((op, None))
 }
 
-/// The record of a write: the counters and registry entries it starts from where reads changed them since the last
-/// commit, the store's space bound, what each function gave, and the operation.
-///
-/// Values in it (what functions gave, changes' arguments) are root nodes; the nodes below them the keyspace before
-/// the write lacks are in it too, so it derives from itself and that keyspace.
-pub fn record<S: Staging>(
-    tx: &Tx<'_, S>,
-    meta: &Meta,
-    dirty: &[(u64, Option<Ix>)],
-    index_space: u64,
-    facts: &BTreeMap<[u8; 32], Tree>,
-    op: &Op,
-) -> Result<Vec<u8>> {
-    let mut nodes = BTreeMap::new();
-    let mut body = W::new();
-    body.var(facts.len() as u64);
-    for (k, v) in facts {
-        body.0.extend_from_slice(k);
-        body.bytes(&tx.portable_tree(v, &mut nodes)?);
+/// A frame of a record: its length, then its bytes.
+fn frame<S: Staging>(stage: &mut S, bytes: &[u8]) {
+    let mut len = W::new();
+    len.var(bytes.len() as u64);
+    stage.record(&len.0);
+    stage.record(bytes);
+}
+
+/// Reads the next frame of a record; `None` at its end.
+fn read_frame(record: &mut dyn std::io::Read) -> Result<Option<Vec<u8>>> {
+    let bad = |e: std::io::Error| corrupt(&format!("a store record doesn't read: {e}"));
+    let (mut len, mut shift) = (0u64, 0);
+    loop {
+        let mut b = [0u8];
+        if record.read(&mut b).map_err(bad)? == 0 {
+            return if shift == 0 {
+                Ok(None)
+            } else {
+                Err(corrupt("a frame's length is cut short"))
+            };
+        }
+        len |= u64::from(b[0] & 0x7f) << shift;
+        if b[0] & 0x80 == 0 {
+            break;
+        }
+        shift += 7;
+        if shift > 63 {
+            return Err(corrupt("a frame's length"));
+        }
     }
-    put_op(&mut body, op, &mut |v| tx.portable(v, &mut nodes))?;
+    let mut out = vec![0; usize::try_from(len).map_err(|_| corrupt("a frame's length"))?];
+    record.read_exact(&mut out).map_err(bad)?;
+    Ok(Some(out))
+}
+
+/// A record's first frame: the counters and registry entries the write starts from where reads changed them since
+/// the last commit, and the store's space bound.
+pub fn header<S: Staging>(stage: &mut S, meta: &Meta, dirty: &[(u64, Option<Ix>)], index_space: u64) {
     let mut w = W::new();
     w.byte(VERSION)
         .bytes(&meta.to_vec())
@@ -1171,22 +1209,176 @@ pub fn record<S: Staging>(
             Some(x) => w.byte(1).bytes(&x.to_vec()),
         };
     }
-    w.var(nodes.len() as u64);
-    for enc in nodes.values() {
-        w.bytes(enc);
-    }
-    w.0.extend_from_slice(&body.0);
-    Ok(w.done())
+    frame(stage, &w.done());
 }
 
-/// Derives the record at `pos` over the keyspace before it, writing what it makes into `stage`: [`run_write`], its
-/// module functions answered from what the record kept.
-pub fn derive<S: Staging>(pos: u64, record: &[u8], stage: &mut S) -> std::result::Result<(), String> {
+/// A frame of what functions gave since the last frame, what `body` adds (the operation, or a change), and the
+/// nodes below their values the keyspace lacked where the stretch began: as `present` says.
+fn facts_frame<S: Staging>(
+    tx: &mut Tx<'_, S>,
+    facts: &BTreeMap<[u8; 32], Tree>,
+    present: &dyn Fn(&Tx<'_, S>, &Id) -> Result<bool>,
+    body: impl FnOnce(&Tx<'_, S>, &mut W, &mut dyn FnMut(&Value) -> Result<Vec<u8>>) -> Result<()>,
+) -> Result<()> {
+    let mut nodes = BTreeMap::new();
+    let mut w = W::new();
+    w.var(facts.len() as u64);
+    for (k, v) in facts {
+        w.0.extend_from_slice(k);
+        w.bytes(&tx.portable_tree(v, &mut nodes, &|id| present(tx, id))?);
+    }
+    body(tx, &mut w, &mut |v| {
+        tx.portable_tree(&Tree::of(v, tx.cache()), &mut nodes, &|id| present(tx, id))
+    })?;
+    let mut f = W::new();
+    f.var(nodes.len() as u64);
+    for enc in nodes.values() {
+        f.bytes(enc);
+    }
+    f.0.extend_from_slice(&w.0);
+    let f = f.done();
+    frame(tx.base_mut(), &f);
+    Ok(())
+}
+
+/// The frame of an operation that isn't an apply, written once it ran: what each function gave and the operation,
+/// with the nodes below their values the keyspace before the write lacks.
+pub fn op_frame<S: Staging>(tx: &mut Tx<'_, S>, facts: &BTreeMap<[u8; 32], Tree>, op: &Op) -> Result<()> {
+    facts_frame(tx, facts, &|tx, id| tx.stored_before(id), |_, w, _| {
+        put_op(w, op);
+        Ok(())
+    })
+}
+
+/// An apply's frame before its changes: the operation without them.
+pub fn apply_frame<S: Staging>(stage: &mut S, op: &Op) -> Result<()> {
+    let mut w = W::new();
+    w.var(0).var(0);
+    put_op(&mut w, op);
+    frame(stage, &w.done());
+    Ok(())
+}
+
+/// An apply's changes at its commit: each one's frame, of what functions gave while it ran and the nodes the
+/// keyspace lacked as it started, written once it ran; and after the last, a frame of what came after it.
+pub struct Listed<'c> {
+    pub changes: &'c [Change],
+    pub at: usize,
+    pub rec: &'c Recording<'c>,
+}
+
+impl<S: Staging> Changes<S> for Listed<'_> {
+    fn next(&mut self, tx: &mut Tx<'_, S>) -> Result<Option<Change>> {
+        tx.touched = Some(HashMap::new());
+        let ch = self.changes.get(self.at).cloned();
+        self.at += 1;
+        Ok(ch)
+    }
+
+    fn ran(&mut self, tx: &mut Tx<'_, S>, ch: &Change) -> Result<()> {
+        self.frame(tx, Some(ch))
+    }
+}
+
+impl Listed<'_> {
+    /// Writes the frame of the stretch since the last, and of `ch` when it ran in it.
+    pub fn frame<S: Staging>(&self, tx: &mut Tx<'_, S>, ch: Option<&Change>) -> Result<()> {
+        let touched = tx.touched.take().unwrap_or_default();
+        let facts = std::mem::take(&mut *self.rec.facts.borrow_mut());
+        facts_frame(
+            tx,
+            &facts,
+            &|tx, id| match touched.get(id) {
+                Some(was) => Ok(*was),
+                None => tx.stored(id),
+            },
+            |_, w, tree| match ch {
+                Some(ch) => put_change(w, ch, tree),
+                None => Ok(()),
+            },
+        )
+    }
+}
+
+/// No changes: what a write that isn't an apply runs with.
+pub struct NoChanges;
+
+impl<S: Keys> Changes<S> for NoChanges {
+    fn next(&mut self, _: &mut Tx<'_, S>) -> Result<Option<Change>> {
+        Ok(None)
+    }
+    fn ran(&mut self, _: &mut Tx<'_, S>, _: &Change) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// A frame's own value nodes, by id.
+type Nodes = HashMap<Id, Arc<[u8]>>;
+
+/// Reads a frame's nodes and what its functions gave, giving those to `facts`; returns the frame's reader past them.
+fn read_facts<'f, S: Keys>(tx: &Tx<'_, S>, f: &'f [u8], facts: &Facts) -> Result<(R<'f>, Nodes)> {
+    let mut r = R::new(f);
+    let mut nodes = Nodes::new();
+    for _ in 0..r.var()? {
+        let enc = r.bytes()?;
+        nodes.insert(st_core_value::tree::id(enc), enc.into());
+    }
+    let mut got = HashMap::new();
+    for _ in 0..r.var()? {
+        let k: [u8; 32] =
+            r.b.get(r.at..r.at + 32)
+                .ok_or_else(|| corrupt("a fact"))?
+                .try_into()
+                .unwrap();
+        r.at += 32;
+        got.insert(k, tx.load_enc(r.bytes()?, Some(&nodes))?);
+    }
+    *facts.0.borrow_mut() = got;
+    Ok((r, nodes))
+}
+
+/// An apply's changes at a replay: its record's frames, each read and its functions' results given to the run
+/// before its change runs; after the last, the frame of what came after it.
+struct Framed<'r, 'f> {
+    record: &'r mut dyn std::io::Read,
+    left: u64,
+    facts: &'f Facts<'f>,
+}
+
+impl<S: Keys> Changes<S> for Framed<'_, '_> {
+    fn next(&mut self, tx: &mut Tx<'_, S>) -> Result<Option<Change>> {
+        let f = read_frame(self.record)?.ok_or_else(|| corrupt("an apply's record ends before its changes"))?;
+        let (mut r, nodes) = read_facts(tx, &f, self.facts)?;
+        if self.left == 0 {
+            return if r.end() {
+                Ok(None)
+            } else {
+                Err(corrupt("an apply's last frame runs on"))
+            };
+        }
+        self.left -= 1;
+        let ch = get_change(&mut r, &|enc| tx.load_enc(enc, Some(&nodes)))?;
+        if !r.end() {
+            return Err(corrupt("a change's frame runs on"));
+        }
+        Ok(Some(ch))
+    }
+
+    fn ran(&mut self, _: &mut Tx<'_, S>, _: &Change) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// Derives the record at `pos` over the keyspace before it, reading it as it goes, writing what it makes into
+/// `stage`: [`run_op`], its module functions answered from what the record kept.
+pub fn derive<S: Staging>(pos: u64, record: &mut dyn std::io::Read, stage: &mut S) -> std::result::Result<(), String> {
     derive_in(pos, record, stage).map_err(|e| format!("a store record doesn't derive: {e:?}"))
 }
 
-fn derive_in<S: Staging>(pos: u64, record: &[u8], stage: &mut S) -> Result<()> {
-    let mut r = R::new(record);
+fn derive_in<S: Staging>(pos: u64, record: &mut dyn std::io::Read, stage: &mut S) -> Result<()> {
+    let mut read = Counted(record, 0);
+    let head = read_frame(&mut read)?.ok_or_else(|| corrupt("an empty store record"))?;
+    let mut r = R::new(&head);
     if r.byte()? != VERSION {
         return Err(corrupt("a store record of another version"));
     }
@@ -1206,14 +1398,14 @@ fn derive_in<S: Staging>(pos: u64, record: &[u8], stage: &mut S) -> Result<()> {
             }
         }
     }
-    let mut nodes: HashMap<Id, Arc<[u8]>> = HashMap::new();
-    for _ in 0..r.var()? {
-        let enc = r.bytes()?;
-        nodes.insert(st_core_value::tree::id(enc), enc.into());
+    if !r.end() {
+        return Err(corrupt("a store record's header runs on"));
     }
     let cache = std::cell::RefCell::new(Caches::default());
-    let (facts, op) = {
-        let none = Facts(HashMap::new(), &cache);
+    let facts = Facts(std::cell::RefCell::new(HashMap::new()), &cache);
+    let opf = read_frame(&mut read)?.ok_or_else(|| corrupt("a store record without its operation"))?;
+    let (op, count) = {
+        let none = Facts(std::cell::RefCell::new(HashMap::new()), &cache);
         let reader = Tx::new(
             &mut *stage,
             meta.clone(),
@@ -1222,32 +1414,47 @@ fn derive_in<S: Staging>(pos: u64, record: &[u8], stage: &mut S) -> Result<()> {
             Config { index_space },
             &cache,
         );
-        let load = |enc: &[u8]| reader.load_enc(enc, Some(&nodes));
-        let mut facts = HashMap::new();
-        for _ in 0..r.var()? {
-            let k: [u8; 32] =
-                r.b.get(r.at..r.at + 32)
-                    .ok_or_else(|| corrupt("a fact"))?
-                    .try_into()
-                    .unwrap();
-            r.at += 32;
-            facts.insert(k, load(r.bytes()?)?);
+        let (mut r, nodes) = read_facts(&reader, &opf, &facts)?;
+        let _ = nodes;
+        let op = get_op(&mut r)?;
+        if !r.end() {
+            return Err(corrupt("a store record's operation runs on"));
         }
-        let op = get_op(&mut r, &load)?;
-        (facts, op)
+        op
     };
-    if !r.end() {
-        return Err(corrupt("a store record runs on"));
-    }
     let start = Start {
         meta,
         reg: Rc::new(reg),
         dirty: ids,
         config: Config { index_space },
     };
-    let len = record.len() as u64;
-    run_write(stage, &start, &Facts(facts, &cache), &cache, vec![], &op, pos, |_, _, _| {
-        Some(len)
-    })?;
+    let (_, mut tx) = match count {
+        Some(left) => {
+            let mut changes = Framed {
+                record: &mut read,
+                left,
+                facts: &facts,
+            };
+            run_op(stage, &start, &facts, &cache, vec![], &op, pos, &mut changes)?
+        }
+        None => run_op(stage, &start, &facts, &cache, vec![], &op, pos, &mut NoChanges)?,
+    };
+    if read_frame(&mut read)?.is_some() {
+        return Err(corrupt("a store record runs on"));
+    }
+    let len = read.1;
+    tx.finish(&start.dirty);
+    tx.settle(pos, len);
     Ok(())
+}
+
+/// A record's reader, counting what it read.
+struct Counted<'r>(&'r mut dyn std::io::Read, u64);
+
+impl std::io::Read for Counted<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.0.read(buf)?;
+        self.1 += n as u64;
+        Ok(n)
+    }
 }

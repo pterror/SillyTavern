@@ -9,6 +9,7 @@
 
 mod clean;
 mod keys;
+mod record;
 mod scrub;
 mod view;
 
@@ -20,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 
+pub use record::Record;
 pub use scrub::{BackupReport, ScrubReport};
 pub use view::{Out, RankedScan, View};
 
@@ -32,7 +34,7 @@ use crate::keyspace::val::Val;
 use crate::keyspace::{Hooks, KsConfig, KsError, Keyspace, Snapshot};
 use crate::lock::{DirLock, LockError};
 use crate::log::{
-    self, FileScan, Found, Item, Layout, LogConfig, ScanError, ScanState, Tail, location, split,
+    self, FileScan, Found, Item, Layout, LogConfig, Piece, ScanError, ScanState, Tail, location, split,
 };
 use crate::seal::{FileKind, Nonce, Seal};
 use crate::unlock::{Unlock, UnlockError};
@@ -113,9 +115,10 @@ pub type EngineResult<T> = Result<T, EngineError>;
 
 /// Turns each record into entries of the derived keyspace. The engine calls it for every record of a
 /// [`Engine::commit`] at commit, and for every record a replay reads (a staged one too), with what the keyspace held
-/// before that record each time, so it must derive from its arguments alone.
+/// before that record each time, so it must derive from its arguments alone. A replay reads a record's pieces as the
+/// deriver reads it, so a record of any size derives in bounded memory.
 pub trait Deriver: Send + Sync + 'static {
-    fn derive(&self, pos: u64, record: &[u8], view: &View, out: &mut Out) -> Result<(), String>;
+    fn derive(&self, pos: u64, record: &mut Record, view: &View, out: &mut Out) -> Result<(), String>;
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -154,21 +157,16 @@ const WRITE_CHUNK: usize = 1 << 20;
 type Done = Box<dyn FnOnce(EngineResult<Range<u64>>) + Send>;
 type Records = Box<dyn Iterator<Item = Vec<u8>> + Send>;
 
-pub(crate) struct Moving {
-    offset: u64,
-    pos: u64,
-    moved: bool,
-    payload: Vec<u8>,
-}
-
 enum Work {
     Commit(Records),
-    Staged(Vec<u8>, Box<Stage>),
-    /// Records of `file` to move to the log's end, those still current; `last` holds the positions of the
-    /// file's own records once these are its last.
+    Staged(Box<Stage>),
+    /// The records of `file` from `from` to `to` to move to the log's end, those still current, read as they are
+    /// moved; `last` holds the positions of the file's own records once these are its last.
     Relocate {
         file: u64,
-        records: Vec<Moving>,
+        nonce: Nonce,
+        from: ScanState,
+        to: u64,
         last: Option<(u64, u64)>,
     },
     Remove(u64),
@@ -259,14 +257,15 @@ fn last_derived(view: &View) -> EngineResult<u64> {
         .unwrap_or(0))
 }
 
-/// What one commit derives, made by its committer: entries over the keyspace as published when the stage was made.
-/// The engine takes them as what the commit's record derives, without deriving it, and refuses the commit when a
-/// record was derived since the stage was made; a replay derives the record, so the deriver must make from it what
-/// the stage held.
+/// What one commit derives, made by its committer: a record, written as it is made, and entries over the keyspace
+/// as published when the stage was made. The engine takes them as what the record derives, without deriving it, and
+/// refuses the commit when a record was derived since the stage was made; a replay derives the record, so the
+/// deriver must make from it what the stage held. Neither the record nor the entries need fit in memory.
 pub struct Stage {
     pin: crate::keyspace::Pinned,
     out: Out,
     base: u64,
+    record: record::Pending,
 }
 
 impl Stage {
@@ -311,6 +310,16 @@ impl Stage {
 
     pub fn out(&mut self) -> &mut Out {
         &mut self.out
+    }
+
+    /// Appends `bytes` to the record the stage commits.
+    pub fn record(&mut self, bytes: &[u8]) {
+        self.record.write(bytes);
+    }
+
+    /// How long the record is so far.
+    pub fn record_len(&self) -> u64 {
+        self.record.len()
     }
 
     /// The position the staged record gets.
@@ -508,6 +517,13 @@ impl Engine {
         let seal = Arc::new(crate::unlock::seal_for(dir, unlock, new)?);
         ensure_dir(&log_dir)?;
         let ks = Keyspace::open(&dir.join("runs"), cfg.ks, pool.clone(), seal.clone())?;
+        for e in fs::read_dir(&log_dir)? {
+            let name = e?.file_name();
+            if name.to_str().is_some_and(record::is_pending) {
+                crate::faults::op(crate::faults::Op::Remove, &log_dir.join(&name))?;
+                fs::remove_file(log_dir.join(&name))?;
+            }
+        }
         let last = last_log_file(&log_dir)?;
         if let Some(last) = last {
             recover_tail(&cfg.log, &seal, &log_dir, last)?;
@@ -589,25 +605,22 @@ impl Engine {
             pin,
             out: Out::spilling(self.inner.ks.clone()),
             base: base.unwrap_or(u64::MAX),
+            record: record::Pending::new(&self.inner.log_dir),
         }
     }
 
-    /// Appends `record` as one commit, with the entries `stage` holds as what it derives; see [`Stage`].
-    pub fn commit_staged(
-        &self,
-        record: Vec<u8>,
-        stage: Stage,
-        done: impl FnOnce(EngineResult<Range<u64>>) + Send + 'static,
-    ) {
+    /// Appends the record `stage` holds as one commit, with the entries it holds as what the record derives; see
+    /// [`Stage`].
+    pub fn commit_staged(&self, stage: Stage, done: impl FnOnce(EngineResult<Range<u64>>) + Send + 'static) {
         self.inner.submit(Job {
-            work: Work::Staged(record, Box::new(stage)),
+            work: Work::Staged(Box::new(stage)),
             done: Box::new(done),
         });
     }
 
-    pub fn commit_staged_wait(&self, record: Vec<u8>, stage: Stage) -> EngineResult<Range<u64>> {
+    pub fn commit_staged_wait(&self, stage: Stage) -> EngineResult<Range<u64>> {
         let (tx, rx) = std::sync::mpsc::channel();
-        self.commit_staged(record, stage, move |r| drop(tx.send(r)));
+        self.commit_staged(stage, move |r| drop(tx.send(r)));
         self.inner.pool.exec.recv(&rx).unwrap_or(Err(EngineError::Closed))
     }
 
@@ -744,37 +757,41 @@ impl Inner {
         lay.spill_if_full(&self.ks)
     }
 
-    /// What the deriver makes of a record not moved, and the engine's own entries of it.
+    /// What the deriver makes of a record not moved, and the engine's own entries of it; `at` is where its first
+    /// piece is. Returns how long the record is.
     fn derive_record(
         &self,
         lay: &mut Layered,
         below: Below,
         at: (u64, u64, Option<u64>),
         pos: u64,
-        record: &[u8],
+        record: &mut Record,
         next_pos: u64,
-    ) -> Result<(), JobError> {
+    ) -> Result<u64, JobError> {
         let mut out = Out::spilling(self.ks.clone());
         let derived = {
             let view = self.view(lay, below);
             self.deriver.derive(pos, record, &view, &mut out)
         };
+        let len = record.finish();
         if let Some(e) = out.failed.take() {
             return Err(JobError::Fail(e));
         }
         derived.map_err(JobError::Refused)?;
-        self.place_record(lay, at, pos, record);
-        self.take_out(lay, below, out, next_pos)
+        let len = len?;
+        self.place_record(lay, at, pos, len);
+        self.take_out(lay, below, out, next_pos)?;
+        Ok(len)
     }
 
-    /// The engine's own entries of a record not moved: its block in the position index when it is the first
-    /// there, and its bytes in its file's account.
-    fn place_record(&self, lay: &mut Layered, at: (u64, u64, Option<u64>), pos: u64, record: &[u8]) {
+    /// The engine's own entries of a record not moved, `len` bytes long: its block in the position index when it
+    /// is the first there, and its bytes in its file's account.
+    fn place_record(&self, lay: &mut Layered, at: (u64, u64, Option<u64>), pos: u64, len: u64) {
         let (file, _, first) = at;
         if let Some(block) = first {
             lay.put(keys::native(pos), Val::Put(keys::loc_bytes(location(file, block))));
         }
-        lay.put(keys::account(file), Val::AddMap(vec![(keys::TOTAL, record.len() as i64)]));
+        lay.put(keys::account(file), Val::AddMap(vec![(keys::TOTAL, len as i64)]));
         lay.put(keys::last(), Val::Max(pos));
     }
 
@@ -836,6 +853,11 @@ impl Inner {
 
     fn moved_here(&self, lay: &mut Layered, file: u64, at: u64, pos: u64, len: usize) {
         lay.put(keys::moved(pos), Val::Put(keys::loc_bytes(location(file, at))));
+        self.moved_bytes(lay, file, len);
+    }
+
+    /// Counts bytes of a moved record in the account of the file it is moved to.
+    fn moved_bytes(&self, lay: &mut Layered, file: u64, len: usize) {
         lay.put(keys::account(file), Val::AddMap(vec![(keys::TOTAL, len as i64)]));
     }
 
@@ -1108,86 +1130,78 @@ impl Inner {
                 for record in records {
                     let pos = *next_pos;
                     *next_pos += 1;
-                    let (at, block) = g.layout.record(&self.seal, pos, false, &record);
+                    let mut at = (g.layout.file, 0, None);
+                    for (piece, r) in Piece::split(record.len()) {
+                        let (o, block) = g.layout.piece(&self.seal, pos, false, piece, &record[r]);
+                        if piece.first() {
+                            at = (g.layout.file, o, block);
+                        }
+                        self.check_size(g, start)?;
+                        self.write_some(g)?;
+                    }
                     let below = Below {
                         group: &g.group,
                         snap: g.snap,
                     };
-                    self.derive_record(
-                        lay,
-                        below,
-                        (g.layout.file, at, block),
-                        pos,
-                        &record,
-                        *next_pos,
-                    )?;
+                    self.derive_record(lay, below, at, pos, &mut Record::bytes(&record), *next_pos)?;
                     self.counters.records.fetch_add(1, Ordering::Relaxed);
-                    self.check_size(g, start)?;
                     self.spill_if_full(lay)?;
-                    self.write_some(g)?;
                 }
                 Ok(first..*next_pos)
             }
-            Work::Staged(record, stage) => {
-                let Stage { pin, mut out, base } = *stage;
+            Work::Staged(stage) => {
+                let Stage {
+                    pin,
+                    mut out,
+                    base,
+                    record,
+                } = *stage;
                 drop(pin);
                 if let Some(e) = out.failed.take() {
                     return Err(JobError::Fail(e));
                 }
-                let pos = *next_pos;
-                *next_pos += 1;
-                let (at, block) = g.layout.record(&self.seal, pos, false, &record);
+                let mut record = record;
+                if let Some(e) = record.failed.take() {
+                    return Err(JobError::Fail(e.into()));
+                }
                 let below = Below {
                     group: &g.group,
                     snap: g.snap,
                 };
-                let at = (g.layout.file, at, block);
                 if last_derived(&self.view(lay, below))? != base {
                     return Err(JobError::Refused(format!(
                         "the stage is of the keyspace through position {base}, and more was derived since"
                     )));
                 }
-                self.place_record(lay, at, pos, &record);
+                let pos = *next_pos;
+                *next_pos += 1;
+                let mut at = (g.layout.file, 0, None);
+                record.pieces(|piece, bytes| -> Result<(), JobError> {
+                    let (o, block) = g.layout.piece(&self.seal, pos, false, piece, bytes);
+                    if piece.first() {
+                        at = (g.layout.file, o, block);
+                    }
+                    self.check_size(g, start)?;
+                    Ok(self.write_some(g)?)
+                })?;
+                let below = Below {
+                    group: &g.group,
+                    snap: g.snap,
+                };
+                self.place_record(lay, at, pos, record.len());
                 self.take_out(lay, below, out, *next_pos)?;
                 self.counters.records.fetch_add(1, Ordering::Relaxed);
-                self.check_size(g, start)?;
                 self.spill_if_full(lay)?;
-                self.write_some(g)?;
                 Ok(first..*next_pos)
             }
             Work::Relocate {
                 file,
-                records,
+                nonce,
+                from,
+                to,
                 last,
             } => {
-                for m in records {
-                    let current = {
-                        let below = Below {
-                            group: &g.group,
-                            snap: g.snap,
-                        };
-                        let view = self.view(lay, below);
-                        let here = view.sys_loc(&keys::moved(m.pos))?;
-                        let current = if m.moved {
-                            here == Some(location(file, m.offset))
-                        } else {
-                            here.is_none()
-                        };
-                        current && view.sys_get(&keys::released(file, m.pos))?.is_none()
-                    };
-                    if !current {
-                        continue;
-                    }
-                    let (at, _) = g.layout.record(&self.seal, m.pos, true, &m.payload);
-                    self.moved_here(lay, g.layout.file, at, m.pos, m.payload.len());
-                    self.counters.moved.fetch_add(1, Ordering::Relaxed);
-                    self.counters
-                        .moved_bytes
-                        .fetch_add(m.payload.len() as u64, Ordering::Relaxed);
-                    self.check_size(g, start)?;
-                    self.spill_if_full(lay)?;
-                    self.write_some(g)?;
-                }
+                self.relocate(g, lay, file, nonce, from, to, start)?;
                 if let Some(native) = last {
                     let at = g.layout.cleaned(&self.seal, file, native.0, native.1);
                     let mark = location(g.layout.file, at);
@@ -1204,6 +1218,95 @@ impl Inner {
                 g.layout.removed(&self.seal, file);
                 lay.put(keys::gone(file), Val::Del);
                 Ok(first..first)
+            }
+        }
+    }
+
+    /// Moves the records of `file` that start in `[from, to)` and are still current to the log's end, a piece at a
+    /// time as it reads them.
+    #[allow(clippy::too_many_arguments)]
+    fn relocate(
+        &self,
+        g: &mut Writing,
+        lay: &mut Layered,
+        file: u64,
+        nonce: Nonce,
+        from: ScanState,
+        to: u64,
+        start: u64,
+    ) -> Result<(), JobError> {
+        let path = self.log_dir.join(log::file_name(file));
+        let handle = File::open(&path)?;
+        let len = handle.metadata()?.len();
+        let corrupt = |why: String| {
+            JobError::Fail(EngineError::Corrupt {
+                file: path.display().to_string(),
+                why,
+            })
+        };
+        let mut scan = FileScan::new(&self.cfg.log, &self.seal, nonce, &handle, len, from);
+        // The record being copied: its position, whether it is current, and where its copy starts.
+        let mut copying: Option<(u64, bool, u64)> = None;
+        loop {
+            let at_end = scan.state().offset() >= to && copying.is_none();
+            if at_end {
+                return Ok(());
+            }
+            let (at, item) = match scan.step()? {
+                Ok(Some((at, Found::Item(i)))) => (at, i),
+                Ok(Some(_)) => continue,
+                Ok(None) => return Ok(()),
+                Err(e) => return Err(corrupt(format!("{e:?}"))),
+            };
+            let Item::Record {
+                pos,
+                moved,
+                payload,
+                piece,
+            } = item
+            else {
+                continue;
+            };
+            if piece.first() {
+                if copying.is_some() {
+                    return Err(corrupt(format!("a record at {at} starts inside another")));
+                }
+                let current = {
+                    let below = Below {
+                        group: &g.group,
+                        snap: g.snap,
+                    };
+                    let view = self.view(lay, below);
+                    let here = view.sys_loc(&keys::moved(pos))?;
+                    let current = if moved {
+                        here == Some(location(file, at))
+                    } else {
+                        here.is_none()
+                    };
+                    current && view.sys_get(&keys::released(file, pos))?.is_none()
+                };
+                copying = Some((pos, current, 0));
+            } else if copying.is_none_or(|(p, ..)| p != pos) {
+                return Err(corrupt(format!("a piece at {at} of no record before it")));
+            }
+            let (p, current, loc) = copying.as_mut().unwrap();
+            if *current {
+                let (o, _) = g.layout.piece(&self.seal, *p, true, piece, &payload);
+                if piece.first() {
+                    *loc = location(g.layout.file, o);
+                }
+                self.check_size(g, start)?;
+                self.write_some(g)?;
+                self.counters.moved_bytes.fetch_add(payload.len() as u64, Ordering::Relaxed);
+                self.moved_bytes(lay, g.layout.file, payload.len());
+            }
+            if piece.last() {
+                let (p, current, loc) = copying.take().unwrap();
+                if current {
+                    lay.put(keys::moved(p), Val::Put(keys::loc_bytes(loc)));
+                    self.counters.moved.fetch_add(1, Ordering::Relaxed);
+                    self.spill_if_full(lay)?;
+                }
             }
         }
     }
@@ -1281,27 +1384,62 @@ impl Inner {
                     }
                     Found::Item(Item::Record {
                         pos,
-                        moved: false,
+                        moved,
                         payload,
-                    }) => {
-                        let block = log::block_start(self.cfg.log.block_size, at);
-                        let first = (last_first != Some(block)).then_some(block);
-                        last_first = Some(block);
-                        next_pos = next_pos.max(pos + 1);
-                        self.counters.replayed.fetch_add(1, Ordering::Relaxed);
-                        let below = Below {
-                            group: &empty,
-                            snap: &snap,
+                        piece,
+                    }) if piece.first() => {
+                        let mut done = piece.last();
+                        let mut next = || -> io::Result<Option<Vec<u8>>> {
+                            while !done {
+                                match scan.step()? {
+                                    Ok(Some((_, Found::Gap))) => {}
+                                    Ok(Some((
+                                        _,
+                                        Found::Item(Item::Record {
+                                            pos: p,
+                                            moved: m,
+                                            payload,
+                                            piece,
+                                        }),
+                                    ))) if p == pos && m == moved && !piece.first() => {
+                                        done = piece.last();
+                                        return Ok(Some(payload));
+                                    }
+                                    _ => {
+                                        return Err(io::Error::new(
+                                            io::ErrorKind::InvalidData,
+                                            format!("the pieces of the record at position {pos} end before its last"),
+                                        ));
+                                    }
+                                }
+                            }
+                            Ok(None)
                         };
-                        self.derive_record(&mut lay, below, (file, at, first), pos, &payload, next_pos)
+                        let mut record = Record::pieces(payload, &mut next);
+                        if moved {
+                            match record.finish() {
+                                Ok(len) => {
+                                    self.moved_here(&mut lay, file, at, pos, len as usize);
+                                    Ok(())
+                                }
+                                Err(e) => return Err(corrupt(e.to_string())),
+                            }
+                        } else {
+                            let block = log::block_start(self.cfg.log.block_size, at);
+                            let first = (last_first != Some(block)).then_some(block);
+                            last_first = Some(block);
+                            next_pos = next_pos.max(pos + 1);
+                            self.counters.replayed.fetch_add(1, Ordering::Relaxed);
+                            let below = Below {
+                                group: &empty,
+                                snap: &snap,
+                            };
+                            self.derive_record(&mut lay, below, (file, at, first), pos, &mut record, next_pos)
+                                .map(|_| ())
+                        }
                     }
-                    Found::Item(Item::Record {
-                        pos,
-                        moved: true,
-                        payload,
-                    }) => {
-                        self.moved_here(&mut lay, file, at, pos, payload.len());
-                        Ok(())
+                    Found::Item(Item::Record { pos, .. }) => {
+                        return Err(corrupt(format!("a piece at {at} of the record at position {pos}, before its first")));
                     }
                     Found::Item(Item::Cleaned { file: f, lo, hi }) => {
                         let below = Below {
@@ -1345,7 +1483,7 @@ impl Inner {
             FileScan::new(&self.cfg.log, &self.seal, nonce, handle, len, ScanState::at(&nonce, block)).by_block();
         while scan.state().offset() < at {
             match scan.step()? {
-                Ok(Some((o, Found::Item(Item::Record { moved: false, .. })))) if o < at => {
+                Ok(Some((o, Found::Item(Item::Record { moved: false, piece, .. })))) if o < at && piece.first() => {
                     return Ok(Some(block));
                 }
                 Ok(Some(_)) => {}
@@ -1384,7 +1522,8 @@ impl Inner {
         self.readers.lock().unwrap().retain(|(f, _)| *f != file);
     }
 
-    /// The records starting in the block at `block` of `file`, each checked; `None` when the file is gone.
+    /// The items starting in the block at `block` of `file`, each checked, a record whole with the pieces after its
+    /// first read on past the block; `None` when the file is gone.
     fn block_records(&self, file: u64, block: u64) -> EngineResult<Option<Vec<(u64, Item)>>> {
         let Some(r) = self.reader(file)? else {
             return Ok(None);
@@ -1393,19 +1532,59 @@ impl Inner {
         let len = handle.metadata()?.len();
         let mut scan =
             FileScan::new(&self.cfg.log, &self.seal, *nonce, handle, len, ScanState::at(nonce, block)).by_block();
+        let corrupt = |why: String| EngineError::Corrupt {
+            file: self.log_dir.join(log::file_name(file)).display().to_string(),
+            why,
+        };
         let mut out = Vec::new();
         let end = block + self.cfg.log.block_size;
-        while scan.state().offset() < end {
-            match scan.step()? {
-                Ok(Some((at, Found::Item(i)))) => out.push((at, i)),
-                Ok(Some(_)) => {}
-                Ok(None) => break,
-                Err(e) => {
-                    return Err(EngineError::Corrupt {
-                        file: self.log_dir.join(log::file_name(file)).display().to_string(),
-                        why: format!("{e:?}"),
-                    });
+        let mut whole: Option<(u64, Item)> = None;
+        while whole.is_some() || scan.state().offset() < end {
+            let (at, item) = match scan.step()? {
+                Ok(Some((at, Found::Item(i)))) => (at, i),
+                Ok(Some(_)) => continue,
+                Ok(None) if whole.is_none() => break,
+                Ok(None) => return Err(corrupt("a record's pieces end before its last".into())),
+                Err(e) => return Err(corrupt(format!("{e:?}"))),
+            };
+            if let Some((_, Item::Record { pos, moved, payload, .. })) = &mut whole {
+                let Item::Record {
+                    pos: p,
+                    moved: m,
+                    payload: more,
+                    piece,
+                } = item
+                else {
+                    return Err(corrupt(format!("an item at {at} inside a record's pieces")));
+                };
+                if p != *pos || m != *moved || piece.first() {
+                    return Err(corrupt(format!("an item at {at} inside a record's pieces")));
                 }
+                payload.extend_from_slice(&more);
+                if piece.last() {
+                    out.extend(whole.take());
+                }
+                continue;
+            }
+            match item {
+                Item::Record { piece, .. } if !piece.first() => {}
+                Item::Record {
+                    pos,
+                    moved,
+                    payload,
+                    piece,
+                } if !piece.last() => {
+                    whole = Some((
+                        at,
+                        Item::Record {
+                            pos,
+                            moved,
+                            payload,
+                            piece: Piece::Whole,
+                        },
+                    ));
+                }
+                i => out.push((at, i)),
             }
         }
         Ok(Some(out))
@@ -1453,6 +1632,7 @@ impl Inner {
                 pos: p,
                 moved: m,
                 payload,
+                ..
             } if p == pos && m == moved => Some(payload),
             _ => None,
         })))
@@ -1507,6 +1687,7 @@ impl Inner {
                         pos: p,
                         moved: false,
                         payload,
+                        ..
                     } = i
                         && p >= from.max(first)
                     {

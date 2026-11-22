@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use st_core_engine::engine::{self, Deriver, Engine, Out, Stage, View};
+use st_core_engine::engine::{self, Deriver, Engine, Out, Record, Stage, View};
 use st_core_engine::keyspace::KsConfig;
 use st_core_engine::keyspace::pool::Pool;
 use st_core_engine::log::LogConfig;
@@ -234,10 +234,14 @@ impl Staging for Over<'_, '_> {
     fn release(&mut self, pos: u64, len: u64) {
         self.out.release(pos, len);
     }
+    fn record(&mut self, _: &[u8]) {}
+    fn record_len(&self) -> u64 {
+        0
+    }
 }
 
 impl Deriver for StoreDeriver {
-    fn derive(&self, pos: u64, record: &[u8], view: &View, out: &mut Out) -> Result<(), String> {
+    fn derive(&self, pos: u64, record: &mut Record, view: &View, out: &mut Out) -> Result<(), String> {
         derive(pos, record, &mut Over { view, out })
     }
 }
@@ -301,6 +305,13 @@ impl<P: Probe> Staging for EngineStage<P> {
     fn release(&mut self, pos: u64, len: u64) {
         self.0.out().release(pos, len);
     }
+    #[inline]
+    fn record(&mut self, bytes: &[u8]) {
+        self.0.record(bytes);
+    }
+    fn record_len(&self) -> u64 {
+        self.0.record_len()
+    }
 }
 
 pub struct EngineLog<P = Quiet> {
@@ -326,9 +337,9 @@ impl<P: Probe> Log for EngineLog<P> {
         stage.0.next()
     }
 
-    fn commit(&self, record: Vec<u8>, stage: EngineStage<P>) -> Result<(), Fault> {
+    fn commit(&self, stage: EngineStage<P>) -> Result<(), Fault> {
         self.engine
-            .commit_staged_wait(record, stage.0)
+            .commit_staged_wait(stage.0)
             .map(|_| ())
             .map_err(|e| e.to_string())
     }

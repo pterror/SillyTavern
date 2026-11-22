@@ -122,7 +122,7 @@ impl<K: Keys> Tx<'_, K> {
             }
             None => {
                 self.put_blob_rec(&h, until, bytes);
-                self.tags.insert(keys::blobrec(&h));
+                self.tag(&keys::blobrec(&h));
             }
         }
         self.unkept.push(Kept::Blob(h));
@@ -280,10 +280,9 @@ impl<K: Keys> Tx<'_, K> {
                     {
                         self.del(keys::blob(&h));
                         self.del(keys::blobuntil(b.until, &h));
-                        self.tags.remove(&keys::blobrec(&h));
-                        for (rk, v) in self.all(&keys::blobrec(&h))? {
-                            let pos = u64_of(&rk[rk.len() - 8..])?;
-                            self.release_record(pos, u64_of(&v)?)?;
+                        self.untag(&keys::blobrec(&h));
+                        for (rk, _) in self.all(&keys::blobrec(&h))? {
+                            self.release_record(u64_of(&rk[rk.len() - 8..])?)?;
                             self.del(rk);
                         }
                     }
@@ -293,11 +292,19 @@ impl<K: Keys> Tx<'_, K> {
         Ok(())
     }
 
-    /// Releases a record of the log, once.
-    pub fn release_record(&mut self, pos: u64, len: u64) -> Result<()> {
-        if !self.has(&keys::released(pos))? {
-            self.releases.insert((pos, len));
+    /// Releases a record of the log some tag names, once.
+    pub fn release_record(&mut self, pos: u64) -> Result<()>
+    where
+        K: Staging,
+    {
+        if self.has(&keys::released(pos))? || self.releases.range((pos, 0)..=(pos, u64::MAX)).next().is_some() {
+            return Ok(());
         }
+        let len = self
+            .get(&keys::reclen(pos))?
+            .ok_or_else(|| corrupt("a tagged record without its length"))?;
+        self.releases.insert((pos, u64_of(&len)?));
+        self.del(keys::reclen(pos));
         Ok(())
     }
 }

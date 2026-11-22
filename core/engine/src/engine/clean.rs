@@ -4,7 +4,7 @@
 use std::fs::{self, File};
 use std::sync::atomic::Ordering;
 
-use super::{EngineError, EngineResult, Inner, Job, Moving, View, Work, keys};
+use super::{EngineError, EngineResult, Inner, Job, View, Work, keys};
 use crate::log::{self, FileScan, Found, Item, ScanState};
 use crate::seal::Nonce;
 
@@ -130,21 +130,17 @@ impl Inner {
         let path = self.log_dir.join(log::file_name(cleaning.file));
         let handle = File::open(&path)?;
         let len = handle.metadata()?.len();
-        let mut scan = FileScan::new(&self.cfg.log, &self.seal, cleaning.nonce, &handle, len, cleaning.state);
-        let (mut records, mut bytes, mut ended) = (Vec::new(), 0u64, false);
-        while bytes < self.cfg.clean_bytes {
+        let from = cleaning.state;
+        let mut scan = FileScan::new(&self.cfg.log, &self.seal, cleaning.nonce, &handle, len, from);
+        let (mut bytes, mut ended, mut inside) = (0u64, false, false);
+        while bytes < self.cfg.clean_bytes || inside {
             match scan.step()? {
-                Ok(Some((at, Found::Item(Item::Record { pos, moved, payload })))) => {
-                    if !moved {
+                Ok(Some((_, Found::Item(Item::Record { pos, moved, payload, piece })))) => {
+                    if !moved && piece.first() {
                         cleaning.native = (cleaning.native.0.min(pos), cleaning.native.1.max(pos));
                     }
                     bytes += payload.len() as u64;
-                    records.push(Moving {
-                        offset: at,
-                        pos,
-                        moved,
-                        payload,
-                    });
+                    inside = !piece.last();
                 }
                 Ok(Some(_)) => {}
                 Ok(None) => {
@@ -160,7 +156,7 @@ impl Inner {
             }
         }
         cleaning.state = scan.state();
-        let file = cleaning.file;
+        let (file, nonce, to) = (cleaning.file, cleaning.nonce, cleaning.state.offset());
         let last = ended.then_some(cleaning.native);
         {
             let mut c = self.clean.lock().unwrap();
@@ -172,7 +168,9 @@ impl Inner {
         self.submit(Job {
             work: Work::Relocate {
                 file,
-                records,
+                nonce,
+                from,
+                to,
                 last,
             },
             done: Box::new(self.after_job()),

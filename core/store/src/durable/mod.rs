@@ -116,9 +116,9 @@ impl<L: Log> Shared<L> {
         })
     }
 
-    /// Runs a write on a stage and commits its record with what it derived there, all or none. A write that
-    /// wrote no entry and says it needn't be written now (a query's use of a built index) keeps its counters and
-    /// registry in memory, for the next record.
+    /// Runs a write on a stage, writing its record there as it goes, and commits the record with what it derived
+    /// there, all or none. A write that wrote no entry and says it needn't be written now (a query's use of a built
+    /// index) keeps its counters and registry in memory, for the next record.
     fn op(&self, op: Op) -> Result<Answer> {
         let soft = matches!(op, Op::Prepare { .. });
         let mut stage = self.log.stage();
@@ -138,70 +138,58 @@ impl<L: Log> Shared<L> {
                 config: self.config,
             };
             let live = self.watches.borrow().iter().map(|(id, w)| (*id, w.clone())).collect();
-            let mut record = None;
-            let mut failed = None;
-            let ran = ops::run_write(
-                &mut stage,
-                &start,
-                &rec,
-                &self.cache,
-                live,
-                &op,
-                next,
-                |answer, wrote, tx| {
-                    let now = !soft || matches!(answer, Answer::Prepared(_, true, _));
-                    if !wrote && (!now || (tx.reg_dirty.is_empty() && tx.meta == start.meta)) {
-                        return None;
-                    }
-                    let dirty: Vec<(u64, Option<Ix>)> = start
-                        .dirty
-                        .iter()
-                        .map(|id| (*id, start.reg.ix.get(id).cloned()))
-                        .collect();
-                    let r = match ops::record(
-                        tx,
-                        &start.meta,
-                        &dirty,
-                        self.config.index_space,
-                        &rec.facts.borrow(),
-                        &op,
-                    ) {
-                        Ok(r) => r,
-                        Err(e) => {
-                            failed = Some(e);
-                            return None;
-                        }
-                    };
-                    let len = r.len() as u64;
-                    record = Some(r);
-                    Some(len)
-                },
-            )?;
-            if let Some(e) = failed {
-                return Err(e);
-            }
-            match record {
-                None => {
-                    st.dirty.extend(ran.reg_dirty.iter().copied());
-                    st.meta = ran.meta;
-                    st.reg = ran.reg;
-                    (ran.answer, None)
+            let dirty: Vec<(u64, Option<Ix>)> = start
+                .dirty
+                .iter()
+                .map(|id| (*id, start.reg.ix.get(id).cloned()))
+                .collect();
+            ops::header(&mut stage, &start.meta, &dirty, self.config.index_space);
+            let mut listed = match &op {
+                Op::Apply { changes, .. } => {
+                    ops::apply_frame(&mut stage, &op)?;
+                    Some(ops::Listed {
+                        changes,
+                        at: 0,
+                        rec: &rec,
+                    })
                 }
-                Some(record) => {
-                    let done = Done {
-                        meta: ran.meta,
-                        reg: ran.reg,
-                        clear_graph: ran.cleared_graph,
-                        clear_decls: ran.declared,
-                    };
-                    (ran.answer, Some((record, done, ran.emitted)))
+                _ => None,
+            };
+            let mut none = ops::NoChanges;
+            let changes: &mut dyn ops::Changes<L::Stage> = match &mut listed {
+                Some(l) => l,
+                None => &mut none,
+            };
+            let (answer, mut tx) = ops::run_op(&mut stage, &start, &rec, &self.cache, live, &op, next, changes)?;
+            let now = !soft || matches!(answer, Answer::Prepared(_, true, _));
+            if !tx.wrote() && (!now || (tx.reg_dirty.is_empty() && tx.meta == start.meta)) {
+                let ran = ops::Ran::of(answer, &mut tx);
+                st.dirty.extend(ran.reg_dirty.iter().copied());
+                st.meta = ran.meta;
+                st.reg = ran.reg;
+                (ran.answer, None)
+            } else {
+                match &listed {
+                    Some(l) => l.frame(&mut tx, None)?,
+                    None => ops::op_frame(&mut tx, &rec.facts.borrow(), &op)?,
                 }
+                let len = tx.base().record_len();
+                let ran = ops::Ran::of(answer, &mut tx);
+                tx.finish(&start.dirty);
+                tx.settle(next, len);
+                let done = Done {
+                    meta: ran.meta,
+                    reg: ran.reg,
+                    clear_graph: ran.cleared_graph,
+                    clear_decls: ran.declared,
+                };
+                (ran.answer, Some((done, ran.emitted)))
             }
         };
-        let Some((record, done, emitted)) = out else {
+        let Some((done, emitted)) = out else {
             return Ok(answer);
         };
-        self.log.commit(record, stage).map_err(storage)?;
+        self.log.commit(stage).map_err(storage)?;
         let old_last = {
             let mut st = self.st.borrow_mut();
             let old = st.meta.last;
@@ -563,13 +551,7 @@ impl<L: Log> Store for DurableStore<L> {
             Ok(())
         })?;
         let wanted = self.s.st.borrow().wanted.clone();
-        self.s
-            .op(Op::Apply {
-                node,
-                changes: changes.clone(),
-                wanted: wanted.clone(),
-            })
-            .map(|a| a.span())
+        self.s.op(Op::Apply { node, changes, wanted }).map(|a| a.span())
     }
 
     fn squash(

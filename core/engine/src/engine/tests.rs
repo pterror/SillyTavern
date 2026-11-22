@@ -86,7 +86,8 @@ impl Toy {
 }
 
 impl Deriver for Toy {
-    fn derive(&self, pos: u64, record: &[u8], view: &View, out: &mut Out) -> Result<(), String> {
+    fn derive(&self, pos: u64, record: &mut Record, view: &View, out: &mut Out) -> Result<(), String> {
+        let record = &record.rest().map_err(|e| e.to_string())?[..];
         let (&op, rest) = record.split_first().ok_or("an empty record")?;
         let (&n, rest) = rest.split_first().ok_or("a record without a key")?;
         let (key, value) = rest.split_at_checked(n as usize).ok_or("a key longer than its record")?;
@@ -273,12 +274,13 @@ fn records_read_back_by_position_and_their_entries_by_key() {
 fn staged(e: &Engine, r: &[u8]) -> Stage {
     let mut st = e.stage();
     let next = st.next();
+    st.record(r);
     let Stage { pin, out, .. } = &mut st;
     let view = View {
         ks: pin.keyspace(),
         layers: pin.layers(),
     };
-    Toy.derive(next, r, &view, out).unwrap();
+    Toy.derive(next, &mut Record::bytes(r), &view, out).unwrap();
     st
 }
 
@@ -295,7 +297,7 @@ fn a_staged_commit_reads_as_its_record_derived_and_a_stage_behind_the_keyspace_i
             }
             1 => {
                 let st = staged(&e, &r);
-                assert_eq!(e.commit_staged_wait(r.clone(), st).unwrap(), m.next..m.next + 1);
+                assert_eq!(e.commit_staged_wait(st).unwrap(), m.next..m.next + 1);
             }
             _ => {
                 let mut st = staged(&e, &r);
@@ -303,8 +305,8 @@ fn a_staged_commit_reads_as_its_record_derived_and_a_stage_behind_the_keyspace_i
                 let other = set(b"k0", &[i as u8]);
                 e.commit_wait(vec![other.clone()]).unwrap();
                 m.apply(&[other]);
-                assert!(matches!(e.commit_staged_wait(r.clone(), st), Err(EngineError::Refused(_))));
-                e.commit_staged_wait(r.clone(), staged(&e, &r)).unwrap();
+                assert!(matches!(e.commit_staged_wait(st), Err(EngineError::Refused(_))));
+                e.commit_staged_wait(staged(&e, &r)).unwrap();
             }
         }
         m.apply(&[r]);
@@ -728,6 +730,65 @@ fn cleaning_keeps_the_log_within_twice_what_lives_in_it_and_the_file_being_writt
         );
     }
     m.check(&e, "the end");
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_record_larger_than_a_piece_commits_staged_or_not_reads_back_replays_and_moves_whole() {
+    let dir = temp_dir("pieces");
+    let cfg = Config {
+        log: LogConfig {
+            block_size: 4096,
+            file_target: 1 << 20,
+        },
+        clean_bytes: 64 << 10,
+        ..SMALL
+    };
+    let big = |i: u8, n: usize| set(&[b'b', i], &(0..n).map(|j| (j * 7 + usize::from(i)) as u8).collect::<Vec<_>>());
+    let records = [
+        big(1, 3 * crate::log::PIECE_BYTES + 17),
+        set(b"small", b"one"),
+        big(2, crate::log::PIECE_BYTES),
+        big(3, 5 << 20),
+    ];
+    let mut m = Model::new();
+    {
+        let e = Engine::open(&dir, cfg, small_pool(None), Arc::new(Toy), &Unlock::Plain).unwrap();
+        for (i, r) in records.iter().enumerate() {
+            let at = if i % 2 == 0 {
+                e.commit_wait(vec![r.clone()]).unwrap()
+            } else {
+                e.commit_staged_wait(staged(&e, r)).unwrap()
+            };
+            m.apply(std::slice::from_ref(r));
+            assert_eq!(e.read(at.start).unwrap().as_deref(), Some(&r[..]), "record {i}");
+        }
+        let after: Vec<Vec<u8>> = e.after(0, 10).unwrap().into_iter().map(|(_, r)| r).collect();
+        assert_eq!(after, records);
+        m.check(&e, "after the commits");
+        e.abandon();
+    }
+    let e = Engine::open(&dir, cfg, small_pool(None), Arc::new(Toy), &Unlock::Plain).unwrap();
+    m.check(&e, "replayed");
+    for i in 0..60u8 {
+        let r = set(&[b'b', 1 + i % 3], &[i; 300]);
+        e.commit_wait(vec![r.clone()]).unwrap();
+        m.apply(&[r]);
+    }
+    e.commit_staged_wait(staged(&e, &records[3])).unwrap();
+    m.apply(std::slice::from_ref(&records[3]));
+    e.clean().unwrap();
+    assert!(e.stats().cleaned_files > 0);
+    m.check(&e, "cleaned");
+    let last = e.last();
+    assert_eq!(e.read(last).unwrap().as_deref(), Some(&records[3][..]));
+    assert!(e.scrub_wait().unwrap().damaged.is_empty());
+    drop(e);
+    let e = Engine::open(&dir, cfg, small_pool(None), Arc::new(Toy), &Unlock::Plain).unwrap();
+    m.check(&e, "reopened");
+    assert_eq!(e.read(last).unwrap().as_deref(), Some(&records[3][..]));
+    assert!(fs::read_dir(dir.join("log")).unwrap().all(|f| !f.unwrap().file_name().to_string_lossy().starts_with("pend-")));
     drop(e);
     fs::remove_dir_all(&dir).unwrap();
 }

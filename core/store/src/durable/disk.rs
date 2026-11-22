@@ -1,8 +1,9 @@
 //! What the store needs of the engine under it, and the records it writes there.
 //!
-//! A write is one record (see `ops`): the operation and what the module functions it ran gave. The store runs the
-//! operation on a [`Log::stage`] and commits the record with what it derived there; the engine's deriver,
-//! [`derive`](super::derive), makes the same entries from the record and the keyspace before it, for a replay.
+//! A write is one record (see `ops`): the operation and what the module functions it ran gave, written to its
+//! [`Log::stage`] as the operation runs there and committed with what it derived there; the engine's deriver,
+//! [`derive`](super::derive), makes the same entries from the record and the keyspace before it, for a replay,
+//! reading the record as it goes. Neither need fit in memory.
 
 /// What a storage error says.
 pub type Fault = String;
@@ -29,6 +30,10 @@ pub trait Staging: Keys {
     fn del(&mut self, key: &[u8]);
     /// Releases the record at `pos`, `len` bytes long: nothing reads it again.
     fn release(&mut self, pos: u64, len: u64);
+    /// Appends `bytes` to the record committed with this stage. A stage a replay derives on keeps none.
+    fn record(&mut self, bytes: &[u8]);
+    /// How long the record committed with this stage is so far.
+    fn record_len(&self) -> u64;
 }
 
 /// The log of records and the keyspace derived from them through [`derive`](super::derive).
@@ -41,10 +46,10 @@ pub trait Log {
     fn stage(&self) -> Self::Stage;
     /// The position the record committed with `stage` gets.
     fn next(stage: &Self::Stage) -> u64;
-    /// Appends `record` as one commit, deriving what `stage` holds: it is durable, and what it derives is
-    /// published, when this returns `Ok`; nothing is when it returns `Err`. `stage` must hold what
-    /// [`derive`](super::derive) makes of `record` over the stage's keyspace.
-    fn commit(&self, record: Vec<u8>, stage: Self::Stage) -> Result<(), Fault>;
+    /// Appends the record `stage` holds as one commit, deriving what `stage` holds: it is durable, and what it
+    /// derives is published, when this returns `Ok`; nothing is when it returns `Err`. `stage` must hold what
+    /// [`derive`](super::derive) makes of the record over the stage's keyspace.
+    fn commit(&self, stage: Self::Stage) -> Result<(), Fault>;
     /// Reads the keyspace as published now.
     fn read<T>(&self, f: impl FnOnce(&mut Self::View<'_>) -> T) -> T;
 }

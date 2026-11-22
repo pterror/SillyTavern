@@ -3,7 +3,8 @@
 //! A file starts with a header, then holds groups: items, then a trailer whose crc covers every byte of the
 //! group, seeded with the file's nonce and the group's start. An item never crosses a block boundary unless it
 //! starts one; a block is the unit a point read reads. Records are sealed one by one, so every read of a record
-//! checks it. A writer appends to a file only in the session that created it.
+//! checks it; a record longer than [`PIECE_BYTES`] is laid out as pieces, consecutive items of one group, each
+//! sealed. A writer appends to a file only in the session that created it.
 
 use std::fs::File;
 use std::io;
@@ -22,6 +23,11 @@ const MOVED: u8 = 0x03;
 const CLEANED: u8 = 0x04;
 const SKIP: u8 = 0x05;
 const REMOVED: u8 = 0x06;
+/// A piece of a record, and of a moved one; its head holds which piece it is after its length.
+const PIECE: u8 = 0x07;
+const MOVED_PIECE: u8 = 0x08;
+/// The most bytes of a record one item holds.
+pub const PIECE_BYTES: usize = 256 << 10;
 pub const TRAILER_LEN: usize = 5;
 const SKIP_LEN: usize = 9;
 
@@ -99,13 +105,57 @@ fn unzigzag(v: u64) -> i64 {
     ((v >> 1) as i64) ^ -((v & 1) as i64)
 }
 
+/// Which piece of its record an item holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Piece {
+    Whole,
+    First,
+    Middle,
+    Last,
+}
+
+impl Piece {
+    pub fn first(self) -> bool {
+        matches!(self, Piece::Whole | Piece::First)
+    }
+
+    pub fn last(self) -> bool {
+        matches!(self, Piece::Whole | Piece::Last)
+    }
+
+    /// The pieces of a record `len` bytes long, at their offsets in it.
+    pub fn split(len: usize) -> impl Iterator<Item = (Piece, std::ops::Range<usize>)> {
+        let n = len.div_ceil(PIECE_BYTES).max(1);
+        (0..n).map(move |i| {
+            let piece = match (i, n) {
+                (_, 1) => Piece::Whole,
+                (0, _) => Piece::First,
+                (i, n) if i == n - 1 => Piece::Last,
+                _ => Piece::Middle,
+            };
+            (piece, i * PIECE_BYTES..((i + 1) * PIECE_BYTES).min(len))
+        })
+    }
+
+    fn code(self) -> u8 {
+        match self {
+            Piece::Whole => 3,
+            Piece::First => 0,
+            Piece::Middle => 1,
+            Piece::Last => 2,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
-    /// A record at its permanent position; `moved` when cleaning copied it here from an older file.
+    /// A record at its permanent position, or a piece of one; `moved` when cleaning copied it here from an older
+    /// file.
     Record {
         pos: u64,
         moved: bool,
         payload: Vec<u8>,
+        piece: Piece,
     },
     /// Cleaning moved what lived of `file`, whose own records had positions `lo..=hi`.
     Cleaned { file: u64, lo: u64, hi: u64 },
@@ -235,11 +285,12 @@ impl Layout {
 
     /// Lays out an item whose header is made by `head` from the position delta and whose body is sealed after
     /// it; returns where it starts.
-    fn item(&mut self, seal: &Seal, tag: u8, pos: u64, body: &[u8]) -> u64 {
+    fn item(&mut self, seal: &Seal, tag: u8, piece: Option<Piece>, pos: u64, body: &[u8]) -> u64 {
         let encode = |prev: u64| {
             let mut head = vec![tag];
             put_uvarint(&mut head, zigzag(pos.wrapping_sub(prev) as i64));
             put_uvarint(&mut head, body.len() as u64);
+            head.extend(piece.map(Piece::code));
             head
         };
         let len = encode(self.prev).len() + body.len() + seal.overhead();
@@ -264,8 +315,19 @@ impl Layout {
     /// Lays out a record; returns where it starts, and its block when it is the first record not moved to
     /// start there.
     pub fn record(&mut self, seal: &Seal, pos: u64, moved: bool, payload: &[u8]) -> (u64, Option<u64>) {
-        let at = self.item(seal, if moved { MOVED } else { RECORD }, pos, payload);
-        (at, if moved { None } else { self.first_in_block(at) })
+        self.piece(seal, pos, moved, Piece::Whole, payload)
+    }
+
+    /// Lays out a piece of a record; returns where it starts, and for a record's first piece its block when it is
+    /// the first record not moved to start there.
+    pub fn piece(&mut self, seal: &Seal, pos: u64, moved: bool, piece: Piece, payload: &[u8]) -> (u64, Option<u64>) {
+        let at = match (piece, moved) {
+            (Piece::Whole, false) => self.item(seal, RECORD, None, pos, payload),
+            (Piece::Whole, true) => self.item(seal, MOVED, None, pos, payload),
+            (_, false) => self.item(seal, PIECE, Some(piece), pos, payload),
+            (_, true) => self.item(seal, MOVED_PIECE, Some(piece), pos, payload),
+        };
+        (at, (piece.first() && !moved).then(|| self.first_in_block(at)).flatten())
     }
 
     /// The block of a record not moved starting at `at`, when no such record started there before.
@@ -295,13 +357,13 @@ impl Layout {
         for v in [file, lo, hi] {
             put_uvarint(&mut body, v);
         }
-        self.item(seal, CLEANED, 0, &body)
+        self.item(seal, CLEANED, None, 0, &body)
     }
 
     pub fn removed(&mut self, seal: &Seal, file: u64) -> u64 {
         let mut body = Vec::new();
         put_uvarint(&mut body, file);
-        self.item(seal, REMOVED, 0, &body)
+        self.item(seal, REMOVED, None, 0, &body)
     }
 
     /// Ends the group with its trailer; returns where the next group starts.
@@ -462,7 +524,7 @@ impl<'a> Scanner<'a> {
                 self.prev = 0;
                 Ok(Some((start, Found::Gap)))
             }
-            RECORD | MOVED | CLEANED | REMOVED => {
+            RECORD | MOVED | PIECE | MOVED_PIECE | CLEANED | REMOVED => {
                 let mut at = i + 1;
                 let varint = |e: VarintError| match e {
                     VarintError::Incomplete => ScanError::Cut,
@@ -470,6 +532,19 @@ impl<'a> Scanner<'a> {
                 };
                 let delta = get_uvarint(self.bytes, &mut at).map_err(varint)?;
                 let len = get_uvarint(self.bytes, &mut at).map_err(varint)?;
+                let piece = match tag {
+                    PIECE | MOVED_PIECE => {
+                        let code = *self.bytes.get(at).ok_or(ScanError::Cut)?;
+                        at += 1;
+                        match code {
+                            0 => Piece::First,
+                            1 => Piece::Middle,
+                            2 => Piece::Last,
+                            _ => return Err(damaged("a piece of no place in its record")),
+                        }
+                    }
+                    _ => Piece::Whole,
+                };
                 let pos = self.prev.wrapping_add(unzigzag(delta) as u64);
                 let head_end = at;
                 let end = usize::try_from(len)
@@ -499,8 +574,9 @@ impl<'a> Scanner<'a> {
                     REMOVED => Item::Removed { file: v()? },
                     _ => Item::Record {
                         pos,
-                        moved: tag == MOVED,
+                        moved: tag == MOVED || tag == MOVED_PIECE,
                         payload: body,
+                        piece,
                     },
                 };
                 self.crc = crc32c::crc32c_append(self.crc, &self.bytes[i..end]);
