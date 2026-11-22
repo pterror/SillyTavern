@@ -13,10 +13,10 @@ const COPY = 'ChatBoxCopy:';
 const INDEX = 'ChatBoxCopies';
 
 /**
- * @typedef {import('./chat-box-ends.js').DraftOwner} DraftOwner
+ * @typedef {import('./chat-box-draft-owner.js').DraftOwner} DraftOwner
  * @typedef {{ avatar_url: string } | { group_id: string }} ChatOf
  * @typedef {{ text: string, changes: import('./chat-box-text.js').BoxChange[], change?: string }} Copy
- * @typedef {Copy & { owner: DraftOwner, tab: string }} KeptCopy
+ * @typedef {Copy & { owner: DraftOwner, tab: string }} StoredLocalDraft
  * @typedef {{ getItem(key: string): string | null, setItem(key: string, value: string): void, removeItem(key: string): void }} CopyStorage
  */
 
@@ -90,7 +90,7 @@ function writeList(storage, key, list) {
 /**
  * @param {CopyStorage} storage
  */
-export function boxCopies(storage) {
+export function chatBoxLocalDrafts(storage) {
     /**
      * @param {string} chat its id
      * @param {string} field its owner, as kept
@@ -107,7 +107,7 @@ export function boxCopies(storage) {
      * @param {string} tab
      * @returns {Copy | null}
      */
-    const readKept = (chat, field, tab) => {
+    const readStored = (chat, field, tab) => {
         try {
             const copy = JSON.parse(storage.getItem(keyOf(chat, field, tab)) ?? 'null');
             return copy && typeof copy.text === 'string' && Array.isArray(copy.changes)
@@ -124,7 +124,7 @@ export function boxCopies(storage) {
      * @param {string} tab
      * @returns {Copy | null}
      */
-    const read = (chat, owner, tab) => readKept(chatId(chat), ownerField(owner), tab);
+    const read = (chat, owner, tab) => readStored(chatId(chat), ownerField(owner), tab);
 
     /**
      * @param {ChatOf} chat
@@ -156,12 +156,12 @@ export function boxCopies(storage) {
         read,
         remove,
         /**
-         * @returns {(KeptCopy & { chat: ChatOf })[]} every copy kept, of every chat
+         * @returns {(StoredLocalDraft & { chat: ChatOf })[]} every copy kept, of every chat
          */
         all() {
             return index().flatMap(([id, field, tab]) => {
                 const chat = chatOfId(id);
-                const copy = chat ? readKept(id, field, tab) : null;
+                const copy = chat ? readStored(id, field, tab) : null;
                 if (!chat || !copy) return [];
                 try {
                     return [{ chat, owner: JSON.parse(field), tab, ...copy }];

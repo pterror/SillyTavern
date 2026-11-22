@@ -18,7 +18,7 @@ const row = (id = 'one'): Row => ({
     thing: undefined,
     unsaved: false,
     count: '2',
-    kept: false,
+    pinned: false,
     hidden: false,
     folder: { class: 'no_folder', title: 'No Folder', icon: '✕', color: 'red', size: 1 },
 });
@@ -93,7 +93,7 @@ test('keeps remaining editors across row moves and removals', () => {
     const s = mount();
     s.show([row('one'), row('two')]);
     const second = s.host.querySelector('#two')!;
-    s.show([row('two'), { ...row('one'), kept: true }]);
+    s.show([row('two'), { ...row('one'), pinned: true }]);
     expect(s.host.querySelector('.tag_view_item')).toBe(second);
     s.show([row('two')]);
     expect(s.host.querySelector('#two')).toBe(second);

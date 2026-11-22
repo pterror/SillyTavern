@@ -29,7 +29,7 @@ function backendKey({ api, type, url, model }) {
 /**
  * @param {number} now
  */
-function forgetStaleAnswers(now) {
+function evictStaleResponses(now) {
     for (const [key, entry] of recent) {
         if (now - entry.at >= PROPS_REUSE_MS) {
             recent.delete(key);
@@ -102,10 +102,10 @@ export function createLlamaCppPropsCheck({ reuse }) {
  * @returns {Promise<object|null>}
  */
 async function askProps(backend, key, reuse) {
-    forgetStaleAnswers(Date.now());
-    const held = recent.get(key);
-    if (reuse && held) {
-        return held.props;
+    evictStaleResponses(Date.now());
+    const cached = recent.get(key);
+    if (reuse && cached) {
+        return cached.props;
     }
     const props = await fetchLlamaCppProps(backend);
     if (props) {

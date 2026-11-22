@@ -88,6 +88,6 @@ test("keeps each tab's panel until it closes or the tab goes away", async () => 
 test('drops the panel of a closed tab', async () => {
     const { area, run, read } = stand();
     await run('help.open', tab('a'), { name: 'slash' });
-    area.gone('a');
+    area.sessionClosed('a');
     expect(await read(PANEL_VIEW, tab('a'))).toEqual({ open: false });
 });

@@ -31,9 +31,9 @@ import { chatMacroOwner, draftWithMacros, scopeMacroValues, sentMacroValues, sto
 import { storedWritten } from '../written-messages.js';
 import { textTokenCounts } from '../text-token-counts.js';
 import { metadata_keys } from '../authors-note.js';
-import { SESSION_GONE_HEADER, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
+import { SESSION_DELETED_HEADER, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
 import { pageLooks, ui, uiUser } from '../ui-wiring.js';
-import { CHATS_LOOKS, CHAT_LOOKS, RECENT_LOOKS } from '../../public/scripts/name-holders.js';
+import { CHATS_LOOKS, CHAT_LOOKS, RECENT_LOOKS } from '../../public/scripts/name-scopes.js';
 import { pageSettingsHash } from '../settings-hash.js';
 import { ChatEngine, PlaceError, placeOf, storedForm } from '../chat-engine.js';
 import { TYPE } from '../library-engine.js';
@@ -455,7 +455,7 @@ router.use(requireSessionHeader);
 /**
  * What became of a draft the page asked to keep: kept, laid over whatever else was written in it since the text it was
  * written over; not kept because what it follows is gone; null when it could not be kept now, to be asked again
- * @typedef {'kept' | 'gone' | null} DraftLeft
+ * @typedef {'saved' | 'missing' | null} DraftLeft
  */
 
 /**
@@ -471,21 +471,21 @@ async function keepDraft(request, given) {
     try {
         const named = draft.avatar_url !== undefined || draft.group_id !== undefined;
         const from = named ? draft : request.body;
-        if (typeof from.avatar_url === 'string' && forbiddenRegExp.test(from.avatar_url)) return { left: 'gone' };
+        if (typeof from.avatar_url === 'string' && forbiddenRegExp.test(from.avatar_url)) return { left: 'missing' };
         const chat = await chatOf(request, from);
-        if (!chat) return { left: 'gone' };
+        if (!chat) return { left: 'missing' };
         const card = draft.owner && typeof draft.owner === 'object' && typeof draft.owner.avatar === 'string' ? draft.owner.avatar : null;
         /** @returns {Promise<{ left: DraftLeft, text?: string }>} */
         const keep = async () => {
             const owner = await draftOwnerOf(chat, draft.owner);
-            if (!owner) return { left: 'gone' };
+            if (!owner) return { left: 'missing' };
             const save = { text: draft.text, changes: draft.changes, ...(typeof draft.tab === 'string' ? { tab: draft.tab } : {}), ...(typeof draft.change === 'string' ? { change: draft.change } : {}) };
             const saved = await chat.store.chats.saveDraft({ tree: chat.tree, owner, save, actor: chat.session.actor() });
             if (saved === null) {
                 console.warn('A draft was not kept: its changes do not fit its text');
                 return { left: null };
             }
-            return { left: 'kept', text: saved };
+            return { left: 'saved', text: saved };
         };
         // A greeting's draft is written in its card's lane, as the card's writes are, so it is never kept after a
         // write that takes the greeting away (`writeCard`)
@@ -1065,7 +1065,7 @@ async function deleteChatNamed(request, response, chat, name) {
         return deleted.ok;
     }
     await chats.deleteSession(found.session);
-    if (chat.session.reader().session === found.session) response.setHeader(SESSION_GONE_HEADER, '1');
+    if (chat.session.reader().session === found.session) response.setHeader(SESSION_DELETED_HEADER, '1');
     return true;
 }
 

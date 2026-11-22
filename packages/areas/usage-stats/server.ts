@@ -58,7 +58,7 @@ export function usageStatsArea(ports: Ports) {
         reads: {
             'usageStats.read': async ({ user }, of) => statsOf(user, of),
         },
-        gone: (session) => {
+        sessionClosed: (session) => {
             openStats.delete(session);
         },
         actions: {

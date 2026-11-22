@@ -54,9 +54,9 @@ function TagRow(props: { row: Row; old: ManagerPorts; reorder: Reorder }) {
                     ? ''
                     : undefined
             }
-            class={['tag_view_item', { tag_view_item_kept: props.row.kept }]}
+            class={['tag_view_item', { tag_view_item_pinned: props.row.pinned }]}
             title={
-                props.row.kept
+                props.row.pinned
                     ? t('Kept at the top so you can go on working with it. Its own place in the list is further on.')
                     : undefined
             }
@@ -260,7 +260,7 @@ export function TagManager(props: { manager: Manager; old: ManagerPorts }) {
                     <button
                         type="button"
                         class="menu_button menu_button_icon"
-                        onClick={() => props.old.read(view().rows.some((row) => !row.kept) ? 'after' : 'reload')}
+                        onClick={() => props.old.read(view().rows.some((row) => !row.pinned) ? 'after' : 'reload')}
                     >
                         {t('Try again')}
                     </button>

@@ -231,21 +231,21 @@ function _changeCounts(change, mesIds) {
 const WRITTEN_EXTRA = ['generated', 'fixed_macros'];
 
 /**
- * @param {Record<string, any>} held a message or alternative as the page holds it
+ * @param {Record<string, any>} message a message or alternative as the page holds it
  * @param {Record<string, unknown>} written as the store recorded it
  * @returns {Record<string, any> | null} it with who wrote its text as recorded; null when it has that already
  */
-function withWritten(held, written) {
-    const extra = { ...(held.extra && typeof held.extra === 'object' ? held.extra : {}) };
+function withWritten(message, written) {
+    const extra = { ...(message.extra && typeof message.extra === 'object' ? message.extra : {}) };
     for (const key of WRITTEN_EXTRA) {
         if (key in written) extra[key] = written[key];
         else delete extra[key];
     }
     /** @type {Record<string, any>} */
-    const next = { ...held, extra };
+    const next = { ...message, extra };
     if (typeof written.persona === 'string') next.persona = written.persona;
     else delete next.persona;
-    const same = JSON.stringify([held.persona, ...WRITTEN_EXTRA.map(key => held.extra?.[key])]) === JSON.stringify([next.persona, ...WRITTEN_EXTRA.map(key => extra[key])]);
+    const same = JSON.stringify([message.persona, ...WRITTEN_EXTRA.map(key => message.extra?.[key])]) === JSON.stringify([next.persona, ...WRITTEN_EXTRA.map(key => extra[key])]);
     return same ? null : next;
 }
 

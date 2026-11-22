@@ -29,27 +29,27 @@ pub struct Staged {
 
 #[derive(Default)]
 pub struct StagedRecords {
-    held: std::sync::Mutex<(Pending, u64)>,
+    cached: std::sync::Mutex<(Pending, u64)>,
     budget: u64,
 }
 
 impl StagedRecords {
     pub fn new(budget: u64) -> StagedRecords {
         StagedRecords {
-            held: std::sync::Mutex::new((HashMap::new(), 0)),
+            cached: std::sync::Mutex::new((HashMap::new(), 0)),
             budget,
         }
     }
 
     pub fn get(&self, pos: u64) -> Option<(Record, u64)> {
-        self.held.lock().unwrap().0.get(&pos).cloned()
+        self.cached.lock().unwrap().0.get(&pos).cloned()
     }
 
     pub fn put(&self, pos: u64, rec: &Record, len: u64) {
         if len > self.budget {
             return;
         }
-        let mut h = self.held.lock().unwrap();
+        let mut h = self.cached.lock().unwrap();
         if h.1 + len > self.budget {
             h.0.clear();
             h.1 = 0;
@@ -103,8 +103,8 @@ impl<'a> Layer<'a> {
                     std::ops::Bound::Excluded(end),
                 ))
                 .collect(),
-            Layer::Hashed(_, held)
-                if !held.iter().any(|s| {
+            Layer::Hashed(_, structures)
+                if !structures.iter().any(|s| {
                     (structure_of(start).unwrap_or(0)..=structure_of(end).unwrap_or(u64::MAX))
                         .contains(s)
                 }) =>
@@ -799,9 +799,9 @@ pub trait Deriver: Sync {
     ) -> Result<(), StoreError>;
 }
 
-struct Kept;
+struct AlwaysLive;
 
-impl Deriver for Kept {
+impl Deriver for AlwaysLive {
     fn derive(&self, _: &Record, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
         Ok(())
     }
@@ -816,5 +816,5 @@ impl Deriver for Kept {
 }
 
 pub fn deriver(kind: &Kind) -> &'static dyn Deriver {
-    super::kinds::deriver(kind.name).unwrap_or(&Kept)
+    super::kinds::deriver(kind.name).unwrap_or(&AlwaysLive)
 }

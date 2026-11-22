@@ -16,7 +16,7 @@ import { cropOf, normalizeCrop, thumbnailsFor, thumbnailsOf } from '../thumbnail
 import { avatarRefString } from '../avatar-refs.js';
 import cacheBuster from '../middleware/cacheBuster.js';
 import { pageLooks } from '../ui-wiring.js';
-import { PERSONA_LOOKS } from '../../public/scripts/name-holders.js';
+import { PERSONA_LOOKS } from '../../public/scripts/name-scopes.js';
 
 export const router = express.Router();
 

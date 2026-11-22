@@ -158,7 +158,7 @@ const HtmlBlocks = {
         'HTMLMarkdownTag',
     ],
     parseBlock: [{
-        name: 'KeptHTMLBlock',
+        name: 'PreservedHTMLBlock',
         parse(cx, line) {
             const from = cx.lineStart + line.pos;
             // @ts-ignore

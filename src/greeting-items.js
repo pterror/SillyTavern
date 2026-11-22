@@ -89,7 +89,7 @@ export function matchedGreetings(stored, written) {
  * @param {number[]} positions
  * @returns {Set<number>} the indexes of a longest increasing run of the defined positions
  */
-function keptInOrder(positions) {
+function longestIncreasingRun(positions) {
     /** @type {number[]} */
     const tails = [];
     /** @type {number[]} */
@@ -127,8 +127,8 @@ export function greetingRecords(entity, stored, model) {
         if (!wanted.has(item)) records.push({ kind: 'itemDelete', entity, list: GREETING_LIST, item });
     }
     const positions = others.map(g => placed.get(g.id) ?? -1);
-    const kept = keptInOrder(positions);
-    const held = new Set([...placed.entries()].filter(([item]) => wanted.has(item)).map(([, position]) => position));
+    const kept = longestIncreasingRun(positions);
+    const taken = new Set([...placed.entries()].filter(([item]) => wanted.has(item)).map(([, position]) => position));
     /** @type {number[]} */
     const next = positions.map((p, i) => (kept.has(i) ? p : -1));
     let fits = true;
@@ -144,7 +144,7 @@ export function greetingRecords(entity, stored, model) {
         const step = Math.max(1, Math.floor((hi - at) / (j - i + 1)));
         for (let k = i; k < j && fits; k++) {
             at += step;
-            while (held.has(at) && at < hi) at++;
+            while (taken.has(at) && at < hi) at++;
             if (at >= hi) fits = false;
             next[k] = at;
         }
@@ -164,8 +164,8 @@ export function greetingRecords(entity, stored, model) {
     const highest = Math.max(-1, ...model.greetings.map(g => g.id));
     if (model.nextId > highest + 1) values.set(FIELD.greeting_next_item, { json: JSON.stringify(model.nextId) });
     const was = greetingModelOf(stored);
-    const defaultGone = model.defaultId === null && !model.greetings.some(g => g.id === was.defaultId);
-    const epoch = (was.defaultEpoch ?? 0) + (stored && was.defaultId !== model.defaultId && !defaultGone ? 1 : 0);
+    const defaultRemoved = model.defaultId === null && !model.greetings.some(g => g.id === was.defaultId);
+    const epoch = (was.defaultEpoch ?? 0) + (stored && was.defaultId !== model.defaultId && !defaultRemoved ? 1 : 0);
     if (epoch > 0) values.set(FIELD.greeting_default_epoch, { json: JSON.stringify(epoch) });
     return { records, values };
 }
@@ -175,7 +175,7 @@ export function greetingRecords(entity, stored, model) {
  * @param {GreetingModel} model
  * @returns {number[]} the ids of the stored greetings the model no longer has
  */
-export function goneGreetings(stored, model) {
+export function removedGreetings(stored, model) {
     const kept = new Set(model.greetings.map(g => g.id));
     return greetingModelOf(stored).greetings.map(g => g.id).filter(id => !kept.has(id));
 }

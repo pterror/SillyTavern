@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use super::StoreError;
 use super::chat;
 use super::derive::View;
-use super::kinds::{self, Holder};
+use super::kinds::{self, Owner};
 use super::sessions;
 use crate::keyspace::val::get_u64;
 use crate::log::format::FieldRef;
@@ -80,7 +80,7 @@ fn lower(b: &[u8]) -> String {
     String::from_utf8_lossy(b).to_lowercase()
 }
 
-fn holds(subs: &[(bool, String)], text: &[u8]) -> bool {
+fn matches_subs(subs: &[(bool, String)], text: &[u8]) -> bool {
     let t = lower(text);
     subs.iter()
         .all(|(negate, s)| t.contains(s.as_str()) != *negate)
@@ -239,7 +239,7 @@ fn scan_texts(
                 if scanned > scan_bytes || sink.full() || spent > WORK {
                     return Ok(Some(m + 1));
                 }
-                let t = kinds::text_value_of(view, Holder::Message(m), &FieldRef::Code(chat::MES))?
+                let t = kinds::text_value_of(view, Owner::Message(m), &FieldRef::Code(chat::MES))?
                     .unwrap_or_default();
                 *work += READ;
                 scanned += t.len() as u64 + SCAN_MESSAGE;
@@ -270,7 +270,7 @@ impl ScanSink for MessageSink<'_> {
         self.scanned.len() == self.limit
     }
     fn take(&mut self, m: u64, text: &[u8]) -> Result<(), StoreError> {
-        if !holds(&self.subs, text)
+        if !matches_subs(&self.subs, text)
             || (self.pending && super::prune::doomed(self.view, self.tree, m)?)
         {
             return Ok(());
@@ -345,11 +345,11 @@ pub fn chat_list(
                          reads: &mut u64,
                          exact: &mut bool|
      -> Result<bool, StoreError> {
-        let by_name = !name.is_empty() && !subs.is_empty() && holds(&subs, name);
+        let by_name = !name.is_empty() && !subs.is_empty() && matches_subs(&subs, name);
         Ok(clauses.is_empty()
             || by_name
             || (!words.is_empty()
-                && path_holds(
+                && path_matches(
                     view, tree, &words, item.at, &mut cands, work, reads, cache, exact,
                 )?))
     };
@@ -413,7 +413,7 @@ pub fn chat_list(
             let Some(at) = item.at else {
                 return Ok(false);
             };
-            Ok(holds_any(view, at, &found, reads)? && !index_hit(item, name, work, reads, exact)?)
+            Ok(matches_any(view, at, &found, reads)? && !index_hit(item, name, work, reads, exact)?)
         },
     )?;
     out.exact &= mapped.exact;
@@ -437,7 +437,7 @@ impl ScanSink for TextSink<'_> {
         false
     }
     fn take(&mut self, m: u64, text: &[u8]) -> Result<(), StoreError> {
-        if holds(&self.subs, text)
+        if matches_subs(&self.subs, text)
             && !(self.pending && super::prune::doomed(self.view, self.tree, m)?)
         {
             self.found.push(m);
@@ -562,7 +562,7 @@ fn walk(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn path_holds(
+fn path_matches(
     view: &View,
     tree: u64,
     words: &[Clause],
@@ -600,7 +600,7 @@ fn path_holds(
         }
         *cands = Some(all);
     }
-    holds_any(view, at, cands.as_ref().expect("read above"), reads)
+    matches_any(view, at, cands.as_ref().expect("read above"), reads)
 }
 
 fn by_depth(
@@ -625,7 +625,7 @@ fn by_depth(
     Ok(by_depth)
 }
 
-fn holds_any(
+fn matches_any(
     view: &View,
     at: u64,
     cands: &[Candidates],

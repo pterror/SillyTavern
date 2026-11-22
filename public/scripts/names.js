@@ -4,24 +4,24 @@ const NOTHING_TO_UNDO = () => {};
 
 /**
  * Held once the page has started, when an answer comes before it.
- * @param {string} holder
+ * @param {string} scope
  * @param {import('@st/protocol/looks').Looks} looks
  */
-export function holdLooks(holder, looks) {
+export function holdLooks(scope, looks) {
     onceStarted(page => {
-        page.names.hold(holder, looks);
+        page.names.set(scope, looks);
         return NOTHING_TO_UNDO;
     });
 }
 
 /**
  * Added once the page has started, when an answer comes before it.
- * @param {string} holder
+ * @param {string} scope
  * @param {import('@st/protocol/looks').Looks} looks
  */
-export function addLooks(holder, looks) {
+export function addLooks(scope, looks) {
     onceStarted(page => {
-        page.names.add(holder, looks);
+        page.names.add(scope, looks);
         return NOTHING_TO_UNDO;
     });
 }

@@ -50,7 +50,7 @@ export function tagDefinition(entity) {
 }
 
 /**
- * @typedef {{ id: bigint, state: 'live' | 'undefined' | 'gone', into?: string }} TagStatus
+ * @typedef {{ id: bigint, state: 'live' | 'undefined' | 'deleted', into?: string }} TagStatus
  * @typedef {{ id: string, reason: string }} TagRefusal
  */
 
@@ -261,7 +261,7 @@ export class LibraryTags extends EventEmitter {
         const id = given.id;
         return this.lane(async () => {
             const [status] = await this.status([id]);
-            if (status?.state === 'gone') return { refused: [{ id, reason: 'deleted' }] };
+            if (status?.state === 'deleted') return { refused: [{ id, reason: 'deleted' }] };
             if (status?.state === 'live') return { refused: [{ id, reason: 'exists' }] };
             const tag = { ...given };
             if (freeName) tag.name = await this.freeName(typeof given.name === 'string' ? given.name : '');
@@ -313,7 +313,7 @@ export class LibraryTags extends EventEmitter {
     edit(id, patch) {
         return this.lane(async () => {
             const [status] = await this.status([id]);
-            if (status?.state === 'gone') return { refused: [{ id, reason: 'deleted' }] };
+            if (status?.state === 'deleted') return { refused: [{ id, reason: 'deleted' }] };
             if (status?.state !== 'live') return { refused: [{ id, reason: 'missing' }] };
             const [old] = await this.definitions([status.id]);
             const { sort_order: patchedOrder, ...rest } = patch;
@@ -339,7 +339,7 @@ export class LibraryTags extends EventEmitter {
              */
             const refuse = (tag, reason) => ({ refused: [{ id: tag, reason }], mergedInto: null, target: null });
             const [status] = await this.status([id]);
-            if (status?.state === 'gone') return refuse(id, 'deleted');
+            if (status?.state === 'deleted') return refuse(id, 'deleted');
             if (status?.state !== 'live') return refuse(id, 'missing');
             /** @type {string | null} */
             let target = null;
@@ -348,9 +348,9 @@ export class LibraryTags extends EventEmitter {
             if (typeof mergeInto === 'string' && mergeInto) {
                 if (mergeInto === id) return refuse(mergeInto, 'same');
                 const [into] = await this.status([mergeInto]);
-                if (into?.state === 'gone' && into.into === undefined) return refuse(mergeInto, 'deleted');
-                target = into?.state === 'gone' ? /** @type {string} */ (into.into) : mergeInto;
-                const [targetStatus] = into?.state === 'gone' ? await this.status([target]) : [into];
+                if (into?.state === 'deleted' && into.into === undefined) return refuse(mergeInto, 'deleted');
+                target = into?.state === 'deleted' ? /** @type {string} */ (into.into) : mergeInto;
+                const [targetStatus] = into?.state === 'deleted' ? await this.status([target]) : [into];
                 if (targetStatus?.state !== 'live') return refuse(mergeInto, 'missing');
                 [definition] = await this.definitions([targetStatus.id]);
             }
@@ -373,7 +373,7 @@ export class LibraryTags extends EventEmitter {
             if (ids.length === 0) return [];
             await this.store.commit(ids.map((/** @type {bigint} */ tag) => ({ kind: 'tagPrune', tag })));
             const keys = await this.store.tagKeys(ids);
-            return keys.filter((/** @type {any} */ k) => k?.state === 'gone').map((/** @type {any} */ k) => k.key);
+            return keys.filter((/** @type {any} */ k) => k?.state === 'deleted').map((/** @type {any} */ k) => k.key);
         });
     }
 
@@ -458,19 +458,19 @@ export class LibraryTags extends EventEmitter {
         /** @type {Record<string, string>} */
         const merged = {};
         /** @type {string[]} */
-        const gone = [];
+        const deleted = [];
         /** @type {bigint[]} */
         const live = [];
         statuses.forEach((s, i) => {
             if (s?.state === 'live') live.push(s.id);
-            else if (s?.state === 'gone' && s.into !== undefined) merged[asked[i]] = s.into;
-            else gone.push(asked[i]);
+            else if (s?.state === 'deleted' && s.into !== undefined) merged[asked[i]] = s.into;
+            else deleted.push(asked[i]);
         });
         const askedSet = new Set(asked);
         const targets = [...new Set(Object.values(merged))].filter(k => !askedSet.has(k));
         for (const s of await this.status(targets)) if (s?.state === 'live') live.push(s.id);
         const tags = /** @type {Record<string, unknown>[]} */ ((await this.definitions(live)).filter(d => d !== null));
-        if (!known) return { tags, gone, merged };
+        if (!known) return { tags, deleted, merged };
         /** @type {string[]} */
         const unchanged = [];
         const changed = tags.filter((tag) => {
@@ -479,7 +479,7 @@ export class LibraryTags extends EventEmitter {
             unchanged.push(id);
             return false;
         });
-        return { tags: changed, gone, merged, unchanged, live: tags };
+        return { tags: changed, deleted, merged, unchanged, live: tags };
     }
 
     /**
@@ -492,13 +492,13 @@ export class LibraryTags extends EventEmitter {
         const found = distinct.length > 0 ? await this.store.tagByNames(distinct) : [];
         const unfound = distinct.filter((_, i) => found[i] === null);
         if (unfound.length > 0) {
-            const gone = /** @type {(bigint | null)[]} */ (await this.store.tagGoneByNames(unfound));
-            const goneIds = /** @type {bigint[]} */ (gone.filter(t => t !== null));
+            const deleted = /** @type {(bigint | null)[]} */ (await this.store.deletedTagByNames(unfound));
+            const goneIds = /** @type {bigint[]} */ (deleted.filter(t => t !== null));
             const intoOf = new Map((goneIds.length > 0 ? await this.store.tagKeys(goneIds) : []).map((/** @type {any} */ k, /** @type {number} */ i) => [goneIds[i], k?.into ?? null]));
             const intoKeys = /** @type {string[]} */ ([...new Set([...intoOf.values()].filter(k => k !== null))]);
             const intoIds = new Map((await this.status(intoKeys)).map((s, i) => [intoKeys[i], s?.state === 'live' ? s.id : null]));
             unfound.forEach((name, j) => {
-                const into = gone[j] === null ? null : intoOf.get(gone[j]) ?? null;
+                const into = deleted[j] === null ? null : intoOf.get(deleted[j]) ?? null;
                 found[distinct.indexOf(name)] = into === null ? null : intoIds.get(into) ?? null;
             });
         }
@@ -621,7 +621,7 @@ export class LibraryTags extends EventEmitter {
      */
     async assignable(key) {
         const [status] = await this.status([key]);
-        if (status?.state === 'gone') {
+        if (status?.state === 'deleted') {
             if (status.into === undefined) return { id: null, reason: 'deleted' };
             const [target] = await this.status([status.into]);
             return { id: /** @type {TagStatus} */ (target).id, key: status.into, reason: 'merged', defined: true };
@@ -681,7 +681,7 @@ export class LibraryTags extends EventEmitter {
         if (tagEntityTypeOf(key) === null) return 'ok';
         const [status] = await this.status([tagId]);
         if (!status) return 'ok';
-        if (status.state === 'gone') return 'deleted';
+        if (status.state === 'deleted') return 'deleted';
         return this.withEntities([key], async ([entity]) => {
             if (entity?.tags.includes(status.id)) await this.store.commit([{ kind: 'tagAssign', entity: entity.id, tag: status.id, assigned: false }]);
             return 'ok';
@@ -773,7 +773,7 @@ export class LibraryTags extends EventEmitter {
         /** @type {TagRefusal[]} */
         const refused = [];
         [key, anchorKey].forEach((k, i) => {
-            if (statuses[i]?.state === 'gone') refused.push({ id: k, reason: 'deleted' });
+            if (statuses[i]?.state === 'deleted') refused.push({ id: k, reason: 'deleted' });
             else if (statuses[i]?.state !== 'live') refused.push({ id: k, reason: 'missing' });
         });
         return { refused, moved: statuses[0]?.id, anchor: statuses[1]?.id };
@@ -1230,17 +1230,17 @@ export class LibraryTags extends EventEmitter {
      * @param {string} id
      * @param {string} name
      * @param {boolean} byName
-     * @returns {Promise<{ existing: TagStatus & { key: string } | null, gone: boolean }>}
+     * @returns {Promise<{ existing: TagStatus & { key: string } | null, deleted: boolean }>}
      */
     async definitionTarget(id, name, byName) {
         const [status] = await this.status([id]);
-        if (status?.state === 'live') return { existing: { ...status, key: id }, gone: false };
-        const gone = status?.state === 'gone';
-        if (!byName) return { existing: null, gone };
+        if (status?.state === 'live') return { existing: { ...status, key: id }, deleted: false };
+        const deleted = status?.state === 'deleted';
+        if (!byName) return { existing: null, deleted };
         const [found] = await this.store.tagByNames([name]);
-        if (found === null) return { existing: null, gone };
+        if (found === null) return { existing: null, deleted };
         const [key] = await this.tagKeys([found]);
-        return { existing: { id: found, state: 'live', key: /** @type {string} */ (key) }, gone };
+        return { existing: { id: found, state: 'live', key: /** @type {string} */ (key) }, deleted };
     }
 
     /**
@@ -1320,7 +1320,7 @@ export class LibraryTags extends EventEmitter {
         await this.writeDefinitions(LibraryTags.creationOrder(valid), async (source, batch) => {
             const { id, name } = source;
             const nameKey = tagNameKey(name);
-            const { existing, gone } = await this.definitionTarget(id, name, nameKey !== '');
+            const { existing, deleted } = await this.definitionTarget(id, name, nameKey !== '');
             const orderOf = (/** @type {Record<string, unknown>} */ t) => (Object.hasOwn(t, 'sort_order') ? tagDerivedColumns(t).sortOrder : null);
             if (existing) {
                 if (existing.key !== id) actualIds.set(id, existing.key);
@@ -1349,7 +1349,7 @@ export class LibraryTags extends EventEmitter {
                 const names = [oldKey, typeof merged.name === 'string' ? tagNameKey(merged.name) : ''];
                 return { tag: merged, names, ...(queued ? { queue: patchedOrder } : {}), bump: orderOf(patch) };
             }
-            const newId = gone ? crypto.randomUUID() : id;
+            const newId = deleted ? crypto.randomUUID() : id;
             if (newId !== id) actualIds.set(id, newId);
             const tag = { ...source, id: newId };
             const own = Object.hasOwn(tag, 'sort_order');
@@ -1419,15 +1419,15 @@ export class LibraryTags extends EventEmitter {
                 const byKey = new Map(keys.map((k, n) => [k, entities[n]]));
                 const tagKeys = [...new Set(batch.flatMap(([, ids]) => /** @type {string[]} */ (ids)))];
                 const statuses = await this.status(tagKeys);
-                const targets = [...new Set(statuses.flatMap(st => (st?.state === 'gone' && st.into !== undefined ? [st.into] : [])))];
+                const targets = [...new Set(statuses.flatMap(st => (st?.state === 'deleted' && st.into !== undefined ? [st.into] : [])))];
                 const targetStatus = new Map((await this.status(targets)).map((st, n) => [targets[n], st]));
                 /** @type {Map<string, { id: bigint, key: string } | 'deleted' | 'undefined'>} */
                 const resolved = new Map();
                 tagKeys.forEach((k, n) => {
                     const st = statuses[n];
                     if (st?.state === 'live') resolved.set(k, { id: st.id, key: k });
-                    else if (st?.state === 'gone' && st.into === undefined) resolved.set(k, 'deleted');
-                    else if (st?.state === 'gone') {
+                    else if (st?.state === 'deleted' && st.into === undefined) resolved.set(k, 'deleted');
+                    else if (st?.state === 'deleted') {
                         const t = targetStatus.get(/** @type {string} */ (st.into));
                         resolved.set(k, t?.state === 'live' ? { id: t.id, key: /** @type {string} */ (st.into) } : 'undefined');
                     } else resolved.set(k, 'undefined');
@@ -1544,7 +1544,7 @@ export class LibraryTags extends EventEmitter {
                 await this.writeDefinitions(LibraryTags.creationOrder(valid), async (source, batch) => {
                     const id = /** @type {string} */ (source.id);
                     const [status] = await this.status([id]);
-                    if (status?.state === 'gone') {
+                    if (status?.state === 'deleted') {
                         skipped.push(`  ${id}: deleted`);
                         return null;
                     }

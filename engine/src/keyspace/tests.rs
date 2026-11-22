@@ -777,12 +777,12 @@ fn scan_stops_at_cut_page_before_older_key() {
     let dir = temp_dir("fold-past-cut");
     let ks = open(&dir);
     let counts = |pairs: &[(u32, u64)]| Val::Put(val::count_bytes(pairs));
-    let (gone_one, gone_two, held) = (key(1), key(2), key(5));
+    let (emptied_one, emptied_two, remaining) = (key(1), key(2), key(5));
     ks.insert(
         [
-            (gone_one.clone(), counts(&[(1, 1)])),
-            (gone_two.clone(), counts(&[(1, 1)])),
-            (held.clone(), counts(&[(5, 1)])),
+            (emptied_one.clone(), counts(&[(1, 1)])),
+            (emptied_two.clone(), counts(&[(1, 1)])),
+            (remaining.clone(), counts(&[(5, 1)])),
         ],
         Some((3, 1)),
     );
@@ -790,11 +790,11 @@ fn scan_stops_at_cut_page_before_older_key() {
     ks.wait_flushed().unwrap();
     let mut older = Mem::default();
     let mut newer = Mem::default();
-    for k in [&gone_one, &gone_two] {
+    for k in [&emptied_one, &emptied_two] {
         older.insert(k, Val::AddMap(vec![(1, -1)]), 4, &mem::Readers(&[]));
     }
-    older.insert(&held, Val::AddMap(vec![(9, 1)]), 4, &mem::Readers(&[]));
-    newer.insert(&held, Val::AddMap(vec![(9, -1)]), 5, &mem::Readers(&[]));
+    older.insert(&remaining, Val::AddMap(vec![(9, 1)]), 4, &mem::Readers(&[]));
+    newer.insert(&remaining, Val::AddMap(vec![(9, -1)]), 5, &mem::Readers(&[]));
     let mems = vec![Arc::new(RwLock::new(newer)), Arc::new(RwLock::new(older))];
     let (start, end) = (key(0), key(9));
     let runs = ks.version().runs.clone();
@@ -808,7 +808,7 @@ fn scan_stops_at_cut_page_before_older_key() {
         )
         .unwrap();
     let found: Vec<_> = found.into_iter().map(|(k, v)| { let c = v.into_counts(&k); (k, c) }).collect();
-    assert_eq!(found, vec![(held.clone(), Some(vec![(5, 1)]))]);
+    assert_eq!(found, vec![(remaining.clone(), Some(vec![(5, 1)]))]);
     ks.stop();
     drop(ks);
     let _ = fs::remove_dir_all(&dir);

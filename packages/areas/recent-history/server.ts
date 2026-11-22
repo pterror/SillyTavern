@@ -3,9 +3,9 @@ import type { Entry, ListView, Message, Of } from './protocol.ts';
 import { defineArea } from '@st/server-ui';
 import type { ViewContext } from '@st/server-ui';
 
-// An entry as the store lists it: `group` names a group's places for `tips`, null for where a chat is; `tips` how many
+// An entry as the store lists it: `group` names a group's places for `leaves`, null for where a chat is; `leaves` how many
 // places the group has, the shown one among them.
-export type Listed = Omit<Entry, 'others' | 'tips'> & { group: string | null; tips: number };
+export type Listed = Omit<Entry, 'others' | 'leaves'> & { group: string | null; leaves: number };
 
 export type Ports = {
     // A page of entries, the latest activity first, after the page `before` named the `next` of. Null when `of` is
@@ -17,16 +17,16 @@ export type Ports = {
         limit: number,
     ): Promise<{ entries: Listed[]; next: string | null } | null>;
     // A page of a group's places, the latest first, the shown one among them.
-    tips(
+    leaves(
         context: ViewContext,
         group: string,
         before: string | null,
         limit: number,
-    ): Promise<{ tips: Message[]; next: string | null }>;
+    ): Promise<{ leaves: Message[]; next: string | null }>;
 };
 
 export const PAGE = 50;
-export const TIPS_PAGE = 50;
+export const LEAVES_PAGE = 50;
 
 type Look = {
     root: string;
@@ -39,13 +39,13 @@ type Look = {
 export function recentHistoryArea(ports: Ports) {
     const looks = new Map<string, Look>();
 
-    const tipsOf = async (context: ViewContext, listed: Listed, pages: number): Promise<Entry['tips']> => {
+    const leavesOf = async (context: ViewContext, listed: Listed, pages: number): Promise<Entry['leaves']> => {
         if (listed.group === null) return null;
         const messages: Message[] = [];
         let before: string | null = null;
         for (let page = 0; page < pages; page++) {
-            const read = await ports.tips(context, listed.group, before, TIPS_PAGE);
-            messages.push(...read.tips.filter((tip) => tip.nodeId !== listed.message.nodeId));
+            const read = await ports.leaves(context, listed.group, before, LEAVES_PAGE);
+            messages.push(...read.leaves.filter((leaf) => leaf.nodeId !== listed.message.nodeId));
             before = read.next;
             if (before === null) break;
         }
@@ -64,12 +64,12 @@ export function recentHistoryArea(ports: Ports) {
             const read = await ports.entries(context, look.of, before, PAGE);
             if (read === null) break;
             for (const listed of read.entries) {
-                const { group, tips, ...rest } = listed;
+                const { group, leaves, ...rest } = listed;
                 const pages = group === null ? undefined : look.expanded.get(listed.id);
                 entries.push({
                     ...rest,
-                    others: Math.max(0, tips - 1),
-                    tips: pages === undefined ? null : await tipsOf(context, listed, pages),
+                    others: Math.max(0, leaves - 1),
+                    leaves: pages === undefined ? null : await leavesOf(context, listed, pages),
                 });
             }
             before = read.next;
@@ -83,7 +83,7 @@ export function recentHistoryArea(ports: Ports) {
     const area = defineArea({
         schemas: actions,
         views: { [VIEW]: readList },
-        gone: (session) => void looks.delete(session),
+        sessionClosed: (session) => void looks.delete(session),
         actions: {
             'recentHistory.open': async ({ user, session }, { of }) => {
                 const before = looks.get(session);
@@ -108,7 +108,7 @@ export function recentHistoryArea(ports: Ports) {
                 else look.expanded.delete(id);
                 return { changed: [VIEW] };
             },
-            'recentHistory.moreTips': async ({ session }, { id }) => {
+            'recentHistory.moreLeaves': async ({ session }, { id }) => {
                 const look = looks.get(session);
                 const pages = look?.expanded.get(id);
                 if (!look || pages === undefined) return { refused: 'That group is not expanded.', changed: [VIEW] };

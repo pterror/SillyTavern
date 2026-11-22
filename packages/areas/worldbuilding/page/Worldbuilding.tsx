@@ -254,8 +254,8 @@ function Page(props: Props) {
             watch.disconnect();
         };
         if (props.target) return stopObserving;
-        const held = currentOverview();
-        void openWorld(held?.book ?? null, held ? held.groupBy : undefined);
+        const current = currentOverview();
+        void openWorld(current?.book ?? null, current ? current.groupBy : undefined);
         return stopObserving;
     });
     createEffect(

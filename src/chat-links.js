@@ -4,7 +4,7 @@ import { lookImageUrl } from '@st/looks/look';
 import { getStringHash } from '../public/scripts/hash-utils.js';
 import { character_world_link } from '../public/scripts/character-world-link.js';
 import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
-import { CHAT_LINKS_LOOKS } from '../public/scripts/name-holders.js';
+import { CHAT_LINKS_LOOKS } from '../public/scripts/name-scopes.js';
 import { TYPE } from './library-codes.js';
 import { readSettingsFor } from './settings-reads.js';
 import { onUserStoreOpened, userStore } from './user-stores.js';
@@ -15,15 +15,15 @@ import { References, linksAmong } from './world-info/references.js';
 
 const WORLD_INFO_METADATA_KEY = 'world_info';
 
-const HELD_MESSAGES_AT_MOST = 256;
-const HELD_SESSIONS_AT_MOST = 256;
+const TRACKED_MESSAGES_MAX = 256;
+const TRACKED_SESSIONS_MAX = 256;
 
 /**
  * @typedef {{ of: number, links: [number, number, string][], complete: boolean }} MessageLinks
  * @typedef {{ world: string, picture: string | null }} LinkedEntry
  * @typedef {{ messages: Record<string, MessageLinks>, entries: Record<string, LinkedEntry>, looks: import('@st/protocol/looks').Looks }} ChatLinks
  * @typedef {{ nodeId: string, text: string }} LinkedText
- * @typedef {{ directories: import('./users.js').UserDirectoryList, handle: string, tree: bigint, held: string[] }} HeldLinks
+ * @typedef {{ directories: import('./users.js').UserDirectoryList, handle: string, tree: bigint, nodeIds: string[] }} TrackedLinks
  */
 
 /**
@@ -153,10 +153,10 @@ function referencesOf(directories, store) {
     return new References(store.lib, { defaults: matchDefaultsOf(globals) });
 }
 
-/** @type {Map<string, HeldLinks>} */
-const heldBySession = new Map();
+/** @type {Map<string, TrackedLinks>} */
+const trackedBySession = new Map();
 
-/** @typedef {(context: import('@st/server-ui').ViewContext, holder: string, things: string[], o: { adding: boolean }) => Promise<import('@st/protocol/looks').Looks>} LooksOf */
+/** @typedef {(context: import('@st/server-ui').ViewContext, scope: string, things: string[], o: { adding: boolean }) => Promise<import('@st/protocol/looks').Looks>} LooksOf */
 
 /** @type {LooksOf} */
 let looksOf = async () => ({ styles: {}, things: {} });
@@ -171,14 +171,14 @@ export function resolveChatLinkLooks(resolve) {
 
 /**
  * @param {string} session
- * @param {HeldLinks} held
+ * @param {TrackedLinks} tracked
  */
-function hold(session, held) {
-    heldBySession.delete(session);
-    heldBySession.set(session, held);
-    for (const old of heldBySession.keys()) {
-        if (heldBySession.size <= HELD_SESSIONS_AT_MOST) break;
-        heldBySession.delete(old);
+function track(session, tracked) {
+    trackedBySession.delete(session);
+    trackedBySession.set(session, tracked);
+    for (const old of trackedBySession.keys()) {
+        if (trackedBySession.size <= TRACKED_SESSIONS_MAX) break;
+        trackedBySession.delete(old);
     }
 }
 
@@ -196,9 +196,9 @@ async function linksFor(directories, store, chat, texts, { adding, handle }) {
         ? await linksOfTexts(referencesOf(directories, store), books, texts)
         : { messages: Object.fromEntries(texts.map(({ nodeId, text }) => [nodeId, { of: getStringHash(text), links: [], complete: true }])), things: [] };
     const answered = Object.keys(found.messages);
-    const before = heldBySession.get(chat.session);
-    const kept = adding && before?.tree === chat.tree ? before.held.filter(id => !answered.includes(id)) : [];
-    hold(chat.session, { directories, handle, tree: chat.tree, held: [...answered, ...kept].slice(0, HELD_MESSAGES_AT_MOST) });
+    const before = trackedBySession.get(chat.session);
+    const kept = adding && before?.tree === chat.tree ? before.nodeIds.filter(id => !answered.includes(id)) : [];
+    track(chat.session, { directories, handle, tree: chat.tree, nodeIds: [...answered, ...kept].slice(0, TRACKED_MESSAGES_MAX) });
     const looks = await looksOf({ user: { handle, directories: /** @type {any} */ (directories) }, session: chat.session, chat: null }, CHAT_LINKS_LOOKS, found.things, { adding });
     return { messages: found.messages, entries: await linkedEntries(store, found.things), looks: looks };
 }
@@ -316,14 +316,14 @@ async function touchesNames(lib, records) {
 
 /**
  * @param {string} session
- * @param {HeldLinks} held
+ * @param {TrackedLinks} tracked
  * @param {import('./user-stores.js').UserStore} store
  */
-async function relink(session, held, store) {
-    const messages = await displayedMessages(store, held.tree, [...held.held].reverse());
+async function relink(session, tracked, store) {
+    const messages = await displayedMessages(store, tracked.tree, [...tracked.nodeIds].reverse());
     const texts = [...messages].reverse().flatMap(m => (typeof m.mes === 'string' ? [{ nodeId: m.node_id, text: m.mes }] : []));
-    const metadata = await landingMetadata(store, held.tree, { user: held.handle, session });
-    const links = await linksFor(held.directories, store, { session, tree: held.tree, metadata }, texts, { adding: false, handle: held.handle });
+    const metadata = await landingMetadata(store, tracked.tree, { user: tracked.handle, session });
+    const links = await linksFor(tracked.directories, store, { session, tree: tracked.tree, metadata }, texts, { adding: false, handle: tracked.handle });
     store.events.emit(CHAT_LINKS_EVENT, { session, links });
 }
 
@@ -349,9 +349,9 @@ onUserStoreOpened(({ events, lib, root }) => {
             const seen = pending;
             pending = null;
             if (!await touchesNames(lib, seen)) continue;
-            for (const [session, held] of [...heldBySession]) {
-                if (held.directories.root !== root) continue;
-                await relink(session, held, await userStore(held.directories, held.handle));
+            for (const [session, tracked] of [...trackedBySession]) {
+                if (tracked.directories.root !== root) continue;
+                await relink(session, tracked, await userStore(tracked.directories, tracked.handle));
             }
         }
     };
@@ -365,7 +365,7 @@ onUserStoreOpened(({ events, lib, root }) => {
         relinking.add(run);
     };
     events.on('commit', (/** @type {any[]} */ records) => {
-        if (![...heldBySession.values()].some(h => h.directories.root === root)) return;
+        if (![...trackedBySession.values()].some(h => h.directories.root === root)) return;
         if (pending) pending.push(...records);
         else pending = [...records];
         if (!running) start();

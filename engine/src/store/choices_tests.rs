@@ -109,17 +109,17 @@ fn hist_delete(e: u64, change: u64) -> Record {
     )
 }
 
-fn choose(holder: u64, slot: u64, keys: &[&str]) -> Record {
+fn choose(owner: u64, slot: u64, keys: &[&str]) -> Record {
     rec(
         "bookChoose",
-        vec![Value::Id(holder), Value::UInt(slot), text(&keys.join("\n"))],
+        vec![Value::Id(owner), Value::UInt(slot), text(&keys.join("\n"))],
     )
 }
 
-fn unchoose(holder: u64, slot: u64, book: u64) -> Record {
+fn unchoose(owner: u64, slot: u64, book: u64) -> Record {
     rec(
         "bookUnchoose",
-        vec![Value::Id(holder), Value::UInt(slot), Value::Id(book)],
+        vec![Value::Id(owner), Value::UInt(slot), Value::Id(book)],
     )
 }
 
@@ -130,12 +130,12 @@ fn field<'a>(o: &'a Js, name: &str) -> &'a Js {
     &fields.iter().find(|(k, _)| *k == name).unwrap().1
 }
 
-fn chosen(s: &Store, holder: u64) -> Vec<(u64, Vec<(u64, String)>)> {
+fn chosen(s: &Store, owner: u64) -> Vec<(u64, Vec<(u64, String)>)> {
     let read = s
-        .chat_read(|v| super::choices::choices(v, &[holder]))
+        .chat_read(|v| super::choices::choices(v, &[owner]))
         .unwrap();
-    let Js::Arr(holders) = read else { panic!() };
-    let Js::Arr(slots) = &holders[0] else {
+    let Js::Arr(owners) = read else { panic!() };
+    let Js::Arr(slots) = &owners[0] else {
         panic!()
     };
     slots
@@ -178,7 +178,7 @@ fn choosers(
         .iter()
         .map(|c| {
             match (
-                field(c, "holder"),
+                field(c, "owner"),
                 field(c, "slot"),
                 field(c, "type"),
                 field(c, "key"),
@@ -365,7 +365,7 @@ fn unchoosing_book_keeps_the_rest() {
 
 #[test]
 fn holder_delete_removes_choices() {
-    let dir = temp_dir("holder-gone");
+    let dir = temp_dir("owner-gone");
     let s = seeded(&dir);
     s.commit_wait(vec![
         choose(11, LOREBOOK, &["Lore"]),
@@ -402,16 +402,16 @@ fn choices_survive_reopen_and_crash() {
         n ^= n << 13;
         n ^= n >> 7;
         n ^= n << 17;
-        let holder = (n % 3) as usize;
+        let owner = (n % 3) as usize;
         let pick: Vec<&str> = names
             .iter()
             .enumerate()
             .filter(|(i, _)| (n >> (8 + i)) & 1 == 1)
             .map(|(_, k)| *k)
             .collect();
-        s.commit_wait(vec![choose(10 + holder as u64, SELECTED, &pick)])
+        s.commit_wait(vec![choose(10 + owner as u64, SELECTED, &pick)])
             .unwrap();
-        want[holder] = pick
+        want[owner] = pick
             .iter()
             .map(|k| names.iter().position(|x| x == k).unwrap() as u64 + 1)
             .collect();

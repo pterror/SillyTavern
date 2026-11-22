@@ -55,7 +55,7 @@ function isOpen(el) {
 }
 
 /** @param {HTMLElement} el */
-function forgetSurface(el) {
+function removeSurface(el) {
     surfaces.delete(el);
     sizeWatcher?.unobserve(el);
 }
@@ -64,7 +64,7 @@ function forgetSurface(el) {
 function openSurfaces() {
     for (const el of [...surfaces.keys()]) {
         // Taken out of the page, a popover closes without saying so
-        if (!el.isConnected) forgetSurface(el);
+        if (!el.isConnected) removeSurface(el);
     }
     return [...surfaces.keys()].filter(isOpen);
 }
@@ -542,7 +542,7 @@ function onToggle(event) {
         surfaces.set(el, event.source instanceof Element ? event.source : null);
         sizeWatcher?.observe(el);
     } else if (event.type === 'close' || (event instanceof ToggleEvent && event.type === 'toggle' && event.newState === 'closed')) {
-        forgetSurface(el);
+        removeSurface(el);
     }
     if (!sizeWatcher) return;
     drawerStackChanged();

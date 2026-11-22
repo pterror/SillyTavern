@@ -1,7 +1,7 @@
 use super::chat::{self, APPEND_OWNER};
 use super::order::{self, List};
 use super::derive::{Loc, View};
-use super::kinds::{Holder, bytes, key, parse_loc, parse_varints, text_value_of};
+use super::kinds::{Owner, bytes, key, parse_loc, parse_varints, text_value_of};
 use super::library::field_after;
 use super::sessions::{self, Fork};
 use super::{StoreError, prune, state, stats};
@@ -79,7 +79,7 @@ pub fn messages(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
             continue;
         }
         let shape = shapes[j];
-        let h = Holder::Message(m);
+        let h = Owner::Message(m);
         let mut texts = Vec::new();
         let mut values = Vec::new();
         let mut times = Vec::new();
@@ -365,7 +365,7 @@ pub fn history(view: &View, s: u64, from: u64, limit: usize) -> Result<Js, Store
     Ok(Js::Arr(
         sessions::history(view, s, from, limit)?
             .into_iter()
-            .map(|(n, t, gone)| {
+            .map(|(n, t, deleted)| {
                 let (target, tree) = match t {
                     sessions::Target::Message(m) => (Js::Big(m), Js::Null),
                     sessions::Target::Root(t) => (Js::Null, Js::Big(t)),
@@ -374,7 +374,7 @@ pub fn history(view: &View, s: u64, from: u64, limit: usize) -> Result<Js, Store
                     ("n", Js::Num(n as f64)),
                     ("target", target),
                     ("tree", tree),
-                    ("gone", Js::Bool(gone)),
+                    ("deleted", Js::Bool(deleted)),
                 ])
             })
             .collect(),
@@ -503,7 +503,7 @@ pub fn key_states(view: &View, space: u8, keys: &[Vec<u8>]) -> Result<Js, StoreE
             .map(|k| {
                 Ok(match chat::key_state(view, space, k)? {
                     chat::KeyState::Live(i) => Js::Obj(vec![("id", Js::Big(i))]),
-                    chat::KeyState::Gone => Js::Text(b"gone".to_vec()),
+                    chat::KeyState::Deleted => Js::Text(b"deleted".to_vec()),
                     chat::KeyState::None => Js::Null,
                 })
             })
@@ -911,7 +911,7 @@ pub fn entity_changes(view: &View, after: u64, limit: usize) -> Result<Js, Store
         let mut at = p.len();
         let pos = get_u64(&k, &mut at).ok_or_else(bad)?;
         let id = get_u64(&k, &mut at).ok_or_else(bad)?;
-        let gone = if v.is_empty() {
+        let deleted = if v.is_empty() {
             Js::Null
         } else {
             let mut i = 0;
@@ -924,7 +924,7 @@ pub fn entity_changes(view: &View, after: u64, limit: usize) -> Result<Js, Store
         entries.push(Js::Obj(vec![
             ("pos", Js::Big(pos)),
             ("id", Js::Big(id)),
-            ("gone", gone),
+            ("deleted", deleted),
         ]));
     }
     let end = match view
@@ -1019,24 +1019,24 @@ pub fn recent_history(
     limit: usize,
 ) -> Result<Js, StoreError> {
     let mut out = Vec::new();
-    for (cursor, e) in super::tips::entries(view, chat, before, limit)? {
+    for (cursor, e) in super::recent_history::entries(view, chat, before, limit)? {
         let (c, fields) = match e {
-            super::tips::Entry::At { chat, at, activity } => (
+            super::recent_history::Entry::At { chat, at, activity } => (
                 chat,
                 vec![
                     ("kind", Js::Text(b"at".to_vec())),
                     ("message", Js::Big(at)),
                     ("activity", Js::Big(activity)),
                     ("split", Js::Null),
-                    ("tips", Js::Num(0.0)),
+                    ("leaves", Js::Num(0.0)),
                 ],
             ),
-            super::tips::Entry::Group {
+            super::recent_history::Entry::Group {
                 chat,
                 split,
                 latest,
                 activity,
-                tips,
+                leaves,
             } => (
                 chat,
                 vec![
@@ -1044,7 +1044,7 @@ pub fn recent_history(
                     ("message", Js::Big(latest)),
                     ("activity", Js::Big(activity)),
                     ("split", opt_big(split)),
-                    ("tips", Js::Num(tips as f64)),
+                    ("leaves", Js::Num(leaves as f64)),
                 ],
             ),
         };
@@ -1058,7 +1058,7 @@ pub fn recent_history(
     Ok(Js::Arr(out))
 }
 
-pub fn history_tips(
+pub fn history_leaves(
     view: &View,
     chat: sessions::Convo,
     split: Option<u64>,
@@ -1066,7 +1066,7 @@ pub fn history_tips(
     limit: usize,
 ) -> Result<Js, StoreError> {
     Ok(Js::Arr(
-        super::tips::group_tips(view, chat, split, before, limit)?
+        super::recent_history::group_leaves(view, chat, split, before, limit)?
             .into_iter()
             .map(|(cursor, m, activity)| {
                 Js::Obj(vec![

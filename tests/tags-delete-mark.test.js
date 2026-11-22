@@ -205,7 +205,7 @@ describe('entity tag lists', () => {
         await deleteTag('d');
         const answer = await (await post('/api/tags/by-ids', { ids: ['x', 'd'] })).json();
         expect(answer.merged).toEqual({ x: 'z' });
-        expect(answer.gone).toEqual(['d']);
+        expect(answer.deleted).toEqual(['d']);
         expect(answer.tags.map(tag => tag.id)).toEqual(['z']);
         expect(answer.tags.every(tag => typeof tag.name === 'string')).toBe(true);
     });

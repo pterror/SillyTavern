@@ -9,7 +9,7 @@
 export function openingGreetingEdit(layout, first, edit, { name, nodeId }) {
     let offset = 0;
     const segments = layout.map(segment => {
-        const virtual = segment.greeting && !segment.held ? 1 : 0;
+        const virtual = segment.greeting && !segment.greetingStored ? 1 : 0;
         const read = index => ({ text: first.swipes?.[index] ?? null, info: first.swipe_info?.[index] ?? null });
         const row = { ...segment, greeting: segment.greeting && { ...segment.greeting }, virtual: virtual ? read(offset) : null,
             stored: Array.from({ length: segment.count }, (_, k) => read(offset + virtual + k)) };
@@ -34,7 +34,7 @@ export function openingGreetingEdit(layout, first, edit, { name, nodeId }) {
     for (const update of edit.groups ?? []) {
         const segment = byGroup.get(update.group);
         if (!segment || segment.stored.length !== update.count) return null;
-        if (update.held !== undefined) segment.held = update.held;
+        if (update.greetingStored !== undefined) segment.greetingStored = update.greetingStored;
     }
     target.greeting.hash = edit.hash;
     const template = target.virtual?.info ?? target.stored.find(row => row.info)?.info;
@@ -42,8 +42,8 @@ export function openingGreetingEdit(layout, first, edit, { name, nodeId }) {
         ...(edit.speaker ?? {}),
         ...(template?.original_avatar ? { original_avatar: template.original_avatar, force_avatar: template.force_avatar } : {}),
         extra: { greeting_id: edit.id }, greeting: target.greeting };
-    target.virtual = target.held ? null : { text: edit.text, info: { ...alternative, node_id: nodeId(alternative) } };
-    target.stored = target.stored.map((row, i) => ({ ...row, info: row.info && { ...row.info, greeting: target.held && i === 0 ? target.greeting : null } }));
+    target.virtual = target.greetingStored ? null : { text: edit.text, info: { ...alternative, node_id: nodeId(alternative) } };
+    target.stored = target.stored.map((row, i) => ({ ...row, info: row.info && { ...row.info, greeting: target.greetingStored && i === 0 ? target.greeting : null } }));
     const rows = segments.flatMap(segment => [...(segment.virtual ? [segment.virtual] : []), ...segment.stored]);
     const selectedGreeting = first.swipe_info?.[first.swipe_id ?? 0]?.greeting;
     let selected = rows.findIndex(row => row.info?.node_id === first.node_id);

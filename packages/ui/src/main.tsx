@@ -855,7 +855,7 @@ export function start(options: StartOptions) {
         names: {
             element: nameElement,
             inline: inlineName,
-            hold: looks.hold,
+            set: looks.set,
             add: looks.add,
             drop: looks.drop,
         },

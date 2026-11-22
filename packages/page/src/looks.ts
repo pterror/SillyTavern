@@ -38,25 +38,25 @@ export const NAME_BASE_CSS = [
 ].join('\n');
 
 export type LookSheet = {
-    hold: (holder: string, looks: Looks) => void;
-    add: (holder: string, looks: Looks) => void;
-    drop: (holder: string) => void;
+    set: (scope: string, looks: Looks) => void;
+    add: (scope: string, looks: Looks) => void;
+    drop: (scope: string) => void;
     css: () => string;
     // Whether the trigger mark is drawn at all; true until a view brings it.
     markVisible: () => boolean;
     onMarkVisible: (listener: (visible: boolean) => void) => () => void;
 };
 
-type Held = { at: number; things: Map<string, ResolvedLook> };
+type ScopeEntry = { at: number; things: Map<string, ResolvedLook> };
 
 const lookOfThing = (looks: Looks, thing: string): ResolvedLook | undefined => {
     const style = looks.things[thing];
     return style === undefined ? undefined : looks.styles[style];
 };
 
-// A thing's rules come from the newest holder that draws it, and go when none does.
+// A thing's rules come from the newest scope that draws it, and go when none does.
 export function createLookSheet(write: (css: string) => void): LookSheet {
-    const held = new Map<string, Held>();
+    const byScope = new Map<string, ScopeEntry>();
     let mark: ResolvedMark | null = null;
     const markListeners = new Set<(visible: boolean) => void>();
     let sequence = 0;
@@ -65,7 +65,7 @@ export function createLookSheet(write: (css: string) => void): LookSheet {
 
     const css = (): string => {
         const newest = new Map<string, { at: number; look: ResolvedLook }>();
-        for (const { at, things } of held.values()) {
+        for (const { at, things } of byScope.values()) {
             for (const [thing, look] of things) {
                 const known = newest.get(thing);
                 if (!known || known.at < at) newest.set(thing, { at, look });
@@ -110,18 +110,18 @@ export function createLookSheet(write: (css: string) => void): LookSheet {
     };
 
     return {
-        hold(holder, looks) {
-            held.set(holder, { at: ++sequence, things: thingsOf(looks) });
+        set(scope, looks) {
+            byScope.set(scope, { at: ++sequence, things: thingsOf(looks) });
             takeMark(looks);
             changed();
         },
-        add(holder, looks) {
-            held.set(holder, { at: ++sequence, things: thingsOf(looks, held.get(holder)?.things) });
+        add(scope, looks) {
+            byScope.set(scope, { at: ++sequence, things: thingsOf(looks, byScope.get(scope)?.things) });
             takeMark(looks);
             changed();
         },
-        drop(holder) {
-            if (held.delete(holder)) changed();
+        drop(scope) {
+            if (byScope.delete(scope)) changed();
         },
         css,
         markVisible: () => (mark ? markVisible(mark) : true),

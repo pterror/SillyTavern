@@ -91,11 +91,11 @@ test('keeps a draft with the current greeting until a send takes it', async () =
     assert.deepEqual(opened.body.draft, { owner, text: '' });
 
     const kept = await post('draft', { avatar_url: 'Ada.png', owner, ...over('', 'Hi Ada') }, tab);
-    assert.deepEqual(kept.body, { ok: true, left: 'kept', text: 'Hi Ada' });
+    assert.deepEqual(kept.body, { ok: true, left: 'saved', text: 'Hi Ada' });
     await writeCharacter('Eve.png', 'Eve', 'Hey.');
     const away = await post('open', { avatar_url: 'Eve.png', leaving: [{ avatar_url: 'Ada.png', owner, ...over('Hi Ada', 'Hi Ada, how'), tab: 't1', change: 'p/1:3' }] }, tab);
     assert.equal(away.status, 200, 'the open that leaves a chat keeps its draft');
-    assert.deepEqual(away.body.left, [{ avatar_url: 'Ada.png', owner, sent: 'Hi Ada, how', tab: 't1', change: 'p/1:3', left: 'kept', text: 'Hi Ada, how' }]);
+    assert.deepEqual(away.body.left, [{ avatar_url: 'Ada.png', owner, sent: 'Hi Ada, how', tab: 't1', change: 'p/1:3', left: 'saved', text: 'Hi Ada, how' }]);
     const other = newSessionKey();
     assert.deepEqual((await post('open', { avatar_url: 'Ada.png' }, other)).body.draft, { owner, text: 'Hi Ada, how' }, 'every chat at that greeting shows it');
 
@@ -124,7 +124,7 @@ test('deletes a removed greeting\'s draft in the same write', async () => {
     const idOf = (/** @type {string} */ text) => opened.body.openings.alternatives.find((/** @type {any} */ a) => a.mes === text).extra.greeting_id;
     for (const text of ['One.', 'Two.', 'Three.']) {
         const kept = await post('draft', { avatar_url: 'Gia.png', owner: { greeting: idOf(text), avatar: 'Gia.png' }, ...over('', `after ${text}`) }, tab);
-        assert.equal(kept.body.left, 'kept');
+        assert.equal(kept.body.left, 'saved');
     }
     const tree = await treeOf(user.store, { avatar: 'Gia.png' });
     const before = user.store.lib.store.commit;
@@ -138,7 +138,7 @@ test('deletes a removed greeting\'s draft in the same write', async () => {
     assert.equal(await user.store.chats.draftOf({ tree, greeting: idOf('Three.') }), 'after Three.', 'a greeting made the default keeps its draft');
     const write = commits.find(records => records.some(r => r.kind === 'itemDelete'));
     assert.ok(write?.some(r => r.kind === 'draftValue' && r.text === '' && r.greeting === idOf('Two.')), 'dropped in the write that takes the greeting out');
-    assert.deepEqual((await post('draft', { avatar_url: 'Gia.png', owner: { greeting: idOf('Two.'), avatar: 'Gia.png' }, ...over('', 'late') }, tab)).body, { ok: true, left: 'gone' });
+    assert.deepEqual((await post('draft', { avatar_url: 'Gia.png', owner: { greeting: idOf('Two.'), avatar: 'Gia.png' }, ...over('', 'late') }, tab)).body, { ok: true, left: 'missing' });
 });
 
 test('returns a draft with its macro values', async () => {
@@ -172,7 +172,7 @@ test('keeps a separate draft for each swipe', async () => {
     const [alternative] = other.body.node_ids;
     assert.equal(other.body.draft.owner.message, alternative);
     const back = await post('message/select', { avatar_url: 'Bo.png', node_id: reply, leaving: [{ avatar_url: 'Bo.png', owner: { message: alternative }, ...over('', 'about No') }] }, tab);
-    assert.deepEqual(back.body.left.map(l => l.left), ['kept']);
+    assert.deepEqual(back.body.left.map(l => l.left), ['saved']);
     assert.deepEqual(back.body.draft, { owner: { message: reply }, text: 'about Sure' }, 'going back shows the first one\'s draft again');
     const [altId] = await user.store.chats.messageIds([alternative]);
     assert.equal(await user.store.chats.draftOf({ message: altId }), 'about No', 'the swipe away keeps what was written about the one left');
@@ -199,8 +199,8 @@ test('keeps an empty chat\'s draft at the root', async () => {
     assert.deepEqual(opened.body.draft, { owner: { root: true }, text: '' });
     await post('draft', { avatar_url: 'Cy.png', owner: { root: true }, ...over('', 'first words') }, tab);
     assert.deepEqual((await post('open', { avatar_url: 'Cy.png' }, tab)).body.draft, { owner: { root: true }, text: 'first words' });
-    assert.deepEqual((await post('draft', { avatar_url: 'Cy.png', owner: { greeting: 0, avatar: 'Ada.png' }, ...over('', 'x') }, tab)).body, { ok: true, left: 'gone' });
-    assert.deepEqual((await post('draft', { avatar_url: 'Cy.png', owner: { message: 'nope' }, ...over('', 'x') }, tab)).body, { ok: true, left: 'gone' });
+    assert.deepEqual((await post('draft', { avatar_url: 'Cy.png', owner: { greeting: 0, avatar: 'Ada.png' }, ...over('', 'x') }, tab)).body, { ok: true, left: 'missing' });
+    assert.deepEqual((await post('draft', { avatar_url: 'Cy.png', owner: { message: 'nope' }, ...over('', 'x') }, tab)).body, { ok: true, left: 'missing' });
     const refused = [
         { text: 'x' },
         { text: 'abc', changes: [{ from: 0, to: 1, insert: 'Z', deleted: 'a' }] },
@@ -255,7 +255,7 @@ test('keeps concurrent saves of one greeting\'s draft from two chats', async () 
     const answers = await Promise.all(texts.map((text, i) => (i % 2
         ? post('draft', { group_id: 'gg', owner, ...over('', text) }, inGroup)
         : post('draft', { avatar_url: 'Gil.png', owner, ...over('', text) }, own))));
-    assert.ok(answers.every(a => a.status === 200 && a.body.left === 'kept'));
+    assert.ok(answers.every(a => a.status === 200 && a.body.left === 'saved'));
     const [gil] = await user.store.lib.ids(0, ['Gil.png']);
     const draft = await user.store.chats.draftOf({ tree: gil, greeting: owner.greeting });
     for (const text of texts) assert.ok(draft.includes(text), `${text} is kept`);
@@ -276,7 +276,7 @@ test('merges two tabs typing in one draft', async () => {
 
     const crashed = { avatar_url: 'Hal.png', owner, ...over(shared, 'Dear Hal, the plan. Closed tab says hi.'), tab: 'closed' };
     const leftover = await post('open', { avatar_url: 'Hal.png', leaving: [crashed, { avatar_url: 'Hal.png', owner: { message: 'nope' }, ...over('', 'x') }, { owner }] }, one);
-    assert.deepEqual(leftover.body.left.map(l => l.left), ['kept', 'gone', null]);
+    assert.deepEqual(leftover.body.left.map(l => l.left), ['saved', 'missing', null]);
     assert.equal(leftover.body.left[0].tab, 'closed', 'each is named, so the page knows which copy it was');
     assert.equal(leftover.body.draft.text, 'Dear Hal, the new plan. P.S. bring tea. Closed tab says hi.', 'a crashed tab\'s copy merges like any save');
     const again = await post('open', { avatar_url: 'Hal.png', leaving: [crashed] }, two);

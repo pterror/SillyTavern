@@ -218,7 +218,7 @@ test('resends the styles a session renders after an edit', async () => {
     await set({ thing: a }, 'rest', [{ property: 'color', value: 'navy' }]);
     const view = await looks.area.views['looks.rendered'](context);
     assert.deepEqual(view.looks.styles[view.looks.things[a]].layers.rest, [{ property: 'color', value: 'navy' }]);
-    looks.area.gone('s');
+    looks.area.sessionClosed('s');
     const { styles, things } = (await looks.area.views['looks.rendered'](context)).looks;
     assert.deepEqual({ styles, things }, { styles: {}, things: {} });
 });

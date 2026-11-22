@@ -35,7 +35,7 @@ jest.unstable_mockModule('../public/scripts/character-store.js', () => ({
     resolveCharacterRef: () => undefined,
     this_avatar: undefined,
 }));
-jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({ getGroupAvatarView: () => ({ images: [], custom: false }), takeInHeldGroupChanges: async () => {}, openGroupById: async () => {}, selected_group: null }));
+jest.unstable_mockModule('../public/scripts/group-chats.js', () => ({ getGroupAvatarView: () => ({ images: [], custom: false }), applyCachedGroupChanges: async () => {}, openGroupById: async () => {}, selected_group: null }));
 jest.unstable_mockModule('../public/scripts/drawer-stack.js', () => ({ bringChatForward: noop }));
 jest.unstable_mockModule('../public/scripts/power-user.js', () => ({
     power_user: powerUser,
@@ -74,7 +74,7 @@ jest.unstable_mockModule('../public/scripts/tags.js', () => ({
     applyTagsOnCharacterSelect: noop,
     applyTagsOnGroupSelect: noop,
     tagsStore: {},
-    heldTagsForIds: () => [],
+    cachedTagsForIds: () => [],
     isTagAssignedToKey: () => { throw new Error('the list never reads tag assignments in the browser'); },
 }));
 jest.unstable_mockModule('../public/scripts/random-sort.js', () => ({ getRandomSortSeed: () => 42, rerollRandomSortSeed: () => 43 }));

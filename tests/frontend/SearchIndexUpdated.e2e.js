@@ -555,7 +555,7 @@ test.describe('background refresh', () => {
         return log.queries.length;
     }
 
-    async function expectPage2Kept(page, from) {
+    async function expectPage2Cached(page, from) {
         expect(listPageQueries(from).length).toBeGreaterThan(0);
         expect(listPageQueries(from).at(-1).page).toBe(2);
         expect(await currentPage(page)).toBe(2);
@@ -590,7 +590,7 @@ test.describe('background refresh', () => {
         await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
         await waitForQuiet(log);
 
-        await expectPage2Kept(page, from);
+        await expectPage2Cached(page, from);
     });
 
     test('keeps page and scroll when the change stream reopens after an error', async ({ page }) => {
@@ -602,7 +602,7 @@ test.describe('background refresh', () => {
         await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
         await waitForQuiet(log);
 
-        await expectPage2Kept(page, from);
+        await expectPage2Cached(page, from);
     });
 
     test('keeps page and scroll when the change stream reopens after an error with a search term', async ({ page }) => {
@@ -615,7 +615,7 @@ test.describe('background refresh', () => {
         await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
         await waitForQuiet(log);
 
-        await expectPage2Kept(page, from);
+        await expectPage2Cached(page, from);
     });
 
     test('keeps page and scroll when the list becomes visible with a sync pending', async ({ page }) => {
@@ -631,7 +631,7 @@ test.describe('background refresh', () => {
         await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
         await waitForQuiet(log);
 
-        await expectPage2Kept(page, from);
+        await expectPage2Cached(page, from);
     });
 
     test('keeps page and scroll when the list becomes visible with no sync pending', async ({ page }) => {
@@ -644,7 +644,7 @@ test.describe('background refresh', () => {
         await waitForQuiet(log);
 
         expect(log.changes).toBe(changesBefore);
-        await expectPage2Kept(page, from);
+        await expectPage2Cached(page, from);
     });
 
     test('keeps page and scroll when duplicating a character', async ({ page }) => {
@@ -653,7 +653,7 @@ test.describe('background refresh', () => {
         await duplicateFirstRow(page);
         await waitForQuiet(log);
 
-        await expectPage2Kept(page, from);
+        await expectPage2Cached(page, from);
     });
 
     test('keeps page and scroll when a sync drops a filter on a deleted tag', async ({ page }) => {
@@ -677,7 +677,7 @@ test.describe('background refresh', () => {
             const { FILTER_TYPES } = await import('/scripts/filters.js');
             return entitiesFilter.getFilterData(FILTER_TYPES.TAG).excluded;
         })).not.toContain(staleTagId);
-        await expectPage2Kept(page, from);
+        await expectPage2Cached(page, from);
     });
 
     test('keeps page and scroll when the row style changes', async ({ page }) => {
@@ -690,7 +690,7 @@ test.describe('background refresh', () => {
         await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
         await waitForQuiet(log);
 
-        await expectPage2Kept(page, from);
+        await expectPage2Cached(page, from);
     });
 
     test('keeps page and scroll when /char-update saves a character off the page', async ({ page }) => {
@@ -703,7 +703,7 @@ test.describe('background refresh', () => {
         await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
         await waitForQuiet(log);
 
-        await expectPage2Kept(page, from);
+        await expectPage2Cached(page, from);
     });
 
     test('keeps page and scroll when /tag-add edits a character', async ({ page }) => {
@@ -716,7 +716,7 @@ test.describe('background refresh', () => {
         await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
         await waitForQuiet(log);
 
-        await expectPage2Kept(page, from);
+        await expectPage2Cached(page, from);
     });
 
     test.describe('when the user changes the query', () => {

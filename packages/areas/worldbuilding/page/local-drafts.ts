@@ -8,7 +8,7 @@ import type { EntryVersion } from '../protocol.ts';
 export type TextField = 'text' | 'title';
 export type CopyOf = { book: string; entry: string; field: TextField };
 export type Copy = { text: string; version: EntryVersion };
-export type KeptCopy = CopyOf & Copy & { key: string };
+export type StoredLocalDraft = CopyOf & Copy & { key: string };
 
 const PREFIX = 'WbEntryCopy:';
 const TAB = 'WbEntryCopyTab';
@@ -61,7 +61,7 @@ function tabToken(): string {
 
 const keyOf = ({ book, entry, field }: CopyOf, owner: string) => PREFIX + JSON.stringify([book, entry, field, owner]);
 
-const parsed = (key: string): KeptCopy | null => {
+const parsed = (key: string): StoredLocalDraft | null => {
     try {
         const [book, entry, field] = JSON.parse(key.slice(PREFIX.length)) as unknown[];
         const copy = JSON.parse(read(key) ?? 'null') as Partial<Copy> | null;
@@ -74,7 +74,7 @@ const parsed = (key: string): KeptCopy | null => {
     }
 };
 
-export const copies = {
+export const localDrafts = {
     keep(of: CopyOf, copy: Copy): void {
         write(keyOf(of, tabToken()), JSON.stringify(copy));
     },
@@ -91,7 +91,7 @@ export const copies = {
         write(keyOf(of, `${tabToken()}/${crypto.randomUUID()}`), kept);
         remove(key);
     },
-    of(book: string, entry: string): KeptCopy[] {
+    of(book: string, entry: string): StoredLocalDraft[] {
         const storage = local();
         if (!storage) return [];
         const keys: string[] = [];
@@ -108,7 +108,7 @@ export const copies = {
             return copy && copy.book === book && copy.entry === entry ? [copy] : [];
         });
     },
-    drop(copy: KeptCopy): void {
+    drop(copy: StoredLocalDraft): void {
         remove(copy.key);
     },
 };

@@ -200,7 +200,7 @@ const NAMES_FIELD = `${EXTENSION_MARK}names`;
 const NAMES_OFFER_FIELD = `${EXTENSION_MARK}namesOffer`;
 const CARD_BOOK_BULK_REFUSAL = 'A character\'s own lorebook is changed one entry at a time.';
 const CARD_ENTRY_STAYS_REFUSAL = 'An entry doesn\'t move into or out of a character\'s own lorebook.';
-const TRANSFER_TARGET_GONE = 'That world no longer exists.';
+const TRANSFER_TARGET_MISSING = 'That world no longer exists.';
 
 /**
  * The world a bulk action copies or moves the selected entries to, or null when it doesn't.
@@ -1073,7 +1073,7 @@ export class WorldInfoEngine {
             const page = await this.store.worldRead('choosers', { book, after, limit: 1000 });
             pushAll(found, page.choosers);
             if (!page.more) break;
-            after = found[found.length - 1].holder;
+            after = found[found.length - 1].owner;
         }
         return found;
     }
@@ -1105,7 +1105,7 @@ export class WorldInfoEngine {
                 }
             }
             const choosers = await this.choosers(found.id);
-            for (const c of choosers) records.push({ kind: 'bookUnchoose', holder: c.holder, slot: c.slot, book: found.id });
+            for (const c of choosers) records.push({ kind: 'bookUnchoose', owner: c.owner, slot: c.slot, book: found.id });
             const s = await this.stored(found.id, true);
             pushAll(records, await this.eraseRecords(s));
             await this.store.commit(records);
@@ -1986,7 +1986,7 @@ export class WorldInfoEngine {
         /** @type {object[]} */
         const records = [];
         const stamp = await this.stamper(actor, records);
-        const kept = await this.store.worldRead('worldbuildingRelationsKept', { book, entity: id });
+        const kept = await this.store.worldRead('worldbuildingRelationsRetained', { book, entity: id });
         records.push(
             { kind: 'histRestore', entity: id, type: TYPE.entry, key: `${book}:${uid}`, added: 0, ...stamp() },
             ...(kept === null ? [] : historyWrites(stamp).json(id, RELATIONS_FIELD, kept.json, kept.before)),
@@ -2100,7 +2100,7 @@ export class WorldInfoEngine {
             const records = [];
             const { id: own, ...who } = (await this.stamper(actor, records))();
             records.push({
-                kind: 'histForget',
+                kind: 'histPurge',
                 entity: id,
                 ...(change === undefined ? {} : { target: change, ...(field === null ? {} : { field }) }),
                 marker,
@@ -2168,7 +2168,7 @@ export class WorldInfoEngine {
         for (const value of stored?.values ?? []) {
             if (typeof value.field !== 'string' || !value.field.startsWith(RELATION_KIND_FIELD) || value.text === undefined || next.values.has(value.field)) continue;
             const kind = Number(value.field.slice(RELATION_KIND_FIELD.length));
-            if (await this.store.worldRead('worldbuildingRelationKindKept', { book, kind })) next.values.set(value.field, { text: value.text });
+            if (await this.store.worldRead('worldbuildingRelationKindRetained', { book, kind })) next.values.set(value.field, { text: value.text });
         }
         return next;
     }
@@ -2600,12 +2600,12 @@ export class WorldInfoEngine {
         if (from && characterOfBook(from) !== null) return { refused: CARD_BOOK_BULK_REFUSAL };
         if (!from || from.type !== TYPE.book) return 'missing';
         if (to && characterOfBook(to) !== null) return { refused: CARD_ENTRY_STAYS_REFUSAL };
-        if (!to || to.type !== TYPE.book) return { refused: TRANSFER_TARGET_GONE };
+        if (!to || to.type !== TYPE.book) return { refused: TRANSFER_TARGET_MISSING };
         if (book === toBook) return { refused: 'The entries are in that world already.' };
         return this.lane([from.key, to.key], async () => {
             const [stillFrom, stillTo] = [await this.find(from.key), await this.find(to.key)];
             if (!stillFrom?.defined || stillFrom.id !== book) return 'missing';
-            if (!stillTo?.defined || stillTo.id !== toBook) return { refused: TRANSFER_TARGET_GONE };
+            if (!stillTo?.defined || stillTo.id !== toBook) return { refused: TRANSFER_TARGET_MISSING };
             return write();
         });
     }

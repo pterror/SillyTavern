@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 
 import { loadEngine } from '../engine/load.js';
 import { ChatEngine, defaultSessionKey } from './chat-engine.js';
-import { requestSession, SessionHeaderMissing, SESSION_GONE_HEADER, SESSION_MOVED_HEADER } from './request-session.js';
+import { requestSession, SessionHeaderMissing, SESSION_DELETED_HEADER, SESSION_MOVED_HEADER } from './request-session.js';
 import { fakeOwners } from './chat-test-people.js';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'request-session-test-'));
@@ -58,11 +58,11 @@ for (const kind of ['native', 'wasm']) {
             assert.deepEqual(stale.reader(), { user: 'u', session: null });
             res = response();
             stale.answer(res);
-            assert.deepEqual(res.headers, { [SESSION_GONE_HEADER]: '1' });
+            assert.deepEqual(res.headers, { [SESSION_DELETED_HEADER]: '1' });
             const again = stale.actor().session;
             assert.notEqual(again, made);
             stale.answer(res);
-            assert.deepEqual(res.headers, { [SESSION_GONE_HEADER]: '1', [SESSION_MOVED_HEADER]: again });
+            assert.deepEqual(res.headers, { [SESSION_DELETED_HEADER]: '1', [SESSION_MOVED_HEADER]: again });
         } finally {
             await store.close();
         }

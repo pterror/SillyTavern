@@ -14,7 +14,7 @@ pub mod key {
 
     pub const DEAD: u64 = 1;
     pub const CLEAN: u64 = 2;
-    pub const GONE: u64 = 3;
+    pub const REMOVABLE: u64 = 3;
     pub const VERSION: u64 = 16;
     pub const ENTITY_CHANGE: u64 = 84;
     pub const FAV: u64 = 17;
@@ -87,9 +87,9 @@ pub mod key {
     pub const TAG_CHANGED: u64 = 72;
     pub const ENTITY_TAG_CHANGE: u64 = 73;
     pub const ENTITY_TAGS_CHANGED: u64 = 74;
-    pub const TAG_GONE_KEY: u64 = 75;
-    pub const TAG_GONE_ID: u64 = 76;
-    pub const TAG_GONE_NAME: u64 = 159;
+    pub const TAG_DELETED_KEY: u64 = 75;
+    pub const TAG_DELETED_ID: u64 = 76;
+    pub const TAG_DELETED_NAME: u64 = 159;
     pub const TAG_QUEUE: u64 = 77;
     pub const TAG_PASS: u64 = 78;
     pub const TAG_STAMP: u64 = 79;
@@ -346,7 +346,7 @@ pub(super) fn version(view: &View, out: &mut Out, entity: u64, at: Loc) -> Resul
     Ok(())
 }
 
-pub(super) fn version_gone(
+pub(super) fn version_deleted(
     view: &View,
     out: &mut Out,
     entity: u64,
@@ -358,10 +358,10 @@ pub(super) fn version_gone(
     if let Some(b) = view.get(&vk)? {
         out.del(key::ids(key::ENTITY_CHANGE, parse_pos(&b)?, entity));
     }
-    let mut gone = Vec::new();
-    put_uvarint(&mut gone, kind);
-    gone.extend_from_slice(k);
-    out.put(key::ids(key::ENTITY_CHANGE, at.pos, entity), gone);
+    let mut deleted = Vec::new();
+    put_uvarint(&mut deleted, kind);
+    deleted.extend_from_slice(k);
+    out.put(key::ids(key::ENTITY_CHANGE, at.pos, entity), deleted);
     out.del(vk);
     Ok(())
 }
@@ -486,37 +486,37 @@ impl Pointer for Fav {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Holder {
+pub enum Owner {
     Entity(u64),
     Message(u64),
 }
 
-impl Holder {
-    pub fn of(rec: &Record, i: usize) -> Holder {
+impl Owner {
+    pub fn of(rec: &Record, i: usize) -> Owner {
         match rec.values[i] {
-            Value::Sel(1, m) => Holder::Message(m),
-            Value::Sel(_, e) | Value::Id(e) => Holder::Entity(e),
+            Value::Sel(1, m) => Owner::Message(m),
+            Value::Sel(_, e) | Value::Id(e) => Owner::Entity(e),
             _ => unreachable!("checked by Record::new"),
         }
     }
 
     pub fn id(self) -> u64 {
         match self {
-            Holder::Entity(i) | Holder::Message(i) => i,
+            Owner::Entity(i) | Owner::Message(i) => i,
         }
     }
 
     pub fn value(self) -> Value {
         match self {
-            Holder::Entity(e) => Value::Sel(0, e),
-            Holder::Message(m) => Value::Sel(1, m),
+            Owner::Entity(e) => Value::Sel(0, e),
+            Owner::Message(m) => Value::Sel(1, m),
         }
     }
 
     pub fn text_key(self, f: &FieldRef) -> Vec<u8> {
         match self {
-            Holder::Entity(e) => key::field(key::HEAD, e, f),
-            Holder::Message(m) => key::field(key::MSG_TEXT, m, f),
+            Owner::Entity(e) => key::field(key::HEAD, e, f),
+            Owner::Message(m) => key::field(key::MSG_TEXT, m, f),
         }
     }
 
@@ -528,15 +528,15 @@ impl Holder {
 
     fn edits_prefix(self, f: &FieldRef) -> Vec<u8> {
         match self {
-            Holder::Entity(e) => key::field(key::TEXT_EDIT, e, f),
-            Holder::Message(m) => key::field(key::MSG_TEXT_EDIT, m, f),
+            Owner::Entity(e) => key::field(key::TEXT_EDIT, e, f),
+            Owner::Message(m) => key::field(key::MSG_TEXT_EDIT, m, f),
         }
     }
 
     pub fn value_key(self, f: &FieldRef) -> Vec<u8> {
         match self {
-            Holder::Entity(e) => key::field(key::HEAD, e, f),
-            Holder::Message(m) => key::field(key::MSG_VALUE, m, f),
+            Owner::Entity(e) => key::field(key::HEAD, e, f),
+            Owner::Message(m) => key::field(key::MSG_VALUE, m, f),
         }
     }
 }
@@ -590,7 +590,7 @@ impl Head {
         ])
     }
 
-    pub(super) fn get(view: &View, h: Holder, f: &FieldRef) -> Result<Option<Head>, StoreError> {
+    pub(super) fn get(view: &View, h: Owner, f: &FieldRef) -> Result<Option<Head>, StoreError> {
         Ok(match view.get(&h.text_key(f))? {
             Some(b) => match Cur::parse(&b)? {
                 Cur::Text(head) => Some(head),
@@ -603,7 +603,7 @@ impl Head {
 
 fn edits(
     view: &View,
-    h: Holder,
+    h: Owner,
     f: &FieldRef,
     head: &Head,
 ) -> Result<Vec<(Vec<u8>, Loc)>, StoreError> {
@@ -634,11 +634,11 @@ pub(super) fn apply_edit(
 ) -> Option<Vec<u8>> {
     let start = usize::try_from(offset).ok()?;
     let end = start.checked_add(usize::try_from(removed).ok()?)?;
-    let kept_after = text.get(end..)?;
-    let mut out = Vec::with_capacity(start + inserted.len() + kept_after.len());
+    let after = text.get(end..)?;
+    let mut out = Vec::with_capacity(start + inserted.len() + after.len());
     out.extend_from_slice(text.get(..start)?);
     out.extend_from_slice(inserted);
-    out.extend_from_slice(kept_after);
+    out.extend_from_slice(after);
     Some(out)
 }
 
@@ -649,7 +649,7 @@ pub(super) fn full_text(rec: &Record) -> &[u8] {
     }
 }
 
-fn materialize(view: &View, h: Holder, f: &FieldRef, head: &Head) -> Result<Vec<u8>, StoreError> {
+fn materialize(view: &View, h: Owner, f: &FieldRef, head: &Head) -> Result<Vec<u8>, StoreError> {
     let (full, _) = view.record(head.full.pos)?;
     let mut text = full_text(&full).to_vec();
     for (_, l) in edits(view, h, f, head)? {
@@ -667,7 +667,7 @@ pub(super) fn text_of_head(
     head: &[u8],
 ) -> Result<Option<Vec<u8>>, StoreError> {
     match Cur::parse(head)? {
-        Cur::Text(h) => materialize(view, Holder::Entity(entity), f, &h).map(Some),
+        Cur::Text(h) => materialize(view, Owner::Entity(entity), f, &h).map(Some),
         Cur::Json(_) | Cur::Whole(_) => Ok(None),
     }
 }
@@ -678,7 +678,7 @@ pub(super) fn text_of(
     f: &FieldRef,
     head: &Head,
 ) -> Result<Vec<u8>, StoreError> {
-    materialize(view, Holder::Entity(entity), f, head)
+    materialize(view, Owner::Entity(entity), f, head)
 }
 
 pub(super) fn text_value(
@@ -686,12 +686,12 @@ pub(super) fn text_value(
     entity: u64,
     f: &FieldRef,
 ) -> Result<Option<Vec<u8>>, StoreError> {
-    text_value_of(view, Holder::Entity(entity), f)
+    text_value_of(view, Owner::Entity(entity), f)
 }
 
 pub(super) fn text_value_of(
     view: &View,
-    h: Holder,
+    h: Owner,
     f: &FieldRef,
 ) -> Result<Option<Vec<u8>>, StoreError> {
     match Head::get(view, h, f)? {
@@ -700,10 +700,10 @@ pub(super) fn text_value_of(
     }
 }
 
-fn owns_full(view: &View, h: Holder, head: &Head) -> Result<bool, StoreError> {
+fn owns_full(view: &View, h: Owner, head: &Head) -> Result<bool, StoreError> {
     Ok(match h {
-        Holder::Entity(_) => true,
-        Holder::Message(m) => {
+        Owner::Entity(_) => true,
+        Owner::Message(m) => {
             super::chat::message_loc(view, m)?.is_none_or(|l| l.pos != head.full.pos)
         }
     })
@@ -712,11 +712,11 @@ fn owns_full(view: &View, h: Holder, head: &Head) -> Result<bool, StoreError> {
 fn text_shape(
     view: &View,
     out: &mut Out,
-    h: Holder,
+    h: Owner,
     f: &FieldRef,
     after: Option<(u64, u64)>,
 ) -> Result<(), StoreError> {
-    let Holder::Message(m) = h else {
+    let Owner::Message(m) = h else {
         return Ok(());
     };
     let before = Head::get(view, h, f)?.map(|hd| (hd.full.pos, hd.edits));
@@ -737,7 +737,7 @@ pub(super) fn drop_text(
     entity: u64,
     f: &FieldRef,
 ) -> Result<Option<Vec<u8>>, StoreError> {
-    drop_text_of(view, out, Holder::Entity(entity), f)
+    drop_text_of(view, out, Owner::Entity(entity), f)
 }
 
 pub(super) fn drop_text_unsearched(
@@ -746,13 +746,13 @@ pub(super) fn drop_text_unsearched(
     entity: u64,
     f: &FieldRef,
 ) -> Result<Option<Vec<u8>>, StoreError> {
-    drop_text_with(view, out, Holder::Entity(entity), f, false)
+    drop_text_with(view, out, Owner::Entity(entity), f, false)
 }
 
 pub(super) fn drop_text_of(
     view: &View,
     out: &mut Out,
-    h: Holder,
+    h: Owner,
     f: &FieldRef,
 ) -> Result<Option<Vec<u8>>, StoreError> {
     drop_text_with(view, out, h, f, true)
@@ -761,7 +761,7 @@ pub(super) fn drop_text_of(
 fn drop_text_with(
     view: &View,
     out: &mut Out,
-    h: Holder,
+    h: Owner,
     f: &FieldRef,
     search: bool,
 ) -> Result<Option<Vec<u8>>, StoreError> {
@@ -771,14 +771,14 @@ fn drop_text_with(
     text_shape(view, out, h, f, None)?;
     let old = materialize(view, h, f, &head)?;
     match h {
-        Holder::Entity(entity) => {
+        Owner::Entity(entity) => {
             super::greeting_index::greeting_changed(view, out, entity, f, None)?;
             if search {
                 super::searched::text_written(view, out, entity, f, Some(&old), None)?;
                 super::book_stats::value_changed(view, out, entity, f, false, None)?;
             }
         }
-        Holder::Message(m) => super::chat::text_changed(view, out, m, f, Some(&old), None)?,
+        Owner::Message(m) => super::chat::text_changed(view, out, m, f, Some(&old), None)?,
     }
     if owns_full(view, h, &head)? {
         dead(out, head.full);
@@ -792,7 +792,7 @@ fn drop_text_with(
 }
 
 pub(super) fn repoint_text_of(
-    h: Holder,
+    h: Owner,
     f: &FieldRef,
     from: u64,
     to: Option<Loc>,
@@ -829,16 +829,16 @@ fn repoint_text(
     view: &View,
     out: &mut Out,
 ) -> Result<bool, StoreError> {
-    repoint_text_of(Holder::of(rec, 0), field(rec, 1), from, to, view, out)
+    repoint_text_of(Owner::of(rec, 0), field(rec, 1), from, to, view, out)
 }
 
 struct TextValue;
 
 impl Deriver for TextValue {
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
-        let (h, f) = (Holder::of(rec, 0), field(rec, 1));
+        let (h, f) = (Owner::of(rec, 0), field(rec, 1));
         match h {
-            Holder::Entity(entity) => {
+            Owner::Entity(entity) => {
                 if super::searched::wants(view, entity, f)? {
                     let old = text_value(view, entity, f)?;
                     super::searched::text_written(
@@ -855,7 +855,7 @@ impl Deriver for TextValue {
                 library::text_changed(view, out, entity, f, Some(bytes(rec, 2)))?;
                 tags::field_written(view, out, entity, at, f, Written::Text(bytes(rec, 2)))?;
             }
-            Holder::Message(m) => {
+            Owner::Message(m) => {
                 super::chat::edit_activity(
                     view,
                     out,
@@ -883,7 +883,7 @@ impl Deriver for TextValue {
             h.text_key(f),
             Head::new(at, bytes(rec, 2).len() as u64).bytes(),
         );
-        if let Holder::Entity(entity) = h {
+        if let Owner::Entity(entity) = h {
             version(view, out, entity, at)?;
             super::books::touched(view, out, entity, at)?;
         }
@@ -891,7 +891,7 @@ impl Deriver for TextValue {
     }
 
     fn partition(&self, rec: &Record) -> u64 {
-        Holder::of(rec, 0).id()
+        Owner::of(rec, 0).id()
     }
 
     fn is_live(&self, rec: &Record, pos: u64, view: &View) -> Result<bool, StoreError> {
@@ -918,8 +918,8 @@ impl Deriver for TextEdit {
     }
 
     fn prepare(&self, rec: Record, view: &View) -> Result<Record, StoreError> {
-        let (h, f) = (Holder::of(&rec, 0), field(&rec, 1).clone());
-        if let Holder::Message(m) = h {
+        let (h, f) = (Owner::of(&rec, 0), field(&rec, 1).clone());
+        if let Owner::Message(m) = h {
             super::chat::require_message(view, m)?;
         }
         let head = Head::get(view, h, &f)?;
@@ -959,12 +959,12 @@ impl Deriver for TextEdit {
     }
 
     fn partition(&self, rec: &Record) -> u64 {
-        Holder::of(rec, 0).id()
+        Owner::of(rec, 0).id()
     }
 
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
-        let (h, f) = (Holder::of(rec, 0), field(rec, 1));
-        if let Holder::Message(m) = h {
+        let (h, f) = (Owner::of(rec, 0), field(rec, 1));
+        if let Owner::Message(m) = h {
             super::chat::edit_activity(
                 view,
                 out,
@@ -977,14 +977,14 @@ impl Deriver for TextEdit {
         let mut head = Head::get(view, h, f)?
             .ok_or_else(|| StoreError::Entry(format!("a textEdit of {h:?} with no value")))?;
         let wants_old = match h {
-            Holder::Entity(entity) => {
+            Owner::Entity(entity) => {
                 super::searched::wants(view, entity, f)?
                     || super::greeting_index::greeting_field(f)
                     || library::places(f)
                     || tags::tag_field(f)
                     || super::book_stats::tracked(view, entity)?
             }
-            Holder::Message(_) => super::chat::text_watched(f),
+            Owner::Message(_) => super::chat::text_watched(f),
         };
         if wants_old {
             let old = materialize(view, h, f, &head)?;
@@ -992,12 +992,12 @@ impl Deriver for TextEdit {
                 StoreError::Entry(format!("an edit of {h:?}'s text is out of range"))
             })?;
             match h {
-                Holder::Entity(entity) => {
+                Owner::Entity(entity) => {
                     super::searched::text_written(view, out, entity, f, Some(&old), Some(&new))?;
                     library::text_changed(view, out, entity, f, Some(&new))?;
                     tags::field_written(view, out, entity, at, f, Written::Text(&new))?;
                 }
-                Holder::Message(m) => {
+                Owner::Message(m) => {
                     super::chat::text_changed(view, out, m, f, Some(&old), Some(&new))?
                 }
             }
@@ -1010,7 +1010,7 @@ impl Deriver for TextEdit {
         head.edit_bytes += at.len;
         out.put(h.edit_key(f, head.edits), loc_bytes(at));
         out.put(h.text_key(f), head.bytes());
-        if let Holder::Entity(entity) = h {
+        if let Owner::Entity(entity) = h {
             version(view, out, entity, at)?;
             super::books::touched(view, out, entity, at)?;
         }
@@ -1050,7 +1050,7 @@ pub fn search_texts(
         return Ok(Vec::new());
     }
     let mes = FieldRef::Code(super::chat::MES);
-    Ok(text_value_of(view, Holder::Message(doc), &mes)?
+    Ok(text_value_of(view, Owner::Message(doc), &mes)?
         .into_iter()
         .collect())
 }

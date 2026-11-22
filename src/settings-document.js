@@ -14,7 +14,7 @@ import { bundleDraftOf, bundleDraftsFromFiles, bundleEntityOf, bundleFileFromSto
 import { readDraft, writeDrafts } from './settings-model/model-store.js';
 import { readUserModel, withChosen, writeUserModel } from './settings-model/user-store.js';
 import { CHOICE, readChoices, takeUpstreamLastOpened } from './settings-model/book-choices.js';
-import { holdUpstreamCharLore, importUpstreamWorlds, upstreamImportPending } from './upstream-import.js';
+import { saveUpstreamCharLore, importUpstreamWorlds, upstreamImportPending } from './upstream-import.js';
 import { userConnections } from './settings-model/settings-compat.js';
 import { keyOf } from './settings-model/keys.js';
 import { serverDirectory } from './server-directory.js';
@@ -51,14 +51,14 @@ function levelsIn(range) {
  * @param {{ avatar?: string | null, groupId?: string | null }} context
  * @param {{ from: string, to: string }} range
  * @param {string} path
- * @returns {{ to: 'level', holder: string, unit: any } | { to: 'preset', group: string, field: string } | { to: 'user' }}
+ * @returns {{ to: 'level', owner: string, unit: any } | { to: 'preset', group: string, field: string } | { to: 'user' }}
  */
 export function routeOf(context, range, path) {
     const unit = unitOfPath(path.split('.'));
     const top = levelsIn(range).at(-1);
-    const holder = top === 'character' && context.avatar ? `character:${context.avatar}` : top === 'group' && context.groupId ? `group:${context.groupId}` : null;
+    const owner = top === 'character' && context.avatar ? `character:${context.avatar}` : top === 'group' && context.groupId ? `group:${context.groupId}` : null;
     const bundled = unit.kind === 'selection' || (unit.kind === 'field' && unit.field.includes('/'));
-    if (bundled && holder) return { to: 'level', holder, unit };
+    if (bundled && owner) return { to: 'level', owner, unit };
     if (bundled && top === 'preset' && unit.kind === 'field') {
         return { to: 'preset', group: unit.field.slice(0, unit.field.indexOf('/')), field: unit.field.slice(unit.field.indexOf('/') + 1) };
     }
@@ -149,7 +149,7 @@ async function open(directories, handle) {
             : JSON.parse(fs.readFileSync(path.join(serverDirectory, 'default/content/settings.json'), 'utf8'));
         if (await upstreamImportPending(lib)) {
             await importUpstreamWorlds(store, directories);
-            await holdUpstreamCharLore(lib, upstream);
+            await saveUpstreamCharLore(lib, upstream);
         }
         await lib.tags.importSettingsTags(directories);
         const made = importUpstream(upstream, { bundles: bundleFilesOf(directories), newKey });
@@ -267,8 +267,8 @@ async function open(directories, handle) {
             if (unit.kind !== 'selection' || route.to !== 'level') continue;
             const name = getAtPath(saved, path);
             const file = typeof name === 'string' ? await bundleFileFromStore(lib, unit.group, name, userConnections(current)) : undefined;
-            const held = file ? ownedFieldsOf(unit.group, file) : [];
-            if (held.length) await document.writeLevel(route.holder, { delete: held.map(({ field }) => field) });
+            const owned = file ? ownedFieldsOf(unit.group, file) : [];
+            if (owned.length) await document.writeLevel(route.owner, { delete: owned.map(({ field }) => field) });
         }
         if (userChanged) await document.replace(user);
     };
@@ -288,12 +288,12 @@ async function open(directories, handle) {
         for (const [path, value] of entries) {
             const route = routeOf(context, range, path);
             if (route.to === 'level') {
-                const change = levels.get(route.holder) ?? { set: {}, delete: [], bundles: {} };
+                const change = levels.get(route.owner) ?? { set: {}, delete: [], bundles: {} };
                 const { unit } = route;
                 if (unit.kind === 'selection') change.bundles[unit.group] = typeof value === 'string' && value !== '' ? bundleRef(unit.group, value) : null;
                 else if (value === undefined) change.delete.push(unit.field);
                 else change.set[unit.field] = value;
-                levels.set(route.holder, change);
+                levels.set(route.owner, change);
             } else if (route.to === 'preset') {
                 const ref = current.user.bundles[route.group];
                 if (ref === undefined) continue;
@@ -304,7 +304,7 @@ async function open(directories, handle) {
                 user.push([path, value]);
             }
         }
-        for (const [holder, change] of levels) await document.writeLevel(holder, change);
+        for (const [owner, change] of levels) await document.writeLevel(owner, change);
         for (const [group, { name, fields }] of presets) {
             const file = (await bundleFileFromStore(lib, group, name, userConnections(current))) ?? {};
             await writeBundle(directories, group, name, { ...file, ...fields });
@@ -382,10 +382,10 @@ async function open(directories, handle) {
         writeAll(context, range, entries) {
             return writeAll(context, range, entries);
         },
-        writeLevel(holder, change) {
+        writeLevel(owner, change) {
             const run = writing.then(async () => {
                 const levels = structuredClone(current.statements.levels ?? {});
-                const level = levels[holder] ?? {};
+                const level = levels[owner] ?? {};
                 for (const [group, ref] of Object.entries(change.bundles ?? {})) {
                     level.bundles ??= {};
                     if (ref === null) delete level.bundles[group];
@@ -393,8 +393,8 @@ async function open(directories, handle) {
                 }
                 for (const [field, value] of Object.entries(change.set ?? {})) (level.overrides ??= {})[field] = value;
                 for (const field of change.delete ?? []) delete level.overrides?.[field];
-                if (Object.keys(level.bundles ?? {}).length || Object.keys(level.overrides ?? {}).length) levels[holder] = level;
-                else delete levels[holder];
+                if (Object.keys(level.bundles ?? {}).length || Object.keys(level.overrides ?? {}).length) levels[owner] = level;
+                else delete levels[owner];
                 const nextModel = { ...current, statements: { ...current.statements, levels } };
                 const written = await writeUserModel(lib, handle, nextModel, { previous: current });
                 for (const warning of written.warnings) console.warn(`[settings] ${handle}: ${warning}`);
@@ -452,10 +452,10 @@ async function open(directories, handle) {
                 const user = result.choosers.filter(c => c.type === TYPE.user && c.key === handle);
                 const personas = result.choosers.filter(c => c.type === TYPE.persona);
                 if (!user.length && !personas.length) return { ...result, settings: {} };
-                const read = await readChoices(lib, [...user, ...personas].map(c => c.holder));
+                const read = await readChoices(lib, [...user, ...personas].map(c => c.owner));
                 /** @type {import('./settings-model/book-choices.js').Chosen} */
-                const chosen = { personas: new Map(personas.map(c => [c.key, read.get(c.holder)?.get(CHOICE.lorebook)?.[0] ?? ''])) };
-                if (user.length) chosen.selected = read.get(user[0].holder)?.get(CHOICE.selected) ?? [];
+                const chosen = { personas: new Map(personas.map(c => [c.key, read.get(c.owner)?.get(CHOICE.lorebook)?.[0] ?? ''])) };
+                if (user.length) chosen.selected = read.get(user[0].owner)?.get(CHOICE.selected) ?? [];
                 current = withChosen(current, chosen);
                 userSourcesMemo = null;
                 contexts.clear();

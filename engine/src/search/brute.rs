@@ -76,7 +76,7 @@ impl<'a> Doc<'a> {
             .count() as u64
     }
 
-    pub fn holds(&self, term: &str) -> bool {
+    pub fn contains(&self, term: &str) -> bool {
         if let Some((a, b)) = term.split_once(pairs::SEPARATOR) {
             let short = pair_fields(self.scope);
             return (0..self.fields.len())
@@ -265,7 +265,7 @@ impl Stats {
         let any = doc.fields.iter().flatten().any(|v| !v.is_empty());
         self.n += f64::from(u8::from(any));
         for (t, df) in &mut self.df {
-            if doc.holds(t) {
+            if doc.contains(t) {
                 *df += 1;
             }
         }

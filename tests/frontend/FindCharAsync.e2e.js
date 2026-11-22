@@ -21,7 +21,7 @@ async function loadApp(page) {
  * @param {string} name
  * @returns {Promise<string>}
  */
-async function createUnheldCharacter(page, name) {
+async function createUncachedCharacter(page, name) {
     const avatar = await page.evaluate(async (name) => {
         const { getRequestHeaders } = await import('./script.js');
         const form = new FormData();
@@ -30,11 +30,11 @@ async function createUnheldCharacter(page, name) {
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
         return response.text();
     }, name);
-    const held = await page.evaluate(async (avatar) => {
+    const cached = await page.evaluate(async (avatar) => {
         const { charactersStore } = await import('./scripts/character-store.js');
         return charactersStore.has(avatar);
     }, avatar);
-    expect(held).toBe(false);
+    expect(cached).toBe(false);
     return avatar;
 }
 
@@ -55,8 +55,8 @@ test.describe('findCharAsync', () => {
 
     test('finds an uncached character by name and avatar key with /char-find', async ({ page }) => {
         const stamp = `${Date.now()}`;
-        const name = `FindCharUnheld ${stamp}`;
-        const avatar = await createUnheldCharacter(page, name);
+        const name = `FindCharUncached ${stamp}`;
+        const avatar = await createUncachedCharacter(page, name);
 
         expect(await run(page, `/char-find "${name.toUpperCase()}"`)).toBe(avatar);
         expect(await run(page, `/char-find "${avatar}"`)).toBe(avatar);
@@ -66,8 +66,8 @@ test.describe('findCharAsync', () => {
     test('warns on a shared name and returns the first match', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const name = `FindCharTwin ${stamp}`;
-        const first = await createUnheldCharacter(page, name);
-        const second = await createUnheldCharacter(page, name);
+        const first = await createUncachedCharacter(page, name);
+        const second = await createUncachedCharacter(page, name);
         const expected = [first, second].sort()[0];
 
         expect(await run(page, `/char-find "${name}"`)).toBe(expected);

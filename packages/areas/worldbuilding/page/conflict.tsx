@@ -2,8 +2,8 @@ import { For, Show } from 'solid-js';
 import { ask } from '@st/page/dialog';
 import type { ActionResult } from '@st/page/client';
 import type { ConflictField, EntryConflict, EntryVersion } from '../protocol.ts';
-import { copies } from './copies.ts';
-import type { TextField } from './copies.ts';
+import { localDrafts } from './local-drafts.ts';
+import type { TextField } from './local-drafts.ts';
 
 const FIELD_WORDS: Record<string, string> = {
     content: 'Content',
@@ -124,11 +124,11 @@ export async function editEntry(
     const of = text === undefined ? null : { book: payload.book, entry: payload.entry, field: text };
     let sending = payload;
     const written = () => (text === undefined ? null : (sending[text] as string));
-    if (of && payload.version !== null) copies.keep(of, { text: written() ?? '', version: payload.version });
+    if (of && payload.version !== null) localDrafts.keep(of, { text: written() ?? '', version: payload.version });
     for (;;) {
         const done: ActionResult = await wb.act(type, sending);
         if (done.ok) {
-            if (of) copies.confirm(of, written() ?? '');
+            if (of) localDrafts.confirm(of, written() ?? '');
             return { done: 'saved', text: written() };
         }
         if (!isConflict(done.answer)) return { done: 'refused' };
@@ -138,10 +138,10 @@ export async function editEntry(
             sending = { ...sending, version: conflict.version };
         } else if (resolved !== null && resolved !== 'theirs' && text !== undefined) {
             sending = { ...sending, [text]: resolved.text, version: conflict.version };
-            if (of) copies.keep(of, { text: resolved.text, version: conflict.version });
+            if (of) localDrafts.keep(of, { text: resolved.text, version: conflict.version });
         } else {
-            if (of && resolved === 'theirs') copies.confirm(of, written() ?? '');
-            else if (of) copies.setApart(of);
+            if (of && resolved === 'theirs') localDrafts.confirm(of, written() ?? '');
+            else if (of) localDrafts.setApart(of);
             return { done: 'theirs', conflict };
         }
     }

@@ -5,7 +5,7 @@ import { TAG_REORDER_MODES, TAG_SORTS } from '../library-engine-tags.js';
 import { writeBackpressured } from '../util.js';
 import { pageAnswer, parsePageRequest } from '../catalog-page.js';
 import { pageLooks } from '../ui-wiring.js';
-import { TAG_LOOKS } from '../../public/scripts/name-holders.js';
+import { TAG_LOOKS } from '../../public/scripts/name-scopes.js';
 
 export const router = express.Router();
 

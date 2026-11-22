@@ -6,7 +6,7 @@ import { extension_settings } from '../extension-settings.js';
 import { getGroupMembersResident } from '../group-chats.js';
 import { groups } from '../group-store.js';
 import { personaStore } from '../power-user.js';
-import { searchCharByName, getTagsList, tagsStore, getHeldAssignedTagIds, searchUsedTagOptions, searchTagOptions } from '../tags.js';
+import { searchCharByName, getTagsList, tagsStore, getCachedAssignedTagIds, searchUsedTagOptions, searchTagOptions } from '../tags.js';
 import { onlyUniqueJson, sortIgnoreCaseAndAccents } from '../utils.js';
 import { worldNames } from '../world-links.js';
 import { SlashCommandClosure } from './SlashCommandClosure.js';
@@ -262,7 +262,7 @@ export const commonEnumProviders = {
     tags: (mode = 'all') => {
         const toOption = tag => new SlashCommandEnumValue(tag.name, null, enumTypes.command, enumIcons.tag);
         const provider = () => {
-            const assignedTags = mode === 'assigned' ? getHeldAssignedTagIds() : new Set();
+            const assignedTags = mode === 'assigned' ? getCachedAssignedTagIds() : new Set();
             return tagsStore.getAll().filter(tag => mode === 'all' || (mode === 'assigned' && assignedTags.has(tag.id))).map(toOption);
         };
         provider.enumSearchProvider = mode === 'assigned' ? searchUsedTagOptions(toOption) : searchTagOptions(toOption);

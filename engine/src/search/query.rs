@@ -17,7 +17,7 @@ use crate::store::derive::View;
 use crate::store::kinds::{key, search_texts};
 use crate::store::{StoreError, StoreResult};
 
-const MAPS_HELD: usize = 1 << 22;
+const MAP_PAIRS_CACHED: usize = 1 << 22;
 
 const TIED_COUNTED: u64 = 128;
 const TIED_COUNT_WORK: u64 = 16_384;
@@ -728,7 +728,7 @@ impl<'a> Ctx<'a> {
     fn keep(&mut self, k: Vec<u8>, m: Vec<(u32, u32)>) -> Arc<Vec<(u32, u32)>> {
         let m = Arc::new(m);
         self.map_pairs += m.len();
-        if self.map_pairs > MAPS_HELD {
+        if self.map_pairs > MAP_PAIRS_CACHED {
             self.maps.clear();
             self.map_pairs = m.len();
         }
@@ -1293,7 +1293,7 @@ impl TermCarriers {
         }
     }
 
-    fn holds(&self, d: u64) -> bool {
+    fn contains(&self, d: u64) -> bool {
         if self.heavy.iter().any(|m| m.doc == Some(d)) {
             return true;
         }
@@ -1379,7 +1379,7 @@ impl Docs for TermCarriers {
                 .flatten()
                 .min();
             match next {
-                Some(c) if !self.holds(c) => d = c + 1,
+                Some(c) if !self.contains(c) => d = c + 1,
                 _ => {
                     self.doc = next;
                     return Ok(());
@@ -1430,11 +1430,11 @@ fn members(tag: u64) -> Members {
     Members::new(tag)
 }
 
-fn mark_held(mask: u64, pairs: &[(u32, u32)], held: &mut BlockBits) {
+fn mark_matching(mask: u64, pairs: &[(u32, u32)], matching: &mut BlockBits) {
     for &(sl, _) in pairs {
         if mask >> (sl & ((1 << FIELD_BITS) - 1)) & 1 == 1 {
             let place = (sl >> FIELD_BITS) as usize;
-            held[place >> 6] |= 1 << (place & 63);
+            matching[place >> 6] |= 1 << (place & 63);
         }
     }
 }
@@ -1997,7 +1997,7 @@ impl Matcher {
                         else {
                             continue;
                         };
-                        let holds = |name: &[u8]| {
+                        let has_terms = |name: &[u8]| {
                             let n = carriers::name_terms(name);
                             want.iter().all(|w| n.contains(w))
                         };
@@ -2007,8 +2007,8 @@ impl Matcher {
                             below: false,
                             above: false,
                             named: true,
-                            target_has: holds(&f.target_name),
-                            mapped_has: holds(&f.mapped_name),
+                            target_has: has_terms(&f.target_name),
+                            mapped_has: has_terms(&f.mapped_name),
                         };
                         if !m.target_has || !m.mapped_has {
                             unraised.push(unraised_of(&m));
@@ -2394,12 +2394,12 @@ impl Matcher {
         Ok(self.combine(&texts, carried))
     }
 
-    fn block_held(&mut self, ctx: &mut Ctx, block: u64) -> StoreResult<(BlockBits, BlockBits)> {
+    fn block_matching(&mut self, ctx: &mut Ctx, block: u64) -> StoreResult<(BlockBits, BlockBits)> {
         let carried = self.carried_in(ctx, block)?;
         if self.lead() == Lead::Carriers {
             return Ok(([0; 1 << (BLOCK_BITS - 6)], carried));
         }
-        let mut held = [0u64; 1 << (BLOCK_BITS - 6)];
+        let mut matching = [0u64; 1 << (BLOCK_BITS - 6)];
         for li in 0..self.lists.len() {
             self.lists[li].dir.seek(ctx, block << BLOCK_BITS)?;
             if self.lists[li].dir.block != Some(block) {
@@ -2410,9 +2410,9 @@ impl Matcher {
                 self.lists[li].shortest = Some((block, lens));
             }
             let l = &self.lists[li];
-            mark_held(l.mask, &l.dir.pairs, &mut held);
+            mark_matching(l.mask, &l.dir.pairs, &mut matching);
         }
-        Ok((held, carried))
+        Ok((matching, carried))
     }
 
     fn carried_in(&mut self, ctx: &mut Ctx, block: u64) -> StoreResult<BlockBits> {
@@ -2534,7 +2534,7 @@ impl Matcher {
         let defs = scope.fields();
         let all = l.mask == self.mask_all();
         let first = block << BLOCK_BITS;
-        let holds = |&&(sl, v): &&(u32, u32)| {
+        let is_hit = |&&(sl, v): &&(u32, u32)| {
             let f = sl & ((1 << FIELD_BITS) - 1);
             v != 0 && l.mask >> f & 1 == 1 && unpack(defs[f as usize].prefix, v).tf(r) > 0
         };
@@ -2552,7 +2552,7 @@ impl Matcher {
         };
         for &(sl, v) in pairs {
             let (place, f) = (sl >> FIELD_BITS, sl & ((1 << FIELD_BITS) - 1));
-            if !holds(&&(sl, v)) {
+            if !is_hit(&&(sl, v)) {
                 continue;
             }
             let tf = unpack(defs[f as usize].prefix, v).tf(r);
@@ -3336,7 +3336,7 @@ impl Plan {
                             scored: HashMap::new(),
                         };
                         for (ci, m) in self.pos.iter_mut().enumerate() {
-                            let (text, carriers) = m.block_held(ctx, block)?;
+                            let (text, carriers) = m.block_matching(ctx, block)?;
                             let lead = m.lead();
                             if lead != Lead::Carriers {
                                 for (li, l) in m.lists.iter().enumerate() {
@@ -3756,15 +3756,15 @@ impl Plan {
             let block = node;
             ctx.posting_blocks += 1;
             let pairs = ctx.map(posting_block(scope, &term, block))?;
-            let mut held = [0u64; 1 << (BLOCK_BITS - 6)];
-            mark_held(mask, &pairs, &mut held);
+            let mut matching = [0u64; 1 << (BLOCK_BITS - 6)];
+            mark_matching(mask, &pairs, &mut matching);
             let lens = shortest_lens(ctx, scope, mask, block)?;
             let carried = self.pos[0].carried_in(ctx, block)?;
             let mut scored: HashMap<u64, [u8; 1 << FIELD_BITS]> = HashMap::new();
             let mut bounds = [0.0f64; 1 << BLOCK_BITS];
-            self.pos[0].bounds_of(&[(mask, &pairs, lens)], &held, &carried, &mut bounds);
+            self.pos[0].bounds_of(&[(mask, &pairs, lens)], &matching, &carried, &mut bounds);
             let first = block << BLOCK_BITS;
-            for (w, &bits) in held.iter().enumerate() {
+            for (w, &bits) in matching.iter().enumerate() {
                 let mut b = bits;
                 while b != 0 {
                     let i = w * 64 + b.trailing_zeros() as usize;
@@ -4207,7 +4207,7 @@ fn term_tags(
     until: u64,
 ) -> StoreResult<(TermTags, bool)> {
     let want = (kind, term.clone());
-    let holds = |name: &[u8]| carriers::name_terms(name).contains(&want);
+    let has_terms = |name: &[u8]| carriers::name_terms(name).contains(&want);
     let mut t = TermTags {
         kind,
         term: term.clone(),
@@ -4233,20 +4233,20 @@ fn term_tags(
             };
             let named = if f.pending {
                 let texts = ctx.texts(Scope::TAGS, tag, 0)?;
-                holds(&carriers::one_name(
+                has_terms(&carriers::one_name(
                     &texts.iter().map(Vec::as_slice).collect::<Vec<_>>(),
                 )?)
             } else {
-                holds(&f.target_name)
+                has_terms(&f.target_name)
             };
             t.moving.push(Mover {
                 tag,
                 cursor: f.cursor,
-                below: !f.target_heavy && holds(&f.target_name),
-                above: !heavy && holds(&f.mapped_name),
+                below: !f.target_heavy && has_terms(&f.target_name),
+                above: !heavy && has_terms(&f.mapped_name),
                 named,
-                target_has: holds(&f.target_name),
-                mapped_has: holds(&f.mapped_name),
+                target_has: has_terms(&f.target_name),
+                mapped_has: has_terms(&f.mapped_name),
             });
             Ok(())
         },

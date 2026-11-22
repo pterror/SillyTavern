@@ -41,7 +41,7 @@ afterEach(() => {
     jest.useRealTimers();
 });
 
-const heldIds = () => groupStore.groups.map(group => group.id).sort();
+const cachedIds = () => groupStore.groups.map(group => group.id).sort();
 
 describe('group cache', () => {
     test('fetches only uncached groups in one request', async () => {
@@ -49,15 +49,15 @@ describe('group cache', () => {
         served.set('g2', { id: 'g2', name: 'Two' });
         groupStore.groupsStore.create({ id: 'g0', name: 'Zero' });
 
-        const held = await groupStore.holdGroups(['g0', 'g1', 'g2', 'gone']);
+        const cached = await groupStore.getGroups(['g0', 'g1', 'g2', 'gone']);
 
         expect(asked).toEqual([['/api/groups/batch', { ids: ['g1', 'g2', 'gone'] }]]);
-        expect([...held.keys()].sort()).toEqual(['g0', 'g1', 'g2']);
-        expect(heldIds()).toEqual(['g0', 'g1', 'g2']);
-        expect(held.get('g1')).toBe(groupStore.groupsStore.get('g1'));
+        expect([...cached.keys()].sort()).toEqual(['g0', 'g1', 'g2']);
+        expect(cachedIds()).toEqual(['g0', 'g1', 'g2']);
+        expect(cached.get('g1')).toBe(groupStore.groupsStore.get('g1'));
 
         asked = [];
-        await groupStore.holdGroups(['g1']);
+        await groupStore.getGroups(['g1']);
         expect(asked).toEqual([]);
     });
 
@@ -67,20 +67,20 @@ describe('group cache', () => {
         const rows = await groupStore.getGroupRows(['g1']);
 
         expect(rows.get('g1')).toEqual({ id: 'g1', name: 'One' });
-        expect(heldIds()).toEqual([]);
+        expect(cachedIds()).toEqual([]);
     });
 
     test('drops an unreferenced cached group after another is cached', async () => {
         served.set('g1', { id: 'g1' });
         served.set('g2', { id: 'g2' });
-        const stop = groupStore.keepHeldGroups(() => ['g1', null, undefined]);
+        const stop = groupStore.retainCachedGroups(() => ['g1', null, undefined]);
         try {
-            await groupStore.holdGroups(['g1', 'g2']);
-            expect(heldIds()).toEqual(['g1', 'g2']);
+            await groupStore.getGroups(['g1', 'g2']);
+            expect(cachedIds()).toEqual(['g1', 'g2']);
 
             jest.advanceTimersByTime(2000);
 
-            expect(heldIds()).toEqual(['g1']);
+            expect(cachedIds()).toEqual(['g1']);
         } finally {
             stop();
         }

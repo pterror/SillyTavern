@@ -33,7 +33,7 @@ export async function readGroups(ids) {
  * @param {(group: Group) => Group} take
  * @returns {Promise<Map<string, Group>>}
  */
-async function heldOrRead(ids, take) {
+async function cachedOrFetched(ids, take) {
     /** @type {Map<string, Group>} */
     const found = new Map();
     const missing = [];
@@ -49,27 +49,27 @@ async function heldOrRead(ids, take) {
 
 /**
  * @param {string[]} ids
- * @returns {Promise<Map<string, Group>>} The groups of `ids` that exist, held from now on.
+ * @returns {Promise<Map<string, Group>>} The groups of `ids` that exist, cached from now on.
  */
-export function holdGroups(ids) {
-    return heldOrRead(ids, holdGroup);
+export function getGroups(ids) {
+    return cachedOrFetched(ids, cacheGroup);
 }
 
 /**
  * @param {string[]} ids
- * @returns {Promise<Map<string, Group>>} The groups of `ids` that exist; the ones not held stay not held.
+ * @returns {Promise<Map<string, Group>>} The groups of `ids` that exist; the ones not cached stay not cached.
  */
 export function getGroupRows(ids) {
-    return heldOrRead(ids, group => group);
+    return cachedOrFetched(ids, group => group);
 }
 
 /**
  * @param {Group} group A whole group as the server sends it.
  * @returns {Group}
  */
-export function holdGroup(group) {
-    const held = groupsStore.get(group.id);
-    if (held) return held;
+export function cacheGroup(group) {
+    const cached = groupsStore.get(group.id);
+    if (cached) return cached;
     groupsStore.create(group);
     return group;
 }
@@ -90,15 +90,15 @@ export async function findGroupByName(name) {
 }
 
 /** @type {Set<() => Iterable<string|null|undefined>>} */
-const heldGroupKeepers = new Set();
+const cachedGroupRetainers = new Set();
 
 /**
  * @param {() => Iterable<string|null|undefined>} keeper Names the groups the page shows.
  * @returns {() => void}
  */
-export function keepHeldGroups(keeper) {
-    heldGroupKeepers.add(keeper);
-    return () => heldGroupKeepers.delete(keeper);
+export function retainCachedGroups(keeper) {
+    cachedGroupRetainers.add(keeper);
+    return () => cachedGroupRetainers.delete(keeper);
 }
 
 const RELEASE_DELAY_MS = 2000;
@@ -112,7 +112,7 @@ export function releaseUnshownGroupsSoon() {
 function releaseUnshownGroups() {
     const keep = new Set();
     try {
-        for (const keeper of heldGroupKeepers) {
+        for (const keeper of cachedGroupRetainers) {
             for (const id of keeper()) {
                 if (typeof id === 'string') keep.add(id);
             }

@@ -135,7 +135,7 @@ test.describe('greeting list after a save', () => {
      * @param {import('@playwright/test').Page} page
      * @param {string} avatar
      */
-    async function expectPageHoldsServerList(page, avatar) {
+    async function expectPageMatchesServerList(page, avatar) {
         const stored = await storedModel(page, avatar);
         expect(await pageModel(page, avatar)).toEqual(stored);
         await expect(page.locator('.greeting-pager-total')).toHaveText(`/${stored.greetings.length}`);
@@ -165,7 +165,7 @@ test.describe('greeting list after a save', () => {
         page.off('request', record);
         expect(fullReads.filter(url => /\/api\/characters\/(get|batch)$/.test(new URL(url).pathname))).toEqual([]);
         await expect(page.locator('.greeting-pager-total')).toHaveText('/1000');
-        await expectPageHoldsServerList(page, avatar);
+        await expectPageMatchesServerList(page, avatar);
     });
 
     test('resolves macros in the edited current greeting', async ({ page }) => {
@@ -186,21 +186,21 @@ test.describe('greeting list after a save', () => {
         }, `Zero edited ${s}`);
         expect(saved).toBe(true);
         expect(await storedModel(page, avatar)).toEqual({ greetings: [`Zero edited ${s}`, g[1], g[2]], defaultIndex: 0 });
-        await expectPageHoldsServerList(page, avatar);
+        await expectPageMatchesServerList(page, avatar);
     });
 
     test('shows another session\'s delete after a list row edit', async ({ page }) => {
         const { s, g, avatar } = await afterRemoteDelete(page, 'ServerListRowEdit', true);
         await listEdit(page, g[1], `One edited ${s}`);
         expect(await storedModel(page, avatar)).toEqual({ greetings: [g[0], `One edited ${s}`, g[2]], defaultIndex: 0 });
-        await expectPageHoldsServerList(page, avatar);
+        await expectPageMatchesServerList(page, avatar);
     });
 
     test('shows another session\'s delete after setting the default from the list', async ({ page }) => {
         const { g, avatar } = await afterRemoteDelete(page, 'ServerListSetDefault', true);
         await listToggleDefault(page, g[1]);
         expect(await storedModel(page, avatar)).toEqual({ greetings: [g[0], g[1], g[2]], defaultIndex: 1 });
-        await expectPageHoldsServerList(page, avatar);
+        await expectPageMatchesServerList(page, avatar);
         await expect(greetingsList(page).locator('li.alternative')).toHaveCount(3, { timeout: 10000 });
     });
 
@@ -208,7 +208,7 @@ test.describe('greeting list after a save', () => {
         const { g, avatar } = await afterRemoteDelete(page, 'ServerListDemote', true);
         await listToggleDefault(page, g[0]);
         expect(await storedModel(page, avatar)).toEqual({ greetings: [g[0], g[1], g[2]], defaultIndex: null });
-        await expectPageHoldsServerList(page, avatar);
+        await expectPageMatchesServerList(page, avatar);
     });
 
     test('shows another session\'s delete after a list move', async ({ page }) => {
@@ -217,7 +217,7 @@ test.describe('greeting list after a save', () => {
         await greetingRow(page, g[2]).locator('.alternative-drag').press('Home');
         expect((await answerOf(await answer)).ok).toBe(true);
         expect(await storedModel(page, avatar)).toEqual({ greetings: [g[2], g[0], g[1]], defaultIndex: 1 });
-        await expectPageHoldsServerList(page, avatar);
+        await expectPageMatchesServerList(page, avatar);
         await expect(greetingsList(page).locator('li.alternative')).toHaveCount(3, { timeout: 10000 });
     });
 
@@ -225,7 +225,7 @@ test.describe('greeting list after a save', () => {
         const { g, avatar } = await afterRemoteDelete(page, 'ServerListDelete', true);
         await listDelete(page, g[1]);
         expect(await storedModel(page, avatar)).toEqual({ greetings: [g[0], g[2]], defaultIndex: 0 });
-        await expectPageHoldsServerList(page, avatar);
+        await expectPageMatchesServerList(page, avatar);
         await expect(greetingsList(page).locator('li.alternative')).toHaveCount(2, { timeout: 10000 });
     });
 
@@ -248,7 +248,7 @@ test.describe('greeting list after a save', () => {
         }, edited);
         expect(saved).toBe(true);
         expect((await storedModel(page, avatar)).greetings).toEqual([g[0], edited, g[2]]);
-        await expectPageHoldsServerList(page, avatar);
+        await expectPageMatchesServerList(page, avatar);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(edited, { timeout: 10000 });
         const opening = await page.evaluate(() => {
             // @ts-ignore
@@ -277,7 +277,7 @@ test.describe('greeting list after a save', () => {
 
         await listToggleDefault(page, g[1]);
         expect(await storedModel(page, avatar)).toEqual({ greetings: [g[1], g[2]], defaultIndex: null });
-        await expectPageHoldsServerList(page, avatar);
+        await expectPageMatchesServerList(page, avatar);
     });
 
     test('shows no default after a demote another session already made', async ({ page, browser }) => {
@@ -292,7 +292,7 @@ test.describe('greeting list after a save', () => {
         await listToggleDefault(page, g[1]);
         await listToggleDefault(page, g[1]);
         expect(await storedModel(page, avatar)).toEqual({ greetings: g, defaultIndex: null });
-        await expectPageHoldsServerList(page, avatar);
+        await expectPageMatchesServerList(page, avatar);
         await expect(page.locator('.toast-error')).toHaveCount(0);
     });
 
@@ -310,7 +310,7 @@ test.describe('greeting list after a save', () => {
         }, edited);
         expect(saved).toBe(true);
         expect(await storedModel(page, avatar)).toEqual({ greetings: [edited, g[1]], defaultIndex: 0 });
-        await expectPageHoldsServerList(page, avatar);
+        await expectPageMatchesServerList(page, avatar);
         await expect(page.locator('.toast-error')).toHaveCount(0);
     });
 
@@ -337,7 +337,7 @@ test.describe('greeting list after a save', () => {
 
         await listToggleDefault(page, g[2]);
         expect(await storedModel(page, avatar)).toEqual({ greetings: [g[0], elsewhere, g[2]], defaultIndex: 2 });
-        await expectPageHoldsServerList(page, avatar);
+        await expectPageMatchesServerList(page, avatar);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(g[2], { timeout: 10000 });
     });
 
@@ -513,7 +513,7 @@ test.describe('greeting list after a save', () => {
         await listEdit(page, g[1], edited);
 
         expect((await storedModel(page, avatar)).greetings).toEqual([edited, g[2]]);
-        await expectPageHoldsServerList(page, avatar);
+        await expectPageMatchesServerList(page, avatar);
     });
 
     test('deletes a list row\'s own greeting after /char-update', async ({ page }) => {
@@ -528,7 +528,7 @@ test.describe('greeting list after a save', () => {
         await listDelete(page, g[2]);
 
         expect((await storedModel(page, avatar)).greetings).toEqual([g[1]]);
-        await expectPageHoldsServerList(page, avatar);
+        await expectPageMatchesServerList(page, avatar);
     });
 
     test('keeps typed text and targets its own greeting while the list moves', async ({ page }) => {
@@ -548,7 +548,7 @@ test.describe('greeting list after a save', () => {
         await greetingRow(page, 0).getByRole('button', { name: 'Save' }).click();
         expect((await answerOf(await answer)).ok).toBe(true);
         expect((await storedModel(page, avatar)).greetings).toEqual([typed, g[2]]);
-        await expectPageHoldsServerList(page, avatar);
+        await expectPageMatchesServerList(page, avatar);
     });
 
     /**
@@ -698,7 +698,7 @@ test.describe('greeting list after a save', () => {
         await listDelete(page, g[1]);
 
         expect((await storedModel(page, avatar)).greetings).toEqual([g[3], g[0], g[2]]);
-        await expectPageHoldsServerList(page, avatar);
+        await expectPageMatchesServerList(page, avatar);
         const rows = greetingsList(page).locator('li.alternative .alternative-text');
         await expect(rows).toHaveCount(3, { timeout: 10000 });
         await expect(rows).toHaveText([g[3], g[0], g[2]]);

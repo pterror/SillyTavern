@@ -4,7 +4,7 @@ import { displayedThumbnail } from './displayed-thumbnail.js';
 import { blockWhileFieldEditing } from './character-field-editor.js';
 import { Fuse } from '../lib.js';
 
-import { groupsStore, holdGroup, readGroups, keepHeldGroups, releaseUnshownGroupsSoon } from './group-store.js';
+import { groupsStore, cacheGroup, readGroups, retainCachedGroups, releaseUnshownGroupsSoon } from './group-store.js';
 import { onAnyEntityStoreChange } from './entity-store.js';
 
 import {
@@ -76,7 +76,7 @@ import {
 import { getCharacters, printCharactersDebounced, queryWithSortFallback } from './character-list.js';
 import { chat, chat_metadata } from './chat-state.js';
 import { getRequestHeaders } from './request-headers.js';
-import { charactersStore, holdCharacter, setCharacterId, setOpenGroupId } from './character-store.js';
+import { charactersStore, cacheCharacter, setCharacterId, setOpenGroupId } from './character-store.js';
 import { eventSource, event_types } from './events.js';
 import { groupTagFilterUi, groupEditorTagsUi, selectGroupTags, groupDraftTagIds, saveGroupDraftTags, inlineTagView, applyTagsOnCharacterSelect, printTagFilters, tag_filter_type, removeEntityTags } from './tags.js';
 import { _setCurrentTarget, takeOpenings } from './chat-store.js';
@@ -86,7 +86,7 @@ import { setChatWorld, openWorld } from './world-links.js';
 import { t } from './i18n.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { drawName, holdLooks } from './names.js';
-import { CANDIDATE_LOOKS } from './name-holders.js';
+import { CANDIDATE_LOOKS } from './name-scopes.js';
 import { chatBoxLeft, openingChatBox } from './chat-box.js';
 
 export {
@@ -182,29 +182,29 @@ groupsStore.onChange(change => {
         printGroupMembers(memberPage);
     }
 });
-keepHeldGroups(() => [selected_group, openGroupId]);
+retainCachedGroups(() => [selected_group, openGroupId]);
 
 /**
  * @param {Set<string>} upserted
  * @param {Set<string>} deleted
  * @returns {Promise<void>}
  */
-export async function takeInHeldGroupChanges(upserted, deleted) {
+export async function applyCachedGroupChanges(upserted, deleted) {
     const changed = [...upserted].filter(id => groupsStore.has(id));
     const gone = [...deleted].filter(id => groupsStore.has(id));
     const fresh = changed.length > 0 ? await readGroups(changed) : new Map();
     for (const id of changed) {
         const group = fresh.get(id);
-        const held = groupsStore.get(id);
-        if (!held) continue;
+        const cached = groupsStore.get(id);
+        if (!cached) continue;
         if (!group) {
             gone.push(id);
             continue;
         }
-        for (const field of Object.keys(held)) {
-            if (!(field in group)) delete held[field];
+        for (const field of Object.keys(cached)) {
+            if (!(field in group)) delete cached[field];
         }
-        const patch = Object.fromEntries(Object.entries(group).filter(([field, value]) => JSON.stringify(held[field]) !== JSON.stringify(value)));
+        const patch = Object.fromEntries(Object.entries(group).filter(([field, value]) => JSON.stringify(cached[field]) !== JSON.stringify(value)));
         if (Object.keys(patch).length > 0) groupsStore.update(id, patch);
     }
     for (const id of gone) groupsStore.remove(id);
@@ -284,7 +284,7 @@ async function regenerateGroup() {
 
 /**
  * Resolves a group member entry to its character among the characters the page holds, by avatar. A miss means
- * "not held", not "does not exist" - see `characterRepository.exists()` for that, and `findLegacyMemberByName()`
+ * "not cached", not "does not exist" - see `characterRepository.exists()` for that, and `findLegacyMemberByName()`
  * for an entry stored by display name.
  * @param {string} member Group member entry (usually an avatar, occasionally a legacy name)
  * @returns {Character|undefined}
@@ -362,14 +362,14 @@ let askedForGroupId = null;
 /**
  * @returns {Promise<void>}
  */
-export function holdOpenGroupMembers() {
-    openGroupHold = openGroupHold.then(holdMissingOpenGroupMembers);
-    return openGroupHold;
+export function cacheOpenGroupMembers() {
+    openGroupMembersLoading = openGroupMembersLoading.then(cacheMissingOpenGroupMembers);
+    return openGroupMembersLoading;
 }
 
-let openGroupHold = Promise.resolve();
+let openGroupMembersLoading = Promise.resolve();
 
-async function holdMissingOpenGroupMembers() {
+async function cacheMissingOpenGroupMembers() {
     const groupId = selected_group;
     if (!groupId) return;
     if (askedForGroupId !== groupId) {
@@ -385,7 +385,7 @@ async function holdMissingOpenGroupMembers() {
         const { resolved } = await resolveGroupMembers(missing);
         const full = await characterRepository.fullMany(resolved.map(character => character.avatar));
         if (selected_group !== groupId) return;
-        for (const character of full.values()) holdCharacter(character);
+        for (const character of full.values()) cacheCharacter(character);
     } catch (error) {
         console.error('Could not read the open group\'s members:', error);
         for (const member of missing) askedOpenGroupMembers.delete(member);
@@ -394,7 +394,7 @@ async function holdMissingOpenGroupMembers() {
 
 onAnyEntityStoreChange(store => {
     queueMicrotask(() => {
-        if (store === groupsStore) void holdOpenGroupMembers();
+        if (store === groupsStore) void cacheOpenGroupMembers();
     });
 });
 
@@ -469,7 +469,7 @@ async function openGroupConversation(groupId, { chat: requested = null, makeCurr
     }
 
     await validateGroup(group);
-    if (groupId === selected_group) await holdOpenGroupMembers();
+    if (groupId === selected_group) await cacheOpenGroupMembers();
 
     /** @type {import('../script.js').ChatOpenAnswer} */
     let answer;
@@ -798,7 +798,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
     }
 
     try {
-        await holdOpenGroupMembers();
+        await cacheOpenGroupMembers();
 
         throwIfAborted();
         hideSwipeButtons();
@@ -1276,7 +1276,7 @@ async function modifyGroupMember(groupId, id, isDelete) {
     }
 
     if (openGroupId) {
-        if (openGroupId === selected_group) await holdOpenGroupMembers();
+        if (openGroupId === selected_group) await cacheOpenGroupMembers();
         updateGroupAvatar(groupsStore.get(openGroupId));
     }
 
@@ -1741,7 +1741,7 @@ export async function openGroupById(groupId) {
     setOpenGroupId(groupId);
     setEditedMessageId(undefined);
     updateChatMetadata({}, true);
-    await holdOpenGroupMembers();
+    await cacheOpenGroupMembers();
     await openGroupConversation(groupId, { opened });
     return true;
 }
@@ -1810,7 +1810,7 @@ async function createGroup() {
 
     if (createGroupResponse.ok) {
         const data = await createGroupResponse.json();
-        holdGroup(data);
+        cacheGroup(data);
         if (version !== editorVersion) return;
         newGroupMembers = [];
         saveGroupDraftTags(data.id, tags);

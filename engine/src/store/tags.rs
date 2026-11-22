@@ -280,7 +280,7 @@ pub fn entity_touched(view: &View, out: &mut Out, entity: u64, at: Loc) -> Resul
     Ok(())
 }
 
-pub fn entity_gone(view: &View, out: &mut Out, entity: u64) -> Result<(), StoreError> {
+pub fn entity_deleted(view: &View, out: &mut Out, entity: u64) -> Result<(), StoreError> {
     let ck = key::id(key::ENTITY_TAGS_CHANGED, entity);
     if let Some(b) = view.get(&ck)? {
         out.del(key::ids(key::ENTITY_TAG_CHANGE, parse_pos(&b)?, entity));
@@ -330,7 +330,7 @@ pub fn carriers_changed(
 pub enum Written<'a> {
     Text(&'a [u8]),
     Json(&'a [u8]),
-    Gone,
+    Deleted,
 }
 
 pub fn tag_field(f: &FieldRef) -> bool {
@@ -354,7 +354,7 @@ pub fn field_written(
         return Ok(());
     }
     let live = match f {
-        FieldRef::Code(DEFINED) => return defined(view, out, e, at, !matches!(new, Written::Gone)),
+        FieldRef::Code(DEFINED) => return defined(view, out, e, at, !matches!(new, Written::Deleted)),
         FieldRef::Code(super::library::NAME) => {
             let nk = match new {
                 Written::Text(t) => name_key(t),
@@ -365,7 +365,7 @@ pub fn field_written(
         FieldRef::Code(_) => {
             let ft = match new {
                 Written::Text(t) | Written::Json(t) => t.to_vec(),
-                Written::Gone => none_folder(),
+                Written::Deleted => none_folder(),
             };
             change(view, out, e, |p| p.folder_type = ft)?
         }
@@ -394,7 +394,7 @@ fn defined(view: &View, out: &mut Out, tag: u64, at: Loc, on: bool) -> Result<()
             placed(view, out, tag, at)
         }
         (Some(p), false) => {
-            super::searched::gone(view, out, tag, TAG, &k)?;
+            super::searched::deleted(view, out, tag, TAG, &k)?;
             if !view.is_bulk() {
                 let c = carriers(view, tag)?;
                 reposition(out, tag, Some((&p, c)), None);
@@ -438,28 +438,28 @@ pub fn deleted(view: &View, out: &mut Out, tag: u64, k: &[u8], at: Loc) -> Resul
         out.del(ok);
     }
     unstamp(view, out, tag)?;
-    let mut gk = key::of(key::TAG_GONE_KEY);
+    let mut gk = key::of(key::TAG_DELETED_KEY);
     put_bytes(&mut gk, k);
     out.put(gk, uvarint(tag));
-    out.put(key::id(key::TAG_GONE_ID, tag), k.to_vec());
+    out.put(key::id(key::TAG_DELETED_ID, tag), k.to_vec());
     if has_marker(view, tag)?
         && let Some(name) = text_value(view, tag, &FieldRef::Code(super::library::NAME))?
     {
-        let mut nk = key::of(key::TAG_GONE_NAME);
+        let mut nk = key::of(key::TAG_DELETED_NAME);
         put_bytes(&mut nk, &name_key(&name));
         out.put(nk, uvarint(tag));
     }
     touched(view, out, tag, at)
 }
 
-pub fn gone_by_name(view: &View, name: &[u8]) -> Result<Option<u64>, StoreError> {
-    let mut nk = key::of(key::TAG_GONE_NAME);
+pub fn deleted_by_name(view: &View, name: &[u8]) -> Result<Option<u64>, StoreError> {
+    let mut nk = key::of(key::TAG_DELETED_NAME);
     put_bytes(&mut nk, &name_key(name));
     view.get(&nk)?.map(|b| parse_uvarint(&b)).transpose()
 }
 
-pub fn gone_by_key(view: &View, k: &[u8]) -> Result<Option<u64>, StoreError> {
-    let mut gk = key::of(key::TAG_GONE_KEY);
+pub fn deleted_by_key(view: &View, k: &[u8]) -> Result<Option<u64>, StoreError> {
+    let mut gk = key::of(key::TAG_DELETED_KEY);
     put_bytes(&mut gk, k);
     view.get(&gk)?.map(|b| parse_uvarint(&b)).transpose()
 }
@@ -468,7 +468,7 @@ pub fn key_of(view: &View, tag: u64) -> Result<Option<Vec<u8>>, StoreError> {
     if let Some((t, k, _)) = entity_info(view, tag)? {
         return Ok((t == TAG).then_some(k));
     }
-    view.get(&key::id(key::TAG_GONE_ID, tag))
+    view.get(&key::id(key::TAG_DELETED_ID, tag))
 }
 
 pub struct TagOrder;

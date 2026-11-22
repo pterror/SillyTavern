@@ -179,7 +179,7 @@ function targetsOf(mark, view) {
  */
 async function peek(reply) {
     const view = await newUi().activations.peek(reply);
-    if (view) newUi().names.hold('activation-peek', view.looks);
+    if (view) newUi().names.set('activation-peek', view.looks);
     return view;
 }
 

@@ -411,7 +411,7 @@ fn iterating_file_skips_next_file() {
     fs::remove_file(dir.join(file_name(&SMALL, 1))).unwrap();
     assert!(matches!(
         log.iterate_sized(0, 10_000),
-        Err(LogError::Gone(1))
+        Err(LogError::Removed(1))
     ));
     let mut got = Vec::new();
     let mut from = 0;

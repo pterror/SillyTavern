@@ -424,8 +424,8 @@ export class CharacterRepository {
         /** @type {string[]} */
         const missing = [];
         for (const id of ids) {
-            const held = this.peek(id);
-            if (held) result.set(id, held);
+            const cached = this.peek(id);
+            if (cached) result.set(id, cached);
             else missing.push(id);
         }
         for (const [id, character] of await this.readFull(missing)) {
@@ -488,17 +488,17 @@ export class CharacterRepository {
 
         const cached = useHashMode ? undefined : queryResponseCache.get(signature);
         setQueryCacheUser(getCacheUserHandle());
-        const kept = !cached && useHashMode ? await readQueryCache(signature) : null;
-        if (kept && onFresh) {
-            const stale = await this.#resultFromKept(kept, includeGroups);
-            void this.#fetchQuery(requestShape, signature, stale, kept, useHashMode, includeGroups)
+        const stored = !cached && useHashMode ? await readQueryCache(signature) : null;
+        if (stored && onFresh) {
+            const stale = await this.#resultFromStored(stored, includeGroups);
+            void this.#fetchQuery(requestShape, signature, stale, stored, useHashMode, includeGroups)
                 .then(fresh => {
                     if (fresh !== stale) onFresh(fresh);
                 })
-                .catch(error => console.warn('[query] revalidating a kept page failed:', error));
+                .catch(error => console.warn('[query] revalidating a stored page failed:', error));
             return stale;
         }
-        return this.#fetchQuery(requestShape, signature, cached ?? (kept ? { token: kept.token } : undefined), kept, useHashMode, includeGroups);
+        return this.#fetchQuery(requestShape, signature, cached ?? (stored ? { token: stored.token } : undefined), stored, useHashMode, includeGroups);
     }
 
     /**
@@ -523,23 +523,23 @@ export class CharacterRepository {
     }
 
     /**
-     * @param {import('./query-result-cache.js').QueryCacheEntry} kept
+     * @param {import('./query-result-cache.js').QueryCacheEntry} stored
      * @param {boolean} includeGroups
      * @returns {Promise<CharacterQueryResult>}
      */
-    async #resultFromKept(kept, includeGroups) {
+    async #resultFromStored(stored, includeGroups) {
         /** @type {CharacterQueryResult} */
-        const [rows, favs] = await this.#resolveHashRowSets([kept.hashRows, kept.favHashRows], includeGroups);
+        const [rows, favs] = await this.#resolveHashRowSets([stored.hashRows, stored.favHashRows], includeGroups);
         /** @type {CharacterQueryResult} */
-        const result = { seq: kept.seq, token: kept.token, rows: [...folderRows(kept.leadRows), ...rows] };
-        if (kept.leadRows) resultLeadRows.set(result, kept.leadRows);
+        const result = { seq: stored.seq, token: stored.token, rows: [...folderRows(stored.leadRows), ...rows] };
+        if (stored.leadRows) resultLeadRows.set(result, stored.leadRows);
         for (const field of /** @type {const} */ (['total', 'hidden', 'cursor'])) {
-            if (kept[field] !== undefined) result[field] = kept[field];
+            if (stored[field] !== undefined) result[field] = stored[field];
         }
-        resultHashRows.set(result, kept.hashRows);
+        resultHashRows.set(result, stored.hashRows);
         if (favs) {
             result.favs = favs;
-            resultFavHashRows.set(result, kept.favHashRows);
+            resultFavHashRows.set(result, stored.favHashRows);
         }
         return result;
     }
@@ -548,12 +548,12 @@ export class CharacterRepository {
      * @param {{filter: object, sort: object|undefined, page: number, pageSize: number, want: string[]}} requestShape
      * @param {string} signature
      * @param {CharacterQueryResult | { token: string } | undefined} cached
-     * @param {import('./query-result-cache.js').QueryCacheEntry | null} kept
+     * @param {import('./query-result-cache.js').QueryCacheEntry | null} stored
      * @param {boolean} useHashMode
      * @param {boolean} includeGroups
      * @returns {Promise<CharacterQueryResult>}
      */
-    async #fetchQuery(requestShape, signature, cached, kept, useHashMode, includeGroups) {
+    async #fetchQuery(requestShape, signature, cached, stored, useHashMode, includeGroups) {
         const { page } = requestShape;
 
         const fetchStamp = tagFetchStamp();
@@ -573,7 +573,7 @@ export class CharacterRepository {
         }
 
         if (result?.unchanged === true && cached) {
-            const answer = 'rows' in cached || !kept ? /** @type {CharacterQueryResult} */ (cached) : await this.#resultFromKept(kept, includeGroups);
+            const answer = 'rows' in cached || !stored ? /** @type {CharacterQueryResult} */ (cached) : await this.#resultFromStored(stored, includeGroups);
             stampRowsTagFetch(answer, fetchStamp);
             return answer;
         }
@@ -581,7 +581,7 @@ export class CharacterRepository {
         if (result?.more === true) {
             result = await this.#fillPage(result, requestShape, useHashMode, includeGroups);
         }
-        let keptPage = false;
+        let usedStoredPage = false;
         if (result && typeof result.token === 'string' && result.token.length > 0) {
             if (!useHashMode) {
                 if (queryResponseCache.size >= QUERY_RESPONSE_CACHE_LIMIT) queryResponseCache.clear();
@@ -599,10 +599,10 @@ export class CharacterRepository {
                 const leadRows = resultLeadRows.get(result);
                 if (leadRows) entry.leadRows = leadRows;
                 void writeQueryCache(signature, entry);
-                keptPage = true;
+                usedStoredPage = true;
             }
         }
-        if (result && !keptPage) void writeQueryCursor(signature, typeof result.cursor === 'string' ? result.cursor : undefined);
+        if (result && !usedStoredPage) void writeQueryCursor(signature, typeof result.cursor === 'string' ? result.cursor : undefined);
 
         stampRowsTagFetch(result, fetchStamp);
         return result;
@@ -721,11 +721,11 @@ export class CharacterRepository {
         if (hashRows.length === 0) return result;
 
         const keys = hashRows.map(characterRowKey);
-        const kept = await readRows(/** @type {string[]} */ (keys.filter(key => key !== null)));
+        const stored = await readRows(/** @type {string[]} */ (keys.filter(key => key !== null)));
         const staleRows = [];
 
         hashRows.forEach((hr, i) => {
-            const row = keys[i] === null ? undefined : kept.get(/** @type {string} */ (keys[i]));
+            const row = keys[i] === null ? undefined : stored.get(/** @type {string} */ (keys[i]));
             if (row) {
                 result.set(hr.id, { avatar: hr.id, ...projectCachedCharacter(row), ...liveFieldsFromHashRow(hr), shallow: true });
             } else {
@@ -761,11 +761,11 @@ export class CharacterRepository {
         if (hashRows.length === 0) return result;
 
         const keys = hashRows.map(groupRowKey);
-        const kept = await readRows(keys);
+        const stored = await readRows(keys);
         const staleRows = [];
 
         hashRows.forEach((hr, i) => {
-            const row = kept.get(keys[i]);
+            const row = stored.get(keys[i]);
             if (row) {
                 result.set(hr.id, { ...row, ...liveFieldsFromHashRow(hr), id: hr.id });
             } else {

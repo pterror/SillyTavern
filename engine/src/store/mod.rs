@@ -31,7 +31,7 @@ pub mod sessions;
 pub mod state;
 pub mod stats;
 pub mod tags;
-pub mod tips;
+pub mod recent_history;
 pub mod token_cache;
 pub mod world_bulk;
 pub mod world_cells;
@@ -71,7 +71,7 @@ pub struct TagStatus {
 pub enum TagState {
     Live,
     Undefined,
-    Gone,
+    Deleted,
 }
 
 fn tag_status(v: &View, k: &[u8]) -> StoreResult<Option<TagStatus>> {
@@ -87,7 +87,7 @@ fn tag_status(v: &View, k: &[u8]) -> StoreResult<Option<TagStatus>> {
             into: None,
         }));
     }
-    let Some(id) = tags::gone_by_key(v, k)? else {
+    let Some(id) = tags::deleted_by_key(v, k)? else {
         return Ok(None);
     };
     let into = match library::resolve_tag(v, id)? {
@@ -96,7 +96,7 @@ fn tag_status(v: &View, k: &[u8]) -> StoreResult<Option<TagStatus>> {
     };
     Ok(Some(TagStatus {
         id,
-        state: TagState::Gone,
+        state: TagState::Deleted,
         into,
     }))
 }
@@ -329,9 +329,9 @@ struct Inner {
     moving: Mutex<(bool, bool)>,
     residing: Mutex<(bool, bool)>,
     #[cfg(test)]
-    carriers_held: AtomicBool,
+    carriers_paused: AtomicBool,
     #[cfg(test)]
-    folds_held: AtomicBool,
+    folds_paused: AtomicBool,
     lock: Mutex<Option<Arc<lock::DirLock>>>,
 }
 
@@ -434,9 +434,9 @@ impl Store {
                 moving: Default::default(),
                 residing: Default::default(),
                 #[cfg(test)]
-                carriers_held: AtomicBool::new(false),
+                carriers_paused: AtomicBool::new(false),
                 #[cfg(test)]
-                folds_held: AtomicBool::new(false),
+                folds_paused: AtomicBool::new(false),
                 lock: Mutex::new(Some(Arc::new(held))),
             }
         });
@@ -462,7 +462,7 @@ impl Store {
             .any(|r| {
                 matches!(
                     r.kind.name,
-                    "subtreeDelete" | "rootStateClear" | "histForget" | "entityDelete"
+                    "subtreeDelete" | "rootStateClear" | "histPurge" | "entityDelete"
                 )
             });
         if merges || moves || prunes {
@@ -785,8 +785,8 @@ impl Store {
         self.derived(|v| names.iter().map(|n| tags::by_name(v, n)).collect())
     }
 
-    pub fn tag_gone_by_names(&self, names: &[Vec<u8>]) -> StoreResult<Vec<Option<u64>>> {
-        self.derived(|v| names.iter().map(|n| tags::gone_by_name(v, n)).collect())
+    pub fn deleted_tag_by_names(&self, names: &[Vec<u8>]) -> StoreResult<Vec<Option<u64>>> {
+        self.derived(|v| names.iter().map(|n| tags::deleted_by_name(v, n)).collect())
     }
 
     pub fn tag_positions(
@@ -896,7 +896,7 @@ impl Store {
         let found = next.clone();
         self.inner.submit(Job::Derive(
             Box::new(move |view, out| {
-                *found.lock().unwrap() = tips::conversion_step(view, out, from.as_deref(), batch)?;
+                *found.lock().unwrap() = recent_history::conversion_step(view, out, from.as_deref(), batch)?;
                 Ok(())
             }),
             Box::new(move |r| done(r.map(|()| next.lock().unwrap().take()))),
@@ -1104,18 +1104,18 @@ impl Store {
     }
 
     #[cfg(test)]
-    pub(crate) fn hold_carriers(&self, held: bool) {
-        self.inner.carriers_held.store(held, Ordering::SeqCst);
-        if !held {
+    pub(crate) fn pause_carriers(&self, paused: bool) {
+        self.inner.carriers_paused.store(paused, Ordering::SeqCst);
+        if !paused {
             self.inner.kick_carriers(true);
             self.inner.kick_carriers(false);
         }
     }
 
     #[cfg(test)]
-    pub(crate) fn hold_folds(&self, held: bool) {
-        self.inner.folds_held.store(held, Ordering::SeqCst);
-        if !held {
+    pub(crate) fn pause_folds(&self, paused: bool) {
+        self.inner.folds_paused.store(paused, Ordering::SeqCst);
+        if !paused {
             self.inner.kick_folds();
         }
     }
@@ -1423,7 +1423,7 @@ impl Inner {
 
     pub(crate) fn kick_folds(&self) {
         #[cfg(test)]
-        if self.folds_held.load(Ordering::SeqCst) {
+        if self.folds_paused.load(Ordering::SeqCst) {
             return;
         }
         {
@@ -1451,10 +1451,10 @@ impl Inner {
                 let again = {
                     let mut f = i.folding.lock().unwrap();
                     #[cfg(test)]
-                    let held = i.folds_held.load(Ordering::SeqCst);
+                    let paused = i.folds_paused.load(Ordering::SeqCst);
                     #[cfg(not(test))]
-                    let held = false;
-                    let again = r.is_ok() && !held && (more.load(Ordering::Relaxed) || f.1);
+                    let paused = false;
+                    let again = r.is_ok() && !paused && (more.load(Ordering::Relaxed) || f.1);
                     *f = (again, false);
                     again
                 };
@@ -1497,7 +1497,7 @@ impl Inner {
             Box::new(move |view, out| {
                 let found_one = prune::step(view, out)?
                     || state::clear_step(view, out)?
-                    || history::forget_step(view, out)?;
+                    || history::purge_step(view, out)?;
                 found.store(found_one, Ordering::Relaxed);
                 Ok(())
             }),
@@ -1542,7 +1542,7 @@ impl Inner {
 
     fn kick_carriers(&self, moves: bool) {
         #[cfg(test)]
-        if self.carriers_held.load(Ordering::SeqCst) {
+        if self.carriers_paused.load(Ordering::SeqCst) {
             return;
         }
         {
@@ -1579,10 +1579,10 @@ impl Inner {
                 let again = {
                     let mut f = i.carrier_queue(moves).lock().unwrap();
                     #[cfg(test)]
-                    let held = i.carriers_held.load(Ordering::SeqCst);
+                    let paused = i.carriers_paused.load(Ordering::SeqCst);
                     #[cfg(not(test))]
-                    let held = false;
-                    let again = r.is_ok() && !held && (more.load(Ordering::Relaxed) || f.1);
+                    let paused = false;
+                    let again = r.is_ok() && !paused && (more.load(Ordering::Relaxed) || f.1);
                     *f = (again, false);
                     again
                 };
@@ -1708,11 +1708,11 @@ impl Inner {
             }
             let pending = key::of(prune::PRUNE);
             let clears = key::of(state::ROOT_CLEAR);
-            let forgets = key::of(history::FORGET);
+            let purges = key::of(history::PURGE);
             let waiting = |p: &[u8]| {
                 !matches!(self.ks.scan(p, &key::prefix_end(p), 1), Ok(f) if f.is_empty())
             };
-            if waiting(&pending) || waiting(&clears) || waiting(&forgets) {
+            if waiting(&pending) || waiting(&clears) || waiting(&purges) {
                 self.kick_prunes();
             }
             return true;
@@ -2048,7 +2048,7 @@ impl Inner {
                     (key::id(key::DEAD, file), Val::Del),
                     (key::id(key::CLEAN, file), Val::Del),
                     (
-                        key::id(key::GONE, file),
+                        key::id(key::REMOVABLE, file),
                         Val::Put(kinds::pos_bytes(self.log.durable_end())),
                     ),
                 ],
@@ -2084,8 +2084,8 @@ impl Inner {
 
     fn remove_cleaned(&self) -> StoreResult<()> {
         let covered = self.ks.covered();
-        let gone = key::of(key::GONE);
-        for (k, v) in self.ks.scan(&gone, &key::prefix_end(&gone), usize::MAX)? {
+        let removable = key::of(key::REMOVABLE);
+        for (k, v) in self.ks.scan(&removable, &key::prefix_end(&removable), usize::MAX)? {
             let file = file_from_key(&k)?;
             if kinds::parse_pos(&v)? <= covered {
                 let size = std::fs::metadata(self.log.file_path(file)).map_or(0, |m| m.len());
@@ -2241,7 +2241,7 @@ mod state_tests;
 #[cfg(test)]
 mod tags_tests;
 #[cfg(test)]
-mod tips_tests;
+mod recent_history_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

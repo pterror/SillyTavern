@@ -7,7 +7,7 @@ import {
 } from './lib.js';
 
 import { getMessageTimeStamp, dragElement, isMobile, initRossMods, countCharTokensWhenVisible, onCharacterEditorMaybeVisible, takeCardCounts, keepCardCountsBeforeGreetingEdit, takeGreetingTokenCount } from './scripts/RossAscends-mods.js';
-import { characters, charactersStore, this_avatar, setCharacterId, holdCharacter, keepHeldCharacters } from './scripts/character-store.js';
+import { characters, charactersStore, this_avatar, setCharacterId, cacheCharacter, retainCachedCharacters } from './scripts/character-store.js';
 import { printCharacters, characterBrowserUi, goToCharacterListPage, findCharacterListPage, getOneCharacter, getCharacterSource, startLibraryChangesAt, getCharacters, showCharacterSyncFailedToast, initCharacterSearch, characterSaved, removeCharacterListRow, renameCharacterListRow, refreshCharacterListCurrentPage, isCharacterListShowing, onCharacterListVisible, entitiesFilter } from './scripts/character-list.js';
 import { onSavedViewsChanged } from './scripts/saved-views.js';
 export { entitiesFilter };
@@ -45,7 +45,7 @@ import {
     openCharacterBook,
 } from './scripts/world-links.js';
 import { character_world_link } from './scripts/character-world-link.js';
-import { holdGroup } from './scripts/group-store.js';
+import { cacheGroup } from './scripts/group-store.js';
 
 import {
     groupsStore,
@@ -202,7 +202,7 @@ import {
     drawYourName,
 } from './scripts/personas.js';
 import { addLooks, drawName, holdLooks } from './scripts/names.js';
-import { CHATS_LOOKS, CHAT_LOOKS } from './scripts/name-holders.js';
+import { CHATS_LOOKS, CHAT_LOOKS } from './scripts/name-scopes.js';
 import { frameImage, displayedThumbnail } from './scripts/displayed-thumbnail.js';
 import { startNewUi, takeViews, chatClosed, newUi, newUiStarted } from './scripts/new-ui.js';
 import { attachActions, registerCommands } from './scripts/new-ui-page.js';
@@ -210,8 +210,8 @@ import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
 import { initTextGenModels } from './scripts/textgen-models.js';
 import { embedMessageFile, hideChatMessageRange, hasPendingFileAttachment, populateFileAttachment, isExternalMediaAllowed, preserveNeutralChat, restoreNeutralChat, creatorNotesStyleScope, warnExternalMediaBlocked, initChatUtilities, addDOMPurifyHooks, initMessageMediaVolume, showMediaLightbox } from './scripts/chats.js';
-import { arriveChatBox, chatBoxFollowEnd, chatBoxLeft, chatBoxMoveRefused, chatBoxText, focusChatBox, forgetChatBoxChat, giveBackChatBoxText, initChatBox, moveChatBox, takeChatBoxPush, takeChatBoxText, writeChatBox } from './scripts/chat-box.js';
-import { endOwnerOf } from './scripts/chat-box-ends.js';
+import { arriveChatBox, chatBoxFollowEnd, chatBoxLeft, chatBoxMoveRefused, chatBoxText, focusChatBox, dropChatBoxChat, giveBackChatBoxText, initChatBox, moveChatBox, takeChatBoxPush, takeChatBoxText, writeChatBox } from './scripts/chat-box.js';
+import { endOwnerOf } from './scripts/chat-box-draft-owner.js';
 import { chatBoxSetup } from './scripts/message-text.js';
 import { initChatEditors, loadChatEditor } from './scripts/chat-text/editors.js';
 import { initTextBoxes, promptTextPorts } from './scripts/text-box-editor.js';
@@ -243,7 +243,7 @@ import { initReasoning, parseReasoningInSwipes, PromptReasoning, ReasoningHandle
 import { accountStorage } from './scripts/util/AccountStorage.js';
 import { initWelcomeScreen, openPermanentAssistantChat, openPermanentAssistantCard } from './scripts/welcome-screen.js';
 import { initDataMaid } from './scripts/data-maid.js';
-import { initFailedSends, keepFailedSend, recordSend, keptSendKeys, forgetStoredSends } from './scripts/failed-sends.js';
+import { initFailedSends, keepFailedSend, recordSend, localSendKeys, clearStoredSends } from './scripts/failed-sends.js';
 import { hasItemizedPrompt, initItemizedPrompts, itemizedPrompts, showMessageItemization } from './scripts/itemized-prompts.js';
 import { getSystemMessageByType, initSystemMessages, SAFETY_CHAT, sendSystemMessage, system_message_types } from './scripts/system-messages.js';
 import { event_types, eventSource } from './scripts/events.js';
@@ -260,7 +260,7 @@ import { SimpleMutex } from './scripts/util/SimpleMutex.js';
 import { AudioPlayer } from './scripts/audio-player.js';
 import { MacroEnvBuilder, pageMacroFacts } from './scripts/macros/engine/MacroEnvBuilder.js';
 import { editingIn, initMessageText, messageEditorSetup, redrawMessageText, displayedMessageMacros, showBiasText, showMessageText } from './scripts/message-text.js';
-import { heldPersonMacroSources, macroScopesChanged, onMacroValuesChanged, replaceMacroValues, setSettingsCarrier, takeMacroValues } from './scripts/macro-values.js';
+import { cachedPersonMacroSources, macroScopesChanged, onMacroValuesChanged, replaceMacroValues, setSettingsCarrier, takeMacroValues } from './scripts/macro-values.js';
 import {
     updateMessage,
     updateIn,
@@ -596,7 +596,7 @@ function characterFieldSaveKey(avatar, formId) {
     return `${avatar}\n${formId}`;
 }
 
-keepHeldCharacters(() => {
+retainCachedCharacters(() => {
     const avatars = [...characterFieldSaveChains.keys(), ...pendingCharacterFieldSaves.keys()].map(key => key.split('\n')[0]);
     if (_loadedCharacterFieldHashesAvatar) avatars.push(_loadedCharacterFieldHashesAvatar);
     return avatars;
@@ -5445,7 +5445,7 @@ export async function renameCharacter(name = null, { silent = false, renameChats
             if (!charactersStore.has(newAvatar)) {
                 const { characterRepository } = await import('./scripts/character-repository.js');
                 const renamed = await characterRepository.full(newAvatar);
-                if (renamed) holdCharacter(renamed);
+                if (renamed) cacheCharacter(renamed);
             }
             charactersStore.reportRenamed(oldAvatar, newAvatar);
             renameCharacterListRow(oldAvatar, newAvatar);
@@ -5709,8 +5709,8 @@ const chatBoxChatOf = body => (body.group_id ? { group_id: body.group_id } : { a
  */
 export function chatOpenAsk(body) {
     const owner = chatOpenOwner(body);
-    const sources = heldPersonMacroSources();
-    return { send_keys: keptSendKeys(owner), parts: chatOpenAsks(owner), leaving: moveChatBox({ chat: chatBoxChatOf(body), owner: null, opening: true }).leaving, ...(sources.length ? { macro_sources: sources } : {}) };
+    const sources = cachedPersonMacroSources();
+    return { send_keys: localSendKeys(owner), parts: chatOpenAsks(owner), leaving: moveChatBox({ chat: chatBoxChatOf(body), owner: null, opening: true }).leaving, ...(sources.length ? { macro_sources: sources } : {}) };
 }
 
 /**
@@ -5729,14 +5729,14 @@ export function chatOpenRefused(body) {
 export function takeChatOpenAnswer(body, answer) {
     chatBoxLeft(answer.left);
     arriveChatBox(chatBoxChatOf(body), answer.draft);
-    if (answer.group) holdGroup(answer.group);
+    if (answer.group) cacheGroup(answer.group);
     if (body.avatar_url) takeSelectedGreeting(String(body.avatar_url), answer.greeting_shown ?? null);
     takeChatOpenParts(answer.chat, answer.parts);
     takeViews(answer.ui_views);
     if (answer.looks) holdLooks(CHAT_LOOKS, answer.looks);
     takeMacroValues(body.group_id ? { group_id: body.group_id } : { avatar_url: body.avatar_url }, answer.macro_values);
     takeChatLinks(answer.links, { replace: true });
-    forgetStoredSends(chatOpenOwner(body), Array.isArray(answer.stored_sends) ? answer.stored_sends : []);
+    clearStoredSends(chatOpenOwner(body), Array.isArray(answer.stored_sends) ? answer.stored_sends : []);
     setActiveCharacter(answer.active_character);
     setActiveGroup(answer.active_group);
     seedKeyHashes(serverKeyHashes, answer.active_character, 'active_character');
@@ -8284,7 +8284,7 @@ const greetingEventStarts = new Map();
  * @param {string} key
  * @param {Promise<void>} promise
  */
-function holdUntilSettled(map, key, promise) {
+function trackUntilSettled(map, key, promise) {
     map.set(key, promise);
     void promise.then(() => {
         if (map.get(key) === promise) {
@@ -8312,13 +8312,13 @@ function queueGreetingSave(avatar, save) {
         }
     });
     const tail = run.then(() => { }, () => { });
-    holdUntilSettled(greetingSaveQueues, avatar, tail);
+    trackUntilSettled(greetingSaveQueues, avatar, tail);
 
     const earlierEventsStarted = greetingEventStarts.get(avatar) ?? Promise.resolve();
     /** @type {Promise<void>} */
     let emitted = Promise.resolve();
     const started = Promise.all([tail, earlierEventsStarted]).then(() => { emitted = emitGreetingSaveEdited(record); });
-    holdUntilSettled(greetingEventStarts, avatar, started.then(() => { }, () => { }));
+    trackUntilSettled(greetingEventStarts, avatar, started.then(() => { }, () => { }));
     const fired = started.then(() => emitted);
     return run.then(result => fired.then(() => result), error => fired.then(() => { throw error; }));
 }
@@ -9691,7 +9691,7 @@ function applyImportedCharacter(character) {
     if (charactersStore.has(character.avatar)) {
         charactersStore.update(character.avatar, character);
     } else {
-        holdCharacter(character);
+        cacheCharacter(character);
     }
 }
 
@@ -10275,7 +10275,7 @@ jQuery(async function () {
     });
     for (const event of [event_types.MESSAGE_RECEIVED, event_types.GENERATION_ENDED, event_types.MESSAGE_DELETED]) eventSource.on(event, chatBoxFollowEnd);
     eventSource.on(event_types.CHARACTER_DELETED, (/** @type {{ character?: { avatar?: string } }} */ event) => {
-        if (typeof event?.character?.avatar === 'string') forgetChatBoxChat({ avatar_url: event.character.avatar });
+        if (typeof event?.character?.avatar === 'string') dropChatBoxChat({ avatar_url: event.character.avatar });
     });
 
     $('#swipes-checkbox').on('change', function () {

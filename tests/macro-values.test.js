@@ -80,11 +80,11 @@ describe('MacroValues', () => {
         const now = new values.MacroValues(() => ada);
         const sam = new values.MacroValues(() => ({ ...ada, persona: 'sam.png' }));
         expect([now.get('{{user}}'), sam.get('{{user}}')]).toEqual(['Me', 'Sam']);
-        expect(values.heldMacroSources()).toEqual([
+        expect(values.cachedMacroSources()).toEqual([
             { avatar_url: 'Ada.png', speaker: null, sources: ['{{user}}'] },
             { avatar_url: 'Ada.png', speaker: null, persona: 'sam.png', sources: ['{{user}}'] },
         ]);
-        expect(values.heldPersonMacroSources()).toEqual(['{{user}}']);
+        expect(values.cachedPersonMacroSources()).toEqual(['{{user}}']);
         expect(sam.read('{{char}}')).toBeUndefined();
         await settle();
         expect(asked[0].body).toMatchObject({ avatar_url: 'Ada.png', persona: 'sam.png', macros: ['{{char}}', '{{charCreatorNotes}}'] });
@@ -113,7 +113,7 @@ describe('MacroValues', () => {
     test('replaces all cached values and drops missing ones', async () => {
         values.takeMacroValues(ada, [{ speaker: null, values: { '{{user}}': 'Me' } }, { speaker: 'Ada', values: { '{{user}}': 'Me', '{{time}}': 'noon' } }]);
         values.takeScopeMacroValues({ avatar_url: 'Bo.png' }, { '{{user}}': 'Me' });
-        expect(values.heldMacroSources()).toEqual([
+        expect(values.cachedMacroSources()).toEqual([
             { avatar_url: 'Ada.png', speaker: null, sources: ['{{user}}'] },
             { avatar_url: 'Ada.png', speaker: 'Ada', sources: ['{{user}}', '{{time}}'] },
             { avatar_url: 'Bo.png', speaker: null, sources: ['{{user}}'] },

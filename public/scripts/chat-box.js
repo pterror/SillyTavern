@@ -1,6 +1,6 @@
 import { boxText } from './chat-box-text.js';
-import { boxCopies, guardedStorage } from './chat-box-copies.js';
-import { sameOwner } from './chat-box-ends.js';
+import { chatBoxLocalDrafts, guardedStorage } from './chat-box-local-drafts.js';
+import { sameOwner } from './chat-box-draft-owner.js';
 import { loadChatEditor } from './chat-text/editors.js';
 import { getRequestHeaders } from './request-headers.js';
 import { MacroValues as ScopeValues, takeScopeMacroValues } from './macro-values.js';
@@ -13,7 +13,7 @@ import { tabToken } from './tab-session.js';
  * (`moveChatBox`), or when the page is hidden. A save carries its text and the changes from the draft it was written
  * over, which the server merges into its draft. Every draft the server writes is pushed to every tab
  * (`takeChatBoxPush`), and shown with what was typed since laid over it, as the editor's text port does. Until the
- * server confirms a text, the browser keeps a copy of it, this tab's own, written on every edit (`chat-box-copies.js`),
+ * server confirms a text, the browser keeps a copy of it, this tab's own, written on every edit (`chat-box-local-drafts.js`),
  * so a crash or a lost request loses nothing.
  *
  * A move to another end is made at once, as the person makes it: the box's text goes with the end it was written at,
@@ -22,7 +22,7 @@ import { tabToken } from './tab-session.js';
  */
 
 /**
- * @typedef {import('./chat-box-ends.js').DraftOwner} DraftOwner
+ * @typedef {import('./chat-box-draft-owner.js').DraftOwner} DraftOwner
  * @typedef {import('./chat-box-text.js').BoxChange} BoxChange
  * @typedef {{ avatar_url: string } | { group_id: string }} ChatOf
  * @typedef {Record<string, string | null>} MacroValues each macro's value, by its source; null when only known when sent
@@ -44,7 +44,7 @@ import { tabToken } from './tab-session.js';
  * @property {(text: string) => boolean} slashWanted
  */
 
-const copies = boxCopies(guardedStorage(() => globalThis.localStorage));
+const localDrafts = chatBoxLocalDrafts(guardedStorage(() => globalThis.localStorage));
 
 /** This page's own, so an edit id of an earlier page of this tab is never taken for one of its own */
 const PAGE = Math.random().toString(36).slice(2);
@@ -116,11 +116,11 @@ const keepCopy = () => {
     const written = text.text();
     const { base, changes } = unsaved();
     if (written === base) {
-        copies.remove(here.chat, here.owner, tab());
+        localDrafts.remove(here.chat, here.owner, tab());
         return;
     }
     const latest = change();
-    copies.write(here.chat, here.owner, tab(), { text: written, changes, ...(latest ? { change: latest } : {}) });
+    localDrafts.write(here.chat, here.owner, tab(), { text: written, changes, ...(latest ? { change: latest } : {}) });
 };
 
 const text = boxText('', () => queueMicrotask(keepCopy));
@@ -187,7 +187,7 @@ function follow(known) {
     rebase(known?.text ?? '');
     editor?.redraw();
     keepCopy();
-    copies.remove(was.chat, was.owner, tab());
+    localDrafts.remove(was.chat, was.owner, tab());
 }
 
 /**
@@ -280,8 +280,8 @@ export function giveBackChatBoxText(taken) {
         writeChatBox(taken.text + text.text());
         return;
     }
-    copies.setApart(from.chat, from.owner, tab());
-    copies.write(from.chat, from.owner, tab(), { text: taken.text, changes: sent.changes });
+    localDrafts.setApart(from.chat, from.owner, tab());
+    localDrafts.write(from.chat, from.owner, tab(), { text: taken.text, changes: sent.changes });
 }
 
 /**
@@ -321,7 +321,7 @@ export function leavingChatBox() {
 export function openingChatBox() {
     const own = tab();
     const live = here;
-    const kept = copies.all().filter(copy => !(copy.tab === own && live && sameChat(live.chat, copy.chat) && sameOwner(live.owner, copy.owner)));
+    const kept = localDrafts.all().filter(copy => !(copy.tab === own && live && sameChat(live.chat, copy.chat) && sameOwner(live.owner, copy.owner)));
     const all = [...leavingChatBox() ?? [], ...kept.map(copy => ({ ...copy.chat, owner: copy.owner, text: copy.text, changes: copy.changes, tab: copy.tab, ...(copy.change ? { change: copy.change } : {}) }))];
     return all.length ? all : undefined;
 }
@@ -337,8 +337,8 @@ export function chatBoxLeft(left) {
     for (const draft of left) {
         if (!draft || typeof draft !== 'object' || typeof draft.sent !== 'string' || !draft.owner) continue;
         if (typeof draft.avatar_url !== 'string' && typeof draft.group_id !== 'string') continue;
-        if (draft.left !== 'kept' && draft.left !== 'gone') continue;
-        copies.confirm(chatIn(draft), draft.owner, typeof draft.tab === 'string' ? draft.tab : tab(), draft.sent);
+        if (draft.left !== 'saved' && draft.left !== 'missing') continue;
+        localDrafts.confirm(chatIn(draft), draft.owner, typeof draft.tab === 'string' ? draft.tab : tab(), draft.sent);
     }
 }
 
@@ -394,7 +394,7 @@ export function moveChatBox({ chat = page?.chat() ?? null, owner, opening = fals
         return move;
     }
     here = { chat, owner: target, base: '', moving };
-    if (target) copies.setApart(chat, target, tab());
+    if (target) localDrafts.setApart(chat, target, tab());
     if (carries) text.replace('');
     editor?.redraw();
     return move;
@@ -409,8 +409,8 @@ function arrived(move, draft) {
     const { since } = here.moving;
     const owner = draft?.owner ?? here.owner ?? page?.endOwner() ?? null;
     if (!owner) return;
-    if (here.owner && !sameOwner(here.owner, owner)) copies.remove(here.chat, here.owner, tab());
-    if (!here.owner || !sameOwner(here.owner, owner)) copies.setApart(here.chat, owner, tab());
+    if (here.owner && !sameOwner(here.owner, owner)) localDrafts.remove(here.chat, here.owner, tab());
+    if (!here.owner || !sameOwner(here.owner, owner)) localDrafts.setApart(here.chat, owner, tab());
     takeDraftMacros(here.chat, draft);
     const base = draft?.text ?? here.base;
     here = { chat: here.chat, owner, base };
@@ -433,7 +433,7 @@ function undone(move) {
     if (here?.moving?.move !== move) return;
     const { carried, from } = here.moving;
     const restored = carried + text.text();
-    if (here.owner && !(from?.owner && sameChat(from.chat, here.chat) && sameOwner(from.owner, here.owner))) copies.remove(here.chat, here.owner, tab());
+    if (here.owner && !(from?.owner && sameChat(from.chat, here.chat) && sameOwner(from.owner, here.owner))) localDrafts.remove(here.chat, here.owner, tab());
     here = from;
     if (here) rebase(here.base);
     if (text.text() !== restored) writeChatBox(restored);
@@ -473,8 +473,8 @@ export function chatBoxMoveRefused(chat) {
  * A chat that is gone: the browser's copies of text written in it go with it
  * @param {ChatOf} chat
  */
-export function forgetChatBoxChat(chat) {
-    copies.dropChat(chat);
+export function dropChatBoxChat(chat) {
+    localDrafts.dropChat(chat);
 }
 
 /**

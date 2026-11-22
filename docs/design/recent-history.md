@@ -18,11 +18,11 @@ entry per line with anything after it (17 tries at one point that each got a rep
 
 ## Built
 
-The store keeps it as each cursor move is recorded (`engine/src/store/tips.rs`): a move finds its split once, by the
+The store keeps it as each cursor move is recorded (`engine/src/store/recent_history.rs`): a move finds its split once, by the
 depth jump pointers, and two indexes order the entries, a chat's and every chat's, so reading a page is a scan of one
 of them and a constant number of reads per entry, whatever the depth. Deletes keep it consistent: a deleted tip leaves
 its group, and a chat that is gone takes its entries with it. Reads are paged by cursor (`recentHistory`,
-`historyTips`). Stores from before it are converted once by `scripts/convert-recent-history.mjs` with the server
+`historyLeaves`). Stores from before it are converted once by `scripts/convert-recent-history.mjs` with the server
 stopped.
 
 The page (`packages/areas/recent-history`) reads the entries 50 at a time as the list is scrolled, and is pushed again

@@ -427,7 +427,7 @@ export function worldInfoEngineTests(kind) {
             expect(await choices()).toEqual([{ 0: ['Other', 'Lore 2'] }, { 1: ['Lore 2'] }, { 0: ['Lore 2'] }, { 0: ['Lore 2', 'Other'] }]);
             const [id] = await library.ids(lib.TYPE.book, ['Lore 2']);
             const deleted = await books.delete('Lore 2');
-            expect(deleted?.choosers.map(c => [c.holder, c.slot, c.type, c.key])).toEqual([
+            expect(deleted?.choosers.map(c => [c.owner, c.slot, c.type, c.key])).toEqual([
                 [user, CHOICE.selected, lib.TYPE.user, 'u'],
                 [persona, CHOICE.lorebook, lib.TYPE.persona, 'p.png'],
                 [character, CHOICE.selected, lib.TYPE.character, 'c.png'],

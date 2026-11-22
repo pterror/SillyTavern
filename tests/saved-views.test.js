@@ -266,8 +266,8 @@ describe('/api/views', () => {
         expect(parts).toHaveLength(4);
         await post('delete', { id: made.id });
         expect((await lib.entities([vid, ...parts])).every(e => e === null)).toBe(true);
-        const holder = await savedViews.viewHolder(lib);
-        expect((await lib.store.worldRead('entries', { book: holder, limit: 10 })).entries).toEqual([]);
+        const owner = await savedViews.viewOwner(lib);
+        expect((await lib.store.worldRead('entries', { book: owner, limit: 10 })).entries).toEqual([]);
     });
 
     test('resolves a merged tag to its target', async () => {

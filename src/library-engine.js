@@ -9,7 +9,7 @@ import { LibraryTags } from './library-engine-tags.js';
 import { hashGreetingText } from './greeting-ops.js';
 import { textEdit, wtf8Length } from './text-edit.js';
 import { itemField, pushAll, storedValues, valueRecords, withoutLook, withoutStatements } from './entity-values.js';
-import { GREETING_LIST, collapseGreetings, goneGreetings, greetingModelOf, greetingRecords, greetingTextsOf, hasSameGreetings, matchedGreetings } from './greeting-items.js';
+import { GREETING_LIST, collapseGreetings, removedGreetings, greetingModelOf, greetingRecords, greetingTextsOf, hasSameGreetings, matchedGreetings } from './greeting-items.js';
 import { SPACE, actorIds } from './actor-ids.js';
 import { LINKS, characterLinks, linkList, linkListRecords } from './character-links.js';
 import { FIELD, HASH, LOOK_FIELD, NAME_HISTORY, STATEMENT_PREFIX, TAG_KEY_PREFIX, TYPE, renameItem, renamesOf } from './library-codes.js';
@@ -458,7 +458,7 @@ export class LibraryEngine {
             let session = actor.session && actor.session !== 'none' ? actor.session : null;
             if (session !== null) {
                 const [state] = await this.store.chatRead('keyStates', { space: SPACE.session, keys: [session] });
-                if (state === 'gone') session = null;
+                if (state === 'deleted') session = null;
             }
             ids = await actorIds(this.store, next, { user: actor.user, session }, records);
         }
@@ -551,7 +551,7 @@ export class LibraryEngine {
             for (const [field, value] of byId.values) next.values.set(field, value);
             records.push(...valueRecords(id, withoutGreetingItems(withoutLook(withoutStatements(stored))), next));
             records.push(...byId.records);
-            for (const greeting of goneGreetings(stored, model)) {
+            for (const greeting of removedGreetings(stored, model)) {
                 if (await this.store.chatRead('draft', { tree: id, greeting }) !== null) records.push({ kind: 'draftValue', tree: id, greeting, text: '' });
             }
             const { getCharaCardV2 } = await import('./character-card-normalize.js');
@@ -836,15 +836,15 @@ export class LibraryEngine {
      */
     async changes(sinceSeq, limit, { revisions = false } = {}) {
         const page = await this.store.chatRead('entityChanges', { after: BigInt(Math.max(0, Math.trunc(sinceSeq))), limit });
-        const live = page.entries.filter((/** @type {any} */ e) => e.gone === null);
+        const live = page.entries.filter((/** @type {any} */ e) => e.deleted === null);
         const keys = live.length ? await this.store.libraryKeys(live.map((/** @type {any} */ e) => e.id)) : [];
         const keyOf = new Map(live.map((/** @type {any} */ e, /** @type {number} */ i) => [e.id, keys[i]]));
         /** @type {{ id: string, op: 'upsert' | 'delete', fields?: null, type?: 'group' }[]} */
         const changes = [];
         for (const e of page.entries) {
-            if (e.gone !== null) {
-                if (e.gone.kind === TYPE.character) changes.push({ id: e.gone.key, op: 'delete' });
-                if (e.gone.kind === TYPE.group) changes.push({ id: e.gone.key, op: 'delete', type: 'group' });
+            if (e.deleted !== null) {
+                if (e.deleted.kind === TYPE.character) changes.push({ id: e.deleted.key, op: 'delete' });
+                if (e.deleted.kind === TYPE.group) changes.push({ id: e.deleted.key, op: 'delete', type: 'group' });
                 continue;
             }
             const k = keyOf.get(e.id);
@@ -1188,7 +1188,7 @@ export class LibraryEngine {
             const book = type === TYPE.character ? await this.books.ownedRecords(id, SLOT.characterBook, undefined) : [];
             /** @type {object[]} */
             const records = [...book, { kind: 'entityDelete', entity: id }];
-            if (keepChats && (type === TYPE.character || type === TYPE.group) && await this.holdsChats(id)) {
+            if (keepChats && (type === TYPE.character || type === TYPE.group) && await this.hasChats(id)) {
                 records.push({ kind: 'entityCreate', entity: id, type: TYPE.tree, key: type === TYPE.character ? ownerKeyOf(key) : key, added: Date.now() });
             }
             await this.store.commit(records);
@@ -1199,7 +1199,7 @@ export class LibraryEngine {
     /**
      * @param {bigint} tree
      */
-    async holdsChats(tree) {
+    async hasChats(tree) {
         if ((await this.store.chatRead('rootGroups', { tree })).length > 0) return true;
         return (await this.store.chatRead('treeBookmarks', { tree, limit: 1 })).length > 0;
     }
@@ -1346,12 +1346,12 @@ export class LibraryEngine {
             for (const e of await this.entities(ids.slice(i, i + 256))) {
                 if (!e || e.type !== TYPE.character) continue;
                 const { items, main, extras } = characterLinks(e);
-                const mainGone = main !== null && gone.has(main);
+                const mainRemoved = main !== null && gone.has(main);
                 const kept = extras.filter(b => !gone.has(b));
-                if (!mainGone && kept.length === extras.length) continue;
+                if (!mainRemoved && kept.length === extras.length) continue;
                 changed.push(e.id);
-                pushAll(records, linkListRecords(e.id, items, linkList(mainGone ? null : main, kept)));
-                if (!mainGone) continue;
+                pushAll(records, linkListRecords(e.id, items, linkList(mainRemoved ? null : main, kept)));
+                if (!mainRemoved) continue;
                 const values = e.values.filter(v => v.field !== FIELD.world);
                 if (values.length !== e.values.length) records.push({ kind: 'valueDelete', entity: e.id, field: FIELD.world });
                 const r = await this.identityHashRecord({ ...e, values, link: undefined });
@@ -1464,9 +1464,9 @@ export class LibraryEngine {
         const tagIds = new Map();
         const tagKeys = [...new Set([...include, ...exclude, ...Object.keys(ranges ?? {}).filter(k => k.startsWith('tag:')).map(k => k.slice(4))])];
         const statuses = /** @type {({ id: bigint, state: string, into?: string } | null)[]} */ (tagKeys.length > 0 ? await this.store.tagStatus(tagKeys) : []);
-        const intoKeys = [...new Set(statuses.flatMap(s => (s?.state === 'gone' && s.into !== undefined ? [s.into] : [])))];
+        const intoKeys = [...new Set(statuses.flatMap(s => (s?.state === 'deleted' && s.into !== undefined ? [s.into] : [])))];
         const intoIds = new Map(/** @type {any[]} */ (intoKeys.length > 0 ? await this.store.tagStatus(intoKeys) : []).map((s, i) => [intoKeys[i], s?.id ?? null]));
-        statuses.forEach((s, i) => tagIds.set(tagKeys[i], s?.state === 'gone' ? (s.into === undefined ? null : intoIds.get(s.into) ?? null) : s?.id ?? null));
+        statuses.forEach((s, i) => tagIds.set(tagKeys[i], s?.state === 'deleted' ? (s.into === undefined ? null : intoIds.get(s.into) ?? null) : s?.id ?? null));
         const known = (/** @type {string[]} */ keys) => keys.map(k => tagIds.get(k)).filter(t => t !== null && t !== undefined);
         /** @type {Record<string, unknown>} */
         const q = {

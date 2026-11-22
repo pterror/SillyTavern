@@ -254,7 +254,7 @@ const fn opt(name: &'static str, ty: Ty) -> Slot {
     }
 }
 
-pub const HOLDER: &[(Space, &str)] = &[(Space::Entity, "entity"), (Space::Message, "message")];
+pub const OWNER: &[(Space, &str)] = &[(Space::Entity, "entity"), (Space::Message, "message")];
 pub const HANG: &[(Space, &str)] = &[(Space::Entity, "tree"), (Space::Message, "message")];
 pub const KEYED: &[(Space, &str)] = &[
     (Space::Message, "message"),
@@ -430,7 +430,7 @@ pub static KINDS: &[Kind] = &[
         name: "textEdit",
         base: 9,
         slots: &[
-            req("entity", Ty::Sel(HOLDER)),
+            req("entity", Ty::Sel(OWNER)),
             req("field", Ty::Field),
             req("offset", Ty::UInt),
             req("removed", Ty::UInt),
@@ -444,7 +444,7 @@ pub static KINDS: &[Kind] = &[
         name: "textValue",
         base: 17,
         slots: &[
-            req("entity", Ty::Sel(HOLDER)),
+            req("entity", Ty::Sel(OWNER)),
             req("field", Ty::Field),
             req("text", Ty::Text),
             opt("session", Ty::Id(Space::Position)),
@@ -456,7 +456,7 @@ pub static KINDS: &[Kind] = &[
         name: "jsonValue",
         base: 25,
         slots: &[
-            req("entity", Ty::Sel(HOLDER)),
+            req("entity", Ty::Sel(OWNER)),
             req("field", Ty::Field),
             req("json", Ty::Text),
             opt("session", Ty::Id(Space::Position)),
@@ -468,7 +468,7 @@ pub static KINDS: &[Kind] = &[
         name: "valueDelete",
         base: 33,
         slots: &[
-            req("entity", Ty::Sel(HOLDER)),
+            req("entity", Ty::Sel(OWNER)),
             req("field", Ty::Field),
             opt("session", Ty::Id(Space::Position)),
             opt("user", Ty::Id(Space::User)),
@@ -792,7 +792,7 @@ pub static KINDS: &[Kind] = &[
         name: "bookChoose",
         base: 1600,
         slots: &[
-            req("holder", Ty::Id(Space::Entity)),
+            req("owner", Ty::Id(Space::Entity)),
             req("slot", Ty::UInt),
             req("keys", Ty::Text),
         ],
@@ -802,7 +802,7 @@ pub static KINDS: &[Kind] = &[
         name: "bookUnchoose",
         base: 1601,
         slots: &[
-            req("holder", Ty::Id(Space::Entity)),
+            req("owner", Ty::Id(Space::Entity)),
             req("slot", Ty::UInt),
             req("book", Ty::Id(Space::Entity)),
         ],
@@ -812,7 +812,7 @@ pub static KINDS: &[Kind] = &[
         name: "bookRefs",
         base: 1602,
         slots: &[
-            req("holder", Ty::Id(Space::Entity)),
+            req("owner", Ty::Id(Space::Entity)),
             req("slot", Ty::UInt),
             req("books", Ty::Text),
         ],
@@ -1027,7 +1027,7 @@ pub static KINDS: &[Kind] = &[
         internal: false,
     },
     Kind {
-        name: "histForget",
+        name: "histPurge",
         base: 324,
         slots: &[
             req("entity", Ty::Id(Space::Entity)),

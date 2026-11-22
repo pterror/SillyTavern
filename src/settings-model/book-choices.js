@@ -15,12 +15,12 @@ const PAGE = 1000;
  */
 
 /**
- * @param {bigint} holder
+ * @param {bigint} owner
  * @param {number} slot
  * @param {string[]} names
  */
-export function chooseRecord(holder, slot, names) {
-    return { kind: 'bookChoose', holder, slot, keys: names.map(bookKey).filter(k => k !== '').join('\n') };
+export function chooseRecord(owner, slot, names) {
+    return { kind: 'bookChoose', owner, slot, keys: names.map(bookKey).filter(k => k !== '').join('\n') };
 }
 
 /**
@@ -39,18 +39,18 @@ export async function takeUpstreamLastOpened(lib, handle, upstream) {
 
 /**
  * @param {import('../library-engine.js').LibraryEngine} lib
- * @param {bigint[]} holders
+ * @param {bigint[]} owners
  * @returns {Promise<Map<bigint, Map<number, string[]>>>}
  */
-export async function readChoices(lib, holders) {
+export async function readChoices(lib, owners) {
     /** @type {Map<bigint, Map<number, string[]>>} */
     const out = new Map();
-    for (let i = 0; i < holders.length; i += PAGE) {
-        const part = holders.slice(i, i + PAGE);
+    for (let i = 0; i < owners.length; i += PAGE) {
+        const part = owners.slice(i, i + PAGE);
         /** @type {{ slot: number, books: { id: bigint, key: string | null }[] }[][]} */
-        const read = await lib.store.worldRead('choices', { holders: part });
-        part.forEach((holder, n) => {
-            out.set(holder, new Map(read[n].map(s => [s.slot, s.books.map(b => b.key).filter(k => typeof k === 'string')])));
+        const read = await lib.store.worldRead('choices', { owners: part });
+        part.forEach((owner, n) => {
+            out.set(owner, new Map(read[n].map(s => [s.slot, s.books.map(b => b.key).filter(k => typeof k === 'string')])));
         });
     }
     return out;

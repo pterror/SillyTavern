@@ -321,7 +321,7 @@ export function alternativesArea(ports: Ports) {
     return defineArea({
         schemas: actions,
         views: { [LIST_VIEW]: readList, [COUNTS_VIEW]: readCounts, [MATCHES_VIEW]: readMatches },
-        gone: (session) => void looks.delete(session),
+        sessionClosed: (session) => void looks.delete(session),
         actions: {
             'alternatives.open': async (context, { target, tokenizer }) => {
                 const before = looks.get(context.session);

@@ -26,10 +26,10 @@ const ENDPOINT = '/api/ui/action';
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function merged(held: unknown, change: unknown): unknown {
-    if (!isRecord(held) || !isRecord(change)) return change;
-    for (const [key, value] of Object.entries(change)) held[key] = merged(held[key], value);
-    return held;
+function merged(current: unknown, change: unknown): unknown {
+    if (!isRecord(current) || !isRecord(change)) return change;
+    for (const [key, value] of Object.entries(change)) current[key] = merged(current[key], value);
+    return current;
 }
 
 async function* readLines(body: ReadableStream<Uint8Array>): AsyncGenerator<string, void, undefined> {
@@ -76,8 +76,8 @@ export function createClient({ headers, looks }: ClientOptions): Client {
                 get: () => store.value,
                 set: (value) => setStore(reconcile({ value }, 'id')),
                 patch: (change) =>
-                    setStore((held) => {
-                        held.value = merged(held.value, change);
+                    setStore((current) => {
+                        current.value = merged(current.value, change);
                     }),
             };
             views.set(key, found);
@@ -99,7 +99,7 @@ export function createClient({ headers, looks }: ClientOptions): Client {
                 const carriedLooks = isRecord(carried) ? carried['looks'] : undefined;
                 if (looks && isLooks(carriedLooks)) {
                     if ('patch' in frame) looks.add(frame.key, carriedLooks);
-                    else looks.hold(frame.key, carriedLooks);
+                    else looks.set(frame.key, carriedLooks);
                 }
             }
         });

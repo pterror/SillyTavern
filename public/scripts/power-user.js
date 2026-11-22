@@ -40,7 +40,7 @@ import {
     updateBindModelTemplatesState,
 } from './instruct-mode.js';
 
-import { getTagsList, tag_import_setting, tag_sort_mode, tagsStore, getHeldAssignedTagIds, searchUsedTagOptions, refreshTagsDrawerUnderlayClip, findUsedTagIdByName } from './tags.js';
+import { getTagsList, tag_import_setting, tag_sort_mode, tagsStore, getCachedAssignedTagIds, searchUsedTagOptions, refreshTagsDrawerUnderlayClip, findUsedTagIdByName } from './tags.js';
 import { recountVisibleMessages, tokenizers } from './tokenizers.js';
 import { renderTemplateAsync } from './templates.js';
 
@@ -2660,8 +2660,8 @@ async function getRandomCharacterAvatar(tagName) {
 function randomTagEnumProvider() {
     const toOption = tag => new SlashCommandEnumValue(tag.name, null, enumTypes.enum, enumIcons.tag);
     const provider = () => {
-        const held = getHeldAssignedTagIds();
-        return tagsStore.getAll().filter(tag => held.has(tag.id)).map(toOption);
+        const cached = getCachedAssignedTagIds();
+        return tagsStore.getAll().filter(tag => cached.has(tag.id)).map(toOption);
     };
     provider.enumSearchProvider = searchUsedTagOptions(toOption);
     return provider;

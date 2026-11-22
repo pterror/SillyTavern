@@ -6,11 +6,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::books::{BOOK, ENTRY, EntryKey};
 use super::chat_read::Js;
 use super::relations::{
-    self, DELETION_IN_PROGRESS, KEPT_RELATIONS_BY_KIND, KEPT_RELATIONS_BY_TARGET, KIND_MERGE_RECORDS_DUE,
+    self, DELETION_IN_PROGRESS, RETAINED_RELATIONS_BY_KIND, RETAINED_RELATIONS_BY_TARGET, KIND_MERGE_RECORDS_DUE,
     KINDS_BEING_MERGED, RELATIONS_BY_TARGET, RELATIONS_OF_DELETED_ENTRIES_BY_KIND, RELATIONS_OF_ENTRY,
     RESTORE_IN_PROGRESS, SOURCES_ORDER_COUNT, SOURCES_ORDER_EDGE,
 };
-use super::world_order_tree::{self as tree, ORDER_TREE_COUNT, ORDER_TREE_EDGE, ORDER_TREE_HELD};
+use super::world_order_tree::{self as tree, ORDER_TREE_COUNT, ORDER_TREE_EDGE, ORDER_TREE_SLOT_COUNTS};
 use super::*;
 use crate::log::format::{FieldRef, Record, Value, kind_by_name};
 
@@ -292,19 +292,19 @@ impl Model {
         assert_eq!(sources_trees(store), sources_by_group);
     }
 
-    fn pointers_rewritten(&self, gone: u64) -> Vec<(u64, String)> {
+    fn pointers_rewritten(&self, deleted: u64) -> Vec<(u64, String)> {
         let mut out = Vec::new();
         for entity in self.entries.keys() {
-            if *entity == gone {
+            if *entity == deleted {
                 continue;
             }
             let set = self.set(*entity);
-            if !set.keys().any(|(_, target)| *target == gone) {
+            if !set.keys().any(|(_, target)| *target == deleted) {
                 continue;
             }
             let kept: Vec<(u64, u64, String, bool)> = set
                 .iter()
-                .filter(|((_, target), _)| *target != gone)
+                .filter(|((_, target), _)| *target != deleted)
                 .map(|((kind, target), relation)| {
                     (
                         *kind,
@@ -428,15 +428,15 @@ fn dump(store: &Store) -> Vec<(Vec<u8>, Vec<u8>)> {
     for structure in [
         ORDER_TREE_EDGE,
         ORDER_TREE_COUNT.id(),
-        ORDER_TREE_HELD.id(),
+        ORDER_TREE_SLOT_COUNTS.id(),
         RELATIONS_OF_ENTRY,
         RELATIONS_BY_TARGET,
         SOURCES_ORDER_EDGE,
         SOURCES_ORDER_COUNT.id(),
         DELETION_IN_PROGRESS,
         RESTORE_IN_PROGRESS,
-        KEPT_RELATIONS_BY_TARGET,
-        KEPT_RELATIONS_BY_KIND,
+        RETAINED_RELATIONS_BY_TARGET,
+        RETAINED_RELATIONS_BY_KIND,
         RELATIONS_OF_DELETED_ENTRIES_BY_KIND,
         KINDS_BEING_MERGED,
         KIND_MERGE_RECORDS_DUE,
@@ -1059,10 +1059,10 @@ fn relation_edits_keep_other_relations() {
         target: 11,
         ..base(change)
     };
-    let weak_kept = edit(&store, owes(relations::RelationChange::SetWeak(true))).unwrap();
-    assert!(weak_kept.contains(r#"{"kind":2,"targetEntry":"11","position":"a","note":"kept","weak":true}"#), "{weak_kept}");
-    let moved_kept = edit(&store, owes(relations::RelationChange::Move { new_target: 12 })).unwrap();
-    assert!(moved_kept.contains(r#""targetEntry":"12""#) && moved_kept.contains(r#""note":"kept""#), "{moved_kept}");
+    let weak_retained = edit(&store, owes(relations::RelationChange::SetWeak(true))).unwrap();
+    assert!(weak_retained.contains(r#"{"kind":2,"targetEntry":"11","position":"a","note":"kept","weak":true}"#), "{weak_retained}");
+    let moved_retained = edit(&store, owes(relations::RelationChange::Move { new_target: 12 })).unwrap();
+    assert!(moved_retained.contains(r#""targetEntry":"12""#) && moved_retained.contains(r#""note":"kept""#), "{moved_retained}");
     let both = edit_over(&store, owes(relations::RelationChange::Move { new_target: 12 }), Some(&last)).unwrap();
     assert!(both.contains(r#""targetEntry":"12""#), "{both}");
     assert!(relations::parse_relations_field(both.as_bytes()).contains_key(&(IN, 10)), "{both}");
@@ -1163,7 +1163,7 @@ fn kind_merge_rewrites_sources() {
         .expect("the merged kind's name goes while a deleted entry still holds its record");
     let pending = read(&store, relations::pending_worldbuilding_jobs);
     assert!(format!("{pending:?}").contains("mergeRecordsDue\", Arr([])"));
-    let kept = read(&store, |view| relations::relations_kept(view, B, 13));
+    let kept = read(&store, |view| relations::relations_retained(view, B, 13));
     let Js::Obj(fields) = kept else { panic!("{kept:?}") };
     let Js::Text(json) = &fields.iter().find(|(name, _)| *name == "json").unwrap().1 else { panic!() };
     let json = String::from_utf8(json.clone()).unwrap();
@@ -1215,7 +1215,7 @@ fn conversion_matches_tree_writes() {
         for structure in [
             ORDER_TREE_EDGE,
             ORDER_TREE_COUNT.id(),
-            ORDER_TREE_HELD.id(),
+            ORDER_TREE_SLOT_COUNTS.id(),
             RELATIONS_OF_ENTRY,
             RELATIONS_BY_TARGET,
             SOURCES_ORDER_EDGE,
@@ -1263,10 +1263,10 @@ fn conversion_places_old_relations() {
     }
     let want = dump(&store);
     let sources_prefix = kinds::key::of(SOURCES_ORDER_EDGE);
-    let held_sources = |store: &Store| {
+    let source_ids = |store: &Store| {
         read(store, |view| view.scan(&sources_prefix, &kinds::key::prefix_end(&sources_prefix), usize::MAX)).len()
     };
-    assert!(held_sources(&store) > 0, "the rounds leave relations in use");
+    assert!(source_ids(&store) > 0, "the rounds leave relations in use");
     let old_counts = kinds::key::of(230);
     derive_job(&store, |view, out| {
         for structure in [SOURCES_ORDER_EDGE, SOURCES_ORDER_COUNT.id()] {
@@ -1281,7 +1281,7 @@ fn conversion_places_old_relations() {
         out.put(count_key, vec![1]);
         Ok(())
     });
-    assert_eq!(held_sources(&store), 0);
+    assert_eq!(source_ids(&store), 0);
     for _ in 0..2 {
         let mut after: Option<Vec<u8>> = None;
         loop {

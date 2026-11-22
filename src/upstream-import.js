@@ -48,7 +48,7 @@ export async function upstreamImportPending(lib) {
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {Record<string, any>} settings Upstream's settings, as its files hold them.
  */
-export async function holdUpstreamCharLore(lib, settings) {
+export async function saveUpstreamCharLore(lib, settings) {
     const charLore = CHAR_LORE_PATHS.map(p => getAtPath(settings, p)).find(Array.isArray);
     if (!charLore || charLore.length === 0) return;
     await lib.store.commit([{ kind: 'metaValue', key: UPSTREAM_CHAR_LORE_META, json: JSON.stringify(charLore) }]);
@@ -59,9 +59,9 @@ export async function holdUpstreamCharLore(lib, settings) {
  * @param {UpstreamImportReport} report
  */
 async function importCharLore(store, report) {
-    const [held] = await store.lib.store.meta([UPSTREAM_CHAR_LORE_META]);
-    if (held === null || held === undefined) return;
-    const charLore = JSON.parse(held);
+    const [stored] = await store.lib.store.meta([UPSTREAM_CHAR_LORE_META]);
+    if (stored === null || stored === undefined) return;
+    const charLore = JSON.parse(stored);
     for (const entry of Array.isArray(charLore) ? charLore : []) {
         if (!entry || typeof entry.name !== 'string' || !Array.isArray(entry.extraBooks)) {
             report.notImported.push({ file: CHAR_LORE_SOURCE, why: `not a character's extra books: ${JSON.stringify(entry)}` });

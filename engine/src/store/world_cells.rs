@@ -306,7 +306,7 @@ fn matched(
     match lead.is {
         Is::Target(target, Depth::Directly) => walk.sources(lead.kind, target)?,
         Is::Target(target, Depth::AnyDepth) => walk.region(lead.kind, target)?,
-        Is::Any => walk.in_world_order(Counted::Held(lead.kind))?,
+        Is::Any => walk.in_world_order(Counted::StrongRelationOf(lead.kind))?,
         Is::No => walk.in_world_order(Counted::TopLevel(Some(lead.kind)))?,
     }
     Ok(walk.matched)

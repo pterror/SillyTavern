@@ -202,30 +202,30 @@ const displayed = new WeakMap();
  * @returns {Reader}
  */
 export function showText(container, text, setup, { fade = false } = {}) {
-    let held = displayed.get(container);
-    if (!held || held.key !== setup.key) {
-        held?.reader.stop();
+    let current = displayed.get(container);
+    if (!current || current.key !== setup.key) {
+        current?.reader.stop();
         // Text the container already shows doesn't fade in again in a new reader
-        const fader = held?.fade ?? fadeIn();
-        const made = { key: setup.key, reader: readerOf(setup, [fader, ...(setup.overlays?.() ?? [])]), fade: fader, text: held?.text ?? '' };
+        const fader = current?.fade ?? fadeIn();
+        const made = { key: setup.key, reader: readerOf(setup, [fader, ...(setup.overlays?.() ?? [])]), fade: fader, text: current?.text ?? '' };
         redraws.set(made.reader.element, () => {
             const next = setup.now?.();
             if (next && next.key !== made.key && displayed.get(container) === made) showText(container, made.text, next);
         });
-        held = made;
-        displayed.set(container, held);
+        current = made;
+        displayed.set(container, current);
     }
     if (fade) {
         let start = 0;
-        while (start < held.text.length && start < text.length && held.text[start] === text[start]) start++;
-        held.fade.added(start, text.length);
+        while (start < current.text.length && start < text.length && current.text[start] === text[start]) start++;
+        current.fade.added(start, text.length);
     }
-    held.text = text;
-    held.reader.show(text);
-    if (container.firstChild !== held.reader.element || container.childNodes.length !== 1) {
-        container.replaceChildren(held.reader.element);
+    current.text = text;
+    current.reader.show(text);
+    if (container.firstChild !== current.reader.element || container.childNodes.length !== 1) {
+        container.replaceChildren(current.reader.element);
     }
-    return held.reader;
+    return current.reader;
 }
 
 /**

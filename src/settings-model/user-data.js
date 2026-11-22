@@ -49,9 +49,9 @@ export function dataBankFromUpstream(settings) {
             return [];
         }
         const values = { ...without(file, ['url']), ...(disabled.has(file.url) ? { disabled: true } : {}) };
-        const held = files.get(file.url);
-        if (!held) files.set(file.url, draft(TYPE.dataBankFile, file.url, values));
-        else if (JSON.stringify(held.values) !== JSON.stringify(values)) warnings.push(`${where}: the data bank file ${file.url} differs from another listing of it; the first is kept`);
+        const stored = files.get(file.url);
+        if (!stored) files.set(file.url, draft(TYPE.dataBankFile, file.url, values));
+        else if (JSON.stringify(stored.values) !== JSON.stringify(values)) warnings.push(`${where}: the data bank file ${file.url} differs from another listing of it; the first is kept`);
         return [file.url];
     });
     const user = urlsOf(settings.attachments, 'the user\'s data bank');

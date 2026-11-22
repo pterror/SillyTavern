@@ -5,12 +5,12 @@ import type { Alternative, GreetingChange, Listed, Ports } from './server.ts';
 import { patchOf } from '@st/server-ui';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
 
-function merged(held: unknown, change: unknown): unknown {
+function merged(current: unknown, change: unknown): unknown {
     const isRecord = (value: unknown): value is Record<string, unknown> =>
         typeof value === 'object' && value !== null && !Array.isArray(value);
-    if (!isRecord(held) || !isRecord(change)) return change;
-    const out: Record<string, unknown> = { ...held };
-    for (const [key, value] of Object.entries(change)) out[key] = merged(held[key], value);
+    if (!isRecord(current) || !isRecord(change)) return change;
+    const out: Record<string, unknown> = { ...current };
+    for (const [key, value] of Object.entries(change)) out[key] = merged(current[key], value);
     return out;
 }
 
@@ -107,10 +107,10 @@ function world(listed: (target: Target) => Listed | null, stored: Record<string,
     };
     const counts = () => whole<CountsView>('alternatives.counts');
     const matches = () => whole<MatchesView>('alternatives.matches');
-    const gone = () => {
-        area.gone(context.session);
+    const sessionClosed = () => {
+        area.sessionClosed(context.session);
     };
-    return { state, act, list, listParts, parts, counts, matches, gone };
+    return { state, act, list, listParts, parts, counts, matches, sessionClosed };
 }
 
 const swipes = (texts: string[], current = 0): Listed => ({
@@ -338,7 +338,7 @@ test('stops counting on close', async () => {
 test('clears the target when the tab closes', async () => {
     const w = world(() => swipes(['a']));
     await w.act('alternatives.open', { target: { message: 'n0' }, tokenizer });
-    w.gone();
+    w.sessionClosed();
     expect((await w.list()).target).toBeNull();
 });
 

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, holdCharacters } from './frontent-test-utils.js';
+import { testSetup, cacheCharacters } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -35,7 +35,7 @@ async function api(page, path, body = {}) {
  * @param {string} name
  * @returns {Promise<string>}
  */
-async function createUnheldCharacter(page, name) {
+async function createUncachedCharacter(page, name) {
     const avatar = await page.evaluate(async (name) => {
         const { getRequestHeaders } = await import('./script.js');
         const form = new FormData();
@@ -44,11 +44,11 @@ async function createUnheldCharacter(page, name) {
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
         return response.text();
     }, name);
-    const held = await page.evaluate(async (avatar) => {
+    const cached = await page.evaluate(async (avatar) => {
         const { charactersStore } = await import('./scripts/character-store.js');
         return charactersStore.has(avatar);
     }, avatar);
-    expect(held).toBe(false);
+    expect(cached).toBe(false);
     return avatar;
 }
 
@@ -57,7 +57,7 @@ async function createUnheldCharacter(page, name) {
  * @param {string} id
  * @param {string} name
  */
-async function createUnheldTag(page, id, name) {
+async function createUncachedTag(page, id, name) {
     await api(page, '/api/tags/create', { tag: { id, name, folder_type: 'NONE', is_hidden_on_character_card: false, create_date: 1 } });
 }
 
@@ -90,11 +90,11 @@ test.describe('bulk tag popup on unloaded characters', () => {
 
     test('shows, adds and removes shared tags', async ({ page }) => {
         const stamp = `${Date.now()}`;
-        const first = await createUnheldCharacter(page, `BulkTagA ${stamp}`);
-        const second = await createUnheldCharacter(page, `BulkTagB ${stamp}`);
-        await createUnheldTag(page, `shared-${stamp}`, `Shared ${stamp}`);
-        await createUnheldTag(page, `own-${stamp}`, `Own ${stamp}`);
-        await createUnheldTag(page, `added-${stamp}`, `Added ${stamp}`);
+        const first = await createUncachedCharacter(page, `BulkTagA ${stamp}`);
+        const second = await createUncachedCharacter(page, `BulkTagB ${stamp}`);
+        await createUncachedTag(page, `shared-${stamp}`, `Shared ${stamp}`);
+        await createUncachedTag(page, `own-${stamp}`, `Own ${stamp}`);
+        await createUncachedTag(page, `added-${stamp}`, `Added ${stamp}`);
         await api(page, '/api/tags/assign', { id: first, tagId: `shared-${stamp}` });
         await api(page, '/api/tags/assign', { id: second, tagId: `shared-${stamp}` });
         await api(page, '/api/tags/assign', { id: first, tagId: `own-${stamp}` });
@@ -117,28 +117,28 @@ test.describe('bulk tag popup on unloaded characters', () => {
 
     test('tags a loaded and an unloaded character together', async ({ page }) => {
         const stamp = `${Date.now()}`;
-        const held = await createUnheldCharacter(page, `BulkTagHeld ${stamp}`);
-        await holdCharacters(page, [held]);
-        const unheld = await createUnheldCharacter(page, `BulkTagMixed ${stamp}`);
-        await createUnheldTag(page, `mixed-${stamp}`, `Mixed ${stamp}`);
+        const cached = await createUncachedCharacter(page, `BulkTagCached ${stamp}`);
+        await cacheCharacters(page, [cached]);
+        const uncached = await createUncachedCharacter(page, `BulkTagMixed ${stamp}`);
+        await createUncachedTag(page, `mixed-${stamp}`, `Mixed ${stamp}`);
 
-        await openBulkTagPopup(page, [held, unheld]);
+        await openBulkTagPopup(page, [cached, uncached]);
         await page.locator('#bulkTagInput').fill(`Mixed ${stamp}`);
         await page.locator('.st-autocomplete-menu [role="option"]').getByText(`Mixed ${stamp}`, { exact: true }).click();
-        await expect.poll(() => serverTagsOf(page, unheld)).toEqual([`mixed-${stamp}`]);
-        await expect.poll(() => serverTagsOf(page, held)).toContain(`mixed-${stamp}`);
-        await expect.poll(() => page.evaluate(async (held) => {
+        await expect.poll(() => serverTagsOf(page, uncached)).toEqual([`mixed-${stamp}`]);
+        await expect.poll(() => serverTagsOf(page, cached)).toContain(`mixed-${stamp}`);
+        await expect.poll(() => page.evaluate(async (cached) => {
             const { charactersStore } = await import('./scripts/character-store.js');
-            return charactersStore.get(held).tag_ids;
-        }, held)).toContain(`mixed-${stamp}`);
+            return charactersStore.get(cached).tag_ids;
+        }, cached)).toContain(`mixed-${stamp}`);
     });
 
     test('removes a shared tag and resets on the server', async ({ page }) => {
         const stamp = `${Date.now()}`;
-        const first = await createUnheldCharacter(page, `BulkTagC ${stamp}`);
-        const second = await createUnheldCharacter(page, `BulkTagD ${stamp}`);
-        await createUnheldTag(page, `x-${stamp}`, `X ${stamp}`);
-        await createUnheldTag(page, `y-${stamp}`, `Y ${stamp}`);
+        const first = await createUncachedCharacter(page, `BulkTagC ${stamp}`);
+        const second = await createUncachedCharacter(page, `BulkTagD ${stamp}`);
+        await createUncachedTag(page, `x-${stamp}`, `X ${stamp}`);
+        await createUncachedTag(page, `y-${stamp}`, `Y ${stamp}`);
         for (const key of [first, second]) {
             await api(page, '/api/tags/assign', { id: key, tagId: `x-${stamp}` });
             await api(page, '/api/tags/assign', { id: key, tagId: `y-${stamp}` });

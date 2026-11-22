@@ -34,7 +34,7 @@ export function helpArea() {
                 return panel ? { open: true, ...panel } : { open: false };
             },
         },
-        gone: (session) => void open.delete(session),
+        sessionClosed: (session) => void open.delete(session),
         actions: {
             'help.open': async (context, { name }) => {
                 show(context.session, topicNamed(name));

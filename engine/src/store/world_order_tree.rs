@@ -8,7 +8,7 @@ use crate::keyspace::val::{Val, map_counts, put_u64};
 
 pub const ORDER_TREE_EDGE: u64 = 225;
 pub const ORDER_TREE_COUNT: AddMapKind = AddMapKind::new(226);
-pub const ORDER_TREE_HELD: AddMapKind = AddMapKind::new(227);
+pub const ORDER_TREE_SLOT_COUNTS: AddMapKind = AddMapKind::new(227);
 
 pub const ORDER_KEY_BYTES: usize = 16;
 pub type OrderKey = [u8; ORDER_KEY_BYTES];
@@ -21,14 +21,14 @@ fn corrupt(why: &str) -> StoreError {
 pub struct TreeKind {
     edge: u64,
     count: AddMapKind,
-    held: Option<AddMapKind>,
+    slot_counts: Option<AddMapKind>,
     is_leaf: fn(&[u8]) -> bool,
 }
 
 pub static WORLD_ORDER: TreeKind = TreeKind {
     edge: ORDER_TREE_EDGE,
     count: ORDER_TREE_COUNT,
-    held: Some(ORDER_TREE_HELD),
+    slot_counts: Some(ORDER_TREE_SLOT_COUNTS),
     is_leaf: |prefix| prefix.len() == ORDER_KEY_BYTES,
 };
 
@@ -55,14 +55,14 @@ impl TreeKind {
         TreeKind {
             edge,
             count,
-            held: None,
+            slot_counts: None,
             is_leaf,
         }
     }
 
     pub fn structures(&self) -> Vec<u64> {
         let mut out = vec![self.edge, self.count.id()];
-        out.extend(self.held.map(AddMapKind::id));
+        out.extend(self.slot_counts.map(AddMapKind::id));
         out
     }
 }
@@ -189,15 +189,15 @@ fn count_key(tree: &Tree, node_prefix: &[u8]) -> Vec<u8> {
     stored_key
 }
 
-fn held_prefix(tree: &Tree, node_prefix: &[u8]) -> Option<Vec<u8>> {
-    let mut stored_key = tree.kind.held?.prefix();
+fn slot_counts_prefix(tree: &Tree, node_prefix: &[u8]) -> Option<Vec<u8>> {
+    let mut stored_key = tree.kind.slot_counts?.prefix();
     stored_key.extend_from_slice(&node_key(tree, node_prefix));
     Some(stored_key)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CountedSlot {
-    HeldByKind(u64),
+    StrongRelationOfKind(u64),
     DeletedWhileRelationsTargetIt,
     DeletedEntryPlaceForKind(u64),
 }
@@ -205,7 +205,7 @@ pub enum CountedSlot {
 impl CountedSlot {
     fn bytes(self) -> Vec<u8> {
         let (tag, kind) = match self {
-            CountedSlot::HeldByKind(kind) => (0, kind),
+            CountedSlot::StrongRelationOfKind(kind) => (0, kind),
             CountedSlot::DeletedWhileRelationsTargetIt => (1, 0),
             CountedSlot::DeletedEntryPlaceForKind(kind) => (2, kind),
         };
@@ -215,9 +215,9 @@ impl CountedSlot {
     }
 }
 
-fn held_key(tree: &Tree, node_prefix: &[u8], slot: CountedSlot) -> Result<Vec<u8>, StoreError> {
+fn slot_count_key(tree: &Tree, node_prefix: &[u8], slot: CountedSlot) -> Result<Vec<u8>, StoreError> {
     let mut stored_key =
-        held_prefix(tree, node_prefix).ok_or_else(|| corrupt("a counted slot on a tree that keeps none"))?;
+        slot_counts_prefix(tree, node_prefix).ok_or_else(|| corrupt("a counted slot on a tree that keeps none"))?;
     stored_key.extend_from_slice(&slot.bytes());
     Ok(stored_key)
 }
@@ -295,29 +295,29 @@ fn add_along_edge(
     tree: &Tree,
     node_prefix: &[u8],
     digit: u8,
-    held: &[CountedSlot],
+    slots: &[CountedSlot],
     amount: i64,
 ) -> Result<(), StoreError> {
     writes.add_at_digit(count_key(tree, node_prefix), digit, amount);
-    for slot in held {
-        writes.add_at_digit(held_key(tree, node_prefix, *slot)?, digit, amount);
+    for slot in slots {
+        writes.add_at_digit(slot_count_key(tree, node_prefix, *slot)?, digit, amount);
     }
     Ok(())
 }
 
-fn held_under_edge(
+fn slot_counts_under_edge(
     reader: &impl ReadDerived,
     tree: &Tree,
     node_prefix: &[u8],
     digit: u8,
 ) -> Result<Vec<(Vec<u8>, u64)>, StoreError> {
-    let Some(prefix) = held_prefix(tree, node_prefix) else {
+    let Some(prefix) = slot_counts_prefix(tree, node_prefix) else {
         return Ok(Vec::new());
     };
     let mut out = Vec::new();
     for (stored_key, value) in reader.read_under(&prefix)? {
         let slot_bytes = stored_key[prefix.len()..].to_vec();
-        let held_by_digit: Vec<(u8, u64)> = map_counts(&value)
+        let slot_counts_by_digit: Vec<(u8, u64)> = map_counts(&value)
             .ok_or_else(|| corrupt("a held map doesn't decode"))?
             .into_iter()
             .filter_map(|(listed_digit, amount)| {
@@ -326,7 +326,7 @@ fn held_under_edge(
                     .map(|listed_digit| (listed_digit, amount))
             })
             .collect();
-        let amount = count_at_digit(&held_by_digit, digit);
+        let amount = count_at_digit(&slot_counts_by_digit, digit);
         if amount > 0 {
             out.push((slot_bytes, amount));
         }
@@ -338,7 +338,7 @@ pub fn insert_entry(
     writes: &mut LayeredWrites,
     tree: &Tree,
     entry: &[u8],
-    held: &[CountedSlot],
+    slots: &[CountedSlot],
 ) -> Result<(), StoreError> {
     if !is_leaf(tree, entry) {
         return Err(corrupt("a key inserted that isn't a leaf's"));
@@ -348,7 +348,7 @@ pub fn insert_entry(
         let digit = digit_of(entry, &node_prefix)?;
         let Some(child) = child_edge(writes, tree, &node_prefix, digit)? else {
             writes.put(edge_key(tree, &node_prefix, digit), entry.to_vec());
-            add_along_edge(writes, tree, &node_prefix, digit, held, 1)?;
+            add_along_edge(writes, tree, &node_prefix, digit, slots, 1)?;
             return Ok(());
         };
         let shared = shared_prefix_length(&child, entry);
@@ -356,7 +356,7 @@ pub fn insert_entry(
             if is_leaf(tree, &child) {
                 return Err(corrupt("an entry inserted twice"));
             }
-            add_along_edge(writes, tree, &node_prefix, digit, held, 1)?;
+            add_along_edge(writes, tree, &node_prefix, digit, slots, 1)?;
             node_prefix = child;
             continue;
         }
@@ -364,24 +364,24 @@ pub fn insert_entry(
             &digit_counts(writes, &count_key(tree, &node_prefix))?,
             digit,
         );
-        let under_held = held_under_edge(writes, tree, &node_prefix, digit)?;
+        let under_slot_counts = slot_counts_under_edge(writes, tree, &node_prefix, digit)?;
         let split_node = entry[..shared].to_vec();
         writes.put(edge_key(tree, &node_prefix, digit), split_node.clone());
-        add_along_edge(writes, tree, &node_prefix, digit, held, 1)?;
+        add_along_edge(writes, tree, &node_prefix, digit, slots, 1)?;
         writes.put(edge_key(tree, &split_node, child[shared]), child.clone());
         writes.add_at_digit(
             count_key(tree, &split_node),
             child[shared],
             entries_under_edge as i64,
         );
-        for (slot_bytes, amount) in under_held {
-            let mut split_held_key =
-                held_prefix(tree, &split_node).expect("held counts come from a tree that keeps them");
-            split_held_key.extend_from_slice(&slot_bytes);
-            writes.add_at_digit(split_held_key, child[shared], amount as i64);
+        for (slot_bytes, amount) in under_slot_counts {
+            let mut split_slot_count_key =
+                slot_counts_prefix(tree, &split_node).expect("held counts come from a tree that keeps them");
+            split_slot_count_key.extend_from_slice(&slot_bytes);
+            writes.add_at_digit(split_slot_count_key, child[shared], amount as i64);
         }
         writes.put(edge_key(tree, &split_node, entry[shared]), entry.to_vec());
-        add_along_edge(writes, tree, &split_node, entry[shared], held, 1)?;
+        add_along_edge(writes, tree, &split_node, entry[shared], slots, 1)?;
         return Ok(());
     }
 }
@@ -413,7 +413,7 @@ fn path_to(
     }
 }
 
-pub fn holds_entry(
+pub fn contains_entry(
     reader: &impl ReadDerived,
     tree: &Tree,
     entry: &[u8],
@@ -425,12 +425,12 @@ pub fn remove_entry(
     writes: &mut LayeredWrites,
     tree: &Tree,
     entry: &[u8],
-    held: &[CountedSlot],
+    slots: &[CountedSlot],
 ) -> Result<(), StoreError> {
     let path = path_to(writes, tree, entry)?
         .ok_or_else(|| corrupt("an entry removed that isn't in the tree"))?;
     for (node_prefix, digit) in &path {
-        add_along_edge(writes, tree, node_prefix, *digit, held, -1)?;
+        add_along_edge(writes, tree, node_prefix, *digit, slots, -1)?;
     }
     let (last, digit) = path.last().expect("a path has its leaf's edge");
     writes.del(edge_key(tree, last, *digit));
@@ -447,7 +447,7 @@ pub fn remove_entry(
     writes.put(edge_key(tree, parent_node, *parent_digit), remaining_child);
     writes.del(edge_key(tree, last, only_digit));
     writes.del(count_key(tree, last));
-    if let Some(prefix) = held_prefix(tree, last) {
+    if let Some(prefix) = slot_counts_prefix(tree, last) {
         for (stored_key, _) in writes.read_under(&prefix)? {
             writes.del(stored_key);
         }
@@ -455,7 +455,7 @@ pub fn remove_entry(
     Ok(())
 }
 
-pub fn add_held(
+pub fn add_slot_count(
     writes: &mut LayeredWrites,
     tree: &Tree,
     entry: &[u8],
@@ -465,7 +465,7 @@ pub fn add_held(
     let path = path_to(writes, tree, entry)?
         .ok_or_else(|| corrupt("a counted slot on an entry that isn't in the tree"))?;
     for (node_prefix, digit) in path {
-        writes.add_at_digit(held_key(tree, &node_prefix, slot)?, digit, amount);
+        writes.add_at_digit(slot_count_key(tree, &node_prefix, slot)?, digit, amount);
     }
     Ok(())
 }
@@ -475,7 +475,7 @@ pub enum Counted {
     Every,
     TopLevel(Option<u64>),
     // The entries with a strong relation of the kind.
-    Held(u64),
+    StrongRelationOf(u64),
 }
 
 fn counted_under(
@@ -484,33 +484,33 @@ fn counted_under(
     node_prefix: &[u8],
     counted: Counted,
 ) -> Result<Vec<(u8, u64)>, StoreError> {
-    if let Counted::Held(kind) = counted {
-        let mut held = digit_counts(reader, &held_key(tree, node_prefix, CountedSlot::HeldByKind(kind))?)?;
-        held.retain(|(_, amount)| *amount > 0);
-        return Ok(held);
+    if let Counted::StrongRelationOf(kind) = counted {
+        let mut with_kind = digit_counts(reader, &slot_count_key(tree, node_prefix, CountedSlot::StrongRelationOfKind(kind))?)?;
+        with_kind.retain(|(_, amount)| *amount > 0);
+        return Ok(with_kind);
     }
-    let mut not_held = digit_counts(reader, &count_key(tree, node_prefix))?;
+    let mut counts = digit_counts(reader, &count_key(tree, node_prefix))?;
     let Counted::TopLevel(kind) = counted else {
-        return Ok(not_held);
+        return Ok(counts);
     };
     let counted_in = |slot| -> Result<Vec<(u8, u64)>, StoreError> {
-        digit_counts(reader, &held_key(tree, node_prefix, slot)?)
+        digit_counts(reader, &slot_count_key(tree, node_prefix, slot)?)
     };
     let deleted = counted_in(CountedSlot::DeletedWhileRelationsTargetIt)?;
-    let (held, places) = match kind {
+    let (with_kind, places) = match kind {
         Some(kind) => (
-            counted_in(CountedSlot::HeldByKind(kind))?,
+            counted_in(CountedSlot::StrongRelationOfKind(kind))?,
             counted_in(CountedSlot::DeletedEntryPlaceForKind(kind))?,
         ),
         None => (Vec::new(), Vec::new()),
     };
-    for (digit, amount) in &mut not_held {
+    for (digit, amount) in &mut counts {
         let visible = (*amount + count_at_digit(&places, *digit))
-            .checked_sub(count_at_digit(&held, *digit) + count_at_digit(&deleted, *digit));
+            .checked_sub(count_at_digit(&with_kind, *digit) + count_at_digit(&deleted, *digit));
         *amount = visible.ok_or_else(|| corrupt("more entries held or deleted than in the tree"))?;
     }
-    not_held.retain(|(_, amount)| *amount > 0);
-    Ok(not_held)
+    counts.retain(|(_, amount)| *amount > 0);
+    Ok(counts)
 }
 
 pub fn count(reader: &impl ReadDerived, tree: &Tree, counted: Counted) -> Result<u64, StoreError> {

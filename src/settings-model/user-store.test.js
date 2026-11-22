@@ -101,7 +101,7 @@ test('keeps a statement at a missing character with a warning', async () => {
     const { warnings } = await writeUserModel(lib, 'default-user', model);
     assert.ok(warnings.some(w => w.includes('Bob.png')));
     const back = await readUserModel(lib, 'default-user');
-    assert.deepEqual(back?.statements.personasConnected, [{ holder: { type: 'character', id: 'Bob.png' }, personas: ['a.png'] }]);
+    assert.deepEqual(back?.statements.personasConnected, [{ owner: { type: 'character', id: 'Bob.png' }, personas: ['a.png'] }]);
     const again = await writeUserModel(lib, 'default-user', /** @type {any} */ (back), { previous: back ?? undefined });
     assert.ok(!again.warnings.some(w => w.includes('Bob.png')));
 });

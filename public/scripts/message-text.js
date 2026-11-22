@@ -4,7 +4,7 @@ import { loadChatEditor } from './chat-text/editors.js';
 import { macroValuePieces } from './chat-text/macros.js';
 import { chatHtmlPolicy } from './chat-text/policy.js';
 import { renderedText, showText, stopText, textReader } from './chat-text/surface.js';
-import { heldMacroSources, MacroValues, macroScopeKey, speakerScope } from './macro-values.js';
+import { cachedMacroSources, MacroValues, macroScopeKey, speakerScope } from './macro-values.js';
 import { withFilledAbout } from './safe-macros.js';
 import { writtenAt, writtenMacrosOf } from './written-text.js';
 
@@ -370,10 +370,10 @@ export function cardTextSetup(kind, { values, person, styleScope = '' }) {
 /**
  * The macros the page holds values of, for an action that may change their values to be answered with them
  * (`replaceMacroValues`), with where the open chat is read up to
- * @returns {{ avatar_url?: string, group_id?: string, at?: string | null, scopes: ReturnType<typeof heldMacroSources> } | undefined}
+ * @returns {{ avatar_url?: string, group_id?: string, at?: string | null, scopes: ReturnType<typeof cachedMacroSources> } | undefined}
  */
 export function displayedMessageMacros() {
-    const scopes = heldMacroSources();
+    const scopes = cachedMacroSources();
     return scopes.length ? { ...(page.chatScope() ?? {}), scopes } : undefined;
 }
 

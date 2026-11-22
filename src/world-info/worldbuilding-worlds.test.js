@@ -27,8 +27,8 @@ const ports = worldbuildingWorldPorts({
     },
 });
 
-const holder = lib.nextId++;
-await lib.store.commit([{ kind: 'entityCreate', entity: holder, type: TYPE.user, key: 'u', added: 0 }]);
+const owner = lib.nextId++;
+await lib.store.commit([{ kind: 'entityCreate', entity: owner, type: TYPE.user, key: 'u', added: 0 }]);
 
 /**
  * @param {import('@st/worldbuilding/server').NewWorld | 'missing'} made
@@ -122,29 +122,29 @@ test('stores the global selection by id', async () => {
     assert.equal(await ports.setUsedInEveryChat(who, [{ book: two.id, used: true }]), 'ok');
     assert.deepEqual((await ports.readWorlds(uiUser)).map(w => w.usedInEveryChat), [true, true, false]);
     assert.deepEqual(changes.map(c => c.length), [1, 1, 0]);
-    assert.deepEqual(changes[0], [{ holder, slot: CHOICE.selected, type: TYPE.user, key: 'u' }]);
+    assert.deepEqual(changes[0], [{ owner, slot: CHOICE.selected, type: TYPE.user, key: 'u' }]);
     assert.equal(await ports.setUsedInEveryChat(who, [{ book: one.id, used: false }]), 'ok');
-    assert.deepEqual((await readChoices(lib, [holder])).get(holder)?.get(CHOICE.selected), [two.name]);
+    assert.deepEqual((await readChoices(lib, [owner])).get(owner)?.get(CHOICE.selected), [two.name]);
     changes.length = 0;
     assert.equal(await ports.setUsedInEveryChat(who, [{ book: two.id, used: false }, { book: three.id, used: true }]), 'ok');
-    assert.deepEqual((await readChoices(lib, [holder])).get(holder)?.get(CHOICE.selected), [three.name]);
+    assert.deepEqual((await readChoices(lib, [owner])).get(owner)?.get(CHOICE.selected), [three.name]);
     assert.deepEqual(changes.map(c => c.length), [1], 'a batch is one write');
     assert.equal(await ports.setUsedInEveryChat(who, [{ book: two.id, used: true }, { book: '999999', used: true }]), 'missing');
-    assert.deepEqual((await readChoices(lib, [holder])).get(holder)?.get(CHOICE.selected), [three.name], 'a batch naming a missing world writes nothing');
+    assert.deepEqual((await readChoices(lib, [owner])).get(owner)?.get(CHOICE.selected), [three.name], 'a batch naming a missing world writes nothing');
     assert.equal(await ports.setUsedInEveryChat(who, [{ book: three.id, used: false }, { book: two.id, used: true }]), 'ok');
     changes.length = 0;
     assert.deepEqual(await ports.deleteWorld(who, two.id), { next: three.id });
-    assert.ok(changes[0].some(c => c.holder === holder && c.slot === CHOICE.selected), 'the delete names the user as a chooser');
-    assert.deepEqual((await readChoices(lib, [holder])).get(holder)?.get(CHOICE.selected) ?? [], []);
+    assert.ok(changes[0].some(c => c.owner === owner && c.slot === CHOICE.selected), 'the delete names the user as a chooser');
+    assert.deepEqual((await readChoices(lib, [owner])).get(owner)?.get(CHOICE.selected) ?? [], []);
     assert.equal(await ports.setUsedInEveryChat(who, [{ book: two.id, used: true }]), 'missing');
 });
 
 test('opens the upstream last edited world', async () => {
     const [world] = await ports.readWorlds(uiUser);
     await takeUpstreamLastOpened(lib, 'u', { power_user: { wi_last_editor_book: world.name } });
-    assert.deepEqual((await readChoices(lib, [holder])).get(holder)?.get(CHOICE.lastOpened), [world.name]);
+    assert.deepEqual((await readChoices(lib, [owner])).get(owner)?.get(CHOICE.lastOpened), [world.name]);
     await takeUpstreamLastOpened(lib, 'u', { power_user: { wi_last_editor_book: 'No such world' } });
-    assert.deepEqual((await readChoices(lib, [holder])).get(holder)?.get(CHOICE.lastOpened) ?? [], []);
+    assert.deepEqual((await readChoices(lib, [owner])).get(owner)?.get(CHOICE.lastOpened) ?? [], []);
     await takeUpstreamLastOpened(lib, 'nobody', { power_user: { wi_last_editor_book: world.name } });
 });
 

@@ -53,7 +53,7 @@ async function post(urlPath, body, from = undefined) {
     });
     const moved = response.headers.get('X-ST-Session-Moved');
     if (moved) sender.tab = moved;
-    else if (response.headers.get('X-ST-Session-Gone')) sender.tab = (await import('../src/chat-engine.js')).newSessionKey();
+    else if (response.headers.get('X-ST-Session-Deleted')) sender.tab = (await import('../src/chat-engine.js')).newSessionKey();
     const text = await response.text();
     const isJson = response.headers.get('content-type')?.includes('application/json');
     return { status: response.status, body: isJson ? JSON.parse(text) : text };

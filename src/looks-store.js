@@ -19,7 +19,7 @@ const USER_SHARED_FIELD = 'shared:';
 const BOOKMARK_THING = 'bookmark-';
 
 const KINDS = new Map([[TYPE.entry, 'entry'], [TYPE.book, 'world'], [TYPE.character, 'character'], [TYPE.persona, 'persona'], [TYPE.tag, 'tag'], [TYPE.group, 'group']]);
-const HISTORY_KEPT = new Set([TYPE.entry, TYPE.persona]);
+const TYPES_WITH_HISTORY = new Set([TYPE.entry, TYPE.persona]);
 
 /**
  * @typedef {import('./library-engine.js').LibraryEngine} LibraryEngine
@@ -220,10 +220,10 @@ export function looksPorts({ libOf }) {
      * @template T
      * @param {LibraryEngine} lib
      * @param {string | null} world
-     * @param {(holder: bigint | null, records: object[], commit: (records: object[]) => Promise<unknown>) => Promise<T>} write
+     * @param {(owner: bigint | null, records: object[], commit: (records: object[]) => Promise<unknown>) => Promise<T>} write
      * @returns {Promise<T | 'missing'>}
      */
-    const inHolder = (lib, world, write) => (world === null
+    const withOwner = (lib, world, write) => (world === null
         ? lib.serialized(TYPE.look, USER_LOOKS, async () => {
             const records = [];
             const { id } = await lookEntity(lib, USER_LOOKS, []);
@@ -259,8 +259,8 @@ export function looksPorts({ libOf }) {
         const before = jsonOf(entity, field);
         const next = edit(before);
         if ('refused' in next) return /** @type {{ refused: string }} */ (next);
-        const holder = created(lib, id, USER_LOOKS, records);
-        records.push(...fieldRecords(holder, field, before, Object.keys(next).length === 0 ? undefined : next, null));
+        const owner = created(lib, id, USER_LOOKS, records);
+        records.push(...fieldRecords(owner, field, before, Object.keys(next).length === 0 ? undefined : next, null));
         if (records.length > 0) await lib.store.commit(records);
         return 'ok';
     });
@@ -273,14 +273,14 @@ export function looksPorts({ libOf }) {
         if ('shared' in level) {
             const { id: look, world } = level.shared;
             const field = sharedField(world, look);
-            const done = await inHolder(lib, world, async (holder, records, commit) => {
-                if (holder === null) return 'missing';
-                const [entity] = await lib.entities([holder], { fields: [field], lists: [] });
+            const done = await withOwner(lib, world, async (owner, records, commit) => {
+                if (owner === null) return 'missing';
+                const [entity] = await lib.entities([owner], { fields: [field], lists: [] });
                 const before = /** @type {{ name: string, look: unknown } | undefined} */ (jsonOf(entity, field));
                 if (!before) return 'missing';
                 const next = edit(before.look);
                 if ('refused' in next) return next;
-                records.push(...fieldRecords(holder, field, before, { name: before.name, look: next }, null));
+                records.push(...fieldRecords(owner, field, before, { name: before.name, look: next }, null));
                 if (records.length > 0) await commit(records);
                 return 'ok';
             });
@@ -337,7 +337,7 @@ export function looksPorts({ libOf }) {
             const before = jsonOf(stored, LOOK_FIELD);
             const next = edit(before);
             if ('refused' in next) return next;
-            const writes = HISTORY_KEPT.has(entity.type) ? historyWrites(await lib.stamper(actor, records)) : null;
+            const writes = TYPES_WITH_HISTORY.has(entity.type) ? historyWrites(await lib.stamper(actor, records)) : null;
             records.push(...fieldRecords(entity.id, LOOK_FIELD, before, isEmptyLook(next) ? undefined : next, writes));
             if (records.length > 0) await commit(records);
             return /** @type {const} */ ('ok');
@@ -396,10 +396,10 @@ export function looksPorts({ libOf }) {
                 const picture = entity.values.find(v => v.field === WORLD_PICTURE_FIELD)?.text;
                 return { named: named(typeof name === 'string' && name ? name : entity.key), picture: picture ? lookImageUrl(picture) : null };
             }
-            /** @param {StoredEntity | null | undefined} holder */
-            const pictureOf = holder => {
-                if (!holder) return null;
-                const thumbnails = thumbnailsOf(holder, 'avatar');
+            /** @param {StoredEntity | null | undefined} owner */
+            const pictureOf = owner => {
+                if (!owner) return null;
+                const thumbnails = thumbnailsOf(owner, 'avatar');
                 return thumbnails.thumbnail_still ?? thumbnails.thumbnail;
             };
             if (entity.type === TYPE.character) {
@@ -442,7 +442,7 @@ export function looksPorts({ libOf }) {
         async listShared(user, world) {
             const lib = await libOf(user);
             const { entity } = await lookEntity(lib, USER_LOOKS);
-            const of = (/** @type {StoredEntity | null | undefined} */ holder, /** @type {string} */ prefix, /** @type {string | null} */ at) => (holder?.values ?? []).flatMap(v => {
+            const of = (/** @type {StoredEntity | null | undefined} */ owner, /** @type {string} */ prefix, /** @type {string | null} */ at) => (owner?.values ?? []).flatMap(v => {
                 if (typeof v.field !== 'string' || !v.field.startsWith(prefix) || v.json === undefined) return [];
                 return [{ id: v.field.slice(prefix.length), world: at, name: /** @type {string} */ (JSON.parse(v.json).name) }];
             });
@@ -457,8 +457,8 @@ export function looksPorts({ libOf }) {
         editLook,
         async makeShared(who, { id, world }, name) {
             const lib = await libOf(who.user);
-            return inHolder(lib, world, async (holder, records, commit) => {
-                const at = holder ?? created(lib, null, USER_LOOKS, records);
+            return withOwner(lib, world, async (owner, records, commit) => {
+                const at = owner ?? created(lib, null, USER_LOOKS, records);
                 records.push({ kind: 'jsonValue', entity: at, field: sharedField(world, id), json: JSON.stringify({ name, look: {} }) });
                 await commit(records);
                 return /** @type {const} */ ('ok');
@@ -467,12 +467,12 @@ export function looksPorts({ libOf }) {
         async renameShared(who, { id, world }, name) {
             const lib = await libOf(who.user);
             const field = sharedField(world, id);
-            return inHolder(lib, world, async (holder, records, commit) => {
-                if (holder === null) return 'missing';
-                const [entity] = await lib.entities([holder], { fields: [field], lists: [] });
+            return withOwner(lib, world, async (owner, records, commit) => {
+                if (owner === null) return 'missing';
+                const [entity] = await lib.entities([owner], { fields: [field], lists: [] });
                 const before = /** @type {{ name: string, look: unknown } | undefined} */ (jsonOf(entity, field));
                 if (!before) return 'missing';
-                records.push(...fieldRecords(holder, field, before, { ...before, name }, null));
+                records.push(...fieldRecords(owner, field, before, { ...before, name }, null));
                 if (records.length > 0) await commit(records);
                 return 'ok';
             });
@@ -480,11 +480,11 @@ export function looksPorts({ libOf }) {
         async deleteShared(who, { id, world }) {
             const lib = await libOf(who.user);
             const field = sharedField(world, id);
-            return inHolder(lib, world, async (holder, records, commit) => {
-                if (holder === null) return 'missing';
-                const [entity] = await lib.entities([holder], { fields: [field], lists: [] });
+            return withOwner(lib, world, async (owner, records, commit) => {
+                if (owner === null) return 'missing';
+                const [entity] = await lib.entities([owner], { fields: [field], lists: [] });
                 if (jsonOf(entity, field) === undefined) return 'missing';
-                await commit([{ kind: 'valueDelete', entity: holder, field }]);
+                await commit([{ kind: 'valueDelete', entity: owner, field }]);
                 return 'ok';
             });
         },
@@ -497,18 +497,18 @@ export function looksPorts({ libOf }) {
             return lib.books.inWorld(BigInt(book), (form, commit) => lib.serialized(TYPE.look, USER_LOOKS, async () => {
                 const records = [];
                 const { id: userLooks } = await lookEntity(lib, USER_LOOKS, []);
-                const fromHolder = world === null ? userLooks : BigInt(world);
-                if (fromHolder === null) return 'missing';
-                const [source] = await lib.entities([fromHolder], { fields: [from], lists: [] });
+                const fromOwner = world === null ? userLooks : BigInt(world);
+                if (fromOwner === null) return 'missing';
+                const [source] = await lib.entities([fromOwner], { fields: [from], lists: [] });
                 const shared = /** @type {{ name: string, look: unknown } | undefined} */ (jsonOf(source, from));
                 if (!shared) return 'missing';
-                const intoHolder = to === null ? created(lib, userLooks, USER_LOOKS, records) : BigInt(to);
-                const [target] = await lib.entities([intoHolder], { fields: [into], lists: [] });
+                const intoOwner = to === null ? created(lib, userLooks, USER_LOOKS, records) : BigInt(to);
+                const [target] = await lib.entities([intoOwner], { fields: [into], lists: [] });
                 if (jsonOf(target, into) !== undefined) return { refused: 'A shared look of that name is there already.' };
-                const fonts = to === null ? new Set() : new Set(fontsOfBook((await lib.entities([intoHolder]))[0]).map(f => f.id));
+                const fonts = to === null ? new Set() : new Set(fontsOfBook((await lib.entities([intoOwner]))[0]).map(f => f.id));
                 const look = storedLook(shared.look, fonts).look ?? {};
-                records.push({ kind: 'valueDelete', entity: fromHolder, field: from });
-                records.push({ kind: 'jsonValue', entity: intoHolder, field: into, json: JSON.stringify({ name: shared.name, look }) });
+                records.push({ kind: 'valueDelete', entity: fromOwner, field: from });
+                records.push({ kind: 'jsonValue', entity: intoOwner, field: into, json: JSON.stringify({ name: shared.name, look }) });
                 await commit(records);
                 return 'ok';
             }));

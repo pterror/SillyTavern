@@ -39,17 +39,17 @@ function sheet() {
 
 test("takes each thing's style from its newest holder", async () => {
     const { looks, last } = sheet();
-    looks.hold('a', looksOf({ 1: look('red'), 2: look('blue') }));
+    looks.set('a', looksOf({ 1: look('red'), 2: look('blue') }));
     flushSync();
     await settled();
     expect(last()).toContain('.look-1 { color: red; }');
     expect(last()).toContain('.look-2 { color: blue; }');
-    looks.hold('b', looksOf({ 1: look('teal') }));
+    looks.set('b', looksOf({ 1: look('teal') }));
     flushSync();
     await settled();
     expect(last()).toContain('.look-1 { color: teal; }');
     expect(last()).not.toContain('color: red');
-    looks.hold('a', looksOf({ 2: look('blue') }));
+    looks.set('a', looksOf({ 2: look('blue') }));
     flushSync();
     await settled();
     expect(last()).toContain('.look-1 { color: teal; }');
@@ -64,9 +64,9 @@ test("takes each thing's style from its newest holder", async () => {
 
 test('removes an older style when a newer holder has none', async () => {
     const { looks, last } = sheet();
-    looks.hold('chat', looksOf({ 7: look('gold') }));
+    looks.set('chat', looksOf({ 7: look('gold') }));
     flushSync();
-    looks.hold('looks.rendered', looksOf({ 7: none }));
+    looks.set('looks.rendered', looksOf({ 7: none }));
     flushSync();
     await settled();
     expect(last()).not.toContain('.look-7');
@@ -74,14 +74,14 @@ test('removes an older style when a newer holder has none', async () => {
 
 test('writes the stylesheet only when added styles change it', async () => {
     const { looks, written, last } = sheet();
-    looks.hold('list', looksOf({ 1: look('red') }));
+    looks.set('list', looksOf({ 1: look('red') }));
     flushSync();
     looks.add('list', looksOf({ 2: look('blue') }));
     await settled();
     expect(written).toHaveLength(1);
     expect(last()).toContain('.look-1 { color: red; }');
     expect(last()).toContain('.look-2 { color: blue; }');
-    looks.hold('list', looksOf({ 1: look('red'), 2: look('blue') }));
+    looks.set('list', looksOf({ 1: look('red'), 2: look('blue') }));
     flushSync();
     await settled();
     expect(written).toHaveLength(1);
@@ -90,7 +90,7 @@ test('writes the stylesheet only when added styles change it', async () => {
 test('renders picture sides, notes and fonts on the name box', async () => {
     const { looks, last } = sheet();
     const face = { family: 'look-font-abc', url: '/fonts/abc.woff2', format: 'woff2' };
-    looks.hold(
+    looks.set(
         'a',
         looksOf({
             1: look('red', {
@@ -141,21 +141,21 @@ test('renders the newest trigger mark and reports visibility changes', async () 
     const told: boolean[] = [];
     looks.onMarkVisible((visible) => told.push(visible));
     expect(looks.markVisible()).toBe(true);
-    looks.hold('looks.rendered', { styles: {}, things: {}, mark: markOf('dashed') });
+    looks.set('looks.rendered', { styles: {}, things: {}, mark: markOf('dashed') });
     flushSync();
     await settled();
     expect(last()).toContain(markCss(markOf('dashed')));
     expect(told).toEqual([]);
-    looks.hold('worldbuilding.overview', looksOf({ '7': look('red') }));
+    looks.set('worldbuilding.overview', looksOf({ '7': look('red') }));
     flushSync();
     await settled();
     expect(last()).toContain(markCss(markOf('dashed')));
-    looks.hold('looks.rendered', { styles: {}, things: {}, mark: markOf('none') });
+    looks.set('looks.rendered', { styles: {}, things: {}, mark: markOf('none') });
     flushSync();
     await settled();
     expect(looks.markVisible()).toBe(false);
     expect(told).toEqual([false]);
-    looks.hold('looks.rendered', { styles: {}, things: {}, mark: markOf('dotted') });
+    looks.set('looks.rendered', { styles: {}, things: {}, mark: markOf('dotted') });
     flushSync();
     expect(told).toEqual([false, true]);
 });

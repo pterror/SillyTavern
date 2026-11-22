@@ -1,7 +1,7 @@
 import { getStringHash } from './hash-utils.js';
 import { isStoredNodeId } from './node-identity.js';
 import { newUi } from './new-ui-page.js';
-import { CHAT_LINKS_LOOKS } from './name-holders.js';
+import { CHAT_LINKS_LOOKS } from './name-scopes.js';
 
 /**
  * @typedef {{ of: number, links: [number, number, string][], complete: boolean }} MessageLinks
@@ -10,7 +10,7 @@ import { CHAT_LINKS_LOOKS } from './name-holders.js';
  */
 
 /** @type {Map<string, MessageLinks>} the links the server last sent for each message the tab shows, by node id */
-const held = new Map();
+const linksByNode = new Map();
 /** @type {Map<string, LinkedEntry>} */
 const linked = new Map();
 /** @type {Map<() => void, Element>} each listener of a message's links, and the element its text is shown in */
@@ -25,13 +25,13 @@ const listeners = new Map();
 export function takeChatLinks(links, { replace = false } = {}) {
     if (!links || typeof links !== 'object') return;
     if (replace) {
-        held.clear();
+        linksByNode.clear();
         linked.clear();
-        newUi().names.hold(CHAT_LINKS_LOOKS, links.looks);
+        newUi().names.set(CHAT_LINKS_LOOKS, links.looks);
     } else {
         newUi().names.add(CHAT_LINKS_LOOKS, links.looks);
     }
-    for (const [nodeId, message] of Object.entries(links.messages ?? {})) held.set(nodeId, message);
+    for (const [nodeId, message] of Object.entries(links.messages ?? {})) linksByNode.set(nodeId, message);
     for (const [thing, entry] of Object.entries(links.entries ?? {})) linked.set(thing, entry);
     for (const [listener, displayedIn] of listeners) {
         if (displayedIn.isConnected) listener();
@@ -57,7 +57,7 @@ export function chatLinkOverlay(displayedIn, message) {
         ranges(from, to, { read }) {
             const nodeId = message()?.node_id;
             if (typeof nodeId !== 'string' || !isStoredNodeId(nodeId)) return [];
-            const found = held.get(nodeId);
+            const found = linksByNode.get(nodeId);
             if (!found || from !== 0) return [];
             const text = read(from, to);
             if (getStringHash(text) !== found.of) return [];

@@ -539,8 +539,8 @@ async function onOtherTab(event) {
     const context = deps.getCurrentChatContext();
     if (!context || event.key !== storageKey(context)) return;
     const keys = new Set(readEntries(context).map(entry => entry.key));
-    const goneFromScreen = [...notices.entries()].some(([key, notice]) => notice.mode !== 'elsewhere' && !keys.has(key) && indexOfKey(key) >= 0);
-    if (goneFromScreen) {
+    const removedFromScreen = [...notices.entries()].some(([key, notice]) => notice.mode !== 'elsewhere' && !keys.has(key) && indexOfKey(key) >= 0);
+    if (removedFromScreen) {
         await deps.reloadCurrentChat();
         return;
     }
@@ -554,7 +554,7 @@ const KEYS_PER_OPEN = 100;
  * @param {Owner} owner
  * @returns {string[]}
  */
-export function keptSendKeys(owner) {
+export function localSendKeys(owner) {
     /** @type {string[]} */
     const keys = [];
     keys.push(...readEntries(owner).map(e => e.key));
@@ -565,7 +565,7 @@ export function keptSendKeys(owner) {
  * @param {Owner} owner
  * @param {string[]} keys
  */
-export function forgetStoredSends(owner, keys) {
+export function clearStoredSends(owner, keys) {
     if (!keys.length) return;
     const stored = new Set(keys);
     keys.forEach(key => storedKeys.add(key));

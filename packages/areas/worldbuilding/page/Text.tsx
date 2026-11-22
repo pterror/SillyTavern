@@ -9,8 +9,8 @@ import { useUi } from '@st/page/context';
 import { Name, nameClass } from '@st/page/name';
 import type { EntryVersion, TextLink } from '../protocol.ts';
 import type { Edited } from './conflict.tsx';
-import { copies } from './copies.ts';
-import type { CopyOf } from './copies.ts';
+import { localDrafts } from './local-drafts.ts';
+import type { CopyOf } from './local-drafts.ts';
 import { wordsOf } from './Selection.tsx';
 import type { Selected } from './Selection.tsx';
 
@@ -232,7 +232,7 @@ function Editor(props: {
         if (sent !== null || !view) return;
         const text = doc();
         if (text === base.text) {
-            copies.confirm(props.copyOf, text);
+            localDrafts.confirm(props.copyOf, text);
             return;
         }
         sent = text;
@@ -297,7 +297,7 @@ function Editor(props: {
                         if (!update.docChanged || update.transactions.some((tr) => tr.annotation(fromServer) === true))
                             return;
                         if (typedSince) typedSince = typedSince.compose(update.changes);
-                        copies.keep(props.copyOf, { text: doc(), version: base.version });
+                        localDrafts.keep(props.copyOf, { text: doc(), version: base.version });
                         send();
                     }),
                     EditorView.domEventHandlers({

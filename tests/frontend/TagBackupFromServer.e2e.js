@@ -36,7 +36,7 @@ async function api(page, path, body = {}) {
  * @param {string} name
  * @returns {Promise<string>}
  */
-async function createUnheldCharacter(page, name) {
+async function createUncachedCharacter(page, name) {
     return page.evaluate(async (name) => {
         const { getRequestHeaders } = await import('./script.js');
         const form = new FormData();
@@ -52,8 +52,8 @@ test('includes characters and tags the page has not loaded', async ({ page }) =>
     await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
     await page.route('**/api/tags/changes', route => route.fulfill({ status: 500 }));
     const stamp = `${Date.now()}`;
-    const avatar = await createUnheldCharacter(page, `TagBackupUnheld ${stamp}`);
-    const tagId = `backup-unheld-${stamp}`;
+    const avatar = await createUncachedCharacter(page, `TagBackupUncached ${stamp}`);
+    const tagId = `backup-uncached-${stamp}`;
     await api(page, '/api/tags/create', { tag: { id: tagId, name: `Backup ${stamp}`, folder_type: 'NONE', is_hidden_on_character_card: false, create_date: 1 } });
     await api(page, '/api/tags/assign', { id: avatar, tagId });
 

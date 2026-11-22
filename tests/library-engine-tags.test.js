@@ -158,8 +158,8 @@ async function oldByIds(ids) {
     const asked = new Set(ids.map(String));
     const targets = [...new Set(Object.values(merged))].filter(id => !asked.has(id));
     const tags = await metadataDb.getTagDefinitionsByIds(directories, [...ids, ...targets]);
-    const goneOrMerged = /** @type {string[]} */ (await metadataDb.getGoneTagIds(directories, ids));
-    return { tags, gone: goneOrMerged.filter(id => !Object.hasOwn(merged, id)), merged };
+    const deletedOrMerged = /** @type {string[]} */ (await metadataDb.getGoneTagIds(directories, ids));
+    return { tags, deleted: deletedOrMerged.filter(id => !Object.hasOwn(merged, id)), merged };
 }
 
 const both = {
@@ -345,7 +345,7 @@ describe('tags against the old store', () => {
         expect((await both.assign(keys[7], w))[1]).toEqual({ result: 'ok', assigned: null, reason: 'deleted', defined: false });
         const asked = [x, y, w, z, tagIds[0], 'nodef-1', 'nobody'];
         const [ob, eb] = [await oldByIds(asked), await library.tags.byIds(asked)];
-        const sortTags = (/** @type {any} */ a) => ({ ...a, tags: [...a.tags].sort((p, q) => (p.id < q.id ? -1 : 1)), gone: [...a.gone].sort() });
+        const sortTags = (/** @type {any} */ a) => ({ ...a, tags: [...a.tags].sort((p, q) => (p.id < q.id ? -1 : 1)), deleted: [...a.deleted].sort() });
         expect(sortTags(eb)).toEqual(sortTags(ob));
         await metadataDb.finishDeletedTags(directories);
         await settle();

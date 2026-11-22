@@ -140,7 +140,7 @@ function Dialog(props: {
         const found = same();
         return found?.at === at ? found.position : null;
     };
-    const forgetSame = (at: string) => {
+    const clearSame = (at: string) => {
         if (same()?.at === at) setSame(null);
     };
     const [drop, setDrop] = createSignal<{ id: string; side: 'before' | 'after' } | null>(null);
@@ -463,7 +463,7 @@ function Dialog(props: {
             return false;
         }
         setNotice(null);
-        if (at !== undefined) forgetSame(at);
+        if (at !== undefined) clearSame(at);
         if (card) props.old.greetingsChanged(structuredClone(snapshot(card)), result.answer);
         return true;
     };
@@ -481,13 +481,13 @@ function Dialog(props: {
         if (await greeting(op, item.id)) setEditing(null);
     };
     const endEdit = (id: string) => {
-        forgetSame(id);
+        clearSame(id);
         setEditing(null);
     };
     const showSame = (at: string) => {
         const found = same();
         if (found?.at !== at) return;
-        if (at === ADDING) forgetSame(at);
+        if (at === ADDING) clearSame(at);
         else endEdit(at);
         const item = items().find((each) => each.card?.avatar === found.avatar && each.card.id === found.id);
         if (!item) return;
@@ -890,7 +890,7 @@ function Dialog(props: {
                                                     same={sameAt(item.id)}
                                                     onSave={(text) => void save(item, text)}
                                                     onCancel={() => endEdit(item.id)}
-                                                    onInput={() => forgetSame(item.id)}
+                                                    onInput={() => clearSame(item.id)}
                                                     onShowSame={() => showSame(item.id)}
                                                 />
                                             )}
@@ -915,7 +915,7 @@ function Dialog(props: {
                     <AddBox
                         onAdd={add}
                         same={sameAt(ADDING)}
-                        onInput={() => forgetSame(ADDING)}
+                        onInput={() => clearSame(ADDING)}
                         onShowSame={() => showSame(ADDING)}
                     />
                 </Show>

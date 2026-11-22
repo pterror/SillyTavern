@@ -318,11 +318,11 @@ describe('POST /api/tags/restore definitions', () => {
         expect(result.createdTagIds).not.toContain('gone');
         expect(result.createdTagIds).not.toContain('merged');
         expect({ ...result, createdTagIds: [] }).toEqual(NOTHING_LEFT_OUT);
-        const [goneId, mergedId] = result.createdTagIds;
-        expect(await storedTag(goneId)).toEqual({ id: goneId, name: 'Gone', sort_order: 2, thing: A_THING });
-        expect(await lookOf(goneId)).toEqual({ rest: [{ property: 'background-color', value: 'red' }] });
+        const [deletedId, mergedId] = result.createdTagIds;
+        expect(await storedTag(deletedId)).toEqual({ id: deletedId, name: 'Gone', sort_order: 2, thing: A_THING });
+        expect(await lookOf(deletedId)).toEqual({ rest: [{ property: 'background-color', value: 'red' }] });
         expect((await storedTag(mergedId)).name).toBe('Merged');
-        expect((await tagsFor(['Bob.png']))['Bob.png'].sort()).toEqual([goneId, mergedId].sort());
+        expect((await tagsFor(['Bob.png']))['Bob.png'].sort()).toEqual([deletedId, mergedId].sort());
     });
 
     test('lists invalid entries and restores the rest', async () => {

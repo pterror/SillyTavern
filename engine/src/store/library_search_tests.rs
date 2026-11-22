@@ -167,7 +167,7 @@ fn clause(t: &str, quoted: bool) -> Clause {
     }
 }
 
-fn holds(value: &str, phrase: &str, prefix: bool) -> bool {
+fn matches(value: &str, phrase: &str, prefix: bool) -> bool {
     let (v, p) = (tokens(value.as_bytes()), tokens(phrase.as_bytes()));
     v.windows(p.len()).any(|w| {
         w.iter().zip(&p).enumerate().all(|(i, (a, b))| {
@@ -185,12 +185,12 @@ const TAG_NAMES: [&str; 3] = ["dragon riders", "love", "misc"];
 fn tagged(x: &Ent, t: &str, c: &Clause) -> bool {
     x.tags
         .iter()
-        .any(|tag| holds(TAG_NAMES[(*tag - 1) as usize], t, !c.quoted))
+        .any(|tag| matches(TAG_NAMES[(*tag - 1) as usize], t, !c.quoted))
 }
 
 fn texted(x: &Ent, t: &str, c: &Clause) -> bool {
-    holds(&x.name, t, !c.quoted)
-        || holds(
+    matches(&x.name, t, !c.quoted)
+        || matches(
             &x.description,
             t,
             !c.quoted && tokens(t.as_bytes()).len() > 1,
@@ -661,7 +661,7 @@ fn tag_filters_lead_during_merges() {
             }
         }
     };
-    s.hold_folds(true);
+    s.pause_folds(true);
     s.commit_wait(vec![rec("tagMerge", vec![Value::Id(1), Value::Id(3)])])
         .unwrap();
     for x in ents.values_mut() {
@@ -671,7 +671,7 @@ fn tag_filters_lead_during_merges() {
     }
     assert!(unfolded(&s, 1), "the merge's carriers wait to move");
     check(&ents, "in flight");
-    s.hold_folds(false);
+    s.pause_folds(false);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while unfolded(&s, 1) {
         assert!(
@@ -812,8 +812,8 @@ fn merged_tag_old_name_matches_nothing() {
     }
     s.jobs_wait();
     assert!(s.get(&key::id(key::TAG_MAP, 4)).unwrap().is_none(), "light");
-    s.hold_folds(true);
-    s.hold_carriers(true);
+    s.pause_folds(true);
+    s.pause_carriers(true);
     s.commit_wait(vec![set(5, 1, "hippogriff")]).unwrap();
     assert!(s.get(&key::id(key::MOVING, 5)).unwrap().is_some());
     for t in [4, 5] {
@@ -872,8 +872,8 @@ fn merged_tag_old_name_matches_nothing() {
         }
     };
     check("in flight");
-    s.hold_carriers(false);
-    s.hold_folds(false);
+    s.pause_carriers(false);
+    s.pause_folds(false);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while merged.iter().any(|&t| unfolded(&s, t)) {
         assert!(

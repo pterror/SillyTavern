@@ -404,7 +404,7 @@
     opacity: 0.8;
 }
 
-.tag_view_item.tag_view_item_kept {
+.tag_view_item.tag_view_item_pinned {
     border-left: 3px solid var(--SmartThemeQuoteColor);
     padding-left: 5px;
 }

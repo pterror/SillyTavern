@@ -80,7 +80,7 @@ test('does not reopen the old world when a reopened drawer resizes', async () =>
             unobserve() {}
         },
     );
-    const held: Record<string, unknown> = {
+    const views: Record<string, unknown> = {
         [WORLD_VIEW]: {
             id: '1',
             name: 'Old world',
@@ -105,11 +105,11 @@ test('does not reopen the old world when a reopened drawer resizes', async () =>
             sent.push(type);
             return type === 'worldbuilding.navigate' ? opened : Promise.resolve({ ok: true });
         },
-        view: ((key: string) => () => held[key]) as Client['view'],
+        view: ((key: string) => () => views[key]) as Client['view'],
         receive: () => {},
         reconnected: async () => {},
         reread: async () => {},
-        version: (key) => (held[key] !== undefined ? 1 : 0),
+        version: (key) => (views[key] !== undefined ? 1 : 0),
     };
     const host = document.createElement('div');
     document.body.append(host);

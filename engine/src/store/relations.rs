@@ -17,9 +17,9 @@ pub const RELATIONS_OF_ENTRY: u64 = 228;
 pub const RELATIONS_BY_TARGET: u64 = 229;
 pub const DELETION_IN_PROGRESS: u64 = 232;
 pub const RESTORE_IN_PROGRESS: u64 = 233;
-pub const KEPT_RELATIONS_BY_TARGET: u64 = 234;
+pub const RETAINED_RELATIONS_BY_TARGET: u64 = 234;
 pub const KINDS_BEING_MERGED: u64 = 235;
-pub const KEPT_RELATIONS_BY_KIND: u64 = 236;
+pub const RETAINED_RELATIONS_BY_KIND: u64 = 236;
 pub const RELATIONS_OF_DELETED_ENTRIES_BY_KIND: u64 = 237;
 pub const KIND_MERGE_RECORDS_DUE: u64 = 238;
 const RELATION_COUNT_BEFORE_SOURCES_TREES: u64 = 230;
@@ -208,8 +208,8 @@ pub fn order_key_of_entry(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RelationState {
     InUse,
-    KeptWhileTargetIsDeleted,
-    KeptWhileSourceIsDeleted,
+    RetainedWhileTargetIsDeleted,
+    RetainedWhileSourceIsDeleted,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -232,8 +232,8 @@ fn relation_of_entry_key(source: u64, kind: u64, target: u64) -> Vec<u8> {
 fn stored_relation_value(stored: &StoredRelation) -> Vec<u8> {
     let state_bits = match stored.state {
         RelationState::InUse => 0,
-        RelationState::KeptWhileTargetIsDeleted => 2,
-        RelationState::KeptWhileSourceIsDeleted => 4,
+        RelationState::RetainedWhileTargetIsDeleted => 2,
+        RelationState::RetainedWhileSourceIsDeleted => 4,
     };
     let mut value = vec![state_bits | u8::from(stored.relation.weak)];
     put_bytes(&mut value, &stored.relation.position);
@@ -246,8 +246,8 @@ fn stored_relation_of_value(value: &[u8]) -> Result<StoredRelation, StoreError> 
     let (&bits, rest) = value.split_first().ok_or_else(bad)?;
     let state = match bits & !1 {
         0 => RelationState::InUse,
-        2 => RelationState::KeptWhileTargetIsDeleted,
-        4 => RelationState::KeptWhileSourceIsDeleted,
+        2 => RelationState::RetainedWhileTargetIsDeleted,
+        4 => RelationState::RetainedWhileSourceIsDeleted,
         _ => return Err(bad()),
     };
     let mut read_at = 0;
@@ -336,27 +336,27 @@ fn first_under(reader: &impl ReadDerived, prefix: &[u8]) -> Result<Option<Vec<u8
     Ok(reader.read_first_under(prefix)?.map(|(stored_key, _)| stored_key))
 }
 
-pub fn kept_by_target_prefix(book: u64, target: u64) -> Vec<u8> {
-    let mut stored_key = key::id(KEPT_RELATIONS_BY_TARGET, book);
+pub fn retained_by_target_prefix(book: u64, target: u64) -> Vec<u8> {
+    let mut stored_key = key::id(RETAINED_RELATIONS_BY_TARGET, book);
     put_u64(&mut stored_key, target);
     stored_key
 }
 
-fn kept_by_target_key(book: u64, target: u64, source: u64, kind: u64) -> Vec<u8> {
-    let mut stored_key = kept_by_target_prefix(book, target);
+fn retained_by_target_key(book: u64, target: u64, source: u64, kind: u64) -> Vec<u8> {
+    let mut stored_key = retained_by_target_prefix(book, target);
     put_u64(&mut stored_key, source);
     put_u64(&mut stored_key, kind);
     stored_key
 }
 
-pub fn kept_by_kind_prefix(book: u64, kind: u64) -> Vec<u8> {
-    let mut stored_key = key::id(KEPT_RELATIONS_BY_KIND, book);
+pub fn retained_by_kind_prefix(book: u64, kind: u64) -> Vec<u8> {
+    let mut stored_key = key::id(RETAINED_RELATIONS_BY_KIND, book);
     put_u64(&mut stored_key, kind);
     stored_key
 }
 
-fn kept_by_kind_key(book: u64, kind: u64, source: u64, target: u64) -> Vec<u8> {
-    let mut stored_key = kept_by_kind_prefix(book, kind);
+fn retained_by_kind_key(book: u64, kind: u64, source: u64, target: u64) -> Vec<u8> {
+    let mut stored_key = retained_by_kind_prefix(book, kind);
     put_u64(&mut stored_key, source);
     put_u64(&mut stored_key, target);
     stored_key
@@ -374,7 +374,7 @@ pub fn any_relation_targets(
     target: u64,
 ) -> Result<bool, StoreError> {
     Ok(first_under(reader, &relations_targeting_prefix(book, target))?.is_some()
-        || first_under(reader, &kept_by_target_prefix(book, target))?.is_some())
+        || first_under(reader, &retained_by_target_prefix(book, target))?.is_some())
 }
 
 fn any_relation_in_use_targets(
@@ -385,8 +385,8 @@ fn any_relation_in_use_targets(
     Ok(first_under(reader, &relations_targeting_prefix(book, target))?.is_some())
 }
 
-pub fn relation_kind_kept(view: &View, book: u64, kind: u64) -> Result<bool, StoreError> {
-    Ok(first_under(view, &kept_by_kind_prefix(book, kind))?.is_some()
+pub fn relation_kind_retained(view: &View, book: u64, kind: u64) -> Result<bool, StoreError> {
+    Ok(first_under(view, &retained_by_kind_prefix(book, kind))?.is_some()
         || counter_at(view, &relations_of_deleted_entries_count_key(book, kind))? > 0)
 }
 
@@ -396,7 +396,7 @@ pub fn relation_kind_in_use(
     kind: u64,
 ) -> Result<bool, StoreError> {
     Ok(first_under(reader, &sources_of_kind_prefix(book, kind))?.is_some()
-        || first_under(reader, &kept_by_kind_prefix(book, kind))?.is_some()
+        || first_under(reader, &retained_by_kind_prefix(book, kind))?.is_some()
         || counter_at(reader, &relations_of_deleted_entries_count_key(book, kind))? > 0)
 }
 
@@ -532,12 +532,12 @@ pub fn position_in_use(
 }
 
 pub fn strong_kinds(set: &RelationSet) -> Vec<u64> {
-    let kinds_held: BTreeSet<u64> = set
+    let strong: BTreeSet<u64> = set
         .iter()
         .filter(|(_, relation)| !relation.weak)
         .map(|((kind, _), _)| *kind)
         .collect();
-    kinds_held.into_iter().collect()
+    strong.into_iter().collect()
 }
 
 pub fn strong_kinds_in_use_of_entry(view: &View, entity: u64) -> Result<BTreeSet<u64>, StoreError> {
@@ -551,8 +551,8 @@ fn strong_kinds_in_use(set: &StoredRelationSet) -> BTreeSet<u64> {
         .collect()
 }
 
-fn held_slots(kinds: &BTreeSet<u64>) -> Vec<CountedSlot> {
-    kinds.iter().map(|kind| CountedSlot::HeldByKind(*kind)).collect()
+fn strong_relation_slots(kinds: &BTreeSet<u64>) -> Vec<CountedSlot> {
+    kinds.iter().map(|kind| CountedSlot::StrongRelationOfKind(*kind)).collect()
 }
 
 fn put_into_use(
@@ -597,7 +597,7 @@ fn take_out_of_use(
     {
         let order_key = tree::order_key(deleting.order_value, target);
         let book_tree = order_tree_space(book);
-        tree::add_held(
+        tree::add_slot_count(
             writes,
             &book_tree,
             &order_key,
@@ -617,14 +617,14 @@ fn take_out_of_use(
     Ok(())
 }
 
-fn put_kept_while_target_is_deleted(writes: &mut LayeredWrites, book: u64, source: u64, kind: u64, target: u64) {
-    writes.put(kept_by_target_key(book, target, source, kind), Vec::new());
-    writes.put(kept_by_kind_key(book, kind, source, target), Vec::new());
+fn put_retained_while_target_is_deleted(writes: &mut LayeredWrites, book: u64, source: u64, kind: u64, target: u64) {
+    writes.put(retained_by_target_key(book, target, source, kind), Vec::new());
+    writes.put(retained_by_kind_key(book, kind, source, target), Vec::new());
 }
 
-fn drop_kept_while_target_is_deleted(writes: &mut LayeredWrites, book: u64, source: u64, kind: u64, target: u64) {
-    writes.del(kept_by_target_key(book, target, source, kind));
-    writes.del(kept_by_kind_key(book, kind, source, target));
+fn drop_retained_while_target_is_deleted(writes: &mut LayeredWrites, book: u64, source: u64, kind: u64, target: u64) {
+    writes.del(retained_by_target_key(book, target, source, kind));
+    writes.del(retained_by_kind_key(book, kind, source, target));
 }
 
 fn change_relations_of_deleted_entries(
@@ -650,10 +650,10 @@ fn add_stored(
 ) -> Result<(), StoreError> {
     match stored.state {
         RelationState::InUse => put_into_use(writes, book, source, kind, target, &stored.relation)?,
-        RelationState::KeptWhileTargetIsDeleted => {
-            put_kept_while_target_is_deleted(writes, book, source, kind, target)
+        RelationState::RetainedWhileTargetIsDeleted => {
+            put_retained_while_target_is_deleted(writes, book, source, kind, target)
         }
-        RelationState::KeptWhileSourceIsDeleted => {
+        RelationState::RetainedWhileSourceIsDeleted => {
             change_relations_of_deleted_entries(writes, book, kind, 1)?
         }
     }
@@ -671,10 +671,10 @@ fn remove_stored(
 ) -> Result<(), StoreError> {
     match stored.state {
         RelationState::InUse => take_out_of_use(writes, book, source, kind, target, &stored.relation)?,
-        RelationState::KeptWhileTargetIsDeleted => {
-            drop_kept_while_target_is_deleted(writes, book, source, kind, target)
+        RelationState::RetainedWhileTargetIsDeleted => {
+            drop_retained_while_target_is_deleted(writes, book, source, kind, target)
         }
-        RelationState::KeptWhileSourceIsDeleted => {
+        RelationState::RetainedWhileSourceIsDeleted => {
             change_relations_of_deleted_entries(writes, book, kind, -1)?
         }
     }
@@ -682,19 +682,19 @@ fn remove_stored(
     Ok(())
 }
 
-fn update_held(
+fn update_strong_relation_counts(
     writes: &mut LayeredWrites,
     book: u64,
     order_key: &OrderKey,
-    old_held: &BTreeSet<u64>,
-    new_held: &BTreeSet<u64>,
+    old_kinds: &BTreeSet<u64>,
+    new_kinds: &BTreeSet<u64>,
 ) -> Result<(), StoreError> {
     let book_tree = order_tree_space(book);
-    for kind in old_held.difference(new_held) {
-        tree::add_held(writes, &book_tree, order_key, CountedSlot::HeldByKind(*kind), -1)?;
+    for kind in old_kinds.difference(new_kinds) {
+        tree::add_slot_count(writes, &book_tree, order_key, CountedSlot::StrongRelationOfKind(*kind), -1)?;
     }
-    for kind in new_held.difference(old_held) {
-        tree::add_held(writes, &book_tree, order_key, CountedSlot::HeldByKind(*kind), 1)?;
+    for kind in new_kinds.difference(old_kinds) {
+        tree::add_slot_count(writes, &book_tree, order_key, CountedSlot::StrongRelationOfKind(*kind), 1)?;
     }
     Ok(())
 }
@@ -713,8 +713,8 @@ pub fn relations_field_written(
     let mut next = StoredRelationSet::new();
     for ((kind, target), relation) in &now {
         let state = match was.get(&(*kind, *target)) {
-            Some(before) if before.state != RelationState::KeptWhileSourceIsDeleted => before.state,
-            _ if target_is_deleted(&writes, book, *target)? => RelationState::KeptWhileTargetIsDeleted,
+            Some(before) if before.state != RelationState::RetainedWhileSourceIsDeleted => before.state,
+            _ if target_is_deleted(&writes, book, *target)? => RelationState::RetainedWhileTargetIsDeleted,
             _ => RelationState::InUse,
         };
         next.insert(
@@ -744,7 +744,7 @@ pub fn relations_field_written(
             commit_checks::require_relation_kind(&mut writes, book, *kind);
         }
     }
-    update_held(
+    update_strong_relation_counts(
         &mut writes,
         book,
         &order_key_of_entry(view, source, own_key)?,
@@ -755,7 +755,7 @@ pub fn relations_field_written(
     Ok(())
 }
 
-fn make_kept_while_target_is_deleted(
+fn make_retained_while_target_is_deleted(
     writes: &mut LayeredWrites,
     book: u64,
     target: u64,
@@ -774,7 +774,7 @@ fn make_kept_while_target_is_deleted(
         let mut after_relations = source_relations.clone();
         let after = StoredRelation {
             relation: before.relation.clone(),
-            state: RelationState::KeptWhileTargetIsDeleted,
+            state: RelationState::RetainedWhileTargetIsDeleted,
         };
         after_relations.insert((kind, target), after.clone());
         remove_stored(writes, book, source, kind, target, &before)?;
@@ -782,7 +782,7 @@ fn make_kept_while_target_is_deleted(
         let source_key = writes.with_view(|view| entry_key_in(view, book, source))?;
         if let Some(source_key) = source_key {
             let order_key = writes.with_view(|view| order_key_of_entry(view, source, &source_key))?;
-            update_held(
+            update_strong_relation_counts(
                 writes,
                 book,
                 &order_key,
@@ -801,7 +801,7 @@ fn put_back_in_use(
     target: u64,
     limit: usize,
 ) -> Result<(Vec<u64>, bool), StoreError> {
-    let prefix = kept_by_target_prefix(book, target);
+    let prefix = retained_by_target_prefix(book, target);
     let found = writes.with_view(|view| view.scan(&prefix, &key::prefix_end(&prefix), limit + 1))?;
     let more = found.len() > limit;
     let mut changed = Vec::new();
@@ -824,7 +824,7 @@ fn put_back_in_use(
         add_stored(writes, book, source, kind, target, &after)?;
         if let Some(source_key) = writes.with_view(|view| entry_key_in(view, book, source))? {
             let order_key = writes.with_view(|view| order_key_of_entry(view, source, &source_key))?;
-            update_held(
+            update_strong_relation_counts(
                 writes,
                 book,
                 &order_key,
@@ -853,7 +853,7 @@ pub fn entry_created(
     match deletion_in_progress(view, entity)? {
         Some(deleting) => {
             let placed = tree::order_key(deleting.order_value, entity);
-            tree::add_held(
+            tree::add_slot_count(
                 &mut writes,
                 &book_tree,
                 &placed,
@@ -861,7 +861,7 @@ pub fn entry_created(
                 -1,
             )?;
             for kind in kinds_of_relations_in_use_targeting(view, book, entity)? {
-                tree::add_held(
+                tree::add_slot_count(
                     &mut writes,
                     &book_tree,
                     &placed,
@@ -913,21 +913,21 @@ pub fn entry_deleted(
                 *target,
                 &StoredRelation {
                     relation: stored.relation.clone(),
-                    state: RelationState::KeptWhileSourceIsDeleted,
+                    state: RelationState::RetainedWhileSourceIsDeleted,
                 },
             )?;
         }
     }
-    let held = held_slots(&strong_kinds_in_use(&was));
+    let slots = strong_relation_slots(&strong_kinds_in_use(&was));
     let targeting_kinds = kinds_of_relations_in_use_targeting(&writes, book, entity)?;
     writes.del(restore_in_progress_key(entity));
     if erased || targeting_kinds.is_empty() {
-        tree::remove_entry(&mut writes, &book_tree, &order_key, &held)?;
+        tree::remove_entry(&mut writes, &book_tree, &order_key, &slots)?;
     } else {
-        for slot in held {
-            tree::add_held(&mut writes, &book_tree, &order_key, slot, -1)?;
+        for slot in slots {
+            tree::add_slot_count(&mut writes, &book_tree, &order_key, slot, -1)?;
         }
-        tree::add_held(
+        tree::add_slot_count(
             &mut writes,
             &book_tree,
             &order_key,
@@ -935,7 +935,7 @@ pub fn entry_deleted(
             1,
         )?;
         for kind in targeting_kinds {
-            tree::add_held(
+            tree::add_slot_count(
                 &mut writes,
                 &book_tree,
                 &order_key,
@@ -950,7 +950,7 @@ pub fn entry_deleted(
             u64::from_be_bytes(order_key[..8].try_into().expect("8 bytes")),
         );
         writes.put(deletion_in_progress_key(entity), in_progress);
-        make_kept_while_target_is_deleted(&mut writes, book, entity, RELATION_CHANGES_PER_STEP)?;
+        make_retained_while_target_is_deleted(&mut writes, book, entity, RELATION_CHANGES_PER_STEP)?;
     }
     if erased {
         commit_checks::require_target(&mut writes, book, entity);
@@ -1004,7 +1004,7 @@ pub fn relation_step(view: &View, out: &mut Out, limit: usize) -> Result<Option<
         let deleting = deletion_in_progress(view, entry)?
             .ok_or_else(|| corrupt("a deletion in progress doesn't decode"))?;
         let (changed_sources, more) =
-            make_kept_while_target_is_deleted(&mut writes, deleting.book, entry, limit)?;
+            make_retained_while_target_is_deleted(&mut writes, deleting.book, entry, limit)?;
         RelationStep {
             book: deleting.book,
             entry,
@@ -1097,11 +1097,11 @@ pub fn display_index_changed(
     if old_order == new_order {
         return Ok(());
     }
-    let held = held_slots(&strong_kinds_in_use(&stored_relations_of_entry(view, entity)?));
+    let slots = strong_relation_slots(&strong_kinds_in_use(&stored_relations_of_entry(view, entity)?));
     let book_tree = order_tree_space(book);
     let mut writes = LayeredWrites::new(view);
-    tree::remove_entry(&mut writes, &book_tree, &tree::order_key(old_order, entity), &held)?;
-    tree::insert_entry(&mut writes, &book_tree, &tree::order_key(new_order, entity), &held)?;
+    tree::remove_entry(&mut writes, &book_tree, &tree::order_key(old_order, entity), &slots)?;
+    tree::insert_entry(&mut writes, &book_tree, &tree::order_key(new_order, entity), &slots)?;
     writes.finish(out);
     Ok(())
 }
@@ -1114,7 +1114,7 @@ fn sources_of_entry_placed(view: &View, out: &mut Out, book: u64, source: u64) -
         }
         let sources = sources_tree(book, kind, target);
         let leaf = source_leaf(&stored.relation.position, source);
-        if !tree::holds_entry(&writes, &sources, &leaf)? {
+        if !tree::contains_entry(&writes, &sources, &leaf)? {
             tree::insert_entry(&mut writes, &sources, &leaf, &[])?;
         }
     }
@@ -1162,7 +1162,7 @@ pub fn world_order_conversion_step(
         };
         let entity = super::library::parse_uvarint(value)?;
         let mut derived = Out::default();
-        if !tree::holds_entry(
+        if !tree::contains_entry(
             &layered_view,
             &order_tree_space(book),
             &order_key_of_entry(&layered_view, entity, &own_key)?,
@@ -1494,9 +1494,9 @@ pub fn rewrites_merging_relation_kind(
         }
     }
     if !more {
-        let kept = kept_by_kind_prefix(book, merged);
-        for (stored_key, _) in view.scan(&kept, &key::prefix_end(&kept), usize::MAX)? {
-            let source = get_u64(&stored_key, &mut kept.len())
+        let retained = retained_by_kind_prefix(book, merged);
+        for (stored_key, _) in view.scan(&retained, &key::prefix_end(&retained), usize::MAX)? {
+            let source = get_u64(&stored_key, &mut retained.len())
                 .ok_or_else(|| corrupt("a kept relation key doesn't decode"))?;
             if !sources.contains(&source) && sources.len() == limit {
                 more = true;
@@ -1654,7 +1654,7 @@ pub fn some_kind_is_being_merged_into(view: &View, book: u64, into: u64) -> Resu
     Ok(false)
 }
 
-pub fn relations_kept(view: &View, book: u64, entity: u64) -> Result<Js, StoreError> {
+pub fn relations_retained(view: &View, book: u64, entity: u64) -> Result<Js, StoreError> {
     let Some(before) = super::history::json_value_live_or_deleted(view, entity, &relations_field())? else {
         return Ok(Js::Null);
     };
@@ -1996,9 +1996,9 @@ pub fn relation_edit(
         ));
     }
     let target_is_live = entry_key_in(view, book, edit.target)?.is_some();
-    let removing_a_kept_relation = matches!(edit.change, RelationChange::Remove)
+    let removing_a_retained_relation = matches!(edit.change, RelationChange::Remove)
         && is_deleted_entry_of(view, book, edit.target)?;
-    if !target_is_live && !removing_a_kept_relation {
+    if !target_is_live && !removing_a_retained_relation {
         return Ok(refusal("The target isn't an entry of this world."));
     }
     let target = edit.target;
@@ -2292,12 +2292,12 @@ pub fn unreached_among(
                 if visiting != entry && known_unreached.contains(&(kind, visiting)) {
                     continue;
                 }
-                let held_by = strong_targets_in_use_of_kind(view, visiting, kind)?;
-                if held_by.is_empty() || known_reached.contains(&(kind, visiting)) {
+                let targets = strong_targets_in_use_of_kind(view, visiting, kind)?;
+                if targets.is_empty() || known_reached.contains(&(kind, visiting)) {
                     reached = true;
                     break;
                 }
-                for target in held_by {
+                for target in targets {
                     if entry_key_in(view, book, target)?.is_none() {
                         if deletion_in_progress(view, target)?.is_some() {
                             reached = true;

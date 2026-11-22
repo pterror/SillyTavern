@@ -22,7 +22,7 @@ async function loadApp(page) {
  * @param {string} [cardTags]
  * @returns {Promise<string>}
  */
-async function createUnheldCharacter(page, name, cardTags = '') {
+async function createUncachedCharacter(page, name, cardTags = '') {
     const avatar = await page.evaluate(async ({ name, cardTags }) => {
         const { getRequestHeaders } = await import('./script.js');
         const form = new FormData();
@@ -32,11 +32,11 @@ async function createUnheldCharacter(page, name, cardTags = '') {
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
         return response.text();
     }, { name, cardTags });
-    const held = await page.evaluate(async (avatar) => {
+    const cached = await page.evaluate(async (avatar) => {
         const { charactersStore } = await import('./scripts/character-store.js');
         return charactersStore.has(avatar);
     }, avatar);
-    expect(held).toBe(false);
+    expect(cached).toBe(false);
     return avatar;
 }
 
@@ -77,8 +77,8 @@ test.describe('tag slash commands on an unloaded character', () => {
 
     test('runs /tag-add, /tag-exists, /tag-list and /tag-remove on the server', async ({ page }) => {
         const stamp = `${Date.now()}`;
-        const name = `TagCmdUnheld ${stamp}`;
-        const avatar = await createUnheldCharacter(page, name);
+        const name = `TagCmdUncached ${stamp}`;
+        const avatar = await createUncachedCharacter(page, name);
         const tagA = `cmdtag a ${stamp}`;
         const tagB = `cmdtag b ${stamp}`;
 
@@ -96,18 +96,18 @@ test.describe('tag slash commands on an unloaded character', () => {
         expect(await run(page, `/tag-exists name="${name}" "${tagA}"`)).toBe('false');
         expect(await run(page, `/tag-remove name="${name}" "${tagA}"`)).toBe('false');
 
-        const held = await page.evaluate(async (avatar) => {
+        const cached = await page.evaluate(async (avatar) => {
             const { charactersStore } = await import('./scripts/character-store.js');
             return charactersStore.has(avatar);
         }, avatar);
-        expect(held).toBe(false);
+        expect(cached).toBe(false);
     });
 
     test('imports card tags with /tag-import', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const name = `TagCmdImport ${stamp}`;
         const cardTags = [`cardtag a ${stamp}`, `cardtag b ${stamp}`];
-        const avatar = await createUnheldCharacter(page, name, cardTags.join(','));
+        const avatar = await createUncachedCharacter(page, name, cardTags.join(','));
 
         expect(await run(page, `/tag-import name="${name}" mode=all`)).toBe('true');
         expect(await serverTagNames(page, avatar)).toEqual([...cardTags].sort());

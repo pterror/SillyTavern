@@ -160,7 +160,7 @@ jest.unstable_mockModule('../public/scripts/tags.js', () => ({
     tag_filter_type: {},
     removeEntityTags: jest.fn(),
     tagsStore: {},
-    heldTagsForIds: () => [],
+    cachedTagsForIds: () => [],
     compareTagsForSort: jest.fn(),
 }));
 
@@ -198,7 +198,7 @@ jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({
 jest.unstable_mockModule('../public/scripts/character-store.js', () => ({
     characters,
     charactersStore: charactersStoreMock,
-    holdCharacter: jest.fn(character => character),
+    cacheCharacter: jest.fn(character => character),
     setCharacterId: jest.fn(),
     setOpenGroupId: jest.fn(),
 }));
@@ -295,13 +295,13 @@ let groupsStore;
 let buildGroupCandidateQuery;
 /** @type {typeof import('../public/scripts/group-chats.js').printGroupCandidates} */
 let printGroupCandidates;
-/** @type {typeof import('../public/scripts/group-chats.js').takeInHeldGroupChanges} */
-let takeInHeldGroupChanges;
+/** @type {typeof import('../public/scripts/group-chats.js').applyCachedGroupChanges} */
+let applyCachedGroupChanges;
 /** @type {typeof import('../public/scripts/power-user.js').power_user} */
 let power_user;
 
 beforeAll(async () => {
-    ({ validateGroup, getGroupMembers, groupsStore, buildGroupCandidateQuery, printGroupCandidates, takeInHeldGroupChanges } = await import('../public/scripts/group-chats.js'));
+    ({ validateGroup, getGroupMembers, groupsStore, buildGroupCandidateQuery, printGroupCandidates, applyCachedGroupChanges } = await import('../public/scripts/group-chats.js'));
     ({ power_user } = await import('../public/scripts/power-user.js'));
 });
 
@@ -723,17 +723,17 @@ describe('cached group sync', () => {
     test('updates changed cached groups and fetches only cached ones', async () => {
         groupsStore.create({ id: 'g1', name: 'Old', members: ['a.png'], disabled_members: [], avatar_thumbnail_still: 's.webp' });
         groupsStore.create({ id: 'g2', name: 'Kept', members: [], disabled_members: [] });
-        const held = groupsStore.get('g1');
+        const cached = groupsStore.get('g1');
         served.set('g1', { id: 'g1', name: 'New', members: ['a.png'], disabled_members: [] });
         const changes = [];
         const stop = groupsStore.onChange(change => changes.push([change.op, change.id, change.patch]));
 
-        await takeInHeldGroupChanges(new Set(['g1', 'unheld']), new Set(['other']));
+        await applyCachedGroupChanges(new Set(['g1', 'unheld']), new Set(['other']));
         stop();
 
         expect(asked).toEqual([['/api/groups/batch', { ids: ['g1'] }]]);
-        expect(groupsStore.get('g1')).toBe(held);
-        expect(held).toEqual({ id: 'g1', name: 'New', members: ['a.png'], disabled_members: [] });
+        expect(groupsStore.get('g1')).toBe(cached);
+        expect(cached).toEqual({ id: 'g1', name: 'New', members: ['a.png'], disabled_members: [] });
         expect(changes).toEqual([['updated', 'g1', { name: 'New' }]]);
         expect(groupsStore.get('g2')).toEqual({ id: 'g2', name: 'Kept', members: [], disabled_members: [] });
     });
@@ -742,7 +742,7 @@ describe('cached group sync', () => {
         groupsStore.create({ id: 'g1', members: [], disabled_members: [] });
         groupsStore.create({ id: 'g2', members: [], disabled_members: [] });
 
-        await takeInHeldGroupChanges(new Set(['g2']), new Set(['g1']));
+        await applyCachedGroupChanges(new Set(['g2']), new Set(['g1']));
 
         expect(groupsStore.has('g1')).toBe(false);
         expect(groupsStore.has('g2')).toBe(false);
@@ -751,9 +751,9 @@ describe('cached group sync', () => {
     test('fetches nothing when no cached group changed', async () => {
         groupsStore.create({ id: 'g1', members: [], disabled_members: [] });
 
-        const held = groupsStore.get('g1');
-        await takeInHeldGroupChanges(new Set(['unheld']), new Set(['other']));
+        const cached = groupsStore.get('g1');
+        await applyCachedGroupChanges(new Set(['unheld']), new Set(['other']));
         expect(asked).toEqual([]);
-        expect(groupsStore.get('g1')).toBe(held);
+        expect(groupsStore.get('g1')).toBe(cached);
     });
 });

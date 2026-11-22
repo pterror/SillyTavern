@@ -60,7 +60,7 @@ export async function openingState({ store, tree, actor }) {
     const read = (/** @type {{ offset?: number, limit?: number, unstored?: boolean }} */ range) => store.chats.openingAlternatives({ tree, actor, range, card, segments });
     const openings = await read({});
     const cardOpenings = openings.total > openings.stored ? await read({ unstored: true }) : null;
-    const opening_layout = segments.map(seg => ({ group: String(seg.group), count: seg.count, held: seg.held,
+    const opening_layout = segments.map(seg => ({ group: String(seg.group), count: seg.count, greetingStored: seg.greetingStored,
         greeting: seg.card === null ? null : { id: card.ids[seg.card], avatar: card.avatars[seg.card], hash: hashGreetingText(card.greetings[seg.card].mes) } }));
     return { openings, card_openings: cardOpenings, opening_layout };
 }
@@ -81,12 +81,12 @@ export async function greetingOpeningEdit(store, tree, card, avatar, edit, moves
     const changed = [];
     for (const group of groups) {
         const state = await store.lib.store.chatRead('rootGroup', { tree, group: BigInt(group) });
-        let held;
+        let greetingStored;
         if (group === target) {
             const [first] = state.first === null ? [] : await store.chats.decoded([(await store.chats.stored([state.first])).get(state.first)]);
-            held = first?.extra?.greeting_id === edit.id && first?.mes === edit.text;
+            greetingStored = first?.extra?.greeting_id === edit.id && first?.mes === edit.text;
         }
-        changed.push({ group, count: Number(state.count), ...(held === undefined ? {} : { held }) });
+        changed.push({ group, count: Number(state.count), ...(greetingStored === undefined ? {} : { greetingStored }) });
     }
     const [owner] = await store.lib.store.libraryKeys([tree]);
     const speaker = (await store.people.speakers([card])).get(card);

@@ -984,12 +984,12 @@ fn field_edit_writes_changed_terms_only() {
     s.commit_wait(vec![text_value(1, test_codes::TAG_NAME, "red")])
         .unwrap();
     settle_moves(&s);
-    s.hold_carriers(true);
+    s.pause_carriers(true);
     let before = inserted(&s);
     s.commit_wait(vec![text_value(1, test_codes::TAG_NAME, "blue")])
         .unwrap();
     assert_eq!(inserted(&s) - before, 5 * 2 + 3 + 3 + 2 + 7 + 7 + 1 + 1);
-    s.hold_carriers(false);
+    s.pause_carriers(false);
 }
 
 #[test]
@@ -1139,9 +1139,9 @@ fn walk_sees_one_state_during_publish() {
     let c = |t: &str| clause(t, None, false, false);
     let q = query(vec![c("dark"), c("knight")], 5);
     let (want, total) = brute::search(&world, &q);
-    let gone: Vec<u64> = want.iter().take(5).map(|x| x.0).collect();
+    let deleted: Vec<u64> = want.iter().take(5).map(|x| x.0).collect();
     let f = read_across_a_write(&store, &q, "walk", move |s| {
-        let recs = gone
+        let recs = deleted
             .iter()
             .flat_map(|&d| (0..10).map(move |f| text_value(d, test_codes::LIBRARY + f, "")))
             .collect();
@@ -1343,16 +1343,16 @@ fn pairs_indexed_during_writes() {
     assert!(!f.hits.is_empty());
     assert_eq!(f.texts, 0);
     let pair = super::pairs::term(&a, &b);
-    let holding: std::collections::BTreeSet<u64> = slots
+    let containing: std::collections::BTreeSet<u64> = slots
         .keys()
         .filter(|(k, t, _, _)| *k == Scope::LIBRARY.kind && *t == pair)
         .map(|&(_, _, d, _)| d)
         .collect();
     assert!(
-        f.checked <= holding.len() as u64,
+        f.checked <= containing.len() as u64,
         "{} > {}",
         f.checked,
-        holding.len()
+        containing.len()
     );
     drop(lib);
     let _ = std::fs::remove_dir_all(&dir);
@@ -1567,7 +1567,7 @@ fn reference_scores_idf_times_local() {
             let term = if prefix { term } else { tok.clone() };
             let df = docs
                 .values()
-                .filter(|f| brute::Doc::new(f, scope).holds(&term))
+                .filter(|f| brute::Doc::new(f, scope).contains(&term))
                 .count() as f64;
             let idf = super::idf(df, n);
             let named = |t: &u64| {
@@ -2742,7 +2742,7 @@ fn tagged_results_match_scan_during_moves() {
             &[(1, &long), (5, "the dr")],
         ];
         for (i, names) in rounds.into_iter().enumerate() {
-            lib.store.hold_carriers(true);
+            lib.store.pause_carriers(true);
             for &(t, n) in names {
                 lib.tag(t, n);
             }
@@ -2752,7 +2752,7 @@ fn tagged_results_match_scan_during_moves() {
             }
             lib.clear(docs[(7 * i + 3) % docs.len()]);
             equal_through_steps(&lib, &format!("{name} round {i}"), &mut flown);
-            lib.store.hold_carriers(false);
+            lib.store.pause_carriers(false);
             settle_moves(&lib.store);
             for clauses in queries() {
                 check(&lib, &query(clauses, 7));

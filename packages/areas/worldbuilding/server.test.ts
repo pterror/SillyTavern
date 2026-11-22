@@ -92,7 +92,7 @@ import type {
     EntryEdit,
     EntryRead,
     Grouping,
-    HeldSelection,
+    SessionSelection,
     OverviewRead,
     OverviewStep,
     PagesRun,
@@ -340,8 +340,8 @@ function world(
         sharers: { book: string; entry: string; key: string; limit: number }[];
         suggestions: { book: string; typed: string; limit: number }[];
         namesOffer: [string, string][];
-        selections: HeldSelection[];
-        bulk: { selection: HeldSelection; action: BulkAction; loopCheckLimit: number; session: string }[];
+        selections: SessionSelection[];
+        bulk: { selection: SessionSelection; action: BulkAction; loopCheckLimit: number; session: string }[];
         looks: { view: string; session: string; things: string[] }[];
         pictures: { book: string; entry: string | null; file: string | null }[];
         cells: CellsQuery[];
@@ -665,11 +665,13 @@ function world(
             const found = entries.get(q.entry);
             if (q.book !== '1' || !found || found.deleted) return null;
             return pointedAt(q.entry).map(({ kind, sources }): PointingAtSection => {
-                const held = q.held.find((range) => range.kind === kind);
-                const [firstRank, endRank] = held ? [held.firstRank, held.endRank] : [0, q.endRank];
+                const loadedRange = q.loaded.find((range) => range.kind === kind);
+                const [firstRank, endRank] = loadedRange
+                    ? [loadedRange.firstRank, loadedRange.endRank]
+                    : [0, q.endRank];
                 const view = [];
                 for (let r = firstRank; r < Math.min(endRank, sources); r++) view.push(source(kind, q.entry, r));
-                const landed = held?.stepLandedOn ?? null;
+                const landed = loadedRange?.stepLandedOn ?? null;
                 return {
                     kind,
                     kindName: kinds.find((listed) => listed.id === kind)?.name ?? null,
@@ -966,21 +968,21 @@ const isParts = (value: unknown): value is AsyncIterable<unknown> =>
     typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
 
 // What the page holds once every part of a read is in, as its client merges a patch into what it holds.
-const mergedInto = (held: unknown, change: unknown): unknown => {
-    if (!isRecord(held) || !isRecord(change)) return change;
-    const merged = { ...held };
+const mergedInto = (current: unknown, change: unknown): unknown => {
+    if (!isRecord(current) || !isRecord(change)) return change;
+    const merged = { ...current };
     for (const [key, value] of Object.entries(change)) merged[key] = mergedInto(merged[key], value);
     return merged;
 };
 
 async function settled(read: unknown): Promise<unknown> {
     if (!isParts(read)) return read;
-    let held: unknown;
+    let current: unknown;
     for await (const part of read) {
         const patched = patchOf(part);
-        held = patched ? mergedInto(held, patched.value) : part;
+        current = patched ? mergedInto(current, patched.value) : part;
     }
-    return held;
+    return current;
 }
 
 // The overview's top-level entries, page after page, as the page draws them.
@@ -2127,7 +2129,7 @@ test("opens an entry's references by kind in the same response", async () => {
         entry: '7',
         layout: LAYOUT,
         endRank: 12,
-        held: [],
+        loaded: [],
         maxCards: MAX_CARDS_PER_READ,
     });
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '8' }, { pointingAt }));
@@ -2153,7 +2155,7 @@ test("caches a section's range per session until another entry opens", async () 
     });
     const view = pointingAtOpen(await w.view<PointingAtView>(POINTING_AT_VIEW));
     expect(view.sections.map((section) => section.firstRank)).toEqual([300, 1]);
-    expect(w.asked.pointingAt.at(-1)?.held.map((range) => [range.kind, range.firstRank, range.endRank])).toEqual([
+    expect(w.asked.pointingAt.at(-1)?.loaded.map((range) => [range.kind, range.firstRank, range.endRank])).toEqual([
         ['2', 1, 3],
         ['1', 300, 320],
     ]);
@@ -2167,7 +2169,7 @@ test("caches a section's range per session until another entry opens", async () 
         navigation({ kind: 'entry', entry: '7' }, { pointingAt: { ...pointingAt, endRank: 4 } }),
     );
     await w.view<PointingAtView>(POINTING_AT_VIEW);
-    expect(w.asked.pointingAt.at(-1)).toMatchObject({ endRank: 4, held: [] });
+    expect(w.asked.pointingAt.at(-1)).toMatchObject({ endRank: 4, loaded: [] });
 });
 
 test("steps a section's range and rejects out-of-budget steps", async () => {
@@ -2221,7 +2223,7 @@ test('keeps reference rendering when moving the open entry to another world', as
         entry: '90',
         layout: wide.layout,
         endRank: 7,
-        held: [],
+        loaded: [],
         maxCards: MAX_CARDS_PER_READ,
     });
 });

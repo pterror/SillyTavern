@@ -41,7 +41,7 @@ pub fn job_field_written(out: &mut Out, book: u64, job: u64, json: bool, new: Op
     }
 }
 
-pub fn book_gone(view: &View, out: &mut Out, book: u64) -> Result<(), StoreError> {
+pub fn book_deleted(view: &View, out: &mut Out, book: u64) -> Result<(), StoreError> {
     let prefix = key::id(BULK_JOBS, book);
     for (stored_key, _) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
         out.del(stored_key);

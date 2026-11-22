@@ -405,8 +405,8 @@ pub fn history(
         for (k, v) in view.scan(&start, &end, limit - out.len())? {
             let mut at = p.len();
             let n = get_u64(&k, &mut at).ok_or_else(|| bad("a history key"))?;
-            let [t, gone, _, _] = parse_varints::<4>(&v)?;
-            out.push((n, Target::of(t), gone == 1));
+            let [t, deleted, _, _] = parse_varints::<4>(&v)?;
+            out.push((n, Target::of(t), deleted == 1));
         }
     }
     Ok(out)
@@ -479,8 +479,8 @@ pub fn convo_active(view: &View, out: &mut Out, c: Convo, pos: u64) -> Result<()
     Ok(())
 }
 
-pub fn convo_gone(view: &View, out: &mut Out, c: Convo) -> Result<(), StoreError> {
-    super::tips::chat_gone(view, out, c)?;
+pub fn convo_deleted(view: &View, out: &mut Out, c: Convo) -> Result<(), StoreError> {
+    super::recent_history::chat_deleted(view, out, c)?;
     let at = convo_at_key(c);
     if let Some([old]) = get_vals::<1>(view, &at)? {
         out.del(convo_order_key(old, c));
@@ -780,7 +780,7 @@ fn pointer_moved(
 ) -> Result<(), StoreError> {
     let target = spot.message();
     let entering = session_pointer(view, s)?.map(|(t, _)| t) != Some(tree);
-    super::tips::moved(view, out, s, tree, target, appended, at.pos)?;
+    super::recent_history::moved(view, out, s, tree, target, appended, at.pos)?;
     set_pointer(view, out, s, tree, target)?;
     if let Some([old]) = get_vals::<1>(view, &key::id(RECENT_AT, s))? {
         out.del(key::ids(RECENT, old, s));
@@ -930,8 +930,8 @@ fn live_in(
         for (k, v) in entries {
             let mut at = p.len();
             let n = get_u64(&k, &mut at).ok_or_else(|| bad("a history key"))?;
-            let [t, gone, _, _] = parse_varints::<4>(&v)?;
-            if gone == 0 && !target_doomed(view, Target::of(t))? {
+            let [t, deleted, _, _] = parse_varints::<4>(&v)?;
+            if deleted == 0 && !target_doomed(view, Target::of(t))? {
                 return Ok(Some((n, Target::of(t))));
             }
             if back {
@@ -963,12 +963,12 @@ pub fn stepped(
     at: Loc,
     time: i64,
 ) -> Result<(), StoreError> {
-    let Some([t, gone, _, _]) = get_vals::<4>(view, &entry_key(view, s, n)?)? else {
+    let Some([t, deleted, _, _]) = get_vals::<4>(view, &entry_key(view, s, n)?)? else {
         return Err(StoreError::Refused(format!(
             "session {s} has no history entry {n}"
         )));
     };
-    if gone == 1 {
+    if deleted == 1 {
         return Err(StoreError::Refused(format!(
             "history entry {n} of session {s} is gone"
         )));
@@ -1072,8 +1072,8 @@ fn drop_entries(view: &View, out: &mut Out, s: u64, keep: u64) -> Result<(), Sto
     for (k, v) in view.scan(&start, &end, usize::MAX)? {
         let mut at = hp.len();
         let n = get_u64(&k, &mut at).ok_or_else(|| bad("a history key"))?;
-        let [t, gone, rp, rl] = parse_varints::<4>(&v)?;
-        if let (0, Target::Message(m)) = (gone, Target::of(t)) {
+        let [t, deleted, rp, rl] = parse_varints::<4>(&v)?;
+        if let (0, Target::Message(m)) = (deleted, Target::of(t)) {
             let mut hb = key::ids(HISTORY_BY, m, s);
             put_u64(&mut hb, n);
             out.del(hb);
@@ -1169,8 +1169,8 @@ pub fn current_chat_set(
     }
     match b {
         Some(b) => {
-            convo_gone(view, out, Convo::Session(s, tree))?;
-            convo_name_gone(view, out, s, tree)?;
+            convo_deleted(view, out, Convo::Session(s, tree))?;
+            convo_name_deleted(view, out, s, tree)?;
             out.put(k, varints(&[b, at.pos, at.len]));
         }
         None => {
@@ -1234,7 +1234,7 @@ pub fn convo_name_set(
     Ok(())
 }
 
-fn convo_name_gone(view: &View, out: &mut Out, s: u64, tree: u64) -> Result<(), StoreError> {
+fn convo_name_deleted(view: &View, out: &mut Out, s: u64, tree: u64) -> Result<(), StoreError> {
     let k = convo_name_key(s, tree);
     if let Some(v) = view.get(&k)? {
         let l = parse_loc(&v)?;
@@ -1246,7 +1246,7 @@ fn convo_name_gone(view: &View, out: &mut Out, s: u64, tree: u64) -> Result<(), 
     Ok(())
 }
 
-fn convo_names_gone(view: &View, out: &mut Out, s: u64) -> Result<(), StoreError> {
+fn convo_names_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreError> {
     let p = key::id(CONVO_NAME, s);
     for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let mut at = p.len();
@@ -1373,9 +1373,9 @@ fn chosen_key(reply: u64, k: &[u8]) -> Vec<u8> {
     c
 }
 
-fn still_chosen(view: &View, l: Loc, gone: &[Vec<u8>]) -> Result<bool, StoreError> {
+fn still_chosen(view: &View, l: Loc, deleted: &[Vec<u8>]) -> Result<bool, StoreError> {
     for k in selection_keys(&view.record(l.pos)?.0, view)? {
-        if gone.contains(&k) {
+        if deleted.contains(&k) {
             continue;
         }
         if get_vals::<3>(view, &k)?.is_some_and(|[_, p, _]| p == l.pos + 1) {
@@ -1439,15 +1439,15 @@ pub fn history_repoint(view: &View, out: &mut Out, from: u64, to: Loc) -> Result
         return Ok(());
     };
     let k = key::ids(HISTORY, s, n);
-    if let Some([t, gone, _, _]) = get_vals::<4>(view, &k)? {
-        out.put(k, varints(&[t, gone, to.pos + 1, to.len]));
+    if let Some([t, deleted, _, _]) = get_vals::<4>(view, &k)? {
+        out.put(k, varints(&[t, deleted, to.pos + 1, to.len]));
     }
     out.del(key::id(HISTORY_AT, from));
     out.put(key::id(HISTORY_AT, to.pos), varints(&[s, n]));
     Ok(())
 }
 
-pub fn message_gone(
+pub fn message_deleted(
     view: &View,
     out: &mut Out,
     m: u64,
@@ -1459,7 +1459,7 @@ pub fn message_gone(
         Some(p) => Some(p),
         None => newest_root_but(view, tree, m)?,
     };
-    super::tips::message_gone(view, out, m, parent, to)?;
+    super::recent_history::message_deleted(view, out, m, parent, to)?;
     let sp = key::id(SESSIONS_AT, m);
     for (k, _) in view.scan(&sp, &key::prefix_end(&sp), usize::MAX)? {
         let mut at = sp.len();
@@ -1530,11 +1530,11 @@ pub fn message_gone(
     Ok(())
 }
 
-pub fn session_gone(view: &View, out: &mut Out, s: u64) -> Result<(), StoreError> {
+pub fn session_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreError> {
     chat::tombstone_key(view, out, chat::KEYED_SESSION, s)?;
-    super::tips::session_gone(view, out, s)?;
+    super::recent_history::session_deleted(view, out, s)?;
     let fp = key::id(FORK_SESSION, s);
-    let mut gone = Vec::new();
+    let mut deleted = Vec::new();
     let mut owned = Vec::new();
     for (k, v) in view.scan(&fp, &key::prefix_end(&fp), usize::MAX)? {
         let [reply, p, l] = parse_varints::<3>(&v)?;
@@ -1543,12 +1543,12 @@ pub fn session_gone(view: &View, out: &mut Out, s: u64) -> Result<(), StoreError
             owned.push(Loc { pos: p - 1, len: l });
         }
         out.del(k.clone());
-        gone.push(k);
+        deleted.push(k);
     }
     owned.sort_by_key(|l| l.pos);
     owned.dedup();
     for l in owned {
-        if !still_chosen(view, l, &gone)? {
+        if !still_chosen(view, l, &deleted)? {
             dead(out, l);
         }
     }
@@ -1575,7 +1575,7 @@ pub fn session_gone(view: &View, out: &mut Out, s: u64) -> Result<(), StoreError
         );
     }
     out.del(key::id(HISTORY_CUR, s));
-    convo_names_gone(view, out, s)?;
+    convo_names_deleted(view, out, s)?;
     for space in [OPENING_CHOICE, CURRENT_CHAT] {
         let op = key::id(space, s);
         for (k, v) in view.scan(&op, &key::prefix_end(&op), usize::MAX)? {
@@ -1867,7 +1867,7 @@ pub fn branch_created(out: &mut Out, m: u64, b: u64) {
     chat::shape_add(out, m, chat::SHAPE_EXTRA);
 }
 
-pub fn branch_gone(out: &mut Out, m: u64, b: u64) {
+pub fn branch_deleted(out: &mut Out, m: u64, b: u64) {
     out.del(key::ids(BRANCH_FROM, m, b));
     chat::shape_add(out, m, -chat::SHAPE_EXTRA);
 }

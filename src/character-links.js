@@ -77,7 +77,7 @@ export function linkListRecords(entity, before, after, nextItem = 1 + Math.max(0
     for (let i = best.indexOf(Math.max(0, ...best)); i !== -1 && kept.length > 0; i = from[i]) anchors.add(kept[i].book);
     /** @type {(number | null)[]} */
     const places = after.map(b => (anchors.has(b) ? /** @type {any} */ (had.get(b)).position : null));
-    const held = new Map(before.filter(l => wanted.has(l.book) && !anchors.has(l.book)).map(l => [l.position, l.book]));
+    const existing = new Map(before.filter(l => wanted.has(l.book) && !anchors.has(l.book)).map(l => [l.position, l.book]));
     let fits = true;
     for (let i = 0; i < after.length;) {
         if (places[i] !== null) {
@@ -91,7 +91,7 @@ export function linkListRecords(entity, before, after, nextItem = 1 + Math.max(0
         const step = Math.floor((hi - lo) / (j - i + 1));
         for (let k = i; k < j; k++) places[k] = lo + step * (k - i + 1);
         for (let k = i; k < j; k++) {
-            const by = held.get(/** @type {number} */ (places[k]));
+            const by = existing.get(/** @type {number} */ (places[k]));
             if (by !== undefined && by !== after[k]) fits = false;
         }
         if (step < 1) fits = false;

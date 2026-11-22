@@ -154,25 +154,25 @@ function Panel(props: { of: Of; old: OldPage; onShow: (of: Of) => void; onClose:
                                                 <button
                                                     type="button"
                                                     class="recent-history-others menu_button"
-                                                    aria-expanded={entry.tips !== null ? 'true' : 'false'}
-                                                    onClick={() => expand(entry, entry.tips === null)}
+                                                    aria-expanded={entry.leaves !== null ? 'true' : 'false'}
+                                                    onClick={() => expand(entry, entry.leaves === null)}
                                                 >
                                                     <i
                                                         class={[
                                                             'fa-solid',
                                                             {
-                                                                'fa-chevron-right': entry.tips === null,
-                                                                'fa-chevron-down': entry.tips !== null,
+                                                                'fa-chevron-right': entry.leaves === null,
+                                                                'fa-chevron-down': entry.leaves !== null,
                                                             },
                                                         ]}
                                                     />
                                                     {splitText(entry)}
                                                 </button>
                                             </Show>
-                                            <Show when={entry.tips}>
-                                                {(tips) => (
-                                                    <ol class="recent-history-tips">
-                                                        <For each={tips().messages}>
+                                            <Show when={entry.leaves}>
+                                                {(leaves) => (
+                                                    <ol class="recent-history-leaves">
+                                                        <For each={leaves().messages}>
                                                             {(message) => (
                                                                 <li>
                                                                     <Row
@@ -186,13 +186,13 @@ function Panel(props: { of: Of; old: OldPage; onShow: (of: Of) => void; onClose:
                                                                 </li>
                                                             )}
                                                         </For>
-                                                        <Show when={tips().more}>
+                                                        <Show when={leaves().more}>
                                                             <li>
                                                                 <button
                                                                     type="button"
                                                                     class="menu_button"
                                                                     onClick={() =>
-                                                                        void client.send('recentHistory.moreTips', {
+                                                                        void client.send('recentHistory.moreLeaves', {
                                                                             id: entry.id,
                                                                         })
                                                                     }

@@ -45,7 +45,7 @@ export type Area = {
     followChat: string[];
     // Open in every tab from its start, with no view.open.
     openFromStart: string[];
-    gone: (session: string) => void;
+    sessionClosed: (session: string) => void;
 };
 
 export function defineArea<S extends ActionSchemas, R extends ActionSchemas = Record<never, never>>(area: {
@@ -56,7 +56,7 @@ export function defineArea<S extends ActionSchemas, R extends ActionSchemas = Re
     reads?: Readers<R>;
     followChat?: string[];
     openFromStart?: string[];
-    gone?: (session: string) => void;
+    sessionClosed?: (session: string) => void;
 }): Area {
     const reads: Area['reads'] = {};
     for (const [type, schema] of Object.entries(area.readSchemas ?? {})) {
@@ -71,7 +71,7 @@ export function defineArea<S extends ActionSchemas, R extends ActionSchemas = Re
         reads,
         followChat: area.followChat ?? [],
         openFromStart: area.openFromStart ?? [],
-        gone: area.gone ?? (() => {}),
+        sessionClosed: area.sessionClosed ?? (() => {}),
     };
 }
 
@@ -152,7 +152,7 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
     const tabOf = (user: User, session: string): Tab => {
         let tab = tabs.get(session);
         if (!tab || tab.user.directories.root !== user.directories.root) {
-            if (tab) for (const area of areas) area.gone(session);
+            if (tab) for (const area of areas) area.sessionClosed(session);
             tab = { user, session, chat: null, open: new Set(openFromStart), streams: new Set() };
             tabs.set(session, tab);
         }
@@ -426,7 +426,7 @@ export function createUi(areas: Area[], { userOf, chatOf }: UiOptions): Ui {
                 tab.streams.delete(push);
                 if (tab.streams.size === 0 && tabs.get(session) === tab) {
                     tabs.delete(session);
-                    for (const area of areas) area.gone(session);
+                    for (const area of areas) area.sessionClosed(session);
                 }
             };
         },

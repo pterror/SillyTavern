@@ -1,7 +1,7 @@
 import { SELECTION_COUNTED_UP_TO } from '@st/worldbuilding/protocol';
 
 /**
- * @param {import('@st/worldbuilding/server').HeldSelection} selection
+ * @param {import('@st/worldbuilding/server').SessionSelection} selection
  * @returns {{ selected: import('../world-info-engine.js').BulkSelected, except: string[] }}
  */
 export function bulkSelection(selection) {

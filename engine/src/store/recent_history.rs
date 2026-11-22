@@ -1,7 +1,7 @@
-//! Recent history. A chat's tips are the messages where a line of its conversation ends: where a move of its cursor left
-//! from, unless the move went on below it, or it is an alternative of the message the move split off at. A tip's split
+//! Recent history. A chat's leaves are the messages where a line of its conversation ends: where a move of its cursor left
+//! from, unless the move went on below it, or it is an alternative of the message the move split off at. A leaf's split
 //! is the closest common ancestor of where that move left and where it went (none: the tree's root), worked out once,
-//! when the move is recorded. A chat's tips with one split are a group. A chat is a conversation as the chat list names
+//! when the move is recorded. A chat's leaves with one split are a group. A chat is a conversation as the chat list names
 //! it (`sessions::Convo`): the session's current bookmark in the tree, else its own conversation there.
 //!
 //! Activities are log positions of the records that moved, so later is greater.
@@ -16,25 +16,25 @@ use super::sessions::{self, Convo};
 use crate::keyspace::val::{Val, get_u64, put_u64};
 
 /// chat → [where it is (`code`), activity]
-pub const TIP_AT: u64 = 260;
+pub const LEAF_AT: u64 = 260;
 /// (m, chat): the chats that are at message m
-pub const TIP_AT_BY: u64 = 261;
+pub const LEAF_AT_BY: u64 = 261;
 /// (chat, m) → [split (`code`), activity]
-pub const TIP: u64 = 262;
-/// (chat, split, activity, m): a group's tips
-pub const TIP_ORDER: u64 = 263;
-/// (m, chat): the chats m is a tip of
-pub const TIP_BY: u64 = 264;
-/// (chat, split) → [the latest activity of its tips, how many tips]
-pub const TIP_GROUP: u64 = 265;
+pub const LEAF: u64 = 262;
+/// (chat, split, activity, m): a group's leaves
+pub const LEAF_ORDER: u64 = 263;
+/// (m, chat): the chats m is a leaf of
+pub const LEAF_BY: u64 = 264;
+/// (chat, split) → [the latest activity of its leaves, how many leaves]
+pub const LEAF_GROUP: u64 = 265;
 /// (m, chat): the chats with a group split off at message m
-pub const TIP_SPLIT_BY: u64 = 266;
+pub const LEAF_SPLIT_BY: u64 = 266;
 /// (chat, activity, kind, split): a chat's entries
-pub const TIP_RECENT: u64 = 267;
+pub const LEAF_RECENT: u64 = 267;
 /// (activity, chat, kind, split): every chat's entries
-pub const TIP_ALL: u64 = 268;
+pub const LEAF_ALL: u64 = 268;
 
-const SPACES: std::ops::RangeInclusive<u64> = TIP_AT..=TIP_ALL;
+const SPACES: std::ops::RangeInclusive<u64> = LEAF_AT..=LEAF_ALL;
 
 /// A group sorts after the place a chat is at when both have one activity, so the place it is at reads first.
 const GROUP: u64 = 0;
@@ -85,20 +85,20 @@ fn by_key(space: u64, m: u64, c: Convo) -> Vec<u8> {
     k
 }
 
-fn tip_key(c: Convo, m: u64) -> Vec<u8> {
-    let mut k = chat_key(TIP, c);
+fn leaf_key(c: Convo, m: u64) -> Vec<u8> {
+    let mut k = chat_key(LEAF, c);
     put_u64(&mut k, m);
     k
 }
 
 fn group_key(c: Convo, split: u64) -> Vec<u8> {
-    let mut k = chat_key(TIP_GROUP, c);
+    let mut k = chat_key(LEAF_GROUP, c);
     put_u64(&mut k, split);
     k
 }
 
 fn order_prefix(c: Convo, split: u64) -> Vec<u8> {
-    let mut k = chat_key(TIP_ORDER, c);
+    let mut k = chat_key(LEAF_ORDER, c);
     put_u64(&mut k, split);
     k
 }
@@ -111,7 +111,7 @@ fn order_key(c: Convo, split: u64, pos: u64, m: u64) -> Vec<u8> {
 }
 
 fn recent_key(c: Convo, pos: u64, kind: u64, split: u64) -> Vec<u8> {
-    let mut k = chat_key(TIP_RECENT, c);
+    let mut k = chat_key(LEAF_RECENT, c);
     put_u64(&mut k, pos);
     put_u64(&mut k, kind);
     put_u64(&mut k, split);
@@ -119,7 +119,7 @@ fn recent_key(c: Convo, pos: u64, kind: u64, split: u64) -> Vec<u8> {
 }
 
 fn all_key(pos: u64, c: Convo, kind: u64, split: u64) -> Vec<u8> {
-    let mut k = key::id(TIP_ALL, pos);
+    let mut k = key::id(LEAF_ALL, pos);
     put_chat(&mut k, c);
     put_u64(&mut k, kind);
     put_u64(&mut k, split);
@@ -272,7 +272,7 @@ fn by_jumps(view: &View, a: u64, b: u64) -> Result<Option<Option<u64>>, StoreErr
 
 /// Where a chat is, and the activity it got there at.
 fn at_of(view: &View, c: Convo) -> Result<Option<(Option<u64>, u64)>, StoreError> {
-    Ok(get_vals::<2>(view, &chat_key(TIP_AT, c))?.map(|[p, pos]| (uncode(p), pos)))
+    Ok(get_vals::<2>(view, &chat_key(LEAF_AT, c))?.map(|[p, pos]| (uncode(p), pos)))
 }
 
 fn set_at(
@@ -285,12 +285,12 @@ fn set_at(
     if let Some((old, opos)) = at_of(view, c)?
         && let Some(m) = old
     {
-        out.del(by_key(TIP_AT_BY, m, c));
+        out.del(by_key(LEAF_AT_BY, m, c));
         entry_del(out, c, opos, AT, 0);
     }
-    out.put(chat_key(TIP_AT, c), varints(&[code(to), pos]));
+    out.put(chat_key(LEAF_AT, c), varints(&[code(to), pos]));
     if let Some(m) = to {
-        out.put(by_key(TIP_AT_BY, m, c), Vec::new());
+        out.put(by_key(LEAF_AT_BY, m, c), Vec::new());
         entry_put(out, c, pos, AT, 0);
     }
     Ok(())
@@ -303,20 +303,20 @@ fn regroup_entry(out: &mut Out, c: Convo, split: u64, from: u64, to: u64) {
     }
 }
 
-fn drop_tip(view: &View, out: &mut Out, c: Convo, m: u64) -> Result<(), StoreError> {
-    let Some([split, pos]) = get_vals::<2>(view, &tip_key(c, m))? else {
+fn drop_leaf(view: &View, out: &mut Out, c: Convo, m: u64) -> Result<(), StoreError> {
+    let Some([split, pos]) = get_vals::<2>(view, &leaf_key(c, m))? else {
         return Ok(());
     };
-    out.del(tip_key(c, m));
+    out.del(leaf_key(c, m));
     out.del(order_key(c, split, pos, m));
-    out.del(by_key(TIP_BY, m, c));
+    out.del(by_key(LEAF_BY, m, c));
     let [latest, n] =
-        get_vals::<2>(view, &group_key(c, split))?.ok_or_else(|| bad("a tip's group"))?;
+        get_vals::<2>(view, &group_key(c, split))?.ok_or_else(|| bad("a leaf's group"))?;
     if n <= 1 {
         out.del(group_key(c, split));
         entry_del(out, c, latest, GROUP, split);
         if let Some(s) = uncode(split) {
-            out.del(by_key(TIP_SPLIT_BY, s, c));
+            out.del(by_key(LEAF_SPLIT_BY, s, c));
         }
         return Ok(());
     }
@@ -325,8 +325,8 @@ fn drop_tip(view: &View, out: &mut Out, c: Convo, m: u64) -> Result<(), StoreErr
         let p = order_prefix(c, split);
         for (k, _) in view.scan_vals_rev(&p, &key::prefix_end(&p), 2)? {
             let mut at = p.len();
-            let tp = get_u64(&k, &mut at).ok_or_else(|| bad("a tip order key"))?;
-            if get_u64(&k, &mut at).ok_or_else(|| bad("a tip order key"))? != m {
+            let tp = get_u64(&k, &mut at).ok_or_else(|| bad("a leaf order key"))?;
+            if get_u64(&k, &mut at).ok_or_else(|| bad("a leaf order key"))? != m {
                 next = tp;
                 break;
             }
@@ -337,8 +337,8 @@ fn drop_tip(view: &View, out: &mut Out, c: Convo, m: u64) -> Result<(), StoreErr
     Ok(())
 }
 
-/// `m` is no tip of the chat yet.
-fn add_tip(
+/// `m` is no leaf of the chat yet.
+fn add_leaf(
     view: &View,
     out: &mut Out,
     c: Convo,
@@ -346,9 +346,9 @@ fn add_tip(
     split: u64,
     pos: u64,
 ) -> Result<(), StoreError> {
-    out.put(tip_key(c, m), varints(&[split, pos]));
+    out.put(leaf_key(c, m), varints(&[split, pos]));
     out.put(order_key(c, split, pos, m), Vec::new());
-    out.put(by_key(TIP_BY, m, c), Vec::new());
+    out.put(by_key(LEAF_BY, m, c), Vec::new());
     match get_vals::<2>(view, &group_key(c, split))? {
         Some([latest, n]) => {
             let next = latest.max(pos);
@@ -359,7 +359,7 @@ fn add_tip(
             out.put(group_key(c, split), varints(&[pos, 1]));
             entry_put(out, c, pos, GROUP, split);
             if let Some(s) = uncode(split) {
-                out.put(by_key(TIP_SPLIT_BY, s, c), Vec::new());
+                out.put(by_key(LEAF_SPLIT_BY, s, c), Vec::new());
             }
         }
     }
@@ -388,12 +388,12 @@ fn move_chat(
             Ok((split, parent(v, a)?))
         })?;
         if split != Some(a) && above != split {
-            steps.run(|v, o| drop_tip(v, o, c, a))?;
-            steps.run(|v, o| add_tip(v, o, c, a, code(split), pos))?;
+            steps.run(|v, o| drop_leaf(v, o, c, a))?;
+            steps.run(|v, o| add_leaf(v, o, c, a, code(split), pos))?;
         }
     }
     if let Some(b) = to {
-        steps.run(|v, o| drop_tip(v, o, c, b))?;
+        steps.run(|v, o| drop_leaf(v, o, c, b))?;
     }
     steps.run(|v, o| set_at(v, o, c, to, pos))
 }
@@ -429,7 +429,7 @@ fn chats_by(view: &View, space: u64, m: u64) -> Result<Vec<Convo>, StoreError> {
 
 /// Message `m` is deleted; a chat at it is at `to` now, keeping its activity, and a group split off at it is split
 /// off at `parent`, the message its replies were moved under.
-pub fn message_gone(
+pub fn message_deleted(
     view: &View,
     out: &mut Out,
     m: u64,
@@ -437,68 +437,68 @@ pub fn message_gone(
     to: Option<u64>,
 ) -> Result<(), StoreError> {
     let mut steps = Steps::new(view);
-    for c in chats_by(view, TIP_BY, m)? {
-        steps.run(|v, o| drop_tip(v, o, c, m))?;
+    for c in chats_by(view, LEAF_BY, m)? {
+        steps.run(|v, o| drop_leaf(v, o, c, m))?;
     }
-    for c in chats_by(view, TIP_AT_BY, m)? {
+    for c in chats_by(view, LEAF_AT_BY, m)? {
         let Some((_, pos)) = steps.run(|v, _| at_of(v, c))? else {
             continue;
         };
         if let Some(t) = to {
-            steps.run(|v, o| drop_tip(v, o, c, t))?;
+            steps.run(|v, o| drop_leaf(v, o, c, t))?;
         }
         steps.run(|v, o| set_at(v, o, c, to, pos))?;
     }
-    for c in chats_by(view, TIP_SPLIT_BY, m)? {
+    for c in chats_by(view, LEAF_SPLIT_BY, m)? {
         let p = order_prefix(c, code(Some(m)));
-        let tips = steps.run(|v, _| {
+        let leaves = steps.run(|v, _| {
             v.scan(&p, &key::prefix_end(&p), usize::MAX)?
                 .into_iter()
                 .map(|(k, _)| {
                     let mut at = p.len();
-                    let pos = get_u64(&k, &mut at).ok_or_else(|| bad("a tip order key"))?;
+                    let pos = get_u64(&k, &mut at).ok_or_else(|| bad("a leaf order key"))?;
                     Ok((
                         pos,
-                        get_u64(&k, &mut at).ok_or_else(|| bad("a tip order key"))?,
+                        get_u64(&k, &mut at).ok_or_else(|| bad("a leaf order key"))?,
                     ))
                 })
                 .collect::<Result<Vec<_>, StoreError>>()
         })?;
-        for (pos, t) in tips {
-            steps.run(|v, o| drop_tip(v, o, c, t))?;
-            steps.run(|v, o| add_tip(v, o, c, t, code(parent), pos))?;
+        for (pos, t) in leaves {
+            steps.run(|v, o| drop_leaf(v, o, c, t))?;
+            steps.run(|v, o| add_leaf(v, o, c, t, code(parent), pos))?;
         }
     }
     steps.finish(out);
     Ok(())
 }
 
-/// A chat is gone: its place and its tips go with it.
-pub fn chat_gone(view: &View, out: &mut Out, c: Convo) -> Result<(), StoreError> {
+/// A chat is gone: its place and its leaves go with it.
+pub fn chat_deleted(view: &View, out: &mut Out, c: Convo) -> Result<(), StoreError> {
     if let Some((at, pos)) = at_of(view, c)? {
-        out.del(chat_key(TIP_AT, c));
+        out.del(chat_key(LEAF_AT, c));
         if let Some(m) = at {
-            out.del(by_key(TIP_AT_BY, m, c));
+            out.del(by_key(LEAF_AT_BY, m, c));
             entry_del(out, c, pos, AT, 0);
         }
     }
-    let tp = chat_key(TIP, c);
+    let tp = chat_key(LEAF, c);
     for (k, v) in view.scan(&tp, &key::prefix_end(&tp), usize::MAX)? {
         let mut at = tp.len();
-        let m = get_u64(&k, &mut at).ok_or_else(|| bad("a tip key"))?;
+        let m = get_u64(&k, &mut at).ok_or_else(|| bad("a leaf key"))?;
         let [split, pos] = parse_varints::<2>(&v)?;
         out.del(order_key(c, split, pos, m));
-        out.del(by_key(TIP_BY, m, c));
+        out.del(by_key(LEAF_BY, m, c));
         out.del(k);
     }
-    let gp = chat_key(TIP_GROUP, c);
+    let gp = chat_key(LEAF_GROUP, c);
     for (k, v) in view.scan(&gp, &key::prefix_end(&gp), usize::MAX)? {
         let mut at = gp.len();
-        let split = get_u64(&k, &mut at).ok_or_else(|| bad("a tip group key"))?;
+        let split = get_u64(&k, &mut at).ok_or_else(|| bad("a leaf group key"))?;
         let [latest, _] = parse_varints::<2>(&v)?;
         entry_del(out, c, latest, GROUP, split);
         if let Some(s) = uncode(split) {
-            out.del(by_key(TIP_SPLIT_BY, s, c));
+            out.del(by_key(LEAF_SPLIT_BY, s, c));
         }
         out.del(k);
     }
@@ -506,14 +506,14 @@ pub fn chat_gone(view: &View, out: &mut Out, c: Convo) -> Result<(), StoreError>
 }
 
 /// A session is gone, with its own conversations.
-pub fn session_gone(view: &View, out: &mut Out, s: u64) -> Result<(), StoreError> {
-    let mut p = key::of(TIP_AT);
+pub fn session_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreError> {
+    let mut p = key::of(LEAF_AT);
     put_u64(&mut p, 1);
     put_u64(&mut p, s);
     for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
-        let mut at = key::of(TIP_AT).len();
+        let mut at = key::of(LEAF_AT).len();
         let c = get_chat(&k, &mut at).ok_or_else(|| bad("a recent history key"))?;
-        chat_gone(view, out, c)?;
+        chat_deleted(view, out, c)?;
     }
     Ok(())
 }
@@ -522,13 +522,13 @@ pub fn session_gone(view: &View, out: &mut Out, s: u64) -> Result<(), StoreError
 pub enum Entry {
     /// Where a chat is now.
     At { chat: Convo, at: u64, activity: u64 },
-    /// A group: its latest tip, the activity it got that at, and how many tips it has.
+    /// A group: its latest leaf, the activity it got that at, and how many leaves it has.
     Group {
         chat: Convo,
         split: Option<u64>,
         latest: u64,
         activity: u64,
-        tips: u64,
+        leaves: u64,
     },
 }
 
@@ -542,7 +542,7 @@ fn entry_of(view: &View, c: Convo, kind: u64, split: u64) -> Result<Option<Entry
             })
         }));
     }
-    let Some([_, tips]) = get_vals::<2>(view, &group_key(c, split))? else {
+    let Some([_, leaves]) = get_vals::<2>(view, &group_key(c, split))? else {
         return Ok(None);
     };
     let p = order_prefix(c, split);
@@ -554,14 +554,14 @@ fn entry_of(view: &View, c: Convo, kind: u64, split: u64) -> Result<Option<Entry
         return Ok(None);
     };
     let mut at = p.len();
-    let activity = get_u64(&k, &mut at).ok_or_else(|| bad("a tip order key"))?;
-    let latest = get_u64(&k, &mut at).ok_or_else(|| bad("a tip order key"))?;
+    let activity = get_u64(&k, &mut at).ok_or_else(|| bad("a leaf order key"))?;
+    let latest = get_u64(&k, &mut at).ok_or_else(|| bad("a leaf order key"))?;
     Ok(Some(Entry::Group {
         chat: c,
         split: uncode(split),
         latest,
         activity,
-        tips,
+        leaves,
     }))
 }
 
@@ -574,8 +574,8 @@ pub fn entries(
     limit: usize,
 ) -> Result<Vec<(Vec<u8>, Entry)>, StoreError> {
     let p = match chat {
-        Some(c) => chat_key(TIP_RECENT, c),
-        None => key::of(TIP_ALL),
+        Some(c) => chat_key(LEAF_RECENT, c),
+        None => key::of(LEAF_ALL),
     };
     let end = match before {
         Some(b) if b.starts_with(&p) && b.len() > p.len() => b.to_vec(),
@@ -608,9 +608,9 @@ pub fn entries(
     Ok(out)
 }
 
-/// A page of a group's tips, the latest activity first, each with its activity and the cursor to read the tips after
+/// A page of a group's leaves, the latest activity first, each with its activity and the cursor to read the leaves after
 /// it from.
-pub fn group_tips(
+pub fn group_leaves(
     view: &View,
     chat: Convo,
     split: Option<u64>,
@@ -620,15 +620,15 @@ pub fn group_tips(
     let p = order_prefix(chat, code(split));
     let end = match before {
         Some(b) if b.starts_with(&p) && b.len() > p.len() => b.to_vec(),
-        Some(_) => return Err(StoreError::Refused("a tip cursor of another group".into())),
+        Some(_) => return Err(StoreError::Refused("a leaf cursor of another group".into())),
         None => key::prefix_end(&p),
     };
     view.scan_vals_rev(&p, &end, limit)?
         .into_iter()
         .map(|(k, _)| {
             let mut at = p.len();
-            let pos = get_u64(&k, &mut at).ok_or_else(|| bad("a tip order key"))?;
-            let m = get_u64(&k, &mut at).ok_or_else(|| bad("a tip order key"))?;
+            let pos = get_u64(&k, &mut at).ok_or_else(|| bad("a leaf order key"))?;
+            let m = get_u64(&k, &mut at).ok_or_else(|| bad("a leaf order key"))?;
             Ok((k, m, pos))
         })
         .collect()
@@ -693,9 +693,9 @@ pub fn conversion_step(
             for (k, v) in found {
                 let mut at = hp.len();
                 let s = get_u64(&k, &mut at).ok_or_else(|| bad("a history key"))?;
-                let [t, gone, rp, _] = parse_varints::<4>(&v)?;
+                let [t, deleted, rp, _] = parse_varints::<4>(&v)?;
                 last = Some(k);
-                if gone == 1 || !chat::is_session(view, s)? {
+                if deleted == 1 || !chat::is_session(view, s)? {
                     continue;
                 }
                 let (tree, to, pos) = match sessions::Target::of(t) {

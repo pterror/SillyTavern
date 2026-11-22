@@ -1072,11 +1072,11 @@ fn layout_curve(kind: &str, cards: usize, ks: &str) {
                 st_engine::keyspace::val::put_u64(&mut kb, block);
                 a.posting_bytes += u64::from(key_len) + kb.len() as u64
                     + st_engine::keyspace::val::map_bytes(&pairs).len() as u64;
-                let mut fields_held: u64 = 0;
+                let mut fields_seen: u64 = 0;
                 let mut last_doc_in_block = None;
                 for (&sl, &(e, gr)) in &slots {
                     let (doc, f) = se::unslot(block, sl);
-                    fields_held |= 1 << f;
+                    fields_seen |= 1 << f;
                     a.slots += 1;
                     if last_doc_in_block != Some(doc) {
                         a.df += 1;
@@ -1086,7 +1086,7 @@ fn layout_curve(kind: &str, cards: usize, ks: &str) {
                     }
                     a.inline_bytes += 1 + varint_bytes(e.max(gr));
                 }
-                a.max_slots += u64::from(readings) * (1 + u64::from(fields_held.count_ones()));
+                a.max_slots += u64::from(readings) * (1 + u64::from(fields_seen.count_ones()));
             }
         }
     };
@@ -1674,7 +1674,7 @@ fn terms(s: &Store) {
     let end = key::prefix_end(&start);
     let mut from = start.clone();
     let mut over = [0u64; 4];
-    let mut held = [0u64; 2];
+    let mut capped = [0u64; 2];
     let sizes = [128i64, 512, 1024, 4096];
     loop {
         let page = s.scan(&from, &end, 65536).unwrap();
@@ -1688,8 +1688,8 @@ fn terms(s: &Store) {
                 }
             }
             if n > 128 {
-                held[0] += 128;
-                held[1] += n.min(1024) as u64;
+                capped[0] += 128;
+                capped[1] += n.min(1024) as u64;
             }
         }
         match page.last() {
@@ -1701,8 +1701,8 @@ fn terms(s: &Store) {
         }
     }
     println!(
-        "{{\"phase\":\"terms\",\"over_128\":{},\"over_512\":{},\"over_1024\":{},\"over_4096\":{},\"held_128\":{},\"held_1024\":{}}}",
-        over[0], over[1], over[2], over[3], held[0], held[1]
+        "{{\"phase\":\"terms\",\"over_128\":{},\"over_512\":{},\"over_1024\":{},\"over_4096\":{},\"capped_128\":{},\"capped_1024\":{}}}",
+        over[0], over[1], over[2], over[3], capped[0], capped[1]
     );
 }
 

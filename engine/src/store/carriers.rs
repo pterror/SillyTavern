@@ -440,7 +440,7 @@ struct OtherMover {
 impl Others {
     fn read(view: &View, kind: TermKind, term: &str, except: u64) -> Result<Others, StoreError> {
         let want = (kind, term.to_string());
-        let holds = |name: &[u8]| name_terms(name).contains(&want);
+        let has_term = |name: &[u8]| name_terms(name).contains(&want);
         let mut o = Others {
             kind,
             term: term.to_string(),
@@ -459,11 +459,11 @@ impl Others {
                 return Err(entry_err("a moving tag has no move"));
             };
             let named = if f.pending {
-                holds(&indexed_name(view, tag)?)
+                has_term(&indexed_name(view, tag)?)
             } else {
-                holds(&f.target_name)
+                has_term(&f.target_name)
             };
-            let (target, mapped) = (holds(&f.target_name), holds(&f.mapped_name));
+            let (target, mapped) = (has_term(&f.target_name), has_term(&f.mapped_name));
             o.movers.push(OtherMover {
                 tag,
                 cursor: f.cursor,
@@ -647,7 +647,7 @@ pub fn merging(view: &View, out: &mut Out, tag: u64) -> Result<(), StoreError> {
         return Ok(());
     }
     let name = indexed_name(view, tag)?;
-    let gone = |target_heavy: bool| Flight {
+    let emptying = |target_heavy: bool| Flight {
         mapped_name: name.clone(),
         target_heavy,
         target_name: Vec::new(),
@@ -655,11 +655,11 @@ pub fn merging(view: &View, out: &mut Out, tag: u64) -> Result<(), StoreError> {
         pending: true,
     };
     let (heavy, f) = match tag_map(view, tag)? {
-        None => (false, gone(false)),
+        None => (false, emptying(false)),
         Some(TagMap {
             heavy,
             flight: None,
-        }) => (heavy, gone(heavy)),
+        }) => (heavy, emptying(heavy)),
         Some(TagMap {
             heavy,
             flight: Some(mut f),

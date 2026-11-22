@@ -15,7 +15,7 @@ import { draft, without } from './entity-draft.js';
  * @property {EntityDraft[]} personas
  * @property {string | null | undefined} userPersona
  * @property {string | undefined} currentPersona
- * @property {{ holder: PersonaConnection, personas: string[] }[]} connected
+ * @property {{ owner: PersonaConnection, personas: string[] }[]} connected
  * @property {string | undefined} username
  * @property {string[]} warnings
  */
@@ -31,7 +31,7 @@ export function personasFromUpstream(settings) {
     const names = settings.personas ?? {};
     const descriptions = settings.persona_descriptions ?? {};
     const avatars = [...new Set([...Object.keys(data), ...Object.keys(names), ...Object.keys(descriptions)])];
-    /** @type {Map<string, { holder: PersonaConnection, personas: string[] }>} */
+    /** @type {Map<string, { owner: PersonaConnection, personas: string[] }>} */
     const connected = new Map();
     const personas = avatars.map((avatar) => {
         const record = data[avatar] ?? { ...descriptions[avatar], name: names[avatar] ?? descriptions[avatar]?.name ?? '' };
@@ -40,9 +40,9 @@ export function personasFromUpstream(settings) {
                 warnings.push(`persona ${JSON.stringify(avatar)}: a connection that names no character or group is dropped: ${JSON.stringify(connection)}`);
                 continue;
             }
-            const holder = `${connection.type}:${connection.id}`;
-            if (!connected.has(holder)) connected.set(holder, { holder: { type: connection.type, id: connection.id }, personas: [] });
-            const list = connected.get(holder).personas;
+            const owner = `${connection.type}:${connection.id}`;
+            if (!connected.has(owner)) connected.set(owner, { owner: { type: connection.type, id: connection.id }, personas: [] });
+            const list = connected.get(owner).personas;
             if (!list.includes(avatar)) list.push(avatar);
         }
         return draft(TYPE.persona, avatar, without(record, ['connections']));
@@ -60,16 +60,16 @@ export function personasFromUpstream(settings) {
 
 /**
  * @param {EntityDraft[]} personas
- * @param {{ userPersona?: string | null, currentPersona?: string, connected?: { holder: PersonaConnection, personas: string[] }[], username?: string }} statements
+ * @param {{ userPersona?: string | null, currentPersona?: string, connected?: { owner: PersonaConnection, personas: string[] }[], username?: string }} statements
  * @returns {{ persona_data: Record<string, Record<string, unknown>>, personas: Record<string, unknown>, persona_descriptions: Record<string, Record<string, unknown>>, default_persona: string | null, user_avatar: string | undefined, username: string | undefined }}
  */
 export function personasToUpstream(personas, statements) {
     /** @type {Map<string, PersonaConnection[]>} */
     const connectionsOf = new Map();
-    for (const { holder, personas: list } of statements.connected ?? []) {
+    for (const { owner, personas: list } of statements.connected ?? []) {
         for (const avatar of list) {
             if (!connectionsOf.has(avatar)) connectionsOf.set(avatar, []);
-            connectionsOf.get(avatar).push({ ...holder });
+            connectionsOf.get(avatar).push({ ...owner });
         }
     }
     /** @type {Record<string, Record<string, unknown>>} */

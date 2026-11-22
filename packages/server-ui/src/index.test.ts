@@ -379,9 +379,9 @@ test("streams one view's parts without waiting for another's", async () => {
 });
 
 test("tells areas when a tab's last stream closes", async () => {
-    const gone: string[] = [];
+    const closed: string[] = [];
     const told = createUi(
-        [defineArea({ schemas: {}, views: {}, actions: {}, gone: (session) => void gone.push(session) })],
+        [defineArea({ schemas: {}, views: {}, actions: {}, sessionClosed: (session) => void closed.push(session) })],
         {
             userOf: () => alice,
             chatOf: async () => null,
@@ -390,24 +390,24 @@ test("tells areas when a tab's last stream closes", async () => {
     const first = told.attach(alice, sessions.a1, () => {});
     const second = told.attach(alice, sessions.a1, () => {});
     first();
-    expect(gone).toEqual([]);
+    expect(closed).toEqual([]);
     second();
-    expect(gone).toEqual([sessions.a1]);
+    expect(closed).toEqual([sessions.a1]);
 });
 
 test('treats a session taken over by another user as a new tab', () => {
-    const gone: string[] = [];
+    const closed: string[] = [];
     const told = createUi(
-        [defineArea({ schemas: {}, views: {}, actions: {}, gone: (session) => void gone.push(session) })],
+        [defineArea({ schemas: {}, views: {}, actions: {}, sessionClosed: (session) => void closed.push(session) })],
         { userOf: () => alice, chatOf: async () => null },
     );
     told.attach(alice, sessions.a1, () => {});
     told.attach(alice, sessions.a1, () => {});
-    expect(gone).toEqual([]);
+    expect(closed).toEqual([]);
     const stop = told.attach(bob, sessions.a1, () => {});
-    expect(gone).toEqual([sessions.a1]);
+    expect(closed).toEqual([sessions.a1]);
     stop();
-    expect(gone).toEqual([sessions.a1, sessions.a1]);
+    expect(closed).toEqual([sessions.a1, sessions.a1]);
 });
 
 test('answers a read without a tab, view or push', async () => {

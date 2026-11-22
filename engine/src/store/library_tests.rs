@@ -1120,14 +1120,14 @@ fn entity_feed(s: &Store, after: u64) -> Vec<(u64, Option<String>)> {
         .map(|e| {
             let Js::Obj(f) = e else { panic!() };
             let Js::Big(id) = f[1].1 else { panic!() };
-            let gone = match &f[2].1 {
+            let deleted = match &f[2].1 {
                 Js::Obj(g) => match &g[1].1 {
                     Js::Text(k) => Some(String::from_utf8(k.clone()).unwrap()),
                     _ => panic!(),
                 },
                 _ => None,
             };
-            (id, gone)
+            (id, deleted)
         })
         .collect()
 }

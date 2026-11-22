@@ -470,7 +470,7 @@ fn query(scope: Scope, word: &str, fields: Option<Vec<u32>>) -> Query {
     }
 }
 
-fn holds(values: &[String], word: &str, prefix: bool) -> bool {
+fn matches(values: &[String], word: &str, prefix: bool) -> bool {
     let w = tokens(word.as_bytes());
     let n = w.len();
     let last_prefix = (prefix || n > 1) && w[n - 1].chars().count() >= 2;
@@ -487,7 +487,7 @@ impl Model {
         if scope == Scope::SESSIONS {
             for (s, n) in &self.sessions {
                 if let Some(n) = n
-                    && holds(std::slice::from_ref(n), word, true)
+                    && matches(std::slice::from_ref(n), word, true)
                 {
                     out.insert(*s);
                 }
@@ -565,7 +565,7 @@ impl Model {
                 }
                 _ => (false, Vec::new(), false),
             };
-            if in_scope && holds(&vals, word, prefix) {
+            if in_scope && matches(&vals, word, prefix) {
                 out.insert(e);
             }
         }
