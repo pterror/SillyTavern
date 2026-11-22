@@ -97,7 +97,7 @@ export function TriggerLine(props: {
     const triggers = () => props.keys.filter((key) => !props.names.includes(key));
     return (
         <Show
-            when={!(props.constantInstead === true && props.cardSettings?.comesIn === 'always')}
+            when={!(props.constantInstead === true && props.cardSettings?.status === 'always')}
             fallback={<span class="wb-card-triggers-text">{t('Constant')}</span>}
         >
             <Show when={triggers().length === 0 && secondary().length === 0}>

@@ -29,7 +29,7 @@ most 120 characters).
 have it, and a key's popover lists a bounded page of them.
 
 **The imported-book offer**: each entry's state (named; offered: it has a title, and a key with the title's words that
-isn't a name) is kept by its own writes, with counts per book. The book field `\u0001namesOffer` is absent (offered),
+isn't a name) is kept by its own writes, with counts per book. The book field `\u0001nameSuggestion` is absent (offered),
 `marking`, `done`, `declined` or `undoing`. Marking and undoing are jobs in chunks; each marked entry gets a mark record
 of the names it added, which a later names write by anyone else drops, so Undo leaves the author's own choices alone.
 

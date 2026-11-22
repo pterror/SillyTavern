@@ -324,5 +324,5 @@ test('distinguishes vector search in card facts', async () => {
     const entries = await lib.books.storedEntries(id);
     const ids = [1, 2, 3, 4].map(uid => String(entries.find(({ entity }) => entity.key.endsWith(`:${uid}`)).entity.id));
     const cardSettings = await ports.readCardSettings(uiUser, String(id), ids, false);
-    assert.deepEqual(cardSettings.map(settings => settings.comesIn), ['found', 'always', 'never', 'keyword']);
+    assert.deepEqual(cardSettings.map(settings => settings.status), ['found', 'always', 'never', 'keyword']);
 });

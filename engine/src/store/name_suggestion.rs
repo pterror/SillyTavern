@@ -20,7 +20,7 @@ pub const NAME_SUGGESTION_COUNTS: u64 = 245;
 // (b) → MARKING or UNDOING, while the book's offer field says so: the running job's marker.
 pub const NAME_SUGGESTION_RUNNING: u64 = 246;
 
-pub const SUGGESTION_FIELD: &[u8] = b"\x01namesOffer";
+pub const SUGGESTION_FIELD: &[u8] = b"\x01nameSuggestion";
 
 const NAMED: u8 = 1;
 const SUGGESTED: u8 = 2;

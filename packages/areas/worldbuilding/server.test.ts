@@ -208,7 +208,7 @@ const resultCard = (rank: number): EntryCell => {
         ...cell,
         cardSettings: {
             version: '1',
-            comesIn: 'keyword',
+            status: 'keyword',
             keysecondary: [],
             selectiveLogic: 0,
             position: 0,
@@ -511,7 +511,7 @@ function world(
         readCardSettings: async (_u, _book, entries, tokens) =>
             entries.map((entry) => ({
                 version: '1',
-                comesIn: 'keyword',
+                status: 'keyword',
                 keysecondary: [],
                 selectiveLogic: 0,
                 position: 0,
@@ -3091,7 +3091,7 @@ test("lists a world's views in tab order", async () => {
     const navigated = await w.act('worldbuilding.navigate', overviewNavigation(withoutGrouping));
     expect(navigated).toMatchObject({ own: expect.arrayContaining([VIEWS_VIEW]) });
     const cards = await w.view<OverviewView>(OVERVIEW_VIEW);
-    expect(entriesOf(cards)[0]).toMatchObject({ cardSettings: { comesIn: 'keyword', tokens: null } });
+    expect(entriesOf(cards)[0]).toMatchObject({ cardSettings: { status: 'keyword', tokens: null } });
     const views = await w.view<ViewsView>(VIEWS_VIEW);
     expect(views).toMatchObject({
         book: '1',
@@ -3106,7 +3106,7 @@ test("lists a world's views in tab order", async () => {
     await w.act('worldbuilding.showView', { book: '1', view: 'debts', overview: visibleRange });
     expect((await w.view<OverviewView>(OVERVIEW_VIEW)).groupBy).toBe('2');
     const rows = await w.view<OverviewView>(OVERVIEW_VIEW);
-    expect(entriesOf(rows)[0]).toMatchObject({ cardSettings: { comesIn: 'keyword', tokens: 10 } });
+    expect(entriesOf(rows)[0]).toMatchObject({ cardSettings: { status: 'keyword', tokens: 10 } });
     expect(await w.act('worldbuilding.showView', { book: '1', view: 'gone', overview: visibleRange })).toMatchObject({
         rejected: 'View not found.',
     });

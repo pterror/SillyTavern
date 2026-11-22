@@ -37,7 +37,7 @@ test('suggests title keys as names for an imported book', async () => {
     assert.equal(await namesOf('Imported', count), undefined, 'an entry with no key of its title is left as it was');
 
     const worldFile = await lib.books.read('Imported');
-    assert.equal(Object.keys(worldFile).some(field => field.includes('namesOffer')), false, 'the offer is no part of the world file');
+    assert.equal(Object.keys(worldFile).some(field => field.includes('nameSuggestion')), false, 'the offer is no part of the world file');
     await lib.books.write('Imported', { ...worldFile, name: 'Imported again' });
     assert.equal((await lib.books.nameSuggestion(book)).state, 'done', 'a whole-world save keeps the offer as it was');
 });
@@ -62,7 +62,7 @@ test('undoes unchanged marks in chunks and restores the suggestion', async () =>
 test('resumes a job found on store open', async () => {
     await lib.books.write('Resumed', { entries: imported(3) });
     const { id: book } = await lib.books.find('Resumed');
-    await lib.store.commit([{ kind: 'textValue', entity: book, field: '\u0001namesOffer', text: 'marking' }]);
+    await lib.store.commit([{ kind: 'textValue', entity: book, field: '\u0001nameSuggestion', text: 'marking' }]);
     await lib.books.jobs.resume();
     await lib.books.jobs.settled();
     const resumed = await lib.books.nameSuggestion(book);

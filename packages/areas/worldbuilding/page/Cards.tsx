@@ -186,7 +186,7 @@ export function Card(props: { cell: EntryCell; region: Membership; actions: Card
                 'wb-card',
                 {
                     'wb-card-menu-open': arrange.menu(),
-                    'wb-card-disabled': props.cell.cardSettings?.comesIn === 'never',
+                    'wb-card-disabled': props.cell.cardSettings?.status === 'never',
                     'wb-sel': picked(props.actions, props.cell.entry),
                     'wb-selecting': props.actions.pick?.showing() === true,
                 },
@@ -229,7 +229,7 @@ function Facts(props: { cell: EntryCell; actions: CardActions }) {
         <Show when={props.cell.cardSettings}>
             {(cardSettings) => (
                 <div class="wb-card-settings">
-                    <Show when={props.actions.book()} fallback={<StatusDot status={cardSettings().comesIn} />}>
+                    <Show when={props.actions.book()} fallback={<StatusDot status={cardSettings().status} />}>
                         {(book) => (
                             <>
                                 <EnabledToggle
@@ -304,7 +304,7 @@ export function Region(props: { cell: EntryCell; region: Membership; actions: Ca
                 'wb-region',
                 {
                     'wb-card-menu-open': arrange.menu(),
-                    'wb-card-disabled': props.cell.cardSettings?.comesIn === 'never',
+                    'wb-card-disabled': props.cell.cardSettings?.status === 'never',
                     'wb-sel': picked(props.actions, props.cell.entry),
                     'wb-selecting': props.actions.pick?.showing() === true,
                 },

@@ -36,8 +36,8 @@ const WIDTHS: Record<RowField, string> = {
     relations: '190px',
     names: '190px',
     triggers: 'minmax(180px,1fr)',
-    comesIn: '130px',
-    goes: '230px',
+    status: '130px',
+    position: '230px',
     order: '60px',
     chance: '64px',
     tokens: '64px',
@@ -45,7 +45,7 @@ const WIDTHS: Record<RowField, string> = {
 
 const NUMERIC = new Set<RowField>(['order', 'chance', 'tokens']);
 
-const COMES: { comes: CardSettings['comesIn']; label: string; change: Partial<EntrySettings> }[] = [
+const COMES: { comes: CardSettings['status']; label: string; change: Partial<EntrySettings> }[] = [
     { comes: 'keyword', label: 'Keyword', change: { constant: false, vectorized: false, disable: false } },
     { comes: 'always', label: 'Constant', change: { constant: true, vectorized: false, disable: false } },
     { comes: 'found', label: 'Vectorized', change: { constant: false, vectorized: true, disable: false } },
@@ -171,13 +171,13 @@ function Row(props: { cell: EntryCell; depth: number; context: RowsContext }) {
                         />
                     </span>
                 );
-            case 'comesIn':
+            case 'status':
                 return entryMetadata ? (
                     <ComesCell book={props.context.book} entry={props.cell.entry} cardSettings={entryMetadata} />
                 ) : (
                     <span />
                 );
-            case 'goes':
+            case 'position':
                 return entryMetadata ? (
                     <PositionCell book={props.context.book} entry={props.cell.entry} cardSettings={entryMetadata} />
                 ) : (
@@ -220,7 +220,7 @@ function Row(props: { cell: EntryCell; depth: number; context: RowsContext }) {
     };
     return (
         <div
-            class={['wb-tr', { 'wb-tr-sel': selected(), 'wb-tr-off': cardSettings()?.comesIn === 'never' }]}
+            class={['wb-tr', { 'wb-tr-sel': selected(), 'wb-tr-off': cardSettings()?.status === 'never' }]}
             data-entry={props.cell.entry}
             data-pick={props.cell.entry}
             style={{ 'grid-template-columns': columnsOf(props.context.fields) }}
@@ -295,21 +295,21 @@ function ComesCell(props: { book: string; entry: string; cardSettings: CardSetti
     const { t } = useUi();
     const wb = useWb();
     const [editing, setEditing] = createSignal(false);
-    const comesInLabel = () => t(COMES.find((one) => one.comes === props.cardSettings.comesIn)?.label ?? '');
+    const statusLabel = () => t(COMES.find((one) => one.comes === props.cardSettings.status)?.label ?? '');
     return (
         <span>
             <Show
                 when={editing()}
                 fallback={
                     <button type="button" class="wb-cell" onClick={() => setEditing(true)}>
-                        {comesInLabel()}
+                        {statusLabel()}
                     </button>
                 }
             >
                 <select
                     class="wb-cell-edit text_pole margin0"
                     aria-label={t('Status')}
-                    value={props.cardSettings.comesIn}
+                    value={props.cardSettings.status}
                     ref={(element) => queueMicrotask(() => element.focus())}
                     onBlur={() => setEditing(false)}
                     onChange={(event) => {
