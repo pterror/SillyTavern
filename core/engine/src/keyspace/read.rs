@@ -41,9 +41,10 @@ pub fn values(ks: &Keyspace, layers: &[Layer], key: &[u8]) -> KsResult<Vec<Val>>
 
 fn values_in<'a>(ks: &Keyspace, layers: impl Iterator<Item = Layer<'a>>, key: &[u8]) -> KsResult<Vec<Val>> {
     let mut out = Vec::new();
+    let prefix = ks.prefix_of(key);
     for l in layers {
         let v = match l {
-            Layer::Run(r) => r.get(key, ks.cache(), &ks.counts)?,
+            Layer::Run(r) => r.get(key, prefix, ks.cache(), &ks.counts)?,
             l => l.with(|m, seq| mem_get(m, seq, key)).flatten(),
         };
         if let Some(v) = v {
@@ -71,6 +72,18 @@ pub fn estimate(ks: &Keyspace, layers: &[Layer], start: &[u8], end: &[u8]) -> Ks
         };
     }
     Ok(n)
+}
+
+/// Whether run `r` may hold an entry of `[start, end)`: by its keys' range, and by its prefix filter when the range
+/// lies inside one prefix.
+fn run_may_hold(ks: &Keyspace, r: &Run, start: &[u8], end: &[u8]) -> KsResult<bool> {
+    if !r.may_hold(start, end) {
+        return Ok(false);
+    }
+    match ks.prefix_within(start, end) {
+        Some(p) => r.may_hold_prefix(p, ks.cache(), &ks.counts),
+        None => Ok(true),
+    }
 }
 
 type Page = (Vec<(Vec<u8>, Val)>, bool);
@@ -134,7 +147,7 @@ pub fn scan(
         for (l, p) in layers.iter().zip(pages) {
             match (l, p) {
                 (_, Some((p, _))) => sources.push(Box::new(VecSource::new(p))),
-                (Layer::Run(r), None) if r.may_hold(&from, &to) => {
+                (Layer::Run(r), None) if run_may_hold(ks, r, &from, &to)? => {
                     if rev {
                         sources.push(Box::new(RunRevIter::new(
                             (*r).clone(),
@@ -224,7 +237,7 @@ impl<'a> Ranked<'a> {
         let mut sources: Vec<Box<dyn Source + 'a>> = Vec::new();
         for l in layers {
             match l {
-                Layer::Run(r) if r.may_hold(start, end) => sources.push(Box::new(RunIter::new(
+                Layer::Run(r) if run_may_hold(ks, r, start, end)? => sources.push(Box::new(RunIter::new(
                     (*r).clone(),
                     start,
                     Some(ks.cache()),
@@ -304,6 +317,7 @@ pub fn get_in<'a, T>(
         Some(Ref::Del) => Hit::Del,
         Some(_) => Hit::Operand,
     };
+    let prefix = ks.prefix_of(key);
     for l in layers.clone() {
         let hit = match l {
             Layer::Own(m) => match m.get_ref(key, None) {
@@ -323,7 +337,7 @@ pub fn get_in<'a, T>(
                     r => of(r),
                 }
             }
-            Layer::Run(r) => match r.locate(key, ks.cache(), &ks.counts)? {
+            Layer::Run(r) => match r.locate(key, prefix, ks.cache(), &ks.counts)? {
                 None => Hit::Missing,
                 Some((block, at)) => {
                     if let Some(b) = block.put_bytes(at) {
@@ -406,7 +420,7 @@ pub fn visit<'a>(
         match l {
             Layer::Own(m) => srcs.push(Src::Mem(m.cursor(start, end, rev, None))),
             Layer::Shared(_, seq) => srcs.push(Src::Mem(g.as_ref().unwrap().cursor(start, end, rev, seq))),
-            Layer::Run(r) if r.may_hold(start, end) => srcs.push(Src::Run(if rev {
+            Layer::Run(r) if run_may_hold(ks, r, start, end)? => srcs.push(Src::Run(if rev {
                 Box::new(RunRevIter::new((*r).clone(), end, start, Some(ks.cache()), Some(&ks.counts))?)
             } else {
                 Box::new(RunIter::new((*r).clone(), start, Some(ks.cache()), Some(&ks.counts))?)

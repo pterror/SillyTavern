@@ -369,9 +369,17 @@ pub const SMALL: engine::Config = engine::Config {
         fan_in: 2,
         block_size: 512,
         max_frozen: 1,
+        prefix: Some(engine::user_prefix(st_core_store::durable::prefix)),
     },
     clean_bytes: 16 << 10,
 };
+
+/// The engine's own sizes, with the store's prefixes.
+pub fn sized() -> engine::Config {
+    let mut c = engine::Config::default();
+    c.ks.prefix = Some(engine::user_prefix(st_core_store::durable::prefix));
+    c
+}
 
 /// A pool on threads, or simulated from a seed.
 pub fn pool(seed: Option<u64>) -> Arc<Pool> {

@@ -344,6 +344,59 @@ pub fn released(pos: u64) -> Vec<u8> {
 pub fn blobrec(h: &Hash) -> Vec<u8> {
     K::t(BLOBREC).b(&h.0).k()
 }
+/// How long the prefix of `k` is: the table and the fields naming the one thing a range read of the table reads the
+/// keys of (an entity's cells, an entity's rows of an index, a list element's links at a level), for a table whose
+/// keys are few for each such thing. A key's prefix is decided by the prefix's own bytes. 0 for a table read only by
+/// key or across such things, or whose keys are many for one (a node's, a list's, an index key's), and for a key
+/// too short to hold one.
+pub fn prefix(k: &[u8]) -> usize {
+    let Some(&tag) = k.first() else { return 0 };
+    let name = |at: usize| Some(at + super::codec::esc_len(k.get(at..)?)?);
+    let n = match tag {
+        CELL | DELS | EPOS | EMERGE | EXNODE | LENT | RECENT | REVS => Some(9),
+        LLINK | LPREV => Some(10),
+        BACK | RHIST => Some(17),
+        BLOBREC => Some(33),
+        LROWS | LOF => name(1).map(|n| n + 8),
+        _ => None,
+    };
+    n.filter(|n| *n <= k.len()).unwrap_or(0)
+}
+
 pub fn table(tag: u8) -> (Vec<u8>, Vec<u8>) {
     (vec![tag], vec![tag + 1])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_has_the_prefix_of_every_range_read_of_its_thing() {
+        let (e, x) = (EntityId(5), NodeId(3));
+        for (whole, read) in [
+            (cell(e, "m\0x", x, 9), cell_at(e, "m\0x", x)),
+            (epos(e, 9), eposes(e)),
+            (rhist(4, e, x, 7, 2, &[1, 2]), rhists(4, e, x)),
+            (back(4, e, x), backs_of(4, e)),
+            (llink(8, 2, 11), llinks(8, 2)),
+            (lrows("m\0x", e, x), lrows_of("m\0x", e)),
+            (lof("m", e, 6), lofs("m", e)),
+        ] {
+            let n = prefix(&whole);
+            assert!(n > 0 && n <= read.len(), "{whole:?}");
+            assert_eq!(prefix(&read), n);
+            assert_eq!(&whole[..n], &read[..n]);
+        }
+        for k in [
+            log(3),
+            row(1, &[4], e, x),
+            kids(x),
+            sum(e),
+            vec![CELL, 1, 2],
+            lrows_of("m", e)[..4].to_vec(),
+        ] {
+            assert_eq!(prefix(&k), 0, "{k:?}");
+        }
+    }
 }

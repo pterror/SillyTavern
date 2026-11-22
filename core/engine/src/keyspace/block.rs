@@ -7,6 +7,8 @@ pub const RESTART: usize = 16;
 pub const KIND_DATA: u8 = 0;
 pub const KIND_INDEX: u8 = 1;
 pub const KIND_META: u8 = 2;
+/// A block of no entries whose body is a run's prefix filter.
+pub const KIND_FILTER: u8 = 3;
 const TAIL: usize = 4 + 1;
 
 #[derive(Default)]
@@ -100,6 +102,18 @@ impl Block {
 
     pub fn size(&self) -> usize {
         self.bytes.len()
+    }
+
+    /// What the block holds before its restarts: its entries, or a filter block's filter.
+    pub fn body(&self) -> &[u8] {
+        &self.bytes[..self.entries_end]
+    }
+
+    /// A block of no entries holding `body`.
+    pub fn unit(mut body: Vec<u8>, kind: u8) -> Vec<u8> {
+        body.extend_from_slice(&0u32.to_le_bytes());
+        body.push(kind);
+        body
     }
 
     fn restart(&self, i: usize) -> usize {

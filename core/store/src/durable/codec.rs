@@ -130,6 +130,22 @@ pub fn get_esc(b: &[u8], at: &mut usize) -> Dec<Vec<u8>> {
     }
 }
 
+/// How long the escaped bytes `b` starts with are, their end included.
+pub fn esc_len(b: &[u8]) -> Option<usize> {
+    let mut at = 0;
+    loop {
+        let x = *b.get(at)?;
+        at += 1;
+        if x == 0 {
+            match *b.get(at)? {
+                0 => return Some(at + 1),
+                255 => at += 1,
+                _ => return None,
+            }
+        }
+    }
+}
+
 fn num_bits(n: f64) -> u64 {
     let b = n.to_bits();
     if b >> 63 == 1 { !b } else { b ^ (1 << 63) }

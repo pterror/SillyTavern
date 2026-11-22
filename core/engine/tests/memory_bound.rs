@@ -61,6 +61,7 @@ const CFG: Config = Config {
         fan_in: 4,
         block_size: 4096,
         max_frozen: 2,
+        prefix: None,
     },
     clean_bytes: 256 << 10,
 };

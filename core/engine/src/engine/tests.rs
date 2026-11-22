@@ -26,6 +26,7 @@ pub const SMALL: Config = Config {
         fan_in: 2,
         block_size: 256,
         max_frozen: 1,
+        prefix: None,
     },
     clean_bytes: 1024,
 };
@@ -549,6 +550,7 @@ fn a_commit_that_spills_publishes_under_simulation_while_other_tasks_run_in_its_
             fan_in: 2,
             block_size: 512,
             max_frozen: 1,
+            prefix: None,
         },
         clean_bytes: 16 << 10,
     };

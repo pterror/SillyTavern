@@ -89,6 +89,39 @@ pub struct KsConfig {
     pub fan_in: usize,
     pub block_size: usize,
     pub max_frozen: usize,
+    /// The prefixes range reads stay within; each run keeps a filter of its keys' prefixes, and a read of a range
+    /// inside one prefix passes over the runs whose filter lacks it.
+    pub prefix: Option<Prefix>,
+}
+
+/// Which prefix a key has: a key starting with `tag` has `tag` and the first `len(rest)` bytes of the rest, none
+/// when `len` gives 0 or more than the rest holds; other keys have none. `len` must be decided by the bytes it
+/// covers, so every key starting with a prefix has that prefix.
+#[derive(Debug, Clone, Copy)]
+pub struct Prefix {
+    pub tag: u8,
+    pub len: fn(&[u8]) -> usize,
+}
+
+impl Prefix {
+    pub fn of<'k>(&self, key: &'k [u8]) -> Option<&'k [u8]> {
+        let (&tag, rest) = key.split_first()?;
+        if tag != self.tag {
+            return None;
+        }
+        let n = (self.len)(rest);
+        (n > 0 && n <= rest.len()).then(|| &key[..=n])
+    }
+
+    /// The prefix every key of `[start, end)` has, when they all have one.
+    pub fn within<'k>(&self, start: &'k [u8], end: &[u8]) -> Option<&'k [u8]> {
+        let p = self.of(start)?;
+        if end.starts_with(p) {
+            return Some(p);
+        }
+        let i = p.iter().rposition(|&b| b != 255)?;
+        (end.len() == i + 1 && end[..i] == p[..i] && end[i] == p[i] + 1).then_some(p)
+    }
 }
 
 pub struct Version {
@@ -209,6 +242,7 @@ pub struct KsStats {
     pub buffer_bytes: u64,
     pub cache_bytes: u64,
     pub top_bytes: u64,
+    pub filter_bytes: u64,
     pub held: u64,
     pub dead: u64,
 }
@@ -423,6 +457,15 @@ impl Keyspace {
 
     pub fn config(&self) -> &KsConfig {
         &self.cfg
+    }
+
+    pub(crate) fn prefix_of<'k>(&self, key: &'k [u8]) -> Option<&'k [u8]> {
+        self.cfg.prefix.and_then(|p| p.of(key))
+    }
+
+    /// The prefix every key of `[start, end)` has, when they all have one.
+    pub(crate) fn prefix_within<'k>(&self, start: &'k [u8], end: &[u8]) -> Option<&'k [u8]> {
+        self.cfg.prefix.and_then(|p| p.within(start, end))
     }
 
     pub fn start(self: &Arc<Self>, hooks: Box<dyn Hooks>) -> io::Result<()> {
@@ -676,7 +719,7 @@ impl Keyspace {
         let name = run_name(seq, seq);
         let tmp = self.dir.join(name.replace(".run", ".tmp"));
         let _ = remove(&tmp);
-        let mut w = RunWriter::create(&tmp, self.cfg.block_size, &self.seal)?;
+        let mut w = self.writer(&tmp, self.prefixes_in(&m))?;
         let mut dead = 0;
         for (k, v) in m.iter() {
             dead += self.shadows(k, &v, &older)?;
@@ -721,8 +764,9 @@ impl Keyspace {
         } else {
             0
         };
+        let prefix = self.prefix_of(key);
         for r in older {
-            if let Some(e) = r.get(key, &self.pool.cache, &self.counts)? {
+            if let Some(e) = r.get(key, prefix, &self.pool.cache, &self.counts)? {
                 if e != Val::Del {
                     dead += run::entry_size(key, &e);
                 }
@@ -884,7 +928,7 @@ impl Keyspace {
             sources.push(Box::new(RunIter::new(r.clone(), &[], None, None)?));
         }
         let _ = remove(&tmp);
-        let w = RunWriter::create(&tmp, self.cfg.block_size, &self.seal)?;
+        let w = self.writer(&tmp, inputs.iter().map(|r| r.prefix_bound()).sum())?;
         Ok(MergeJob {
             inputs,
             merge: Merge::new(sources),
@@ -968,7 +1012,7 @@ impl Keyspace {
     /// Writes `mem` as a run outside the keyspace, for a writer whose entries don't fit in memory until they
     /// can be published; `install` publishes it.
     pub fn spill(&self, mem: &Mem) -> KsResult<Arc<Run>> {
-        let (path, mut w) = self.spill_writer()?;
+        let (path, mut w) = self.spill_writer(self.prefixes_in(mem))?;
         for (k, v) in mem.iter() {
             w.add(k, &v)?;
         }
@@ -985,7 +1029,7 @@ impl Keyspace {
             sources.push(Box::new(RunIter::new(r.clone(), &[], Some(&self.pool.cache), Some(&self.counts))?));
         }
         let mut merge: Merge<RunIter> = Merge::new(sources);
-        let mut mem_free = self.spill_writer()?;
+        let mut mem_free = self.spill_writer(runs.iter().map(|r| r.prefix_bound()).sum())?;
         while let Some((k, v)) = merge.next_entry()? {
             mem_free.1.add(&k, &v)?;
         }
@@ -999,14 +1043,38 @@ impl Keyspace {
         Ok(run)
     }
 
-    fn spill_writer(&self) -> KsResult<(PathBuf, RunWriter)> {
+    /// How many distinct prefixes the keys of `mem` have.
+    fn prefixes_in(&self, mem: &Mem) -> u64 {
+        let Some(prefix) = self.cfg.prefix else { return 0 };
+        let (mut n, mut last): (u64, Option<&[u8]>) = (0, None);
+        for k in mem.keys() {
+            if let Some(p) = prefix.of(k)
+                && last != Some(p)
+            {
+                n += 1;
+                last = Some(p);
+            }
+        }
+        n
+    }
+
+    /// A writer of a run at `path` keeping a filter of its prefixes, made for at most `expect` of them.
+    fn writer(&self, path: &Path, expect: u64) -> io::Result<RunWriter> {
+        let mut w = RunWriter::create(path, self.cfg.block_size, &self.seal)?;
+        if let Some(p) = self.cfg.prefix {
+            w.filter_prefixes(p, expect);
+        }
+        Ok(w)
+    }
+
+    fn spill_writer(&self, expect: u64) -> KsResult<(PathBuf, RunWriter)> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let path = self.dir.join(format!(
             "pend-{:016x}-{:08x}.run",
             NEXT.fetch_add(1, Ordering::Relaxed),
             std::process::id()
         ));
-        let w = RunWriter::create(&path, self.cfg.block_size, &self.seal)?;
+        let w = self.writer(&path, expect)?;
         Ok((path, w))
     }
 
@@ -1164,6 +1232,7 @@ impl Keyspace {
                 .sum(),
             cache_bytes: self.pool.cache.bytes() as u64,
             top_bytes: v.runs.iter().map(|r| r.top_size() as u64).sum(),
+            filter_bytes: v.runs.iter().map(|r| r.filter_bytes()).sum(),
             held: v.runs.iter().map(|r| r.held).sum(),
             dead: v.runs.iter().map(|r| r.dead).sum(),
         }
