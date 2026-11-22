@@ -599,7 +599,7 @@ test.describe('swipe list', () => {
         await expect(rows(page)).toHaveCount(2);
         await page.keyboard.press('Escape');
         await expect.poll(() => page.evaluate(() => new Promise((resolve) => {
-            const request = indexedDB.open('st-alternatives');
+            const request = indexedDB.open('st-swipes');
             request.onsuccess = () => {
                 const all = request.result.transaction('seen').objectStore('seen').getAll();
                 all.onsuccess = () => resolve(all.result.length);

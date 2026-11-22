@@ -9,8 +9,8 @@
  * chat next carries every copy there is (`all`), and they last until then.
  */
 
-const COPY = 'ChatBoxCopy:';
-const INDEX = 'ChatBoxCopies';
+const COPY = 'ChatBoxLocalDraft:';
+const INDEX = 'ChatBoxLocalDrafts';
 
 /**
  * @typedef {import('./chat-box-draft-owner.js').DraftOwner} DraftOwner

@@ -10,8 +10,8 @@ export type CopyOf = { book: string; entry: string; field: TextField };
 export type Copy = { text: string; version: EntryVersion };
 export type StoredLocalDraft = CopyOf & Copy & { key: string };
 
-const PREFIX = 'WbEntryCopy:';
-const TAB = 'WbEntryCopyTab';
+const PREFIX = 'WbEntryLocalDraft:';
+const TAB = 'WbEntryLocalDraftTab';
 
 const local = (): Storage | null => {
     try {

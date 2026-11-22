@@ -143,7 +143,7 @@ describe('tab session', () => {
 
     test('forks the session of a duplicated tab', async () => {
         globalThis.sessionStorage.setItem('st:tab-session', 's3');
-        globalThis.sessionStorage.setItem('st:tab-place', JSON.stringify({ length: 5, cursor: 4 }));
+        globalThis.sessionStorage.setItem('st:tab-position', JSON.stringify({ length: 5, cursor: 4 }));
         globalThis.sessionStorage.setItem('st:tab-chats', JSON.stringify({ 'g:g1': '7' }));
         othersLocks = ['st-session:s3'];
         const tab = await load();
@@ -161,7 +161,7 @@ describe('tab session', () => {
 
     test('forks a restored tab whose session was taken', async () => {
         globalThis.sessionStorage.setItem('st:tab-session', 's4');
-        globalThis.sessionStorage.setItem('st:tab-place', JSON.stringify({ length: 2, cursor: 2 }));
+        globalThis.sessionStorage.setItem('st:tab-position', JSON.stringify({ length: 2, cursor: 2 }));
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
         await tick();
@@ -263,7 +263,7 @@ describe('tabs sharing a token without Web Locks', () => {
     async function openTab() {
         globalThis.sessionStorage.setItem('st:tab-session', 's9');
         globalThis.sessionStorage.setItem('st:tab-token', 'tok-9tok-9');
-        globalThis.sessionStorage.setItem('st:tab-place', JSON.stringify({ length: 2, cursor: 2 }));
+        globalThis.sessionStorage.setItem('st:tab-position', JSON.stringify({ length: 2, cursor: 2 }));
         withoutLocks();
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));

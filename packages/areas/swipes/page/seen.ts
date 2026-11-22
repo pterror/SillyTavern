@@ -2,7 +2,7 @@ import type { CountsView, ListView } from '../protocol.ts';
 
 export type Seen = { key: string; version: number; list: ListView; counts: CountsView; used: number };
 
-const DB = 'st-alternatives';
+const DB = 'st-swipes';
 const STORE = 'seen';
 const MAX_ENTRIES = 16;
 const MOST_TEXT = 8_000_000;

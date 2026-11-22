@@ -378,7 +378,7 @@ test.describe('chat box drafts', () => {
         await expect(chatBox(page)).toHaveCount(1, { timeout: 10000 });
         await chatBox(page).click();
         await page.keyboard.type('never saved');
-        const copies = () => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('ChatBoxCopy:')).length);
+        const copies = () => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('ChatBoxLocalDraft:')).length);
         expect(await copies()).toBe(1);
         // The save the page sends as it goes fails, in the page itself: a request made while a page unloads is not
         // reliably seen by Playwright's routing.
