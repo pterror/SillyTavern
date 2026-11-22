@@ -127,7 +127,7 @@ async function serverGroupHashes() {
     const response = await realFetch(`${baseUrl}/api/characters/query`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filter: { includeGroups: true }, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 50, want: ['hashes'] }),
+        body: JSON.stringify({ filter: { includeGroups: true }, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 50, include: ['hashes'] }),
     });
     expect(response.status).toBe(200);
     const buffer = await response.arrayBuffer();

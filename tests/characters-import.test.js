@@ -18,7 +18,7 @@ let TYPE;
 let HASH;
 
 async function characterCount() {
-    const res = await fetch(`${baseUrl}/api/characters/query`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ want: ['total'] }) });
+    const res = await fetch(`${baseUrl}/api/characters/query`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ include: ['total'] }) });
     return (await res.json()).total;
 }
 /** @type {import('node:http').Server} */

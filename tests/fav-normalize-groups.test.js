@@ -120,7 +120,7 @@ function decodeHashRows(buffer) {
 /** @returns {Promise<Map<string, number>>} */
 async function hashModeGroupFavHashes() {
     const response = await postJson('/api/characters/query', {
-        filter: { includeGroups: true }, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 50, want: ['hashes', 'total'],
+        filter: { includeGroups: true }, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 50, include: ['hashes', 'total'],
     });
     expect(response.status).toBe(200);
     const rows = decodeHashRows(await response.arrayBuffer());

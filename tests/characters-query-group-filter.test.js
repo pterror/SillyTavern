@@ -154,27 +154,27 @@ describe('/query filter.group', () => {
     test('lists only groups or only characters in JSON mode', async () => {
         await seedLibrary();
 
-        const groups = await queryJson({ filter: { includeGroups: true, group: true }, sort: NAME_ASC, page: 1, pageSize: 1, want: ['rows', 'total', 'hidden'] });
+        const groups = await queryJson({ filter: { includeGroups: true, group: true }, sort: NAME_ASC, page: 1, pageSize: 1, include: ['rows', 'total', 'hidden'] });
         expect(groups.rows).toEqual([{ type: 'group', item: expect.objectContaining({ id: 'g1' }) }]);
         expect(groups).toMatchObject({ total: 2, hidden: 6 });
 
-        const characters = await queryJson({ filter: { includeGroups: true, group: false }, sort: NAME_ASC, page: 1, pageSize: 10, want: ['rows', 'total', 'hidden'] });
+        const characters = await queryJson({ filter: { includeGroups: true, group: false }, sort: NAME_ASC, page: 1, pageSize: 10, include: ['rows', 'total', 'hidden'] });
         expect(characters.rows.map(row => row.type)).toEqual(['character', 'character', 'character', 'character', 'character']);
         expect(characters.rows.map(rowKey)).toEqual(['A.png', 'B.png', 'C.png', 'D.png', 'E.png']);
         expect(characters).toMatchObject({ total: 5, hidden: 2 });
 
-        const favGroups = await queryJson({ filter: { includeGroups: true, group: true, fav: true }, sort: NAME_ASC, page: 1, pageSize: 10, want: ['rows', 'total'] });
+        const favGroups = await queryJson({ filter: { includeGroups: true, group: true, fav: true }, sort: NAME_ASC, page: 1, pageSize: 10, include: ['rows', 'total'] });
         expect(favGroups.rows.map(rowKey)).toEqual(['group:g1']);
         expect(favGroups.total).toBe(1);
-        const favCharacters = await queryJson({ filter: { includeGroups: true, group: false, fav: true }, sort: NAME_ASC, page: 1, pageSize: 10, want: ['rows', 'total'] });
+        const favCharacters = await queryJson({ filter: { includeGroups: true, group: false, fav: true }, sort: NAME_ASC, page: 1, pageSize: 10, include: ['rows', 'total'] });
         expect(favCharacters.rows.map(rowKey)).toEqual(['A.png', 'B.png']);
         expect(favCharacters.total).toBe(2);
 
-        const both = await queryJson({ filter: { includeGroups: true }, sort: NAME_ASC, page: 1, pageSize: 10, want: ['rows', 'total'] });
+        const both = await queryJson({ filter: { includeGroups: true }, sort: NAME_ASC, page: 1, pageSize: 10, include: ['rows', 'total'] });
         expect(both.rows.map(rowKey)).toEqual(['A.png', 'B.png', 'C.png', 'D.png', 'E.png', 'group:g1', 'group:g2']);
         expect(both.total).toBe(7);
 
-        const plain = await queryJson({ filter: { group: false }, sort: NAME_ASC, page: 1, pageSize: 10, want: ['rows', 'total'] });
+        const plain = await queryJson({ filter: { group: false }, sort: NAME_ASC, page: 1, pageSize: 10, include: ['rows', 'total'] });
         expect(plain.rows.map(row => row.avatar)).toEqual(['A.png', 'B.png', 'C.png', 'D.png', 'E.png']);
 
         const response = await realFetch(`${baseUrl}/api/characters/query`, {
@@ -212,14 +212,14 @@ describe('/query filter.group', () => {
         await seedGroup('g1', { name: 'Vampire Coven' });
         await seedGroup('g2', { name: 'Book Club' });
 
-        const both = await settledQuery({ filter: { search: 'vampire', includeGroups: true }, sort, page: 1, pageSize: 10, want: ['rows'] });
+        const both = await settledQuery({ filter: { search: 'vampire', includeGroups: true }, sort, page: 1, pageSize: 10, include: ['rows'] });
         expect(both.rows.map(rowKey).sort()).toEqual(['Anna.png', 'Vlad.png', 'group:g1']);
 
-        const groups = await settledQuery({ filter: { search: 'vampire', includeGroups: true, group: true }, sort, page: 1, pageSize: 10, want: ['rows', 'hidden'] });
+        const groups = await settledQuery({ filter: { search: 'vampire', includeGroups: true, group: true }, sort, page: 1, pageSize: 10, include: ['rows', 'hidden'] });
         expect(groups.rows.map(rowKey)).toEqual(['group:g1']);
         expect(groups.hidden).toBe(4);
 
-        const characters = await settledQuery({ filter: { search: 'vampire', includeGroups: true, group: false }, sort, page: 1, pageSize: 10, want: ['rows', 'hidden'] });
+        const characters = await settledQuery({ filter: { search: 'vampire', includeGroups: true, group: false }, sort, page: 1, pageSize: 10, include: ['rows', 'hidden'] });
         expect(characters.rows.map(row => row.type)).toEqual(['character', 'character']);
         expect(characters.rows.map(rowKey).sort()).toEqual(['Anna.png', 'Vlad.png']);
         expect(characters.hidden).toBe(3);

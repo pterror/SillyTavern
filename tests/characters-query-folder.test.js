@@ -199,7 +199,7 @@ describe('/query filter.folder', () => {
 
     test('puts folder rows ahead of the rows in hash responses', async () => {
         await seed();
-        const res = await post('/api/characters/query', { filter: { includeGroups: true, folder: 'none', folderOrder: 'alphabetical' }, sort: { field: 'name', order: 'asc' }, pageSize: 3, want: ['hashes', 'total'] });
+        const res = await post('/api/characters/query', { filter: { includeGroups: true, folder: 'none', folderOrder: 'alphabetical' }, sort: { field: 'name', order: 'asc' }, pageSize: 3, include: ['hashes', 'total'] });
         const { deserializeQueryHashesBinary } = await import('../public/scripts/query-hashes-binary.js');
         const decoded = deserializeQueryHashesBinary(await res.arrayBuffer());
         expect(decoded.leadRows.map(r => r.id)).toEqual(['closedA', 'closedB']);

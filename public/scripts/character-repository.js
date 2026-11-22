@@ -49,7 +49,7 @@ import { deserializeQueryHashesBinary } from './query-hashes-binary.js';
  * @property {number} pageSize
  */
 
-const DEFAULT_QUERY_WANT = /** @type {const} */ (['rows', 'total']);
+const DEFAULT_QUERY_INCLUDE = /** @type {const} */ (['rows', 'total']);
 
 /** @type {Map<string, any>} */
 const queryResponseCache = new Map();
@@ -315,11 +315,11 @@ function projectCachedCharacter(character) {
  * @param {CharacterQuerySort|undefined} sort
  * @param {number} page
  * @param {number} pageSize
- * @param {readonly string[]} want
+ * @param {readonly string[]} include
  * @param {FavsQuery} [favs]
- * @returns {{filter: CharacterQueryFilter, sort: CharacterQuerySort|undefined, page: number, pageSize: number, want: string[], favs?: FavsQuery}}
+ * @returns {{filter: CharacterQueryFilter, sort: CharacterQuerySort|undefined, page: number, pageSize: number, include: string[], favs?: FavsQuery}}
  */
-function normalizedQueryRequest(filter, sort, page, pageSize, want, favs, draws = null) {
+function normalizedQueryRequest(filter, sort, page, pageSize, include, favs, draws = null) {
     const search = typeof filter.search === 'string' ? filter.search.trim() : '';
     const normalizedFilter = search ? { ...filter, search } : (() => {
         const rest = { ...filter };
@@ -327,7 +327,7 @@ function normalizedQueryRequest(filter, sort, page, pageSize, want, favs, draws 
         return rest;
     })();
     const normalizedSort = sort?.field === 'search' && !search ? undefined : sort;
-    const shape = { filter: normalizedFilter, sort: normalizedSort, page, pageSize, want: [...want], ...(draws ? { draws } : {}) };
+    const shape = { filter: normalizedFilter, sort: normalizedSort, page, pageSize, include: [...include], ...(draws ? { draws } : {}) };
     if (!favs) return shape;
     const { filter: favsFilter, sort: favsSort } = normalizedQueryRequest(favs.filter, favs.sort, 1, favs.pageSize, []);
     return { ...shape, favs: { filter: favsFilter, sort: favsSort, pageSize: favs.pageSize } };
@@ -471,19 +471,19 @@ export class CharacterRepository {
      * @param {CharacterQuerySort} [sort]
      * @param {number} [page]
      * @param {number} [pageSize]
-     * @param {('rows'|'total'|'hidden'|'facets'|'rank')[]} [want]
+     * @param {('rows'|'total'|'hidden'|'facets'|'rank')[]} [include]
      * @param {object} [options]
      * @param {(result: CharacterQueryResult) => void} [options.onFresh]
      * @param {FavsQuery} [options.favs] The favourites the same answer carries; rows mode only.
      * @param {string | null} [options.draws] The place of the page that draws the rows: the answer carries their names' looks.
      * @returns {Promise<CharacterQueryResult>}
      */
-    async query(filter = {}, sort = undefined, page = 1, pageSize = 100, want = DEFAULT_QUERY_WANT, { onFresh, favs, draws = null } = {}) {
-        const requestShape = normalizedQueryRequest(filter, sort, page, pageSize, want, want.includes('rows') ? favs : undefined, draws);
+    async query(filter = {}, sort = undefined, page = 1, pageSize = 100, include = DEFAULT_QUERY_INCLUDE, { onFresh, favs, draws = null } = {}) {
+        const requestShape = normalizedQueryRequest(filter, sort, page, pageSize, include, include.includes('rows') ? favs : undefined, draws);
         const { filter: normalizedFilter } = requestShape;
         const signature = JSON.stringify(requestShape);
 
-        const useHashMode = want.includes('rows');
+        const useHashMode = include.includes('rows');
         const includeGroups = normalizedFilter.includeGroups === true;
 
         const cached = useHashMode ? undefined : queryResponseCache.get(signature);
@@ -507,11 +507,11 @@ export class CharacterRepository {
      * @param {CharacterQuerySort|undefined} sort
      * @param {number} page
      * @param {number} pageSize
-     * @param {readonly string[]} want
+     * @param {readonly string[]} include
      */
-    async pinPage(owner, filter, sort, page, pageSize, want) {
+    async pinPage(owner, filter, sort, page, pageSize, include) {
         setQueryCacheUser(getCacheUserHandle());
-        await pinQueryCache(owner, [JSON.stringify(normalizedQueryRequest(filter, sort, page, pageSize, want))]);
+        await pinQueryCache(owner, [JSON.stringify(normalizedQueryRequest(filter, sort, page, pageSize, include))]);
     }
 
     /**
@@ -545,7 +545,7 @@ export class CharacterRepository {
     }
 
     /**
-     * @param {{filter: object, sort: object|undefined, page: number, pageSize: number, want: string[]}} requestShape
+     * @param {{filter: object, sort: object|undefined, page: number, pageSize: number, include: string[]}} requestShape
      * @param {string} signature
      * @param {CharacterQueryResult | { token: string } | undefined} cached
      * @param {import('./query-result-cache.js').QueryCacheEntry | null} storedQuery
@@ -610,7 +610,7 @@ export class CharacterRepository {
 
     /**
      * @param {CharacterQueryResult & {more?: boolean}} first
-     * @param {{filter: object, sort: object|undefined, page: number, pageSize: number, want: string[]}} requestShape
+     * @param {{filter: object, sort: object|undefined, page: number, pageSize: number, include: string[]}} requestShape
      * @param {boolean} useHashMode
      * @param {boolean} includeGroups
      * @returns {Promise<CharacterQueryResult>}
@@ -620,11 +620,11 @@ export class CharacterRepository {
         const hashRows = [...(resultHashRows.get(first) ?? [])];
         let nameStyles = first.nameStyles;
         let last = first;
-        const want = requestShape.want.filter(w => w !== 'hidden');
+        const include = requestShape.include.filter(part => part !== 'hidden');
         const continued = { ...requestShape, ...(requestShape.draws ? { drawsMore: true } : {}) };
         delete continued.favs;
         while (last.more === true && typeof last.cursor === 'string' && rows.length < requestShape.pageSize) {
-            const shape = { ...continued, want, pageSize: requestShape.pageSize - rows.length, cursor: last.cursor };
+            const shape = { ...continued, include, pageSize: requestShape.pageSize - rows.length, cursor: last.cursor };
             last = useHashMode ? await this.#queryHashMode(shape, undefined, includeGroups) : await postJson('/api/characters/query', shape);
             rows.push(...(last.rows ?? []));
             hashRows.push(...(resultHashRows.get(last) ?? []));
@@ -650,14 +650,14 @@ export class CharacterRepository {
     }
 
     /**
-     * @param {{filter: object, sort: object|undefined, page: number, pageSize: number, want: string[]}} requestShape
+     * @param {{filter: object, sort: object|undefined, page: number, pageSize: number, include: string[]}} requestShape
      * @param {CharacterQueryResult|undefined} cached
      * @param {boolean} includeGroups
      * @returns {Promise<CharacterQueryResult|{unchanged: true}>}
      */
     async #queryHashMode(requestShape, cached, includeGroups) {
-        const hashWant = requestShape.want.map(w => w === 'rows' ? 'hashes' : w);
-        const body = { ...requestShape, want: hashWant };
+        const hashInclude = requestShape.include.map(part => part === 'rows' ? 'hashes' : part);
+        const body = { ...requestShape, include: hashInclude };
         if (cached) body.ifToken = cached.token;
 
         const decoded = await postHashQuery(body);

@@ -260,7 +260,7 @@ function buildShapes({ tagIds, searchOrder }) {
                             sort,
                             page,
                             pageSize: PAGE_SIZE,
-                            want: ['hashes', 'total'],
+                            include: ['hashes', 'total'],
                         }),
                     });
                 }
@@ -276,7 +276,7 @@ function buildShapes({ tagIds, searchOrder }) {
                 sort: { field: 'search' },
                 page: 1,
                 pageSize: DROPDOWN_PAGE_SIZE,
-                want: ['hashes', 'total'],
+                include: ['hashes', 'total'],
             }),
         });
     }
@@ -636,7 +636,7 @@ async function characterIds(session, n, decode) {
     /** @type {string[]} */
     const ids = [];
     for (let page = 1; ids.length < n; page++) {
-        const r = await timedQuery(session, { filter: {}, sort: { field: 'name', order: 'asc' }, page, pageSize: 500, want: ['hashes'] }, decode);
+        const r = await timedQuery(session, { filter: {}, sort: { field: 'name', order: 'asc' }, page, pageSize: 500, include: ['hashes'] }, decode);
         if (r.error) throw new Error(`listing the characters failed: ${r.error}`);
         ids.push(...r.ids.filter(x => !x.isGroup).map(x => x.id));
         if (r.count < 500) break;
@@ -705,7 +705,7 @@ async function runConcurrency({ session, primary, run, decode }) {
 }
 
 function primaryBody(primary, word) {
-    return { filter: { search: word, includeGroups: true }, sort: primary.sort, page: 1, pageSize: primary.pageSize, want: ['hashes', 'total'] };
+    return { filter: { search: word, includeGroups: true }, sort: primary.sort, page: 1, pageSize: primary.pageSize, include: ['hashes', 'total'] };
 }
 
 /**

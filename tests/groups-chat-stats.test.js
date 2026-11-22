@@ -78,7 +78,7 @@ describe('group chat stats', () => {
 
         const searched = await (await fetch(`${baseUrl}/api/characters/query`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ filter: { includeGroups: true, group: true, search: 'quux' }, want: ['rows'], pageSize: 10 }),
+            body: JSON.stringify({ filter: { includeGroups: true, group: true, search: 'quux' }, include: ['rows'], pageSize: 10 }),
         })).json();
         expect(stats(searched.rows.map(r => r.item))).toEqual(expected);
     }, 30000);

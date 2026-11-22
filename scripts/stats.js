@@ -77,7 +77,7 @@ async function post(session, route, body) {
  * @param {number} pageSize
  */
 function query(session, filter, sort, pageSize) {
-    return post(session, '/api/characters/query', { filter, sort, page: 1, pageSize, want: ['rows', 'total'] });
+    return post(session, '/api/characters/query', { filter, sort, page: 1, pageSize, include: ['rows', 'total'] });
 }
 
 const totalOf = page => `${page.total}${page.approxTotal ? ' (~)' : ''}`;
