@@ -247,9 +247,9 @@
 - `typecheck:dangling-refs` is not a clean gate: its legacy-wide configuration emits thousands of diagnostics,
   including unresolved `/ui/entry.js` types and incompatible server/compiler options (2026-11-20). The package-level
   strict checks pass.
-- E2E flaky or failing: `SearchIndexUpdated`, `DrawerEditLock`, `ReasoningSurvivesRerender`, `AutoFixMarkdownRemoved`,
-  `GenerationStop`, `TagRestoreKeepsAssignments`; server `chats-import`, `chats-save`, `chats-save-compat`.
-- `TagNamesFromServer`'s `/random` used-tag suggestion check fails even alone (2026-11-20): no suggestion menu after
+- E2E flaky or failing: `CharacterListSync`, `DrawerEditLock`, `ReasoningRerender`, `AutoFixMarkdownRemoval`,
+  `GenerationStop`, `TagRestore`; server `chats-import`, `chats-save`, `chats-save-compat`.
+- `TagNameLookup`'s `/random` used-tag suggestion check fails even alone (2026-11-20): no suggestion menu after
   Ctrl+Space.
 - `MacroValuesFromServer` "a character mention's card shows its creator's notes…": the hover card never opens (fails
   8-9 of 10 alone).
