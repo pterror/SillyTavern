@@ -29,7 +29,6 @@ pub const MARK: u8 = 0x1a;
 pub const ENT: u8 = 0x1b;
 pub const SUM: u8 = 0x1c;
 pub const EMERGE: u8 = 0x1d;
-pub const EVENT: u8 = 0x1e;
 pub const LID: u8 = 0x20;
 pub const LMETA: u8 = 0x21;
 pub const LITEM: u8 = 0x22;
@@ -187,17 +186,6 @@ pub fn rhist(id: u64, e: EntityId, x: NodeId, to: u64, from: u64, key: &[u8]) ->
 pub fn rhists(id: u64, e: EntityId, x: NodeId) -> Vec<u8> {
     K::t(RHIST).u(id).u(e.0).u(x.0).k()
 }
-/// A position the value of the entity's `c` (every component's, for none) may change at: one of its changes', their
-/// toggles' or their results'. It may name a position whose change is gone.
-pub fn event(e: EntityId, c: Option<&str>, t: u64) -> Vec<u8> {
-    K::t(EVENT).u(e.0).on(c).u(t).k()
-}
-pub fn events(e: EntityId, c: Option<&str>) -> Vec<u8> {
-    K::t(EVENT).u(e.0).on(c).k()
-}
-pub fn events_all(e: EntityId) -> Vec<u8> {
-    K::t(EVENT).u(e.0).k()
-}
 pub fn xcell(x: NodeId, e: EntityId) -> Vec<u8> {
     K::t(XCELL).u(x.0).u(e.0).k()
 }
@@ -247,20 +235,22 @@ pub fn lmeta(list: u64) -> Vec<u8> {
 pub fn litem(elem: u64) -> Vec<u8> {
     K::t(LITEM).u(elem).k()
 }
-pub fn llink(elem: u64, level: usize, pos: u64) -> Vec<u8> {
-    K::t(LLINK).u(elem).u(level as u64).u(pos).k()
+/// What an element's link at a level was until `until`, when a write replaced it then; empty where it didn't
+/// exist yet. [`lnext`] is what it is now.
+pub fn llink(elem: u64, level: usize, until: u64) -> Vec<u8> {
+    K::t(LLINK).u(elem).b(&[level as u8]).u(until).k()
 }
 pub fn llinks(elem: u64, level: usize) -> Vec<u8> {
-    K::t(LLINK).u(elem).u(level as u64).k()
+    K::t(LLINK).u(elem).b(&[level as u8]).k()
 }
-pub fn lprev(elem: u64, level: usize, pos: u64) -> Vec<u8> {
-    K::t(LPREV).u(elem).u(level as u64).u(pos).k()
+pub fn lprev(elem: u64, level: usize, until: u64) -> Vec<u8> {
+    K::t(LPREV).u(elem).b(&[level as u8]).u(until).k()
 }
 pub fn lprevs(elem: u64, level: usize) -> Vec<u8> {
-    K::t(LPREV).u(elem).u(level as u64).k()
+    K::t(LPREV).u(elem).b(&[level as u8]).k()
 }
-pub fn llen(list: u64, pos: u64) -> Vec<u8> {
-    K::t(LLEN).u(list).u(pos).k()
+pub fn llen(list: u64, until: u64) -> Vec<u8> {
+    K::t(LLEN).u(list).u(until).k()
 }
 pub fn llens(list: u64) -> Vec<u8> {
     K::t(LLEN).u(list).k()
@@ -300,12 +290,12 @@ pub fn lbnode(list: u64, x: NodeId) -> Vec<u8> {
 pub fn lbnodes(list: u64) -> Vec<u8> {
     K::t(LBNODE).u(list).k()
 }
-/// An element's link at a level now; [`llink`] keeps each link from the position it was set at.
+/// An element's link at a level now; [`llink`] keeps what it was before.
 pub fn lnext(elem: u64, level: usize) -> Vec<u8> {
-    K::t(LNEXT).u(elem).u(level as u64).k()
+    K::t(LNEXT).u(elem).b(&[level as u8]).k()
 }
 pub fn lpnow(elem: u64, level: usize) -> Vec<u8> {
-    K::t(LPNOW).u(elem).u(level as u64).k()
+    K::t(LPNOW).u(elem).b(&[level as u8]).k()
 }
 pub fn llnow(list: u64) -> Vec<u8> {
     K::t(LLNOW).u(list).k()

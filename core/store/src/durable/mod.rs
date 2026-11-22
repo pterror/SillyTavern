@@ -1012,7 +1012,6 @@ impl<K: Keys> Tx<'_, K> {
         if sum.is_empty() {
             self.del(keys::ent(e));
             self.del_prefix(&keys::emerges_all(e))?;
-            self.del_prefix(&keys::events_all(e))?;
         }
         self.put_sum(e, sum);
         Ok(())
