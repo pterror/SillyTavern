@@ -9,13 +9,13 @@ const PAGE = 1000;
  * what the look sets already (`LibraryEngine.tagRecords`). A tag with neither field is not written, so a second run
  * writes nothing.
  * @param {import('./library-engine.js').LibraryEngine} lib
- * @returns {Promise<{ tags: number, converted: number, refused: number }>} `refused`: colors the look's sanitizer
+ * @returns {Promise<{ tags: number, converted: number, rejected: number }>} `rejected`: colors the look's sanitizer
  * didn't let in, dropped with their fields
  */
 export async function convertTagColors(lib) {
     let tags = 0;
     let converted = 0;
-    let refused = 0;
+    let rejected = 0;
     /** @type {Buffer | undefined} */
     let after;
     for (;;) {
@@ -27,15 +27,15 @@ export async function convertTagColors(lib) {
             const written = await lib.serialized(TYPE.tag, key, async () => {
                 const [entity] = await lib.entities([id]);
                 if (!entity) return null;
-                const { records, refused: dropped } = await lib.tagRecords(/** @type {any} */ (tagDefinition(entity)));
+                const { records, rejected: dropped } = await lib.tagRecords(/** @type {any} */ (tagDefinition(entity)));
                 if (records.length > 0) await lib.store.commit(records);
                 return dropped;
             });
             if (written === null) continue;
             converted++;
-            refused += written;
+            rejected += written;
         }
-        if (!page.cursor) return { tags, converted, refused };
+        if (!page.cursor) return { tags, converted, rejected };
         after = page.cursor;
     }
 }

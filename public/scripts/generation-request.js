@@ -22,7 +22,7 @@ const GENERATE_URL = '/api/generation/generate';
  */
 
 /**
- * @typedef {object} GenerationAnswer
+ * @typedef {object} SentGeneration
  * @property {string} connection The kind of connection the server generated with (its `main_api`).
  * @property {(() => AsyncGenerator<StreamedReply, void, void>) | null} stream The reply as it comes, when the server streams it.
  * @property {any} data The whole answer, when it doesn't.
@@ -146,7 +146,7 @@ function streamOf(response, connection) {
  * @param {object} body The action: whose chat, where in it, what kind of turn, and what the page holds that the server doesn't.
  * @param {AbortSignal} signal
  * @param {string} [url] The raw generation's route, for a reply to given text instead of to the chat.
- * @returns {Promise<GenerationAnswer>}
+ * @returns {Promise<SentGeneration>}
  */
 export async function sendGeneration(body, signal, url = GENERATE_URL) {
     const generationId = beginServerGeneration();

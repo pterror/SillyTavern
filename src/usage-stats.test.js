@@ -48,7 +48,7 @@ async function postJson(app, urlPath, body) {
 }
 
 async function showStats(app, payload) {
-    const { status, data } = await postJson(app, '/api/ui/action', { type: 'usageStats.show', payload });
+    const { status, data } = await postJson(app, '/api/ui/action', { type: 'usageStats.open', payload });
     assert.equal(status, 200);
     assert.equal(data.ok, true);
     return data.views.find(frame => frame.key === VIEW).value;

@@ -77,7 +77,7 @@ pub fn run(view: &View, checks: &[Vec<u8>]) -> Result<(), StoreError> {
                     && !relations::is_entry_of(view, book, target)?
                     && !relations::is_deleted_entry_of(view, book, target)?
                 {
-                    return Err(StoreError::Refused(format!(
+                    return Err(StoreError::Rejected(format!(
                         "an entry of book {book} still has a relation to entity {target}, which is no entry of the book, live or deleted"
                     )));
                 }
@@ -89,7 +89,7 @@ pub fn run(view: &View, checks: &[Vec<u8>]) -> Result<(), StoreError> {
                     && relations::relation_kind_name(view, book, kind)?.is_none()
                     && relations::relation_kind_being_merged_into(view, book, kind)?.is_none()
                 {
-                    return Err(StoreError::Refused(format!(
+                    return Err(StoreError::Rejected(format!(
                         "an entry of book {book} still has a relation of kind {kind}, or a kind being merged into it, which the book doesn't have"
                     )));
                 }

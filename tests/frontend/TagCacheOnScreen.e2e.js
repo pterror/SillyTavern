@@ -113,10 +113,10 @@ test.describe('loaded tags', () => {
         page.on('request', (request) => {
             if (new URL(request.url()).pathname === '/api/tags/by-ids') tagRequests.push(request.postDataJSON());
         });
-        let answered = false;
+        let responded = false;
         await page.route('**/api/tags/changes', async (route) => {
-            if (answered) return route.continue();
-            answered = true;
+            if (responded) return route.continue();
+            responded = true;
             const response = await route.fetch();
             const json = await response.json();
             await route.fulfill({ response, json: { ...json, reset: true } });

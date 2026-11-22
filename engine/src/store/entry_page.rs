@@ -136,7 +136,7 @@ pub fn position_after(view: &View, book: u64, after: Option<u64>) -> Result<Js, 
     };
     let Some(own_key) = uid_in(view, book, after)? else {
         return Ok(Js::Obj(vec![(
-            "refused",
+            "rejected",
             Js::Text(b"That entry isn't in this world.".to_vec()),
         )]));
     };

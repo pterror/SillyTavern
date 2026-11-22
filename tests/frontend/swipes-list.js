@@ -28,14 +28,14 @@ export async function openGreetingsList(page, count) {
 /**
  * @param {import('@playwright/test').Response} response
  */
-export async function answerOf(response) {
+export async function bodyOf(response) {
     return JSON.parse((await response.text()).split('\n')[0]);
 }
 
 /**
  * @param {import('@playwright/test').Page} page
  */
-export function greetingAnswer(page) {
+export function waitForGreetingResponse(page) {
     return page.waitForResponse(r => new URL(r.url()).pathname === '/api/ui/action'
         && r.request().postDataJSON()?.type === 'swipes.greeting', { timeout: 15000 });
 }
@@ -43,19 +43,19 @@ export function greetingAnswer(page) {
 /**
  * @param {import('@playwright/test').Page} page
  * @param {() => Promise<void>} act
- * @param {{ refused?: boolean }} [options]
+ * @param {{ rejected?: boolean }} [options]
  */
-async function operate(page, act, { refused = false } = {}) {
-    const answer = greetingAnswer(page);
+async function operate(page, act, { rejected = false } = {}) {
+    const greetingResponse = waitForGreetingResponse(page);
     await act();
-    expect((await answerOf(await answer)).ok).toBe(!refused);
+    expect((await bodyOf(await greetingResponse)).ok).toBe(!rejected);
 }
 
 /**
  * @param {import('@playwright/test').Page} page
  * @param {number|string} index
  * @param {string} text
- * @param {{ refused?: boolean }} [options]
+ * @param {{ rejected?: boolean }} [options]
  */
 export async function listEdit(page, index, text, options) {
     const row = greetingRow(page, index);
@@ -77,7 +77,7 @@ export async function listAdd(page, text) {
 /**
  * @param {import('@playwright/test').Page} page
  * @param {number|string} index
- * @param {{ refused?: boolean }} [options]
+ * @param {{ rejected?: boolean }} [options]
  */
 export async function listDelete(page, index, options) {
     await greetingRow(page, index).locator('.swipe-delete-greeting').click();
@@ -95,7 +95,7 @@ export async function listMoveToEnd(page, index) {
 /**
  * @param {import('@playwright/test').Page} page
  * @param {number|string} index
- * @param {{ refused?: boolean }} [options]
+ * @param {{ rejected?: boolean }} [options]
  */
 export async function listToggleDefault(page, index, options) {
     await operate(page, () => greetingRow(page, index).locator('.swipe-default').click(), options);

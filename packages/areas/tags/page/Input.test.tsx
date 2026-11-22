@@ -92,11 +92,11 @@ test('moves the highlight with the keyboard and adds once on Enter', async () =>
 });
 
 test('closes suggestions on Escape and keeps them closed', async () => {
-    let answer: (rows: TagSuggestion[]) => void = () => {};
+    let respond: (rows: TagSuggestion[]) => void = () => {};
     const s = mount(
         () =>
             new Promise((resolve) => {
-                answer = resolve;
+                respond = resolve;
             }),
     );
     const parentClose = vi.fn();
@@ -113,7 +113,7 @@ test('closes suggestions on Escape and keeps them closed', async () => {
     cleanups.push(unregister);
     s.press('Escape');
     expect(parentClose).not.toHaveBeenCalled();
-    answer([{ value: 'Late' }]);
+    respond([{ value: 'Late' }]);
     await Promise.resolve();
     flush();
     expect(document.querySelector('.st-autocomplete-menu')).toBeNull();

@@ -811,11 +811,11 @@ async function getRecentChats({ before = null } = {}) {
         return [];
     }
 
-    const answer = await response.json();
-    recentChatsNext = typeof answer?.next === 'string' ? answer.next : null;
-    if (answer?.looks) (before === null ? holdLooks : addLooks)(RECENT_LOOKS, answer.looks);
+    const recentChatPage = await response.json();
+    recentChatsNext = typeof recentChatPage?.next === 'string' ? recentChatPage.next : null;
+    if (recentChatPage?.looks) (before === null ? holdLooks : addLooks)(RECENT_LOOKS, recentChatPage.looks);
     /** @type {RecentChat[]} */
-    const data = Array.isArray(answer?.chats) ? answer.chats : [];
+    const data = Array.isArray(recentChatPage?.chats) ? recentChatPage.chats : [];
 
     if (!Array.isArray(data) || data.length === 0) {
         return [];

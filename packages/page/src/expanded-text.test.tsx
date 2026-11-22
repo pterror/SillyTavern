@@ -56,11 +56,11 @@ test('renders macro previews of current data safely', async () => {
     expect(s.stop).not.toHaveBeenCalled();
 });
 test('disposes the editor and ignores a late preview on close', async () => {
-    let answer: (text: string) => void = () => {};
+    let respond: (text: string) => void = () => {};
     const s = mount(
         () =>
             new Promise((resolve) => {
-                answer = resolve;
+                respond = resolve;
             }),
     );
     s.host.querySelector<HTMLButtonElement>('.expanded_macro_preview')!.click();
@@ -70,7 +70,7 @@ test('disposes the editor and ignores a late preview on close', async () => {
     s.update.mockClear();
     s.state.show('Later');
     expect(s.update).not.toHaveBeenCalled();
-    answer('Late preview');
+    respond('Late preview');
     await Promise.resolve();
     flush();
     expect(s.host.querySelector('dialog')).toBeNull();

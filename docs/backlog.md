@@ -23,7 +23,7 @@
   expensive i.e. wrong" (owner, 2026-09-22).
 - A chat state push for another tab's change is dropped when it arrives before this tab has taken the place its own
   send or select moved it to (`takePushedState`, `public/scripts/metadata-store.js`).
-- Opening a chat: `takeChatOpenAnswer` wires each part's answer by hand; a part that asks for something also takes its
+- Opening a chat: `takeOpenedChat` wires each part's answer by hand; a part that asks for something also takes its
   answer, so nothing is wired twice.
 - Shared code lives in the page's folder: `src/` imports `public/scripts/hash-utils.js`. Code both sides use belongs in
   a shared package.

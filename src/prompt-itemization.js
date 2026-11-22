@@ -29,7 +29,7 @@ const PRESET_SETTINGS = {
  * @property {string} api
  * @property {string|null} preset
  * @property {Record<string, unknown>} sampler_config The request's parameters as sent, without its prompt.
- * @property {object|null} tokenizer tokenizerAnswer() of the counter.
+ * @property {object|null} tokenizer describeTokenizer() of the counter.
  * @property {number} max_context
  * @property {number} padding
  * @property {string|object[]} rawPrompt

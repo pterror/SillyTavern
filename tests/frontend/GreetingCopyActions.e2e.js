@@ -111,9 +111,9 @@ test.describe('greeting copy actions', () => {
 
         await page.locator('.field_edit_toggle[data-for="greeting_field"]').click();
         await fillCardField(page, 'greeting_field', g[0]);
-        const refused = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/greetings/edit');
+        const rejected = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/greetings/edit');
         await page.locator('.field_edit_done[data-for="greeting_field"]').click();
-        expect((await refused).status()).toBe(409);
+        expect((await rejected).status()).toBe(409);
         const note = page.locator('#greeting_same_note');
         await expect(note).toHaveText('Same as greeting 1');
         await expect(page.locator('#charInfoTab_greeting')).toHaveClass(/field_editing/);

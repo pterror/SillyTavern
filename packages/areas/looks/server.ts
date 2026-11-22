@@ -12,7 +12,7 @@ import {
     fontFamily,
     fontUrl,
     isNoLook,
-    isRefusal,
+    isRejection,
     lookImageUrl,
     markColor,
     pictureCrop,
@@ -22,7 +22,7 @@ import {
     storedLook,
     storedMark,
 } from './look.ts';
-import type { FontsAllowed, Picture, Refusal, StoredLook, StoredMark } from './look.ts';
+import type { FontsAllowed, Picture, Rejection, StoredLook, StoredMark } from './look.ts';
 import { RENDERED_VIEW, LOOK_VIEW, SHARED_LOOKS_PER_READ, THEME_VIEW, actions } from './protocol.ts';
 import type {
     FontItem,
@@ -47,7 +47,7 @@ export type ThingRecord = { kind: ThingKind; world: string | null; look: unknown
 
 export type SharedRecord = SharedLookRef & { name: string; look: unknown };
 
-export type LookWriteStatus = 'ok' | 'missing' | { refused: string };
+export type LookWriteStatus = 'ok' | 'missing' | { rejected: string };
 
 export type Described = { named: Named; picture: string | null };
 
@@ -56,7 +56,7 @@ export type Ports = {
     // The thing's name as it is drawn, and the URL of its own picture when it has one.
     describe(user: User, thing: string, kind: ThingKind): Promise<Described | null>;
     // Stores an image by its bytes, answering its id.
-    storeImage(who: Who, file: Upload): Promise<{ id: string } | { refused: string }>;
+    storeImage(who: Who, file: Upload): Promise<{ id: string } | { rejected: string }>;
     // The theme's look and the trigger mark's, as stored, in one read.
     readTheme(user: User): Promise<{ look: unknown; mark: unknown }>;
     // Each id is looked for among `world`'s shared looks, when given, then the user's.
@@ -67,10 +67,10 @@ export type Ports = {
     editLook(
         who: Who,
         level: Level,
-        edit: (current: unknown) => StoredLook | { refused: string },
+        edit: (current: unknown) => StoredLook | { rejected: string },
     ): Promise<LookWriteStatus>;
     // As editLook, for the trigger mark; an empty mark clears it.
-    editMark(who: Who, edit: (current: unknown) => StoredMark | { refused: string }): Promise<LookWriteStatus>;
+    editMark(who: Who, edit: (current: unknown) => StoredMark | { rejected: string }): Promise<LookWriteStatus>;
     makeShared(who: Who, ref: SharedLookRef, name: string): Promise<LookWriteStatus>;
     renameShared(who: Who, ref: SharedLookRef, name: string): Promise<LookWriteStatus>;
     deleteShared(who: Who, ref: SharedLookRef): Promise<LookWriteStatus>;
@@ -80,7 +80,7 @@ export type Ports = {
         world: string,
         file: Upload,
         name: string,
-    ): Promise<{ id: string } | 'missing' | { refused: string }>;
+    ): Promise<{ id: string } | 'missing' | { rejected: string }>;
 };
 
 const NOT_FOUND = 'Not found.';
@@ -347,25 +347,25 @@ export function looksArea(ports: Ports) {
     }
 
     // `theme`: the edit changes what the theme settings show.
-    const answered = (written: LookWriteStatus, refused: Refusal[] = [], theme = false): ActionResult => {
-        if (written === 'missing') return { refused: NOT_FOUND, changed: [LOOK_VIEW] };
-        if (typeof written === 'object') return { refused: written.refused, changed: [LOOK_VIEW] };
-        return { changed: [LOOK_VIEW, RENDERED_VIEW, ...(theme ? [THEME_VIEW] : [])], answer: { refused } };
+    const fromWrite = (written: LookWriteStatus, rejected: Rejection[] = [], theme = false): ActionResult => {
+        if (written === 'missing') return { rejected: NOT_FOUND, changed: [LOOK_VIEW] };
+        if (typeof written === 'object') return { rejected: written.rejected, changed: [LOOK_VIEW] };
+        return { changed: [LOOK_VIEW, RENDERED_VIEW, ...(theme ? [THEME_VIEW] : [])], outcome: { rejected } };
     };
 
     async function editLayer(
         context: ActionContext,
         at: Level,
         state: LookState,
-        change: (layer: Map<string, string>, fonts: FontsAllowed, refused: Refusal[]) => void,
+        change: (layer: Map<string, string>, fonts: FontsAllowed, rejected: Rejection[]) => void,
     ): Promise<ActionResult> {
         const fonts = await fontsAt(context.user, at);
-        if (fonts === 'missing') return answered('missing');
-        const refused: Refusal[] = [];
+        if (fonts === 'missing') return fromWrite('missing');
+        const rejected: Rejection[] = [];
         const written = await ports.editLook(who(context), at, (current) =>
-            withLayer(lookOf(current), state, (layer) => change(layer, fonts, refused)),
+            withLayer(lookOf(current), state, (layer) => change(layer, fonts, rejected)),
         );
-        return answered(written, refused);
+        return fromWrite(written, rejected);
     }
 
     // The small picture's own parts: what it shows, on the thing's own look.
@@ -387,9 +387,10 @@ export function looksArea(ports: Ports) {
         });
 
     const setChecked =
-        (layer: Map<string, string>, fonts: FontsAllowed, refused: Refusal[]) => (property: string, value: string) => {
+        (layer: Map<string, string>, fonts: FontsAllowed, rejected: Rejection[]) =>
+        (property: string, value: string) => {
             const checked = sanitizeDeclaration(property, value, fonts);
-            if (isRefusal(checked)) refused.push(checked);
+            if (isRejection(checked)) rejected.push(checked);
             else {
                 layer.delete(checked.property);
                 layer.set(checked.property, checked.value);
@@ -399,7 +400,7 @@ export function looksArea(ports: Ports) {
     const editThingUses = (
         context: ActionContext,
         thing: string,
-        change: (uses: string[]) => string[] | { refused: string },
+        change: (uses: string[]) => string[] | { rejected: string },
     ) =>
         ports.editLook(who(context), { thing }, (current) => {
             const look = lookOf(current);
@@ -416,30 +417,30 @@ export function looksArea(ports: Ports) {
         { thing, what, from, to }: v.InferOutput<(typeof actions)['looks.applyTo']>,
     ): Promise<ActionResult> {
         const chain = await chainOf(context.user, thing);
-        if (!chain) return answered('missing');
+        if (!chain) return fromWrite('missing');
         const keys = chain.levels.map((l) => levelKey(l.item.level));
         const fromAt = keys.indexOf(levelKey(from));
-        if (fromAt === -1) return { refused: NOT_IN_CHAIN, changed: [LOOK_VIEW] };
+        if (fromAt === -1) return { rejected: NOT_IN_CHAIN, changed: [LOOK_VIEW] };
         let target: Level;
         let targetAt: number;
         if ('newShared' in to) {
             const { name, world } = to.newShared;
-            if (world !== null && world !== chain.record.world) return { refused: NOT_AVAILABLE, changed: [] };
-            if ((chain.own.uses ?? []).length >= MAX_USES) return { refused: TOO_MANY_USES, changed: [] };
+            if (world !== null && world !== chain.record.world) return { rejected: NOT_AVAILABLE, changed: [] };
+            if ((chain.own.uses ?? []).length >= MAX_USES) return { rejected: TOO_MANY_USES, changed: [] };
             const id = randomUUID();
             const made = await ports.makeShared(who(context), { id, world }, name);
-            if (made !== 'ok') return answered(made);
+            if (made !== 'ok') return fromWrite(made);
             const used = await editThingUses(context, thing, (uses) =>
-                uses.length >= MAX_USES ? { refused: TOO_MANY_USES } : [...uses, id],
+                uses.length >= MAX_USES ? { rejected: TOO_MANY_USES } : [...uses, id],
             );
-            if (used !== 'ok') return answered(used);
+            if (used !== 'ok') return fromWrite(used);
             target = { shared: { id, world } };
             targetAt = keys.length - 1;
         } else {
             target = to;
             targetAt = keys.indexOf(levelKey(to));
-            if (targetAt === -1) return { refused: NOT_IN_CHAIN, changed: [LOOK_VIEW] };
-            if (targetAt === fromAt) return answered('ok');
+            if (targetAt === -1) return { rejected: NOT_IN_CHAIN, changed: [LOOK_VIEW] };
+            if (targetAt === fromAt) return fromWrite('ok');
         }
         const fromLook = chain.levels[fromAt]?.look ?? {};
         const looks = chain.levels.map((l) => l.look);
@@ -448,8 +449,8 @@ export function looksArea(ports: Ports) {
             const effectiveValues = new Map(effectiveOf(looks)[what.state].map((d) => [d.property, d.value]));
             const own = new Map((fromLook[what.state] ?? []).map((d) => [d.property, d.value]));
             const fonts = await fontsAt(context.user, target);
-            if (fonts === 'missing') return answered('missing');
-            const refused: Refusal[] = [];
+            if (fonts === 'missing') return fromWrite('missing');
+            const rejected: Rejection[] = [];
             const written: string[] = [];
             const put = await ports.editLook(who(context), target, (current) =>
                 withLayer(lookOf(current), what.state, (layer) => {
@@ -457,7 +458,7 @@ export function looksArea(ports: Ports) {
                         const value = own.get(property) ?? effectiveValues.get(property);
                         if (value === undefined) continue;
                         const checked = sanitizeDeclaration(property, value, fonts);
-                        if (isRefusal(checked)) refused.push(checked);
+                        if (isRejection(checked)) rejected.push(checked);
                         else {
                             layer.delete(checked.property);
                             layer.set(checked.property, checked.value);
@@ -466,13 +467,13 @@ export function looksArea(ports: Ports) {
                     }
                 }),
             );
-            if (put !== 'ok' || !takeOff || written.length === 0) return answered(put, refused);
+            if (put !== 'ok' || !takeOff || written.length === 0) return fromWrite(put, rejected);
             const taken = await ports.editLook(who(context), from, (current) =>
                 withLayer(lookOf(current), what.state, (layer) => {
                     for (const property of written) layer.delete(property);
                 }),
             );
-            return answered(taken, refused);
+            return fromWrite(taken, rejected);
         }
         const placement = placementOf(looks);
         const put = await ports.editLook(who(context), target, (current) => {
@@ -491,8 +492,8 @@ export function looksArea(ports: Ports) {
             }
             return next;
         });
-        if (put !== 'ok' || !takeOff) return answered(put);
-        return answered(
+        if (put !== 'ok' || !takeOff) return fromWrite(put);
+        return fromWrite(
             await ports.editLook(who(context), from, (current) => {
                 const next: StoredLook = { ...lookOf(current) };
                 if ('note' in what) delete next.note;
@@ -532,7 +533,7 @@ export function looksArea(ports: Ports) {
         actions: {
             'looks.open': async (context, { thing }) => {
                 const [record] = await ports.readThings(context.user, [thing]);
-                if (!record) return { refused: NOT_FOUND, changed: [] };
+                if (!record) return { rejected: NOT_FOUND, changed: [] };
                 sessionOf(context.session).open = thing;
                 return { changed: [], opensViews: [LOOK_VIEW, RENDERED_VIEW], own: [LOOK_VIEW] };
             },
@@ -541,19 +542,19 @@ export function looksArea(ports: Ports) {
                 return { changed: [LOOK_VIEW] };
             },
             'looks.setDeclarations': (context, { level, state, set, reset }) =>
-                editLayer(context, level, state, (layer, fonts, refused) => {
+                editLayer(context, level, state, (layer, fonts, rejected) => {
                     for (const property of reset) layer.delete(property.trim().toLowerCase());
-                    const put = setChecked(layer, fonts, refused);
+                    const put = setChecked(layer, fonts, rejected);
                     for (const d of set) put(d.property, d.value);
                 }),
             'looks.writeCss': async (context, { thing, state, css, replaces, newAt }) => {
                 const declarations = declarationsOfCss(css);
-                if (!Array.isArray(declarations)) return { refused: declarations.refused, changed: [] };
+                if (!Array.isArray(declarations)) return { rejected: declarations.rejected, changed: [] };
                 const chain = await chainOf(context.user, thing);
-                if (!chain) return answered('missing');
+                if (!chain) return fromWrite('missing');
                 const keys = chain.levels.map((l) => levelKey(l.item.level));
                 const newAtIndex = keys.indexOf(levelKey(newAt));
-                if (newAtIndex === -1) return { refused: NOT_IN_CHAIN, changed: [LOOK_VIEW] };
+                if (newAtIndex === -1) return { rejected: NOT_IN_CHAIN, changed: [LOOK_VIEW] };
                 const supplier = new Map<string, { at: number; value: string }>();
                 chain.levels.forEach((l, at) => {
                     for (const d of l.look[state] ?? []) supplier.set(d.property, { at, value: d.value });
@@ -580,26 +581,26 @@ export function looksArea(ports: Ports) {
                     const from = supplier.get(property);
                     if (!typed.has(property) && from) editAt(from.at).reset.add(property);
                 }
-                const refused: Refusal[] = [];
+                const rejected: Rejection[] = [];
                 let written: LookWriteStatus = 'ok';
                 for (const [at, edit] of [...edits].sort(([a], [b]) => b - a)) {
                     const level = chain.levels[at]?.item.level;
                     if (!level) continue;
                     const fonts = await fontsAt(context.user, level);
-                    if (fonts === 'missing') return answered('missing', refused);
+                    if (fonts === 'missing') return fromWrite('missing', rejected);
                     written = await ports.editLook(who(context), level, (current) =>
                         withLayer(lookOf(current), state, (layer) => {
                             for (const property of edit.reset) layer.delete(property);
-                            const put = setChecked(layer, fonts, refused);
+                            const put = setChecked(layer, fonts, rejected);
                             for (const [property, value] of edit.set) put(property, value);
                         }),
                     );
                     if (written !== 'ok') break;
                 }
-                return answered(written, refused);
+                return fromWrite(written, rejected);
             },
             'looks.setPicture': async (context, { level, before, after }) =>
-                answered(
+                fromWrite(
                     await ports.editLook(who(context), level, (current) => {
                         const look = lookOf(current);
                         const picture = { ...look.picture };
@@ -614,7 +615,7 @@ export function looksArea(ports: Ports) {
                     }),
                 ),
             'looks.setNote': async (context, { level, note }) =>
-                answered(
+                fromWrite(
                     await ports.editLook(who(context), level, (current) => {
                         const next: StoredLook = { ...lookOf(current) };
                         delete next.note;
@@ -625,17 +626,17 @@ export function looksArea(ports: Ports) {
             'looks.makeShared': async (context, { name, world, usedBy }) => {
                 if (usedBy !== null && world !== null) {
                     const [record] = await ports.readThings(context.user, [usedBy]);
-                    if (!record) return answered('missing');
-                    if (record.world !== world) return { refused: NOT_AVAILABLE, changed: [] };
+                    if (!record) return fromWrite('missing');
+                    if (record.world !== world) return { rejected: NOT_AVAILABLE, changed: [] };
                 }
                 const id = randomUUID();
                 const made = await ports.makeShared(who(context), { id, world }, name);
                 if (made !== 'ok' || usedBy === null)
-                    return { ...answered(made, [], world === null), answer: { id, refused: [] } };
+                    return { ...fromWrite(made, [], world === null), outcome: { id, rejected: [] } };
                 const used = await editThingUses(context, usedBy, (uses) =>
-                    uses.length >= MAX_USES ? { refused: TOO_MANY_USES } : [...uses, id],
+                    uses.length >= MAX_USES ? { rejected: TOO_MANY_USES } : [...uses, id],
                 );
-                return { ...answered(used, [], world === null), answer: { id, refused: [] } };
+                return { ...fromWrite(used, [], world === null), outcome: { id, rejected: [] } };
             },
             'looks.setMark': async (context, { change }) => {
                 const colors = new Map<MarkState, string>();
@@ -643,7 +644,7 @@ export function looksArea(ports: Ports) {
                     const color = change[state]?.color;
                     if (typeof color !== 'string') continue;
                     const checked = markColor(color);
-                    if ('refused' in checked) return { refused: `Highlight color: ${checked.refused}`, changed: [] };
+                    if ('rejected' in checked) return { rejected: `Highlight color: ${checked.rejected}`, changed: [] };
                     colors.set(state, checked.color);
                 }
                 const written = await ports.editMark(who(context), (current) => {
@@ -663,62 +664,62 @@ export function looksArea(ports: Ports) {
                     }
                     return mark;
                 });
-                return answered(written, [], true);
+                return fromWrite(written, [], true);
             },
-            'looks.resetMark': async (context) => answered(await ports.editMark(who(context), () => ({})), [], true),
+            'looks.resetMark': async (context) => fromWrite(await ports.editMark(who(context), () => ({})), [], true),
             'looks.renameShared': async (context, { shared, name }) =>
-                answered(await ports.renameShared(who(context), shared, name), [], shared.world === null),
+                fromWrite(await ports.renameShared(who(context), shared, name), [], shared.world === null),
             'looks.deleteShared': async (context, { shared }) =>
-                answered(await ports.deleteShared(who(context), shared), [], shared.world === null),
+                fromWrite(await ports.deleteShared(who(context), shared), [], shared.world === null),
             'looks.moveShared': async (context, { shared, to }) =>
                 shared.world === to
-                    ? answered('ok')
-                    : answered(await ports.moveShared(who(context), shared, to), [], true),
+                    ? fromWrite('ok')
+                    : fromWrite(await ports.moveShared(who(context), shared, to), [], true),
             'looks.use': async (context, { thing, shared, before }) => {
                 const [record] = await ports.readThings(context.user, [thing]);
-                if (!record) return answered('missing');
+                if (!record) return fromWrite('missing');
                 const [found] = await ports.readShared(context.user, record.world, [shared]);
-                if (!found) return { refused: NOT_AVAILABLE, changed: [LOOK_VIEW] };
-                return answered(
+                if (!found) return { rejected: NOT_AVAILABLE, changed: [LOOK_VIEW] };
+                return fromWrite(
                     await editThingUses(context, thing, (uses) => {
                         const rest = uses.filter((id) => id !== shared);
-                        if (rest.length >= MAX_USES) return { refused: TOO_MANY_USES };
+                        if (rest.length >= MAX_USES) return { rejected: TOO_MANY_USES };
                         const at = before === null ? -1 : rest.indexOf(before);
                         return at === -1 ? [...rest, shared] : [...rest.slice(0, at), shared, ...rest.slice(at)];
                     }),
                 );
             },
             'looks.stopUsing': async (context, { thing, shared }) =>
-                answered(await editThingUses(context, thing, (uses) => uses.filter((id) => id !== shared))),
+                fromWrite(await editThingUses(context, thing, (uses) => uses.filter((id) => id !== shared))),
             'looks.applyTo': async (context, payload) => {
                 const result = await applyTo(context, payload);
                 const made = 'newShared' in payload.to && payload.to.newShared.world === null;
-                return made && !('refused' in result)
+                return made && !('rejected' in result)
                     ? { ...result, changed: [...result.changed, THEME_VIEW] }
                     : result;
             },
             'looks.cropPicture': async (context, { thing, crop }) => {
                 const kept = crop === null ? null : pictureCrop(crop);
-                if (crop !== null && kept === null) return { refused: BAD_CROP, changed: [] };
-                return answered(await editPicture(context, thing, (picture) => ({ ...picture, crop: kept })));
+                if (crop !== null && kept === null) return { rejected: BAD_CROP, changed: [] };
+                return fromWrite(await editPicture(context, thing, (picture) => ({ ...picture, crop: kept })));
             },
             'looks.useOwnPicture': async (context, { thing }) =>
-                answered(await editPicture(context, thing, (picture) => ({ ...picture, crop: null, image: null }))),
+                fromWrite(await editPicture(context, thing, (picture) => ({ ...picture, crop: null, image: null }))),
             'looks.uploadPicture': async (context, { thing }) => {
-                if (!context.upload) return { refused: NO_PICTURE, changed: [] };
+                if (!context.upload) return { rejected: NO_PICTURE, changed: [] };
                 const [record] = await ports.readThings(context.user, [thing]);
-                if (!record) return answered('missing');
+                if (!record) return fromWrite('missing');
                 const stored = await ports.storeImage(who(context), context.upload);
-                if ('refused' in stored) return { refused: stored.refused, changed: [] };
-                return answered(
+                if ('rejected' in stored) return { rejected: stored.rejected, changed: [] };
+                return fromWrite(
                     await editPicture(context, thing, (picture) => ({ ...picture, crop: null, image: stored.id })),
                 );
             },
             'looks.uploadFont': async (context, { world, name }) => {
-                if (!context.upload) return { refused: NO_UPLOAD, changed: [] };
+                if (!context.upload) return { rejected: NO_UPLOAD, changed: [] };
                 const made = await ports.uploadFont(who(context), world, context.upload, name);
-                if (made === 'missing' || 'refused' in made) return answered(made);
-                return { changed: [LOOK_VIEW], answer: { id: made.id } };
+                if (made === 'missing' || 'rejected' in made) return fromWrite(made);
+                return { changed: [LOOK_VIEW], outcome: { id: made.id } };
             },
         },
     });

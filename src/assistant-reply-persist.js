@@ -61,11 +61,11 @@ export function unreadableReplyWarning(data, key) {
  * @param {object|null} pending.anchorContent
  * @param {import('./generation-stop.js').StopEntry} [pending.generationStop]
  * @param {string} generatedText
- * @param {{data?: any}} [answer]
+ * @param {{data?: any}} [completion]
  * @returns {Promise<StoredReply|null>}
  */
-export async function persistAssistantReply(pending, generatedText, answer = {}) {
-    if (pending) pending.answer = answer;
+export async function persistAssistantReply(pending, generatedText, completion = {}) {
+    if (pending) pending.completion = completion;
     /** @type {StoredReply|{error: string}|null} */
     let result;
     try {
@@ -316,7 +316,7 @@ async function storeReply(pending, generatedText) {
     const writer = chat.writer?.('model') ?? MODEL;
 
     const times = generationTimes(pending);
-    const finished = finishReply(pending, generatedText, pending.answer);
+    const finished = finishReply(pending, generatedText, pending.completion);
     Object.assign(finished.extra, await generatedBy(pending));
     const activations = activationsOf(pending);
     if (activations) /** @type {Record<string, unknown>} */ (finished.extra).activations = activations;
@@ -342,9 +342,9 @@ async function storeReply(pending, generatedText) {
         const edited = await store.chats.editMessages({
             tree, treeSpeaker, edits: [{ node_id: anchorNodeId, content: storedForm({ ...anchorContent, mes, title, extra, ...times }), changes }], actor: session.actor(), writer,
         });
-        if (edited.refused.length) {
-            console.error('Failed to persist continue edit:', edited.refused[0].reason);
-            return { error: String(edited.refused[0].reason ?? 'the continued message could not be written') };
+        if (edited.rejected.length) {
+            console.error('Failed to persist continue edit:', edited.rejected[0].reason);
+            return { error: String(edited.rejected[0].reason ?? 'the continued message could not be written') };
         }
         return { node_id: anchorNodeId, mes, extra: finished.extra };
     }

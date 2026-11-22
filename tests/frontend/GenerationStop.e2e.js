@@ -176,17 +176,17 @@ test.describe('generation stop', () => {
                 await saveSettings('textgenerationwebui_settings');
             });
 
-            let serverAnswered = false;
+            let serverResponded = false;
             await page.route('**/api/generation/generate', async (route) => {
                 const response = await route.fetch();
-                serverAnswered = true;
+                serverResponded = true;
                 await new Promise(resolve => setTimeout(resolve, 5000));
                 await route.fulfill({ response }).catch(() => { });
             });
 
             await chatBox(page).fill(`Say something ${stamp}.`);
             await page.locator('#send_but').click();
-            await expect.poll(() => serverAnswered, { timeout: 30000 }).toBe(true);
+            await expect.poll(() => serverResponded, { timeout: 30000 }).toBe(true);
             await page.locator('#mes_stop').click();
 
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('The whole reply, already stored.', { timeout: 4000 });

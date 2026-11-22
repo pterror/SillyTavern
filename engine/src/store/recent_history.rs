@@ -580,7 +580,7 @@ pub fn entries(
     let end = match before {
         Some(b) if b.starts_with(&p) && b.len() > p.len() => b.to_vec(),
         Some(_) => {
-            return Err(StoreError::Refused(
+            return Err(StoreError::Rejected(
                 "a recent history cursor of another list".into(),
             ));
         }
@@ -620,7 +620,7 @@ pub fn group_leaves(
     let p = order_prefix(chat, code(split));
     let end = match before {
         Some(b) if b.starts_with(&p) && b.len() > p.len() => b.to_vec(),
-        Some(_) => return Err(StoreError::Refused("a leaf cursor of another group".into())),
+        Some(_) => return Err(StoreError::Rejected("a leaf cursor of another group".into())),
         None => key::prefix_end(&p),
     };
     view.scan_vals_rev(&p, &end, limit)?
@@ -665,7 +665,7 @@ pub fn conversion_step(
         None => (CLEAR, key::of(*SPACES.start())),
         Some([p, rest @ ..]) if *p <= SETTLE => (*p, rest.to_vec()),
         Some(_) => {
-            return Err(StoreError::Refused(
+            return Err(StoreError::Rejected(
                 "not a recent history conversion state".into(),
             ));
         }

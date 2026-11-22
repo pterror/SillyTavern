@@ -56,7 +56,7 @@ pub fn books_of(view: &View, owner: u64, slot: u64) -> Result<Vec<u64>, StoreErr
 
 fn parse_books(text: &[u8]) -> Result<Vec<u64>, StoreError> {
     let bad = || {
-        StoreError::Refused(
+        StoreError::Rejected(
             "a book choice is books' ids in decimal, each after a single space but the first"
                 .into(),
         )
@@ -74,7 +74,7 @@ fn parse_books(text: &[u8]) -> Result<Vec<u64>, StoreError> {
             .flatten()
             .ok_or_else(bad)?;
         if out.contains(&b) {
-            return Err(StoreError::Refused(format!(
+            return Err(StoreError::Rejected(format!(
                 "a book choice names book {b} twice"
             )));
         }
@@ -101,7 +101,7 @@ fn refs_record(owner: u64, slot: u64, books: &[u64]) -> Result<Record, StoreErro
             Value::Text(books_text(books)),
         ],
     )
-    .map_err(|e| StoreError::Refused(e.to_string()))
+    .map_err(|e| StoreError::Rejected(e.to_string()))
 }
 
 pub fn is_chosen(view: &View, book: u64) -> Result<bool, StoreError> {
@@ -132,7 +132,7 @@ impl Deriver for BookChoose {
     }
 
     fn derive(&self, _: &Record, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
-        Err(StoreError::Refused(
+        Err(StoreError::Rejected(
             "bookChoose is logged as the bookRefs it makes".into(),
         ))
     }
@@ -161,7 +161,7 @@ impl Deriver for BookUnchoose {
     }
 
     fn derive(&self, _: &Record, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
-        Err(StoreError::Refused(
+        Err(StoreError::Rejected(
             "bookUnchoose is logged as the bookRefs it makes".into(),
         ))
     }
@@ -182,11 +182,11 @@ impl Deriver for BookRefs {
         let (owner, slot) = (id(rec, 0), id(rec, 1));
         let books = parse_books(bytes(rec, 2))?;
         if entity_info(view, owner)?.is_none() {
-            return Err(StoreError::Refused(format!("no entity {owner}")));
+            return Err(StoreError::Rejected(format!("no entity {owner}")));
         }
         for b in &books {
             if !matches!(entity_info(view, *b)?, Some((BOOK, _, _))) || !books::defined(view, *b)? {
-                return Err(StoreError::Refused(format!("no book {b}")));
+                return Err(StoreError::Rejected(format!("no book {b}")));
             }
         }
         let (old_at, old) = match chosen(view, owner, slot)? {

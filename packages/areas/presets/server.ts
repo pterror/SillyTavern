@@ -27,17 +27,17 @@ export function presetsArea(ports: Ports) {
     const changed = { changed: [VIEW, 'settings'] };
     const exists = async (scope: Scope, family: Family, name: string) =>
         (await ports.list(scope, family)).presets.some((preset) => preset.name === name);
-    const atDefaults = { refused: 'Defaults can’t be changed.' };
+    const atDefaults = { rejected: 'Defaults can’t be changed.' };
     const select = async (scope: Scope, family: Family, name: string) => {
         if (scope.range.to === 'default') return atDefaults;
         await ports.select(scope, family, name);
         return changed;
     };
     const save = async (scope: Scope, family: Family, name: string, data: Record<string, unknown>, activate = true) => {
-        if (family === 'kobold' && name === 'gui') return { refused: 'GUI settings are not a saved preset.' };
+        if (family === 'kobold' && name === 'gui') return { rejected: 'GUI settings are not a saved preset.' };
         if (activate && scope.range.to === 'default') return atDefaults;
         const saved = await ports.save(scope.user, family, { name, data });
-        if (saved === null || saved === '') return { refused: 'The preset could not be saved.' };
+        if (saved === null || saved === '') return { rejected: 'The preset could not be saved.' };
         return activate ? select(scope, family, saved) : changed;
     };
     return defineArea({
@@ -65,37 +65,37 @@ export function presetsArea(ports: Ports) {
             'presets.select': async (context, { family, name }) => {
                 const scope = await ports.scopeOf(context);
                 if (!(family === 'kobold' && name === 'gui') && !(await exists(scope, family, name)))
-                    return { refused: 'The preset no longer exists.' };
+                    return { rejected: 'The preset no longer exists.' };
                 return select(scope, family, name);
             },
             'presets.save': async (context, { family, name, activate }) => {
-                if (family === 'kobold' && name === 'gui') return { refused: 'Cannot update GUI settings.' };
+                if (family === 'kobold' && name === 'gui') return { rejected: 'Cannot update GUI settings.' };
                 const scope = await ports.scopeOf(context);
                 return save(scope, family, name, await ports.current(scope, family), activate);
             },
             'presets.import': async (context, { family, name, data, overwrite, activate }) => {
                 const scope = await ports.scopeOf(context);
                 if (!overwrite && (await exists(scope, family, name)))
-                    return { refused: 'A preset with that name already exists.' };
+                    return { rejected: 'A preset with that name already exists.' };
                 return save(scope, family, name, data, activate);
             },
             'presets.rename': async (context, { family, name, to }) => {
                 const scope = await ports.scopeOf(context);
-                if (!(await exists(scope, family, name))) return { refused: 'The preset no longer exists.' };
+                if (!(await exists(scope, family, name))) return { rejected: 'The preset no longer exists.' };
                 const selected = (await ports.list(scope, family)).selected === name;
                 if (selected && scope.range.to === 'default') return atDefaults;
                 const renamed = await ports.rename(scope.user, family, name, to);
-                if (renamed === null || renamed === '') return { refused: 'The name is invalid or already taken.' };
+                if (renamed === null || renamed === '') return { rejected: 'The name is invalid or already taken.' };
                 return selected ? select(scope, family, renamed) : changed;
             },
             'presets.delete': async (context, { family, name }) => {
                 const scope = await ports.scopeOf(context);
                 const before = await ports.list(scope, family);
                 if (!before.presets.some((preset) => preset.name === name))
-                    return { refused: 'The preset no longer exists.' };
+                    return { rejected: 'The preset no longer exists.' };
                 if (before.selected === name && scope.range.to === 'default') return atDefaults;
                 if (!(await ports.remove(scope.user, family, name)))
-                    return { refused: 'The preset could not be deleted.' };
+                    return { rejected: 'The preset could not be deleted.' };
                 if (before.selected === name) {
                     const next =
                         before.presets.find((preset) => preset.name !== name)?.name ??
@@ -106,10 +106,10 @@ export function presetsArea(ports: Ports) {
             },
             'presets.restore': async (context, { family, name }) => {
                 const scope = await ports.scopeOf(context);
-                if (!(await exists(scope, family, name))) return { refused: 'The preset no longer exists.' };
+                if (!(await exists(scope, family, name))) return { rejected: 'The preset no longer exists.' };
                 const defaults = await ports.defaults(scope.user, family, name);
                 if (defaults && Object.keys(defaults).length === 0)
-                    return { refused: 'The shipped preset could not be read.' };
+                    return { rejected: 'The shipped preset could not be read.' };
                 if (defaults) return save(scope, family, name, defaults);
                 return select(scope, family, name);
             },
@@ -122,7 +122,7 @@ export function presetsArea(ports: Ports) {
                     new Set(names).size !== names.length ||
                     names.some((name) => !available.has(name))
                 )
-                    return { refused: 'The preset list changed. Open the order editor again.' };
+                    return { rejected: 'The preset list changed. Open the order editor again.' };
                 await ports.order(scope.user, family, names);
                 return changed;
             },

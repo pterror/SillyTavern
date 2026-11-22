@@ -1724,8 +1724,8 @@ pub struct RelationEdit {
     pub before: Option<u64>,
 }
 
-fn refusal(why: impl Into<String>) -> Js {
-    Js::Obj(vec![("refused", Js::Text(why.into().into_bytes()))])
+fn rejection(why: impl Into<String>) -> Js {
+    Js::Obj(vec![("rejected", Js::Text(why.into().into_bytes()))])
 }
 
 fn entry_key_in(view: &View, book: u64, entity: u64) -> Result<Option<EntryKey>, StoreError> {
@@ -1983,15 +1983,15 @@ pub fn relation_edit(
     over: Option<&[u8]>,
 ) -> Result<Js, StoreError> {
     let Some(_) = entry_key_in(view, book, edit.entry)? else {
-        return Ok(refusal("That entry isn't in this world."));
+        return Ok(rejection("That entry isn't in this world."));
     };
     if relation_kind_name(view, book, edit.kind)?.is_none() {
-        return Ok(refusal("This world has no such relation kind."));
+        return Ok(rejection("This world has no such relation kind."));
     }
     if matches!(edit.change, RelationChange::Add { .. })
         && relation_kind_being_merged_into(view, book, edit.kind)?.is_some()
     {
-        return Ok(refusal(
+        return Ok(rejection(
             "This relation kind is being merged into another; pick that one.",
         ));
     }
@@ -1999,12 +1999,12 @@ pub fn relation_edit(
     let removing_a_retained_relation = matches!(edit.change, RelationChange::Remove)
         && is_deleted_entry_of(view, book, edit.target)?;
     if !target_is_live && !removing_a_retained_relation {
-        return Ok(refusal("The target isn't an entry of this world."));
+        return Ok(rejection("The target isn't an entry of this world."));
     }
     let target = edit.target;
     let before = stored_relations_field(view, edit.entry)?;
     if before.is_none() && text_value(view, edit.entry, &relations_field())?.is_some() {
-        return Ok(refusal(
+        return Ok(rejection(
             "This entry's relations field holds something else; it isn't changed.",
         ));
     }
@@ -2014,7 +2014,7 @@ pub fn relation_edit(
         Some(written) => match items_of(written) {
             Some(item) => item,
             None => {
-                return Ok(refusal(
+                return Ok(rejection(
                     "This entry's relations field holds something else; it isn't changed.",
                 ));
             }
@@ -2054,11 +2054,11 @@ pub fn relation_edit(
     let json = match &edit.change {
         RelationChange::Add { weak } => {
             if current.is_some() {
-                return Ok(refusal("The entry already has that relation."));
+                return Ok(rejection("The entry already has that relation."));
             }
             let position = match placed(target)? {
                 Ok(position) => position,
-                Err(why) => return Ok(refusal(why)),
+                Err(why) => return Ok(rejection(why)),
             };
             let replacement = item_json(
                 edit.kind,
@@ -2073,13 +2073,13 @@ pub fn relation_edit(
         }
         RelationChange::Remove => {
             if current.is_none() {
-                return Ok(refusal("The entry has no such relation."));
+                return Ok(rejection("The entry has no such relation."));
             }
             rewritten(&base, &items, |item| (!same(item)).then_some(None), &[])
         }
         RelationChange::SetWeak(weak) => {
             if current.is_none() {
-                return Ok(refusal("The entry has no such relation."));
+                return Ok(rejection("The entry has no such relation."));
             }
             let change = ItemChange {
                 weak: Some(*weak),
@@ -2094,18 +2094,18 @@ pub fn relation_edit(
         }
         RelationChange::Move { new_target } => {
             if current.is_none() {
-                return Ok(refusal("The entry has no such relation."));
+                return Ok(rejection("The entry has no such relation."));
             }
             if entry_key_in(view, book, *new_target)?.is_none() {
-                return Ok(refusal("The new target isn't an entry of this world."));
+                return Ok(rejection("The new target isn't an entry of this world."));
             }
             let new_target_key = *new_target;
             if new_target_key != target && pos_of(edit.kind, new_target_key).is_some() {
-                return Ok(refusal("The entry already has that relation."));
+                return Ok(rejection("The entry already has that relation."));
             }
             let position = match placed(new_target_key)? {
                 Ok(position) => position,
-                Err(why) => return Ok(refusal(why)),
+                Err(why) => return Ok(rejection(why)),
             };
             let change = ItemChange {
                 target: Some(new_target_key),
@@ -2128,15 +2128,15 @@ pub fn relation_edit(
 
 pub fn relations_of_new_entry(view: &View, book: u64, kind: u64, target: u64) -> Result<Js, StoreError> {
     if relation_kind_name(view, book, kind)?.is_none() {
-        return Ok(refusal("This world has no such relation kind."));
+        return Ok(rejection("This world has no such relation kind."));
     }
     if relation_kind_being_merged_into(view, book, kind)?.is_some() {
-        return Ok(refusal(
+        return Ok(rejection(
             "This relation kind is being merged into another; pick that one.",
         ));
     }
     if entry_key_in(view, book, target)?.is_none() {
-        return Ok(refusal("The target isn't an entry of this world."));
+        return Ok(rejection("The target isn't an entry of this world."));
     }
     let prefix = relations_of_kind_targeting_prefix(book, kind, target);
     let last = view

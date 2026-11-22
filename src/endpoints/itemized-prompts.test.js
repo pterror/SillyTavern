@@ -195,7 +195,7 @@ describe('the flag on loaded messages', () => {
         const edited = await user.store.chats.editMessages({
             tree, treeSpeaker: null, edits: [{ node_id: ids[2], content: storedForm({ ...loaded.messages[2], mes: 'Stored two, edited' }) }], actor: { user: 'u', session: newSessionKey() },
         });
-        assert.deepEqual(edited.refused, []);
+        assert.deepEqual(edited.rejected, []);
         const stored = await user.store.chats.messageOf(tree, ids[2]);
         const [content] = await user.store.chats.decoded([stored]);
         assert.equal(content.extra?.[ITEMIZED_PROMPT_FLAG], undefined);

@@ -20,8 +20,8 @@ export function UsageStats(props: { buttons: Buttons; old: OldPage }) {
     const [opened, setOpened] = createSignal(false);
 
     const show = async (of: StatsOf) => {
-        const answer = await client.send('usageStats.show', of);
-        if (!answer.ok) {
+        const statsPanel = await client.send('usageStats.open', of);
+        if (!statsPanel.ok) {
             props.old.failed(t('Couldn’t load stats. Reload the page.'));
             return;
         }

@@ -44,7 +44,7 @@ impl Owner {
         };
         match (rec.values[AT].clone(), greeting) {
             (Value::Sel(1, m), None) => Ok(Owner::Message(m)),
-            (Value::Sel(1, m), Some(_)) => Err(StoreError::Refused(format!(
+            (Value::Sel(1, m), Some(_)) => Err(StoreError::Rejected(format!(
                 "a draft after message {m} has no greeting"
             ))),
             (Value::Sel(_, t), None) => Ok(Owner::Root(t)),
@@ -166,11 +166,11 @@ fn check_owner(view: &View, o: Owner) -> Result<(), StoreError> {
     match o {
         Owner::Message(m) => {
             let (_, append) = require_message(view, m)?;
-            prune::refuse_doomed(view, id(&append, super::chat::APPEND_OWNER), m)
+            prune::reject_doomed(view, id(&append, super::chat::APPEND_OWNER), m)
         }
         Owner::Root(e) | Owner::Greeting(e, _) => {
             if library::entity_info(view, e)?.is_none() {
-                return Err(StoreError::Refused(format!(
+                return Err(StoreError::Rejected(format!(
                     "a draft after entity {e}, which isn't there"
                 )));
             }
@@ -293,14 +293,14 @@ impl Deriver for DraftEdit {
         let (offset, removed) = (id(&rec, EDIT_OFFSET), id(&rec, EDIT_REMOVED));
         let new =
             apply_edit(&current, offset, removed, bytes(&rec, EDIT_TEXT)).ok_or_else(|| {
-                StoreError::Refused(format!(
+                StoreError::Rejected(format!(
                     "draftEdit of {o:?}: bytes {offset}..{} are outside its {} bytes",
                     offset.saturating_add(removed),
                     current.len()
                 ))
             })?;
         if wtf8_to_utf16(&new).is_err() {
-            return Err(StoreError::Refused(format!(
+            return Err(StoreError::Rejected(format!(
                 "draftEdit of {o:?}: an offset falls inside a character"
             )));
         }

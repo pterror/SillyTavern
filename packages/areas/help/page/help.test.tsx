@@ -206,7 +206,7 @@ test('shows the topic the view names', async () => {
     expect(topics(root)).toEqual(['overview', 'slash', 'format', 'hotkeys', 'macros']);
     root.querySelector<HTMLElement>('.helpTopic[data-topic="format"]')?.click();
     flushSync();
-    expect(s.sent.at(-1)).toEqual({ type: 'help.show', payload: { topic: 'format' } });
+    expect(s.sent.at(-1)).toEqual({ type: 'help.setTopic', payload: { topic: 'format' } });
     expect(text(root.querySelector('.helpContent'))).toContain('Choose a topic:');
     s.setPanel({ open: true, topic: 'format' });
     flushSync();
@@ -216,7 +216,7 @@ test('shows the topic the view names', async () => {
     flushSync();
     [...root.querySelectorAll<HTMLAnchorElement>('.helpContent a')].find((a) => a.textContent === 'Hotkeys')?.click();
     flushSync();
-    expect(s.sent.at(-1)).toEqual({ type: 'help.show', payload: { topic: 'hotkeys' } });
+    expect(s.sent.at(-1)).toEqual({ type: 'help.setTopic', payload: { topic: 'hotkeys' } });
     s.setPanel({ open: true, topic: 'slash' });
     flushSync();
     await flush();
@@ -355,7 +355,7 @@ test('ends the search when a topic opens', async () => {
     await flush();
     [...root.querySelectorAll<HTMLAnchorElement>('.helpContent a')].find((a) => a.textContent === 'Hotkeys')?.click();
     flushSync();
-    expect(s.sent.at(-1)).toEqual({ type: 'help.show', payload: { topic: 'hotkeys' } });
+    expect(s.sent.at(-1)).toEqual({ type: 'help.setTopic', payload: { topic: 'hotkeys' } });
     expect(input.value).toBe('');
     type(input, 'ctrl');
     s.setPanel({ open: true, topic: 'slash' });

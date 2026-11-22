@@ -9,7 +9,7 @@ import {
     labRangeOf,
     fieldAt,
     rangeOf,
-    refusalOf,
+    errorOf,
 } from './protocol.ts';
 import type { Level, LevelRange, Range, SamplerSelect, SettingsView } from './protocol.ts';
 import type { ChatOwner } from '@st/protocol';
@@ -197,41 +197,41 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
         actions: {
             'settings.set': async (context, { path, value }) => {
                 const field = fieldAt(path);
-                if (!field) return { refused: `Unknown setting: ${path}` };
+                if (!field) return { rejected: `Unknown setting: ${path}` };
                 const owner = await ownerOf(context);
                 const range = rangeOfTab(context.session);
                 const settingsView = await ports.view(context.user, owner, range);
                 const ranges = rangesFor(settingsView.settings, (source) => ports.models(context.user, source));
-                const refusal = refusalOf(
+                const error = errorOf(
                     field,
                     value,
                     ranges[field.id] ?? { min: field.min, max: field.max, step: field.step },
                 );
-                if (refusal !== null) return { refused: refusal };
+                if (error !== null) return { rejected: error };
                 if (
                     field.id === 'mirostat_mode_textgenerationwebui' &&
                     value === 1 &&
                     MINUS_ONE_BACKENDS.includes(textAt(settingsView.settings, 'textgenerationwebui_settings.type'))
                 )
-                    return { refused: 'Mirostat mode 1 isn’t available on this backend.' };
+                    return { rejected: 'Mirostat mode 1 isn’t available on this backend.' };
                 const entries: [string, unknown][] = [[path, value]];
                 if (field.excludes !== undefined && value !== 0) entries.push([field.excludes, 0]);
                 await ports.write(context.user, owner, range, entries);
                 return changed;
             },
             'settings.unset': async (context, { path }) => {
-                if (!fieldAt(path)) return { refused: `Unknown setting: ${path}` };
+                if (!fieldAt(path)) return { rejected: `Unknown setting: ${path}` };
                 const range = rangeOfTab(context.session);
-                if (range.to === 'default') return { refused: 'Defaults can’t be removed.' };
+                if (range.to === 'default') return { rejected: 'Defaults can’t be removed.' };
                 await ports.write(context.user, await ownerOf(context), range, [[path, undefined]]);
                 return changed;
             },
             'settings.reset': async (context, { path }) => {
                 const field = fieldAt(path);
-                if (!field) return { refused: `Unknown setting: ${path}` };
+                if (!field) return { rejected: `Unknown setting: ${path}` };
                 const owner = await ownerOf(context);
                 const range = rangeOfTab(context.session);
-                if (range.to === 'default') return { refused: 'Already at the default.' };
+                if (range.to === 'default') return { rejected: 'Already at the default.' };
                 await ports.write(context.user, owner, range, [
                     [path, structuredClone(valueAt(ports.defaults(), path))],
                 ]);
@@ -240,9 +240,9 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
             'settings.fitContext': async (context, { size }) => {
                 const owner = await ownerOf(context);
                 const range = rangeOfTab(context.session);
-                if (range.to === 'default') return { refused: 'Defaults can’t be changed.' };
+                if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
                 if (size > LIMITS.context.unlocked.max)
-                    return { refused: `Context size can’t exceed ${LIMITS.context.unlocked.max}.` };
+                    return { rejected: `Context size can’t exceed ${LIMITS.context.unlocked.max}.` };
                 const entries: [string, unknown][] = [['max_context', size]];
                 if (size > LIMITS.context.locked.max) entries.push(['power_user.max_context_unlocked', true]);
                 await ports.write(context.user, owner, range, entries);
@@ -251,7 +251,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
             'settings.neutralize': async (context) => {
                 const owner = await ownerOf(context);
                 const range = rangeOfTab(context.session);
-                if (range.to === 'default') return { refused: 'Defaults can’t be changed.' };
+                if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
                 const settingsView = await ports.view(context.user, owner, range);
                 const neutral = neutralOf(textAt(settingsView.settings, 'textgenerationwebui_settings.type'));
                 const entries = Object.entries(neutral).map(([key, value]): [string, unknown] => [
@@ -294,7 +294,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
             },
             'settings.range': async (context, range) => {
                 if (LEVELS.indexOf(range.from) > LEVELS.indexOf(range.to))
-                    return { refused: 'The range must go from a broader level to a narrower one.' };
+                    return { rejected: 'The range must go from a broader level to a narrower one.' };
                 ranges.set(context.session, range);
                 return { changed: [VIEW, ...followRange] };
             },

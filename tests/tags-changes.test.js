@@ -59,7 +59,7 @@ async function post(urlPath, body = {}) {
 async function create(id, fields = {}) {
     const { status, body } = await post('/api/tags/create', { tag: { id, name: id, ...fields } });
     expect(status).toBe(200);
-    expect(body.refused).toEqual([]);
+    expect(body.rejected).toEqual([]);
 }
 
 /** @returns {Promise<number>} */
@@ -114,7 +114,7 @@ describe('logged writes', () => {
         await create('a');
         const seq = await cursor();
         const { body } = await post('/api/tags/create', { tag: { id: 'a', name: 'again' } });
-        expect(body.refused).toEqual([{ id: 'a', reason: 'exists' }]);
+        expect(body.rejected).toEqual([{ id: 'a', reason: 'exists' }]);
         expect(await cursor()).toBe(seq);
     });
 
@@ -154,8 +154,8 @@ describe('logged writes', () => {
     test('logs nothing for a rejected delete', async () => {
         await create('a');
         const seq = await cursor();
-        const { refused } = await user.store.lib.tags.delete('a', 'nowhere');
-        expect(refused).toEqual([{ id: 'nowhere', reason: 'missing' }]);
+        const { rejected } = await user.store.lib.tags.delete('a', 'nowhere');
+        expect(rejected).toEqual([{ id: 'nowhere', reason: 'missing' }]);
         expect(await cursor()).toBe(seq);
     });
 
@@ -185,7 +185,7 @@ describe('logged writes', () => {
         await create('c');
         const seq = await cursor();
         const { body } = await post('/api/tags/move', { id: 'c', before: 'a' });
-        expect(body.refused).toEqual([]);
+        expect(body.rejected).toEqual([]);
         expect(body.sortOrders.length).toBeGreaterThan(0);
         const page = await changes(seq);
         expect(ids(page)).toEqual(body.sortOrders.map(w => w.id).sort());
@@ -232,7 +232,7 @@ describe('reorder pass', () => {
         await create('b');
         await create('c');
         const queued = await user.store.lib.tags.reorderDefinitions('c', { before: 'a' }, 'alphabetical');
-        expect(queued).toEqual({ refused: [], queued: true });
+        expect(queued).toEqual({ rejected: [], queued: true });
         const seq = await cursor();
         while (await user.store.lib.tags.passStep());
         const page = await changes(seq);

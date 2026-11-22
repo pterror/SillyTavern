@@ -692,21 +692,21 @@ export async function computeLogitBias(biasPresetEntries, requestModel, dropped 
     const resolved = await resolveChatCompletionTokenizer(modelName, source, connection);
     /** @type {((text: string) => Uint32Array|Promise<Uint32Array|null>)|null} */
     let encodeFunction = null;
-    /** @type {((text: string, answeredOut: import('../token-count-store.js').AnsweredOut) => Promise<Uint32Array|null>)|null} */
+    /** @type {((text: string, tokenizerSlot: import('../token-count-store.js').TokenizerSlot) => Promise<Uint32Array|null>)|null} */
     let reportingEncoder = null;
     if (resolved.llamaCpp) {
         const { llamaCpp, localCopy } = resolved;
-        reportingEncoder = async (text, answeredOut) => {
-            answeredOut.tokenizer = null;
+        reportingEncoder = async (text, tokenizerSlot) => {
+            tokenizerSlot.tokenizer = null;
             const result = await encodeViaCustomLlamaCpp(llamaCpp, text);
             if (result) {
-                answeredOut.tokenizer = resolved;
+                tokenizerSlot.tokenizer = resolved;
                 return new Uint32Array(result.ids);
             }
             const localEncoder = localCopy ? await getLocalEncoder(localResolution(localCopy, null)) : null;
             if (!localEncoder) return null;
             const ids = await localEncoder(text);
-            answeredOut.tokenizer = localCopy;
+            tokenizerSlot.tokenizer = localCopy;
             return ids;
         };
         encodeFunction = (text) => reportingEncoder(text, {});
@@ -716,9 +716,9 @@ export async function computeLogitBias(biasPresetEntries, requestModel, dropped 
         if (!localEncoder) {
             console.error('Tokenizer not initialized:', resolved.name);
         } else {
-            reportingEncoder = async (text, answeredOut) => {
+            reportingEncoder = async (text, tokenizerSlot) => {
                 const ids = await localEncoder(text);
-                answeredOut.tokenizer = resolved;
+                tokenizerSlot.tokenizer = resolved;
                 return ids;
             };
         }
@@ -1201,17 +1201,17 @@ function countTiktokenMessages(model, messages) {
  * @param {object[]} messages
  * @param {import('../tokenizer-resolve.js').TokenizerOutcome} [outcome]
  * @param {import('../users.js').UserDirectoryList} [directories]
- * @param {import('../tokenizer-resolve.js').EncodeWithTokenizerTypeOptions['answeredOut']} [answeredOut]
+ * @param {import('../tokenizer-resolve.js').EncodeWithTokenizerTypeOptions['tokenizerSlot']} [tokenizerSlot]
  * @returns {Promise<number>}
  */
-export async function countChatCompletionMessages(resolved, messages, outcome = undefined, directories = undefined, answeredOut = undefined) {
-    if (answeredOut) answeredOut.tokenizer = null;
+export async function countChatCompletionMessages(resolved, messages, outcome = undefined, directories = undefined, tokenizerSlot = undefined) {
+    if (tokenizerSlot) tokenizerSlot.tokenizer = null;
     if (resolved.kind === 'estimate') {
         return guesstimate(JSON.stringify(messages));
     }
     try {
         const count = await countMessagesWith(resolved, messages, outcome, directories);
-        if (answeredOut) answeredOut.tokenizer = resolved;
+        if (tokenizerSlot) tokenizerSlot.tokenizer = resolved;
         return count;
     } catch (error) {
         console.error('An error counting tokens', error);
@@ -1220,7 +1220,7 @@ export async function countChatCompletionMessages(resolved, messages, outcome = 
         try {
             const count = await countMessagesWith(resolved.localCopy, messages, outcome, directories);
             if (outcome) outcome.usedCopy = resolved.localCopy;
-            if (answeredOut) answeredOut.tokenizer = resolved.localCopy;
+            if (tokenizerSlot) tokenizerSlot.tokenizer = resolved.localCopy;
             return count;
         } catch (error) {
             console.error('An error counting tokens with the local copy', error);

@@ -231,8 +231,8 @@ async function keepLeft() {
     try {
         const response = await fetch('/api/chats/draft', { method: 'POST', keepalive: true, headers: getRequestHeaders(), body: JSON.stringify(leaving) });
         if (!response.ok) throw new Error(`The draft save answered ${response.status}`);
-        const answer = await response.json();
-        chatBoxLeft([{ ...leaving, sent: leaving.text, left: answer.left, text: answer.text }]);
+        const draftSave = await response.json();
+        chatBoxLeft([{ ...leaving, sent: leaving.text, left: draftSave.left, text: draftSave.text }]);
     } catch (error) {
         console.warn('The chat box\'s text was not kept:', error);
     }
@@ -465,7 +465,7 @@ export function arriveChatBox(chat, draft) {
  * A request that moved the box to `chat` was refused: the move it made is undone (`ChatBoxMove.undo`)
  * @param {ChatOf} chat
  */
-export function chatBoxMoveRefused(chat) {
+export function chatBoxMoveRejected(chat) {
     if (here?.moving && sameChat(here.chat, chat)) here.moving.move.undo();
 }
 

@@ -641,7 +641,7 @@ await check('countWithTokenizer counts with the resolved tokenizer', async () =>
 });
 
 const failingRemote = async () => ({ error: true });
-const refusedFetch = async () => { throw new Error('connection refused'); };
+const rejectedFetch = async () => { throw new Error('connection refused'); };
 
 await check('remote error with a gemma-2 model: gemma ids and a fallback-copy warning', async () => {
     const state = { api: TEXTGEN, type: TEXTGEN_TYPES.LLAMACPP, url: 'http://127.0.0.1:1', model: 'gemma-2-9b-it', tokenizerSetting: tokenizers.BEST_MATCH };
@@ -697,12 +697,12 @@ await check('kobold fetch failure: the local copy, else no ids', async () => {
     const withCopy = { kind: 'remote', id: tokenizers.API_KOBOLD, name: 'API (KoboldAI Classic)', basis: 'remote', localCopy: { id: tokenizers.GEMMA, name: 'Gemma / Gemini' } };
     const copyOutcome = createTokenizerOutcome();
     const encodeLocal = async (key) => { assert.equal(key, 'gemma'); return [3, 4]; };
-    assert.deepEqual(await encodeWithTokenizer(withCopy, 'hi', { koboldBaseUrl: state.url, fetchImpl: refusedFetch, encodeLocal, outcome: copyOutcome }), [3, 4]);
+    assert.deepEqual(await encodeWithTokenizer(withCopy, 'hi', { koboldBaseUrl: state.url, fetchImpl: rejectedFetch, encodeLocal, outcome: copyOutcome }), [3, 4]);
     assert.deepEqual(sendTokenizerWarnings(state, withCopy, copyOutcome, []).map(w => w.kind), ['fallback-copy']);
 
     const withoutCopy = { ...withCopy, localCopy: null };
     const outcome = createTokenizerOutcome();
-    assert.equal(await encodeWithTokenizer(withoutCopy, 'hi', { koboldBaseUrl: state.url, fetchImpl: refusedFetch, outcome }), null);
+    assert.equal(await encodeWithTokenizer(withoutCopy, 'hi', { koboldBaseUrl: state.url, fetchImpl: rejectedFetch, outcome }), null);
     const warnings = sendTokenizerWarnings(state, withoutCopy, outcome, ['hi']);
     assert.deepEqual(warnings.map(w => w.kind), ['dropped']);
     assert.equal(tokenizerOutcomeBasis(withoutCopy, outcome), 'failed');
@@ -733,7 +733,7 @@ await check('a local tokenizer that fails to load: no ids, estimate counts, drop
 });
 
 const { lookupModelTokenizer } = await import('./tokenizer-model-map.js');
-const { tokenizerAnswer, tokenizerResponseWarnings, ENCODE_TOKENIZERS } = await import('./tokenizer-resolve.js');
+const { describeTokenizer, tokenizerResponseWarnings, ENCODE_TOKENIZERS } = await import('./tokenizer-resolve.js');
 
 const testRegistry = [
     { id: 'qwen3', family: 'Test Qwen', format: 'hf-json', sha256: 'a'.repeat(64), bytes: 1, license: 'Test License A', licenseUrl: 'https://example.invalid/a', sources: [] },
@@ -789,8 +789,8 @@ await check('llamacpp /tokenize failing with a registry model -> the entry\'s id
     assert.deepEqual(ids, [1000, 5]);
     assert.deepEqual(registryLoads, ['qwen3']);
     assert.equal(tokenizerOutcomeBasis(resolved, outcome), 'fallback');
-    const answer = tokenizerAnswer(state, resolved, outcome);
-    assert.deepEqual({ id: answer.id, name: answer.name, basis: answer.basis }, { id: tokenizers.QWEN3, name: 'Test Qwen (official)', basis: 'fallback' });
+    const description = describeTokenizer(state, resolved, outcome);
+    assert.deepEqual({ id: description.id, name: description.name, basis: description.basis }, { id: tokenizers.QWEN3, name: 'Test Qwen (official)', basis: 'fallback' });
     const warnings = sendTokenizerWarnings(state, resolved, outcome, []);
     assert.deepEqual(warnings.map(w => w.kind), ['fallback-copy']);
     assert.ok(warnings[0].message.includes('Test Qwen (official)'), warnings[0].message);
@@ -820,9 +820,9 @@ await check('the key differs between two models on the same URL with an empty mo
     });
     try {
         const state = { api: TEXTGEN, type: TEXTGEN_TYPES.LLAMACPP, url: llamacpp.url, model: '', tokenizerSetting: tokenizers.BEST_MATCH };
-        const qwen = tokenizerAnswer(state, await resolveTokenizer(state, registryDeps), createTokenizerOutcome());
+        const qwen = describeTokenizer(state, await resolveTokenizer(state, registryDeps), createTokenizerOutcome());
         reported = 'test-kimi-model.gguf';
-        const kimi = tokenizerAnswer(state, await resolveTokenizer(state, registryDeps), createTokenizerOutcome());
+        const kimi = describeTokenizer(state, await resolveTokenizer(state, registryDeps), createTokenizerOutcome());
         assert.notEqual(qwen.key, kimi.key);
         assert.equal(qwen.key, `${TEXTGEN}|llamacpp|${llamacpp.url}||qwen3`);
         assert.equal(kimi.key, `${TEXTGEN}|llamacpp|${llamacpp.url}||kimi`);
@@ -833,8 +833,8 @@ await check('the key differs between two models on the same URL with an empty mo
 
 await check('a local registry resolution\'s key ends with the entry id', async () => {
     const state = { api: TEXTGEN, type: TEXTGEN_TYPES.GENERIC, url: '', model: 'test-qwen-model.gguf', tokenizerSetting: tokenizers.BEST_MATCH };
-    const answer = tokenizerAnswer(state, await resolveTokenizer(state, registryDeps), createTokenizerOutcome());
-    assert.equal(answer.key, `${TEXTGEN}|generic||test-qwen-model.gguf|qwen3`);
+    const description = describeTokenizer(state, await resolveTokenizer(state, registryDeps), createTokenizerOutcome());
+    assert.equal(description.key, `${TEXTGEN}|generic||test-qwen-model.gguf|qwen3`);
 });
 
 await check('an explicit pick of a registry value is rule 1: that entry, whatever the backend', async () => {
@@ -1630,26 +1630,26 @@ await check('the tokenizer that answered each call: the resolution, its local co
     const remote = { kind: 'remote', id: tokenizers.API_TEXTGENERATIONWEBUI, name: 'API (Text Completion)', basis: 'remote', localCopy: { id: tokenizers.GEMMA, name: 'Gemma / Gemini' } };
     const options = { textgenApiType: TEXTGEN_TYPES.LLAMACPP };
 
-    const answered = {};
-    assert.deepEqual(await encodeWithTokenizer(remote, 'hi', { ...options, encodeTextgenRemote: async () => ({ count: 2, ids: [7, 8] }), answeredOut: answered }), [7, 8]);
-    assert.equal(answered.tokenizer, remote, 'the remote answered');
+    const tokenizerSlot = {};
+    assert.deepEqual(await encodeWithTokenizer(remote, 'hi', { ...options, encodeTextgenRemote: async () => ({ count: 2, ids: [7, 8] }), tokenizerSlot: tokenizerSlot }), [7, 8]);
+    assert.equal(tokenizerSlot.tokenizer, remote, 'the remote answered');
 
     const byCopy = {};
     const encodeLocal = async (key, text) => encodeTextByLocalTokenizerType(key, text);
-    await countWithTokenizer(remote, 'Hello world', { ...options, encodeTextgenRemote: failingRemote, encodeLocal, answeredOut: byCopy });
+    await countWithTokenizer(remote, 'Hello world', { ...options, encodeTextgenRemote: failingRemote, encodeLocal, tokenizerSlot: byCopy });
     assert.equal(byCopy.tokenizer, remote.localCopy, 'the copy answered');
     assert.equal(await tokenizerIdentity(byCopy.tokenizer), `file:sentencepiece:${fileSha256(bundled('gemma.model'))}`, 'its count is the copy\'s');
 
     const next = {};
-    await countWithTokenizer(remote, 'Hello world', { ...options, encodeTextgenRemote: async () => ({ count: 1, ids: [1] }), answeredOut: next });
+    await countWithTokenizer(remote, 'Hello world', { ...options, encodeTextgenRemote: async () => ({ count: 1, ids: [1] }), tokenizerSlot: next });
     assert.equal(next.tokenizer, remote);
 
     const none = {};
-    await countWithTokenizer({ ...remote, localCopy: null }, 'Hello world', { ...options, encodeTextgenRemote: failingRemote, answeredOut: none });
+    await countWithTokenizer({ ...remote, localCopy: null }, 'Hello world', { ...options, encodeTextgenRemote: failingRemote, tokenizerSlot: none });
     assert.equal(none.tokenizer, null, 'no tokenizer answered: the estimate');
 
     const estimate = { tokenizer: 'unset' };
-    await countWithTokenizer({ kind: 'estimate', id: tokenizers.NONE, name: 'None / Estimated', basis: 'unknown', localCopy: null }, 'Hello', { answeredOut: estimate });
+    await countWithTokenizer({ kind: 'estimate', id: tokenizers.NONE, name: 'None / Estimated', basis: 'unknown', localCopy: null }, 'Hello', { tokenizerSlot: estimate });
     assert.equal(estimate.tokenizer, null);
 });
 

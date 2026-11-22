@@ -97,13 +97,13 @@ export function recentHistoryArea(ports: Ports) {
             },
             'recentHistory.more': async ({ session }) => {
                 const look = looks.get(session);
-                if (!look) return { refused: 'Recent history is not open.', changed: [VIEW] };
+                if (!look) return { rejected: 'Recent history is not open.', changed: [VIEW] };
                 look.pages++;
                 return { changed: [VIEW] };
             },
             'recentHistory.expand': async ({ session }, { id, open }) => {
                 const look = looks.get(session);
-                if (!look) return { refused: 'Recent history is not open.', changed: [VIEW] };
+                if (!look) return { rejected: 'Recent history is not open.', changed: [VIEW] };
                 if (open) look.expanded.set(id, look.expanded.get(id) ?? 1);
                 else look.expanded.delete(id);
                 return { changed: [VIEW] };
@@ -111,7 +111,7 @@ export function recentHistoryArea(ports: Ports) {
             'recentHistory.moreLeaves': async ({ session }, { id }) => {
                 const look = looks.get(session);
                 const pages = look?.expanded.get(id);
-                if (!look || pages === undefined) return { refused: 'That group is not expanded.', changed: [VIEW] };
+                if (!look || pages === undefined) return { rejected: 'That group is not expanded.', changed: [VIEW] };
                 look.expanded.set(id, pages + 1);
                 return { changed: [VIEW] };
             },

@@ -23,7 +23,7 @@ export const router = express.Router();
 /**
  * @param {import('express').Request} request
  */
-export async function personaImagesAnswer(request) {
+export async function personaImages(request) {
     const { lib } = await requestStore(request);
     const images = (await imagesOf(lib, TYPE.personaImage)).sort((a, b) => Intl.Collator().compare(a.key, b.key));
     /** @type {Record<string, string>} */
@@ -51,7 +51,7 @@ export async function personaImagesAnswer(request) {
 }
 
 router.post('/get', async function (request, response) {
-    response.send(await personaImagesAnswer(request));
+    response.send(await personaImages(request));
 });
 
 router.post('/delete', getFileNameValidationFunction('avatar'), async function (request, response) {

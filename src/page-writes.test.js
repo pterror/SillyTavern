@@ -256,14 +256,14 @@ test('returns counts with a stored reply and pushes the rest after the response'
     const onCounts = (/** @type {any[]} */ counts) => pushed.push(...counts);
     user.store.events.on('message-counts', onCounts);
     t.after(() => user.store.events.off('message-counts', onCounts));
-    const answer = await generate.post({
+    const generateResponse = await generate.post({
         owner_id: avatar, character_avatar: avatar, type: 'normal', stream: false, node_id: null,
         first_message: { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] },
         user_message: { name: 'Tester', is_user: true, mes: 'When?', extra: {} }, user_message_ref: 'u',
     });
-    const reply = await answer.json();
+    const reply = await generateResponse.json();
 
-    assert.equal(answer.status, 200, JSON.stringify(reply));
+    assert.equal(generateResponse.status, 200, JSON.stringify(reply));
     const { extra } = reply.assistant_message;
     assert.ok(Number.isInteger(extra.token_count) && extra.token_count > 0, JSON.stringify(extra));
     assert.equal(extra.token_count_hash, tokenCountTextHash(extra, reply.assistant_message.mes), 'the count names the text it counts');
@@ -280,10 +280,10 @@ test('returns counts with a stored reply and pushes the rest after the response'
 
 test('replies to given text without chat, character or session', async (t) => {
     const generate = await generateServer(t, 'Hello back.');
-    const answer = await generate.raw({ prompt: 'Say hello.', response_length: 12 });
-    const reply = await answer.json();
+    const generateResponse = await generate.raw({ prompt: 'Say hello.', response_length: 12 });
+    const reply = await generateResponse.json();
 
-    assert.equal(answer.status, 200, JSON.stringify(reply));
+    assert.equal(generateResponse.status, 200, JSON.stringify(reply));
     assert.equal(reply.choices?.[0]?.text, 'Hello back.');
     assert.ok(generate.seen.prompt.includes('Say hello.'), generate.seen.prompt);
     assert.equal(reply.stored, undefined, 'nothing is stored');
@@ -294,19 +294,19 @@ test('stores the user message as sent and the prompt with page additions', async
     await writeCharacter(avatar, 'Rex');
     const generate = await generateServer(t, 'At dawn.');
     const sent = { name: 'Tester', is_user: true, is_system: false, send_date: '2026-10-10T00:00:00.000Z', mes: 'When do we leave, Rex?', persona: 'tester.png', force_avatar: '/thumbnail?type=persona&file=tester.png', extra: { isSmallSys: false, bias: 'Calmly' } };
-    const answer = await generate.post({
+    const generateResponse = await generate.post({
         owner_id: avatar, character_avatar: avatar, type: 'normal', stream: false,
         node_id: null,
         first_message: { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] },
         page_messages: { refs: ['e'], messages: [{ name: 'Narrator', is_user: false, is_system: false, mes: 'Thunder rolls.', extra: {} }] },
         user_message: sent, user_message_ref: 'u',
     }, { [SESSION_HEADER]: 'none' });
-    const data = await answer.json();
+    const data = await generateResponse.json();
 
-    assert.equal(answer.status, 200);
+    assert.equal(generateResponse.status, 200);
     assert.ok(generate.seen.prompt.includes('Thunder rolls.'), 'the message the page added is in the prompt');
     assert.deepEqual(data.stored.map(s => s.ref), ['o', 'e', 'u']);
-    const made = answer.headers.get('X-ST-Session-Moved');
+    const made = generateResponse.headers.get('X-ST-Session-Moved');
     assert.ok(made, 'a tab with no session is handed the one its writes were made through');
     const userNode = data.stored.find(s => s.ref === 'u').node_id;
     const reloaded = (await pathTo({ avatar }, data.assistant_node_id)).messages;
@@ -323,15 +323,15 @@ test('sends a quiet prompt to the backend without storing the response', async (
     const avatar = `pw-quiet-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
     const generate = await generateServer(t, 'A quiet answer.');
-    const answer = await generate.post({
+    const generateResponse = await generate.post({
         owner_id: avatar, character_avatar: avatar, type: 'quiet', stream: false,
         node_id: null,
         first_message: { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] },
         quiet_prompt: 'Describe the weather in one word.',
     }, { [SESSION_HEADER]: 'none' });
-    const data = await answer.json();
+    const data = await generateResponse.json();
 
-    assert.equal(answer.status, 200);
+    assert.equal(generateResponse.status, 200);
     assert.ok(generate.seen.prompt.endsWith('Hi.\nDescribe the weather in one word.'), 'the quiet prompt ends the prompt sent to the backend');
     assert.equal(data.assistant_node_id ?? null, null, 'a quiet answer is not stored');
 });
@@ -340,12 +340,12 @@ test('starts a new chat without a greeting with the user message', async (t) => 
     const avatar = `pw-empty-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
     const generate = await generateServer(t, 'Hello.');
-    const answer = await generate.post({
+    const generateResponse = await generate.post({
         owner_id: avatar, character_avatar: avatar, type: 'normal', stream: false, node_id: null,
         user_message: { name: 'Tester', is_user: true, mes: 'Anyone here?', extra: {} }, user_message_ref: 'u',
     }, { [SESSION_HEADER]: newSessionKey() });
-    const data = await answer.json();
-    assert.equal(answer.status, 200);
+    const data = await generateResponse.json();
+    assert.equal(generateResponse.status, 200);
     assert.deepEqual((await pathTo({ avatar }, data.assistant_node_id)).messages.map(m => m.mes), ['Anyone here?', 'Hello.']);
 });
 
@@ -385,14 +385,14 @@ test('stores an unanswered greeting with the sent user message', async (t) => {
     await writeCharacter(avatar, 'Rex');
     const generate = await generateServer(t, 'At dawn.');
     const watch = watchAppends();
-    const answer = await generate.post({
+    const generateResponse = await generate.post({
         owner_id: avatar, character_avatar: avatar, type: 'normal', stream: false, node_id: null,
         first_message: { refs: ['o'], messages: [{ name: 'Rex', is_user: false, mes: 'Hi.', extra: {} }] },
         user_message: { name: 'Tester', is_user: true, mes: 'When?', extra: {} }, user_message_ref: 'u',
     }, { [SESSION_HEADER]: newSessionKey() });
     watch.stop();
-    const reply = await answer.json();
-    assert.equal(answer.status, 200, JSON.stringify(reply));
+    const reply = await generateResponse.json();
+    assert.equal(generateResponse.status, 200, JSON.stringify(reply));
     assert.deepEqual(watch.appends(), [2, 1], 'the greeting and the user message in one write, the reply in the next');
     const firstMessageState = reply.stored.find(s => s.ref === 'first-message-state');
     assert.equal(firstMessageState.avatar, avatar);
@@ -415,12 +415,12 @@ test('stores an unanswered greeting on an empty send but not on a quiet one', as
 
 
     const watch = watchAppends();
-    const answer = await generate.post({
+    const generateResponse = await generate.post({
         owner_id: avatar, character_avatar: avatar, type: 'normal', stream: false, node_id: null, first_message: firstMessage,
     }, { [SESSION_HEADER]: newSessionKey() });
     watch.stop();
-    const reply = await answer.json();
-    assert.equal(answer.status, 200, JSON.stringify(reply));
+    const reply = await generateResponse.json();
+    assert.equal(generateResponse.status, 200, JSON.stringify(reply));
     assert.deepEqual(watch.appends(), [2], 'the greeting and the reply in one write');
     assert.deepEqual((await pathTo({ avatar }, reply.assistant_node_id)).messages.map(m => m.mes), ['Hi.', 'I speak first.']);
     assert.ok(reply.stored.some(s => s.ref === 'first-message-state'));

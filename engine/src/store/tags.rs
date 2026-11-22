@@ -823,7 +823,7 @@ pub fn decode_cursor(sort: u64, c: &[u8]) -> Result<Vec<u8>, StoreError> {
         Some((s, rest)) if u64::from(*s) == sort && suffix_tag(sort, rest).is_some() => {
             Ok(rest.to_vec())
         }
-        _ => Err(StoreError::Refused("invalid-cursor".into())),
+        _ => Err(StoreError::Rejected("invalid-cursor".into())),
     }
 }
 

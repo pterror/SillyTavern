@@ -144,10 +144,10 @@ function entryNamed(body) {
  * @param {import('express').Response} response
  * @param {string} name
  * @param {string} uid
- * @param {'missing' | 'no entry'} refusal
+ * @param {'missing' | 'no entry'} rejection
  */
-function noEntry(response, name, uid, refusal) {
-    return response.status(404).send({ error: refusal === 'missing' ? `Lorebook '${name}' not found` : `Entry uid '${uid}' not found in lorebook '${name}'` });
+function noEntry(response, name, uid, rejection) {
+    return response.status(404).send({ error: rejection === 'missing' ? `Lorebook '${name}' not found` : `Entry uid '${uid}' not found in lorebook '${name}'` });
 }
 
 router.post('/entry/create', storeRoute('creating a World Info entry', async (request, response) => {
@@ -164,7 +164,7 @@ router.post('/entry/create', storeRoute('creating a World Info entry', async (re
     const entry = { ...structuredClone(newWorldInfoEntryTemplate), ...fields };
     const made = await lib.books.createEntryIn(found.id, { after: null, entry, relation: null }, LOOP_CHECK_VISITS_PER_WRITE, actorOf(request));
     if (made === 'missing') return response.status(404).send({ error: `Lorebook '${name}' not found` });
-    if ('refused' in made) return response.status(400).send({ error: made.refused });
+    if ('rejected' in made) return response.status(400).send({ error: made.rejected });
     return response.send({ ok: true, entry: { uid: Number(made.uid) } });
 }));
 
@@ -197,7 +197,7 @@ router.post('/entry/set', storeRoute('changing a World Info entry', async (reque
     }, actorOf(request));
     if (done === 'ok') return response.send({ ok: true });
     if (typeof done === 'string') return noEntry(response, named.name, named.uid, done);
-    return response.status(400).send({ error: done.refused });
+    return response.status(400).send({ error: done.rejected });
 }));
 
 const FOUND_BY_FIELD = Object.freeze({

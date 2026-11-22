@@ -182,11 +182,11 @@ fn invalid_inserts_are_rejected() {
     let (s, dir) = store("refused");
     run(&s, Op::Insert(1, Where::Last));
     let again = s.derive_now(|v, _| order::insert(&mut Writes::new(v), L(), 1, Where::Last));
-    assert!(matches!(again, Err(StoreError::Refused(_))));
+    assert!(matches!(again, Err(StoreError::Rejected(_))));
     let stranger = s.derive_now(|v, _| order::insert(&mut Writes::new(v), L(), 2, Where::After(9)));
-    assert!(matches!(stranger, Err(StoreError::Refused(_))));
+    assert!(matches!(stranger, Err(StoreError::Rejected(_))));
     let absent = s.derive_now(|v, _| order::remove(&mut Writes::new(v), L(), 9));
-    assert!(matches!(absent, Err(StoreError::Refused(_))));
+    assert!(matches!(absent, Err(StoreError::Rejected(_))));
     s.close();
     let _ = fs::remove_dir_all(dir);
 }

@@ -93,7 +93,7 @@ function world() {
 
 test('rejects selecting a missing preset', async () => {
     const w = world();
-    expect(await w.act('presets.select', { name: 'gone' })).toHaveProperty('refused');
+    expect(await w.act('presets.select', { name: 'gone' })).toHaveProperty('rejected');
     expect(w.selections).toEqual([]);
 });
 
@@ -111,14 +111,14 @@ test('saves current server settings and keeps the preset on a failed write', asy
     await w.act('presets.save', { name: 'Mine' });
     expect(w.catalogs.openai.presets.find((preset) => preset.name === 'Mine')?.data).toEqual({ temperature: 0.4 });
     w.fail();
-    expect(await w.act('presets.save', { name: 'Lost' })).toHaveProperty('refused');
+    expect(await w.act('presets.save', { name: 'Lost' })).toHaveProperty('rejected');
     expect(w.catalogs.openai.selected).toBe('Mine');
 });
 
 test('rejects an unexpected import collision', async () => {
     const w = world();
     expect(await w.act('presets.import', { name: 'A', data: { temperature: 5 }, overwrite: false })).toHaveProperty(
-        'refused',
+        'rejected',
     );
     expect(w.catalogs.openai.presets[0]?.data).toEqual({ temperature: 1 });
 });
@@ -126,7 +126,7 @@ test('rejects an unexpected import collision', async () => {
 test('keeps the selection on a failed delete and clears it after the last', async () => {
     const w = world();
     w.fail();
-    expect(await w.act('presets.delete', { name: 'A' })).toHaveProperty('refused');
+    expect(await w.act('presets.delete', { name: 'A' })).toHaveProperty('rejected');
     expect(w.catalogs.openai.selected).toBe('A');
     const next = world();
     await next.act('presets.delete', { name: 'B' });
@@ -136,7 +136,7 @@ test('keeps the selection on a failed delete and clears it after the last', asyn
 
 test('keeps the selection on rename and rejects a taken name', async () => {
     const w = world();
-    expect(await w.act('presets.rename', { name: 'A', to: 'B' })).toHaveProperty('refused');
+    expect(await w.act('presets.rename', { name: 'A', to: 'B' })).toHaveProperty('rejected');
     await w.act('presets.rename', { name: 'A', to: 'Renamed' });
     expect(w.catalogs.openai.selected).toBe('Renamed');
 });
@@ -152,7 +152,7 @@ test("reloads a custom preset or writes a shipped one's defaults on restore", as
 test('requires exactly the current names to reorder', async () => {
     const w = world();
     for (const names of [['A'], ['A', 'A'], ['A', 'gone']])
-        expect(await w.act('presets.order', { names })).toHaveProperty('refused');
+        expect(await w.act('presets.order', { names })).toHaveProperty('rejected');
     await w.act('presets.order', { names: ['B', 'A'] });
     expect(w.catalogs.openai.presets.map((preset) => preset.name)).toEqual(['B', 'A']);
 });
@@ -166,7 +166,7 @@ test('rejects selection changes when the range ends at the defaults', async () =
         ['presets.rename', { name: 'A', to: 'Z' }],
         ['presets.delete', { name: 'A' }],
     ] as const)
-        expect(await act(type, payload)).toEqual({ refused: 'Defaults can’t be changed.' });
+        expect(await act(type, payload)).toEqual({ rejected: 'Defaults can’t be changed.' });
     expect(selections).toEqual([]);
     expect(catalogs.openai.presets.map((preset) => preset.name)).toEqual(['A', 'B']);
 });

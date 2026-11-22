@@ -345,32 +345,32 @@ export function swipesArea(ports: Ports) {
             },
             'swipes.search': async (context, { query }) => {
                 const look = lookOf(context);
-                if (!look) return { refused: 'Nothing to search.' };
+                if (!look) return { rejected: 'Nothing to search.' };
                 look.query = query;
                 return { changed: [MATCHES_VIEW] };
             },
             'swipes.greeting': async (context, { avatar, ...op }) => {
                 const look = lookOf(context);
-                if (look === null || !look.cards.has(avatar)) return { refused: 'No card to change.' };
-                if (op.op === 'add' && avatar !== look.addsTo) return { refused: 'No card to add to.' };
+                if (look === null || !look.cards.has(avatar)) return { rejected: 'No card to change.' };
+                if (op.op === 'add' && avatar !== look.addsTo) return { rejected: 'No card to add to.' };
                 const sent: GreetingChange =
                     op.op === 'edit' && op.text.trim() === '' ? { op: 'delete', id: op.id, hash: op.hash } : op;
                 const result = await ports.greeting(context, avatar, sent);
                 if (!result.ok) {
                     return {
-                        refused: result.reason,
+                        rejected: result.reason,
                         changed: [...VIEWS],
-                        ...(result.same === undefined ? {} : { answer: { same: result.same } }),
+                        ...(result.same === undefined ? {} : { outcome: { same: result.same } }),
                     };
                 }
-                return { ...all, answer: { firstMessage: result.firstMessage } };
+                return { ...all, outcome: { firstMessage: result.firstMessage } };
             },
             'swipes.move': async (context, { nodeId, side, target }) => {
                 const look = lookOf(context);
                 if (!look || !('message' in look.target))
-                    return { refused: 'Only a message’s swipes can be reordered.' };
+                    return { rejected: 'Only a message’s swipes can be reordered.' };
                 const at = look.items.findIndex((item) => item.nodeId === target);
-                if (at < 0 || nodeId === target) return { refused: 'Swipe not found.' };
+                if (at < 0 || nodeId === target) return { rejected: 'Swipe not found.' };
                 const above = look.items
                     .slice(0, at)
                     .reverse()
@@ -383,10 +383,10 @@ export function swipesArea(ports: Ports) {
                           : { after: above };
                 const currentNode = look.current === null ? null : (look.items[look.current]?.nodeId ?? null);
                 const result = await ports.move(context, nodeId, insertAt);
-                if (!result.ok) return { refused: result.reason, changed: [...VIEWS] };
+                if (!result.ok) return { rejected: result.reason, changed: [...VIEWS] };
                 const order = look.items.map((item) => item.nodeId).filter((id) => id !== nodeId);
                 order.splice('first' in insertAt ? 0 : order.indexOf(insertAt.after) + 1, 0, nodeId);
-                return { ...all, answer: { current: currentNode === null ? null : order.indexOf(currentNode) } };
+                return { ...all, outcome: { current: currentNode === null ? null : order.indexOf(currentNode) } };
             },
         },
     });

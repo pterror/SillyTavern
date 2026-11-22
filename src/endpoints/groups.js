@@ -428,7 +428,7 @@ router.post('/members', validateGroupIdBody, async (request, response) => {
     }
     const { lib } = await requestStore(request);
     /** @type {{ members: string[], disabled_members: string[] } | null} */
-    let answer = null;
+    let membership = null;
     try {
         const written = await lib.updateGroup(id, group => {
             const members = Array.isArray(group.members) ? [...group.members] : [];
@@ -447,13 +447,13 @@ router.post('/members', validateGroupIdBody, async (request, response) => {
             }
             group.members = members;
             group.disabled_members = disabled;
-            answer = { members, disabled_members: disabled };
+            membership = { members, disabled_members: disabled };
         });
-        if (!written || !answer) return response.sendStatus(404);
+        if (!written || !membership) return response.sendStatus(404);
     } catch (error) {
         return sendGroupSaveFailed(response, id, error);
     }
-    return response.send(answer);
+    return response.send(membership);
 });
 
 router.post('/delete', validateGroupIdBody, async (request, response) => {

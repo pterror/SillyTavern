@@ -41,27 +41,27 @@ for (const kind of ['native', 'wasm']) {
             assert.equal(fresh.actor().session, made);
             assert.equal(fresh.identifier, made);
             res = response();
-            fresh.answer(res);
+            fresh.setHeaders(res);
             assert.deepEqual(res.headers, { [SESSION_MOVED_HEADER]: made });
             assert.equal((await chats.nameSession({ session: made, name: 'Made', actor: fresh.actor() })).ok, true);
 
             const own = await requestSession(chats, request(made), tree);
             assert.deepEqual(own.actor(), { user: 'u', session: made });
             res = response();
-            own.answer(res);
+            own.setHeaders(res);
             assert.deepEqual(res.headers, {});
-            own.answer(res, { moved: true });
+            own.setHeaders(res, { moved: true });
             assert.deepEqual(res.headers, { [SESSION_MOVED_HEADER]: made });
 
             assert.deepEqual(await chats.deleteSession(made), { ok: true });
             const stale = await requestSession(chats, request(made), tree);
             assert.deepEqual(stale.reader(), { user: 'u', session: null });
             res = response();
-            stale.answer(res);
+            stale.setHeaders(res);
             assert.deepEqual(res.headers, { [SESSION_DELETED_HEADER]: '1' });
             const again = stale.actor().session;
             assert.notEqual(again, made);
-            stale.answer(res);
+            stale.setHeaders(res);
             assert.deepEqual(res.headers, { [SESSION_DELETED_HEADER]: '1', [SESSION_MOVED_HEADER]: again });
         } finally {
             await store.close();

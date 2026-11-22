@@ -50,18 +50,18 @@ async function post(route, body, session) {
         headers: { 'Content-Type': 'application/json', 'X-ST-Session': session },
         body: JSON.stringify(body),
     });
-    const answer = await response.json().catch(() => null);
-    if (answer?.delta) {
-        expect(answer.greetings).toBeUndefined();
-        expect(answer.ids).toBeUndefined();
-        expect(answer.hashes).toBeUndefined();
-        expect(typeof answer.base_revision).toBe('string');
-        expect(typeof answer.revision).toBe('string');
+    const greetingModel = await response.json().catch(() => null);
+    if (greetingModel?.delta) {
+        expect(greetingModel.greetings).toBeUndefined();
+        expect(greetingModel.ids).toBeUndefined();
+        expect(greetingModel.hashes).toBeUndefined();
+        expect(typeof greetingModel.base_revision).toBe('string');
+        expect(typeof greetingModel.revision).toBe('string');
         // Existing opening assertions use an explicitly refreshed card snapshot.
         const snapshot = await post('greetings/get', { avatar_url: body.avatar_url }, session);
-        return { status: response.status, body: { ...answer, ...snapshot.body } };
+        return { status: response.status, body: { ...greetingModel, ...snapshot.body } };
     }
-    return { status: response.status, body: answer };
+    return { status: response.status, body: greetingModel };
 }
 
 /**
@@ -100,7 +100,7 @@ async function frameArrives(frames, match, within = 4000) {
     return false;
 }
 
-const displayedText = (/** @type {any} */ answer) => answer.first_message_swipes.swipes[answer.first_message_swipes.default_index - answer.first_message_swipes.offset]?.mes;
+const displayedText = (/** @type {any} */ greetingModel) => greetingModel.first_message_swipes.swipes[greetingModel.first_message_swipes.default_index - greetingModel.first_message_swipes.offset]?.mes;
 
 test('returns and pushes first messages after a greeting change', async () => {
     const stream = await openStream('?token=greetingtab01&claim=1');

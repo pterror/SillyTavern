@@ -3,7 +3,7 @@ import express from 'express';
 import { requestStore } from '../user-stores.js';
 import { TAG_REORDER_MODES, TAG_SORTS } from '../library-engine-tags.js';
 import { writeBackpressured } from '../util.js';
-import { pageAnswer, parsePageRequest } from '../catalog-page.js';
+import { pageOrUnchanged, parsePageRequest } from '../catalog-page.js';
 import { pageLooks } from '../ui-wiring.js';
 import { TAG_LOOKS } from '../../public/scripts/name-scopes.js';
 
@@ -36,7 +36,7 @@ router.post('/create', async (request, response) => {
             return response.status(400).send({ error: 'tag with a non-empty id is required' });
         }
 
-        response.send({ result: 'ok', refused: result.refused, tag: result.tag, ...(result.tag ? { looks: await tagLooks(request, [result.tag]) } : {}) });
+        response.send({ result: 'ok', rejected: result.rejected, tag: result.tag, ...(result.tag ? { looks: await tagLooks(request, [result.tag]) } : {}) });
     } catch (err) {
         console.error('Could not create tag definition', err);
         response.status(500).send({ error: 'Could not create tag definition' });
@@ -59,7 +59,7 @@ router.post('/edit', async (request, response) => {
 
         const result = await (await requestStore(request)).lib.tags.edit(id, patch);
 
-        response.send({ result: 'ok', refused: result.refused });
+        response.send({ result: 'ok', rejected: result.rejected });
     } catch (err) {
         console.error('Could not edit tag definition', err);
         response.status(500).send({ error: 'Could not edit tag definition' });
@@ -84,7 +84,7 @@ router.post('/move', async (request, response) => {
 
         const result = await (await requestStore(request)).lib.tags.moveDefinition(id, before !== undefined ? { before } : { after });
 
-        response.send({ result: 'ok', refused: result.refused, sortOrders: result.sortOrders, queued: result.queued === true });
+        response.send({ result: 'ok', rejected: result.rejected, sortOrders: result.sortOrders, queued: result.queued === true });
     } catch (err) {
         console.error('Could not move tag definition', err);
         response.status(500).send({ error: 'Could not move tag definition' });
@@ -117,7 +117,7 @@ router.post('/reorder', async (request, response) => {
             lib.tags.startPass();
         }
 
-        response.send({ result: 'ok', refused: result.refused, queued: result.queued });
+        response.send({ result: 'ok', rejected: result.rejected, queued: result.queued });
     } catch (err) {
         console.error('Could not reorder tag definitions', err);
         response.status(500).send({ error: 'Could not reorder tag definitions' });
@@ -163,7 +163,7 @@ router.post('/delete', async (request, response) => {
 
         const result = await (await requestStore(request)).lib.tags.delete(id, mergeInto);
 
-        response.send({ result: 'ok', refused: result.refused, mergedInto: result.mergedInto, target: result.target, ...(result.target ? { looks: await tagLooks(request, [result.target]) } : {}) });
+        response.send({ result: 'ok', rejected: result.rejected, mergedInto: result.mergedInto, target: result.target, ...(result.target ? { looks: await tagLooks(request, [result.target]) } : {}) });
     } catch (err) {
         console.error('Could not delete tag definition', err);
         response.status(500).send({ error: 'Could not delete tag definition' });
@@ -280,7 +280,7 @@ router.post('/query', async (request, response) => {
                 result = { ...result, rest: { count: rest.rows.length, more: rest.cursor !== null } };
             }
         }
-        response.send({ ...pageAnswer(result, ifHash), looks: await tagLooks(request, rows) });
+        response.send({ ...pageOrUnchanged(result, ifHash), looks: await tagLooks(request, rows) });
     } catch (err) {
         console.error('Could not query tag definitions', err);
         response.status(500).send({ error: true });
@@ -299,8 +299,8 @@ router.post('/by-ids', async (request, response) => {
         if (known !== undefined && (known === null || typeof known !== 'object' || Array.isArray(known))) {
             return response.status(400).send({ error: 'known must be an object of id to hash' });
         }
-        const { live, ...answer } = await (await requestStore(request)).lib.tags.byIds(ids, known);
-        response.send({ ...answer, looks: await tagLooks(request, live ?? answer.tags) });
+        const { live, ...tagLookup } = await (await requestStore(request)).lib.tags.byIds(ids, known);
+        response.send({ ...tagLookup, looks: await tagLooks(request, live ?? tagLookup.tags) });
     } catch (err) {
         console.error('Could not read tag definitions by id', err);
         response.sendStatus(500);
@@ -390,12 +390,12 @@ router.post('/assign', async (request, response) => {
             return response.status(400).send({ error: 'id and tagId are required non-empty strings' });
         }
 
-        const answer = await (await requestStore(request)).lib.tags.assign(id, tagId);
-        if (answer.result === 'not_found') {
+        const assignment = await (await requestStore(request)).lib.tags.assign(id, tagId);
+        if (assignment.result === 'not_found') {
             return response.status(404).send({ error: 'Character or group not found' });
         }
 
-        response.send({ result: 'ok', assigned: answer.assigned, reason: answer.reason, defined: answer.defined });
+        response.send({ result: 'ok', assigned: assignment.assigned, reason: assignment.reason, defined: assignment.defined });
     } catch (err) {
         console.error('Could not assign tag', err);
         response.sendStatus(500);
@@ -409,9 +409,9 @@ router.post('/unassign', async (request, response) => {
             return response.status(400).send({ error: 'id and tagId are required non-empty strings' });
         }
 
-        const answer = await (await requestStore(request)).lib.tags.unassign(id, tagId);
+        const removal = await (await requestStore(request)).lib.tags.unassign(id, tagId);
 
-        response.send(answer === 'deleted' ? { result: 'ok', refused: [{ id: tagId, reason: 'deleted' }] } : { result: 'ok' });
+        response.send(removal === 'deleted' ? { result: 'ok', rejected: [{ id: tagId, reason: 'deleted' }] } : { result: 'ok' });
     } catch (err) {
         console.error('Could not unassign tag', err);
         response.sendStatus(500);

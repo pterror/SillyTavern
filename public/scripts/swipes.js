@@ -108,8 +108,8 @@ export const swipesOldPage = {
         updateMessage(messageId, { swipes, swipe_info: swipeInfo, swipe_id: current });
         void updateSwipeCounter(messageId);
     },
-    greetingsChanged(card, answer) {
-        void applyServerGreetings(card.avatar, card, /** @type {{ firstMessage?: unknown } | undefined} */ (answer)?.firstMessage ?? null);
+    greetingsChanged(card, outcome) {
+        void applyServerGreetings(card.avatar, card, /** @type {{ firstMessage?: unknown } | undefined} */ (outcome)?.firstMessage ?? null);
     },
     editAt(event, rendered) {
         return editPosition(event, rendered, power_user.click_to_edit);

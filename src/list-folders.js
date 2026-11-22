@@ -86,7 +86,7 @@ async function scanFolders(lib, { order, matcher, after, skip, take }) {
         const rowsNeeded = (skip - skipped) + (take - rows.length);
         if (rowsNeeded <= 0) return { rows, skipped, cursor, exhausted: false };
         // A page never holds more than is still wanted, so every match in it is used and its cursor is exact.
-        const answer = await lib.tags.query({
+        const tagPage = await lib.tags.query({
             sort: order,
             folders: true,
             folderType: 'CLOSED',
@@ -95,8 +95,8 @@ async function scanFolders(lib, { order, matcher, after, skip, take }) {
             pageSize: Math.min(rowsNeeded, SCAN_BATCH),
             cursor,
         });
-        if (answer === 'invalid-cursor') return answer;
-        for (const row of answer.rows) {
+        if (tagPage === 'invalid-cursor') return tagPage;
+        for (const row of tagPage.rows) {
             const name = String(row.name ?? '');
             if (!matcher.matches(name)) continue;
             if (skipped < skip) {
@@ -107,12 +107,12 @@ async function scanFolders(lib, { order, matcher, after, skip, take }) {
                 id: String(row.id),
                 name,
                 ...(row.thing === undefined ? {} : { thing: String(row.thing) }),
-                count: Number(answer.counts?.[row.id] ?? 0),
-                countApprox: Boolean(answer.approximate?.includes(row.id)),
+                count: Number(tagPage.counts?.[row.id] ?? 0),
+                countApprox: Boolean(tagPage.approximate?.includes(row.id)),
             });
         }
-        if (answer.cursor === null) return { rows, skipped, cursor: null, exhausted: true };
-        cursor = answer.cursor;
+        if (tagPage.cursor === null) return { rows, skipped, cursor: null, exhausted: true };
+        cursor = tagPage.cursor;
     }
 }
 

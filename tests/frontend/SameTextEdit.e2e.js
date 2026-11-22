@@ -178,7 +178,7 @@ async function expectNoWarnings(page) {
  * @param {import('@playwright/test').Page} page
  * @param {string} path
  */
-const answerOf = (page, path) => page.waitForResponse(r => new URL(r.url()).pathname === path, { timeout: 10000 });
+const responseTo = (page, path) => page.waitForResponse(r => new URL(r.url()).pathname === path, { timeout: 10000 });
 
 const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 
@@ -221,7 +221,7 @@ test.describe('edit matching another swipe', () => {
         const first = (await message(page, 2)).node_id;
         await saveWhileTyping(page, true);
 
-        const typed = answerOf(page, '/api/chats/message/edit');
+        const typed = responseTo(page, '/api/chats/message/edit');
         await startEdit(page, 2, replies[1]);
         expect((await typed).status()).toBe(409);
         await page.waitForTimeout(500);
@@ -231,7 +231,7 @@ test.describe('edit matching another swipe', () => {
         expect(await storedSwipes(page, first)).toEqual(replies);
 
         const spaced = `${replies[1]} `;
-        const saved = answerOf(page, '/api/chats/message/edit');
+        const saved = responseTo(page, '/api/chats/message/edit');
         await page.locator('.mes_editor .cm-content').fill(spaced);
         expect((await saved).ok()).toBe(true);
         await done(page, 2);
@@ -240,7 +240,7 @@ test.describe('edit matching another swipe', () => {
         expect(await notices(page)).not.toContain('same as swipe');
         await expectNoWarnings(page);
 
-        const again = answerOf(page, '/api/chats/message/edit');
+        const again = responseTo(page, '/api/chats/message/edit');
         await startEdit(page, 2, replies[1]);
         expect((await again).status()).toBe(409);
         await done(page, 2);
@@ -360,7 +360,7 @@ test.describe('edit matching another swipe', () => {
         await openCharacter(page, avatar);
         await saveWhileTyping(page, true);
 
-        const typed = answerOf(page, '/api/chats/message/select');
+        const typed = responseTo(page, '/api/chats/message/select');
         await startEdit(page, 0, g[1]);
         expect((await typed).status()).toBe(409);
         await page.waitForTimeout(500);
@@ -369,7 +369,7 @@ test.describe('edit matching another swipe', () => {
         expect(await notices(page)).not.toContain('same as swipe');
         expect(await firstMessageSwipes(page, avatar)).toEqual([{ stored: false, mes: g[0] }, { stored: false, mes: g[1] }]);
 
-        const stored = answerOf(page, '/api/chats/message/select');
+        const stored = responseTo(page, '/api/chats/message/select');
         await page.locator('.mes_editor .cm-content').fill(`${g[1]}!`);
         expect((await stored).ok()).toBe(true);
         await done(page, 0);
@@ -395,7 +395,7 @@ test.describe('edit matching another swipe', () => {
         }, { avatar, question, other, s });
         expect(await storedSwipes(page, question)).toEqual(['How far is it?', other]);
 
-        const saved = answerOf(page, '/api/chats/message/edit');
+        const saved = responseTo(page, '/api/chats/message/edit');
         const questionMessage = page.locator('#chat .mes[mesid="1"]');
         await questionMessage.locator('.mes_edit').dispatchEvent('click');
         await page.locator('.mes_editor .cm-content').fill(other);

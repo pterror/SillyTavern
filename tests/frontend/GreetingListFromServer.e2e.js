@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharacterManagementDrawer, openInfoTab } from './frontent-test-utils.js';
-import { answerOf, greetingAnswer, greetingRow, greetingsList, listDelete, listEdit, listToggleDefault, openGreetingsList } from './swipes-list.js';
+import { bodyOf, waitForGreetingResponse, greetingRow, greetingsList, listDelete, listEdit, listToggleDefault, openGreetingsList } from './swipes-list.js';
 import { cardToGreetingsModel } from '../../src/greeting-list.js';
 import { hashGreetingText } from '../../src/greeting-ops.js';
 
@@ -213,9 +213,9 @@ test.describe('greeting list after a save', () => {
 
     test('shows another session\'s delete after a list move', async ({ page }) => {
         const { g, avatar } = await afterRemoteDelete(page, 'ServerListMove', true);
-        const answer = page.waitForResponse(r => r.request().postDataJSON()?.type === 'swipes.greeting');
+        const greetingResponse = page.waitForResponse(r => r.request().postDataJSON()?.type === 'swipes.greeting');
         await greetingRow(page, g[2]).locator('.swipe-drag').press('Home');
-        expect((await answerOf(await answer)).ok).toBe(true);
+        expect((await bodyOf(await greetingResponse)).ok).toBe(true);
         expect(await storedModel(page, avatar)).toEqual({ greetings: [g[2], g[0], g[1]], defaultIndex: 1 });
         await expectPageMatchesServerList(page, avatar);
         await expect(greetingsList(page).locator('li.swipe')).toHaveCount(3, { timeout: 10000 });
@@ -544,9 +544,9 @@ test.describe('greeting list after a save', () => {
         await otherSessionOp(page, 'delete', { avatar_url: avatar, position: 0, expected_hash: hashGreetingText(g[0]) });
         await expect(greetingsList(page).locator('li.swipe')).toHaveCount(2, { timeout: 10000 });
         await expect(greetingRow(page, 0).locator('.swipe-editor .cm-content')).toHaveText(typed);
-        const answer = page.waitForResponse(r => r.request().postDataJSON()?.type === 'swipes.greeting');
+        const greetingResponse = page.waitForResponse(r => r.request().postDataJSON()?.type === 'swipes.greeting');
         await greetingRow(page, 0).getByRole('button', { name: 'Save' }).click();
-        expect((await answerOf(await answer)).ok).toBe(true);
+        expect((await bodyOf(await greetingResponse)).ok).toBe(true);
         expect((await storedModel(page, avatar)).greetings).toEqual([typed, g[2]]);
         await expectPageMatchesServerList(page, avatar);
     });
@@ -689,9 +689,9 @@ test.describe('greeting list after a save', () => {
         await withOtherSession(browser, async (other) => {
             await openCharacter(other, avatar);
             await openGreetingsList(other, 4);
-            const moved = greetingAnswer(other);
+            const moved = waitForGreetingResponse(other);
             await greetingRow(other, g[3]).locator('.swipe-drag').press('Home');
-            expect((await answerOf(await moved)).ok).toBe(true);
+            expect((await bodyOf(await moved)).ok).toBe(true);
         });
 
         await expect(greetingRow(page, 0).locator('.swipe-text')).toHaveText(g[3], { timeout: 10000 });

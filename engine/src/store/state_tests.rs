@@ -441,7 +441,7 @@ fn change_follows_its_message() {
     ] {
         assert!(matches!(
             s.commit_wait(vec![bad]),
-            Err(StoreError::Refused(_))
+            Err(StoreError::Rejected(_))
         ));
     }
     drop(s);
@@ -528,7 +528,7 @@ fn reply_changes_read_back() {
     ] {
         assert!(matches!(
             s.commit_wait(vec![r]),
-            Err(StoreError::Refused(_))
+            Err(StoreError::Rejected(_))
         ));
     }
     drop(s);
@@ -607,7 +607,7 @@ fn root_clear_runs_in_slices() {
     );
     assert!(matches!(
         s.commit_wait(vec![revert(n + 5, 1)]),
-        Err(StoreError::Refused(_))
+        Err(StoreError::Rejected(_))
     ));
     s.abandon();
     std::mem::forget(s);
@@ -715,9 +715,9 @@ fn unset_clears_value_and_book_link() {
     assert_eq!(linking(&s, 100), vec![0]);
     assert_eq!(linking(&s, 101), vec![1]);
     assert_eq!(world_at(&s, 1, Some(1)).as_deref(), Some(&b"\x01101 \"B\""[..]));
-    let refused = |r: Vec<Record>| matches!(s.commit_wait(r), Err(StoreError::Refused(_)));
-    assert!(refused(vec![unset(1, Some(Hang::Message(0)))]), "the hang is the change's");
-    assert!(refused(vec![unset(9, None)]), "no change 9");
+    let rejected = |r: Vec<Record>| matches!(s.commit_wait(r), Err(StoreError::Rejected(_)));
+    assert!(rejected(vec![unset(1, Some(Hang::Message(0)))]), "the hang is the change's");
+    assert!(rejected(vec![unset(9, None)]), "no change 9");
     let cleared = Record::new(kind_by_name("stateCleared").unwrap(), vec![
         Value::Id(1),
         hang_value(Hang::Message(1)),
@@ -731,12 +731,12 @@ fn unset_clears_value_and_book_link() {
         Value::Absent,
     ])
     .unwrap();
-    assert!(refused(vec![cleared]), "stateCleared is the engine's");
+    assert!(rejected(vec![cleared]), "stateCleared is the engine's");
     s.commit_wait(vec![unset(1, Some(Hang::Message(1)))]).unwrap();
     assert_eq!(linking(&s, 101), Vec::<u64>::new());
     assert_eq!(world_at(&s, 1, Some(1)), None);
     assert_eq!(world_at(&s, 1, Some(0)).as_deref(), Some(&b"\x01100"[..]));
-    assert!(refused(vec![unset(1, None)]), "a cleared change holds no value");
+    assert!(rejected(vec![unset(1, None)]), "a cleared change holds no value");
     let active = s.derived(|v| super::chat_query::active_changes(v, 1)).unwrap();
     let Js::Arr(rows) = active else { panic!() };
     let row = rows

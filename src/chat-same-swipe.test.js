@@ -68,13 +68,13 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.deepEqual(await visiblePath(), ['g', 'u1', 'b1x']);
 
         const typed = await edit(id.b1x, 'b1', false);
-        assert.deepEqual(typed.refused, [{ node_id: id.b1x, reason: 'an alternative with this text already exists', same: { node_id: id.b1 } }]);
+        assert.deepEqual(typed.rejected, [{ node_id: id.b1x, reason: 'an alternative with this text already exists', same: { node_id: id.b1 } }]);
         assert.deepEqual(typed.sameTextSwipes, []);
         assert.equal(await textOf(id.b1x), 'b1x');
         assert.deepEqual(await visiblePath(), ['g', 'u1', 'b1x'], 'an edit still being typed moves no one');
 
         const done = await edit(id.b1x, 'b1');
-        assert.deepEqual([done.applied, done.refused, done.sameTextSwipes], [0, [], [{ node_id: id.b1x, same: { node_id: id.b1 } }]]);
+        assert.deepEqual([done.applied, done.rejected, done.sameTextSwipes], [0, [], [{ node_id: id.b1x, same: { node_id: id.b1 } }]]);
         assert.equal(await textOf(id.b1x), 'b1x', 'the edit is not stored as a duplicate');
         assert.deepEqual(await visiblePath(), ['g', 'u1', 'b1', 'u2'], 'the session shows the one with that text, with what is under it');
 
@@ -117,7 +117,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await send('Own B', ['u1']);
         assert.deepEqual(await visiblePath(), ['Own B', 'u1']);
 
-        assert.deepEqual((await edit(id['Own B'], 'Own A', false)).refused.map(r => r.same), [{ node_id: id['Own A'] }]);
+        assert.deepEqual((await edit(id['Own B'], 'Own A', false)).rejected.map(r => r.same), [{ node_id: id['Own A'] }]);
         const done = await edit(id['Own B'], 'Own A');
         assert.deepEqual(done.sameTextSwipes, [{ node_id: id['Own B'], same: { node_id: id['Own A'] } }]);
         assert.equal(await textOf(id['Own B']), 'Own B');

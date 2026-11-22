@@ -11,8 +11,8 @@ export function helpCompat(client: Client) {
         },
         /** @returns why it didn't open, or null */
         async open(name: string): Promise<string | null> {
-            const answer = await client.send('help.open', { name });
-            if (!answer.ok) return answer.error;
+            const helpPanel = await client.send('help.open', { name });
+            if (!helpPanel.ok) return helpPanel.error;
             setVisible(true);
             raise?.();
             return null;

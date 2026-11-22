@@ -59,7 +59,7 @@ function mount(search: DeletePorts['search']) {
 }
 
 test('ignores late search results and excludes the source tag', async () => {
-    const pending: ((answer: { rows: MergeTag[]; cursor: string | null }) => void)[] = [];
+    const pending: ((tagPage: { rows: MergeTag[]; cursor: string | null }) => void)[] = [];
     const s = mount(
         () =>
             new Promise((resolve) => {

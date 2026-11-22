@@ -56,8 +56,8 @@ test('saves changed quick-edit content and updates a pristine editor', async ({ 
     await expect.poll(() => editorContent(page)).toBe(value);
     await expect.poll(() => page.evaluate(async () => {
         const headers = window['stTest'].context().getRequestHeaders();
-        const answer = await (await fetch('/api/settings/get', { method: 'POST', headers, body: '{}' })).json();
-        return JSON.parse(answer.settings).oai_settings.prompts.find(prompt => prompt.identifier === 'main').content;
+        const settingsReply = await (await fetch('/api/settings/get', { method: 'POST', headers, body: '{}' })).json();
+        return JSON.parse(settingsReply.settings).oai_settings.prompts.find(prompt => prompt.identifier === 'main').content;
     })).toBe(value);
 });
 

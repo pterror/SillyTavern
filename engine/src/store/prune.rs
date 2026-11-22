@@ -74,9 +74,9 @@ pub fn doomed(view: &View, tree: u64, m: u64) -> Result<bool, StoreError> {
     Ok(false)
 }
 
-pub fn refuse_doomed(view: &View, tree: u64, m: u64) -> Result<(), StoreError> {
+pub fn reject_doomed(view: &View, tree: u64, m: u64) -> Result<(), StoreError> {
     if doomed(view, tree, m)? {
-        return Err(StoreError::Refused(format!("message {m} is being deleted")));
+        return Err(StoreError::Rejected(format!("message {m} is being deleted")));
     }
     Ok(())
 }
@@ -125,7 +125,7 @@ impl Deriver for SubtreeDelete {
         sessions::check_actor(view, s, u)?;
         let (_, append) = require_message(view, r)?;
         let tree = id(&append, APPEND_OWNER);
-        refuse_doomed(view, tree, r)?;
+        reject_doomed(view, tree, r)?;
         let parent = parent_of(view, r, &append)?;
         let to = destination(view, tree, r, parent)?;
         for ses in sessions::pointers_in(view, tree)? {
@@ -290,7 +290,7 @@ pub fn drops(
     for &r in roots {
         let (_, append) = require_message(view, r)?;
         if id(&append, APPEND_OWNER) != tree {
-            return Err(StoreError::Refused(format!(
+            return Err(StoreError::Rejected(format!(
                 "message {r} isn't in tree {tree}"
             )));
         }

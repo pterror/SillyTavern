@@ -197,7 +197,7 @@ test('returns 404 for unknown owners', async () => {
  * @param {'GET'|'POST'} method
  * @param {object} [body]
  */
-async function answerOf(route, method, body) {
+async function postJson(route, method, body) {
     const res = await fetch(`${base}${route}`, { method, headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none' }, ...(body ? { body: JSON.stringify(body) } : {}) });
     assert.equal(res.status, 200, route);
     return res.json();
@@ -223,12 +223,12 @@ test('returns only the requested parts as their own routes would', async () => {
     assert.deepEqual(Object.keys(parts).sort(), ['card_token_counts', 'personas']);
 
     const texts = ['Parts', 'I am Parts.', '', '', '', '', '', '', 'Hello, Tester.', 'Second\ngreeting.'];
-    const counted = await answerOf('/api/tokenizers/current/count', 'POST', { state: tokenizer, texts, padding: 0 });
+    const counted = await postJson('/api/tokenizers/current/count', 'POST', { state: tokenizer, texts, padding: 0 });
     assert.deepEqual(parts.card_token_counts.counts, counted.counts, 'counted with the connection the settings choose');
     assert.equal(parts.card_token_counts.avatar, 'Parts.png');
     assert.deepEqual(parts.card_token_counts.tokenizer, counted.tokenizer);
 
-    assert.deepEqual(parts.personas, await answerOf('/api/avatars/get', 'POST'));
+    assert.deepEqual(parts.personas, await postJson('/api/avatars/get', 'POST'));
 
     await user.store.lib.writeGroup({ id: 'g3', name: 'Trio', members: ['Parts.png', 'Rex.png'], disabled_members: [] });
     const group = await open({ group_id: 'g3', parts: { card_token_counts: {}, personas: {} } });
@@ -319,7 +319,7 @@ test('picks a group greeting by id and character, never text', async () => {
         const res = await fetch(`${base}/api/chats/first-message/choose`, { method: 'POST', headers: { 'Content-Type': 'application/json', [SESSION_HEADER]: tab }, body: JSON.stringify({ group_id: 'g-chosen', ...body }) });
         return res.status;
     };
-    const refusal = async (/** @type {Record<string, unknown>} */ body) => {
+    const rejection = async (/** @type {Record<string, unknown>} */ body) => {
         const res = await fetch(`${base}/api/chats/first-message/choose`, { method: 'POST', headers: { 'Content-Type': 'application/json', [SESSION_HEADER]: tab }, body: JSON.stringify({ group_id: 'g-chosen', ...body }) });
         return [res.status, await res.json()];
     };
@@ -344,10 +344,10 @@ test('picks a group greeting by id and character, never text', async () => {
     assert.deepEqual(await greetingShown(), ['Pop.png', 'Bye.'], 'the greeting after an empty one is its own');
 
     assert.equal(await choose({ greeting_avatar: 'Pop.png', text: 'Hi.' }), 400, 'a text names no greeting');
-    assert.deepEqual(await refusal({ greeting_avatar: 'Pop.png', greeting_id: hi, expected_hash: hashGreetingText('Hi!') }), [409, { ok: false, reason: 'the greeting changed' }], 'a greeting whose text changed is refused');
-    assert.deepEqual(await refusal({ greeting_avatar: 'Pop.png', greeting_id: 99, expected_hash: hashGreetingText('Hi.') }), [409, { ok: false, reason: 'no such greeting' }], 'a greeting the card doesn\'t have is refused');
-    assert.deepEqual(await refusal({ greeting_avatar: 'Out.png', greeting_id: 0, expected_hash: hashGreetingText('Hi.') }), [409, { ok: false, reason: 'not in this chat' }], 'a non-member\'s greeting is none the group offers');
-    assert.deepEqual(await refusal({ greeting_avatar: 'Nobody.png', greeting_id: 0, expected_hash: hashGreetingText('Hi.') }), [409, { ok: false, reason: 'not in this chat' }], 'nor is an unknown character\'s');
+    assert.deepEqual(await rejection({ greeting_avatar: 'Pop.png', greeting_id: hi, expected_hash: hashGreetingText('Hi!') }), [409, { ok: false, reason: 'the greeting changed' }], 'a greeting whose text changed is refused');
+    assert.deepEqual(await rejection({ greeting_avatar: 'Pop.png', greeting_id: 99, expected_hash: hashGreetingText('Hi.') }), [409, { ok: false, reason: 'no such greeting' }], 'a greeting the card doesn\'t have is refused');
+    assert.deepEqual(await rejection({ greeting_avatar: 'Out.png', greeting_id: 0, expected_hash: hashGreetingText('Hi.') }), [409, { ok: false, reason: 'not in this chat' }], 'a non-member\'s greeting is none the group offers');
+    assert.deepEqual(await rejection({ greeting_avatar: 'Nobody.png', greeting_id: 0, expected_hash: hashGreetingText('Hi.') }), [409, { ok: false, reason: 'not in this chat' }], 'nor is an unknown character\'s');
     assert.deepEqual(await greetingShown(), ['Pop.png', 'Bye.']);
 
     const use = async (/** @type {string} */ avatar, /** @type {Record<string, unknown>} */ greeting, /** @type {string} */ text) => {
@@ -382,20 +382,20 @@ test('returns affected greeting groups for stored message edits', async () => {
         return response.json();
     };
     for (const typing of [true, false]) {
-        const answer = await post('message/edit', { node_id: root.node_id, patch: { mes: typing ? 'Typing edit' : 'Finished edit' }, typing });
-        assert.equal(answer.ok, true);
-        for (const key of ['first_message_swipes', 'unstored_greetings', 'first_message_layout', 'first_message_macros']) assert.equal(key in answer, false, key);
-        assert.equal(answer.first_message_edit.moves.length, 1);
-        assert.ok(answer.first_message_edit.groups.length <= 2);
-        assert.equal(JSON.stringify(answer.first_message_edit).includes('Unrelated greeting'), false);
+        const editReply = await post('message/edit', { node_id: root.node_id, patch: { mes: typing ? 'Typing edit' : 'Finished edit' }, typing });
+        assert.equal(editReply.ok, true);
+        for (const key of ['first_message_swipes', 'unstored_greetings', 'first_message_layout', 'first_message_macros']) assert.equal(key in editReply, false, key);
+        assert.equal(editReply.first_message_edit.moves.length, 1);
+        assert.ok(editReply.first_message_edit.groups.length <= 2);
+        assert.equal(JSON.stringify(editReply.first_message_edit).includes('Unrelated greeting'), false);
     }
-    const answer = await post('message/edit-batch', { edits: [
+    const editReply = await post('message/edit-batch', { edits: [
         { node_id: root.node_id, patch: { mes: 'Batch edit' }, finished: true },
         { node_id: reply.node_id, patch: { mes: 'Batch reply' }, finished: true },
     ] });
-    assert.equal(answer.first_message_edit.moves.length, 1);
-    assert.equal('first_message_layout' in answer, false);
-    assert.equal('first_message_swipes' in answer, false);
+    assert.equal(editReply.first_message_edit.moves.length, 1);
+    assert.equal('first_message_layout' in editReply, false);
+    assert.equal('first_message_swipes' in editReply, false);
     const nonFirstMessage = await post('message/edit', { node_id: reply.node_id, patch: { mes: 'Only reply' } });
     assert.equal('first_message_edit' in nonFirstMessage, false);
     assert.equal('first_message_swipes' in nonFirstMessage, false);

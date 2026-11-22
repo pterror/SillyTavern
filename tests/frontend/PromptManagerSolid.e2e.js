@@ -36,8 +36,8 @@ test('persists new prompt fields and trigger choices', async ({ page }) => {
     await expect(dialog).toHaveCount(0);
     await expect.poll(() => page.evaluate(async () => {
         const headers = window['stTest'].context().getRequestHeaders();
-        const answer = await (await fetch('/api/settings/get', { method: 'POST', headers, body: '{}' })).json();
-        return JSON.parse(answer.settings).oai_settings.prompts.find(prompt => prompt.name === 'Solid prompt');
+        const settingsReply = await (await fetch('/api/settings/get', { method: 'POST', headers, body: '{}' })).json();
+        return JSON.parse(settingsReply.settings).oai_settings.prompts.find(prompt => prompt.name === 'Solid prompt');
     })).toMatchObject({ content: 'Solid prompt {{user}}', role: 'user', injection_position: 1, injection_depth: 7, injection_order: 40, injection_trigger: ['quiet'] });
 });
 

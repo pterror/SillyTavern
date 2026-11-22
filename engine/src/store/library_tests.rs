@@ -1096,7 +1096,7 @@ fn bulk_load_numbers_every_scope() {
         let mut l = s.loader().unwrap();
         l.add(lib.records_for_new(3000)).unwrap();
         lib.m.remove(&3000);
-        assert!(matches!(l.finish(), Err(StoreError::Refused(_))));
+        assert!(matches!(l.finish(), Err(StoreError::Rejected(_))));
         check(&s, &lib.m);
         drop(s);
         let s = Store::open_in(&dir, SMALL, pool()).unwrap();

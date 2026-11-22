@@ -1202,7 +1202,7 @@ fn layout_curve(kind: &str, cards: usize, ks: &str) {
     }
 }
 
-type Answer = (Vec<(u64, f64)>, u64);
+type Hits = (Vec<(u64, f64)>, u64);
 
 fn fields_of(card: &Card) -> Fields {
     let mut out: Fields = card
@@ -1308,7 +1308,7 @@ fn main() {
         ));
     }
 
-    let mut checked: Vec<Option<Answer>> = vec![None; results.len()];
+    let mut checked: Vec<Option<Hits>> = vec![None; results.len()];
     let mut tied: Vec<Option<usize>> = vec![None; results.len()];
     if check {
         let tag_names: BTreeMap<u64, Vec<u8>> = tags

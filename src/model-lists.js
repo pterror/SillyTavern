@@ -50,12 +50,12 @@ export const modelListsVersion = directories => userOf(directories).version;
 /**
  * @param {{ root: string }} directories
  * @param {string} source
- * @param {unknown[]} answered
+ * @param {unknown[]} records
  * @returns {Promise<boolean>}
  */
-export async function rememberModelList(directories, source, answered) {
+export async function rememberModelList(directories, source, records) {
     if (!Object.hasOwn(MODEL_SETTING, source)) return false;
-    const list = answered.filter(record => record !== null && typeof record === 'object').map(record => limitRecord(/** @type {ModelRecord} */ (record)));
+    const list = records.filter(record => record !== null && typeof record === 'object').map(record => limitRecord(/** @type {ModelRecord} */ (record)));
     const text = JSON.stringify(list);
     if (JSON.stringify(modelListOf(directories, source)) === text) return false;
     const file = fileOf(directories, source);

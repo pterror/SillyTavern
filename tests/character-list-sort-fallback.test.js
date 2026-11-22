@@ -254,9 +254,9 @@ describe('queryWithSortFallback', () => {
         await seedCharacter('Cara.png');
 
         const sort = { field: 'name', order: 'desc' };
-        const answer = await queryPage({}, sort);
-        expect(answer.sort).toBe(sort);
-        expect(answer.result.rows.map(rowKey)).toEqual(['Cara.png', 'Abe.png']);
+        const sortedPage = await queryPage({}, sort);
+        expect(sortedPage.sort).toBe(sort);
+        expect(sortedPage.result.rows.map(rowKey)).toEqual(['Cara.png', 'Abe.png']);
         expect(queryRequests.map(body => body.sort)).toEqual([sort]);
         expect(warnings).toEqual([]);
     }, 30000);
@@ -265,9 +265,9 @@ describe('queryWithSortFallback', () => {
         await seedCharacter('Cara.png');
         await seedCharacter('Abe.png');
 
-        const answer = await queryPage({}, { field: 'search', order: 'asc' });
-        expect(answer.sort).toEqual(NAME_ASC);
-        expect(answer.result.rows.map(rowKey)).toEqual(['Abe.png', 'Cara.png']);
+        const sortedPage = await queryPage({}, { field: 'search', order: 'asc' });
+        expect(sortedPage.sort).toEqual(NAME_ASC);
+        expect(sortedPage.result.rows.map(rowKey)).toEqual(['Abe.png', 'Cara.png']);
         expect(queryRequests.map(body => body.sort)).toEqual([NAME_ASC]);
         expect(warnings).toHaveLength(1);
         expect(warnings[0][1]).toContain('"search"');
@@ -288,15 +288,15 @@ describe('queryWithSortFallback', () => {
         await seedCharacter('Human.png', { name: 'Human', file: true });
 
         const filter = { search: 'vampire', includeGroups: true };
-        let answer;
+        let sortedPage;
         const deadline = Date.now() + 10000;
         do {
             await new Promise(resolve => setTimeout(resolve, 100));
-            answer = await queryPage(filter, { field: 'nonsense-search', order: 'asc' });
-        } while (answer.result.rows.length === 0 && Date.now() < deadline);
+            sortedPage = await queryPage(filter, { field: 'nonsense-search', order: 'asc' });
+        } while (sortedPage.result.rows.length === 0 && Date.now() < deadline);
 
-        expect(answer.sort).toEqual({ field: 'search', order: 'asc' });
-        expect(answer.result.rows.map(rowKey)).toEqual(['Vlad.png']);
+        expect(sortedPage.sort).toEqual({ field: 'search', order: 'asc' });
+        expect(sortedPage.result.rows.map(rowKey)).toEqual(['Vlad.png']);
         expect(queryRequests.slice(0, 2).map(body => body.sort)).toEqual([{ field: 'nonsense-search', order: 'asc' }, { field: 'search', order: 'asc' }]);
         expect(warnings).toHaveLength(1);
         expect(warnings[0][1]).toContain('"nonsense-search"');

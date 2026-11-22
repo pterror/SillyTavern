@@ -315,7 +315,7 @@ async function loadCharacterPage(page, size, { reset = false, keepScroll = false
     pageFetchesInFlight++;
     newUi().characterBrowser.loading(true);
     try {
-        const answer = await queryWithSortFallback(query.filter, query.sort, trySort => characterRepository.query(query.filter, trySort, page, size, PAGE_WANT, {
+        const sortedPage = await queryWithSortFallback(query.filter, query.sort, trySort => characterRepository.query(query.filter, trySort, page, size, PAGE_WANT, {
             favs: hotswapQuery(trySort !== query.sort), draws: LIST_LOOKS,
             onFresh: result => {
                 if (request !== listRequest || query !== activeListQuery) return;
@@ -323,8 +323,8 @@ async function loadCharacterPage(page, size, { reset = false, keepScroll = false
                 if (committed) void commit(result, true).catch(error => console.error('[characters] fresh page:', error));
             },
         }));
-        resolvedSort = answer.sort;
-        await commit(fresh ?? answer.result);
+        resolvedSort = sortedPage.sort;
+        await commit(fresh ?? sortedPage.result);
         committed = true;
     } catch (error) {
         if (request === listRequest) newUi().characterBrowser.loading(false, error.message ?? String(error));
@@ -423,8 +423,8 @@ export function characterBrowserUi() {
                 const page = await searchTagsByName(term); return page ? page.rows.map(tag => ({ id: String(tag.id), name: String(tag.name), thing: tag.thing })) : null;
             },
             tagNames: async ids => {
-                const answer = await readTagsForIds(ids); if (!answer) return null;
-                return ids.map(id => { const tag = answer.tags.get(id); return { id, name: tag ? String(tag.name) : '', thing: tag?.thing, deleted: answer.gone.has(id), canonicalId: tag?.id }; });
+                const tagLookup = await readTagsForIds(ids); if (!tagLookup) return null;
+                return ids.map(id => { const tag = tagLookup.tags.get(id); return { id, name: tag ? String(tag.name) : '', thing: tag?.thing, deleted: tagLookup.gone.has(id), canonicalId: tag?.id }; });
             },
             sort: setCharacterSort,
             reroll() { rerollRandomSortSeed(accountStorage); void printCharacters(true); },
@@ -733,10 +733,10 @@ export async function findCharacterListPage(isEntity, pageSize) {
     const { filter, sort: requestedSort } = buildCharacterQueryFromCurrentFilterState();
     let sort = requestedSort;
     for (let chunk = 1; ; chunk++) {
-        const answer = await queryWithSortFallback(filter, sort,
+        const sortedPage = await queryWithSortFallback(filter, sort,
             trySort => characterRepository.query(filter, trySort, chunk, FIND_PAGE_CHUNK_SIZE, ['rows']));
-        sort = answer.sort;
-        const rows = answer.result.rows ?? [];
+        sort = sortedPage.sort;
+        const rows = sortedPage.result.rows ?? [];
         const index = rows.findIndex(row => isEntity(queryRowToEntity(row)));
         if (index !== -1) return Math.floor(((chunk - 1) * FIND_PAGE_CHUNK_SIZE + index) / pageSize) + 1;
         if (rows.length < FIND_PAGE_CHUNK_SIZE) return -1;
@@ -802,9 +802,9 @@ async function leaveMissingFolderCase() {
  * @returns {Promise<{ id: string, name: string, thing?: string } | null | undefined>}
  */
 async function readFolder(id, folderType) {
-    const answer = await readTagsForIds([id]);
-    if (!answer) return undefined;
-    const tag = answer.tags.get(id);
+    const tagLookup = await readTagsForIds([id]);
+    if (!tagLookup) return undefined;
+    const tag = tagLookup.tags.get(id);
     if (!tag || tag.folder_type !== folderType) return null;
     return { id, name: String(tag.name), thing: tag.thing };
 }

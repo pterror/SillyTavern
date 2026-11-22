@@ -94,7 +94,7 @@ async function assign(id, tagIds) {
 describe('POST /api/tags/backup', () => {
     test('includes every tag and every entity\'s tags', async () => {
         for (const id of ['a', 'b', 'c']) {
-            expect((await user.store.lib.tags.create({ id, name: `Tag ${id}` })).refused).toEqual([]);
+            expect((await user.store.lib.tags.create({ id, name: `Tag ${id}` })).rejected).toEqual([]);
         }
         await seedCharacter('Alice.png');
         await seedCharacter('Bob.png');
@@ -128,7 +128,7 @@ describe('POST /api/tags/backup', () => {
     test('replaces a deleted tag with its merge target', async () => {
         jest.spyOn(console, 'warn').mockImplementation(() => {});
         for (const id of ['x', 'y', 'd']) {
-            expect((await user.store.lib.tags.create({ id, name: id })).refused).toEqual([]);
+            expect((await user.store.lib.tags.create({ id, name: id })).rejected).toEqual([]);
         }
         await seedCharacter('Alice.png');
         await seedCharacter('Bob.png');

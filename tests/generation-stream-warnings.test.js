@@ -53,9 +53,9 @@ beforeAll(async () => {
 
 describe('generation stream reader', () => {
     test('passes a {control:{warnings}} frame to showTokenizerWarnings', async () => {
-        const answer = await sendGeneration({}, new AbortController().signal);
-        expect(answer.connection).toBe('textgenerationwebui');
-        const stream = answer.stream();
+        const generation = await sendGeneration({}, new AbortController().signal);
+        expect(generation.connection).toBe('textgenerationwebui');
+        const stream = generation.stream();
         while (!(await stream.next()).done) { /* drain */ }
         expect(showTokenizerWarnings).toHaveBeenCalledWith(warnings);
         expect(emit).toHaveBeenCalledWith('generation_prompt', summary);

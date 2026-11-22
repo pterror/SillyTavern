@@ -285,7 +285,7 @@ fn step(s: &Store, m: &mut Model, rng: &mut Rng, next: &mut u64) {
                         },
                     );
                 }
-                Err(StoreError::Refused(_)) => assert!(taken || place_taken, "{k} refused"),
+                Err(StoreError::Rejected(_)) => assert!(taken || place_taken, "{k} refused"),
                 Err(e) => panic!("{e}"),
             }
         }
@@ -393,21 +393,21 @@ fn entry_needs_book_and_unique_key() {
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     s.commit_wait(vec![create(1, BOOK, "b"), create(2, CHARACTER, "c.png")])
         .unwrap();
-    let refused = |r: Vec<Record>| matches!(s.commit_wait(r), Err(StoreError::Refused(_)));
+    let rejected = |r: Vec<Record>| matches!(s.commit_wait(r), Err(StoreError::Rejected(_)));
     assert!(
-        refused(vec![create(10, ENTRY, "2:0")]),
+        rejected(vec![create(10, ENTRY, "2:0")]),
         "an entry of a character"
     );
     assert!(
-        refused(vec![create(10, ENTRY, "9:0")]),
+        rejected(vec![create(10, ENTRY, "9:0")]),
         "an entry of no book"
     );
-    assert!(refused(vec![create(10, ENTRY, "x")]), "a key with no book");
+    assert!(rejected(vec![create(10, ENTRY, "x")]), "a key with no book");
     s.commit_wait(vec![create(10, ENTRY, "1:5")]).unwrap();
-    assert!(refused(vec![create(11, ENTRY, "1:5")]), "a key twice");
-    assert!(refused(vec![update(10, ENTRY, "1:6")]), "an entry re-keyed");
+    assert!(rejected(vec![create(11, ENTRY, "1:5")]), "a key twice");
+    assert!(rejected(vec![update(10, ENTRY, "1:6")]), "an entry re-keyed");
     assert!(
-        refused(vec![index(10, 2, Some(1.0))]),
+        rejected(vec![index(10, 2, Some(1.0))]),
         "an index in another book"
     );
     s.commit_wait(vec![
@@ -561,19 +561,19 @@ fn links_resolve_books_by_id() {
     assert_eq!(world_page(&s, "gone"), vec![11]);
     assert_eq!(world_page(&s, "none"), Vec::<u64>::new());
     assert_eq!(resolved(&s, 2), (2, "gone".into(), false));
-    let refused = |r: Vec<Record>| matches!(s.commit_wait(r), Err(StoreError::Refused(_)));
-    assert!(refused(vec![delete(1)]), "a linked book isn't deleted");
+    let rejected = |r: Vec<Record>| matches!(s.commit_wait(r), Err(StoreError::Rejected(_)));
+    assert!(rejected(vec![delete(1)]), "a linked book isn't deleted");
     assert!(
-        refused(vec![forward(1, 2)]),
+        rejected(vec![forward(1, 2)]),
         "a defined book isn't forwarded"
     );
-    assert!(refused(link(10, 2, 200, 10)), "a link names a book");
+    assert!(rejected(link(10, 2, 200, 10)), "a link names a book");
     assert!(
-        refused(link(10, 2, 200, 1)),
+        rejected(link(10, 2, 200, 1)),
         "a character links a book once"
     );
     assert!(
-        refused(vec![link_place(10, 2, 200), link_text(10, 2, "01")]),
+        rejected(vec![link_place(10, 2, 200), link_text(10, 2, "01")]),
         "a link's text is a book's id in canonical decimal"
     );
     s.commit_wait(vec![forward(2, 1), delete(2), update(1, BOOK, "gone")])
@@ -628,8 +628,8 @@ fn character_links_list_per_scope() {
     s.commit_wait(vec![link_place(10, 3, 50)]).unwrap();
     assert_eq!(first(10), Some(3));
     assert_eq!(world_page(&s, "c"), vec![10]);
-    let refused = |r: Vec<Record>| matches!(s.commit_wait(r), Err(StoreError::Refused(_)));
-    assert!(refused(vec![link_text(10, 3, "2")]), "a book linked twice");
+    let rejected = |r: Vec<Record>| matches!(s.commit_wait(r), Err(StoreError::Rejected(_)));
+    assert!(rejected(vec![link_text(10, 3, "2")]), "a book linked twice");
     s.commit_wait(vec![unlink(10, 2), link_text(10, 3, "2")])
         .unwrap();
     assert_eq!(world_page(&s, "c"), Vec::<u64>::new());
@@ -658,7 +658,7 @@ fn character_links_list_per_scope() {
     assert_eq!(numbered(&s, 1), vec![10, 12]);
     assert_eq!(multi(&s), vec![12]);
     assert!(
-        refused({
+        rejected({
             let mut r = link(13, 1, 100, 3);
             r.extend(link(13, 2, 200, 3));
             r.extend(character(13));
@@ -701,7 +701,7 @@ fn book_link_kind_is_reserved() {
     s.commit_wait(r).unwrap();
     assert!(matches!(
         s.commit_wait(vec![book_link(10, Some(1))]),
-        Err(StoreError::Refused(_))
+        Err(StoreError::Rejected(_))
     ));
     assert_eq!(world_page(&s, "a"), Vec::<u64>::new());
     let old = book_link(10, Some(1));
@@ -742,9 +742,9 @@ fn entry_change_bumps_book_versions() {
     let (c, b) = (version(1), version(2));
     s.commit_wait(vec![delete(3)]).unwrap();
     assert!(version(2) > b && version(1) > c, "an entry going");
-    let refused = |r: Vec<Record>| matches!(s.commit_wait(r), Err(StoreError::Refused(_)));
+    let rejected = |r: Vec<Record>| matches!(s.commit_wait(r), Err(StoreError::Rejected(_)));
     assert!(
-        refused(vec![create(4, OWNED, "x")]),
+        rejected(vec![create(4, OWNED, "x")]),
         "an owned book's key names its owner"
     );
     drop(s);
@@ -955,7 +955,7 @@ fn saved_view_types_lifecycle() {
     );
     assert!(matches!(
         s.commit_wait(vec![create(5, LAST_TYPE + 1, "x")]),
-        Err(StoreError::Refused(_))
+        Err(StoreError::Rejected(_))
     ));
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
@@ -1000,7 +1000,7 @@ fn entries_read_backward_and_by_id() {
     assert_eq!(ids(&page), (vec![], Js::Bool(false)), "an empty list");
     assert!(matches!(
         s.chat_query(|v| books::entries_page(v, 1, Some(100), Some(300), 5)),
-        Err(StoreError::Refused(_))
+        Err(StoreError::Rejected(_))
     ));
     assert_eq!(
         read(&s, |v| books::item_positions(v, 1, books::ENTRIES, &[12, 99])),
@@ -1093,30 +1093,30 @@ fn unlinked_book_is_deleted() {
         .unwrap();
     assert_eq!(chat_links(&s, 1), vec![(0, 30, None)]);
     assert_eq!(chat_links(&s, 2), vec![(1, 30, Some(40))]);
-    let refused = |r: Vec<Record>| matches!(s.commit_wait(r), Err(StoreError::Refused(_)));
+    let rejected = |r: Vec<Record>| matches!(s.commit_wait(r), Err(StoreError::Rejected(_)));
     assert!(
-        refused(vec![chat_link(2, Value::Sel(0, 30), b"\x01")]),
+        rejected(vec![chat_link(2, Value::Sel(0, 30), b"\x01")]),
         "a link names a book's id"
     );
     assert!(
-        refused(vec![chat_link(2, Value::Sel(0, 30), b"\x0177")]),
+        rejected(vec![chat_link(2, Value::Sel(0, 30), b"\x0177")]),
         "a link names a book"
     );
-    assert!(refused(vec![delete(1)]), "a character links it");
+    assert!(rejected(vec![delete(1)]), "a character links it");
     assert!(
-        refused(vec![unlink(10, 1), delete(1)]),
+        rejected(vec![unlink(10, 1), delete(1)]),
         "a character links its forwarded name"
     );
     assert!(
-        refused(vec![unlink(10, 1), unlink(11, 1), delete(1)]),
+        rejected(vec![unlink(10, 1), unlink(11, 1), delete(1)]),
         "chats link it"
     );
     assert!(
-        refused(vec![unlink(10, 1), unlink(11, 1), unset(0), unset(1), delete(1)]),
+        rejected(vec![unlink(10, 1), unlink(11, 1), unset(0), unset(1), delete(1)]),
         "it holds an entry"
     );
     assert!(
-        refused(vec![
+        rejected(vec![
             unlink(10, 1),
             unlink(11, 1),
             unset(0),
@@ -1148,14 +1148,14 @@ fn unlinked_book_is_deleted() {
         Ok(())
     });
     assert!(
-        refused(vec![chat_link(2, Value::Sel(0, 30), b"\x011")]),
+        rejected(vec![chat_link(2, Value::Sel(0, 30), b"\x011")]),
         "the book is gone"
     );
     assert!(
-        refused(vec![chat_link(2, Value::Sel(0, 30), b"\x012")]),
+        rejected(vec![chat_link(2, Value::Sel(0, 30), b"\x012")]),
         "its forward is gone"
     );
-    assert!(refused(vec![unset(0)]), "a cleared change has no value to unset");
+    assert!(rejected(vec![unset(0)]), "a cleared change has no value to unset");
     s.commit_wait(vec![defined(7, true), create(7, BOOK, "ghost")])
         .unwrap();
     assert_eq!(world_page(&s, "ghost"), Vec::<u64>::new());
@@ -1182,7 +1182,7 @@ fn unlinked_placeholder_is_deleted() {
     s.commit_wait(r).unwrap();
     assert!(matches!(
         s.commit_wait(vec![delete(2)]),
-        Err(StoreError::Refused(_))
+        Err(StoreError::Rejected(_))
     ));
     s.commit_wait(vec![unlink(10, 1), delete(2)]).unwrap();
     assert_eq!(read(&s, |v| library::entity_info(v, 2)), None);

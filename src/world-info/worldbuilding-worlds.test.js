@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 
 import { TYPE } from '../library-codes.js';
 import { CHOICE, readChoices, takeUpstreamLastOpened } from '../settings-model/book-choices.js';
-import { EMBEDDED_NAME_REFUSAL, LENGTH_REFUSAL, NAME_REFUSAL, worldbuildingWorldPorts } from './worldbuilding-worlds.js';
+import { EMBEDDED_NAME_ERROR, LENGTH_ERROR, NAME_ERROR, worldbuildingWorldPorts } from './worldbuilding-worlds.js';
 import { withPictureUrls } from './worldbuilding-pictures.js';
 
 const { emptyUser } = await import('../../tests/converted-user.fixture.js');
@@ -34,7 +34,7 @@ await lib.store.commit([{ kind: 'entityCreate', entity: owner, type: TYPE.user, 
  * @param {import('@st/worldbuilding/server').NewWorld | 'missing'} made
  */
 function bookOf(made) {
-    if (typeof made === 'string' || 'refused' in made) throw new Error(`nothing made: ${JSON.stringify(made)}`);
+    if (typeof made === 'string' || 'rejected' in made) throw new Error(`nothing made: ${JSON.stringify(made)}`);
     return made.book;
 }
 
@@ -53,11 +53,11 @@ const names = async () => (await ports.readWorlds(uiUser)).map(w => w.name);
 test('creates a world by name unless taken or invalid', async () => {
     const lantern = bookOf(await ports.createWorld(who, 'Lantern'));
     assert.deepEqual(await ports.readWorld(uiUser, lantern), { id: lantern, name: 'Lantern', entries: 0, isGlobal: false, nameSuggestion: null, picture: null, description: '', cameWith: null });
-    assert.deepEqual(await ports.createWorld(who, 'Lantern'), { refused: 'A world named "Lantern" already exists.' });
-    assert.deepEqual(await ports.createWorld(who, '__embedded__'), { refused: EMBEDDED_NAME_REFUSAL });
-    assert.deepEqual(await ports.createWorld(who, 'a/b'), { refused: NAME_REFUSAL });
-    assert.deepEqual(await ports.createWorld(who, 'con'), { refused: NAME_REFUSAL });
-    assert.deepEqual(await ports.createWorld(who, 'é'.repeat(126)), { refused: LENGTH_REFUSAL });
+    assert.deepEqual(await ports.createWorld(who, 'Lantern'), { rejected: 'A world named "Lantern" already exists.' });
+    assert.deepEqual(await ports.createWorld(who, '__embedded__'), { rejected: EMBEDDED_NAME_ERROR });
+    assert.deepEqual(await ports.createWorld(who, 'a/b'), { rejected: NAME_ERROR });
+    assert.deepEqual(await ports.createWorld(who, 'con'), { rejected: NAME_ERROR });
+    assert.deepEqual(await ports.createWorld(who, 'é'.repeat(126)), { rejected: LENGTH_ERROR });
     assert.equal(await ports.readWorld(uiUser, '999999'), null);
 });
 
@@ -73,7 +73,7 @@ test('imports a file under a free name', async () => {
     assert.deepEqual(await lib.store.worldQuery('worldbuildingLabels', { book: BigInt(ashfall), entities: [BigInt(thing)] }), [{ thing, text: ' Ilse', labelKind: 'name' }]);
     const again = bookOf(await ports.importWorld(who, upload('Ashfall.json', { kind: 'memory', entries: [{ name: 'Inn', entry: 'An inn.', keywords: ['inn'], weight: 1, enabled: true }] })));
     assert.deepEqual(await ports.readWorld(uiUser, again), { id: again, name: 'Ashfall (1)', entries: 1, isGlobal: false, nameSuggestion: null, picture: null, description: '', cameWith: null });
-    assert.deepEqual(await ports.importWorld(who, upload('notes.json', { notes: [] })), { refused: 'This file isn\'t a world: it holds no entries SillyTavern, NovelAI, Agnai or Risu can make.' });
+    assert.deepEqual(await ports.importWorld(who, upload('notes.json', { notes: [] })), { rejected: 'This file isn\'t a world: it holds no entries SillyTavern, NovelAI, Agnai or Risu can make.' });
     assert.deepEqual(await names(), ['Ashfall (1)', 'Ashfall', 'Lantern']);
 });
 
@@ -100,8 +100,8 @@ test('opens the requested, last opened or first world', async () => {
     assert.equal(await ports.renameWorld(who, lantern.id, 'Lantern House'), 'ok');
     assert.equal((await ports.readWorld(uiUser, lantern.id))?.name, 'Lantern House');
     assert.equal(await ports.openWorld(who, null), lantern.id);
-    assert.deepEqual(await ports.renameWorld(who, lantern.id, 'Ashfall'), { refused: 'A world named "Ashfall" already exists.' });
-    assert.deepEqual(await ports.renameWorld(who, lantern.id, 'a:b'), { refused: NAME_REFUSAL });
+    assert.deepEqual(await ports.renameWorld(who, lantern.id, 'Ashfall'), { rejected: 'A world named "Ashfall" already exists.' });
+    assert.deepEqual(await ports.renameWorld(who, lantern.id, 'a:b'), { rejected: NAME_ERROR });
     assert.equal(await ports.renameWorld(who, '999999', 'x'), 'missing');
 
     const kiln = bookOf(await ports.createWorld(who, 'Kiln'));
@@ -167,7 +167,7 @@ test('stores world and entry pictures outside the world file', async () => {
     assert.equal(await ports.setWorldDescription(who, book, 'A drowned delta.'), 'ok');
     assert.equal((await ports.readWorld(uiUser, book))?.description, 'A drowned delta.');
 
-    assert.deepEqual(await ports.setPicture(who, book, null, image('notes.txt', Buffer.from('words'))), { refused: 'That file is no image: send a PNG, JPEG, WebP or GIF.' });
+    assert.deepEqual(await ports.setPicture(who, book, null, image('notes.txt', Buffer.from('words'))), { rejected: 'That file is no image: send a PNG, JPEG, WebP or GIF.' });
     assert.equal(await ports.setPicture(who, book, null, image('coast.png', PNG)), 'ok');
     const id = `${crypto.createHash('sha256').update(PNG).digest('hex')}.png`;
     assert.equal((await ports.readWorld(uiUser, book))?.picture, `/look-images/${id}`);

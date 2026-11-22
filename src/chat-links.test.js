@@ -132,8 +132,8 @@ test('relinks a renamed entry and pushes the links again', async () => {
     assert.equal(session, tab);
     const ilse = await entityOf(harbour, 1);
     assert.deepEqual(links.messages[first].links[0], [0, 4, ilse]);
-    const { links: answered } = await post('/api/chats/message/edit', { avatar_url: 'alice.png', node_id: first, content: { mes: texts[0] } });
-    assert.deepEqual(answered.messages[first].links[0], [0, 4, ilse]);
+    const { links: edited } = await post('/api/chats/message/edit', { avatar_url: 'alice.png', node_id: first, content: { mes: texts[0] } });
+    assert.deepEqual(edited.messages[first].links[0], [0, 4, ilse]);
 });
 
 test('reads a participating character\'s own book unless a world replaces it', async () => {

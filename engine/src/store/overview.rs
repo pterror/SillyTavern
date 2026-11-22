@@ -90,8 +90,8 @@ enum RegionCell {
     OverflowTile { occurrence: String, hidden_relations: u64 },
 }
 
-fn refused(why: String) -> StoreError {
-    StoreError::Refused(format!("overview: {why}"))
+fn rejected(why: String) -> StoreError {
+    StoreError::Rejected(format!("overview: {why}"))
 }
 
 pub fn uid_in(view: &View, book: u64, entity: u64) -> Result<Option<EntryKey>, StoreError> {
@@ -355,7 +355,7 @@ fn locate_occurrence(
         Some(ParsedOccurrence::InThisList(parts)) => parts,
         Some(ParsedOccurrence::InAnotherList) => return Ok(None),
         None => {
-            return Err(refused(format!(
+            return Err(rejected(format!(
                 "{requested_occurrence:?} isn't an occurrence's key"
             )));
         }

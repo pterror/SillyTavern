@@ -1617,7 +1617,7 @@ fn deletes_move_dependent_references() {
             "pointerMove",
             vec![Value::Id(1), Value::Id(1), Value::Id(3)]
         )]),
-        Err(StoreError::Refused(_))
+        Err(StoreError::Rejected(_))
     ));
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
@@ -1657,7 +1657,7 @@ fn sessionless_position_is_landing_spot() {
     for r in [position(2, 7, Some(2)), position(9, 7, Some(1))] {
         assert!(matches!(
             s.commit_wait(vec![r]),
-            Err(StoreError::Refused(_))
+            Err(StoreError::Rejected(_))
         ));
     }
     s.commit_wait(vec![position(2, 7, None)]).unwrap();
@@ -2085,7 +2085,7 @@ fn invalid_chat_writes_are_rejected() {
         )],
     ] {
         let r = s.commit_wait(bad);
-        assert!(matches!(r, Err(StoreError::Refused(_))), "{r:?}");
+        assert!(matches!(r, Err(StoreError::Rejected(_))), "{r:?}");
     }
     assert_eq!(s.durable_end(), end);
     for bad in [
@@ -2110,7 +2110,7 @@ fn invalid_chat_writes_are_rejected() {
     ] {
         assert!(matches!(
             s.commit_wait(vec![bad]),
-            Err(StoreError::Refused(_))
+            Err(StoreError::Rejected(_))
         ));
     }
     s.commit_wait(vec![rec(
@@ -2140,7 +2140,7 @@ fn invalid_chat_writes_are_rejected() {
             "messageDelete",
             vec![Value::Id(1), Value::Absent, Value::Absent, Value::Time(NOW)]
         )]),
-        Err(StoreError::Refused(_))
+        Err(StoreError::Rejected(_))
     ));
     model.check(&s);
     drop(s);
@@ -2997,7 +2997,7 @@ fn deleting_subtree_reads_as_deleted() {
     ] {
         assert!(matches!(
             s.commit_wait(vec![r]),
-            Err(StoreError::Refused(_))
+            Err(StoreError::Rejected(_))
         ));
     }
     s.abandon();
@@ -3396,8 +3396,8 @@ fn place_moves_message_among_swipes() {
     s.commit_wait(vec![place(2, None, false)]).unwrap();
     assert_eq!(replies(&s), vec![1, 3, 2]);
 
-    for refused in [place(3, Some(3), false), place(3, Some(4), false), place(3, Some(1), true)] {
-        assert!(matches!(s.commit_wait(vec![refused]), Err(StoreError::Refused(_))));
+    for rejected in [place(3, Some(3), false), place(3, Some(4), false), place(3, Some(1), true)] {
+        assert!(matches!(s.commit_wait(vec![rejected]), Err(StoreError::Rejected(_))));
     }
     assert_eq!(replies(&s), vec![1, 3, 2], "a refused place changes nothing");
 
@@ -3499,8 +3499,8 @@ fn greetings_listed_per_greeting_group() {
     s.commit_wait(vec![place(0, Some(2), false)]).unwrap();
     assert_eq!((group(&s, 0), group(&s, 6)), (vec![], vec![2, 0, 1]), "after an opening is in its group");
     assert_eq!(s.derived(|v| order::root_groups(v, 1)).unwrap(), vec![3, 6], "an empty group is gone");
-    for refused in [regroup(0, Some(3), false, 6), regroup(4, None, false, 2), place(0, Some(4), false)] {
-        assert!(matches!(s.commit_wait(vec![refused]), Err(StoreError::Refused(_))));
+    for rejected in [regroup(0, Some(3), false, 6), regroup(4, None, false, 2), place(0, Some(4), false)] {
+        assert!(matches!(s.commit_wait(vec![rejected]), Err(StoreError::Rejected(_))));
     }
     assert_eq!(s.derived(|v| chat::group_of(v, 0)).unwrap(), 6);
 

@@ -22,7 +22,7 @@ import { persona_description_defaults, persona_description_positions } from '../
 import { GLOBAL_PROMPT_ORDER_ID, promptOrdersWithDefault, promptsWithDefaults } from '../public/scripts/prompt-manager-defaults.js';
 import { chatCompletionSettingsWithDefaults } from '../public/scripts/chat-completion-defaults.js';
 import { countChatCompletionMessages } from './endpoints/tokenizers.js';
-import { resolveTokenizer, createTokenizerOutcome, tokenizerAnswer, tokenizerIdentity } from './tokenizer-resolve.js';
+import { resolveTokenizer, createTokenizerOutcome, describeTokenizer, tokenizerIdentity } from './tokenizer-resolve.js';
 import { createStoredCounter } from './token-count-store.js';
 import { formatMessageHistoryItem, getBiasStrings } from './prompt-line-formatting.js';
 import { appendFileAttachments } from './file-attachment-inline.js';
@@ -334,7 +334,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
             tokenizerState,
             { directories, customIncludeHeaders: substituteParams(oaiSettings.custom_include_headers, macroContext), llamaCppProps },
         );
-        countingTokenizer = () => tokenizerAnswer(tokenizerState, resolved, tokenizerOutcome);
+        countingTokenizer = () => describeTokenizer(tokenizerState, resolved, tokenizerOutcome);
         const tokenizerConnection = { llamaCppProps: llamaCppProps?.props };
         const storedCounter = createStoredCounter({
             resolved, identity: await tokenizerIdentity(resolved, tokenizerConnection), directories,

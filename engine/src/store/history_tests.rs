@@ -230,8 +230,8 @@ fn open_with(dir: &std::path::Path, pool: Arc<Pool>) -> Store {
     s
 }
 
-fn refused(s: &Store, r: Vec<Record>) -> bool {
-    matches!(s.commit_wait(r), Err(StoreError::Refused(_)))
+fn rejected(s: &Store, r: Vec<Record>) -> bool {
+    matches!(s.commit_wait(r), Err(StoreError::Rejected(_)))
 }
 
 fn values(s: &Store) -> Vec<(FieldRef, String)> {
@@ -444,12 +444,12 @@ fn changes_kept_with_author_and_time() {
     assert_eq!(at(&s, &f, 100), Some(Some(long(" quiet"))));
     assert_eq!(at(&s, &f, 101), Some(Some(long(" loud"))));
     assert_eq!(at(&s, &uid, 102), Some(Some("0".into())));
-    assert!(refused(
+    assert!(rejected(
         &s,
         vec![set(104, &f, &long(" loud"), false, NOBODY)]
     ));
-    assert!(refused(&s, vec![set(101, &uid, "1", true, NOBODY)]));
-    assert!(refused(&s, vec![set(99, &f, "older", false, NOBODY)]));
+    assert!(rejected(&s, vec![set(101, &uid, "1", true, NOBODY)]));
+    assert!(rejected(&s, vec![set(99, &f, "older", false, NOBODY)]));
     s.commit_wait(vec![del(104, &f, NOBODY)]).unwrap();
     assert_eq!(value(&s, &f), None);
     assert!(found(&s, "loud").is_empty());
@@ -525,7 +525,7 @@ fn each_write_is_own_change() {
     };
     assert_eq!(rows.len(), 3);
     assert_eq!(*get(&rows[0], "session"), Js::Big(TAB));
-    assert!(refused(&s, vec![edit(105, &f, 0, 0, "x", by(99))]));
+    assert!(rejected(&s, vec![edit(105, &f, 0, 0, "x", by(99))]));
     let item = library::item_field(KEYS, 1);
     s.commit_wait(vec![set(400, &item, "k", false, NOBODY)])
         .unwrap();
@@ -585,8 +585,8 @@ fn revert_is_new_change() {
             (100, "set".into())
         ]
     );
-    assert!(refused(&s, vec![revert(105, &f, 102)]));
-    assert!(refused(&s, vec![revert(105, &f, 999)]));
+    assert!(rejected(&s, vec![revert(105, &f, 102)]));
+    assert!(rejected(&s, vec![revert(105, &f, 999)]));
     let item = library::item_field(KEYS, 0);
     s.commit_wait(vec![
         set(105, &item, "k", false, NOBODY),
@@ -603,7 +603,7 @@ fn revert_is_new_change() {
         .unwrap()
         .unwrap();
     assert_eq!(e.items, vec![(KEYS, 0, 1)]);
-    assert!(refused(
+    assert!(rejected(
         &s,
         vec![rec(
             "stateRevert",
@@ -654,7 +654,7 @@ fn deleted_entry_restores_values() {
     assert_eq!(*get(&rows[0], "key"), Js::Text(b"0".to_vec()));
     assert_eq!(*get(&rows[0], "position"), Js::Num(5.0));
     assert_eq!(*get(&rows[0], "index"), Js::Num(3.0));
-    assert!(refused(&s, vec![set(105, &f, "x", false, NOBODY)]));
+    assert!(rejected(&s, vec![set(105, &f, "x", false, NOBODY)]));
     assert_eq!(at(&s, &f, 100), Some(Some("a dragon".into())));
     s.commit_wait(vec![rec(
         "entityCreate",
@@ -666,8 +666,8 @@ fn deleted_entry_restores_values() {
         ],
     )])
     .unwrap();
-    assert!(refused(&s, vec![restore(105, "1:0")]));
-    assert!(refused(&s, vec![restore(105, "2:0")]));
+    assert!(rejected(&s, vec![restore(105, "1:0")]));
+    assert!(rejected(&s, vec![restore(105, "2:0")]));
     s.commit_wait(vec![restore(105, "1:1")]).unwrap();
     s.close();
     drop(s);
@@ -691,7 +691,7 @@ fn deleted_entry_restores_values() {
         .chat_query(|v| history::deleted_page(v, BOOK_ID, None, 10))
         .unwrap();
     assert_eq!(*get(&page, "entries"), Js::Arr(Vec::new()));
-    assert!(refused(&s, vec![restore(106, "1:2")]));
+    assert!(rejected(&s, vec![restore(106, "1:2")]));
     churn(&s, 300, 60, &FieldRef::Code(105));
     s.commit_wait(vec![entity_delete(400)]).unwrap();
     for _ in 0..60 {
@@ -754,11 +754,11 @@ fn forgetting_change_keeps_current_value() {
     s.commit_wait(vec![edit(103, &f, end(" def ghi"), 0, " jkl", NOBODY)])
         .unwrap();
     assert!(
-        refused(&s, vec![purge(Some(&f), Some(103), None)]),
+        rejected(&s, vec![purge(Some(&f), Some(103), None)]),
         "the current one"
     );
     assert!(
-        refused(&s, vec![purge(Some(&f), Some(99), None)]),
+        rejected(&s, vec![purge(Some(&f), Some(99), None)]),
         "no such change"
     );
     s.commit_wait(vec![purge(Some(&f), Some(101), Some(200))])
@@ -875,10 +875,10 @@ fn forgetting_all_runs_in_slices() {
         vec![(last + 6, "set".into())]
     );
     assert!(
-        refused(&s, vec![purge(Some(&f), Some(last), None)]),
+        rejected(&s, vec![purge(Some(&f), Some(last), None)]),
         "pending"
     );
-    assert!(refused(&s, vec![revert(marker + 1, &f, 101)]), "forgotten");
+    assert!(rejected(&s, vec![revert(marker + 1, &f, 101)]), "forgotten");
     s.commit_wait(vec![edit(marker + 1, &f, 0, 0, "y", NOBODY)])
         .unwrap();
     let current = value(&s, &f);
@@ -1388,8 +1388,8 @@ fn erasing_deleted_entry_removes_history() {
     s.commit_wait(vec![erase()]).unwrap();
     assert_eq!(deleted_ids(&s), Vec::<u64>::new());
     assert_eq!(changes(&s, Some(&f)), Vec::new());
-    assert!(refused(&s, vec![restore(106, "1:0")]), "nothing is left to restore");
-    assert!(refused(&s, vec![erase()]), "nothing is left to erase");
+    assert!(rejected(&s, vec![restore(106, "1:0")]), "nothing is left to restore");
+    assert!(rejected(&s, vec![erase()]), "nothing is left to erase");
     s.abandon();
     std::mem::forget(s);
     let s = open(&dir);
@@ -1620,7 +1620,7 @@ fn deletes_set_tracks_restores() {
     let s = open(&dir);
     s.commit_wait(vec![set(100, &content(), "x", false, NOBODY)])
         .unwrap();
-    assert!(refused(&s, vec![deleted_in(ENTRY_ID, 7)]), "a live entry");
+    assert!(rejected(&s, vec![deleted_in(ENTRY_ID, 7)]), "a live entry");
     s.commit_wait(vec![entity_delete(101), deleted_in(ENTRY_ID, 7)])
         .unwrap();
     assert_eq!(listed(&s, 7), vec![ENTRY_ID]);

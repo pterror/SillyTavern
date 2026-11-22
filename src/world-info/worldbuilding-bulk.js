@@ -38,7 +38,7 @@ export function worldbuildingBulkPorts({ libOf }) {
                 ? await lib.store.worldQuery('worldbuildingLabels', { book, entities: [BigInt(selection.except[0])] })
                 : [null];
             const done = await lib.books.startBulk(book, bulkSelection(selection), action, loopCheckLimit, { user: who.user.handle, session: who.session }, set);
-            if (set === null || typeof done === 'string' || 'refused' in done) return done;
+            if (set === null || typeof done === 'string' || 'rejected' in done) return done;
             return { ...done, deleted: { set: String(set), one: one ?? null } };
         },
         async restoreDeleted(who, book, set) {

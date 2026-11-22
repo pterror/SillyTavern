@@ -22,9 +22,9 @@ test('counts the persona description and author\'s note from their save response
             field.value = `A traveller ${s} from the far north.`;
             field.dispatchEvent(new Event('input', { bubbles: true }));
         }, s);
-        const settingsAnswer = await (await settingsSaved).json();
-        expect(typeof settingsAnswer.text_token_counts?.persona).toBe('number');
-        await expect(page.locator('#persona_description_token_count')).toHaveText(String(settingsAnswer.text_token_counts.persona));
+        const settingsSave = await (await settingsSaved).json();
+        expect(typeof settingsSave.text_token_counts?.persona).toBe('number');
+        await expect(page.locator('#persona_description_token_count')).toHaveText(String(settingsSave.text_token_counts.persona));
 
         const noteSaved = page.waitForResponse(response => response.url().endsWith('/api/chats/metadata') && response.ok());
         await page.evaluate((s) => {
@@ -32,9 +32,9 @@ test('counts the persona description and author\'s note from their save response
             field.value = `It rains ${s} all day.`;
             field.dispatchEvent(new Event('input', { bubbles: true }));
         }, s);
-        const noteAnswer = await (await noteSaved).json();
-        expect(typeof noteAnswer.text_token_counts?.chat_note).toBe('number');
-        await expect(page.locator('#extension_floating_prompt_token_counter')).toHaveText(String(noteAnswer.text_token_counts.chat_note));
+        const noteSave = await (await noteSaved).json();
+        expect(typeof noteSave.text_token_counts?.chat_note).toBe('number');
+        await expect(page.locator('#extension_floating_prompt_token_counter')).toHaveText(String(noteSave.text_token_counts.chat_note));
 
         expect(counted.filter(body => body.includes(s))).toEqual([]);
     } finally {

@@ -533,14 +533,14 @@ function generationOwner() {
  * @param {object} body
  * @param {AbortSignal} signal
  * @param {string} [url]
- * @returns {Promise<import('./generation-request.js').GenerationAnswer>}
+ * @returns {Promise<import('./generation-request.js').SentGeneration>}
  */
 export async function sendCarryingSettings(body, signal, url = undefined) {
     const changes = takePendingSettingsChanges();
     try {
-        const answer = await sendGeneration({ ...body, settings_changes: changes }, signal, url);
-        if (changes) await noteSettingsChangesSaved(answer.settingsSaved ?? {}, changes.keys);
-        return answer;
+        const generation = await sendGeneration({ ...body, settings_changes: changes }, signal, url);
+        if (changes) await noteSettingsChangesSaved(generation.settingsSaved ?? {}, changes.keys);
+        return generation;
     } catch (error) {
         await settleCarriedSettings(changes, /** @type {any} */ (error));
         throw error;
@@ -592,14 +592,14 @@ export async function buildPrompt(type = 'normal') {
         await settleCarriedSettings(changes, null);
         throw error;
     }
-    const answer = await response.json().catch(() => ({}));
+    const errorBody = await response.json().catch(() => ({}));
     const settingsSaved = settingsSavedOf(response);
     if (!response.ok) {
-        await settleCarriedSettings(changes, { settings_saved: settingsSaved, ...(answer?.settings_not_saved ? { settings_conflict: answer.conflictingKeys ?? null } : {}) });
-        throw new Error(answer?.error?.message ?? response.statusText);
+        await settleCarriedSettings(changes, { settings_saved: settingsSaved, ...(errorBody?.settings_not_saved ? { settings_conflict: errorBody.conflictingKeys ?? null } : {}) });
+        throw new Error(errorBody?.error?.message ?? response.statusText);
     }
     if (changes) await noteSettingsChangesSaved(settingsSaved ?? {}, changes.keys);
-    return answer;
+    return errorBody;
 }
 
 /**
@@ -775,17 +775,17 @@ async function generateOnce(type, options = {}, pendingSends = []) {
             replyInFlight = { index, anchor: isStoredNodeId(named) ? /** @type {string} */ (named) : null };
         }
 
-        const answer = await sendCarryingSettings(action, abortController.signal);
-        connection = answer.connection;
+        const generation = await sendCarryingSettings(action, abortController.signal);
+        connection = generation.connection;
         // The server answers a continue with only the new text; what is shown and returned is this text followed by it
         continuedText = joinedOnto(continued?.mes ?? '', connection === 'openai' ? oai_settings.continue_postfix : '');
 
-        if (answer.stream && type !== 'quiet') {
+        if (generation.stream && type !== 'quiet') {
             streamingProcessor = new StreamingProcessor(type, force_name2 === true, generation_started, continuedText, promptReasoning, connection);
             if (isContinue) {
                 streamingProcessor.firstMessageText = '';
             }
-            streamingProcessor.generator = answer.stream;
+            streamingProcessor.generator = generation.stream;
 
             hideSwipeButtons();
             const streamed = await streamingProcessor.generate();
@@ -838,7 +838,7 @@ async function generateOnce(type, options = {}, pendingSends = []) {
         }
 
         /** @type {any} */
-        const data = answer.stream ? await wholeReplyOf(answer.stream) : answer.data;
+        const data = generation.stream ? await wholeReplyOf(generation.stream) : generation.data;
         adoptStored(data?.stored);
         if (data && Array.isArray(data.pending_tool_calls) && data.pending_tool_calls.length) {
             /** @type {any} */

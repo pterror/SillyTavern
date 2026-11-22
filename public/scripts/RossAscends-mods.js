@@ -255,7 +255,7 @@ export async function RA_CountCharTokens() {
     let total_tokens = 0;
     let permanent_tokens = 0;
     const known = knownCardCounts();
-    const totalAnswer = known?.tokenizer ?? null;
+    const totalTokenizer = known?.tokenizer ?? null;
 
     const tokenCounters = document.querySelectorAll('[data-token-counter]');
 
@@ -274,7 +274,7 @@ export async function RA_CountCharTokens() {
         if (!value) {
             input.data('last-value-hash', '');
             counter.text(0);
-            renderCountBasis(counter, totalAnswer);
+            renderCountBasis(counter, totalTokenizer);
             counter.closest('.inline-drawer').toggleClass('token-count-zero', true);
             counter.closest('small').toggle(false);
             continue;
@@ -293,11 +293,11 @@ export async function RA_CountCharTokens() {
     /**
      * @param {typeof pending[number]} p
      * @param {number} tokens
-     * @param {import('./tokenizers.js').CurrentTokenizer|null} answer
+     * @param {import('./tokenizers.js').CurrentTokenizer|null} greetingCount
      */
-    const showCount = (p, tokens, answer) => {
+    const showCount = (p, tokens, tokenizerDescription) => {
         p.counter.text(tokens);
-        renderCountBasis(p.counter, answer);
+        renderCountBasis(p.counter, tokenizerDescription);
         p.counter.closest('.inline-drawer').toggleClass('token-count-zero', tokens === 0);
         p.counter.closest('small').toggle(tokens !== 0);
         total_tokens += tokens;
@@ -306,13 +306,13 @@ export async function RA_CountCharTokens() {
     };
 
     for (const p of pending) {
-        if (known?.counts.has(p.value)) showCount(p, /** @type {number} */ (known.counts.get(p.value)), totalAnswer);
+        if (known?.counts.has(p.value)) showCount(p, /** @type {number} */ (known.counts.get(p.value)), totalTokenizer);
     }
 
     const tokenLimit = Math.max(((main_api !== 'openai' ? max_context : oai_settings.openai_max_context) / 2), 1024);
     const showWarning = (total_tokens > tokenLimit);
     $('#result_info_total_tokens').text(total_tokens);
-    renderCountBasis($('#result_info_total_tokens'), totalAnswer);
+    renderCountBasis($('#result_info_total_tokens'), totalTokenizer);
     $('#result_info_permanent_tokens').text(permanent_tokens);
     $('#result_info_text').toggleClass('neutral_warning', showWarning);
     $('#chartokenwarning').toggle(showWarning);
@@ -725,10 +725,10 @@ export function keepCardCountsBeforeGreetingEdit(avatar) {
     editedCardCounts = { avatar, counts: new Map(known?.counts ?? []), tokenizer: known?.tokenizer ?? null };
 }
 
-/** @param {{avatar: string, text: string, count: number, tokenizer: any}|null} answer */
-export function takeGreetingTokenCount(answer) {
-    if (!answer || editedCardCounts?.avatar !== answer.avatar || !Number.isFinite(answer.count)) return;
-    editedCardCounts.counts.set(answer.text, answer.count);
-    editedCardCounts.tokenizer = answer.tokenizer;
+/** @param {{avatar: string, text: string, count: number, tokenizer: any}|null} greetingCount */
+export function takeGreetingTokenCount(greetingCount) {
+    if (!greetingCount || editedCardCounts?.avatar !== greetingCount.avatar || !Number.isFinite(greetingCount.count)) return;
+    editedCardCounts.counts.set(greetingCount.text, greetingCount.count);
+    editedCardCounts.tokenizer = greetingCount.tokenizer;
     countCharTokensWhenVisible();
 }

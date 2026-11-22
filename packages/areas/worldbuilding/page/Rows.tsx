@@ -456,9 +456,9 @@ export function BulkBar(props: { selection: Selected; kinds: RelationKind[]; gro
             action,
             loopCheckLimit: LOOP_CHECK_VISITS_PER_WRITE,
         });
-        const answer = done.ok ? (done.answer as Deleted | undefined) : undefined;
-        if (!answer) return;
-        const { book, set, one } = answer.deleted;
+        const deletion = done.ok ? (done.outcome as Deleted | undefined) : undefined;
+        if (!deletion) return;
+        const { book, set, one } = deletion.deleted;
         const notice = one ? fill(t('Deleted ${0}'), one.text) : many;
         wb.showUndo(notice, () => void wb.act('worldbuilding.undoDelete', { book, set }));
     };

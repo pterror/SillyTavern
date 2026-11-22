@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { MAX_PAGE_SIZE, listSource, pageAnswer, pageHash, parsePageRequest } from './catalog-page.js';
+import { MAX_PAGE_SIZE, listSource, pageOrUnchanged, pageHash, parsePageRequest } from './catalog-page.js';
 
 test('normalizes a request\'s page fields', () => {
     assert.deepEqual(parsePageRequest({}), { request: { pageSize: 50, cursor: null, ids: undefined, search: undefined, ifHash: undefined } });
@@ -23,10 +23,10 @@ test('rejects malformed page fields with a reason', () => {
 test('hashes canonical JSON regardless of key order', () => {
     const page = { rows: [{ b: 1, a: 2 }], cursor: null };
     assert.equal(pageHash(page), pageHash({ cursor: null, rows: [{ a: 2, b: 1 }] }));
-    assert.deepEqual(pageAnswer(page, undefined), page);
+    assert.deepEqual(pageOrUnchanged(page, undefined), page);
     const hash = pageHash(page);
-    assert.deepEqual(pageAnswer(page, ''), { ...page, hash });
-    assert.deepEqual(pageAnswer(page, hash), { unchanged: true, hash });
+    assert.deepEqual(pageOrUnchanged(page, ''), { ...page, hash });
+    assert.deepEqual(pageOrUnchanged(page, hash), { unchanged: true, hash });
 });
 
 test('pages a list source by key with id and name-prefix filters', async () => {

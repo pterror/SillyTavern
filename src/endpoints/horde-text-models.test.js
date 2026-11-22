@@ -7,9 +7,9 @@ import express from 'express';
 
 let fakeUrl = null;
 /** @type {{ status: number, body: any }} */
-let modelsAnswer = { status: 200, body: [] };
+let modelsMock = { status: 200, body: [] };
 /** @type {{ status: number, body: any }} */
-let metadataAnswer = { status: 200, body: {} };
+let metadataMock = { status: 200, body: {} };
 
 {
     const realFetch = globalThis.fetch;
@@ -23,9 +23,9 @@ let metadataAnswer = { status: 200, body: {} };
 }
 
 const fake = http.createServer((req, res) => {
-    const answer = req.url.startsWith('/aihorde.net/') ? modelsAnswer : metadataAnswer;
-    res.writeHead(answer.status, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify(answer.body));
+    const mockedResponse = req.url.startsWith('/aihorde.net/') ? modelsMock : metadataMock;
+    res.writeHead(mockedResponse.status, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(mockedResponse.body));
 });
 await new Promise(resolve => fake.listen(0, '127.0.0.1', resolve));
 fakeUrl = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (fake.address()).port}`;
@@ -54,8 +54,8 @@ async function textModels() {
 }
 
 test('reports a Horde error object as a failed fetch', async () => {
-    modelsAnswer = { status: 429, body: { message: 'Too many requests from this client agent' } };
-    metadataAnswer = { status: 200, body: {} };
+    modelsMock = { status: 429, body: { message: 'Too many requests from this client agent' } };
+    metadataMock = { status: 200, body: {} };
     const warnings = [];
     const errors = [];
     const warn = mock.method(console, 'warn', (...args) => warnings.push(args.join(' ')));
@@ -74,7 +74,7 @@ test('reports a Horde error object as a failed fetch', async () => {
 });
 
 test('fails without caching a 200 response that is not a list', async () => {
-    modelsAnswer = { status: 200, body: { message: 'maintenance' } };
+    modelsMock = { status: 200, body: { message: 'maintenance' } };
     const warn = mock.method(console, 'warn', () => {});
     try {
         const failed = await textModels();
@@ -84,8 +84,8 @@ test('fails without caching a 200 response that is not a list', async () => {
         warn.mock.restore();
     }
 
-    modelsAnswer = { status: 200, body: [{ name: 'koboldcpp/Model-A', performance: 1 }] };
-    metadataAnswer = { status: 200, body: { 'Model-A': { baseline: 'llama' } } };
+    modelsMock = { status: 200, body: [{ name: 'koboldcpp/Model-A', performance: 1 }] };
+    metadataMock = { status: 200, body: { 'Model-A': { baseline: 'llama' } } };
     const ok = await textModels();
     assert.equal(ok.status, 200);
     assert.ok(Array.isArray(ok.body));
@@ -93,8 +93,8 @@ test('fails without caching a 200 response that is not a list', async () => {
 });
 
 test('returns models when their metadata is not an object', async () => {
-    modelsAnswer = { status: 200, body: [{ name: 'Model-B', performance: 2 }] };
-    metadataAnswer = { status: 200, body: ['not', 'an', 'object'] };
+    modelsMock = { status: 200, body: [{ name: 'Model-B', performance: 2 }] };
+    metadataMock = { status: 200, body: ['not', 'an', 'object'] };
     const warn = mock.method(console, 'warn', () => {});
     try {
         const result = await textModels();

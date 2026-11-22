@@ -228,7 +228,7 @@ describe('session responses', () => {
             document: {},
             jQuery: () => ({ ajaxComplete: (/** @type {Function} */ f) => { onAjax = f; } }),
         };
-        tab.observeSessionAnswers(scope);
+        tab.observeSessionHeaders(scope);
         next = { [tab.SESSION_MOVED_HEADER]: 's6' };
         await scope.fetch();
         expect(tab.sessionHeaderValue()).toBe('s6');

@@ -14,7 +14,7 @@ const press = (element: Element, key: string) => {
 };
 const listOf = (trigger: Element) => document.getElementById(trigger.getAttribute('aria-controls') ?? '');
 
-function mount(refused = false) {
+function mount(rejected = false) {
     const host = document.createElement('div');
     document.body.append(host);
     const [value, setValue] = createSignal('a');
@@ -28,9 +28,9 @@ function mount(refused = false) {
                 options={OPTIONS}
                 value={value()}
                 disabled={disabled()}
-                onChange={(next, refuse) => {
+                onChange={(next, reject) => {
                     changed.push(next);
-                    if (refused) refuse();
+                    if (rejected) reject();
                     else setValue(next);
                 }}
             />

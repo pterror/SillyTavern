@@ -10,9 +10,9 @@ import {
     switchToNode,
     isStoredNodeId,
     isProvisionalNodeId,
-    takeChatOpenAnswer,
+    takeOpenedChat,
     chatOpenAsk,
-    chatOpenRefused,
+    chatOpenRejected,
     adoptStored,
     firstMessageForRequest,
     messageIdOf,
@@ -147,11 +147,11 @@ function _labelOwner() {
 }
 
 /**
- * @typedef {object} BookmarkAnswer
+ * @typedef {object} MadeBookmark
  * @property {string} id The bookmark's chat id (its label).
  * @property {string} label The name the bookmark got.
  * @property {string[]} [chats] A group's chats, the bookmark among them.
- * @property {import('../script.js').ChatOpenAnswer} [opened] With `open`: the bookmark, opened.
+ * @property {import('../script.js').OpenedChat} [opened] With `open`: the bookmark, opened.
  */
 
 /**
@@ -162,7 +162,7 @@ function _labelOwner() {
  * @param {boolean} [options.unique]
  * @param {string|null} [options.alsoNodeId]
  * @param {boolean} [options.open]
- * @returns {Promise<BookmarkAnswer|null>}
+ * @returns {Promise<MadeBookmark|null>}
  */
 async function requestBookmark(mesId, { label, nodeId = null, unique = false, alsoNodeId = null, open = false }) {
     const owner = _labelOwner();
@@ -191,15 +191,15 @@ async function requestBookmark(mesId, { label, nodeId = null, unique = false, al
     }
     const response = await fetch('/api/chats/bookmark', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) }).catch(() => null);
     if (!response?.ok) {
-        if (open) chatOpenRefused(owner);
+        if (open) chatOpenRejected(owner);
         return null;
     }
-    const answer = await response.json();
-    adoptStored(answer.stored);
-    if (selected_group && Array.isArray(answer.chats)) groupsStore.update(selected_group, { chats: answer.chats });
-    if (answer.opened) takeChatOpenAnswer(owner, answer.opened);
-    else if (open) chatOpenRefused(owner);
-    return answer;
+    const madeBookmark = await response.json();
+    adoptStored(madeBookmark.stored);
+    if (selected_group && Array.isArray(madeBookmark.chats)) groupsStore.update(selected_group, { chats: madeBookmark.chats });
+    if (madeBookmark.opened) takeOpenedChat(owner, madeBookmark.opened);
+    else if (open) chatOpenRejected(owner);
+    return madeBookmark;
 }
 
 export async function createBranch(mesId, { swipeId = null } = {}) {
@@ -209,7 +209,7 @@ export async function createBranch(mesId, { swipeId = null } = {}) {
 /**
  * @param {number} mesId
  * @param {{ swipeId?: number|null, open?: boolean, alsoLabelCurrent?: boolean }} [options]
- * @returns {Promise<BookmarkAnswer|null|undefined>}
+ * @returns {Promise<MadeBookmark|null|undefined>}
  */
 async function makeBranch(mesId, { swipeId = null, open = false, alsoLabelCurrent = false } = {}) {
     if (!chat.length) {
@@ -243,13 +243,13 @@ async function makeBranch(mesId, { swipeId = null, open = false, alsoLabelCurren
             nodeId = swipeNodeId;
         }
         const currentNodeId = chat[mesId]?.node_id;
-        const answer = await requestBookmark(mesId, {
+        const madeBookmark = await requestBookmark(mesId, {
             nodeId,
             unique: true,
             alsoNodeId: alsoLabelCurrent && nodeId !== null && isStoredNodeId(currentNodeId) ? currentNodeId : null,
             open,
         });
-        if (!answer) {
+        if (!madeBookmark) {
             toastr.error('Could not name that point.', 'Branch creation failed');
             return;
         }
@@ -257,11 +257,11 @@ async function makeBranch(mesId, { swipeId = null, open = false, alsoLabelCurren
         if (chat[mesId] === lastMes || chat[mesId]?.node_id === lastMes.node_id) {
             const extra = typeof lastMes.extra === 'object' ? { ...lastMes.extra } : {};
             const branches = Array.isArray(extra.branches) ? [...extra.branches] : [];
-            if (!branches.includes(answer.id)) branches.push(answer.id);
+            if (!branches.includes(madeBookmark.id)) branches.push(madeBookmark.id);
             extra.branches = branches;
             updateMessage(mesId, { extra });
         }
-        return answer;
+        return madeBookmark;
     }
 
     toastr.warning('That message isn\'t saved yet. Try again once it is.', 'Branch creation failed');
@@ -303,17 +303,17 @@ export async function createNewBookmark(mesId, { forceName = null } = {}) {
     }
 
     if (isStoredNodeId(lastMes.node_id) || isProvisionalNodeId(lastMes.node_id)) {
-        const answer = await requestBookmark(mesId, { label: name });
-        if (!answer) {
+        const madeBookmark = await requestBookmark(mesId, { label: name });
+        if (!madeBookmark) {
             toastr.error('Could not save the bookmark.', 'Bookmark');
             return null;
         }
 
         const extra = typeof chat[mesId]?.extra === 'object' ? { ...chat[mesId].extra } : {};
-        extra.bookmark_link = answer.id;
+        extra.bookmark_link = madeBookmark.id;
         updateMessage(mesId, { extra });
         toastr.success('Bookmarked. It shows up in the chat list.', 'Bookmark', { timeOut: 6000 });
-        return answer.id;
+        return madeBookmark.id;
     }
 
     toastr.warning('That message isn\'t saved yet. Try again once it is.', 'Bookmark');
@@ -464,7 +464,7 @@ async function branchChat(mesId, { swipeId = null } = {}) {
 }
 
 /**
- * @param {BookmarkAnswer|null|undefined} made
+ * @param {MadeBookmark|null|undefined} made
  * @returns {Promise<string|null>}
  */
 async function openBranch(made) {

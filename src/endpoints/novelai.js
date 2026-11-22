@@ -2,7 +2,7 @@ import express from 'express';
 
 import { readSecret, SECRET_KEYS } from './secrets.js';
 import { readSettingsFor, settingsContextOf } from '../settings-reads.js';
-import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, tokenizerAnswer, tokenizerIdentity } from '../tokenizer-resolve.js';
+import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../tokenizer-resolve.js';
 import { createStoredCounter, writeBack } from '../token-count-store.js';
 import { tokenizers } from '../tokenizer-ids.js';
 import { readTextCompletionConnection, resolveTextCompletionGenerationInput } from '../text-completion-generation-input.js';
@@ -16,7 +16,7 @@ import { readCardContent } from './characters.js';
 import { getGroupsByIds } from './groups.js';
 import { attachStoredReply, persistAssistantReply } from '../assistant-reply-persist.js';
 import { readReplyFinishSettings } from '../reply-reasoning.js';
-import { answerSessionOnHeaders, chatContext } from '../chat-request.js';
+import { setSessionHeaders, chatContext } from '../chat-request.js';
 import { withGenerationStop } from '../generation-stop.js';
 import { forwardAndPersistCompactStream } from './backends/text-completions.js';
 import { pageContextOf, macroVariableChanges, storeMacroVariables } from '../macro-context.js';
@@ -253,7 +253,7 @@ export async function buildRawActionNovelRequest(directories, {
         name1: orchestratorInput.name1, name2: orchestratorInput.name2,
         warnings: tokenizer.warnings(assembled.droppedEntries),
         macroVariables: macroVariableChanges(orchestratorInput.chatMetadata, orchestratorInput.generationContext.globalVariables, orchestratorInput.variablesBefore),
-        itemize: async () => ({ ...(await assembled.itemize()), tokenizer: tokenizer.answer() }),
+        itemize: async () => ({ ...(await assembled.itemize()), tokenizer: tokenizer.describe() }),
         countText: tokenizer.countTokens,
     };
 }
@@ -279,7 +279,7 @@ export async function novelTokenizer(directories, { request, settingsContext, to
         encodeTokensByType: (/** @type {number} */ _tokenizerType, /** @type {string} */ text) => encodeTokens(text),
         novelTokenizerType: resolvedTokenizer.kind === 'estimate' ? tokenizers.NONE : resolvedTokenizer.id,
         warnings: (/** @type {string[]} */ dropped) => sendTokenizerWarnings(tokenizerState, resolvedTokenizer, tokenizerOutcome, dropped),
-        answer: () => tokenizerAnswer(tokenizerState, resolvedTokenizer, tokenizerOutcome),
+        describe: () => describeTokenizer(tokenizerState, resolvedTokenizer, tokenizerOutcome),
     };
 }
 
@@ -330,7 +330,7 @@ export const generateNovel = withGenerationStop(async function (req, res) {
         if (!chat) {
             return res.status(400).send({ error: true, message: groupId ? `Group not found: ${groupId}` : `Character not found: ${characterAvatar}` });
         }
-        answerSessionOnHeaders(res, chat.session);
+        setSessionHeaders(res, chat.session);
         const turn = await generateTurnOf(res, chat, req.body);
         if (!turn) return;
         const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageContext, pageInjections, skipWorldInfoAndNote, forceName2 } = turn;

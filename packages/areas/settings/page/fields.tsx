@@ -35,7 +35,7 @@ export function useField(id: string) {
     if (!field) throw new Error(`No settings field ${id}`);
     const { client } = useUi();
     const view = client.view<SettingsView>(VIEW);
-    const [refusal, setRefusal] = createSignal<string | null>(null);
+    const [error, setError] = createSignal<string | null>(null);
     const value = () => view()?.values[field.path];
     const range = (): Range => view()?.ranges[field.id] ?? { min: field.min, max: field.max, step: field.step };
     return {
@@ -69,11 +69,11 @@ export function useField(id: string) {
                 settingsView.sources[field.path] === settingsView.range.to
             );
         },
-        refusal,
+        error,
         set: async (next: unknown, showStored: () => void) => {
-            setRefusal(null);
+            setError(null);
             const result = await client.send('settings.set', { path: field.path, value: next });
-            if (!result.ok) setRefusal(result.error);
+            if (!result.ok) setError(result.error);
             showStored();
         },
         unset: () => void client.send('settings.unset', { path: field.path }),
@@ -99,7 +99,7 @@ export function FieldBlock(props: {
                 data-settings-level={state.level()}
             >
                 {props.children(state)}
-                <Show when={state.refusal()}>{(text) => <small class="settings_refusal">{text()}</small>}</Show>
+                <Show when={state.error()}>{(text) => <small class="settings_error">{text()}</small>}</Show>
             </div>
         </Show>
     );
@@ -290,10 +290,10 @@ export function Select(props: {
                 value: String(option.value),
                 label: t(option.label, props.keys?.[String(option.value)]),
             }))}
-            onChange={(value, refuse) => {
+            onChange={(value, reject) => {
                 const option = field().field.options?.find((option) => String(option.value) === value);
                 void field().set(option ? option.value : value, () => {
-                    if (field().text() !== value) refuse();
+                    if (field().text() !== value) reject();
                 });
             }}
         />
@@ -469,7 +469,7 @@ export function JsonArea(props: { field: FieldState; class?: string; rows?: numb
                 }}
             />
             <Show when={invalid()}>
-                <small class="settings_refusal">{t('Invalid JSON.')}</small>
+                <small class="settings_error">{t('Invalid JSON.')}</small>
             </Show>
         </>
     );

@@ -3,7 +3,7 @@ import express from 'express';
 import { decodeWithLocalTokenizer, getLocalEncodeChunks } from './tokenizers.js';
 import {
     resolveTokenizer, createTokenizerOutcome, encodeWithTokenizer,
-    estimateTokenCount, tokenizerAnswer, tokenizerResponseWarnings, isExplicitTokenizer, tokenizerIdentity,
+    estimateTokenCount, describeTokenizer, tokenizerResponseWarnings, isExplicitTokenizer, tokenizerIdentity,
 } from '../tokenizer-resolve.js';
 import { localResolution } from '../tokenizer-map-resolution.js';
 import { readTokenizerState } from '../connection-state-header.js';
@@ -125,7 +125,7 @@ function currentTokenizerRoute(parse, handle) {
             const warnings = tokenizerResponseWarnings(state, resolved, outcome);
             response.send({
                 ...result,
-                tokenizer: tokenizerAnswer(state, resolved, outcome),
+                tokenizer: describeTokenizer(state, resolved, outcome),
                 ...(warnings.length > 0 ? { warnings } : {}),
             });
             writeTokenCounts().catch(error => console.error('Failed to store token counts:', error));

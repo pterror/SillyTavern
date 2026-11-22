@@ -266,7 +266,7 @@ impl Store {
                 return Err(StoreError::Closed);
             };
             if p.loading.is_some() {
-                return Err(StoreError::Refused("a bulk load is already running".into()));
+                return Err(StoreError::Rejected("a bulk load is already running".into()));
             }
             p.loading = Some(Loading::default());
             let first_file = p.open.layout.as_ref().map_or(p.cursor.file, |l| l.file) + 1;
@@ -383,7 +383,7 @@ impl Loader {
         for rec in records {
             let d = deriver(rec.kind);
             if rec.kind.internal || d.prepares() {
-                return Err(StoreError::Refused(format!(
+                return Err(StoreError::Rejected(format!(
                     "{} records can't be bulk loaded",
                     rec.kind.name
                 )));
@@ -525,7 +525,7 @@ impl Loader {
             || staged_contains(&staged, super::kinds::key::MEMBER_COUNT)?
         {
             if !self.library_empty {
-                return Err(StoreError::Refused(
+                return Err(StoreError::Rejected(
                     "characters, groups, tags and their assignments are bulk loaded only into a store with none; nothing was loaded"
                         .into(),
                 ));
@@ -1367,7 +1367,7 @@ impl Loader {
             }
             self.check_partitions()?;
             if numbered && !self.alone() {
-                return Err(StoreError::Refused(
+                return Err(StoreError::Rejected(
                     "the library changed during a bulk load of characters or groups; nothing was loaded".into(),
                 ));
             }
@@ -1461,7 +1461,7 @@ impl Loader {
             return Ok(());
         }
         shared.sort_unstable();
-        Err(StoreError::Refused(format!(
+        Err(StoreError::Rejected(format!(
             "records committed during the bulk load share partitions with it: {shared:?}; nothing was loaded"
         )))
     }

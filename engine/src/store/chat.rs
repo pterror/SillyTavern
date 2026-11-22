@@ -129,7 +129,7 @@ pub fn path_to(view: &View, at: Option<u64>) -> Result<Vec<u64>, StoreError> {
     let pending = match at {
         Some(m) => {
             let Some((l, _)) = message_entry(view, m)? else {
-                return Err(StoreError::Refused(format!("no message {m}")));
+                return Err(StoreError::Rejected(format!("no message {m}")));
             };
             super::prune::pending_in(view, id(&view.record(l.pos)?.0, APPEND_OWNER))?
         }
@@ -142,7 +142,7 @@ pub fn path_to(view: &View, at: Option<u64>) -> Result<Vec<u64>, StoreError> {
             above.push(m);
         }
         let Some((_, parent)) = message_entry(view, m)? else {
-            return Err(StoreError::Refused(format!("no message {m}")));
+            return Err(StoreError::Rejected(format!("no message {m}")));
         };
         cur = parent;
     }
@@ -210,7 +210,7 @@ pub fn own_text_plain(append: Loc, rec: &Record, head_full: Option<(u64, u64)>) 
 
 pub fn require_message(view: &View, m: u64) -> Result<(Loc, Record), StoreError> {
     let Some(l) = message_loc(view, m)? else {
-        return Err(StoreError::Refused(format!("no message {m}")));
+        return Err(StoreError::Rejected(format!("no message {m}")));
     };
     Ok((l, view.record(l.pos)?.0))
 }
@@ -225,7 +225,7 @@ pub fn edit_activity(
 ) -> Result<(), StoreError> {
     let (_, r) = require_message(view, m)?;
     sessions::check_actor(view, s, u)?;
-    super::prune::refuse_doomed(view, id(&r, APPEND_OWNER), m)?;
+    super::prune::reject_doomed(view, id(&r, APPEND_OWNER), m)?;
     if let Some(s) = s {
         sessions::activity(view, out, s, id(&r, APPEND_OWNER), at.pos)?;
     }
@@ -471,20 +471,20 @@ impl Deriver for MessageAppend {
         let owner = id(rec, APPEND_OWNER);
         let parent = opt_id(rec, APPEND_PARENT);
         if message_loc(view, m)?.is_some() {
-            return Err(StoreError::Refused(format!("message {m} exists")));
+            return Err(StoreError::Rejected(format!("message {m} exists")));
         }
         if let Some(p) = parent {
             let (_, pr) = require_message(view, p)?;
             if id(&pr, APPEND_OWNER) != owner {
-                return Err(StoreError::Refused(format!(
+                return Err(StoreError::Rejected(format!(
                     "message {p} is in another tree than {owner}'s"
                 )));
             }
-            super::prune::refuse_doomed(view, owner, p)?;
+            super::prune::reject_doomed(view, owner, p)?;
         }
         if let Value::Bytes(sk) = &rec.values[APPEND_SEND_KEY] {
             if sent_message(view, owner, sk)?.is_some() {
-                return Err(StoreError::Refused(format!(
+                return Err(StoreError::Rejected(format!(
                     "a message with that send key is stored in {owner}'s tree"
                 )));
             }
@@ -591,15 +591,15 @@ impl Deriver for MessageDelete {
         let m = id(rec, 0);
         let (l, append) = require_message(view, m)?;
         if order::count(view, List::children(m))? > 0 {
-            return Err(StoreError::Refused(format!("message {m} has replies")));
+            return Err(StoreError::Rejected(format!("message {m} has replies")));
         }
         if !bookmarks_at(view, m)?.is_empty() {
-            return Err(StoreError::Refused(format!("a bookmark is at message {m}")));
+            return Err(StoreError::Rejected(format!("a bookmark is at message {m}")));
         }
         let (s, u) = (opt_id(rec, 1), opt_id(rec, 2));
         sessions::check_actor(view, s, u)?;
         let owner = id(&append, APPEND_OWNER);
-        super::prune::refuse_doomed(view, owner, m)?;
+        super::prune::reject_doomed(view, owner, m)?;
         dead(out, at);
         if let Some(s) = s {
             sessions::activity(view, out, s, owner, at.pos)?;
@@ -696,17 +696,17 @@ impl Deriver for MessageParent {
         sessions::check_actor(view, s, u)?;
         let (_, append) = require_message(view, m)?;
         let owner = id(&append, APPEND_OWNER);
-        super::prune::refuse_doomed(view, owner, m)?;
+        super::prune::reject_doomed(view, owner, m)?;
         if let Some(p) = new {
-            super::prune::refuse_doomed(view, owner, p)?;
+            super::prune::reject_doomed(view, owner, p)?;
             let (_, pr) = require_message(view, p)?;
             if id(&pr, APPEND_OWNER) != owner {
-                return Err(StoreError::Refused(format!(
+                return Err(StoreError::Rejected(format!(
                     "message {p} is in another tree than message {m}"
                 )));
             }
             if is_at_or_below(view, p, m)? {
-                return Err(StoreError::Refused(format!(
+                return Err(StoreError::Rejected(format!(
                     "message {p} is message {m} or one of its replies"
                 )));
             }
@@ -770,32 +770,32 @@ impl Deriver for MessagePlace {
         sessions::check_actor(view, s, u)?;
         let (_, append) = require_message(view, m)?;
         let owner = id(&append, APPEND_OWNER);
-        super::prune::refuse_doomed(view, owner, m)?;
+        super::prune::reject_doomed(view, owner, m)?;
         let group = match rec.values[PLACE_GROUP] {
             Value::UInt(g) => Some(g),
             _ => None,
         };
         let to = match (opt_id(rec, PLACE_AFTER), &rec.values[PLACE_FIRST]) {
             (Some(a), _) if a == m => {
-                return Err(StoreError::Refused(format!("message {m} can't go after itself")));
+                return Err(StoreError::Rejected(format!("message {m} can't go after itself")));
             }
             (Some(a), Value::Bit(false)) => Where::After(a),
             (None, Value::Bit(true)) => Where::First,
             (None, _) => Where::Last,
             (Some(_), _) => {
-                return Err(StoreError::Refused("a place is first or after a message, not both".into()));
+                return Err(StoreError::Rejected("a place is first or after a message, not both".into()));
             }
         };
         let from = list_of(view, m)?;
         let into = match (parent_of(view, m, &append)?, to, group) {
             (Some(_), _, Some(_)) => {
-                return Err(StoreError::Refused(format!("message {m} is a reply: it has no greeting group")));
+                return Err(StoreError::Rejected(format!("message {m} is a reply: it has no greeting group")));
             }
             (Some(_), _, None) => from,
             (None, Where::After(a), g) => {
                 let theirs = list_of(view, a)?;
                 if theirs.group() != g.unwrap_or(theirs.group()) || theirs != List::roots(owner, theirs.group()) {
-                    return Err(StoreError::Refused(format!("message {a} isn't an opening of that group")));
+                    return Err(StoreError::Rejected(format!("message {a} isn't an opening of that group")));
                 }
                 theirs
             }
@@ -989,13 +989,13 @@ impl Deriver for KeyMap {
         let (space, i) = keyed(rec);
         let k = bytes(rec, 1);
         if id_by_key(view, space, k)?.is_some() {
-            return Err(StoreError::Refused("that key names an id already".into()));
+            return Err(StoreError::Rejected("that key names an id already".into()));
         }
         if view.get(&key_of_key(space, i))?.is_some() {
-            return Err(StoreError::Refused(format!("id {i} has a key already")));
+            return Err(StoreError::Rejected(format!("id {i} has a key already")));
         }
         if space == KEYED_SESSION && view.get(&key::id(key::POSITION, i))?.is_some() {
-            return Err(StoreError::Refused(format!("position {i} is a bookmark")));
+            return Err(StoreError::Rejected(format!("position {i} is a bookmark")));
         }
         out.put(key_map_key(space, k), varints(&[i]));
         out.put(key_of_key(space, i), loc_bytes(at));
@@ -1041,7 +1041,7 @@ fn check_mode(mode: u64) -> Result<(), StoreError> {
     if mode == FOLLOWING || mode == PINNED {
         Ok(())
     } else {
-        Err(StoreError::Refused(format!("no bookmark mode {mode}")))
+        Err(StoreError::Rejected(format!("no bookmark mode {mode}")))
     }
 }
 
@@ -1052,13 +1052,13 @@ impl Deriver for PositionCreate {
         let (b, mode, ptr) = (id(rec, 0), id(rec, 1), id(rec, 4));
         check_mode(mode)?;
         if view.get(&key::id(key::POSITION, b))?.is_some() || is_session(view, b)? {
-            return Err(StoreError::Refused(format!("position {b} exists")));
+            return Err(StoreError::Rejected(format!("position {b} exists")));
         }
         let (_, m) = require_message(view, ptr)?;
         let (s, u) = (id(rec, 2), id(rec, 3));
         sessions::check_actor(view, Some(s), Some(u))?;
         let tree = id(&m, APPEND_OWNER);
-        super::prune::refuse_doomed(view, tree, ptr)?;
+        super::prune::reject_doomed(view, tree, ptr)?;
         out.put(key::id(key::POSITION, b), loc_bytes(at));
         out.max(key::of(key::NEXT_POSITION), b + 1);
         bookmark_entries(out, b, tree, ptr, true);
@@ -1091,7 +1091,7 @@ impl Deriver for PositionRoot {
         let (b, mode, tree) = (id(rec, 0), id(rec, 1), id(rec, 4));
         check_mode(mode)?;
         if view.get(&key::id(key::POSITION, b))?.is_some() || is_session(view, b)? {
-            return Err(StoreError::Refused(format!("position {b} exists")));
+            return Err(StoreError::Rejected(format!("position {b} exists")));
         }
         let (s, u) = (id(rec, 2), id(rec, 3));
         sessions::check_actor(view, Some(s), Some(u))?;
@@ -1125,7 +1125,7 @@ impl Deriver for PositionName {
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
         let p = id(rec, 0);
         if view.get(&key::id(key::POSITION, p))?.is_none() && !is_session(view, p)? {
-            return Err(StoreError::Refused(format!("no position {p}")));
+            return Err(StoreError::Rejected(format!("no position {p}")));
         }
         let k = key::id(key::POSITION_NAME, p);
         if is_session(view, p)? {
@@ -1197,7 +1197,7 @@ impl Deriver for PositionMode {
         let (b, mode) = (id(rec, 0), id(rec, 1));
         check_mode(mode)?;
         if view.get(&key::id(key::POSITION, b))?.is_none() {
-            return Err(StoreError::Refused(format!("no bookmark {b}")));
+            return Err(StoreError::Rejected(format!("no bookmark {b}")));
         }
         let k = key::id(key::POSITION_MODE, b);
         if let Some(v) = view.get(&k)? {
@@ -1235,18 +1235,18 @@ impl Deriver for PositionMove {
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
         let (b, target) = (id(rec, 0), opt_id(rec, 2));
         if view.get(&key::id(key::POSITION, b))?.is_none() {
-            return Err(StoreError::Refused(format!("no bookmark {b}")));
+            return Err(StoreError::Rejected(format!("no bookmark {b}")));
         }
         let Some(tree) = bookmark_tree(view, b)? else {
-            return Err(StoreError::Refused(format!("bookmark {b} is nowhere")));
+            return Err(StoreError::Rejected(format!("bookmark {b} is nowhere")));
         };
         if let Some(m) = target {
             if sessions::tree_of(view, m)? != tree {
-                return Err(StoreError::Refused(format!(
+                return Err(StoreError::Rejected(format!(
                     "message {m} isn't in tree {tree}"
                 )));
             }
-            super::prune::refuse_doomed(view, tree, m)?;
+            super::prune::reject_doomed(view, tree, m)?;
         }
         match bookmark_at(view, b)? {
             Some(m) => bookmark_entries(out, b, tree, m, false),
@@ -1300,7 +1300,7 @@ impl Deriver for PositionDelete {
         let b = id(rec, 0);
         let Some(v) = view.get(&key::id(key::POSITION, b))? else {
             if !is_session(view, b)? {
-                return Err(StoreError::Refused(format!("no position {b}")));
+                return Err(StoreError::Rejected(format!("no position {b}")));
             }
             dead(out, at);
             let old = super::searched::position_name(view, b)?;
@@ -1379,7 +1379,7 @@ impl Deriver for PointerMove {
         let (s, u, target) = (id(rec, 0), id(rec, 1), id(rec, 2));
         sessions::check_actor(view, Some(s), Some(u))?;
         let (_, r) = require_message(view, target)?;
-        super::prune::refuse_doomed(view, id(&r, APPEND_OWNER), target)?;
+        super::prune::reject_doomed(view, id(&r, APPEND_OWNER), target)?;
         sessions::moved(
             view,
             out,
@@ -1444,11 +1444,11 @@ impl Deriver for UserPosition {
         sessions::check_actor(view, None, Some(u))?;
         if let Some(m) = m {
             if sessions::tree_of(view, m)? != tree {
-                return Err(StoreError::Refused(format!(
+                return Err(StoreError::Rejected(format!(
                     "message {m} isn't in tree {tree}"
                 )));
             }
-            super::prune::refuse_doomed(view, tree, m)?;
+            super::prune::reject_doomed(view, tree, m)?;
         }
         dead(out, at);
         sessions::set_user_tree(view, out, u, tree, sessions::NO_SESSION, m)
@@ -1470,7 +1470,7 @@ impl Deriver for ConversationActive {
         let c = match (opt_id(rec, 0), opt_id(rec, 1), opt_id(rec, 2)) {
             (Some(b), None, None) => {
                 if bookmark_tree(view, b)?.is_none() {
-                    return Err(StoreError::Refused(format!("no bookmark {b}")));
+                    return Err(StoreError::Rejected(format!("no bookmark {b}")));
                 }
                 sessions::Convo::Bookmark(b)
             }
@@ -1479,7 +1479,7 @@ impl Deriver for ConversationActive {
                 sessions::Convo::Session(s, tree)
             }
             _ => {
-                return Err(StoreError::Refused(
+                return Err(StoreError::Rejected(
                     "a conversation is a bookmark, or a session and a tree".into(),
                 ));
             }
@@ -1506,7 +1506,7 @@ impl Deriver for CurrentChat {
         if let Some(b) = b
             && bookmark_tree(view, b)? != Some(tree)
         {
-            return Err(StoreError::Refused(format!(
+            return Err(StoreError::Rejected(format!(
                 "no bookmark {b} in tree {tree}"
             )));
         }
@@ -1661,13 +1661,13 @@ impl Deriver for ForkSelection {
         let (reply, s, u) = (id(rec, 1), id(rec, 2), id(rec, 3));
         sessions::check_actor(view, Some(s), Some(u))?;
         let (f, tree) = Fork::of(view, reply)?;
-        super::prune::refuse_doomed(view, tree, reply)?;
+        super::prune::reject_doomed(view, tree, reply)?;
         let named = match opt_id(rec, 0) {
             Some(m) => Fork::Message(m),
             None => Fork::Root(tree),
         };
         if named != f {
-            return Err(StoreError::Refused(format!(
+            return Err(StoreError::Rejected(format!(
                 "message {reply} isn't a reply at that fork"
             )));
         }
@@ -1718,7 +1718,7 @@ impl Deriver for Itemization {
         let (_, r) = require_message(view, m)?;
         let has = rec.values[2] != Value::Absent;
         if has {
-            super::prune::refuse_doomed(view, id(&r, APPEND_OWNER), m)?;
+            super::prune::reject_doomed(view, id(&r, APPEND_OWNER), m)?;
         }
         let k = key::id(ITEMIZED, m);
         let had = match view.get(&k)? {

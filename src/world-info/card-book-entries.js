@@ -104,7 +104,7 @@ export const NOT_IN_CARD_BOOKS = field => `A character's own lorebook has no ${f
  * @param {string[]} fields
  * @returns {string | null}
  */
-export function cardBookRefusal(fields) {
+export function cardBookError(fields) {
     const missing = fields.find(field => field !== 'uid' && field !== 'extensions' && !CARD_FIELDS.has(field));
     return missing === undefined ? null : NOT_IN_CARD_BOOKS(missing);
 }
@@ -115,7 +115,7 @@ export function cardBookRefusal(fields) {
  * @param {Record<string, any>} card
  * @param {Record<string, any>} before
  * @param {Record<string, any>} after
- * @returns {Record<string, any> | { refused: string }}
+ * @returns {Record<string, any> | { rejected: string }}
  */
 export function cardEntryToStore(card, before, after) {
     const written = structuredClone(card);
@@ -136,7 +136,7 @@ export function cardEntryToStore(card, before, after) {
             continue;
         }
         const mapped = CARD_FIELDS.get(field);
-        if (!mapped) return { refused: NOT_IN_CARD_BOOKS(field) };
+        if (!mapped) return { rejected: NOT_IN_CARD_BOOKS(field) };
         const value = field === 'disable' ? !after[field] : after[field];
         const holder = mapped.path.length === 2 ? extensions() : written;
         const name = mapped.path[mapped.path.length - 1];
@@ -150,7 +150,7 @@ export function cardEntryToStore(card, before, after) {
  * A new card book entry numbered `id` with the fields of the world's entry `entry` that differ from an empty one.
  * @param {number} id
  * @param {Record<string, any>} entry
- * @returns {Record<string, any> | { refused: string }}
+ * @returns {Record<string, any> | { rejected: string }}
  */
 export function newCardEntry(id, entry) {
     const empty = { id, keys: [], content: '', enabled: true, insertion_order: 100, extensions: {} };

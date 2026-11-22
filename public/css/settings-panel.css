@@ -11,7 +11,7 @@
     opacity: 0.5;
 }
 
-.settings_refusal {
+.settings_error {
     color: var(--warning, #e8a33d);
 }
 

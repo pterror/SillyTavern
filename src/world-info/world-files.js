@@ -119,26 +119,26 @@ function worldInPng(bytes) {
 /**
  * The world a file holds: upstream's world file, upstream's PNG with a world in it, or a NovelAI, Agnai or Risu book.
  * @param {Buffer} bytes
- * @returns {{ world: Record<string, unknown> } | { refused: string }}
+ * @returns {{ world: Record<string, unknown> } | { rejected: string }}
  */
 export function worldFromFile(bytes) {
     /** @type {unknown} */
     let data;
     if (bytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) {
         data = worldInPng(bytes);
-        if (data === undefined) return { refused: 'This picture has no world in it.' };
+        if (data === undefined) return { rejected: 'This picture has no world in it.' };
     } else {
         try {
             data = JSON.parse((bytes.subarray(0, UTF8_BOM.length).equals(UTF8_BOM) ? bytes.subarray(UTF8_BOM.length) : bytes).toString('utf8'));
         } catch {
-            return { refused: NOT_A_WORLD };
+            return { rejected: NOT_A_WORLD };
         }
     }
-    if (!isPlainObject(data)) return { refused: NOT_A_WORLD };
+    if (!isPlainObject(data)) return { rejected: NOT_A_WORLD };
     const book = /** @type {Record<string, any>} */ (data);
     if (book.lorebookVersion !== undefined) return { world: fromNovel(book) };
     if (book.kind === 'memory') return { world: fromAgnai(book) };
     if (book.type === 'risu') return { world: fromRisu(book) };
     if (isPlainObject(book.entries)) return { world: book };
-    return { refused: NOT_A_WORLD };
+    return { rejected: NOT_A_WORLD };
 }

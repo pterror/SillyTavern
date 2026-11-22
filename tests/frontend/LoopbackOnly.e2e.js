@@ -22,12 +22,12 @@ test.describe('loopback guard', () => {
 
     test('answers the default API as unreachable without reporting', async ({ page, pastLoopback }) => {
         await testSetup.awaitST({ page });
-        const answered = await page.evaluate(async () => {
+        const reached = await page.evaluate(async () => {
             // @ts-ignore
             const response = await fetch('/api/horde/status', { method: 'POST', headers: stTest.context().getRequestHeaders({ omitContentType: true }) });
             return response.ok;
         });
-        expect(answered).toBe(false);
+        expect(reached).toBe(false);
         expect(pastLoopback.take()).toEqual([]);
     });
 });

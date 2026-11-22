@@ -306,14 +306,14 @@ router.post('/save', async function (request, response) {
  * @param {unknown} expectedHashes The hashes of the values the page changed, by the same keys.
  * @param {unknown} [shown] The macros the page draws in the open chat's messages, whose values the answer carries as
  *   the changed settings fill them in: `{ avatar_url, group_id, at, items: [{ node, speaker, sources }] }`.
- * @returns {Promise<{ status: 200, answer: { result: 'ok', settingsHash: number, keyHashes: Record<string, number>, text_token_counts?: object, card_token_counts?: object, macro_values?: object[] } } | { status: 400 | 409, answer: Record<string, unknown> }>}
+ * @returns {Promise<{ status: 200, body: { result: 'ok', settingsHash: number, keyHashes: Record<string, number>, text_token_counts?: object, card_token_counts?: object, macro_values?: object[] } } | { status: 400 | 409, body: Record<string, unknown> }>}
  */
 export async function applySettingsChanges(request, sent, expectedHashes, displayedMacros) {
     const directories = request.user.directories;
     if (typeof sent !== 'object' || sent === null || Array.isArray(sent)) {
         return {
             status: 400,
-            answer: { result: 'error', error: 'Partial update body must include a "keys" object of top-level settings keys to merge.' },
+            body: { result: 'error', error: 'Partial update body must include a "keys" object of top-level settings keys to merge.' },
         };
     }
     const over = settingsSavedOver(request, directories);
@@ -329,7 +329,7 @@ export async function applySettingsChanges(request, sent, expectedHashes, displa
         if (conflictingKeys.length > 0) {
             return {
                 status: 409,
-                answer: {
+                body: {
                     result: 'conflict',
                     error: 'Some of the settings keys in this update were changed by another session since this client last saw them.',
                     conflictingKeys,
@@ -352,7 +352,7 @@ export async function applySettingsChanges(request, sent, expectedHashes, displa
         }
     } catch (err) {
         console.error('Could not write partial settings update', err);
-        return { status: 400, answer: { result: 'error', error: err.message } };
+        return { status: 400, body: { result: 'error', error: err.message } };
     }
     const carried = Object.entries(keys).map(([key, value]) => settingsWithoutCharLore(key, value).charLore).find(x => x !== undefined);
     void reportIgnoredCharLore(request, carried);
@@ -364,17 +364,17 @@ export async function applySettingsChanges(request, sent, expectedHashes, displa
     for (const top of new Set(Object.keys(keys).map(key => key.split('.')[0]))) {
         if (Object.hasOwn(known, top)) seedKeyHashes(keyHashes, known[top], top);
     }
-    return { status: 200, answer: { result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await textTokenCountsOf(request), ...await displayedMacroValues(request, displayedMacros) } };
+    return { status: 200, body: { result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await textTokenCountsOf(request), ...await displayedMacroValues(request, displayedMacros) } };
 }
 
 
 /**
  * A step that applies the settings changes the page carried with an action before anything is read from the settings,
  * and names the answer to them in a header; refused changes refuse the action.
- * @param {string} refused what the page is told did not happen when the changes are refused
+ * @param {string} rejected what the page is told did not happen when the changes are refused
  * @returns {import('express').RequestHandler}
  */
-export function carriedSettings(refused) {
+export function carriedSettings(rejected) {
     return async function applyCarriedSettings(request, response, next) {
         const carried = request.body?.settings_changes;
         if (carried === undefined || carried === null) return next();
@@ -382,13 +382,13 @@ export function carriedSettings(refused) {
         try {
             const applied = await applySettingsChanges(request, carried?.keys, carried?.expectedHashes, carried?.displayedMacros);
             if (applied.status !== 200) {
-                return response.status(applied.status).send({ ...applied.answer, settings_not_saved: true, error: { message: `The settings changed in another tab or device, so ${refused}.` } });
+                return response.status(applied.status).send({ ...applied.body, settings_not_saved: true, error: { message: `The settings changed in another tab or device, so ${rejected}.` } });
             }
-            response.setHeader('X-ST-Settings-Saved', encodeURIComponent(JSON.stringify(applied.answer)));
+            response.setHeader('X-ST-Settings-Saved', encodeURIComponent(JSON.stringify(applied.body)));
             return next();
         } catch (error) {
             console.error('Could not apply the settings changes the action carried:', error);
-            return response.status(500).send({ settings_not_saved: true, error: { message: `The settings changes could not be saved, so ${refused}.` } });
+            return response.status(500).send({ settings_not_saved: true, error: { message: `The settings changes could not be saved, so ${rejected}.` } });
         }
     };
 }
@@ -397,7 +397,7 @@ router.post('/save-partial', async function (request, response) {
     try {
         const { keys: sent, expectedHashes, displayed_macros: displayedMacros } = request.body ?? {};
         const applied = await applySettingsChanges(request, sent, expectedHashes, displayedMacros);
-        return response.status(applied.status).send(applied.answer);
+        return response.status(applied.status).send(applied.body);
     } catch (err) {
         console.error(err);
         response.send(err);

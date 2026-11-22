@@ -101,7 +101,7 @@ test("folds a group's other places and pages them when expanded", async () => {
     expect([all.messages.length, all.more]).toEqual([LEAVES_PAGE + 3, false]);
     await act('recentHistory.expand', { id: 'group:1', open: false });
     expect((await last()).entries[1]!.leaves).toBeNull();
-    expect('refused' in (await act('recentHistory.moreLeaves', { id: 'group:1' }))).toBe(true);
+    expect('rejected' in (await act('recentHistory.moreLeaves', { id: 'group:1' }))).toBe(true);
 });
 
 test('fetches nothing without an open chat and hides a closed history', async () => {
@@ -113,5 +113,5 @@ test('fetches nothing without an open chat and hides a closed history', async ()
     await act('recentHistory.close', {});
     expect(await last()).toEqual({ of: null, entries: [], more: false, chatOpen: true });
     expect(showing('/u')).toBe(false);
-    expect('refused' in (await act('recentHistory.more', {}))).toBe(true);
+    expect('rejected' in (await act('recentHistory.more', {}))).toBe(true);
 });

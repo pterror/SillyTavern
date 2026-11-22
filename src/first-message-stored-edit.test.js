@@ -35,7 +35,7 @@ test('matches fresh projections with stored edit deltas', async () => {
                 result = await chats.editMessages({ tree, treeSpeaker: speaker, actor,
                     edits: [{ node_id: sent.node_ids[0], patch: { mes: text }, finished: true }] });
             } finally { chats.firstMessageSwipes = swipes; }
-            assert.equal(result.refused.length, 0);
+            assert.equal(result.rejected.length, 0);
             if (result.sameTextSwipes.length) {
                 assert.equal(result.first_message_edit, undefined);
                 state = await firstMessageState({ store: user.store, tree, actor });

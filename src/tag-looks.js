@@ -1,4 +1,4 @@
-import { isRefusal, sanitizeDeclaration, storedLook } from '@st/looks/look';
+import { isRejection, sanitizeDeclaration, storedLook } from '@st/looks/look';
 import { LOOK_FIELD, TAG_KEY_PREFIX } from './library-codes.js';
 
 // Upstream's formatting of a tag: `color` paints its chip, `color2` its text.
@@ -16,20 +16,20 @@ export const TAG_COLOR_FIELDS = Object.freeze(TAG_COLOR_KEYS.map(key => `${TAG_K
  * @param {unknown} stored the tag's look as stored
  * @param {Record<string, unknown>} colors holding `color` and `color2`, either or both
  * @param {{ over: boolean }} how
- * @returns {{ look: unknown, refused: number }} `look`: `stored` itself when no declaration changes it; `refused`: the
+ * @returns {{ look: unknown, rejected: number }} `look`: `stored` itself when no declaration changes it; `rejected`: the
  * declarations the sanitizer didn't let in
  */
 export function tagColorsIntoLook(stored, colors, { over }) {
     const look = storedLook(stored, new Set()).look ?? {};
     const layer = new Map((look.rest ?? []).map(d => [d.property, d.value]));
     let changed = false;
-    let refused = 0;
+    let rejected = 0;
     for (const [key, property] of Object.entries(COLOR_PROPERTIES)) {
         const value = colors[key];
         if (typeof value !== 'string' || value.trim() === '' || (!over && layer.has(property))) continue;
         const checked = sanitizeDeclaration(property, value, new Set());
-        if (isRefusal(checked)) {
-            refused++;
+        if (isRejection(checked)) {
+            rejected++;
             continue;
         }
         if (layer.get(checked.property) === checked.value) continue;
@@ -37,8 +37,8 @@ export function tagColorsIntoLook(stored, colors, { over }) {
         layer.set(checked.property, checked.value);
         changed = true;
     }
-    if (!changed) return { look: stored, refused };
-    return { look: { ...look, rest: [...layer].map(([property, value]) => ({ property, value })) }, refused };
+    if (!changed) return { look: stored, rejected };
+    return { look: { ...look, rest: [...layer].map(([property, value]) => ({ property, value })) }, rejected };
 }
 
 /**
@@ -46,7 +46,7 @@ export function tagColorsIntoLook(stored, colors, { over }) {
  * colors `tag` carries over it.
  * @param {import('./entity-values.js').StoredEntity | null} stored
  * @param {Record<string, unknown>} tag
- * @returns {{ look: unknown, changed: boolean, refused: number }} `changed`: the look isn't the one stored
+ * @returns {{ look: unknown, changed: boolean, rejected: number }} `changed`: the look isn't the one stored
  */
 export function tagLookWritten(stored, tag) {
     const valueOf = (/** @type {string} */ field) => {
@@ -56,7 +56,7 @@ export function tagLookWritten(stored, tag) {
     const before = valueOf(LOOK_FIELD);
     const kept = tagColorsIntoLook(before, Object.fromEntries(TAG_COLOR_KEYS.map((key, i) => [key, valueOf(TAG_COLOR_FIELDS[i])])), { over: false });
     const written = tagColorsIntoLook(kept.look, tag, { over: true });
-    return { look: written.look, changed: written.look !== before, refused: kept.refused + written.refused };
+    return { look: written.look, changed: written.look !== before, rejected: kept.rejected + written.rejected };
 }
 
 /**

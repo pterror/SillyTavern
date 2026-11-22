@@ -513,9 +513,9 @@ function EntryMenu(props: { entry: OpenEntryView; opener: () => HTMLElement | un
                             onClick={() =>
                                 run(async () => {
                                     const done = await wb.act('worldbuilding.deleteEntry', at());
-                                    const answer = done.ok ? (done.answer as Deleted | undefined) : undefined;
-                                    if (!answer) return;
-                                    const { book, set, one } = answer.deleted;
+                                    const deletion = done.ok ? (done.outcome as Deleted | undefined) : undefined;
+                                    if (!deletion) return;
+                                    const { book, set, one } = deletion.deleted;
                                     wb.showUndo(
                                         fill(t('Deleted ${0}'), one?.text ?? ''),
                                         () => void wb.act('worldbuilding.undoDelete', { book, set }),

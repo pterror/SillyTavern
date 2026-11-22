@@ -71,8 +71,8 @@ export function worldbuildingCompat(client: Client, old: OldPage) {
         },
         // `changes` are written together; null when they were, else why not.
         async setGlobal(changes: { book: string; isGlobal: boolean }[]): Promise<string | null> {
-            const answered = await client.send('worldbuilding.setGlobal', { changes });
-            return answered.ok ? null : answered.error;
+            const globalWorldsChange = await client.send('worldbuilding.setGlobal', { changes });
+            return globalWorldsChange.ok ? null : globalWorldsChange.error;
         },
     };
 }

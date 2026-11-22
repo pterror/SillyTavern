@@ -27,8 +27,8 @@ export function SortPicker(props: Props) {
                         options={props.old.sorts
                             .filter((sort) => !sort.search || state().searchSort)
                             .map((sort) => ({ value: sort.value, label: t(sort.label) }))}
-                        onChange={(value, refuse) => {
-                            refuse();
+                        onChange={(value, reject) => {
+                            reject();
                             props.old.sort(value);
                         }}
                     />
@@ -78,11 +78,11 @@ export function Search(props: Props) {
             const ids = [...tags.include, ...tags.exclude];
             if (ids.length === 0) return;
             let active = true;
-            void props.old.tagNames(ids).then((answer) => {
-                if (active && answer)
+            void props.old.tagNames(ids).then((namedTags) => {
+                if (active && namedTags)
                     setKnownTags((current) => ({
                         ...current,
-                        ...Object.fromEntries(answer.map((tag) => [tag.id, tag])),
+                        ...Object.fromEntries(namedTags.map((tag) => [tag.id, tag])),
                     }));
             });
             return () => {

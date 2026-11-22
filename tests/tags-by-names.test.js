@@ -128,6 +128,6 @@ describe('POST /api/tags/create', () => {
     test('returns the stored definition with its manual sort order', async () => {
         await create('a', 'A');
         const { body } = await post('/api/tags/create', { tag: { id: 'b', name: 'B' } });
-        expect(body).toEqual({ result: 'ok', refused: [], tag: { id: 'b', name: 'B', sort_order: 2, thing: A_THING }, looks: NO_LOOKS });
+        expect(body).toEqual({ result: 'ok', rejected: [], tag: { id: 'b', name: 'B', sort_order: 2, thing: A_THING }, looks: NO_LOOKS });
     });
 });

@@ -708,10 +708,10 @@ async function run() {
             res.end(JSON.stringify({ output: 'Soon.' }));
         });
         const realFetch = globalThis.fetch;
-        let refused = 0;
+        let rejected = 0;
         globalThis.fetch = /** @type {typeof fetch} */ (async (url, ...rest) => {
             if (String(url).endsWith('/ai/generate')) {
-                refused++;
+                rejected++;
                 throw new TypeError('fetch failed', { cause: new Error('refused before sending') });
             }
             return realFetch(url, ...rest);
@@ -720,7 +720,7 @@ async function run() {
             const rowsBefore = await storedRowsUnder(identity);
             const { data } = await postGenerate(buildTestApp(), body);
             assert.equal(data.error, true, 'the generation failed');
-            assert.equal(refused, 1, 'the backend request threw');
+            assert.equal(rejected, 1, 'the backend request threw');
             assert.ok(!urls.includes('/ai/generate'), 'the backend never received the generation');
             await new Promise(resolve => setTimeout(resolve, 200));
             assert.equal(await storedRowsUnder(identity), rowsBefore, 'nothing stored');

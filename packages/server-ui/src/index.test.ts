@@ -1,7 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import * as v from 'valibot';
-import type { ActionAnswer, ViewPush } from '@st/protocol';
+import type { ActionViews, ViewPush } from '@st/protocol';
 import { afterAll, expect, test } from 'vite-plus/test';
 import { createUi, defineArea, patch } from './index.ts';
 import type { User } from './index.ts';
@@ -62,7 +62,7 @@ const area = defineArea({
             counts.set(user.handle, (counts.get(user.handle) ?? 0) + by);
             return { changed: ['count'] };
         },
-        'count.refuse': async () => ({ refused: 'not now' }),
+        'count.refuse': async () => ({ rejected: 'not now' }),
         'parts.touch': async () => ({ changed: ['parts'] }),
         'both.touch': async () => ({ changed: ['slow', 'parts'] }),
         'count.show': async () => ({ changed: [], opensViews: ['count'] }),
@@ -109,7 +109,7 @@ async function send(session: string, type: string, payload: unknown, user = 'ali
         body: JSON.stringify({ type, payload }),
     });
     const [first = ''] = (await response.text()).split('\n');
-    return { status: response.status, answer: JSON.parse(first) as ActionAnswer };
+    return { status: response.status, body: JSON.parse(first) as ActionViews };
 }
 
 const pushes = { a1: [] as ViewPush[], a2: [] as ViewPush[], b1: [] as ViewPush[] };
@@ -119,12 +119,12 @@ ui.attach(bob, sessions.b1, (push) => pushes.b1.push(push));
 
 test("answers changed views and pushes them to the user's other tabs", async () => {
     const opened = await send(sessions.a1, 'view.open', { key: 'count' });
-    expect(opened.answer).toMatchObject({ ok: true, views: [{ key: 'count', value: { count: 0 } }] });
+    expect(opened.body).toMatchObject({ ok: true, views: [{ key: 'count', value: { count: 0 } }] });
     await send(sessions.a2, 'view.open', { key: 'count' });
     await send(sessions.b1, 'view.open', { key: 'count' }, 'bob');
 
     const added = await send(sessions.a1, 'count.add', { by: 2 });
-    expect(added.answer).toMatchObject({ ok: true, views: [{ key: 'count', value: { count: 2 } }] });
+    expect(added.body).toMatchObject({ ok: true, views: [{ key: 'count', value: { count: 2 } }] });
     await settled();
     expect(pushes.a1).toEqual([]);
     expect(pushes.a2).toMatchObject([{ type: 'views', views: [{ key: 'count', value: { count: 2 } }] }]);
@@ -135,9 +135,9 @@ test('answers a view opened by an action in the same request', async () => {
     const fresh = '00000000-0000-4000-8000-000000000009';
     const heard: ViewPush[] = [];
     const stop = ui.attach(bob, fresh, (push) => heard.push(push));
-    expect((await send(fresh, 'count.add', { by: 1 }, 'bob')).answer).toEqual({ ok: true, views: [] });
+    expect((await send(fresh, 'count.add', { by: 1 }, 'bob')).body).toEqual({ ok: true, views: [] });
     const countShow = await send(fresh, 'count.show', {}, 'bob');
-    expect(countShow.answer).toMatchObject({ ok: true, views: [{ key: 'count', value: { count: 1 } }] });
+    expect(countShow.body).toMatchObject({ ok: true, views: [{ key: 'count', value: { count: 1 } }] });
     await send(sessions.b1, 'count.add', { by: 1 }, 'bob');
     await settled();
     expect(heard).toMatchObject([{ type: 'views', views: [{ key: 'count', value: { count: 2 } }] }]);
@@ -148,7 +148,7 @@ test('answers a view opened by an action in the same request', async () => {
 test('gives each later view a higher version', async () => {
     const first = await send(sessions.a1, 'count.add', { by: 1 });
     const second = await send(sessions.a1, 'count.add', { by: 1 });
-    const version = (r: typeof first) => r.answer.views[0]?.version ?? 0;
+    const version = (r: typeof first) => r.body.views[0]?.version ?? 0;
     expect(version(second)).toBeGreaterThan(version(first));
 });
 
@@ -156,13 +156,13 @@ test('does not run a payload its schema rejects', async () => {
     const before = counts.get('alice');
     const bad = await send(sessions.a1, 'count.add', { by: 0 });
     expect(bad.status).toBe(400);
-    expect(bad.answer.ok).toBe(false);
+    expect(bad.body.ok).toBe(false);
     expect(counts.get('alice')).toBe(before);
     expect((await send(sessions.a1, 'no.such', {})).status).toBe(400);
 });
 
 test('responds to a rejection with its reason', async () => {
-    expect((await send(sessions.a1, 'count.refuse', {})).answer).toEqual({ ok: false, error: 'not now', views: [] });
+    expect((await send(sessions.a1, 'count.refuse', {})).body).toEqual({ ok: false, error: 'not now', views: [] });
 });
 
 test("answers a chat switch with the chat's views without pushing", async () => {
@@ -195,7 +195,7 @@ test('rejects an action without a session', async () => {
 test("answers the chat's views without a chat after closing it", async () => {
     await send(sessions.a1, 'view.open', { key: 'count' });
     const closed = await send(sessions.a1, 'chat.close', {});
-    expect(closed.answer).toMatchObject({ ok: true, views: [{ key: 'count', value: { chat: null } }] });
+    expect(closed.body).toMatchObject({ ok: true, views: [{ key: 'count', value: { chat: null } }] });
 });
 
 test('pushes a chat move only to its tab', async () => {
@@ -225,9 +225,9 @@ test('pushes views changed for one tab only to that tab', async () => {
 
 test("answers a tab's views for the chat it reports", async () => {
     await send(sessions.a1, 'view.open', { key: 'count' });
-    const chatShow = await send(sessions.a1, 'chat.show', { avatar: 'cara.png' });
-    expect(chatShow.answer).toMatchObject({ ok: true, views: [{ key: 'count', value: { chat: 'c:cara.png' } }] });
-    expect((await send(sessions.a1, 'chat.show', { nobody: 1 })).status).toBe(400);
+    const chatShow = await send(sessions.a1, 'chat.open', { avatar: 'cara.png' });
+    expect(chatShow.body).toMatchObject({ ok: true, views: [{ key: 'count', value: { chat: 'c:cara.png' } }] });
+    expect((await send(sessions.a1, 'chat.open', { nobody: 1 })).status).toBe(400);
 });
 
 test('rejects a malformed payload without crashing', async () => {
@@ -278,13 +278,13 @@ test("streams an action's own views before later parts and pushes", async () => 
     const decoder = new TextDecoder();
     let text = '';
     while (!text.includes('\n')) text += decoder.decode((await reader.read()).value, { stream: true });
-    const first = JSON.parse(text.slice(0, text.indexOf('\n'))) as ActionAnswer;
+    const first = JSON.parse(text.slice(0, text.indexOf('\n'))) as ActionViews;
     expect(first.views.map((view) => view.key)).toEqual(['count']);
     await settled();
     expect(pushes.a2).toEqual([]);
 
     const newer = await send(sessions.a1, 'view.open', { key: 'late' });
-    expect(newer.answer.views[0]).toMatchObject({ key: 'late', value: { read: 2 } });
+    expect(newer.body.views[0]).toMatchObject({ key: 'late', value: { read: 2 } });
     lateRelease();
     for (let next = await reader.read(); !next.done; next = await reader.read())
         text += decoder.decode(next.value, { stream: true });
@@ -296,7 +296,7 @@ test("streams an action's own views before later parts and pushes", async () => 
     const late = lines[1]!.views[0]!;
     expect(late).toMatchObject({ key: 'late', value: { read: 1 } });
     expect(late.version).toBeGreaterThan(first.views[0]!.version);
-    expect(late.version).toBeLessThan(newer.answer.views[0]!.version);
+    expect(late.version).toBeLessThan(newer.body.views[0]!.version);
 
     await settled();
     expect(pushes.a2.map((push) => push.views.map((view) => view.key))).toEqual([['count'], ['late']]);
@@ -319,7 +319,7 @@ test('streams a view in parts', async () => {
     const decoder = new TextDecoder();
     let text = '';
     while (!text.includes('\n')) text += decoder.decode((await reader.read()).value, { stream: true });
-    const first = JSON.parse(text.slice(0, text.indexOf('\n'))) as ActionAnswer;
+    const first = JSON.parse(text.slice(0, text.indexOf('\n'))) as ActionViews;
     expect(first).toMatchObject({ ok: true, views: [{ key: 'parts', value: { part: 1 } }] });
     pushes.a2.length = 0;
     release();
@@ -350,9 +350,9 @@ test('streams a view in parts', async () => {
 });
 
 test('responds with a patch when the first part is a patch', async () => {
-    const { answer } = await send(sessions.a1, 'view.open', { key: 'patched' });
-    expect(answer.views[0]).toMatchObject({ key: 'patched', patch: { kept: 1 } });
-    expect(answer.views[0]).not.toHaveProperty('value');
+    const { body } = await send(sessions.a1, 'view.open', { key: 'patched' });
+    expect(body.views[0]).toMatchObject({ key: 'patched', patch: { kept: 1 } });
+    expect(body.views[0]).not.toHaveProperty('value');
 });
 
 test("streams one view's parts without waiting for another's", async () => {
@@ -417,25 +417,25 @@ test('answers a read without a tab, view or push', async () => {
             headers: { 'Content-Type': 'application/json', 'X-User': user },
             body: JSON.stringify(body),
         });
-        return { status: response.status, answer: (await response.json()) as unknown };
+        return { status: response.status, body: (await response.json()) as unknown };
     };
     const before = { a1: pushes.a1.length, a2: pushes.a2.length, b1: pushes.b1.length };
     counts.set('bob', 5);
     expect(await read({ type: 'count.get', payload: { plus: 1 } }, 'bob')).toEqual({
         status: 200,
-        answer: { ok: true, value: { count: 6 } },
+        body: { ok: true, value: { count: 6 } },
     });
     expect(await read({ type: 'count.get', payload: { plus: 'x' } })).toMatchObject({
         status: 400,
-        answer: { ok: false },
+        body: { ok: false },
     });
     expect(await read({ type: 'count.add', payload: { by: 1 } })).toEqual({
         status: 400,
-        answer: { ok: false, error: 'no read count.add' },
+        body: { ok: false, error: 'no read count.add' },
     });
     expect(await read({ type: 'count.get', payload: { plus: -1 } })).toEqual({
         status: 500,
-        answer: { ok: false, error: 'internal' },
+        body: { ok: false, error: 'internal' },
     });
     await settled();
     expect({ a1: pushes.a1.length, a2: pushes.a2.length, b1: pushes.b1.length }).toEqual(before);

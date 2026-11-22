@@ -8,12 +8,12 @@ afterEach(() => {
     globalThis.fetch = realFetch;
 });
 
-function server(answer: (sent: Sent) => unknown) {
+function server(respond: (sent: Sent) => unknown) {
     const sent: Sent[] = [];
     globalThis.fetch = (async (_url: string, init: { body: string }) => {
         const body = JSON.parse(init.body) as Sent;
         sent.push(body);
-        return new Response(JSON.stringify(answer(body)));
+        return new Response(JSON.stringify(respond(body)));
     }) as typeof fetch;
     return sent;
 }
@@ -66,7 +66,7 @@ test('resends its chat and views after a reconnect', async () => {
     client.receive({ type: 'views', views: [frame(1_000_000, 'before the restart')] });
     sent.length = 0;
     await client.reconnected({ avatar: 'cara.png' });
-    expect(sent.map((s) => s.type)).toEqual(['chat.show', 'view.open']);
+    expect(sent.map((s) => s.type)).toEqual(['chat.open', 'view.open']);
     expect(sent[0]?.payload).toEqual({ avatar: 'cara.png' });
     expect(view()).toBe('fresh');
 });

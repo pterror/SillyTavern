@@ -12,7 +12,7 @@ mock.module('./endpoints/images.js', {
     },
 });
 
-const { imagesOfAnswer, noteReplyImages, storeReplyImages } = await import('./reply-images.js');
+const { imagesInCompletion, noteReplyImages, storeReplyImages } = await import('./reply-images.js');
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 const JPEG = 'data:image/jpeg;base64,/9j/4AAQ';
@@ -20,11 +20,11 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQ';
 describe('reply images', () => {
     test('returns the images of a non-streamed response by source', () => {
         const gemini = { responseContent: { parts: [{ text: 'hi' }, { inlineData: { mimeType: 'image/png', data: 'iVBORw0KGgo=' } }, { thought: true, inlineData: { mimeType: 'image/png', data: 'x' } }] } };
-        assert.deepEqual(imagesOfAnswer(gemini, { mainApi: 'openai', source: 'makersuite' }), [PNG]);
+        assert.deepEqual(imagesInCompletion(gemini, { mainApi: 'openai', source: 'makersuite' }), [PNG]);
         const openrouter = { choices: [{ message: { images: [{ type: 'image_url', image_url: { url: JPEG } }, { type: 'image_url', image_url: { url: 'https://example.com/a.png' } }] } }] };
-        assert.deepEqual(imagesOfAnswer(openrouter, { mainApi: 'openai', source: 'openrouter' }), [JPEG]);
-        assert.deepEqual(imagesOfAnswer(openrouter, { mainApi: 'openai', source: 'custom' }), []);
-        assert.deepEqual(imagesOfAnswer(openrouter, { mainApi: 'textgenerationwebui', source: 'openrouter' }), []);
+        assert.deepEqual(imagesInCompletion(openrouter, { mainApi: 'openai', source: 'openrouter' }), [JPEG]);
+        assert.deepEqual(imagesInCompletion(openrouter, { mainApi: 'openai', source: 'custom' }), []);
+        assert.deepEqual(imagesInCompletion(openrouter, { mainApi: 'textgenerationwebui', source: 'openrouter' }), []);
     });
 
     test('adds streamed images to the pending reply', () => {
@@ -40,7 +40,7 @@ describe('reply images', () => {
         saved.length = 0;
         const pending = {
             directories: { userImages: '/x' }, chat: { store: { lib: 'lib' } }, name2: 'Cara',
-            replyImages: [PNG, PNG], answer: {}, finish: { mainApi: 'openai', source: 'openrouter' },
+            replyImages: [PNG, PNG], completion: {}, finish: { mainApi: 'openai', source: 'openrouter' },
         };
         /** @type {Record<string, any>} */
         const extra = { reasoning: '' };
@@ -57,7 +57,7 @@ describe('reply images', () => {
         const pending = {
             directories: { userImages: '/x' }, chat: { store: { lib: 'lib' } }, name2: 'Cara', isContinue: true,
             anchorContent: { extra: { media: [{ url: 'user/images/Cara/old.png', type: 'image', source: 'api' }] } },
-            replyImages: [JPEG], answer: {}, finish: { mainApi: 'openai', source: 'openrouter' },
+            replyImages: [JPEG], completion: {}, finish: { mainApi: 'openai', source: 'openrouter' },
         };
         /** @type {Record<string, any>} */
         const extra = {};
@@ -69,7 +69,7 @@ describe('reply images', () => {
         saved.length = 0;
         /** @type {Record<string, any>} */
         const extra = { reasoning: '' };
-        await storeReplyImages({ directories: {}, chat: { store: {} }, answer: { data: {} }, finish: { mainApi: 'openai', source: 'openrouter' } }, extra);
+        await storeReplyImages({ directories: {}, chat: { store: {} }, completion: { data: {} }, finish: { mainApi: 'openai', source: 'openrouter' } }, extra);
         assert.equal(saved.length, 0);
         assert.deepEqual(extra, { reasoning: '' });
     });

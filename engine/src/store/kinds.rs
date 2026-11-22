@@ -929,14 +929,14 @@ impl Deriver for TextEdit {
         };
         let (offset, removed) = (id(&rec, 2), id(&rec, 3));
         let new = apply_edit(&current, offset, removed, bytes(&rec, 4)).ok_or_else(|| {
-            StoreError::Refused(format!(
+            StoreError::Rejected(format!(
                 "textEdit of {h:?}: bytes {offset}..{} are outside its {} bytes",
                 offset.saturating_add(removed),
                 current.len()
             ))
         })?;
         if wtf8_to_utf16(&new).is_err() {
-            return Err(StoreError::Refused(format!(
+            return Err(StoreError::Rejected(format!(
                 "textEdit of {h:?}: an offset falls inside a character"
             )));
         }

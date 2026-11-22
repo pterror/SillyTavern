@@ -762,7 +762,7 @@ fn source_trees_order_relations_by_target() {
                     let entity = live[rng.below(live.len() as u64) as usize];
                     let json = relations_of(&mut rng, &targets);
                     match store.commit_wait(vec![hist_set_relations(change, entity, &json)]) {
-                        Err(StoreError::Refused(why)) if why.contains("changes nothing") => {}
+                        Err(StoreError::Rejected(why)) if why.contains("changes nothing") => {}
                         written => {
                             written.unwrap();
                         }
@@ -974,20 +974,20 @@ fn dangling_relation_commit_is_rejected() {
             create(11, ENTRY, "1:2"),
         ])
         .expect("a loop written in one commit");
-    let refused = |result: StoreResult<Vec<u64>>| matches!(result, Err(StoreError::Refused(_)));
-    assert!(refused(store.commit_wait(vec![
+    let rejected = |result: StoreResult<Vec<u64>>| matches!(result, Err(StoreError::Rejected(_)));
+    assert!(rejected(store.commit_wait(vec![
         create(12, ENTRY, "1:3"),
         set_json(12, field(), &strong(&[(IN, 99, "a")])),
     ])));
-    assert!(refused(store.commit_wait(vec![
+    assert!(rejected(store.commit_wait(vec![
         create(12, ENTRY, "1:3"),
         set_json(12, field(), &strong(&[(5, 10, "a")])),
     ])));
-    assert!(refused(store.commit_wait(vec![drop_value(B, relations::relation_kind_field(IN))])));
+    assert!(rejected(store.commit_wait(vec![drop_value(B, relations::relation_kind_field(IN))])));
     store
         .commit_wait(vec![drop_value(B, relations::relation_kind_field(OWES))])
         .expect("a kind nothing uses goes");
-    assert!(refused(store.commit_wait(vec![rec("entityDelete", vec![Value::Id(10)])])), "erasing an entry others name");
+    assert!(rejected(store.commit_wait(vec![rec("entityDelete", vec![Value::Id(10)])])), "erasing an entry others name");
     store
         .commit_wait(vec![
             rec("entityDelete", vec![Value::Id(10)]),
@@ -1004,11 +1004,11 @@ fn edit(store: &Store, change: relations::RelationEdit) -> Result<String, String
 }
 
 fn edit_over(store: &Store, change: relations::RelationEdit, over: Option<&str>) -> Result<String, String> {
-    let answer = read(store, |view| relations::relation_edit(view, B, &change, over.map(str::as_bytes)));
-    let Js::Obj(fields) = answer else { panic!() };
+    let edit_js = read(store, |view| relations::relation_edit(view, B, &change, over.map(str::as_bytes)));
+    let Js::Obj(fields) = edit_js else { panic!() };
     let get = |name: &str| fields.iter().find(|(key_name, _)| *key_name == name).map(|(_, value)| value.clone());
-    match (get("refused"), get("json")) {
-        (Some(Js::Text(refusal_text)), _) => Err(String::from_utf8(refusal_text).unwrap()),
+    match (get("rejected"), get("json")) {
+        (Some(Js::Text(rejection_text)), _) => Err(String::from_utf8(rejection_text).unwrap()),
         (_, Some(Js::Text(json))) => Ok(String::from_utf8(json).unwrap()),
         other => panic!("{other:?}"),
     }
@@ -1131,7 +1131,7 @@ fn kind_merge_rewrites_sources() {
     store
         .commit_wait(vec![set_text(B, relations::relation_kind_merge_field(OWES), "1")])
         .unwrap();
-    let refused = read(&store, |view| {
+    let rejected = read(&store, |view| {
         relations::relation_edit(
             view,
             B,
@@ -1146,7 +1146,7 @@ fn kind_merge_rewrites_sources() {
             None,
         )
     });
-    assert!(matches!(&refused, Js::Obj(fields) if fields.iter().any(|(name, _)| *name == "refused")));
+    assert!(matches!(&rejected, Js::Obj(fields) if fields.iter().any(|(name, _)| *name == "rejected")));
     let (rewrites, more) = rewrites_of(&read(&store, |view| {
         relations::rewrites_merging_relation_kind(view, B, OWES, IN, 10)
     }));

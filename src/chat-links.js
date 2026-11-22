@@ -195,10 +195,10 @@ async function linksFor(directories, store, chat, texts, { adding, handle }) {
     const found = books.length && texts.length
         ? await linksOfTexts(referencesOf(directories, store), books, texts)
         : { messages: Object.fromEntries(texts.map(({ nodeId, text }) => [nodeId, { of: getStringHash(text), links: [], complete: true }])), things: [] };
-    const answered = Object.keys(found.messages);
+    const foundIds = Object.keys(found.messages);
     const before = trackedBySession.get(chat.session);
-    const kept = adding && before?.tree === chat.tree ? before.nodeIds.filter(id => !answered.includes(id)) : [];
-    track(chat.session, { directories, handle, tree: chat.tree, nodeIds: [...answered, ...kept].slice(0, TRACKED_MESSAGES_MAX) });
+    const kept = adding && before?.tree === chat.tree ? before.nodeIds.filter(id => !foundIds.includes(id)) : [];
+    track(chat.session, { directories, handle, tree: chat.tree, nodeIds: [...foundIds, ...kept].slice(0, TRACKED_MESSAGES_MAX) });
     const looks = await looksOf({ user: { handle, directories: /** @type {any} */ (directories) }, session: chat.session, chat: null }, CHAT_LINKS_LOOKS, found.things, { adding });
     return { messages: found.messages, entries: await linkedEntries(store, found.things), looks: looks };
 }

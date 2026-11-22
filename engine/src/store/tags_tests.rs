@@ -551,7 +551,7 @@ fn cursor_for_other_sort_is_rejected() {
         after: Some(c),
         ..q
     };
-    assert!(matches!(s.tag_page(&bad), Err(StoreError::Refused(_))));
+    assert!(matches!(s.tag_page(&bad), Err(StoreError::Rejected(_))));
     s.close();
     let _ = fs::remove_dir_all(&dir);
 }

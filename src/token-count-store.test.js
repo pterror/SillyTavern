@@ -313,7 +313,7 @@ try {
 
         const nullIds = createStoredCounter({
             resolved: llamaCpp(), identity: llamaIdentity, directories: storedDirs,
-            encode: async (_text, answeredOut) => { answeredOut.tokenizer = null; return null; },
+            encode: async (_text, tokenizerSlot) => { tokenizerSlot.tokenizer = null; return null; },
         });
         assert.equal(await nullIds.encodeText(t4), null);
         assert.deepEqual(nullIds.pending, { counts: [], ids: [] }, 'an encode giving null');
@@ -339,14 +339,14 @@ try {
         /** @type {Array<[string, unknown]>} */
         const calls = [];
         const resolved = llamaCpp(gpt4);
-        const encode = async (text, answeredOut) => {
+        const encode = async (text, tokenizerSlot) => {
             calls.push(['encode', text]);
-            answeredOut.tokenizer = gpt4;
+            tokenizerSlot.tokenizer = gpt4;
             return Uint32Array.from([7, 8]);
         };
-        const countMessages = async (messages, answeredOut) => {
+        const countMessages = async (messages, tokenizerSlot) => {
             calls.push(['countMessages', messages]);
-            answeredOut.tokenizer = resolved;
+            tokenizerSlot.tokenizer = resolved;
             return 42;
         };
         const m6 = [{ role: 'user', content: 'Overridden' }];
@@ -375,7 +375,7 @@ try {
 
         const byCopy = createStoredCounter({
             resolved, identity: 'overrides', directories: storedDirs,
-            countMessages: async (_messages, answeredOut) => { answeredOut.tokenizer = gpt4; return 5; },
+            countMessages: async (_messages, tokenizerSlot) => { tokenizerSlot.tokenizer = gpt4; return 5; },
         });
         await byCopy.countChatMessage(m6);
         assert.deepEqual(byCopy.pending.counts, [

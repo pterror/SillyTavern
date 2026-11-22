@@ -114,14 +114,14 @@ describe('PNGs dropped into characters/', () => {
         let passDone = false;
         w.first.then(() => { passDone = true; });
         const started = Date.now();
-        let answeredWhilePassing = false;
+        let respondedWhilePassing = false;
         while (!passDone && Date.now() - started < 60000) {
             const res = await fetch(`${base}/ping`);
             await res.arrayBuffer();
-            if (!passDone) answeredWhilePassing = true;
-            if (answeredWhilePassing) break;
+            if (!passDone) respondedWhilePassing = true;
+            if (respondedWhilePassing) break;
         }
-        expect(answeredWhilePassing).toBe(true);
+        expect(respondedWhilePassing).toBe(true);
         await w.first;
         expect((await present(Array.from({ length: 250 }, (_, i) => `Many${i}.png`))).every(Boolean)).toBe(true);
     }, 70000);

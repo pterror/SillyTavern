@@ -107,7 +107,7 @@ test('writes several relation changes of an entry atomically', async () => {
     assert.deepEqual(await lib.books.changeRelations(book, [add(kind, y), add(works, z)], 100), { unreachableLoops: [] });
     assert.deepEqual(await relationsOf(), [[kind, 2], [works, 3]]);
     const moved = { change: 'move', entry: x, kind, target: y, newTarget: z, after: null, before: null };
-    assert.deepEqual(await lib.books.changeRelations(book, [moved, add(works, z)], 100), { refused: 'The entry already has that relation.' });
+    assert.deepEqual(await lib.books.changeRelations(book, [moved, add(works, z)], 100), { rejected: 'The entry already has that relation.' });
     assert.deepEqual(await relationsOf(), [[kind, 2], [works, 3]], 'the refused second change leaves the first unwritten');
 });
 
@@ -127,8 +127,8 @@ test('applies relation actions and finds unheld loops', async () => {
     const loop = await add(y, x);
     assert.ok(typeof loop === 'object' && 'unreachableLoops' in loop);
     assert.deepEqual(loop.unreachableLoops.map(found => [found.entry, found.kind, new Set(found.entries)]), [[String(y), '1', new Set([String(x), String(y)])]]);
-    assert.deepEqual(await add(y, x), { refused: 'The entry already has that relation.' });
-    assert.deepEqual(await lib.books.changeRelation(book, { change: 'add', entry: x, kind: 5, target: z, after: null, before: null, weak: false }, 100), { refused: 'This world has no such relation kind.' });
+    assert.deepEqual(await add(y, x), { rejected: 'The entry already has that relation.' });
+    assert.deepEqual(await lib.books.changeRelation(book, { change: 'add', entry: x, kind: 5, target: z, after: null, before: null, weak: false }, 100), { rejected: 'This world has no such relation kind.' });
     assert.deepEqual(await lib.books.changeRelation(book, { change: 'setWeak', entry: y, kind, target: x, weak: true }, 100), { unreachableLoops: [] });
     const view = await overview(book, kind);
     assert.deepEqual(view.entries.map(e => e.occurrence), [String(y)]);

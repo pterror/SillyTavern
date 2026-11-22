@@ -150,8 +150,8 @@ export async function oldStoreOracle(suite, module, directoriesOf, { files: trac
             emitters.get(e.emitter)?.emit(e.event, ...decode(e.args));
         }
         const value = decode(entry.result);
-        const answer = value && typeof value === 'object' && Array.isArray(value.$batches) ? replayBatches(value.$batches) : value;
-        return entry.async === false ? answer : Promise.resolve(answer);
+        const returned = value && typeof value === 'object' && Array.isArray(value.$batches) ? replayBatches(value.$batches) : value;
+        return entry.async === false ? returned : Promise.resolve(returned);
     }
 
     function record(/** @type {string} */ fn, /** @type {any[]} */ args) {

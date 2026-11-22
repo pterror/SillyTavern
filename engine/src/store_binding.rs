@@ -27,7 +27,7 @@ fn invalid(msg: String) -> Error {
 
 fn store_error(e: StoreError) -> Error {
     match e {
-        StoreError::Refused(why) => invalid(why),
+        StoreError::Rejected(why) => invalid(why),
         e => Error::from_reason(e.to_string()),
     }
 }

@@ -12,12 +12,12 @@ import { fontRecords, fontsOfBook, putFontsOfFile, storeImage, worldFontsForFile
 
 const PAGE = 1000;
 
-export const NAME_REFUSAL = 'A world\'s name can\'t have / \\ ? < > : * | " or control characters in it, or be a name Windows keeps for itself (like CON).';
-export const LENGTH_REFUSAL = 'A world\'s name can be at most 250 bytes long.';
+export const NAME_ERROR = 'A world\'s name can\'t have / \\ ? < > : * | " or control characters in it, or be a name Windows keeps for itself (like CON).';
+export const LENGTH_ERROR = 'A world\'s name can be at most 250 bytes long.';
 const MAX_NAME_BYTES = 250;
-export const EMBEDDED_NAME_REFUSAL = `"${EMBEDDED_WORLD_NAME}" is kept for the lorebooks embedded in characters.`;
-const CARD_COPY_REFUSAL = 'This is a copy of a character\'s embedded lorebook; the character keeps its own.';
-export const CARD_BOOK_REFUSAL = 'A character\'s own lorebook stays with its character: it isn\'t renamed, copied, exported or used in every chat.';
+export const EMBEDDED_NAME_ERROR = `"${EMBEDDED_WORLD_NAME}" is kept for the lorebooks embedded in characters.`;
+const CARD_COPY_ERROR = 'This is a copy of a character\'s embedded lorebook; the character keeps its own.';
+export const CARD_BOOK_ERROR = 'A character\'s own lorebook stays with its character: it isn\'t renamed, copied, exported or used in every chat.';
 // The world's description: a field of the book, carried by a world file and by a card's book as `description`.
 const DESCRIPTION_FIELD = 'description';
 
@@ -25,13 +25,13 @@ const DESCRIPTION_FIELD = 'description';
  * @param {string} name
  * @returns {string | null}
  */
-export function worldNameRefusal(name) {
-    if (name === EMBEDDED_WORLD_NAME) return EMBEDDED_NAME_REFUSAL;
-    if (Buffer.byteLength(name) > MAX_NAME_BYTES) return LENGTH_REFUSAL;
-    return bookKey(name) === name ? null : NAME_REFUSAL;
+export function worldNameError(name) {
+    if (name === EMBEDDED_WORLD_NAME) return EMBEDDED_NAME_ERROR;
+    if (Buffer.byteLength(name) > MAX_NAME_BYTES) return LENGTH_ERROR;
+    return bookKey(name) === name ? null : NAME_ERROR;
 }
 
-const takenRefusal = (/** @type {string} */ name) => `A world named "${name}" already exists.`;
+const takenError = (/** @type {string} */ name) => `A world named "${name}" already exists.`;
 
 /**
  * @typedef {import('../settings-documents.js').BookChooser} BookChooser
@@ -211,10 +211,10 @@ export function worldbuildingWorldPorts({ libOf, booksChanged }) {
         const lib = await libOf(who.user);
         for (;;) {
             const name = await freeWorldName(lib, requestedName);
-            const refusal = worldNameRefusal(name);
-            if (refusal) return { refused: refusal };
+            const rejection = worldNameError(name);
+            if (rejection) return { rejected: rejection };
             const written = await lib.books.create(name, data, actorOf(who));
-            if (written === 'card copy') return { refused: CARD_COPY_REFUSAL };
+            if (written === 'card copy') return { rejected: CARD_COPY_ERROR };
             if (written !== 'taken') return { book: String(written.book) };
         }
     };
@@ -281,7 +281,7 @@ export function worldbuildingWorldPorts({ libOf, booksChanged }) {
             let picture = null;
             if (file !== null) {
                 const stored = await storeImage(who.user.directories.root, file);
-                if ('refused' in stored) return stored;
+                if ('rejected' in stored) return stored;
                 picture = stored.id;
             }
             if (entry === null) {
@@ -315,31 +315,31 @@ export function worldbuildingWorldPorts({ libOf, booksChanged }) {
             return String(opened.id);
         },
         async createWorld(who, name) {
-            const refusal = worldNameRefusal(name);
-            if (refusal) return { refused: refusal };
+            const rejection = worldNameError(name);
+            if (rejection) return { rejected: rejection };
             const written = await (await libOf(who.user)).books.create(name, { entries: {} }, actorOf(who));
-            if (written === 'taken') return { refused: takenRefusal(name) };
-            if (written === 'card copy') return { refused: CARD_COPY_REFUSAL };
+            if (written === 'taken') return { rejected: takenError(name) };
+            if (written === 'card copy') return { rejected: CARD_COPY_ERROR };
             return { book: String(written.book) };
         },
         async renameWorld(who, book, name) {
-            const refusal = worldNameRefusal(name);
-            if (refusal) return { refused: refusal };
+            const rejection = worldNameError(name);
+            if (rejection) return { rejected: rejection };
             const lib = await libOf(who.user);
             const id = BigInt(book);
-            if ((await lib.books.bookForm(id))?.form === 'card') return { refused: CARD_BOOK_REFUSAL };
+            if ((await lib.books.bookForm(id))?.form === 'card') return { rejected: CARD_BOOK_ERROR };
             const key = await worldKey(lib, id);
             if (key === null) return 'missing';
             const { renamed } = await booksChanged(who.user, async () => {
                 const done = await lib.books.rename(key, name);
                 return { renamed: done, choosers: done === 'ok' ? await lib.books.choosers(id) : [] };
             });
-            if (renamed === 'taken') return { refused: takenRefusal(name) };
+            if (renamed === 'taken') return { rejected: takenError(name) };
             return renamed;
         },
         async duplicateWorld(who, book) {
             const lib = await libOf(who.user);
-            if ((await lib.books.bookForm(BigInt(book)))?.form === 'card') return { refused: CARD_BOOK_REFUSAL };
+            if ((await lib.books.bookForm(BigInt(book)))?.form === 'card') return { rejected: CARD_BOOK_ERROR };
             const key = await worldKey(lib, BigInt(book));
             const data = key === null ? null : await lib.books.read(key);
             if (key === null || data === null) return 'missing';
@@ -374,9 +374,9 @@ export function worldbuildingWorldPorts({ libOf, booksChanged }) {
         },
         async importWorld(who, file) {
             const imported = worldFromFile(await fs.promises.readFile(file.path));
-            if ('refused' in imported) return imported;
+            if ('rejected' in imported) return imported;
             const name = path.parse(file.name).name.trim();
-            if (name === '') return { refused: 'The file needs a name for the world to take.' };
+            if (name === '') return { rejected: 'The file needs a name for the world to take.' };
             const { fonts, ...world } = withoutPictures(imported.world);
             const kept = await putFontsOfFile(who.user.directories.root, fonts);
             const made = await writeNew(who, name, world);
@@ -413,7 +413,7 @@ export function worldbuildingWorldPorts({ libOf, booksChanged }) {
             const usesByBook = new Map();
             for (const { book, isGlobal } of changes) {
                 const id = BigInt(book);
-                if ((await lib.books.bookForm(id))?.form === 'card') return { refused: CARD_BOOK_REFUSAL };
+                if ((await lib.books.bookForm(id))?.form === 'card') return { rejected: CARD_BOOK_ERROR };
                 const key = await worldKey(lib, id);
                 if (key === null) return 'missing';
                 usesByBook.set(id, { key, isGlobal });

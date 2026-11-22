@@ -18,8 +18,8 @@ export function MacroPreview(props: { text: string; load: (text: string) => Prom
         setBusy(true);
         setError(false);
         try {
-            const answer = await props.load(props.text);
-            if (alive && request === round) setText(answer);
+            const previewText = await props.load(props.text);
+            if (alive && request === round) setText(previewText);
         } catch {
             if (alive && request === round) setError(true);
         } finally {

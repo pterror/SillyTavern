@@ -208,12 +208,12 @@ describe('POST /api/chats/message/swipe/delete', () => {
         const made = (await user.store.chats.bookmarks({ tree, limit: 10 })).rows.find(b => b.name === 'checkpoint-on-alt');
         expect(await user.store.chats.changeBookmark({ tree, bookmark: made.id, change: { mode: 2 } })).toMatchObject({ ok: true });
 
-        const refused = await postJson('/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: altId });
-        expect(refused.status).toBe(409);
-        expect(refused.body.ok).toBe(false);
-        expect(refused.body.drops.bookmarks.map(b => b.name)).toEqual(['checkpoint-on-alt']);
+        const rejected = await postJson('/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: altId });
+        expect(rejected.status).toBe(409);
+        expect(rejected.body.ok).toBe(false);
+        expect(rejected.body.drops.bookmarks.map(b => b.name)).toEqual(['checkpoint-on-alt']);
 
-        const confirmed = await postJson('/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: altId, confirm: { bookmarks: refused.body.drops.bookmarks.map(b => b.id), changes: refused.body.drops.changes.map(c => c.id) } });
+        const confirmed = await postJson('/api/chats/message/swipe/delete', { avatar_url: avatar, node_id: altId, confirm: { bookmarks: rejected.body.drops.bookmarks.map(b => b.id), changes: rejected.body.drops.changes.map(c => c.id) } });
         expect(confirmed.status).toBe(200);
         expect(confirmed.body.ok).toBe(true);
     });

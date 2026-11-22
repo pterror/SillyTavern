@@ -185,14 +185,14 @@ function switchTo(target) {
 /** @returns {Promise<boolean>} */
 async function saveCurrent() {
     if (!currentId || isFolderViewId(currentId)) return false;
-    const answer = await call('change', { id: currentId, view: deps.getView() });
-    if (!answer || answer.notFound) {
+    const savedView = await call('change', { id: currentId, view: deps.getView() });
+    if (!savedView || savedView.notFound) {
         toastr.error(t`The view could not be saved.`);
         return false;
     }
-    appliedView = fullView(answer.view);
-    setCurrent(answer.id, answer.name);
-    deps.pinView(answer.id, appliedView);
+    appliedView = fullView(savedView.view);
+    setCurrent(savedView.id, savedView.name);
+    deps.pinView(savedView.id, appliedView);
     refreshSavedViewState();
     return true;
 }
@@ -216,13 +216,13 @@ async function readFolders(more) {
 async function readViews(more) {
     const sameList = !more && listedFilter === filterText && firstPageOnly;
     const term = filterText;
-    const answer = await call('list', { contains: term, limit: PAGE_SIZE, cursor: more ? nextCursor : undefined, known: sameList ? contentHashOf(loaded) : undefined });
+    const viewList = await call('list', { contains: term, limit: PAGE_SIZE, cursor: more ? nextCursor : undefined, known: sameList ? contentHashOf(loaded) : undefined });
     if (term !== filterText) return true;
-    if (!answer || answer.notFound) return false;
+    if (!viewList || viewList.notFound) return false;
     listedFilter = term;
-    if (answer.unchanged) return true;
-    loaded = more ? [...loaded, ...answer.views] : answer.views;
-    nextCursor = answer.cursor ?? null;
+    if (viewList.unchanged) return true;
+    loaded = more ? [...loaded, ...viewList.views] : viewList.views;
+    nextCursor = viewList.cursor ?? null;
     firstPageOnly = !more;
     const current = loaded.find(view => view.id === currentId);
     if (current) setCurrent(current.id, current.name);
@@ -230,8 +230,8 @@ async function readViews(more) {
 }
 
 async function moveView(saved, anchor, side) {
-    const answer = await call('move', { id: saved.id, anchor: anchor.id, side });
-    if (!answer || answer.notFound) toastr.error(t`The view could not be moved.`);
+    const viewMove = await call('move', { id: saved.id, anchor: anchor.id, side });
+    if (!viewMove || viewMove.notFound) toastr.error(t`The view could not be moved.`);
     await refreshPopover();
 }
 
@@ -284,11 +284,11 @@ export function savedViewsUi() {
                 return;
             }
             if (!name.trim()) return;
-            const answer = await call('create', { name: name.trim(), view: deps.getView() });
-            if (!answer || answer.notFound) { toastr.error(t`The view could not be saved.`); return; }
-            appliedView = fullView(answer.view);
-            setCurrent(answer.id, answer.name);
-            deps.pinView(answer.id, appliedView);
+            const savedView = await call('create', { name: name.trim(), view: deps.getView() });
+            if (!savedView || savedView.notFound) { toastr.error(t`The view could not be saved.`); return; }
+            appliedView = fullView(savedView.view);
+            setCurrent(savedView.id, savedView.name);
+            deps.pinView(savedView.id, appliedView);
             refreshSavedViewState();
             const target = pendingSwitch ? pendingSwitch.target : undefined;
             pendingSwitch = null;
@@ -299,14 +299,14 @@ export function savedViewsUi() {
         keep() { pendingSwitch = null; closePopover(); },
         async rename(id, name) {
             if (!name) return;
-            const answer = await call('change', { id, name });
-            if (!answer || answer.notFound) toastr.error(t`The view could not be renamed.`);
-            else if (id === currentId) setCurrent(id, answer.name);
+            const savedView = await call('change', { id, name });
+            if (!savedView || savedView.notFound) toastr.error(t`The view could not be renamed.`);
+            else if (id === currentId) setCurrent(id, savedView.name);
             await refreshPopover();
         },
         async remove(id) {
-            const answer = await call('delete', { id });
-            if (!answer) toastr.error(t`The view could not be deleted.`);
+            const deletion = await call('delete', { id });
+            if (!deletion) toastr.error(t`The view could not be deleted.`);
             else { deps.pinView(id, null); if (id === currentId) setCurrent(null, t`All characters`); }
             await refreshPopover();
         },
@@ -330,9 +330,9 @@ export async function onSavedViewsChanged() {
     if (!deps) return;
     if (popover) await refreshPopover();
     if (!currentId || isFolderViewId(currentId)) return;
-    const answer = await call('get', { id: currentId });
-    if (!answer) return;
-    if (answer.notFound) {
+    const savedView = await call('get', { id: currentId });
+    if (!savedView) return;
+    if (savedView.notFound) {
         deps.pinView(currentId, null);
         appliedView = null;
         setCurrent(null, t`All characters`);
@@ -340,13 +340,13 @@ export async function onSavedViewsChanged() {
         toastr.info(t`The view you were using was deleted.`);
         return;
     }
-    const saved = fullView(answer.view);
-    setCurrent(answer.id, answer.name);
+    const saved = fullView(savedView.view);
+    setCurrent(savedView.id, savedView.name);
     if (appliedView && !deps.sameView(appliedView, saved)) {
         const unchanged = deps.sameView(appliedView, deps.getView());
         appliedView = saved;
-        keepCurrentView(answer.name);
-        deps.pinView(answer.id, saved);
+        keepCurrentView(savedView.name);
+        deps.pinView(savedView.id, saved);
         if (unchanged) deps.setView(saved);
     }
     refreshSavedViewState();
@@ -401,17 +401,17 @@ export async function restoreCurrentView() {
         if (folder === null) setCurrent(null, t`All characters`);
         else apply(folderView(folder));
     } else if (currentId) {
-        const answer = await call('get', { id: currentId });
-        if (!answer) {
+        const savedView = await call('get', { id: currentId });
+        if (!savedView) {
             toastr.warning(t`The view you were using could not be loaded. The list shows all characters until it can be.`);
             return;
         }
         restored = true;
-        if (answer.notFound) {
+        if (savedView.notFound) {
             reapplied = true;
             applyView(null);
         } else {
-            apply(answer);
+            apply(savedView);
         }
     }
     restored = true;

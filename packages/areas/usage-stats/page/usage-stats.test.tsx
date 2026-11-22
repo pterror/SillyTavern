@@ -19,9 +19,9 @@ const counts: Counts = {
     swipes: 1,
 };
 
-// A close is answered only when the test calls `answerClose`, so what the page shows before the answer can be seen;
+// A close is answered only when the test calls `resolveClose`, so what the page shows before the answer can be seen;
 // `push` stands for a view the server pushes meanwhile.
-function mount(refuse = false) {
+function mount(reject = false) {
     const [view, setView] = createSignal<StatsView | undefined>(undefined);
     const sent: { type: string; payload: unknown }[] = [];
     const failed: string[] = [];
@@ -45,7 +45,7 @@ function mount(refuse = false) {
                     });
                 });
             }
-            if (refuse) return { ok: false, error: 'internal' };
+            if (reject) return { ok: false, error: 'internal' };
             const of = payload as { of: 'all' } | { of: 'character'; avatar: string };
             setView(of.of === 'all' ? { of: 'all', counts, oldStatsFile: 'old.json' } : { ...of, counts });
             flushSync();
@@ -94,7 +94,7 @@ function mount(refuse = false) {
         failed,
         layers,
         settle,
-        answerClose: async (ok: boolean) => {
+        resolveClose: async (ok: boolean) => {
             closes.shift()?.(ok);
             await settle();
         },
@@ -116,7 +116,7 @@ test('shows user stats on response and closes at once', async () => {
     stand.all.click();
     flushSync();
     await stand.settle();
-    expect(stand.sent).toEqual([{ type: 'usageStats.show', payload: { of: 'all' } }]);
+    expect(stand.sent).toEqual([{ type: 'usageStats.open', payload: { of: 'all' } }]);
     const dialog = stand.host.querySelector('dialog');
     expect(dialog?.open).toBe(true);
     expect(stand.layers.at(-1)).toBe(1);
@@ -139,7 +139,7 @@ test('shows user stats on response and closes at once', async () => {
     expect(stand.layers.at(-1)).toBe(0);
     expect(stand.sent.at(-1)).toEqual({ type: 'usageStats.close', payload: {} });
     stand.push({ of: 'all', counts: { ...counts, userMessages: 5 }, oldStatsFile: null });
-    await stand.answerClose(true);
+    await stand.resolveClose(true);
     expect(stand.host.querySelector('dialog')).toBeNull();
     expect(stand.sent.filter((s) => s.type === 'usageStats.close')).toHaveLength(1);
     expect(stand.failed).toEqual([]);
@@ -155,7 +155,7 @@ test('stays closed when the server rejects a close', async () => {
     flushSync();
     expect(dialog?.open).toBe(false);
     expect(stand.sent.at(-1)).toEqual({ type: 'usageStats.close', payload: {} });
-    await stand.answerClose(false);
+    await stand.resolveClose(false);
     expect(stand.host.querySelector('dialog')).toBeNull();
     expect(stand.failed).toEqual([]);
 });
@@ -177,7 +177,7 @@ test('requests stats for the visible character only', async () => {
     stand.character.click();
     flushSync();
     await stand.settle();
-    expect(stand.sent).toEqual([{ type: 'usageStats.show', payload: { of: 'character', avatar: 'rex.png' } }]);
+    expect(stand.sent).toEqual([{ type: 'usageStats.open', payload: { of: 'character', avatar: 'rex.png' } }]);
     expect(stand.host.querySelector('h3')?.textContent).toBe('Character Stats');
     expect(rows(stand.host)[0]).toEqual(['First Interaction:', 'Never']);
     expect(stand.host.querySelector('small')).toBeNull();
@@ -186,12 +186,12 @@ test('requests stats for the visible character only', async () => {
     flushSync();
     expect(stand.host.querySelector('dialog')).toBeNull();
     expect(stand.sent.at(-1)).toEqual({ type: 'usageStats.close', payload: {} });
-    await stand.answerClose(true);
+    await stand.resolveClose(true);
     stand.noCharacter();
     stand.character.click();
     flushSync();
     await stand.settle();
-    expect(stand.sent.filter((s) => s.type === 'usageStats.show')).toHaveLength(1);
+    expect(stand.sent.filter((s) => s.type === 'usageStats.open')).toHaveLength(1);
 });
 
 test('shows a load error on a rejected show', async () => {

@@ -2,7 +2,7 @@ import { readSettingsFor } from './settings-reads.js';
 import { resolveTextGenBackend } from './textgen-backend-resolve.js';
 import { getChatCompletionModel } from './chat-completion-model.js';
 import { chatCompletionSettingsWithDefaults } from '../public/scripts/chat-completion-defaults.js';
-import { tokenizerAnswer, tokenizerResponseWarnings } from './tokenizer-resolve.js';
+import { describeTokenizer, tokenizerResponseWarnings } from './tokenizer-resolve.js';
 import { openTokenizer } from './endpoints/tokenizers-current.js';
 
 /**
@@ -64,5 +64,5 @@ export async function countWithConnection(directories, settingsContext, texts) {
         : state.api === 'openai' ? counter.countChatMessage([{ content: text }]) : counter.countText(text))));
     tokenizer.writeTokenCounts().catch(error => console.error('Failed to store token counts:', error));
     const warnings = tokenizerResponseWarnings(state, tokenizer.resolved, tokenizer.outcome);
-    return { counts, tokenizer: tokenizerAnswer(state, tokenizer.resolved, tokenizer.outcome), ...(warnings.length > 0 ? { warnings } : {}) };
+    return { counts, tokenizer: describeTokenizer(state, tokenizer.resolved, tokenizer.outcome), ...(warnings.length > 0 ? { warnings } : {}) };
 }

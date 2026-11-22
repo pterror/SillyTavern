@@ -263,8 +263,8 @@ test.describe('tag changes from another tab', () => {
             await selectCharacter(page, tagged);
             await expect.poll(async () => (await Promise.all(ids.map(id => cachedTag(page, id)))).every(Boolean), { timeout: 15000 }).toBe(true);
 
-            const answer = await api(other, '/api/tags/move', { id: ids[2], before: ids[0] });
-            expect(answer.refused).toEqual([]);
+            const tagMove = await api(other, '/api/tags/move', { id: ids[2], before: ids[0] });
+            expect(tagMove.rejected).toEqual([]);
 
             const cachedOrder = () => page.evaluate(async ids => (await import('/scripts/tags.js')).tagsStore.getAll()
                 .filter(tag => ids.includes(tag.id)).sort((a, b) => a.sort_order - b.sort_order).map(tag => tag.id), ids);

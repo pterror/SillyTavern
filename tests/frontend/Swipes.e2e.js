@@ -466,7 +466,7 @@ test.describe('swipe list', () => {
         await openCharacter(page, avatar);
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
         await expect(rows(page)).toHaveCount(6);
-        const answers = await page.evaluate(async ({ g, s, avatar }) => {
+        const operations = await page.evaluate(async ({ g, s, avatar }) => {
             const { getStringHash } = await import('/scripts/utils.js');
             const hash = (/** @type {string} */ text) => getStringHash(JSON.stringify(text));
             // @ts-ignore
@@ -478,7 +478,7 @@ test.describe('swipe list', () => {
             const { ids } = card.card_greetings;
             return Promise.all(g.map((text, k) => send({ op: 'edit', avatar, id: ids[k], hash: hash(text), text: `${text} edited ${s}` })));
         }, { g, s, avatar });
-        expect(answers.map(a => a.ok)).toEqual(g.map(() => true));
+        expect(operations.map(a => a.ok)).toEqual(g.map(() => true));
         expect((await storedModel(page, avatar)).greetings).toEqual(g.map(text => `${text} edited ${s}`));
     });
 
@@ -539,8 +539,8 @@ test.describe('swipe list', () => {
             // @ts-ignore
             const headers = stTest.context().getRequestHeaders();
             const response = await fetch('/api/chats/first-message/swipes', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, offset: 0, limit: 100 }) });
-            const answer = await response.json();
-            return { stored: answer.stored, texts: answer.swipes.map((/** @type {any} */ a) => a.mes) };
+            const swipesPage = await response.json();
+            return { stored: swipesPage.stored, texts: swipesPage.swipes.map((/** @type {any} */ a) => a.mes) };
         }, avatar);
         await expect.poll(firstMessageSwipes).toEqual({ stored: 1, texts: [g[0], added, g[1]] });
 
@@ -785,11 +785,11 @@ test.describe('swipe list on a phone', () => {
         const avatar = await createCharacter(page, `AltBudget-${s}`, greetings);
         await openCharacter(page, avatar, { switchMenu: false });
         await expect(page.locator('#chat .mes[mesid="0"] .swipes-counter')).toContainText('/1000', { timeout: 30000 });
-        const answered = page.waitForResponse(r => r.request().postDataJSON()?.type === 'swipes.open');
+        const responded = page.waitForResponse(r => r.request().postDataJSON()?.type === 'swipes.open');
         const open = await timeOpen(page, 1000);
-        const answer = await answered;
-        expect(answer.headers()['content-type']).toContain('application/x-ndjson');
-        const lines = (await answer.text()).trim().split('\n').map(line => JSON.parse(line));
+        const listResponse = await responded;
+        expect(listResponse.headers()['content-type']).toContain('application/x-ndjson');
+        const lines = (await listResponse.text()).trim().split('\n').map(line => JSON.parse(line));
         const parts = lines.map(line => line.views.find((/** @type {any} */ v) => v.key === 'swipes.list')?.value).filter(Boolean);
         const first = parts[0];
         expect(first.complete).toBe(false);

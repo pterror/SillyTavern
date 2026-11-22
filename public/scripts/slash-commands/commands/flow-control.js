@@ -505,8 +505,8 @@ async function echoCallback(args, value) {
  * @returns {Promise<string>}
  */
 async function helpCommandCallback(_, type) {
-    const refused = await newUi().help.open(String(type ?? ''));
-    if (refused) toastr.warning(refused);
+    const rejected = await newUi().help.open(String(type ?? ''));
+    if (rejected) toastr.warning(rejected);
     return '';
 }
 

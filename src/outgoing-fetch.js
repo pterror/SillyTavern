@@ -31,9 +31,9 @@ export async function fetchOutgoing(input, init) {
             return reader.cancel(reason);
         },
     });
-    const answer = new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
-    Object.defineProperties(answer, { url: { value: response.url }, redirected: { value: response.redirected } });
-    return answer;
+    const responseCopy = new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+    Object.defineProperties(responseCopy, { url: { value: response.url }, redirected: { value: response.redirected } });
+    return responseCopy;
 }
 
 /**

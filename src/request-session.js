@@ -68,7 +68,7 @@ export class RequestSession {
      * @param {{ setHeader(name: string, value: string): unknown }} res
      * @param {{ moved?: boolean }} [o]
      */
-    answer(res, { moved = false } = {}) {
+    setHeaders(res, { moved = false } = {}) {
         if (this.resolved.deleted) res.setHeader(SESSION_DELETED_HEADER, '1');
         const session = this.made ?? (moved ? this.resolved.session : null);
         if (session) res.setHeader(SESSION_MOVED_HEADER, session);

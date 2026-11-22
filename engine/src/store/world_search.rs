@@ -58,8 +58,8 @@ pub struct ResultsQuery {
     pub walk_steps: usize,
 }
 
-fn refused(why: &str) -> StoreError {
-    StoreError::Refused(format!("world search: {why}"))
+fn rejected(why: &str) -> StoreError {
+    StoreError::Rejected(format!("world search: {why}"))
 }
 
 #[derive(Default)]
@@ -231,7 +231,7 @@ pub(super) fn relevance_page(
 ) -> Result<Page, StoreError> {
     let resume = match cursor {
         None => None,
-        Some(cursor) => Some(parse_relevance_cursor(cursor).ok_or_else(|| refused("that isn't a cursor of this search"))?),
+        Some(cursor) => Some(parse_relevance_cursor(cursor).ok_or_else(|| rejected("that isn't a cursor of this search"))?),
     };
     let mut q = query::Query {
         scope,
@@ -301,7 +301,7 @@ fn sources_page(
             cursor
                 .strip_prefix('d')
                 .and_then(unhex)
-                .ok_or_else(|| refused("that isn't a cursor of this search"))?,
+                .ok_or_else(|| rejected("that isn't a cursor of this search"))?,
         ),
     };
     let prefix = relations::relations_of_kind_targeting_prefix(book, lead.kind, lead.target);
@@ -373,7 +373,7 @@ fn region_page(
             after: None,
         }],
         Some(cursor) => {
-            parse_walk_cursor(cursor, lead.target).ok_or_else(|| refused("that isn't a cursor of this search"))?
+            parse_walk_cursor(cursor, lead.target).ok_or_else(|| rejected("that isn't a cursor of this search"))?
         }
     };
     let mut entries = Vec::new();
@@ -491,7 +491,7 @@ fn world_page(view: &View, book: u64, cursor: Option<&str>, limit: usize) -> Res
             cursor
                 .strip_prefix('k')
                 .and_then(unhex)
-                .ok_or_else(|| refused("that isn't a cursor of this selection"))?,
+                .ok_or_else(|| rejected("that isn't a cursor of this selection"))?,
         ),
     };
     let mut start = prefix.clone();
@@ -532,7 +532,7 @@ fn listed_page(view: &View, book: u64, listed: &[u64], cursor: Option<&str>, lim
         Some(cursor) => cursor
             .strip_prefix('i')
             .and_then(|at| at.parse::<usize>().ok())
-            .ok_or_else(|| refused("that isn't a cursor of this selection"))?,
+            .ok_or_else(|| rejected("that isn't a cursor of this selection"))?,
     };
     let mut entries = Vec::new();
     for (at, &entity) in listed.iter().enumerate().skip(from) {
@@ -563,7 +563,7 @@ fn matches_page(
         Some(cursor) => cursor
             .strip_prefix('s')
             .and_then(unhex_u64)
-            .ok_or_else(|| refused("that isn't a cursor of this selection"))?,
+            .ok_or_else(|| rejected("that isn't a cursor of this selection"))?,
     };
     let filters = if chips.is_empty() {
         Vec::new()
@@ -642,7 +642,7 @@ pub fn read_results(
     let mut steps_left = query.walk_steps;
     while pages.len() < query.pages {
         let page = match page_of(view, cache, query, cursor.as_deref(), &mut tighten, &mut steps_left) {
-            Err(StoreError::Refused(_)) => Page {
+            Err(StoreError::Rejected(_)) => Page {
                 entries: Vec::new(),
                 next: None,
             },

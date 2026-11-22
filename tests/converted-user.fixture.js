@@ -243,6 +243,6 @@ export async function editMessage(store, owner, nodeId, content) {
     const tree = await treeOf(store, owner);
     const treeSpeaker = owner.avatar ? (await store.people.byAvatar([owner.avatar])).get(owner.avatar) ?? null : null;
     const session = (await sessionAt(store, nodeId)) ?? newSessionKey();
-    const { refused } = await store.chats.editMessages({ tree, treeSpeaker, edits: [{ node_id: nodeId, content }], actor: { user: 'u', session } });
-    return refused.length ? { ok: false, reason: refused[0].reason } : { ok: true };
+    const { rejected } = await store.chats.editMessages({ tree, treeSpeaker, edits: [{ node_id: nodeId, content }], actor: { user: 'u', session } });
+    return rejected.length ? { ok: false, reason: rejected[0].reason } : { ok: true };
 }

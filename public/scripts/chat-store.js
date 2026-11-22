@@ -16,7 +16,7 @@ import { ITEMIZED_PROMPT_FLAG } from './itemized-prompts.js';
 import { tokenCountTextHash } from './token-count-text.js';
 import { arriveChatBox, chatBoxFollowCut, chatBoxLeft, moveChatBox } from './chat-box.js';
 import { takeChatLinks } from './chat-links.js';
-import { askSwitch } from './switch-answer.js';
+import { askSwitch } from './switch-outcome.js';
 import { takeMacroValues } from './macro-values.js';
 
 /**
@@ -415,7 +415,7 @@ export function updateIn(mesId, path, value) {
 }
 
 
-/** @type {Map<string|undefined, { done: Promise<'answered' | 'sameSwipe' | 'same'>, typing: boolean }>} */
+/** @type {Map<string|undefined, { done: Promise<'responded' | 'sameSwipe' | 'same'>, typing: boolean }>} */
 const _firstMessageRowInFlight = new Map();
 
 /** @type {Map<string, ChatMessage>} each unstored opening an opening request sent, by its store ref, until it is adopted */
@@ -539,7 +539,7 @@ async function _storeFirstMessage(mesId, { typing }) {
     const request = firstMessageForRequest(mesId);
     const owner = _currentOwner();
     if (!request || !owner) return null;
-    /** @type {Promise<'answered' | 'sameSwipe' | 'same'>} */
+    /** @type {Promise<'responded' | 'sameSwipe' | 'same'>} */
     const done = (async () => {
         const response = await fetch('/api/chats/message/select', {
             method: 'POST',
@@ -550,21 +550,21 @@ async function _storeFirstMessage(mesId, { typing }) {
                 ...(typing ? { typing: true } : {}),
             }),
         });
-        const answer = response.ok || response.status === 409 ? await response.json().catch(() => null) : null;
-        if (answer?.ok === false && answer.same) return 'same';
-        if (response.ok && answer?.sameSwipe) {
-            await followSameSwipe(mesId, answer.sameSwipe);
+        const chatWrite = response.ok || response.status === 409 ? await response.json().catch(() => null) : null;
+        if (chatWrite?.ok === false && chatWrite.same) return 'same';
+        if (response.ok && chatWrite?.sameSwipe) {
+            await followSameSwipe(mesId, chatWrite.sameSwipe);
             return 'sameSwipe';
         }
-        if (!response.ok) return 'answered';
-        adoptStored(answer?.stored);
-        takeMacroValues(owner, answer?.macro_values);
-        takeChatLinks(answer?.links);
-        await takeFirstMessageSwipes(owner, answer);
-        return 'answered';
+        if (!response.ok) return 'responded';
+        adoptStored(chatWrite?.stored);
+        takeMacroValues(owner, chatWrite?.macro_values);
+        takeChatLinks(chatWrite?.links);
+        await takeFirstMessageSwipes(owner, chatWrite);
+        return 'responded';
     })().catch(error => {
         console.warn('[greetings] Could not give this greeting a row:', error);
-        return /** @type {'answered'} */ ('answered');
+        return /** @type {'responded'} */ ('responded');
     }).finally(() => {
         _firstMessageRowInFlight.delete(provisional);
         for (const ref of request.first_message.refs) _firstMessagesSent.delete(ref);
@@ -575,7 +575,7 @@ async function _storeFirstMessage(mesId, { typing }) {
 
 /**
  * @param {number} mesId
- * @param {'answered' | 'sameSwipe' | 'same'} came what the opening's request came to
+ * @param {'responded' | 'sameSwipe' | 'same'} came what the opening's request came to
  * @returns {EditSaved}
  */
 function _firstMessageSaved(mesId, came) {
@@ -621,21 +621,21 @@ function _noticeSameSwipe(swipeNumber) {
  * the chat box moves to it as it is asked (`moveChatBox`). Only an alternative the server named a card greeting (its
  * swipe info's `greeting`: the greeting's id, its character and its text's hash) is one.
  * @param {(SwipeInfo & { greeting?: { id?: unknown, avatar?: unknown, hash?: unknown } | null }) | undefined} info the alternative's swipe info
- * @returns {Promise<import('./switch-answer.js').SwitchAnswer>} an answer of null when there is nothing to remember
+ * @returns {Promise<import('./switch-outcome.js').SwitchOutcome>} an answer of null when there is nothing to remember
  */
 export async function rememberCardGreeting(info) {
     const owner = _currentOwner();
     const greeting = info?.greeting;
-    if (!owner || !greeting || !Number.isInteger(greeting.id) || typeof greeting.avatar !== 'string' || greeting.avatar === '') return { answer: null };
+    if (!owner || !greeting || !Number.isInteger(greeting.id) || typeof greeting.avatar !== 'string' || greeting.avatar === '') return { chatMove: null };
     const move = moveChatBox({ chat: owner });
     const switchReply = await askSwitch('/api/chats/first-message/choose', { ...owner, greeting_avatar: greeting.avatar, greeting_id: greeting.id, expected_hash: greeting.hash, leaving: move.leaving });
-    if (!('answer' in switchReply)) {
+    if (!('chatMove' in switchReply)) {
         move.undo();
         return switchReply;
     }
-    chatBoxLeft(switchReply.answer.left);
-    await takeFirstMessageSwipes(owner, switchReply.answer);
-    move.arrive(switchReply.answer.draft);
+    chatBoxLeft(switchReply.chatMove.left);
+    await takeFirstMessageSwipes(owner, switchReply.chatMove);
+    move.arrive(switchReply.chatMove.draft);
     return switchReply;
 }
 
@@ -686,31 +686,31 @@ export async function takeGreetingFirstMessageEdit(edit) {
 
 /**
  * @param {{ avatar_url: string } | { group_id: string } | null | undefined} owner the chat whose tree the openings are
- * @param {unknown} answer an answer carrying `openings` and `unstored_greetings`
+ * @param {unknown} firstMessageState an answer carrying `openings` and `unstored_greetings`
  * @param {{ render?: boolean }} [options]
  */
-export async function takeFirstMessageSwipes(owner, answer, { render = true } = {}) {
-    if (answer && typeof answer === 'object' && 'first_message_edit' in answer && sameOwner(owner, _currentOwner())) {
+export async function takeFirstMessageSwipes(owner, firstMessageState, { render = true } = {}) {
+    if (firstMessageState && typeof firstMessageState === 'object' && 'first_message_edit' in firstMessageState && sameOwner(owner, _currentOwner())) {
         const avatar = owner && 'avatar_url' in owner ? owner.avatar_url : null;
-        const delta = firstMessageStoredEdit(currentFirstMessageLayout, _chatAt(0), answer.first_message_edit,
+        const delta = firstMessageStoredEdit(currentFirstMessageLayout, _chatAt(0), firstMessageState.first_message_edit,
             swipe => unstoredGreetingNodeId(swipe, avatar));
-        if (delta) answer = delta;
+        if (delta) firstMessageState = delta;
         else {
             const response = await fetch('/api/chats/first-message/state', {
                 method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(owner),
             });
             if (!response.ok) throw new Error('Could not refresh the stale opening list');
-            answer = await response.json();
+            firstMessageState = await response.json();
         }
     }
-    if (!answer || typeof answer !== 'object' || !('first_message_swipes' in answer)) return;
-    if (owner) takeMacroValues(owner, /** @type {{ first_message_macros?: unknown }} */ (answer).first_message_macros);
+    if (!firstMessageState || typeof firstMessageState !== 'object' || !('first_message_swipes' in firstMessageState)) return;
+    if (owner) takeMacroValues(owner, /** @type {{ first_message_macros?: unknown }} */ (firstMessageState).first_message_macros);
     if (!sameOwner(owner, _currentOwner())) return;
-    const layout = /** @type {{ first_message_layout?: any[] }} */ (answer).first_message_layout;
+    const layout = /** @type {{ first_message_layout?: any[] }} */ (firstMessageState).first_message_layout;
     currentFirstMessageLayout = Array.isArray(layout) ? layout : null;
     const character = 'avatar_url' in /** @type {object} */ (owner) ? getCurrentCharacter() : null;
     const avatar = owner && 'avatar_url' in owner ? owner.avatar_url : null;
-    const state = /** @type {import('./first-message-view.js').FirstMessageState} */ (answer);
+    const state = /** @type {import('./first-message-view.js').FirstMessageState} */ (firstMessageState);
     const view = firstMessageView({ first_message_swipes: state.first_message_swipes, unstored_greetings: state.unstored_greetings ?? null }, {
         first: _chatAt(0),
         count: chat.length,
@@ -814,9 +814,9 @@ async function _chatOpPost(path, body, silent = false) {
     const owner = _currentOwner();
     if (!owner) throw new Error('no character or group is selected');
     /** @type {any} */
-    let answer;
+    let chatWrite;
     try {
-        answer = await _retryTransient(async () => {
+        chatWrite = await _retryTransient(async () => {
             const response = await fetch(path, {
                 method: 'POST',
                 headers: getRequestHeaders(),
@@ -833,34 +833,34 @@ async function _chatOpPost(path, body, silent = false) {
         if (!silent) _reportChatOpFailure();
         throw error;
     }
-    adoptStored(answer?.stored);
-    takeMessageCounts(answer?.message_counts);
-    takeAuthorship(answer?.authorship);
-    takeMacroValues(owner, answer?.macro_values);
-    takeChatLinks(answer?.links);
-    await takeFirstMessageSwipes(owner, answer);
-    return answer;
+    adoptStored(chatWrite?.stored);
+    takeMessageCounts(chatWrite?.message_counts);
+    takeAuthorship(chatWrite?.authorship);
+    takeMacroValues(owner, chatWrite?.macro_values);
+    takeChatLinks(chatWrite?.links);
+    await takeFirstMessageSwipes(owner, chatWrite);
+    return chatWrite;
 }
 
 /**
  * @param {string} path
  * @param {Record<string, unknown>} body
- * @param {number[]} answered
+ * @param {number[]} acceptedStatuses
  * @returns {Promise<any>}
  */
-async function _chatOpPostAnswering(path, body, answered) {
+async function _chatOpPostAccepting(path, body, acceptedStatuses) {
     const owner = _currentOwner();
     if (!owner) throw new Error('no character or group is selected');
     /** @type {any} */
-    let answer;
+    let chatWrite;
     try {
-        answer = await _retryTransient(async () => {
+        chatWrite = await _retryTransient(async () => {
             const response = await fetch(path, {
                 method: 'POST',
                 headers: getRequestHeaders(),
                 body: JSON.stringify({ ...owner, ...body }),
             });
-            if (!response.ok && !answered.includes(response.status)) {
+            if (!response.ok && !acceptedStatuses.includes(response.status)) {
                 const error = /** @type {HttpError} */ (new Error(`${path} responded ${response.status}`));
                 error.status = response.status;
                 throw error;
@@ -871,13 +871,13 @@ async function _chatOpPostAnswering(path, body, answered) {
         _reportChatOpFailure();
         throw error;
     }
-    adoptStored(answer?.stored);
-    takeMessageCounts(answer?.message_counts);
-    takeAuthorship(answer?.authorship);
-    takeMacroValues(owner, answer?.macro_values);
-    takeChatLinks(answer?.links);
-    await takeFirstMessageSwipes(owner, answer);
-    return answer;
+    adoptStored(chatWrite?.stored);
+    takeMessageCounts(chatWrite?.message_counts);
+    takeAuthorship(chatWrite?.authorship);
+    takeMacroValues(owner, chatWrite?.macro_values);
+    takeChatLinks(chatWrite?.links);
+    await takeFirstMessageSwipes(owner, chatWrite);
+    return chatWrite;
 }
 
 /**
@@ -970,7 +970,7 @@ function _editOf(msg) {
 /**
  * @param {number} mesId
  */
-function _refuseGenerating(mesId) {
+function _rejectGenerating(mesId) {
     toastr.warning(t`Message #${mesId} is still being generated, so the change to it wasn't saved.`, t`Not saved yet`, { preventDuplicates: true });
 }
 
@@ -984,7 +984,7 @@ function _refuseGenerating(mesId) {
  */
 export async function chatOpEdit(mesId, { typing = false } = {}) {
     if (isReplyGenerating(mesId)) {
-        _refuseGenerating(mesId);
+        _rejectGenerating(mesId);
         return null;
     }
     let msg = _chatAt(mesId);
@@ -1001,21 +1001,21 @@ export async function chatOpEdit(mesId, { typing = false } = {}) {
     if (edit !== null) {
         _waitForCounts([mesId]);
         /** @type {any} */
-        let answer;
+        let chatWrite;
         try {
-            answer = await _chatOpPostAnswering('/api/chats/message/edit', { ...edit, ...(typing ? { typing: true } : {}) }, [409]);
+            chatWrite = await _chatOpPostAccepting('/api/chats/message/edit', { ...edit, ...(typing ? { typing: true } : {}) }, [409]);
         } catch (error) {
             _stopWaitingHere([mesId], { failed: true });
             throw error;
         }
-        if (answer?.ok === false) {
+        if (chatWrite?.ok === false) {
             _stopWaitingHere([mesId], { failed: true });
-            if (answer.same) return { same: true };
+            if (chatWrite.same) return { same: true };
             _reportChatOpFailure();
-            throw new Error(`The edit was refused: ${answer.reason}`);
+            throw new Error(`The edit was refused: ${chatWrite.reason}`);
         }
-        if (answer?.sameSwipe) {
-            await followSameSwipe(mesId, answer.sameSwipe);
+        if (chatWrite?.sameSwipe) {
+            await followSameSwipe(mesId, chatWrite.sameSwipe);
             const node = _chatAt(mesId)?.node_id;
             return typeof node === 'string' ? { node, sameSwipe: true } : null;
         }
@@ -1086,7 +1086,7 @@ export async function chatOpEditMany(mesIds, silent = false) {
     const edits = [];
     for (const mesId of mesIds) {
         if (isReplyGenerating(mesId)) {
-            _refuseGenerating(mesId);
+            _rejectGenerating(mesId);
             continue;
         }
         const msg = _chatAt(mesId);
@@ -1110,12 +1110,12 @@ export async function chatOpEditMany(mesIds, silent = false) {
     }
     _stopWaitingHere(edited);
 
-    const refused = new Set((result.refused ?? []).map((/** @type {any} */ r) => r.node_id));
+    const rejected = new Set((result.rejected ?? []).map((/** @type {any} */ r) => r.node_id));
     for (const edit of edits) {
-        if (!refused.has(edit.node_id)) _markMessageSaved(edit._mesId, edit.node_id);
+        if (!rejected.has(edit.node_id)) _markMessageSaved(edit._mesId, edit.node_id);
     }
-    if (refused.size) {
-        console.warn('[chat] Some messages were not changed:', result.refused);
+    if (rejected.size) {
+        console.warn('[chat] Some messages were not changed:', result.rejected);
     }
     return result.applied ?? 0;
 }
@@ -1230,16 +1230,16 @@ async function _editConfirm(path, body, ask) {
 async function _applyConfirmed(path, body, ticket, ask) {
     let { confirm, drops } = ticket;
     for (;;) {
-        const answer = await _chatOpPostAnswering(path, { ...body, confirm }, [409]);
-        if (answer?.ok !== false) {
+        const chatWrite = await _chatOpPostAccepting(path, { ...body, confirm }, [409]);
+        if (chatWrite?.ok !== false) {
             if (!ask && hasDrops(drops)) warnDropped(drops, t);
-            return answer;
+            return chatWrite;
         }
-        if (answer.reason !== 'confirm' || !answer.drops) {
+        if (chatWrite.reason !== 'confirm' || !chatWrite.drops) {
             _reportChatOpFailure();
-            throw new Error(`${path} was refused: ${answer.reason}`);
+            throw new Error(`${path} was refused: ${chatWrite.reason}`);
         }
-        drops = answer.drops;
+        drops = chatWrite.drops;
         if (ask && !await askToDrop(drops, t)) return null;
         confirm = confirmOf(drops);
     }
@@ -1262,11 +1262,11 @@ export async function chatOpCut(firstMesId, lastMesId, { ask = false } = {}) {
     const body = { first_node_id: first, last_node_id: last };
     const ticket = await _editConfirm('/api/chats/message/cut', body, ask);
     if (!ticket) return false;
-    const answer = await _applyConfirmed('/api/chats/message/cut', body, ticket, ask);
-    if (!answer) return false;
+    const chatWrite = await _applyConfirmed('/api/chats/message/cut', body, ticket, ask);
+    if (!chatWrite) return false;
     forgetStored(chat.slice(from, to + 1).map(m => m.node_id));
-    _takeCopies(answer.copied, to + 1);
-    chatBoxFollowCut(answer.draft);
+    _takeCopies(chatWrite.copied, to + 1);
+    chatBoxFollowCut(chatWrite.draft);
     return true;
 }
 
@@ -1306,8 +1306,8 @@ function _takeCopies(copied, from) {
  */
 export async function chatOpPatch(edits) {
     if (!edits.length) return [];
-    const answer = await _chatOpPostAnswering('/api/chats/message/edit-batch', { edits }, [409]);
-    return Array.isArray(answer?.refused) ? answer.refused : [];
+    const chatWrite = await _chatOpPostAccepting('/api/chats/message/edit-batch', { edits }, [409]);
+    return Array.isArray(chatWrite?.rejected) ? chatWrite.rejected : [];
 }
 
 /**

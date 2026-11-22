@@ -283,9 +283,9 @@ async function run() {
         /character_avatar or group_id is required/,
     );
 
-    async function startFakeBackend(handler, { answersProps = false } = {}) {
+    async function startFakeBackend(handler, { servesProps = false } = {}) {
         const server = http.createServer((req, res) => {
-            if (req.method === 'GET' && req.url === '/props' && !answersProps) {
+            if (req.method === 'GET' && req.url === '/props' && !servesProps) {
                 res.writeHead(404);
                 res.end();
                 return;
@@ -689,9 +689,9 @@ async function run() {
         const logged = [];
         const realWarn = console.warn;
         console.warn = (...args) => { logged.push(args.map(String).join(' ')); };
-        let answer;
+        let reply;
         try {
-            answer = await postGenerate(buildTestApp(), {
+            reply = await postGenerate(buildTestApp(), {
                 owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
                 type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Unreadable question, Rex?' }, stream: false,
             });
@@ -701,7 +701,7 @@ async function run() {
             writeAllSettings(directories, buildSettingsFixture());
         }
 
-        const { status, data } = answer;
+        const { status, data } = reply;
         assert.equal(status, 200);
         assert.equal(data.unexpected_field, 'Secret unreadable reply.', 'the answer still reaches the page unchanged');
         assert.equal(data.assistant_node_id, undefined, 'nothing was stored, so no node is named');
@@ -806,7 +806,7 @@ async function run() {
                 return res.end(JSON.stringify({ tokens: bytes.map(byte => 1000 + byte) }));
             }
             res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' } }] }));
-        }, { answersProps: true });
+        }, { servesProps: true });
         writeSecret(directories, SECRET_KEYS.CUSTOM, 'custom-key');
         writeSecret(directories, SECRET_KEYS.LLAMACPP, 'textgen-llamacpp-key');
         const settings = buildSettingsFixture();
@@ -858,7 +858,7 @@ async function run() {
                 return res.end(JSON.stringify({ tokens: Array.from(Buffer.from(content)).map(byte => 1000 + byte) }));
             }
             res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' } }] }));
-        }, { answersProps: true });
+        }, { servesProps: true });
         const settings = buildSettingsFixture();
         settings.oai_settings.custom_url = fakeLlamaCpp.url;
         settings.oai_settings.custom_model = 'some-unheard-of-model';
@@ -940,7 +940,7 @@ async function run() {
                 return res.end(JSON.stringify({ tokens: Array.from(Buffer.from(String(JSON.parse(body).content))).map(byte => 1000 + byte) }));
             }
             res.end('{}');
-        }, { answersProps: true });
+        }, { servesProps: true });
         const settings = buildSettingsFixture();
         settings.oai_settings.custom_url = backend.url;
         settings.oai_settings.bias_preset_selected = 'Bias';
@@ -983,10 +983,10 @@ async function run() {
             res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'Soon.' } }] }));
         });
         const realFetch = globalThis.fetch;
-        let refused = 0;
+        let rejected = 0;
         globalThis.fetch = /** @type {typeof fetch} */ (async (url, ...rest) => {
             if (String(url).endsWith('/chat/completions')) {
-                refused++;
+                rejected++;
                 throw new TypeError('fetch failed', { cause: new Error('refused before sending') });
             }
             return realFetch(url, ...rest);
@@ -994,7 +994,7 @@ async function run() {
         try {
             const { status } = await postGenerate(buildTestApp(), body);
             assert.equal(status, 502, 'the generation failed');
-            assert.equal(refused, 1, 'the backend request threw');
+            assert.equal(rejected, 1, 'the backend request threw');
             assert.equal(received, 0, 'the backend never received the generation');
             await new Promise(resolve => setTimeout(resolve, 200));
             assert.equal((await storedRowsUnder(identity)).rows, 0, 'nothing stored');
@@ -3326,16 +3326,16 @@ async function run() {
             res.writeHead(200, { 'Content-Type': 'text/event-stream' });
             res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\ndata: [DONE]\n\n`);
         };
-        const jsonAnswer = (value) => (_req, res) => {
+        const replyJson = (value) => (_req, res) => {
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify(value));
         };
         const unusedClientTools = [{ type: 'function', function: { name: 'stored_ref', description: 'Never called.', parameters: { type: 'object', properties: {} } } }];
         const cases = [
-            { name: 'default block, non-streaming', stream: false, point: pointBackendAt, handler: jsonAnswer({ choices: [{ message: { role: 'assistant', content: 'Stored reply.' } }] }) },
+            { name: 'default block, non-streaming', stream: false, point: pointBackendAt, handler: replyJson({ choices: [{ message: { role: 'assistant', content: 'Stored reply.' } }] }) },
             { name: 'default block, streaming', stream: true, point: pointBackendAt, handler: chatSse('Stored reply.') },
             { name: 'default block with a client tool, streaming', stream: true, point: pointBackendAtWithToolsEnabled, handler: chatSse('Stored reply.'), tool: true },
-            { name: 'Claude, non-streaming', stream: false, point: pointClaudeBackendAt, handler: jsonAnswer({ content: [{ type: 'text', text: 'Stored reply.' }] }) },
+            { name: 'Claude, non-streaming', stream: false, point: pointClaudeBackendAt, handler: replyJson({ content: [{ type: 'text', text: 'Stored reply.' }] }) },
             {
                 name: 'Claude, streaming', stream: true, point: pointClaudeBackendAt,
                 handler: (_req, res) => {
@@ -3398,29 +3398,29 @@ async function run() {
             res.end('backend exploded');
         };
         const unusedClientTools = [{ type: 'function', function: { name: 'stored_error', description: 'Never called.', parameters: { type: 'object', properties: {} } } }];
-        const passedOn = (answer) => {
-            assert.equal(answer.status, 500, 'the backend\'s status is kept');
-            assert.equal(answer.text, 'backend exploded', 'the backend\'s body is kept exactly');
+        const passedOn = (reply) => {
+            assert.equal(reply.status, 500, 'the backend\'s status is kept');
+            assert.equal(reply.text, 'backend exploded', 'the backend\'s body is kept exactly');
         };
         const cases = [
             {
                 name: 'default block, non-streaming, backend error (200 error body)', stream: false, point: pointBackendAt, handler: backendError,
-                expect: (answer, stored) => {
-                    assert.equal(answer.status, 200);
-                    assert.deepEqual(JSON.parse(answer.text), { error: { message: 'Internal Server Error' }, quota_error: false, stored });
+                expect: (reply, stored) => {
+                    assert.equal(reply.status, 200);
+                    assert.deepEqual(JSON.parse(reply.text), { error: { message: 'Internal Server Error' }, quota_error: false, stored });
                 },
             },
             {
                 name: 'default block, non-streaming, backend unreachable (catch-all)', stream: false, point: pointBackendAt,
-                expect: (answer, stored) => assert.deepEqual(JSON.parse(answer.text).stored, stored),
+                expect: (reply, stored) => assert.deepEqual(JSON.parse(reply.text).stored, stored),
             },
             { name: 'default block, streaming, backend error passed on', stream: true, point: pointBackendAt, handler: backendError, expect: passedOn },
             { name: 'default block with a client tool, streaming, backend error passed on', stream: true, point: pointBackendAtWithToolsEnabled, handler: backendError, expect: passedOn, tool: true },
             {
                 name: 'Claude, non-streaming, backend error (500)', stream: false, point: pointClaudeBackendAt, handler: backendError,
-                expect: (answer, stored) => {
-                    assert.equal(answer.status, 500);
-                    assert.deepEqual(JSON.parse(answer.text), { error: true, stored });
+                expect: (reply, stored) => {
+                    assert.equal(reply.status, 500);
+                    assert.deepEqual(JSON.parse(reply.text), { error: true, stored });
                 },
             },
             { name: 'Claude, streaming, backend error passed on', stream: true, point: pointClaudeBackendAt, handler: backendError, expect: passedOn },
@@ -3448,13 +3448,13 @@ async function run() {
                         ...(tool ? { client_tools: unusedClientTools } : {}),
                     }),
                 });
-                const answer = { status: res.status, headers: res.headers, text: await res.text() };
+                const reply = { status: res.status, headers: res.headers, text: await res.text() };
                 const branchAfter = await loadBranch(user.store, { avatar: ownerId }, chatName);
                 const added = branchAfter.messages.slice(branchBefore.messages.length);
                 assert.deepEqual(added.map(m => m.mes), [`Question for ${chatName}?`], 'only the user message was stored');
                 const stored = [{ ref, node_id: added[0].node_id }];
-                assert.deepEqual(JSON.parse(answer.headers.get('X-ST-Stored') ?? 'null'), stored, `the X-ST-Stored header names the stored user message (status ${answer.status}, body ${answer.text})`);
-                expect(answer, stored);
+                assert.deepEqual(JSON.parse(reply.headers.get('X-ST-Stored') ?? 'null'), stored, `the X-ST-Stored header names the stored user message (status ${reply.status}, body ${reply.text})`);
+                expect(reply, stored);
                 console.log(`  pass: ${name}`);
             } catch (error) {
                 failures.push(name);

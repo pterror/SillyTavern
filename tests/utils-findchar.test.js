@@ -264,7 +264,7 @@ describe('findCharAsync()', () => {
      * @param {number} status
      * @param {any} body
      */
-    function serverAnswers(status, body) {
+    function serverResponds(status, body) {
         global.fetch = jest.fn(async () => ({ ok: status >= 200 && status < 300, status, json: async () => body }));
     }
 
@@ -272,14 +272,14 @@ describe('findCharAsync()', () => {
         const current = { avatar: 'cur.png', name: 'Cur' };
         setCharacters([current]);
         getCurrentCharacterMock.mockReturnValue(current);
-        serverAnswers(200, { ids: ['other.png'], capped: false });
+        serverResponds(200, { ids: ['other.png'], capped: false });
 
         expect(await findCharAsync({ name: 'Cur' })).toBe(current);
         expect(global.fetch).not.toHaveBeenCalled();
     });
 
     test('resolves the first server match', async () => {
-        serverAnswers(200, { ids: ['a.png'], capped: false });
+        serverResponds(200, { ids: ['a.png'], capped: false });
 
         const found = await findCharAsync({ name: 'Sam', insensitive: false, filteredByTags: ['Hero'], preferCurrentChar: false });
         expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ name: 'Sam', allowAvatar: true, insensitive: false, tags: ['Hero'] });
@@ -289,12 +289,12 @@ describe('findCharAsync()', () => {
     });
 
     test('returns null on a miss', async () => {
-        serverAnswers(200, { ids: [], capped: false });
+        serverResponds(200, { ids: [], capped: false });
         expect(await findCharAsync({ name: 'Nobody' })).toBeNull();
     });
 
     test('warns on two matches', async () => {
-        serverAnswers(200, { ids: ['a.png', 'b.png'], capped: false });
+        serverResponds(200, { ids: ['a.png', 'b.png'], capped: false });
         expect((await findCharAsync({ name: 'Sam' }))?.avatar).toBe('a.png');
         expect(global.toastr.warning).toHaveBeenCalledTimes(1);
 
@@ -306,7 +306,7 @@ describe('findCharAsync()', () => {
     });
 
     test('reports a truncated server search', async () => {
-        serverAnswers(200, { ids: [], capped: true });
+        serverResponds(200, { ids: [], capped: true });
         expect(await findCharAsync({ filteredByTags: ['Hero'] })).toBeNull();
         expect(global.toastr.warning).toHaveBeenCalledWith(expect.stringContaining('may have been missed'));
     });
@@ -314,7 +314,7 @@ describe('findCharAsync()', () => {
     test('falls back to loaded characters when the server fails', async () => {
         const held = { avatar: 'held.png', name: 'Held' };
         setCharacters([held]);
-        serverAnswers(503, { error: true });
+        serverResponds(503, { error: true });
         const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
         expect(await findCharAsync({ name: 'held' })).toBe(held);

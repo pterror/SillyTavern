@@ -13,8 +13,8 @@ const loopbackOnly = path.join(path.dirname(fileURLToPath(import.meta.url)), 'e2
  * @param {string} dataRoot
  * @returns {string} the file a test server writes each outgoing request it refused to (`e2e-loopback-only.js`)
  */
-export function refusedLogOf(dataRoot) {
-    return path.join(dataRoot, 'refused-outgoing.log');
+export function rejectedLogOf(dataRoot) {
+    return path.join(dataRoot, 'rejected-outgoing.log');
 }
 
 /** @returns {Promise<number>} */
@@ -55,7 +55,7 @@ export async function startServer(dataRoot) {
         '--port', String(port),
         '--listen', 'false',
         '--browserLaunchEnabled', 'false',
-    ], { cwd: repoRoot, stdio: 'inherit', env: { ...process.env, ST_UI_DIST: uiDist, ST_E2E_REFUSED_LOG: refusedLogOf(dataRoot) } });
+    ], { cwd: repoRoot, stdio: 'inherit', env: { ...process.env, ST_UI_DIST: uiDist, ST_E2E_REJECTED_LOG: rejectedLogOf(dataRoot) } });
     const exited = new Promise(resolve => server.once('exit', resolve));
     const isRunning = () => server.exitCode === null && server.signalCode === null;
     const stop = async () => {

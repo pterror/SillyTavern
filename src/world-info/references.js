@@ -215,7 +215,7 @@ export class References {
          * @param {string | null} next
          * @param {boolean} scanned
          */
-        const answer = (next, scanned) => ({
+        const resultOf = (next, scanned) => ({
             references,
             unlinked,
             scanned,
@@ -225,7 +225,7 @@ export class References {
             lookedThrough: looked + checked,
             stoppedForBound: next !== null && checked >= checksAtMost,
         });
-        if (names.length === 0) return answer(null, false);
+        if (names.length === 0) return resultOf(null, false);
         /**
          * @param {bigint} source
          * @param {string} content
@@ -285,7 +285,7 @@ export class References {
             if (page === null) break;
             const ids = page.entries;
             const stop = await checkEach(ids, at => `i${ids[at]}`, page.more);
-            if (stop !== undefined) return answer(stop, false);
+            if (stop !== undefined) return resultOf(stop, false);
             afterId = ids[ids.length - 1];
         }
         let position = from;
@@ -298,7 +298,7 @@ export class References {
             });
             const entriesInOrder = page.entries;
             const stop = await checkEach(entriesInOrder.map(p => p.id), at => `p${entriesInOrder[at].position}`, page.more);
-            if (stop !== undefined) return answer(stop, true);
+            if (stop !== undefined) return resultOf(stop, true);
             position = entriesInOrder[entriesInOrder.length - 1].position;
         }
     }

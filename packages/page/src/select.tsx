@@ -16,7 +16,7 @@ export function Select(props: {
     class?: string | undefined;
     disabled?: boolean | undefined;
     renderItem?: ((value: string) => JSX.Element) | undefined;
-    onChange: (value: string, refuse: () => void) => void;
+    onChange: (value: string, reject: () => void) => void;
 }) {
     const automaticIds = prefixedIds(`${props.id}-select`);
     let trigger: HTMLButtonElement | undefined;

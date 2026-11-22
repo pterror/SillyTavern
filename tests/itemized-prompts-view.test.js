@@ -80,9 +80,9 @@ const unknownModel = 'No tokenizer is known for this model, so token counts are 
  * @param {string} name
  * @param {string} basis
  */
-const answer = (name, basis) => ({ id: 13, name, basis, key: 'textgenerationwebui|llamacpp|u|m1|gemma', messages: { unknownModel } });
+const tokenizerDescription = (name, basis) => ({ id: 13, name, basis, key: 'textgenerationwebui|llamacpp|u|m1|gemma', messages: { unknownModel } });
 
-const textSet = (tokenizer = answer('Gemma / Gemini', 'local')) => ({
+const textSet = (tokenizer = tokenizerDescription('Gemma / Gemini', 'local')) => ({
     mesId: 0, api: 'textgenerationwebui', preset: 'Simple', sampler_config: { temp: 0.7 }, tokenizer,
     max_context: 4000, padding: 64, rawPrompt: 'the prompt', messages_count: 3, examples_count: 1,
     total: 100,
@@ -92,7 +92,7 @@ const textSet = (tokenizer = answer('Gemma / Gemini', 'local')) => ({
     ],
 });
 
-const chatSet = (tokenizer = answer('Gemma / Gemini', 'local')) => ({
+const chatSet = (tokenizer = tokenizerDescription('Gemma / Gemini', 'local')) => ({
     mesId: 0, api: 'openai', preset: null, sampler_config: {}, tokenizer,
     max_context: 8000, padding: 0, rawPrompt: [{ role: 'system', content: 'x' }], messages_count: 4, examples_count: 0,
     total: 200,
@@ -128,7 +128,7 @@ describe('itemized prompt view', () => {
     test('never shows an empty part as a row', async () => {
         const set = { ...textSet(), parts: [{ part: 'bias', tokens: 0 }, { part: 'chat_history', tokens: 5 }] };
         expect((await itemizedParams([set], 0, 0)).parts.map(p => p.label)).toEqual(['Chat history']);
-        expect((await itemizedParams([{ mesId: 0, api: 'textgenerationwebui', rawPrompt: 'p' }], 0, 0))).toMatchObject({ parts: [], total: 0, tokenizerAnswer: null });
+        expect((await itemizedParams([{ mesId: 0, api: 'textgenerationwebui', rawPrompt: 'p' }], 0, 0))).toMatchObject({ parts: [], total: 0, describeTokenizer: null });
     });
 
     test('renders every API\'s parts and padding only when present', async () => {
@@ -153,7 +153,7 @@ describe('itemized prompt view counter basis', () => {
     const nameSpan = () => view('#itemizationTokenizerName');
 
     test('marks an unknown basis without changing the name', async () => {
-        await promptItemize([textSet(answer('API (llama.cpp)', 'unknown'))], 0);
+        await promptItemize([textSet(tokenizerDescription('API (llama.cpp)', 'unknown'))], 0);
 
         const name = nameSpan();
         expect(name).toHaveLength(1);
@@ -168,7 +168,7 @@ describe('itemized prompt view counter basis', () => {
     });
 
     test('shows a fallback copy\'s name without a label or ~', async () => {
-        await promptItemize([textSet(answer('Gemma / Gemini', 'fallback'))], 0);
+        await promptItemize([textSet(tokenizerDescription('Gemma / Gemini', 'fallback'))], 0);
 
         const name = nameSpan();
         expect(name.text()).toBe('Gemma / Gemini');
@@ -178,7 +178,7 @@ describe('itemized prompt view counter basis', () => {
     });
 
     test('marks the name in the chat completion view', async () => {
-        await promptItemize([chatSet(answer('API (llama.cpp)', 'unknown'))], 0);
+        await promptItemize([chatSet(tokenizerDescription('API (llama.cpp)', 'unknown'))], 0);
 
         const name = nameSpan();
         expect(name.text()).toBe('API (llama.cpp)');
