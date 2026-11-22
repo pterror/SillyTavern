@@ -1475,7 +1475,6 @@ impl Inner {
 
     /// Lays out a record not moved at `pos`, `joined` to the commit of the record before it, and its engine
     /// entries.
-    #[allow(clippy::too_many_arguments)]
     fn lay_record(
         &self,
         tail: &TailFile,

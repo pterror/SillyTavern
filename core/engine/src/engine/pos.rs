@@ -153,7 +153,7 @@ impl<'a> Files<'a> {
                 file: f.handle,
                 runs: f.runs,
             };
-            let len = src.len()?;
+            let len = src.file_len()?;
             return block_items(&i.cfg.log, &i.seal, &src, len, f.nonce, block, corrupt).map(Some);
         }
         if self.last.as_ref().is_none_or(|(f, _)| *f != file) {
