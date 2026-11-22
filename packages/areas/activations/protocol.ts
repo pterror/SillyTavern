@@ -18,12 +18,12 @@ export type PanelEntry = {
     world: Label;
     start: string;
     open: Opener;
-    why: 'key' | 'always' | 'sticky' | 'decorator';
+    reason: 'key' | 'always' | 'sticky' | 'decorator';
     keys: { key: string; where: Where[] }[];
     via: number[];
 };
 
-export type Cut = { label: Label; world: Label; start: string; open: Opener; why: 'budget' | 'chance' | 'group' };
+export type Cut = { label: Label; world: Label; start: string; open: Opener; reason: 'budget' | 'chance' | 'group' };
 
 export type PanelView = { message: string | null; entries: PanelEntry[]; cut: Cut[]; nameStyles: NameStyles };
 

@@ -33,12 +33,12 @@ import { substituteParams } from '../macro-substitution.js';
  * @typedef {'always' | 'sticky' | 'decorator' | 'key'} ActivationReason
  * @typedef {{
  *   entry: WIEntry,
- *   why: ActivationReason,
+ *   reason: ActivationReason,
  *   step: number,
  *   keys: {key: string, sources: import('./key-matching.js').ScanSource[]}[],
  *   via: WIEntry[],
  * }} ActivatedTrace
- * @typedef {{ entry: WIEntry, why: 'budget' | 'chance' | 'group' }} CutTrace
+ * @typedef {{ entry: WIEntry, reason: 'budget' | 'chance' | 'group' }} CutTrace
  * @typedef {{ activated: ActivatedTrace[], cut: CutTrace[], defaults: import('./key-matching.js').MatchDefaults }} ActivationTrace
  */
 
@@ -121,9 +121,9 @@ export async function activateWorldInfoEntries(entries, chatMessages, options) {
     let activatedText = '';
     let scanState = scan_state.INITIAL;
     let step = 0;
-    /** @type {Map<WIEntry, {why: ActivationReason, keys: {key: string, sources: import('./key-matching.js').ScanSource[]}[]}>} */
-    const why = new Map();
-    /** @type {Map<WIEntry, CutTrace['why']>} */
+    /** @type {Map<WIEntry, {reason: ActivationReason, keys: {key: string, sources: import('./key-matching.js').ScanSource[]}[]}>} */
+    const reasons = new Map();
+    /** @type {Map<WIEntry, CutTrace['reason']>} */
     const cut = new Map();
     /** @type {{entry: WIEntry, from: number, to: number}[][]} */
     const recurseParts = [];
@@ -153,27 +153,27 @@ export async function activateWorldInfoEntries(entries, chatMessages, options) {
             const decoratorActivation = getDecoratorActivation(entry.decorators);
             if (decoratorActivation === 'activate') {
                 activatedNow.push(entry);
-                why.set(entry, { why: 'decorator', keys: [] });
+                reasons.set(entry, { reason: 'decorator', keys: [] });
                 continue;
             }
             if (decoratorActivation === 'suppress') continue;
 
             if (entry.constant) {
                 activatedNow.push(entry);
-                why.set(entry, { why: 'always', keys: [] });
+                reasons.set(entry, { reason: 'always', keys: [] });
                 continue;
             }
 
             if (isSticky) {
                 activatedNow.push(entry);
-                why.set(entry, { why: 'sticky', keys: [] });
+                reasons.set(entry, { reason: 'sticky', keys: [] });
                 continue;
             }
 
             const textToScan = buffer.get(entry, scanState);
             if (matchesEntryKeys(textToScan, entry, buffer, macroContext)) {
                 activatedNow.push(entry);
-                why.set(entry, { why: 'key', keys: matchedKeys(entry, buffer, scanState, macroContext) });
+                reasons.set(entry, { reason: 'key', keys: matchedKeys(entry, buffer, scanState, macroContext) });
             }
         }
 
@@ -265,14 +265,14 @@ export async function activateWorldInfoEntries(entries, chatMessages, options) {
 
     const content = activatedEntries.map(e => e.content).join('\n');
     for (const entry of activatedEntries) {
-        const found = why.get(entry) ?? { why: 'key', keys: [] };
+        const found = reasons.get(entry) ?? { reason: 'key', keys: [] };
         trace.activated.push({
-            entry, why: found.why, step: stepOf.get(entry) ?? 1, keys: found.keys,
+            entry, reason: found.reason, step: stepOf.get(entry) ?? 1, keys: found.keys,
             via: viaOf(found.keys, recurseParts, recurseTexts, entry, buffer.matchDefaults),
         });
     }
     for (const [entry, reason] of cut) {
-        if (!activated.has(`${entry.world}.${entry.uid}`)) trace.cut.push({ entry, why: reason });
+        if (!activated.has(`${entry.world}.${entry.uid}`)) trace.cut.push({ entry, reason });
     }
     return { activatedEntries, content, trace };
 }

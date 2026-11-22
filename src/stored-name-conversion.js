@@ -4,7 +4,9 @@ import path from 'node:path';
 import { LibraryEngine } from './library-engine.js';
 import { TYPE } from './library-codes.js';
 import { historyWrites } from './entity-values.js';
-import { STORE_DIR, STORED_NAMES_SETTINGS, STORED_NAMES_WORLDBUILDING } from './user-stores.js';
+import { STORE_DIR, STORED_NAMES_ACTIVATIONS, STORED_NAMES_SETTINGS, STORED_NAMES_WORLDBUILDING } from './user-stores.js';
+import { actorIds } from './actor-ids.js';
+import { extraField } from './chat-codec.js';
 import { NAME_SUGGESTION_FIELD, USER_VIEWS_FIELD } from './world-info-engine.js';
 import { WORLD_VIEWS_FIELD } from './world-info/worldbuilding-views.js';
 
@@ -201,10 +203,63 @@ async function convertWorldNames(lib) {
     return counts;
 }
 
+/**
+ * An activation record with each entry's and each cut's `why` as `reason`; null when none was under the old name.
+ * @param {unknown} record
+ */
+function withReasons(record) {
+    if (!isRecord(record)) return null;
+    let renamed = false;
+    const rename = (/** @type {unknown} */ item) => {
+        if (!isRecord(item)) return item;
+        const { renamed: next, count } = renameKeys(/** @type {Record<string, unknown>} */ (item), { why: 'reason' });
+        if (count > 0) renamed = true;
+        return next;
+    };
+    const { entries, cut } = /** @type {{ entries?: unknown, cut?: unknown }} */ (record);
+    const next = {
+        ...record,
+        ...(Array.isArray(entries) ? { entries: entries.map(rename) } : {}),
+        ...(Array.isArray(cut) ? { cut: cut.map(rename) } : {}),
+    };
+    return renamed ? next : null;
+}
+
+/**
+ * Every stored message's activation record, `extra.activations`, with its reasons as `reason`.
+ * @param {LibraryEngine} lib
+ * @param {StoredUser} user
+ * @returns {Promise<Counts>}
+ */
+async function convertActivationReasons(lib, { handle }) {
+    const counts = { activationRecords: 0 };
+    const field = extraField('activations');
+    const next = await lib.nextIds();
+    /** @type {bigint | null} */
+    let user = null;
+    for (let first = 0n; first < next.message; first += BigInt(PAGE)) {
+        const ids = [];
+        for (let id = first; id < first + BigInt(PAGE) && id < next.message; id++) ids.push(id);
+        /** @type {object[]} */
+        const records = [];
+        for (const message of await lib.store.chatQuery('messages', { ids })) {
+            const stored = message?.values.find((/** @type {{ field: unknown }} */ v) => v.field === field);
+            const record = withReasons(parsed(stored?.json));
+            if (record === null) continue;
+            if (user === null) user = (await actorIds(lib.store, next, { user: handle }, records)).user;
+            records.push({ kind: 'jsonValue', message: message.id, field, json: JSON.stringify(record), user });
+            counts.activationRecords++;
+        }
+        if (records.length > 0) await lib.store.commit(records);
+    }
+    return counts;
+}
+
 /** @type {readonly Step[]} */
 export const STORED_NAME_STEPS = Object.freeze([
     { marker: STORED_NAMES_SETTINGS, changes: [STORE_DIR], convert: convertSettingNames },
     { marker: STORED_NAMES_WORLDBUILDING, changes: [STORE_DIR], convert: convertWorldNames },
+    { marker: STORED_NAMES_ACTIVATIONS, changes: [STORE_DIR], convert: convertActivationReasons },
 ]);
 
 /**

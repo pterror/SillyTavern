@@ -349,7 +349,7 @@ async function run() {
     assert.deepEqual(input.activations.cut, []);
     const recorded = Object.fromEntries(input.activations.entries.map(e => [JSON.stringify(e.ref), e]));
     const tower = recorded[JSON.stringify(await refOf('wi1'))];
-    assert.equal(tower.why, 'key');
+    assert.equal(tower.reason, 'key');
     assert.deepEqual(tower.keys, [{ key: 'traveler', in: [{ node: storedNodes.at(-3), spans: [[13, 21]], of: getStringHash(storedMessages.at(-3).mes) }] }], 'the matched name, in the stored message it was found in, at its place in that message\'s text, with the text those offsets are into');
     const secret = recorded[JSON.stringify(await refOf('wi2'))];
     assert.deepEqual(secret.keys, [{ key: 'nice to meet', in: [{ node: storedNodes.at(-2), spans: [[8, 20]], of: getStringHash(storedMessages.at(-2).mes) }] }]);
