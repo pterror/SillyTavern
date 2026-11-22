@@ -60,7 +60,11 @@ fn wait_for_room(pool: &Pool) {
             return;
         }
         pool.request_room();
-        std::thread::sleep(std::time::Duration::from_micros(100));
+        if pool.exec.is_simulated() {
+            assert!(pool.exec.pump(), "no room and no step queued to make some");
+        } else {
+            std::thread::sleep(std::time::Duration::from_micros(100));
+        }
     }
 }
 
@@ -190,7 +194,9 @@ fn reads_merge_buffers_and_runs_through_flushes_and_merges() {
 #[test]
 fn a_merge_runs_as_many_steps_reads_see_through_it_and_a_stop_part_way_leaves_nothing() {
     let dir = temp_dir("steps");
-    let ks = open(&dir);
+    // Simulated, so no step runs but those this test runs: it stops a merge between two of its steps.
+    let ks = Keyspace::open(&dir, SMALL, Pool::simulated(16 << 10, 64 << 10, 4, 1, 1), plain()).unwrap();
+    ks.start(Box::new(NoHooks)).unwrap();
     let mut model = BTreeMap::new();
     let mut end = 0;
     let mut seen = false;
@@ -198,8 +204,13 @@ fn a_merge_runs_as_many_steps_reads_see_through_it_and_a_stop_part_way_leaves_no
         load(&ks, 1500, &mut model, &mut end);
         ks.freeze_at(end);
         ks.wait_flushed().unwrap();
-        if !ks.merging.lock().unwrap().is_empty() {
-            seen = true;
+        while ks.merge_step() {
+            if !ks.merging.lock().unwrap().is_empty() {
+                seen = true;
+                break;
+            }
+        }
+        if seen {
             check(&ks, &model);
             break;
         }
