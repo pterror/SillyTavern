@@ -127,6 +127,7 @@ impl<L: Log> Shared<L> {
             let st = &mut *st;
             let rec = ops::Recording {
                 inner: &*self.run,
+                cache: &self.cache,
                 facts: RefCell::new(BTreeMap::new()),
             };
             let start = ops::Start {

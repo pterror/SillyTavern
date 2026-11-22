@@ -67,7 +67,7 @@ pub(super) fn ptr_of(v: &Value) -> Option<usize> {
     }
 }
 
-struct Ids<'a>(&'a std::cell::RefCell<Caches>);
+pub(super) struct Ids<'a>(pub &'a std::cell::RefCell<Caches>);
 
 impl Memo for Ids<'_> {
     fn id_of(&self, v: &Value) -> Option<Id> {
@@ -123,6 +123,22 @@ impl<K: Keys> tree::Fetch for Fetcher<'_, '_, K> {
     }
 }
 
+impl Tree {
+    /// `v`'s tree, its nodes encoded where the cache doesn't know their ids.
+    pub fn of(v: &Value, cache: &std::cell::RefCell<Caches>) -> Tree {
+        let Node { encoding, kids } = tree::encode(v.clone(), &Ids(cache));
+        Tree {
+            enc: encoding.into(),
+            kids: Rc::new(kids),
+        }
+    }
+
+    /// The content id of its root.
+    pub fn id(&self) -> Id {
+        tree::id(&self.enc)
+    }
+}
+
 impl<K: Keys> Tx<'_, K> {
     pub fn tree(&self, v: &Value) -> Tree {
         let Node { encoding, kids } = tree::encode(v.clone(), &Ids(self.cache()));
@@ -147,8 +163,15 @@ impl<K: Keys> Tx<'_, K> {
     where
         K: Staging,
     {
-        let Node { encoding, kids } = tree::encode(v.clone(), &Ids(self.cache()));
-        let mut todo: Vec<(Id, Kid)> = kids;
+        self.portable_tree(&Tree::of(v, self.cache()), nodes)
+    }
+
+    /// [`Tx::portable`] of a tree made already.
+    pub fn portable_tree(&self, t: &Tree, nodes: &mut std::collections::BTreeMap<Id, Vec<u8>>) -> Result<Vec<u8>>
+    where
+        K: Staging,
+    {
+        let mut todo: Vec<(Id, Kid)> = (*t.kids).clone();
         while let Some((id, kid)) = todo.pop() {
             if nodes.contains_key(&id)
                 || self
@@ -162,7 +185,7 @@ impl<K: Keys> Tx<'_, K> {
             nodes.insert(id, n.encoding);
             todo.extend(n.kids);
         }
-        Ok(encoding)
+        Ok(t.enc.to_vec())
     }
 }
 

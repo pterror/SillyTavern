@@ -50,12 +50,14 @@ pub fn id(encoding: &[u8]) -> Id {
 }
 
 /// A node, encoded, with the nodes its encoding names.
+#[derive(Clone)]
 pub struct Node {
     pub encoding: Vec<u8>,
     pub kids: Vec<(Id, Kid)>,
 }
 
 /// A node another names: encoded, or a value whose id was known, encoded only if it must be.
+#[derive(Clone)]
 pub enum Kid {
     Made(Node),
     Known(Value),
