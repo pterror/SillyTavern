@@ -49,7 +49,7 @@ function showReplyNotSaved(warning) {
     });
 }
 
-const SEEN_NOTICES_KEY = 'tokenizerNoticesShown';
+const SEEN_NOTICES_KEY = 'tokenizerNoticesSeen';
 
 const ONCE_PER_SESSION_KINDS = new Set(['fallback-copy', 'estimate']);
 

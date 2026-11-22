@@ -2,7 +2,7 @@ import { changeStreamRetryDelayMs } from './change-stream-backoff.js';
 
 const TAB_KEY = 'st:tab-session';
 const TOKEN_KEY = 'st:tab-token';
-const POSITION_KEY = 'st:tab-place';
+const POSITION_KEY = 'st:tab-position';
 const CHATS_KEY = 'st:tab-chats';
 const OLD_DEVICE_KEY = 'st:device-session';
 

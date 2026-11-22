@@ -6,7 +6,7 @@ let t = (/** @type {TemplateStringsArray} */ strings, /** @type {any[]} */ ...va
 const CURRENT_ID_KEY = 'characterListViewId';
 const CURRENT_NAME_KEY = 'characterListViewName';
 const DRAFT_KEY = 'characterListViewDraft';
-const APPLIED_VIEW_KEY = 'characterListViewKept';
+const APPLIED_VIEW_KEY = 'characterListViewApplied';
 const PAGE_SIZE = 50;
 
 /** @typedef {{ id: string, name: string, view: import('./character-view.js').CharacterView }} SavedView */
