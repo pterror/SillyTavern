@@ -1423,7 +1423,7 @@ router.post('/greetings/select', validateAvatarUrlMiddleware, async function (re
         await showGreeting(store.lib, tab, avatar, id, order);
         return response.send({ ok: true, greeting_selected: { id } });
     } catch (error) {
-        console.error('Error keeping the greeting shown:', error);
+        console.error('Error saving the selected greeting:', error);
         return response.status(500).send({ ok: false, reason: 'internal error' });
     }
 });

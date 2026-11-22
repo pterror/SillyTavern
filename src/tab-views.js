@@ -1,6 +1,6 @@
 import { TYPE } from './library-codes.js';
 
-export const SELECTED_GREETING_FIELD = 'greeting shown:';
+export const SELECTED_GREETING_FIELD = 'greeting selected:';
 
 /**
  * The greeting a tab's character info shows for a character, as kept: its id, and the order of the move that showed it
