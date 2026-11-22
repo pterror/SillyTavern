@@ -277,11 +277,11 @@ async function updateCharacterCallback(args) {
             toastr.warning(t`Avatar update cancelled`);
         }
 
-        const before = characterThumbnail(character.avatar);
+        const oldThumbnail = characterThumbnail(character.avatar);
         await getOneCharacter(character.avatar);
         if (avatarBlob && !avatarCancelled) {
             await fetch(`/characters/${character.avatar}`, { method: 'GET', cache: 'reload' });
-            replaceDisplayedImage(before, characterThumbnail(character.avatar));
+            replaceDisplayedImage(oldThumbnail, characterThumbnail(character.avatar));
         }
 
         const edited = charactersStore.get(character.avatar)

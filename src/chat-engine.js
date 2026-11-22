@@ -37,9 +37,9 @@ const ALTERNATIVE_WINDOW = 5;
  * @param {boolean} full
  * @returns {[number, number]}
  */
-function alternativeWindow(count, visible, full) {
+function alternativeWindow(count, selectedIndex, full) {
     if (full) return [0, count];
-    const at = Math.max(0, visible);
+    const at = Math.max(0, selectedIndex);
     return [Math.max(0, at - ALTERNATIVE_WINDOW), Math.min(count, at + ALTERNATIVE_WINDOW + 1)];
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1145,8 +1145,8 @@ export class ChatEngine {
         const lands = await this.store.chatQuery('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
         let defaultIndex = -1;
         if (lands !== null) {
-            const visible = (await this.store.chatQuery('path', { tree, at: lands }))[0];
-            const [here] = visible === undefined ? [null] : await this.store.chatQuery('places', { ids: [visible] });
+            const landingNode = (await this.store.chatQuery('path', { tree, at: lands }))[0];
+            const [here] = landingNode === undefined ? [null] : await this.store.chatQuery('places', { ids: [landingNode] });
             const at = here === null ? -1 : segments.findIndex(seg => seg.group === BigInt(here.group));
             if (at >= 0) defaultIndex = starts[at] + slot(segments[at]) + Number(here.place) - 1;
         } else {
@@ -1589,15 +1589,15 @@ export class ChatEngine {
         const lands = await this.store.chatQuery('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
         if (lands !== null) return { message: lands };
         const card = await this.cardGreetings(tree);
-        const [visible] = /** @type {Record<string, any>[]} */ ((await this.openingAlternatives({ tree, actor, range: { limit: 1 }, card })).alternatives);
-        if (typeof visible?.node_id === 'string') {
-            const [id] = await this.messageIds([visible.node_id]);
+        const [defaultGreeting] = /** @type {Record<string, any>[]} */ ((await this.openingAlternatives({ tree, actor, range: { limit: 1 }, card })).alternatives);
+        if (typeof defaultGreeting?.node_id === 'string') {
+            const [id] = await this.messageIds([defaultGreeting.node_id]);
             if (id !== null) return { message: id };
         }
-        if (!Number.isInteger(visible?.extra?.greeting_id)) return { tree };
-        const avatar = visible.original_avatar;
+        if (!Number.isInteger(defaultGreeting?.extra?.greeting_id)) return { tree };
+        const avatar = defaultGreeting.original_avatar;
         const speaker = typeof avatar === 'string' ? (await this.people.byAvatar([avatar])).get(avatar)?.id ?? null : null;
-        return { tree: openingCard(tree, speaker), greeting: visible.extra.greeting_id };
+        return { tree: openingCard(tree, speaker), greeting: defaultGreeting.extra.greeting_id };
     }
 
     /**
@@ -1742,12 +1742,12 @@ export class ChatEngine {
         const same = siblings.filter((id, i) => twinKey(decoded[i], speakerIdOf(stored.get(id))) === want);
         if (!same.length || produced === undefined) return same[0] ?? null;
         const theirs = await this.store.chatQuery('produced', { messages: same });
-        const requested = JSON.stringify(produced);
+        const producedJson = JSON.stringify(produced);
         for (const [i, list] of theirs.entries()) {
-            const visible = await this.resolvedState(list.filter(c => c.value !== null).map(c => ({ variable: c.variable, field: c.key, json: c.value })));
+            const resolvedValues = await this.resolvedState(list.filter(c => c.value !== null).map(c => ({ variable: c.variable, field: c.key, json: c.value })));
             let k = 0;
-            const changes = list.map(c => ({ key: c.key, variable: c.variable, json: c.value === null ? null : visible[k++].json }));
-            if (JSON.stringify(changes) === requested) return same[i];
+            const changes = list.map(c => ({ key: c.key, variable: c.variable, json: c.value === null ? null : resolvedValues[k++].json }));
+            if (JSON.stringify(changes) === producedJson) return same[i];
         }
         return null;
     }
@@ -1942,8 +1942,8 @@ export class ChatEngine {
                         to_group: String(afterPlaces[i].group), to_place: Number(afterPlaces[i].place),
                         alternative: { ...alternativeEntry(this.externalId(after.get(id)), messages[i], !!after.get(id).itemized), is_system: !!messages[i].is_system } })) };
             }
-            const switched = await Promise.all(went.map(async w => ({ node_id: w.node_id, same: await this.sameNamed(tree, w.same) })));
-            return { ok: true, applied, refused, switched, ...(opening_edit ? { opening_edit } : {}) };
+            const sameTextSwipes = await Promise.all(went.map(async w => ({ node_id: w.node_id, same: await this.sameNamed(tree, w.same) })));
+            return { ok: true, applied, refused, sameTextSwipes, ...(opening_edit ? { opening_edit } : {}) };
         }));
     }
 
@@ -2654,7 +2654,7 @@ export class ChatEngine {
      */
     async importChat({ tree, treeSpeaker, name, messages, metadata, actor, bookmark = true }) {
         const asStart = await this.startWriter(tree);
-        const visible = await this.serialized(tree, async () => {
+        const pathNodeIds = await this.serialized(tree, async () => {
             const records = [];
             const { user } = await this.actorIds({ user: actor.user }, records);
             const now = this.now();
@@ -2689,14 +2689,14 @@ export class ChatEngine {
             if (records.length) await this.store.commit(records);
             return this.externalIds(chosen);
         });
-        const last = visible.length ? visible[visible.length - 1] : null;
+        const last = pathNodeIds.length ? pathNodeIds[pathNodeIds.length - 1] : null;
         if (metadata && typeof metadata === 'object' && Object.keys(metadata).length > 0) {
             await this.mergeMetadata({ tree, at: last, set: metadata, unset: [], actor });
         }
-        if (!bookmark) return { ok: true, bookmark: null, name: null, node_ids: visible };
+        if (!bookmark) return { ok: true, bookmark: null, name: null, node_ids: pathNodeIds };
         const made = await this.createBookmark({ tree, node_id: last, name, suggested: true, actor });
         if (!made.ok) return made;
-        return { ok: true, bookmark: made.bookmark, name: made.name, node_ids: visible };
+        return { ok: true, bookmark: made.bookmark, name: made.name, node_ids: pathNodeIds };
     }
 
     /**
@@ -2795,9 +2795,9 @@ export class ChatEngine {
             /** @type {Map<string, [string, string | undefined, boolean]>} */
             const touched = new Map();
             const change = (/** @type {string} */ key, /** @type {string | undefined} */ value, variable = false) => {
-                const values = variable ? vars : now;
-                if (value === undefined) values.delete(key);
-                else values.set(key, value);
+                const stateMap = variable ? vars : now;
+                if (value === undefined) stateMap.delete(key);
+                else stateMap.set(key, value);
                 touched.set(`${variable ? 'v' : 'k'}\u0000${key}`, [key, value, variable]);
             };
             const isObject = (/** @type {unknown} */ v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -2919,10 +2919,10 @@ export class ChatEngine {
      * @returns {Promise<string[]>}
      */
     async storedSendKeys(tree, keys) {
-        const requested = Array.isArray(keys) ? keys.filter(k => typeof k === 'string' && k !== '').slice(0, 100) : [];
-        if (!requested.length) return [];
-        const found = await this.store.chatQuery('sent', { owner: tree, keys: requested.map(k => Buffer.from(k, 'utf8')) });
-        return requested.filter((_, i) => found[i] !== null);
+        const storedKeysAsked = Array.isArray(keys) ? keys.filter(k => typeof k === 'string' && k !== '').slice(0, 100) : [];
+        if (!storedKeysAsked.length) return [];
+        const found = await this.store.chatQuery('sent', { owner: tree, keys: storedKeysAsked.map(k => Buffer.from(k, 'utf8')) });
+        return storedKeysAsked.filter((_, i) => found[i] !== null);
     }
 
 
@@ -3204,9 +3204,9 @@ export class ChatEngine {
      */
     async recentSessions({ before, limit, withMetadata = false }) {
         const page = await this.store.chatQuery('recent', { limit: limit + 1, ...(before === undefined ? {} : { before }) });
-        const visible = page.slice(0, limit);
-        const sessions = visible.length ? await this.store.chatQuery('sessions', { ids: visible.map(e => e.session) }) : [];
-        const entries = visible.map((e, i) => ({ sid: e.session, position: e.position, tree: sessions[i]?.tree ?? null, at: sessions[i]?.at ?? null }));
+        const pageEntries = page.slice(0, limit);
+        const sessions = pageEntries.length ? await this.store.chatQuery('sessions', { ids: pageEntries.map(e => e.session) }) : [];
+        const entries = pageEntries.map((e, i) => ({ sid: e.session, position: e.position, tree: sessions[i]?.tree ?? null, at: sessions[i]?.at ?? null }));
         return { rows: await this.sessionRows(entries, withMetadata), more: page.length > limit };
     }
 
@@ -3253,8 +3253,8 @@ export class ChatEngine {
             chat = bookmark === null ? { session, tree: of.tree } : { bookmark };
         }
         const page = await this.store.chatQuery('recentHistory', { ...chat, limit: limit + 1, ...(before === null ? {} : { before: Buffer.from(before, 'base64url') }) });
-        const visible = page.slice(0, limit);
-        return { entries: await this.historyEntries(visible), next: page.length > limit ? visible[visible.length - 1].cursor.toString('base64url') : null };
+        const pageEntries = page.slice(0, limit);
+        return { entries: await this.historyEntries(pageEntries), next: page.length > limit ? pageEntries[pageEntries.length - 1].cursor.toString('base64url') : null };
     }
 
     /**
@@ -3270,10 +3270,10 @@ export class ChatEngine {
         const chat = bookmark === null ? { session: BigInt(session), tree: BigInt(tree) } : { bookmark: BigInt(bookmark) };
         const page = await this.store.chatQuery('historyLeaves', { ...chat, ...(split === null ? {} : { split: BigInt(split) }), limit: limit + 1, ...(before === null ? {} : { before: Buffer.from(before, 'base64url') }) });
         /** @type {{ cursor: Buffer, message: bigint }[]} */
-        const visible = page.slice(0, limit);
-        const messages = await this.historyMessages(visible.map(t => t.message));
-        const leaves = /** @type {HistoryMessage[]} */ (visible.map(t => messages.get(t.message)).filter(m => m !== undefined));
-        return { leaves, next: page.length > limit ? visible[visible.length - 1].cursor.toString('base64url') : null };
+        const pageLeaves = page.slice(0, limit);
+        const messages = await this.historyMessages(pageLeaves.map(t => t.message));
+        const leaves = /** @type {HistoryMessage[]} */ (pageLeaves.map(t => messages.get(t.message)).filter(m => m !== undefined));
+        return { leaves, next: page.length > limit ? pageLeaves[pageLeaves.length - 1].cursor.toString('base64url') : null };
     }
 
     /**
@@ -3371,11 +3371,11 @@ export class ChatEngine {
      */
     async bookmarks({ tree, after, limit }) {
         const page = await this.store.chatQuery('treeBookmarks', { tree, limit: limit + 1, ...(after === undefined ? {} : { after: BigInt(after) }) });
-        const visible = page.slice(0, limit);
-        const external = await this.externalIds(visible.flatMap(b => [b.at, b.createdAt]).filter(id => id !== null));
+        const pageBookmarks = page.slice(0, limit);
+        const external = await this.externalIds(pageBookmarks.flatMap(b => [b.at, b.createdAt]).filter(id => id !== null));
         let e = 0;
         const next = (/** @type {bigint | null} */ id) => (id === null ? null : external[e++]);
-        const rows = visible.map(b => ({
+        const rows = pageBookmarks.map(b => ({
             id: String(b.id),
             name: b.name,
             mode: b.mode === MODE.pinned ? 'pinned' : 'following',

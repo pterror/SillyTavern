@@ -496,7 +496,7 @@ pub fn tighten(
     term: &str,
     block: u64,
 ) -> Result<(), StoreError> {
-    let mut target = block_target_maxima(view, scope, term, block)?;
+    let mut target_maxima = block_target_maxima(view, scope, term, block)?;
     for level in 0..=top_level(block) {
         let node = node_of(block, level);
         let (group, first) = max_slot(node, false);
@@ -507,7 +507,7 @@ pub fn tighten(
             .iter_mut()
             .filter(|p| p.0 >> NODE_SLOT_BITS == first >> NODE_SLOT_BITS)
         {
-            let w = target.get(&(p.0 - first)).copied().unwrap_or(0);
+            let w = target_maxima.get(&(p.0 - first)).copied().unwrap_or(0);
             if w < p.1 {
                 p.1 = w;
                 fell = true;
@@ -522,9 +522,9 @@ pub fn tighten(
         } else {
             out.put(k, map_bytes(&m));
         }
-        target.clear();
+        target_maxima.clear();
         for &(sl, v) in &m {
-            let w = target.entry(sl & ((1 << NODE_SLOT_BITS) - 1)).or_insert(v);
+            let w = target_maxima.entry(sl & ((1 << NODE_SLOT_BITS) - 1)).or_insert(v);
             *w = (*w).max(v);
         }
     }
@@ -571,7 +571,7 @@ pub fn target_maxima_of(
             _ => docs.push((d, vec![hit])),
         }
     }
-    let mut target: HashMap<u32, u32> = HashMap::new();
+    let mut target_maxima: HashMap<u32, u32> = HashMap::new();
     let mut lens_at: Option<(u64, Vec<(u32, u32)>)> = None;
     for (d, hits) in &docs {
         let lblock = d >> LENGTH_BITS;
@@ -590,7 +590,7 @@ pub fn target_maxima_of(
         }
         let mut most = |sub: u32, v: f64| {
             let b = max_bits(v);
-            let w = target.entry(sub).or_insert(b);
+            let w = target_maxima.entry(sub).or_insert(b);
             *w = (*w).max(b);
         };
         for &r in readings(term) {
@@ -605,7 +605,7 @@ pub fn target_maxima_of(
             }
         }
     }
-    Ok(target)
+    Ok(target_maxima)
 }
 
 fn carried(view: &View, term: &str, as_prefix: bool, block: u64) -> Result<Vec<u64>, StoreError> {

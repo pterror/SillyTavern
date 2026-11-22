@@ -101,8 +101,8 @@ router.post('/from-character', getFileNameValidationFunction('overwrite_name'), 
         const crop = cropOf(await lib.entity(TYPE.character, avatar));
         const filename = sanitize(overwriteName);
         cacheBuster.bust(request, response);
-        const saved = await savePersonaImage(request, filename, image, crop);
-        return response.send({ path: filename, ...saved, ref: avatarRefString(TYPE.personaImage, filename) });
+        const savedImage = await savePersonaImage(request, filename, image, crop);
+        return response.send({ path: filename, ...savedImage, ref: avatarRefString(TYPE.personaImage, filename) });
     } catch (err) {
         console.error('Error making a persona image from a character:', err);
         return response.status(400).send('Is not a valid image');
@@ -120,9 +120,9 @@ router.post('/upload', getFileNameValidationFunction('overwrite_name'), async (r
         if (request.body.overwrite_name) cacheBuster.bust(request, response);
 
         const filename = sanitize(request.body.overwrite_name || `${Date.now()}.png`);
-        const saved = await savePersonaImage(request, filename, image, crop);
+        const savedImage = await savePersonaImage(request, filename, image, crop);
         fs.unlinkSync(pathToUpload);
-        return response.send({ path: filename, ...saved, ref: avatarRefString(TYPE.personaImage, filename) });
+        return response.send({ path: filename, ...savedImage, ref: avatarRefString(TYPE.personaImage, filename) });
     } catch (err) {
         console.error('Error uploading user avatar:', err);
         return response.status(400).send('Is not a valid image');

@@ -71,15 +71,15 @@ function blockState(page, avatar) {
         const response = await fetch('/api/chats/open', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar }) });
         const stored = (await response.json()).messages.find(m => m.mes === 'Two days on foot.');
         return {
-            displayed: reasoningOf(context.chat[at]?.extra),
+            pageReasoning: reasoningOf(context.chat[at]?.extra),
             stored: reasoningOf(stored?.extra),
-            rendered: document.querySelector(`#chat .mes[mesid="${at}"] .mes_reasoning_details`)?.checkVisibility() ?? null,
+            detailsVisible: document.querySelector(`#chat .mes[mesid="${at}"] .mes_reasoning_details`)?.checkVisibility() ?? null,
         };
     }, avatar);
 }
 
-const EMPTY = { displayed: '', stored: '', rendered: true };
-const NONE = { displayed: null, stored: null, rendered: false };
+const EMPTY = { pageReasoning: '', stored: '', detailsVisible: true };
+const NONE = { pageReasoning: null, stored: null, detailsVisible: false };
 
 test.describe('empty reasoning block', () => {
     test.beforeEach(testSetup.awaitST);
@@ -109,10 +109,10 @@ test.describe('empty reasoning block', () => {
             const { Popup } = await import('/scripts/popup.js');
             Popup.show.confirm = async () => true;
         });
-        const displayed = page.locator('#chat .mes[mesid="2"]');
-        await displayed.locator('.mes_reasoning_header').click();
-        await displayed.locator('.mes_reasoning_edit').click();
-        await displayed.locator('.mes_reasoning_delete').click();
+        const pageReasoning = page.locator('#chat .mes[mesid="2"]');
+        await pageReasoning.locator('.mes_reasoning_header').click();
+        await pageReasoning.locator('.mes_reasoning_edit').click();
+        await pageReasoning.locator('.mes_reasoning_delete').click();
         await expect.poll(() => blockState(page, avatar)).toEqual(NONE);
     });
 

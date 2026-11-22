@@ -122,13 +122,13 @@ export function greetingRecords(entity, stored, model) {
     const texts = new Map((stored?.values ?? []).filter(v => typeof v.field === 'number' && v.field >= 1024).map(v => [v.field, v.text ?? '']));
     const placed = new Map((stored?.items ?? []).filter(i => i.list === GREETING_LIST).map(i => [i.item, i.position]));
     const others = model.greetings.filter(g => g.id !== model.defaultId);
-    const requested = new Set(others.map(g => g.id));
+    const otherIds = new Set(others.map(g => g.id));
     for (const item of placed.keys()) {
-        if (!requested.has(item)) records.push({ kind: 'itemDelete', entity, list: GREETING_LIST, item });
+        if (!otherIds.has(item)) records.push({ kind: 'itemDelete', entity, list: GREETING_LIST, item });
     }
     const positions = others.map(g => placed.get(g.id) ?? -1);
     const kept = longestIncreasingRun(positions);
-    const taken = new Set([...placed.entries()].filter(([item]) => requested.has(item)).map(([, position]) => position));
+    const takenPositions = new Set([...placed.entries()].filter(([item]) => otherIds.has(item)).map(([, position]) => position));
     /** @type {number[]} */
     const next = positions.map((p, i) => (kept.has(i) ? p : -1));
     let fits = true;
@@ -144,7 +144,7 @@ export function greetingRecords(entity, stored, model) {
         const step = Math.max(1, Math.floor((hi - at) / (j - i + 1)));
         for (let k = i; k < j && fits; k++) {
             at += step;
-            while (taken.has(at) && at < hi) at++;
+            while (takenPositions.has(at) && at < hi) at++;
             if (at >= hi) fits = false;
             next[k] = at;
         }

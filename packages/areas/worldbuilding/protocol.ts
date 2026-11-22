@@ -427,8 +427,8 @@ export type HoverCard = EntryAt & {
 
 export type CardRequest = { entries: EntryAt[]; reply: string | null };
 
-// The cards of the entries `requested` names that are still there, in its order; `requested` null: none was asked for.
-export type CardView = { requested: CardRequest | null; cards: HoverCard[] };
+// The cards of the entries `cardRequest` names that are still there, in its order; `cardRequest` null: none was asked for.
+export type CardView = { cardRequest: CardRequest | null; cards: HoverCard[] };
 
 export type ExportedWorld = { fileName: string; json: string };
 

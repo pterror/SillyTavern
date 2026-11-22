@@ -207,8 +207,8 @@ export async function cacheGroups(page, ids) {
             retainCachedGroups(() => kept);
         }
         for (const id of ids) window['__testCachedGroups'].add(id);
-        const cached = await getGroups(ids);
-        return ids.filter(id => !cached.has(id));
+        const cachedGroups = await getGroups(ids);
+        return ids.filter(id => !cachedGroups.has(id));
     }, ids);
     if (missing.length > 0) throw new Error(`cacheGroups: no such groups: ${missing.join(', ')}`);
 }

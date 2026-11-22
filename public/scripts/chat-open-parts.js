@@ -24,8 +24,8 @@ export function chatOpenAsks(owner) {
     /** @type {Record<string, unknown>} */
     const asks = {};
     for (const [name, ask] of askers) {
-        const requested = ask(owner);
-        if (requested !== undefined) asks[name] = requested;
+        const partQuery = ask(owner);
+        if (partQuery !== undefined) asks[name] = partQuery;
     }
     return asks;
 }

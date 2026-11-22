@@ -75,13 +75,13 @@ test('captures canonical values in Solid preset ports', async () => {
     assert.equal(current.temperature, 0.43);
     await presetPorts.save(user, 'openai', { name: 'UI custom', data: { temperature: 0.29, chat_completion_source: 'custom', custom_url: 'http://localhost:1234' } });
     await presetPorts.select(userScope(user), 'openai', 'UI custom');
-    let stored = settingsStore.readAllSettings(directories);
-    assert.equal(stored.oai_settings.temp_openai, 0.29);
-    assert.equal(stored.oai_settings.chat_completion_source, before);
+    let savedSettings = settingsStore.readAllSettings(directories);
+    assert.equal(savedSettings.oai_settings.temp_openai, 0.29);
+    assert.equal(savedSettings.oai_settings.chat_completion_source, before);
     await reopen(directories, handle);
-    stored = settingsStore.readAllSettings(directories);
-    assert.equal(stored.oai_settings.temp_openai, 0.29);
-    assert.equal(stored.oai_settings.preset_settings_openai, 'UI custom');
+    savedSettings = settingsStore.readAllSettings(directories);
+    assert.equal(savedSettings.oai_settings.temp_openai, 0.29);
+    assert.equal(savedSettings.oai_settings.preset_settings_openai, 'UI custom');
     assert.equal(await presetPorts.save(user, 'openai', { name: 'UI/custom', data: {} }), null);
 });
 
@@ -92,9 +92,9 @@ test('reads imported NovelAI lengths in the right units', async () => {
     const user = { handle, directories };
     await presetPorts.save(user, 'novel', { name: 'UI novel', data: { temperature: 1.1, max_length: 123, max_context: 8000 } });
     await presetPorts.select(userScope(user), 'novel', 'UI novel');
-    const stored = settingsStore.readAllSettings(directories);
-    assert.equal(stored.amount_gen, 123);
-    assert.equal(stored.max_context, 8000);
+    const savedSettings = settingsStore.readAllSettings(directories);
+    assert.equal(savedSettings.amount_gen, 123);
+    assert.equal(savedSettings.max_context, 8000);
     const current = await presetPorts.current(userScope(user), 'novel');
     assert.equal(current.genamt, 123);
     assert.equal(current.max_length, 8000);
@@ -110,12 +110,12 @@ test('writes only what a selected preset changes', async () => {
     const selecting = Promise.all([presetPorts.select(userScope(user), 'openai', 'Calm'), presetPorts.select(userScope(user), 'context', 'Calm')]);
     const writing = settingsStore.writeSettingsKeys(directories, { 'power_user.auto_swipe': true, 'oai_settings.top_p_openai': 0.55 });
     await Promise.all([selecting, writing]);
-    for (const stored of [settingsStore.readAllSettings(directories), (await reopen(directories, handle), settingsStore.readAllSettings(directories))]) {
-        assert.equal(stored.power_user.auto_swipe, true);
-        assert.equal(stored.oai_settings.top_p_openai, 0.55);
-        assert.equal(stored.oai_settings.preset_settings_openai, 'Calm');
-        assert.equal(stored.oai_settings.temp_openai, 0.21);
-        assert.equal(stored.power_user.context.preset, 'Calm');
+    for (const savedSettings of [settingsStore.readAllSettings(directories), (await reopen(directories, handle), settingsStore.readAllSettings(directories))]) {
+        assert.equal(savedSettings.power_user.auto_swipe, true);
+        assert.equal(savedSettings.oai_settings.top_p_openai, 0.55);
+        assert.equal(savedSettings.oai_settings.preset_settings_openai, 'Calm');
+        assert.equal(savedSettings.oai_settings.temp_openai, 0.21);
+        assert.equal(savedSettings.power_user.context.preset, 'Calm');
     }
 });
 
@@ -138,10 +138,10 @@ test('writes a preset chosen at the character level there, discarding its overri
     const cara = userScope(user, { avatar: 'Cara.png' }, 'character');
 
     await presetPorts.select(cara, 'openai', 'Cold');
-    const stored = document.view({ avatar: 'Cara.png' });
-    assert.equal(stored.settings.oai_settings.preset_settings_openai, 'Cold');
-    assert.equal(stored.sources['oai_settings.preset_settings_openai'], 'character');
-    assert.equal(stored.settings.oai_settings.temp_openai, 0.1);
+    const savedSettings = document.view({ avatar: 'Cara.png' });
+    assert.equal(savedSettings.settings.oai_settings.preset_settings_openai, 'Cold');
+    assert.equal(savedSettings.sources['oai_settings.preset_settings_openai'], 'character');
+    assert.equal(savedSettings.settings.oai_settings.temp_openai, 0.1);
     const level = document.model().statements.levels['character:Cara.png'];
     assert.deepEqual(level.bundles, { 'preset.openai': 'openai:Cold' });
     assert.deepEqual(level.overrides ?? {}, {});
@@ -164,26 +164,26 @@ test('applies linked context and instruct templates together', async () => {
     } });
     await settingsStore.writeSettingsKeys(directories, { 'power_user.instruct.bind_to_context': true, 'power_user.instruct.enabled': false });
     await presetPorts.select(userScope(user), 'context', 'Paired');
-    let stored = settingsStore.readAllSettings(directories);
-    assert.equal(stored.power_user.context.preset, 'Paired');
-    assert.equal(stored.power_user.context.story_string, 'Paired story');
-    assert.equal(stored.power_user.instruct.preset, 'Paired');
-    assert.equal(stored.power_user.instruct.enabled, true);
-    assert.equal(stored.power_user.instruct.bind_to_context, true);
-    assert.equal(stored.power_user.instruct.output_suffix, 'Legacy suffix');
-    assert.equal(stored.power_user.instruct.names_behavior, 'force');
-    assert.equal(stored.power_user.always_force_name2, false);
-    assert.equal(stored.power_user.single_line, true);
+    let savedSettings = settingsStore.readAllSettings(directories);
+    assert.equal(savedSettings.power_user.context.preset, 'Paired');
+    assert.equal(savedSettings.power_user.context.story_string, 'Paired story');
+    assert.equal(savedSettings.power_user.instruct.preset, 'Paired');
+    assert.equal(savedSettings.power_user.instruct.enabled, true);
+    assert.equal(savedSettings.power_user.instruct.bind_to_context, true);
+    assert.equal(savedSettings.power_user.instruct.output_suffix, 'Legacy suffix');
+    assert.equal(savedSettings.power_user.instruct.names_behavior, 'force');
+    assert.equal(savedSettings.power_user.always_force_name2, false);
+    assert.equal(savedSettings.power_user.single_line, true);
     await presetPorts.save(user, 'context', { name: 'Other', data: { story_string: 'Other story', story_string_position: 0 } });
     await presetPorts.save(user, 'instruct', { name: 'Other', data: { input_sequence: 'Other user:' } });
     await presetPorts.select(userScope(user), 'instruct', 'Other');
-    stored = settingsStore.readAllSettings(directories);
-    assert.equal(stored.power_user.context.preset, 'Other');
-    assert.equal(stored.power_user.context.story_string, 'Other story');
-    assert.equal(stored.power_user.always_force_name2, true);
-    assert.equal(stored.power_user.single_line, false);
-    assert.equal(stored.power_user.context.story_string_depth, 1);
-    assert.equal(stored.power_user.instruct.system_same_as_user, false);
+    savedSettings = settingsStore.readAllSettings(directories);
+    assert.equal(savedSettings.power_user.context.preset, 'Other');
+    assert.equal(savedSettings.power_user.context.story_string, 'Other story');
+    assert.equal(savedSettings.power_user.always_force_name2, true);
+    assert.equal(savedSettings.power_user.single_line, false);
+    assert.equal(savedSettings.power_user.context.story_string_depth, 1);
+    assert.equal(savedSettings.power_user.instruct.system_same_as_user, false);
     await settingsStore.writeSettingsKeys(directories, { 'power_user.instruct.bind_to_context': false });
     await presetPorts.select(userScope(user), 'context', 'Paired');
     assert.equal(settingsStore.readAllSettings(directories).power_user.instruct.preset, 'Other');

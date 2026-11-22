@@ -5,7 +5,7 @@ let user;
 /** @type {import('node:http').Server} */
 let server;
 /** @type {{ route: string, body: any }[]} */
-const requested = [];
+const posts = [];
 /** @type {string[]} */
 let output;
 
@@ -38,7 +38,7 @@ beforeAll(async () => {
     app.get('/csrf-token', (_req, res) => res.json({ token: 'test' }));
     app.use((req, _res, next) => {
         req.user = user.user;
-        if (req.method === 'POST') requested.push({ route: req.path, body: req.body });
+        if (req.method === 'POST') posts.push({ route: req.path, body: req.body });
         next();
     });
     app.use('/api/characters', (await import('../src/endpoints/characters.js')).router);
@@ -75,12 +75,12 @@ function section(title) {
 
 describe('scripts/stats.js', () => {
     test('requests at most 10 rows for each top-10 section', () => {
-        const lists = requested.filter(a => a.route === '/api/characters/query' && a.body.pageSize === 10);
+        const lists = posts.filter(a => a.route === '/api/characters/query' && a.body.pageSize === 10);
         expect(lists).toHaveLength(4);
-        const tags = requested.filter(a => a.route === '/api/tags/query');
+        const tags = posts.filter(a => a.route === '/api/tags/query');
         expect(tags).toHaveLength(1);
         expect(tags[0].body.pageSize).toBe(10);
-        expect(requested.every(a => a.route.endsWith('/query') && a.route !== '/api/ui/query' ? a.body.pageSize <= 10 || a.body.pageSize === 1 : true)).toBe(true);
+        expect(posts.every(a => a.route.endsWith('/query') && a.route !== '/api/ui/query' ? a.body.pageSize <= 10 || a.body.pageSize === 1 : true)).toBe(true);
     });
 
     test('prints the overview totals', () => {
@@ -93,7 +93,7 @@ describe('scripts/stats.js', () => {
     });
 
     test('requests message counts without a session', () => {
-        const queryRequests = requested.filter(a => a.route === '/api/ui/query');
+        const queryRequests = posts.filter(a => a.route === '/api/ui/query');
         expect(queryRequests).toEqual([{ route: '/api/ui/query', body: { type: 'usageStats.get', payload: { of: 'all' } } }]);
     });
 

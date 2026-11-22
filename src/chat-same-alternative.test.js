@@ -69,18 +69,18 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
 
         const typed = await edit(id.b1x, 'b1', false);
         assert.deepEqual(typed.refused, [{ node_id: id.b1x, reason: 'an alternative with this text already exists', same: { node_id: id.b1 } }]);
-        assert.deepEqual(typed.switched, []);
+        assert.deepEqual(typed.sameTextSwipes, []);
         assert.equal(await textOf(id.b1x), 'b1x');
         assert.deepEqual(await visiblePath(), ['g', 'u1', 'b1x'], 'an edit still being typed moves no one');
 
         const done = await edit(id.b1x, 'b1');
-        assert.deepEqual([done.applied, done.refused, done.switched], [0, [], [{ node_id: id.b1x, same: { node_id: id.b1 } }]]);
+        assert.deepEqual([done.applied, done.refused, done.sameTextSwipes], [0, [], [{ node_id: id.b1x, same: { node_id: id.b1 } }]]);
         assert.equal(await textOf(id.b1x), 'b1x', 'the edit is not stored as a duplicate');
         assert.deepEqual(await visiblePath(), ['g', 'u1', 'b1', 'u2'], 'the session shows the one with that text, with what is under it');
 
         for (const text of [' b1', 'b1 ', 'b1\n']) {
             const kept = await edit(id.b1x, text);
-            assert.deepEqual([kept.applied, kept.switched], [1, []], `${JSON.stringify(text)} differs from "b1"`);
+            assert.deepEqual([kept.applied, kept.sameTextSwipes], [1, []], `${JSON.stringify(text)} differs from "b1"`);
             assert.equal(await textOf(id.b1x), text);
         }
 
@@ -119,12 +119,12 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
 
         assert.deepEqual((await edit(id['Own B'], 'Own A', false)).refused.map(r => r.same), [{ node_id: id['Own A'] }]);
         const done = await edit(id['Own B'], 'Own A');
-        assert.deepEqual(done.switched, [{ node_id: id['Own B'], same: { node_id: id['Own A'] } }]);
+        assert.deepEqual(done.sameTextSwipes, [{ node_id: id['Own B'], same: { node_id: id['Own A'] } }]);
         assert.equal(await textOf(id['Own B']), 'Own B');
         assert.deepEqual(await visiblePath(), ['Own A', 'u1']);
 
         const spaced = await edit(id['Own B'], 'Own A ');
-        assert.deepEqual([spaced.applied, spaced.switched], [1, []]);
+        assert.deepEqual([spaced.applied, spaced.sameTextSwipes], [1, []]);
         assert.equal(await textOf(id['Own B']), 'Own A ');
         await store.close();
     });
@@ -137,14 +137,14 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const before = await offered();
 
         const done = await edit(id['Greeting 2, edited'], 'Greeting 2');
-        assert.deepEqual([done.applied, done.switched], [0, [{ node_id: id['Greeting 2, edited'], same: { greeting_id: 7 } }]]);
+        assert.deepEqual([done.applied, done.sameTextSwipes], [0, [{ node_id: id['Greeting 2, edited'], same: { greeting_id: 7 } }]]);
         assert.equal(await textOf(id['Greeting 2, edited']), 'Greeting 2, edited');
         assert.deepEqual(await visiblePath(), [], 'with nothing after the opening, the session is at the root');
         assert.deepEqual(await chosen(), { card: t, id: 7, epoch: 0 });
         assert.deepEqual(await offered(), before, 'and nothing is stored');
 
         const spaced = await edit(id['Greeting 2, edited'], 'Greeting 2 ');
-        assert.deepEqual([spaced.applied, spaced.switched], [1, []]);
+        assert.deepEqual([spaced.applied, spaced.sameTextSwipes], [1, []]);
         assert.equal(await textOf(id['Greeting 2, edited']), 'Greeting 2 ');
         await store.close();
     });
@@ -159,8 +159,8 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
 
         const done = await edit(id['Greeting 2, edited'], 'Greeting 2');
         assert.equal(done.applied, 0);
-        const [held] = done.switched.map((/** @type {any} */ x) => x.same.node_id);
-        assert.deepEqual(done.switched, [{ node_id: id['Greeting 2, edited'], same: { node_id: held } }]);
+        const [held] = done.sameTextSwipes.map((/** @type {any} */ x) => x.same.node_id);
+        assert.deepEqual(done.sameTextSwipes, [{ node_id: id['Greeting 2, edited'], same: { node_id: held } }]);
         assert.notEqual(held, id['Greeting 2, edited']);
         assert.equal(await textOf(id['Greeting 2, edited']), 'Greeting 2, edited', 'the edited opening keeps its text');
         assert.equal(await textOf(held), 'Greeting 2');
@@ -215,15 +215,15 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.deepEqual(await visiblePath(), ['g', 'hello']);
 
         const otherPersona = await edit(id['hi there'], 'hi');
-        assert.deepEqual([otherPersona.applied, otherPersona.switched], [1, []], 'a persona with the same name is another author');
+        assert.deepEqual([otherPersona.applied, otherPersona.sameTextSwipes], [1, []], 'a persona with the same name is another author');
         assert.equal(await textOf(id['hi there']), 'hi');
         const samePersona = await edit(id.hello, 'hi');
-        assert.deepEqual(samePersona.switched, [{ node_id: id.hello, same: { node_id: id.hi } }]);
+        assert.deepEqual(samePersona.sameTextSwipes, [{ node_id: id.hello, same: { node_id: id.hi } }]);
         assert.deepEqual(await visiblePath(), ['g', 'hi']);
 
         await send('hi', [as('b1', { original_avatar: rowan.avatar }), 'b2']);
         const otherCharacter = await edit(id.b2, 'b1');
-        assert.deepEqual([otherCharacter.applied, otherCharacter.switched], [1, []], 'a character with the same name is another author');
+        assert.deepEqual([otherCharacter.applied, otherCharacter.sameTextSwipes], [1, []], 'a character with the same name is another author');
         assert.equal(await textOf(id.b2), 'b1');
         assert.equal(await chats.showSameAlternative({ tree: t, treeSpeaker: ivy, after: id.hi, content: said('b1'), typing: false, actor: a }), null);
         assert.deepEqual(await chats.showSameAlternative({ tree: t, treeSpeaker: ivy, after: id.hi, content: as('b1', { original_avatar: rowan.avatar }), typing: false, actor: a }), { node_id: id.b1 });
@@ -234,8 +234,8 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const { store, chats, t, id, send, visiblePath, textOf, edit, chosen } = await fresh(engine);
         await send(null, [{ ...said('Mine'), is_user: true, name: 'You', persona: 'a.png' }]);
         await send(null, [{ ...said('Theirs'), original_avatar: rowan.avatar }]);
-        assert.deepEqual([(await edit(id.Mine, 'Greeting 2')).switched, await textOf(id.Mine)], [[], 'Greeting 2']);
-        assert.deepEqual([(await edit(id.Theirs, 'Greeting 3')).switched, await textOf(id.Theirs)], [[], 'Greeting 3']);
+        assert.deepEqual([(await edit(id.Mine, 'Greeting 2')).sameTextSwipes, await textOf(id.Mine)], [[], 'Greeting 2']);
+        assert.deepEqual([(await edit(id.Theirs, 'Greeting 3')).sameTextSwipes, await textOf(id.Theirs)], [[], 'Greeting 3']);
         assert.equal(await chats.showSameAlternative({ tree: t, treeSpeaker: ivy, after: null, content: { ...said('Greeting 2', { greeting_id: 5 }), is_user: true, persona: 'b.png' }, typing: false, actor: a }), null);
         assert.deepEqual(await visiblePath(), ['Greeting 3'], 'the session stays on the edited opening');
         assert.equal(await chosen(), null);

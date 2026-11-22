@@ -41,9 +41,15 @@ export function TargetPicker(props: {
         });
     });
     const rows = (): FoundEntry[] => {
-        const current = found();
-        if (!current || current.book !== props.book || query().trim() === '' || current.query !== query()) return [];
-        return current.entries.filter((entry) => !props.leaveOut.includes(entry.label.thing));
+        const foundForQuery = found();
+        if (
+            !foundForQuery ||
+            foundForQuery.book !== props.book ||
+            query().trim() === '' ||
+            foundForQuery.query !== query()
+        )
+            return [];
+        return foundForQuery.entries.filter((entry) => !props.leaveOut.includes(entry.label.thing));
     };
     const typed = (text: string) => {
         setQuery(text);

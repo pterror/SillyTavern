@@ -610,8 +610,8 @@ async function getStyleContentsFromMarkdown(text) {
 
     const values = new MacroValues(openChatMacroScope);
     await values.requestMacrosIn(text);
-    const rendered = renderedText(text, cardTextSetup('notes', { values, person: () => null }));
-    return Array.from(rendered.querySelectorAll('style'))
+    const notesElement = renderedText(text, cardTextSetup('notes', { values, person: () => null }));
+    return Array.from(notesElement.querySelectorAll('style'))
         .filter(s => s.textContent.trim().length > 0)
         .map(s => s.textContent.trim())
         .join('\n\n');

@@ -17,11 +17,11 @@ const listed = (n: number, leaves = 0): Listed => ({
 });
 
 function stand(total: number, groupLeaves = 0) {
-    const requested: { of: Of; before: string | null }[] = [];
+    const historyQueries: { of: Of; before: string | null }[] = [];
     const all = Array.from({ length: total }, (_, i) => listed(i, i === 1 ? groupLeaves : 0));
     const ports: Ports = {
         entries: async (context, of, before, limit) => {
-            requested.push({ of, before });
+            historyQueries.push({ of, before });
             if (of === 'chat' && context.chat === null) return null;
             const from = before === null ? 0 : Number(before);
             const to = Math.min(all.length, from + limit);
@@ -53,22 +53,22 @@ function stand(total: number, groupLeaves = 0) {
         return parts;
     };
     const last = async (chat = true) => (await read(chat)).at(-1)!;
-    return { act, read, last, requested, showing };
+    return { act, read, last, historyQueries, showing };
 }
 
 test('fetches entries a page at a time in order', async () => {
-    const { act, last, requested } = stand(PAGE * 2 + 5);
+    const { act, last, historyQueries } = stand(PAGE * 2 + 5);
     expect(await act('recentHistory.open', { of: 'all' })).toEqual({ changed: [VIEW], opensViews: [VIEW] });
     const first = await last();
     expect(first.entries.map((e) => e.message.nodeId)).toEqual(Array.from({ length: PAGE }, (_, i) => `n${i}`));
     expect([first.of, first.more]).toEqual(['all', true]);
     await act('recentHistory.more', {});
     await act('recentHistory.more', {});
-    requested.length = 0;
+    historyQueries.length = 0;
     const whole = await last();
     expect(whole.entries).toHaveLength(PAGE * 2 + 5);
     expect(whole.more).toBe(false);
-    expect(requested).toEqual([
+    expect(historyQueries).toEqual([
         { of: 'all', before: null },
         { of: 'all', before: String(PAGE) },
         { of: 'all', before: String(PAGE * 2) },

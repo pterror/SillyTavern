@@ -259,12 +259,12 @@ test.describe('edit matching another swipe', () => {
         const question = (await message(page, 1)).node_id;
         const first = (await message(page, 2)).node_id;
 
-        const target = page.locator('#chat .mes[mesid="1"]');
-        await target.hover();
-        await target.locator('.swipe_right').click({ force: true });
-        await expect(target.locator('.mes_editor .cm-content')).toBeVisible({ timeout: 10000 });
-        await target.locator('.mes_editor .cm-content').fill('How far is it?');
-        await target.locator('.mes_edit_done').click({ force: true });
+        const questionMessage = page.locator('#chat .mes[mesid="1"]');
+        await questionMessage.hover();
+        await questionMessage.locator('.swipe_right').click({ force: true });
+        await expect(questionMessage.locator('.mes_editor .cm-content')).toBeVisible({ timeout: 10000 });
+        await questionMessage.locator('.mes_editor .cm-content').fill('How far is it?');
+        await questionMessage.locator('.mes_edit_done').click({ force: true });
         await expect.poll(() => visibleTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[0]]);
         expect((await message(page, 1)).node_id).toBe(question);
         await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 1');
@@ -396,10 +396,10 @@ test.describe('edit matching another swipe', () => {
         expect(await storedAlternatives(page, question)).toEqual(['How far is it?', other]);
 
         const saved = answerOf(page, '/api/chats/message/edit');
-        const target = page.locator('#chat .mes[mesid="1"]');
-        await target.locator('.mes_edit').dispatchEvent('click');
+        const questionMessage = page.locator('#chat .mes[mesid="1"]');
+        await questionMessage.locator('.mes_edit').dispatchEvent('click');
         await page.locator('.mes_editor .cm-content').fill(other);
-        await target.locator('.mes_edit_done').dispatchEvent('click');
+        await questionMessage.locator('.mes_edit_done').dispatchEvent('click');
         expect((await saved).ok()).toBe(true);
         await expect.poll(() => storedAlternatives(page, question), { timeout: 10000 }).toEqual([other, other]);
         expect((await message(page, 1)).node_id).toBe(question);

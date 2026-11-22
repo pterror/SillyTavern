@@ -12,13 +12,13 @@
  * @returns {SavedText}
  */
 export function savedText(initial) {
-    let current = { text: initial, includes: /** @type {string | undefined} */ (undefined) };
+    let lastSave = { text: initial, includes: /** @type {string | undefined} */ (undefined) };
     let newest = 0;
     /** @type {Set<() => void>} */
     const listeners = new Set();
     return {
         port: {
-            get: () => current,
+            get: () => lastSave,
             watch(listener) {
                 listeners.add(listener);
                 return () => listeners.delete(listener);
@@ -27,7 +27,7 @@ export function savedText(initial) {
         saved(text, id, sent) {
             if (sent <= newest) return;
             newest = sent;
-            current = { text, includes: id };
+            lastSave = { text, includes: id };
             for (const listener of listeners) listener();
         },
     };

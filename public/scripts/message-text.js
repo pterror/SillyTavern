@@ -333,15 +333,15 @@ export function alternativeReader({ host, name, isUser, values, authorship = nul
     };
     /** @returns {TextSetup} */
     const setupNow = () => ({ ...chatSetup(isUser ? null : name, 'alternative', values, null, authorship), overlays: () => [search], now: setupNow });
-    const rendering = textReader(setupNow(), host);
+    const messageReader = textReader(setupNow(), host);
     return {
         show(text, found) {
             const changed = JSON.stringify(found) !== JSON.stringify(matches);
             matches = found ? [...found] : null;
-            rendering.show(text);
+            messageReader.show(text);
             if (changed) for (const listener of listeners) listener();
         },
-        stop: rendering.stop,
+        stop: messageReader.stop,
     };
 }
 

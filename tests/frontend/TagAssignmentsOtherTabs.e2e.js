@@ -160,17 +160,17 @@ test.describe('tag assignments from another tab', () => {
             await openCharacterManagementDrawer(page);
             await cacheCharacters(page, [avatar]);
             await page.waitForTimeout(STREAM_SETTLE_MS);
-            const requested = [];
+            const changeRequests = [];
             const listRequests = [];
             page.on('request', (request) => {
                 const path = new URL(request.url()).pathname;
-                if (path === '/api/tags/assignment-changes') requested.push(path);
+                if (path === '/api/tags/assignment-changes') changeRequests.push(path);
                 else if (path.startsWith('/api/characters/') && path !== '/api/characters/merge-attributes') listRequests.push(path);
             });
             await api(other, '/api/characters/merge-attributes', { avatar, description: 'edited elsewhere', data: { description: 'edited elsewhere' } });
             await expect.poll(() => listRequests.length, { timeout: 15000 }).toBeGreaterThan(0);
             await page.waitForTimeout(STREAM_SETTLE_MS);
-            expect(requested).toEqual([]);
+            expect(changeRequests).toEqual([]);
         } finally {
             await close();
         }
@@ -278,14 +278,14 @@ test.describe('tag assignments from another tab', () => {
             await expect.poll(() => cachedTagIds(page, avatar), { timeout: 15000 }).toEqual([tagId]);
             const asks = requests.filter(r => r.path === '/api/tags/assignment-changes');
             expect(asks).toHaveLength(1);
-            const cached = await page.evaluate(async () => {
+            const cachedEntityCount = await page.evaluate(async () => {
                 const { characters } = await import('/scripts/character-store.js');
                 const { groups } = await import('/scripts/group-store.js');
                 const { getUncachedRowTagIds } = await import('/scripts/character-list.js');
                 return characters.length + groups.length + getUncachedRowTagIds().size;
             });
             const reread = requests.filter(r => r.path === '/api/tags/for').flatMap(r => r.body.ids);
-            expect(reread).toHaveLength(cached);
+            expect(reread).toHaveLength(cachedEntityCount);
             expect(reread).toContain(avatar);
         } finally {
             await close();
@@ -319,7 +319,7 @@ test.describe('tag assignments from another tab', () => {
             await api(other, '/api/tags/delete', { id: gone });
             await expect.poll(async () => {
                 const answer = await api(other, '/api/tags/by-ids', { ids: [merged, gone] });
-                return [answer.deleted, answer.merged];
+                return [answer.deletedIds, answer.merged];
             }, { timeout: 15000 }).toEqual([[gone], { [merged]: target }]);
             await page.waitForTimeout(STREAM_SETTLE_MS);
             const cachedDefinitions = () => page.evaluate(async (ids) => {

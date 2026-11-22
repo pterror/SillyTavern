@@ -59,7 +59,7 @@ export function UsageStats(props: { buttons: Buttons; old: OldPage }) {
 function Panel(props: { old: Pick<OldPage, 'dialogsChanged'>; onClosed: () => void }) {
     const { client, t } = useUi();
     const view = client.view<StatsView>(VIEW);
-    const [rendered, setRendered] = createSignal<Exclude<StatsView, { of: null }> | null>(null);
+    const [renderedStats, setRenderedStats] = createSignal<Exclude<StatsView, { of: null }> | null>(null);
     let dialog: HTMLDialogElement | undefined;
     let closing = false;
 
@@ -94,7 +94,7 @@ function Panel(props: { old: Pick<OldPage, 'dialogsChanged'>; onClosed: () => vo
             hide();
             return;
         }
-        setRendered(current);
+        setRenderedStats(current);
         if (dialog && !dialog.open) {
             dialog.showModal();
             props.old.dialogsChanged();
@@ -117,7 +117,7 @@ function Panel(props: { old: Pick<OldPage, 'dialogsChanged'>; onClosed: () => vo
         >
             <div class="popup-body">
                 <div class="popup-content">
-                    <Show when={rendered()}>{(report) => <Report report={report()} />}</Show>
+                    <Show when={renderedStats()}>{(report) => <Report report={report()} />}</Show>
                 </div>
                 <div class="popup-controls">
                     <button

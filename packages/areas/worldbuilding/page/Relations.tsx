@@ -85,9 +85,10 @@ function NewRelation(props: {
         if (text.trim() !== '') void wb.act('worldbuilding.findEntries', { book: props.entry.book, query: text });
     };
     const results = () => {
-        const current = found();
-        if (!current || current.book === null || query().trim() === '' || current.query !== query()) return [];
-        return current.entries.filter((found) => found.label.thing !== props.entry.entry);
+        const foundForQuery = found();
+        if (!foundForQuery || foundForQuery.book === null || query().trim() === '' || foundForQuery.query !== query())
+            return [];
+        return foundForQuery.entries.filter((found) => found.label.thing !== props.entry.entry);
     };
     const relate = (targetEntry: string) => {
         const chosen = kind();

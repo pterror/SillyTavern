@@ -14,13 +14,13 @@ export type OldPage = {
 };
 
 export function RecentHistory(props: {
-    visible: Of | null;
+    openHistory: Of | null;
     old: OldPage;
     onShow: (of: Of) => void;
     onClose: () => void;
 }) {
     return (
-        <Show when={props.visible}>
+        <Show when={props.openHistory}>
             {(of) => <Panel of={of()} old={props.old} onShow={props.onShow} onClose={props.onClose} />}
         </Show>
     );
@@ -30,8 +30,8 @@ function Panel(props: { of: Of; old: OldPage; onShow: (of: Of) => void; onClose:
     const { client, t } = useUi();
     const view = client.view<ListView>(VIEW);
     const list = () => {
-        const current = view();
-        return current?.of === props.of ? current : null;
+        const historyView = view();
+        return historyView?.of === props.of ? historyView : null;
     };
     let dialog: HTMLDialogElement | undefined;
     let scroller: HTMLOListElement | undefined;
@@ -123,12 +123,12 @@ function Panel(props: { of: Of; old: OldPage; onShow: (of: Of) => void; onClose:
                     </div>
                 </header>
                 <Show when={list()} fallback={<p class="recent-history-note">{t('Loading…')}</p>}>
-                    {(listed) => (
+                    {(history) => (
                         <Show
-                            when={listed().entries.length > 0}
+                            when={history().entries.length > 0}
                             fallback={
                                 <p class="recent-history-note">
-                                    {props.of === 'chat' && !listed().chatOpen
+                                    {props.of === 'chat' && !history().chatOpen
                                         ? t('No chat is open.')
                                         : t('Nothing yet.')}
                                 </p>
@@ -139,7 +139,7 @@ function Panel(props: { of: Of; old: OldPage; onShow: (of: Of) => void; onClose:
                                 ref={(el: HTMLOListElement) => (scroller = el)}
                                 onScroll={fill}
                             >
-                                <For each={listed().entries}>
+                                <For each={history().entries}>
                                     {(entry) => (
                                         <li class="recent-history-entry">
                                             <Row

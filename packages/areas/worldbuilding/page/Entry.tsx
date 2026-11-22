@@ -221,9 +221,9 @@ export function EntryPage(props: {
                 }
             />
             <Show when={selected()} keyed>
-                {(current) => (
+                {(selection) => (
                     <SelectionMenu
-                        selected={current}
+                        selected={selection}
                         book={props.entry.book}
                         entry={props.entry.entry}
                         kind={props.groupBy}
@@ -287,9 +287,9 @@ function carryLocalDrafts(entry: () => OpenEntryView) {
             const { book, entry: id } = entry();
             void (async () => {
                 for (const copy of localDrafts.of(book, id)) {
-                    const current = entry();
-                    if (current.book !== book || current.entry !== id) return;
-                    const now = copy.field === 'text' ? current.text : (current.title ?? '');
+                    const openEntry = entry();
+                    if (openEntry.book !== book || openEntry.entry !== id) return;
+                    const now = copy.field === 'text' ? openEntry.text : (openEntry.title ?? '');
                     if (copy.text !== now) {
                         const type =
                             copy.field === 'text' ? 'worldbuilding.setEntryText' : 'worldbuilding.setEntryTitle';

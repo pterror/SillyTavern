@@ -1217,8 +1217,8 @@ fn take_down(
     at: Loc,
     erased: bool,
 ) -> Result<Loc, StoreError> {
-    super::searched::deleted(view, out, e, kind, k)?;
-    super::book_stats::deleted(view, out, e, kind, k, erased)?;
+    super::searched::entity_deleted(view, out, e, kind, k)?;
+    super::book_stats::entity_deleted(view, out, e, kind, k, erased)?;
     super::tags::entity_deleted(view, out, e)?;
     super::local_import::entity_deleted(view, out, e)?;
     super::choices::owner_deleted(view, out, e)?;

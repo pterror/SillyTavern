@@ -331,8 +331,10 @@ const worldInfo = (values: Record<string, unknown> = {}) =>
 
 test('renders every World Info field once with an edit each', async () => {
     const { host, sent, setCurrent } = mount(worldInfo(), () => <WorldInfoSettings />);
-    const rendered = [...host.querySelectorAll('[data-field]')].map((block) => block.getAttribute('data-field') ?? '');
-    expect(rendered.toSorted((one, other) => one.localeCompare(other))).toEqual(
+    const renderedFields = [...host.querySelectorAll('[data-field]')].map(
+        (block) => block.getAttribute('data-field') ?? '',
+    );
+    expect(renderedFields.toSorted((one, other) => one.localeCompare(other))).toEqual(
         FIELDS.filter((f) => f.family === 'worldInfo')
             .map((f) => f.id)
             .toSorted((one, other) => one.localeCompare(other)),

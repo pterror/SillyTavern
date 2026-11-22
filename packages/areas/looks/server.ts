@@ -47,7 +47,7 @@ export type ThingRecord = { kind: ThingKind; world: string | null; look: unknown
 
 export type SharedRecord = SharedLookRef & { name: string; look: unknown };
 
-export type WriteResult = 'ok' | 'missing' | { refused: string };
+export type LookWriteStatus = 'ok' | 'missing' | { refused: string };
 
 export type Described = { named: Named; picture: string | null };
 
@@ -68,13 +68,13 @@ export type Ports = {
         who: Who,
         level: Level,
         edit: (current: unknown) => StoredLook | { refused: string },
-    ): Promise<WriteResult>;
+    ): Promise<LookWriteStatus>;
     // As editLook, for the trigger mark; an empty mark clears it.
-    editMark(who: Who, edit: (current: unknown) => StoredMark | { refused: string }): Promise<WriteResult>;
-    makeShared(who: Who, ref: SharedLookRef, name: string): Promise<WriteResult>;
-    renameShared(who: Who, ref: SharedLookRef, name: string): Promise<WriteResult>;
-    deleteShared(who: Who, ref: SharedLookRef): Promise<WriteResult>;
-    moveShared(who: Who, ref: SharedLookRef, to: string | null): Promise<WriteResult>;
+    editMark(who: Who, edit: (current: unknown) => StoredMark | { refused: string }): Promise<LookWriteStatus>;
+    makeShared(who: Who, ref: SharedLookRef, name: string): Promise<LookWriteStatus>;
+    renameShared(who: Who, ref: SharedLookRef, name: string): Promise<LookWriteStatus>;
+    deleteShared(who: Who, ref: SharedLookRef): Promise<LookWriteStatus>;
+    moveShared(who: Who, ref: SharedLookRef, to: string | null): Promise<LookWriteStatus>;
     uploadFont(
         who: Who,
         world: string,
@@ -114,7 +114,7 @@ type Theme = { look: unknown; mark: unknown };
 
 const markViewOf = (theme: Theme): MarkView => {
     const stored = storedMark(theme.mark);
-    return { stored, effective: resolveMark(stored) };
+    return { stored, effectiveMark: resolveMark(stored) };
 };
 
 const appFonts = (): FontItem[] =>
@@ -192,15 +192,15 @@ export function looksArea(ports: Ports) {
         const theme = lookOf((givenTheme ?? (await ports.readTheme(user))).look);
         const looks = new Map<string, StoredLook>();
         for (const [thing, r] of records) if (r) looks.set(thing, lookOf(r.look));
-        const requested = new Map<string | null, Set<string>>();
+        const sharedLookIds = new Map<string | null, Set<string>>();
         let budget = SHARED_LOOKS_PER_READ;
         const want = (world: string | null, ids: string[] | undefined) => {
             for (const id of ids ?? []) {
-                const set = requested.get(world) ?? new Set<string>();
+                const set = sharedLookIds.get(world) ?? new Set<string>();
                 if (set.has(id) || budget === 0) continue;
                 budget--;
                 set.add(id);
-                requested.set(world, set);
+                sharedLookIds.set(world, set);
             }
         };
         for (const thing of unique) {
@@ -211,7 +211,7 @@ export function looksArea(ports: Ports) {
         }
         const shared = new Map<string, StoredLook>();
         const key = (world: string | null, id: string) => `${world ?? ''}/${id}`;
-        for (const [world, ids] of requested) {
+        for (const [world, ids] of sharedLookIds) {
             const list = [...ids];
             (await ports.readShared(user, world, list)).forEach((s, i) => {
                 if (s) shared.set(key(world, list[i] as string), lookOf(s.look));
@@ -322,7 +322,7 @@ export function looksArea(ports: Ports) {
                 crop: own.picture?.crop ?? null,
             },
             levels: levels.map((l) => l.item),
-            effective: effectiveOf(looks),
+            effectiveDeclarations: effectiveOf(looks),
             placement: placementOf(looks),
             own,
             uses,
@@ -347,7 +347,7 @@ export function looksArea(ports: Ports) {
     }
 
     // `theme`: the edit changes what the theme settings show.
-    const answered = (written: WriteResult, refused: Refusal[] = [], theme = false): ActionResult => {
+    const answered = (written: LookWriteStatus, refused: Refusal[] = [], theme = false): ActionResult => {
         if (written === 'missing') return { refused: NOT_FOUND, changed: [LOOK_VIEW] };
         if (typeof written === 'object') return { refused: written.refused, changed: [LOOK_VIEW] };
         return { changed: [LOOK_VIEW, RENDERED_VIEW, ...(theme ? [THEME_VIEW] : [])], answer: { refused } };
@@ -445,7 +445,7 @@ export function looksArea(ports: Ports) {
         const looks = chain.levels.map((l) => l.look);
         const takeOff = targetAt < fromAt || 'newShared' in to;
         if ('state' in what) {
-            const effective = new Map(effectiveOf(looks)[what.state].map((d) => [d.property, d.value]));
+            const effectiveValues = new Map(effectiveOf(looks)[what.state].map((d) => [d.property, d.value]));
             const own = new Map((fromLook[what.state] ?? []).map((d) => [d.property, d.value]));
             const fonts = await fontsAt(context.user, target);
             if (fonts === 'missing') return answered('missing');
@@ -454,7 +454,7 @@ export function looksArea(ports: Ports) {
             const put = await ports.editLook(who(context), target, (current) =>
                 withLayer(lookOf(current), what.state, (layer) => {
                     for (const property of what.properties) {
-                        const value = own.get(property) ?? effective.get(property);
+                        const value = own.get(property) ?? effectiveValues.get(property);
                         if (value === undefined) continue;
                         const checked = sanitizeDeclaration(property, value, fonts);
                         if (isRefusal(checked)) refused.push(checked);
@@ -516,7 +516,7 @@ export function looksArea(ports: Ports) {
                 const things = [...(renderedBy.get(context.session)?.values() ?? [])].flat();
                 const theme = await ports.readTheme(context.user);
                 return {
-                    looks: { ...(await looksFor(context.user, things, theme)), mark: markViewOf(theme).effective },
+                    looks: { ...(await looksFor(context.user, things, theme)), mark: markViewOf(theme).effectiveMark },
                 };
             },
             [THEME_VIEW]: async (context: ViewContext): Promise<ThemeView> => ({
@@ -581,7 +581,7 @@ export function looksArea(ports: Ports) {
                     if (!typed.has(property) && from) editAt(from.at).reset.add(property);
                 }
                 const refused: Refusal[] = [];
-                let written: WriteResult = 'ok';
+                let written: LookWriteStatus = 'ok';
                 for (const [at, edit] of [...edits].sort(([a], [b]) => b - a)) {
                     const level = chain.levels[at]?.item.level;
                     if (!level) continue;

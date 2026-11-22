@@ -26,10 +26,10 @@ const ENDPOINT = '/api/ui/action';
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function merged(current: unknown, change: unknown): unknown {
-    if (!isRecord(current) || !isRecord(change)) return change;
-    for (const [key, value] of Object.entries(change)) current[key] = merged(current[key], value);
-    return current;
+function merged(view: unknown, change: unknown): unknown {
+    if (!isRecord(view) || !isRecord(change)) return change;
+    for (const [key, value] of Object.entries(change)) view[key] = merged(view[key], value);
+    return view;
 }
 
 async function* readLines(body: ReadableStream<Uint8Array>): AsyncGenerator<string, void, undefined> {
@@ -76,8 +76,8 @@ export function createClient({ headers, looks }: ClientOptions): Client {
                 get: () => store.value,
                 set: (value) => setStore(reconcile({ value }, 'id')),
                 patch: (change) =>
-                    setStore((current) => {
-                        current.value = merged(current.value, change);
+                    setStore((view) => {
+                        view.value = merged(view.value, change);
                     }),
             };
             views.set(key, found);

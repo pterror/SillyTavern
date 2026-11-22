@@ -98,7 +98,7 @@ function storedPath(page, avatar) {
     }, avatar);
 }
 
-function messageState(page, mesId) {
+function chatAndCounter(page, mesId) {
     return page.evaluate((mesId) => ({
         // @ts-ignore
         chat: stTest.context().chat.map(m => m.mes),
@@ -132,29 +132,29 @@ test.describe('user message overswipe', () => {
     test('adds the slot as a swipe on Done without storing drafts', async ({ page }) => {
         const { avatar, question } = await chatWithQuestion(page);
         const message = await overswipeAndWrite(page, 1, 'How far is the city?');
-        expect((await messageState(page, 1)).counter).toBe('2/2');
+        expect((await chatAndCounter(page, 1)).counter).toBe('2/2');
         // @ts-ignore
         expect(await page.evaluate(() => stTest.context().chat.length)).toBe(2);
         expect(await storedAlternatives(page, question)).toEqual(['How far is it?']);
 
         await message.locator('.mes_edit_done').click({ force: true });
         await expect.poll(() => storedAlternatives(page, question)).toEqual(['How far is it?', 'How far is the city?']);
-        expect(await messageState(page, 1)).toEqual({ chat: ['Hello there.', 'How far is the city?'], counter: '2/2' });
+        expect(await chatAndCounter(page, 1)).toEqual({ chat: ['Hello there.', 'How far is the city?'], counter: '2/2' });
         expect(await storedPath(page, avatar)).toEqual(['Hello there.', 'How far is the city?']);
 
         await message.hover();
         await page.locator('#chat .mes[mesid="1"] .swipe_left').click({ force: true });
-        await expect.poll(() => messageState(page, 1)).toEqual({ chat: ['Hello there.', 'How far is it?', 'Two days on foot.'], counter: '1/2' });
+        await expect.poll(() => chatAndCounter(page, 1)).toEqual({ chat: ['Hello there.', 'How far is it?', 'Two days on foot.'], counter: '1/2' });
         expect(await storedPath(page, avatar)).toEqual(['Hello there.', 'How far is it?', 'Two days on foot.']);
         await expectNoWarnings(page);
 
         await page.reload();
         await testSetup.awaitST({ page });
         await openCharacter(page, avatar);
-        await expect.poll(() => messageState(page, 1)).toEqual({ chat: ['Hello there.', 'How far is it?', 'Two days on foot.'], counter: '1/2' });
+        await expect.poll(() => chatAndCounter(page, 1)).toEqual({ chat: ['Hello there.', 'How far is it?', 'Two days on foot.'], counter: '1/2' });
         await page.locator('#chat .mes[mesid="1"]').hover();
         await page.locator('#chat .mes[mesid="1"] .swipe_right').click({ force: true });
-        await expect.poll(() => messageState(page, 1)).toEqual({ chat: ['Hello there.', 'How far is the city?'], counter: '2/2' });
+        await expect.poll(() => chatAndCounter(page, 1)).toEqual({ chat: ['Hello there.', 'How far is the city?'], counter: '2/2' });
         await expect(page.locator('#chat .mes[mesid="1"] .mes_editor .cm-content')).toHaveCount(0);
         expect(await storedAlternatives(page, question)).toEqual(['How far is it?', 'How far is the city?']);
         await expectNoWarnings(page);
@@ -165,7 +165,7 @@ test.describe('user message overswipe', () => {
         const message = await overswipeAndWrite(page, 1, 'Is it far?');
         await message.locator('.mes_edit_duplicate').click({ force: true });
         await expect.poll(() => storedAlternatives(page, question)).toEqual(['How far is it?', 'Is it far?']);
-        await expect.poll(() => messageState(page, 1)).toEqual({ chat: ['Hello there.', 'Is it far?'], counter: '2/2' });
+        await expect.poll(() => chatAndCounter(page, 1)).toEqual({ chat: ['Hello there.', 'Is it far?'], counter: '2/2' });
         await expect(message.locator('.mes_editor .cm-content')).toHaveCount(0);
         await expectNoWarnings(page);
     });
@@ -174,7 +174,7 @@ test.describe('user message overswipe', () => {
         const { avatar, question } = await chatWithQuestion(page);
         const message = await overswipeAndWrite(page, 1, 'Never mind.');
         await message.locator('.mes_edit_cancel').click({ force: true });
-        await expect.poll(() => messageState(page, 1)).toEqual({ chat: ['Hello there.', 'How far is it?', 'Two days on foot.'], counter: '1/1' });
+        await expect.poll(() => chatAndCounter(page, 1)).toEqual({ chat: ['Hello there.', 'How far is it?', 'Two days on foot.'], counter: '1/1' });
         expect(await storedAlternatives(page, question)).toEqual(['How far is it?']);
         expect(await storedPath(page, avatar)).toEqual(['Hello there.', 'How far is it?', 'Two days on foot.']);
         await expectNoWarnings(page);
@@ -184,7 +184,7 @@ test.describe('user message overswipe', () => {
         const { question } = await chatWithQuestion(page);
         const message = await overswipeAndWrite(page, 1, '');
         await message.locator('.mes_edit_done').click({ force: true });
-        await expect.poll(() => messageState(page, 1)).toEqual({ chat: ['Hello there.', 'How far is it?', 'Two days on foot.'], counter: '1/1' });
+        await expect.poll(() => chatAndCounter(page, 1)).toEqual({ chat: ['Hello there.', 'How far is it?', 'Two days on foot.'], counter: '1/1' });
         expect(await storedAlternatives(page, question)).toEqual(['How far is it?']);
         await expectNoWarnings(page);
     });
@@ -195,7 +195,7 @@ test.describe('user message overswipe', () => {
         expect(await openings(page, avatar)).toEqual([{ stored: true, mes: 'Hello there.' }]);
         await message.locator('.mes_edit_done').click({ force: true });
         await expect.poll(() => openings(page, avatar)).toEqual([{ stored: true, mes: 'Hello there.' }, { stored: true, mes: 'Welcome back.' }]);
-        await expect.poll(() => messageState(page, 0)).toEqual({ chat: ['Welcome back.'], counter: '2/2' });
+        await expect.poll(() => chatAndCounter(page, 0)).toEqual({ chat: ['Welcome back.'], counter: '2/2' });
         expect(await storedPath(page, avatar)).toEqual(['Welcome back.']);
         await expectNoWarnings(page);
     });

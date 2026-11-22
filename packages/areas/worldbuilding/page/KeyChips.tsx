@@ -209,16 +209,16 @@ function KeyField(props: {
     };
     onSettled(() => {
         if (!field) return;
-        const element = field;
-        element.focus();
-        element.select();
-        return focusActions.attach(element, {
+        const input = field;
+        input.focus();
+        input.select();
+        return focusActions.attach(input, {
             next: () => (rows().length > 0 ? void setAt(Math.min(rows().length - 1, at() + 1)) : false),
             previous: () => (rows().length > 0 ? void setAt(Math.max(-1, at() - 1)) : false),
             confirm: () => {
                 const chosen = rows()[at()];
                 if (chosen) picked(chosen.text);
-                else finish(element.value);
+                else finish(input.value);
             },
             cancel: () => finish(null),
         });
@@ -318,10 +318,15 @@ function KeyMenu(props: {
     const wb = useWb();
     const sharers = loadedView<KeySharersView>(client, KEY_SHARERS_VIEW);
     const others = () => {
-        const current = sharers();
-        if (!current || current.book === null || current.key !== props.chip.text || current.entry !== props.entry)
+        const keySharers = sharers();
+        if (
+            !keySharers ||
+            keySharers.book === null ||
+            keySharers.key !== props.chip.text ||
+            keySharers.entry !== props.entry
+        )
             return null;
-        return current;
+        return keySharers;
     };
     const target = (): 'name' | 'trigger' | null =>
         props.kind === 'name' ? 'trigger' : props.kind === 'trigger' && !isPattern(props.chip.text) ? 'name' : null;
@@ -335,10 +340,10 @@ function KeyMenu(props: {
                 )}
             </Show>
             <Show when={(props.chip.alsoBringsUp ?? 0) > 0 && others()}>
-                {(current) => (
+                {(keySharers) => (
                     <div class="wb-pop-shared">
                         {t('Also activates ')}
-                        <For each={current().entries}>
+                        <For each={keySharers().entries}>
                             {(other, n) => (
                                 <>
                                     {n() > 0 ? ', ' : ''}
@@ -354,7 +359,7 @@ function KeyMenu(props: {
                                 </>
                             )}
                         </For>
-                        <Show when={current().more}>{t(' and more')}</Show>
+                        <Show when={keySharers().more}>{t(' and more')}</Show>
                     </div>
                 )}
             </Show>

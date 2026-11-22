@@ -86,8 +86,8 @@ const IN = 1;
  * @param {string | null} from
  * @param {number} pages
  */
-const requested = (from, pages) => ({ mentions: { from, pages }, mentionChecks: MENTION_CHECKS_PER_REQUEST, textLinkReads: TEXT_LINK_READS_PER_REQUEST });
-const FIRST = requested(null, 1);
+const entryRequest = (from, pages) => ({ mentions: { from, pages }, mentionChecks: MENTION_CHECKS_PER_REQUEST, textLinkReads: TEXT_LINK_READS_PER_REQUEST });
+const FIRST = entryRequest(null, 1);
 
 test('edits, deletes, restores and moves entries over the store', async () => {
     const entries = {
@@ -194,13 +194,13 @@ test('reads entry mentions as pages from a cursor', async () => {
     await lib.books.write('Mentioned', { entries: { 1: { uid: 1, key: ['Ilse'], comment: '', content: 'Ilse.', displayIndex: 0, extensions: { names: ['Ilse'] } }, ...sources } });
     const { id: book } = /** @type {{ id: bigint }} */ (await lib.books.find('Mentioned'));
     const ilse = String((await lib.books.storedEntries(book)).find(({ entity }) => entity.key.endsWith(':1'))?.entity.id);
-    const run = /** @type {any} */ (await ports.readEntry(uiUser, String(book), ilse, requested(null, 30))).mentionedIn.pages;
+    const run = /** @type {any} */ (await ports.readEntry(uiUser, String(book), ilse, entryRequest(null, 30))).mentionedIn.pages;
     assert.equal(run.length, Math.ceil(many / MENTIONS_PER_PAGE));
     assert.equal(run.reduce((/** @type {number} */ sum, /** @type {any} */ page) => sum + page.entries.length, 0), many);
     assert.equal(run[0].cursor, null);
     for (let at = 1; at < run.length; at++) assert.equal(run[at].cursor, run[at - 1].next, 'each page is read from where the one before ends');
     assert.equal(run.at(-1).next, null);
-    const later = /** @type {any} */ (await ports.readEntry(uiUser, String(book), ilse, requested(run[0].next, 1))).mentionedIn.pages;
+    const later = /** @type {any} */ (await ports.readEntry(uiUser, String(book), ilse, entryRequest(run[0].next, 1))).mentionedIn.pages;
     assert.deepEqual(later, [run[1]]);
 });
 
@@ -210,11 +210,11 @@ test('bounds a mention page run by MENTION_CHECKS_PER_REQUEST', async () => {
     await lib.books.write('Far', { entries: { 1: { uid: 1, key: ['Ilse'], comment: '', content: 'Ilse.', displayIndex: 0, extensions: { names: ['Ilse'] } }, ...sources } });
     const { id: book } = /** @type {{ id: bigint }} */ (await lib.books.find('Far'));
     const ilse = String((await lib.books.storedEntries(book)).find(({ entity }) => entity.key.endsWith(':1'))?.entity.id);
-    const run = /** @type {any} */ (await ports.readEntry(uiUser, String(book), ilse, requested(null, 3))).mentionedIn.pages;
+    const run = /** @type {any} */ (await ports.readEntry(uiUser, String(book), ilse, entryRequest(null, 3))).mentionedIn.pages;
     assert.equal(run.length, 1, 'the run ends at the page that stopped for the bound');
     assert.deepEqual([run[0].entries, run[0].lookedThrough, run[0].stoppedForBound], [[], MENTION_CHECKS_PER_REQUEST, true]);
     assert.notEqual(run[0].next, null);
-    const further = /** @type {any} */ (await ports.readEntry(uiUser, String(book), ilse, requested(run[0].next, 3))).mentionedIn.pages;
+    const further = /** @type {any} */ (await ports.readEntry(uiUser, String(book), ilse, entryRequest(run[0].next, 3))).mentionedIn.pages;
     assert.equal(further.length, 1);
     assert.equal(further[0].entries.length, 1);
     assert.deepEqual([further[0].lookedThrough, further[0].stoppedForBound, further[0].next], [others, false, null]);

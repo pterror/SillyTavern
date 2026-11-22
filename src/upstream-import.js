@@ -59,9 +59,9 @@ export async function saveUpstreamCharLore(lib, settings) {
  * @param {UpstreamImportReport} report
  */
 async function importCharLore(store, report) {
-    const [stored] = await store.lib.store.meta([UPSTREAM_CHAR_LORE_META]);
-    if (stored === null || stored === undefined) return;
-    const charLore = JSON.parse(stored);
+    const [charLoreJson] = await store.lib.store.meta([UPSTREAM_CHAR_LORE_META]);
+    if (charLoreJson === null || charLoreJson === undefined) return;
+    const charLore = JSON.parse(charLoreJson);
     for (const entry of Array.isArray(charLore) ? charLore : []) {
         if (!entry || typeof entry.name !== 'string' || !Array.isArray(entry.extraBooks)) {
             report.notImported.push({ file: CHAR_LORE_SOURCE, why: `not a character's extra books: ${JSON.stringify(entry)}` });

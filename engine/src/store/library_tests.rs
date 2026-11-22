@@ -421,7 +421,7 @@ fn narrow_reads_are_whole_reads(s: &Store, ids: &[u64]) {
     fields.sort_by_key(|f| format!("{f:?}"));
     fields.dedup();
     for half in 0..2 {
-        let requested: Vec<FieldRef> = fields
+        let requested_fields: Vec<FieldRef> = fields
             .iter()
             .skip(half)
             .step_by(2)
@@ -429,10 +429,10 @@ fn narrow_reads_are_whole_reads(s: &Store, ids: &[u64]) {
             .chain([FieldRef::Key(b"none".to_vec())])
             .collect();
         let only = library_query::Only {
-            fields: requested.clone(),
+            fields: requested_fields.clone(),
             lists: vec![half as u64, 2],
         };
-        narrow_is_whole(s, ids, &whole, &requested, &only);
+        narrow_is_whole(s, ids, &whole, &requested_fields, &only);
     }
 }
 
@@ -440,7 +440,7 @@ fn narrow_is_whole(
     s: &Store,
     ids: &[u64],
     whole: &[Option<library_query::Entity>],
-    requested: &[FieldRef],
+    requested_fields: &[FieldRef],
     only: &library_query::Only,
 ) {
     let narrow = s.library_entities_with(ids, Some(only)).unwrap();
@@ -481,7 +481,7 @@ fn narrow_is_whole(
         let want_values = w
             .values
             .iter()
-            .filter(|(f, _)| requested.contains(f) || item_listed(f))
+            .filter(|(f, _)| requested_fields.contains(f) || item_listed(f))
             .map(|v| format!("{v:?}"))
             .collect();
         let got_values = n.values.iter().map(|v| format!("{v:?}")).collect();
@@ -1120,14 +1120,14 @@ fn entity_feed(s: &Store, after: u64) -> Vec<(u64, Option<String>)> {
         .map(|e| {
             let Js::Obj(f) = e else { panic!() };
             let Js::Big(id) = f[1].1 else { panic!() };
-            let deleted = match &f[2].1 {
+            let deleted_key = match &f[2].1 {
                 Js::Obj(g) => match &g[1].1 {
                     Js::Text(k) => Some(String::from_utf8(k.clone()).unwrap()),
                     _ => panic!(),
                 },
                 _ => None,
             };
-            (id, deleted)
+            (id, deleted_key)
         })
         .collect()
 }

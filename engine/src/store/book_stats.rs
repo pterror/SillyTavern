@@ -340,7 +340,7 @@ fn drop_fields(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
     Ok(())
 }
 
-pub fn deleted(
+pub fn entity_deleted(
     view: &View,
     out: &mut Out,
     e: u64,

@@ -21,9 +21,9 @@ const sameRequest = (one: CardRequest | null, other: CardRequest): boolean =>
         return theirs !== undefined && at.book === theirs.book && at.entry === theirs.entry;
     });
 
-// The cards the view holds for `requested`, or null while it holds another request's.
-export const cardsFor = (view: CardView | undefined, requested: CardRequest): HoverCard[] | null =>
-    view !== undefined && sameRequest(view.requested, requested) ? view.cards : null;
+// The cards the view holds for `cardRequest`, or null while it holds another request's.
+export const cardsFor = (view: CardView | undefined, cardRequest: CardRequest): HoverCard[] | null =>
+    view !== undefined && sameRequest(view.cardRequest, cardRequest) ? view.cards : null;
 
 // “Ilse”, “Ilse” and “ledger”, “a”, “b” and “c”.
 export function quotedList(keys: string[], and: string): string {
@@ -87,7 +87,7 @@ export function HoverItem(props: { card: HoverCard; reply: 'latest' | 'other' })
 
 // `card`: pointed at from an entry's card, whose own click opens the entry.
 type Pointed = {
-    requested: CardRequest;
+    cardRequest: CardRequest;
     word: HTMLElement;
     card: boolean;
     left: number;
@@ -118,7 +118,7 @@ export function hoverCards() {
     let box: HTMLElement | undefined;
     const fromWord = inTopLayer(() => pointed()?.word);
     const enter = (book: string, entry: string, word: HTMLElement, from: 'word' | 'card' = 'word') => {
-        if (onPhone() || wb.drag.dragState() !== null || pointed()?.word === word) return;
+        if (onPhone() || wb.drag.activeDrag() !== null || pointed()?.word === word) return;
         const at = word.getBoundingClientRect();
         const width = Math.min(CARD_WIDTH, window.innerWidth - 32);
         const left = Math.max(16, Math.min(at.left - 12, window.innerWidth - width - 16));
@@ -127,9 +127,9 @@ export function hoverCards() {
         const above = below < CARD_HEIGHT_GUESS && over > below;
         const height = Math.max(80, Math.min(CARD_HEIGHT_GUESS, (above ? over : below) - 16));
         const top = above ? at.top : at.bottom;
-        const requested: CardRequest = { entries: [{ book, entry } satisfies EntryAt], reply: null };
-        setPointed({ requested, word, card: from === 'card', left, top, above, width, height });
-        void wb.act('worldbuilding.showCard', requested);
+        const cardRequest: CardRequest = { entries: [{ book, entry } satisfies EntryAt], reply: null };
+        setPointed({ cardRequest, word, card: from === 'card', left, top, above, width, height });
+        void wb.act('worldbuilding.showCard', cardRequest);
     };
     const leave = (event: MouseEvent) => {
         const to = event.relatedTarget;
@@ -137,13 +137,13 @@ export function hoverCards() {
         if (to instanceof Node && (box?.contains(to) === true || at?.word.contains(to) === true)) return;
         setPointed(null);
     };
-    const visible = () => {
-        const at = onPhone() || wb.drag.dragState() !== null ? null : pointed();
-        const card = at ? cardsFor(view(), at.requested)?.[0] : undefined;
+    const pointedCard = () => {
+        const at = onPhone() || wb.drag.activeDrag() !== null ? null : pointed();
+        const card = at ? cardsFor(view(), at.cardRequest)?.[0] : undefined;
         return at && card ? { at, card } : null;
     };
     const Card = () => (
-        <Show when={visible()}>
+        <Show when={pointedCard()}>
             {(both) => (
                 <div
                     ref={(element) => {

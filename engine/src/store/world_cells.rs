@@ -407,11 +407,11 @@ fn grouped(view: &View, query: &CellsQuery, keys_list: Option<u64>, hits: &[u64]
         fields.push(("inCell", Js::Bool(node.in_cell)));
         Ok(Js::Obj(fields))
     }
-    let mut rendered = Vec::with_capacity(roots.len());
+    let mut rendered_roots = Vec::with_capacity(roots.len());
     for root in roots {
-        rendered.push(draw(view, query, keys_list, &nodes, root, &mut Vec::new())?);
+        rendered_roots.push(draw(view, query, keys_list, &nodes, root, &mut Vec::new())?);
     }
-    Ok(rendered)
+    Ok(rendered_roots)
 }
 
 pub fn read_cells(view: &View, cache: &StatsCache, query: &CellsQuery) -> Result<(Js, Vec<Tighten>), StoreError> {

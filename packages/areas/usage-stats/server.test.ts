@@ -19,14 +19,14 @@ const stored = (over: Partial<Stored> = {}): Stored => ({
 });
 
 function stand() {
-    const requested: string[] = [];
+    const statsQueries: string[] = [];
     const ports: Ports = {
         totals: async () => {
-            requested.push('totals');
+            statsQueries.push('totals');
             return stored();
         },
         character: async (_user, avatar) => {
-            requested.push(avatar);
+            statsQueries.push(avatar);
             return avatar === 'rex.png' ? stored({ userMsgs: 1, charMsgs: 1, swipes: 0 }) : stored({ userMsgs: 0 });
         },
         oldStatsFile: async () => 'stats.pre-derived.json',
@@ -41,7 +41,7 @@ function stand() {
     });
     const act = (type: string, payload: unknown, session = 's') => area.actions[type]!(context(session), payload);
     const read = async (session = 's') => (await area.views[VIEW]!(context(session))) as StatsView;
-    return { area, showing, act, read, requested };
+    return { area, showing, act, read, statsQueries };
 }
 
 test('counts totals once per reply across swipes', async () => {
@@ -64,7 +64,7 @@ test('counts totals once per reply across swipes', async () => {
 });
 
 test("reads only a character's stats by its avatar", async () => {
-    const { act, read, requested } = stand();
+    const { act, read, statsQueries } = stand();
     await act('usageStats.show', { of: 'character', avatar: 'rex.png' });
     const view = await read();
     expect(view).toMatchObject({
@@ -72,7 +72,7 @@ test("reads only a character's stats by its avatar", async () => {
         avatar: 'rex.png',
         counts: { userMessages: 1, characterMessages: 1 },
     });
-    expect(requested).toEqual(['rex.png']);
+    expect(statsQueries).toEqual(['rex.png']);
 });
 
 test('keeps visible stats per tab and clears them on close', async () => {

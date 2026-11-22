@@ -6,16 +6,16 @@ import { generatedSpansOf, templateMacrosOf, macroAuthorshipOf } from '../public
 
 /**
  * @param {string[]} values chosen in turn
- * @returns {import('./message-authorship.js').MessageWriter & { requested: string[][] }}
+ * @returns {import('./message-authorship.js').MessageWriter & { fixRequests: string[][] }}
  */
 function person(values = ['4', '2', '6']) {
     /** @type {string[][]} */
-    const requested = [];
+    const fixRequests = [];
     let next = 0;
     return {
-        origin: 'person', persona: 'pat.png', requested,
+        origin: 'person', persona: 'pat.png', fixRequests,
         fix: async (sources) => {
-            requested.push(sources);
+            fixRequests.push(sources);
             return sources.map(() => values[next++] ?? null);
         },
     };
@@ -37,7 +37,7 @@ test('makes an edit user-written and fixes its new random macros once', async ()
     const edited = await authoredContent(await authoredContent(null, reply, MODEL), { ...reply, mes: `${reply.mes} {{char}}` }, writer);
     assert.deepEqual(edited.extra.generated, []);
     assert.equal(edited.persona, 'pat.png');
-    assert.deepEqual(writer.requested, [['{{roll:d6}}']]);
+    assert.deepEqual(writer.fixRequests, [['{{roll:d6}}']]);
     assert.deepEqual(edited.extra.fixed_macros, { '{{roll:d6}}': ['4'] });
     assert.deepEqual(templateMacrosOf(edited).map(m => [m.source, m.fixed]), [['{{user}}', undefined], ['{{roll:d6}}', '4'], ['{{char}}', undefined]]);
 });
@@ -49,7 +49,7 @@ test('keeps fixed macro values and asks only for added macros', async () => {
     assert.equal(sent.persona, 'sam.png', 'a user message keeps the persona it was sent as');
     const second = person(['9']);
     const edited = await authoredContent(sent, { ...sent, mes: '{{roll:d20}}, then {{random::a::b}}, and {{roll:d20}}', extra: { ...sent.extra } }, second);
-    assert.deepEqual(second.requested, [['{{random::a::b}}']]);
+    assert.deepEqual(second.fixRequests, [['{{random::a::b}}']]);
     assert.deepEqual(edited.extra.fixed_macros, { '{{roll:d20}}': ['1', '2'], '{{random::a::b}}': ['9'] });
     const kept = await authoredContent(edited, { ...edited, extra: { ...edited.extra, fixed_macros: { '{{roll:d20}}': ['x', 'y'] } } }, person([]));
     assert.deepEqual(kept.extra.fixed_macros, edited.extra.fixed_macros, 'a write that keeps the text keeps what it records');

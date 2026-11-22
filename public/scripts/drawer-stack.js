@@ -421,14 +421,14 @@ function updateDrawerStack() {
         const open = openSurfaces();
         const surfaceSet = new Set(open);
         const bottomUp = visibleLayersBottomUp(ordered, open);
-        const visible = new Set(bottomUp);
+        const visibleLayers = new Set(bottomUp);
         /** @type {Set<HTMLElement>} */
         const parts = new Set();
         for (const el of [...cut]) {
-            if (!visible.has(el)) changed = clearLayer(el) || changed;
+            if (!visibleLayers.has(el)) changed = clearLayer(el) || changed;
         }
         const chat = document.getElementById(CHAT_ID);
-        const chatBox = chat && visible.has(chat) ? chat.getBoundingClientRect() : null;
+        const chatBox = chat && visibleLayers.has(chat) ? chat.getBoundingClientRect() : null;
         const bar = document.getElementById('top-settings-holder');
         const barBoxes = bar ? [bar.getBoundingClientRect()] : [];
         /** @type {{ el: HTMLElement, covers: Rect[] }[]} */

@@ -70,9 +70,9 @@ function readSeenNotices() {
 /**
  * @param {string[]} shown
  */
-function writeSeenNotices(seen) {
+function writeSeenNotices(seenNoticeIds) {
     try {
-        sessionStorage.setItem(SEEN_NOTICES_KEY, JSON.stringify(seen));
+        sessionStorage.setItem(SEEN_NOTICES_KEY, JSON.stringify(seenNoticeIds));
     } catch {
         // Not deduped then.
     }
@@ -94,11 +94,11 @@ export function showTokenizerWarnings(warnings) {
 
         if (ONCE_PER_SESSION_KINDS.has(warning.kind)) {
             const id = `${warning.kind}|${warning.key}`;
-            const seen = readSeenNotices();
-            if (seen) {
-                if (seen.includes(id)) continue;
-                seen.push(id);
-                writeSeenNotices(seen);
+            const seenNoticeIds = readSeenNotices();
+            if (seenNoticeIds) {
+                if (seenNoticeIds.includes(id)) continue;
+                seenNoticeIds.push(id);
+                writeSeenNotices(seenNoticeIds);
             }
         }
 

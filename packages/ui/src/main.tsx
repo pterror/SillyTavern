@@ -447,7 +447,7 @@ export function start(options: StartOptions) {
     document.body.append(recentHistoryHost);
     mount(recentHistoryHost, () => (
         <RecentHistory
-            visible={recentHistory.visible()}
+            openHistory={recentHistory.openHistory()}
             old={options.recentHistory}
             onShow={showRecentHistory}
             onClose={() => recentHistory.close()}

@@ -72,14 +72,14 @@ export function macroSuggestions(valueOf, t) {
 /**
  * Slash commands, their arguments and their values, from the slash command parser, in a text that starts with `/`
  * @param {() => { getNameAt: (text: string, index: number) => Promise<NameResult | null> }} parser
- * @param {(text: string) => boolean} enabled whether suggestions are shown for the text as typed (the autocomplete
+ * @param {(text: string) => boolean} showsSuggestions whether suggestions are shown for the text as typed (the autocomplete
  *   setting)
  * @returns {Suggest}
  */
-export function slashSuggestions(parser, enabled) {
+export function slashSuggestions(parser, showsSuggestions) {
     return async (read, pos, explicit) => {
         const text = read(0, END);
-        if (!text.startsWith('/') || !(explicit || enabled(text))) return undefined;
+        if (!text.startsWith('/') || !(explicit || showsSuggestions(text))) return undefined;
         let result = await parser().getNameAt(text, pos);
         if (result && pos > result.start + result.name.length && result.getSecondaryNameAt) {
             result = result.getSecondaryNameAt(text, pos, false) ?? null;

@@ -836,15 +836,15 @@ export class LibraryEngine {
      */
     async changes(sinceSeq, limit, { revisions = false } = {}) {
         const page = await this.store.chatQuery('entityChanges', { after: BigInt(Math.max(0, Math.trunc(sinceSeq))), limit });
-        const live = page.entries.filter((/** @type {any} */ e) => e.deleted === null);
+        const live = page.entries.filter((/** @type {any} */ e) => e.deletedEntity === null);
         const keys = live.length ? await this.store.libraryKeys(live.map((/** @type {any} */ e) => e.id)) : [];
         const keyOf = new Map(live.map((/** @type {any} */ e, /** @type {number} */ i) => [e.id, keys[i]]));
         /** @type {{ id: string, op: 'upsert' | 'delete', fields?: null, type?: 'group' }[]} */
         const changes = [];
         for (const e of page.entries) {
-            if (e.deleted !== null) {
-                if (e.deleted.kind === TYPE.character) changes.push({ id: e.deleted.key, op: 'delete' });
-                if (e.deleted.kind === TYPE.group) changes.push({ id: e.deleted.key, op: 'delete', type: 'group' });
+            if (e.deletedEntity !== null) {
+                if (e.deletedEntity.kind === TYPE.character) changes.push({ id: e.deletedEntity.key, op: 'delete' });
+                if (e.deletedEntity.kind === TYPE.group) changes.push({ id: e.deletedEntity.key, op: 'delete', type: 'group' });
                 continue;
             }
             const k = keyOf.get(e.id);
@@ -872,20 +872,20 @@ export class LibraryEngine {
         /** @type {string[]} */
         let tagKeys = [];
         /** @type {(bigint | null)[]} */
-        let requested = [];
+        let filterTagIds = [];
         if (tagNames) {
             const byName = new Map((await this.tags.findByNames(tagNames)).map(f => [f.name, f.tag]));
             const tags = tagNames.map(n => byName.get(n));
             if (tags.some((t, i) => !t || t.name !== tagNames[i])) return { ids: [], capped: false };
             tagKeys = tags.map(t => /** @type {{ id: string }} */ (t).id);
-            requested = await this.ids(TYPE.tag, tagKeys);
-            if (requested.some(t => t === null)) return { ids: [], capped: false };
+            filterTagIds = await this.ids(TYPE.tag, tagKeys);
+            if (filterTagIds.some(t => t === null)) return { ids: [], capped: false };
         }
         /** @param {bigint[]} ids */
         const withTags = async ids => {
             if (!tagNames || ids.length === 0) return ids;
             const carried = await this.store.libraryTagIds(ids);
-            return ids.filter((_, i) => requested.every(t => (carried[i] ?? []).includes(t)));
+            return ids.filter((_, i) => filterTagIds.every(t => (carried[i] ?? []).includes(t)));
         };
         if (allowAvatar && hasName) {
             for (const avatar of name.endsWith('.png') ? [name] : [name, `${name}.png`]) {
@@ -1454,10 +1454,10 @@ export class LibraryEngine {
         const { tags, fav, world, ranges, excludeIds, ids, sortField, sortOrder, seed, tieSortField, tieSortOrder, tieSeed, offset = 0, limit = 500, cursor, includeRows = true, includeTotal = true, includeHashes = false, includeHidden = false, groupsOnly = false, includeGroups = true, cap = 20_000, search } = params;
         const hiddenKinds = params.hiddenKinds ?? { characters: !groupsOnly, groups: groupsOnly || includeGroups };
         const clauses = typeof search === 'string' ? searchClauses(search, LIBRARY_LABELS) : [];
-        const hiddenOf = async (/** @type {number} */ listed) => {
+        const hiddenOf = async (/** @type {number} */ listedCount) => {
             if (!includeHidden) return {};
             const all = await this.store.libraryPage({ ...hiddenKinds, count: true, limit: 0, cap, sort: { key: SORT_KEYS.name, desc: false } });
-            return { hidden: Math.max(0, Number(all.total) - listed), approxHidden: !all.totalExact };
+            return { hidden: Math.max(0, Number(all.total) - listedCount), approxHidden: !all.totalExact };
         };
         const include = (tags?.include ?? []).filter(Boolean).map(String);
         const exclude = (tags?.exclude ?? []).filter(Boolean).map(String);

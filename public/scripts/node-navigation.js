@@ -84,32 +84,32 @@ export async function switchToAlternativePath(mesId, swipeId, { redraw = true, b
     const atEnd = mesId === chat.length - 1;
 
     /** @type {import('./switch-answer.js').SwitchAnswer} */
-    let result = { answer: { messages: [] } };
+    let switchReply = { answer: { messages: [] } };
     if (!unstored) {
         const move = moveChatBox({ chat: openChat(), owner: atEnd ? undefined : null });
-        result = await askSwitch('/api/chats/message/select', { ...openChat(), node_id: targetNodeId, chat_name: getCurrentChatId(), leaving: move.leaving });
-        if ('answer' in result) {
-            chatBoxLeft(result.answer.left);
-            takeMacroValues(openChat(), result.answer.macro_values);
-            takeChatLinks(result.answer.links);
+        switchReply = await askSwitch('/api/chats/message/select', { ...openChat(), node_id: targetNodeId, chat_name: getCurrentChatId(), leaving: move.leaving });
+        if ('answer' in switchReply) {
+            chatBoxLeft(switchReply.answer.left);
+            takeMacroValues(openChat(), switchReply.answer.macro_values);
+            takeChatLinks(switchReply.answer.links);
             if (avatar != null) _setCurrentTarget(getCurrentChatId() ?? '', null);
-            move.arrive(result.answer.draft);
+            move.arrive(switchReply.answer.draft);
         } else {
             move.undo();
         }
     } else if (mesId === 0) {
         const remembered = await rememberCardOpening(message.swipe_info?.[swipeId]);
-        if (!('answer' in remembered)) result = remembered;
+        if (!('answer' in remembered)) switchReply = remembered;
     }
 
     if (chat[mesId]?.node_id !== targetNodeId) {
         return 'same';
     }
 
-    if (!('answer' in result)) {
+    if (!('answer' in switchReply)) {
         updateMessage(mesId, before);
         _snapshotMessages();
-        noticeSwitchNotSaved(result);
+        noticeSwitchNotSaved(switchReply);
         if (redraw) {
             await redisplayChat({ startIndex: mesId });
             updateViewMessageIds();
@@ -118,7 +118,7 @@ export async function switchToAlternativePath(mesId, swipeId, { redraw = true, b
         return 'refused';
     }
     /** @type {SelectAnswer} */
-    const payload = result.answer;
+    const payload = switchReply.answer;
 
     chat.splice(mesId + 1, chat.length - (mesId + 1), ...(payload.messages ?? []));
     await takeStateFrom(payload);

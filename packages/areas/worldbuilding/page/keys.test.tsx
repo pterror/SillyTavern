@@ -64,7 +64,7 @@ function stand(entry: OpenEntryView) {
         open: () => {},
         say: () => {},
         offerUndo: () => {},
-        drag: { press: () => {}, moves: () => false, clickIsDrop: () => false, dragState: () => null },
+        drag: { press: () => {}, moves: () => false, clickIsDrop: () => false, activeDrag: () => null },
     };
     const host = document.createElement('div');
     document.body.append(host);

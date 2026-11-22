@@ -437,12 +437,12 @@ async function readAs(lib, stored) {
         for (const k of [...(tags?.include ?? []), ...(tags?.exclude ?? [])]) keys.add(k);
         if (typeof view.folderCase === 'string') keys.add(view.folderCase);
     }
-    const requested = [...keys];
-    const statuses = await lib.tags.status(requested);
+    const statusKeys = [...keys];
+    const statuses = await lib.tags.status(statusKeys);
     /** @type {Map<string, string>} */
     const into = new Map();
     statuses.forEach((s, i) => {
-        if (s?.state === 'deleted' && s.into !== undefined) into.set(requested[i], s.into);
+        if (s?.state === 'deleted' && s.into !== undefined) into.set(statusKeys[i], s.into);
     });
     const as = (/** @type {string} */ k) => into.get(k) ?? k;
     for (const { view } of assembled) {

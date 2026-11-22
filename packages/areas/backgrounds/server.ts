@@ -171,7 +171,7 @@ export function backgroundsArea(ports: Ports) {
             return thumbnail ?? chatUrl(path);
         };
         const locked = chat ? refOfCss(chat.locked) : null;
-        const current = locked ?? { file: fileOrDefault(stored.name), chat: false };
+        const background = locked ?? { file: fileOrDefault(stored.name), chat: false };
         return {
             chat: chat
                 ? {
@@ -194,7 +194,7 @@ export function backgroundsArea(ports: Ports) {
                       locked,
                   }
                 : null,
-            current: { url: current.chat ? chatUrl(current.file) : systemUrl(current.file) },
+            background: { url: background.chat ? chatUrl(background.file) : systemUrl(background.file) },
         };
     };
 

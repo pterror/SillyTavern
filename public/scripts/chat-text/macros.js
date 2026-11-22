@@ -289,7 +289,7 @@ export function macroValueRequests({ values, requester, redraw }) {
             /** @type {Set<string>} */
             this.sources = new Set();
             /** @type {Set<string>} */
-            this.requested = new Set();
+            this.requestedSources = new Set();
             this.stopped = false;
             this.asking = setTimeout(() => this.ask(), 0);
             this.refreshing = 0;
@@ -325,20 +325,20 @@ export function macroValueRequests({ values, requester, redraw }) {
         macroSources() {
             const { state } = this.view;
             /** @type {Set<string>} */
-            const found = new Set();
+            const textSources = new Set();
             walk(syntaxTree(state).topNode, 0, state.doc.length, node => {
                 if (node.name !== 'Macro') return true;
-                found.add(state.sliceDoc(node.from, node.to));
+                textSources.add(state.sliceDoc(node.from, node.to));
                 return false;
             });
-            return [...found];
+            return [...textSources];
         }
 
         ask() {
-            const missing = [...this.sources].filter(source => values.get(source) === undefined && !this.requested.has(source));
+            const missing = [...this.sources].filter(source => values.get(source) === undefined && !this.requestedSources.has(source));
             this.sources.clear();
             if (missing.length === 0) return;
-            for (const source of missing) this.requested.add(source);
+            for (const source of missing) this.requestedSources.add(source);
             void requester.requestMacros(missing).then(learned => learned && !this.stopped && redraw());
         }
 

@@ -197,9 +197,9 @@ test.describe('paged Manage Tags', () => {
             await page.locator('#tag_view_search').fill(stamp);
             await answered;
             const { rows } = await api(page, '/api/tags/query', { filter: { contains: stamp }, sort: { field: mode }, pageSize: 100 });
-            const requested = rows.map(tag => tag.id);
-            expect(requested.length).toBe(100);
-            await expect.poll(async () => (await visibleOrder(page)).slice(0, 100), { message: mode }).toEqual(requested);
+            const pageIds = rows.map(tag => tag.id);
+            expect(pageIds.length).toBe(100);
+            await expect.poll(async () => (await visibleOrder(page)).slice(0, 100), { message: mode }).toEqual(pageIds);
         }
         expect((await visibleOrder(page))[0]).toBe(ids[200]);
     });

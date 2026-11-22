@@ -497,7 +497,7 @@ export const SHARED_LOOK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-
 
 export const isEmptyLook = (look: StoredLook): boolean => Object.keys(look).length === 0;
 
-function rendered(d: Declaration, fonts: Map<string, FontFace>): Declaration {
+function withFontFamily(d: Declaration, fonts: Map<string, FontFace>): Declaration {
     if (d.property === 'animation-name') {
         const names = d.value.split(',').map((n) => n.trim());
         return { ...d, value: names.map((n) => (APP_ANIMATIONS.includes(n) ? animationName(n) : n)).join(', ') };
@@ -526,7 +526,7 @@ export function resolveLevels(levels: StoredLook[]): ResolvedLook {
                 merged.set(d.property, d);
             }
         }
-        if (merged.size > 0) layers[state] = [...merged.values()].map((d) => rendered(d, fonts));
+        if (merged.size > 0) layers[state] = [...merged.values()].map((d) => withFontFamily(d, fonts));
     }
     const picture: ResolvedLook['picture'] = { before: false, after: false, crop: null, image: null };
     let note: string | null = null;

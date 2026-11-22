@@ -262,8 +262,8 @@ export function importUpstream(upstream, { bundles, newKey }) {
         seen.add(`${group}/${field}`);
         drop(settings, path);
         const ref = user.bundles[group];
-        const existing = ref !== undefined ? bundleFields(bundles, group, ref) : undefined;
-        if (!existing || !same(existing[`${group}/${field}`], value)) user.overrides[`${group}/${field}`] = value;
+        const refBundleFields = ref !== undefined ? bundleFields(bundles, group, ref) : undefined;
+        if (!refBundleFields || !same(refBundleFields[`${group}/${field}`], value)) user.overrides[`${group}/${field}`] = value;
     }
     for (const [group, ref] of Object.entries(user.bundles)) {
         for (const id of Object.keys(bundleFields(bundles, group, ref) ?? {})) {
@@ -274,13 +274,13 @@ export function importUpstream(upstream, { bundles, newKey }) {
     }
     const family = lengthFamily(settings.main_api);
     const ref = family ? user.bundles[`preset.${family}`] : undefined;
-    const existing = ref !== undefined ? bundles(`preset.${family}`, bundleName(`preset.${family}`, ref)) : undefined;
-    for (const [key, setting] of Object.entries(presetLengthKeys(`preset.${family}`, existing))) {
+    const presetBundle = ref !== undefined ? bundles(`preset.${family}`, bundleName(`preset.${family}`, ref)) : undefined;
+    for (const [key, setting] of Object.entries(presetLengthKeys(`preset.${family}`, presetBundle))) {
         if (!Object.hasOwn(settings, setting)) {
-            if (existing && Object.hasOwn(existing, key)) user.overrides[setting] = APP_DEFAULT;
+            if (presetBundle && Object.hasOwn(presetBundle, key)) user.overrides[setting] = APP_DEFAULT;
             continue;
         }
-        if (!existing || !same(existing[key], settings[setting])) user.overrides[setting] = settings[setting];
+        if (!presetBundle || !same(presetBundle[key], settings[setting])) user.overrides[setting] = settings[setting];
         delete settings[setting];
     }
 

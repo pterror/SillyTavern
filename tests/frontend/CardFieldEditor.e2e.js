@@ -317,11 +317,11 @@ test.describe('card field editor', () => {
         await page.locator('.field_edit_toggle[data-for="scenario_pole"]').click();
         const editor = page.locator('#charInfoTab_scenario .chat-editor');
         await page.keyboard.press('Control+End');
-        const requested = [];
-        page.on('request', request => { if (request.url().endsWith('/api/macros/values')) requested.push(request.postDataJSON().macros); });
+        const macroRequests = [];
+        page.on('request', request => { if (request.url().endsWith('/api/macros/values')) macroRequests.push(request.postDataJSON().macros); });
         await page.keyboard.type('{{getglobalvar::typed}}', { delay: 20 });
         await expect(editor.locator('.macro-pill-empty[data-macro-name="getglobalvar"]')).toHaveText('getglobalvar · typed');
-        expect(requested).toEqual([['{{getglobalvar::typed}}']]);
+        expect(macroRequests).toEqual([['{{getglobalvar::typed}}']]);
         await page.locator('.field_edit_cancel[data-for="scenario_pole"]').click();
     });
 

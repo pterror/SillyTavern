@@ -1285,9 +1285,9 @@ fn settings_entity_restores_from_history() {
     ])
     .unwrap();
     s.commit_wait(vec![set_url(301, "http://b")]).unwrap();
-    let mut deleted = vec![Value::Id(PROXY)];
-    deleted.extend(meta(302, NOBODY).into_iter().take(4));
-    s.commit_wait(vec![rec("histEntityDelete", deleted)]).unwrap();
+    let mut delete_fields = vec![Value::Id(PROXY)];
+    delete_fields.extend(meta(302, NOBODY).into_iter().take(4));
+    s.commit_wait(vec![rec("histEntityDelete", delete_fields)]).unwrap();
     assert!(s.library_entities(&[PROXY]).unwrap()[0].is_none());
     assert_eq!(s.library_ids(&[(20, b"Mine".to_vec())]).unwrap(), vec![None]);
     assert!(s.library_of_type(20, None, 10).unwrap().0.is_empty());

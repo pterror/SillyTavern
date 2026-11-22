@@ -368,7 +368,7 @@ pub fn created(
     whole(view, out, s.scope, e, &now, true)
 }
 
-pub fn deleted(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8]) -> Result<(), StoreError> {
+pub fn entity_deleted(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8]) -> Result<(), StoreError> {
     let Some(s) = searched(view, kind, k, marked(view, kind, e)?)? else {
         return Ok(());
     };

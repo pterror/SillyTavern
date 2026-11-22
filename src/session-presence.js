@@ -46,15 +46,15 @@ export function hold(root, session, token) {
  * @param {string} p.root
  * @param {string} p.user
  * @param {import('./chat-engine.js').ChatEngine} p.chats
- * @param {string | null} p.requested
+ * @param {string | null} p.requestedSession
  * @param {string} p.token
  * @returns {Promise<{ session: string, held: boolean, reused: boolean, release: () => void }>}
  */
-export function claimTabSession({ root, user, chats, requested, token }) {
+export function claimTabSession({ root, user, chats, requestedSession, token }) {
     return claimSerialized(root, async () => {
-        if (requested !== null) {
-            if (heldByOther(root, requested, token)) return { session: requested, held: true, reused: false, release: () => {} };
-            return { session: requested, held: false, reused: false, release: hold(root, requested, token) };
+        if (requestedSession !== null) {
+            if (heldByOther(root, requestedSession, token)) return { session: requestedSession, held: true, reused: false, release: () => {} };
+            return { session: requestedSession, held: false, reused: false, release: hold(root, requestedSession, token) };
         }
         const limit = 64;
         /** @type {bigint | null} */

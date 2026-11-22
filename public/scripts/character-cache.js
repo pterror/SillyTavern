@@ -53,22 +53,22 @@ function readMemory(keys) {
  * @param {{ key: string, stored: Record<string, any>, size: number }[]} sized
  */
 function keepMemory(sized) {
-    const cache = memory();
+    const memoryCache = memory();
     for (const { key, stored, size } of sized) {
-        const before = cache.rows.get(key);
+        const before = memoryCache.rows.get(key);
         if (before) {
-            cache.rows.delete(key);
-            cache.total -= before.size;
+            memoryCache.rows.delete(key);
+            memoryCache.total -= before.size;
         }
-        cache.rows.set(key, { row: stored, size });
-        cache.total += size;
+        memoryCache.rows.set(key, { row: stored, size });
+        memoryCache.total += size;
     }
-    if (cache.total <= MEMORY_ROW_CACHE_BYTES) return;
+    if (memoryCache.total <= MEMORY_ROW_CACHE_BYTES) return;
     const target = Math.floor(MEMORY_ROW_CACHE_BYTES * EVICT_TO);
-    for (const [key, item] of cache.rows) {
-        if (cache.total <= target) break;
-        cache.rows.delete(key);
-        cache.total -= item.size;
+    for (const [key, item] of memoryCache.rows) {
+        if (memoryCache.total <= target) break;
+        memoryCache.rows.delete(key);
+        memoryCache.total -= item.size;
     }
 }
 

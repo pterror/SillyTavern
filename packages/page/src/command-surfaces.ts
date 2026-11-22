@@ -119,13 +119,13 @@ function keySettingsIn(commands: Commands, element: HTMLElement, strings: String
         },
     });
     const inputs = [recorded(rebindKeys({ strings })), recorded(rebindMouse({ strings }))];
-    let applied = '';
+    let appliedSchema = '';
     let stop: () => void = () => undefined;
     const make = () => {
         const schema = commands.schema();
         const now = JSON.stringify(schema);
-        if (now === applied) return;
-        applied = now;
+        if (now === appliedSchema) return;
+        appliedSchema = now;
         stop();
         stop = settings({ element, inputs, overrides: commands.overrides, schema, strings });
     };

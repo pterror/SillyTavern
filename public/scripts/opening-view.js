@@ -89,18 +89,18 @@ export function openingView(state, page) {
 
     /** @param {number} at */
     const messageAt = (at) => {
-        const displayed = info[at];
-        if (!displayed || typeof swipes[at] !== 'string') return null;
+        const swipeInfo = info[at];
+        if (!swipeInfo || typeof swipes[at] !== 'string') return null;
         return {
-            name: displayed.name,
-            is_user: displayed.is_user,
-            is_system: displayed.is_system,
-            ...(typeof displayed.original_avatar === 'string' ? { original_avatar: displayed.original_avatar } : {}),
-            ...(typeof displayed.force_avatar === 'string' ? { force_avatar: displayed.force_avatar } : {}),
-            send_date: displayed.send_date,
+            name: swipeInfo.name,
+            is_user: swipeInfo.is_user,
+            is_system: swipeInfo.is_system,
+            ...(typeof swipeInfo.original_avatar === 'string' ? { original_avatar: swipeInfo.original_avatar } : {}),
+            ...(typeof swipeInfo.force_avatar === 'string' ? { force_avatar: swipeInfo.force_avatar } : {}),
+            send_date: swipeInfo.send_date,
             mes: swipes[at],
-            extra: displayed.extra,
-            node_id: displayed.node_id,
+            extra: swipeInfo.extra,
+            node_id: swipeInfo.node_id,
             swipes,
             swipe_info: info,
             swipe_id: at,

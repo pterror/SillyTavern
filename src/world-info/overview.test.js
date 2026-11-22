@@ -317,7 +317,7 @@ test('reads incoming relations per kind in ranked sections', async () => {
     const { id: book } = await lib.books.find('Pointed');
     const ids = await idsOf(book);
     const [a, b, c, d] = [1, 2, 3, 4].map(uid => String(ids.get(uid)));
-    const read = loaded => lib.store.worldQuery('worldbuildingPointingAt', { book, entry: ids.get(1), defaultEndRank: 10, maxCards: 100, loaded, ...LAYOUT });
+    const read = loadedRanges => lib.store.worldQuery('worldbuildingPointingAt', { book, entry: ids.get(1), defaultEndRank: 10, maxCards: 100, loadedRanges, ...LAYOUT });
     const { sections } = await read([]);
     assert.deepEqual(sections.map(section => [section.kind, section.kindName, section.count, section.firstRank]), [['1', 'in', 2, 0], ['2', 'owes', 1, 0]]);
     const keys = [];
@@ -329,7 +329,7 @@ test('reads incoming relations per kind in ranked sections', async () => {
     assert.deepEqual(narrowed.sections[0].stepLanding, { occurrence: `1@${a}/${b}`, topLevelRank: 1 });
     const stepped = await lib.store.worldQuery('worldbuildingStep', { book, entry: ids.get(1), groupBy: IN, from: `1@${a}/${c}`, by: 2, regionColumns: [2], regionRows: [2] });
     assert.deepEqual(stepped, { occurrence: `1@${a}/${b}`, topLevelRank: 1 });
-    assert.equal(await lib.store.worldQuery('worldbuildingPointingAt', { book, entry: 999_999n, defaultEndRank: 10, maxCards: 100, loaded: [], ...LAYOUT }), null);
+    assert.equal(await lib.store.worldQuery('worldbuildingPointingAt', { book, entry: 999_999n, defaultEndRank: 10, maxCards: 100, loadedRanges: [], ...LAYOUT }), null);
 });
 
 after(async () => {

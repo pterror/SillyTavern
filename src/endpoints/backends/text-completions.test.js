@@ -1895,9 +1895,9 @@ async function run() {
         } finally {
             deleteSecret(directories, SECRET_KEYS.LLAMACPP);
         }
-        const requested = backend.requests.filter(r => r.url.startsWith('/props') || r.url === '/v1/models');
-        assert.deepEqual(requested.map(r => r.url), ['/props?model=gemma%202']);
-        assert.equal(requested[0].headers.authorization, 'Bearer props-llamacpp-key');
+        const propsRequests = backend.requests.filter(r => r.url.startsWith('/props') || r.url === '/v1/models');
+        assert.deepEqual(propsRequests.map(r => r.url), ['/props?model=gemma%202']);
+        assert.equal(propsRequests[0].headers.authorization, 'Bearer props-llamacpp-key');
     });
 
     await tokenizerCase('raw-action on llama.cpp, /props without model_alias: /v1/models too, and the map gets its name', async () => {

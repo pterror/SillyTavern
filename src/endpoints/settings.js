@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { displayedMacrosResponse } from '../message-macros.js';
+import { displayedMacroValues } from '../message-macros.js';
 import path from 'node:path';
 
 import express from 'express';
@@ -364,7 +364,7 @@ export async function applySettingsChanges(request, sent, expectedHashes, displa
     for (const top of new Set(Object.keys(keys).map(key => key.split('.')[0]))) {
         if (Object.hasOwn(known, top)) seedKeyHashes(keyHashes, known[top], top);
     }
-    return { status: 200, answer: { result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await textTokenCountsOf(request), ...await displayedMacrosResponse(request, displayedMacros) } };
+    return { status: 200, answer: { result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await textTokenCountsOf(request), ...await displayedMacroValues(request, displayedMacros) } };
 }
 
 

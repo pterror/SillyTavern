@@ -165,14 +165,14 @@ export function editField(levels, field, value, catalog, at) {
 export function foldIntoBundle(level, group, catalog) {
     const bundle = statedBundle(level, group, catalog);
     if (bundle === undefined) return null;
-    const existing = catalog.bundle(bundle, group) ?? {};
+    const bundleValues = catalog.bundle(bundle, group) ?? {};
     /** @type {Record<string, unknown>} */
     const fields = {};
     const drop = [];
     for (const [field, value] of Object.entries(level.overrides ?? {})) {
         if (catalog.groupOf(field) !== group) continue;
         drop.push(field);
-        if (!sameValue(existing[field], value)) fields[field] = value;
+        if (!sameValue(bundleValues[field], value)) fields[field] = value;
     }
     return { bundle, fields, drop };
 }

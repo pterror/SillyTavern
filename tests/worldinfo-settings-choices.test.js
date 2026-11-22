@@ -89,10 +89,10 @@ async function bookId(name) {
 }
 
 function chosen() {
-    const stored = settingsStore.readSettingsAtPaths(directories, ['world_info_settings.world_info', 'power_user.persona_data']);
+    const savedSettings = settingsStore.readSettingsAtPaths(directories, ['world_info_settings.world_info', 'power_user.persona_data']);
     return {
-        globalSelect: stored['world_info_settings.world_info'].globalSelect,
-        lorebooks: Object.fromEntries(Object.entries(/** @type {Record<string, any>} */ (stored['power_user.persona_data'])).map(([avatar, p]) => [avatar, p.lorebook])),
+        globalSelect: savedSettings['world_info_settings.world_info'].globalSelect,
+        lorebooks: Object.fromEntries(Object.entries(/** @type {Record<string, any>} */ (savedSettings['power_user.persona_data'])).map(([avatar, p]) => [avatar, p.lorebook])),
     };
 }
 

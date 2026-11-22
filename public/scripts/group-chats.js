@@ -195,16 +195,16 @@ export async function applyCachedGroupChanges(upserted, deleted) {
     const fresh = changed.length > 0 ? await readGroups(changed) : new Map();
     for (const id of changed) {
         const group = fresh.get(id);
-        const cached = groupsStore.get(id);
-        if (!cached) continue;
+        const cachedGroup = groupsStore.get(id);
+        if (!cachedGroup) continue;
         if (!group) {
             gone.push(id);
             continue;
         }
-        for (const field of Object.keys(cached)) {
-            if (!(field in group)) delete cached[field];
+        for (const field of Object.keys(cachedGroup)) {
+            if (!(field in group)) delete cachedGroup[field];
         }
-        const patch = Object.fromEntries(Object.entries(group).filter(([field, value]) => JSON.stringify(cached[field]) !== JSON.stringify(value)));
+        const patch = Object.fromEntries(Object.entries(group).filter(([field, value]) => JSON.stringify(cachedGroup[field]) !== JSON.stringify(value)));
         if (Object.keys(patch).length > 0) groupsStore.update(id, patch);
     }
     for (const id of gone) groupsStore.remove(id);

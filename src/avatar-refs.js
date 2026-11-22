@@ -59,14 +59,14 @@ function apply(messages, refs, ids, entities) {
     /** @type {Map<string, { thumbnail: string, thumbnail_still: string | null }>} */
     const urls = new Map();
     [...refs.entries()].forEach(([value, ref], i) => {
-        const resolved = ids[i] === null ? null : thumbnailsOf(byId.get(ids[i]), 'avatar');
-        urls.set(value, { thumbnail: resolved?.thumbnail ?? NO_IMAGE[ref.type], thumbnail_still: resolved?.thumbnail_still ?? null });
+        const avatarThumbnails = ids[i] === null ? null : thumbnailsOf(byId.get(ids[i]), 'avatar');
+        urls.set(value, { thumbnail: avatarThumbnails?.thumbnail ?? NO_IMAGE[ref.type], thumbnail_still: avatarThumbnails?.thumbnail_still ?? null });
     });
     for (const m of messages) {
-        const resolved = typeof m?.force_avatar === 'string' ? urls.get(m.force_avatar) : undefined;
-        if (resolved === undefined) continue;
-        m[RESOLVED_AVATAR] = resolved.thumbnail;
-        if (resolved.thumbnail_still) m[RESOLVED_AVATAR_STILL] = resolved.thumbnail_still;
+        const avatarUrls = typeof m?.force_avatar === 'string' ? urls.get(m.force_avatar) : undefined;
+        if (avatarUrls === undefined) continue;
+        m[RESOLVED_AVATAR] = avatarUrls.thumbnail;
+        if (avatarUrls.thumbnail_still) m[RESOLVED_AVATAR_STILL] = avatarUrls.thumbnail_still;
         else delete m[RESOLVED_AVATAR_STILL];
     }
     return messages;

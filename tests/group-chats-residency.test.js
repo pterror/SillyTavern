@@ -700,15 +700,15 @@ describe('cached group sync', () => {
     /** @type {Map<string, object>} */
     let served;
     /** @type {[string, any][]} */
-    let requested;
+    let fetches;
 
     beforeEach(() => {
         for (const group of [...groupsStore.getAll()]) groupsStore.remove(group.id);
         served = new Map();
-        requested = [];
+        fetches = [];
         globalThis.fetch = jest.fn(async (url, options) => {
             const body = JSON.parse(options.body);
-            requested.push([url, body]);
+            fetches.push([url, body]);
             if (url === '/api/groups/batch') {
                 return { ok: true, status: 200, json: async () => body.ids.filter(id => served.has(id)).map(id => structuredClone(served.get(id))) };
             }
@@ -723,7 +723,7 @@ describe('cached group sync', () => {
     test('updates changed cached groups and fetches only cached ones', async () => {
         groupsStore.create({ id: 'g1', name: 'Old', members: ['a.png'], disabled_members: [], avatar_thumbnail_still: 's.webp' });
         groupsStore.create({ id: 'g2', name: 'Kept', members: [], disabled_members: [] });
-        const cached = groupsStore.get('g1');
+        const cachedGroup = groupsStore.get('g1');
         served.set('g1', { id: 'g1', name: 'New', members: ['a.png'], disabled_members: [] });
         const changes = [];
         const stop = groupsStore.onChange(change => changes.push([change.op, change.id, change.patch]));
@@ -731,9 +731,9 @@ describe('cached group sync', () => {
         await applyCachedGroupChanges(new Set(['g1', 'unheld']), new Set(['other']));
         stop();
 
-        expect(requested).toEqual([['/api/groups/batch', { ids: ['g1'] }]]);
-        expect(groupsStore.get('g1')).toBe(cached);
-        expect(cached).toEqual({ id: 'g1', name: 'New', members: ['a.png'], disabled_members: [] });
+        expect(fetches).toEqual([['/api/groups/batch', { ids: ['g1'] }]]);
+        expect(groupsStore.get('g1')).toBe(cachedGroup);
+        expect(cachedGroup).toEqual({ id: 'g1', name: 'New', members: ['a.png'], disabled_members: [] });
         expect(changes).toEqual([['updated', 'g1', { name: 'New' }]]);
         expect(groupsStore.get('g2')).toEqual({ id: 'g2', name: 'Kept', members: [], disabled_members: [] });
     });
@@ -751,9 +751,9 @@ describe('cached group sync', () => {
     test('fetches nothing when no cached group changed', async () => {
         groupsStore.create({ id: 'g1', members: [], disabled_members: [] });
 
-        const cached = groupsStore.get('g1');
+        const cachedGroup = groupsStore.get('g1');
         await applyCachedGroupChanges(new Set(['unheld']), new Set(['other']));
-        expect(requested).toEqual([]);
-        expect(groupsStore.get('g1')).toBe(cached);
+        expect(fetches).toEqual([]);
+        expect(groupsStore.get('g1')).toBe(cachedGroup);
     });
 });

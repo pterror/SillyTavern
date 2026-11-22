@@ -75,7 +75,7 @@ export type Placement = {
 export type SmallPicture = { own: string | null; image: string | null; crop: PictureCrop | null };
 
 // The trigger mark as the theme stores it and as each state draws it.
-export type MarkView = { stored: StoredMark; effective: ResolvedMark };
+export type MarkView = { stored: StoredMark; effectiveMark: ResolvedMark };
 
 export type ThemeView = { mark: MarkView; shared: SharedLookItem[] };
 
@@ -87,7 +87,7 @@ export type LookView =
           named: Named;
           picture: SmallPicture;
           levels: LevelItem[];
-          effective: Record<LookState, EffectiveDeclaration[]>;
+          effectiveDeclarations: Record<LookState, EffectiveDeclaration[]>;
           placement: Placement;
           own: StoredLook;
           uses: UsedLook[];

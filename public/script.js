@@ -3603,11 +3603,11 @@ export class StreamingProcessor {
         }
 
         if (this.type !== 'impersonate') {
-            const stored = applyStoredReply(messageId, takeStoredReply(this.assistantNodeId), { received: true });
-            if (stored) {
-                message = stored;
-                updateMessageBlock(messageId, stored);
-                if (Array.isArray(stored.extra?.media) && stored.extra.media.length) appendMediaToMessage(stored, $(this.messageDom));
+            const storedMessage = applyStoredReply(messageId, takeStoredReply(this.assistantNodeId), { received: true });
+            if (storedMessage) {
+                message = storedMessage;
+                updateMessageBlock(messageId, storedMessage);
+                if (Array.isArray(storedMessage.extra?.media) && storedMessage.extra.media.length) appendMediaToMessage(storedMessage, $(this.messageDom));
             }
             if (isStoredNodeId(chat[messageId]?.node_id) && chat[messageId].node_id === this.assistantNodeId) {
                 markStoredAs(chat[messageId].node_id, chat[messageId]);
@@ -6953,7 +6953,7 @@ async function displayChats(searchQuery, currentChat, displayName, avatarImg, se
     let cursor = null;
     /** @type {string|null} */
     let scanCursor = null;
-    const listed = new Set();
+    const listedFileNames = new Set();
     let reading = false;
     let ended = false;
 
@@ -6980,8 +6980,8 @@ async function displayChats(searchQuery, currentChat, displayName, avatarImg, se
             if (list !== chatPickerList) return;
             if (page.looks) (cursor || scanCursor ? addLooks : holdLooks)(CHATS_LOOKS, page.looks);
             for (const chat of page.results) {
-                if (listed.has(chat.file_name)) continue;
-                listed.add(chat.file_name);
+                if (listedFileNames.has(chat.file_name)) continue;
+                listedFileNames.add(chat.file_name);
                 const isSelected = currentChat === chat.file_name;
                 const template = $chatTemplate.clone();
                 template.find('.select_chat_block').attr('file_name', chat.file_name).attr('chat_label', chat.label ?? '');
@@ -8663,8 +8663,8 @@ function clearSameGreeting() {
  * @param {string} avatar
  * @param {{ id: number } | null} shown
  */
-function takeSelectedGreeting(avatar, selected) {
-    if (selected && Number.isInteger(selected.id)) selectedGreetings.set(avatar, { id: selected.id });
+function takeSelectedGreeting(avatar, greeting) {
+    if (greeting && Number.isInteger(greeting.id)) selectedGreetings.set(avatar, { id: greeting.id });
     else selectedGreetings.delete(avatar);
 }
 
@@ -11198,7 +11198,7 @@ jQuery(async function () {
         }
         if (typeof created === 'object') {
             await messageEditCancel(mesId);
-            await followSameAlternative(mesId, created.switched);
+            await followSameAlternative(mesId, created.sameSwipe);
             return;
         }
         const createdId = created;

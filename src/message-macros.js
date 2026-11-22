@@ -53,21 +53,21 @@ function displayedMessage(message) {
  */
 function displayedMacrosOf({ messages = [], alternatives = [] }) {
     /** @type {DisplayedMacros[]} */
-    const displayed = [];
+    const messageMacros = [];
     for (const message of messages) {
         if (!message || typeof message !== 'object') continue;
-        displayed.push(displayedMessage(message));
+        messageMacros.push(displayedMessage(message));
         if (!Array.isArray(message.swipes) || !Array.isArray(message.swipe_info)) continue;
         message.swipe_info.forEach((/** @type {any} */ info, /** @type {number} */ k) => {
             const text = message.swipes[k];
             if (!info || typeof info !== 'object' || typeof text !== 'string') return;
-            displayed.push(displayedMessage({ ...message, ...info, mes: text, extra: extraOf(info.extra) }));
+            messageMacros.push(displayedMessage({ ...message, ...info, mes: text, extra: extraOf(info.extra) }));
         });
     }
     for (const alternative of alternatives) {
-        if (alternative && typeof alternative === 'object') displayed.push(displayedMessage(alternative));
+        if (alternative && typeof alternative === 'object') messageMacros.push(displayedMessage(alternative));
     }
-    return displayed;
+    return messageMacros;
 }
 
 /** `{{input}}`: the chat box's text, which only the action that sends it carries, so it is only known when sent */
@@ -89,10 +89,10 @@ function withMentionAbouts(sources) {
  * @param {DisplayedMacros[]} wanted
  * @returns {Promise<ScopeValues[]>} for each scope with macros
  */
-export async function scopeMacroValues(directories, owner, requested) {
+export async function scopeMacroValues(directories, owner, macroRequests) {
     /** @type {Map<string, { speaker: string | null, persona: string | null, sources: Set<string> }>} */
     const byScope = new Map();
-    for (const { sources, speaker, persona = null } of requested) {
+    for (const { sources, speaker, persona = null } of macroRequests) {
         if (!sources.length) continue;
         const key = JSON.stringify([speaker, persona]);
         const scope = byScope.get(key) ?? { speaker, persona, sources: new Set() };
@@ -144,8 +144,8 @@ export function chatMacroOwner(request, chat, messages = []) {
  */
 export async function storedMessageMacros(request, chat, nodeIds) {
     const ids = [...new Set(nodeIds.filter(id => typeof id === 'string' && id !== ''))].map(String);
-    const displayed = await Promise.all(ids.map(id => chat.store.chats.displayedMessage(chat.tree, id)));
-    const messages = displayed.filter(message => message !== null && message !== undefined);
+    const chatMessages = await Promise.all(ids.map(id => chat.store.chats.displayedMessage(chat.tree, id)));
+    const messages = chatMessages.filter(message => message !== null && message !== undefined);
     return sentMacroValues(request.user.directories, chatMacroOwner(request, chat), { messages });
 }
 
@@ -184,24 +184,24 @@ const named = value => (typeof value === 'string' && value !== '' ? value : null
  * The answer's part for an action that may have changed the values of every macro the page holds: their values now, by
  * the scope the page listed each in
  * @param {import('express').Request} request
- * @param {unknown} displayed the macros the page holds, as `displayedMessageMacros` lists them (page): the open chat
+ * @param {unknown} displayedMacros the macros the page holds, as `displayedMessageMacros` lists them (page): the open chat
  *   (`avatar_url` or `group_id`) with where it is read up to (`at`), and `scopes`: `[{ avatar_url?, group_id?, speaker,
  *   persona?, sources }]`
  * @returns {Promise<{ macro_values?: (ScopeValues & { avatar_url?: string, group_id?: string })[] }>}
  */
-export async function displayedMacrosResponse(request, displayed) {
-    if (!displayed || typeof displayed !== 'object') return {};
-    const { avatar_url: openAvatar, group_id: openGroup, at, scopes } = /** @type {Record<string, unknown>} */ (displayed);
+export async function displayedMacroValues(request, displayedMacros) {
+    if (!displayedMacros || typeof displayedMacros !== 'object') return {};
+    const { avatar_url: openAvatar, group_id: openGroup, at, scopes } = /** @type {Record<string, unknown>} */ (displayedMacros);
     if (!Array.isArray(scopes)) return {};
-    /** @type {Map<string, { avatar: string | null, groupId: string | null, requested: DisplayedMacros[] }>} */
+    /** @type {Map<string, { avatar: string | null, groupId: string | null, macroRequests: DisplayedMacros[] }>} */
     const byOwner = new Map();
     for (const each of scopes.slice(0, 1000)) {
         if (!each || typeof each !== 'object' || !Array.isArray(each.sources)) continue;
         const avatar = named(each.avatar_url);
         const groupId = named(each.group_id);
         const key = JSON.stringify([avatar, groupId]);
-        const owner = byOwner.get(key) ?? { avatar, groupId, requested: [] };
-        owner.requested.push({
+        const owner = byOwner.get(key) ?? { avatar, groupId, macroRequests: [] };
+        owner.macroRequests.push({
             speaker: typeof each.speaker === 'string' ? each.speaker : null,
             persona: named(each.persona),
             sources: each.sources.filter((/** @type {unknown} */ source) => typeof source === 'string').slice(0, 1000),
@@ -211,11 +211,11 @@ export async function displayedMacrosResponse(request, displayed) {
     try {
         /** @type {(ScopeValues & { avatar_url?: string, group_id?: string })[]} */
         const answered = [];
-        for (const { avatar, groupId, requested } of byOwner.values()) {
+        for (const { avatar, groupId, macroRequests } of byOwner.values()) {
             const chat = avatar !== null || groupId !== null ? await chatContext(request, { avatar, group: groupId }) : null;
             const isOpen = avatar === named(openAvatar) && groupId === named(openGroup);
             const owner = { avatar, groupId, chat, at: isOpen && typeof at === 'string' && at !== '' ? at : null, pageFacts: pageFactsOf(request) };
-            for (const each of await scopeMacroValues(request.user.directories, owner, requested)) {
+            for (const each of await scopeMacroValues(request.user.directories, owner, macroRequests)) {
                 answered.push({ ...(avatar ? { avatar_url: avatar } : {}), ...(groupId ? { group_id: groupId } : {}), ...each });
             }
         }

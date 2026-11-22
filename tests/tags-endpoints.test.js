@@ -134,7 +134,7 @@ describe('POST /api/tags/by-ids', () => {
 
         const body = await (await postJson('/api/tags/by-ids', { ids: ['kept', 'deleted', 'never'] })).json();
         expect(body.tags.map(tag => tag.id)).toEqual(['kept']);
-        expect(body.deleted.sort()).toEqual(['deleted', 'never']);
+        expect(body.deletedIds.sort()).toEqual(['deleted', 'never']);
     });
 
     test('lists known definitions as unchanged', async () => {
@@ -147,7 +147,7 @@ describe('POST /api/tags/by-ids', () => {
         const body = await (await postJson('/api/tags/by-ids', { ids: ['same', 'edited', 'never'], known })).json();
         expect(body.tags).toEqual([edited]);
         expect(body.unchanged).toEqual(['same']);
-        expect(body.deleted).toEqual(['never']);
+        expect(body.deletedIds).toEqual(['never']);
     });
 
     test('400s when known is not an object', async () => {

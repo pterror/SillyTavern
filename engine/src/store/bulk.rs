@@ -859,9 +859,9 @@ impl Loader {
                 let ask_slot = |doc: u64, as_prefix: bool| {
                     ((doc & ((1 << BLOCK_BITS) - 1)) as u32) << 1 | u32::from(as_prefix)
                 };
-                let mut requested: HashMap<Vec<u8>, Val> = HashMap::new();
-                let mut requested_bytes = 0usize;
-                let mut requested_next = 0;
+                let mut ask_values: HashMap<Vec<u8>, Val> = HashMap::new();
+                let mut ask_values_bytes = 0usize;
+                let mut ask_values_next = 0;
                 let mut asks_spilled = Spilled::default();
                 let mut asks_staged = spill_into();
                 let blocks = key::of(key::MEMBER_BLOCK);
@@ -984,25 +984,25 @@ impl Loader {
                                     .iter()
                                     .map(|&(s, _)| (ask_slot(carrier(block, s), as_prefix), 1))
                                     .collect();
-                                requested_bytes = requested_bytes.saturating_add_signed(sink_add(
-                                    &mut requested,
+                                ask_values_bytes = ask_values_bytes.saturating_add_signed(sink_add(
+                                    &mut ask_values,
                                     posting_block(LIBRARY, term, pblock),
                                     Val::MaxMap(asks),
                                 ));
                             }
                         }
-                        if budget.grown(requested_bytes, requested.len(), &mut requested_next, share)? {
+                        if budget.grown(ask_values_bytes, ask_values.len(), &mut ask_values_next, share)? {
                             spill(
-                                &mut requested,
+                                &mut ask_values,
                                 &mut asks_spilled,
                                 &dir,
                                 &seq,
                                 &mut asks_staged,
                                 budget,
-                                requested_bytes,
+                                ask_values_bytes,
                             )?;
-                            requested_bytes = 0;
-                            requested_next = 0;
+                            ask_values_bytes = 0;
+                            ask_values_next = 0;
                         }
                     }
                     if budget.grown(sink_bytes, sink.len(), &mut sink_next, share)? {
@@ -1020,15 +1020,15 @@ impl Loader {
                         sink_next = 0;
                     }
                 }
-                if !requested.is_empty() {
+                if !ask_values.is_empty() {
                     spill(
-                        &mut requested,
+                        &mut ask_values,
                         &mut asks_spilled,
                         &dir,
                         &seq,
                         &mut asks_staged,
                         budget,
-                        requested_bytes,
+                        ask_values_bytes,
                     )?;
                 }
                 let mut postings: HashMap<Vec<u8>, Val> = HashMap::new();

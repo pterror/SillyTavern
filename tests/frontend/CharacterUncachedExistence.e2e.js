@@ -30,11 +30,11 @@ async function createUncachedCharacter(page, name) {
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
         return response.text();
     }, name);
-    const cached = await page.evaluate(async (avatar) => {
+    const isCached = await page.evaluate(async (avatar) => {
         const { charactersStore } = await import('./scripts/character-store.js');
         return charactersStore.has(avatar);
     }, avatar);
-    expect(cached).toBe(false);
+    expect(isCached).toBe(false);
     return avatar;
 }
 

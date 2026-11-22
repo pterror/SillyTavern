@@ -3010,9 +3010,9 @@ export function findTokenizerSource(id, registry = TOKENIZER_SOURCES) {
  * @returns {TokenizerSourceEntry[]}
  */
 export function findEntriesByRepo(repo, registry = TOKENIZER_SOURCES) {
-    const requested = String(repo).toLowerCase();
-    return registry.filter(entry => entry.sources.some(source => source.repo?.toLowerCase() === requested)
-        || (entry.repos ?? []).some(name => name.toLowerCase() === requested));
+    const repoName = String(repo).toLowerCase();
+    return registry.filter(entry => entry.sources.some(source => source.repo?.toLowerCase() === repoName)
+        || (entry.repos ?? []).some(name => name.toLowerCase() === repoName));
 }
 
 /**

@@ -261,8 +261,8 @@ export async function countedOpeningState(directories, p) {
  */
 async function storedMessages(chat, nodeIds) {
     const ids = [...new Set(nodeIds.filter(id => typeof id === 'string' && id !== ''))].map(String);
-    const displayed = await Promise.all(ids.map(id => chat.store.chats.displayedMessage(chat.tree, id)));
-    return displayed.flatMap((message, i) => (message ? [{ ...message, node_id: ids[i] }] : []));
+    const chatMessages = await Promise.all(ids.map(id => chat.store.chats.displayedMessage(chat.tree, id)));
+    return chatMessages.flatMap((message, i) => (message ? [{ ...message, node_id: ids[i] }] : []));
 }
 
 /**

@@ -164,8 +164,8 @@ export async function repliesOf(store, owner, nodeId) {
     const out = [];
     for (const external of await store.chats.externalIds(ids)) {
         if (external === null) continue;
-        const loaded = await store.chats.load({ tree, at: external });
-        out.push({ node_id: external, mes: loaded?.messages[loaded.messages.length - 1]?.mes });
+        const loadedChat = await store.chats.load({ tree, at: external });
+        out.push({ node_id: external, mes: loadedChat?.messages[loadedChat.messages.length - 1]?.mes });
     }
     return out;
 }

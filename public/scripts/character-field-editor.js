@@ -255,7 +255,7 @@ function mountFieldEditor(host, id, text, at) {
     const config = fieldConfigs.get(id);
     const loaded = (async () => {
         try {
-            const requested = values.requestMacrosIn(text);
+            const valuesLearned = values.requestMacrosIn(text);
             const { chatEditor } = await loadChatEditor();
             if (holder.ended) return;
             const classes = config.previewClass.split(' ').filter(name => !name.startsWith('field_preview')).join(' ');
@@ -269,7 +269,7 @@ function mountFieldEditor(host, id, text, at) {
             });
             holder.editor.place(Math.min(at, text.length));
             holder.editor.view.focus();
-            if (await requested && !holder.ended) holder.editor.redraw();
+            if (await valuesLearned && !holder.ended) holder.editor.redraw();
         } catch (error) {
             if (holder.ended) return;
             console.error('The editor could not be loaded', error);

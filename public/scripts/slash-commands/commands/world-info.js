@@ -99,12 +99,12 @@ async function setWorldsCallback(args, text) {
     const changes = [];
     /** @type {string[]} */
     const done = [];
-    const requested = String(text ?? '').trim();
-    if (requested === '') {
+    const namesText = String(text ?? '').trim();
+    if (namesText === '') {
         changes.push(...known.filter(world => world.usedInEveryChat).map(world => ({ book: world.id, used: false })));
         done.push(t`Deactivated all worlds`);
     }
-    for (const requestedName of requested === '' ? [] : requested.split(',').map(name => name.trim()).filter(Boolean)) {
+    for (const requestedName of namesText === '' ? [] : namesText.split(',').map(name => name.trim()).filter(Boolean)) {
         const world = known.find(each => each.name.toLowerCase() === requestedName.toLowerCase());
         if (!world) {
             said(false, t`No world found named: ${requestedName}`);
@@ -395,8 +395,8 @@ async function setTimedEffectCallback(args, value) {
     const effects = chat_metadata.timedWorldInfo[type] ??= {};
     const key = `${file}.${entry.uid ?? args.uid}`;
     const now = !!effects[key];
-    const requested = value.trim().toLowerCase();
-    const next = ['toggle', 't', ''].includes(requested) ? !now : isTrueBoolean(value) ? true : isFalseBoolean(value) ? false : now;
+    const choice = value.trim().toLowerCase();
+    const next = ['toggle', 't', ''].includes(choice) ? !now : isTrueBoolean(value) ? true : isFalseBoolean(value) ? false : now;
     delete effects[key];
     if (next) {
         const start = scannedMessages();

@@ -186,10 +186,10 @@ describe('logged writes', () => {
         const seq = await cursor();
         const { body } = await post('/api/tags/move', { id: 'c', before: 'a' });
         expect(body.refused).toEqual([]);
-        expect(body.updated.length).toBeGreaterThan(0);
+        expect(body.sortOrders.length).toBeGreaterThan(0);
         const page = await changes(seq);
-        expect(ids(page)).toEqual(body.updated.map(w => w.id).sort());
-        for (const { id, sort_order } of body.updated) {
+        expect(ids(page)).toEqual(body.sortOrders.map(w => w.id).sort());
+        for (const { id, sort_order } of body.sortOrders) {
             expect(page.tags.find(tag => tag.id === id).sort_order).toBe(sort_order);
         }
     });
@@ -199,7 +199,7 @@ describe('logged writes', () => {
         await create('b');
         const seq = await cursor();
         const { body } = await post('/api/tags/move', { id: 'a', before: 'b' });
-        expect(body.updated).toEqual([]);
+        expect(body.sortOrders).toEqual([]);
         expect(await cursor()).toBe(seq);
     });
 

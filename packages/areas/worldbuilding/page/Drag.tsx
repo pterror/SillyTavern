@@ -64,12 +64,12 @@ export function slotAt(
     dragged: string,
     rows = false,
 ): Slot {
-    const visible = cells.filter((cell) => cell.entry !== dragged);
-    const at = visible.findIndex(({ rect }) =>
+    const otherCells = cells.filter((cell) => cell.entry !== dragged);
+    const at = otherCells.findIndex(({ rect }) =>
         rows ? y < rect.top + rect.height / 2 : y < rect.top || (y < rect.bottom && x < rect.left + rect.width / 2),
     );
-    if (at === -1) return { after: visible.at(-1)?.entry ?? null, before: null };
-    return { after: visible[at - 1]?.entry ?? null, before: visible[at]?.entry ?? null };
+    if (at === -1) return { after: otherCells.at(-1)?.entry ?? null, before: null };
+    return { after: otherCells[at - 1]?.entry ?? null, before: otherCells[at]?.entry ?? null };
 }
 
 const cellsOf = (region: HTMLElement) =>
@@ -80,14 +80,14 @@ const cellsOf = (region: HTMLElement) =>
 
 export type DragControl = {
     press(event: PointerEvent, dragged: Dragged): void;
-    moves(dragging: Pick<DragState, 'dragged' | 'over'>): boolean;
+    moves(drag: Pick<DragState, 'dragged' | 'over'>): boolean;
     clickIsDrop(): boolean;
-    dragState: Accessor<DragState | null>;
+    activeDrag: Accessor<DragState | null>;
 };
 
 export function dragControl(act: (type: string, payload: unknown) => Promise<ActionResult>): DragControl {
     const { commands, t } = useUi();
-    const [dragState, setDragState] = createSignal<DragState | null>(null);
+    const [activeDrag, setActiveDrag] = createSignal<DragState | null>(null);
     let pressed: { dragged: Dragged; x: number; y: number; grabX: number; grabY: number } | null = null;
     // The card's click that follows a drop's release isn't an open.
     let dropped = false;
@@ -100,13 +100,13 @@ export function dragControl(act: (type: string, payload: unknown) => Promise<Act
         const moved = cell.column !== cells.from.column || cell.row !== cells.from.row;
         if (moved && !cells.label(cells.from, cell, false)) return null;
         const grid = element.querySelector<HTMLElement>(':scope .wb-cell-cards');
-        const visible = grid
+        const gridCells = grid
             ? [...grid.querySelectorAll<HTMLElement>(':scope > [data-entry]')].map((card) => ({
                   entry: card.dataset['entry'] ?? '',
                   rect: card.getBoundingClientRect(),
               }))
             : [];
-        return { entry: '', name: '', element, slot: slotAt(visible, x, y, dragged.entry), cell };
+        return { entry: '', name: '', element, slot: slotAt(gridCells, x, y, dragged.entry), cell };
     };
 
     const topOver = (under: Element | null, x: number, y: number, dragged: Dragged): Over | null => {
@@ -149,8 +149,8 @@ export function dragControl(act: (type: string, payload: unknown) => Promise<Act
         };
     };
 
-    const moves = (dragging: Pick<DragState, 'dragged' | 'over'>): boolean => {
-        const { over, dragged } = dragging;
+    const moves = (drag: Pick<DragState, 'dragged' | 'over'>): boolean => {
+        const { over, dragged } = drag;
         if (!over) return false;
         if (over.top === true) return true;
         if (over.cell && dragged.cells)
@@ -159,15 +159,15 @@ export function dragControl(act: (type: string, payload: unknown) => Promise<Act
     };
 
     const show = (next: DragState | null) => {
-        const before = dragState();
+        const before = activeDrag();
         if (before?.over && before.over.element !== next?.over?.element)
             before.over.element.classList.remove('wb-drop');
         if (next?.over && moves(next)) next.over.element.classList.add('wb-drop');
-        setDragState(next);
+        setActiveDrag(next);
     };
 
     const end = () => {
-        const was = dragState();
+        const was = activeDrag();
         was?.dragged.element.classList.remove('wb-gone');
         show(null);
         pressed = null;
@@ -179,7 +179,7 @@ export function dragControl(act: (type: string, payload: unknown) => Promise<Act
 
     const moved = (event: PointerEvent) => {
         if (!pressed) return;
-        const now = dragState();
+        const now = activeDrag();
         if (!now) {
             if (Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < STARTS_AFTER_PX) return;
             const ghost = pressed.dragged.element.cloneNode(true) as HTMLElement;
@@ -195,21 +195,21 @@ export function dragControl(act: (type: string, payload: unknown) => Promise<Act
                 alt: event.altKey,
             });
         }
-        const dragging = dragState();
-        if (!dragging) return;
+        const drag = activeDrag();
+        if (!drag) return;
         show({
-            ...dragging,
+            ...drag,
             at: { x: event.clientX, y: event.clientY },
-            over: overAt(event.clientX, event.clientY, dragging.dragged),
+            over: overAt(event.clientX, event.clientY, drag.dragged),
             alt: event.altKey,
         });
     };
 
     const alt = (event: KeyboardEvent) => {
-        const dragging = dragState();
-        if (event.key === 'Alt' && dragging) {
+        const drag = activeDrag();
+        if (event.key === 'Alt' && drag) {
             event.preventDefault();
-            show({ ...dragging, alt: event.type === 'keydown' });
+            show({ ...drag, alt: event.type === 'keydown' });
         }
     };
     // From the press wherever focus is: before a field's own Escape and the old page's drawers.
@@ -231,14 +231,14 @@ export function dragControl(act: (type: string, payload: unknown) => Promise<Act
     );
 
     const released = (event: PointerEvent) => {
-        const dragging = dragState();
+        const drag = activeDrag();
         end();
-        if (!dragging) return;
+        if (!drag) return;
         dropped = true;
-        const over = dragging.over;
+        const over = drag.over;
         if (!over) return;
-        const { dragged } = dragging;
-        const keeps = event.altKey || dragging.alt;
+        const { dragged } = drag;
+        const keeps = event.altKey || drag.alt;
         if (over.cell && dragged.cells) {
             dragged.cells.drop(dragged.entry, dragged.cells.from, over.cell, keeps, over.slot);
             return;
@@ -274,7 +274,7 @@ export function dragControl(act: (type: string, payload: unknown) => Promise<Act
     };
 
     return {
-        dragState,
+        activeDrag,
         moves,
         clickIsDrop() {
             const was = dropped;
@@ -283,7 +283,7 @@ export function dragControl(act: (type: string, payload: unknown) => Promise<Act
         },
         press(event, dragged) {
             dropped = false;
-            if (event.button !== 0 || dragState()) return;
+            if (event.button !== 0 || activeDrag()) return;
             const rect = dragged.element.getBoundingClientRect();
             pressed = {
                 dragged,
@@ -302,13 +302,13 @@ export function dragControl(act: (type: string, payload: unknown) => Promise<Act
 
 export function DragLayer(props: { control: DragControl }) {
     const { t } = useUi();
-    onCleanup(() => props.control.dragState()?.dragged.element.classList.remove('wb-gone'));
+    onCleanup(() => props.control.activeDrag()?.dragged.element.classList.remove('wb-gone'));
     return (
-        <Show when={props.control.dragState()}>
-            {(dragging) => {
-                const moving = () => (props.control.moves(dragging()) ? dragging().over : null);
+        <Show when={props.control.activeDrag()}>
+            {(drag) => {
+                const moving = () => (props.control.moves(drag()) ? drag().over : null);
                 const cellSaid = () => {
-                    const { over, dragged, alt } = dragging();
+                    const { over, dragged, alt } = drag();
                     return over?.cell && dragged.cells ? dragged.cells.label(dragged.cells.from, over.cell, alt) : null;
                 };
                 return (
@@ -316,13 +316,13 @@ export function DragLayer(props: { control: DragControl }) {
                         ref={inTopLayer()}
                         class="wb-dragged"
                         style={{
-                            left: `${dragging().at.x - dragging().grab.x}px`,
-                            top: `${dragging().at.y - dragging().grab.y}px`,
+                            left: `${drag().at.x - drag().grab.x}px`,
+                            top: `${drag().at.y - drag().grab.y}px`,
                             width: `${GHOST_WIDTH_PX}px`,
                         }}
                         aria-hidden="true"
                     >
-                        <div class="wb-dragged-card" ref={(element) => element.append(dragging().ghost)} />
+                        <div class="wb-dragged-card" ref={(element) => element.append(drag().ghost)} />
                         <Show when={moving() && cellSaid()}>
                             {(said) => (
                                 <div class="wb-intent">
@@ -334,7 +334,7 @@ export function DragLayer(props: { control: DragControl }) {
                                 </div>
                             )}
                         </Show>
-                        <Show when={dragging().over?.top === true && dragging().over}>
+                        <Show when={drag().over?.top === true && drag().over}>
                             {(over) => (
                                 <div class="wb-intent">
                                     <span class="wb-intent-kind">{t('World order')}</span>
@@ -342,18 +342,18 @@ export function DragLayer(props: { control: DragControl }) {
                                 </div>
                             )}
                         </Show>
-                        <Show when={!dragging().over?.cell && dragging().over?.top !== true && moving()}>
+                        <Show when={!drag().over?.cell && drag().over?.top !== true && moving()}>
                             {(over) => (
                                 <div class="wb-intent">
-                                    <span class="wb-intent-kind">{dragging().dragged.grouping?.kindName ?? ''}</span>
+                                    <span class="wb-intent-kind">{drag().dragged.grouping?.kindName ?? ''}</span>
                                     <b>
-                                        {dragging().alt
+                                        {drag().alt
                                             ? fill(t('Add to ${0}'), over().name)
-                                            : dragging().dragged.region
-                                              ? `${dragging().dragged.region?.label.text ?? ''} → ${over().name}`
+                                            : drag().dragged.region
+                                              ? `${drag().dragged.region?.label.text ?? ''} → ${over().name}`
                                               : `→ ${over().name}`}
                                     </b>
-                                    <Show when={!dragging().alt && dragging().dragged.region}>
+                                    <Show when={!drag().alt && drag().dragged.region}>
                                         <span>{t('Alt: add instead of move')}</span>
                                     </Show>
                                 </div>

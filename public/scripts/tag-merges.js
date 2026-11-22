@@ -27,23 +27,23 @@ export function displayedTagIds(tagIds) {
     /** @type {Set<string>} */
     const seen = new Set();
     /** @type {{ id: string, displayedId: string }[]} */
-    const displayed = [];
+    const displayedTags = [];
     for (const id of tagIds) {
         const displayedId = typeof id === 'string' ? mergedTagTarget(id) : id;
         if (seen.has(displayedId)) continue;
         seen.add(displayedId);
-        displayed.push({ id, displayedId });
+        displayedTags.push({ id, displayedId });
     }
-    return displayed;
+    return displayedTags;
 }
 
 /**
- * @param {{ deleted?: unknown[], merged?: Record<string, unknown> }} answer
+ * @param {{ deletedIds?: unknown[], merged?: Record<string, unknown> }} answer
  * @returns {{ id: string, replaceWithId?: string }[]}
  */
 export function deletedAndMergedTags(answer) {
     /** @type {{ id: string, replaceWithId?: string }[]} */
-    const drops = (Array.isArray(answer.deleted) ? answer.deleted : []).map(id => ({ id: String(id) }));
+    const drops = (Array.isArray(answer.deletedIds) ? answer.deletedIds : []).map(id => ({ id: String(id) }));
     for (const [id, target] of Object.entries(answer.merged ?? {})) {
         if (typeof target === 'string') drops.push({ id, replaceWithId: target });
     }

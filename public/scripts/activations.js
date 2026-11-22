@@ -57,11 +57,11 @@ function chatMarks() {
 export function loreMarks(displayedIn, message) {
     return {
         ranges(from, to, { read }) {
-            const displayed = message();
-            const nodeId = displayed?.node_id;
+            const chatMessage = message();
+            const nodeId = chatMessage?.node_id;
             if (typeof nodeId !== 'string' || !isStoredNodeId(nodeId)) return [];
             const text = read(from, to);
-            if (from !== 0 || text !== displayed.mes) return [];
+            if (from !== 0 || text !== chatMessage.mes) return [];
             return loreMarkRanges(chatMarks(), nodeId, text);
         },
         watch(listener) {
@@ -133,16 +133,16 @@ function peekOf(word) {
  * @param {boolean} tapped
  */
 async function peekAt(word, tapped) {
-    const requested = peekOf(word);
-    if (!requested) return;
+    const wordPeek = peekOf(word);
+    if (!wordPeek) return;
     const request = ++peekRequest;
-    if (requested.reply && !word.matches('.chat-name')) {
-        const view = await peek(requested.reply);
+    if (wordPeek.reply && !word.matches('.chat-name')) {
+        const view = await peek(wordPeek.reply);
         if (request !== peekRequest || !word.isConnected) return;
-        requested.entries = targetsOf(word, view);
+        wordPeek.entries = targetsOf(word, view);
     }
-    if (tapped) newUi().worldbuilding.tap(word, requested);
-    else newUi().worldbuilding.peek(word, requested);
+    if (tapped) newUi().worldbuilding.tap(word, wordPeek);
+    else newUi().worldbuilding.peek(word, wordPeek);
 }
 
 let peekRequest = 0;
