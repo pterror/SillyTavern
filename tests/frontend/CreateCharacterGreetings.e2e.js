@@ -38,10 +38,10 @@ async function typeGreeting(page, text) {
     if (await done.isVisible()) await done.click();
 }
 
-test.describe('creating a character with greetings', () => {
+test.describe('character creation greetings', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('the first greeting and an added one are created with it', async ({ page }) => {
+    test('creates the first and an added greeting', async ({ page }) => {
         const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const name = `NewGreeter-${s}`;
         await openCharacterManagementDrawer(page);
@@ -71,7 +71,7 @@ test.describe('creating a character with greetings', () => {
         }
     });
 
-    test('tags picked in the create form are stored with the new character and shown on it', async ({ page }) => {
+    test('stores and shows tags picked in the create form', async ({ page }) => {
         const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         await openCharacterManagementDrawer(page);
         await page.locator('#rm_button_create').click();
@@ -103,7 +103,7 @@ test.describe('creating a character with greetings', () => {
         }
     });
 
-    test('the first greeting is added in the inline editor: in the create form with New greeting, and once created', async ({ page }) => {
+    test('adds the first greeting in the inline editor', async ({ page }) => {
         const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         await openCharacterManagementDrawer(page);
         await page.locator('#rm_button_create').click();
@@ -149,7 +149,7 @@ test.describe('creating a character with greetings', () => {
         }
     });
 
-    test('the first greeting added to a new character shows in its empty chat at once', async ({ page }) => {
+    test('shows the first greeting in the new empty chat', async ({ page }) => {
         const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         await openCharacterManagementDrawer(page);
         await page.locator('#rm_button_create').click();

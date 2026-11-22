@@ -195,8 +195,8 @@ function makeMessage({ swipe_id = 0, branches = undefined } = {}) {
     };
 }
 
-describe('createBranch() on a message the server hasn\'t stored', () => {
-    test('makes no branch, saves nothing and says why', async () => {
+describe('createBranch() on an unsaved message', () => {
+    test('creates no branch and reports why', async () => {
         setChat([makeMessage({ swipe_id: 2 })]);
         global.toastr.warning.mockClear();
 
@@ -209,7 +209,7 @@ describe('createBranch() on a message the server hasn\'t stored', () => {
         expect(global.toastr.warning).toHaveBeenCalledWith(expect.stringContaining('isn\'t saved yet'), 'Branch creation failed');
     });
 
-    test('a swipe of it makes none either', async () => {
+    test('creates none for one of its swipes', async () => {
         setChat([makeMessage({ swipe_id: 0 })]);
         chatState.chat[0].swipes = ['hello', 'alt swipe'];
 

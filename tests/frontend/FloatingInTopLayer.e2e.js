@@ -132,20 +132,20 @@ async function loadApp(page) {
 
 const settle = (/** @type {import('@playwright/test').Page} */ page) => page.waitForTimeout(500);
 
-test.describe('what floats is in the top layer', () => {
+test.describe('top-layer floating elements', () => {
     test.beforeEach(async ({ page }) => {
         await page.setViewportSize({ width: 1400, height: 900 });
         await loadApp(page);
     });
 
-    test('the shipped CSS places nothing fixed but popovers, dialogs and the page\'s own parts', async ({ page }) => {
+    test('ships no fixed CSS outside popovers, dialogs and page parts', async ({ page }) => {
         const rules = await fixedRules(page);
         const inTopLayer = (/** @type {string} */ selector) => /\[popover\]|:popover-open|\bdialog\b|:modal/.test(selector);
         expect(rules.filter(selector => !inTopLayer(selector) && !Object.hasOwn(FIXED_BUT_NOT_FLOATING, selector))).toEqual([]);
         expect(Object.keys(FIXED_BUT_NOT_FLOATING).filter(selector => !rules.includes(selector))).toEqual([]);
     });
 
-    test('nothing the main surfaces open floats outside a popover or dialog', async ({ page }) => {
+    test('floats nothing from the main surfaces outside a popover or dialog', async ({ page }) => {
         test.setTimeout(120000);
         await setStackedDrawers(page, true);
         /** @type {Record<string, string[]>} */

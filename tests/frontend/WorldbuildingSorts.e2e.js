@@ -63,7 +63,7 @@ test.describe('sorting a world', () => {
         }
     });
 
-    test('the Sort control lists every entry by a field, both ways, and Apply as Order writes that order', async ({ page }) => {
+    test('sorts entries by a field both ways and applies it as order', async ({ page }) => {
         test.setTimeout(120_000);
         await openWorld(page, NAME);
         const order = pane(page).getByRole('combobox', { name: 'Sort', exact: true });
@@ -93,7 +93,7 @@ test.describe('sorting a world', () => {
         await expect.poll(() => shownTitles(page, 12)).toEqual(sorted.slice(0, 12).map(e => e.comment));
     });
 
-    test('in the world order, a top-level card is dragged to another place, and a row by its grip', async ({ page }) => {
+    test('reorders cards and rows by dragging in world order', async ({ page }) => {
         test.setTimeout(120_000);
         await openWorld(page, NAME);
         const cells = pane(page).locator('.wb-top > .wb-top-cell');

@@ -33,7 +33,7 @@ beforeAll(async () => {
     cardParser = await import('../src/character-card-parser.js');
 });
 
-describe('local-import-scan: concurrent processFile() calls for the SAME filename (watcher/periodic-scan overlap)', () => {
+describe('local-import-scan concurrent passes over one file', () => {
     let tempDir;
     let sourceDir;
     /** @type {import('../src/users.js').UserDirectoryList} */
@@ -74,7 +74,7 @@ describe('local-import-scan: concurrent processFile() calls for the SAME filenam
         return { sourceDir, watcher: null, watchTimers: new Map() };
     }
 
-    test('two concurrent scanDirectory() passes over a file that is ALREADY a duplicate only process it once, not once per pass', async () => {
+    test('processes a duplicate file once across concurrent passes', async () => {
         const cardBuffer = cardParser.write(BLANK_PNG, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Ghost' } }));
         fs.writeFileSync(path.join(sourceDir, 'ghost.png'), cardBuffer);
         const state = buildState();

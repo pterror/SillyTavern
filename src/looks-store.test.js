@@ -73,7 +73,7 @@ async function drawn(things) {
 const red = [{ property: 'color', value: 'red' }];
 const set = (level, state, declarations) => act('looks.setDeclarations', { level, state, set: declarations, reset: [] });
 
-test('an entry\'s look is stored on the entry, sanitized by every write, and refusals are answered', async () => {
+test('stores an entry style sanitized on every write', async () => {
     const book = await importWorld({
         entries: {
             0: { uid: 0, key: ['Ilse'], content: 'x', extensions: { look: { rest: [{ property: 'color', value: 'teal' }, { property: 'position', value: 'fixed' }] } } },
@@ -92,7 +92,7 @@ test('an entry\'s look is stored on the entry, sanitized by every write, and ref
     });
 });
 
-test('looks resolve theme, world, shared looks in order, then the thing; a world-level shared look stays in its world', async () => {
+test('resolves styles from theme, world and shared styles, then the item', async () => {
     const book = await importWorld({ entries: { 0: { uid: 0, key: ['A'], content: 'a' }, 1: { uid: 1, key: ['B'], content: 'b' } } }, 'Cascade');
     const [a, b] = [await entryOf(book, 0), await entryOf(book, 1)];
     await set({ theme: true }, 'rest', [{ property: 'color', value: 'gray' }, { property: 'font-style', value: 'italic' }]);
@@ -122,7 +122,7 @@ test('looks resolve theme, world, shared looks in order, then the thing; a world
     await act('looks.setDeclarations', { level: { theme: true }, state: 'rest', set: [], reset: ['color', 'font-style'] });
 });
 
-test('a shared look moves between its world and the user without rewriting what uses it; a deleted one is left out', async () => {
+test('moves a shared style between world and user without rewriting its uses', async () => {
     const book = await importWorld({ entries: { 0: { uid: 0, key: ['A'], content: 'a' } } }, 'Mover');
     const a = await entryOf(book, 0);
     const id = (await act('looks.makeShared', { name: 'Moving', world: book, usedBy: a })).answer.id;
@@ -147,7 +147,7 @@ test('a shared look moves between its world and the user without rewriting what 
 
 const woff2 = (seed) => Buffer.concat([Buffer.from('wOF2'), Buffer.from(seed)]);
 
-test('a world\'s fonts are stored once by their hash and travel with the world\'s export and its shared looks', async () => {
+test('stores world fonts once by hash and exports them with the world', async () => {
     const book = await importWorld({ entries: { 0: { uid: 0, key: ['A'], content: 'a' } } }, 'Typeset');
     const second = await importWorld({ entries: {} }, 'Typeset again');
     const bytes = woff2('glyphs');
@@ -185,7 +185,7 @@ test('a world\'s fonts are stored once by their hash and travel with the world\'
     assert.deepEqual(moved[0].look, { rest: [{ property: 'color', value: 'plum' }] });
 });
 
-test('a character\'s and a persona\'s look are fields their own writes keep', async () => {
+test('keeps character and persona styles through their own writes', async () => {
     await writeDrafts(lib, [draft(TYPE.persona, 'p.png', { name: 'Ilse' })]);
     const persona = String((await lib.ids(TYPE.persona, ['p.png']))[0]);
     await set({ thing: persona }, 'rest', red);
@@ -202,7 +202,7 @@ test('a character\'s and a persona\'s look are fields their own writes keep', as
     assert.equal(JSON.stringify(cardParts(stored)).includes('look'), false);
 });
 
-test('a bookmark\'s look goes with the bookmark\'s delete', async () => {
+test('deletes a bookmark style with the bookmark', async () => {
     const id = lib.nextId++;
     await lib.store.commit([{ kind: 'entityCreate', entity: id, type: TYPE.look, key: 'bookmark:77', added: 0 }]);
     const deletes = await bookmarkLookDeletes(lib.store, [77n, 78n]);
@@ -211,7 +211,7 @@ test('a bookmark\'s look goes with the bookmark\'s delete', async () => {
     assert.deepEqual(await lib.ids(TYPE.look, ['bookmark:77']), [null]);
 });
 
-test('the looks of what a session draws are answered again after an edit', async () => {
+test('resends the styles a session renders after an edit', async () => {
     const book = await importWorld({ entries: { 0: { uid: 0, key: ['A'], content: 'a' } } }, 'Drawn');
     const a = await entryOf(book, 0);
     await looks.looksOf(context, 'worldbuilding.overview', [a]);
@@ -223,7 +223,7 @@ test('the looks of what a session draws are answered again after an edit', async
     assert.deepEqual({ styles, things }, { styles: {}, things: {} });
 });
 
-test('a font is served by its id with a cache that never asks again, and nothing else is', async () => {
+test('serves a font by id with an immutable cache', async () => {
     const express = (await import('express')).default;
     const { router } = await import('./endpoints/fonts.js');
     const app = express();
@@ -251,7 +251,7 @@ test('a font is served by its id with a cache that never asks again, and nothing
     }
 });
 
-test('the Look screen shows each state through every level, with the name, the levels and who sets what', async () => {
+test('shows every state across levels on the Look screen', async () => {
     const book = await importWorld({ entries: { 0: { uid: 0, key: ['Ilse'], comment: 'Ilse Varro', content: 'x' } } }, 'Shown');
     const ilse = await entryOf(book, 0);
     await set({ theme: true }, 'rest', [{ property: 'color', value: 'gray' }]);
@@ -283,7 +283,7 @@ test('the Look screen shows each state through every level, with the name, the l
     await act('looks.setDeclarations', { level: { theme: true }, state: 'rest', set: [], reset: ['color'] });
 });
 
-test('an effect moves between the levels that draw a name: down onto the thing keeps it above, up takes it off', async () => {
+test('moves an effect between the levels that render a name', async () => {
     const book = await importWorld({ entries: { 0: { uid: 0, key: ['A'], content: 'a' }, 1: { uid: 1, key: ['B'], content: 'b' } } }, 'Applied');
     const [a, b] = [await entryOf(book, 0), await entryOf(book, 1)];
     const teal = [{ property: 'color', value: 'teal' }];
@@ -314,7 +314,7 @@ test('an effect moves between the levels that draw a name: down onto the thing k
     assert.equal((await looks.area.views['looks.look'](context)).own.picture, undefined);
 });
 
-test('a small picture is a crop of the thing\'s own picture or another image, stored by its bytes and served by them', async () => {
+test('crops a thumbnail from the item picture or another image', async () => {
     const book = await importWorld({ entries: { 0: { uid: 0, key: ['A'], content: 'a' } } }, 'Pictured');
     const a = await entryOf(book, 0);
     const crop = { x: 0.25, y: 0, width: 0.5, height: 0.75 };
@@ -370,7 +370,7 @@ test('a small picture is a crop of the thing\'s own picture or another image, st
     }
 });
 
-test('the trigger mark is the theme\'s, set per state and drawn by the view of what the tab draws, the Look screen and the theme settings', async () => {
+test('renders the theme trigger mark per state in every view', async () => {
     const at = { style: 'dotted', color: 'currentColor', opacity: 1 };
     assert.deepEqual((await looks.area.views['looks.drawn'](context)).looks.mark, { rest: at, earlierReply: at, messagePointed: at, wordPointed: at });
     const changed = await act('looks.setMark', { change: { rest: { style: 'none' }, messagePointed: { style: 'dashed', color: ' #ff0000 ' } } });
@@ -402,7 +402,7 @@ test('the trigger mark is the theme\'s, set per state and drawn by the view of w
     assert.equal(Object.values(styles).some(style => JSON.stringify(style).includes('dashed')), false);
 });
 
-test('the CSS of a state goes to the levels that set each declaration, a new one to the level asked, and a removed one off its level', async () => {
+test('writes state CSS to the levels that set each declaration', async () => {
     const book = await importWorld({ entries: { 0: { uid: 0, key: ['Css'], content: 'c' } } }, 'Css');
     const entry = await entryOf(book, 0);
     await set({ theme: true }, 'rest', [{ property: 'text-shadow', value: '0 0 1px gray' }]);
@@ -428,7 +428,7 @@ test('the CSS of a state goes to the levels that set each declaration, a new one
     await act('looks.setDeclarations', { level: { thing: entry }, state: 'rest', set: [], reset: ['letter-spacing'] });
 });
 
-test('the theme settings list the user\'s own shared looks, renamed and deleted there', async () => {
+test('lists, renames and deletes user shared styles in theme settings', async () => {
     const made = await act('looks.makeShared', { name: 'Gilded', world: null, usedBy: null });
     const shared = { id: made.answer.id, world: null };
     assert.equal((await looks.area.views['looks.theme'](context)).shared.some(s => s.id === shared.id && s.name === 'Gilded'), true);
@@ -438,7 +438,7 @@ test('the theme settings list the user\'s own shared looks, renamed and deleted 
     assert.equal((await looks.area.views['looks.theme'](context)).shared.some(s => s.id === shared.id), false);
 });
 
-test('a tag\'s and a group\'s look are stored on them by their entity id, kept by their other writes, and named on the Look screen', async () => {
+test('stores tag and group styles by entity id', async () => {
     await lib.tags.create({ id: 'rogue', name: 'Rogue' });
     await lib.writeGroup({ id: 'party', name: 'Party', members: [] });
     const [tag] = await lib.tags.definitions(await lib.ids(TYPE.tag, ['rogue']));

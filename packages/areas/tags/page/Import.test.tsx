@@ -44,7 +44,7 @@ function mount() {
     flush();
     return { host, answer };
 }
-test('import returns data selections and the remembered mode after chip removal', () => {
+test('returns selections and the remembered mode after chip removal', () => {
     const s = mount();
     s.host.querySelector<HTMLButtonElement>('#old button')!.click();
     flush();
@@ -55,7 +55,7 @@ test('import returns data selections and the remembered mode after chip removal'
     s.host.querySelector<HTMLButtonElement>('.popup-button-ok')!.click();
     expect(s.answer).toHaveBeenCalledExactlyOnceWith({ mode: 'selected', names: ['new', 'folder'], remember: true });
 });
-test('existing imports include folders and native cancellation returns no selection', () => {
+test('includes folders in existing imports and returns nothing on cancel', () => {
     const s = mount();
     [...s.host.querySelectorAll<HTMLButtonElement>('button')]
         .find((button) => button.textContent === 'Import Existing')!

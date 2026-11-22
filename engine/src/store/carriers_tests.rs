@@ -686,7 +686,7 @@ fn swing(s: &Store, m: &mut Model, cycles: usize, low: usize, high: usize, seen:
 }
 
 #[test]
-fn carriers_by_term_follow_every_change_and_equal_a_fresh_computation() {
+fn carriers_by_term_follow_changes() {
     for seed in [0x9e37_79b9_7f4a_7c15u64, 7] {
         let dir = temp_dir("follow");
         let s = Store::open_in(&dir, SMALL, pool()).unwrap();
@@ -717,7 +717,7 @@ fn carriers_by_term_follow_every_change_and_equal_a_fresh_computation() {
 }
 
 #[test]
-fn a_bulk_load_builds_the_carriers_by_term_and_commits_go_on_from_them() {
+fn bulk_load_builds_carriers_by_term() {
     let dir = temp_dir("bulk");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut m = Model::new(11);
@@ -751,7 +751,7 @@ fn a_bulk_load_builds_the_carriers_by_term_and_commits_go_on_from_them() {
 }
 
 #[test]
-fn a_views_slot_range_adds_added_maps_onto_the_published_map() {
+fn view_slot_range_adds_onto_published() {
     let dir = temp_dir("range");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     s.wait_ready().unwrap();
@@ -812,7 +812,7 @@ fn a_views_slot_range_adds_added_maps_onto_the_published_map() {
 }
 
 #[test]
-fn a_light_tags_move_takes_several_slices() {
+fn light_tag_move_takes_slices() {
     let dir = temp_dir("slices");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut m = Model::new(5);
@@ -1135,12 +1135,12 @@ fn held_round(
 }
 
 #[test]
-fn queries_while_carriers_move_equal_the_queries_once_everything_settles() {
+fn queries_during_moves_match_settled() {
     queries_while_carriers_move_equal_the_queries_once_everything_settles_in(&pool);
 }
 
 #[test]
-fn a_simulated_store_run_replays_exactly() {
+fn simulated_store_run_replays_exactly() {
     let run = || {
         queries_while_carriers_move_equal_the_queries_once_everything_settles_in(&|| {
             Pool::simulated(64 << 10, 256 << 10, 2, 2, 2)
@@ -1150,7 +1150,7 @@ fn a_simulated_store_run_replays_exactly() {
 }
 
 #[test]
-fn queries_while_carriers_move_equal_the_queries_once_everything_settles_simulated() {
+fn queries_during_moves_match_settled_simulated() {
     for seed in crate::keyspace::exec::sim_seeds(2) {
         queries_while_carriers_move_equal_the_queries_once_everything_settles_in(&|| Pool::simulated(64 << 10, 256 << 10, 2, 2, seed));
     }
@@ -1236,7 +1236,7 @@ fn queries_while_carriers_move_equal_the_queries_once_everything_settles_in(
 }
 
 #[test]
-fn queries_while_a_move_is_split_equal_the_queries_once_it_ends() {
+fn queries_during_split_move_match_settled() {
     let dir = temp_dir("split");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut m = Model::new(5);
@@ -1603,7 +1603,7 @@ fn nodes_cover_their_children(s: &Store, at: &str) -> BTreeMap<(u64, Vec<u8>), V
 }
 
 #[test]
-fn block_maxima_cover_their_blocks_through_every_change() {
+fn block_maxima_cover_blocks() {
     let mut last = BTreeMap::new();
     let mut written = BTreeSet::new();
     let mut changed = BTreeSet::new();
@@ -1673,7 +1673,7 @@ fn block_maxima_cover_their_blocks_through_every_change() {
 }
 
 #[test]
-fn two_tags_gaining_a_term_over_one_card_raise_its_block() {
+fn two_tags_raise_shared_block() {
     use crate::search::{TAG_WEIGHT, block_maxima, max_slot, max_value};
     let dir = temp_dir("two-gains");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
@@ -1727,7 +1727,7 @@ fn two_tags_gaining_a_term_over_one_card_raise_its_block() {
 }
 
 #[test]
-fn a_tightening_job_keeps_published_slots_under_a_raise_not_yet_published() {
+fn tightening_keeps_slots_under_unpublished_raise() {
     use crate::search::index::{tighten, whole};
     use crate::search::{BLOCK_BITS, block_maxima, max_slot};
     let dir = temp_dir("unpublished-raise");
@@ -1865,7 +1865,7 @@ fn node_truth(s: &Store, term: &str, block: u64) -> BTreeMap<u32, u32> {
 }
 
 #[test]
-fn a_tightening_job_keeps_the_raises_committed_around_it() {
+fn tightening_keeps_concurrent_raises() {
     let dir = temp_dir("interleave");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let base = 5u64 << 30;

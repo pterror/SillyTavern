@@ -44,10 +44,10 @@ const region = (/** @type {import('@playwright/test').Page} */ page, /** @type {
 const row = (/** @type {import('@playwright/test').Page} */ page, /** @type {string} */ title) =>
     pane(page).locator('.wb-tr[data-entry]', { has: page.getByRole('checkbox', { name: `Select ${title}`, exact: true }) });
 
-test.describe('a world\'s views', () => {
+test.describe('world views', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('the world\'s views are tabs; a change is the tab\'s until saved, discarded or reset', async ({ page }) => {
+    test('keeps a view change in its tab until saved, discarded or reset', async ({ page }) => {
         const name = unique('Views');
         await page.setViewportSize({ width: 1280, height: 1000 });
         await makeWorld(page, name, COAST, { relationKinds: KINDS, views: VIEWS });
@@ -81,7 +81,7 @@ test.describe('a world\'s views', () => {
         await deleteWorld(page, name);
     });
 
-    test('rows edit a cell; a run of boxes is selected and a bulk change sets every one but the exception', async ({ page }) => {
+    test('edits cells and bulk-changes a range of checkboxes', async ({ page }) => {
         const name = unique('Rows');
         await page.setViewportSize({ width: 1280, height: 900 });
         await makeWorld(page, name, COAST, { relationKinds: KINDS, views: VIEWS });

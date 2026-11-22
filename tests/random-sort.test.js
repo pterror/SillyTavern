@@ -28,7 +28,7 @@ describe('mintRandomSortSeed', () => {
 });
 
 describe('getRandomSortSeed', () => {
-    test('mints and persists a seed lazily when none is stored yet - no migration needed for existing installs', () => {
+    test('mints and persists a seed when none is stored', () => {
         const storage = makeStorage();
         const seed = getRandomSortSeed(storage);
         expect(Number.isFinite(seed)).toBe(true);
@@ -57,7 +57,7 @@ describe('rerollRandomSortSeed', () => {
         expect(storage.state[RANDOM_SORT_SEED_KEY]).toBe(String(seed));
     });
 
-    test('reroll changes the seed (with overwhelming probability), so it changes downstream ordering', () => {
+    test('changes the seed and the order', () => {
         const storage = makeStorage({ [RANDOM_SORT_SEED_KEY]: '1' });
         const before = getRandomSortSeed(storage);
         const after = rerollRandomSortSeed(storage);
@@ -68,20 +68,20 @@ describe('rerollRandomSortSeed', () => {
 describe('compareByRandomSeed', () => {
     const keys = ['character.a', 'character.b', 'character.c', 'character.d', 'group.1', 'group.2'];
 
-    test('is a stable total order: sorting twice with the same seed gives the same order', () => {
+    test('gives a stable order for one seed', () => {
         const seed = 999;
         const order1 = [...keys].sort((a, b) => compareByRandomSeed(a, b, seed));
         const order2 = [...keys].sort((a, b) => compareByRandomSeed(a, b, seed));
         expect(order1).toEqual(order2);
     });
 
-    test('a different seed produces a different order (with overwhelming probability over this many keys)', () => {
+    test('gives a different order for a different seed', () => {
         const orderA = [...keys].sort((a, b) => compareByRandomSeed(a, b, 1));
         const orderB = [...keys].sort((a, b) => compareByRandomSeed(a, b, 2));
         expect(orderA).not.toEqual(orderB);
     });
 
-    test('narrowing the candidate set never reorders whichever keys survive', () => {
+    test('keeps the relative order of a narrowed set', () => {
         const seed = 424242;
         const fullOrder = [...keys].sort((a, b) => compareByRandomSeed(a, b, seed));
         const narrowed = keys.filter(k => k !== 'character.b' && k !== 'group.1');

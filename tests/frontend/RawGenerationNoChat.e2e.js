@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 import { connectOpenAICompat, startOpenAICompat } from './openai-mock.js';
 
-test('the connection test sends one reply request with no chat open, and nothing else', async ({ page }) => {
+test('sends only one request for the connection test with no chat open', async ({ page }) => {
     const mock = await startOpenAICompat();
     try {
         await testSetup.awaitST({ page });
@@ -21,7 +21,7 @@ test('the connection test sends one reply request with no chat open, and nothing
     }
 });
 
-test('/tokens is one request to the server\'s count, with the connection it chooses', async ({ page }) => {
+test('counts /tokens in one server request on the server-chosen connection', async ({ page }) => {
     const mock = await startOpenAICompat();
     try {
         await testSetup.awaitST({ page });

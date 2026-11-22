@@ -50,7 +50,7 @@ async function postJson(urlPath, body, tab) {
     }
 }
 
-test('a greeting shown without a row is stored and selected in one request', async () => {
+test('stores and selects an unstored greeting in one request', async () => {
     const tab = newSessionKey();
     const { status, data } = await postJson('/api/chats/message/select', {
         avatar_url: 'bob.png', activate: true,
@@ -78,7 +78,7 @@ test('a greeting shown without a row is stored and selected in one request', asy
     assert.deepEqual([typing.status, typing.data.same], [409, { node_id: stored.node_id }]);
 });
 
-test('a group chat\'s greetings are stored in a row under the chat\'s name, with the metadata\'s new integrity', async () => {
+test('stores a group chat\'s greetings in a row under the chat\'s name', async () => {
     const groupId = String(Date.now());
     await user.store.lib.writeGroup({ id: groupId, name: 'Crew', members: [] });
     const tab = newSessionKey();
@@ -94,7 +94,7 @@ test('a group chat\'s greetings are stored in a row under the chat\'s name, with
     assert.deepEqual(branch.messages.map(m => m.mes), ['Ahoy.', 'Welcome.']);
 });
 
-test('with_ancestry answers the path down to the selected message and the conversation below it', async () => {
+test('returns the path and conversation below with with_ancestry', async () => {
     const tab = newSessionKey();
     await namedChat(user.store, { avatar: 'cara.png' }, 'Main', [
         { name: 'Cara', is_user: false, mes: 'One.', send_date: 'x', extra: {} },
@@ -110,7 +110,7 @@ test('with_ancestry answers the path down to the selected message and the conver
     assert.deepEqual(data.messages.map(m => m.mes), ['Three.']);
 });
 
-test('a selection of a message no chat stores is refused as an unknown node', async () => {
+test('rejects selecting an unknown message', async () => {
     const tab = newSessionKey();
     const { status, data } = await postJson('/api/chats/message/select', { avatar_url: 'cara.png', node_id: '01a1e3e2-0000-7000-8000-000000000000' }, tab);
     assert.deepEqual([status, data], [409, { ok: false, reason: 'unknown node' }]);

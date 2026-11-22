@@ -11,7 +11,7 @@ function recordSaves(page) {
     return saves;
 }
 
-test('a page load saves no settings; a change does', async ({ page }) => {
+test('saves settings on a change but not on page load', async ({ page }) => {
     const saves = recordSaves(page);
     await testSetup.awaitST({ page });
     await page.waitForTimeout(3000);
@@ -27,7 +27,7 @@ test('a page load saves no settings; a change does', async ({ page }) => {
     expect(saves[0]).toContain('main_text_color');
 });
 
-test('applying a theme stores its colors and its other settings', async ({ page }) => {
+test('stores theme colors and settings when a theme is applied', async ({ page }) => {
     await testSetup.awaitST({ page });
     const run = (/** @type {string} */ command) => page.evaluate(async (command) => {
         // @ts-ignore
@@ -57,7 +57,7 @@ test('applying a theme stores its colors and its other settings', async ({ page 
     }
 });
 
-test('stored colors are shown after a reload', async ({ page }) => {
+test('shows stored colors after a reload', async ({ page }) => {
     await testSetup.awaitST({ page });
     const before = await page.evaluate(() => {
         // @ts-ignore

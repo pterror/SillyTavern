@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 
-test('the bookmark and swipe history buttons each show their own glyph', async ({ page }) => {
+test('shows distinct glyphs for the bookmark and swipe history buttons', async ({ page }) => {
     await testSetup.awaitST({ page });
     const glyph = (selector) => page.locator(selector).first().evaluate(el => getComputedStyle(el, '::before').content);
     const [bookmark, swipes, faBookmark, faLayers] = await Promise.all([

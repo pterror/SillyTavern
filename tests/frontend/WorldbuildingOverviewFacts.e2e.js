@@ -60,7 +60,7 @@ async function actionsDuring(page, type, run) {
     return sent;
 }
 
-test.describe('a world of hundreds of entries, on its page', () => {
+test.describe('large world page', () => {
     test.beforeEach(async ({ page }) => {
         // The account is the worker's: only its first page shows the onboarding.
         await page.goto('/');
@@ -73,12 +73,12 @@ test.describe('a world of hundreds of entries, on its page', () => {
         await openWorld(page, NAME);
     });
 
-    test('the count is every entry, the ones off included', async ({ page }) => {
+    test('counts every entry including disabled ones', async ({ page }) => {
         expect(OFF).toBeGreaterThan(30);
         await expect(pane(page).locator('.wb-front-meta')).toContainText(`${COUNT} entries`);
     });
 
-    test('a card shows what brings its entry up and where it goes, and is switched on and off in one action', async ({ page }) => {
+    test('shows a card\'s triggers and placement and toggles its entry', async ({ page }) => {
         await expect(card(page, 0).locator('.wb-card-triggers')).toHaveText('Constant');
         await expect(card(page, 0).locator('.wb-card-goes')).toHaveText('At depth 4');
         await expect(card(page, 1).locator('.wb-card-triggers .wb-key')).toHaveText(['thing1', 'alias1']);
@@ -97,7 +97,7 @@ test.describe('a world of hundreds of entries, on its page', () => {
         await expect.poll(async () => (await storedEntry(page, 4)).disable).toBe(true);
     });
 
-    test('a card\'s keys are edited in place without opening the entry: edit, add several, remove, and a secondary key', async ({ page }) => {
+    test('edits a card\'s keys in place without opening the entry', async ({ page }) => {
         const keys = card(page, 1).locator('.wb-card-triggers');
         const renamed = await actionsDuring(page, 'worldbuilding.renameKey', async () => {
             await keys.getByLabel('“thing1”, trigger', { exact: true }).click();
@@ -133,7 +133,7 @@ test.describe('a world of hundreds of entries, on its page', () => {
         await expect(pane(page).locator('.wb-entry')).toHaveCount(0);
     });
 
-    test('a card shows an entry\'s keys without its names', async ({ page }) => {
+    test('shows an entry\'s keys without its names on a card', async ({ page }) => {
         await card(page, 2).locator('.wb-card-open').click();
         await pane(page).locator('.wb-names').getByRole('button', { name: 'Add name' }).click();
         await pane(page).locator('.wb-names').getByRole('textbox', { name: 'Name' }).fill('Second');
@@ -143,7 +143,7 @@ test.describe('a world of hundreds of entries, on its page', () => {
         await expect(card(page, 2).locator('.wb-card-triggers .wb-key')).toHaveText(['thing2', 'alias2']);
     });
 
-    test('pointing at a card shows its hover card', async ({ page }) => {
+    test('shows a card\'s hover card on hover', async ({ page }) => {
         await card(page, 5).hover();
         const hover = pane(page).locator('.wb-hover');
         await expect(hover).toBeVisible();
@@ -152,7 +152,7 @@ test.describe('a world of hundreds of entries, on its page', () => {
         await expect(hover).toHaveCount(0);
     });
 
-    test('a row switches its entry on and off in one action', async ({ page }) => {
+    test('toggles an entry from its row in one click', async ({ page }) => {
         await pane(page).getByRole('button', { name: '+ View' }).click();
         await pane(page).locator('.wb-vseg label').nth(1).click();
         const row = pane(page).locator('.wb-tr[data-entry]', { hasText: /^Entry 11(?!\d)/ });
@@ -165,7 +165,7 @@ test.describe('a world of hundreds of entries, on its page', () => {
         expect((await storedEntry(page, 11)).disable).toBe(false);
     });
 
-    test('a row\'s Names and Triggers columns are edited in place the same way', async ({ page }) => {
+    test('edits a row\'s Names and Triggers columns in place', async ({ page }) => {
         await pane(page).getByRole('button', { name: '+ View' }).click();
         await pane(page).locator('.wb-vseg label').nth(1).click();
         const row = pane(page).locator('.wb-tr[data-entry]', { hasText: /^Entry 12(?!\d)/ });
@@ -189,7 +189,7 @@ test.describe('a world of hundreds of entries, on its page', () => {
         expect(stored.extensions.names).toEqual(['Twelve']);
     });
 
-    test('every placement field the old editor had is set from the entry\'s "Entry settings" sentence', async ({ page }) => {
+    test('sets every legacy placement field from the "Entry settings" sentence', async ({ page }) => {
         await card(page, 7).locator('.wb-card-open').click();
         await pane(page).locator('.wb-triggers .wb-tok').click();
         await pane(page).getByRole('option', { name: 'All of', exact: true }).click();

@@ -53,7 +53,7 @@ async function fresh(engine) {
 }
 
 for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
-    test(`${kind}: the deletes remove only what belongs to the path`, async () => {
+    test(`${kind}: deletes only what belongs to the path`, async () => {
         const { store, chats, t, id, send, shown, replies } = await fresh(engine);
         await send(null, ['g']);
         await send('g', ['u1', 'b1', 'u2', 'b2']);
@@ -90,7 +90,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: what a delete drops besides messages is named first`, async () => {
+    test(`${kind}: lists what a delete drops before confirming it`, async () => {
         const { store, chats, t, id, send, shown, replies } = await fresh(engine);
         await send(null, ['g']);
         await send('g', ['u1', 'b1', 'u2']);
@@ -115,7 +115,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: a cut from this path forks it; a cut everywhere closes the gap`, async () => {
+    test(`${kind}: forks the path on a path cut and closes the gap on a full cut`, async () => {
         const { store, chats, t, id, send, shown, replies } = await fresh(engine);
         await send(null, ['g']);
         await send('g', ['u1', 'b1', 'u2', 'b2', 'u3']);
@@ -160,7 +160,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await Promise.all([store.close(), c.store.close(), e.store.close()]);
     });
 
-    test(`${kind}: a swipe follows the fork choices down its branch, wherever it is`, async () => {
+    test(`${kind}: follows fork choices down a swiped branch`, async () => {
         const { store, chats, t, id, send, shown } = await fresh(engine);
         await send(null, ['g']);
         await send('g', ['u1', 'b1', 'u2', 'b2']);
@@ -188,7 +188,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: an edit by patch sets only the fields it names, by the message's own id; one changing nothing writes nothing`, async () => {
+    test(`${kind}: patches only the named fields by message id`, async () => {
         const { store, chats, t, id, send, replies } = await fresh(engine);
         await send(null, ['g']);
         await send('g', ['u1', 'b1']);
@@ -219,7 +219,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: a chat's name is its id, once in its tree; a session goes by its UUID or its label`, async () => {
+    test(`${kind}: resolves unique chat names and sessions by UUID or label`, async () => {
         const { store, chats, t, id, send } = await fresh(engine);
         assert.equal((await chats.openingAlternatives({ tree: t, actor: a })).has_saved_chats, false);
         await send(null, ['g']);
@@ -249,7 +249,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: importing a different chat with the same name preserves the previous messages and bookmark`, async () => {
+    test(`${kind}: keeps earlier messages and bookmark when importing a same-named chat`, async () => {
         const { store, chats, t } = await fresh(engine);
         try {
             const first = /** @type {any} */ (await chats.importChat({ tree: t, treeSpeaker: cara, name: 'Imported', messages: [msg('original greeting'), msg('original reply')], metadata: {}, actor: a }));
@@ -266,7 +266,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         }
     });
 
-    test(`${kind}: an imported chat kept as where the user lands moves no session`, async () => {
+    test(`${kind}: remembers the landing in an imported chat without moving a session`, async () => {
         const { store, chats, t } = await fresh(engine);
         const imported = /** @type {any} */ (await chats.importChat({ tree: t, treeSpeaker: cara, name: 'Imported', messages: [msg('g'), msg('u1')], metadata: {}, actor: a }));
         await chats.importChat({ tree: t, treeSpeaker: cara, name: 'Second', messages: [msg('h')], metadata: {}, actor: a });
@@ -280,7 +280,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: an imported chat keeps every message's swipes, the shown one chosen`, async () => {
+    test(`${kind}: keeps every message's swipes and the current one on import`, async () => {
         const { store, chats, t } = await fresh(engine);
         const swiped = { ...msg('r1'), swipes: ['r0', 'r1', 'r2'], swipe_id: 1, swipe_info: [{ send_date: 'a', extra: { model: 'm0' } }, { send_date: 'b', extra: {} }, { send_date: 'c', extra: {} }] };
         const imported = /** @type {any} */ (await chats.importChat({ tree: t, treeSpeaker: cara, name: 'Imported', messages: [msg('g'), msg('u1'), swiped, msg('u2')], metadata: {}, actor: a }));
@@ -295,7 +295,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: a load sends the text of the alternatives near the shown one`, async () => {
+    test(`${kind}: loads only the swipe texts near the current swipe`, async () => {
         const { store, chats, t, id, send } = await fresh(engine);
         await send(null, ['g']);
         const texts = Array.from({ length: 20 }, (_, i) => `r${i}`);

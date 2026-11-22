@@ -45,7 +45,7 @@ describe('copyCharacterFile', () => {
         fs.rmSync(tempDir, { recursive: true, force: true });
     });
 
-    test('reflinks the file when the reflink binding succeeds, without touching hardlink/copy', async () => {
+    test('reflinks the file when reflink succeeds', async () => {
         const linkSpy = jest.spyOn(fsPromises, 'link');
         const copyFileSpy = jest.spyOn(fsPromises, 'copyFile');
         reflinkFileMock.mockImplementationOnce(async (src, dst) => {
@@ -61,14 +61,14 @@ describe('copyCharacterFile', () => {
         expect(fs.readFileSync(targetPath, 'utf8')).toBe('character-bytes');
     });
 
-    test('hardlinks the file when reflink fails and the filesystem supports hardlinks (same-filesystem path)', async () => {
+    test('hardlinks the file when reflink fails', async () => {
         await localImportCopy.copyCharacterFile(sourcePath, targetPath);
 
         expect(fs.readFileSync(targetPath, 'utf8')).toBe('character-bytes');
         expect(fs.statSync(sourcePath).ino).toBe(fs.statSync(targetPath).ino);
     });
 
-    test('falls back to a full copy on EXDEV when the config toggle allows it (default)', async () => {
+    test('falls back to a copy on EXDEV by default', async () => {
         const exdevError = Object.assign(new Error('cross-device link'), { code: 'EXDEV' });
         jest.spyOn(fsPromises, 'link').mockRejectedValueOnce(exdevError);
 
@@ -79,7 +79,7 @@ describe('copyCharacterFile', () => {
         expect(fs.statSync(sourcePath).ino).not.toBe(fs.statSync(targetPath).ino);
     });
 
-    test('throws on EXDEV instead of copying when the config toggle disallows the fallback', async () => {
+    test('throws on EXDEV when the copy fallback is disabled', async () => {
         const exdevError = Object.assign(new Error('cross-device link'), { code: 'EXDEV' });
         jest.spyOn(fsPromises, 'link').mockRejectedValueOnce(exdevError);
         const copyFileSpy = jest.spyOn(fsPromises, 'copyFile');
@@ -90,7 +90,7 @@ describe('copyCharacterFile', () => {
         expect(fs.existsSync(targetPath)).toBe(false);
     });
 
-    test('propagates a hardlink EEXIST error without falling back to a copy', async () => {
+    test('propagates a hardlink EEXIST without copying', async () => {
         fs.writeFileSync(targetPath, 'already-here');
         const copyFileSpy = jest.spyOn(fsPromises, 'copyFile');
 

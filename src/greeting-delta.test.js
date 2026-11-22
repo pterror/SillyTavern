@@ -12,7 +12,7 @@ for (const change of [
     { op: 'move', id: 8, hash: hashGreetingText('c'), target: 2, targetHash: hashGreetingText('a'), side: 'before' },
     { op: 'default', id: 8, hash: hashGreetingText('c') },
     { op: 'undefault', id: 5, hash: hashGreetingText('b') },
-]) test(`structural delta matches saved model: ${JSON.stringify(change)}`, () => {
+]) test(`matches the saved model after a structural delta: ${JSON.stringify(change)}`, () => {
     const result = greetingOperation(change)(model);
     assert.equal(result.ok, true);
     const defaultPosition = result.model.greetings.findIndex(g => g.id === result.model.defaultId);

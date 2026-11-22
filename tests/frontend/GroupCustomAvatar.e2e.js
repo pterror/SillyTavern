@@ -30,7 +30,7 @@ async function openGroupEditor(page, id) {
     await expect(page.locator('#group_avatar_preview')).toBeVisible();
 }
 
-test('a group\'s own image is stored and shown, and restoring brings the collage back', async ({ page }) => {
+test('stores and shows a group image and restores the collage', async ({ page }) => {
     await testSetup.awaitST({ page });
     const id = await page.evaluate(async () => {
         // @ts-ignore

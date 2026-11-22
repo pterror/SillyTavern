@@ -39,7 +39,7 @@ function mount(preview: (text: string) => Promise<string>) {
     flush();
     return { host, state, dispose, stop, update };
 }
-test('macro preview reads current data and renders returned text safely', async () => {
+test('renders macro previews of current data safely', async () => {
     const preview = vi.fn(async (text: string) => `<img src=x>${text}`);
     const s = mount(preview);
     s.state.show('Current');
@@ -55,7 +55,7 @@ test('macro preview reads current data and renders returned text safely', async 
     expect(s.host.querySelector('dialog')).toBeNull();
     expect(s.stop).not.toHaveBeenCalled();
 });
-test('closing the surface disposes its editor and suppresses a late preview answer', async () => {
+test('disposes the editor and ignores a late preview on close', async () => {
     let answer: (text: string) => void = () => {};
     const s = mount(
         () =>

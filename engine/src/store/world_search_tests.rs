@@ -238,7 +238,7 @@ fn set(entities: &[&str]) -> BTreeSet<String> {
 }
 
 #[test]
-fn a_search_finds_the_live_entries_of_its_world_only_a_page_at_a_time_in_relevance_order() {
+fn search_pages_live_world_entries() {
     let dir = temp_dir("book");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);
@@ -272,7 +272,7 @@ fn a_search_finds_the_live_entries_of_its_world_only_a_page_at_a_time_in_relevan
 }
 
 #[test]
-fn a_chip_narrows_a_search_to_a_region_directly_or_at_any_depth_through_weak_relations_and_past_loops() {
+fn chip_narrows_search_to_region() {
     let dir = temp_dir("chips");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);
@@ -292,7 +292,7 @@ fn a_chip_narrows_a_search_to_a_region_directly_or_at_any_depth_through_weak_rel
 }
 
 #[test]
-fn with_no_words_a_chip_reads_its_region_in_drawing_order_by_cursor() {
+fn wordless_chip_reads_region_in_order() {
     let dir = temp_dir("regions");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);
@@ -328,7 +328,7 @@ fn with_no_words_a_chip_reads_its_region_in_drawing_order_by_cursor() {
 }
 
 #[test]
-fn a_run_of_pages_shares_one_walk_bound_and_ends_at_the_page_that_reaches_it() {
+fn page_run_shares_one_walk_bound() {
     let dir = temp_dir("run-bound");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);
@@ -351,7 +351,7 @@ fn a_run_of_pages_shares_one_walk_bound_and_ends_at_the_page_that_reaches_it() {
 }
 
 #[test]
-fn the_chips_are_read_with_their_targets_labels_and_finding_matches_names_and_titles() {
+fn chips_read_with_target_labels() {
     let dir = temp_dir("find");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);

@@ -5,7 +5,7 @@ import { rawPrompt } from './raw-prompt.js';
 
 const context = { macroContext: { name1: 'Ann', name2: 'Rex' }, powerUser: { instruct: { enabled: false } } };
 
-test('chat completion: the given messages, the system prompt first and the prefill last', () => {
+test('builds chat completion messages with the system prompt first and prefill last', () => {
     const prompt = rawPrompt('openai', { prompt: 'Hello {{char}}.', systemPrompt: 'Be brief.', prefill: 'Well,' }, context);
     assert.deepEqual(prompt, [
         { role: 'system', content: 'Be brief.' },
@@ -14,15 +14,15 @@ test('chat completion: the given messages, the system prompt first and the prefi
     ]);
 });
 
-test('text completion without instruct: name-prefixed lines, then the prefill on its own line', () => {
+test('builds name-prefixed text completion lines with the prefill last', () => {
     const prompt = rawPrompt('textgenerationwebui', { prompt: [{ role: 'user', content: 'Hi.' }, { role: 'assistant', content: 'Hey.' }], prefill: 'So' }, context);
     assert.equal(prompt, 'Ann: Hi.\nRex: Hey.\nSo');
 });
 
-test('NovelAI: the instruction in braces', () => {
+test('wraps the NovelAI instruction in braces', () => {
     assert.equal(rawPrompt('novel', { prompt: 'Describe the room.' }, context), '{ Ann: Describe the room. }\n');
 });
 
-test('no messages and no system prompt is refused', () => {
+test('rejects no messages and no system prompt', () => {
     assert.throws(() => rawPrompt('openai', { prompt: [] }, context), /No messages provided/);
 });

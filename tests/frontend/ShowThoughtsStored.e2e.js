@@ -16,7 +16,7 @@ const CASES = [
 
 for (const { showThoughts, stored } of CASES) {
     for (const streaming of [true, false]) {
-        test(`a chat completion reply's reasoning is ${showThoughts ? 'kept' : 'not kept'} with show_thoughts ${showThoughts} (${streaming ? 'streamed' : 'not streamed'})`, async ({ page }) => {
+        test(`${showThoughts ? 'keeps' : 'drops'} chat completion reasoning with show_thoughts ${showThoughts} (${streaming ? 'streamed' : 'not streamed'})`, async ({ page }) => {
             const mock = await startOpenAICompat({ reply: 'An answer.', reasoning: REASONING });
             try {
                 await testSetup.awaitST({ page });

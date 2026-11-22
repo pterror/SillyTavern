@@ -113,7 +113,7 @@ async function withOtherSession(browser, fn) {
 
 const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 
-test.describe('after a greeting save the page holds the server\'s greeting list', () => {
+test.describe('greeting list after a save', () => {
     test.beforeEach(testSetup.awaitST);
 
     /**
@@ -141,7 +141,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         await expect(page.locator('.greeting-pager-total')).toHaveText(`/${stored.greetings.length}`);
     }
 
-    test('a 1000-greeting edit sends a compact delta and library sync does not fetch the whole card', async ({ page }) => {
+    test('sends a compact delta for a 1000-greeting edit without fetching the card', async ({ page }) => {
         const suffix = stamp();
         const greetings = Array.from({ length: 1000 }, (_, i) => `Greeting ${i} ${suffix}`);
         const avatar = await createCharacter(page, `Compact-${suffix}`, greetings);
@@ -168,7 +168,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         await expectPageHoldsServerList(page, avatar);
     });
 
-    test('a greeting edit resolves the new text macros for the shown opening', async ({ page }) => {
+    test('resolves macros in the edited current greeting', async ({ page }) => {
         const name = `GreetingMacros-${stamp()}`;
         const avatar = await createCharacter(page, name, ['Hello']);
         await openCharacter(page, avatar);
@@ -178,7 +178,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).not.toContainText('{{');
     });
 
-    test('sidebar pager edit: another session\'s delete shows up', async ({ page }) => {
+    test('shows another session\'s delete after a sidebar pager edit', async ({ page }) => {
         const { s, g, avatar } = await afterRemoteDelete(page, 'ServerListPager', false);
         const saved = await page.evaluate(async (text) => {
             const { saveGreetingField } = await import('/script.js');
@@ -189,14 +189,14 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         await expectPageHoldsServerList(page, avatar);
     });
 
-    test('list row edit: another session\'s delete shows up', async ({ page }) => {
+    test('shows another session\'s delete after a list row edit', async ({ page }) => {
         const { s, g, avatar } = await afterRemoteDelete(page, 'ServerListRowEdit', true);
         await listEdit(page, g[1], `One edited ${s}`);
         expect(await storedModel(page, avatar)).toEqual({ greetings: [g[0], `One edited ${s}`, g[2]], defaultIndex: 0 });
         await expectPageHoldsServerList(page, avatar);
     });
 
-    test('list set default: another session\'s delete shows up', async ({ page }) => {
+    test('shows another session\'s delete after setting the default from the list', async ({ page }) => {
         const { g, avatar } = await afterRemoteDelete(page, 'ServerListSetDefault', true);
         await listToggleDefault(page, g[1]);
         expect(await storedModel(page, avatar)).toEqual({ greetings: [g[0], g[1], g[2]], defaultIndex: 1 });
@@ -204,14 +204,14 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         await expect(greetingsList(page).locator('li.alternative')).toHaveCount(3, { timeout: 10000 });
     });
 
-    test('list demote: another session\'s delete shows up', async ({ page }) => {
+    test('shows another session\'s delete after a list demote', async ({ page }) => {
         const { g, avatar } = await afterRemoteDelete(page, 'ServerListDemote', true);
         await listToggleDefault(page, g[0]);
         expect(await storedModel(page, avatar)).toEqual({ greetings: [g[0], g[1], g[2]], defaultIndex: null });
         await expectPageHoldsServerList(page, avatar);
     });
 
-    test('list move: another session\'s delete shows up', async ({ page }) => {
+    test('shows another session\'s delete after a list move', async ({ page }) => {
         const { g, avatar } = await afterRemoteDelete(page, 'ServerListMove', true);
         const answer = page.waitForResponse(r => r.request().postDataJSON()?.type === 'alternatives.greeting');
         await greetingRow(page, g[2]).locator('.alternative-drag').press('Home');
@@ -221,7 +221,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         await expect(greetingsList(page).locator('li.alternative')).toHaveCount(3, { timeout: 10000 });
     });
 
-    test('list delete: another session\'s delete shows up', async ({ page }) => {
+    test('shows another session\'s delete after a list delete', async ({ page }) => {
         const { g, avatar } = await afterRemoteDelete(page, 'ServerListDelete', true);
         await listDelete(page, g[1]);
         expect(await storedModel(page, avatar)).toEqual({ greetings: [g[0], g[2]], defaultIndex: 0 });
@@ -229,7 +229,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         await expect(greetingsList(page).locator('li.alternative')).toHaveCount(2, { timeout: 10000 });
     });
 
-    test('sidebar pager edit of the greeting the chat shows: the chat follows it to its new text though another session\'s delete arrived with it', async ({ page }) => {
+    test('updates the chat to a pager edit of the current greeting despite a concurrent delete', async ({ page }) => {
         const { s, g, avatar } = await afterRemoteDelete(page, 'ServerListFollow', false);
         await page.evaluate(async () => {
             const { swipe } = await import('/script.js');
@@ -270,7 +270,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         return { s, g, avatar };
     }
 
-    test('list demote: another session deleting an earlier greeting doesn\'t stop the default being cleared', async ({ page }) => {
+    test('clears the default on demote despite another session deleting an earlier greeting', async ({ page }) => {
         const { g, avatar } = await withDefaultAtOne(page, 'DemoteShifted');
         await openGreetingsList(page, 3);
         await otherSessionOp(page, 'delete', { avatar_url: avatar, position: 0, expected_hash: hashGreetingText(g[0]) });
@@ -280,7 +280,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         await expectPageHoldsServerList(page, avatar);
     });
 
-    test('list demote after another session already cleared the default: the list shows none is, and setting it again works', async ({ page, browser }) => {
+    test('shows no default after a demote another session already made', async ({ page, browser }) => {
         const { g, avatar } = await withDefaultAtOne(page, 'DemoteAlreadyCleared');
         await openGreetingsList(page, 3);
         await withOtherSession(browser, async (other) => {
@@ -296,7 +296,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         await expect(page.locator('.toast-error')).toHaveCount(0);
     });
 
-    test('sidebar pager edit that another session already made succeeds', async ({ page }) => {
+    test('accepts a sidebar pager edit another session already made', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`];
         const avatar = await createCharacter(page, `PagerAlreadyEdited-${s}`, g);
@@ -314,7 +314,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         await expect(page.locator('.toast-error')).toHaveCount(0);
     });
 
-    test('another session\'s edit of the shown greeting shows its new text in the chat; a default change then shows the default', async ({ page }) => {
+    test('follows another session\'s edits of the current greeting and default', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `OwnEditsOnly-${s}`, g);
@@ -341,7 +341,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(g[2], { timeout: 10000 });
     });
 
-    test('another session\'s edit of the shown greeting, arriving with its delete of an earlier greeting: the chat stays at the same index', async ({ page }) => {
+    test('keeps the chat index when another session\'s edit arrives with a delete', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`, `Three ${s}`];
         const avatar = await createCharacter(page, `SlotShifted-${s}`, g);
@@ -397,7 +397,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         });
     }
 
-    test('the shown text is still an opening after another session\'s changes: the chat shows that opening', async ({ page }) => {
+    test('keeps the current text when it is still a greeting after remote changes', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         await chatAfterOtherSession(page, {
@@ -411,7 +411,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         }), { timeout: 10000 }).toEqual({ mes: g[2], swipe_id: 1, swipes: [g[1], g[2]] });
     });
 
-    test('the shown greeting is gone: the chat shows the default greeting', async ({ page }) => {
+    test('shows the default greeting when the current one is deleted', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`, `Three ${s}`];
         const opening = await chatAfterOtherSession(page, {
@@ -421,7 +421,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         expect(opening).toEqual({ mes: g[0], swipe_id: 0, swipes: [g[0], g[2], g[3]] });
     });
 
-    test('the shown greeting was last and is gone: the chat shows the default greeting', async ({ page }) => {
+    test('shows the default greeting when the deleted current greeting was last', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`, `Three ${s}`];
         const opening = await chatAfterOtherSession(page, {
@@ -431,7 +431,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         expect(opening).toEqual({ mes: g[0], swipe_id: 0, swipes: [g[0], g[1], g[2]] });
     });
 
-    test('several openings changed around the shown greeting: the chat shows that greeting, edited, where it now is', async ({ page }) => {
+    test('tracks the current greeting as greetings around it change', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`, `Three ${s}`, `Four ${s}`];
         const [x2, x3] = [`Two changed elsewhere ${s}`, `Three changed elsewhere ${s}`];
@@ -446,7 +446,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         expect(opening).toEqual({ mes: x3, swipe_id: 2, swipes: [g[0], x2, x3, g[4]] });
     });
 
-    test('with more stored openings than the loaded window, a gone greeting shows the default, a stored opening', async ({ page }) => {
+    test('shows the stored default for a deleted greeting beyond the loaded window', async ({ page }) => {
         const s = stamp();
         const name = `SlotWindow-${s}`;
         const g = Array.from({ length: 14 }, (_, i) => `Greeting ${i} ${s}`);
@@ -500,7 +500,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         expect((await refetched).ok()).toBe(true);
     }
 
-    test('list row edit after /char-update brought in another session\'s delete lands on that row\'s own greeting', async ({ page }) => {
+    test('lands a list row edit on its own greeting after /char-update', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `RowOwnHashEdit-${s}`, g);
@@ -516,7 +516,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         await expectPageHoldsServerList(page, avatar);
     });
 
-    test('list row delete after /char-update brought in another session\'s delete removes that row\'s own greeting', async ({ page }) => {
+    test('deletes a list row\'s own greeting after /char-update', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `RowOwnHashDelete-${s}`, g);
@@ -531,7 +531,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         await expectPageHoldsServerList(page, avatar);
     });
 
-    test('a greeting being edited keeps what is typed while another session\'s change moves the list, and its edit lands on its own greeting', async ({ page }) => {
+    test('keeps typed text and targets its own greeting while the list moves', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `RowOwnHashFocused-${s}`, g);
@@ -579,7 +579,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
      */
     const isStoredId = id => typeof id === 'string' && !id.startsWith('card:');
 
-    test('a card greeting edited, then the chat\'s opening edited to the same text: the chat shows that card greeting, nothing stored', async ({ page }) => {
+    test('shows the card greeting for a first message edited to match it', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `DedupCardThenChat-${s}`, g);
@@ -599,7 +599,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(x);
     });
 
-    test('the chat\'s opening edited, then a card greeting edited to the same text: the stored opening holds the matching greeting', async ({ page }) => {
+    test('stores the matching greeting when a card greeting is edited to the first message', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `DedupChatThenCard-${s}`, g);
@@ -619,7 +619,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(y);
     });
 
-    test('the chat\'s opening edited to text with macros, then a card greeting edited to the same: the entries collapse and macros stay filled in', async ({ page }) => {
+    test('collapses matching entries and keeps macros filled in', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `DedupMacros-${s}`, g);
@@ -641,7 +641,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).not.toContainText('{{');
     });
 
-    test('a greeting swiped to, edited in the chat, then the same greeting on the card edited to match: the existing opening holds that greeting', async ({ page }) => {
+    test('reuses the stored first message for a swiped greeting edited to match', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `DedupSwiped-${s}`, g);
@@ -662,7 +662,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(y);
     });
 
-    test('a card greeting edited to the chat\'s opening with spaces around it is offered beside that opening', async ({ page }) => {
+    test('offers a greeting matching the first message up to surrounding spaces', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `DedupSpaces-${s}`, g);
@@ -680,7 +680,7 @@ test.describe('after a greeting save the page holds the server\'s greeting list'
         expect(opening.nodeIds.map(isStoredId)).toEqual([false, true, false, false]);
     });
 
-    test('list delete on a list another session reordered deletes that greeting and drops no other', async ({ page, browser }) => {
+    test('deletes only the target greeting from a list reordered elsewhere', async ({ page, browser }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`, `Three ${s}`];
         const avatar = await createCharacter(page, `ServerListReordered-${s}`, g);

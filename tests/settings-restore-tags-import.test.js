@@ -64,8 +64,8 @@ function restore(name, snapshot) {
     });
 }
 
-describe('POST /api/settings/restore-snapshot and the settings tags import', () => {
-    test('a snapshot with tags clears the done flag and runs the import, which then imports them', async () => {
+describe('POST /api/settings/restore-snapshot tags import', () => {
+    test('reruns the tags import for a snapshot with tags', async () => {
         await user.store.lib.tags.importSettingsTags(directories);
         expect(await flag()).toBeTruthy();
 
@@ -77,7 +77,7 @@ describe('POST /api/settings/restore-snapshot and the settings tags import', () 
         expect(await flag()).toBeTruthy();
     });
 
-    test('a snapshot with neither tags nor tag_map leaves the flag and imports nothing', async () => {
+    test('skips the tags import for a snapshot without tags', async () => {
         await user.store.lib.tags.importSettingsTags(directories);
         const before = await flag();
         expect(before).toBeTruthy();

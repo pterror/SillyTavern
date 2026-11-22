@@ -39,13 +39,13 @@ test.describe('stacked drawers', () => {
         await expect(page.locator('#chatDrawerIcon')).toHaveClass(/stackFront/);
     });
 
-    test('a popup over the chat cuts it', async ({ page }) => {
+    test('cuts the chat under a popup', async ({ page }) => {
         await page.evaluate(() => { void window['stTest'].context().callGenericPopup('A popup over the chat.', 1); });
         await expect(page.locator('dialog.popup[open]')).toBeVisible();
         await expectOccludes(page, 'dialog[open]', '#sheld');
     });
 
-    test('a layer blurs what is behind it itself; nothing inside it outside the top layer blurs', async ({ page }) => {
+    test('blurs behind a layer from the layer itself', async ({ page }) => {
         const found = await page.evaluate(() => {
             document.body.classList.remove('no-blur');
             const blurs = (/** @type {Element} */ el) => getComputedStyle(el).backdropFilter !== 'none';
@@ -60,13 +60,13 @@ test.describe('stacked drawers', () => {
         expect(found).toEqual({ sheld: true, inside: [] });
     });
 
-    test('the talkativeness popover cuts character info under it', async ({ page }) => {
+    test('cuts character info under the talkativeness popover', async ({ page }) => {
         await page.locator('#talkativeness_button').click();
         await expect(page.locator('#talkativeness_div')).toBeVisible();
         await expectOccludes(page, '#talkativeness_div', '#char-info-panel');
     });
 
-    test('the search pill and saved view pickers cut character management under them', async ({ page }) => {
+    test('cuts character management under the search pill and view pickers', async ({ page }) => {
         await page.locator('#rightNavDrawerIcon').click();
         if (!(await page.locator('#character_search_bar').isVisible())) await page.locator('#rm_button_search').click();
         await page.locator('#character_search_bar').pressSequentially('name:bob ');
@@ -81,14 +81,14 @@ test.describe('stacked drawers', () => {
         await expectOccludes(page, '.view_picker_popover', '#right-nav-panel');
     });
 
-    test('the slash command suggestions cut the chat under them', async ({ page }) => {
+    test('cuts the chat under slash command suggestions', async ({ page }) => {
         await chatBox(page).click();
         await page.keyboard.type('/sen');
         await expect(page.locator('#chat_box .cm-tooltip-autocomplete')).toBeVisible();
         await expectOccludes(page, '#chat_box .cm-tooltip, #chat_box .cm-completionInfo', '#sheld');
     });
 
-    test('an editor\'s macro suggestions cut the chat under them', async ({ page }) => {
+    test('cuts the chat under an editor\'s macro suggestions', async ({ page }) => {
         await page.evaluate(async () => {
             const { loadChatEditor } = await import('/scripts/chat-text/editors.js');
             const { PLAIN_TEXT } = await import('/scripts/chat-text/surface.js');
@@ -113,7 +113,7 @@ test.describe('stacked drawers', () => {
         });
     });
 
-    test('the loading overlay covers the whole screen', async ({ page }) => {
+    test('covers the whole screen with the loading overlay', async ({ page }) => {
         await page.evaluate(async () => {
             const { loader } = await import('/scripts/action-loader.js');
             window['__stackTestLoader'] = loader.show({ toastMode: loader.ToastMode.NONE });

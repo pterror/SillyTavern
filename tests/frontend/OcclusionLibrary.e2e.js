@@ -62,7 +62,7 @@ test.describe('occlusion library', () => {
         });
     });
 
-    test('the window behind is cut where the one in front covers it, with its rounded corners; nothing else is cut', async ({ page }) => {
+    test('cuts the window behind with rounded corners only where covered', async ({ page }) => {
         await sandbox(page);
         expect(await stateOf(page, 'winA')).toBe('cut');
         expect(await stateOf(page, 'winB')).toBe(null);
@@ -71,7 +71,7 @@ test.describe('occlusion library', () => {
         expect(clip.split(',').length).toBeGreaterThan(12);
     });
 
-    test('the order is the stack\'s: brought forward, the other one is cut', async ({ page }) => {
+    test('follows the stack order when brought forward', async ({ page }) => {
         await sandbox(page);
         await page.evaluate(() => {
             window.__order.set(document.getElementById('winA'), 3);
@@ -81,7 +81,7 @@ test.describe('occlusion library', () => {
         expect(await stateOf(page, 'winB')).toBe('cut');
     });
 
-    test('an element added later and painting over a window cuts it, found from the mutation alone', async ({ page }) => {
+    test('cuts a window under a later-added element from the mutation', async ({ page }) => {
         await sandbox(page);
         await page.evaluate(() => {
             const tip = document.createElement('div');
@@ -108,12 +108,12 @@ test.describe('occlusion library', () => {
         await expect.poll(() => stateOf(page, 'content')).toBe('cut');
     });
 
-    test('exempt: never cut', async ({ page }) => {
+    test('never cuts an exempt window', async ({ page }) => {
         await sandbox(page, ['exempt']);
         expect(await stateOf(page, 'winA')).toBe(null);
     });
 
-    test('hide when covered: hidden whole once nothing shows, and it covers nothing then', async ({ page }) => {
+    test('hides a fully covered hide-when-covered window', async ({ page }) => {
         await sandbox(page, ['hideWhenCovered']);
         await page.evaluate(() => {
             Object.assign(document.getElementById('winB').style, { left: '50px', top: '50px', width: '500px', height: '400px' });
@@ -122,7 +122,7 @@ test.describe('occlusion library', () => {
         expect(await page.evaluate(() => getComputedStyle(document.getElementById('winA')).visibility)).toBe('hidden');
     });
 
-    test('hide when split: one cover leaving it in two pieces hides it whole', async ({ page }) => {
+    test('hides a hide-when-split window split in two', async ({ page }) => {
         await sandbox(page, ['hideWhenSplit']);
         expect(await stateOf(page, 'winA')).toBe('cut');
         await page.evaluate(() => {
@@ -131,13 +131,13 @@ test.describe('occlusion library', () => {
         await expect.poll(() => stateOf(page, 'winA')).toBe('hidden');
     });
 
-    test('square corners: the holes keep no rounding', async ({ page }) => {
+    test('keeps square corners on holes', async ({ page }) => {
         await sandbox(page, ['squareCorners']);
         const clip = await page.evaluate(() => document.getElementById('winA').style.clipPath);
         expect(clip.split(',').length).toBeLessThanOrEqual(12);
     });
 
-    test('turned off, everything is put back', async ({ page }) => {
+    test('restores everything when turned off', async ({ page }) => {
         await sandbox(page, ['hideWhenCovered']);
         expect(await stateOf(page, 'winA')).toBe('cut');
         await page.evaluate(() => window.__occlusion.setEnabled(false));

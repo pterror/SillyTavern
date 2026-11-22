@@ -31,7 +31,7 @@ async function openWithDescription(page, description, notes = '') {
     await openCharacter(page, avatar);
 }
 
-test('a field\'s preview shows the values the server fills in; a macro run only when sent stays as written', async ({ page }) => {
+test('previews server-filled macro values and leaves send-time macros as written', async ({ page }) => {
     const asked = page.waitForRequest(request => request.url().endsWith('/api/macros/values') && request.postData()?.includes('getglobalvar'));
     await openWithDescription(page, 'Feeling {{getglobalvar::mood}}, rolled {{roll::d6}}.');
     await asked;
@@ -40,7 +40,7 @@ test('a field\'s preview shows the values the server fills in; a macro run only 
     await expect(preview.locator('.macro-value[data-macro-name="roll"]')).toHaveCount(1);
 });
 
-test('a drawn macro value takes its macro\'s color, as its pill in the editor does', async ({ page }) => {
+test('colors a rendered macro value like its editor pill', async ({ page }) => {
     await openWithDescription(page, 'Feeling {{getglobalvar::mood}}.');
     const value = page.locator('.field_preview[data-for="description_textarea"] .macro-value[data-macro-name="getglobalvar"]');
     await expect(value).toHaveCount(1);
@@ -57,7 +57,7 @@ test('a drawn macro value takes its macro\'s color, as its pill in the editor do
     expect(colors.value).not.toBe(colors.text);
 });
 
-test('a character mention\'s card shows its creator\'s notes with their macros filled in, their inline markdown rendered', async ({ page }) => {
+test('shows a character mention\'s creator notes with macros and markdown rendered', async ({ page }) => {
     await openWithDescription(page, 'I am **{{char}}**, not shown on the card.', 'I am **{{char}}**, feeling {{getglobalvar::mood}}. ![x](/img/ai4.png)');
     const value = page.locator('.field_preview[data-for="description_textarea"] .macro-value[data-macro-name="char"]');
     await expect(value).toHaveCount(1);
@@ -70,7 +70,7 @@ test('a character mention\'s card shows its creator\'s notes with their macros f
     await expect(about.locator('img')).toHaveCount(0);
 });
 
-test('filled in whole, as the macro preview does, nothing a macro sets is kept', async ({ page }) => {
+test('keeps nothing a macro sets when filling in a whole preview', async ({ page }) => {
     await openWithDescription(page, 'Hi.');
     const values = await page.evaluate(async () => {
         const { fetchMacroValues } = await import('/scripts/macro-values.js');

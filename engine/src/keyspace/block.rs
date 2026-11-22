@@ -395,7 +395,7 @@ mod tests {
     }
 
     #[test]
-    fn seek_finds_every_key_and_every_gap() {
+    fn seek_finds_keys_and_gaps() {
         let mut b = BlockBuilder::default();
         for i in 0..100 {
             b.add(&key(i), &Val::Put(i.to_le_bytes().to_vec()));
@@ -423,7 +423,7 @@ mod tests {
     }
 
     #[test]
-    fn reverse_cursors_find_every_key_and_every_gap() {
+    fn reverse_cursor_finds_keys_and_gaps() {
         let mut b = BlockBuilder::default();
         for i in 0..100 {
             b.add(&key(i), &Val::Put(i.to_le_bytes().to_vec()));
@@ -463,7 +463,7 @@ mod tests {
     }
 
     #[test]
-    fn a_damaged_block_is_refused() {
+    fn damaged_block_is_rejected() {
         let mut b = BlockBuilder::default();
         b.add(b"a", &Val::Del);
         let bytes = b.finish(KIND_INDEX);

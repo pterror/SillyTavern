@@ -138,7 +138,7 @@ fn fix_crc(b: &mut [u8]) {
 }
 
 #[test]
-fn fuzz_values_round_trip_and_damaged_ones_never_panic() {
+fn fuzz_values_round_trip() {
     fuzz("values", 1, |seed| {
         let mut rng = Rng(seed);
         let v = gen_val(&mut rng);
@@ -241,7 +241,7 @@ fn read_block(b: Arc<Block>, rng: &mut Rng, keys: &[Vec<u8>]) {
 }
 
 #[test]
-fn fuzz_blocks_read_back_and_damaged_ones_never_panic() {
+fn fuzz_blocks_round_trip() {
     fuzz("blocks", 2, |seed| {
         let mut rng = Rng(seed);
         let n = 1 + rng.below(80);
@@ -319,7 +319,7 @@ fn read_run(run: Arc<Run>, rng: &mut Rng, keys: &[Vec<u8>]) {
 }
 
 #[test]
-fn fuzz_runs_read_back_and_damaged_ones_never_panic() {
+fn fuzz_runs_round_trip() {
     let path = std::env::temp_dir().join(format!("st-engine-fuzz-{}.run", std::process::id()));
     fuzz("runs", 3, |seed| {
         let mut rng = Rng(seed);

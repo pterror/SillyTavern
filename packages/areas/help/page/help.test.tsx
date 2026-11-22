@@ -156,7 +156,7 @@ const type = (input: HTMLInputElement, value: string) => {
     flushSync();
 };
 
-test('a late catalogue response cannot recreate a closed Help layer or retain its search binding', async () => {
+test('ignores a late catalogue response after Help closes', async () => {
     let release: (() => void) | undefined;
     const loading = new Promise<void>((resolve) => {
         release = resolve;
@@ -180,7 +180,7 @@ const text = (element: Element | null | undefined) => element?.textContent ?? ''
 const topics = (root: HTMLElement) =>
     [...root.querySelectorAll<HTMLElement>('.helpTopic')].map((item) => item.dataset['topic']);
 
-test('nothing is read or drawn until help opens; opening again raises the open panel', async () => {
+test('fetches and renders nothing until help opens', async () => {
     const { compat, sent, read, layers, panelElement, dispose } = stand();
     expect(panelElement()).toBeNull();
     expect(read).toEqual([]);
@@ -199,7 +199,7 @@ test('nothing is read or drawn until help opens; opening again raises the open p
     dispose();
 });
 
-test('the topic shown is the one the view names; a pick and an overview link ask for it', async () => {
+test('shows the topic the view names', async () => {
     const s = stand();
     await s.compat.open('');
     const root = s.panelElement() as HTMLElement;
@@ -235,7 +235,7 @@ const groups = (root: Element) =>
         })),
     }));
 
-test("the hotkeys topic lists the registered commands that have keys and aren't hidden, by category in the order each first appears, and follows the registry", async () => {
+test('lists visible hotkey commands by category', async () => {
     const s = stand();
     await s.compat.open('hotkeys');
     s.setPanel({ open: true, topic: 'hotkeys' });
@@ -272,7 +272,7 @@ test("the hotkeys topic lists the registered commands that have keys and aren't 
     s.dispose();
 });
 
-test('a search finds hotkeys by label, category and keys as shown, and counts the ones it finds', async () => {
+test('finds hotkeys by label, category and keys', async () => {
     const s = stand();
     await s.compat.open('');
     const root = s.panelElement() as HTMLElement;
@@ -308,7 +308,7 @@ test('a search finds hotkeys by label, category and keys as shown, and counts th
     s.dispose();
 });
 
-test('a search filters what the panel holds as it is typed, asking the server nothing, and shows the topics that match once every topic is counted', async () => {
+test('filters cached topics locally while typing', async () => {
     const s = stand();
     await s.compat.open('');
     const root = s.panelElement() as HTMLElement;
@@ -346,7 +346,7 @@ test('a search filters what the panel holds as it is typed, asking the server no
     s.dispose();
 });
 
-test('a topic shown ends the search', async () => {
+test('ends the search when a topic opens', async () => {
     const s = stand();
     await s.compat.open('');
     const root = s.panelElement() as HTMLElement;
@@ -366,7 +366,7 @@ test('a topic shown ends the search', async () => {
     s.dispose();
 });
 
-test('while every topic is being counted, the side menu keeps the topics it listed before', async () => {
+test('keeps the side menu topics while counting', async () => {
     let load = () => {};
     const loaded = new Promise<void>((resolve) => (load = resolve));
     const s = stand({ open: false }, loaded);
@@ -383,7 +383,7 @@ test('while every topic is being counted, the side menu keeps the topics it list
     s.dispose();
 });
 
-test('the close button closes the layer at once and tells the server afterwards; a refusal shows nothing', async () => {
+test('closes at once and tells the server afterwards', async () => {
     const s = stand();
     await s.compat.open('');
     const layer = s.layers[0];
@@ -408,7 +408,7 @@ test('the close button closes the layer at once and tells the server afterwards;
     s.dispose();
 });
 
-test('help the server says is closed closes here too', async () => {
+test('closes when the server reports help closed', async () => {
     const s = stand();
     await s.compat.open('');
     s.setPanel({ open: false });

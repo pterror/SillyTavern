@@ -40,7 +40,7 @@ async function post(app, urlPath, body) {
     }
 }
 
-test('a new user has no presets and no file is written by reading', async () => {
+test('lists no presets for a new user without writing a file', async () => {
     const { app, file } = buildApp();
     const { status, data } = await post(app, '/get', {});
     assert.equal(status, 200);
@@ -48,7 +48,7 @@ test('a new user has no presets and no file is written by reading', async () => 
     assert.equal(fs.existsSync(file), false);
 });
 
-test('saving a preset mints its id, and the hash answers unchanged until something changes', async () => {
+test('mints an id on save and keeps the hash until a change', async () => {
     const { app } = buildApp();
     const saved = await post(app, '/save-preset', { name: ' Dashes ', find: '—', flags: 'g', replace: '-' });
     assert.equal(saved.status, 200);
@@ -62,7 +62,7 @@ test('saving a preset mints its id, and the hash answers unchanged until somethi
     assert.equal(read.data.presets[0].find, '[—–]');
 });
 
-test('saving a preset unchanged writes nothing', async () => {
+test('writes nothing when saving an unchanged preset', async () => {
     const { app, file } = buildApp();
     const saved = await post(app, '/save-preset', { name: 'a', find: 'a', flags: 'g', replace: 'b' });
     const before = fs.statSync(file).mtimeMs;
@@ -71,14 +71,14 @@ test('saving a preset unchanged writes nothing', async () => {
     assert.equal(fs.statSync(file).mtimeMs, before);
 });
 
-test('a bad pattern, bad flags or a missing name is refused', async () => {
+test('rejects a bad pattern, bad flags or a missing name', async () => {
     const { app } = buildApp();
     assert.equal((await post(app, '/save-preset', { name: 'x', find: '(', flags: 'g', replace: '' })).status, 400);
     assert.equal((await post(app, '/save-preset', { name: 'x', find: 'a', flags: 'gg', replace: '' })).status, 400);
     assert.equal((await post(app, '/save-preset', { name: ' ', find: 'a', flags: 'g', replace: '' })).status, 400);
 });
 
-test('lists keep their order, and deleting a preset takes it out of every list', async () => {
+test('removes a deleted preset from every list', async () => {
     const { app } = buildApp();
     const a = (await post(app, '/save-preset', { name: 'a', find: 'a', flags: 'g', replace: '' })).data.preset;
     const b = (await post(app, '/save-preset', { name: 'b', find: 'b', flags: 'g', replace: '' })).data.preset;

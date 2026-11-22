@@ -128,7 +128,7 @@ function lastReply(page) {
 }
 
 for (const streaming of [true, false]) {
-    test(`a reply is stored and shown cleaned up: stopping string, incomplete sentence (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
+    test(`stores and shows a reply without stopping strings or incomplete sentences (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
         const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const mock = await startLlamaCpp(() => `Ahoy ${stamp}, what a colour. Then half\n###E`);
         try {

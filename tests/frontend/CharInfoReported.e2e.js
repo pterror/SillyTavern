@@ -66,7 +66,7 @@ async function writeGreeting(page, text) {
 test.describe('character info greeting pager', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('CL6: editing a greeting keeps the pager on it', async ({ page }) => {
+    test('CL6: stays on a greeting after editing it', async ({ page }) => {
         const avatar = await createAndOpen(page, ['one', 'two', 'three']);
         await openInfoTab(page, 'greeting');
         await page.locator('.greeting-pager-next').click();
@@ -81,7 +81,7 @@ test.describe('character info greeting pager', () => {
         await expect(page.locator('#greeting_field')).toHaveValue('three edited');
     });
 
-    test('CL6: adding a greeting keeps the pager on it', async ({ page }) => {
+    test('CL6: stays on a greeting after adding it', async ({ page }) => {
         const avatar = await createAndOpen(page, ['one', 'two']);
         await openInfoTab(page, 'greeting');
         await page.locator('.greeting-pager-add').click();
@@ -95,7 +95,7 @@ test.describe('character info greeting pager', () => {
         await expect(page.locator('#greeting_field')).toHaveValue('added');
     });
 
-    test('CL5: the pager deletes the greeting shown, after asking', async ({ page }) => {
+    test('CL5: deletes the current greeting after confirmation', async ({ page }) => {
         const avatar = await createAndOpen(page, ['one', 'two', 'three']);
         await openInfoTab(page, 'greeting');
         await page.locator('.greeting-pager-next').click();
@@ -115,7 +115,7 @@ test.describe('character info greeting pager', () => {
         await expect(page.locator('#greeting_field')).toHaveValue('three');
     });
 
-    test('GR1: a new greeting slot left blank leaves the list when its edit ends, cancelled or confirmed', async ({ page }) => {
+    test('GR1: removes a blank new greeting when its edit ends', async ({ page }) => {
         const avatar = await createAndOpen(page, ['one']);
         await openInfoTab(page, 'greeting');
         await page.locator('.greeting-pager-add').click();
@@ -133,7 +133,7 @@ test.describe('character info greeting pager', () => {
         expect(await storedGreetings(page, avatar)).toEqual(['one']);
     });
 
-    test('GR2: the only greeting confirmed blank is removed, with no conflict', async ({ page }) => {
+    test('GR2: removes the only greeting when confirmed blank', async ({ page }) => {
         const avatar = await createAndOpen(page, ['only']);
         await openInfoTab(page, 'greeting');
         await page.locator('.field_edit_toggle[data-for="greeting_field"]').click();
@@ -144,7 +144,7 @@ test.describe('character info greeting pager', () => {
         await expect(page.locator('#toast-container .toast', { hasText: 'not saved' })).toHaveCount(0);
     });
 
-    test('GR3: a greeting among others confirmed blank is removed, with no conflict', async ({ page }) => {
+    test('GR3: removes one of several greetings when confirmed blank', async ({ page }) => {
         const avatar = await createAndOpen(page, ['one', 'two', 'three']);
         await openInfoTab(page, 'greeting');
         await page.locator('.greeting-pager-next').click();
@@ -156,7 +156,7 @@ test.describe('character info greeting pager', () => {
         await expect(page.locator('#toast-container .toast', { hasText: 'not saved' })).toHaveCount(0);
     });
 
-    test('GR3: a greeting emptied mid-edit is kept until the edit is confirmed', async ({ page }) => {
+    test('GR3: keeps a greeting emptied mid-edit until confirmed', async ({ page }) => {
         const avatar = await createAndOpen(page, ['one', 'two']);
         await openInfoTab(page, 'greeting');
         await page.locator('.greeting-pager-next').click();
@@ -174,7 +174,7 @@ test.describe('character info greeting pager', () => {
         await expect.poll(() => storedGreetings(page, avatar)).toEqual(['one', 'two again']);
     });
 
-    test('CL7: the pager input shows every digit', async ({ page }) => {
+    test('CL7: shows every digit in the pager input', async ({ page }) => {
         await createAndOpen(page, Array.from({ length: 120 }, (_, i) => `g${i}`));
         await openInfoTab(page, 'greeting');
         const input = page.locator('.greeting-pager-input');
@@ -189,7 +189,7 @@ test.describe('character info greeting pager', () => {
 test.describe('character list', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('CL9: a favourite set in character info shows in the list once stored, without waiting for re-reads', async ({ page }) => {
+    test('CL9: shows a favourite set in character info once stored', async ({ page }) => {
         const avatar = await createAndOpen(page, ['hi']);
         await page.evaluate(async () => {
             // @ts-ignore
@@ -220,7 +220,7 @@ test.describe('character list', () => {
 test.describe('character info avatar', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('CL8: a loaded avatar preview keeps its size', async ({ page }) => {
+    test('CL8: keeps the size of a loaded avatar preview', async ({ page }) => {
         await createAndOpen(page, ['hi']);
         const preview = page.locator('#avatar_load_preview');
         await preview.evaluate(element => new Promise((resolve, reject) => {
@@ -242,7 +242,7 @@ test.describe('character info avatar', () => {
 test.describe('character info field previews', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('CL29: every field preview has the text look of a chat message', async ({ page }) => {
+    test('CL29: styles every field preview as chat message text', async ({ page }) => {
         await createAndOpen(page, ['First paragraph.\n\nSecond paragraph.']);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text p')).toHaveCount(2);
         const look = (/** @type {Element} */ el) => {

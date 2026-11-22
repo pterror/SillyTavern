@@ -452,7 +452,7 @@ fn setup(s: &Store, m: &mut Model) {
 }
 
 #[test]
-fn sizes_hashes_key_entries_and_names_in_texts_follow_every_write_reopens_and_cleaning() {
+fn reference_indexes_follow_every_write() {
     let dir = temp_dir("model");
     let mut m = Model::default();
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
@@ -478,7 +478,7 @@ fn sizes_hashes_key_entries_and_names_in_texts_follow_every_write_reopens_and_cl
 }
 
 #[test]
-fn a_deleted_book_takes_its_totals_and_its_entries_leave_nothing() {
+fn deleted_book_leaves_nothing() {
     let dir = temp_dir("gone");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut m = Model::default();
@@ -540,7 +540,7 @@ fn mentioning(s: &Store, book: u64, t: &str) -> Option<Vec<u64>> {
 }
 
 #[test]
-fn a_text_finds_every_entry_whose_name_it_holds_and_a_long_name_every_text_containing_it() {
+fn text_finds_named_entries() {
     let dir = temp_dir("candidates");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut m = Model::default();
@@ -594,7 +594,7 @@ fn a_text_finds_every_entry_whose_name_it_holds_and_a_long_name_every_text_conta
 }
 
 #[test]
-fn a_field_write_touches_only_its_own_entry_and_book_totals() {
+fn field_write_touches_own_totals_only() {
     let dir = temp_dir("bounds");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut m = Model::default();
@@ -644,7 +644,7 @@ fn regex_term(source: &str, flags: &str) -> Option<Vec<String>> {
 }
 
 #[test]
-fn a_regex_key_is_looked_up_by_a_word_every_match_holds_whole_and_only_then() {
+fn regex_key_indexed_by_required_word() {
     let some = |words: &[&str]| Some(words.iter().map(|w| w.to_string()).collect::<Vec<_>>());
     assert_eq!(regex_term("the old (king|queen)", ""), some(&["old"]));
     assert_eq!(regex_term("lord of the north", ""), some(&["the"]));
@@ -684,7 +684,7 @@ fn a_regex_key_is_looked_up_by_a_word_every_match_holds_whole_and_only_then() {
 }
 
 #[test]
-fn a_text_finds_names_by_their_fold_and_stops_at_its_bound_saying_so() {
+fn text_finds_folded_names_within_bound() {
     let dir = temp_dir("links");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut m = Model::default();
@@ -736,7 +736,7 @@ fn a_text_finds_names_by_their_fold_and_stops_at_its_bound_saying_so() {
 }
 
 #[test]
-fn a_world_with_no_names_costs_a_text_one_read_not_one_per_character() {
+fn nameless_world_costs_one_read() {
     let dir = temp_dir("no-names");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut m = Model::default();
@@ -757,7 +757,7 @@ fn a_world_with_no_names_costs_a_text_one_read_not_one_per_character() {
 }
 
 #[test]
-fn the_entries_with_a_key_are_listed_by_id_without_the_entry_asking() {
+fn entries_with_key_listed_by_id() {
     let dir = temp_dir("sharers");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut m = Model::default();
@@ -788,7 +788,7 @@ fn the_entries_with_a_key_are_listed_by_id_without_the_entry_asking() {
 }
 
 #[test]
-fn the_keys_starting_with_what_is_typed_are_listed_with_their_counts() {
+fn key_prefix_lists_counts() {
     let dir = temp_dir("suggestions");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut m = Model::default();
@@ -820,7 +820,7 @@ fn the_keys_starting_with_what_is_typed_are_listed_with_their_counts() {
 }
 
 #[test]
-fn recounting_from_nothing_gives_the_counts_the_writes_kept() {
+fn recount_matches_kept_counts() {
     let dir = temp_dir("recount");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut m = Model::default();

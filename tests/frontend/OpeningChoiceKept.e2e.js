@@ -107,10 +107,10 @@ function greetingRow(page, index) {
 
 const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 
-test.describe('the opening a chat was switched to is kept', () => {
+test.describe('first message selection', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('a card greeting with no row stays shown after opening another character and coming back', async ({ page }) => {
+    test('keeps an unstored card greeting after switching characters', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `KeepA-${s}`, g);
@@ -125,7 +125,7 @@ test.describe('the opening a chat was switched to is kept', () => {
         expect((await openings(page, avatar)).stored).toBe(0);
     });
 
-    test('it stays shown after a page reload, and switching back to the first greeting is kept too', async ({ page }) => {
+    test('keeps the choice after reload, including the first greeting', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `KeepC-${s}`, g);
@@ -144,7 +144,7 @@ test.describe('the opening a chat was switched to is kept', () => {
         expect(await shownText(page)).toBe(g[0]);
     });
 
-    test('with a stored opening, the last one switched to is shown, stored or not', async ({ page }) => {
+    test('shows the last chosen swipe with a stored first message', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `KeepD-${s}`, g);
@@ -173,7 +173,7 @@ test.describe('the opening a chat was switched to is kept', () => {
         expect((await openings(page, avatar)).stored).toBe(1);
     });
 
-    test('editing the greeting the chat was switched to shows the new text, also after coming back', async ({ page }) => {
+    test('shows the edited text of the chosen greeting after returning', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `KeepF-${s}`, g);

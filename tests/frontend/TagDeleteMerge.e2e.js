@@ -170,10 +170,10 @@ async function pageTagDefinitionIds(page) {
     return page.evaluate(async () => (await import('/scripts/tags.js')).tagsStore.getAll().map(t => t.id));
 }
 
-test.describe('Deleting a tag from the tag manager', () => {
+test.describe('tag deletion in the tag manager', () => {
     test.setTimeout(180000);
 
-    test('sends the merge target, and a card this page never loaded gets it', async ({ browser, page }) => {
+    test('sends the merge target and applies it to unloaded cards', async ({ browser, page }) => {
         const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
             const deleted = await createTag(setup, `deleted-${stamp}`);
@@ -218,7 +218,7 @@ test.describe('Deleting a tag from the tag manager', () => {
         expect(await page.evaluate(() => window['__settingsUpdated'])).toBe(1);
     });
 
-    test('with no merge target, sends mergeInto null and the tag is gone from every card', async ({ browser, page }) => {
+    test('sends mergeInto null without a merge target', async ({ browser, page }) => {
         const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
             const deleted = await createTag(setup, `nomerge-${stamp}`);
@@ -238,7 +238,7 @@ test.describe('Deleting a tag from the tag manager', () => {
         expect(await pageTagIds(page, fixture.card)).toEqual([]);
     });
 
-    test('a merge target deleted meanwhile: nothing is deleted, a warning says so, and the page matches the server', async ({ browser, page }) => {
+    test('warns and deletes nothing when the merge target was deleted', async ({ browser, page }) => {
         const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
             const kept = await createTag(setup, `kept-${stamp}`);
@@ -272,7 +272,7 @@ test.describe('Deleting a tag from the tag manager', () => {
         expect(await page.evaluate(() => window['__settingsUpdated'])).toBe(0);
     });
 
-    test('a merge target itself merged into another tag meanwhile: the toast and the page name the tag the cards got', async ({ browser, page }) => {
+    test('names the final tag when the merge target was merged meanwhile', async ({ browser, page }) => {
         const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
             const deleted = await createTag(setup, `moved-${stamp}`);
@@ -300,7 +300,7 @@ test.describe('Deleting a tag from the tag manager', () => {
         expect(await pageTagIds(page, fixture.card)).toEqual([fixture.final]);
     });
 
-    test('a delete the server fails: an error says so and the page keeps the tag', async ({ browser, page }) => {
+    test('keeps the tag and shows an error when the delete fails', async ({ browser, page }) => {
         const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
             const kept = await createTag(setup, `failing-${stamp}`);
@@ -324,7 +324,7 @@ test.describe('Deleting a tag from the tag manager', () => {
         expect(await api(page, '/api/tags/for', { ids: [fixture.card] })).toEqual({ [fixture.card]: [fixture.kept] });
     });
 
-    test('a filter on the deleted tag moves to the tag it was merged into', async ({ browser, page }) => {
+    test('moves a filter on the deleted tag to the merge target', async ({ browser, page }) => {
         const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
             const deleted = await createTag(setup, `filtered-${stamp}`);
@@ -354,7 +354,7 @@ test.describe('Deleting a tag from the tag manager', () => {
         }, fixture);
         expect(stored).toEqual({ deleted: null, target: 'SELECTED' });
     });
-    test('Enter in merge search does not delete, and cancelling leaves the tag in place', async ({ browser, page }) => {
+    test('does not delete on Enter in merge search', async ({ browser, page }) => {
         const id = await withSetupPage(browser, setup => createTag(setup, `cancel-${Date.now()}`));
         await loadApp(page);
         await openCharacterManagementDrawer(page);

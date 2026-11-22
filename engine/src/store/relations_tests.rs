@@ -583,7 +583,7 @@ fn fresh(model: &Model) -> Vec<(Vec<u8>, Vec<u8>)> {
 }
 
 #[test]
-fn every_write_keeps_the_top_the_groups_and_the_counts_and_the_tree_is_the_one_a_fresh_store_builds()
+fn writes_keep_relation_indexes()
  {
     let seeds: u64 = std::env::var("ST_MODEL_SEEDS")
         .ok()
@@ -628,7 +628,7 @@ fn every_write_keeps_the_top_the_groups_and_the_counts_and_the_tree_is_the_one_a
 }
 
 #[test]
-fn a_value_that_isnt_a_list_of_relations_holds_none_and_a_repeated_pair_counts_once() {
+fn non_list_value_holds_no_relations() {
     let none = |json: &str| {
         assert!(relations::parse_relations_field(json.as_bytes()).is_empty(), "{json}")
     };
@@ -660,7 +660,7 @@ fn a_value_that_isnt_a_list_of_relations_holds_none_and_a_repeated_pair_counts_o
 }
 
 #[test]
-fn a_position_between_two_is_strictly_between_them() {
+fn position_between_is_strictly_between() {
     let cases: [(Option<&str>, Option<&str>); 9] = [
         (None, None),
         (Some("a"), None),
@@ -684,7 +684,7 @@ fn a_position_between_two_is_strictly_between_them() {
 }
 
 #[test]
-fn positions_made_at_either_end_grow_by_a_byte_per_62_fold_and_go_beyond_any_position_a_file_holds() {
+fn end_positions_grow_a_byte_per_62() {
     let mut last = relations::position_between(None, None).unwrap();
     let mut first = last.clone();
     for _ in 0..10_000 {
@@ -711,7 +711,7 @@ fn positions_made_at_either_end_grow_by_a_byte_per_62_fold_and_go_beyond_any_pos
 const LIKES: u64 = 3;
 
 #[test]
-fn every_tree_of_sources_orders_them_as_relations_by_target_through_deletes_restores_steps_and_merges() {
+fn source_trees_order_relations_by_target() {
     let seeds: u64 = std::env::var("ST_MODEL_SEEDS")
         .ok()
         .and_then(|view| view.parse().ok())
@@ -902,7 +902,7 @@ fn in_use_targeting(store: &Store, kind: u64, target: u64) -> u64 {
 }
 
 #[test]
-fn a_delete_keeps_what_targets_the_entry_in_its_sources_and_steps_it_out_of_use_and_a_restore_steps_it_back() {
+fn delete_and_restore_step_sources() {
     let dir = temp_dir("delete-restore");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     history_user(&store);
@@ -961,7 +961,7 @@ fn a_delete_keeps_what_targets_the_entry_in_its_sources_and_steps_it_out_of_use_
 }
 
 #[test]
-fn a_commit_that_ends_with_a_relation_to_no_entry_of_the_world_or_a_missing_kind_is_refused_and_loops_import_in_any_order() {
+fn dangling_relation_commit_is_rejected() {
     let dir = temp_dir("checks");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     book(&store, B, "one");
@@ -1015,7 +1015,7 @@ fn edit_over(store: &Store, change: relations::RelationEdit, over: Option<&str>)
 }
 
 #[test]
-fn relation_edits_place_keep_other_relations_and_fields_as_written_and_refuse_what_cant_be() {
+fn relation_edits_keep_other_relations() {
     let dir = temp_dir("edits");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     book(&store, B, "one");
@@ -1075,7 +1075,7 @@ fn relation_edits_place_keep_other_relations_and_fields_as_written_and_refuse_wh
 }
 
 #[test]
-fn the_loop_check_finds_an_entry_only_a_loop_holds_and_says_nothing_past_its_limit_or_when_the_top_holds_it() {
+fn loop_check_finds_loop_only_entries() {
     let dir = temp_dir("loops");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     book(&store, B, "one");
@@ -1112,7 +1112,7 @@ fn the_loop_check_finds_an_entry_only_a_loop_holds_and_says_nothing_past_its_lim
 }
 
 #[test]
-fn merging_a_kind_rewrites_live_sources_including_kept_relations_and_its_record_maps_deleted_entries_until_restored() {
+fn kind_merge_rewrites_sources() {
     let dir = temp_dir("merge");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     history_user(&store);
@@ -1199,7 +1199,7 @@ fn rewrites_of(chunk: &Js) -> (Vec<(u64, String)>, bool) {
 }
 
 #[test]
-fn the_conversion_builds_for_a_store_written_before_the_tree_what_its_writes_would_have() {
+fn conversion_matches_tree_writes() {
     let dir = temp_dir("conversion");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     book(&store, B, "one");
@@ -1251,7 +1251,7 @@ fn the_conversion_builds_for_a_store_written_before_the_tree_what_its_writes_wou
 }
 
 #[test]
-fn the_conversion_places_relations_indexed_before_the_trees_of_sources_and_drops_the_counts_they_replaced() {
+fn conversion_places_old_relations() {
     let dir = temp_dir("conversion-sources");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     book(&store, B, "one");

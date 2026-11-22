@@ -3,7 +3,7 @@ import { expect, test, vi } from 'vite-plus/test';
 import { cropGroupAvatar } from './Crop.tsx';
 import type { CropRect } from './Crop.tsx';
 
-test('cropping requires a rectangle and disposes its widget after confirmation or cancellation', async () => {
+test('requires a rectangle and disposes its widget when closed', async () => {
     let changed: ((rect: CropRect) => void) | undefined;
     const dispose = vi.fn();
     const bind = vi.fn((_image: HTMLImageElement, change: (rect: CropRect) => void) => {

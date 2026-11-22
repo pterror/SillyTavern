@@ -1021,7 +1021,7 @@ const overviewNavigation = ({
     ahead: number;
 }) => navigation({ kind: 'world', book, groupBy, around }, { overview: { layout, ahead } });
 
-test('every view carries the looks of exactly the names it draws, and the looks know which session drew them', async () => {
+test('sends the styles of exactly the names each view renders', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }));
@@ -1037,7 +1037,7 @@ test('every view carries the looks of exactly the names it draws, and the looks 
     expect(w.asked.looks.find((l) => l.view === ENTRY_VIEW)).toMatchObject({ session: 's' });
 });
 
-test('opening a world opens its overview, its kinds and the last change in the same answer, at the range asked for', async () => {
+test('opens a world with its overview, kinds and last change', async () => {
     const w = world(1000);
     expect(await w.view<OverviewView>(OVERVIEW_VIEW)).toEqual({
         book: null,
@@ -1084,7 +1084,7 @@ test('opening a world opens its overview, its kinds and the last change in the s
     expect(w.asked.step).toEqual([]);
 });
 
-test('a world opened without a grouping is grouped by its first relation kind; grouped by nothing only when asked', async () => {
+test('groups a world by its first relation kind by default', async () => {
     const w = world(1000);
     const { groupBy: _left, ...withoutGrouping } = open;
     await w.act('worldbuilding.navigate', overviewNavigation(withoutGrouping));
@@ -1095,7 +1095,7 @@ test('a world opened without a grouping is grouped by its first relation kind; g
     expect((await w.view<OverviewView>(OVERVIEW_VIEW)).groupBy).toBe('1');
 });
 
-test('opening around an occurrence reads every top-level entry up to its own, in a part a page', async () => {
+test('fetches entries up to an occurrence when opening around it', async () => {
     const w = world(1000);
     await w.act('worldbuilding.navigate', overviewNavigation({ ...open, ahead: 20, around: '600/7/+' }));
     expect(w.asked.step).toEqual([{ book: '1', groupBy: '1', from: '600/7/+', by: 0 }]);
@@ -1104,7 +1104,7 @@ test('opening around an occurrence reads every top-level entry up to its own, in
     expect(entriesOf(shown).map((i) => i.topLevelRank)).toEqual([...Array(501).keys()]);
 });
 
-test('the opening reads as many top-level entries as the page asks, however many parts that takes', async () => {
+test('fetches a full page of top-level entries on open', async () => {
     const w = world(3000);
     await w.act('worldbuilding.navigate', overviewNavigation({ ...open, ahead: 2500 }));
     const parts = await w.parts(OVERVIEW_VIEW);
@@ -1112,7 +1112,7 @@ test('the opening reads as many top-level entries as the page asks, however many
     expect(entriesOf((await w.view<OverviewView>(OVERVIEW_VIEW)) as OverviewView)).toHaveLength(2500);
 });
 
-test('showing more reads the next page and keeps every page read; asking again from the same place reads it once', async () => {
+test('keeps fetched pages when showing more', async () => {
     const w = world(1000);
     expect(await w.act('worldbuilding.setViewport', { layout: LAYOUT, ahead: 2 * PAGE })).toEqual({ changed: [] });
     await w.act('worldbuilding.navigate', overviewNavigation(open));
@@ -1134,7 +1134,7 @@ test('showing more reads the next page and keeps every page read; asking again f
     expect([all.pageCount, entriesOf(all).length]).toEqual([5, 1000]);
 });
 
-test('a read of the overview the tab holds patches it, page by page, and nulls the pages it no longer has', async () => {
+test('patches the cached overview page by page', async () => {
     const w = world(1000);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act('worldbuilding.setViewport', { layout: LAYOUT, ahead: 2 * PAGE });
@@ -1150,14 +1150,14 @@ test('a read of the overview the tab holds patches it, page by page, and nulls t
     expect((await w.parts(OVERVIEW_VIEW))[0]?.patch).toBe(false);
 });
 
-test("grouped by nothing, a page holds a read's worth of plain cards", async () => {
+test('fills a page with plain cards when ungrouped', async () => {
     const w = world(3000);
     await w.act('worldbuilding.navigate', overviewNavigation({ ...open, groupBy: null, ahead: 3000 }));
     const shown = await w.view<OverviewView>(OVERVIEW_VIEW);
     expect([shown.pageSize, shown.pageCount, entriesOf(shown).length]).toEqual([MAX_CARDS_PER_READ, 2, 3000]);
 });
 
-test("a world the store can't read shows nothing", async () => {
+test('shows nothing for an unreadable world', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation({ ...open, book: '2' }));
     expect(await w.view<OverviewView>(OVERVIEW_VIEW)).toMatchObject({ book: null, pages: {} });
@@ -1169,7 +1169,7 @@ const drawn = { layout: LAYOUT, ahead: 20 };
 const listedNames = async (w: ReturnType<typeof world>) =>
     (await w.view<WorldsView>(WORLDS_VIEW)).worlds.map((listed) => listed.name);
 
-test('opening no world in particular opens the last one opened, else the first; with none it opens the worlds list', async () => {
+test('opens the last world, else the first, else the worlds list', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation({ ...open, book: '2', groupBy: null }));
     expect(await w.act('worldbuilding.navigate', overviewNavigation(unopened))).toEqual({
@@ -1218,7 +1218,7 @@ test('opening no world in particular opens the last one opened, else the first; 
     expect(await none.view<EntryView>(ENTRY_VIEW)).toEqual({ book: null });
 });
 
-test('the worlds list opens by its own action and lists every world in name order with its entries and whether it is used in every chat', async () => {
+test('lists every world in name order with entries and usage', async () => {
     const w = world(3);
     expect(await w.act('worldbuilding.openWorlds', {})).toEqual({ changed: [], opensViews: [WORLDS_VIEW] });
     expect(await w.view<WorldsView>(WORLDS_VIEW)).toEqual({
@@ -1237,7 +1237,7 @@ test('the worlds list opens by its own action and lists every world in name orde
     });
 });
 
-test('making a world names it, opens it at the range asked for and answers the worlds list; a taken name is refused', async () => {
+test('creates and opens a named world and rejects a taken name', async () => {
     const w = world(3);
     expect(await w.act('worldbuilding.createWorld', { name: ' Saltmarrow ', overview: drawn })).toEqual({
         changed: [WORLDS_VIEW],
@@ -1268,7 +1268,7 @@ test('making a world names it, opens it at the range asked for and answers the w
     expect(await listedNames(w)).toEqual(['Saltmarrow', 'World 1', 'World 2']);
 });
 
-test('renaming a world answers the list and the header; a taken name or a gone world is refused', async () => {
+test('renames a world and rejects a taken name or deleted world', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     expect(await w.act('worldbuilding.renameWorld', { book: '1', name: 'Lantern' })).toEqual({
@@ -1284,7 +1284,7 @@ test('renaming a world answers the list and the header; a taken name or a gone w
     });
 });
 
-test('duplicating a world opens the copy; importing a file opens what it made, and needs a file', async () => {
+test('duplicates or imports a world and opens it', async () => {
     const w = world(3);
     expect(await w.act('worldbuilding.duplicateWorld', { book: '1', overview: drawn })).toMatchObject({
         changed: [WORLDS_VIEW],
@@ -1311,7 +1311,7 @@ test('duplicating a world opens the copy; importing a file opens what it made, a
     expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ id: '11' });
 });
 
-test('deleting the shown world opens the one the list orders after it, else before it, at the range it showed', async () => {
+test('opens the neighbouring world after deleting the visible one', async () => {
     const w = world(3, { worlds: ['1', '2', '3'] });
     await w.act('worldbuilding.navigate', overviewNavigation({ ...open, book: '2' }));
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }));
@@ -1369,7 +1369,7 @@ test('deleting the shown world opens the one the list orders after it, else befo
     expect(await listedNames(w)).toEqual([]);
 });
 
-test('deleting a world another tab shows leaves that tab with no world, and this one where it was', async () => {
+test('leaves another tab with no world when its world is deleted', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation({ ...open, book: '2' }));
     await w.other('worldbuilding.navigate', overviewNavigation(open));
@@ -1400,7 +1400,7 @@ test('deleting a world another tab shows leaves that tab with no world, and this
     });
 });
 
-test("exporting a world answers its file in the action's own answer", async () => {
+test("returns an exported world's file in the action response", async () => {
     const w = world(3);
     expect(await w.act('worldbuilding.exportWorld', { book: '1' })).toEqual({
         changed: [],
@@ -1412,7 +1412,7 @@ test("exporting a world answers its file in the action's own answer", async () =
     });
 });
 
-test('the world schemas take names trimmed and not empty, worlds by id, and the overview to open within one read', () => {
+test('validates world schemas', () => {
     const ok = (type: keyof typeof actions, payload: unknown) => v.safeParse(actions[type], payload).success;
     expect(ok('worldbuilding.navigate', overviewNavigation(unopened))).toBe(true);
     expect(ok('worldbuilding.navigate', overviewNavigation({ ...unopened, groupBy: '1' }))).toBe(false);
@@ -1427,7 +1427,7 @@ test('the world schemas take names trimmed and not empty, worlds by id, and the 
     expect(ok('worldbuilding.setUsedInEveryChat', { changes: [{ book: '1', used: 'yes' }] })).toBe(false);
 });
 
-test('kind actions name their world: making one says which it made, renaming answers the kinds and the overview, an unused one is deleted', async () => {
+test('creates, renames and deletes kinds in their world', async () => {
     const w = world(3);
     expect(await w.act('worldbuilding.createRelationKind', { book: '2', name: 'In' })).toEqual({
         refused: 'World not found.',
@@ -1474,7 +1474,7 @@ test('kind actions name their world: making one says which it made, renaming ans
     });
 });
 
-test('the loops a change left are named in its world: the first few, each by its first few entries and the relation it was walked from', async () => {
+test('names the loops a change leaves', async () => {
     const w = world(3);
     await w.act('worldbuilding.moveRelation', {
         book: '1',
@@ -1510,7 +1510,7 @@ test('the loops a change left are named in its world: the first few, each by its
     expect(await w.view<LastChangeView>(LAST_CHANGE_VIEW)).toMatchObject({ unreachedLoops: [], moreUnreachedLoops: 0 });
 });
 
-test('a relation change names its world, passes the session and the loop check limit, and its answer names unreached loops', async () => {
+test('reports unreached loops from a relation change', async () => {
     const w = world(3);
     const add = {
         book: '1',
@@ -1579,7 +1579,7 @@ test('a relation change names its world, passes the session and the loop check l
     ).toEqual({ refused: "The target isn't an entry of this world." });
 });
 
-test('a page holds as many top-level entries as one read draws with their regions full', async () => {
+test('fits as many top-level entries in a page as one request renders', async () => {
     const w = world(100_000);
     const wide = { regionsByNestingLevel: [{ columns: 10, rows: 10 }], cardTextCharacters: 100 };
     const fits = Math.floor(MAX_CARDS_PER_READ / 101);
@@ -1594,7 +1594,7 @@ test('a page holds as many top-level entries as one read draws with their region
     expect(topLevelPerRead({ regionsByNestingLevel: [], cardTextCharacters: 0 })).toBe(MAX_CARDS_PER_READ);
 });
 
-test('the schemas bound a read by the cards it draws, and take worlds and kinds by id', () => {
+test('bounds requests by rendered cards in the schemas', () => {
     const ok = (type: keyof typeof actions, payload: unknown) => v.safeParse(actions[type], payload).success;
     expect(ok('worldbuilding.navigate', overviewNavigation(open))).toBe(true);
     expect(ok('worldbuilding.navigate', overviewNavigation({ ...open, groupBy: 'in' }))).toBe(false);
@@ -1633,7 +1633,7 @@ test('the schemas bound a read by the cards it draws, and take worlds and kinds 
     expect(ok('worldbuilding.addRelation', withoutWorld)).toBe(false);
 });
 
-test('a range follows a rank by keeping its width', () => {
+test("keeps a range's width when following a rank", () => {
     expect(rangeAround(5, 0, 20)).toEqual({ firstRank: 0, endRank: 20 });
     expect(rangeAround(20, 0, 20)).toEqual({ firstRank: 10, endRank: 30 });
     expect(rangeAround(3, 40, 60)).toEqual({ firstRank: 0, endRank: 20 });
@@ -1644,7 +1644,7 @@ const entryOpen = (view: EntryView): OpenEntryView => {
     return view;
 };
 
-test('opening an entry opens its view: the entry, its keys, placement, tokens and the first page of what mentions it; the page names the run of mention pages held; closing it shows none', async () => {
+test('opens an entry view with its keys, placement and mentions', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     expect(await w.view<EntryView>(ENTRY_VIEW)).toEqual({ book: null });
@@ -1685,7 +1685,7 @@ test('opening an entry opens its view: the entry, its keys, placement, tokens an
     expect(await w.view<EntryView>(ENTRY_VIEW)).toEqual({ book: null });
 });
 
-test('an edit names its world and entry, passes the session, answers the entry and the overview, and says why it is refused', async () => {
+test('edits an entry and explains a rejection', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }));
@@ -1761,7 +1761,7 @@ test('an edit names its world and entry, passes the session, answers the entry a
     expect(refused).toMatchObject({ refused: 'Changed in another tab.', answer: { conflict: { version: '2' } } });
 });
 
-test('making an entry places it, opens it when asked and says what it made and which loops it left; a refused one changes nothing', async () => {
+test('creates an entry and reports what it made', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     const make = {
@@ -1821,7 +1821,7 @@ test('making an entry places it, opens it when asked and says what it made and w
     });
 });
 
-test('deleting the open entry closes it and answers what undoes it, under its label; restoring answers the loops it left', async () => {
+test('closes a deleted open entry and returns its undo', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }));
@@ -1863,7 +1863,7 @@ test('deleting the open entry closes it and answers what undoes it, under its la
     });
 });
 
-test("a key's other entries open with the key, for the open entry only, and reopen with the next key", async () => {
+test("opens a key's other entries with the key", async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     const ask = { book: '1', entry: '7', key: 'Ilse' };
@@ -1886,7 +1886,7 @@ test("a key's other entries open with the key, for the open entry only, and reop
     expect(await w.view<KeySharersView>(KEY_SHARERS_VIEW)).toEqual({ book: null });
 });
 
-test('the keys that start with what is typed are read for the world typed in, with the number of keys of each', async () => {
+test('suggests keys by prefix with their counts', async () => {
     const w = world(3);
     expect(await w.view<KeySuggestionsView>(KEY_SUGGESTIONS_VIEW)).toEqual({ book: null });
     expect(await w.act('worldbuilding.suggestKeys', { book: '1', typed: 'la' })).toEqual({
@@ -1903,7 +1903,7 @@ test('the keys that start with what is typed are read for the world typed in, wi
     expect(await w.view<KeySuggestionsView>(KEY_SUGGESTIONS_VIEW)).toEqual({ book: null });
 });
 
-test('an entry deleted elsewhere shows deleted under the label it was last shown with', async () => {
+test('shows an entry deleted elsewhere under its last label', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '8' }, { pointingAt }));
@@ -1917,7 +1917,7 @@ test('an entry deleted elsewhere shows deleted under the label it was last shown
     });
 });
 
-test('moving the open entry to another world opens that world with the entry open over it; the same world or a missing one is refused', async () => {
+test('opens the target world when moving the open entry', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation({ ...open }));
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }));
@@ -1950,7 +1950,7 @@ test('moving the open entry to another world opens that world with the entry ope
     expect(w.asked.entryReads).toEqual([{ book: '2', entry: '90', mentions: { from: null, pages: 1 } }]);
 });
 
-test('copying an entry to another world leaves the tab where it was; the same world is refused', async () => {
+test('copies an entry without leaving the tab', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }));
@@ -1968,7 +1968,7 @@ test('copying an entry to another world leaves the tab where it was; the same wo
     });
 });
 
-test('duplicating an entry is one write in its world, answered with the overview', async () => {
+test('duplicates an entry in one write', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     expect(
@@ -1984,7 +1984,7 @@ test('duplicating an entry is one write in its world, answered with the overview
     });
 });
 
-test('moving an entry that is not the open one leaves the tab on its world, with the open entry still open', async () => {
+test('keeps the open entry when moving another', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '8' }, { pointingAt }));
@@ -2006,7 +2006,7 @@ test('moving an entry that is not the open one leaves the tab on its world, with
     expect(await w.view<EntryView>(ENTRY_VIEW)).toMatchObject({ book: '1', entry: '8' });
 });
 
-test("an open entry is always the shown world's: another world closes it, the same one keeps it, and none opens none", async () => {
+test('closes the open entry when another world opens', async () => {
     const w = world(3);
     expect(await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }))).toEqual({
         refused: 'No world open.',
@@ -2039,7 +2039,7 @@ test("an open entry is always the shown world's: another world closes it, the sa
     expect(await w.view<PointingAtView>(POINTING_AT_VIEW)).toEqual({ book: null });
 });
 
-test('the entry schemas take worlds and entries by id, keys trimmed and not empty, and placement fields each by its own type and range', () => {
+test('validates entry schemas', () => {
     const ok = (type: keyof typeof actions, payload: unknown) => v.safeParse(actions[type], payload).success;
     const at = { book: '1', entry: '7', version: '1' };
     expect(ok('worldbuilding.navigate', navigation({ kind: 'entry', entry: '7' }, { pointingAt }))).toBe(true);
@@ -2096,7 +2096,7 @@ const pointingAtOpen = (view: PointingAtView) => {
 const ranksOf = (view: PointingAtView) =>
     pointingAtOpen(view).sections.map((section) => [section.kind, section.entries.map((cell) => cell.topLevelRank)]);
 
-test('opening an entry opens what points at it in the same answer: a section per kind, each from its first rank', async () => {
+test("opens an entry's references by kind in the same response", async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     expect(await w.view<PointingAtView>(POINTING_AT_VIEW)).toEqual({ book: null });
@@ -2133,7 +2133,7 @@ test('opening an entry opens what points at it in the same answer: a section per
     expect(await w.view<PointingAtView>(POINTING_AT_VIEW)).toEqual({ book: null });
 });
 
-test("a section's range is held per session, the one asked last first, and reset when another entry opens", async () => {
+test("caches a section's range per session until another entry opens", async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     expect(await w.act('worldbuilding.showPointingAtRange', { kind: '1', firstRank: 0, endRank: 5 })).toEqual({
@@ -2165,7 +2165,7 @@ test("a section's range is held per session, the one asked last first, and reset
     expect(w.asked.pointingAt.at(-1)).toMatchObject({ endRank: 4, held: [] });
 });
 
-test('a step in a section lands where the store says and its range follows; one past the read budget or no longer shown is refused', async () => {
+test("steps a section's range and rejects out-of-budget steps", async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     expect(await w.act('worldbuilding.stepPointingAt', { kind: '1', from: '1@7/1000', by: 1 })).toEqual({
@@ -2203,7 +2203,7 @@ test('a step in a section lands where the store says and its range follows; one 
     });
 });
 
-test('moving the open entry to another world keeps how its page draws what points at it', async () => {
+test('keeps reference rendering when moving the open entry to another world', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     const wide = { endRank: 7, layout: { regionsByNestingLevel: [{ columns: 4, rows: 1 }], cardTextCharacters: 80 } };
@@ -2221,7 +2221,7 @@ test('moving the open entry to another world keeps how its page draws what point
     });
 });
 
-test('the pointing-at schemas take a kind by id, a range forward, a step from an occurrence of a section, and a first range within one read', () => {
+test('validates reference schemas', () => {
     const ok = (type: keyof typeof actions, payload: unknown) => v.safeParse(actions[type], payload).success;
     expect(ok('worldbuilding.showPointingAtRange', { kind: '1', firstRank: 0, endRank: 10 })).toBe(true);
     expect(ok('worldbuilding.showPointingAtRange', { kind: 'in', firstRank: 0, endRank: 10 })).toBe(false);
@@ -2254,7 +2254,7 @@ test('the pointing-at schemas take a kind by id, a range forward, a step from an
 const inSaltmarrow = { kind: '1', target: '8', depth: 'anyDepth' } as const;
 const filter = { book: '1', query: 'lamp', chips: [inSaltmarrow], pageSize: 2 };
 
-test("the filter is the shown world's: setting it opens the results at their first page, closing an open entry; empty clears it", async () => {
+test('opens filter results at their first page', async () => {
     const w = world(3);
     expect(await w.act('worldbuilding.setFilter', filter)).toEqual({ refused: 'No world open.' });
     expect(await w.view<ResultsView>(RESULTS_VIEW)).toEqual({ book: null });
@@ -2306,7 +2306,7 @@ test("the filter is the shown world's: setting it opens the results at their fir
     });
 });
 
-test('the session holds the run of pages the page asks for, read from its first cursor; a cursor of another filter is refused', async () => {
+test('caches the requested pages from the first cursor', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act('worldbuilding.setFilter', filter);
@@ -2340,7 +2340,7 @@ test('the session holds the run of pages the page asks for, read from its first 
     });
 });
 
-test("a run past one read's budget is refused", async () => {
+test("rejects a run over one request's budget", async () => {
     const half = Math.floor(MAX_CARDS_PER_READ / 2);
     const w = world(3, { results: 2 * MAX_CARDS_PER_READ });
     await w.act('worldbuilding.navigate', overviewNavigation(open));
@@ -2351,7 +2351,7 @@ test("a run past one read's budget is refused", async () => {
     });
 });
 
-test('a chip whose entry is deleted shows under the label it was last shown with', async () => {
+test('shows a chip for a deleted entry under its last label', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act('worldbuilding.setFilter', filter);
@@ -2364,7 +2364,7 @@ test('a chip whose entry is deleted shows under the label it was last shown with
     });
 });
 
-test('what changes cards answers the results; another world clears them, the same world with another grouping keeps them', async () => {
+test('refreshes results on card changes and clears them in another world', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act('worldbuilding.setFilter', filter);
@@ -2408,7 +2408,7 @@ test('what changes cards answers the results; another world clears them, the sam
     expect(await w.view<FoundView>(FOUND_VIEW)).toEqual({ book: null });
 });
 
-test("finding an entry of a world opens its best matches by name and title, a combobox's worth, one request per query", async () => {
+test("finds an entry's best matches with one request per query", async () => {
     const w = world(3);
     expect(await w.view<FoundView>(FOUND_VIEW)).toEqual({ book: null });
     expect(await w.act('worldbuilding.findEntries', { book: '1', query: 'na' })).toEqual({
@@ -2425,7 +2425,7 @@ test("finding an entry of a world opens its best matches by name and title, a co
     expect(await w.otherView<FoundView>(FOUND_VIEW)).toEqual({ book: null });
 });
 
-test('the search schemas take a world and chips by id, a depth of directly or at any depth, and a page within one read', () => {
+test('validates search schemas', () => {
     const accepts = (type: string, payload: unknown) =>
         v.safeParse(actions[type as keyof typeof actions] as v.GenericSchema, payload).success;
     expect(accepts('worldbuilding.setFilter', filter)).toBe(true);
@@ -2440,7 +2440,7 @@ test('the search schemas take a world and chips by id, a depth of directly or at
     expect(accepts('worldbuilding.findEntries', { book: 'x', query: '' })).toBe(false);
 });
 
-test("an imported book's offer is on the world's header; marking answers the cards and offers Undo in the last change until the next change", async () => {
+test('marks an imported book from its header suggestion', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     const cardViews = [
@@ -2485,7 +2485,7 @@ test("an imported book's offer is on the world's header; marking answers the car
     });
 });
 
-test('leaving the offer answers only the header, which shows no offer from then on', async () => {
+test('hides the suggestion once dismissed', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act('worldbuilding.createRelationKind', { book: '1', name: 'in' });
@@ -2495,7 +2495,7 @@ test('leaving the offer answers only the header, which shows no offer from then 
     expect(v.safeParse(actions['worldbuilding.declineNamesOffer'], { book: 'one' }).success).toBe(false);
 });
 
-test('picking entries selects them as exceptions to nothing; unpicking the last clears the selection, and a deleted one drops out', async () => {
+test('picks entries as exceptions to an empty selection', async () => {
     const w = world(3);
     const pick = (entries: string[], selected: boolean, book = '1') =>
         w.act('worldbuilding.select', { book, entries, selected });
@@ -2524,7 +2524,7 @@ test('picking entries selects them as exceptions to nothing; unpicking the last 
     expect(await w.view<SelectionView>(SELECTION_VIEW)).toEqual({ book: null });
 });
 
-test('selecting all matching holds the shown filter, else the whole world; unpicking adds exceptions and the count follows', async () => {
+test('selects all matching entries with exceptions', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     expect(await w.act('worldbuilding.selectAllMatching', { book: '1' })).toEqual({ changed: [SELECTION_VIEW] });
@@ -2572,7 +2572,7 @@ test('selecting all matching holds the shown filter, else the whole world; unpic
     expect(await w.view<SelectionView>(SELECTION_VIEW)).toEqual({ book: null });
 });
 
-test('picking one at a time stops at one read of cards', async () => {
+test('caps picking at one request of cards', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     const many = Array.from({ length: PICKED_AT_MOST }, (_, i) => String(1000 + i));
@@ -2588,7 +2588,7 @@ test('picking one at a time stops at one read of cards', async () => {
     });
 });
 
-test('a delete answers its own id, which its Undo names: each undo restores its delete alone, once', async () => {
+test('restores each delete once by its own undo', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     const del = async (entry: string) => {
@@ -2615,7 +2615,7 @@ test('a delete answers its own id, which its Undo names: each undo restores its 
     ]);
 });
 
-test('a bulk action runs over the selection and clears it, answering the cards, the running jobs and the loops it left', async () => {
+test('runs a bulk action over the selection and clears it', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     const moveTo = { moveTo: { kind: '1', target: '8' } };
@@ -2666,7 +2666,7 @@ test('a bulk action runs over the selection and clears it, answering the cards, 
     expect(await w.otherView<BulkJobsView>(BULK_JOBS_VIEW)).toEqual({ book: null });
 });
 
-test('the selection schemas take entries by id, at most one read of them at once, and one bulk action of a known shape', () => {
+test('validates selection schemas', () => {
     const ok = (type: string, payload: unknown) =>
         v.safeParse(actions[type as keyof typeof actions] as v.GenericSchema, payload).success;
     expect(ok('worldbuilding.select', { book: '1', entries: [], selected: true })).toBe(false);
@@ -2719,7 +2719,7 @@ async function readsOfTheFirstPart(w: Awaited<ReturnType<typeof atTheMost>>['w']
     return ofTheAction + ofTheViews;
 }
 
-test("every action's first part, with every view at the most, reads within one part's budget", async () => {
+test("keeps every action's first part within one part's budget", async () => {
     const most = LOOP_CHECK_VISITS_PER_WRITE;
     const relation = { book: '1', entry: '7', kind: '1', target: '8', loopCheckLimit: most };
     const farthest = Math.floor(STEP_CARDS_AT_MOST / cardsPerTopLevelEntry(LAYOUT.regionsByNestingLevel));
@@ -2804,7 +2804,7 @@ test("every action's first part, with every view at the most, reads within one p
     }
 });
 
-test("every later part, and every part of a push, reads one view at the most within one part's budget", async () => {
+test("keeps later and pushed parts within one part's budget", async () => {
     const { w } = await atTheMost();
     for (const key of w.views) {
         const parts = await w.readsPerPart(key);
@@ -2815,13 +2815,13 @@ test("every later part, and every part of a push, reads one view at the most wit
     }
 });
 
-test("a job's step reads its walk and its loop check within one part's budget, its push a part after it", () => {
+test('keeps a job step and its loop check within budget', () => {
     expect(WALK_STEPS_PER_READ + LOOP_CHECK_VISITS_PER_WRITE * READS_PER_LOOP_CHECK_VISIT).toBeLessThanOrEqual(
         READS_PER_REQUEST - READS_OF_COUNTED_LABELS,
     );
 });
 
-test("a part holds one action's work and one view's bounded reads, besides the counted labels", () => {
+test("limits a part to one action and one view's bounded requests", () => {
     expect(READS_OF_ACTION + READS_PER_VIEW + READS_OF_COUNTED_LABELS + READS_OF_LOOKS_PER_PART).toBeLessThanOrEqual(
         READS_PER_REQUEST,
     );
@@ -2842,7 +2842,7 @@ test("a part holds one action's work and one view's bounded reads, besides the c
 const upload = (name: string): Upload => ({ path: `/tmp/${name}`, name, type: 'image/png', size: 10 });
 const shownWorld = { layout: LAYOUT, ahead: 20 };
 
-test('a world named by its name opens, with its entry by uid opened too; an unknown name or uid is refused', async () => {
+test('opens a world and entry by name and uid', async () => {
     const w = world(1000);
     expect(
         await w.act(
@@ -2897,7 +2897,7 @@ test('a world named by its name opens, with its entry by uid opened too; an unkn
     expect(await w.view<EntryView>(ENTRY_VIEW)).toEqual({ book: null });
 });
 
-test("a character's own lorebook opens as a world that says which character it came with", async () => {
+test("opens a character's lorebook as a world naming its character", async () => {
     const w = world(1000);
     expect(
         await w.act(
@@ -2925,14 +2925,14 @@ test("a character's own lorebook opens as a world that says which character it c
     });
 });
 
-test("the world says whether the tab's chat reads it", async () => {
+test("reports whether the tab's chat uses the world", async () => {
     const w = world(1000);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     expect(await w.view<WorldView>(WORLD_VIEW)).toMatchObject({ usedInThisChat: false });
     expect(await w.chatView<WorldView>(WORLD_VIEW)).toMatchObject({ usedInThisChat: true });
 });
 
-test("the world's description is set by one action that answers the world", async () => {
+test('sets the world description in one action', async () => {
     const w = world(1000);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     expect(await w.act('worldbuilding.setWorldDescription', { book: '1', description: 'A drowned delta.' })).toEqual({
@@ -2945,7 +2945,7 @@ test("the world's description is set by one action that answers the world", asyn
     });
 });
 
-test("a picture is chosen from the upload and removed, the world's or an entry's, and answers what draws it", async () => {
+test('uploads and removes world and entry pictures', async () => {
     const w = world(1000);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     expect(await w.act('worldbuilding.setPicture', { book: '1', entry: null })).toEqual({
@@ -2974,7 +2974,7 @@ test("a picture is chosen from the upload and removed, the world's or an entry's
     expect(w.asked.pictures.at(-2)).toEqual({ book: '1', entry: '7', file: null });
 });
 
-test("pointing at a name shows its entry's card, from one action", async () => {
+test("shows a name's entry card on hover", async () => {
     const w = world(1000);
     expect(await w.view<CardView>(CARD_VIEW)).toEqual({ asked: null, cards: [] });
     const asked = { entries: [{ book: '1', entry: '7' }], reply: null };
@@ -3003,7 +3003,7 @@ test("pointing at a name shows its entry's card, from one action", async () => {
     expect(await w.view<CardView>(CARD_VIEW)).toEqual({ asked: gone, cards: [] });
 });
 
-test("a word's card shows every entry it brought up, each with what brought it into the reply asked about", async () => {
+test('lists every entry a word triggered on its card', async () => {
     const w = world(1000);
     const asked = {
         entries: [
@@ -3029,7 +3029,7 @@ test("a word's card shows every entry it brought up, each with what brought it i
     expect(v.safeParse(actions['worldbuilding.showCard'], tooMany).success).toBe(false);
 });
 
-test('a world opens by its id, with an entry of it opened too; an entry not in it is refused', async () => {
+test('opens a world and entry by id', async () => {
     const w = world(1000);
     expect(
         await w.act(
@@ -3068,7 +3068,7 @@ const savedView = (id: string, name: string, change: Partial<SavedView> = {}): S
 
 const shownRange = { layout: LAYOUT, ahead: 20 };
 
-test("a world's views are its tabs, the world's first, the reader's changed copies in their place, then the reader's own", async () => {
+test("lists a world's views in tab order", async () => {
     const w = world(1000);
     w.storedViews.set('1', {
         world: [savedView('places', 'Places'), savedView('debts', 'Debts', { groupBy: '2' })],
@@ -3102,7 +3102,7 @@ test("a world's views are its tabs, the world's first, the reader's changed copi
     });
 });
 
-test("a view's sort reads the world ungrouped by that field; grouped, the world's order", async () => {
+test("sorts ungrouped by the view's field", async () => {
     const w = world(1000);
     w.storedViews.set('1', { world: [savedView('places', 'Places')], reader: { changed: {}, own: [] } });
     await w.act('worldbuilding.navigate', overviewNavigation({ ...open, groupBy: undefined }));
@@ -3120,7 +3120,7 @@ test("a view's sort reads the world ungrouped by that field; grouped, the world'
     });
 });
 
-test("an entry moves in the world's own order after another, or first, in one action", async () => {
+test("moves an entry in the world's order in one action", async () => {
     const w = world(1000);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     expect(await w.act('worldbuilding.placeInWorldOrder', { book: '1', entry: '7', after: null })).toMatchObject({
@@ -3136,7 +3136,7 @@ test("an entry moves in the world's own order after another, or first, in one ac
     });
 });
 
-test("applying a sort as order renumbers by the shown view's sort, and only a field's sort", async () => {
+test("renumbers the order by the visible view's sort", async () => {
     const w = world(1000);
     w.storedViews.set('1', { world: [savedView('places', 'Places')], reader: { changed: {}, own: [] } });
     await w.act('worldbuilding.navigate', overviewNavigation({ ...open, groupBy: undefined }));
@@ -3153,7 +3153,7 @@ test("applying a sort as order renumbers by the shown view's sort, and only a fi
     expect(w.asked.renumbered).toEqual([{ book: '1', sort, start: 100, step: 1, ascending: false }]);
 });
 
-test("a changed view is the tab's until saved for the reader, discarded, or reset to the world's", async () => {
+test('keeps a changed view per tab until saved, discarded or reset', async () => {
     const w = world(1000);
     w.storedViews.set('1', { world: [savedView('places', 'Places')], reader: { changed: {}, own: [] } });
     await w.act('worldbuilding.navigate', overviewNavigation({ ...open, groupBy: undefined }));
@@ -3179,7 +3179,7 @@ test("a changed view is the tab's until saved for the reader, discarded, or rese
     expect(await w.view<ViewsView>(VIEWS_VIEW)).toMatchObject({ tabs: [{ changed: false, shape: 'cards' }] });
 });
 
-test("a reader's new view starts as the shown one and is the reader's own; resetting it is refused", async () => {
+test("starts a new view from the current one as the reader's own", async () => {
     const w = world(1000);
     w.storedViews.set('1', {
         world: [savedView('places', 'Places', { groupBy: null })],
@@ -3197,7 +3197,7 @@ test("a reader's new view starts as the shown one and is the reader's own; reset
     });
 });
 
-test("a world with no views shows none, and its grouping is the tab's own", async () => {
+test('shows no views for a world without them', async () => {
     const w = world(1000);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     expect(await w.view<ViewsView>(VIEWS_VIEW)).toEqual({
@@ -3216,7 +3216,7 @@ test("a world with no views shows none, and its grouping is the tab's own", asyn
 
 const directly = (kind: string, target: string) => ({ kind, is: { target, depth: 'directly' as const } });
 
-test("a board's columns and a grid's rows are read as cells under the tab's filter, each header counted", async () => {
+test("fetches board and grid cells under the tab's filter", async () => {
     const w = world(1000);
     w.storedViews.set('1', {
         world: [
@@ -3253,7 +3253,7 @@ test("a board's columns and a grid's rows are read as cells under the tab's filt
     expect(w.asked.cells.at(-1)?.query).toBe('lamp');
 });
 
-test('changing a view’s columns or rows changes only the tab’s draft, and a view without axes reads no cells', async () => {
+test("changes view axes in the tab's draft only", async () => {
     const w = world(1000);
     w.storedViews.set('1', { world: [savedView('places', 'Places')], reader: { changed: {}, own: [] } });
     await w.act('worldbuilding.navigate', overviewNavigation({ ...open, groupBy: undefined }));
@@ -3268,7 +3268,7 @@ test('changing a view’s columns or rows changes only the tab’s draft, and a 
     expect(await w.view(AXES_VIEW)).toMatchObject({ book: '1', columns: [{ item: directly('1', '8') }] });
 });
 
-test('a card dropped in another cell changes the relations of the axes it crossed, in one action and one write', async () => {
+test('updates relations when a card moves to another cell', async () => {
     const w = world(1000);
     w.storedViews.set('1', {
         world: [
@@ -3318,7 +3318,7 @@ test('a card dropped in another cell changes the relations of the axes it crosse
     expect(changes()).toEqual([]);
 });
 
-test("an entry's character filter changes by one item or its sense per action, and the characters to add are found by name", async () => {
+test("edits an entry's character filter one item at a time", async () => {
     const w = world(3);
     const at = { book: '1', entry: '7', version: '1' };
     expect(
@@ -3358,7 +3358,7 @@ test("an entry's character filter changes by one item or its sense per action, a
     expect(accepts('worldbuilding.changeCharacterFilter', { ...at, change: { add: { character: '' } } })).toBe(false);
 });
 
-test("renaming and deleting views: the reader's own outright, the world's in the world with the reader's copy of it", async () => {
+test('renames and deletes reader and world views', async () => {
     const w = world(3);
     w.storedViews.set('1', {
         world: [savedView('places', 'Places'), savedView('debts', 'Debts', { groupBy: '2' })],
@@ -3393,7 +3393,7 @@ test("renaming and deleting views: the reader's own outright, the world's in the
     );
 });
 
-test('layout updates refresh current cards without reopening a world or changing entry, filter, selection or view state', async () => {
+test('refreshes cards on layout updates without changing state', async () => {
     const w = world(1000);
     const resized = { layout: { ...LAYOUT, regionsByNestingLevel: [{ columns: 1, rows: 4 }] }, ahead: 1 };
     expect(await w.act('worldbuilding.setViewport', resized)).toEqual({ changed: [] });
@@ -3425,7 +3425,7 @@ test('layout updates refresh current cards without reopening a world or changing
     expect(w.asked.overview.at(-1)).toMatchObject({ layout: resized.layout, endRank: PAGE * 2 });
 });
 
-test('a delayed layout update applies to the world currently open rather than navigating back', async () => {
+test('applies a delayed layout update to the current world', async () => {
     const w = world(3);
     await w.act('worldbuilding.navigate', overviewNavigation(open));
     await w.act(
@@ -3441,7 +3441,7 @@ test('a delayed layout update applies to the world currently open rather than na
     expect(w.asked.overview.at(-1)?.book).toBe(current.id);
 });
 
-test('navigation and viewport payloads cannot be substituted for each other', () => {
+test('keeps navigation and viewport payloads distinct', () => {
     const go = navigation({ kind: 'character', character: '42' });
     const viewport = { layout: LAYOUT, ahead: PAGE };
     expect(v.safeParse(actions['worldbuilding.navigate'], go).success).toBe(true);

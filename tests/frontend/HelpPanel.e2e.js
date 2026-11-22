@@ -22,7 +22,7 @@ function runSlash(page, command) {
 const panel = page => page.locator('.helpLayer');
 const activeTopic = page => page.locator('.helpLayer .helpTopic.active');
 
-test('Help registry entries open by keyboard and Ctrl+F focuses the shared search', async ({ page }) => {
+test('opens Help registry entries by keyboard and focuses search on Ctrl+F', async ({ page }) => {
     await testSetup.awaitST({ page });
     await awaitAppReady(page);
     await page.setViewportSize({ width: 1400, height: 900 });
@@ -53,7 +53,7 @@ test.describe('Help panel', () => {
         await page.setViewportSize({ width: 1400, height: 900 });
     });
 
-    test('/help opens the panel without adding to the chat or blocking the page', async ({ page }) => {
+    test('opens on /help without adding to the chat or blocking', async ({ page }) => {
         const chatLength = await page.evaluate(() => window['stTest'].context().chat.length);
         expect(await runSlash(page, '/help')).toBe('');
         await expect(panel(page)).toBeVisible();
@@ -67,7 +67,7 @@ test.describe('Help panel', () => {
         await page.locator('#leftNavDrawerIcon').click();
     });
 
-    test('with stacked drawers on, the chat comes forward over help and help comes back on click', async ({ page }) => {
+    test('swaps with the chat in front when drawers are stacked', async ({ page }) => {
         await setStackedDrawers(page, true);
         try {
             await runSlash(page, '/help');
@@ -82,7 +82,7 @@ test.describe('Help panel', () => {
         }
     });
 
-    test('every name and number upstream accepts opens the same topic', async ({ page }) => {
+    test('opens the same topic for every upstream name and number', async ({ page }) => {
         const cases = {
             slash: 'slash', commands: 'slash', slashes: 'slash', 'slash commands': 'slash', 1: 'slash',
             format: 'format', formatting: 'format', formats: 'format', 'chat formatting': 'format', 2: 'format',
@@ -97,7 +97,7 @@ test.describe('Help panel', () => {
         await expect(panel(page)).toHaveCount(1);
     });
 
-    test('the options menu has Help as its last entry, and it opens the overview', async ({ page }) => {
+    test('is the last options menu entry and opens the overview', async ({ page }) => {
         const last = page.locator('#options .options-content > a').last();
         await expect(last).toHaveId('option_help');
         await page.locator('#options_button').click();
@@ -105,7 +105,7 @@ test.describe('Help panel', () => {
         await expect(activeTopic(page)).toHaveAttribute('data-topic', 'overview');
     });
 
-    test('topics switch from the list and from the overview\'s links', async ({ page }) => {
+    test('switches topics from the list and overview links', async ({ page }) => {
         await runSlash(page, '/help');
         await page.locator('.helpLayer .helpTopic[data-topic="format"]').click();
         await expect(activeTopic(page)).toHaveAttribute('data-topic', 'format');
@@ -117,7 +117,7 @@ test.describe('Help panel', () => {
         await expect(page.locator('.helpLayer .slashCommandBrowser')).toBeVisible();
     });
 
-    test('the search box searches every topic at once, asking the server nothing', async ({ page }) => {
+    test('searches every topic at once without server requests', async ({ page }) => {
         await runSlash(page, '/help');
         const search = page.locator('.helpLayer .helpSearch');
         await expect(search).toBeVisible();
@@ -151,7 +151,7 @@ test.describe('Help panel', () => {
         expect(asked).toEqual([]);
     });
 
-    test('on a narrow screen the topic list sits behind the menu button', async ({ page }) => {
+    test('hides the topic list behind a menu button on narrow screens', async ({ page }) => {
         await page.setViewportSize({ width: 800, height: 900 });
         await runSlash(page, '/help');
         const nav = page.locator('.helpLayer .helpNav');
@@ -166,7 +166,7 @@ test.describe('Help panel', () => {
         await expect(page.locator('.helpLayer .macroBrowser')).toBeVisible();
     });
 
-    test('the X and Escape close it', async ({ page }) => {
+    test('closes on X and Escape', async ({ page }) => {
         await runSlash(page, '/help');
         await page.locator('.helpLayer .editorLayerClose').click();
         await expect(panel(page)).toHaveCount(0);
@@ -191,7 +191,7 @@ test.describe('Hotkeys', () => {
     /** @param {import('@playwright/test').Locator} locator */
     const rectOf = locator => locator.evaluate(element => element.getBoundingClientRect().toJSON());
 
-    test('the Hotkeys topic lists the registered commands by category, each with its keys', async ({ page }) => {
+    test('lists registered commands by category with their keys', async ({ page }) => {
         await runSlash(page, '/help hotkeys');
         const content = page.locator('.helpLayer .helpContent');
         const group = category => content.locator('.hotkeyGroup', { has: page.locator('.hotkeyGroupTitle', { hasText: new RegExp(`^${category}$`) }) });
@@ -200,7 +200,7 @@ test.describe('Hotkeys', () => {
         await expect(row('General', 'Command palette').locator('.hotkeyKeys > span').first().locator('kbd')).toHaveText(['Ctrl', 'K']);
     });
 
-    test('holding Ctrl on its own shows the cheatsheet while the chat box keeps focus; letting go hides it', async ({ page }) => {
+    test('shows the cheatsheet while Ctrl is held and keeps chat focus', async ({ page }) => {
         await chatBox(page).focus();
         await page.keyboard.down('Control');
         await expect(overlay(page)).toBeVisible();
@@ -210,7 +210,7 @@ test.describe('Hotkeys', () => {
         await expect(chatBox(page)).toBeFocused();
     });
 
-    test('with the cheatsheet shown, the rest of a shortcut still runs it', async ({ page }) => {
+    test('runs a shortcut finished while the cheatsheet is visible', async ({ page }) => {
         await chatBox(page).focus();
         await page.keyboard.down('Control');
         await expect(overlay(page)).toBeVisible();
@@ -222,7 +222,7 @@ test.describe('Hotkeys', () => {
         await expect(page.locator('.commandPalette')).toBeHidden();
     });
 
-    test('Shift+? shows the cheatsheet without taking focus, and Escape closes only it', async ({ page }) => {
+    test('shows the cheatsheet on Shift+? and closes only it on Escape', async ({ page }) => {
         await page.locator('#user-settings-button .drawer-icon').click();
         await expect(page.locator('#user-settings-block')).toHaveClass(/openDrawer/);
         const focused = await page.evaluateHandle(() => document.activeElement);
@@ -236,7 +236,7 @@ test.describe('Hotkeys', () => {
         await expect(page.locator('#user-settings-block')).toHaveClass(/closedDrawer/);
     });
 
-    test('the list puts categories side by side, keys beside their command, a command\'s bindings further apart than a binding\'s keys', async ({ page }) => {
+    test('lays out categories side by side with keys beside commands', async ({ page }) => {
         await page.locator('body').click({ position: { x: 1, y: 1 } });
         await page.keyboard.press('Shift+Slash');
         const sheet = overlay(page);
@@ -261,7 +261,7 @@ test.describe('Hotkeys', () => {
         expect(nextCtrl.left - k.right).toBeGreaterThan(inBinding * 2);
     });
 
-    test('with stacked drawers on, the held list is a layer: the chat under it is cut there, and back once it hides', async ({ page }) => {
+    test('cuts the chat under the cheatsheet layer with stacked drawers', async ({ page }) => {
         await setStackedDrawers(page, true);
         await chatBox(page).focus();
         await page.keyboard.down('Control');
@@ -272,7 +272,7 @@ test.describe('Hotkeys', () => {
         await expect(page.locator('#sheld')).not.toHaveAttribute('data-stack-cut', 'true');
     });
 
-    test('a shortcut while Ctrl is down keeps it from showing', async ({ page }) => {
+    test('stays hidden when a shortcut is pressed with Ctrl', async ({ page }) => {
         await chatBox(page).focus();
         await page.keyboard.down('Control');
         await page.keyboard.press('a');
@@ -281,7 +281,7 @@ test.describe('Hotkeys', () => {
         await page.keyboard.up('Control');
     });
 
-    test('the setting turns it off', async ({ page }) => {
+    test('turns off with its setting', async ({ page }) => {
         await page.keyboard.down('Control');
         await expect(overlay(page)).toContainText('Command palette');
         await expect(overlay(page)).not.toContainText('at the pointer');

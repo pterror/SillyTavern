@@ -43,7 +43,7 @@ async function consoleLinesOf(fn) {
     return lines;
 }
 
-test('a llama.cpp that isn\'t running is logged once, in one line, with no stack trace', async () => {
+test('logs an unreachable llama.cpp once without a stack trace', async () => {
     const url = await closedPortUrl();
     const lines = await consoleLinesOf(async () => {
         assert.equal(await fetchLlamaCppProps({ url }), null);
@@ -59,7 +59,7 @@ test('a llama.cpp that isn\'t running is logged once, in one line, with no stack
     assert.match(lines[0], /ECONNREFUSED|isn't running|not running|reach/i);
 });
 
-test('with no URL set nothing is asked and nothing is logged', async () => {
+test('sends and logs nothing when no URL is set', async () => {
     const lines = await consoleLinesOf(async () => {
         assert.equal(await fetchLlamaCppProps({ url: '' }), null);
         for (const type of [TEXTGEN_TYPES.LLAMACPP, TEXTGEN_TYPES.OOBA]) {

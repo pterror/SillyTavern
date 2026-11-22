@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 
-test('importing an old instruct template can save its embedded system prompt through the Solid manager', async ({ page }) => {
+test('saves the embedded system prompt of an imported old instruct template', async ({ page }) => {
     await testSetup.awaitST({ page });
     const name = `Legacy-${Date.now()}`;
     await page.evaluate(async name => {

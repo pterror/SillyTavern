@@ -23,7 +23,7 @@ const isAppReady = page => page.evaluate(() => window['__appReady'] === true);
 const syncFailedToast = page => page.locator('#toast-container .toast-title', { hasText: 'Character sync failed' });
 
 test.describe('character residency failure at boot', () => {
-    test('a /changes request that never answers still reaches APP_READY, with the toast shown', async ({ page }) => {
+    test('reaches APP_READY with a toast when /changes never responds', async ({ page }) => {
         await page.clock.install();
         await page.route('**/api/characters/changes', () => {});
         await testSetup.awaitST({ page });

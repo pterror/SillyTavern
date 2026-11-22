@@ -129,7 +129,7 @@ fn commit_all(log: &Log, recs: &[Record]) -> Vec<Vec<u64>> {
 }
 
 #[test]
-fn records_read_back_by_position_and_in_order_across_blocks_and_files() {
+fn records_read_back_across_files() {
     let dir = temp_dir("roundtrip");
     let recs = records(400);
     let log = Log::open(&dir, SMALL).unwrap();
@@ -147,7 +147,7 @@ fn records_read_back_by_position_and_in_order_across_blocks_and_files() {
 }
 
 #[test]
-fn records_read_together_match_their_reads_one_by_one() {
+fn batch_reads_match_single_reads() {
     let dir = temp_dir("readmany");
     let recs = records(400);
     let log = Log::open(&dir, SMALL).unwrap();
@@ -166,7 +166,7 @@ fn records_read_together_match_their_reads_one_by_one() {
 }
 
 #[test]
-fn positions_that_are_not_record_starts_are_refused() {
+fn non_record_start_positions_rejected() {
     let dir = temp_dir("badpos");
     let log = Log::open(&dir, SMALL).unwrap();
     let p = log.append_wait(records(5)).unwrap();
@@ -188,7 +188,7 @@ fn positions_that_are_not_record_starts_are_refused() {
 }
 
 #[test]
-fn a_reopened_log_continues_where_it_ended() {
+fn reopened_log_continues_at_end() {
     let dir = temp_dir("reopen");
     let recs = records(300);
     let mut positions = Vec::new();
@@ -215,7 +215,7 @@ fn copy_dir(from: &Path, to: &Path) {
 }
 
 #[test]
-fn every_truncation_point_reopens_to_exactly_the_whole_groups() {
+fn truncation_reopens_to_whole_groups() {
     let dir = temp_dir("torn");
     let cfg = Config {
         block_size: 256,
@@ -269,7 +269,7 @@ fn every_truncation_point_reopens_to_exactly_the_whole_groups() {
 }
 
 #[test]
-fn damage_with_whole_groups_after_it_refuses_to_open_and_changes_nothing() {
+fn damage_before_whole_groups_fails_open() {
     let dir = temp_dir("damage");
     let cfg = Config {
         block_size: 256,
@@ -338,7 +338,7 @@ fn damage_with_whole_groups_after_it_refuses_to_open_and_changes_nothing() {
 }
 
 #[test]
-fn a_corrupted_last_group_is_dropped() {
+fn corrupted_last_group_is_dropped() {
     let dir = temp_dir("corrupt");
     let log = Log::open(&dir, SMALL).unwrap();
     let first = log.append_wait(records(3)).unwrap();
@@ -361,7 +361,7 @@ fn a_corrupted_last_group_is_dropped() {
 }
 
 #[test]
-fn concurrent_commits_share_syncs_and_each_resolves_after_its_own() {
+fn concurrent_commits_share_syncs() {
     let dir = temp_dir("group");
     let log = Arc::new(Log::open(&dir, Config::default()).unwrap());
     let threads: Vec<_> = (0..16)
@@ -403,7 +403,7 @@ fn appends_after_close_fail() {
 }
 
 #[test]
-fn iterating_one_file_never_opens_the_next() {
+fn iterating_file_skips_next_file() {
     let dir = temp_dir("onefile");
     let recs = records(400);
     let log = Log::open(&dir, SMALL).unwrap();
@@ -443,7 +443,7 @@ impl Rng {
 }
 
 #[test]
-fn fuzz_damaged_log_files_never_panic_and_an_opened_log_reads_whole() {
+fn fuzz_damaged_log_files() {
     let dir = temp_dir("fuzz-src");
     let cfg = Config {
         block_size: 256,

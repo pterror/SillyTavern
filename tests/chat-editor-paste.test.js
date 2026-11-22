@@ -36,24 +36,24 @@ function paste(view) {
     });
 }
 
-describe('the paste picker', () => {
-    test('offers nothing when every way inserts the same text', () => {
+describe('paste picker', () => {
+    test('offers nothing when every format inserts the same text', () => {
         expect(choiceFor({ plain: 'a', markdown: 'a', html: 'a' }, 'markdown', {}, '')).toBeNull();
     });
 
-    test('offers the ways in cycle order, leaving out those with no text', () => {
+    test('offers the formats in cycle order, skipping empty ones', () => {
         expect(choiceFor({ plain: 'a', markdown: 'b' }, 'markdown', {}, '')?.modes).toEqual(['plain', 'markdown']);
         expect(choiceFor({ plain: '', markdown: 'b', html: 'c' }, 'markdown', {}, '')?.modes).toEqual(['markdown', 'html']);
     });
 
-    test('with no paste to change, its commands do nothing', () => {
+    test('does nothing without a paste to change', () => {
         const view = editor('x');
         expect(cyclePaste(view)).toBe(false);
         expect(dismissPaste(view)).toBe(false);
         expect(switchPaste(view, 'plain')).toBe(false);
     });
 
-    test('puts the paste in each way, replacing exactly the paste', () => {
+    test('replaces exactly the paste in each format', () => {
         const view = editor('Before ');
         paste(view);
         expect(switchPaste(view, 'html')).toBe(true);
@@ -74,7 +74,7 @@ describe('the paste picker', () => {
         expect(seen).toEqual([texts.html, texts.plain, texts.markdown, texts.html]);
     });
 
-    test('is gone after the text is edited, and Escape closes it', () => {
+    test('closes after an edit or on Escape', () => {
         const view = editor('');
         paste(view);
         expect(dismissPaste(view)).toBe(true);

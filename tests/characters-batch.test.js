@@ -52,8 +52,8 @@ async function seedCharacter(avatar, description = 'd') {
     await user.store.lib.writeCard(user.directories, avatar, JSON.stringify({ name, data: { name, description, extensions: {} } }));
 }
 
-describe('no route hands out the whole library', () => {
-    test('/manifest and /all are gone', async () => {
+describe('whole-library routes', () => {
+    test('returns 404 for /manifest and /all', async () => {
         await seedCharacter('Alice.png');
         expect((await postJson('/api/characters/manifest', {})).status).toBe(404);
         expect((await postJson('/api/characters/all', {})).status).toBe(404);
@@ -61,13 +61,13 @@ describe('no route hands out the whole library', () => {
 });
 
 describe('POST /api/characters/batch', () => {
-    test('with no avatars, returns an empty array', async () => {
+    test('returns an empty array for no avatars', async () => {
         const response = await postJson('/api/characters/batch', { avatars: [] });
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual([]);
     });
 
-    test('rejects a path-traversal avatar with 400 before touching the store', async () => {
+    test('rejects a path-traversal avatar with 400', async () => {
         const response = await postJson('/api/characters/batch', { avatars: ['../../etc/passwd'] });
         expect(response.status).toBe(400);
     });
@@ -77,7 +77,7 @@ describe('POST /api/characters/batch', () => {
         expect(response.status).toBe(400);
     });
 
-    test('leaves out an avatar no character has (a file in characters/ is not a character)', async () => {
+    test('omits an avatar without a character', async () => {
         await seedCharacter('Alice.png');
         fs.writeFileSync(path.join(user.directories.characters, 'Broken.png'), 'not a real character card');
 

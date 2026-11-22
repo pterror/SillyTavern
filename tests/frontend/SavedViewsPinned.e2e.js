@@ -53,10 +53,10 @@ async function openSearchBar(page) {
  */
 const row = (page, avatar) => page.locator(`#rm_print_characters_block .character_select[data-avatar="${avatar}"]`);
 
-test.describe('saved views pin their first page', () => {
+test.describe('saved view pinning', () => {
     test.setTimeout(120000);
 
-    test('opening a saved view pins its page, a reload draws it before the server answers, and deleting it lets go', async ({ page }) => {
+    test('pins the first page of an opened saved view until it is deleted', async ({ page }) => {
         await loadApp(page);
         await openCharacterManagementDrawer(page);
         const stamp = Date.now();

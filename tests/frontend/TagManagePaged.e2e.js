@@ -148,10 +148,10 @@ async function scrollUntilDrawn(page, id, toward) {
  */
 const pad = n => String(n).padStart(3, '0');
 
-test.describe('Manage Tags reads pages of tags from the server', () => {
+test.describe('paged Manage Tags', () => {
     test.setTimeout(180000);
 
-    test('every tag is reachable by scrolling, in the server\'s order, and rows scrolled far away are let go', async ({ browser, page }) => {
+    test('reaches every tag by scrolling in server order', async ({ browser, page }) => {
         const stamp = `paged${Date.now()}`;
         const ids = Array.from({ length: 350 }, (_, i) => `${stamp}-${pad(i)}`);
         await elsewhere(browser, other => createTags(other, ids, 20000));
@@ -174,7 +174,7 @@ test.describe('Manage Tags reads pages of tags from the server', () => {
         expect(atStart).toEqual(ids.slice(0, atStart.length));
     });
 
-    test('search finds a tag far past the first page, and each sort mode shows the server\'s order', async ({ browser, page }) => {
+    test('finds a tag past the first page by search', async ({ browser, page }) => {
         const stamp = `pages${Date.now()}`;
         const ids = Array.from({ length: 230 }, (_, i) => `${stamp}-${pad(i)}`);
         const manual = [...ids].reverse();
@@ -204,7 +204,7 @@ test.describe('Manage Tags reads pages of tags from the server', () => {
         expect((await shownOrder(page))[0]).toBe(ids[200]);
     });
 
-    test('a count is the server\'s, for a tag only a character this page has not heard of carries, and follows a change made elsewhere', async ({ browser, page }) => {
+    test('shows server usage counts that follow changes elsewhere', async ({ browser, page }) => {
         const stamp = `pagec${Date.now()}`;
         const [a, b] = [`${stamp}-a`, `${stamp}-b`];
         await elsewhere(browser, other => createTags(other, [a, b], 40000));
@@ -227,7 +227,7 @@ test.describe('Manage Tags reads pages of tags from the server', () => {
         await expect(counter(b)).toHaveText('1', { timeout: 30000 });
     });
 
-    test('a tag made in another tab shows up in the open list at its place', async ({ browser, page }) => {
+    test('inserts a tag made in another tab at its place', async ({ browser, page }) => {
         const stamp = `pageo${Date.now()}`;
         const [a, c] = [`${stamp}-a`, `${stamp}-c`];
         await elsewhere(browser, other => createTags(other, [a, c], 50000));
@@ -240,7 +240,7 @@ test.describe('Manage Tags reads pages of tags from the server', () => {
         await expect.poll(() => shownOrder(page), { timeout: 30000 }).toEqual([a, `${stamp}-b`, c]);
     });
 
-    test('New Tag: the server picks a free name, and the new tag stays in view though the search does not match it', async ({ browser, page }) => {
+    test('keeps a new tag in view with a server-picked name', async ({ browser, page }) => {
         const stamp = `pagen${Date.now()}`;
         const [a, b] = [`${stamp}-a`, `${stamp}-b`];
         await elsewhere(browser, other => createTags(other, [a, b], 60000));
@@ -277,7 +277,7 @@ test.describe('Manage Tags reads pages of tags from the server', () => {
         await expect.poll(() => shownOrder(page)).toEqual([a]);
     });
 
-    test('says when nothing matches, when a read failed, and when the server has found nothing yet, and goes on when asked', async ({ browser, page }) => {
+    test('shows empty, failed and pending states', async ({ browser, page }) => {
         const stamp = `pagef${Date.now()}`;
         const [a, b] = [`${stamp}-a`, `${stamp}-b`];
         await elsewhere(browser, other => createTags(other, [a, b], 80000));
@@ -310,7 +310,7 @@ test.describe('Manage Tags reads pages of tags from the server', () => {
         await expect.poll(() => shownOrder(page), { timeout: 30000 }).toEqual([a, b]);
     });
 
-    test('a rename that takes a tag out of the rows drawn keeps it in view', async ({ browser, page }) => {
+    test('keeps a renamed tag in view', async ({ browser, page }) => {
         const stamp = `pager${Date.now()}`;
         const ids = Array.from({ length: 130 }, (_, i) => `${stamp}-${pad(i)}`);
         await elsewhere(browser, other => createTags(other, ids, 70000));

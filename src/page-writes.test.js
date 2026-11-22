@@ -78,7 +78,7 @@ async function pathTo(owner, nodeId) {
     return user.store.chats.load({ tree: await treeOf(user.store, owner), at: nodeId });
 }
 
-test('a character chat with no stored greeting: the greeting, a message an extension added and metadata keys are stored first', async () => {
+test('stores the greeting, added messages and metadata first in a new character chat', async () => {
     const avatar = `pw-solo-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
     const session = newSessionKey();
@@ -112,7 +112,7 @@ test('a character chat with no stored greeting: the greeting, a message an exten
     assert.equal((await pathTo({ avatar }, rewritten.nodeId)).messages.length, 2);
 });
 
-test('metadata keys are set and removed one by one, leaving the others', async () => {
+test('sets and removes metadata keys one by one', async () => {
     const avatar = `pw-meta-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
     const [leaf] = await seedMessages(user.store, { avatar }, null, [{ name: 'Rex', is_user: false, mes: 'Hello.', send_date: 1, extra: {} }]);
@@ -125,7 +125,7 @@ test('metadata keys are set and removed one by one, leaving the others', async (
     assert.equal('drop' in metadata, false);
 });
 
-test('a group chat with no stored opening: the one shown is stored, with the chat\'s metadata', async () => {
+test('stores the visible greeting and metadata in a new group chat', async () => {
     const group = '1700000000001';
     const tree = await treeOf(user.store, { group });
     const session = newSessionKey();
@@ -142,7 +142,7 @@ test('a group chat with no stored opening: the one shown is stored, with the cha
     assert.equal(response.locals.storedMessages[1].integrity, session);
 });
 
-test('a group\'s opening no one has answered waits for what goes under it, and is stored with it in one write', async () => {
+test('stores an unanswered group greeting with the next message in one write', async () => {
     const group = '1700000000001';
     const session = newSessionKey();
     const chat = await chatContext(fakeRequest(session), { group });
@@ -169,7 +169,7 @@ test('a group\'s opening no one has answered waits for what goes under it, and i
     }
 });
 
-test('messages with no stored message to follow are refused, and nothing is generated', async () => {
+test('rejects messages without a stored parent before generating', async () => {
     const avatar = `pw-none-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
     const response = fakeResponse();
@@ -181,7 +181,7 @@ test('messages with no stored message to follow are refused, and nothing is gene
     assert.equal(response.sent.page_changes_not_saved, true);
 });
 
-test('a message\'s token count is not stored', async () => {
+test('does not store a message token count', async () => {
     const avatar = `pw-count-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
     const response = fakeResponse();
@@ -247,7 +247,7 @@ async function generateServer(t, reply) {
     };
 }
 
-test('a stored reply comes with its counts, and the counts of the messages its request stored are pushed once it is answered', async (t) => {
+test('returns counts with a stored reply and pushes the rest after the response', async (t) => {
     const avatar = `pw-counts-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
     const generate = await generateServer(t, 'At dawn we ride.');
@@ -278,7 +278,7 @@ test('a stored reply comes with its counts, and the counts of the messages its r
     assert.equal(stored.extra.token_count, undefined, 'the counts aren\'t stored with the message');
 });
 
-test('a reply to given text needs no chat, no character and no session', async (t) => {
+test('replies to given text without chat, character or session', async (t) => {
     const generate = await generateServer(t, 'Hello back.');
     const answer = await generate.raw({ prompt: 'Say hello.', response_length: 12 });
     const reply = await answer.json();
@@ -289,7 +289,7 @@ test('a reply to given text needs no chat, no character and no session', async (
     assert.equal(reply.stored, undefined, 'nothing is stored');
 });
 
-test('the user message is stored as the page sent it, and the prompt has what the page added', async (t) => {
+test('stores the user message as sent and the prompt with page additions', async (t) => {
     const avatar = `pw-route-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
     const generate = await generateServer(t, 'At dawn.');
@@ -319,7 +319,7 @@ test('the user message is stored as the page sent it, and the prompt has what th
     assert.equal((await user.store.chats.pointer(made)).at, data.assistant_node_id, 'the session is at the reply');
 });
 
-test('a quiet generation\'s prompt reaches the backend, and its answer isn\'t stored', async (t) => {
+test('sends a quiet prompt to the backend without storing the response', async (t) => {
     const avatar = `pw-quiet-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
     const generate = await generateServer(t, 'A quiet answer.');
@@ -336,7 +336,7 @@ test('a quiet generation\'s prompt reaches the backend, and its answer isn\'t st
     assert.equal(data.assistant_node_id ?? null, null, 'a quiet answer is not stored');
 });
 
-test('a first send in a new chat with no greeting starts the chat with the user message', async (t) => {
+test('starts a new chat without a greeting with the user message', async (t) => {
     const avatar = `pw-empty-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
     const generate = await generateServer(t, 'Hello.');
@@ -349,7 +349,7 @@ test('a first send in a new chat with no greeting starts the chat with the user 
     assert.deepEqual((await pathTo({ avatar }, data.assistant_node_id)).messages.map(m => m.mes), ['Anyone here?', 'Hello.']);
 });
 
-test('no node_id is refused once the chat has messages and the session isn\'t at its start, and taken at the start of a new chat', async (t) => {
+test('rejects a missing node_id unless at the start of a new chat', async (t) => {
     const avatar = `pw-root-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
     const elsewhere = newSessionKey();
@@ -380,7 +380,7 @@ function watchAppends() {
     return { appends: () => commits.filter(c => c.length > 0).map(c => c.length), stop: () => user.store.events.off('commit', listen) };
 }
 
-test('under a greeting no one has answered, a send stores the greeting with the user message, and the answer carries the tree\'s openings', async (t) => {
+test('stores an unanswered greeting with the sent user message', async (t) => {
     const avatar = `pw-one-write-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
     const generate = await generateServer(t, 'At dawn.');
@@ -400,7 +400,7 @@ test('under a greeting no one has answered, a send stores the greeting with the 
     assert.equal(openings.openings.openings.alternatives[0].node_id, reply.stored.find(s => s.ref === 'o').node_id);
 });
 
-test('under a greeting no one has answered, a reply with nothing sent is stored with the greeting; a quiet one stores nothing unless it sets a chat variable', async (t) => {
+test('stores an unanswered greeting on an empty send but not on a quiet one', async (t) => {
     const avatar = `pw-reply-write-${randomUUID()}.png`;
     await writeCharacter(avatar, 'Rex');
     const generate = await generateServer(t, 'I speak first.');

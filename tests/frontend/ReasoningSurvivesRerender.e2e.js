@@ -76,7 +76,7 @@ const WANT = {
 };
 
 for (const autoParse of [false, true]) {
-    test(`a reply's reasoning survives redraws (auto-parse ${autoParse ? 'on' : 'off'})`, async ({ page }) => {
+    test(`keeps a reply's reasoning across re-renders (auto-parse ${autoParse ? 'on' : 'off'})`, async ({ page }) => {
         await testSetup.awaitST({ page });
         const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const avatar = await createCharacter(page, `Reasoner-${stamp}`);

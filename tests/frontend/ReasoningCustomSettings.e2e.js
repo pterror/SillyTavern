@@ -6,7 +6,7 @@ test.use({ freshAccount: true, upstreamFiles: { 'settings.json': JSON.stringify(
     power_user: { reasoning: { prefix: '<custom>', suffix: '</custom>', separator: 'custom separator', auto_parse: true } },
 }) } });
 
-test('older custom reasoning settings without a template name survive startup and reload', async ({ page }) => {
+test('keeps old custom reasoning settings without a template name across reload', async ({ page }) => {
     await testSetup.awaitST({ page });
     await expect(page.locator('#reasoning_template_control')).toContainText('[Migrated] Custom');
     await expect(page.locator('#reasoning_prefix')).toHaveValue('<custom>');

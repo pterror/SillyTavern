@@ -53,7 +53,7 @@ test.describe('findCharAsync', () => {
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
     });
 
-    test('/char-find finds a character the page does not hold, by name and by avatar key', async ({ page }) => {
+    test('finds an uncached character by name and avatar key with /char-find', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const name = `FindCharUnheld ${stamp}`;
         const avatar = await createUnheldCharacter(page, name);
@@ -63,7 +63,7 @@ test.describe('findCharAsync', () => {
         expect(await run(page, `/char-find "FindCharNobody ${stamp}"`)).toBe('');
     });
 
-    test('/char-find warns when two characters share the name, and answers the first', async ({ page }) => {
+    test('warns on a shared name and returns the first match', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const name = `FindCharTwin ${stamp}`;
         const first = await createUnheldCharacter(page, name);

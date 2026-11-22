@@ -69,7 +69,7 @@ async function fresh(engine) {
 }
 
 for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
-    test(`${kind}: a group's first message offers every member's card greetings, in member order then card order, each by its member`, async () => {
+    test(`${kind}: offers every member's card greetings in member then card order`, async () => {
         const { store, chats, t, listed, shown } = await fresh(engine);
         const { all, o } = await listed();
         assert.deepEqual(all, [['ann.png', 'Ann 0', false], ['ann.png', 'Ann 1', false], ['bo.png', 'Bo 0', false], ['bo.png', 'Bo 4', false]]);
@@ -86,7 +86,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: a member's greeting stored is kept by its member in that greeting's group, and its card greeting is that opening`, async () => {
+    test(`${kind}: stores a member's greeting in that greeting's group`, async () => {
         const { store, chats, t, listed, store1, decodedOf } = await fresh(engine);
         const node = await store1(by(bo, 'Bo 4', { greeting_id: 4 }));
         const { stored, message } = await decodedOf(node);
@@ -116,7 +116,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: choosing a member's greeting shows it until that card's default changes, and one choice replaces another`, async () => {
+    test(`${kind}: shows a chosen greeting until the card's default changes`, async () => {
         const { store, chats, t, shown } = await fresh(engine);
         await chats.chooseCardGreeting({ tree: t, greeting: { card: bo.id, id: 4 }, actor: a });
         const [session] = await store.chatRead('ids', { space: 1, keys: [a.session] });
@@ -134,7 +134,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: editing a member's greeting not stored stores an opening by that member after it, the greeting staying offered`, async () => {
+    test(`${kind}: stores an edited unstored greeting as that member's`, async () => {
         const { store, chats, t, listed, decodedOf, edit } = await fresh(engine);
         const added = await chats.appendMessages({ tree: t, treeSpeaker: null, after: null, contents: [by(bo, 'Bo 0, edited', { greeting_id: 0 })], actor: a });
         const node = added.node_ids[0];
@@ -174,7 +174,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: members coming and going: the current members' card greetings are offered, and stored openings stay`, async () => {
+    test(`${kind}: offers current members' greetings and keeps stored ones as members change`, async () => {
         const { store, listed, store1 } = await fresh(engine);
         await store1(by(ann, 'Ann 0', { greeting_id: 0 }));
         await store1(by(ann, 'Ann 1, edited', { greeting_id: 1 }));

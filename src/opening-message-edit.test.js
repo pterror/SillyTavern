@@ -9,7 +9,7 @@ const nodeId = alt => `greeting:${alt.greeting.avatar}:${alt.greeting.id}:${alt.
 const page = { first: undefined, count: 1, speaker: 'Cara', sendDate: '', greetingNodeId: nodeId,
     isStored: id => typeof id === 'string' && !id.startsWith('greeting:'), isProvisional: id => typeof id === 'string' && id.startsWith('greeting:') };
 
-test('stored opening edit deltas match fresh projections without rebuilding the opening projection', async () => {
+test('matches fresh projections with stored edit deltas', async () => {
     const user = await (await import('../tests/converted-user.fixture.js')).emptyUser('opening-message-edit-');
     try {
         const { chats, lib } = user.store;

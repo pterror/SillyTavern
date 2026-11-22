@@ -25,8 +25,8 @@ afterEach(async () => {
     await user.close();
 });
 
-describe('the default settings template on a fresh install', () => {
-    test('shows "ST Default" on Seraphina, as upstream does, and seeds none of the six default tags', async () => {
+describe('default settings template', () => {
+    test('selects "ST Default" for Seraphina without default tags', async () => {
         jest.spyOn(console, 'info').mockImplementation(() => {});
         jest.spyOn(console, 'log').mockImplementation(() => {});
         const { directories } = user;

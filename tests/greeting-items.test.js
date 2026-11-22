@@ -34,8 +34,8 @@ async function write(avatar, greetings, defaultIndex, model) {
     return user.store.lib.greetingModel(avatar);
 }
 
-describe('a card\'s greetings in the store', () => {
-    test('a new card numbers its greetings in order, the default among them', async () => {
+describe('card greetings in the store', () => {
+    test('numbers a new card\'s greetings in order', async () => {
         expect(await write('a.png', ['x', 'y', 'z'], 1)).toEqual({
             greetings: [{ id: 0, text: 'x' }, { id: 1, text: 'y' }, { id: 2, text: 'z' }], defaultId: 1, nextId: 3, defaultEpoch: 0,
         });
@@ -45,14 +45,14 @@ describe('a card\'s greetings in the store', () => {
         expect(card.data.alternate_greetings).toEqual(['x', 'z']);
     });
 
-    test('a whole card written again keeps the id of every text it already had', async () => {
+    test('keeps ids when a whole card is rewritten', async () => {
         await write('b.png', ['x', 'y', 'z'], 0);
         expect(await write('b.png', ['z', 'new', 'x'], 2)).toEqual({
             greetings: [{ id: 2, text: 'z' }, { id: 3, text: 'new' }, { id: 0, text: 'x' }], defaultId: 0, nextId: 4, defaultEpoch: 0,
         });
     });
 
-    test('a change by id keeps ids through an edit, a move and a new default; a deleted id is never given again', async () => {
+    test('keeps ids through edits and moves and never reuses one', async () => {
         const start = await write('c.png', ['x', 'y', 'z'], 0);
         const [x, y, z] = start.greetings;
         const moved = { greetings: [{ ...z, text: 'z edited' }, x, y], defaultId: y.id, nextId: start.nextId };
@@ -65,12 +65,12 @@ describe('a card\'s greetings in the store', () => {
         expect(greetingList.cardToGreetingsModel(card)).toEqual({ greetings: ['z edited', 'x', 'w'], defaultIndex: null });
     });
 
-    test('greetings given with a write must be the card\'s', async () => {
+    test('rejects given greetings that are not the card\'s', async () => {
         const start = await write('d.png', ['x'], 0);
         await expect(write('d.png', ['y'], 0, start)).rejects.toThrow('aren\'t the card\'s');
     });
 
-    test('many moves place greetings again without losing any', async () => {
+    test('keeps every greeting through many moves', async () => {
         let model = await write('e.png', ['a', 'b', 'c', 'd', 'e'], null);
         for (let round = 0; round < 30; round++) {
             const greetings = [...model.greetings];
@@ -83,8 +83,8 @@ describe('a card\'s greetings in the store', () => {
     });
 });
 
-describe('a card written with the same greeting twice', () => {
-    test('keeps the first copy, the default on it', async () => {
+describe('duplicate greetings', () => {
+    test('keeps the first copy and moves the default to it', async () => {
         const card = JSON.parse(cardJson(['x', 'y', 'x', 'z'], 2));
         await user.store.lib.writeCard(user.directories, 'dupes.png', JSON.stringify(card));
         const model = await user.store.lib.greetingModel('dupes.png');
@@ -94,13 +94,13 @@ describe('a card written with the same greeting twice', () => {
         expect(greetingList.cardToGreetingsModel(stored)).toEqual({ greetings: ['x', 'y', 'z'], defaultIndex: 0 });
     });
 
-    test('given greetings with the same text twice are refused', async () => {
+    test('rejects given greetings with duplicate text', async () => {
         await expect(write('dupes2.png', ['x', 'x'], 0, { greetings: [{ id: 0, text: 'x' }, { id: 1, text: 'x' }], defaultId: 0, nextId: 2 }))
             .rejects.toThrow(/same text twice|aren't the card's/);
     });
 });
 
-describe('a card written over a stored one takes the card\'s greetings', () => {
+describe('overwriting a stored card', () => {
     /**
      * @param {string} avatar
      * @param {number} greeting
@@ -111,7 +111,7 @@ describe('a card written over a stored one takes the card\'s greetings', () => {
         return user.store.lib.store.chatRead('draft', { tree: entity?.id, greeting });
     }
 
-    test('a greeting whose text is unchanged keeps its id and its draft; the others get new ids and lose theirs', async () => {
+    test('keeps ids and drafts only for unchanged greetings', async () => {
         const { TYPE } = await import('../src/library-codes.js');
         const start = await write('replaced.png', ['x', 'y', 'z'], 0);
         const entity = await user.store.lib.entity(TYPE.character, 'replaced.png');
@@ -133,7 +133,7 @@ describe('a card written over a stored one takes the card\'s greetings', () => {
         ['different', ['p', 'q']],
         ['fewer', ['y']],
         ['none', []],
-    ])('with %s greetings, the stored ones are exactly the card\'s', async (what, greetings) => {
+    ])('stores exactly the card\'s greetings given %s', async (what, greetings) => {
         await write(`all-${what}.png`, ['x', 'y', 'z'], 0);
         const after = await write(`all-${what}.png`, greetings, greetings.length ? 0 : null);
         expect(after.greetings.map(g => g.text)).toEqual(greetings);

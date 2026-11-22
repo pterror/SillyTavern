@@ -98,9 +98,9 @@ async function writeExistingNonDigitGroup(id = 'legacy-group') {
     return group;
 }
 
-describe('a group route answers 400 for an id that can\'t name a group', () => {
+describe('unusable group ids', () => {
     for (const route of ['/api/groups/save-partial', '/api/groups/delete']) {
-        test.each(UNUSABLE_IDS)(`${route} rejects %s`, async (_label, id) => {
+        test.each(UNUSABLE_IDS)(`${route} returns 400 for %s`, async (_label, id) => {
             const created = await createGroup();
             const before = await stored(created.id);
             const { status } = await post(route, { ...before, id, props: { name: 'Changed' } });
@@ -111,8 +111,8 @@ describe('a group route answers 400 for an id that can\'t name a group', () => {
     }
 });
 
-describe('an existing group keeps working whatever its id', () => {
-    test('/api/groups/save-partial, /api/chats/new, /batch and /delete on a non-digit group', async () => {
+describe('non-digit group ids', () => {
+    test('work with /api/groups/save-partial, /api/chats/new, /batch and /delete', async () => {
         await writeExistingNonDigitGroup('legacy-group');
         const tab = (await import('../src/chat-engine.js')).newSessionKey();
         const withTab = { 'X-ST-Session': tab };
@@ -134,8 +134,8 @@ describe('an existing group keeps working whatever its id', () => {
     });
 });
 
-describe('/api/groups/batch skips an id it can\'t serve instead of failing the batch', () => {
-    test.each([...UNUSABLE_IDS, ['an unknown non-digit id', 'no-such-group'], ['an unknown digit id', '424242']])('skips %s', async (_label, id) => {
+describe('POST /api/groups/batch', () => {
+    test.each([...UNUSABLE_IDS, ['an unknown non-digit id', 'no-such-group'], ['an unknown digit id', '424242']])('skips %s instead of failing the batch', async (_label, id) => {
         const created = await createGroup();
         await writeExistingNonDigitGroup('legacy-group');
         const { status, body } = await post('/api/groups/batch', { ids: [created.id, id, 'legacy-group'] });
@@ -144,8 +144,8 @@ describe('/api/groups/batch skips an id it can\'t serve instead of failing the b
     });
 });
 
-describe('every group route accepts a digit string and an integer number', () => {
-    test.each([['a digit string', String], ['an integer number', Number]])('/api/groups/save-partial, /api/chats/new, /batch and /delete with %s', async (_label, as) => {
+describe('numeric group ids', () => {
+    test.each([['a digit string', String], ['an integer number', Number]])('work as %s with /api/groups/save-partial, /api/chats/new, /batch and /delete', async (_label, as) => {
         const created = await createGroup();
         const id = as(created.id);
         const tab = (await import('../src/chat-engine.js')).newSessionKey();
@@ -168,7 +168,7 @@ describe('every group route accepts a digit string and an integer number', () =>
 });
 
 describe('a group with a numeric id', () => {
-    test('/api/groups/batch and the stored group have the id as a string', async () => {
+    test('stores and returns the id as a string', async () => {
         await writeLegacyGroup(777);
         expect((await stored(777)).id).toBe('777');
         const { status, body } = await post('/api/groups/batch', { ids: ['777'] });
@@ -176,14 +176,14 @@ describe('a group with a numeric id', () => {
         expect(body).toEqual([expect.objectContaining({ id: '777', name: 'Legacy 777' })]);
     });
 
-    test('getGroupsByIds()', async () => {
+    test('returns the id as a string from getGroupsByIds()', async () => {
         await writeLegacyGroup(777);
         expect((await groupsModule.getGroupsByIds(directories, ['777']))['777']).toMatchObject({ id: '777' });
     });
 });
 
-describe('each existing write of a legacy group file stores chat_id and chats as strings', () => {
-    test('migrateGroupChatsMetadataFormat()', async () => {
+describe('legacy group file writes', () => {
+    test('store chat_id and chats as strings in migrateGroupChatsMetadataFormat()', async () => {
         const group = { id: 777, name: 'Legacy 777', members: [], disabled_members: [], chat_id: 5, chats: [5, 'Named chat'], fav: false, chat_metadata: {} };
         fs.writeFileSync(path.join(directories.groups, '777.json'), JSON.stringify(group));
         await groupsModule.migrateGroupChatsMetadataFormat([directories]);

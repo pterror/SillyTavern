@@ -3,7 +3,7 @@ import { testSetup } from './frontent-test-utils.js';
 import { connectLlamaCpp, createCharacter, openCharacter, startLlamaCpp } from './llamacpp-mock.js';
 import { connectOpenAICompat, startOpenAICompat } from './openai-mock.js';
 
-test('a quiet prompt with a response length asks the backend for that many tokens, and leaves the setting alone', async ({ page }) => {
+test('requests the response length and leaves the setting alone', async ({ page }) => {
     const llama = await startLlamaCpp();
     try {
         await testSetup.awaitST({ page });
@@ -24,7 +24,7 @@ test('a quiet prompt with a response length asks the backend for that many token
     }
 });
 
-test('the same over chat completion: max_tokens is the quiet prompt\'s, the setting stays', async ({ page }) => {
+test('sets max_tokens from the quiet prompt over chat completion', async ({ page }) => {
     const mock = await startOpenAICompat();
     try {
         await testSetup.awaitST({ page });
@@ -47,7 +47,7 @@ test('the same over chat completion: max_tokens is the quiet prompt\'s, the sett
     }
 });
 
-test('a quiet prompt that skips world info and the author\'s note says so in its generation request, and forces the character\'s name', async ({ page }) => {
+test('flags skipped world info and author\'s note and forces the name', async ({ page }) => {
     const llama = await startLlamaCpp();
     try {
         await testSetup.awaitST({ page });

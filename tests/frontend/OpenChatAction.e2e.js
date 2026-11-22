@@ -47,7 +47,7 @@ async function requestsDuring(page, run) {
     return seen;
 }
 
-test('opening a character is one request and writes nothing but what was opened', async ({ page }) => {
+test('opens a character in one request with no extra writes', async ({ page }) => {
     await testSetup.awaitST({ page });
     await openCharacterManagementDrawer(page);
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
@@ -76,7 +76,7 @@ test('opening a character is one request and writes nothing but what was opened'
     expect(state).toEqual({ chat: expect.stringMatching(new RegExp(`^Open-${stamp} - \\d{4}-\\d{2}-\\d{2}@\\d{2}h\\d{2}m\\d{2}s\\d{3}ms$`)), current: state.chat, active: avatar });
 });
 
-test('a group chat with no messages shows one opening of its members\' greetings unsaved, and stores it before the first message', async ({ page }) => {
+test('shows an empty group chat greeting unsaved until the first message', async ({ page }) => {
     await testSetup.awaitST({ page });
     await openCharacterManagementDrawer(page);
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;

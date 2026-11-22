@@ -24,7 +24,7 @@ beforeEach(() => {
 });
 
 describe('holdCharacter', () => {
-    test('holds a full card, and refuses a shallow row', () => {
+    test('caches a full card and rejects a shallow row', () => {
         const full = { avatar: 'full.png', name: 'Full', description: 'd', shallow: false };
         expect(holdCharacter(full)).toBe(full);
         expect(charactersStore.get('full.png')).toBe(full);
@@ -34,13 +34,13 @@ describe('holdCharacter', () => {
         expect(() => setCharacterId({ avatar: 'row.png', name: 'Row', shallow: true })).toThrow(TypeError);
     });
 
-    test('a character already held is kept as it is, even when handed its shallow row', () => {
+    test('keeps a cached character when given its shallow row', () => {
         expect(holdCharacter({ avatar: 'gamma.png', name: 'Gamma', shallow: true })).toBe(gamma);
     });
 });
 
-describe('what the page keeps holding', () => {
-    test('the open character and the open group\'s members are kept; the others are let go', () => {
+describe('character cache retention', () => {
+    test('keeps the open character and group members and releases the rest', () => {
         jest.useFakeTimers();
         try {
             setOpenGroupId('pair');
@@ -56,7 +56,7 @@ describe('what the page keeps holding', () => {
         }
     });
 
-    test('a keeper keeps the characters it names', () => {
+    test('keeps the characters a keeper names', () => {
         jest.useFakeTimers();
         const stop = keepHeldCharacters(() => ['gamma.png']);
         try {

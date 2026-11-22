@@ -17,7 +17,7 @@ async function loadApp(page) {
 }
 
 test.describe('stacked drawers', () => {
-    test('two holes cut only their own rectangles', async ({ page }) => {
+    test('cuts only the rectangles of two holes', async ({ page }) => {
         await loadApp(page);
         const hits = await page.evaluate(async () => {
             const { setHoles } = await import('./scripts/util/underlay-clip.js');
@@ -44,7 +44,7 @@ test.describe('stacked drawers', () => {
         expect(hits).toEqual({ inFirst: false, inSecond: false, betweenHoles: true, belowFirst: true, rightOfSecond: true, corner: true });
     });
 
-    test('character management, then character info, then the chat: each point shows the topmost layer there', async ({ page }) => {
+    test('shows the topmost layer at each point across three layers', async ({ page }) => {
         await page.setViewportSize({ width: 1400, height: 900 });
         await loadApp(page);
         await setStackedDrawers(page, true);
@@ -77,7 +77,7 @@ test.describe('stacked drawers', () => {
         expect(wrong).toEqual([]);
     });
 
-    test('once nothing moves, the stack stops: no layer is rewritten while the page is idle', async ({ page }) => {
+    test('stops rewriting layers once the page is idle', async ({ page }) => {
         await page.setViewportSize({ width: 1400, height: 900 });
         await loadApp(page);
         await setStackedDrawers(page, true);
@@ -97,7 +97,7 @@ test.describe('stacked drawers', () => {
         expect(rewrites).toEqual([]);
     });
 
-    test('picking a character from fullscreen character management brings its chat to the front', async ({ page }) => {
+    test('brings the picked character\'s chat to the front', async ({ page }) => {
         await page.setViewportSize({ width: 1400, height: 900 });
         await loadApp(page);
         await setStackedDrawers(page, true);

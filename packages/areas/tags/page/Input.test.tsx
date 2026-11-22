@@ -52,7 +52,7 @@ function mount(search: InputPorts['search'], choose = vi.fn(async () => {})) {
     return { host, input, type, press, choose, dispose, commands };
 }
 
-test('late search answers cannot replace the current suggestions', async () => {
+test('ignores late search responses', async () => {
     const pending: ((rows: TagSuggestion[]) => void)[] = [];
     const s = mount(
         () =>
@@ -69,7 +69,7 @@ test('late search answers cannot replace the current suggestions', async () => {
     expect(document.querySelector('[role="option"]')?.textContent).toBe('New');
 });
 
-test('keyboard movement names a drawn option while focus stays in the input, and Enter adds it once', async () => {
+test('moves the highlight with the keyboard and adds once on Enter', async () => {
     const s = mount(async () => [{ value: 'First' }, { value: 'Second', thing: '123' }]);
     await vi.waitFor(() => expect(document.querySelectorAll('[role="option"]')).toHaveLength(2));
     s.press('ArrowDown');
@@ -91,7 +91,7 @@ test('keyboard movement names a drawn option while focus stays in the input, and
     expect(document.querySelector('.st-autocomplete-menu')).toBeNull();
 });
 
-test('Escape closes pending suggestions and their late answer cannot reopen the popup', async () => {
+test('closes suggestions on Escape and keeps them closed', async () => {
     let answer: (rows: TagSuggestion[]) => void = () => {};
     const s = mount(
         () =>
@@ -121,7 +121,7 @@ test('Escape closes pending suggestions and their late answer cannot reopen the 
     expect(s.choose).not.toHaveBeenCalled();
 });
 
-test('a second selection is not dropped while the first tag is being created', async () => {
+test('keeps a second selection while the first tag is created', async () => {
     const choose = vi.fn(() => new Promise<void>(() => {}));
     const s = mount(async (term) => [{ value: term === '' ? 'First' : term }], choose);
     await vi.waitFor(() => expect(document.querySelector('[role="option"]')?.textContent).toBe('First'));

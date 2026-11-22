@@ -42,7 +42,7 @@ async function chatNamed(owner, name) {
 
 const GROUP_ID = '1700000000000';
 
-test('a new store is marked to import its upstream data once', async () => {
+test('marks a new store to import upstream data once', async () => {
     const [pending] = await store.lib.store.meta([UPSTREAM_META]);
     assert.ok(pending !== null && pending !== undefined);
     assert.ok(await resumeUpstreamImport(store, directories));
@@ -50,7 +50,7 @@ test('a new store is marked to import its upstream data once', async () => {
     assert.equal(await resumeUpstreamImport(store, directories), null);
 });
 
-test('groups, books, chats and group chats go in, every swipe kept; a second run imports nothing', async () => {
+test('imports groups, books and chats once with every swipe', async () => {
     await writeCharacter('nia.png', 'Nia');
     write('chats/nia/Nia - 2024-01-01@10h00m00s.jsonl', jsonl([
         { user_name: 'User', character_name: 'Nia', chat_metadata: { note_prompt: 'kept' } },
@@ -90,7 +90,7 @@ test('groups, books, chats and group chats go in, every swipe kept; a second run
     assert.equal((await store.chats.bookmarks({ tree: await treeOf(store, { avatar: 'nia.png' }), limit: 500 })).rows.length, 1);
 });
 
-test('a chat stored before a stop that left it out of the map isn\'t imported again', async () => {
+test('does not reimport a chat a stop left out of the map', async () => {
     const mapPath = path.join(directories.root, MAP_FILE);
     const map = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
     delete map.chats['chats/nia/Nia - 2024-01-01@10h00m00s.jsonl'];
@@ -100,7 +100,7 @@ test('a chat stored before a stop that left it out of the map isn\'t imported ag
     assert.ok(run.present.some(p => p.file === 'chats/nia/Nia - 2024-01-01@10h00m00s.jsonl'));
 });
 
-test('what can\'t be imported is listed with why, and the rest goes in', async () => {
+test('lists what cannot be imported and imports the rest', async () => {
     write('chats/nobody/Nobody - chat.jsonl', jsonl([{ name: 'Nobody', is_user: false, mes: 'x', extra: {} }]));
     write('chats/nia/Broken.jsonl', `${JSON.stringify({ chat_metadata: {} })}\n{not json\n${JSON.stringify({ name: 'Nia', mes: 'ok', extra: {} })}`);
     write('group chats/Orphan.jsonl', jsonl([{ name: 'User', is_user: true, mes: 'x', extra: {} }]));
@@ -123,7 +123,7 @@ test('what can\'t be imported is listed with why, and the rest goes in', async (
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(directories.root, MAP_FILE), 'utf8')).notImported, run.notImported);
 });
 
-test('a 10k-message chat goes in as one import', async () => {
+test('imports a 10k-message chat in one import', async () => {
     /** @type {object[]} */
     const lines = [{ chat_metadata: {} }];
     for (let i = 0; i < 10_000; i++) {
@@ -143,7 +143,7 @@ test('a 10k-message chat goes in as one import', async () => {
     assert.deepEqual(chat[9_998].swipes, ['reply 9998', 'alt 9998']);
 });
 
-test('upstream\'s extra books go in once the characters are in, a character with no main world keeping none', async () => {
+test('imports upstream extra books after the characters', async () => {
     await store.lib.books.write('Extra', { entries: {} });
     await store.lib.books.write('Main', { entries: {} });
     await writeCharacter('loose.png', 'Loose', { world: '' });

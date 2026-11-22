@@ -73,14 +73,14 @@ async function bookVersion(name) {
     return (await lib.entities([id]))[0]?.version;
 }
 
-describe('a book saved whole', () => {
-    test('a saved book reads back as it was saved, top-level fields and all', async () => {
+describe('whole-book saves', () => {
+    test('reads a saved book back unchanged', async () => {
         const data = { entries: { 0: makeEntry(0, 'Alpha'), 1: makeEntry(1, 'Beta') }, name: 'Book', extensions: { foo: 'bar' } };
         expect((await saveBook({ name: 'Book', data })).status).toBe(200);
         expect(await getBook('Book')).toEqual(data);
     });
 
-    test('a save that changes nothing writes nothing', async () => {
+    test('writes nothing for an unchanged save', async () => {
         const data = { entries: { 0: makeEntry(0, 'Alpha') } };
         await saveBook({ name: 'Same', data });
         const before = await bookVersion('Same');
@@ -88,19 +88,19 @@ describe('a book saved whole', () => {
         expect(await bookVersion('Same')).toBe(before);
     });
 
-    test('removing an entry removes only it', async () => {
+    test('removes only the removed entry', async () => {
         await saveBook({ name: 'Book', data: { entries: { 0: makeEntry(0, 'Alpha'), 1: makeEntry(1, 'Beta') } } });
         await saveBook({ name: 'Book', data: { entries: { 1: makeEntry(1, 'Beta') } } });
         expect(await getBook('Book')).toEqual({ entries: { 1: makeEntry(1, 'Beta') } });
     });
 
-    test('a book that does not exist reads as the dummy object', async () => {
+    test('reads a missing book as the dummy object', async () => {
         expect(await getBook('Nope')).toEqual({ entries: {} });
     });
 });
 
-describe('readWorldInfoFile (upstream\'s synchronous export)', () => {
-    test('reads what the asynchronous read reads; a missing book is the dummy object or null', async () => {
+describe('readWorldInfoFile', () => {
+    test('matches the asynchronous read', async () => {
         const data = { entries: { 0: makeEntry(0, 'Alpha') }, name: 'Sync' };
         await saveBook({ name: 'Sync', data });
         expect(worldInfoFiles.readWorldInfoFile(directories, 'Sync', false)).toEqual(await getBook('Sync'));
@@ -109,7 +109,7 @@ describe('readWorldInfoFile (upstream\'s synchronous export)', () => {
         expect(worldInfoFiles.readWorldInfoFile(directories, '', true)).toEqual({ entries: {} });
     });
 
-    test('before the store is open it opens it on this thread, and that is the store every later read and write uses', async () => {
+    test('opens the store on this thread when closed', async () => {
         await saveBook({ name: 'Before', data: { entries: { 0: makeEntry(0, 'kept') } } });
         await stores.closeUserStores();
         expect(worldInfoFiles.readWorldInfoFile(directories, 'Before', false).entries['0'].content).toBe('kept');
@@ -119,8 +119,8 @@ describe('readWorldInfoFile (upstream\'s synchronous export)', () => {
     });
 });
 
-describe('deleting a book unlinks', () => {
-    test('the characters and chats that link the book, and leaves no entry or deleted entry of it', async () => {
+describe('book deletion', () => {
+    test('unlinks characters and chats and leaves no entries', async () => {
         const store = await stores.userStore(directories, 'u');
         const { lib, chats } = store;
         await saveBook({ name: 'Linked', data: { entries: { 0: makeEntry(0, 'Alpha'), 1: makeEntry(1, 'Beta') } } });
@@ -149,17 +149,17 @@ describe('deleting a book unlinks', () => {
     });
 });
 
-describe('a copy of a character\'s embedded lorebook', () => {
+describe('embedded lorebook copies', () => {
     const copy = { entries: { 0: makeEntry(0, 'Card lore') }, originalData: { name: 'Card book', entries: [{ id: 0, keys: ['key0'], content: 'Card lore', enabled: true, insertion_order: 100 }] } };
 
-    test('is not stored by /create', async () => {
+    test('stores none on /create', async () => {
         expect((await saveBook({ name: 'Copy', data: copy })).status).toBe(400);
         expect(await getBook('Copy')).toEqual({ entries: {} });
     });
 });
 
 describe('worldinfo /create', () => {
-    test('creates a brand-new, empty book with the given name when it is free', async () => {
+    test('creates an empty book with a free name', async () => {
         const res = await postJson('/api/worldinfo/create', { name: 'Fresh Book' });
         expect(await res.json()).toEqual({ ok: true, name: 'Fresh Book', unreachedLoops: [] });
         expect((await getBook('Fresh Book')).entries).toEqual({});
@@ -170,7 +170,7 @@ describe('worldinfo /create', () => {
         expect((await (await postJson('/api/worldinfo/create', { name: '   ' })).json()).name).toBe('New World (1)');
     });
 
-    test('silently mints "<name> (<N>)" against the stored books when the name is taken (default unique:true)', async () => {
+    test('mints "<name> (<N>)" for a taken name by default', async () => {
         await postJson('/api/worldinfo/create', { name: 'Taken' });
         expect((await (await postJson('/api/worldinfo/create', { name: 'Taken' })).json()).name).toBe('Taken (1)');
         expect((await (await postJson('/api/worldinfo/create', { name: 'Taken' })).json()).name).toBe('Taken (2)');
@@ -178,7 +178,7 @@ describe('worldinfo /create', () => {
         expect((await lib.books.list()).map(b => b.file_id)).toEqual(['Taken (1)', 'Taken (2)', 'Taken']);
     });
 
-    test('unique:false rejects a taken name, unless replace; creates the exact name when it is free', async () => {
+    test('rejects a taken name with unique:false', async () => {
         expect((await postJson('/api/worldinfo/create', { name: 'Exact', unique: false })).status).toBe(200);
         expect((await postJson('/api/worldinfo/create', { name: 'Exact', unique: false })).status).toBe(409);
         const data = { entries: { 0: makeEntry(0, 'Replaced') } };
@@ -192,7 +192,7 @@ describe('worldinfo /create', () => {
     });
 });
 
-describe('worldinfo missing books', () => {
+describe('missing books', () => {
     afterEach(() => {
         jest.restoreAllMocks();
     });
@@ -205,7 +205,7 @@ describe('worldinfo missing books', () => {
         return errorSpy.mock.calls.filter(([message]) => String(message).includes(`${name}.json`)).length;
     }
 
-    test('a read of a missing book answers an empty book every time and prints once, until the book is found again', async () => {
+    test('returns an empty book and logs once per absence', async () => {
         const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
         for (let i = 0; i < 3; i++) {
             expect(await getBook('Ghost Get')).toEqual({ entries: {} });
@@ -237,7 +237,7 @@ describe('lorebook actions', () => {
         ({ jsonHash } = await import('../public/scripts/hash-utils.js'));
     });
 
-    test('additional-books changes a character\'s links after the first, as an action, writing no settings', async () => {
+    test('changes additional character links without writing settings', async () => {
         const { lib } = await stores.userStore(directories, 'u');
         const { readAllSettingsAsJson } = await import('../src/settings-store.js');
         const data = { name: 'Extra', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [] };
@@ -264,7 +264,7 @@ describe('lorebook actions', () => {
         expect(await (await op({ op: 'remove', books: [] })).json()).toEqual({ result: 'ok', extraBooks: ['X'] });
     });
 
-    test('a rename moves the characters\' links with the world: they name it by id', async () => {
+    test('moves character links on rename', async () => {
         const { lib } = await stores.userStore(directories, 'u');
         const data = { name: 'Linker', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [] };
         const card = (/** @type {string} */ world) => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', ...data, data: { ...data, extensions: { world } } });
@@ -285,8 +285,8 @@ describe('lorebook actions', () => {
     });
 });
 
-describe('the worlds chosen at the settings edges', () => {
-    test('the page reads the worlds used in every chat and the characters\' extra links; no hash covers them and no save from the page changes them', async () => {
+describe('settings world choices', () => {
+    test('reads chat and character worlds without hashing or saving them', async () => {
         const { lib } = await stores.userStore(directories, 'u');
         const { readSettingsAtPaths, writeSettingsKeys } = await import('../src/settings-store.js');
         const data = { name: 'Lore', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [] };
@@ -321,8 +321,8 @@ describe('the worlds chosen at the settings edges', () => {
     });
 });
 
-describe('the entry endpoints the slash commands use', () => {
-    test('create makes an entry with the fields asked for; get reads it with its timed effect hash; set changes fields; find finds it', async () => {
+describe('slash command entry endpoints', () => {
+    test('creates, gets, sets and finds an entry', async () => {
         await saveBook({ name: 'Slash', data: { entries: { 0: makeEntry(0, 'Alpha') } } });
         const made = await (await postJson('/api/worldinfo/entry/create', { name: 'Slash', data: { key: ['beacon'], content: 'Bright' } })).json();
         expect(made).toEqual({ ok: true, entry: { uid: 1 } });
@@ -337,7 +337,7 @@ describe('the entry endpoints the slash commands use', () => {
         expect(await (await postJson('/api/worldinfo/entry/find', { name: 'Slash', field: 'content', text: 'nothing like it' })).json()).toEqual({ uid: null });
     });
 
-    test('a missing book or entry is 404, a malformed ask 400', async () => {
+    test('rejects missing books or entries and malformed requests', async () => {
         await saveBook({ name: 'Slash', data: { entries: { 0: makeEntry(0, 'Alpha') } } });
         expect((await postJson('/api/worldinfo/entry/get', { name: 'Nope', uid: 0 })).status).toBe(404);
         expect((await postJson('/api/worldinfo/entry/get', { name: 'Slash', uid: 9 })).status).toBe(404);

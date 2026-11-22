@@ -86,13 +86,13 @@ describe('POST /api/characters/changes', () => {
         expect((await postJson('/api/characters/changes', { sinceSeq: 'nope' })).status).toBe(400);
     });
 
-    test('sinceSeq: 0 on an empty library returns an empty change list at seq 0', async () => {
+    test('returns no changes at seq 0 for an empty library', async () => {
         const response = await postJson('/api/characters/changes', { sinceSeq: 0 });
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ seq: 0, changes: [], truncated: false, hasMore: false });
     });
 
-    test('sinceSeq: 0 names every character as an upsert: every real write path logs a changes row', async () => {
+    test('lists every character as an upsert from sinceSeq 0', async () => {
         await seedCharacter('Alice.png');
         await seedCharacter('Bob.png');
         await seedCharacter('Carol.png');
@@ -107,7 +107,7 @@ describe('POST /api/characters/changes', () => {
         expect(body.changes.every(c => c.op === 'upsert')).toBe(true);
     });
 
-    test('a client caught up to the current seq gets an empty change list back', async () => {
+    test('returns no changes for a client at the current seq', async () => {
         await seedCharacter('Alice.png');
         const first = await (await postJson('/api/characters/changes', { sinceSeq: 0 })).json();
 
@@ -116,7 +116,7 @@ describe('POST /api/characters/changes', () => {
         expect(await second.json()).toEqual({ seq: first.seq, changes: [], truncated: false, hasMore: false });
     });
 
-    test('only the ids that actually changed since sinceSeq come back, not the whole library', async () => {
+    test('returns only ids changed since sinceSeq', async () => {
         await seedCharacter('Alice.png');
         await seedCharacter('Bob.png');
         const afterFirstTwo = await (await postJson('/api/characters/changes', { sinceSeq: 0 })).json();
@@ -128,7 +128,7 @@ describe('POST /api/characters/changes', () => {
         expect(body.changes).toEqual([{ id: 'Carol.png', op: 'upsert', fields: null }]);
     });
 
-    test('a deleted character comes back as an explicit op: \'delete\' entry, not merely absent from a listing', async () => {
+    test('returns a deleted character as a delete entry', async () => {
         await seedCharacter('Alice.png');
         const afterCreate = await (await postJson('/api/characters/changes', { sinceSeq: 0 })).json();
 
@@ -139,7 +139,7 @@ describe('POST /api/characters/changes', () => {
         expect(body.changes).toEqual([{ id: 'Alice.png', op: 'delete' }]);
     });
 
-    test('an edit followed by a delete in the same window collapses to a single delete entry, not two rows', async () => {
+    test('collapses an edit then delete into one delete', async () => {
         await seedCharacter('Alice.png');
         const afterCreate = await (await postJson('/api/characters/changes', { sinceSeq: 0 })).json();
 
@@ -151,7 +151,7 @@ describe('POST /api/characters/changes', () => {
         expect(body.changes).toEqual([{ id: 'Alice.png', op: 'delete' }]);
     });
 
-    test('a card imported by the rescan of the characters folder also logs a real change', async () => {
+    test('logs a change for a card imported by rescan', async () => {
         const baseImage = await fs.promises.readFile(path.join(process.cwd(), '..', 'public', 'img', 'ai4.png'));
         const card = {
             name: 'Legacy', fav: false, spec: 'chara_card_v2', spec_version: '2.0',
@@ -177,7 +177,7 @@ describe('POST /api/characters/changes', () => {
         expect(body.changes).toEqual([{ id: 'Legacy.png', op: 'upsert', fields: null }]);
     });
 
-    test('a chat made, renamed or deleted for a character or a group comes back as a change of its owner; a message does not', async () => {
+    test('reports chat changes as changes of the owner', async () => {
         await seedCharacter('Alice.png');
         await user.store.lib.writeGroup({ id: '100', name: 'Party', members: ['Alice.png'] });
         const { newSessionKey } = await import('../src/chat-engine.js');
@@ -212,7 +212,7 @@ describe('POST /api/characters/changes', () => {
         expect(await since()).toEqual(ownerChanges);
     });
 
-    test('a group written or deleted comes back marked as a group, apart from a character', async () => {
+    test('marks group changes as groups', async () => {
         await seedCharacter('Alice.png');
         await user.store.lib.writeGroup({ id: '100', name: 'Party', members: ['Alice.png'] });
         await user.store.lib.writeGroup({ id: '200', name: 'Other', members: [] });

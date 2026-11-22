@@ -95,10 +95,10 @@ async function saveWithNestedListenerSave(page, nestedText, outerText) {
     }, { nestedText, outerText });
 }
 
-test.describe('a greeting save started from inside CHARACTER_EDITED', () => {
+test.describe('nested greeting save in CHARACTER_EDITED', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('from a pager save\'s event, both saves finish and the nested one lands last', async ({ page }) => {
+    test('finishes both saves with the nested one last', async ({ page }) => {
         const s = stamp();
         const [g0, g1] = [`Zero ${s}`, `One ${s}`];
         const [outerText, nestedText] = [`Zero outer ${s}`, `Zero nested ${s}`];

@@ -71,7 +71,7 @@ function mount() {
     return { manager, old, host, show };
 }
 
-test('a background row snapshot preserves focused content and reports a draft before committing on blur', () => {
+test('keeps focused content across a background row snapshot', () => {
     const s = mount();
     const field = s.host.querySelector<HTMLElement>('.tag_view_name')!;
     field.focus();
@@ -89,7 +89,7 @@ test('a background row snapshot preserves focused content and reports a draft be
     expect(field.textContent).toBe('Changed elsewhere');
 });
 
-test('keyed row moves and removals preserve the remaining editors', () => {
+test('keeps remaining editors across row moves and removals', () => {
     const s = mount();
     s.show([row('one'), row('two')]);
     const second = s.host.querySelector('#two')!;
@@ -100,7 +100,7 @@ test('keyed row moves and removals preserve the remaining editors', () => {
     expect(s.host.querySelector('#one')).toBeNull();
 });
 
-test('Enter commits the name through the field action without activating the surrounding dialog', () => {
+test('commits the name on Enter without activating the dialog', () => {
     const s = mount();
     const field = s.host.querySelector<HTMLElement>('.tag_view_name')!;
     field.focus();
@@ -111,7 +111,7 @@ test('Enter commits the name through the field action without activating the sur
     expect(key.defaultPrevented).toBe(true);
 });
 
-test('the focused handle uses row movement commands and keeps focus when the answer changes order', async () => {
+test('keeps handle focus when moving rows reorders the response', async () => {
     const s = mount();
     s.show([row('one'), row('two')]);
     const handle = s.host.querySelector<HTMLButtonElement>('#two .drag-handle')!;

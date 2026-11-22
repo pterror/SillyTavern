@@ -89,36 +89,36 @@ async function storedCard() {
     return await res.json();
 }
 
-describe('a card write the store refuses fails its request', () => {
-    test('/merge-attributes (the field editor\'s save)', async () => {
+describe('rejected card writes', () => {
+    test('fails /merge-attributes', async () => {
         breakCharacterWrites();
         const res = await post('merge-attributes', { avatar: 'Alice.png', description: 'edited', data: { description: 'edited' } });
         expect(res.ok).toBe(false);
         expect((await storedCard()).description).toBe('stored');
     });
 
-    test('/edit-attribute', async () => {
+    test('fails /edit-attribute', async () => {
         breakCharacterWrites();
         const res = await post('edit-attribute', { avatar_url: 'Alice.png', ch_name: 'Alice', field: 'description', value: 'edited' });
         expect(res.ok).toBe(false);
         expect((await storedCard()).description).toBe('stored');
     });
 
-    test('/rename', async () => {
+    test('fails /rename', async () => {
         breakCharacterWrites();
         const res = await post('rename', { avatar_url: 'Alice.png', new_name: 'Bob' });
         expect(res.ok).toBe(false);
         expect((await storedCard()).name).toBe('Alice');
     });
 
-    test('a greeting operation', async () => {
+    test('fails a greeting operation', async () => {
         breakCharacterWrites();
         const res = await post('greetings/add', { avatar_url: 'Alice.png', text: 'a new greeting', append: true });
         expect(res.ok).toBe(false);
         expect((await storedCard()).data.alternate_greetings ?? []).toEqual([]);
     });
 
-    test('/create leaves no image behind', async () => {
+    test('fails /create without leaving an image', async () => {
         const before = imageFiles();
         breakCharacterWrites();
         const res = await post('create', { ch_name: 'Carol', description: 'new', file_name: 'Carol' });
@@ -126,7 +126,7 @@ describe('a card write the store refuses fails its request', () => {
         expect(imageFiles()).toEqual(before);
     });
 
-    test('/duplicate leaves no copy behind', async () => {
+    test('fails /duplicate without leaving a copy', async () => {
         const before = imageFiles();
         breakCharacterWrites();
         const res = await post('duplicate', { avatar_url: 'Alice.png' });
@@ -134,7 +134,7 @@ describe('a card write the store refuses fails its request', () => {
         expect(imageFiles()).toEqual(before);
     });
 
-    test('the store being unavailable is a failure, not a silent no-op', async () => {
+    test('rejects a write the store cannot take', async () => {
         await expect(user.store.lib.writeCard(directories, 'Alice.png', 'not json')).rejects.toThrow();
     });
 });

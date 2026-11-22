@@ -18,7 +18,7 @@ async function editText(page, text) {
     await box.getByRole('button', { name: 'Confirm', exact: true }).click();
 }
 
-test('new prompt fields and trigger choices persist through composed controls', async ({ page }) => {
+test('persists new prompt fields and trigger choices', async ({ page }) => {
     await setup(page);
     await page.evaluate(async () => (await import('/scripts/chat-completion-settings.js')).promptManager.handleNewPrompt());
     const dialog = page.getByRole('dialog', { name: 'Edit Prompt', exact: true });
@@ -41,7 +41,7 @@ test('new prompt fields and trigger choices persist through composed controls', 
     })).toMatchObject({ content: 'Solid prompt {{user}}', role: 'user', injection_position: 1, injection_depth: 7, injection_order: 40, injection_trigger: ['quiet'] });
 });
 
-test('reset and text edits remain drafts until Save; cancellation leaves the prompt intact', async ({ page }) => {
+test('keeps reset and text edits as drafts until Save', async ({ page }) => {
     await setup(page);
     const before = (await manager(page)).find(prompt => prompt.identifier === 'main');
     await page.locator('#completion_prompt_manager_list li[data-pm-identifier="main"] .prompt-manager-edit-action').click();
@@ -53,7 +53,7 @@ test('reset and text edits remain drafts until Save; cancellation leaves the pro
     expect((await manager(page)).find(prompt => prompt.identifier === 'main')).toEqual(before);
 });
 
-test('a late inspection answer cannot replace a newer prompt editor', async ({ page }) => {
+test('ignores a late inspection response for an older editor', async ({ page }) => {
     await setup(page);
     await page.evaluate(async () => {
         const { promptManager: pm } = await import('/scripts/chat-completion-settings.js');

@@ -78,7 +78,7 @@ test('POST /api/characters/chat sets a real current chat', async () => {
     assert.deepEqual((await sessionPath(user.store, owner, other)).map(m => m.mes), ['other one']);
 });
 
-test('POST /api/characters/chat accepts an empty string to clear the current chat - "no chat yet" is a valid state', async () => {
+test('POST /api/characters/chat accepts an empty string to clear the current chat', async () => {
     const app = buildTestApp();
     await seedCharacter('bob.png', 'Bob');
     const { owner, tab } = await seedChats('bob.png');
@@ -100,7 +100,7 @@ test('POST /api/characters/chat accepts an explicit null to clear the current ch
     assert.deepEqual(await sessionPath(user.store, owner, tab), []);
 });
 
-test('POST /api/characters/chat still 400s when chat is missing entirely or the wrong type', async () => {
+test('POST /api/characters/chat 400s when chat is missing or the wrong type', async () => {
     const app = buildTestApp();
     await seedCharacter('dave.png', 'Dave');
 

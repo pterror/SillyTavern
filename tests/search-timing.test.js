@@ -32,13 +32,13 @@ function parseServerTiming(header) {
     });
 }
 
-describe('search-timing, flag off', () => {
+describe('search-timing when disabled', () => {
     let mod;
     beforeEach(async () => {
         mod = await loadWithFlag('false');
     });
 
-    test('withSearchTiming just calls fn and leaves send untouched', async () => {
+    test('calls fn and leaves send untouched', async () => {
         const res = fakeResponse();
         const result = await mod.withSearchTiming(res, async () => {
             mod.markSinceStart('prologue');
@@ -54,13 +54,13 @@ describe('search-timing, flag off', () => {
     });
 });
 
-describe('search-timing, flag on', () => {
+describe('search-timing when enabled', () => {
     let mod;
     beforeEach(async () => {
         mod = await loadWithFlag('true');
     });
 
-    test('records sync, async, throwing and repeated phases, with handler last', async () => {
+    test('records sync, async, throwing and repeated phases', async () => {
         const res = fakeResponse();
         await mod.withSearchTiming(res, async () => {
             mod.markSinceStart('prologue');
@@ -79,7 +79,7 @@ describe('search-timing, flag on', () => {
         expect(Buffer.isBuffer(res.sent[0])).toBe(true);
     });
 
-    test('an object body is stringified once, timed as serialize, and gets a JSON content type', async () => {
+    test('serializes an object body once as JSON', async () => {
         const res = fakeResponse();
         await mod.withSearchTiming(res, async () => {
             res.send({ a: 1 });
@@ -89,7 +89,7 @@ describe('search-timing, flag on', () => {
         expect(parseServerTiming(res.get('Server-Timing')).map(p => p.name)).toEqual(['serialize', 'handler']);
     });
 
-    test('an existing content type is kept', async () => {
+    test('keeps an existing content type', async () => {
         const res = fakeResponse();
         await mod.withSearchTiming(res, async () => {
             res.set('Content-Type', 'text/plain');
@@ -98,7 +98,7 @@ describe('search-timing, flag on', () => {
         expect(res.get('Content-Type')).toBe('text/plain');
     });
 
-    test('only the first send is instrumented', async () => {
+    test('instruments only the first send', async () => {
         const res = fakeResponse();
         await mod.withSearchTiming(res, async () => {
             res.send('first');
@@ -109,7 +109,7 @@ describe('search-timing, flag on', () => {
         expect(res.get('Server-Timing')).toBe('cleared');
     });
 
-    test('timing calls outside withSearchTiming are pass-throughs', () => {
+    test('passes through timing calls outside withSearchTiming', () => {
         expect(mod.timePhase('x', () => 7)).toBe(7);
         mod.markSinceStart('y');
         mod.addPhase('z', 1);

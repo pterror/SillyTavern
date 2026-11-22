@@ -3,7 +3,7 @@ import { describe, expect, test } from '@jest/globals';
 import { danglingPublicImports, unusedPublicExports } from '../scripts/public-exports.mjs';
 
 describe('public/ modules', () => {
-    test('export only what the app or its tests import: nothing is kept for code outside this repository', () => {
+    test('export only names the app or its tests import', () => {
         expect(unusedPublicExports(path.resolve(process.cwd(), '..'))).toEqual([]);
     });
 

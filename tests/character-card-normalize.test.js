@@ -3,14 +3,14 @@ import { describe, test, expect } from '@jest/globals';
 const { unsetPrivateFields } = await import('../src/character-card-normalize.js');
 
 describe('unsetPrivateFields', () => {
-    test('unsets top-level fav, mirrors it false on V1-shaped cards', () => {
+    test('unsets top-level fav on V1-shaped cards', () => {
         const char = { name: 'Test', fav: true, chat: 'Test - 2024-1-1 @00h00m00s' };
         unsetPrivateFields(char);
         expect(char.fav).toBe(false);
         expect(char.chat).toBeUndefined();
     });
 
-    test('unsets data.extensions.fav on V2-shaped cards without touching sibling extensions', () => {
+    test('unsets data.extensions.fav on V2-shaped cards and keeps other extensions', () => {
         const char = {
             name: 'Test',
             data: { extensions: { fav: true, world: 'Some World', talkativeness: 0.5 } },
@@ -23,7 +23,7 @@ describe('unsetPrivateFields', () => {
         expect(char.chat).toBeUndefined();
     });
 
-    test('sets both fav locations to false even when the card had neither field set', () => {
+    test('sets both fav locations to false on a card without them', () => {
         const char = { name: 'Test' };
         unsetPrivateFields(char);
         expect(char.fav).toBe(false);
@@ -45,7 +45,7 @@ describe('unsetPrivateFields', () => {
         expect(char.create_date).toBe('2024-1-1 @00h00m00s');
     });
 
-    test('mutates the object in place and also returns undefined (matches util.mutateJsonString\'s mutation contract)', () => {
+    test('mutates the object in place and returns undefined', () => {
         const char = { name: 'Test', fav: true };
         const result = unsetPrivateFields(char);
         expect(result).toBeUndefined();

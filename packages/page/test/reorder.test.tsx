@@ -75,7 +75,7 @@ function mount(move = vi.fn(async (_key: string, _placement: { before: string } 
     return { host, control, keys, setKeys, button, pointer, move, active, dispose, list: host.firstElementChild! };
 }
 
-test('dragging sends an anchor intent; DOM order follows only the caller snapshot', async () => {
+test('sends an anchor intent on drag without reordering the DOM', async () => {
     const s = mount();
     const c = s.button('c');
     s.pointer(c, 'pointerdown', 100);
@@ -90,7 +90,7 @@ test('dragging sends an anchor intent; DOM order follows only the caller snapsho
     expect(s.host.querySelector('button')).toBe(c);
 });
 
-test('leaving the list clears a valid target, and dropping back in place sends nothing', () => {
+test('clears the target on leave and ignores an in-place drop', () => {
     const s = mount();
     s.pointer(s.button('c'), 'pointerdown', 100);
     s.pointer(s.list, 'pointermove', 2);
@@ -104,7 +104,7 @@ test('leaving the list clears a valid target, and dropping back in place sends n
     expect(s.move).not.toHaveBeenCalled();
 });
 
-test('removing the dragged row cancels it, and disposal removes the drag listeners', () => {
+test('cancels the drag when the dragged row is removed', () => {
     const s = mount();
     s.pointer(s.button('c'), 'pointerdown', 100);
     s.pointer(s.list, 'pointermove', 2);
@@ -120,7 +120,7 @@ test('removing the dragged row cancels it, and disposal removes the drag listene
     expect(s.active.mock.calls).toEqual([[true], [false], [true], [false]]);
 });
 
-test('Escape and pointer cancellation cancel a gesture without saving an order', () => {
+test('cancels a gesture on Escape or pointer cancel without saving', () => {
     const s = mount();
     for (const cancel of ['Escape', 'pointercancel']) {
         const button = s.button('c');
@@ -134,7 +134,7 @@ test('Escape and pointer cancellation cancel a gesture without saving an order',
     expect(s.move).not.toHaveBeenCalled();
 });
 
-test('keyboard moves wait for the action and keep focus; errors and disposal release the pending action', async () => {
+test('ignores keyboard moves while one is pending', async () => {
     let reject!: (reason: Error) => void;
     const move = vi.fn(
         () =>

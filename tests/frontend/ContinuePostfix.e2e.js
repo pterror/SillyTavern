@@ -19,7 +19,7 @@ const POSTFIXES = [
 
 for (const { label, saved, joiner } of POSTFIXES) {
     for (const streaming of [true, false]) {
-        test(`a chat completion continue joins the reply and its continuation with ${label} (${streaming ? 'streamed' : 'not streamed'})`, async ({ page }) => {
+        test(`joins a chat completion continuation with ${label} (${streaming ? 'streamed' : 'not streamed'})`, async ({ page }) => {
             const mock = await startOpenAICompat({ reply: REPLY });
             try {
                 await testSetup.awaitST({ page });

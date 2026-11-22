@@ -18,10 +18,10 @@ async function renameShownWorld(page, name) {
     await expect(pane.locator('h1.wb-front-name')).toHaveText(name);
 }
 
-test.describe('what links to a world follows it', () => {
+test.describe('world links', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('a rename moves the open character\'s, the chat\'s and the persona\'s links to the new name', async ({ page }) => {
+    test('moves character, chat and persona links on a rename', async ({ page }) => {
         const before = unique('Linked');
         const after = unique('Renamed');
         const avatar = await makeCharacter(page, unique('Linker'));
@@ -58,7 +58,7 @@ test.describe('what links to a world follows it', () => {
         }
     });
 
-    test('a delete unlinks the world from the open character and the chat', async ({ page }) => {
+    test('unlinks the world from the character and chat on delete', async ({ page }) => {
         const name = unique('Gone');
         const avatar = await makeCharacter(page, unique('Unlinker'));
         try {
@@ -85,7 +85,7 @@ test.describe('what links to a world follows it', () => {
         }
     });
 
-    test('a character\'s own lorebook opens from the character panel, and its edits go into the card', async ({ page }) => {
+    test('opens a character lorebook from the character panel', async ({ page }) => {
         const avatar = await makeCharacter(page, unique('Keeper'), {
             character_book: { name: 'Keeper book', extensions: {}, entries: [{ id: 0, keys: ['lighthouse'], content: 'The keeper is Ida.', enabled: true, insertion_order: 0, extensions: {} }] },
         });

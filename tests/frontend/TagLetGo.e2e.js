@@ -79,10 +79,10 @@ async function openTagManagementOn(page, term) {
 
 const SWEEP_TIMEOUT_MS = 10000;
 
-test.describe('letting go of tags', () => {
+test.describe('tag unloading', () => {
     test.setTimeout(120000);
 
-    test('a tag Manage Tags showed is let go once it is closed; the open character\'s tags are kept', async ({ browser, page }) => {
+    test('unloads tags shown in Manage Tags once it closes', async ({ browser, page }) => {
         const stamp = Date.now();
         const shown = `letgo-shown-${stamp}`;
         const carried = `letgo-carried-${stamp}`;
@@ -115,7 +115,7 @@ test.describe('letting go of tags', () => {
         expect(await holds(page, carried)).toBe(true);
     });
 
-    test('a tag a filter is set on is kept', async ({ browser, page }) => {
+    test('keeps a tag that has a filter', async ({ browser, page }) => {
         const stamp = Date.now();
         const id = `letgo-filter-${stamp}`;
         const context = await browser.newContext();

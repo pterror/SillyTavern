@@ -71,7 +71,7 @@ function* chatRecords() {
     }
 }
 
-test('separate library and chat loads bound resident growth without one spill per card', async () => {
+test('bounds resident growth across library and chat loads', async () => {
     const dir = path.join(tmp, 'store');
     const store = await engine.Store.open(dir);
     await store.commit([{ kind: 'keyMap', user: 1n, key: Buffer.from('default-user') }]);

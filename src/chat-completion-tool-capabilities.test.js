@@ -32,7 +32,7 @@ test('getToolReasoningMode falls back to DISABLED when the mode is missing entir
     assert.strictEqual(getToolReasoningMode({}), TOOL_REASONING_MODES.DISABLED);
 });
 
-test('getEffectiveToolReasoningMode is DISABLED when show_thoughts is falsy, regardless of configured mode', () => {
+test('getEffectiveToolReasoningMode is DISABLED when show_thoughts is falsy', () => {
     assert.strictEqual(
         getEffectiveToolReasoningMode({ show_thoughts: false, tool_reasoning_mode: TOOL_REASONING_MODES.ACTIVE_CHAIN }),
         TOOL_REASONING_MODES.DISABLED,
@@ -105,7 +105,7 @@ test('isToolCallingSupported is false when settings.function_calling is falsy', 
     );
 });
 
-test('isToolCallingSupported gates on custom_prompt_post_processing: allowed vs disallowed values', () => {
+test('isToolCallingSupported gates on custom_prompt_post_processing', () => {
     assert.strictEqual(
         isToolCallingSupported({ mainApi: 'openai', settings: baseToolSettings({ custom_prompt_post_processing: custom_prompt_post_processing_types.MERGE_TOOLS }), model: 'gpt-4o' }),
         true,
@@ -131,7 +131,7 @@ test('isToolCallingSupported reads currentModel.tools for POLLINATIONS specifica
     assert.strictEqual(isToolCallingSupported({ mainApi: 'openai', settings, model: 'poll-model', modelList }), true);
 });
 
-test('isToolCallingSupported reads currentModel.supported_parameters (array includes "tools") for OPENROUTER specifically', () => {
+test('isToolCallingSupported reads currentModel.supported_parameters for OPENROUTER specifically', () => {
     const settings = baseToolSettings({ chat_completion_source: chat_completion_sources.OPENROUTER });
     const modelList = [{ id: 'or-model', supported_parameters: ['tools', 'reasoning'], tools: false }];
     assert.strictEqual(isToolCallingSupported({ mainApi: 'openai', settings, model: 'or-model', modelList }), true);
@@ -152,19 +152,19 @@ test('isToolCallingSupported reads currentModel.metadata.function_call for ELECT
     assert.strictEqual(isToolCallingSupported({ mainApi: 'openai', settings, model: 'eh-model', modelList }), true);
 });
 
-test('isToolCallingSupported reads currentModel.features (array includes the openai function-call feature id) for AIMLAPI specifically', () => {
+test('isToolCallingSupported reads currentModel.features for AIMLAPI specifically', () => {
     const settings = baseToolSettings({ chat_completion_source: chat_completion_sources.AIMLAPI });
     const modelList = [{ id: 'ai-model', features: ['openai/chat-completion.function'] }];
     assert.strictEqual(isToolCallingSupported({ mainApi: 'openai', settings, model: 'ai-model', modelList }), true);
 });
 
-test('isToolCallingSupported reads currentModel.supported_features (array includes "tools") for CHUTES specifically', () => {
+test('isToolCallingSupported reads currentModel.supported_features for CHUTES specifically', () => {
     const settings = baseToolSettings({ chat_completion_source: chat_completion_sources.CHUTES });
     const modelList = [{ id: 'ch-model', supported_features: ['tools'] }];
     assert.strictEqual(isToolCallingSupported({ mainApi: 'openai', settings, model: 'ch-model', modelList }), true);
 });
 
-test('isToolCallingSupported reads currentModel.properties (array of {property_id, value}) for WORKERS_AI specifically', () => {
+test('isToolCallingSupported reads currentModel.properties for WORKERS_AI specifically', () => {
     const settings = baseToolSettings({ chat_completion_source: chat_completion_sources.WORKERS_AI });
     const modelList = [{ id: 'wa-model', properties: [{ property_id: 'function_calling', value: 'true' }] }];
     assert.strictEqual(isToolCallingSupported({ mainApi: 'openai', settings, model: 'wa-model', modelList }), true);

@@ -63,10 +63,10 @@ async function typeIntoDescription(page, text) {
     await page.keyboard.type(text);
 }
 
-test.describe('a field save the server refuses', () => {
+test.describe('rejected field save', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('says what wasn\'t saved and keeps the edit open with the typed text', async ({ page }) => {
+    test('reports the failure and keeps the edit open', async ({ page }) => {
         const { avatar, name } = await createAndOpen(page, { description: 'stored' });
         await failFieldSaves(page);
         await typeIntoDescription(page, ' typed');
@@ -81,7 +81,7 @@ test.describe('a field save the server refuses', () => {
         expect((await stored(page, avatar)).description).toBe('stored');
     });
 
-    test('the typed text survives a reload, and Restore puts it back to be saved', async ({ page }) => {
+    test('restores the typed text after a reload', async ({ page }) => {
         const { avatar } = await createAndOpen(page, { description: 'stored' });
         await failFieldSaves(page);
         await typeIntoDescription(page, ' typed');
@@ -106,7 +106,7 @@ test.describe('a field save the server refuses', () => {
         await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('CharacterFieldDraft:')))).toEqual([]);
     });
 
-    test('Discard lets the kept text go', async ({ page }) => {
+    test('drops the kept text on Discard', async ({ page }) => {
         const { avatar } = await createAndOpen(page, { description: 'stored' });
         await failFieldSaves(page);
         await typeIntoDescription(page, ' typed');

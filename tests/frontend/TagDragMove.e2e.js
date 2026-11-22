@@ -140,10 +140,10 @@ function recordTagWrites(page) {
     return writes;
 }
 
-test.describe('dragging a tag in Manage Tags', () => {
+test.describe('tag drag in Manage Tags', () => {
     test.setTimeout(180000);
 
-    test('keyboard moves keep handle focus and send one intent per move', async ({ browser, page }) => {
+    test('keeps handle focus and sends one intent per keyboard move', async ({ browser, page }) => {
         const stamp = `dragk${Date.now()}`;
         const [a, b, c] = ['a', 'b', 'c'].map(letter => `${stamp}-${letter}`);
         await elsewhere(browser, async other => {
@@ -173,7 +173,7 @@ test.describe('dragging a tag in Manage Tags', () => {
         expect(await serverManualOrder(page, [a, b, c])).toEqual([c, a, b]);
     });
 
-    test('Escape cancels a drag without closing Manage Tags or saving an order', async ({ browser, page }) => {
+    test('cancels a drag on Escape without closing or saving', async ({ browser, page }) => {
         const stamp = `dragx${Date.now()}`;
         const [a, b] = ['a', 'b'].map(letter => `${stamp}-${letter}`);
         await elsewhere(browser, async other => {
@@ -199,7 +199,7 @@ test.describe('dragging a tag in Manage Tags', () => {
         expect(await shownOrder(page)).toEqual([a, b]);
     });
 
-    test('Manual: sends one move, and a tag made in another tab this one has not heard of is still there', async ({ browser, page }) => {
+    test('sends one move in Manual mode and keeps unseen tags', async ({ browser, page }) => {
         const stamp = `dragm${Date.now()}`;
         const [a, b, c, z] = ['a', 'b', 'c', 'z'].map(letter => `${stamp}-${letter}`);
         await elsewhere(browser, async (other) => {
@@ -225,7 +225,7 @@ test.describe('dragging a tag in Manage Tags', () => {
         await expect(page.locator('#tag_sort_mode_select')).toHaveAttribute('value', 'manual');
     });
 
-    test('a row dropped back where it was sends nothing and keeps the sort mode', async ({ browser, page }) => {
+    test('sends nothing when a row is dropped in place', async ({ browser, page }) => {
         const stamp = `dragn${Date.now()}`;
         const [a, b] = ['a', 'b'].map(letter => `${stamp}-${letter}`);
         await elsewhere(browser, async (other) => {
@@ -249,7 +249,7 @@ test.describe('dragging a tag in Manage Tags', () => {
         }
     });
 
-    test('a refused move puts the row back, says why, and drops a tag the server deleted', async ({ browser, page }) => {
+    test('reverts and explains a rejected move', async ({ browser, page }) => {
         const stamp = `dragr${Date.now()}`;
         const [a, b, c] = ['a', 'b', 'c'].map(letter => `${stamp}-${letter}`);
         await elsewhere(browser, async (other) => {
@@ -272,7 +272,7 @@ test.describe('dragging a tag in Manage Tags', () => {
         await expect(page.locator('#tag_sort_mode_select')).toHaveAttribute('value', 'manual');
     });
 
-    test('a move the server fails puts the row back and says so', async ({ browser, page }) => {
+    test('reverts and reports a failed move', async ({ browser, page }) => {
         const stamp = `dragf${Date.now()}`;
         const [a, b] = ['a', 'b'].map(letter => `${stamp}-${letter}`);
         await elsewhere(browser, async (other) => {
@@ -292,7 +292,7 @@ test.describe('dragging a tag in Manage Tags', () => {
         expect(await serverManualOrder(page, [a, b])).toEqual([a, b]);
     });
 
-    test('Alphabetical: sends one reorder, switches to Manual, and takes the server\'s order once it is applied', async ({ browser, page }) => {
+    test('sends one reorder from Alphabetical mode and switches to Manual', async ({ browser, page }) => {
         const stamp = `draga${Date.now()}`;
         const [a, b, c] = ['a', 'b', 'c'].map(letter => `${stamp}-${letter}`);
         await elsewhere(browser, async (other) => {

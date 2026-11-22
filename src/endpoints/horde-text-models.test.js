@@ -53,7 +53,7 @@ async function textModels() {
     return { status: response.status, body: await response.json() };
 }
 
-test('an error object from Horde is a failed fetch naming what Horde said, not a TypeError', async () => {
+test('reports a Horde error object as a failed fetch', async () => {
     modelsAnswer = { status: 429, body: { message: 'Too many requests from this client agent' } };
     metadataAnswer = { status: 200, body: {} };
     const warnings = [];
@@ -73,7 +73,7 @@ test('an error object from Horde is a failed fetch naming what Horde said, not a
     }
 });
 
-test('a 200 answer that is not a list is also a failed fetch, and it is not cached', async () => {
+test('fails without caching a 200 response that is not a list', async () => {
     modelsAnswer = { status: 200, body: { message: 'maintenance' } };
     const warn = mock.method(console, 'warn', () => {});
     try {
@@ -92,7 +92,7 @@ test('a 200 answer that is not a list is also a failed fetch, and it is not cach
     assert.equal(ok.body[0].name, 'koboldcpp/Model-A');
 });
 
-test('a list with metadata that is not an object still answers the models', async () => {
+test('returns models when their metadata is not an object', async () => {
     modelsAnswer = { status: 200, body: [{ name: 'Model-B', performance: 2 }] };
     metadataAnswer = { status: 200, body: ['not', 'an', 'object'] };
     const warn = mock.method(console, 'warn', () => {});

@@ -42,7 +42,7 @@ function seedContentDirectory(filenames) {
     }
 }
 
-describe('content-manager content.log write path', () => {
+describe('content.log writes', () => {
     let userRoot;
     let backgroundsDir;
     let directories;
@@ -61,7 +61,7 @@ describe('content-manager content.log write path', () => {
         fs.rmSync(userRoot, { recursive: true, force: true });
     });
 
-    test('first seed pass creates content.log containing only the seeded filenames', async () => {
+    test('creates content.log with only the seeded filenames', async () => {
         seedContentDirectory(['a.png', 'b.png']);
 
         await contentManager.checkForNewContent([directories]);
@@ -75,7 +75,7 @@ describe('content-manager content.log write path', () => {
         expect((await lib.ids(TYPE.background, ['a.png', 'b.png'])).every(id => id !== null)).toBe(true);
     });
 
-    test('a seed pass with nothing new to add never touches content.log', async () => {
+    test('leaves content.log untouched when nothing is new', async () => {
         seedContentDirectory(['a.png', 'b.png']);
         await contentManager.checkForNewContent([directories]);
 
@@ -91,7 +91,7 @@ describe('content-manager content.log write path', () => {
         expect(fs.readFileSync(logPath)).toEqual(before);
     });
 
-    test('a later seed pass with one new item appends only that entry, leaving prior bytes untouched', async () => {
+    test('appends only a new entry on a later seed pass', async () => {
         seedContentDirectory(['a.png', 'b.png']);
         await contentManager.checkForNewContent([directories]);
         appendSpy.mockClear();

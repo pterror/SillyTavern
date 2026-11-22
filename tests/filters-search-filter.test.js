@@ -59,7 +59,7 @@ describe('FilterHelper.searchFilter', () => {
         expect(helper).not.toHaveProperty('usesServerSearchResults');
     });
 
-    test('with fuzzy search on, keeps the rows the browser fuzzy search matches, in their order', () => {
+    test('keeps fuzzy matches in their order when fuzzy search is on', () => {
         const helper = new filters.FilterHelper(() => {});
         helper.setFilterData(filters.FILTER_TYPES.SEARCH, 'anna', true);
 
@@ -69,7 +69,7 @@ describe('FilterHelper.searchFilter', () => {
         expect(fuzzyCalls).toEqual([['characters', 'anna'], ['groups', 'anna']]);
     });
 
-    test('with the fav filter selected, still runs the browser fuzzy search', () => {
+    test('runs fuzzy search with the fav filter selected', () => {
         const helper = new filters.FilterHelper(() => {});
         helper.setFilterData(filters.FILTER_TYPES.FAV, filters.FILTER_STATES.SELECTED.key, true);
         helper.setFilterData(filters.FILTER_TYPES.SEARCH, 'bo', true);
@@ -80,14 +80,14 @@ describe('FilterHelper.searchFilter', () => {
         expect(fuzzyCalls).toEqual([['characters', 'bo'], ['groups', 'bo']]);
     });
 
-    test('keeps only rows it was given: a fuzzy match not on the page is not added', () => {
+    test('adds no fuzzy match missing from the given rows', () => {
         const helper = new filters.FilterHelper(() => {});
         helper.setFilterData(filters.FILTER_TYPES.SEARCH, 'annabel', true);
 
         expect(helper.searchFilter(page)).toEqual([]);
     });
 
-    test('with fuzzy search off, matches names by substring without the fuzzy search', () => {
+    test('matches names by substring when fuzzy search is off', () => {
         powerUser.fuzzy_search = false;
         const helper = new filters.FilterHelper(() => {});
         helper.setFilterData(filters.FILTER_TYPES.SEARCH, 'group', true);
@@ -98,7 +98,7 @@ describe('FilterHelper.searchFilter', () => {
         expect(fuzzyCalls).toEqual([]);
     });
 
-    test('with no search term, returns the rows as given', () => {
+    test('returns the rows unchanged without a search term', () => {
         const helper = new filters.FilterHelper(() => {});
         expect(helper.searchFilter(page)).toBe(page);
         expect(fuzzyCalls).toEqual([]);

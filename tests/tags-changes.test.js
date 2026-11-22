@@ -79,28 +79,28 @@ async function changes(sinceSeq) {
 /** @param {{ tags: { id: string }[] }} page */
 const ids = page => page.tags.map(tag => tag.id).sort();
 
-describe('the cursor', () => {
-    test('the manifest gives the log\'s end, and asking from it answers nothing changed', async () => {
+describe('POST /api/tags/changes cursor', () => {
+    test('reports no changes from the manifest log end', async () => {
         await create('a');
         const seq = await cursor();
         expect(await changes(seq)).toEqual({ seq, reset: false, tags: [], removed: [], hasMore: false, looks: NO_LOOKS });
     });
 
-    test.each([undefined, null, -1, 1.5, '3'])('a sinceSeq of %p is answered with reset and the log\'s end', async (sinceSeq) => {
+    test.each([undefined, null, -1, 1.5, '3'])('resets for a sinceSeq of %p', async (sinceSeq) => {
         await create('a');
         const seq = await cursor();
         expect(await changes(sinceSeq)).toEqual({ seq, reset: true, tags: [], removed: [], hasMore: false, looks: NO_LOOKS });
     });
 
-    test('a cursor past the log\'s end is answered with reset', async () => {
+    test('resets for a cursor past the log end', async () => {
         await create('a');
         const seq = await cursor();
         expect(await changes(seq + 5)).toEqual({ seq, reset: true, tags: [], removed: [], hasMore: false, looks: NO_LOOKS });
     });
 });
 
-describe('what each write logs', () => {
-    test('a created tag is listed with its stored definition, and its store is reported', async () => {
+describe('logged writes', () => {
+    test('lists a created tag with its stored definition', async () => {
         const seq = await cursor();
         await create('a', { folder_type: 'OPEN' });
         const page = await changes(seq);
@@ -110,7 +110,7 @@ describe('what each write logs', () => {
         expect(page.seq).toBe(await cursor());
     });
 
-    test('a refused create logs nothing', async () => {
+    test('logs nothing for a rejected create', async () => {
         await create('a');
         const seq = await cursor();
         const { body } = await post('/api/tags/create', { tag: { id: 'a', name: 'again' } });
@@ -118,7 +118,7 @@ describe('what each write logs', () => {
         expect(await cursor()).toBe(seq);
     });
 
-    test('an edit lists the tag as it is now; one that changes nothing logs nothing', async () => {
+    test('lists an edited tag as it is now', async () => {
         await create('a');
         const seq = await cursor();
         await post('/api/tags/edit', { id: 'a', patch: { name: 'renamed' } });
@@ -129,7 +129,7 @@ describe('what each write logs', () => {
         expect(await cursor()).toBe(page.seq);
     });
 
-    test('a tag changed several times is listed once', async () => {
+    test('lists a tag changed several times once', async () => {
         const seq = await cursor();
         await create('a');
         await post('/api/tags/edit', { id: 'a', patch: { name: 'one' } });
@@ -139,7 +139,7 @@ describe('what each write logs', () => {
         expect(page.seq).toBe(await cursor());
     });
 
-    test('a deleted tag is listed as removed, with the tag it was merged into', async () => {
+    test('lists a deleted tag as removed with its merge target', async () => {
         await create('gone');
         await create('merged');
         await create('target');
@@ -151,7 +151,7 @@ describe('what each write logs', () => {
         expect(page.removed).toEqual([{ id: 'gone', mergedInto: null }, { id: 'merged', mergedInto: 'target' }]);
     });
 
-    test('a refused delete logs nothing', async () => {
+    test('logs nothing for a rejected delete', async () => {
         await create('a');
         const seq = await cursor();
         const { refused } = await user.store.lib.tags.delete('a', 'nowhere');
@@ -159,7 +159,7 @@ describe('what each write logs', () => {
         expect(await cursor()).toBe(seq);
     });
 
-    test('a created then deleted tag is listed as removed only', async () => {
+    test('lists a created then deleted tag as removed only', async () => {
         const seq = await cursor();
         await create('a');
         await user.store.lib.tags.delete('a');
@@ -168,7 +168,7 @@ describe('what each write logs', () => {
         expect(page.removed).toEqual([{ id: 'a', mergedInto: null }]);
     });
 
-    test('pruned tags are listed as removed', async () => {
+    test('lists pruned tags as removed', async () => {
         await create('a');
         await create('b');
         const seq = await cursor();
@@ -179,7 +179,7 @@ describe('what each write logs', () => {
         expect(page.removed.every(r => r.mergedInto === null)).toBe(true);
     });
 
-    test('a move lists every tag it wrote, with the sort_order now stored', async () => {
+    test('lists every tag a move wrote with its stored sort_order', async () => {
         await create('a');
         await create('b');
         await create('c');
@@ -194,7 +194,7 @@ describe('what each write logs', () => {
         }
     });
 
-    test('a move that changes nothing logs nothing', async () => {
+    test('logs nothing for a move that changes nothing', async () => {
         await create('a');
         await create('b');
         const seq = await cursor();
@@ -203,7 +203,7 @@ describe('what each write logs', () => {
         expect(await cursor()).toBe(seq);
     });
 
-    test('a restore lists the tags it created and the ones it overwrote', async () => {
+    test('lists the tags a restore created or overwrote', async () => {
         await create('kept', { color: 'red' });
         const seq = await cursor();
         const { status } = await post('/api/tags/restore', {
@@ -218,7 +218,7 @@ describe('what each write logs', () => {
         expect(await storedTagLook(user.store.lib, 'kept')).toEqual({ rest: [{ property: 'background-color', value: 'blue' }] });
     });
 
-    test('assigning a tag logs nothing: the log is of definitions', async () => {
+    test('logs nothing for a tag assignment', async () => {
         await create('a');
         const seq = await cursor();
         await post('/api/tags/assign', { id: 'nobody.png', tagId: 'a' });
@@ -226,8 +226,8 @@ describe('what each write logs', () => {
     });
 });
 
-describe('a reorder pass', () => {
-    test('lists each tag it wrote once, as it is after the pass', async () => {
+describe('reorder pass', () => {
+    test('lists each written tag once in its final state', async () => {
         await create('a');
         await create('b');
         await create('c');
@@ -248,7 +248,7 @@ describe('a reorder pass', () => {
 });
 
 describe('paging', () => {
-    test('at most `limit` tags per page; hasMore until the last', async () => {
+    test('returns at most `limit` tags per page', async () => {
         const seq = await cursor();
         await create('a');
         await create('b');
@@ -262,7 +262,7 @@ describe('paging', () => {
         expect(second.tags.map(tag => /** @type {any} */ (tag).id)).toEqual(['c']);
     });
 
-    test('a limit of 0 answers no entries, the cursor unchanged', async () => {
+    test('returns no entries for a limit of 0', async () => {
         const seq = await cursor();
         await create('a');
         const page = await user.store.lib.tags.changes(seq, { limit: 0 });

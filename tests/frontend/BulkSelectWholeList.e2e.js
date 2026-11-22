@@ -93,12 +93,12 @@ async function storedFav(page, avatar) {
     }, avatar);
 }
 
-test.describe('bulk edit over the whole list', () => {
+test.describe('bulk edit', () => {
     test.beforeEach(async ({ page }) => {
         await loadApp(page);
     });
 
-    test('select all takes every page, carries over to the next page, and delete counts them exactly first', async ({ page }) => {
+    test('selects every page with select all', async ({ page }) => {
         const stamp = `BulkAll${Date.now()}`;
         const avatars = await createCharacters(page, stamp, 12);
         await showInBulkMode(page, avatars);
@@ -117,7 +117,7 @@ test.describe('bulk edit over the whole list', () => {
         await expect.poll(async () => Object.values(await existing(page, avatars)).filter(Boolean).length, { timeout: 20000 }).toBe(0);
     });
 
-    test('a shift-click range reaches across pages, and only that range is favorited', async ({ page }) => {
+    test('favorites a shift-click range across pages', async ({ page }) => {
         const stamp = `BulkRange${Date.now()}`;
         const avatars = await createCharacters(page, stamp, 12);
         await showInBulkMode(page, avatars);
@@ -154,7 +154,7 @@ test.describe('bulk edit over the whole list', () => {
         }, { timeout: 20000 }).toEqual([...inRange].sort());
     });
 
-    test('another search clears the selection', async ({ page }) => {
+    test('clears the selection on another search', async ({ page }) => {
         const stamp = `BulkClear${Date.now()}`;
         const avatars = await createCharacters(page, stamp, 6);
         await showInBulkMode(page, avatars);
@@ -167,7 +167,7 @@ test.describe('bulk edit over the whole list', () => {
         await expect(selectedRows(page)).toHaveCount(0);
     });
 
-    test('convert to persona asks only about a persona that exists, and "Overwrite all" settles every later one', async ({ page }) => {
+    test('asks only about existing personas when converting', async ({ page }) => {
         const stamp = `BulkPersona${Date.now()}`;
         const avatars = await createCharacters(page, stamp, 5);
         await showInBulkMode(page, avatars);
@@ -197,7 +197,7 @@ test.describe('bulk edit over the whole list', () => {
         await expect(page.locator('dialog[open]', { hasText: 'already exists as a persona' })).toHaveCount(0);
     });
 
-    test('convert to persona: "Skip" leaves that persona as it was and converts the rest, asking nothing else', async ({ page }) => {
+    test('skips an existing persona and converts the rest', async ({ page }) => {
         const stamp = `BulkSkip${Date.now()}`;
         const avatars = await createCharacters(page, stamp, 3);
         await showInBulkMode(page, avatars);

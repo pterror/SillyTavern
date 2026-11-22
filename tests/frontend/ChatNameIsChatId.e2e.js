@@ -37,7 +37,7 @@ async function openCharacter(page, avatar) {
 // @ts-ignore
 const chatId = (/** @type {import('@playwright/test').Page} */ page) => page.evaluate(() => stTest.context().getCurrentChatId());
 
-test('a fresh tab\'s conversation is named after the character and the session, before and after its first message and a reload', async ({ page }) => {
+test('names a new chat after the character and session', async ({ page }) => {
     await testSetup.awaitST({ page });
     const name = `Named-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const avatar = await createCharacter(page, name);

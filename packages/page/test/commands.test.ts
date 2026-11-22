@@ -22,7 +22,7 @@ function press(key: string, init: KeyboardEventInit = {}, at: EventTarget = docu
     return event;
 }
 
-test('a registered command runs from its key while it applies, and is listed once by id', () => {
+test('runs a registered command from its key and lists it once', () => {
     const commands = createCommands();
     const ran: string[] = [];
     let applies = true;
@@ -47,7 +47,7 @@ test('a registered command runs from its key while it applies, and is listed onc
     expect(commands.available().map((command) => command.label)).toEqual(['Send again']);
 });
 
-test("the person's bindings replace a command's own, and are kept where the page keeps them", () => {
+test("replaces default bindings with the user's and persists them", () => {
     const commands = createCommands();
     const ran: string[] = [];
     let saved: Overrides = {};
@@ -69,7 +69,7 @@ test("the person's bindings replace a command's own, and are kept where the page
     expect(commands.schema()['chat.stop']?.keys).toEqual(['Escape']);
 });
 
-test('a command bound on an element is offered only while focus is inside it', () => {
+test('offers an element-bound command only while focus is inside', () => {
     const commands = createCommands();
     const field = document.createElement('input');
     const other = document.createElement('button');
@@ -86,7 +86,7 @@ test('a command bound on an element is offered only while focus is inside it', (
     expect(commands.available().map((command) => command.id)).toEqual(['field.confirm']);
 });
 
-test('bindings two commands share are reported', () => {
+test('reports shared bindings', () => {
     const commands = createCommands();
     taken.push(
         commands.register([
@@ -98,7 +98,7 @@ test('bindings two commands share are reported', () => {
     expect(commands.conflicts()).toEqual([{ binding: 'keys:escape', ids: ['chat.stop', 'drawer.close'] }]);
 });
 
-test('a hidden command runs from its key, and is left out of the schema but not out of the conflicts', () => {
+test('runs a hidden command from its key but omits it from the schema', () => {
     const commands = createCommands();
     const ran: string[] = [];
     taken.push(
@@ -132,7 +132,7 @@ test('a hidden command runs from its key, and is left out of the schema but not 
     expect(ran).toEqual(['keep']);
 });
 
-test('while paused no command runs from its keys, and it runs again once every pause ends', () => {
+test('runs no commands while paused', () => {
     const commands = createCommands();
     let ran = 0;
     taken.push(

@@ -132,14 +132,14 @@ async function everyList() {
 }
 
 describe('/query included and excluded tags', () => {
-    test('every sort, direction, fav filter and tag filter lists exactly as the rule does', async () => {
+    test('lists the expected rows for every sort and tag filter', async () => {
         await seed();
         const lists = await everyList();
         expect(lists.some(l => l.rows.length > 0)).toBe(true);
         for (const { rows, want, ...which } of lists) expect({ ...which, rows }).toEqual({ ...which, rows: want });
     });
 
-    test('pages join up to the whole list', async () => {
+    test('joins pages up to the whole list', async () => {
         await seed();
         for (const sortField of ['name', 'date_added', 'fav']) {
             for (const sortOrder of ['asc', 'desc']) {
@@ -152,7 +152,7 @@ describe('/query included and excluded tags', () => {
         }
     });
 
-    test('the lists stay right through tag, sort key, fav, insert and delete writes', async () => {
+    test('stays correct through tag, sort key, fav, insert and delete writes', async () => {
         await seed();
         const lib = user.store.lib;
         await lib.writeCard(directories, 'm.png', JSON.stringify({ name: 'Zed', create_date: new Date(1).toISOString(), data: { name: 'Zed', description: 'd', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } }));
@@ -167,7 +167,7 @@ describe('/query included and excluded tags', () => {
         for (const { rows, want, ...which } of await everyList()) expect({ ...which, rows }).toEqual({ ...which, rows: want });
     });
 
-    test('an excluded tag leaves out the right entities, with or without an included one', async () => {
+    test('leaves out entities with an excluded tag', async () => {
         await seed();
         for (const tags of [{ exclude: ['T3'] }, { include: ['T1'], exclude: ['T3'] }]) {
             const rows = await listed({ sortField: 'name', sortOrder: 'asc', tags: { mode: 'and', ...tags } });
@@ -178,7 +178,7 @@ describe('/query included and excluded tags', () => {
         }
     });
 
-    test('under the work cap, a page that needs more reading comes back with more and a cursor, and following it lists everything once', async () => {
+    test('returns more and a cursor under the work cap', async () => {
         await seed();
         {
             const reachedCap = new Set();
@@ -207,7 +207,7 @@ describe('/query included and excluded tags', () => {
         }
     });
 
-    test('a jump past the cap with no cursor answers an empty page with more, and following it reaches the asked page', async () => {
+    test('returns an empty page with more for a jump past the cap', async () => {
         await seed();
         const whole = await listed({ sortField: 'date_added', sortOrder: 'desc' });
         {

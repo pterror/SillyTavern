@@ -105,10 +105,10 @@ function pageCharacterTagIds(page, avatar) {
     }, avatar);
 }
 
-test.describe('A refused tag save', () => {
+test.describe('rejected tag save', () => {
     test.setTimeout(180000);
 
-    test('of a tag deleted and merged behind the page drops it and picks up the merge target', async ({ browser, page }) => {
+    test('drops a tag merged elsewhere and picks up the merge target', async ({ browser, page }) => {
         const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
             const deleted = await createTag(setup, `tag-refused-deleted-${stamp}`, `deleted-${stamp}`);
@@ -141,7 +141,7 @@ test.describe('A refused tag save', () => {
             .toEqual(expect.objectContaining({ name: `target-${stamp}` }));
     });
 
-    test('of a create whose id the server already has takes the stored copy but keeps its own filter state', async ({ page }) => {
+    test('takes the stored copy of a duplicate create', async ({ page }) => {
         const stamp = Date.now();
         const storedName = `stored-${stamp}`;
 

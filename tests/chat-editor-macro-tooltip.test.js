@@ -63,8 +63,8 @@ function tooltipAt(doc, head, get, { focused = true, anchor = head } = {}) {
     return { above: tooltip.above, pos: tooltip.pos, text: tooltip.create(/** @type {any} */ ({ state })).dom.textContent };
 }
 
-describe('the tooltip beside the cursor', () => {
-    test('includes registry descriptions alongside values, status notes, and person cards', async () => {
+describe('macro tooltip', () => {
+    test('includes registry descriptions, values, status notes and person cards', async () => {
         const { setMacroRegistry, macroDescription } = await import('../public/scripts/macro-pill.js');
         setMacroRegistry({
             categoryOf: () => undefined,
@@ -83,7 +83,7 @@ describe('the tooltip beside the cursor', () => {
         }
     });
 
-    test('says what a macro is and its value while the cursor is in it or beside it', () => {
+    test('describes the macro and its value at the cursor', () => {
         const values = (/** @type {string} */ source) => (source === '{{getvar::mood}}' ? 'cheerful' : undefined);
         const doc = 'Feeling {{getvar::mood}} today';
         for (const head of [8, 12, 23]) {
@@ -94,7 +94,7 @@ describe('the tooltip beside the cursor', () => {
         }
     });
 
-    test('shows nothing with the cursor outside every macro, in a selection, or when the editor has no focus', () => {
+    test('shows nothing outside a macro, in a selection or without focus', () => {
         const doc = 'Feeling {{getvar::mood}} today';
         expect(tooltipAt(doc, 3, () => 'x')).toBeNull();
         expect(tooltipAt(doc, 26, () => 'x')).toBeNull();
@@ -102,7 +102,7 @@ describe('the tooltip beside the cursor', () => {
         expect(tooltipAt(doc, 12, () => 'x', { focused: false })).toBeNull();
     });
 
-    test('says when the value is only known when sent, sends nothing, or the text came without it', () => {
+    test('notes values known only when sent, empty or missing', () => {
         expect(tooltipAt('{{time}}', 4, () => null)?.text).toBe('{{time}}Filled in when sent');
         expect(tooltipAt('{{blank}}', 4, () => '')?.text).toBe('{{blank}}Sends nothing');
         expect(tooltipAt('{{time}}', 4, () => undefined)?.text).toBe('{{time}}');

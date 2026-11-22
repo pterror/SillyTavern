@@ -77,7 +77,7 @@ async function readGroupFromDisk(id) {
 }
 
 const app = buildTestApp();
-test('(a) activation_strategy - only that field changes.', async () => {
+test('saves only activation_strategy', async () => {
     const id = 'group-activation';
     const fixture = await writeGroupFixture(id);
     const { status, data } = await postJson(app, '/api/groups/save-partial', { id, props: { activation_strategy: 2 } });
@@ -87,7 +87,7 @@ test('(a) activation_strategy - only that field changes.', async () => {
     assert.equal(onDisk.activation_strategy, 2, 'activation_strategy was updated');
     assert.deepEqual({ ...onDisk, activation_strategy: fixture.activation_strategy }, fixture, 'every other field is untouched');
 });
-test('(b) generation_mode - only that field changes.', async () => {
+test('saves only generation_mode', async () => {
     const id = 'group-generation-mode';
     const fixture = await writeGroupFixture(id);
     const { status } = await postJson(app, '/api/groups/save-partial', { id, props: { generation_mode: 1 } });
@@ -96,7 +96,7 @@ test('(b) generation_mode - only that field changes.', async () => {
     assert.equal(onDisk.generation_mode, 1);
     assert.deepEqual({ ...onDisk, generation_mode: fixture.generation_mode }, fixture, 'every other field is untouched');
 });
-test('(c) auto_mode_delay - only that field changes.', async () => {
+test('saves only auto_mode_delay', async () => {
     const id = 'group-auto-mode-delay';
     const fixture = await writeGroupFixture(id);
     const { status } = await postJson(app, '/api/groups/save-partial', { id, props: { auto_mode_delay: 15 } });
@@ -105,7 +105,7 @@ test('(c) auto_mode_delay - only that field changes.', async () => {
     assert.equal(onDisk.auto_mode_delay, 15);
     assert.deepEqual({ ...onDisk, auto_mode_delay: fixture.auto_mode_delay }, fixture, 'every other field is untouched');
 });
-test('(d) template fields (generation_mode_join_prefix/suffix) - bundled in one call, matching onGroupGenerationModeTemplateIn', async () => {
+test('saves both generation mode template fields in one call', async () => {
     const id = 'group-templates';
     const fixture = await writeGroupFixture(id);
     const { status: s1 } = await postJson(app, '/api/groups/save-partial', { id, props: { generation_mode_join_prefix: '<PREFIX>' } });
@@ -121,7 +121,7 @@ test('(d) template fields (generation_mode_join_prefix/suffix) - bundled in one 
         'every other field is untouched',
     );
 });
-test('(e) allow_self_responses / hideMutedSprites - independent single-field saves.', async () => {
+test('saves allow_self_responses and hideMutedSprites independently', async () => {
     const id = 'group-toggles';
     const fixture = await writeGroupFixture(id);
     const { status: s1 } = await postJson(app, '/api/groups/save-partial', { id, props: { allow_self_responses: true } });
@@ -136,7 +136,7 @@ test('(e) allow_self_responses / hideMutedSprites - independent single-field sav
     assert.equal(onDisk.hideMutedSprites, true);
     assert.equal(onDisk.allow_self_responses, true, 'the earlier self-responses save is still in effect');
 });
-test('(f) avatar_url clear - saving an empty string round-trips (not dropped as falsy).', async () => {
+test('saves an empty avatar_url', async () => {
     const id = 'group-avatar';
     const fixture = { ...await writeGroupFixture(id), avatar_url: 'user/images/custom.png' };
     await user.store.lib.writeGroup(fixture);
@@ -146,7 +146,7 @@ test('(f) avatar_url clear - saving an empty string round-trips (not dropped as 
     assert.equal(onDisk.avatar_url, '', 'avatar clear (empty string) is actually written, not treated as absent');
     assert.deepEqual({ ...onDisk, avatar_url: fixture.avatar_url }, fixture, 'every other field is untouched');
 });
-test('(g) members add/remove - the highest-risk site per this task\'s own instructions (subtle shape requirements): confirm a m', async () => {
+test('saves added and removed members alone', async () => {
     const id = 'group-members';
     const fixture = await writeGroupFixture(id);
     const newMembers = ['alice.png', 'bob.png', 'carol.png'];
@@ -166,7 +166,7 @@ test('(g) members add/remove - the highest-risk site per this task\'s own instru
     assert.deepEqual(onDisk2.disabled_members, prunedDisabled);
     assert.deepEqual({ ...onDisk2, members: fixture.members, disabled_members: fixture.disabled_members }, fixture, 'chats/chat_id/name/etc. are still untouched');
 });
-test('(h) name rename.', async () => {
+test('saves a rename', async () => {
     const id = 'group-name';
     const fixture = await writeGroupFixture(id);
     const { status } = await postJson(app, '/api/groups/save-partial', { id, props: { name: 'Renamed Group' } });
@@ -175,7 +175,7 @@ test('(h) name rename.', async () => {
     assert.equal(onDisk.name, 'Renamed Group');
     assert.deepEqual({ ...onDisk, name: fixture.name }, fixture, 'every other field is untouched');
 });
-test('(i) allowlist hardening: `id` in the props body is ignored - the write still targets the URL/body `id` used to locate th', async () => {
+test('ignores an id inside props', async () => {
     const id = 'group-id-guard';
     const fixture = await writeGroupFixture(id);
     const { status } = await postJson(app, '/api/groups/save-partial', { id, props: { id: 'some-other-id', name: 'Still This Group' } });
@@ -186,7 +186,7 @@ test('(i) allowlist hardening: `id` in the props body is ignored - the write sti
     assert.equal(onDisk.name, 'Still This Group', 'the allowed sibling field in the same call was still applied');
     assert.deepEqual({ ...onDisk, name: fixture.name }, fixture, 'every other field is untouched');
 });
-test('(j) allowlist hardening: an unrecognized/non-schema key (including a `__proto__` key riding along in the JSON body) is d', async () => {
+test('drops unknown keys including __proto__', async () => {
     const id = 'group-allowlist-guard';
     const fixture = await writeGroupFixture(id);
     const maliciousProps = JSON.parse('{"__proto__": {"polluted": true}, "someStrayField": "nope", "auto_mode_delay": 30}');
@@ -198,7 +198,7 @@ test('(j) allowlist hardening: an unrecognized/non-schema key (including a `__pr
     assert.equal(Object.prototype.polluted, undefined, 'global Object.prototype was never touched');
     assert.deepEqual({ ...onDisk, auto_mode_delay: fixture.auto_mode_delay }, fixture, 'every other field is untouched');
 });
-test('(k2) two independent /save-partial calls for DIFFERENT fields, issued back-to-back without awaiting the first before sta', async () => {
+test('keeps both of two concurrent saves of different fields', async () => {
     const id = 'group-concurrent-fields';
     await writeGroupFixture(id);
     const [first, second] = await Promise.all([
@@ -211,15 +211,15 @@ test('(k2) two independent /save-partial calls for DIFFERENT fields, issued back
     assert.equal(onDisk.name, 'Renamed Concurrently', 'the first field-edit was not dropped by the second');
     assert.equal(onDisk.fav, true, 'the second field-edit was not dropped by the first');
 });
-test('(k) unknown id still 404s, and a malformed body still 400s (baseline route-shape regression guard).', async () => {
+test('returns 404 for an unknown id', async () => {
     const { status } = await postJson(app, '/api/groups/save-partial', { id: 'does-not-exist', props: { name: 'x' } });
     assert.equal(status, 404);
 });
-test('group route', async () => {
+test('returns 400 for props that are not an object', async () => {
     const { status } = await postJson(app, '/api/groups/save-partial', { id: 'group-name', props: 'not-an-object' });
     assert.equal(status, 400);
 });
-test('/members: one member changed against the group as stored, whatever the page held.', async () => {
+test('applies a /members change to the stored group', async () => {
     const id = 'group-members';
     await writeGroupFixture(id);
     const step = async (op, avatar, extra = {}) => (await postJson(app, '/api/groups/members', { id, op, avatar, ...extra })).data;

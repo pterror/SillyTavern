@@ -129,7 +129,7 @@ globalThis.toastr = { error: toastrError, warning: noop, info: noop, success: no
 
 const realFetch = globalThis.fetch;
 
-describe('the page syncs only the characters and groups it holds', () => {
+describe('cached character and group sync', () => {
     let fixture;
     /** @type {typeof import('../public/scripts/group-store.js')} */
     let groupStore;
@@ -248,7 +248,7 @@ describe('the page syncs only the characters and groups it holds', () => {
 
     const handedOn = () => takeInHeldGroupChanges.mock.calls.map(([upserted, deleted]) => [[...upserted].sort(), [...deleted].sort()]);
 
-    test('a page that has not read its settings asks for nothing', async () => {
+    test('requests nothing before settings are loaded', async () => {
         await createCharacter('A');
         await createCharacter('B');
         await sync();
@@ -256,7 +256,7 @@ describe('the page syncs only the characters and groups it holds', () => {
         expect(avatars()).toEqual([]);
     });
 
-    test('a first sync on a library with characters downloads none of them', async () => {
+    test('downloads no characters on a first sync', async () => {
         for (const name of ['A', 'B', 'C']) await createCharacter(name);
         await startFromSettings();
         await sync();
@@ -265,7 +265,7 @@ describe('the page syncs only the characters and groups it holds', () => {
         expect(avatars()).toEqual([]);
     });
 
-    test('changes to characters the page does not hold download nothing', async () => {
+    test('downloads nothing for changes to uncached characters', async () => {
         const a = await createCharacter('A');
         await startFromSettings();
         await hold(a);
@@ -277,7 +277,7 @@ describe('the page syncs only the characters and groups it holds', () => {
         expect(avatars()).toEqual([a]);
     });
 
-    test('a held character changed or deleted after the settings were read is brought up to date', async () => {
+    test('updates cached characters changed or deleted since settings loaded', async () => {
         const a = await createCharacter('A');
         const b = await createCharacter('B');
         const c = await createCharacter('C');
@@ -299,7 +299,7 @@ describe('the page syncs only the characters and groups it holds', () => {
         expect(store.get(b)).toBe(heldB);
     });
 
-    test('a change made between reading the settings and holding the character still reaches it', async () => {
+    test('applies a change made before the character was cached', async () => {
         const a = await createCharacter('A');
         await startFromSettings();
         await postJson('/api/characters/fav', { avatar: a, fav: true });
@@ -309,7 +309,7 @@ describe('the page syncs only the characters and groups it holds', () => {
         expect(store.get(a).fav).toBe(false);
     });
 
-    test('a sync with nothing new leaves the held characters alone and reads nothing again', async () => {
+    test('leaves cached characters alone when nothing changed', async () => {
         const a = await createCharacter('A');
         await startFromSettings();
         await hold(a);
@@ -324,7 +324,7 @@ describe('the page syncs only the characters and groups it holds', () => {
         expect(store.get(a)).toBe(heldA);
     });
 
-    test('settings read again later do not move the start forward past unsynced changes', async () => {
+    test('keeps unsynced changes when settings load again', async () => {
         const a = await createCharacter('A');
         await startFromSettings();
         await hold(a);
@@ -334,7 +334,7 @@ describe('the page syncs only the characters and groups it holds', () => {
         expect(store.get(a).fav).toBe(true);
     });
 
-    test('a first sync on a library with groups downloads none of them', async () => {
+    test('downloads no groups on a first sync', async () => {
         await createGroup('G1');
         await createGroup('G2');
         await startFromSettings();
@@ -344,7 +344,7 @@ describe('the page syncs only the characters and groups it holds', () => {
         expect(groupStore.groups).toEqual([]);
     });
 
-    test('a held group changed or deleted after the settings were read is handed on; a group the page does not hold is not', async () => {
+    test('passes on changes to cached groups only', async () => {
         const g1 = await createGroup('G1');
         const g2 = await createGroup('G2');
         const g3 = await createGroup('G3');
@@ -362,7 +362,7 @@ describe('the page syncs only the characters and groups it holds', () => {
         expect(handedOn()).toEqual([[[g1], [g2]]]);
     });
 
-    test('a chat another tab saves for a held character or group brings that owner up to date', async () => {
+    test('updates the owner of a chat saved in another tab', async () => {
         const a = await createCharacter('A');
         const g1 = await createGroup('G1');
         await startFromSettings();
@@ -380,13 +380,13 @@ describe('the page syncs only the characters and groups it holds', () => {
         expect(handedOn()).toEqual([[[g1], []]]);
     });
 
-    test('the whole group library can no longer be asked for', async () => {
+    test('returns 404 for the whole group list', async () => {
         await createGroup('G1');
         const response = await realFetch(`${baseUrl}/api/groups/all`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
         expect(response.status).toBe(404);
     });
 
-    test('/batch with full answers whole cards, a bounded number at a time', async () => {
+    test('returns full cards from /batch up to a limit', async () => {
         const a = await createCharacter('A');
         const [record] = await (await postJson('/api/characters/batch', { avatars: [a], full: true })).json();
         expect(record.avatar).toBe(a);

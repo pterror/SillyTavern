@@ -17,7 +17,7 @@ const ELSEWHERE = {
 };
 
 describe('settings declarations', () => {
-    test('every setting of the old tables is declared, or named with where it belongs', async () => {
+    test('declares every setting of the old tables or names its owner', async () => {
         const { FIELDS } = await import('../packages/areas/settings/protocol.ts');
         const { settingsToUpdate } = await import('../public/scripts/chat-completion-defaults.js');
         const { setting_names } = await import('../public/scripts/textgen-setting-names.js');
@@ -30,7 +30,7 @@ describe('settings declarations', () => {
         expect(missing).toEqual([]);
     });
 
-    test('every declared control of a family the old page still shows is in its markup, by its id; the new page\'s families\' aren\'t', async () => {
+    test('keeps old-page controls in the markup and moved ones out', async () => {
         const { FIELDS, SERVER_FAMILIES } = await import('../packages/areas/settings/protocol.ts');
         const html = fs.readFileSync(path.join(process.cwd(), '..', 'public', 'index.html'), 'utf8');
         const idsOf = (/** @type {typeof FIELDS} */ fields) => fields.flatMap(field => [field.id, ...(field.inputs ?? [])]);

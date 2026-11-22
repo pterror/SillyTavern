@@ -6,7 +6,7 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-test('a click on Send during a swipe is queued, and sent once the swipe is done', async ({ page }) => {
+test('queues a Send click during a swipe until the swipe ends', async ({ page }) => {
     test.setTimeout(90000);
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const mock = await startLlamaCpp({ reply: n => `Mock reply ${n} ${stamp}.`, delayMs: 1500 });

@@ -37,7 +37,7 @@ function sheet() {
     return { looks, written, last: () => written.at(-1) ?? '' };
 }
 
-test("a thing's rules come from the newest holder that draws it, and go when none does", async () => {
+test("takes each thing's style from its newest holder", async () => {
     const { looks, last } = sheet();
     looks.hold('a', looksOf({ 1: look('red'), 2: look('blue') }));
     flushSync();
@@ -62,7 +62,7 @@ test("a thing's rules come from the newest holder that draws it, and go when non
     expect(last()).toBe(NAME_BASE_CSS);
 });
 
-test('a newer holder that draws a thing with no look takes its older look away', async () => {
+test('removes an older style when a newer holder has none', async () => {
     const { looks, last } = sheet();
     looks.hold('chat', looksOf({ 7: look('gold') }));
     flushSync();
@@ -72,7 +72,7 @@ test('a newer holder that draws a thing with no look takes its older look away',
     expect(last()).not.toContain('.look-7');
 });
 
-test('a holder adds what more it draws; the stylesheet is written once per change and only when it changed', async () => {
+test('writes the stylesheet only when added styles change it', async () => {
     const { looks, written, last } = sheet();
     looks.hold('list', looksOf({ 1: look('red') }));
     flushSync();
@@ -87,7 +87,7 @@ test('a holder adds what more it draws; the stylesheet is written once per chang
     expect(written).toHaveLength(1);
 });
 
-test('the picture sides and the note are rules on the name box, and fonts come once with their face', async () => {
+test('renders picture sides, notes and fonts on the name box', async () => {
     const { looks, last } = sheet();
     const face = { family: 'look-font-abc', url: '/fonts/abc.woff2', format: 'woff2' };
     looks.hold(
@@ -114,7 +114,7 @@ afterEach(() => {
     globalThis.fetch = realFetch;
 });
 
-test('the client holds the looks each view carries under its key, patches adding to them', async () => {
+test('applies the styles a client view carries and its patches', async () => {
     const { looks, last } = sheet();
     const frames = [
         { key: 'v', version: 1, value: { looks: looksOf({ 1: look('red') }) } },
@@ -136,7 +136,7 @@ const markOf = (style: 'dotted' | 'dashed' | 'none'): ResolvedMark => ({
     wordPointed: { style, color: 'currentColor', opacity: 1 },
 });
 
-test('the trigger mark is drawn by the newest view that carries it, and says when it stops or starts being drawn', async () => {
+test('renders the newest trigger mark and reports visibility changes', async () => {
     const { looks, last } = sheet();
     const told: boolean[] = [];
     looks.onMarkShown((shown) => told.push(shown));

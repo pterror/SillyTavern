@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures.js';
 import { testSetup, chatBox } from './frontent-test-utils.js';
 
-test('only a message on its last alternative is marked so; Ctrl+Up without a user message does nothing', async ({ page }) => {
+test('marks only a message on its last swipe', async ({ page }) => {
     /** @type {string[]} */
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));

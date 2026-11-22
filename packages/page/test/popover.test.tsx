@@ -7,7 +7,7 @@ import { createClient } from '../src/client.ts';
 import { testCommands } from '../src/focus-actions.ts';
 import { float } from '../src/layers/popover.ts';
 
-test.each([false, true])('a floating element opens only while connected (connected: %s)', (connected) => {
+test.each([false, true])('opens a floating element only while connected (connected: %s)', (connected) => {
     const host = document.createElement('div');
     document.body.append(host);
     const detached = document.createElement('div');
@@ -33,7 +33,7 @@ test.each([false, true])('a floating element opens only while connected (connect
     }
 });
 
-test('Escape is consumed when a close callback returns the signal setter’s false value', () => {
+test("consumes Escape when close returns a setter's false value", () => {
     const host = document.createElement('div');
     document.body.append(host);
     const [open, setOpen] = createSignal(true);

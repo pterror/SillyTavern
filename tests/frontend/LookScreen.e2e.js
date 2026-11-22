@@ -34,10 +34,10 @@ async function openLook(page, name) {
     await expect(screen(page).locator('.look-back')).toHaveText('Ilse Varro');
 }
 
-test.describe('the Look screen', () => {
+test.describe('Look screen', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('opens from an entry, turns an effect on in a state, moves it to every name, and resets it', async ({ page }) => {
+    test('applies, spreads and resets an effect opened from an entry', async ({ page }) => {
         const name = unique('Look');
         await openLook(page, name);
         await screen(page).getByRole('radio', { name: 'Word hover or focus' }).click();
@@ -63,7 +63,7 @@ test.describe('the Look screen', () => {
         await deleteWorld(page, name);
     });
 
-    test('a new shared look is made in the world and used; the CSS panel takes declarations the controls don\'t cover', async ({ page }) => {
+    test('creates a shared style in the world and applies custom CSS', async ({ page }) => {
         const name = unique('Shared');
         await openLook(page, name);
         await screen(page).getByRole('button', { name: '+ Shared look' }).click();
@@ -88,7 +88,7 @@ test.describe('the Look screen', () => {
         await deleteWorld(page, name);
     });
 
-    test('opens from a character, whose chain is every name then just it', async ({ page }) => {
+    test('opens from a character with its style chain', async ({ page }) => {
         await openCharacterManagementDrawer(page);
         await page.locator('.character_select', { hasText: 'Alice' }).first().click();
         await page.locator('#character_look_inline').click();

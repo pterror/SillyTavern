@@ -137,10 +137,10 @@ async function pruneAndAccept(page) {
     return offered;
 }
 
-test.describe('Tag prune keeps tags that are in use', () => {
+test.describe('tag prune', () => {
     test.setTimeout(180000);
 
-    test('after a restore, keeps a tag used only by a card this page has not loaded', async ({ browser, page }) => {
+    test('keeps a tag used only by an unloaded card after a restore', async ({ browser, page }) => {
         const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
             const hiddenTag = await createTag(setup, `hidden-${stamp}`);
@@ -220,7 +220,7 @@ test.describe('Tag prune keeps tags that are in use', () => {
         expect(await serverTagIds(page)).toContain(fixture.tag);
     });
 
-    test('boot reads no usage counts, and prune keeps a tag in use', async ({ browser, page }) => {
+    test('fetches no usage counts at boot', async ({ browser, page }) => {
         const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
             const tag = await createTag(setup, `usage-boot-${stamp}`);
@@ -240,7 +240,7 @@ test.describe('Tag prune keeps tags that are in use', () => {
         expect(usageReads).toEqual([]);
         expect(await serverTagIds(page)).toContain(fixture.tag);
     });
-    test('cancelling prune sends no prune request', async ({ page }) => {
+    test('sends no request when prune is cancelled', async ({ page }) => {
         await loadApp(page);
         await openTagManagement(page);
         await page.route('**/api/tags/unused-count', route => route.fulfill({ json: { count: 1 } }));
@@ -257,7 +257,7 @@ test.describe('Tag prune keeps tags that are in use', () => {
         await expect(page.locator('#tag_view_list')).toBeVisible();
     });
 
-    test('a later prune batch failing keeps the completed deletion and reports partial failure', async ({ browser, page }) => {
+    test('reports partial failure when a later batch fails', async ({ browser, page }) => {
         const id = await withSetupPage(browser, setup => createTag(setup, `partial-${Date.now()}`));
         await loadApp(page);
         await openTagManagement(page);

@@ -44,7 +44,7 @@ describe('remove italics', () => {
 });
 
 describe('typography to plain characters', () => {
-    test('quotes, dashes and ellipses, but not in code or URLs', () => {
+    test('replaces quotes, dashes and ellipses outside code and URLs', () => {
         expect(presets.typographyToAscii('“Hi” ‘there’ — «a» 「b」 『c』 ＂d＂ wait… `“code”` https://x.com/a—b'))
             .toBe('"Hi" \'there\' - "a" "b" "c" "d" wait... `“code”` https://x.com/a—b');
     });
@@ -56,30 +56,30 @@ describe('desloppify processors', () => {
         return preset.run(text, context);
     };
 
-    test('smart quotes are all replaced (desloppify\'s regex only caught ’g)', () => {
+    test('replaces all smart quotes', () => {
         expect(run('Replace Smart Quotes', 'it’s “x” ‘y’ «z»')).toBe('it\'s "x" \'y\' "z"');
     });
 
-    test('W++ becomes a plain field', () => {
+    test('turns W++ into a plain field', () => {
         expect(run('Remove W++', '[Personality("kind" + "brave")]')).toBe('Personality: kind, brave');
     });
 
-    test('the character\'s name becomes {{char}}', () => {
+    test('replaces the character\'s name with {{char}}', () => {
         expect(run('Replace Name With {{char}}', 'Anna likes Annabel and anna.', { characterName: 'Anna' })).toBe('{{char}} likes Annabel and {{char}}.');
     });
 
-    test('line processors that drop lines drop them', () => {
+    test('drops lines with line processors', () => {
         expect(run('Strip Empty Lines', 'a\n\nb')).toBe('a\nb');
         expect(run('Remove Horizontal Rules', 'a\n---\nb')).toBe('a\nb');
     });
 
-    test('the defaults run as desloppify runs them', () => {
+    test('runs the defaults as desloppify does', () => {
         const text = '  [Character("Anna")]\n{{char}}\'s_hair_color: red;\n\n\n\nspecies: human\nShe says “hi” — often.  ';
         expect(run('Clean up character definitions (all of the below, in order)', text, { characterName: 'Anna' }))
             .toBe('Name: {{char}}\nHair color: Red\n\nShe says "hi" - often.');
     });
 
-    test('every built-in has a unique id', () => {
+    test('gives every built-in a unique id', () => {
         const ids = presets.builtinPresets().map(p => p.id);
         expect(new Set(ids).size).toBe(ids.length);
         expect(ids.every(id => id.startsWith('builtin:'))).toBe(true);

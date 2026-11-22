@@ -231,14 +231,14 @@ pub fn match_spans(text: &str, clauses: &[MatchClause]) -> Option<Vec<(u32, u32)
 #[cfg(test)]
 mod tests {
     #[test]
-    fn spans_are_in_utf16_units_and_tokens_folded() {
+    fn spans_use_utf16_units() {
         let got = spanned_tokens("Héllo, 😀 Wörld");
         let t: Vec<_> = got.iter().map(|s| (s.token.as_str(), s.start, s.end)).collect();
         assert_eq!(t, [("hello", 0, 5), ("world", 10, 15)]);
     }
 
     #[test]
-    fn a_text_matches_every_clause_and_answers_the_matched_words() {
+    fn text_matches_all_clauses() {
         let c = |text: &str, prefix: bool, negate: bool| MatchClause { text: text.into(), prefix, negate };
         let text = "The big Sister went home. A big dog.";
         assert_eq!(match_spans(text, &[c("big sister", false, false)]), Some(vec![(4, 7), (8, 14)]));
@@ -262,7 +262,7 @@ mod tests {
     }
 
     #[test]
-    fn tokens_split_on_non_alphanumerics_and_fold_case_and_accents() {
+    fn tokens_split_and_fold() {
         assert_eq!(t("Héllo, Wörld!"), ["hello", "world"]);
         assert_eq!(
             t("foo-bar o'neil {{char}}"),
@@ -276,7 +276,7 @@ mod tests {
     }
 
     #[test]
-    fn phrases_are_found_without_collecting_tokens() {
+    fn phrases_found_without_collecting() {
         let p = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         let text = "The Dark  Knight rises; dark knightly Élodie".as_bytes();
         assert_eq!(
@@ -316,7 +316,7 @@ mod tests {
     }
 
     #[test]
-    fn grams_are_the_first_2_to_20_characters() {
+    fn grams_are_2_to_20_char_prefixes() {
         assert_eq!(grams("a").count(), 0);
         assert_eq!(
             grams("dragon").collect::<Vec<_>>(),

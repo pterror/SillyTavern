@@ -62,21 +62,21 @@ function replay(events) {
 }
 
 describe('encodeContent', () => {
-    test('empty/undefined text yields zero bytes', () => {
+    test('encodes empty or undefined text to zero bytes', () => {
         expect(encodeContent('')).toEqual(Buffer.alloc(0));
         expect(encodeContent(undefined)).toEqual(Buffer.alloc(0));
     });
 
-    test('plain ASCII passes through unchanged', () => {
+    test('passes plain ASCII through unchanged', () => {
         expect(encodeContent('hello world')).toEqual(Buffer.from('hello world', 'utf-8'));
     });
 
-    test('multi-byte UTF-8 (emoji, CJK) passes through unchanged', () => {
+    test('passes multi-byte UTF-8 through unchanged', () => {
         const text = 'héllo 世界 🎉';
         expect(encodeContent(text)).toEqual(Buffer.from(text, 'utf-8'));
     });
 
-    test('a literal 0xFF byte in the raw buffer gets escaped as 0xFF 0xFF', () => {
+    test('escapes a literal 0xFF byte as 0xFF 0xFF', () => {
         const raw = Buffer.from([0x61, FRAME_SENTINEL, 0x62, FRAME_SENTINEL, FRAME_SENTINEL, 0x63]);
         const out = [];
         for (const byte of raw) {
@@ -88,15 +88,15 @@ describe('encodeContent', () => {
 });
 
 describe('encodeIndexFrame / encodeProbabilitiesFrame', () => {
-    test('index frame is sentinel, type, 1-byte index', () => {
+    test('encodes an index frame as sentinel, type and index byte', () => {
         expect(encodeIndexFrame(3)).toEqual(Buffer.from([FRAME_SENTINEL, FRAME_TYPE_INDEX, 3]));
     });
 
-    test('index masks to a single byte', () => {
+    test('masks the index to a single byte', () => {
         expect(encodeIndexFrame(256 + 5)).toEqual(Buffer.from([FRAME_SENTINEL, FRAME_TYPE_INDEX, 5]));
     });
 
-    test('probabilities frame header carries a correct 4-byte BE length', () => {
+    test('writes a 4-byte big-endian length in the probabilities header', () => {
         const probs = [{ tok_str: 'a', prob: 0.5 }];
         const json = JSON.stringify(probs);
         const frame = encodeProbabilitiesFrame(probs);
@@ -106,7 +106,7 @@ describe('encodeIndexFrame / encodeProbabilitiesFrame', () => {
         expect(frame.subarray(6).toString('utf-8')).toBe(json);
     });
 
-    test('probabilities payload can itself legitimately contain 0xFF-adjacent byte patterns without corrupting length framing', () => {
+    test('keeps length framing intact for a payload with 0xFF bytes', () => {
         const probs = Array.from({ length: 5000 }, (_, i) => ({ tok_str: `tok${i}`, prob: Math.random() }));
         const frame = encodeProbabilitiesFrame(probs);
         const len = frame.readUInt32BE(2);
@@ -116,7 +116,7 @@ describe('encodeIndexFrame / encodeProbabilitiesFrame', () => {
 });
 
 describe('encodeEvent', () => {
-    test('index frame is only emitted when the index actually changes', () => {
+    test('emits an index frame only when the index changes', () => {
         const first = encodeEvent({ index: 0, content: 'a' }, 0);
         expect(first.bytes).toEqual(Buffer.from('a', 'utf-8'));
         expect(first.index).toBe(0);
@@ -126,7 +126,7 @@ describe('encodeEvent', () => {
         expect(second.index).toBe(1);
     });
 
-    test('probabilities are placed before content, index before probabilities', () => {
+    test('places the index before probabilities before content', () => {
         const { bytes } = encodeEvent({ index: 2, content: 'x', completion_probabilities: [{ a: 1 }] }, 0);
         const expected = Buffer.concat([
             encodeIndexFrame(2),
@@ -136,24 +136,24 @@ describe('encodeEvent', () => {
         expect(bytes).toEqual(expected);
     });
 
-    test('an event with no content, no index change, and no probabilities encodes to zero bytes', () => {
+    test('encodes an empty event to zero bytes', () => {
         const { bytes, index } = encodeEvent({ index: 0 }, 0);
         expect(bytes.length).toBe(0);
         expect(index).toBe(0);
     });
 
-    test('empty completion_probabilities array is not encoded as a frame', () => {
+    test('skips an empty completion_probabilities array', () => {
         const { bytes } = encodeEvent({ index: 0, content: 'a', completion_probabilities: [] }, 0);
         expect(bytes).toEqual(Buffer.from('a', 'utf-8'));
     });
 
-    test('missing index on the event defaults to 0', () => {
+    test('defaults a missing index to 0', () => {
         const { index } = encodeEvent({ content: 'a' }, 0);
         expect(index).toBe(0);
     });
 });
 
-describe('CompactStreamDecoder - single push, whole buffer at once', () => {
+describe('CompactStreamDecoder single push', () => {
     test('decodes plain text', () => {
         const bytes = encodeContent('hello');
         const events = decodeInChunks(bytes, [bytes.length]);
@@ -173,13 +173,13 @@ describe('CompactStreamDecoder - single push, whole buffer at once', () => {
         expect(events).toEqual([{ probabilities: probs }]);
     });
 
-    test('an escaped literal 0xFF content byte is NOT round-tripped to U+00FF - it becomes U+FFFD', () => {
+    test('decodes an escaped 0xFF content byte to U+FFFD', () => {
         const bytes = Buffer.from([0x61, FRAME_SENTINEL, FRAME_SENTINEL, 0x62]);
         const events = decodeInChunks(bytes, [bytes.length]);
         expect(events).toEqual([{ content: 'a�b' }]);
     });
 
-    test('an unknown frame type byte is recovered as a literal content byte, not an infinite loop / crash', () => {
+    test('recovers an unknown frame type as a content byte', () => {
         const bytes = Buffer.from([0x61, FRAME_SENTINEL, 0x99, 0x62]);
         const events = decodeInChunks(bytes, [bytes.length]);
         const text = events.filter(e => 'content' in e).map(e => e.content).join('');
@@ -188,8 +188,8 @@ describe('CompactStreamDecoder - single push, whole buffer at once', () => {
     });
 });
 
-describe('CompactStreamDecoder - chunk boundaries splitting a frame or multi-byte char', () => {
-    test('multi-byte UTF-8 character split byte-by-byte across pushes reassembles correctly', () => {
+describe('CompactStreamDecoder chunk boundaries', () => {
+    test('reassembles a multi-byte character pushed byte by byte', () => {
         const text = 'a🎉世界b';
         const bytes = encodeContent(text);
         const events = decodeInChunks(bytes, [1]);
@@ -197,7 +197,7 @@ describe('CompactStreamDecoder - chunk boundaries splitting a frame or multi-byt
         expect(joined).toBe(text);
     });
 
-    test('index frame split at every possible byte boundary decodes correctly', () => {
+    test('decodes an index frame split at any byte', () => {
         const bytes = encodeIndexFrame(42);
         for (let split = 1; split < bytes.length; split++) {
             const events = decodeInChunks(bytes, [split, bytes.length - split]);
@@ -205,7 +205,7 @@ describe('CompactStreamDecoder - chunk boundaries splitting a frame or multi-byt
         }
     });
 
-    test('probabilities frame split at every possible byte boundary decodes correctly', () => {
+    test('decodes a probabilities frame split at any byte', () => {
         const probs = [{ tok_str: 'hello', prob: 0.123 }, { tok_str: 'world', prob: 0.456 }];
         const bytes = encodeProbabilitiesFrame(probs);
         for (let split = 1; split < bytes.length; split++) {
@@ -214,42 +214,42 @@ describe('CompactStreamDecoder - chunk boundaries splitting a frame or multi-byt
         }
     });
 
-    test('probabilities frame split byte-by-byte (worst case, many pending carry-overs) decodes correctly', () => {
+    test('decodes a probabilities frame pushed byte by byte', () => {
         const probs = [{ tok_str: 'x', prob: 1 }];
         const bytes = encodeProbabilitiesFrame(probs);
         const events = decodeInChunks(bytes, [1]);
         expect(events).toEqual([{ probabilities: probs }]);
     });
 
-    test('escaped 0xFF split so the two sentinel bytes land in different chunks still decodes consistently with the unsplit case', () => {
+    test('decodes a split escaped 0xFF like the unsplit case', () => {
         const bytes = Buffer.from([0x61, FRAME_SENTINEL, FRAME_SENTINEL, 0x62]);
         const events = decodeInChunks(bytes, [2, 2]);
         const joined = events.map(e => e.content).join('');
         expect(joined).toBe('a�b');
     });
 
-    test('a run of content immediately followed by a control frame, chunked at the exact boundary', () => {
+    test('decodes content split right before a control frame', () => {
         const bytes = Buffer.concat([Buffer.from('hi ', 'utf-8'), encodeIndexFrame(1), Buffer.from('there', 'utf-8')]);
         const events = decodeInChunks(bytes, [3, bytes.length - 3]);
         expect(events).toEqual([{ content: 'hi ' }, { index: 1 }, { content: 'there' }]);
     });
 });
 
-describe('CompactStreamDecoder - empty tokens', () => {
-    test('an event with truly empty content produces no content event at all', () => {
+describe('CompactStreamDecoder empty tokens', () => {
+    test('emits no content event for empty content', () => {
         const bytes = encodeContent('');
         const events = decodeInChunks(bytes, [1]);
         expect(events).toEqual([]);
     });
 
-    test('back-to-back index-only frames with nothing else produce only index events', () => {
+    test('emits only index events for back-to-back index frames', () => {
         const bytes = Buffer.concat([encodeIndexFrame(1), encodeIndexFrame(2), encodeIndexFrame(3)]);
         const events = decodeInChunks(bytes, [4]);
         expect(events).toEqual([{ index: 1 }, { index: 2 }, { index: 3 }]);
     });
 });
 
-describe('end-to-end encode -> decode round trip against realistic llama.cpp SSE event sequences', () => {
+describe('encode/decode round trip', () => {
     /**
      * @param {any[]} sseEvents
      * @param {number[]} chunkSizes
@@ -266,7 +266,7 @@ describe('end-to-end encode -> decode round trip against realistic llama.cpp SSE
         return decodeInChunks(full, chunkSizes);
     }
 
-    test('single-completion stream (no swipes, no probabilities) reconstructs full text', () => {
+    test('reconstructs the text of a single-completion stream', () => {
         const sseEvents = [
             { index: 0, content: 'The ' },
             { index: 0, content: 'quick ' },
@@ -278,7 +278,7 @@ describe('end-to-end encode -> decode round trip against realistic llama.cpp SSE
         expect(text).toBe('The quick brown fox');
     });
 
-    test('multi-completion (swipe) stream keeps each index separate', () => {
+    test('keeps each swipe index separate in a multi-completion stream', () => {
         const sseEvents = [
             { index: 0, content: 'main ' },
             { index: 1, content: 'alt-one ' },
@@ -291,7 +291,7 @@ describe('end-to-end encode -> decode round trip against realistic llama.cpp SSE
         expect(swipes[0]).toBe('alt-one continues');
     });
 
-    test('probabilities pair with the content of the same server event when content is non-empty', () => {
+    test('pairs probabilities with the content of the same event', () => {
         const sseEvents = [
             { index: 0, content: 'foo', completion_probabilities: [{ tok_str: 'foo', prob: 0.7 }] },
             { index: 0, content: 'bar', completion_probabilities: [{ tok_str: 'bar', prob: 0.3 }] },
@@ -304,7 +304,7 @@ describe('end-to-end encode -> decode round trip against realistic llama.cpp SSE
         ]);
     });
 
-    test('probabilities pair with the whole token text when that token arrives as a single decoder chunk (the common case)', () => {
+    test('pairs probabilities with a token decoded in one chunk', () => {
         const sseEvents = [
             { index: 0, content: 'foo', completion_probabilities: [{ tok_str: 'foo', prob: 0.7 }] },
             { index: 0, content: 'bar-token', completion_probabilities: [{ tok_str: 'bar-token', prob: 0.3 }] },
@@ -317,7 +317,7 @@ describe('end-to-end encode -> decode round trip against realistic llama.cpp SSE
         ]);
     });
 
-    test('a token with probabilities but empty content silently reassigns its probabilities to the next token (protocol gap, not a crash)', () => {
+    test('moves the probabilities of an empty token to the next token', () => {
         const sseEvents = [
             { index: 0, content: '', completion_probabilities: [{ tok_str: '', prob: 0.99 }] },
             { index: 0, content: 'first-real-token' },
@@ -330,7 +330,7 @@ describe('end-to-end encode -> decode round trip against realistic llama.cpp SSE
         ]);
     });
 
-    test('network fragmentation mid-token can pair probabilities with only a prefix of that token\'s text (protocol gap, not a crash)', () => {
+    test('pairs probabilities with a token prefix under fragmentation', () => {
         const sseEvents = [
             { index: 0, content: 'first-real-token', completion_probabilities: [{ tok_str: 'first-real-token', prob: 0.5 }] },
         ];
@@ -342,7 +342,7 @@ describe('end-to-end encode -> decode round trip against realistic llama.cpp SSE
         ]);
     });
 
-    test('literal sentinel-byte-producing content (surrogate-pair emoji) round-trips exactly across split chunks', () => {
+    test('round-trips surrogate-pair emoji across split chunks', () => {
         const sseEvents = [
             { index: 0, content: '🎉' },
             { index: 0, content: '🚀 more 世界 text' },
@@ -354,7 +354,7 @@ describe('end-to-end encode -> decode round trip against realistic llama.cpp SSE
         }
     });
 
-    test('a long realistic token stream with interleaved index changes and probabilities round-trips byte-by-byte', () => {
+    test('round-trips a long token stream byte by byte', () => {
         const sseEvents = [];
         for (let i = 0; i < 50; i++) {
             sseEvents.push({ index: 0, content: `tok${i} `, completion_probabilities: [{ tok_str: `tok${i}`, prob: Math.random() }] });
@@ -375,7 +375,7 @@ describe('end-to-end encode -> decode round trip against realistic llama.cpp SSE
 });
 
 describe('CompactStreamDecoder.flush()', () => {
-    test('flushes a trailing incomplete multi-byte UTF-8 sequence left in the internal TextDecoder', () => {
+    test('flushes a trailing incomplete UTF-8 sequence', () => {
         const full = Buffer.from('世', 'utf-8');
         const decoder = new CompactStreamDecoder();
         const first = decoder.push(full.subarray(0, 2));
@@ -385,7 +385,7 @@ describe('CompactStreamDecoder.flush()', () => {
         expect(decoder.flush()).toEqual([]);
     });
 
-    test('flush() on a decoder with no pending state returns nothing', () => {
+    test('returns nothing without pending state', () => {
         const decoder = new CompactStreamDecoder();
         decoder.push(Buffer.from('done', 'utf-8'));
         decoder.flush();
@@ -431,7 +431,7 @@ function fakeUpstream(sseEvents, rawChunkSize = 64) {
     return { ok: true, body: ReadableStream.from(chunks) };
 }
 
-describe('pipeLlamaCppCompactStream - integration over a fake upstream + fake response', () => {
+describe('pipeLlamaCppCompactStream', () => {
     test('decodes to the expected final text', async () => {
         const sseEvents = [
             { index: 0, content: 'Hello ' },
@@ -451,7 +451,7 @@ describe('pipeLlamaCppCompactStream - integration over a fake upstream + fake re
         expect(text).toBe('Hello world');
     });
 
-    test('backpressure: pending writes coalesce while draining and nothing is lost or duplicated', async () => {
+    test('coalesces pending writes under backpressure without loss', async () => {
         const sseEvents = Array.from({ length: 20 }, (_, i) => ({ index: 0, content: `chunk${i}-` }));
         sseEvents.push({ index: 0, content: '', stop: true });
 
@@ -479,7 +479,7 @@ describe('pipeLlamaCppCompactStream - integration over a fake upstream + fake re
         expect(text).toBe(sseEvents.filter(e => e.content).map(e => e.content).join(''));
     });
 
-    test('non-ok upstream response falls back to plain forwarding without throwing', async () => {
+    test('falls back to plain forwarding for a non-ok upstream', async () => {
         const res = new FakeResponse();
         await pipeLlamaCppCompactStream({ ok: false, body: null, status: 500, statusText: 'err', text: async () => 'err body' }, res);
         expect(res.headers['X-ST-Stream-Format']).toBeUndefined();
@@ -509,7 +509,7 @@ describe('warnings control frame', () => {
         await forwardAndPersistCompactStream(fakeCompletionsUpstream(['Hello']), res, null, json => json?.choices?.[0]?.text, null, ...extraArgs);
     }
 
-    test('pipeLlamaCppCompactStream writes a {warnings} control frame before any content', async () => {
+    test('writes a {warnings} frame before content in pipeLlamaCppCompactStream', async () => {
         const res = new FakeResponse();
         await pipeLlamaCppCompactStream(fakeUpstream(llamaEvents), res, null, warnings);
         const events = decodeWrites(res);
@@ -517,7 +517,7 @@ describe('warnings control frame', () => {
         expect(replay(events).text).toBe('Hello');
     });
 
-    test('pipeLlamaCppCompactStream writes no warnings frame for an empty or omitted array', async () => {
+    test('writes no warnings frame without warnings in pipeLlamaCppCompactStream', async () => {
         for (const extra of [[[]], []]) {
             const res = new FakeResponse();
             await pipeLlamaCppCompactStream(fakeUpstream(llamaEvents), res, null, ...extra);
@@ -526,7 +526,7 @@ describe('warnings control frame', () => {
         }
     });
 
-    test('text-completions forwardAndPersistCompactStream writes a {warnings} control frame before any content', async () => {
+    test('writes a {warnings} frame before content in forwardAndPersistCompactStream', async () => {
         const res = new FakeResponse();
         await runForward(res, [warnings]);
         const events = decodeWrites(res);
@@ -534,7 +534,7 @@ describe('warnings control frame', () => {
         expect(replay(events).text).toBe('Hello');
     });
 
-    test('text-completions forwardAndPersistCompactStream writes no warnings frame for an empty or omitted array', async () => {
+    test('writes no warnings frame without warnings in forwardAndPersistCompactStream', async () => {
         for (const extra of [[[]], []]) {
             const res = new FakeResponse();
             await runForward(res, extra);

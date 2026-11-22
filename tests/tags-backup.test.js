@@ -92,7 +92,7 @@ async function assign(id, tagIds) {
 }
 
 describe('POST /api/tags/backup', () => {
-    test('holds every tag and every character\'s and group\'s tags', async () => {
+    test('includes every tag and every entity\'s tags', async () => {
         for (const id of ['a', 'b', 'c']) {
             expect((await user.store.lib.tags.create({ id, name: `Tag ${id}` })).refused).toEqual([]);
         }
@@ -110,7 +110,7 @@ describe('POST /api/tags/backup', () => {
         expect(body.tag_map).toEqual({ 'Alice.png': ['a', 'b'], 'Bob.png': ['c'], 1001: ['a'] });
     });
 
-    test('an entity whose rows span more than one batch is one entry', async () => {
+    test('merges an entity spanning several batches into one entry', async () => {
         await seedCharacter('Alice.png');
         await seedCharacter('Bob.png');
         const many = Array.from({ length: 1500 }, (_, i) => `t${String(i).padStart(4, '0')}`);
@@ -125,7 +125,7 @@ describe('POST /api/tags/backup', () => {
         expect(Object.keys(body.tag_map).sort()).toEqual(['Alice.png', 'Bob.png']);
     });
 
-    test('a tag being deleted is left out, and its assignments read as its merge target', async () => {
+    test('replaces a deleted tag with its merge target', async () => {
         jest.spyOn(console, 'warn').mockImplementation(() => {});
         for (const id of ['x', 'y', 'd']) {
             expect((await user.store.lib.tags.create({ id, name: id })).refused).toEqual([]);
@@ -142,7 +142,7 @@ describe('POST /api/tags/backup', () => {
         expect(body.tag_map).toEqual({ 'Alice.png': ['y'], 'Bob.png': ['y'] });
     });
 
-    test('an empty store is an empty backup', async () => {
+    test('returns an empty backup for an empty store', async () => {
         const { status, body } = await post('/api/tags/backup', {});
         expect(status).toBe(200);
         expect(body.tag_map).toEqual({});

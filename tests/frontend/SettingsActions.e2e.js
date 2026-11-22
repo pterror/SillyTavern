@@ -22,7 +22,7 @@ const settingsOf = answer => answer.views.find((/** @type {any} */ v) => v.key =
 test.describe('settings actions', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('a set at the user\'s level is the user\'s settings, as the old page reads them', async ({ page }) => {
+    test('writes a user-level set to the user settings', async ({ page }) => {
         const opened = settingsOf(await act(page, 'view.open', { key: 'settings' }));
         expect(opened.range).toEqual({ from: 'default', to: 'user' });
         const temp = opened.values['oai_settings.temp_openai'] === 0.55 ? 0.65 : 0.55;
@@ -38,13 +38,13 @@ test.describe('settings actions', () => {
         expect(stored).toBe(temp);
     });
 
-    test('a value its field can\'t have is refused', async ({ page }) => {
+    test('rejects an invalid value for its field', async ({ page }) => {
         await act(page, 'view.open', { key: 'settings' });
         const answer = await act(page, 'settings.set', { path: 'oai_settings.temp_openai', value: 50 });
         expect(answer).toMatchObject({ ok: false, error: expect.stringMatching(/at most/) });
     });
 
-    test('a range that reaches past the user moves where an edit goes, for this tab', async ({ page }) => {
+    test('redirects edits for this tab when a range reaches past the user', async ({ page }) => {
         await act(page, 'view.open', { key: 'settings' });
         const moved = settingsOf(await act(page, 'settings.range', { from: 'default', to: 'character' }));
         expect(moved.range).toEqual({ from: 'default', to: 'character' });
@@ -53,7 +53,7 @@ test.describe('settings actions', () => {
         expect(settingsOf(answer).sources['oai_settings.top_p_openai']).toBe('user');
     });
 
-    test('a model list the source answers decides its model\'s limits', async ({ page }) => {
+    test('takes model limits from the source model list', async ({ page }) => {
         const mock = await startOpenAICompat({ models: [{ id: 'mock-m', max_context_length: 20000 }] });
         try {
             await page.evaluate(async () => {

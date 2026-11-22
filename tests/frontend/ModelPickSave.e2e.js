@@ -51,10 +51,10 @@ async function connectTextgen(page, type) {
 
 const SETTLE_MS = 2500;
 
-test.describe('model pick saves', () => {
+test.describe('model selection save', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('picking a llama.cpp model sends a save carrying it', async ({ page }) => {
+    test('saves a picked llama.cpp model', async ({ page }) => {
         const list = { models: [{ id: 'model-a' }, { id: 'model-b' }] };
         await routeStatus(page, list);
         await connectTextgen(page, 'llamacpp');
@@ -70,7 +70,7 @@ test.describe('model pick saves', () => {
         ).toBe(true);
     });
 
-    test('a list missing the saved model sends a save carrying the list default', async ({ page }) => {
+    test('saves the list default when the saved model is missing', async ({ page }) => {
         const list = { models: [{ id: 'model-a' }, { id: 'model-b' }] };
         await routeStatus(page, list);
         await connectTextgen(page, 'ollama');
@@ -88,7 +88,7 @@ test.describe('model pick saves', () => {
         ).toBe(true);
     });
 
-    test('a list that contains the saved model sends no textgen settings save', async ({ page }) => {
+    test('skips the settings save when the list has the saved model', async ({ page }) => {
         const list = { models: [{ id: 'model-a' }, { id: 'model-b' }] };
         await routeStatus(page, list);
         await connectTextgen(page, 'ollama');

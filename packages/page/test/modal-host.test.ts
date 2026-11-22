@@ -28,13 +28,13 @@ function modal() {
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-test('a popover shown with no modal open stays where it is', () => {
+test('leaves a popover in place when no modal is open', () => {
     const { home, popover } = page();
     popover.showPopover();
     expect(popover.parentNode).toBe(home);
 });
 
-test('a popover shown while a modal is open is shown inside it, and goes back to its place when it closes', () => {
+test('moves a popover into the open modal until it hides', () => {
     const { home, popover } = page();
     const dialog = modal();
     popover.showPopover();
@@ -45,7 +45,7 @@ test('a popover shown while a modal is open is shown inside it, and goes back to
     expect([...home.children].indexOf(popover)).toBe(1);
 });
 
-test('it goes into the modal opened last, and one already inside a modal stays where it is', () => {
+test('moves a popover into the topmost modal', () => {
     const { popover } = page();
     modal();
     const top = modal();
@@ -58,7 +58,7 @@ test('it goes into the modal opened last, and one already inside a modal stays w
     expect(own.parentNode).toBe(top);
 });
 
-test('a modal that closes or leaves the page gives the popover back to its place, shown again', async () => {
+test('restores the popover when its modal closes or is removed', async () => {
     const { home, popover } = page();
     const dialog = modal();
     popover.showPopover();
@@ -77,7 +77,7 @@ test('a modal that closes or leaves the page gives the popover back to its place
     expect(popover.matches(':popover-open')).toBe(true);
 });
 
-test('a popover its owner takes out of the modal is not put back', async () => {
+test('does not restore a popover its owner removed', async () => {
     const { home, popover } = page();
     const dialog = modal();
     popover.showPopover();

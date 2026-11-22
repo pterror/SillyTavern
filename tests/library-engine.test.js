@@ -245,8 +245,8 @@ async function bothPages(filter, sortField, sortOrder) {
     return { old, eng };
 }
 
-describe('the library on the engine', () => {
-    test('cards read back as the old store has them, and rewriting one unchanged records nothing', async () => {
+describe('library engine', () => {
+    test('reads cards back as the old store does and skips unchanged rewrites', async () => {
         await setUpTags();
         const entries = library50();
         await writeBoth(entries);
@@ -260,7 +260,7 @@ describe('the library on the engine', () => {
         }
     });
 
-    test('list rows are the old store\'s', async () => {
+    test('matches the old store\'s list rows', async () => {
         await setUpTags();
         const entries = library50(2);
         await writeBoth(entries);
@@ -279,7 +279,7 @@ describe('the library on the engine', () => {
         expect(await library.listRows(/** @type {any[]} */ (narrow))).toEqual(await library.listRows(/** @type {any[]} */ (ents)));
     });
 
-    test('query pages and totals are the old store\'s, through cursors', async () => {
+    test('matches the old store\'s query pages and totals through cursors', async () => {
         await setUpTags();
         await writeBoth(library50(3));
         for (const filter of QUERIES) {
@@ -295,7 +295,7 @@ describe('the library on the engine', () => {
         }
     });
 
-    test('edits write only what changed and read back as the old store\'s after them', async () => {
+    test('writes only changed fields and reads back as the old store', async () => {
         await setUpTags();
         const entries = library50(4).filter(e => e.card.spec);
         await writeBoth(entries);
@@ -326,7 +326,7 @@ describe('the library on the engine', () => {
         expect(eng.ids).toEqual(old.ids);
     });
 
-    test('lone surrogates are kept exactly, and a one-letter edit next to one is one edit', async () => {
+    test('keeps lone surrogates and counts an edit beside one as one', async () => {
         const card = { spec: 'chara_card_v2', spec_version: '2.0', name: 'a\ud800b', data: { name: 'a\ud800b', description: 'x\udc00y😀z', alternate_greetings: ['\ud83d'] } };
         await library.writeCard(directories, 'lone.png', JSON.stringify(card));
         card.data.description = 'x\udc00Y😀z';
@@ -335,7 +335,7 @@ describe('the library on the engine', () => {
         expect(storage.canonicalJson(stored)).toBe(storage.canonicalJson(card));
     });
 
-    test('groups read back and page as the old store has them, beside characters', async () => {
+    test('reads and pages groups as the old store does', async () => {
         await setUpTags();
         await writeBoth(library50(5));
         const groups = await writeGroupsBoth(12, 6);
@@ -370,7 +370,7 @@ describe('the library on the engine', () => {
         }
     });
 
-    test('a character or group created with an unowned tree\'s key takes its id, and its messages', async () => {
+    test('gives a new entity an unowned tree\'s id and messages', async () => {
         const [stem, gid] = [101n, 102n];
         library.nextId = 200n;
         await library.store.commit([
@@ -390,7 +390,7 @@ describe('the library on the engine', () => {
         expect((await library.writeCard(directories, 'New.png', JSON.stringify({ name: 'New' }))).id).toBe(200n);
     });
 
-    test('a group\'s member changes write only the members that changed', async () => {
+    test('writes only a group\'s changed members', async () => {
         const group = { id: '1700000000001', name: 'G', members: ['a.png', 'b.png', 'c.png'], disabled_members: [], avatar_url: '', allow_self_responses: false, chat_id: '1', chats: ['1'], unknown_key: { x: 1 } };
         await library.writeGroup(group);
         const steps = [
@@ -410,7 +410,7 @@ describe('the library on the engine', () => {
         }
     });
 
-    test('allow_global_styles, a date added and an avatar rename read as the old store\'s', async () => {
+    test('reads allow_global_styles, date added and avatar renames as the old store', async () => {
         await setUpTags();
         const entries = library50(6);
         await writeBoth(entries);
@@ -449,7 +449,7 @@ describe('the library on the engine', () => {
         }
     });
 
-    test('import dedup finds a card by each of its hashes as the old store does', async () => {
+    test('finds a card by each hash in import dedup as the old store does', async () => {
         const card = (/** @type {string} */ name) => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name, data: { name, description: name } });
         const hex = (/** @type {number} */ n) => n.toString(16).padStart(64, '0');
         const cards = [['x1.png', 'one', hex(1), hex(11)], ['x2.png', 'two', hex(2), hex(12)], ['x3.png', 'one', hex(3), hex(13)]];
@@ -471,7 +471,7 @@ describe('the library on the engine', () => {
         }
     });
 
-    test('hidden counts every entity of the kinds listed, less the page\'s rows', async () => {
+    test('counts hidden entities of the listed kinds less the page rows', async () => {
         await setUpTags();
         await writeBoth(library50(7));
         await writeGroupsBoth(5, 7);
@@ -484,7 +484,7 @@ describe('the library on the engine', () => {
         }
     });
 
-    test('a list item inserted between two with no room left places the list again', async () => {
+    test('places the list again when an insert has no room', async () => {
         const avatar = 'crowded.png';
         const card = { spec: 'chara_card_v2', spec_version: '2.0', name: 'c', data: { name: 'c', alternate_greetings: ['a', 'b'] } };
         await library.writeCard(directories, avatar, JSON.stringify(card));

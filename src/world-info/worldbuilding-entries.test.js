@@ -28,7 +28,7 @@ const ports = worldbuildingEntryPorts({
     countTokens: async (_user, texts) => texts.map(text => text.split(' ').length),
 });
 
-test('a mention\'s sentence runs from its sentence\'s start to its end, each side cut at a word past 200 characters', () => {
+test('cuts a mention sentence at a word past 200 characters', () => {
     const text = 'The lamp went out. Then Ilse Varro lit it again, slowly. Nobody saw.';
     const at = text.indexOf('Ilse');
     assert.deepEqual(sentenceAround(text, [at, at + 4]), { before: 'Then ', mention: 'Ilse', after: ' Varro lit it again, slowly.' });
@@ -40,7 +40,7 @@ test('a mention\'s sentence runs from its sentence\'s start to its end, each sid
     assert.deepEqual(sentenceAround('Ilse.', [0, 4]), { before: '', mention: 'Ilse', after: '.' });
 });
 
-test('placement is every upstream field but the keys, title and text, as stored, missing ones at their defaults', () => {
+test('reads placement from stored upstream fields with defaults', () => {
     assert.deepEqual(TRIGGERS, GENERATION_TYPE_TRIGGERS);
     assert.ok(!('key' in PLACEMENT_DEFAULTS) && !('content' in PLACEMENT_DEFAULTS) && !('comment' in PLACEMENT_DEFAULTS));
     const plain = placementOf({ key: ['x'], content: 'y' });
@@ -52,7 +52,7 @@ test('placement is every upstream field but the keys, title and text, as stored,
     assert.equal(placed.placement.depth, 2);
 });
 
-test('a key is added, switched and removed on the entry as stored; a name is a key it marks', () => {
+test('adds, switches and removes keys on the stored entry', () => {
     const entry = { key: ['Ilse', 'lamp'], extensions: { names: ['Ilse'], relations: [] } };
     assert.deepEqual(editedEntry(entry, { change: 'addKeys', keys: ['Varro'], as: 'name' }), { key: ['Ilse', 'lamp', 'Varro'], extensions: { names: ['Ilse', 'Varro'], relations: [] } });
     assert.deepEqual(editedEntry(entry, { change: 'addKeys', keys: ['Ilse'], as: 'trigger' }), { key: ['Ilse', 'lamp'], extensions: { names: [], relations: [] } });
@@ -63,7 +63,7 @@ test('a key is added, switched and removed on the entry as stored; a name is a k
     assert.deepEqual(editedEntry(odd, { change: 'addKeys', keys: ['y'], as: 'trigger' }), { key: ['x', 'y'], extensions: { names: 'by another tool' } });
 });
 
-test('several keys are added at once and a key is renamed in place, keeping its flag; patterns are triggers only', () => {
+test('adds several keys and renames one in place', () => {
     const entry = { key: ['Ilse', 'lamp'], extensions: { names: ['Ilse'], relations: [] } };
     assert.deepEqual(editedEntry(entry, { change: 'addKeys', keys: ['a', 'lamp', 'b', 'a'], as: 'trigger' }).key, ['Ilse', 'lamp', 'a', 'b']);
     assert.deepEqual(editedEntry(entry, { change: 'addKeys', keys: ['a', 'b'], as: 'name' }).extensions, { names: ['Ilse', 'a', 'b'], relations: [] });
@@ -89,7 +89,7 @@ const IN = 1;
 const asked = (from, pages) => ({ mentions: { from, pages }, mentionChecks: MENTION_CHECKS_PER_READ, textLinkReads: TEXT_LINK_READS_PER_READ });
 const FIRST = asked(null, 1);
 
-test('the entry view, its edits, a new entry after another, delete, restore and moving to another world, over the store', async () => {
+test('edits, deletes, restores and moves entries over the store', async () => {
     const entries = {
         1: { uid: 1, key: ['Ilse', 'Varro'], comment: '', content: 'Ilse Varro keeps the lamp.', displayIndex: 0, depth: 2, extensions: { names: ['Varro'], picture: 'p1' } },
         2: { uid: 2, key: ['Ilse', 'house'], comment: 'The Lantern House', content: 'A house. Ilse Varro lives here, mostly. Nobody else.', displayIndex: 1, extensions: { picture: 'p2' } },
@@ -188,7 +188,7 @@ test('the entry view, its edits, a new entry after another, delete, restore and 
     assert.equal(await ports.readEntry(uiUser, B, '424242', FIRST), null);
 });
 
-test('what mentions an entry is read as a run of pages, each from the cursor the one before ends at', async () => {
+test('reads entry mentions as pages from a cursor', async () => {
     const many = 260;
     const sources = Object.fromEntries(Array.from({ length: many }, (_, at) => [at + 2, { uid: at + 2, key: [`source ${at}`], comment: '', content: `Ilse ${at}.`, displayIndex: at + 1 }]));
     await lib.books.write('Mentioned', { entries: { 1: { uid: 1, key: ['Ilse'], comment: '', content: 'Ilse.', displayIndex: 0, extensions: { names: ['Ilse'] } }, ...sources } });
@@ -204,7 +204,7 @@ test('what mentions an entry is read as a run of pages, each from the cursor the
     assert.deepEqual(later, [run[1]]);
 });
 
-test('a run of mention pages looks through at most MENTION_CHECKS_PER_READ entries in all, ending at the page that reaches it', async () => {
+test('bounds a mention page run by MENTION_CHECKS_PER_READ', async () => {
     const others = MENTION_CHECKS_PER_READ + 10;
     const sources = Object.fromEntries(Array.from({ length: others }, (_, at) => [at + 2, { uid: at + 2, key: [], comment: '', content: at === others - 1 ? 'Ilse, at last.' : 'nobody', displayIndex: at + 1 }]));
     await lib.books.write('Far', { entries: { 1: { uid: 1, key: ['Ilse'], comment: '', content: 'Ilse.', displayIndex: 0, extensions: { names: ['Ilse'] } }, ...sources } });
@@ -222,7 +222,7 @@ test('a run of mention pages looks through at most MENTION_CHECKS_PER_READ entri
 
 const asWorld = (/** @type {any} */ stored) => entryAsWorld(stored, 'world');
 
-test('an entry\'s character filter is stored in upstream\'s form and shown by the user\'s characters and tags', async () => {
+test('stores the character filter in upstream form', async () => {
     const card = (/** @type {string} */ name) => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name, data: { name, tags: ['npc'] } });
     await lib.writeCard(user.directories, 'Wren.png', card('Wren'));
     const { tagIds: [npc] } = await lib.tags.seedCardTags('Wren.png');
@@ -253,7 +253,7 @@ after(async () => {
     setImmediate(() => process.exit(0));
 });
 
-test('an edit made against an older version merges with what another tab changed since, unless both changed one thing', async () => {
+test('merges an edit against an older version', async () => {
     const entries = {
         1: { uid: 1, key: ['Ilse'], comment: 'Ilse', content: 'Ilse keeps the lamp by the door. She sleeps late.', displayIndex: 0, depth: 4, extensions: { names: ['Ilse'] } },
     };
@@ -313,7 +313,7 @@ test('an edit made against an older version merges with what another tab changed
     assert.equal(read.title, 'Ilse Varro');
 });
 
-test('card facts distinguish vector search and preserve disabled and constant precedence', async () => {
+test('distinguishes vector search in card facts', async () => {
     await lib.books.write('Status dots', { entries: {
         1: { uid: 1, vectorized: true },
         2: { uid: 2, vectorized: true, constant: true },

@@ -17,7 +17,7 @@ const imported = (count, extra = {}) => Object.fromEntries(Array.from({ length: 
 
 const namesOf = async (name, uid) => (await lib.books.read(name)).entries[uid].extensions?.names;
 
-test('an imported book offers its title keys as names, counted on write; marking them takes chunks, the first in its own request', async () => {
+test('suggests title keys as names for an imported book', async () => {
     const count = 2 * RELATION_CHANGES_PER_STEP + 3;
     await lib.books.write('Imported', { entries: { ...imported(count), [count]: { uid: count, key: ['lamp'], comment: 'A lamp', content: '' } } });
     const { id: book } = await lib.books.find('Imported');
@@ -42,7 +42,7 @@ test('an imported book offers its title keys as names, counted on write; marking
     assert.equal((await lib.books.namesOffer(book)).state, 'done', 'a whole-world save keeps the offer as it was');
 });
 
-test('Undo takes back each mark the author has not changed since, in chunks, and the offer comes back', async () => {
+test('undoes unchanged marks in chunks and restores the suggestion', async () => {
     const count = RELATION_CHANGES_PER_STEP + 2;
     await lib.books.write('Undone', { entries: imported(count) });
     const { id: book } = await lib.books.find('Undone');
@@ -59,7 +59,7 @@ test('Undo takes back each mark the author has not changed since, in chunks, and
     assert.deepEqual([back.state, back.namedEntries, back.offeredEntries, back.marks], [null, 1, count - 1, 0]);
 });
 
-test('a job whose marker is set when the store opens carries on, and leaving the offer is kept', async () => {
+test('resumes a job found on store open', async () => {
     await lib.books.write('Resumed', { entries: imported(3) });
     const { id: book } = await lib.books.find('Resumed');
     await lib.store.commit([{ kind: 'textValue', entity: book, field: '\u0001namesOffer', text: 'marking' }]);

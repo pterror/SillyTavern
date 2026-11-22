@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { hashGreetingText } from './greeting-ops.js';
 
 
-test('editing the card to match a chat opening collapses the counter and retains the continuation', async () => {
+test('collapses the counter and keeps the continuation when the card matches a greeting', async () => {
     const { emptyUser } = await import('../tests/converted-user.fixture.js');
     const user = await emptyUser('relink-card-openings-');
     const previousRoot = globalThis.DATA_ROOT;

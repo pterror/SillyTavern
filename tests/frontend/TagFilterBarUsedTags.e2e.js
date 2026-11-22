@@ -127,10 +127,10 @@ function stored(page, key) {
  */
 const pad = n => String(n).padStart(3, '0');
 
-test.describe('The tag filter bar reads the used tags from the server', () => {
+test.describe('tag filter bar', () => {
     test.setTimeout(180000);
 
-    test('a used tag is in the bar and an unused one is not, though the page could not count either itself', async ({ browser, page }) => {
+    test('shows used tags and hides unused ones', async ({ browser, page }) => {
         const stamp = `bar-used-${Date.now()}`;
         const [used, unused] = [`${stamp}-used`, `${stamp}-unused`];
         await elsewhere(browser, async (other) => {
@@ -150,7 +150,7 @@ test.describe('The tag filter bar reads the used tags from the server', () => {
         expect(usageReads).toEqual([]);
     });
 
-    test('a tag that becomes used in another tab appears, and an unchanged page of the bar is not downloaded again', async ({ browser, page }) => {
+    test('shows a tag used in another tab without refetching unchanged pages', async ({ browser, page }) => {
         const stamp = `bar-live-${Date.now()}`;
         const [a, b] = [`${stamp}-a`, `${stamp}-b`];
         const card = await elsewhere(browser, async (other) => {
@@ -182,7 +182,7 @@ test.describe('The tag filter bar reads the used tags from the server', () => {
         expect(await (await reread).json()).toEqual({ unchanged: true, hash: expect.any(String), looks: expect.any(Object) });
     });
 
-    test('more used tags than the bar draws at first are reachable, in the server\'s order', async ({ browser, page }) => {
+    test('reaches every used tag in server order', async ({ browser, page }) => {
         const stamp = `bar-more-${Date.now()}`;
         const ids = Array.from({ length: 60 }, (_, i) => `${stamp}-${pad(i)}`);
         await elsewhere(browser, async (other) => {
@@ -201,7 +201,7 @@ test.describe('The tag filter bar reads the used tags from the server', () => {
         expect((await pillOrder(page)).slice(0, 60)).toEqual(ids);
     });
 
-    test('a saved filter survives reads that fail, keeps its pill, and the bar says its tags could not be loaded', async ({ browser, page }) => {
+    test('keeps a saved filter when fetches fail', async ({ browser, page }) => {
         const stamp = `bar-fail-${Date.now()}`;
         const [used, unused] = [`${stamp}-used`, `${stamp}-unused`];
         await elsewhere(browser, async (other) => {
@@ -239,7 +239,7 @@ test.describe('The tag filter bar reads the used tags from the server', () => {
         await expect.poll(() => stored(page, `CharacterList_tag_${unused}`)).toBe('UNDEFINED');
     });
 
-    test('a saved filter on a tag the server no longer has is removed, with a warning that names it', async ({ browser, page }) => {
+    test('removes a saved filter on a deleted tag with a warning', async ({ browser, page }) => {
         const stamp = `bar-gone-${Date.now()}`;
         const [kept, deleted] = [`${stamp}-kept`, `${stamp}-deleted`];
         await elsewhere(browser, other => createTags(other, [kept, deleted], leadingSortOrder()));
@@ -268,7 +268,7 @@ test.describe('The tag filter bar reads the used tags from the server', () => {
         await expect(pill(page, deleted)).toHaveCount(0);
     });
 
-    test('folder breadcrumbs update in place and remove filters by keyboard while the tag bar is hidden', async ({ browser, page }) => {
+    test('updates folder breadcrumbs while the tag bar is hidden', async ({ browser, page }) => {
         const stamp = `bar-crumbs-${Date.now()}`;
         const [a, b] = [`${stamp}-a`, `${stamp}-b`];
         await elsewhere(browser, async other => {
@@ -320,7 +320,7 @@ test.describe('The tag filter bar reads the used tags from the server', () => {
         await expect(crumbs).toHaveCount(0);
     });
 
-    test('an open folder whose tag is not among the tags the bar drew opens and closes', async ({ browser, page }) => {
+    test('opens and closes a folder whose tag is not rendered', async ({ browser, page }) => {
         const stamp = `bar-folder-${Date.now()}`;
         const ids = Array.from({ length: 51 }, (_, i) => `${stamp}-${pad(i)}`);
         const folder = `${stamp}-folder`;
@@ -353,7 +353,7 @@ test.describe('The tag filter bar reads the used tags from the server', () => {
         await expect.poll(() => stored(page, `CharacterList_tag_${folder}`)).toBe('UNDEFINED');
     });
 
-    test('clicking a filter keeps the tag\'s name with it, and clearing the filter drops the name', async ({ browser, page }) => {
+    test('keeps a filtered tag name until the filter is cleared', async ({ browser, page }) => {
         const stamp = `bar-name-${Date.now()}`;
         const tag = `${stamp}-tag`;
         await elsewhere(browser, async (other) => {

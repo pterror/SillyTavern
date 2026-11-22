@@ -104,7 +104,7 @@ describe('POST /api/settings/save-partial', () => {
         expect(arrayBody.status).toBe(400);
     });
 
-    test('proceeds unconditionally when expectedHashes is omitted (backward compatible)', async () => {
+    test('proceeds unconditionally without expectedHashes', async () => {
         writeSettingsFile({ power_user: { theme: 'dark' } });
 
         const response = await postPartialSave({ power_user: { theme: 'anything' } });
@@ -138,7 +138,7 @@ describe('POST /api/settings/save-partial', () => {
         expect(settingsStore.readAllSettingsAsJson(directories)).toBe(actualContent);
     });
 
-    test('does NOT reject when the conflicting change is to a key this update never touched', async () => {
+    test('ignores a conflicting change to an untouched key', async () => {
         const original = writeSettingsFile({ power_user: { theme: 'dark' }, extension_settings: { foo: 1 } });
         const believedHashes = hashSettingsKeys(JSON.parse(original), ['power_user']);
         writeSettingsFile({ power_user: { theme: 'dark' }, extension_settings: { foo: 999 } });
@@ -151,7 +151,7 @@ describe('POST /api/settings/save-partial', () => {
 });
 
 describe('POST /api/settings/save-partial concurrent updates', () => {
-    test('two disjoint concurrent updates against the same baseline both succeed and both persist', async () => {
+    test('persists two disjoint concurrent updates', async () => {
         const baseline = writeSettingsFile({ power_user: { theme: 'dark' }, extension_settings: { foo: 1 } });
         const baselineObj = JSON.parse(baseline);
         const hashesA = hashSettingsKeys(baselineObj, ['power_user']);
@@ -167,7 +167,7 @@ describe('POST /api/settings/save-partial concurrent updates', () => {
         expect(readSettingsFile()).toEqual({ power_user: { theme: 'light' }, extension_settings: { foo: 2 } });
     });
 
-    test('two overlapping concurrent updates against the same baseline: exactly one succeeds, the other 409s, and the file is never corrupted or silently overwritten', async () => {
+    test('accepts only one of two overlapping concurrent updates', async () => {
         const baseline = writeSettingsFile({ power_user: { theme: 'dark' } });
         const baselineObj = JSON.parse(baseline);
         const sharedExpectedHashes = hashSettingsKeys(baselineObj, ['power_user']);
@@ -189,7 +189,7 @@ describe('POST /api/settings/save-partial concurrent updates', () => {
 });
 
 describe('POST /api/settings/save-partial dotted-path keys', () => {
-    test('dotted key sets a nested value without replacing the parent object', async () => {
+    test('sets a nested value without replacing the parent', async () => {
         writeSettingsFile({ power_user: { theme: 'dark', font_scale: 1 } });
 
         const response = await postPartialSave({ 'power_user.font_scale': 1.5 });
@@ -200,7 +200,7 @@ describe('POST /api/settings/save-partial dotted-path keys', () => {
         });
     });
 
-    test('dotted key creates intermediate objects when they do not exist', async () => {
+    test('creates missing intermediate objects', async () => {
         writeSettingsFile({ unrelated: 'kept' });
 
         const response = await postPartialSave({ 'power_user.font_scale': 1.5 });
@@ -212,7 +212,7 @@ describe('POST /api/settings/save-partial dotted-path keys', () => {
         });
     });
 
-    test('dotted key conflict detection rejects when the nested value changed', async () => {
+    test('rejects a dotted key whose nested value changed', async () => {
         writeSettingsFile({ power_user: { theme: 'dark', font_scale: 1 } });
         const staleHashes = hashSettingsKeys({ power_user: { theme: 'dark', font_scale: 0.8 } }, ['power_user.font_scale']);
 
@@ -223,7 +223,7 @@ describe('POST /api/settings/save-partial dotted-path keys', () => {
         expect(body.conflictingKeys).toEqual(['power_user.font_scale']);
     });
 
-    test('dotted key succeeds when only a sibling nested field changed', async () => {
+    test('accepts a dotted key when only a sibling changed', async () => {
         const original = writeSettingsFile({ power_user: { theme: 'dark', font_scale: 1 } });
         const expectedHashes = hashSettingsKeys(JSON.parse(original), ['power_user.font_scale']);
         writeSettingsFile({ power_user: { theme: 'light', font_scale: 1 } });
@@ -236,7 +236,7 @@ describe('POST /api/settings/save-partial dotted-path keys', () => {
         });
     });
 
-    test('mixed dotted and top-level keys in a single request both apply correctly', async () => {
+    test('applies dotted and top-level keys in one request', async () => {
         writeSettingsFile({ power_user: { theme: 'dark', font_scale: 1 }, main_api: 'kobold' });
 
         const response = await postPartialSave({
@@ -251,7 +251,7 @@ describe('POST /api/settings/save-partial dotted-path keys', () => {
         });
     });
 
-    test('two concurrent dotted-key updates to different sub-fields both succeed', async () => {
+    test('persists concurrent updates to different nested fields', async () => {
         const baseline = writeSettingsFile({ power_user: { theme: 'dark', font_scale: 1, blur_strength: 10 } });
         const baselineObj = JSON.parse(baseline);
         const hashesA = hashSettingsKeys(baselineObj, ['power_user.font_scale']);

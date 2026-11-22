@@ -106,8 +106,8 @@ beforeEach(() => {
     window.document.body.innerHTML = '';
 });
 
-describe('the prompt view lists the stored parts', () => {
-    test('in their order, with their counts and shares; the chat history and examples with how many', async () => {
+describe('itemized prompt view', () => {
+    test('lists the stored parts in order with counts and shares', async () => {
         const params = await itemizedParams([textSet()], 0, 0);
         expect(params.parts.map(p => [p.label, p.tokens, p.count, p.percent])).toEqual([
             ['Story string', 20, undefined, '20.00'], ['System prompt', 4, undefined, '4.00'], ['Description', 10, undefined, '10.00'],
@@ -119,19 +119,19 @@ describe('the prompt view lists the stored parts', () => {
         });
     });
 
-    test('each API shows only its own parts', async () => {
+    test('shows only each API\'s own parts', async () => {
         const params = await itemizedParams([chatSet()], 0, 0);
         expect(params.parts.map(p => p.label)).toEqual(['Main prompt', 'Description', 'Chat history', 'Author\'s Note', 'Post-history instructions']);
         expect(params.presetName).toBe('(Unknown)');
     });
 
-    test('an empty part is never a row', async () => {
+    test('never shows an empty part as a row', async () => {
         const set = { ...textSet(), parts: [{ part: 'bias', tokens: 0 }, { part: 'chat_history', tokens: 5 }] };
         expect((await itemizedParams([set], 0, 0)).parts.map(p => p.label)).toEqual(['Chat history']);
         expect((await itemizedParams([{ mesId: 0, api: 'textgenerationwebui', rawPrompt: 'p' }], 0, 0))).toMatchObject({ parts: [], total: 0, tokenizerAnswer: null });
     });
 
-    test('the one view renders every API\'s parts, and padding only when there is some', async () => {
+    test('renders every API\'s parts and padding only when present', async () => {
         await promptItemize([textSet()], 0);
         const text = view('body').text().replace(/\s+/g, ' ');
         expect(text).toContain('Post-history instructions 8');
@@ -149,10 +149,10 @@ describe('the prompt view lists the stored parts', () => {
     });
 });
 
-describe('the prompt view marks the counter\'s basis beside its name', () => {
+describe('itemized prompt view counter basis', () => {
     const nameSpan = () => view('#itemizationTokenizerName');
 
-    test('basis unknown: ~ before the name and the marker after it, the name text unchanged', async () => {
+    test('marks an unknown basis without changing the name', async () => {
         await promptItemize([textSet(answer('API (llama.cpp)', 'unknown'))], 0);
 
         const name = nameSpan();
@@ -167,7 +167,7 @@ describe('the prompt view marks the counter\'s basis beside its name', () => {
         expect(name.parent().text().replace(/\s+/g, ' ').trim()).toBe('Tokenizer: ~API (llama.cpp)');
     });
 
-    test('a fallback copy: its name is the one shown, no (Name) label, no ~', async () => {
+    test('shows a fallback copy\'s name without a label or ~', async () => {
         await promptItemize([textSet(answer('Gemma / Gemini', 'fallback'))], 0);
 
         const name = nameSpan();
@@ -177,7 +177,7 @@ describe('the prompt view marks the counter\'s basis beside its name', () => {
         expect(name.next().children()).toHaveLength(0);
     });
 
-    test('the chat completion view marks the name too', async () => {
+    test('marks the name in the chat completion view', async () => {
         await promptItemize([chatSet(answer('API (llama.cpp)', 'unknown'))], 0);
 
         const name = nameSpan();

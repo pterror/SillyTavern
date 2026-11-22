@@ -52,11 +52,11 @@ const v2Card = {
 };
 
 describe('character card storage', () => {
-    test('a full v2 card round-trips exactly', () => {
+    test('round-trips a full v2 card exactly', () => {
         expectLossless(v2Card);
     });
 
-    test('mirrors are one value: a V1 key equal to its data counterpart is stored as a marker', () => {
+    test('stores a V1 key equal to its data field as a marker', () => {
         const parts = splitCard(v2Card);
         expect(parts.extra.filter(r => r.path.startsWith('mirror:')).map(r => r.path).sort()).toEqual(
             ['mirror:creatorcomment', 'mirror:description', 'mirror:fav', 'mirror:first_mes', 'mirror:mes_example', 'mirror:name', 'mirror:personality', 'mirror:scenario', 'mirror:tags', 'mirror:talkativeness'].sort());
@@ -70,7 +70,7 @@ describe('character card storage', () => {
         ]);
     });
 
-    test('known scalar fields are columns of their type; unknown fields and other types are JSON by path', () => {
+    test('stores known scalars as typed columns and the rest as JSON', () => {
         const card = { spec: 'chara_card_v3', data: { name: 'N', description: 'd', nickname: 'nick', creation_date: 1700000000, modification_date: 'soon', personality: 5, my_field: 'mine', system_prompt: '' } };
         const parts = splitCard(card);
         expect(parts.card).toEqual({ description: 'd', nickname: 'nick', creation_date: 1700000000, system_prompt: '' });
@@ -82,7 +82,7 @@ describe('character card storage', () => {
         expectLossless(card);
     });
 
-    test('tag names that are not a non-empty list of strings are not tag rows', () => {
+    test('stores tag rows only for a non-empty string list', () => {
         for (const tags of [[], ['a', 2], null]) {
             const card = { data: { tags } };
             expectLossless(card);
@@ -95,7 +95,7 @@ describe('character card storage', () => {
         expect(splitCard(drifted).extra.some(r => r.path === 'top:tags')).toBe(true);
     });
 
-    test('create_date is a column when it is a string or a number, otherwise extra; absent and null stay apart', () => {
+    test('stores create_date as a column only for a string or number', () => {
         expect(splitCard({ create_date: 1700000000000 }).columns.create_date).toBe(1700000000000);
         expect(splitCard({ create_date: '' }).columns.create_date).toBe('');
         for (const createDate of [null, true, { at: 1 }, [1]]) {
@@ -108,7 +108,7 @@ describe('character card storage', () => {
         expect(roundTrip({ create_date: null })).toEqual({ create_date: null });
     });
 
-    test('the favourite flag is assembled from the stored one, and only on cards that had it', () => {
+    test('restores the fav flag only on cards that had it', () => {
         const stale = roundTrip(v2Card, true);
         expect(stale.data.extensions.fav).toBe(true);
         expect(stale.fav).toBe(true);
@@ -128,7 +128,7 @@ describe('character card storage', () => {
         expect(() => assembleCard(splitCard(v2Card))).toThrow(TypeError);
     });
 
-    test('the name is stored from the key getCharaCardV2() reads it from, and goes back there', () => {
+    test('stores the name under the key getCharaCardV2() reads', () => {
         const fromData = { spec: 'chara_card_v2', name: 'Old', data: { name: 'New' } };
         expect(splitCard(fromData).columns.name).toBe('New');
         expect(splitCard(fromData).extra.map(r => r.path)).toEqual(expect.arrayContaining(['name:data', 'top:name']));
@@ -158,13 +158,13 @@ describe('character card storage', () => {
         expectLossless({ spec: 'x', data: 'not an object', name: 'n' });
     });
 
-    test('a V1 key that drifted from data keeps both values', () => {
+    test('keeps both values of a V1 key that differs from data', () => {
         const drifted = { ...v2Card, description: 'old text' };
         expectLossless(drifted);
         expect(splitCard(drifted).extra.some(r => r.path === 'top:description')).toBe(true);
     });
 
-    test('empty and missing containers round-trip', () => {
+    test('round-trips empty and missing containers', () => {
         expectLossless({});
         expectLossless({ data: {} });
         expectLossless({ data: { extensions: {} } });
@@ -175,19 +175,19 @@ describe('character card storage', () => {
         expectLossless({ data: { extensions: 'nope' } });
     });
 
-    test('values of an unexpected type are carried, never coerced', () => {
+    test('keeps values of an unexpected type without coercion', () => {
         expectLossless({ data: { name: 5, creator: null, character_version: ['1'], extensions: { world: 3 } } });
         expectLossless({ data: { alternate_greetings: ['a', 2, null] } });
         expectLossless({ data: { group_only_greetings: ['g'] }, spec: 'chara_card_v3', spec_version: '3.0' });
     });
 
-    test('a non-object card is carried whole', () => {
+    test('keeps a non-object card whole', () => {
         expectLossless('a string');
         expectLossless([1, 2]);
         expectLossless(null);
     });
 
-    test('random cards round-trip exactly, the name column holding getCharaCardV2()\'s name', () => {
+    test('round-trips random cards exactly', () => {
         const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
         let seed = 12345;
         const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);

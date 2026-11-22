@@ -24,7 +24,7 @@ const NOVEL = {
     ],
 };
 
-test('a NovelAI lorebook: titles, texts and keys, enabled, always in, and its priority as the order, in its own order', () => {
+test('imports a NovelAI lorebook', () => {
     const entries = entriesOf(worldFromFile(json(NOVEL)));
     assert.deepEqual(Object.keys(entries), ['0', '1']);
     assert.deepEqual(
@@ -35,7 +35,7 @@ test('a NovelAI lorebook: titles, texts and keys, enabled, always in, and its pr
     assert.equal(entries[1].depth, 4, 'fields the book has no word for stay at their defaults');
 });
 
-test('upstream\'s PNG with a world in it holds a NovelAI lorebook in its text chunk', () => {
+test('reads a NovelAI lorebook from an upstream PNG text chunk', () => {
     const text = PNGtext.encode('naidata', Buffer.from(JSON.stringify(NOVEL)).toString('base64'));
     const png = Buffer.from(encode([{ name: 'IHDR', data: new Uint8Array(13) }, text, { name: 'IEND', data: new Uint8Array(0) }]));
     assert.deepEqual(entriesOf(worldFromFile(png))[0].key, ['Ilse', 'Varro']);
@@ -43,7 +43,7 @@ test('upstream\'s PNG with a world in it holds a NovelAI lorebook in its text ch
     assert.deepEqual(worldFromFile(plain), { refused: 'This picture has no world in it.' });
 });
 
-test('an Agnai memory book: names, entries, keywords, enabled, and its weight as the order', () => {
+test('imports an Agnai memory book', () => {
     const entries = entriesOf(worldFromFile(json({
         kind: 'memory',
         name: 'Saltmarrow',
@@ -55,7 +55,7 @@ test('an Agnai memory book: names, entries, keywords, enabled, and its weight as
     );
 });
 
-test('a Risu lorebook: comma-separated keys, a regular expression, always active, both keys, its order and chance; folders hold no lore', () => {
+test('imports a Risu lorebook', () => {
     const entries = entriesOf(worldFromFile(json({
         type: 'risu',
         ver: 1,
@@ -73,7 +73,7 @@ test('a Risu lorebook: comma-separated keys, a regular expression, always active
     assert.deepEqual([entries[1].key, entries[1].keysecondary, entries[1].constant, entries[1].probability], [['/cho(ir|rus)/'], [], true, 100]);
 });
 
-test('upstream\'s world file is taken as it is; anything else is no world', () => {
+test('accepts upstream world files as they are and rejects others', () => {
     const file = { entries: { 3: { uid: 3, key: ['Ilse'], content: 'Keeper.' } }, relationKinds: [{ id: 1, name: 'in' }] };
     assert.deepEqual(worldFromFile(Buffer.concat([Buffer.from('﻿'), json(file)])), { world: file });
     const refused = { refused: 'This file isn\'t a world: it holds no entries SillyTavern, NovelAI, Agnai or Risu can make.' };

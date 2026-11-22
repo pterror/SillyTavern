@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.js';
 
 test.use({ freshAccount: true });
 
-test('stacked drawers is off on a new account', async ({ page }) => {
+test('defaults stacked drawers to off on a new account', async ({ page }) => {
     await page.goto('/');
     await page.locator('dialog[open] .onboarding').waitFor({ state: 'visible' });
     await page.locator('dialog[open] .popup-button-ok').click();

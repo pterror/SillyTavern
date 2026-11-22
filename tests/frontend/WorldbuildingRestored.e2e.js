@@ -19,10 +19,10 @@ async function storedEntry(page, name, uid) {
     }, { name, uid });
 }
 
-test.describe('what the old lorebook could do, on the worlds page', () => {
+test.describe('legacy lorebook features', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('an entry is limited to some characters from its "Entry settings" sentence, stored as upstream names them', async ({ page }) => {
+    test('limits an entry to some characters in upstream\'s format', async ({ page }) => {
         test.setTimeout(90_000);
         const who = unique('Wren');
         const avatar = await makeCharacter(page, who);
@@ -51,7 +51,7 @@ test.describe('what the old lorebook could do, on the worlds page', () => {
         }
     });
 
-    test('a character\'s own lorebook is removed from the character from the world switcher', async ({ page }) => {
+    test('removes a character\'s own lorebook from the world switcher', async ({ page }) => {
         const who = unique('Keeper');
         const avatar = await makeCharacter(page, who, {
             character_book: { name: 'Keeper book', extensions: {}, entries: [{ id: 0, keys: ['lighthouse'], content: 'The keeper is Ida.', enabled: true, insertion_order: 0, extensions: {} }] },
@@ -78,7 +78,7 @@ test.describe('what the old lorebook could do, on the worlds page', () => {
         }
     });
 
-    test('a world imported under a name already taken comes in beside it under a free name', async ({ page }) => {
+    test('imports a world with a taken name under a free name', async ({ page }) => {
         const name = unique('Twice');
         await makeWorld(page, name, { 0: { uid: 0, key: ['a'], content: 'First.', displayIndex: 0 } });
         const chooser = page.waitForEvent('filechooser');

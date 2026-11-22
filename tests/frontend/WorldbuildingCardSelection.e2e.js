@@ -43,7 +43,7 @@ const toast = page => page.locator('#toast-container .toast');
 test.describe('selecting cards', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('a card\'s checkbox shows when pointed at, and stays shown on every card while anything is selected', async ({ page }) => {
+    test('shows checkboxes on hover and on every card while selecting', async ({ page }) => {
         const name = await openCoast(page);
         await expect(box(page, 'Ilse Varro')).toHaveCSS('opacity', '0');
         await card(page, 'Ilse Varro').hover();
@@ -60,7 +60,7 @@ test.describe('selecting cards', () => {
         await deleteWorld(page, name);
     });
 
-    test('Shift-click picks the run in drawn order and Ctrl-click adds or removes one, without opening it', async ({ page }) => {
+    test('selects with Shift-click and Ctrl-click without opening the card', async ({ page }) => {
         const name = await openCoast(page);
         await box(page, 'The Lantern House').click();
         await clickCard(page, 'Harbormaster Quell', ['Shift']);
@@ -78,7 +78,7 @@ test.describe('selecting cards', () => {
         await deleteWorld(page, name);
     });
 
-    test('Ctrl+A selects all matching, as rows do; Escape clears', async ({ page }) => {
+    test('selects all matching cards with Ctrl+A and clears with Escape', async ({ page }) => {
         const name = await openCoast(page);
         await pane(page).locator('.wb-front-name').first().hover();
         await page.keyboard.press('ControlOrMeta+a');
@@ -90,7 +90,7 @@ test.describe('selecting cards', () => {
         await deleteWorld(page, name);
     });
 
-    test('the bulk bar deletes the selected cards after asking, and the toast\'s Undo brings back just those', async ({ page }) => {
+    test('bulk-deletes the selected cards and restores them on Undo', async ({ page }) => {
         const name = await openCoast(page);
         await clickCard(page, 'Ilse Varro', ['ControlOrMeta']);
         await clickCard(page, 'The Tidegate', ['ControlOrMeta']);
@@ -108,7 +108,7 @@ test.describe('selecting cards', () => {
         await deleteWorld(page, name);
     });
 
-    test('one card deleted says its name, and Undo restores it', async ({ page }) => {
+    test('names a single deleted card and restores it on Undo', async ({ page }) => {
         const name = await openCoast(page);
         await box(page, 'Season of fog').click();
         await bar(page).getByRole('button', { name: 'Delete' }).click();
@@ -119,7 +119,7 @@ test.describe('selecting cards', () => {
         await deleteWorld(page, name);
     });
 
-    test('a card\'s hover card closes when the pointer goes to another card, and never stands in its way', async ({ page }) => {
+    test('closes a card\'s hover card when hovering another card', async ({ page }) => {
         const name = await openCoast(page);
         await card(page, 'The Lantern House').hover();
         const hover = pane(page).locator('.wb-hover');
@@ -136,7 +136,7 @@ test.describe('selecting cards by touch', () => {
     test.use({ hasTouch: true });
     test.beforeEach(testSetup.awaitST);
 
-    test('Select in the view bar turns taps into selection, and back', async ({ page }) => {
+    test('toggles tap selection from the view bar', async ({ page }) => {
         const name = await openCoast(page);
         const select = pane(page).locator('.wb-vtabs').getByRole('button', { name: 'Select', exact: true });
         await select.tap();

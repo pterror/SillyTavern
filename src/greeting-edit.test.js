@@ -24,7 +24,7 @@ async function fixture() {
     return { ...user, tree };
 }
 
-test('one edit reads only its field, writes no whole card, preserves figures and rejects stale or duplicate edits', async () => {
+test('edits one field without rewriting the whole card', async () => {
     const user = await fixture();
     try {
         const { lib } = user.store;
@@ -60,7 +60,7 @@ test('one edit reads only its field, writes no whole card, preserves figures and
     } finally { await user.close(); }
 });
 
-test('opening text index tracks edits, reparenting, speaker changes, deletion, and survives reopen', async () => {
+test('keeps the greeting text index current across changes and reopen', async () => {
     const user = await fixture();
     try {
         const { chats, lib } = user.store;
@@ -93,7 +93,7 @@ test('opening text index tracks edits, reparenting, speaker changes, deletion, a
     } finally { await user.close(); }
 });
 
-test('1000 greetings: an edit with name macros stays compact without conversation or whole-card reads', async () => {
+test('keeps a name-macro edit compact among 1000 greetings', async () => {
     const user = await fixture();
     try {
         const { lib } = user.store;
@@ -117,7 +117,7 @@ test('1000 greetings: an edit with name macros stays compact without conversatio
     } finally { await user.close(); }
 });
 
-test('compact opening deltas equal a fresh opening projection across detach, match, and repeated edits', async () => {
+test('keeps compact greeting deltas equal to a fresh projection', async () => {
     const user = await fixture();
     try {
         const { lib, chats } = user.store;
@@ -150,7 +150,7 @@ test('compact opening deltas equal a fresh opening projection across detach, mat
     } finally { await user.close(); }
 });
 
-test('an existing greeting origin becomes current again without rewriting the opening', async () => {
+test('restores an existing greeting origin without rewriting the greeting', async () => {
     const user = await fixture();
     try {
         const { chats, lib, people } = user.store;
@@ -172,7 +172,7 @@ test('an existing greeting origin becomes current again without rewriting the op
     } finally { await user.close(); }
 });
 
-test('group deltas move only roots spoken by the edited character and preserve the other member', async () => {
+test('moves only the edited character\'s roots in a group delta', async () => {
     const user = await fixture();
     try {
         const { lib, chats, people } = user.store;

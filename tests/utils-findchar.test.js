@@ -130,21 +130,21 @@ describe('findChar() name/avatar resolution', () => {
         expect(findChar({ name: 'alice', preferCurrentChar: false })).toBe(alice);
     });
 
-    test('avatar lookup is skipped when allowAvatar is false', () => {
+    test('skips avatar lookup when allowAvatar is false', () => {
         const alice = { avatar: 'bob.png', name: 'bob.png' };
         setCharacters([alice]);
 
         expect(findChar({ name: 'bob.png', allowAvatar: false, preferCurrentChar: false })).toBe(alice);
     });
 
-    test('name matching is case- and accent-insensitive by default', () => {
+    test('matches names ignoring case and accents by default', () => {
         const zoe = { avatar: 'zoe.png', name: 'Zoé' };
         setCharacters([zoe]);
 
         expect(findChar({ name: 'ZOE', preferCurrentChar: false })).toBe(zoe);
     });
 
-    test('insensitive: false requires an exact-case, exact-accent match', () => {
+    test('requires an exact match when insensitive is false', () => {
         const zoe = { avatar: 'zoe.png', name: 'Zoé' };
         setCharacters([zoe]);
 
@@ -162,7 +162,7 @@ describe('findChar() name/avatar resolution', () => {
         expect(global.toastr.warning).toHaveBeenCalledTimes(1);
     });
 
-    test('quiet=true suppresses the toastr warning on ambiguity but still logs and returns first match', () => {
+    test('logs without a toast on ambiguity when quiet=true', () => {
         const a = { avatar: 'a.png', name: 'Dup' };
         const b = { avatar: 'b.png', name: 'Dup' };
         setCharacters([a, b]);
@@ -193,14 +193,14 @@ describe('findChar() tag conjunction (filteredByTags)', () => {
         expect(findChar({ filteredByTags: ['red', 'round'], preferCurrentChar: false })).toBe(both);
     });
 
-    test('an avatar-exact match that fails the tag filter falls through instead of being returned', () => {
+    test('skips an exact avatar match that fails the tag filter', () => {
         const target = { avatar: 'target.png', name: 'Target' };
         setCharacters([target], { 'target.png': ['blue'] });
 
         expect(findChar({ name: 'target.png', filteredByTags: ['red'], preferCurrentChar: false })).toBeNull();
     });
 
-    test('tag filter composes with name matching', () => {
+    test('combines the tag filter with name matching', () => {
         const match = { avatar: 'match.png', name: 'Shared' };
         const wrongTag = { avatar: 'wrong.png', name: 'Shared' };
         setCharacters([match, wrongTag], {
@@ -211,7 +211,7 @@ describe('findChar() tag conjunction (filteredByTags)', () => {
         expect(findChar({ name: 'Shared', filteredByTags: ['red'], preferCurrentChar: false })).toBe(match);
     });
 
-    test('does not consult tags at all when no tag filter is given (laziness)', () => {
+    test('ignores tags without a tag filter', () => {
         const alice = { avatar: 'alice.png', name: 'Alice' };
         setCharacters([alice]);
 
@@ -219,7 +219,7 @@ describe('findChar() tag conjunction (filteredByTags)', () => {
         expect(getTagsListMock).not.toHaveBeenCalled();
     });
 
-    test('an exact avatar hit resolves without scanning tags of every other resident character', () => {
+    test('resolves an exact avatar hit without scanning other tags', () => {
         const target = { avatar: 'target.png', name: 'Target' };
         const decoy = { avatar: 'decoy.png', name: 'Decoy' };
         setCharacters([target, decoy], { 'target.png': ['red'], 'decoy.png': ['red'] });
@@ -249,7 +249,7 @@ describe('findChar() preferCurrentChar', () => {
         expect(findChar({ name: 'OtherName' })).toBe(other);
     });
 
-    test('preferCurrentChar respects the tag filter too', () => {
+    test('respects the tag filter', () => {
         getCurrentCharacterMock.mockReturnValue({ avatar: 'current.png' });
         const current = { avatar: 'current.png', name: 'Shared' };
         const other = { avatar: 'other.png', name: 'Shared' };
@@ -268,7 +268,7 @@ describe('findCharAsync()', () => {
         global.fetch = jest.fn(async () => ({ ok: status >= 200 && status < 300, status, json: async () => body }));
     }
 
-    test('the current character is preferred without asking the server', async () => {
+    test('prefers the current character without a server request', async () => {
         const current = { avatar: 'cur.png', name: 'Cur' };
         setCharacters([current]);
         getCurrentCharacterMock.mockReturnValue(current);
@@ -278,7 +278,7 @@ describe('findCharAsync()', () => {
         expect(global.fetch).not.toHaveBeenCalled();
     });
 
-    test('asks the server with the same options and resolves its first match', async () => {
+    test('resolves the first server match', async () => {
         serverAnswers(200, { ids: ['a.png'], capped: false });
 
         const found = await findCharAsync({ name: 'Sam', insensitive: false, filteredByTags: ['Hero'], preferCurrentChar: false });
@@ -288,12 +288,12 @@ describe('findCharAsync()', () => {
         expect(global.toastr.warning).not.toHaveBeenCalled();
     });
 
-    test('a miss is null', async () => {
+    test('returns null on a miss', async () => {
         serverAnswers(200, { ids: [], capped: false });
         expect(await findCharAsync({ name: 'Nobody' })).toBeNull();
     });
 
-    test('two matches warn, or only log when quiet', async () => {
+    test('warns on two matches', async () => {
         serverAnswers(200, { ids: ['a.png', 'b.png'], capped: false });
         expect((await findCharAsync({ name: 'Sam' }))?.avatar).toBe('a.png');
         expect(global.toastr.warning).toHaveBeenCalledTimes(1);
@@ -305,13 +305,13 @@ describe('findCharAsync()', () => {
         warn.mockRestore();
     });
 
-    test('a search the server cut short says so', async () => {
+    test('reports a truncated server search', async () => {
         serverAnswers(200, { ids: [], capped: true });
         expect(await findCharAsync({ filteredByTags: ['Hero'] })).toBeNull();
         expect(global.toastr.warning).toHaveBeenCalledWith(expect.stringContaining('may have been missed'));
     });
 
-    test('when the server cannot answer, it searches the characters the page holds', async () => {
+    test('falls back to loaded characters when the server fails', async () => {
         const held = { avatar: 'held.png', name: 'Held' };
         setCharacters([held]);
         serverAnswers(503, { error: true });

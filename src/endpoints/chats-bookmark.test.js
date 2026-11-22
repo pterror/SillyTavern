@@ -87,7 +87,7 @@ async function chatWith(avatar, name) {
     return Object.assign(await sessionPath(user.store, { avatar }, tab), { tab });
 }
 
-test('a bookmark names the message and carries the chat\'s metadata', async () => {
+test('creates a bookmark naming the message with the chat\'s metadata', async () => {
     const avatar = 'dee.png';
     await writeCharacter(avatar, 'Dee');
     const messages = await chatWith(avatar, 'Main');
@@ -101,7 +101,7 @@ test('a bookmark names the message and carries the chat\'s metadata', async () =
     assert.equal(bookmark.metadata.note_prompt, 'Keep it short.');
 });
 
-test('a branch gets a free name and is opened in the same answer; a fork at an alternative names the shown message too', async () => {
+test('opens a branch under a free name in the same response', async () => {
     const avatar = 'eve.png';
     await writeCharacter(avatar, 'Eve');
     const messages = await chatWith(avatar, 'Story');
@@ -123,7 +123,7 @@ test('a branch gets a free name and is opened in the same answer; a fork at an a
     assert.equal((await bookmarkAt({ avatar }, messages[2].node_id, forked.data.id))?.name, 'Story (3)');
 });
 
-test('a branch with no label is named from what the user sees, never an id: a branch of the chat\'s name', async () => {
+test('names an unlabelled branch after the chat, never an id', async () => {
     const avatar = 'eli.png';
     await writeCharacter(avatar, 'Eli');
     const messages = await chatWith(avatar, 'Saga');
@@ -143,7 +143,7 @@ test('a branch with no label is named from what the user sees, never an id: a br
     assert.equal(third.data.label, `${fresh} - Branch #1`);
 });
 
-test('a message that already carries metadata keeps its own', async () => {
+test('keeps a message\'s own metadata', async () => {
     const avatar = 'fay.png';
     await writeCharacter(avatar, 'Fay');
     const messages = await chatWith(avatar, 'Main');
@@ -154,7 +154,7 @@ test('a message that already carries metadata keeps its own', async () => {
     assert.equal((await bookmarkAt({ avatar }, messages[2].node_id, 'Renamed'))?.metadata.note_prompt, 'Its own.');
 });
 
-test('a group\'s bookmark is among its chats', async () => {
+test('lists a group\'s bookmark among its chats', async () => {
     const groupId = String(Date.now());
     await user.store.lib.writeGroup({ id: groupId, name: 'Crew', members: [] });
     const tab = newSessionKey();
@@ -170,7 +170,7 @@ test('a group\'s bookmark is among its chats', async () => {
     assert.ok(data.chats.includes(data.id));
 });
 
-test('a chat is named by its name, once in its tree; a message id or an old `b<id>` names nothing', async () => {
+test('resolves a chat only by its unique name', async () => {
     const avatar = 'hal.png';
     await writeCharacter(avatar, 'Hal');
     const messages = await chatWith(avatar, 'Main');
@@ -191,7 +191,7 @@ test('a chat is named by its name, once in its tree; a message id or an old `b<i
     assert.equal(await shown('Twice'), undefined);
 });
 
-test('a greeting shown without a row is stored and bookmarked in one request', async () => {
+test('stores and bookmarks an unstored greeting in one request', async () => {
     const avatar = 'gus.png';
     await writeCharacter(avatar, 'Gus');
     const { status, data } = await postJson('/api/chats/bookmark', {

@@ -60,7 +60,7 @@ for (const { layout, width, height } of [
             await setStackedDrawers(page, true);
         });
 
-        test('picking a character from character management hides it as the chat icon does', async ({ page }) => {
+        test('hides character management on picking a character', async ({ page }) => {
             await openCharacterManagementDrawer(page);
             await page.locator('#rm_print_characters_block .character_select').first().click();
             await expect(page.locator('#chatDrawerIcon')).toHaveClass(/stackFront/);
@@ -73,7 +73,7 @@ for (const { layout, width, height } of [
             expect(await pointsHitting(page, 'right-nav-panel')).toBe(0);
         });
 
-        test('a drawer outside the drawer bar (the prompt manager popup) occludes the chat under it', async ({ page }) => {
+        test('occludes the chat under the prompt manager popup', async ({ page }) => {
             await page.locator('#chatDrawerIcon').click();
             await page.evaluate(() => {
                 document.getElementById('completion_prompt_manager_popup_inspect').style.display = 'flex';

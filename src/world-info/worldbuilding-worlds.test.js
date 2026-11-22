@@ -50,7 +50,7 @@ function upload(name, contents) {
 
 const names = async () => (await ports.readWorlds(uiUser)).map(w => w.name);
 
-test('a world is made under the name asked for, refused when taken, reserved or no name a world can have', async () => {
+test('creates a world by name unless taken or invalid', async () => {
     const lantern = bookOf(await ports.createWorld(who, 'Lantern'));
     assert.deepEqual(await ports.readWorld(uiUser, lantern), { id: lantern, name: 'Lantern', entries: 0, usedInEveryChat: false, namesOffer: null, picture: null, description: '', cameWith: null });
     assert.deepEqual(await ports.createWorld(who, 'Lantern'), { refused: 'A world named "Lantern" already exists.' });
@@ -61,7 +61,7 @@ test('a world is made under the name asked for, refused when taken, reserved or 
     assert.equal(await ports.readWorld(uiUser, '999999'), null);
 });
 
-test('a file is imported under its own name, made free when taken, and counted from the kept counts', async () => {
+test('imports a file under a free name', async () => {
     const book = { entries: { 0: { uid: 0, key: ['Ilse'], comment: ' Ilse', content: 'Keeper.' }, 1: { uid: 1, key: ['lamp'], content: 'A lamp.' } } };
     const ashfall = bookOf(await ports.importWorld(who, upload('Ashfall.json', book)));
     const read = await ports.readWorld(uiUser, ashfall);
@@ -77,7 +77,7 @@ test('a file is imported under its own name, made free when taken, and counted f
     assert.deepEqual(await names(), ['Ashfall (1)', 'Ashfall', 'Lantern']);
 });
 
-test('a copy takes the next free name and every entry; an export is the world file under its name', async () => {
+test('copies a world to the next free name', async () => {
     const [ashfall] = (await ports.readWorlds(uiUser)).filter(w => w.name === 'Ashfall');
     const copy = bookOf(await ports.duplicateWorld(who, ashfall.id));
     assert.deepEqual(await ports.readWorld(uiUser, copy), { id: copy, name: 'Ashfall (2)', entries: 2, usedInEveryChat: false, namesOffer: null, picture: null, description: '', cameWith: null });
@@ -88,7 +88,7 @@ test('a copy takes the next free name and every entry; an export is the world fi
     assert.equal(await ports.exportWorld(uiUser, '999999'), null);
 });
 
-test('the world opened is the one asked for, else the last opened, else the first; it is kept by id through a rename and gone with its world', async () => {
+test('opens the requested, last opened or first world', async () => {
     const [first, , , lantern] = await ports.readWorlds(uiUser);
     assert.equal(lantern.name, 'Lantern');
     assert.equal(await ports.openWorld(who, null), first.id);
@@ -114,7 +114,7 @@ test('the world opened is the one asked for, else the last opened, else the firs
     assert.equal(await ports.deleteWorld(who, lantern.id), 'missing');
 });
 
-test('being used in every chat is the global selection, written by id and gone with its world', async () => {
+test('stores the global selection by id', async () => {
     const [one, two, three] = await ports.readWorlds(uiUser);
     changes.length = 0;
     assert.equal(await ports.setUsedInEveryChat(who, [{ book: one.id, used: true }]), 'ok');
@@ -139,7 +139,7 @@ test('being used in every chat is the global selection, written by id and gone w
     assert.equal(await ports.setUsedInEveryChat(who, [{ book: two.id, used: true }]), 'missing');
 });
 
-test('upstream\'s last edited world, read when upstream\'s settings are converted, is the last opened', async () => {
+test('opens the upstream last edited world', async () => {
     const [world] = await ports.readWorlds(uiUser);
     await takeUpstreamLastOpened(lib, 'u', { power_user: { wi_last_editor_book: world.name } });
     assert.deepEqual((await readChoices(lib, [holder])).get(holder)?.get(CHOICE.lastOpened), [world.name]);
@@ -160,7 +160,7 @@ function image(name, bytes) {
     return { path: file, name, type: 'image/png', size: bytes.length };
 }
 
-test('a world has a description and a picture, and its entries pictures, which no world file carries', async () => {
+test('stores world and entry pictures outside the world file', async () => {
     const book = bookOf(await ports.createWorld(who, 'Drowned Coast'));
     await lib.books.write('Drowned Coast', { entries: { 0: { uid: 0, key: ['Ilse'], content: 'Ilse keeps the inn.' } }, description: 'A delta.' });
     assert.equal((await ports.readWorld(uiUser, book))?.description, 'A delta.', 'a world file\'s description is the world\'s');

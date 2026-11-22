@@ -63,7 +63,7 @@ function mount() {
     state.show(view);
     return { host, state, view, old, readerStop, editorStop, show };
 }
-test('readers update in place, editors survive typing, and owner changes dispose widgets', () => {
+test('updates readers in place and keeps editors while typing', () => {
     const s = mount();
     expect(s.old.reader).toHaveBeenCalledTimes(1);
     s.state.show({ ...s.view, body: 'second' });
@@ -79,7 +79,7 @@ test('readers update in place, editors survive typing, and owner changes dispose
     expect(s.editorStop).toHaveBeenCalledTimes(1);
     expect(s.old.reader).toHaveBeenCalledTimes(2);
 });
-test('image activation takes precedence over click-to-edit', () => {
+test('prefers image activation over click-to-edit', () => {
     const s = mount();
     vi.mocked(s.old.image).mockReturnValue(true);
     s.host.querySelector<HTMLElement>('#preview')!.click();

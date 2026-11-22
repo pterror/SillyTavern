@@ -46,7 +46,7 @@ async function clearPresets(page) {
     });
 }
 
-test.describe('find and replace in an editor', () => {
+test.describe('editor find and replace', () => {
     test.beforeEach(testSetup.awaitST);
     test.beforeEach(async ({ page }) => clearPresets(page));
     test.afterEach(async ({ page }) => {
@@ -57,7 +57,7 @@ test.describe('find and replace in an editor', () => {
         });
     });
 
-    test('Ctrl+F opens find and replace; replace all is one change, undone at once', async ({ page }) => {
+    test('opens on Ctrl+F and undoes replace all at once', async ({ page }) => {
         await editScenario(page, 'a cat and a cat');
         await page.keyboard.press('Control+f');
         const search = editor(page).locator('.cm-search');
@@ -71,7 +71,7 @@ test.describe('find and replace in an editor', () => {
         expect(await text(page)).toBe('a cat and a cat');
     });
 
-    test('find and replace has the app\'s look: themed buttons, each checkbox on the line of its label', async ({ page }) => {
+    test('uses themed buttons and inline checkboxes', async ({ page }) => {
         await editScenario(page, 'text');
         await page.keyboard.press('Control+f');
         const search = editor(page).locator('.cm-search');
@@ -83,7 +83,7 @@ test.describe('find and replace in an editor', () => {
         expect(Math.abs((labelBox.y + labelBox.height / 2) - (checkBox.y + checkBox.height / 2))).toBeLessThan(4);
     });
 
-    test('the current search saves as a preset that runs as one change; a run that changes nothing changes nothing', async ({ page }) => {
+    test('saves the current search as a preset that runs as one change', async ({ page }) => {
         await editScenario(page, 'one — two – three');
         await page.keyboard.press('Control+f');
         const search = editor(page).locator('.cm-search');
@@ -105,7 +105,7 @@ test.describe('find and replace in an editor', () => {
         expect(await text(page)).toBe('one — two – three');
     });
 
-    test('ticked presets save as a list that runs them in order', async ({ page }) => {
+    test('saves ticked presets as a list that runs in order', async ({ page }) => {
         await editScenario(page, 'She *smiled* — b');
         await page.evaluate(async () => {
             const { getRequestHeaders } = await import('/scripts/request-headers.js');
@@ -124,7 +124,7 @@ test.describe('find and replace in an editor', () => {
         expect(await text(page)).toBe('She smiled — x');
     });
 
-    test('the built-in presets run; Escape closes the panel and keeps the edit', async ({ page }) => {
+    test('runs built-in presets and keeps the edit on Escape', async ({ page }) => {
         await editScenario(page, 'She said “hi” — loudly.');
         await editor(page).getByRole('button', { name: 'Find and replace presets' }).click();
         await panel(page).locator('.live-presets-row', { hasText: 'Typography to plain characters' }).getByRole('button', { name: 'Run' }).click();

@@ -271,7 +271,7 @@ fn all_pages(s: &Store, q: &Query, c: &Clause, relevance: bool) -> (Vec<u64>, Se
 }
 
 #[test]
-fn searched_pages_equal_the_model_in_every_order() {
+fn searched_pages_match_model() {
     let dir = temp_dir("pages");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let ents = build(&s, 300);
@@ -413,7 +413,7 @@ fn relevance_pages(s: &Store, q: &Query, c: &Clause, by_offset: bool) -> Vec<(u6
 }
 
 #[test]
-fn matches_only_a_tag_name_matches_tie_in_the_lists_order() {
+fn tag_name_only_matches_tie_in_list_order() {
     let dir = temp_dir("tied");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let ents = build(&s, 300);
@@ -475,7 +475,7 @@ fn matches_only_a_tag_name_matches_tie_in_the_lists_order() {
 }
 
 #[test]
-fn a_sorted_search_past_the_few_walks_the_order() {
+fn sorted_search_walks_the_order() {
     let dir = temp_dir("walk");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let ents = build(&s, 400);
@@ -530,7 +530,7 @@ fn a_sorted_search_past_the_few_walks_the_order() {
 }
 
 #[test]
-fn a_tag_merge_moves_its_carriers_matches() {
+fn tag_merge_moves_carrier_matches() {
     let dir = temp_dir("merge");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut ents = build(&s, 500);
@@ -587,7 +587,7 @@ fn unfolded(s: &Store, tag: u64) -> bool {
 }
 
 #[test]
-fn tag_filters_lead_through_merges_in_flight() {
+fn tag_filters_lead_during_merges() {
     let dir = temp_dir("merging");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut ents = build(&s, 500);
@@ -686,7 +686,7 @@ fn tag_filters_lead_through_merges_in_flight() {
 }
 
 #[test]
-fn a_rare_library_tag_leads_the_walk() {
+fn rare_tag_leads_walk() {
     let dir = temp_dir("rare-tag");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     s.commit_wait(vec![
@@ -770,7 +770,7 @@ fn a_rare_library_tag_leads_the_walk() {
 }
 
 #[test]
-fn a_merged_tags_old_name_matches_nothing_while_its_carriers_wait() {
+fn merged_tag_old_name_matches_nothing() {
     let dir = temp_dir("merged-name");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut ents = build(&s, 500);
@@ -922,7 +922,7 @@ fn create_cards(s: &Store, from: u64, n: u64) {
 }
 
 #[test]
-fn a_words_next_page_goes_on_where_it_was_after_cards_are_created() {
+fn next_page_continues_after_creates() {
     let dir = temp_dir("rank-stays");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     build(&s, 300);
@@ -1018,7 +1018,7 @@ fn relevance_order_under(
 }
 
 #[test]
-fn several_words_next_page_ranks_by_the_first_pages_idfs() {
+fn next_page_keeps_first_page_idfs() {
     let dir = temp_dir("weights-stay");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     build(&s, 300);

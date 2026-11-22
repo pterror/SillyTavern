@@ -225,7 +225,7 @@ function queryPage(filter, sort, pageSize = 10) {
 }
 
 describe('queryWithSortFallback', () => {
-    test('a sort the server rejects falls back to name order, warning once per sort named', async () => {
+    test('falls back to name order for a rejected sort with one warning per sort', async () => {
         await seedCharacter('Cara.png');
         await seedCharacter('Abe.png');
         await seedGroup('g1', 'Bea');
@@ -249,7 +249,7 @@ describe('queryWithSortFallback', () => {
         expect(warnings[1][1]).toContain('"nonsense-b"');
     }, 30000);
 
-    test('a sort the server knows is used as it is, with no warning', async () => {
+    test('uses a known sort without a warning', async () => {
         await seedCharacter('Abe.png');
         await seedCharacter('Cara.png');
 
@@ -261,7 +261,7 @@ describe('queryWithSortFallback', () => {
         expect(warnings).toEqual([]);
     }, 30000);
 
-    test('relevance order with no search term goes to name order without asking for it', async () => {
+    test('uses name order for relevance without a search term', async () => {
         await seedCharacter('Cara.png');
         await seedCharacter('Abe.png');
 
@@ -273,7 +273,7 @@ describe('queryWithSortFallback', () => {
         expect(warnings[0][1]).toContain('"search"');
     }, 30000);
 
-    test('any other failure is not a fallback: it reaches the caller, with no warning', async () => {
+    test('passes other failures to the caller without a warning', async () => {
         await seedCharacter('Abe.png');
 
         const failing = characterList.queryWithSortFallback({}, { field: 'random', order: 'asc' },
@@ -283,7 +283,7 @@ describe('queryWithSortFallback', () => {
         expect(warnings).toEqual([]);
     }, 30000);
 
-    test('with a search term, a rejected sort falls back to relevance order', async () => {
+    test('falls back to relevance order for a rejected sort with a search term', async () => {
         await seedCharacter('Vlad.png', { name: 'Vlad the Vampire', file: true });
         await seedCharacter('Human.png', { name: 'Human', file: true });
 
@@ -306,7 +306,7 @@ describe('queryWithSortFallback', () => {
 describe('findCharacterListPage', () => {
     const byAvatar = avatar => entity => entity.type === 'character' && entity.item.avatar === avatar;
 
-    test('gives the page an entity is on, in the list\'s sort, or -1', async () => {
+    test('returns the page of an entity in list order, or -1', async () => {
         for (let i = 0; i < 25; i++) await seedCharacter(`c${String(i).padStart(2, '0')}.png`);
         await seedGroup('g1', 'c12x');
 
@@ -324,7 +324,7 @@ describe('findCharacterListPage', () => {
         expect(warnings).toEqual([]);
     }, 60000);
 
-    test('the list\'s filters apply: an entity they leave out isn\'t found', async () => {
+    test('does not find an entity the filters exclude', async () => {
         for (let i = 0; i < 6; i++) await seedCharacter(`c${i}.png`, { fav: i % 2 === 1 });
 
         const { FILTER_TYPES, FILTER_STATES } = filters;
@@ -335,7 +335,7 @@ describe('findCharacterListPage', () => {
         expect(queryRequests.every(body => body.filter.fav === true)).toBe(true);
     }, 30000);
 
-    test('the Groups filter applies: only groups, or only characters', async () => {
+    test('applies the Groups filter', async () => {
         for (let i = 0; i < 3; i++) await seedCharacter(`c${i}.png`);
         await seedGroup('g1', 'c0x');
         await seedGroup('g2', 'c1x');
@@ -354,7 +354,7 @@ describe('findCharacterListPage', () => {
         expect(queryRequests.every(body => body.filter.group === false)).toBe(true);
     }, 30000);
 
-    test('a saved sort the server rejects is looked up in name order, with the warning', async () => {
+    test('uses name order with a warning for a rejected saved sort', async () => {
         for (let i = 0; i < 5; i++) await seedCharacter(`c${i}.png`);
         powerUser.sort_field = 'nonsense-find';
         powerUser.sort_order = 'desc';
@@ -365,7 +365,7 @@ describe('findCharacterListPage', () => {
         expect(warnings[0][1]).toContain('"nonsense-find"');
     }, 30000);
 
-    test('"Search" selected with no term uses the saved sort', async () => {
+    test('uses the saved sort for "Search" without a term', async () => {
         for (let i = 0; i < 3; i++) await seedCharacter(`c${i}.png`);
         searchOptionSelected = true;
         powerUser.sort_order = 'desc';
@@ -375,7 +375,7 @@ describe('findCharacterListPage', () => {
         expect(warnings).toEqual([]);
     }, 30000);
 
-    test('reads the list a chunk at a time, past the first chunk', async () => {
+    test('reads the list in chunks past the first', async () => {
         const count = 1003;
         for (let i = 0; i < count; i++) await seedCharacter(`c${String(i).padStart(4, '0')}.png`);
 

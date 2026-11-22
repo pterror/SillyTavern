@@ -25,7 +25,7 @@ const response = () => {
 people.owners = fakeOwners(people);
 
 for (const kind of ['native', 'wasm']) {
-    test(`a request's session and its answer (${kind})`, async () => {
+    test(`resolves the session header and reports moves in the response (${kind})`, async () => {
         const engine = loadEngine(kind === 'wasm' ? { platform: null } : {}).binding;
         const store = await engine.Store.open(path.join(root, kind));
         try {

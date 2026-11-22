@@ -75,7 +75,7 @@ function world() {
     return { levels, writes, batches, models, view, act };
 }
 
-test("the view: each field's value over the range, the level it comes from, and the API that decides what shows", async () => {
+test("resolves each field's value, level and deciding API", async () => {
     const w = world();
     w.levels.user['oai_settings.temp_openai'] = 1.4;
     const view = await w.view();
@@ -86,7 +86,7 @@ test("the view: each field's value over the range, the level it comes from, and 
     expect(view.api).toEqual({ main: 'openai', source: 'openai', textgen: '' });
 });
 
-test("counts are the whole chat's, so a level the range leaves out still shows what it sets", async () => {
+test('counts levels over the whole chat', async () => {
     const w = world();
     w.levels.character['oai_settings.temp_openai'] = 0.3;
     const view = await w.view();
@@ -94,7 +94,7 @@ test("counts are the whole chat's, so a level the range leaves out still shows w
     expect(view.counts.character).toBe(1);
 });
 
-test("a set goes to the range's top level, for the tab's chat; the range is the tab's", async () => {
+test("writes a set to the range's top level for the tab's chat", async () => {
     const w = world();
     expect(await w.act('settings.range', { from: 'default', to: 'character' })).toEqual({ changed: ['settings'] });
     await w.act('settings.set', { path: 'oai_settings.temp_openai', value: 0.7 });
@@ -108,7 +108,7 @@ test("a set goes to the range's top level, for the tab's chat; the range is the 
     expect((await w.view('s1')).sources['oai_settings.temp_openai']).toBe('character');
 });
 
-test("a value its field can't have is refused and nothing is written", async () => {
+test('rejects an invalid value without writing', async () => {
     const w = world();
     expect(await w.act('settings.set', { path: 'oai_settings.temp_openai', value: 'hot' })).toMatchObject({
         refused: expect.any(String),
@@ -125,7 +125,7 @@ test("a value its field can't have is refused and nothing is written", async () 
     expect(w.writes).toEqual([]);
 });
 
-test('a context size past the locked limit is refused until the user unlocks it', async () => {
+test('rejects a context size past the locked limit until unlocked', async () => {
     const w = world();
     const big = LIMITS.context.locked.max + 64;
     expect(await w.act('settings.set', { path: 'max_context', value: big })).toMatchObject({
@@ -136,7 +136,7 @@ test('a context size past the locked limit is refused until the user unlocks it'
     expect((await w.view()).ranges['max_context']).toEqual(LIMITS.context.unlocked);
 });
 
-test("unset takes a value away at the top level; the defaults can't be", async () => {
+test('removes a value at the top level but not from the defaults', async () => {
     const w = world();
     w.levels.user['oai_settings.temp_openai'] = 1.4;
     await w.act('settings.unset', { path: 'oai_settings.temp_openai' });
@@ -147,14 +147,14 @@ test("unset takes a value away at the top level; the defaults can't be", async (
     });
 });
 
-test('a range goes from farther to closer', async () => {
+test('orders a range from farther to closer', async () => {
     const w = world();
     expect(await w.act('settings.range', { from: 'character', to: 'user' })).toMatchObject({
         refused: expect.any(String),
     });
 });
 
-test("the chat completion source and model decide the context size's, temperature's and penalties' ranges", async () => {
+test('derives ranges from the chat completion source and model', async () => {
     const w = world();
     w.levels.user['oai_settings.chat_completion_source'] = 'claude';
     w.levels.user['oai_settings.claude_model'] = 'claude-3-haiku';
@@ -176,7 +176,7 @@ test("the chat completion source and model decide the context size's, temperatur
     });
 });
 
-test('lab mode frees the ranges of the fields it names, and their validation with them', async () => {
+test('frees named ranges and their validation in lab mode', async () => {
     const w = world();
     expect(await w.act('settings.set', { path: 'oai_settings.tool_call_recurse_limit', value: 500 })).toMatchObject({
         refused: expect.any(String),
@@ -188,21 +188,21 @@ test('lab mode frees the ranges of the fields it names, and their validation wit
     });
 });
 
-test("reset sets the app's default at the range's top", async () => {
+test("resets to the app default at the range's top", async () => {
     const w = world();
     w.levels.user['oai_settings.wi_format'] = 'mine {0}';
     expect(await w.act('settings.reset', { path: 'oai_settings.wi_format' })).toEqual({ changed: ['settings'] });
     expect(w.writes.at(-1)).toMatchObject({ path: 'oai_settings.wi_format', value: '{0}' });
 });
 
-test("a field no level states is the app's default", async () => {
+test('falls back to the app default when no level sets a field', async () => {
     const w = world();
     const view = await w.view();
     expect(view.values['oai_settings.wi_format']).toBe('{0}');
     expect(view.sources['oai_settings.wi_format']).toBeUndefined();
 });
 
-test("top K's off value and mirostat's modes follow the text backend; the stored value isn't changed", async () => {
+test('follows the text backend for top K off and mirostat modes', async () => {
     const w = world();
     w.levels.user['textgenerationwebui_settings.type'] = 'aphrodite';
     let view = await w.view();
@@ -218,7 +218,7 @@ test("top K's off value and mirostat's modes follow the text backend; the stored
     expect(view.ranges['top_k_textgenerationwebui']).toMatchObject({ min: 0 });
 });
 
-test('neutralize writes every sampler at once, top K off as the backend takes it', async () => {
+test('writes every sampler at once on neutralize', async () => {
     const w = world();
     w.levels.user['textgenerationwebui_settings.type'] = 'vllm';
     expect(await w.act('settings.neutralize', {})).toEqual({ changed: ['settings'] });
@@ -228,7 +228,7 @@ test('neutralize writes every sampler at once, top K off as the backend takes it
     expect(w.levels.user['textgenerationwebui_settings.temp']).toBe(1);
 });
 
-test("the sampler select is the user's, by backend; the view shows the backend's", async () => {
+test('keeps the sampler select per user and backend', async () => {
     const w = world();
     w.levels.user['textgenerationwebui_settings.type'] = 'ooba';
     expect(samplerSelectOf(await w.view())).toEqual({ manual: false, shown: [] });
@@ -247,7 +247,7 @@ test("the sampler select is the user's, by backend; the view shows the backend's
     expect(samplerSelectOf(await w.view())).toEqual({ manual: false, shown: [] });
 });
 
-test("fitting the context to a model's sets it, unlocking past the locked limit, in one write", async () => {
+test('fits the context to a model in one write', async () => {
     const w = world();
     expect(await w.act('settings.fitContext', { size: 4096 })).toEqual({ changed: ['settings'] });
     expect(w.levels.user['max_context']).toBe(4096);
@@ -262,7 +262,7 @@ const DEPTH = 'world_info_settings.world_info_depth';
 const LEAST = 'world_info_settings.world_info_min_activations';
 const ROUNDS = 'world_info_settings.world_info_max_recursion_steps';
 
-test("World Info's activation settings are the view's, their defaults where nothing sets them", async () => {
+test('includes World Info activation settings with defaults', async () => {
     const w = world();
     w.levels.user[ROUNDS] = 2;
     const view = await w.view();
@@ -271,7 +271,7 @@ test("World Info's activation settings are the view's, their defaults where noth
     expect(view.sources[ROUNDS]).toBe('user');
 });
 
-test('a World Info count is a whole number in its range', async () => {
+test('requires a World Info count to be a whole number in range', async () => {
     const w = world();
     for (const [path, value] of [
         [DEPTH, 1001],
@@ -291,7 +291,7 @@ test('a World Info count is a whole number in its range', async () => {
     expect(w.writes.at(-1)).toMatchObject({ path: DEPTH, value: 1000 });
 });
 
-test('looking further back and rounds of entries exclude each other: setting one turns the other off at once', async () => {
+test('keeps look-back and entry rounds mutually exclusive', async () => {
     const w = world();
     w.levels.user[ROUNDS] = 3;
     await w.act('settings.set', { path: LEAST, value: 4 });
@@ -304,7 +304,7 @@ test('looking further back and rounds of entries exclude each other: setting one
     expect(w.batches).toEqual([2, 2, 1, 1]);
 });
 
-test("a tab's range is readable by other areas, and their views that read it are sent again when it changes", async () => {
+test("resends dependent views when a tab's range changes", async () => {
     const area = settingsArea(
         {
             view: async () => ({ settings: {}, sources: {} }),

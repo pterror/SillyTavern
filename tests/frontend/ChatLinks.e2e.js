@@ -34,7 +34,7 @@ async function openChatOf(page, avatar) {
     }, avatar);
 }
 
-test('a name of an entry written in a message is drawn in its look and linked; pointing at it shows its card, a click opens it', async ({ page }) => {
+test('links entry names in messages and shows their card on hover', async ({ page }) => {
     test.setTimeout(120_000);
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const book = `Linked-${stamp}`;

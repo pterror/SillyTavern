@@ -71,7 +71,7 @@ async function until(done) {
 }
 
 describe('PNGs dropped into characters/', () => {
-    test('the first pass imports files that are there, and leaves converted ones alone', async () => {
+    test('imports existing files on the first pass and skips converted ones', async () => {
         const lib = user.store.lib;
         await lib.deleteEntity(codes.TYPE.character, 'Bob.png');
         fs.writeFileSync(path.join(user.directories.characters, 'Early.png'), await cardPng('Early'));
@@ -80,7 +80,7 @@ describe('PNGs dropped into characters/', () => {
         expect(await present(['Early.png', 'Bob.png'])).toEqual([true, false]);
     });
 
-    test('a file dropped while running appears without a manual rescan; a converted file changed since is imported too', async () => {
+    test('imports files dropped while running without a rescan', async () => {
         const w = watch();
         await w.first;
         fs.writeFileSync(path.join(user.directories.characters, 'Late.png'), await cardPng('Late'));
@@ -90,7 +90,7 @@ describe('PNGs dropped into characters/', () => {
         expect(await present(['Late.png', 'Bob.png'])).toEqual([true, true]);
     });
 
-    test('a converted file touched without a change is not imported again', async () => {
+    test('skips a converted file touched without a change', async () => {
         const lib = user.store.lib;
         await lib.deleteEntity(codes.TYPE.character, 'Cara.png');
         const w = watch();
@@ -107,7 +107,7 @@ describe('PNGs dropped into characters/', () => {
         expect(await present(['Cara.png'])).toEqual([false]);
     });
 
-    test('batches leave room for a concurrent request', async () => {
+    test('yields to a concurrent request between batches', async () => {
         const png = await cardPng('Many');
         for (let i = 0; i < 250; i++) fs.writeFileSync(path.join(user.directories.characters, `Many${i}.png`), png);
         const w = watch();

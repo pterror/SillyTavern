@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
     await expect(page.locator('#reasoning_select, select[data-preset-manager-for]')).toHaveCount(0);
 });
 
-test('reasoning template edits, restore, update, rename and ordering persist and reach another tab', async ({ page, context }) => {
+test('persists reasoning template edits and syncs them to another tab', async ({ page, context }) => {
     const name = `Reasoning-${Date.now()}`;
     const panel = page.locator('#reasoning_template_presets .st-presets');
     await page.locator('#reasoning_auto_parse').setChecked(true);
@@ -89,7 +89,7 @@ test('reasoning template edits, restore, update, rename and ordering persist and
     await other.close();
 });
 
-test('slash selection finishes applying reasoning before the next command runs', async ({ page }) => {
+test('applies a slash-selected reasoning template before the next command', async ({ page }) => {
     const name = `SlashReasoning-${Date.now()}`;
     const result = await page.evaluate(async name => {
         const { getPresetManager } = await import('/scripts/preset-manager.js');
@@ -103,7 +103,7 @@ test('slash selection finishes applying reasoning before the next command runs',
     await expect(page.locator('#reasoning_prefix')).toHaveValue('<slash>');
 });
 
-test('a refused reasoning save leaves the selected template intact', async ({ page }) => {
+test('keeps the selected template when a reasoning save is rejected', async ({ page }) => {
     const panel = page.locator('#reasoning_template_presets .st-presets');
     const before = await panel.getByRole('combobox').textContent();
     await page.route('**/api/ui/action', async route => {

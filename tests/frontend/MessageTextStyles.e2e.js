@@ -152,12 +152,12 @@ async function collectChatTextStyles(page) {
 test.describe('Message text styles', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('chat message text renders with the captured styles', async ({ page }) => {
+    test('renders chat message text with the captured styles', async ({ page }) => {
         const styles = await collectChatTextStyles(page);
         expect(styles).toEqual(EXPECTED_CHAT_STYLES);
     });
 
-    test('the character editor greeting preview strips the q quote marks', async ({ page }) => {
+    test('strips q quote marks in the character editor greeting preview', async ({ page }) => {
         const name = `MessageTextStyles-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const avatar = await page.evaluate(async ({ name, greeting }) => {
             // @ts-ignore

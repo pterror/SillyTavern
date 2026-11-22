@@ -149,14 +149,14 @@ function recordTagWrites(page) {
     return writes;
 }
 
-test.describe('Duplicating a character copies its tags on the server', () => {
+test.describe('character duplication', () => {
     test.setTimeout(180000);
 
     test.afterEach(async ({ page }) => {
         await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
 
-    test('the duplicate gets the tag another tab gave the original, which this page has not seen', async ({ browser, page }) => {
+    test('copies a tag another tab gave the original', async ({ browser, page }) => {
         const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
             const seen = await createTag(setup, `seen-${stamp}`);

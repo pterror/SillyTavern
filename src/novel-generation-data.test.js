@@ -36,64 +36,64 @@ function test(name, fn) {
     tests.push(() => run(name, fn));
 }
 
-test('selectPrefix: new model (clio) without } in tail -> selectedPrefix', () => {
+test('selectPrefix: returns selectedPrefix for clio without } in the tail', () => {
     const finalPrompt = 'Just a normal prompt with no brackets at all.';
     assert.strictEqual(selectPrefix('my_prefix', finalPrompt, 'clio-v1'), 'my_prefix');
 });
 
-test('selectPrefix: new model (kayra) with } in tail 1500 chars -> special_instruct', () => {
+test('selectPrefix: returns special_instruct for kayra with } in the last 1500 chars', () => {
     const finalPrompt = 'padding'.repeat(50) + ' { instruction } more text';
     assert.strictEqual(selectPrefix('my_prefix', finalPrompt, 'kayra-v1'), 'special_instruct');
 });
 
-test('selectPrefix: new model (erato) with } far outside tail 1500 chars -> selectedPrefix', () => {
+test('selectPrefix: returns selectedPrefix for erato with } before the last 1500 chars', () => {
     const finalPrompt = '{ instruction }' + 'x'.repeat(2000);
     assert.strictEqual(selectPrefix('my_prefix', finalPrompt, 'llama-3-erato-v1'), 'my_prefix');
 });
 
-test('selectPrefix: older/non-new model always -> vanilla, regardless of } or prefix', () => {
+test('selectPrefix: returns vanilla for older models regardless of } or prefix', () => {
     const finalPromptWithBrace = 'padding'.repeat(50) + ' { instruction } more text';
     const finalPromptWithoutBrace = 'no brackets here';
     assert.strictEqual(selectPrefix('my_prefix', finalPromptWithBrace, 'sigurd-v1'), 'vanilla');
     assert.strictEqual(selectPrefix('my_prefix', finalPromptWithoutBrace, 'sigurd-v1'), 'vanilla');
 });
 
-test('getBadWordPermutations: generates case/leading-space variants', () => {
+test('getBadWordPermutations: generates case and leading-space variants', () => {
     const result = getBadWordPermutations('foo');
     const expected = ['foo', ' foo', 'Foo', ' Foo', 'foo', ' foo', 'FOO', ' FOO', 'foo', ' foo'].filter((v, i, a) => a.indexOf(v) === i);
     assert.deepStrictEqual(result, expected);
 });
 
-test('getBadWordIds: {verbatim} format tokenizes the inner text as-is', async () => {
+test('getBadWordIds: tokenizes the inner text of {verbatim} as-is', async () => {
     const result = await getBadWordIds('{abc}', tokenizers.NERD, fakeEncodeTokens);
     assert.deepStrictEqual(result, [[97, 98, 99]]);
 });
 
-test('getBadWordIds: [1,2,3] format passes raw token ids through', async () => {
+test('getBadWordIds: passes [1,2,3] raw token ids through', async () => {
     const result = await getBadWordIds('[1,2,3]', tokenizers.NERD, fakeEncodeTokens);
     assert.deepStrictEqual(result, [[1, 2, 3]]);
 });
 
-test('getBadWordIds: plain text expands into permutations, each tokenized', async () => {
+test('getBadWordIds: tokenizes each permutation of plain text', async () => {
     const result = await getBadWordIds('ab', tokenizers.NERD, fakeEncodeTokens);
     const permutations = getBadWordPermutations('ab');
     const expected = permutations.map(p => Array.from(p).map(c => c.charCodeAt(0)));
     assert.deepStrictEqual(result, expected);
 });
 
-test('getBadWordIds: tokenizerType NONE keeps raw ids and lists the lines needing a tokenizer', async () => {
+test('getBadWordIds: keeps raw ids and lists lines needing a tokenizer for NONE', async () => {
     const dropped = [];
     const result = await getBadWordIds('{abc}\n[1,2,3]\nab', tokenizers.NONE, fakeEncodeTokens, dropped);
     assert.deepStrictEqual(result, [[1, 2, 3]]);
     assert.deepStrictEqual(dropped, ['{abc}', 'ab']);
 });
 
-test('calculateNovelLogitBias: empty/missing entries -> []', async () => {
+test('calculateNovelLogitBias: returns [] for empty or missing entries', async () => {
     assert.deepStrictEqual(await calculateNovelLogitBias([], tokenizers.NERD, fakeEncodeTokens), []);
     assert.deepStrictEqual(await calculateNovelLogitBias(undefined, tokenizers.NERD, fakeEncodeTokens), []);
 });
 
-test('calculateNovelLogitBias: verbatim/list/plain-text entry formats', async () => {
+test('calculateNovelLogitBias: handles verbatim, list and plain-text entries', async () => {
     const entries = [
         { text: '{ab}', value: 5 },
         { text: '[1,2]', value: -5 },
@@ -107,7 +107,7 @@ test('calculateNovelLogitBias: verbatim/list/plain-text entry formats', async ()
     ]);
 });
 
-test('calculateNovelLogitBias: tokenizerType NONE keeps raw ids and lists the entries needing a tokenizer', async () => {
+test('calculateNovelLogitBias: keeps raw ids and lists entries needing a tokenizer for NONE', async () => {
     const entries = [
         { text: '{ab}', value: 5 },
         { text: '[1,2]', value: -5 },
@@ -121,24 +121,24 @@ test('calculateNovelLogitBias: tokenizerType NONE keeps raw ids and lists the en
     assert.deepStrictEqual(dropped, ['{ab}', 'ab']);
 });
 
-test('getNovelMaxResponseTokens: tier 1 -> 150', () => {
+test('getNovelMaxResponseTokens: returns 150 for tier 1', () => {
     assert.strictEqual(getNovelMaxResponseTokens(1), 150);
 });
 
-test('getNovelMaxResponseTokens: tier 2 -> 150', () => {
+test('getNovelMaxResponseTokens: returns 150 for tier 2', () => {
     assert.strictEqual(getNovelMaxResponseTokens(2), 150);
 });
 
-test('getNovelMaxResponseTokens: tier 3 -> 250', () => {
+test('getNovelMaxResponseTokens: returns 250 for tier 3', () => {
     assert.strictEqual(getNovelMaxResponseTokens(3), 250);
 });
 
-test('getNovelMaxResponseTokens: unset/unrecognized tier -> maximum_output_length fallback (150)', () => {
+test('getNovelMaxResponseTokens: falls back to maximum_output_length (150) for an unknown tier', () => {
     assert.strictEqual(getNovelMaxResponseTokens(undefined), 150);
     assert.strictEqual(getNovelMaxResponseTokens(99), 150);
 });
 
-test('createNovelGenerationData: erato expands \\n-prefixed stop strings into 12 variants', async () => {
+test('createNovelGenerationData: expands \\n-prefixed stop strings into 12 variants for erato', async () => {
     const data = await create({
         finalPrompt: 'hello',
         settings: baseSettings({ model_novel: 'llama-3-erato-v1' }),
@@ -160,7 +160,7 @@ test('createNovelGenerationData: erato expands \\n-prefixed stop strings into 12
     assert.strictEqual(decodedStopSequences.length, expectedVariants.length);
 });
 
-test('createNovelGenerationData: erato does not expand non-\\n-prefixed stop strings', async () => {
+test('createNovelGenerationData: does not expand other stop strings for erato', async () => {
     const data = await create({
         finalPrompt: 'hello',
         settings: baseSettings({ model_novel: 'llama-3-erato-v1' }),
@@ -173,7 +173,7 @@ test('createNovelGenerationData: erato does not expand non-\\n-prefixed stop str
     assert.deepStrictEqual(decodedStopSequences, ['Bob:']);
 });
 
-test('createNovelGenerationData: erato prepends the startoftext/reserved-token prefix to the prompt', async () => {
+test('createNovelGenerationData: prepends the startoftext prefix to the prompt for erato', async () => {
     const data = await create({
         finalPrompt: 'hello world',
         settings: baseSettings({ model_novel: 'llama-3-erato-v1' }),
@@ -184,7 +184,7 @@ test('createNovelGenerationData: erato prepends the startoftext/reserved-token p
     assert.strictEqual(data.input, '<|startoftext|><|reserved_special_token81|>hello world');
 });
 
-test('createNovelGenerationData: non-erato model does not get the prefix hack', async () => {
+test('createNovelGenerationData: omits the prefix for non-erato models', async () => {
     const data = await create({
         finalPrompt: 'hello world',
         settings: baseSettings({ model_novel: 'kayra-v1' }),
@@ -195,7 +195,7 @@ test('createNovelGenerationData: non-erato model does not get the prefix hack', 
     assert.strictEqual(data.input, 'hello world');
 });
 
-test('createNovelGenerationData: kayra/erato clamp using getNovelMaxResponseTokens (tier-based)', async () => {
+test('createNovelGenerationData: clamps kayra and erato by getNovelMaxResponseTokens', async () => {
     const dataUnderCap = await create({
         finalPrompt: 'hello',
         settings: baseSettings({ model_novel: 'kayra-v1' }),
@@ -227,7 +227,7 @@ test('createNovelGenerationData: kayra/erato clamp using getNovelMaxResponseToke
     assert.strictEqual(dataErato.max_length, 150);
 });
 
-test('createNovelGenerationData: clio/other clamp using the static maximum_output_length (150)', async () => {
+test('createNovelGenerationData: clamps clio and others to maximum_output_length (150)', async () => {
     const dataUnderCap = await create({
         finalPrompt: 'hello',
         settings: baseSettings({ model_novel: 'clio-v1' }),
@@ -249,7 +249,7 @@ test('createNovelGenerationData: clio/other clamp using the static maximum_outpu
     assert.strictEqual(dataOverCap.max_length, 150);
 });
 
-test('createNovelGenerationData: stop_sequences/bad_words_ids/logit_bias_exp are undefined for tokenizerType NONE, and every entry is listed', async () => {
+test('createNovelGenerationData: omits tokenized fields and lists every entry for tokenizerType NONE', async () => {
     const dropped = [];
     const data = await create({
         finalPrompt: 'hello',
@@ -266,7 +266,7 @@ test('createNovelGenerationData: stop_sequences/bad_words_ids/logit_bias_exp are
     assert.deepStrictEqual(dropped, ['Bob:', 'foo', 'bar']);
 });
 
-test('createNovelGenerationData: raw-id bad words and bias still go through for tokenizerType NONE', async () => {
+test('createNovelGenerationData: passes raw-id bad words and bias for tokenizerType NONE', async () => {
     const dropped = [];
     const data = await create({
         finalPrompt: 'hello',
@@ -281,7 +281,7 @@ test('createNovelGenerationData: raw-id bad words and bias still go through for 
     assert.deepStrictEqual(dropped, ['foo']);
 });
 
-test('createNovelGenerationData: tokenizerType is required', async () => {
+test('createNovelGenerationData: requires tokenizerType', async () => {
     await assert.rejects(() => create({
         finalPrompt: 'hello',
         settings: baseSettings(),
@@ -290,7 +290,7 @@ test('createNovelGenerationData: tokenizerType is required', async () => {
     }), /tokenizerType is required/);
 });
 
-test('createNovelGenerationData: stop_sequences/bad_words_ids/logit_bias_exp are arrays for a known tokenizerType', async () => {
+test('createNovelGenerationData: returns tokenized field arrays for a known tokenizerType', async () => {
     const data = await create({
         finalPrompt: 'hello',
         settings: baseSettings({ model_novel: 'kayra-v1', banned_tokens: '', logit_bias: [] }),

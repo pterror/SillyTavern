@@ -50,7 +50,7 @@ async function itemizationsOf(owner, name) {
     return found;
 }
 
-test('setup: upstream chats imported, with the map', async () => {
+test('imports upstream chats with the map', async () => {
     await writeCharacter('nia.png', 'Nia');
     await writeCharacter('ori.png', 'Ori');
     write(`chats/nia/${NIA_CHAT}.jsonl`, jsonl([
@@ -71,7 +71,7 @@ test('setup: upstream chats imported, with the map', async () => {
     assert.deepEqual(run.notImported, []);
 });
 
-test('entries go onto the messages at their positions; the rest is listed with why', async () => {
+test('attaches entries to messages by position and lists the rest', async () => {
     const [nia, party] = await importAll([
         {
             chat_id: NIA_CHAT,
@@ -96,7 +96,7 @@ test('entries go onto the messages at their positions; the rest is listed with w
     assert.deepEqual(await itemizationsOf({ group: GROUP_ID }, 'Party chat'), [[1, 'g1']]);
 });
 
-test('a second run stores nothing again; a message keeps a different itemization it has', async () => {
+test('stores nothing on a second run', async () => {
     const [again] = await importAll([
         { chat_id: NIA_CHAT, entries: [{ mesId: 0, rawPrompt: 'p0' }, { mesId: 2, rawPrompt: 'other' }] },
     ]);
@@ -105,7 +105,7 @@ test('a second run stores nothing again; a message keeps a different itemization
     assert.deepEqual(await itemizationsOf({ avatar: 'nia.png' }, NIA_CHAT), [[0, 'p0'], [2, 'p2']]);
 });
 
-test('a chat id naming no chat, or more than one, is left out whole', async () => {
+test('skips a chat id matching no chat or several', async () => {
     const results = await importAll([
         { chat_id: 'Nobody - 2020', entries: [{ mesId: 0 }] },
         { chat_id: 'Same name', entries: [{ mesId: 0 }] },
@@ -115,7 +115,7 @@ test('a chat id naming no chat, or more than one, is left out whole', async () =
     assert.match(results[1].why, /2 imported chat files are named "Same name"/);
 });
 
-test('without the map, a character\'s chat is found by its label', async () => {
+test('finds a character chat by label without the map', async () => {
     fs.rmSync(path.join(directories.root, MAP_FILE));
     const [found] = await importAll([
         { chat_id: NIA_CHAT, entries: [{ mesId: 1, rawPrompt: 'p1' }] },
@@ -125,7 +125,7 @@ test('without the map, a character\'s chat is found by its label', async () => {
     assert.deepEqual(await itemizationsOf({ avatar: 'nia.png' }, NIA_CHAT), [[0, 'p0'], [1, 'p1'], [2, 'p2']]);
 });
 
-test('a batch is one commit, its cost per entry flat', async () => {
+test('commits a batch at a flat cost per entry', async () => {
     await writeCharacter('big.png', 'Big');
     const n = 2000;
     write('chats/big/Big - long.jsonl', jsonl([{ chat_metadata: {} }, ...Array.from({ length: n }, (_, i) => ({ name: i % 2 ? 'User' : 'Big', is_user: i % 2 === 1, mes: `m${i}`, extra: {} }))]));
@@ -144,7 +144,7 @@ test('a batch is one commit, its cost per entry flat', async () => {
     assert.equal(commits, 1);
 });
 
-test('an upstream text completion entry becomes the server\'s itemization, its parts counted', async () => {
+test('converts an upstream text completion entry with counted parts', async () => {
     const converted = await fromUpstream({
         mesId: 3, main_api: 'textgenerationwebui', rawPrompt: 'STORYWIhistory', finalPrompt: 'STORYWIhistory',
         storyString: 'STORYWI', worldInfoString: 'WI', mesSendString: 'history', allAnchors: '', charDescription: 'desc',
@@ -161,7 +161,7 @@ test('an upstream text completion entry becomes the server\'s itemization, its p
     });
 });
 
-test('an upstream chat completion entry keeps the counts it was sent with', async () => {
+test('keeps the counts of an upstream chat completion entry', async () => {
     const converted = await fromUpstream({
         main_api: 'openai', rawPrompt: [{ role: 'system', content: 'x' }], oaiMainTokens: 10, oaiJailbreakTokens: 4,
         oaiConversationTokens: 30, oaiExamplesTokens: 5, oaiPromptTokens: 9, oaiStartTokens: 1, oaiTotalTokens: 60, charDescription: 'abcd',

@@ -9,7 +9,7 @@ import { TEMPLATE_KINDS, bindingFromUpstream, bindingToUpstream, templateFromUps
 const PRESETS = path.join(import.meta.dirname, '../../default/content/presets');
 
 for (const kind of TEMPLATE_KINDS) {
-    test(`every shipped ${kind} template comes back as it came`, () => {
+    test(`round-trips every shipped ${kind} template`, () => {
         const files = fs.readdirSync(path.join(PRESETS, kind)).filter(file => file.endsWith('.json'));
         assert.ok(files.length > 0);
         for (const file of files) {
@@ -23,16 +23,16 @@ for (const kind of TEMPLATE_KINDS) {
     });
 }
 
-test('a template keeps fields that aren\'t upstream\'s', () => {
+test('keeps non-upstream template fields', () => {
     const file = { name: 'X', content: 'c', extensions: { a: [1] }, someday: true };
     assert.deepEqual(templateToUpstream(templateFromUpstream('sysprompt', 'X', file)), file);
 });
 
-test('an unknown template kind is refused', () => {
+test('rejects an unknown template kind', () => {
     assert.throws(() => templateFromUpstream('story', 'X', {}));
 });
 
-test('a model binding refers to its templates by key and gives back their names', () => {
+test('refers to templates by key in a model binding', () => {
     const binding = bindingFromUpstream('llama-3-8b.gguf', { instruct: 'Llama 3 Instruct', context: 'Llama 3 Instruct' });
     assert.equal(binding.type, TYPE.modelTemplateBinding);
     assert.equal(binding.key, 'llama-3-8b.gguf');

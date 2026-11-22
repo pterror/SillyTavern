@@ -91,13 +91,13 @@ function world() {
     };
 }
 
-test('selecting an absent preset is refused without changing the current selection', async () => {
+test('rejects selecting a missing preset', async () => {
     const w = world();
     expect(await w.act('presets.select', { name: 'gone' })).toHaveProperty('refused');
     expect(w.selections).toEqual([]);
 });
 
-test('connection binding changes the user-wide preset option without selecting a preset', async () => {
+test('binds a connection without selecting a preset', async () => {
     const w = world();
     await w.act('presets.bindConnection', { enabled: true });
     expect(w.binding()).toBe(true);
@@ -106,7 +106,7 @@ test('connection binding changes the user-wide preset option without selecting a
     expect(w.binding()).toBe(false);
 });
 
-test('save captures current server settings, and a failed write does not switch presets', async () => {
+test('saves current server settings and keeps the preset on a failed write', async () => {
     const w = world();
     await w.act('presets.save', { name: 'Mine' });
     expect(w.catalogs.openai.presets.find((preset) => preset.name === 'Mine')?.data).toEqual({ temperature: 0.4 });
@@ -115,7 +115,7 @@ test('save captures current server settings, and a failed write does not switch 
     expect(w.catalogs.openai.selected).toBe('Mine');
 });
 
-test('import refuses an unexpected collision rather than overwriting a preset from another tab', async () => {
+test('rejects an unexpected import collision', async () => {
     const w = world();
     expect(await w.act('presets.import', { name: 'A', data: { temperature: 5 }, overwrite: false })).toHaveProperty(
         'refused',
@@ -123,7 +123,7 @@ test('import refuses an unexpected collision rather than overwriting a preset fr
     expect(w.catalogs.openai.presets[0]?.data).toEqual({ temperature: 1 });
 });
 
-test('failed deletion leaves the selection intact; deleting the last preset clears it', async () => {
+test('keeps the selection on a failed delete and clears it after the last', async () => {
     const w = world();
     w.fail();
     expect(await w.act('presets.delete', { name: 'A' })).toHaveProperty('refused');
@@ -134,14 +134,14 @@ test('failed deletion leaves the selection intact; deleting the last preset clea
     expect(next.catalogs.openai.selected).toBe('');
 });
 
-test('rename keeps selection attached to the preset, and refuses a taken name', async () => {
+test('keeps the selection on rename and rejects a taken name', async () => {
     const w = world();
     expect(await w.act('presets.rename', { name: 'A', to: 'B' })).toHaveProperty('refused');
     await w.act('presets.rename', { name: 'A', to: 'Renamed' });
     expect(w.catalogs.openai.selected).toBe('Renamed');
 });
 
-test('restoring a custom preset reloads it; restoring a shipped preset writes its defaults', async () => {
+test("reloads a custom preset or writes a shipped one's defaults on restore", async () => {
     const w = world();
     await w.act('presets.restore', { name: 'B' });
     expect(w.selections).toEqual(['B']);
@@ -149,7 +149,7 @@ test('restoring a custom preset reloads it; restoring a shipped preset writes it
     expect(w.catalogs.openai.presets.find((preset) => preset.name === 'A')?.data).toEqual({ temperature: 1 });
 });
 
-test('reordering requires exactly the current names and never silently drops a newly created preset', async () => {
+test('requires exactly the current names to reorder', async () => {
     const w = world();
     for (const names of [['A'], ['A', 'A'], ['A', 'gone']])
         expect(await w.act('presets.order', { names })).toHaveProperty('refused');
@@ -157,7 +157,7 @@ test('reordering requires exactly the current names and never silently drops a n
     expect(w.catalogs.openai.presets.map((preset) => preset.name)).toEqual(['B', 'A']);
 });
 
-test('a tab whose range ends at the defaults can’t select, save into, rename or delete its selection', async () => {
+test('rejects selection changes when the range ends at the defaults', async () => {
     const { act, catalogs, selections, rangeTo } = world();
     rangeTo('default');
     for (const [type, payload] of [
@@ -171,7 +171,7 @@ test('a tab whose range ends at the defaults can’t select, save into, rename o
     expect(catalogs.openai.presets.map((preset) => preset.name)).toEqual(['A', 'B']);
 });
 
-test('a selection is made in the scope of the tab’s chat and range', async () => {
+test("scopes a selection to the tab's chat and range", async () => {
     const { area, context, scopes, rangeTo } = world();
     rangeTo('character');
     await area.actions['presets.select']!({ ...context, chat: { tree: '1' } }, { family: 'openai', name: 'B' });

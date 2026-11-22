@@ -100,8 +100,8 @@ async function openCharacter(page, avatar) {
     await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
 }
 
-test.describe('stopping a generation', () => {
-    test('stop on a streaming llama.cpp reply stops the backend, and the page shows the stored reply once', async ({ page }) => {
+test.describe('generation stop', () => {
+    test('stops a streaming llama.cpp backend and shows the stored reply once', async ({ page }) => {
         const mock = await startSlowLlamaCpp();
         try {
             await testSetup.awaitST({ page });
@@ -161,7 +161,7 @@ test.describe('stopping a generation', () => {
         }
     });
 
-    test('stop on a non-streaming reply the server already stored shows that reply at once', async ({ page }) => {
+    test('shows an already stored non-streaming reply at once', async ({ page }) => {
         const mock = await startSlowLlamaCpp();
         try {
             await testSetup.awaitST({ page });
@@ -203,7 +203,7 @@ test.describe('stopping a generation', () => {
 });
 
 test.describe('streaming display', () => {
-    test('the latest streamed text shows even when no further chunk follows it', async ({ page }) => {
+    test('shows the latest streamed text without a following chunk', async ({ page }) => {
         const mock = await startSlowLlamaCpp({ pieces: 1, delayMs: 4000 });
         try {
             await testSetup.awaitST({ page });

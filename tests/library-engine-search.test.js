@@ -95,8 +95,8 @@ async function allPages(params) {
     return { keys, first };
 }
 
-describe('library search on the engine', () => {
-    test('pages hold every match once, in relevance and in the list orders', async () => {
+describe('library search', () => {
+    test('pages every match once in each order', async () => {
         const model = await build(150);
         const body = (/** @type {any} */ x, /** @type {string} */ w, /** @type {boolean} */ prefix) => holds(x.description, w, prefix) || x.members.some((/** @type {string} */ m) => holds(m, w, prefix));
         const cases = [
@@ -122,7 +122,7 @@ describe('library search on the engine', () => {
         }
     }, 120_000);
 
-    test('the carriers only a tag name matches tie, in the list sort, after the text matches', async () => {
+    test('ranks tag-only matches after text matches', async () => {
         const model = await build(150);
         const textMatch = (/** @type {any} */ x) => holds(x.name, 'dr', true) || holds(x.description, 'dr', false) || x.members.some((/** @type {string} */ m) => holds(m, 'dr', false));
         for (const sort of [{ tieSortField: 'name' }, { tieSortField: 'name', tieSortOrder: 'desc' }, { tieSortField: 'date_added', tieSortOrder: 'desc' }]) {
@@ -138,7 +138,7 @@ describe('library search on the engine', () => {
         }
     }, 120_000);
 
-    test('a quoted phrase finds what the same phrase under name: finds, and a tag named 10/10 is found', async () => {
+    test('matches a quoted phrase as name: does', async () => {
         const card = (/** @type {string} */ avatar, /** @type {string} */ name, /** @type {string} */ description) => library.writeCard({}, avatar, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name, description, data: { name, description } }), { dateAdded: 1 });
         await card('abc.png', 'a b c', '');
         await card('alpha.png', 'Alpha Beta Gamma', '');
@@ -156,7 +156,7 @@ describe('library search on the engine', () => {
         expect(await find('"10/10"')).toEqual(['other.png']);
     });
 
-    test('a write is found by the next query', async () => {
+    test('finds a write in the next query', async () => {
         await library.writeCard({}, 'a.png', JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Quiet', description: 'an old tower' } }), { dateAdded: 1 });
         const find = async (/** @type {string} */ s) => (/** @type {any} */ (await library.query({ search: s, sortField: 'search', limit: 5 }))).rows.map((/** @type {any} */ r) => r.id);
         expect(await find('tower')).toEqual(['a.png']);
@@ -168,8 +168,8 @@ describe('library search on the engine', () => {
     });
 });
 
-describe('word pairs on the engine', () => {
-    test('kept from the store\'s first write: every write keeps its pairs, with nothing built afterwards, answering as a store without them', async () => {
+describe('word pairs', () => {
+    test('keeps pairs from the first write without a rebuild', async () => {
         const phrase = async () => (/** @type {any} */ (await library.query({ search: '"dark knight"', sortField: 'search', limit: 100, includeGroups: true }))).rows.map((/** @type {any} */ r) => r.id).sort();
         await build(60);
         const without = await phrase();

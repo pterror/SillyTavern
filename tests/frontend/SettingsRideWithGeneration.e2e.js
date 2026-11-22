@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.js';
 import { testSetup, chatBox } from './frontent-test-utils.js';
 import { startLlamaCpp, createCharacter, openCharacter, connectLlamaCpp } from './llamacpp-mock.js';
 
-test('a setting changed just before a send goes with the send, and the reply is made with it', async ({ page }) => {
+test('applies a setting changed just before a send to the reply', async ({ page }) => {
     const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const mock = await startLlamaCpp({ reply: () => `Warm reply ${s}.` });
     try {

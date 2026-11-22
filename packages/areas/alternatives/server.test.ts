@@ -121,7 +121,7 @@ const swipes = (texts: string[], current = 0): Listed => ({
     openings: null,
 });
 
-test("a message's alternatives are its swipes in order, each by its node, the current one marked", async () => {
+test("lists a message's swipes in order with the current one marked", async () => {
     const w = world(() => swipes(['one', 'two', 'three'], 1));
     await w.act('alternatives.open', { target: { message: 'n1' }, tokenizer });
     const view = await w.list();
@@ -134,7 +134,7 @@ test("a message's alternatives are its swipes in order, each by its node, the cu
     expect(view.current).toBe(1);
 });
 
-test('a long list comes in parts: the rows around the current one first, then more and more, then all', async () => {
+test('sends a long list in parts starting around the current row', async () => {
     const texts = Array.from({ length: 1000 }, (_, i) => `t${i}`);
     const w = world(() => swipes(texts, 600));
     await w.act('alternatives.open', { target: { message: 'n600' }, tokenizer });
@@ -155,7 +155,7 @@ test('a long list comes in parts: the rows around the current one first, then mo
     expect(await short.listParts()).toHaveLength(1);
 });
 
-test('nothing open: every view is empty, and a search is refused', async () => {
+test('returns empty views and rejects search when nothing is open', async () => {
     const w = world(() => swipes(['one']));
     expect(await w.list()).toEqual({
         target: null,
@@ -172,13 +172,13 @@ test('nothing open: every view is empty, and a search is refused', async () => {
     expect(await w.act('alternatives.search', { query: 'x' })).toMatchObject({ refused: expect.any(String) });
 });
 
-test("a target that isn't there lists nothing but says what was asked for", async () => {
+test('lists nothing for a missing target but echoes the request', async () => {
     const w = world(() => null);
     await w.act('alternatives.open', { target: { message: 'gone' }, tokenizer });
     expect(await w.list()).toMatchObject({ target: { message: 'gone' }, items: [], current: null });
 });
 
-test('an opening list: an opening that is a card greeting carries its card place, by its id and character', async () => {
+test('gives each card greeting in a greeting list its card position', async () => {
     const w = world(() => ({
         alternatives: [
             greetingAlt('Hello there.', 'cara.png', 4, 'n0'),
@@ -211,7 +211,7 @@ test('an opening list: an opening that is a card greeting carries its card place
     expect(view.addsTo).toBe('cara.png');
 });
 
-test("a group's opening list: each greeting is on its member's card, the same id on two cards two places", async () => {
+test("places each group greeting on its member's card", async () => {
     const w = world(() => ({
         alternatives: [
             greetingAlt('Hi', 'ann.png', 0),
@@ -237,7 +237,7 @@ test("a group's opening list: each greeting is on its member's card, the same id
     expect(view.addsTo).toBeNull();
 });
 
-test("a card with an empty greeting: the positions after it are still each id's", () => {
+test('keeps later positions after an empty greeting', () => {
     const items = itemsOf(
         {
             alternatives: [greetingAlt('B', 'a', 9)],
@@ -251,7 +251,7 @@ test("a card with an empty greeting: the positions after it are still each id's"
     expect(items[0]!.card).toEqual({ avatar: 'a', id: 9, position: 2, hash: hash('B') });
 });
 
-test("a greetings list is the card's, in card order; with a chat offering it open each says where it is among the openings", async () => {
+test('lists greetings in card order with their place in the open chat', async () => {
     const card = cardOf('cara.png', ['A', 'B', 'C'], 1, [0, 1, 2]);
     const w = world(() => ({
         alternatives: card.greetings.map((text, k) => greetingAlt(text, 'cara.png', k)),
@@ -277,7 +277,7 @@ test("a greetings list is the card's, in card order; with a chat offering it ope
     expect(view.current).toBe(1);
 });
 
-test('with no chat of the character open, no greeting can be shown in one', async () => {
+test('shows no greeting without an open chat of the character', async () => {
     const w = world(() => ({
         alternatives: [greetingAlt('A', 'cara.png', 0)],
         current: 0,
@@ -291,7 +291,7 @@ test('with no chat of the character open, no greeting can be shown in one', asyn
     expect(view.items[0]!.opening).toBeNull();
 });
 
-test('counts: what the store has comes at once; each miss follows as soon as it is counted, once', async () => {
+test('sends stored counts at once and each miss once counted', async () => {
     const w = world(() => swipes(['a b', 'c d e', 'f']), { 'a b': 2 });
     let release = () => {};
     w.state.hold = new Promise((resolve) => (release = resolve));
@@ -311,7 +311,7 @@ test('counts: what the store has comes at once; each miss follows as soon as it 
     expect(await w.counts()).toEqual({ counts: { n0: 2, n1: 3, n2: 1 } });
 });
 
-test("a text that can't be counted isn't asked for again, and has no count", async () => {
+test('does not request an uncountable text again', async () => {
     const w = world(() => swipes(['uncountable']));
     await w.act('alternatives.open', { target: { message: 'n0' }, tokenizer });
     await w.list();
@@ -320,7 +320,7 @@ test("a text that can't be counted isn't asked for again, and has no count", asy
     expect(w.state.counted).toEqual([['uncountable']]);
 });
 
-test('closing stops the counting: what is left is not counted', async () => {
+test('stops counting on close', async () => {
     const w = world(() => swipes(['a', 'b', 'c']));
     let release = () => {};
     w.state.hold = new Promise((resolve) => (release = resolve));
@@ -335,14 +335,14 @@ test('closing stops the counting: what is left is not counted', async () => {
     expect(told.length).toBeLessThanOrEqual(1);
 });
 
-test('a tab gone: its look goes', async () => {
+test('clears the target when the tab closes', async () => {
     const w = world(() => swipes(['a']));
     await w.act('alternatives.open', { target: { message: 'n0' }, tokenizer });
     w.gone();
     expect((await w.list()).target).toBeNull();
 });
 
-test('misses are counted nearest the current one first', async () => {
+test('counts misses nearest the current swipe first', async () => {
     const w = world(() => swipes(['a', 'b', 'c', 'd', 'e'], 3));
     await w.act('alternatives.open', { target: { message: 'n3' }, tokenizer });
     await w.list();
@@ -350,7 +350,7 @@ test('misses are counted nearest the current one first', async () => {
     expect(w.state.counted[0]!.slice(0, 3)).toEqual(['d', 'c', 'e']);
 });
 
-test('with no tokenizer nothing is counted', async () => {
+test('counts nothing without a tokenizer', async () => {
     const w = world(() => swipes(['a']));
     await w.act('alternatives.open', { target: { message: 'n0' }, tokenizer: null });
     await w.list();
@@ -358,7 +358,7 @@ test('with no tokenizer nothing is counted', async () => {
     expect(w.state.counted).toEqual([]);
 });
 
-test('search: the matching items by id with their ranges; an empty query is no search; opening again clears it', async () => {
+test('searches items by id with their match ranges', async () => {
     const w = world(() => swipes(['The big sister', 'nothing', 'BIG']));
     await w.act('alternatives.open', { target: { message: 'n0' }, tokenizer });
     await w.list();
@@ -376,7 +376,7 @@ test('search: the matching items by id with their ranges; an empty query is no s
     expect(await w.matches()).toEqual({ query: '', matches: null, checked: 0, total: 0 });
 });
 
-test('a search over many sends what each step found as it finds it, with how far it is; a newer search stops it', async () => {
+test('streams search progress and stops on a newer search', async () => {
     const texts = Array.from({ length: SEARCH_STEP * 2 + 10 }, (_, i) => (i % 100 === 0 ? `big ${i}` : `small ${i}`));
     const w = world(() => swipes(texts));
     await w.act('alternatives.open', { target: { message: 'n0' }, tokenizer });
@@ -400,7 +400,7 @@ test('a search over many sends what each step found as it finds it, with how far
     expect((await old.next()).done).toBe(true);
 });
 
-test('closing forgets the look: the views are empty again', async () => {
+test('empties the views on close', async () => {
     const w = world(() => swipes(['a']));
     await w.act('alternatives.open', { target: { message: 'n0' }, tokenizer });
     expect((await w.list()).items).toHaveLength(1);
@@ -417,7 +417,7 @@ const greetingsWorld = (greetings: string[]) =>
         openings: null,
     }));
 
-test('greeting operations go to the card they name; an edit to empty text removes the greeting', async () => {
+test('applies greeting operations to the card they name', async () => {
     const w = greetingsWorld(['A', 'B']);
     await w.act('alternatives.open', { target: { greetings: 'cara.png' }, tokenizer });
     await w.list();
@@ -456,7 +456,7 @@ test('greeting operations go to the card they name; an edit to empty text remove
     ]);
 });
 
-test("an opening list's greeting operations go to the open chat's character's card", async () => {
+test("applies greeting-list operations to the open chat's character card", async () => {
     const w = world(() => ({
         alternatives: [greetingAlt('A', 'cara.png', 0, 'n0')],
         current: 0,
@@ -470,7 +470,7 @@ test("an opening list's greeting operations go to the open chat's character's ca
     expect(w.state.ops).toEqual([['cara.png', { op: 'add', text: 'New' }]]);
 });
 
-test("a group's opening list changes each member's card by its greetings, adds to none, and touches no other card", async () => {
+test("updates each group member's card by its own greetings only", async () => {
     const w = world(() => ({
         alternatives: [greetingAlt('Hi', 'ann.png', 0), greetingAlt('Yo', 'bo.png', 0)],
         current: 0,
@@ -494,7 +494,7 @@ test("a group's opening list changes each member's card by its greetings, adds t
     ]);
 });
 
-test("a message's alternatives have no card: greeting operations are refused", async () => {
+test("rejects greeting operations on a message's swipes", async () => {
     const w = world(() => swipes(['a']));
     await w.act('alternatives.open', { target: { message: 'n0' }, tokenizer });
     await w.list();
@@ -504,7 +504,7 @@ test("a message's alternatives have no card: greeting operations are refused", a
     expect(w.state.ops).toEqual([]);
 });
 
-test('a refused operation says why, and the views are read again', async () => {
+test('explains a rejected operation and refetches the views', async () => {
     const w = greetingsWorld(['A']);
     await w.act('alternatives.open', { target: { greetings: 'cara.png' }, tokenizer });
     await w.list();
@@ -515,7 +515,7 @@ test('a refused operation says why, and the views are read again', async () => {
     });
 });
 
-test("a greeting change is one change to the card, answered with the character tree's openings", async () => {
+test("responds to a greeting change with the character's greetings", async () => {
     const w = greetingsWorld([]);
     await w.act('alternatives.open', { target: { greetings: 'cara.png' }, tokenizer });
     await w.list();
@@ -526,7 +526,7 @@ test("a greeting change is one change to the card, answered with the character t
     expect(w.state.ops).toEqual([['cara.png', { op: 'add', text: 'Hi' }]]);
 });
 
-test('a greeting is known by its id, wherever it moves and whatever its text; the same text twice is two', () => {
+test('identifies a greeting by its id regardless of position and text', () => {
     const listed = (greetings: [number, string][]): Listed => ({
         alternatives: greetings.map(([id, text]) => greetingAlt(text, 'a', id)),
         current: 0,
@@ -562,7 +562,7 @@ test('a greeting is known by its id, wherever it moves and whatever its text; th
     ).toEqual(['card:0:a', 'card:1:a']);
 });
 
-test('itemsOf: a stored opening is no card greeting unless the engine named it one, whatever its text', () => {
+test('itemsOf marks a card greeting only when the engine names it', () => {
     const items = itemsOf(
         {
             alternatives: [said('Same', 'n0'), greetingAlt('Same', 'a', 2, 'n1')],
@@ -576,7 +576,7 @@ test('itemsOf: a stored opening is no card greeting unless the engine named it o
     expect(items.map((i) => i.card?.position ?? null)).toEqual([null, 1]);
 });
 
-test('itemsOf: a greeting gone from its card has no card place', () => {
+test('itemsOf gives a greeting deleted from its card no card position', () => {
     const items = itemsOf(
         {
             alternatives: [greetingAlt('Hi', 'a', 7)],
@@ -590,7 +590,7 @@ test('itemsOf: a greeting gone from its card has no card place', () => {
     expect(items[0]!.card).toBeNull();
 });
 
-test("a message's alternative moves among them: before one is after the one above it, or first; the answer says where the current one is now", async () => {
+test("moves a swipe among its message's swipes and reports the current one", async () => {
     const w = world(() => swipes(['one', 'two', 'three', 'four'], 1));
     await w.act('alternatives.open', { target: { message: 'n1' }, tokenizer });
     await w.list();
@@ -613,7 +613,7 @@ test("a message's alternative moves among them: before one is after the one abov
     });
 });
 
-test("openings and greetings don't move this way: only a message's alternatives do", async () => {
+test('rejects moving greetings', async () => {
     const w = world(() => swipes(['one', 'two']));
     await w.act('alternatives.open', { target: { opening: true }, tokenizer });
     expect(await w.act('alternatives.move', { nodeId: 'n1', side: 'before', target: 'n0' })).toMatchObject({

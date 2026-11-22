@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vite-plus/test';
 import { testCommands } from './focus-actions.ts';
 
-test('focus actions stop at a native modal while actions inside it still work', () => {
+test('stops focus actions at a native modal', () => {
     const { focusActions } = testCommands();
     const layer = document.createElement('div');
     const dialog = document.createElement('dialog');

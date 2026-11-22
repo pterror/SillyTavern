@@ -7,7 +7,7 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
 }
 
 for (const command of ['/send', '/sendas name=Bob', '/sys', '/comment']) {
-    test(`${command}: a message the server fails to store is shown as not saved`, async ({ page }) => {
+    test(`shows a message the server fails to store as not saved (${command})`, async ({ page }) => {
         const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, `AppendFailure-${stamp}`);

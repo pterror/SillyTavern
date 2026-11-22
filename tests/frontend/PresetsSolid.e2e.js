@@ -28,7 +28,7 @@ test.describe('Solid preset controls', () => {
         await expect(page.locator('.st-preset-legacy, #settings_preset, #settings_preset_novel, #settings_preset_openai, #settings_preset_textgenerationwebui')).toHaveCount(0);
     });
 
-    test('import, keyboard selection, rename, save, reorder, and delete persist through reload', async ({ page }) => {
+    test('persists import, selection, rename, save, reorder and delete across reload', async ({ page }) => {
         const panel = await openTextPresets(page);
         const name = `Solid-${Date.now()}`;
         await panel.locator('input[type=file]').setInputFiles({ name: `${name}.json`, mimeType: 'application/json',
@@ -71,7 +71,7 @@ test.describe('Solid preset controls', () => {
         await expect(panel.getByRole('alert')).toHaveCount(0);
     });
 
-    test('a refused save retains the selection and shows the error', async ({ page }) => {
+    test('keeps the selection and shows the error on a rejected save', async ({ page }) => {
         const panel = await openTextPresets(page);
         const before = await panel.getByRole('combobox').textContent();
         await page.route('**/api/ui/action', async route => {
@@ -85,7 +85,7 @@ test.describe('Solid preset controls', () => {
         await expect(panel.getByRole('combobox')).toHaveText(before);
     });
 
-    test('manager update and ordering APIs persist catalog changes without select elements', async ({ page }) => {
+    test('persists catalog changes through manager APIs without selects', async ({ page }) => {
         const name = `Manager-${Date.now()}`;
         const result = await page.evaluate(async name => {
             const { getPresetManager } = await import('/scripts/preset-manager.js');
@@ -108,7 +108,7 @@ test.describe('Solid preset controls', () => {
         expect(settings.power_user.preset_order.openai).toEqual(result.names);
     });
 
-    test('preset changes reach another tab and keep its generation catalog synchronized', async ({ page, context }) => {
+    test('syncs preset changes and the generation catalog to another tab', async ({ page, context }) => {
         const panel = await openTextPresets(page);
         const second = await context.newPage();
         await testSetup.awaitST({ page: second });
@@ -130,7 +130,7 @@ test.describe('Solid preset controls', () => {
         { family: 'kobold', data: { temp: 0.22, top_p: 0.9, genamt: 123, max_length: 4096 }, expected: { kai_settings: { temp: 0.22 } } },
     ];
     for (const { family, data, expected } of imports) {
-        test(`${family}: import and restore use the Solid controls without a legacy settings conflict`, async ({ page }) => {
+        test(`imports and restores ${family} presets without a settings conflict`, async ({ page }) => {
             await page.evaluate(family => {
                 // @ts-ignore
                 $('#main_api').val(family).trigger('change');
@@ -166,7 +166,7 @@ test.describe('Solid preset controls', () => {
         });
     }
 
-    test('manager selection waits for Chat Completion extension hooks and settings application', async ({ page }) => {
+    test('waits for Chat Completion hooks and settings before selecting', async ({ page }) => {
         const name = `Hooks-${Date.now()}`;
         await page.evaluate(async name => {
             const { newUi } = await import('/scripts/new-ui-page.js');
@@ -194,7 +194,7 @@ test.describe('Solid preset controls', () => {
         expect((await stored(page)).oai_settings).toMatchObject({ preset_settings_openai: name, extensions: { probe: 'extension hook finished' } });
     });
 
-    test('connection binding is a global preset preference synchronized across tabs', async ({ page, context }) => {
+    test('syncs the connection binding preference across tabs', async ({ page, context }) => {
         await page.evaluate(() => { window['$']('#main_api').val('openai').trigger('change'); });
         await page.locator('#leftNavDrawerIcon').click();
         const checkbox = page.getByRole('checkbox', { name: 'Bind presets to API connections', exact: true });
@@ -219,7 +219,7 @@ test.describe('Solid preset controls', () => {
         expect((await stored(page)).oai_settings.bind_preset_to_connection).toBe(false);
     });
 
-    test('KoboldAI GUI mode remains selectable and cannot overwrite a saved preset', async ({ page }) => {
+    test('keeps KoboldAI GUI mode selectable without overwriting a preset', async ({ page }) => {
         await page.evaluate(() => {
             // @ts-ignore
             $('#main_api').val('kobold').trigger('change');

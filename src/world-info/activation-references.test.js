@@ -10,7 +10,7 @@ const user = await emptyUser('st-activation-references-');
 after(() => user.close());
 const lib = user.store.lib;
 
-test('regular and embedded references resolve to exact targets, with null for unavailable or mismatched entries', async () => {
+test('resolves regular and embedded references to exact targets', async () => {
     await lib.books.write('References', { entries: { 4: { uid: 4, key: ['lamp'], content: 'Regular.' } } });
     const [regular] = await lib.books.entryRefs([{ world: 'References', uid: 4 }]);
     const target = { book: String(regular.book), entry: String(regular.entry) };

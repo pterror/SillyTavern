@@ -580,7 +580,7 @@ fn found(s: &Store, q: &Query) -> BTreeSet<u64> {
 }
 
 #[test]
-fn a_tags_name_is_searched_only_while_it_has_its_definition_marker() {
+fn tag_name_searched_only_while_defined() {
     let d = temp_dir("marker");
     let s = Store::open_in(&d, SMALL, pool()).unwrap();
     let name = super::library::NAME;
@@ -609,7 +609,7 @@ fn a_tags_name_is_searched_only_while_it_has_its_definition_marker() {
 }
 
 #[test]
-fn searched_values_follow_every_change_and_equal_a_fresh_store() {
+fn searched_values_follow_every_change() {
     for (seed, pairs) in [(0x9e37_79b9_7f4a_7c15, true), (7, false), (0x1234_5678, true)] {
         follow(seed, pairs);
     }

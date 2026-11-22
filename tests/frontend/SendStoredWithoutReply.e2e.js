@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.js';
 import { testSetup, chatBox } from './frontent-test-utils.js';
 import { connectLlamaCpp, startLlamaCpp } from './llamacpp-mock.js';
 
-test('a message sent with no model to reply is stored, once', async ({ page }) => {
+test('stores a message sent with no model once', async ({ page }) => {
     const model = await startLlamaCpp();
     try {
         await testSetup.awaitST({ page });

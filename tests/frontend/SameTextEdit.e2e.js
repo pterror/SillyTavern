@@ -182,14 +182,14 @@ const answerOf = (page, path) => page.waitForResponse(r => new URL(r.url()).path
 
 const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 
-test.describe('an edit that becomes the text of another alternative', () => {
+test.describe('edit matching another swipe', () => {
     test.setTimeout(120000);
     test.beforeEach(testSetup.awaitST);
     test.afterEach(async ({ page }) => {
         await saveWhileTyping(page, false);
     });
 
-    test('a reply goes to the reply with that text, with what is under it, and says so', async ({ page }) => {
+    test('switches a reply to the swipe with that text', async ({ page }) => {
         const s = stamp();
         const replies = [`Two days ${s}`, `Three days ${s}`];
         const avatar = await createCharacter(page, `SameReply-${s}`, [`Hello ${s}`]);
@@ -212,7 +212,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
         await expect.poll(() => shownTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[1], `Fine ${s}`]);
     });
 
-    test('with saving while typing on, typing through another reply\'s text stays in the edit, and only Done goes to it', async ({ page }) => {
+    test('switches a reply only on Done when saving while typing is on', async ({ page }) => {
         const s = stamp();
         const replies = [`Two days ${s}`, `Three days ${s}`];
         const avatar = await createCharacter(page, `SameTyping-${s}`, [`Hello ${s}`]);
@@ -250,7 +250,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
         await expectNoWarnings(page);
     });
 
-    test('a new alternative typed with the text of one there, in an empty swipe or saved as a new alternative, goes to that one', async ({ page }) => {
+    test('switches a new swipe to the existing swipe with that text', async ({ page }) => {
         const s = stamp();
         const replies = [`Two days ${s}`, `Three days ${s}`];
         const avatar = await createCharacter(page, `SameNew-${s}`, [`Hello ${s}`]);
@@ -280,7 +280,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
         await expectNoWarnings(page);
     });
 
-    test('a card greeting goes to the stored opening with that text, and to the card greeting with it', async ({ page }) => {
+    test('switches a card greeting to the greeting with that text', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `SameGreeting-${s}`, g);
@@ -318,7 +318,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
         expect((await message(page, 0)).mes).toBe(g[2]);
     });
 
-    test('a stored opening goes to the stored opening, or the card greeting, with that text', async ({ page }) => {
+    test('switches a stored greeting to the greeting with that text', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `SameOpening-${s}`, g);
@@ -353,7 +353,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
         await expectNoWarnings(page);
     });
 
-    test('with saving while typing on, a card greeting typed through another greeting\'s text stays in the edit', async ({ page }) => {
+    test('stays in a card greeting edit when saving while typing is on', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`];
         const avatar = await createCharacter(page, `SameGreetingTyping-${s}`, g);
@@ -379,7 +379,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
         expect(await notices(page)).not.toContain('same as swipe');
         await expectNoWarnings(page);
     });
-    test('a message by another persona with the same name and text is another alternative: the edit stays', async ({ page }) => {
+    test('treats a same-text message by another persona as a different swipe', async ({ page }) => {
         const s = stamp();
         const avatar = await createCharacter(page, `SameAuthor-${s}`, [`Hello ${s}`]);
         await openCharacter(page, avatar);
@@ -408,7 +408,7 @@ test.describe('an edit that becomes the text of another alternative', () => {
         await expectNoWarnings(page);
     });
 
-    test('a card greeting edited to its text with other whitespace is stored beside it, and the greeting stays an alternative', async ({ page }) => {
+    test('stores a card greeting edited with different whitespace as a new swipe', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`];
         const avatar = await createCharacter(page, `SameSpaced-${s}`, g);

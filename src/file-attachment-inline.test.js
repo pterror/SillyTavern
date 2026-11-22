@@ -13,29 +13,29 @@ function makeFilesDir() {
     return { root, files: filesDir };
 }
 
-test('appendFileAttachments: extra.files absent - messageText unchanged', async () => {
+test('appendFileAttachments leaves the text unchanged without extra.files', async () => {
     const result = await appendFileAttachments({}, 'hello world', { directories: makeFilesDir() });
     assert.equal(result, 'hello world');
 });
 
-test('appendFileAttachments: extra undefined/null - messageText unchanged', async () => {
+test('appendFileAttachments leaves the text unchanged without extra', async () => {
     assert.equal(await appendFileAttachments(undefined, 'hi', {}), 'hi');
     assert.equal(await appendFileAttachments(null, 'hi', {}), 'hi');
 });
 
-test('appendFileAttachments: extra.files empty array - messageText unchanged', async () => {
+test('appendFileAttachments leaves the text unchanged for an empty extra.files', async () => {
     const result = await appendFileAttachments({ files: [] }, 'hello world', { directories: makeFilesDir() });
     assert.equal(result, 'hello world');
 });
 
-test('appendFileAttachments: file entry with .text already set - used verbatim, no fs read attempted', async () => {
+test('appendFileAttachments uses a set .text without reading the file', async () => {
     const directories = makeFilesDir();
     const extra = { files: [{ text: 'inline file text', url: '/user/files/does-not-exist.txt' }] };
     const result = await appendFileAttachments(extra, 'the message', { directories });
     assert.equal(result, 'inline file text\n\nthe message');
 });
 
-test('appendFileAttachments: file entry with only .url - real file read from a real temp directories.files fixture', async () => {
+test('appendFileAttachments reads a file given only its .url', async () => {
     const directories = makeFilesDir();
     fs.writeFileSync(path.join(directories.files, 'abc123.txt'), 'content from disk');
     const extra = { files: [{ url: '/user/files/abc123.txt' }] };
@@ -43,7 +43,7 @@ test('appendFileAttachments: file entry with only .url - real file read from a r
     assert.equal(result, 'content from disk\n\nthe message');
 });
 
-test('appendFileAttachments: multiple files joined with \\n\\n in array order', async () => {
+test('appendFileAttachments joins files with \\n\\n in order', async () => {
     const directories = makeFilesDir();
     fs.writeFileSync(path.join(directories.files, 'first.txt'), 'FIRST');
     fs.writeFileSync(path.join(directories.files, 'second.txt'), 'SECOND');
@@ -58,7 +58,7 @@ test('appendFileAttachments: multiple files joined with \\n\\n in array order', 
     assert.equal(result, 'FIRST\n\nMIDDLE\n\nSECOND\n\nthe message');
 });
 
-test('appendFileAttachments: a missing file among multiple is gracefully skipped, valid ones still included', async () => {
+test('appendFileAttachments skips a missing file among several', async () => {
     const directories = makeFilesDir();
     fs.writeFileSync(path.join(directories.files, 'exists.txt'), 'EXISTS');
     const extra = {
@@ -71,7 +71,7 @@ test('appendFileAttachments: a missing file among multiple is gracefully skipped
     assert.equal(result, 'EXISTS\n\nthe message');
 });
 
-test('appendFileAttachments: all missing files leave the message unchanged', async () => {
+test('appendFileAttachments leaves the message unchanged when all files are missing', async () => {
     const directories = makeFilesDir();
     const extra = {
         files: [
@@ -83,31 +83,31 @@ test('appendFileAttachments: all missing files leave the message unchanged', asy
     assert.equal(result, 'the message');
 });
 
-test('readFileAttachment: returns undefined for a missing url', async () => {
+test('readFileAttachment returns undefined for a missing url', async () => {
     const directories = makeFilesDir();
     assert.equal(await readFileAttachment(undefined, { directories }), undefined);
     assert.equal(await readFileAttachment('', { directories }), undefined);
 });
 
-test('readFileAttachment: returns undefined when directories.files is missing', async () => {
+test('readFileAttachment returns undefined when directories.files is missing', async () => {
     assert.equal(await readFileAttachment('/user/files/x.txt', {}), undefined);
     assert.equal(await readFileAttachment('/user/files/x.txt', { directories: {} }), undefined);
 });
 
-test('readFileAttachment: returns undefined (not throw) for an unreadable file', async () => {
+test('readFileAttachment returns undefined for an unreadable file', async () => {
     const directories = makeFilesDir();
     const result = await readFileAttachment('/user/files/nope.txt', { directories });
     assert.equal(result, undefined);
 });
 
-test('readFileAttachment: rejects a crafted path that would escape directories.files', async () => {
+test('readFileAttachment rejects a path escaping directories.files', async () => {
     const directories = makeFilesDir();
     fs.writeFileSync(path.join(directories.root, 'secret.txt'), 'TOP SECRET');
     const result = await readFileAttachment('/user/files/../../secret.txt', { directories });
     assert.equal(result, undefined, 'path.basename() should strip the traversal segments, and the file should not be found inside directories.files');
 });
 
-test('readFileAttachment: real read succeeds for a real file', async () => {
+test('readFileAttachment reads a real file', async () => {
     const directories = makeFilesDir();
     fs.writeFileSync(path.join(directories.files, 'real.txt'), 'REAL CONTENT');
     const result = await readFileAttachment('/user/files/real.txt', { directories });

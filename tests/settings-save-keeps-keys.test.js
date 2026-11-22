@@ -53,8 +53,8 @@ function post(route, body) {
     });
 }
 
-describe('POST /api/settings/save keeps keys its payload does not name', () => {
-    test('a full save without tags, tag_map and accountStorage leaves their files as they were', async () => {
+describe('POST /api/settings/save', () => {
+    test('keeps the files of keys missing from a full save', async () => {
         const tags = [{ id: '1345561466591', name: 'ST Default' }];
         const tagMap = { 'default_Seraphina.png': ['1345561466591'] };
         const accountStorage = { some_flag: 'true' };
@@ -74,7 +74,7 @@ describe('POST /api/settings/save keeps keys its payload does not name', () => {
     });
 });
 
-describe('POST /api/settings/restore-snapshot stays a whole replace', () => {
+describe('POST /api/settings/restore-snapshot', () => {
     test('removes a key file the snapshot does not have', async () => {
         settingsStore.writeAllSettings(directories, { power_user: { theme: 'dark' }, extension_settings: { foo: 1 } });
         const name = 'settings_test-user_20260929-120000.json';

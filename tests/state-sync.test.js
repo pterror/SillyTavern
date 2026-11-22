@@ -4,20 +4,20 @@ import { applyChanges, baselineAfter, baselineOf, changeOps, changesSince, metad
 
 const none = { set: {}, unset: [], variables: { set: {}, unset: [] } };
 
-describe('chat_metadata as state, sent per key and per variable', () => {
-    test('nothing changed sends nothing; integrity is never sent', () => {
+describe('chat_metadata sync', () => {
+    test('sends nothing when nothing changed', () => {
         const metadata = { note: 'a', variables: { hp: 3 }, integrity: 's1' };
         expect(metadataChanges(metadata, baselineOf(metadata))).toBeNull();
         expect(metadataChanges({ ...metadata, integrity: 's2' }, baselineOf(metadata))).toBeNull();
     });
 
-    test('only the variables whose value differs travel, one by one', () => {
+    test('sends only the changed variables', () => {
         const baseline = baselineOf({ variables: { hp: 3, mp: 1, list: [1] } });
         const metadata = { variables: { hp: 4, mp: 1, list: [1], gold: 0 } };
         expect(metadataChanges(metadata, baseline)).toEqual({ ...none, variables: { set: { hp: 4, gold: 0 }, unset: [] } });
     });
 
-    test('a variable deleted is removed by name; the object replaced wholesale goes through the same diff', () => {
+    test('unsets deleted variables by name', () => {
         const baseline = baselineOf({ note: 'n', variables: { hp: 3, mp: 1 } });
         const metadata = { note: 'n', variables: { hp: 3 } };
         expect(metadataChanges(metadata, baseline)).toEqual({ ...none, variables: { set: {}, unset: ['mp'] } });
@@ -25,20 +25,20 @@ describe('chat_metadata as state, sent per key and per variable', () => {
         expect(metadataChanges(metadata, baseline)).toEqual({ ...none, variables: { set: { hp: 5, xp: 2 }, unset: ['mp'] } });
     });
 
-    test('the object made, even empty, sends `variables: {}`; removed, an unset of the key', () => {
+    test('sends an empty variables object when it is created', () => {
         expect(metadataChanges({ variables: {} }, baselineOf({}))).toEqual({ ...none, set: { variables: {} } });
         expect(metadataChanges({ variables: { a: 1 } }, baselineOf({}))).toEqual({ set: { variables: {} }, unset: [], variables: { set: { a: 1 }, unset: [] } });
         expect(metadataChanges({ note: 'x' }, baselineOf({ note: 'x', variables: { a: 1 } }))).toEqual({ ...none, unset: ['variables'] });
     });
 
-    test('top-level keys travel as before, beside the variables', () => {
+    test('sends top-level keys beside the variables', () => {
         const baseline = baselineOf({ note: 'a', scene: 'inn', variables: {} });
         expect(metadataChanges({ note: 'b', variables: { a: 1 } }, baseline)).toEqual({
             set: { note: 'b' }, unset: ['scene'], variables: { set: { a: 1 }, unset: [] },
         });
     });
 
-    test('the baseline after a stored save sends nothing more', () => {
+    test('sends nothing more after a stored save', () => {
         const before = { note: 'a', variables: { hp: 3, mp: 1 } };
         const cases = [
             { note: 'b', variables: { hp: 4 } },
@@ -55,7 +55,7 @@ describe('chat_metadata as state, sent per key and per variable', () => {
         expect([...baselineAfter(baselineOf({}), changes)]).toEqual([['variables', '{"a":1}']]);
     });
 
-    test('the server\'s state replaces the page\'s in place, the variables object kept', () => {
+    test('replaces the state in place keeping the variables object', () => {
         const target = { note: 'a', variables: { hp: 3 }, old: 1 };
         const vars = target.variables;
         replaceInPlace(target, { variables: { mp: 2 }, note: 'b' });
@@ -66,13 +66,13 @@ describe('chat_metadata as state, sent per key and per variable', () => {
         expect(target).toEqual({ note: 'c' });
     });
 
-    test('a failed save names its variables', () => {
+    test('lists the variables of a failed save', () => {
         expect(unsavedVariables({ ...none, variables: { set: { a: 1, b: 2 }, unset: ['c', 'a'] } })).toEqual(['a', 'b', 'c']);
     });
 });
 
-describe('changes made while producing a reply, and changes kept over the server\'s state', () => {
-    test('what changed after the start: new and changed keys and variables, and what went back as it was', () => {
+describe('changes during a reply', () => {
+    test('collects the changes made after the start', () => {
         const baseline = baselineOf({ note: 'a', mood: 'calm', variables: { hp: 3, mp: 1 } });
         const atStart = { note: 'typed', mood: 'calm', variables: { hp: 2, mp: 1 } };
         const now = { note: 'typed', scene: 'x', variables: { hp: 3, gold: 5 } };
@@ -82,7 +82,7 @@ describe('changes made while producing a reply, and changes kept over the server
         expect(changesSince(null, null, {})).toBeNull();
     });
 
-    test('as ops: keys set and removed, variables by name, the variables object itself none', () => {
+    test('converts changes to ops', () => {
         expect(changeOps({ set: { scene: 'x', variables: {} }, unset: ['mood'], variables: { set: { gold: 5 }, unset: ['mp'] } })).toEqual([
             { key: 'scene', value: 'x' },
             { key: 'mood' },
@@ -91,7 +91,7 @@ describe('changes made while producing a reply, and changes kept over the server
         ]);
     });
 
-    test('changes applied over another state keep it where they don\'t say otherwise', () => {
+    test('applies changes over another state', () => {
         const target = { note: 'server', other: 1, variables: { hp: 9, xp: 1 } };
         applyChanges(target, { set: { note: 'mine' }, unset: ['other'], variables: { set: { hp: 3 }, unset: ['xp'] } });
         expect(target).toEqual({ note: 'mine', variables: { hp: 3 } });

@@ -48,7 +48,7 @@ function mount() {
     };
     return { host, initial, answer, editors, stop, click };
 }
-test('override edits are local data and only confirmation returns them', () => {
+test('keeps override edits local until confirmed', () => {
     const s = mount();
     s.click('.chat_scenario .fa-pencil');
     s.editors[0]!.change('Edited scenario');
@@ -56,7 +56,7 @@ test('override edits are local data and only confirmation returns them', () => {
     s.click('dialog .popup-button-ok');
     expect(s.answer).toHaveBeenCalledExactlyOnceWith({ ...s.initial, scenario: 'Edited scenario' });
 });
-test('expanded and inline editors share values without replacing the inline edit', () => {
+test('shares values between expanded and inline editors', () => {
     const s = mount();
     s.click('.chat_scenario .fa-pencil');
     s.click('section[aria-label="Scenario"] .fa-maximize');
@@ -70,7 +70,7 @@ test('expanded and inline editors share values without replacing the inline edit
     s.click('dialog .popup-button-cancel');
     expect(s.answer).toHaveBeenCalledExactlyOnceWith(null);
 });
-test('confirmed removal clears all drafts and disposes active edit sessions', () => {
+test('clears drafts and disposes edit sessions on confirmed removal', () => {
     const s = mount();
     s.click('.chat_scenario .fa-pencil');
     s.editors[0]!.change('Unsaved');

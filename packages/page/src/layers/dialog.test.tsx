@@ -3,7 +3,7 @@ import { flush } from 'solid-js';
 import { expect, test } from 'vite-plus/test';
 import { DialogSurface } from './dialog.tsx';
 
-test('disposing a nested dialog restores focus to its still-connected trigger', () => {
+test('restores focus to the trigger when a nested dialog is disposed', () => {
     const trigger = document.createElement('button');
     const host = document.createElement('div');
     document.body.append(trigger, host);

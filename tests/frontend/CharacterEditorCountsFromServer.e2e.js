@@ -21,7 +21,7 @@ test.describe('character editor counts', () => {
         await page.setViewportSize({ width: 1400, height: 900 });
     });
 
-    test('a field\'s save answers with the card\'s counts, which the editor shows, and the page counts nothing', async ({ page }) => {
+    test('shows the card counts returned by a field save', async ({ page }) => {
         const marker = `editor-count-${Date.now()}-${Math.random().toString(36).slice(2)}`;
         const name = `EditorCounts-${Date.now()}`;
         await page.locator('#rightNavDrawerIcon').click();
@@ -43,7 +43,7 @@ test.describe('character editor counts', () => {
         expect(counted.filter(line => line.includes(marker))).toEqual([]);
     });
 
-    test('a tokenizer change answers with the open card counted anew', async ({ page }) => {
+    test('recounts the open card on a tokenizer change', async ({ page }) => {
         const name = `EditorRecount-${Date.now()}`;
         await page.locator('#rightNavDrawerIcon').click();
         await page.locator('#rm_button_create').click();

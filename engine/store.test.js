@@ -47,7 +47,7 @@ function logFiles(dir) {
 }
 
 for (const [name, engine] of Object.entries(bindings)) {
-    test(`${name}: records read back as they were committed, by position and in the feed`, async () => {
+    test(`${name}: reads records back by position and in the feed`, async () => {
         const dir = path.join(tmp, `${name}-roundtrip`);
         const log = await engine.Store.open(dir);
         const positions = await log.commit(samples);
@@ -65,7 +65,7 @@ for (const [name, engine] of Object.entries(bindings)) {
         await reopened.close();
     });
 
-    test(`${name}: derived values follow commits and survive a reopen`, async () => {
+    test(`${name}: keeps derived values through commits and reopen`, async () => {
         const dir = path.join(tmp, `${name}-derived`);
         let store = await engine.Store.open(dir);
         await store.ready();
@@ -93,7 +93,7 @@ for (const [name, engine] of Object.entries(bindings)) {
         await store.close();
     });
 
-    test(`${name}: a record that doesn't fit its kind is refused, not trimmed`, async () => {
+    test(`${name}: rejects a record that does not fit its kind`, async () => {
         const log = await engine.Store.open(path.join(tmp, `${name}-invalid`));
         for (const bad of [
             { kind: 'nope' },
@@ -116,7 +116,7 @@ for (const [name, engine] of Object.entries(bindings)) {
         await log.close();
     });
 
-    test(`${name}: concurrent commits each resolve with their own positions, sharing syncs`, async () => {
+    test(`${name}: resolves concurrent commits with their own positions`, async () => {
         const log = await engine.Store.open(path.join(tmp, `${name}-concurrent`));
         const commits = Array.from({ length: 200 }, (_, i) => [{ kind: 'fav', entity: BigInt(i), fav: true }]);
         const results = await Promise.all(commits.map(c => log.commit(c)));
@@ -128,7 +128,7 @@ for (const [name, engine] of Object.entries(bindings)) {
         await assert.rejects(log.commit(commits[0]), /closed/);
     });
 
-    test(`${name}: a position that isn't a record's start is refused`, async () => {
+    test(`${name}: rejects a position that is not a record start`, async () => {
         const log = await engine.Store.open(path.join(tmp, `${name}-position`));
         const [p] = await log.commit([samples[0]]);
         await assert.rejects(log.read(p + 1n), /not a record's start/);
@@ -136,7 +136,7 @@ for (const [name, engine] of Object.entries(bindings)) {
         await log.close();
     });
 
-    test(`${name}: an owner's messages are searched by word and phrase, folded, and survive a reopen`, async () => {
+    test(`${name}: searches an owner's messages by word and phrase`, async () => {
         const dir = path.join(tmp, `${name}-search`);
         let store = await engine.Store.open(dir);
         const say = (id, owner, text) => ({ kind: 'messageAppend', id, owner, time: 1, text, flags: 0, session: 1n, user: 1n });
@@ -170,7 +170,7 @@ for (const [name, engine] of Object.entries(bindings)) {
 }
 
 for (const [name, engine] of Object.entries(bindings)) {
-    test(`${name}: every open of a directory until its close is one store, and a world book reads whole on this thread`, async () => {
+    test(`${name}: shares one store per directory until close`, async () => {
         const dir = path.join(tmp, `${name}-shared`);
         const opening = engine.Store.open(dir);
         const sync = engine.Store.openSync(dir);
@@ -197,7 +197,7 @@ for (const [name, engine] of Object.entries(bindings)) {
     });
 }
 
-test('native: a store open in one process refuses to open in another, which changes nothing', async () => {
+test('native: rejects opening a store open in another process', async () => {
     const dir = path.join(tmp, 'native-other-process');
     const store = await bindings.native.Store.open(dir);
     await store.commit(samples);
@@ -216,7 +216,7 @@ test('native: a store open in one process refuses to open in another, which chan
     await store.close();
 });
 
-test('native and wasm write the same bytes', async () => {
+test('writes the same bytes from native and wasm', async () => {
     for (const name of Object.keys(bindings)) {
         const log = await bindings[name].Store.open(path.join(tmp, `same-${name}`));
         await log.commit(samples);
@@ -234,7 +234,7 @@ test('native and wasm write the same bytes', async () => {
 });
 
 for (const [name, engine] of Object.entries(bindings)) {
-    test(`${name}: a torn last group is cut off on reopen`, async () => {
+    test(`${name}: cuts off a torn last group on reopen`, async () => {
         const dir = path.join(tmp, `${name}-torn`);
         let log = await engine.Store.open(dir);
         const kept = await log.commit(samples.slice(0, 3));
@@ -251,7 +251,7 @@ for (const [name, engine] of Object.entries(bindings)) {
         await log.close();
     });
 
-    test(`${name}: damage with whole groups after it refuses to open and changes nothing`, async () => {
+    test(`${name}: fails to open on damage before whole groups`, async () => {
         const dir = path.join(tmp, `${name}-damaged`);
         const log = await engine.Store.open(dir);
         await log.commit(samples.slice(0, 3));
@@ -266,7 +266,7 @@ for (const [name, engine] of Object.entries(bindings)) {
         assert.deepEqual(fs.readFileSync(path.join(dir, file)), bytes);
     });
 
-    test(`${name}: a log cut short of what the runs cover refuses to open`, async () => {
+    test(`${name}: fails to open a log shorter than its runs`, async () => {
         const dir = path.join(tmp, `${name}-short`);
         const log = await engine.Store.open(dir);
         await log.commit(samples.slice(0, 3));
@@ -280,7 +280,7 @@ for (const [name, engine] of Object.entries(bindings)) {
 }
 
 for (const [name, engine] of Object.entries(bindings)) {
-    test(`${name}: library entities are found by key and paged in their orders`, async () => {
+    test(`${name}: finds library entities by key and pages them in order`, async () => {
         const dir = path.join(tmp, `${name}-library`);
         const store = await engine.Store.open(dir);
         await store.commit([{ kind: 'entityCreate', entity: 100n, type: 2, key: 'tag-a', added: 0 }]);
@@ -330,7 +330,7 @@ for (const [name, engine] of Object.entries(bindings)) {
 }
 
 for (const [name, engine] of Object.entries(bindings)) {
-    test(`${name}: chat reads answer the tree, sessions, state and stats`, async () => {
+    test(`${name}: reads chat trees, sessions, state and stats`, async () => {
         const store = await engine.Store.open(path.join(tmp, `${name}-chat`));
         const say = (id, parent, text, extra = {}) => ({ kind: 'messageAppend', id, ...(parent === null ? {} : { parent }), owner: 3n, time: 1_700_000_000_000 + Number(id), text, flags: 0, user: 1n, ...extra });
         await store.commit([
@@ -401,7 +401,7 @@ for (const [name, engine] of Object.entries(bindings)) {
 }
 
 for (const [name, engine] of Object.entries(bindings)) {
-    test(`${name}: a bulk load installs its records at once, ordered, numbered and searched`, async () => {
+    test(`${name}: installs a bulk load's records at once`, async () => {
         const dir = path.join(tmp, `${name}-load`);
         const store = await engine.Store.open(dir);
         const load = store.load();
@@ -479,7 +479,7 @@ function withoutPositions(v) {
 }
 
 for (const [name, engine] of Object.entries(bindings)) {
-    test(`${name}: chats bulk loaded read as the same chats committed`, async () => {
+    test(`${name}: reads bulk-loaded chats like committed ones`, async () => {
         const committed = await engine.Store.open(path.join(tmp, `${name}-chats-committed`));
         const loaded = await engine.Store.open(path.join(tmp, `${name}-chats-loaded`));
         const user = [{ kind: 'keyMap', user: 1n, key: Buffer.from('u') }];

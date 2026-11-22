@@ -88,7 +88,7 @@ function userWithOldTags() {
     return data;
 }
 
-test('each tag\'s colors move into its look\'s rest layer under what the look sets, the fields go, and a second run changes nothing', () => {
+test('moves tag colors into their style idempotently', () => {
     const data = userWithOldTags();
 
     expect(convert(data)).toBe('Users: 1. Tags looked at: 5. Tags whose colors moved into their look: 4. Colors left out as no look can hold them: 1.\n');
@@ -109,7 +109,7 @@ test('each tag\'s colors move into its look\'s rest layer under what the look se
     expect(second).toEqual(first);
 });
 
-test('with a store open in another process, nothing is converted', async () => {
+test('converts nothing while another process has the store open', async () => {
     const data = userWithOldTags();
     await stores.userStore({ root: path.join(data, 'u') });
 

@@ -34,7 +34,7 @@ async function editTag(page, id, patch) {
     }, { id, patch });
 }
 
-test('member pages and actions share live state with a disposable Solid popout', async ({ page }) => {
+test('shares member pages and actions with a disposable Solid popout', async ({ page }) => {
     await testSetup.awaitST({ page });
     const { id, avatars, tagId } = await page.evaluate(async () => {
         const headers = window['stTest'].context().getRequestHeaders();
@@ -114,7 +114,7 @@ test('member pages and actions share live state with a disposable Solid popout',
     await expect(members.locator(`[data-avatar="${avatars[1]}"]`)).toHaveCount(1);
 });
 
-test('select options use the shared hover highlight even with a transparent border theme', async ({ page }) => {
+test('uses the shared hover highlight for options with a transparent border theme', async ({ page }) => {
     await testSetup.awaitST({ page });
     await openCharacterManagementDrawer(page);
     await page.evaluate(() => document.documentElement.style.setProperty('--SmartThemeBorderColor', 'transparent'));

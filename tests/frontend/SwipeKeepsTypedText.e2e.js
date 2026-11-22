@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.js';
 import { testSetup, chatBox } from './frontent-test-utils.js';
 import { startLlamaCpp, createCharacter, openCharacter, connectLlamaCpp } from './llamacpp-mock.js';
 
-test('what is typed while a swipe is answered is what Send sends', async ({ page }) => {
+test('sends text typed while a swipe is generating', async ({ page }) => {
     test.setTimeout(90000);
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const mock = await startLlamaCpp({ reply: n => `Mock reply ${n} ${stamp}.` });

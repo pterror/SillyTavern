@@ -28,13 +28,13 @@ const entry: HelpEntry = {
     returns: 'text',
     examples: [],
 };
-test('registry search uses data, supports quoted phrases and fuzzy terms, and searches arguments and aliases', () => {
+test('searches registry data by phrases, fuzzy terms, arguments and aliases', () => {
     for (const query of ['exmp', '"writes a message"', 'demo', 'quiet', 'choose output', '{{example}}'])
         expect(matchingEntries([entry], query)).toEqual([entry]);
     expect(matchingEntries([entry], '"no phrase"')).toEqual([]);
     expect(matchingEntries([entry], 'quiet missing')).toEqual([]);
 });
-test('translated formatting lines are searched without rendering or removing elements', () => {
+test('searches translated formatting lines without rendering them', () => {
     const lines = formattingLines((text) => text);
     const selected = matchingLines(lines, 'italics');
     expect(selected).toHaveLength(2);

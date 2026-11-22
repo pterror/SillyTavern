@@ -16,7 +16,7 @@ function view(overrides = {}) {
 }
 
 describe('character view', () => {
-    test('aliases name their canonical field, and unknown labels name none', () => {
+    test('maps aliases to their canonical field', () => {
         expect(canonicalSearchField('by')).toBe('creator');
         expect(canonicalSearchField('Author')).toBe('creator');
         expect(canonicalSearchField('desc')).toBe('description');
@@ -24,7 +24,7 @@ describe('character view', () => {
         expect(canonicalSearchField('http')).toBeNull();
     });
 
-    test('a search string splits into conditions and free text the way the server reads it', () => {
+    test('splits a search string into conditions and free text', () => {
         expect(parseSearchText('vampire by:alice -tag:"slow burn" http://x.y castle')).toEqual({
             text: 'vampire http://x.y castle',
             conditions: [
@@ -35,7 +35,7 @@ describe('character view', () => {
         expect(parseSearchText('   ')).toEqual({ text: '', conditions: [] });
     });
 
-    test('a view written out and read back is the same view', () => {
+    test('round-trips a view through its serialized form', () => {
         const written = serializeSearchText({
             text: 'castle',
             conditions: [{ field: 'creator', op: 'contains', value: 'alice' }, { field: 'name', op: 'not_contains', value: 'bob' }],
@@ -47,11 +47,11 @@ describe('character view', () => {
         });
     });
 
-    test('an empty condition sends nothing', () => {
+    test('sends nothing for an empty condition', () => {
         expect(serializeSearchText({ text: '', conditions: [{ field: 'name', op: 'contains', value: '  ' }] })).toBe('');
     });
 
-    test('the request carries the search, tags, fav, group, sort and folder case, and the seed only for random', () => {
+    test('builds the request with the seed only for random sort', () => {
         const state = viewToQueryState(view({
             text: 'castle',
             conditions: [{ field: 'creator', op: 'contains', value: 'alice' }],
@@ -77,14 +77,14 @@ describe('character view', () => {
         expect(viewToQueryState(view({ sort: { field: 'random', order: 'asc', seed: 42 } })).randomSeed).toBe(42);
     });
 
-    test('views are the same list regardless of how they are spelled', () => {
+    test('treats differently spelled views as equal', () => {
         const a = view({ text: 'castle', conditions: [{ field: 'creator', op: 'contains', value: 'alice' }], tags: { include: ['b', 'a'], exclude: [] } });
         const b = view({ ...parseSearchText('creator:alice castle'), tags: { include: ['a', 'b'], exclude: [] } });
         expect(sameView(a, b)).toBe(true);
         expect(sameView(a, view({ ...a, fav: true }))).toBe(false);
     });
 
-    test('ranges go to the request with empty bounds and unknown fields dropped, and are part of what the view is', () => {
+    test('sends ranges without empty bounds or unknown fields', () => {
         const state = viewToQueryState(view({ ranges: { chat_size: { min: 10 }, data_size: {}, bogus: { min: 1 } } }));
         expect(state.ranges).toEqual({ chat_size: { min: 10 } });
         expect(viewToQueryState(view({ ranges: { data_size: {} } })).ranges).toBeUndefined();
@@ -92,7 +92,7 @@ describe('character view', () => {
         expect(sameView(view({ ranges: { data_size: {} } }), view({}))).toBe(true);
     });
 
-    test('included tags combine with "or" only when there are two or more of them', () => {
+    test('combines included tags with "or" only for two or more', () => {
         expect(viewToQueryState(view({ tags: { include: ['a', 'b'], exclude: [], mode: 'or' } })).tagsMode).toBe('or');
         expect(viewToQueryState(view({ tags: { include: ['a'], exclude: [], mode: 'or' } })).tagsMode).toBe('and');
         const and = view({ tags: { include: ['a', 'b'], exclude: [], mode: 'and' } });

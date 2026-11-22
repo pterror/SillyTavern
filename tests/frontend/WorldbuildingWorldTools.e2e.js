@@ -33,7 +33,7 @@ test.use({
 
 const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#Worldbuilding');
 
-test.describe('a world\'s tools in the world switcher and the rows', () => {
+test.describe('world tools', () => {
     test.beforeEach(async ({ page }) => {
         await page.goto('/');
         const onboarding = page.locator('dialog[open] .onboarding');
@@ -45,7 +45,7 @@ test.describe('a world\'s tools in the world switcher and the rows', () => {
         await openWorld(page, SHELF);
     });
 
-    test('activation settings open from the world switcher, with short names and a sentence each, and save', async ({ page }) => {
+    test('opens and saves activation settings from the world switcher', async ({ page }) => {
         await expect(page.locator('#world_info_settings')).toHaveCount(0);
         await pane(page).getByRole('button', { name: 'Switch world' }).click();
         await pane(page).getByRole('menuitem', { name: 'Activation settings…' }).click();
@@ -64,7 +64,7 @@ test.describe('a world\'s tools in the world switcher and the rows', () => {
         })).toBe(7);
     });
 
-    test('the themed settings select keeps its label, chooses by keys and pointer, and stays inside its panel', async ({ page }) => {
+    test('operates the themed settings select by keyboard and pointer', async ({ page }) => {
         await pane(page).getByRole('button', { name: 'Switch world' }).click();
         await pane(page).getByRole('menuitem', { name: 'Activation settings…' }).click();
         const panel = pane(page).getByRole('dialog', { name: 'Activation settings' });
@@ -91,7 +91,7 @@ test.describe('a world\'s tools in the world switcher and the rows', () => {
         })).toBe(1);
     });
 
-    test('several worlds are used in every chat from the switcher\'s list, and a row opens its world', async ({ page }) => {
+    test('sets global worlds from the switcher list', async ({ page }) => {
         await pane(page).getByRole('button', { name: 'Switch world' }).click();
         await pane(page).getByRole('checkbox', { name: `${LIBRARY}: used in every chat` }).click();
         await pane(page).getByRole('checkbox', { name: `${SHELF}: used in every chat` }).click();
@@ -104,7 +104,7 @@ test.describe('a world\'s tools in the world switcher and the rows', () => {
         await expect(pane(page).locator('h1.wb-front-name')).toHaveText(LIBRARY);
     });
 
-    test('empty titles are filled from their keys over the selected rows, on the server', async ({ page }) => {
+    test('fills empty titles from keys over the selected rows', async ({ page }) => {
         await pane(page).getByRole('button', { name: '+ View' }).click();
         await pane(page).locator('.wb-vseg label').nth(1).click();
         await pane(page).getByRole('checkbox', { name: 'Select all matching' }).click();

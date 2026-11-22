@@ -17,7 +17,7 @@ async function sendAudio(page, settings) {
     }, settings);
 }
 
-test('audio in a message starts at the user\'s volume and waits to be played; allowed, it may start itself', async ({ page }) => {
+test('starts message audio at the user\'s volume and paused unless allowed', async ({ page }) => {
     await testSetup.awaitST({ page });
     await page.evaluate(async () => {
         // @ts-ignore

@@ -115,12 +115,12 @@ const NOTHING_LEFT_OUT = {
     invalidKeys: [], missingKeys: [], undefinedTagIds: [], deletedTagIds: [], failedKeys: [],
 };
 
-describe('/api/tags/restore: assignments', () => {
+describe('POST /api/tags/restore assignments', () => {
     beforeEach(async () => {
         await seedTags([{ id: 'a', name: 'Alpha', sort_order: 1 }, { id: 'b', name: 'Beta', sort_order: 2 }]);
     });
 
-    test('a character keeps the tags it has and gains the backup\'s', async () => {
+    test('adds the backup tags to a character', async () => {
         await seedCharacter('Bob.png');
         await user.store.lib.tags.assign('Bob.png', 'a');
 
@@ -131,7 +131,7 @@ describe('/api/tags/restore: assignments', () => {
         expect(/** @type {any} */ (page.rows)[0].item.tag_ids).toEqual(['a', 'b']);
     });
 
-    test('a group keeps the tags it has and gains the backup\'s', async () => {
+    test('adds the backup tags to a group', async () => {
         await seedGroup('1001');
         await user.store.lib.tags.assign('1001', 'a');
 
@@ -140,7 +140,7 @@ describe('/api/tags/restore: assignments', () => {
         expect(await tagsFor(['1001'])).toEqual({ 1001: ['a', 'b'] });
     });
 
-    test('an entity the backup does not name is left as it is', async () => {
+    test('leaves entities the backup omits unchanged', async () => {
         await seedCharacter('Bob.png');
         await seedCharacter('Carol.png');
         await user.store.lib.tags.assign('Carol.png', 'a');
@@ -150,7 +150,7 @@ describe('/api/tags/restore: assignments', () => {
         expect(await tagsFor(['Carol.png'])).toEqual({ 'Carol.png': ['a'] });
     });
 
-    test('a character that already has every tag listed is not written', async () => {
+    test('skips a character that already has every tag', async () => {
         await seedCharacter('Bob.png');
         await user.store.lib.tags.assign('Bob.png', 'a');
         const before = await user.store.lib.changesEnd();
@@ -160,7 +160,7 @@ describe('/api/tags/restore: assignments', () => {
         expect(await user.store.lib.changesEnd()).toBe(before);
     });
 
-    test('keys that are neither a character nor a group are listed, and the rest is written', async () => {
+    test('lists unknown entity keys and writes the rest', async () => {
         await seedCharacter('Bob.png');
 
         const result = await restore({ tag_map: { 'Gone.png': ['a'], 'no-such-group': ['a'], 'Bob.png': ['a'] } });
@@ -169,7 +169,7 @@ describe('/api/tags/restore: assignments', () => {
         expect(await tagsFor(['Bob.png', 'Gone.png', 'no-such-group'])).toEqual({ 'Bob.png': ['a'], 'Gone.png': [], 'no-such-group': [] });
     });
 
-    test('ids no tag has, values that are not ids, and a value that is not a list are listed and not assigned', async () => {
+    test('lists invalid tag ids without assigning them', async () => {
         await seedCharacter('Bob.png');
         await seedCharacter('Carol.png');
 
@@ -183,7 +183,7 @@ describe('/api/tags/restore: assignments', () => {
         expect(await tagsFor(['Bob.png', 'Carol.png'])).toEqual({ 'Bob.png': ['a'], 'Carol.png': [] });
     });
 
-    test('a deleted tag the backup has no definition for goes to its merge target, or is listed when it has none', async () => {
+    test('assigns an undefined deleted tag to its merge target', async () => {
         await seedTags([{ id: 'merged', name: 'Merged' }, { id: 'gone', name: 'Gone' }]);
         await user.store.lib.tags.delete('merged', 'a');
         await user.store.lib.tags.delete('gone');
@@ -195,7 +195,7 @@ describe('/api/tags/restore: assignments', () => {
         expect(await tagsFor(['Bob.png'])).toEqual({ 'Bob.png': ['a'] });
     });
 
-    test('a character written in a batch of imports is found and written', async () => {
+    test('writes a batch-imported character', async () => {
         user.store.lib.beginBatch();
         try {
             await user.store.lib.writeCard(directories, 'Bob.png', cardJson('Bob.png'));
@@ -210,8 +210,8 @@ describe('/api/tags/restore: assignments', () => {
     });
 });
 
-describe('/api/tags/restore: definitions', () => {
-    test('a tag the server does not have is created, and its assignments are stored', async () => {
+describe('POST /api/tags/restore definitions', () => {
+    test('creates a missing tag with its assignments', async () => {
         await seedCharacter('Bob.png');
         const tag = { id: 'new', name: 'New', color: '#123456', folder_type: 'OPEN', sort_order: 5 };
 
@@ -223,7 +223,7 @@ describe('/api/tags/restore: definitions', () => {
         expect(await tagsFor(['Bob.png'])).toEqual({ 'Bob.png': ['new'] });
     });
 
-    test('a created tag with no order of its own is placed after every tag that has one', async () => {
+    test('places an unordered created tag after ordered tags', async () => {
         await seedTags([{ id: 'a', name: 'Alpha', sort_order: 40 }]);
 
         await restore({ tags: [{ id: 'z', name: 'Zed' }, { id: 'm', name: 'Mid' }, { id: 'o', name: 'Ordered', sort_order: 50 }] });
@@ -232,7 +232,7 @@ describe('/api/tags/restore: definitions', () => {
         expect((await storedTag('z')).sort_order).toBe(52);
     });
 
-    test('Keep Existing: a tag with the same id is left as it is and listed', async () => {
+    test('leaves a same-id tag under Keep Existing', async () => {
         await seedTags([{ id: 'a', name: 'Alpha', color: 'red', sort_order: 1 }]);
 
         const result = await restore({ tags: [{ id: 'a', name: 'Renamed', color: 'blue', sort_order: 9 }] });
@@ -242,7 +242,7 @@ describe('/api/tags/restore: definitions', () => {
         expect(await lookOf('a')).toEqual({ rest: [{ property: 'background-color', value: 'red' }] });
     });
 
-    test('Keep Existing: a tag with the same name and another id is left, and takes the backup tag\'s assignments', async () => {
+    test('gives a same-name tag the backup assignments under Keep Existing', async () => {
         await seedTags([{ id: 'a', name: 'Fantasy', color: 'red', sort_order: 1 }]);
         await seedCharacter('Bob.png');
 
@@ -254,7 +254,7 @@ describe('/api/tags/restore: definitions', () => {
         expect(await tagsFor(['Bob.png'])).toEqual({ 'Bob.png': ['a'] });
     });
 
-    test('Overwrite: a tag with the same id takes the backup\'s fields and keeps the ones the backup lacks', async () => {
+    test('merges backup fields into a same-id tag under Overwrite', async () => {
         await seedTags([{ id: 'a', name: 'Alpha', color: 'red', color2: 'white', sort_order: 1 }]);
 
         const result = await restore({ tags: [{ id: 'a', name: 'Renamed', color: 'blue', sort_order: 1 }], overwrite: true });
@@ -264,7 +264,7 @@ describe('/api/tags/restore: definitions', () => {
         expect(await lookOf('a')).toEqual({ rest: [{ property: 'color', value: 'white' }, { property: 'background-color', value: 'blue' }] });
     });
 
-    test('Overwrite: a tag with the same name and another id keeps its id, takes the backup\'s fields and its assignments', async () => {
+    test('updates a same-name tag in place under Overwrite', async () => {
         await seedTags([{ id: 'a', name: 'Fantasy', color: 'red', sort_order: 1 }]);
         await seedCharacter('Bob.png');
         await seedCharacter('Carol.png');
@@ -283,7 +283,7 @@ describe('/api/tags/restore: definitions', () => {
         expect(await tagsFor(['Bob.png', 'Carol.png'])).toEqual({ 'Bob.png': ['a'], 'Carol.png': ['a'] });
     });
 
-    test('Overwrite: a name another tag already has is not taken; the other fields are', async () => {
+    test('keeps a name another tag has under Overwrite', async () => {
         await seedTags([{ id: 'a', name: 'Alpha', color: 'red', sort_order: 1 }, { id: 'b', name: 'Beta', sort_order: 2 }]);
 
         const result = await restore({ tags: [{ id: 'a', name: 'beta', color: 'blue', sort_order: 1 }], overwrite: true });
@@ -293,7 +293,7 @@ describe('/api/tags/restore: definitions', () => {
         expect(await lookOf('a')).toEqual({ rest: [{ property: 'background-color', value: 'blue' }] });
     });
 
-    test('Overwrite: a tag the backup holds unchanged is not written', async () => {
+    test('skips an unchanged tag under Overwrite', async () => {
         const tag = { id: 'a', name: 'Alpha', color: 'red', sort_order: 1 };
         await seedTags([tag]);
         const before = await user.store.lib.tags.changesSeq();
@@ -303,7 +303,7 @@ describe('/api/tags/restore: definitions', () => {
         expect(await user.store.lib.tags.changesSeq()).toBe(before);
     });
 
-    test('a tag being deleted is created again under a new id, with the backup\'s assignments', async () => {
+    test('recreates a deleted tag under a new id', async () => {
         await seedTags([{ id: 'target', name: 'Target', sort_order: 1 }, { id: 'gone', name: 'Gone', sort_order: 2 }, { id: 'merged', name: 'Merged', sort_order: 3 }]);
         await user.store.lib.tags.delete('gone');
         await user.store.lib.tags.delete('merged', 'target');
@@ -325,7 +325,7 @@ describe('/api/tags/restore: definitions', () => {
         expect((await tagsFor(['Bob.png']))['Bob.png'].sort()).toEqual([goneId, mergedId].sort());
     });
 
-    test('entries that are not a tag with an id and a name are listed, and the rest is restored', async () => {
+    test('lists invalid entries and restores the rest', async () => {
 
         const result = await restore({ tags: [null, 'x', { id: 'no-name' }, { name: 'No id' }, { id: 'ok', name: 'Ok', sort_order: 1 }] });
 
@@ -342,7 +342,7 @@ describe('/api/tags/restore: definitions', () => {
         ['no tagMap', { tags: [], overwrite: false }],
         ['a tagMap that is a list', { tags: [], tagMap: [], overwrite: false }],
         ['no overwrite', { tags: [], tagMap: {} }],
-    ])('%s is a 400', async (_name, body) => {
+    ])('400s for %s', async (_name, body) => {
         expect((await post('/api/tags/restore', body)).status).toBe(400);
     });
 });

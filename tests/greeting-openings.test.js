@@ -102,7 +102,7 @@ async function frameArrives(frames, match, within = 4000) {
 
 const shownText = (/** @type {any} */ answer) => answer.openings.alternatives[answer.openings.default_index - answer.openings.offset]?.mes;
 
-test('a greeting change answers with the character tree\'s openings, and a tab on that tree is pushed another session\'s', async () => {
+test('returns and pushes first messages after a greeting change', async () => {
     const stream = await openStream('?token=greetingtab01&claim=1');
     try {
         expect(await frameArrives(stream.frames, f => f?.type === 'session')).toBe(true);
@@ -131,7 +131,7 @@ test('a greeting change answers with the character tree\'s openings, and a tab o
     }
 });
 
-test('a card greeting the session chose stays shown through the session\'s own changes to the greetings', async () => {
+test('keeps a chosen greeting visible through the session\'s own changes', async () => {
     const session = '0190a1b2-0000-7000-8000-0000000000ef';
     expect((await post('create', { ch_name: 'Chooser', first_mes: 'Hi', file_name: 'Chooser' }, session)).status).toBe(200);
     const yo = await post('greetings/add', { avatar_url: 'Chooser.png', append: true, text: 'Yo' }, session);
@@ -156,7 +156,7 @@ test('a card greeting the session chose stays shown through the session\'s own c
     expect(shownText(gone.body)).toBe('Yo');
 });
 
-test('a card greeting a session chose stays shown through another session\'s adds, moves and deletes, until the card\'s default changes', async () => {
+test('keeps a chosen greeting visible through other sessions\' changes', async () => {
     const mine = '0190a1b2-0000-7000-8000-0000000000e1';
     const theirs = { user: user.user.profile.handle, session: '0190a1b2-0000-7000-8000-0000000000e2' };
     expect((await post('create', { ch_name: 'Shared', first_mes: 'One', file_name: 'Shared' }, mine)).status).toBe(200);
@@ -185,7 +185,7 @@ test('a card greeting a session chose stays shown through another session\'s add
     expect(await mineNow()).toBe('Two');
 });
 
-test('a greeting that a stored opening holds is history: changing or deleting the greeting leaves that opening', async () => {
+test('keeps a stored first message when its greeting changes or is deleted', async () => {
     const session = '0190a1b2-0000-7000-8000-0000000000f1';
     expect((await post('create', { ch_name: 'Teller', first_mes: 'Once', file_name: 'Teller' }, session)).status).toBe(200);
     const { chats, people } = user.store;
@@ -210,7 +210,7 @@ test('a greeting that a stored opening holds is history: changing or deleting th
     expect(shownText(deleted.body)).toBe('Once');
 });
 
-test('an opening written with a card greeting\'s text is that greeting; a card edit links no opening, it only changes what the card offers', async () => {
+test('links a first message written with a greeting\'s text to that greeting', async () => {
     const session = '0190a1b2-0000-7000-8000-0000000000f3';
     expect((await post('create', { ch_name: 'Twins', first_mes: 'Zero', file_name: 'Twins' }, session)).status).toBe(200);
     await post('greetings/add', { avatar_url: 'Twins.png', append: true, text: 'One' }, session);
@@ -240,7 +240,7 @@ test('an opening written with a card greeting\'s text is that greeting; a card e
     expect(now.openings.alternatives.map((/** @type {any} */ a) => [a.mes, a.node_id !== null])).toEqual([['Zero', false], ['Shared', true], ['One', true], ['Shared', false]]);
 });
 
-test('an add or an edit to another greeting\'s exact text is refused and names that greeting; the card is left as it was', async () => {
+test('rejects a change to another greeting\'s exact text', async () => {
     const session = '0190a1b2-0000-7000-8000-0000000000f5';
     expect((await post('create', { ch_name: 'Echo', first_mes: 'Hello', file_name: 'Echo' }, session)).status).toBe(200);
     const two = await post('greetings/add', { avatar_url: 'Echo.png', append: true, text: 'Bye' }, session);
@@ -254,7 +254,7 @@ test('an add or an edit to another greeting\'s exact text is refused and names t
     expect((await post('greetings/add', { avatar_url: 'Echo.png', append: true, text: 'Hello ' }, session)).status).toBe(200);
 });
 
-test('a greeting is shown in character info by its id while its text is the one the opening has, and the answer names it', async () => {
+test('shows a greeting by id in character info while it matches the first message', async () => {
     const session = '0190a1b2-0000-7000-8000-0000000000f6';
     expect((await post('create', { ch_name: 'Shower', first_mes: 'First', file_name: 'Shower' }, session)).status).toBe(200);
     const second = await post('greetings/add', { avatar_url: 'Shower.png', append: true, text: 'Second' }, session);
@@ -268,7 +268,7 @@ test('a greeting is shown in character info by its id while its text is the one 
     expect((await post('greetings/show', { avatar_url: 'Shower.png', position: 1, expected_hash: second.body.hashes[1], order: 4 }, session)).status).toBe(400);
 });
 
-test('using a card greeting in the chat goes to the opening that holds it, with what is under it, or to the greeting itself', async () => {
+test('switches to the first message holding a used card greeting', async () => {
     const session = '0190a1b2-0000-7000-8000-0000000000f7';
     const actor = { user: user.user.profile.handle, session };
     expect((await post('create', { ch_name: 'User', first_mes: 'Alpha', file_name: 'UseIt' }, session)).status).toBe(200);
@@ -294,7 +294,7 @@ test('using a card greeting in the chat goes to the opening that holds it, with 
     expect(await chats.useCardGreeting({ tree, greeting: { card: tree, id: 99 }, actor })).toEqual({ ok: false, reason: 'no such greeting' });
 });
 
-test('each opening says the card greeting it is, by id, character and the hash of its current text, exactly while it is that greeting', async () => {
+test('reports each first message\'s card greeting while its text matches', async () => {
     const session = '0190a1b2-0000-7000-8000-0000000000f8';
     const actor = { user: user.user.profile.handle, session };
     expect((await post('create', { ch_name: 'Linked', first_mes: 'Start', file_name: 'Linked' }, session)).status).toBe(200);

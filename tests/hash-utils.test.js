@@ -6,11 +6,11 @@ describe('getStringHash', () => {
         expect(getStringHash('character.abc', 42)).toBe(getStringHash('character.abc', 42));
     });
 
-    test('a different seed produces a different hash (with overwhelming probability)', () => {
+    test('produces a different hash for a different seed', () => {
         expect(getStringHash('character.abc', 1)).not.toBe(getStringHash('character.abc', 2));
     });
 
-    test('a different string produces a different hash under the same seed (with overwhelming probability)', () => {
+    test('produces a different hash for a different string', () => {
         expect(getStringHash('character.abc', 7)).not.toBe(getStringHash('character.def', 7));
     });
 
@@ -32,7 +32,7 @@ describe('bucketOf', () => {
         expect(bucketOf('Alice.png', 256)).toBe(bucketOf('Alice.png', 256));
     });
 
-    test('always lands within [0, bucketCount)', () => {
+    test('returns a bucket within [0, bucketCount)', () => {
         for (const id of ['Alice.png', 'Bob.png', 'Carol.png', '', 'a very long avatar filename indeed.png']) {
             const bucket = bucketOf(id, 8);
             expect(bucket).toBeGreaterThanOrEqual(0);
@@ -45,14 +45,12 @@ describe('bucketOf', () => {
     });
 });
 
-describe('combineDigest/digestsEqual - the anti-entropy state-digest primitive shared by ' +
-    'the server and tags.js (client), see this module\'s own header', () => {
-    test('an empty digest equals another independently-created empty digest', () => {
+describe('combineDigest/digestsEqual', () => {
+    test('treats two empty digests as equal', () => {
         expect(digestsEqual(emptyDigest(), emptyDigest())).toBe(true);
     });
 
-    test('folding the same {id, contentHash} set in a different order produces the same digest - the entire ' +
-        'point of using XOR: a client and server never guarantee iterating the same id set in the same order', () => {
+    test('does not depend on fold order', () => {
         const pairs = [['Alice.png', 3], ['Bob.png', 7], ['Carol.png', 1], ['Dave.png', 42]];
 
         let forward = emptyDigest();
@@ -68,14 +66,13 @@ describe('combineDigest/digestsEqual - the anti-entropy state-digest primitive s
         expect(digestsEqual(shuffled, forward)).toBe(true);
     });
 
-    test('a different content hash for the same id changes the digest - content staleness must be detectable, ' +
-        'not just set-membership', () => {
+    test('changes when an id\'s content hash changes', () => {
         const withHash1 = combineDigest(emptyDigest(), 'Alice.png', 1);
         const withHash2 = combineDigest(emptyDigest(), 'Alice.png', 2);
         expect(digestsEqual(withHash1, withHash2)).toBe(false);
     });
 
-    test('a missing or extra id changes the digest', () => {
+    test('changes for a missing or extra id', () => {
         let withTwo = emptyDigest();
         withTwo = combineDigest(withTwo, 'Alice.png', 1);
         withTwo = combineDigest(withTwo, 'Bob.png', 1);
@@ -86,7 +83,7 @@ describe('combineDigest/digestsEqual - the anti-entropy state-digest primitive s
         expect(digestsEqual(withOne, withTwo)).toBe(false);
     });
 
-    test('folding a bucket digest back out (XOR is self-inverting) restores the previous digest', () => {
+    test('restores the previous digest when a bucket is folded out', () => {
         const before = combineDigest(emptyDigest(), 'Alice.png', 1);
         const after = combineDigest(before, 'Bob.png', 2);
         const restored = combineDigest(after, 'Bob.png', 2);
@@ -94,16 +91,16 @@ describe('combineDigest/digestsEqual - the anti-entropy state-digest primitive s
     });
 });
 
-describe('contentHashOf - the content-derived hash', () => {
-    test('contentHashOf is deterministic for the same object', () => {
+describe('contentHashOf', () => {
+    test('is deterministic for the same object', () => {
         expect(contentHashOf({ a: 1, b: 'two' })).toBe(contentHashOf({ a: 1, b: 'two' }));
     });
 
-    test('contentHashOf is insensitive to key order (canonicalStringify)', () => {
+    test('ignores key order', () => {
         expect(contentHashOf({ a: 1, b: 'two' })).toBe(contentHashOf({ b: 'two', a: 1 }));
     });
 
-    test('contentHashOf changes when actual content changes', () => {
+    test('changes when content changes', () => {
         expect(contentHashOf({ a: 1 })).not.toBe(contentHashOf({ a: 2 }));
     });
 });
@@ -122,8 +119,8 @@ describe('canonicalStringify', () => {
     });
 });
 
-describe('listCreatorNotes - the prefix of the creator notes a list row carries', () => {
-    test('a row carries the default length: no more than LIST_CREATOR_NOTES_CHARS code points', () => {
+describe('listCreatorNotes', () => {
+    test('defaults to LIST_CREATOR_NOTES_CHARS code points', () => {
         const notes = 'x'.repeat(LIST_CREATOR_NOTES_CHARS + 50);
         expect(Array.from(shallowCharacterData({ data: { creator_notes: notes } }).creator_notes).length).toBe(LIST_CREATOR_NOTES_CHARS);
     });
@@ -138,7 +135,7 @@ describe('listCreatorNotes - the prefix of the creator notes a list row carries'
         expect(listCreatorNotes('\u{1F600}\u{1F600}', 1)).toBe('\u{1F600}');
     });
 
-    test('anything but a string, and a length of 0, carry nothing', () => {
+    test('returns nothing for a non-string or a length of 0', () => {
         for (const notes of [undefined, null, 7, {}, ['a']]) expect(listCreatorNotes(notes, 5)).toBe('');
         expect(listCreatorNotes('abc', 0)).toBe('');
     });

@@ -95,8 +95,8 @@ async function storedCard(avatar) {
     return (await user.store.lib.cards([avatar]))[0];
 }
 
-describe('metadata edits on a PNG-less character stay DB-only', () => {
-    test('/rename', async () => {
+describe('PNG-less character metadata edits', () => {
+    test('keeps /rename DB-only', async () => {
         await createPngLessAlice();
         const res = await post('rename', { avatar_url: 'Alice.png', new_name: 'Alicia' });
         expect(res.status).toBe(200);
@@ -104,7 +104,7 @@ describe('metadata edits on a PNG-less character stay DB-only', () => {
         expect(await hasImageFile('Alice.png')).toBe(false);
     });
 
-    test('a greeting op', async () => {
+    test('keeps a greeting op DB-only', async () => {
         await createPngLessAlice();
         const res = await post('greetings/add', { avatar_url: 'Alice.png', position: 0, expected_length: 0, text: 'Hello there' });
         expect(res.status).toBe(200);
@@ -112,7 +112,7 @@ describe('metadata edits on a PNG-less character stay DB-only', () => {
         expect(await hasImageFile('Alice.png')).toBe(false);
     });
 
-    test('/merge-attributes without an upload', async () => {
+    test('keeps /merge-attributes without an upload DB-only', async () => {
         await createPngLessAlice();
         const res = await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'MERGED' } });
         expect(res.status).toBe(200);
@@ -122,7 +122,7 @@ describe('metadata edits on a PNG-less character stay DB-only', () => {
 });
 
 describe('image routes on a PNG-less character', () => {
-    test('/edit-avatar writes the uploaded image', async () => {
+    test('writes the uploaded image on /edit-avatar', async () => {
         await createPngLessAlice();
         const uploadPath = path.resolve('public/img/user-default.png');
 
@@ -138,7 +138,7 @@ describe('image routes on a PNG-less character', () => {
         expect(written).toBe(uploaded);
     });
 
-    test('/duplicate creates the new file with the default avatar\'s bytes', async () => {
+    test('copies the default avatar\'s bytes on /duplicate', async () => {
         await createPngLessAlice();
         const res = await post('duplicate', { avatar_url: 'Alice.png' });
         expect(res.status).toBe(200);
@@ -148,7 +148,7 @@ describe('image routes on a PNG-less character', () => {
         expect((await storedCard(newAvatar)).data.name).toBe('Alice');
     });
 
-    test('/duplicate skips a suffix whose row exists without a file', async () => {
+    test('skips a suffix whose row has no file on /duplicate', async () => {
         await createPngLessAlice();
         expect((await post('create', { ch_name: 'Bob', file_name: 'Alice_1' })).status).toBe(200);
         await removeImage('Alice_1.png');
@@ -159,7 +159,7 @@ describe('image routes on a PNG-less character', () => {
         expect((await storedCard('Alice_1.png')).data.name).toBe('Bob');
     });
 
-    test('/export png returns the default avatar image carrying the current card', async () => {
+    test('exports the default avatar with the current card as PNG', async () => {
         await createPngLessAlice();
         await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'CURRENT' } });
 
@@ -175,20 +175,20 @@ describe('image routes on a PNG-less character', () => {
     });
 });
 
-describe('existence follows the row', () => {
-    test('/delete succeeds and removes the row', async () => {
+describe('PNG-less character existence', () => {
+    test('removes the row on /delete', async () => {
         await createPngLessAlice();
         const res = await post('delete', { avatar_url: 'Alice.png' });
         expect(res.status).toBe(200);
         expect(await user.store.lib.entity(TYPE.character, 'Alice.png')).toBeNull();
     });
 
-    test('/delete with neither row nor file is 400', async () => {
+    test('returns 400 on /delete with neither row nor file', async () => {
         const res = await post('delete', { avatar_url: 'Nobody.png' });
         expect(res.status).toBe(400);
     });
 
-    test('/get includes the character', async () => {
+    test('includes the character in /get', async () => {
         await createPngLessAlice();
         const res = await post('get', { avatar_url: 'Alice.png' });
         expect(res.status).toBe(200);

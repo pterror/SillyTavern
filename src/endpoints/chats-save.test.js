@@ -96,7 +96,7 @@ async function groupOf(app, id, tab) {
     return (await postJson(app, '/api/groups/batch', { ids: [id] }, tab)).data[0];
 }
 
-test('POST /api/chats/group/save with unique:true makes a new bookmark of the group\'s, listed among its chats', async () => {
+test('POST /api/chats/group/save with unique:true lists a new bookmark among the group\'s chats', async () => {
     const app = buildTestApp();
     await user.store.lib.writeGroup({ id: 'group-1', name: 'Group group-1', members: [] });
     const tab1 = newSessionKey();
@@ -127,7 +127,7 @@ test('POST /api/chats/group/save with unique:true makes a new bookmark of the gr
     assert.equal(groupOnDisk.name, 'Group group-1');
 });
 
-test('POST /api/chats/group/save with a fresh (non-unique) id also registers it in the group\'s chats list', async () => {
+test('POST /api/chats/group/save registers a fresh non-unique id in the group\'s chats', async () => {
     const app = buildTestApp();
     await writeGroupFixture('group-3', []);
     const tab = newSessionKey();
@@ -163,7 +163,7 @@ test('POST /api/chats/group/save with an already-registered id does not rewrite 
     assert.equal(await stored(), before);
 });
 
-test('a whole save to a bookmark\'s name edits what it names by id and its metadata, adds what it names by no id after it; it deletes and moves nothing, and answers what it left out', async () => {
+test('applies a whole save to a bookmark without deleting or moving messages', async () => {
     const app = buildTestApp();
     const [tab] = await writeGroupFixture('group-6', ['Moving Chat']);
     const save = (chat, from) => postJson(app, '/api/chats/group/save', { id: 'Moving Chat', group_id: 'group-6', chat }, from);
@@ -185,7 +185,7 @@ test('a whole save to a bookmark\'s name edits what it names by id and its metad
     assert.deepEqual(await bookmarkNames({ group: 'group-6' }), ['Moving Chat']);
 });
 
-test('POST /api/chats/group/save mints gen_id only for character messages missing one, leaving existing values and user messages untouched', async () => {
+test('POST /api/chats/group/save mints gen_id only for character messages missing one', async () => {
     const app = buildTestApp();
     await writeGroupFixture('group-2', []);
     const tab = newSessionKey();
@@ -221,7 +221,7 @@ test('POST /api/chats/group/save without unique still rejects an id no group cla
     assert.equal(data.error, 'unknown_group');
 });
 
-test('POST /api/chats/group/save with an empty chat array is a no-op success, not a write', async () => {
+test('POST /api/chats/group/save succeeds without writing for an empty chat', async () => {
     const app = buildTestApp();
     await writeGroupFixture('group-5', []);
 
@@ -239,7 +239,7 @@ test('POST /api/chats/group/save with an empty chat array is a no-op success, no
     assert.equal(branches.length, 0, 'nothing should have been saved to the tree');
 });
 
-test('a save without the session header is refused with 400 before anything is read or written', async () => {
+test('rejects a save without the session header with 400', async () => {
     const app = buildTestApp();
     await writeGroupFixture('group-7', []);
     const { status, data } = await postJson(app, '/api/chats/group/save', { id: 'no-session', group_id: 'group-7', chat: [chatHeader(), userMsg('hi')] });

@@ -16,7 +16,7 @@ after(() => fs.rmSync(root, { recursive: true, force: true }));
 const card = name => JSON.stringify({ name, description: '', personality: '', scenario: '', first_mes: 'Hello.', mes_example: '', spec: 'chara_card_v2', spec_version: '2.0', data: { name, description: '', personality: '', scenario: '', first_mes: 'Hello.', mes_example: '', creator_notes: '', system_prompt: '', post_history_instructions: '', alternate_greetings: [], tags: [], creator: '', character_version: '', extensions: {} } });
 
 for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
-    test(`${kind}: speakers by id and avatar, and trees, from the library`, async () => {
+    test(`${kind}: resolves speakers and trees from the library`, async () => {
         const store = await engine.Store.open(path.join(root, kind));
         const lib = new LibraryEngine(store, await store.libraryNextId());
         await lib.writeCard({}, 'cara.png', card('Cara'));

@@ -158,7 +158,7 @@ const COUNTED_CASES = COUNTED_TAG_SHAPES.flatMap(([label, tags]) => FAV_VALUES.f
 }))));
 
 describe('/query totals', () => {
-    test('each counted shape, with and without groups, equals the count of the entities it matches, in JSON and binary', async () => {
+    test('match the entity count for every shape', async () => {
         await seedLibrary();
         for (const { label, filter } of COUNTED_CASES) {
             const want = modelTotal(filter);
@@ -167,7 +167,7 @@ describe('/query totals', () => {
         }
     });
 
-    test('writes keep the totals equal to the count of the entities they match', async () => {
+    test('stay equal to the entity count after writes', async () => {
         await seedLibrary();
         await seedCharacter('f.png', true);
         LIBRARY.push({ id: 'f.png', group: false, fav: true, tags: ['t2'] });
@@ -199,13 +199,13 @@ describe('/query totals', () => {
         ['excludeIds', { excludeIds: ['a.png', 'ga', 'missing.png'] }, 5, 7],
         ['excludeIds with fav and one included tag', { excludeIds: ['a.png', 'ga', 'b.png'], fav: true, tags: { include: ['t1'] } }, 0, 0],
         ['world', { world: 'lore' }, 1, 4],
-    ])('a shape with several tags or ids is exact: %s', async (_label, filter, charactersTotal, entitiesTotal) => {
+    ])('are exact for %s', async (_label, filter, charactersTotal, entitiesTotal) => {
         await seedLibrary();
         expect(await jsonTotal(filter)).toBe(charactersTotal);
         expect(await binaryTotal({ ...filter, includeGroups: true })).toEqual({ total: entitiesTotal, approx: false });
     });
 
-    test('two included tags in or mode: exact when the page reads every match, else marked approximate', async () => {
+    test('mark or-mode tag totals approximate unless every match is read', async () => {
         await seedLibrary();
         const filter = { tags: { include: ['t1', 't2'], mode: 'or' } };
         expect(await jsonTotal(filter)).toBe(modelTotal(filter));
@@ -213,7 +213,7 @@ describe('/query totals', () => {
         expect(binary.approx || binary.total === modelTotal({ ...filter, includeGroups: true })).toBe(true);
     });
 
-    test('an id list counts the ids that exist and match', async () => {
+    test('count the existing matching ids of an id list', async () => {
         await seedLibrary();
         expect(await jsonTotal({ ids: ['a.png', 'b.png', 'ga'] })).toBe(2);
         expect(await jsonTotal({ ids: ['a.png', 'b.png', 'ga'], includeGroups: true })).toBe(3);
@@ -231,7 +231,7 @@ describe('/query search totals on a small set', () => {
         return (flags & 0b10) !== 0 ? `~${total}` : total;
     }
 
-    test('twelve matches give an exact total of 12 on every page, in every sort, with and without groups, JSON and binary', async () => {
+    test('give an exact total on every page and sort', async () => {
         for (let i = 0; i < 12; i++) await seedCharacterWithFile(`zephyr${i}.png`, `Zephyr ${i}`);
         for (let i = 0; i < 3; i++) await seedCharacterWithFile(`other${i}.png`, `Other ${i}`);
         const sorts = [{ field: 'search' }, { field: 'name', order: 'asc' }, { field: 'date_added', order: 'desc' }];
@@ -258,7 +258,7 @@ describe('/query with an id list and excluded tags', () => {
         return { total: body.total, rows: rowIds(body.rows) };
     }
 
-    test('returns the same rows and totals, with and without groups, with and without a merged tag', async () => {
+    test('returns the same rows and totals with or without groups and merged tags', async () => {
         await seedLibrary();
         const ids = ['a.png', 'b.png', 'c.png', 'd.png', 'ga', 'gb', 'gc'];
         expect(await query({ ids, tags: { exclude: ['t2'] } })).toEqual({ total: 2, rows: ['b.png', 'c.png'] });

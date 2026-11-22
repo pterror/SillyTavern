@@ -50,7 +50,7 @@ function mount(refused = false) {
     };
 }
 
-test('the themed select keeps its control id and chooses by keyboard', async () => {
+test('keeps its control id and chooses by keyboard', async () => {
     const s = mount();
     try {
         expect(s.trigger.getAttribute('role')).toBe('combobox');
@@ -67,7 +67,7 @@ test('the themed select keeps its control id and chooses by keyboard', async () 
     }
 });
 
-test('a refused choice restores the stored value', async () => {
+test('restores the stored value after a rejected choice', async () => {
     const s = mount(true);
     try {
         press(s.trigger, 'c');
@@ -80,7 +80,7 @@ test('a refused choice restores the stored value', async () => {
     }
 });
 
-test('disabling an open select closes it without sending a choice', () => {
+test('closes without a choice when disabled while open', () => {
     const s = mount();
     try {
         press(s.trigger, 'ArrowDown');

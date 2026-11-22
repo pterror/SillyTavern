@@ -30,7 +30,7 @@ function dataRoot() {
 
 const convert = (/** @type {string} */ root) => execFileSync(process.execPath, [path.join('..', 'scripts', 'convert-lorebooks-to-worldbuilding.mjs'), '--data-root', root], { encoding: 'utf8' });
 
-test('a store without the worldbuilding marker is refused, naming the script; a new store has it and opens', async () => {
+test('rejects a store without the worldbuilding marker', async () => {
     const data = dataRoot();
     const root = path.join(data, 'u');
     const dir = path.join(root, stores.STORE_DIR);
@@ -52,7 +52,7 @@ test('a store without the worldbuilding marker is refused, naming the script; a 
     await stores.closeUserStores();
 });
 
-test('the script converts a store without the markers, keeps its counts, lists and names, writes the markers, and skips the store after', async () => {
+test('converts a store without the markers once', async () => {
     const data = dataRoot();
     const root = path.join(data, 'u');
     const store = await stores.userStore({ root });
@@ -98,7 +98,7 @@ test('the script converts a store without the markers, keeps its counts, lists a
     await stores.closeUserStores();
 });
 
-test('the script keeps each entry\'s version, and puts the entries deleted before it ran in the earlier delete', async () => {
+test('keeps entry versions and earlier deletes', async () => {
     const data = dataRoot();
     const root = path.join(data, 'u');
     const store = await stores.userStore({ root });

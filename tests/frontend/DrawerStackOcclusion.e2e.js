@@ -37,7 +37,7 @@ for (const { layout, width, height } of [
             await openAliceChat(page);
         });
 
-        test('each top-bar drawer over the chat: each shows exactly where nothing above it covers it', async ({ page }) => {
+        test('shows each top-bar drawer only where nothing covers it', async ({ page }) => {
             test.setTimeout(90000);
             const drawers = await page.evaluate(() => [...document.querySelectorAll('#top-settings-holder > .drawer:not(#chat-button)')]
                 .filter(el => el.checkVisibility()).map(el => el.id));
@@ -52,7 +52,7 @@ for (const { layout, width, height } of [
             expect(wrong).toEqual({});
         });
 
-        test('a drawer whose content changes its height cuts the chat to its new size', async ({ page }) => {
+        test('cuts the chat to a drawer\'s new height', async ({ page }) => {
             await page.locator('#chatDrawerIcon').click();
             await page.locator('#sys-settings-button > .drawer-toggle').click();
             await settle(page);
@@ -76,7 +76,7 @@ test.describe('desktop', () => {
         await setStackedDrawers(page, true);
     });
 
-    test('the chat shows in the rounded corners of a drawer over it, and takes clicks there', async ({ page }) => {
+    test('shows the chat in a drawer\'s rounded corners and passes clicks', async ({ page }) => {
         await openAliceChat(page);
         await page.locator('#sys-settings-button > .drawer-toggle').click();
         await settle(page);
@@ -94,7 +94,7 @@ test.describe('desktop', () => {
         expect(owners).toEqual({ radius: 10, outsideLeft: 'sheld', outsideRight: 'sheld', insideLeft: 'rm_api_block' });
     });
 
-    test('a layer hidden whole shows none of its parts, even one still fading its own visibility', async ({ page }) => {
+    test('hides every part of a wholly hidden layer, even while fading', async ({ page }) => {
         await openCharacterManagementDrawer(page);
         await expect(page.locator('#right-nav-panel')).toHaveClass(/galleryFullscreen/);
         await page.locator('#right-nav-panel .right_menu_button').first().evaluate(el => { el.style.transition = 'all 10s'; });
@@ -114,7 +114,7 @@ test.describe('desktop', () => {
         expect(hits).toEqual([]);
     });
 
-    test('a zoomed avatar that appears over a shown drawer comes in front of it', async ({ page }) => {
+    test('brings a zoomed avatar in front of a visible drawer', async ({ page }) => {
         await openAliceChat(page);
         await page.locator('#rightNavDrawerIcon').click();
         await settle(page);

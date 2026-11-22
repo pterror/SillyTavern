@@ -9,7 +9,7 @@ import {
 
 const json = value => JSON.parse(JSON.stringify(value));
 
-test('upstream\'s /api names select connection types, and a type reads back as the name /api gives', () => {
+test('selects connection types by upstream /api names', () => {
     assert.equal(connectionTypeOfApi('claude'), 'openai:claude');
     assert.equal(connectionTypeOfApi('google'), 'openai:makersuite');
     assert.equal(connectionTypeOfApi('openrouter'), 'openai:openrouter');
@@ -22,7 +22,7 @@ test('upstream\'s /api names select connection types, and a type reads back as t
     assert.equal(apiOfConnectionType('openai:makersuite'), 'google');
 });
 
-test('proxies by name; the selected one a ref, or a proxy of its own when it isn\'t a saved one', () => {
+test('stores proxies by name with the selected one as a ref', () => {
     const proxies = [{ name: 'None', url: '', password: '' }, { name: 'Mine', url: 'http://p', password: 'pw' }];
     const saved = proxiesFromUpstream(structuredClone(proxies), { name: 'Mine', url: 'http://p', password: 'pw' });
     assert.deepEqual(saved.proxies.map(p => [p.type, p.key]), [[TYPE.proxy, 'None'], [TYPE.proxy, 'Mine']]);
@@ -36,7 +36,7 @@ test('proxies by name; the selected one a ref, or a proxy of its own when it isn
     assert.deepEqual(proxiesToUpstream(edited.proxies, edited.selected).selected_proxy, { name: 'Mine #2', url: 'http://other', password: 'pw' });
 });
 
-test('server history: keyed by label and URL, a repeat kept beside it', () => {
+test('keys server history by label and URL', () => {
     const servers = [
         { label: 'kobold', url: 'http://127.0.0.1:5001', lastConnection: 1 },
         { label: 'textgenerationwebui_llamacpp', url: 'http://127.0.0.1:8080', lastConnection: 2 },
@@ -51,7 +51,7 @@ test('server history: keyed by label and URL, a repeat kept beside it', () => {
     assert.deepEqual(serverHistoryToUpstream(json(drafts)), servers);
 });
 
-test('a connection profile states its bundles by key and names its connection; it comes back as it came', () => {
+test('round-trips a connection profile', () => {
     const profiles = [
         { id: 'p1', mode: 'tc', name: 'Local', api: 'llamacpp', preset: 'Universal-Light', instruct: 'ChatML', context: 'ChatML', 'instruct-state': 'true', 'api-url': 'http://127.0.0.1:8080', exclude: ['tokenizer'] },
         { id: 'p2', mode: 'cc', name: 'Claude', api: 'claude', preset: 'Default', model: 'claude-x', 'reasoning-template': 'Blank', proxy: 'None', exclude: [] },

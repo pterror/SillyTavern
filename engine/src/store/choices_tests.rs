@@ -222,7 +222,7 @@ fn seeded(dir: &std::path::Path) -> Store {
 }
 
 #[test]
-fn a_choice_keeps_the_defined_books_it_names_in_order_by_id() {
+fn choice_keeps_defined_books_by_id() {
     let dir = temp_dir("choose");
     let s = seeded(&dir);
     s.commit_wait(vec![
@@ -287,7 +287,7 @@ fn a_choice_keeps_the_defined_books_it_names_in_order_by_id() {
 }
 
 #[test]
-fn unchoosing_a_book_keeps_the_rest_and_a_book_is_deleted_only_once_nothing_chooses_it() {
+fn unchoosing_book_keeps_the_rest() {
     let dir = temp_dir("unchoose");
     let s = seeded(&dir);
     s.commit_wait(vec![
@@ -364,7 +364,7 @@ fn unchoosing_a_book_keeps_the_rest_and_a_book_is_deleted_only_once_nothing_choo
 }
 
 #[test]
-fn a_holder_takes_its_choices_along_when_it_goes() {
+fn holder_delete_removes_choices() {
     let dir = temp_dir("holder-gone");
     let s = seeded(&dir);
     s.commit_wait(vec![
@@ -392,7 +392,7 @@ fn a_holder_takes_its_choices_along_when_it_goes() {
 }
 
 #[test]
-fn choices_follow_reopens_crashes_and_cleaning() {
+fn choices_survive_reopen_and_crash() {
     let dir = temp_dir("cleaning");
     let s = seeded(&dir);
     let names = ["Lore", "Other", "Third"];

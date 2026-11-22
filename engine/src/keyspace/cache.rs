@@ -113,7 +113,7 @@ mod tests {
     }
 
     #[test]
-    fn the_least_recently_used_block_goes_first_and_the_bytes_stay_in_bounds() {
+    fn evicts_lru_within_byte_bound() {
         let size = block().size();
         let cache = Cache::new(size * 3);
         for i in 0..3 {

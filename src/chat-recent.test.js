@@ -24,7 +24,7 @@ const msg = (/** @type {string} */ mes) => ({ name: 'Someone', is_user: false, i
 
 let n = 0;
 for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
-    test(`${kind}: recent chats are the conversations by their last meaningful activity`, async () => {
+    test(`${kind}: orders recent chats by last meaningful activity`, async () => {
         const store = await engine.Store.open(path.join(root, `s${n++}`));
         const chats = await ChatEngine.open(store, people);
         let clock = 1_760_090_000_000;
@@ -83,7 +83,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: a message without a key is a bug, and a message that is gone has no outside id`, async () => {
+    test(`${kind}: throws on a keyless message and returns null for a deleted one`, async () => {
         const store = await engine.Store.open(path.join(root, `s${n++}`));
         const chats = await ChatEngine.open(store, people);
         assert.throws(() => chats.externalId({ id: 7n, oldKey: null }), /no key/);

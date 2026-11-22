@@ -226,7 +226,7 @@ fn each_point(fault: Fault, cut: bool) {
 }
 
 #[test]
-fn cleaning_stops_with_a_store_stopped_by_a_failed_write() {
+fn cleaning_stops_after_failed_write() {
     let (seed, n) = (2, 187);
     let dir = temp_dir("stopped-clean");
     let faults = Faults::install(&dir, Some((n, Fault::Eio)), seed ^ n);
@@ -239,7 +239,7 @@ fn cleaning_stops_with_a_store_stopped_by_a_failed_write() {
 
 #[test]
 #[ignore]
-fn opening_after_a_crash_with_a_full_log_tail() {
+fn opens_after_crash_with_full_log_tail() {
     let dir = temp_dir("tail");
     let cfg = StoreConfig::default();
     let pool = || Pool::new(1 << 30, CACHE_BYTES, 4, 1, 2, 2);
@@ -289,21 +289,21 @@ fn opening_after_a_crash_with_a_full_log_tail() {
 }
 
 #[test]
-fn a_crash_at_any_operation_loses_no_acknowledged_commit_and_invents_nothing() {
+fn crash_at_any_operation_keeps_acknowledged_commits() {
     each_point(Fault::Crash, true);
 }
 
 #[test]
-fn a_failed_write_or_sync_stops_commits_and_keeps_what_was_acknowledged() {
+fn failed_write_or_sync_stops_commits() {
     each_point(Fault::Eio, false);
 }
 
 #[test]
-fn a_full_disk_stops_commits_and_keeps_what_was_acknowledged() {
+fn full_disk_stops_commits() {
     each_point(Fault::Enospc, false);
 }
 
 #[test]
-fn a_torn_write_then_a_crash_loses_no_acknowledged_commit() {
+fn torn_write_crash_keeps_acknowledged_commits() {
     each_point(Fault::Torn, true);
 }

@@ -111,7 +111,7 @@ async function changes(since) {
 const next = page => ({ sinceSeq: page.seq, sinceGroupsVersion: page.groupsVersion });
 
 describe('POST /api/tags/assignment-changes', () => {
-    test('lists the characters and groups whose tags were assigned or unassigned past the cursors, each once', async () => {
+    test('lists entities with tag changes past the cursors once', async () => {
         await seedCharacter('Alice.png');
         await seedCharacter('Bob.png');
         await seedGroup('1001');
@@ -134,7 +134,7 @@ describe('POST /api/tags/assignment-changes', () => {
         expect(after).toMatchObject({ reset: false, ids: [], hasMore: false, seq: page.seq, groupsVersion: page.groupsVersion });
     });
 
-    test('a character change that did not write its tags is not listed; a deleted character is not listed', async () => {
+    test('omits characters without tag writes and deleted characters', async () => {
         await seedCharacter('Alice.png');
         await seedCharacter('Bob.png');
         const since = await cursors();
@@ -149,7 +149,7 @@ describe('POST /api/tags/assignment-changes', () => {
         expect(page.seq).toBe(page.endSeq);
     });
 
-    test('restore lists the characters and groups it wrote', async () => {
+    test('lists the entities a restore wrote', async () => {
         await createTags(['a', 'b']);
         await seedCharacter('Alice.png');
         await seedGroup('1001');
@@ -161,7 +161,7 @@ describe('POST /api/tags/assignment-changes', () => {
         expect(page.ids.sort()).toEqual(['1001', 'Alice.png']);
     });
 
-    test('pages at 500 entities, each listed once at its last change, and the cursors reach the end', async () => {
+    test('pages at 500 entities until the cursors reach the end', async () => {
         const characters = Array.from({ length: 550 }, (_, i) => `C${String(i).padStart(3, '0')}.png`);
         for (const id of characters) await seedCharacter(id);
         await seedGroup('1001');
@@ -195,7 +195,7 @@ describe('POST /api/tags/assignment-changes', () => {
         [{ sinceSeq: '3', sinceGroupsVersion: 0 }],
         [{ sinceSeq: 0, sinceGroupsVersion: 999999 }],
         [{ sinceSeq: 999999, sinceGroupsVersion: 0 }],
-    ])('cursors the logs cannot answer (%j) are answered with a reset and the logs\' ends', async (since) => {
+    ])('resets for cursors the logs cannot answer (%j)', async (since) => {
         await seedCharacter('Alice.png');
         await seedGroup('1001');
         expect((await post('/api/tags/assign', { id: 'Alice.png', tagId: 'a' })).status).toBe(200);
@@ -210,8 +210,8 @@ describe('POST /api/tags/assignment-changes', () => {
     });
 });
 
-describe('POST /api/tags/assign answers what it assigned', () => {
-    test('the tag asked for, and whether a stored tag has that id', async () => {
+describe('POST /api/tags/assign', () => {
+    test('returns the requested tag and whether it is stored', async () => {
         await createTags(['a']);
         await seedCharacter('Alice.png');
         await seedGroup('1001');
@@ -223,7 +223,7 @@ describe('POST /api/tags/assign answers what it assigned', () => {
         expect((await post('/api/tags/for', { ids: ['Alice.png'] })).body).toEqual({ 'Alice.png': ['a', 'nobody'] });
     });
 
-    test('the merge target of a tag being deleted with one, and null for a tag being deleted with none', async () => {
+    test('returns the merge target of a deleted tag, or null', async () => {
         jest.spyOn(console, 'warn').mockImplementation(() => {});
         await createTags(['x', 'y', 'd']);
         await seedCharacter('Alice.png');
@@ -238,7 +238,7 @@ describe('POST /api/tags/assign answers what it assigned', () => {
         expect((await post('/api/tags/for', { ids: ['Alice.png', '1001'] })).body).toEqual({ 'Alice.png': ['y'], 1001: ['y'] });
     });
 
-    test('an unknown character or group is still a 404', async () => {
+    test('returns 404 for an unknown character or group', async () => {
         expect((await post('/api/tags/assign', { id: 'Nobody.png', tagId: 'a' })).status).toBe(404);
         expect((await post('/api/tags/assign', { id: '4242', tagId: 'a' })).status).toBe(404);
     });

@@ -334,7 +334,7 @@ describe('get()', () => {
         expect(global.fetch).not.toHaveBeenCalled();
     });
 
-    test('falls back to a hash-mode /query filter.ids call for a non-resident id, and does not write it into the store', async () => {
+    test('queries the server for a non-resident id without storing it', async () => {
         const store = makeStore([]);
         const repo = new CharacterRepository(store);
         const bob = addCharacter({ avatar: 'bob', name: 'Bob' });
@@ -351,7 +351,7 @@ describe('get()', () => {
         expect(store.byId.has('bob')).toBe(false);
     });
 
-    test('returns undefined for an id that resolves to no rows (a true miss, not merely non-resident)', async () => {
+    test('returns undefined for an unknown id', async () => {
         const store = makeStore([]);
         const repo = new CharacterRepository(store);
         queueQuery({ ids: [], total: 0, seq: 1 });
@@ -361,7 +361,7 @@ describe('get()', () => {
 });
 
 describe('getMany()', () => {
-    test('splits resident vs non-resident and only fetches the missing ones, in one batched call', async () => {
+    test('fetches only non-resident ids in one batched call', async () => {
         const alice = { avatar: 'alice', name: 'Alice' };
         const store = makeStore([alice]);
         const repo = new CharacterRepository(store);
@@ -381,7 +381,7 @@ describe('getMany()', () => {
         expect(result.size).toBe(3);
     });
 
-    test('skips the network call entirely when every id is already resident', async () => {
+    test('skips the network call when every id is resident', async () => {
         const alice = { avatar: 'alice' };
         const bob = { avatar: 'bob' };
         const store = makeStore([alice, bob]);
@@ -393,7 +393,7 @@ describe('getMany()', () => {
         expect(result.size).toBe(2);
     });
 
-    test('more missing ids than one server page holds are asked for in page-sized chunks, none dropped', async () => {
+    test('fetches more missing ids than a page holds in page-sized chunks', async () => {
         const store = makeStore([]);
         const repo = new CharacterRepository(store);
         const characters = Array.from({ length: 2001 }, (_, i) => addCharacter({ avatar: `c${String(i).padStart(4, '0')}`, name: `C${i}` }));
@@ -412,7 +412,7 @@ describe('getMany()', () => {
         expect(result.has('c2000')).toBe(true);
     });
 
-    test('ids that fail to resolve server-side are simply absent from the result map (exists()-style semantics)', async () => {
+    test('omits ids the server cannot resolve', async () => {
         const store = makeStore([]);
         const repo = new CharacterRepository(store);
         queueQuery({ ids: [], total: 0, seq: 1 });
@@ -425,7 +425,7 @@ describe('getMany()', () => {
 });
 
 describe('full()', () => {
-    test('returns the resident entity for a resident id, without asking the server', async () => {
+    test('returns a resident entity without a server request', async () => {
         const alice = { avatar: 'alice', description: 'held' };
         const store = makeStore([alice]);
         const repo = new CharacterRepository(store);
@@ -436,7 +436,7 @@ describe('full()', () => {
         expect(global.fetch).not.toHaveBeenCalled();
     });
 
-    test('reads a non-resident id from the server without making it resident', async () => {
+    test('fetches a non-resident id without making it resident', async () => {
         const store = makeStore([]);
         const repo = new CharacterRepository(store);
         global.fetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ avatar: 'bob', name: 'Bob', description: 'full', chat: null }) });
@@ -450,14 +450,14 @@ describe('full()', () => {
         expect(JSON.parse(init.body)).toEqual({ avatar_url: 'bob' });
     });
 
-    test('a non-resident id the server does not know is not-found, not an error', async () => {
+    test('returns not-found for an id the server does not know', async () => {
         const repo = new CharacterRepository(makeStore([]));
         global.fetch.mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}) });
 
         await expect(repo.full('ghost')).resolves.toBeUndefined();
     });
 
-    test('any other failed read rejects', async () => {
+    test('rejects on any other failed request', async () => {
         const repo = new CharacterRepository(makeStore([]));
         global.fetch.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) });
 
@@ -466,7 +466,7 @@ describe('full()', () => {
 });
 
 describe('query()', () => {
-    test('posts the filter/sort/page/pageSize shape with want rows→hashes, and returns the decoded rows/total/seq', async () => {
+    test('posts the query and returns decoded rows, total and seq', async () => {
         const store = makeStore([]);
         const repo = new CharacterRepository(store);
         const a = addCharacter({ avatar: 'a', name: 'A' });
@@ -486,7 +486,7 @@ describe('query()', () => {
         });
     });
 
-    test('a page the server stopped short at its work cap is filled by following its cursor, one request at a time', async () => {
+    test('fills a page cut short at the work cap by following its cursor', async () => {
         const repo = new CharacterRepository(makeStore([]));
         const [a, b, c] = ['a', 'b', 'c'].map(avatar => addCharacter({ avatar, name: avatar.toUpperCase() }));
         queueQuery({ ids: ['a'], total: 40, approxTotal: true, seq: 1, more: true, cursor: 'k1' });
@@ -503,7 +503,7 @@ describe('query()', () => {
         expect(bodies.map(body => [body.cursor, body.pageSize])).toEqual([[undefined, 3], ['k1', 2], ['k2', 2]]);
     });
 
-    test('the next page carries on from the cursor the last page ended at', async () => {
+    test('starts the next page from the previous page\'s cursor', async () => {
         const repo = new CharacterRepository(makeStore([]));
         addCharacter({ avatar: 'a', name: 'A' });
         addCharacter({ avatar: 'b', name: 'B' });
@@ -517,7 +517,7 @@ describe('query()', () => {
         expect(bodies.map(body => [body.page, body.cursor])).toEqual([[1, undefined], [2, 'end-of-1']]);
     });
 
-    test('a cursor the server refuses: the page is asked for again by its position', async () => {
+    test('refetches a page by position when its cursor is rejected', async () => {
         const repo = new CharacterRepository(makeStore([]));
         addCharacter({ avatar: 'a', name: 'A' });
         addCharacter({ avatar: 'b', name: 'B' });
@@ -537,7 +537,7 @@ describe('query()', () => {
     const sent = () => global.fetch.mock.calls.filter(([url]) => url === '/api/characters/query').map(([, init]) => JSON.parse(init.body)).map(body => [body.page, body.cursor]);
     const nameSort = { field: 'name', order: 'asc' };
 
-    test('a page starts from the cursor browser storage kept for the page before: next and previous alike', async () => {
+    test('starts a page from the stored cursor of the page before', async () => {
         const repo = new CharacterRepository(makeStore([]));
         for (const avatar of ['a', 'b', 'c']) addCharacter({ avatar, name: avatar.toUpperCase() });
         queueQuery({ ids: ['a'], seq: 1, token: 't1', cursor: 'end-1' });
@@ -552,7 +552,7 @@ describe('query()', () => {
         expect(sent()).toEqual([[1, undefined], [2, 'end-1'], [3, 'end-2'], [2, 'end-1']]);
     });
 
-    test('after a reload, a page starts from the cursor kept in browser storage, not from page memory', async () => {
+    test('starts a page from the stored cursor after a reload', async () => {
         for (const avatar of ['a', 'b']) addCharacter({ avatar, name: avatar.toUpperCase() });
         queueQuery({ ids: ['a'], seq: 1, token: 't1', cursor: 'end-1' });
         queueQuery({ ids: ['b'], seq: 1, token: 't2' });
@@ -567,7 +567,7 @@ describe('query()', () => {
         expect([...beforeReload, ...sent()]).toEqual([[1, undefined], [2, 'end-1']]);
     });
 
-    test('a kept page refreshed after a reload is asked for from the cursor the page before ended at', async () => {
+    test('refreshes a cached page after a reload from the previous cursor', async () => {
         keepPages = true;
         for (const avatar of ['a', 'b', 'c']) addCharacter({ avatar, name: avatar.toUpperCase() });
         queueQuery({ ids: ['a'], seq: 1, token: 't1', cursor: 'end-1' });
@@ -590,7 +590,7 @@ describe('query()', () => {
         expect([...beforeReload, ...sent()]).toEqual([[1, undefined], [2, 'end-1'], [2, 'end-1']]);
     });
 
-    test('page 1, and a page whose page before browser storage didn\'t keep, are asked for by position', async () => {
+    test('fetches page 1 and pages without a stored cursor by position', async () => {
         const repo = new CharacterRepository(makeStore([]));
         for (const avatar of ['a', 'b']) addCharacter({ avatar, name: avatar.toUpperCase() });
         queueQuery({ ids: ['b'], seq: 1, token: 't3', cursor: 'end-3' });
@@ -602,7 +602,7 @@ describe('query()', () => {
         expect(sent()).toEqual([[3, undefined], [1, undefined]]);
     });
 
-    test('an answer without hash rows keeps its cursor alone, and the next page starts from it', async () => {
+    test('keeps the cursor of a response without hash rows', async () => {
         const repo = new CharacterRepository(makeStore([]));
         queueQuery({ seq: 1, total: 5, cursor: 'j1' });
         queueQuery({ seq: 1, total: 5 });
@@ -614,7 +614,7 @@ describe('query()', () => {
         expect([...stored.values()]).toEqual([{ cursor: 'j1' }]);
     });
 
-    test('passes an approximate (~-prefixed) total through unchanged, never coercing it to a number', async () => {
+    test('passes an approximate (~-prefixed) total through unchanged', async () => {
         const store = makeStore([]);
         const repo = new CharacterRepository(store);
         queueQuery({ ids: [], total: 12345, approxTotal: true, seq: 9 });
@@ -625,7 +625,7 @@ describe('query()', () => {
         expect(typeof result.total).toBe('string');
     });
 
-    test('defaults page/pageSize/want (with rows sent as hashes) when not supplied', async () => {
+    test('defaults page, pageSize and want when not supplied', async () => {
         const store = makeStore([]);
         const repo = new CharacterRepository(store);
         queueQuery({ ids: [], total: 0, seq: 0 });
@@ -638,7 +638,7 @@ describe('query()', () => {
         expect(body.want).toEqual(['hashes', 'total']);
     });
 
-    test('a cache miss costs one /batch fetch for just the missing ids; a cache hit costs none', async () => {
+    test('fetches only missing ids with one /batch request', async () => {
         const store = makeStore([]);
         const repo = new CharacterRepository(store);
         const alice = addCharacter({ avatar: 'alice', name: 'Alice' });
@@ -662,7 +662,7 @@ describe('query()', () => {
         expect(fetchedUrls()).toEqual(['/api/characters/query']);
     });
 
-    test('hash mode sends the kept page\'s token as ifToken, never ifSeq, and rebuilds the unchanged page from kept rows without a download', async () => {
+    test('rebuilds an unchanged page from cached rows using ifToken', async () => {
         keepPages = true;
         const repo = new CharacterRepository(makeStore([]));
         const alice = addCharacter({ avatar: 'alice', name: 'Alice' });
@@ -685,7 +685,7 @@ describe('query()', () => {
         expect(fetchedUrls()).toEqual(['/api/characters/query']);
     });
 
-    test('a folder list\'s folder rows come first, and are kept with the page: a kept page shows them before its answer', async () => {
+    test('caches folder rows first with the page', async () => {
         keepPages = true;
         const repo = new CharacterRepository(makeStore([]));
         const alice = addCharacter({ avatar: 'alice', name: 'Alice' });
@@ -707,7 +707,7 @@ describe('query()', () => {
         expect(kept.rows).toEqual(first.rows);
     });
 
-    test('a page filled past the server\'s work cap keeps the folder rows its first answer led with', async () => {
+    test('keeps the folder rows of a page filled past the work cap', async () => {
         const repo = new CharacterRepository(makeStore([]));
         const [a, b] = ['a', 'b'].map(avatar => addCharacter({ avatar, name: avatar.toUpperCase() }));
         const folder = { id: 'f1', name: 'Vault', count: 1, countApprox: false };
@@ -718,7 +718,7 @@ describe('query()', () => {
         expect(result.rows).toEqual([{ type: 'folder', item: folder }, ...[a, b].map(c => ({ type: 'character', item: hashModeCharacter(c) }))]);
     });
 
-    test('hash mode keeps a page under its new token even when seq did not move', async () => {
+    test('caches a page under its new token when seq is unchanged', async () => {
         keepPages = true;
         const repo = new CharacterRepository(makeStore([]));
         const alice = addCharacter({ avatar: 'alice', name: 'Alice' });
@@ -740,7 +740,7 @@ describe('query()', () => {
         expect(fetchedUrls()).toEqual(['/api/characters/query']);
     });
 
-    test('a response with a null token is not kept, so the next identical request sends no ifToken', async () => {
+    test('does not cache a response with a null token', async () => {
         const repo = new CharacterRepository(makeStore([]));
         queueQuery({ ids: [], total: 0, seq: 4, token: null });
         await repo.query({ includeGroups: true });
@@ -753,7 +753,7 @@ describe('query()', () => {
         expect(body).not.toHaveProperty('ifSeq');
     });
 
-    test('the JSON transport sends the last response\'s token as ifToken, never ifSeq, and reuses that response when unchanged', async () => {
+    test('reuses an unchanged JSON response using ifToken', async () => {
         const repo = new CharacterRepository(makeStore([]));
         queueQuery({ total: 3, seq: 4, token: 'tokenA' });
 
@@ -784,7 +784,7 @@ describe('query()', () => {
 });
 
 describe('exists()', () => {
-    test('posts ids to /api/characters/exists and returns the response verbatim, without client-side chunking', async () => {
+    test('posts ids to /api/characters/exists and returns the response as is', async () => {
         const store = makeStore([]);
         const repo = new CharacterRepository(store);
         const ids = ['a', 'b', 'c'];
@@ -818,7 +818,7 @@ describe('onChange()', () => {
 });
 
 describe('buildCharacterQuery()', () => {
-    test('an empty/default call produces an empty filter and no sort', () => {
+    test('returns an empty filter and no sort by default', () => {
         expect(buildCharacterQuery()).toEqual({ filter: {}, sort: undefined });
     });
 
@@ -827,7 +827,7 @@ describe('buildCharacterQuery()', () => {
         expect(filter).toEqual({ search: 'aria' });
     });
 
-    test('maps tag include/exclude into filter.tags with mode "and" - matching the pre-existing local tagFilter() AND logic (filters.js)', () => {
+    test('maps tag include/exclude into filter.tags with mode "and"', () => {
         const { filter } = buildCharacterQuery({ tagsInclude: ['t1', 't2'], tagsExclude: ['t3'] });
         expect(filter.tags).toEqual({ include: ['t1', 't2'], exclude: ['t3'], mode: 'and' });
     });
@@ -837,7 +837,7 @@ describe('buildCharacterQuery()', () => {
         expect(filter.tags).toBeUndefined();
     });
 
-    test('maps fav true/false through, and omits it when undefined (no fav filter active)', () => {
+    test('maps fav and omits it when undefined', () => {
         expect(buildCharacterQuery({ fav: true }).filter.fav).toBe(true);
         expect(buildCharacterQuery({ fav: false }).filter.fav).toBe(false);
         expect(buildCharacterQuery({}).filter.fav).toBeUndefined();
@@ -853,12 +853,12 @@ describe('buildCharacterQuery()', () => {
         expect(sort).toEqual({ field: 'name', order: 'asc' });
     });
 
-    test('maps sortField "random" with a seed, per design doc §5.3', () => {
+    test('maps sortField "random" with a seed', () => {
         const { sort } = buildCharacterQuery({ sortField: 'random', sortOrder: 'asc', randomSeed: 42 });
         expect(sort).toEqual({ field: 'random', order: 'asc', seed: 42 });
     });
 
-    test('a full combined call shapes filter and sort together', () => {
+    test('combines filter and sort', () => {
         const { filter, sort } = buildCharacterQuery({
             searchTerm: 'kobold',
             tagsInclude: ['fantasy'],
@@ -873,7 +873,7 @@ describe('buildCharacterQuery()', () => {
 });
 
 describe('buildCharacterQuery() includeGroups', () => {
-    test('omits filter.includeGroups by default - every pre-existing caller keeps working unmodified', () => {
+    test('omits filter.includeGroups by default', () => {
         const { filter } = buildCharacterQuery({ fav: true });
         expect(filter).not.toHaveProperty('includeGroups');
     });
@@ -883,7 +883,7 @@ describe('buildCharacterQuery() includeGroups', () => {
         expect(filter.includeGroups).toBe(true);
     });
 
-    test('composes with tag filters (folder-open + includeGroups, design doc §5 group_tags)', () => {
+    test('composes with tag filters', () => {
         const { filter } = buildCharacterQuery({ tagsInclude: ['folder-1'], includeGroups: true });
         expect(filter).toEqual({
             tags: { include: ['folder-1'], exclude: [], mode: 'and' },
@@ -893,7 +893,7 @@ describe('buildCharacterQuery() includeGroups', () => {
 });
 
 describe('normalizeQueryRow()', () => {
-    test('wraps a bare Character row (the filter.includeGroups: false/omitted shape) as type "character"', () => {
+    test('wraps a bare character row as type "character"', () => {
         const alice = { avatar: 'alice', name: 'Alice' };
         expect(normalizeQueryRow(alice)).toEqual({ type: 'character', item: alice });
     });
@@ -910,14 +910,14 @@ describe('normalizeQueryRow()', () => {
         expect(normalizeQueryRow(row)).toBe(row);
     });
 
-    test('does not mistake a bare Character that happens to have a "type" field for a tagged row (no "item" key)', () => {
+    test('treats a bare character with a "type" field as untagged', () => {
         const weirdCharacter = { avatar: 'alice', type: 'character' };
         expect(normalizeQueryRow(weirdCharacter)).toEqual({ type: 'character', item: weirdCharacter });
     });
 });
 
 describe('query() with includeGroups', () => {
-    test('query() forwards filter.includeGroups verbatim in a hash-mode request and returns tagged character/group rows', async () => {
+    test('forwards filter.includeGroups and returns tagged rows', async () => {
         const store = makeStore([]);
         const repo = new CharacterRepository(store);
         const alice = addCharacter({ avatar: 'alice', name: 'Alice' });
@@ -944,31 +944,31 @@ describe('query() with includeGroups', () => {
 });
 
 describe('isServerQueryableSort()', () => {
-    test('accepts every column /query can actually sort by', () => {
+    test('accepts every column /query can sort by', () => {
         for (const field of ['name', 'date_last_chat', 'chat_size', 'fav', 'create_date', 'data_size']) {
             expect(isServerQueryableSort(field)).toBe(true);
         }
     });
 
-    test('accepts "random" unconditionally (a seed is checked separately by the caller)', () => {
+    test('accepts "random"', () => {
         expect(isServerQueryableSort('random')).toBe(true);
     });
 
-    test('accepts an unknown/made-up field name - no client-side allowlist to reject it against anymore, the server\'s own rejection is the authority', () => {
+    test('accepts an unknown field name', () => {
         expect(isServerQueryableSort('made_up_field')).toBe(true);
     });
 
-    test('accepts undefined - buildCharacterQuery() maps that to no sort at all, which never risks an invalid-sort-field rejection', () => {
+    test('accepts undefined', () => {
         expect(isServerQueryableSort(undefined)).toBe(true);
     });
 
-    test('rejects "search" - relevance order needs an id list from the search index, a completely different code path than a /query sort.field column', () => {
+    test('rejects "search"', () => {
         expect(isServerQueryableSort('search')).toBe(false);
     });
 });
 
 describe('CharacterQueryError / isInvalidSortFieldError()', () => {
-    test('query() rejects with a CharacterQueryError carrying status/reason/body on a non-ok response', async () => {
+    test('is thrown by query() with status, reason and body on a non-ok response', async () => {
         const store = makeStore([]);
         const repo = new CharacterRepository(store);
         global.fetch.mockResolvedValue({
@@ -989,7 +989,7 @@ describe('CharacterQueryError / isInvalidSortFieldError()', () => {
         expect(caught.body).toEqual({ error: true, reason: 'invalid-sort-field' });
     });
 
-    test('isInvalidSortFieldError() is true only for a caught invalid-sort-field rejection', async () => {
+    test('detects an invalid-sort-field rejection', async () => {
         const store = makeStore([]);
         const repo = new CharacterRepository(store);
         global.fetch.mockResolvedValue({
@@ -1006,13 +1006,13 @@ describe('CharacterQueryError / isInvalidSortFieldError()', () => {
         expect.assertions(1);
     });
 
-    test('isInvalidSortFieldError() is false for a different reason (e.g. a 500, or a reason that is not invalid-sort-field)', async () => {
+    test('ignores a rejection with a different reason', async () => {
         expect(isInvalidSortFieldError(new Error('network down'))).toBe(false);
         expect(isInvalidSortFieldError(new CharacterQueryError('boom', { status: 500 }))).toBe(false);
         expect(isInvalidSortFieldError(new CharacterQueryError('boom', { status: 400, reason: 'search-sort-requires-search' }))).toBe(false);
     });
 
-    test('isInvalidSortFieldError() is false for a genuine 500/server error response', async () => {
+    test('ignores a 500 response', async () => {
         const store = makeStore([]);
         const repo = new CharacterRepository(store);
         global.fetch.mockResolvedValue({
@@ -1029,7 +1029,7 @@ describe('CharacterQueryError / isInvalidSortFieldError()', () => {
         expect.assertions(1);
     });
 
-    test('isInvalidSortFieldError() is false for a network-level failure (fetch itself rejects)', async () => {
+    test('ignores a network failure', async () => {
         const store = makeStore([]);
         const repo = new CharacterRepository(store);
         global.fetch.mockRejectedValue(new TypeError('Failed to fetch'));

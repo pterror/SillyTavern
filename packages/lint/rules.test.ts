@@ -44,14 +44,14 @@ for (const area of fs.readdirSync(FIXTURES)) {
     const reported = (file: string) =>
         diagnostics.filter((d) => path.resolve(ROOT, d.filename) === path.join(dir, file));
 
-    test(`${area}: each marked line gets exactly its diagnostics`, () => {
+    test(`${area}: reports exactly the marked diagnostics`, () => {
         const got = reported('bad.tsx')
             .filter((d) => !d.code.startsWith('typescript('))
             .map((d) => `${d.labels[0]?.span.line} ${d.code}`);
         expect(got.sort()).toEqual(expected(path.join(dir, 'bad.tsx')).sort());
     });
 
-    test(`${area}: the good fixture gets nothing`, () => {
+    test(`${area}: reports nothing for the good fixture`, () => {
         expect(reported('good.tsx').map((d) => `${d.labels[0]?.span.line} ${d.code}`)).toEqual([]);
     });
 }

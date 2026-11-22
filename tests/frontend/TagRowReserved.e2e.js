@@ -56,7 +56,7 @@ async function deleteOpenCharacter(page) {
 test.describe('character info tag row', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('keeps one chip of height with no tags, so the first tag and removing it move nothing below', async ({ page }) => {
+    test('keeps one chip of height with no tags', async ({ page }) => {
         await createCharacter(page);
         try {
             await expect(page.locator('#tags_div_preview .tag')).toHaveCount(0);
@@ -81,7 +81,7 @@ test.describe('character info tag row', () => {
         }
     });
 
-    test('is exactly one chip row at any font size: more chips are cut off at the edge, not wrapped', async ({ page }) => {
+    test('stays one chip row at any font size', async ({ page }) => {
         await createCharacter(page);
         try {
             const stamp = Date.now();

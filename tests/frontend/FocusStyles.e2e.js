@@ -7,7 +7,7 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
 
 test.beforeEach(testSetup.awaitST);
 
-test('the old page\'s outlined bookmark icon draws in Font Awesome\'s regular face', async ({ page }) => {
+test('renders the outlined bookmark icon in the Font Awesome regular face', async ({ page }) => {
     const icon = page.locator('#message_template .mes_bookmark_add');
     const face = await icon.evaluate(el => {
         const style = getComputedStyle(el, '::before');
@@ -19,7 +19,7 @@ test('the old page\'s outlined bookmark icon draws in Font Awesome\'s regular fa
     expect(loaded).toEqual(['400']);
 });
 
-test('a command argument underlines under keyboard focus as under the pointer, and not while one of its parts has it', async ({ page }) => {
+test('underlines a command argument under keyboard focus as on hover', async ({ page }) => {
     await page.evaluate(() => {
         const root = document.createElement('div');
         root.className = 'autoComplete-details';

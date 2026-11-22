@@ -81,7 +81,7 @@ async function openGroup(page, avatars) {
  */
 const shown = (page, mesId) => page.locator(`#chat .mes[mesid="${mesId}"] .mes_text`);
 
-test('code draws macros as values and the editor resolves a macro typed inside code', async ({ page }) => {
+test('renders macros in code as values', async ({ page }) => {
     const s = stamp();
     const name = `Code ${s}`;
     const avatar = await createCharacter(page, name, ['```text\n**literal** {{user}}\n```']);
@@ -103,7 +103,7 @@ test('code draws macros as values and the editor resolves a macro typed inside c
     await expect(text.locator('code [data-macro-name="char"]')).toHaveText(name);
 });
 
-test('a card greeting swiped to after a persona switch draws the persona now', async ({ page }) => {
+test('renders the current persona in a greeting swiped to after a persona switch', async ({ page }) => {
     const s = stamp();
     const avatar = await createCharacter(page, `Greeter ${s}`, ['Hi {{user}}.', 'Bye {{user}}.']);
     await openCharacter(page, avatar);
@@ -113,7 +113,7 @@ test('a card greeting swiped to after a persona switch draws the persona now', a
     await expect(shown(page, 0)).toHaveText(`Bye Ann ${s}.`);
 });
 
-test('a card greeting stored by sending under it keeps drawing the persona; the reply a model wrote is drawn as written', async ({ page }) => {
+test('keeps rendering the persona in a greeting stored by a send', async ({ page }) => {
     const mock = await startLlamaCpp({ reply: () => 'Hello {{user}}.' });
     try {
         await connectLlamaCpp(page, mock.url);
@@ -135,7 +135,7 @@ test('a card greeting stored by sending under it keeps drawing the persona; the 
     }
 });
 
-test('the greeting\'s preview in the character\'s info draws the persona now', async ({ page }) => {
+test('renders the current persona in the character info greeting preview', async ({ page }) => {
     const s = stamp();
     const avatar = await createCharacter(page, `Previewed ${s}`, ['Hi {{user}}, I am {{char}}.']);
     await openCharacter(page, avatar);
@@ -145,7 +145,7 @@ test('the greeting\'s preview in the character\'s info draws the persona now', a
     await expect(page.locator('.field_preview[data-for="greeting_field"]')).toHaveText(`Hi Cy ${s}, I am Previewed ${s}.`);
 });
 
-test('each member\'s greeting in a group draws its member as {{char}} and the persona now', async ({ page }) => {
+test('renders each group member greeting with its own {{char}}', async ({ page }) => {
     const s = stamp();
     const ama = await createCharacter(page, `Ama ${s}`, ['I am {{char}}, hi {{user}}.']);
     const bea = await createCharacter(page, `Bea ${s}`, ['Me, {{char}}, greeting {{user}}.']);
@@ -156,7 +156,7 @@ test('each member\'s greeting in a group draws its member as {{char}} and the pe
     await expect(shown(page, 0)).toHaveText(`Me, Bea ${s}, greeting Di ${s}.`);
 });
 
-test('a macro in an HTML block is drawn as its value, as text', async ({ page }) => {
+test('renders a macro in an HTML block as text', async ({ page }) => {
     const s = stamp();
     const avatar = await createCharacter(page, `Boxed ${s}`, ['<div class="box">Hi {{user}}, from <b>{{char}}</b>.</div>']);
     await usePersona(page, `<i>Ed</i> ${s}`);
@@ -167,7 +167,7 @@ test('a macro in an HTML block is drawn as its value, as text', async ({ page })
     await expect(box.locator('i')).toHaveCount(0);
 });
 
-test('a macro typed in a message stored with \\r\\n line breaks lands where it was typed, and Done with no edit keeps the text', async ({ page }) => {
+test('keeps a typed macro in place in a message with \\r\\n line breaks', async ({ page }) => {
     const s = stamp();
     const avatar = await createCharacter(page, `Lines ${s}`, ['Hello.']);
     await openCharacter(page, avatar);

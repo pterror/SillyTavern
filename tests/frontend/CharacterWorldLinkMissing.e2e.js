@@ -34,10 +34,10 @@ async function globeColor(page) {
 }
 
 
-test.describe('a link to a lorebook that doesn\'t exist', () => {
+test.describe('missing lorebook link', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('shows on the globe, and follows the link and the books', async ({ page }) => {
+    test('shows on the globe and follows the link', async ({ page }) => {
         test.setTimeout(60_000);
         const missingName = `Missing Book ${Date.now()}`;
         const otherMissingName = `Other Missing Book ${Date.now()}`;
@@ -140,7 +140,7 @@ test.describe('a link to a lorebook that doesn\'t exist', () => {
         }
     });
 
-    test('is shown set in the Link to World Info popup, and choosing "None" there clears it', async ({ page }) => {
+    test('shows in the Link to World Info popup and clears with None', async ({ page }) => {
         const missingName = `Popup Missing Book ${Date.now()}`;
 
         const avatar = await page.evaluate(async (missingName) => {
@@ -217,7 +217,7 @@ test.describe('a link to a lorebook that doesn\'t exist', () => {
         }
     });
 
-    test('shows on the globe in create mode, for the link the new character will be created with', async ({ page }) => {
+    test('shows on the globe in create mode', async ({ page }) => {
         test.setTimeout(60_000);
         const bookName = `Create Mode Book ${Date.now()}`;
         const globe = page.locator('#world_button');

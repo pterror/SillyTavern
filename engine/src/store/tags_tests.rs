@@ -342,12 +342,12 @@ fn check(s: &Store, m: &BTreeMap<u64, T>) {
 }
 
 #[test]
-fn tag_pages_counts_and_lookups_follow_every_change() {
+fn tag_indexes_follow_every_change() {
     tag_pages_counts_and_lookups_follow_every_change_in(&pool);
 }
 
 #[test]
-fn tag_pages_counts_and_lookups_follow_every_change_simulated() {
+fn tag_indexes_follow_every_change_simulated() {
     for seed in crate::keyspace::exec::sim_seeds(8) {
         tag_pages_counts_and_lookups_follow_every_change_in(&|| Pool::simulated(64 << 10, 256 << 10, 2, 2, seed));
     }
@@ -527,7 +527,7 @@ fn tag_pages_counts_and_lookups_follow_every_change_in(mk: &dyn Fn() -> Arc<Pool
 }
 
 #[test]
-fn a_cursor_for_another_sort_is_refused() {
+fn cursor_for_other_sort_is_rejected() {
     let dir = temp_dir("cursor");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     s.commit_wait(vec![
@@ -583,7 +583,7 @@ fn tag_library() -> Vec<Vec<Record>> {
 }
 
 #[test]
-fn a_bulk_load_places_every_tag_as_commits_do() {
+fn bulk_load_places_tags_like_commits() {
     for failpoint in [0u8, 2] {
         let committed = temp_dir("bulk-commits");
         let c = Store::open_in(&committed, SMALL, pool()).unwrap();
@@ -646,7 +646,7 @@ fn a_bulk_load_places_every_tag_as_commits_do() {
 }
 
 #[test]
-fn a_tag_key_only_assignments_name_is_placed_once_defined() {
+fn assignment_only_tag_placed_once_defined() {
     let dir = temp_dir("undefined");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     s.commit_wait(vec![set(1, NAME, "c"), create(1, CHARACTER, "c.png")])
@@ -682,7 +682,7 @@ fn a_tag_key_only_assignments_name_is_placed_once_defined() {
 }
 
 #[test]
-fn unassigning_a_merged_tag_keeps_its_target() {
+fn unassigning_merged_tag_keeps_target() {
     let dir = temp_dir("merged-unassign");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut r = vec![
@@ -720,7 +720,7 @@ fn unassigning_a_merged_tag_keeps_its_target() {
 }
 
 #[test]
-fn a_deleted_tags_name_finds_the_last_tag_deleted_with_it() {
+fn deleted_tag_name_finds_last_deleted() {
     let dir = temp_dir("gone-name");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut r = Vec::new();
@@ -788,7 +788,7 @@ fn queued(seq: u64, t: u64, anchor: Option<u64>, value: Option<&str>) -> Record 
 }
 
 #[test]
-fn a_reorder_pass_counts_the_live_tags_it_wrote() {
+fn reorder_pass_counts_live_tags() {
     let dir = temp_dir("pass");
     let mut s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut r = Vec::new();
@@ -917,7 +917,7 @@ fn meta_value(name: &str, json: Option<&str>) -> Record {
 }
 
 #[test]
-fn a_meta_value_reads_back_until_removed() {
+fn meta_value_reads_back_until_removed() {
     let dir = temp_dir("meta");
     let mut s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let names = vec![b"a".to_vec(), b"b".to_vec()];
@@ -942,7 +942,7 @@ fn a_meta_value_reads_back_until_removed() {
 }
 
 #[test]
-fn part_counts_after_a_crash_before_install_are_not_doubled() {
+fn part_counts_not_doubled_after_crash() {
     use crate::keyspace::val::counter_value;
     let parts = |s: &Store| -> Vec<i64> {
         s.chat_read(|v| {

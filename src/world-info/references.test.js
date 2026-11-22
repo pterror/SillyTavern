@@ -112,7 +112,7 @@ async function check(name, entries, label) {
     }
 }
 
-test('the names every text writes and what mentions every entry are exactly what recursion would see, through edits, renames and deletes', async () => {
+test('matches recursion for names and mentions through edits', async () => {
     const rng = new Rng(0x2545_f491);
     let entries = Array.from({ length: 24 }, (_, i) => randomEntry(rng, i));
     const write = async () => lib.books.write('World', { entries: Object.fromEntries(entries.map(e => [e.uid, e])) });
@@ -131,7 +131,7 @@ test('the names every text writes and what mentions every entry are exactly what
     }
 });
 
-test('a name that only the index can answer reads candidates, never the whole book', async () => {
+test('reads only candidates for an index-only name', async () => {
     await lib.books.write('Index', {
         entries: {
             0: { uid: 0, key: ['Sir Rowan of Vale'], content: 'the knight', extensions: { names: ['Sir Rowan of Vale'] } },
@@ -167,7 +167,7 @@ test('a name that only the index can answer reads candidates, never the whole bo
     }
 });
 
-test('a text with more to look through than its bound links what was found and says it stopped', async () => {
+test('reports stopping when a text exceeds its bound', async () => {
     await lib.books.write('Long', {
         entries: {
             0: { uid: 0, key: ['Ilse'], content: 'x', extensions: { names: ['Ilse'] } },
@@ -225,7 +225,7 @@ async function pages(read) {
     throw new Error('no end');
 }
 
-test('a name the index can\'t look up walks the world, looking through at most the bound per read and going on from its cursor', async () => {
+test('walks the world in bounded reads for a non-indexed name', async () => {
     /** @type {Record<number, object>} */
     const entries = { 0: { uid: 0, key: ['Ilse'], content: 'x' } };
     for (let uid = 1; uid <= 25; uid++) entries[uid] = { uid, key: [], content: uid % 10 === 0 ? 'Ilse was here' : 'nothing' };
@@ -248,7 +248,7 @@ test('a name the index can\'t look up walks the world, looking through at most t
     assert.notEqual(filled.next, null);
 });
 
-test('a name the index looks up still looks through at most the bound per read', async () => {
+test('bounds reads for an indexed name', async () => {
     /** @type {Record<number, object>} */
     const entries = { 0: { uid: 0, key: ['Lord of Winter'], content: 'x' } };
     for (let uid = 1; uid <= 12; uid++) entries[uid] = { uid, key: [], content: uid === 9 ? 'the Lord of Winter came' : 'a tale of nothing' };
@@ -267,7 +267,7 @@ test('a name the index looks up still looks through at most the bound per read',
     });
 });
 
-test('a regular expression key is looked up by a word every match of it holds, and found exactly', async () => {
+test('looks up a regex key by a required word', async () => {
     const contents = ['The Old King sat', 'the old  king', 'old king', 'bathe old queen', 'they old king', 'THE OLD QUEENS'];
     await lib.books.write('Regex', {
         entries: {
@@ -286,7 +286,7 @@ test('a regular expression key is looked up by a word every match of it holds, a
     });
 });
 
-test('a mention by a form the name doesn\'t match is an unlinked mention; a macro name is reported as unresolved', async () => {
+test('reports unlinked mentions and unresolved macro names', async () => {
     await lib.books.write('Forms', {
         entries: {
             0: { uid: 0, key: ['Elara', '{{char}}'], content: 'x', caseSensitive: true, matchWholeWords: true },
@@ -303,7 +303,7 @@ test('a mention by a form the name doesn\'t match is an unlinked mention; a macr
     assert.deepEqual(withContext.unresolved, []);
 });
 
-test('an entry deleted and restored leaves the names a text writes and comes back to them', async () => {
+test('restores text names after an entry delete and restore', async () => {
     await lib.books.write('Kept', {
         entries: {
             0: { uid: 0, key: ['/kept/i'], content: 'kept text', extensions: { names: ['/kept/i'] } },
@@ -322,7 +322,7 @@ test('an entry deleted and restored leaves the names a text writes and comes bac
     assert.deepEqual(await linked(), [uidOf.get(0)]);
 });
 
-test('a card\'s own book answers the same way', async () => {
+test('handles a card book the same way', async () => {
     const { writeLibraryCard } = await import('../../tests/converted-user.fixture.js');
     const { write: writeCard } = await import('../character-card-parser.js');
     const fs = await import('node:fs');
@@ -348,7 +348,7 @@ test('a card\'s own book answers the same way', async () => {
     assert.deepEqual(links.links.map(l => [l.entry, l.from, l.to]), [[uidOf.get(0), 4, 21], [uidOf.get(2), 44, 48]], 'a case-sensitive name is checked with its case');
 });
 
-test('a name without its own flags follows the global case and whole-word settings, as activation does', async () => {
+test('applies global case and whole-word settings to unflagged names', async () => {
     await lib.books.write('GlobalFlags', {
         entries: {
             0: { uid: 0, key: ['Elara'], content: 'x' },

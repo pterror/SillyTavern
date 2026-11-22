@@ -42,10 +42,10 @@ async function setAutoSave(page, on) {
     }, on);
 }
 
-test.describe('message edits in the live editor', () => {
+test.describe('message live editor', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('editing a message opens the editor; typing and Done save, and the message shows the result', async ({ page }) => {
+    test('opens on edit and saves on Done', async ({ page }) => {
         await setAutoSave(page, false);
         const id = await chatWithUserMessage(page, 'Old *text*.');
         const mes = page.locator(`#chat .mes[mesid="${id}"]`);
@@ -60,7 +60,7 @@ test.describe('message edits in the live editor', () => {
         expect((await storedMessage(page, id)).mes).toBe('Old *text*. New **bold**.');
     });
 
-    test('Edit keeps the place selected in the read text; with nothing selected the cursor goes to the end', async ({ page }) => {
+    test('places the cursor at the selection or the end', async ({ page }) => {
         await setAutoSave(page, false);
         const id = await chatWithUserMessage(page, 'Pick *this* word.');
         const mes = page.locator(`#chat .mes[mesid="${id}"]`);
@@ -87,7 +87,7 @@ test.describe('message edits in the live editor', () => {
         await mes.locator('.mes_edit_cancel').click();
     });
 
-    test('the text is styled as the message is, its markup shown dimmed', async ({ page }) => {
+    test('styles text like the message with dimmed markup', async ({ page }) => {
         await setAutoSave(page, false);
         const id = await chatWithUserMessage(page, 'First **strong** line.\n\nSecond line.');
         const mes = page.locator(`#chat .mes[mesid="${id}"]`);
@@ -99,7 +99,7 @@ test.describe('message edits in the live editor', () => {
         await mes.locator('.mes_edit_cancel').click();
     });
 
-    test('the editor draws its text where the message drew it, with no box of its own, and its toolbar\'s icons', async ({ page }) => {
+    test('renders text in place without its own box', async ({ page }) => {
         const id = await chatWithUserMessage(page, 'Some *text*.');
         const mes = page.locator(`#chat .mes[mesid="${id}"]`);
         /** @param {Element} element */
@@ -123,7 +123,7 @@ test.describe('message edits in the live editor', () => {
         await mes.locator('.mes_edit_cancel').click();
     });
 
-    test('Cancel takes the editor away and keeps the stored text', async ({ page }) => {
+    test('keeps the stored text on Cancel', async ({ page }) => {
         await setAutoSave(page, false);
         const id = await chatWithUserMessage(page, 'Keep me.');
         const mes = page.locator(`#chat .mes[mesid="${id}"]`);
@@ -136,7 +136,7 @@ test.describe('message edits in the live editor', () => {
         expect((await storedMessage(page, id)).mes).toBe('Keep me.');
     });
 
-    test('Ctrl+Enter accepts the edit without adding a line', async ({ page }) => {
+    test('accepts the edit on Ctrl+Enter without a new line', async ({ page }) => {
         await setAutoSave(page, false);
         const id = await chatWithUserMessage(page, 'One');
         const mes = page.locator(`#chat .mes[mesid="${id}"]`);
@@ -149,7 +149,7 @@ test.describe('message edits in the live editor', () => {
         expect((await storedMessage(page, id)).mes).toBe('One two');
     });
 
-    test('with autosave on, typing in the editor saves the message', async ({ page }) => {
+    test('autosaves the message while typing', async ({ page }) => {
         await setAutoSave(page, true);
         const id = await chatWithUserMessage(page, 'Auto');
         const mes = page.locator(`#chat .mes[mesid="${id}"]`);
@@ -163,7 +163,7 @@ test.describe('message edits in the live editor', () => {
         await setAutoSave(page, false);
     });
 
-    test('a reasoning block being edited opens the editor; Done saves the reasoning', async ({ page }) => {
+    test('edits and saves a reasoning block', async ({ page }) => {
         await setAutoSave(page, false);
         const id = await chatWithUserMessage(page, 'Message');
         const mes = page.locator(`#chat .mes[mesid="${id}"]`);
@@ -180,7 +180,7 @@ test.describe('message edits in the live editor', () => {
         await expect.poll(async () => (await storedMessage(page, id)).extra?.reasoning).toBe('Thinking *hard*');
     });
 
-    test('with autosave on, typing in the reasoning editor saves once after a pause, not per keystroke', async ({ page }) => {
+    test('autosaves reasoning once after a pause', async ({ page }) => {
         await setAutoSave(page, true);
         const id = await chatWithUserMessage(page, 'Message');
         const mes = page.locator(`#chat .mes[mesid="${id}"]`);
@@ -198,7 +198,7 @@ test.describe('message edits in the live editor', () => {
         await setAutoSave(page, false);
     });
 
-    test('typing a macro shows the editor\'s suggestions only, not the old list as well', async ({ page }) => {
+    test('shows only the editor\'s macro suggestions', async ({ page }) => {
         await setAutoSave(page, false);
         const id = await chatWithUserMessage(page, 'Macro');
         const mes = page.locator(`#chat .mes[mesid="${id}"]`);
@@ -214,7 +214,7 @@ test.describe('message edits in the live editor', () => {
     });
 });
 
-test.describe('an edit sends only what changed', () => {
+test.describe('message edit diffs', () => {
     test.beforeEach(testSetup.awaitST);
 
     const serverCopy = (/** @type {import('@playwright/test').Page} */ page, /** @type {string} */ nodeId) => page.evaluate(async (nodeId) => {
@@ -224,7 +224,7 @@ test.describe('an edit sends only what changed', () => {
         return (await response.json()).alternatives.find((/** @type {any} */ a) => a.node_id === nodeId || a.id === nodeId) ?? (await response.json()).alternatives[0];
     }, nodeId);
 
-    test('a field another writer changed survives this tab\'s edit of the text; Done with no change sends nothing', async ({ page }) => {
+    test('keeps another writer\'s field change and sends nothing without changes', async ({ page }) => {
         await setAutoSave(page, false);
         const id = await chatWithUserMessage(page, 'Before.');
         // @ts-ignore
@@ -260,7 +260,7 @@ test.describe('an edit sends only what changed', () => {
         expect(stored.extra?.note).toBe('set elsewhere');
     });
 
-    test('Ctrl+Alt+V switches how a paste went in', async ({ page }) => {
+    test('toggles paste mode on Ctrl+Alt+V', async ({ page }) => {
         await setAutoSave(page, false);
         const id = await chatWithUserMessage(page, 'Before');
         const mes = page.locator(`#chat .mes[mesid="${id}"]`);
@@ -278,7 +278,7 @@ test.describe('an edit sends only what changed', () => {
         expect((await storedMessage(page, id)).mes).toBe('Before Hello bold.');
     });
 
-    test('a macro typed in an edit shows its value once it is complete', async ({ page }) => {
+    test('shows a typed macro\'s value once complete', async ({ page }) => {
         await setAutoSave(page, false);
         const id = await chatWithUserMessage(page, 'Hi ');
         const mes = page.locator(`#chat .mes[mesid="${id}"]`);

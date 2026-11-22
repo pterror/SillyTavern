@@ -398,7 +398,7 @@ mod tests {
     use crate::keyspace::val::counter_bytes;
 
     #[test]
-    fn entries_fold_as_they_arrive_and_outlive_many_chunks() {
+    fn entries_fold_on_arrival() {
         let mut m = Mem::default();
         for i in 0u32..300_000 {
             let k = (i % 100_000).to_be_bytes();
@@ -427,7 +427,7 @@ mod tests {
     }
 
     #[test]
-    fn a_snapshot_reads_the_values_at_its_sequence() {
+    fn snapshot_reads_at_its_sequence() {
         let mut m = Mem::default();
         m.insert(b"a", Val::Add(1), 1, &Readers(&[]));
         m.insert(b"m", Val::Map(vec![(1, 5)]), 1, &Readers(&[]));

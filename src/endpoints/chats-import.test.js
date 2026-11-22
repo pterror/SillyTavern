@@ -90,7 +90,7 @@ const jsonl = [
     JSON.stringify({ name: 'Nia', is_user: false, mes: 'Imported hello.', send_date: 'x', extra: {} }),
 ].join('\n');
 
-test('an imported chat is stored in the tree, and no chat file is written', async () => {
+test('stores an imported chat in the tree without a chat file', async () => {
     await writeCharacter('nia.png', 'Nia');
     const file = upload(jsonl);
     const { status, data } = await postJson('/api/chats/import', { avatar_url: 'nia.png', file_type: 'jsonl', character_name: 'Nia', user_name: 'User' }, { 'X-Test-Upload': file['X-Test-Upload'] });
@@ -102,7 +102,7 @@ test('an imported chat is stored in the tree, and no chat file is written', asyn
     assert.equal(fs.existsSync(path.join(directories.uploads, file.name)), false, 'the upload is removed');
 });
 
-test('a group chat import that names no group fails and leaves no file', async () => {
+test('rejects a group chat import without a group', async () => {
     const before = fs.readdirSync(directories.groupChats);
     const file = upload(jsonl);
     const { data } = await postJson('/api/chats/group/import', {}, { 'X-Test-Upload': file['X-Test-Upload'] });
@@ -111,7 +111,7 @@ test('a group chat import that names no group fails and leaves no file', async (
     assert.deepEqual(fs.readdirSync(directories.groupChats), before);
 });
 
-test('a new character has no chat name minted for it', async () => {
+test('mints no chat name for a new character', async () => {
     const created = await postJson('/api/characters/create', { ch_name: 'Ola', first_mes: 'Hi.' });
     assert.equal(created.status, 200);
     const avatar = String(created.data);

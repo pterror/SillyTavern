@@ -35,7 +35,7 @@ beforeAll(async () => {
     constants = await import('../src/constants.js');
 });
 
-describe('local-import-scan: watcher-overflow signal during an in-flight periodic pass', () => {
+describe('local-import-scan watcher overflow during a pass', () => {
     let dataRoot;
     let userCharactersDir;
     let sourceDir;
@@ -79,7 +79,7 @@ describe('local-import-scan: watcher-overflow signal during an in-flight periodi
         delete process.env.SILLYTAVERN_LOCALIMPORT_WATCHENABLED;
     });
 
-    test('an overflow signal arriving while a pass is running starts no overlapping pass, and one more pass after it', async () => {
+    test('runs one more pass after the current one without overlap', async () => {
         const settle = async () => { for (let i = 0; i < 50; i++) await new Promise(resolve => setImmediate(resolve)); };
         const realOpendir = fs.promises.opendir.bind(fs.promises);
         let opendirCallCount = 0;

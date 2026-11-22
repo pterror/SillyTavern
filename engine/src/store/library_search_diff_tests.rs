@@ -611,7 +611,7 @@ fn regression(seed: u64, case: Case) {
 }
 
 #[test]
-fn a_relevance_walk_past_the_work_limit_goes_on_where_it_stopped() {
+fn relevance_walk_resumes_past_limit() {
     regression(
         11,
         Case {
@@ -632,7 +632,7 @@ fn a_relevance_walk_past_the_work_limit_goes_on_where_it_stopped() {
 }
 
 #[test]
-fn an_offset_past_the_tied_matches_skips_their_exact_number() {
+fn offset_skips_exact_tied_matches() {
     regression(
         12,
         Case {
@@ -649,14 +649,14 @@ fn an_offset_past_the_tied_matches_skips_their_exact_number() {
 }
 
 #[test]
-fn random_searches_reach_every_match_under_the_default_limits() {
+fn random_searches_reach_all_matches() {
     for (seed, pairs) in [(1, Pairs::No), (2, Pairs::Written), (3, Pairs::Built)] {
         run(seed, 300, 60, None, pairs);
     }
 }
 
 #[test]
-fn random_searches_reach_every_match_past_the_work_limits() {
+fn random_searches_reach_matches_past_limits() {
     let seeds: Vec<u64> = match std::env::var("LIBDIFF_SEEDS") {
         Ok(n) => (100..100 + n.parse::<u64>().unwrap()).collect(),
         Err(_) => vec![11, 12, 13],

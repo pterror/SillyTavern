@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 
-test('the page holds only tags the server answered, and creates none', async ({ page }) => {
+test('loads only server tags and creates none', async ({ page }) => {
     /** @type {string[]} */
     const creates = [];
     /** @type {Set<string>} */

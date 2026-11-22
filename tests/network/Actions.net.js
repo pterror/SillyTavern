@@ -16,7 +16,7 @@ const test = base.extend({
 });
 
 for (const profile of [PROFILES.local, PROFILES['3g'], PROFILES['phone over vpn'], PROFILES.lossy]) {
-    test(`${profile.name}: each user action is one request; a message shows within ${SEND_BUDGET_MS} ms of sending`, async ({ page }, testInfo) => {
+    test(`makes one request per action on ${profile.name}`, async ({ page }, testInfo) => {
         setLink(PROFILES.local);
         const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const mock = await startLlamaCpp({ reply: n => `Mock reply ${n} ${s}.` });

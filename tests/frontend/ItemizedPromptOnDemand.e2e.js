@@ -70,7 +70,7 @@ function startLlamaCpp() {
     });
 }
 
-test('opening a chat reads no itemization; the Prompt view fetches its message\'s, and the previous one on asking', async ({ page }) => {
+test('fetches itemization only when the Prompt view opens', async ({ page }) => {
     test.setTimeout(90000);
     const mock = await startLlamaCpp();
     try {
@@ -134,7 +134,7 @@ test('opening a chat reads no itemization; the Prompt view fetches its message\'
 });
 
 for (const streaming of [true, false]) {
-    test(`a generated reply (${streaming ? 'streaming' : 'not streaming'}) is stored with its itemization, and shows its Prompt button at once and after a reload`, async ({ page }) => {
+    test(`stores a reply's itemization and shows its Prompt button (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
         const mock = await startLlamaCpp();
         try {
             await testSetup.awaitST({ page });

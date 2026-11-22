@@ -64,7 +64,7 @@ const [, leafId] = await seedMessages(user.store, owner, null, [
 const bookmark = await user.store.chats.createBookmark({ tree: await treeOf(user.store, owner), node_id: leafId, name: 'Main Chat', actor: { user: 'u', session: tab } });
 assert.equal(bookmark.ok, true);
 
-test('POST /api/chats/ancestry: a message\'s bookmark_link is the bookmark made at it', async () => {
+test('POST /api/chats/ancestry returns the bookmark made at a message as bookmark_link', async () => {
     const { status, data } = await postJson(app, '/api/chats/ancestry', { node_id: leafId });
 
     assert.equal(status, 200);
@@ -73,7 +73,7 @@ test('POST /api/chats/ancestry: a message\'s bookmark_link is the bookmark made 
     assert.equal(data.messages[1].extra?.bookmark_link, 'Main Chat');
 });
 
-test('POST /api/chats/ancestry answers the same with a chat_name', async () => {
+test('POST /api/chats/ancestry responds the same with a chat_name', async () => {
     const without = await postJson(app, '/api/chats/ancestry', { node_id: leafId });
     const withName = await postJson(app, '/api/chats/ancestry', { node_id: leafId, chat_name: 'Main Chat' });
 

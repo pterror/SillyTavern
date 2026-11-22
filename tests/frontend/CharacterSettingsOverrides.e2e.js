@@ -22,7 +22,7 @@ async function edit(page, field, text) {
     await box.getByRole('button', { name: 'Confirm', exact: true }).click();
 }
 
-test('chat overrides stay local until OK and Escape discards them', async ({ page }) => {
+test('keeps chat overrides local until OK', async ({ page }) => {
     await setup(page);
     const before = (await metadata(page)).scenario;
     await open(page);
@@ -43,7 +43,7 @@ test('chat overrides stay local until OK and Escape discards them', async ({ pag
     await expect.poll(async () => (await metadata(page)).scenario).toBe('Kept scenario.');
 });
 
-test('expanded override editing shares the inline draft and restores only its own dialog', async ({ page }) => {
+test('shares the inline draft with expanded override editing', async ({ page }) => {
     await setup(page);
     await open(page);
     const section = page.locator('section[aria-label="Scenario"]');
@@ -62,7 +62,7 @@ test('expanded override editing shares the inline draft and restores only its ow
     await expect.poll(async () => (await metadata(page)).scenario).toBe('Expanded draft');
 });
 
-test('remove confirmation clears drafts and cancelling the outer dialog preserves saved overrides', async ({ page }) => {
+test('clears drafts on remove and keeps saved overrides on cancel', async ({ page }) => {
     await setup(page);
     const before = (await metadata(page)).scenario;
     await open(page);
@@ -77,7 +77,7 @@ test('remove confirmation clears drafts and cancelling the outer dialog preserve
     expect((await metadata(page)).scenario).toBe(before);
 });
 
-test('confirming a dialog opened for an earlier chat cannot change the new chat', async ({ page }) => {
+test('leaves the new chat unchanged by a dialog from an earlier chat', async ({ page }) => {
     await setup(page);
     await open(page);
     await edit(page, 'chat_scenario', 'Earlier chat only');

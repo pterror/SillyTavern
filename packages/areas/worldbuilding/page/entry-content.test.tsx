@@ -15,7 +15,7 @@ const client: Client = {
     version: () => 0,
 };
 
-test('entry previews include aliases, trigger keys, a distinct title, and the complete multiline body', () => {
+test('includes aliases, keys, title and full body in previews', () => {
     const text = `${'Long entry text. '.repeat(100)}\n\nFinal paragraph.`;
     const entry: HoverCard = {
         book: '1',

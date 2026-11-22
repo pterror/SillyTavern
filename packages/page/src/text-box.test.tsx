@@ -70,7 +70,7 @@ function mount() {
         },
     };
 }
-test('external writes update a live editor, and cancel restores its original value once', () => {
+test('updates a live editor on external writes and restores on cancel', () => {
     const s = mount();
     s.state.show('before editing');
     expect(s.old.reader).toHaveBeenCalledTimes(1);
@@ -89,7 +89,7 @@ test('external writes update a live editor, and cancel restores its original val
     expect(s.changed).toHaveBeenCalledExactlyOnceWith('before editing');
     expect(s.paint).toHaveBeenLastCalledWith('before editing');
 });
-test('confirm keeps edits; disposal detaches the editor from future writes', () => {
+test('keeps edits on confirm and detaches on disposal', () => {
     const s = mount();
     s.click('.fa-pencil');
     s.edit('kept');

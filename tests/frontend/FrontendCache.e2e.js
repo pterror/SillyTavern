@@ -51,7 +51,7 @@ async function loadAndRecord(page) {
 test.describe('frontend cache', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('a warm load asks the server only for the page', async ({ page }) => {
+    test('requests only the page on a warm load', async ({ page }) => {
         await awaitAppReady(page);
         await loadAndRecord(page);
         const second = await loadAndRecord(page);
@@ -60,7 +60,7 @@ test.describe('frontend cache', () => {
         expect(second.network).toEqual(['/']);
     });
 
-    test('a changed file is fetched on the next load, alone', async ({ page, stServer }) => {
+    test('fetches only a changed file on the next load', async ({ page, stServer }) => {
         await awaitAppReady(page);
         await loadAndRecord(page);
         const userCss = path.join(stServer.dataRoot, '_css', 'user.css');

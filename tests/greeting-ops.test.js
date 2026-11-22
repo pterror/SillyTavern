@@ -29,7 +29,7 @@ const move = (model, from, side, to) => ops.opMove(
 describe('opMove', () => {
     const abcde = () => card(['a', 'b', 'c', 'd', 'e'], null);
 
-    test('before or after an anchor on either side of the source', () => {
+    test('moves before or after an anchor on either side of the source', () => {
         expect(texts(move(abcde(), 1, 'before', 3))).toEqual(['a', 'c', 'b', 'd', 'e']);
         expect(texts(move(abcde(), 1, 'after', 3))).toEqual(['a', 'c', 'd', 'b', 'e']);
         expect(texts(move(abcde(), 3, 'before', 1))).toEqual(['a', 'd', 'b', 'c', 'e']);
@@ -37,44 +37,44 @@ describe('opMove', () => {
         expect(texts(move(abcde(), 0, 'after', 4))).toEqual(['b', 'c', 'd', 'e', 'a']);
     });
 
-    test('says where the ends were', () => {
+    test('reports where the ends were', () => {
         expect(move(abcde(), 1, 'after', 3)).toMatchObject({ ok: true, sourcePosition: 1, targetPosition: 3 });
     });
 
-    test('the default stays on its greeting', () => {
+    test('keeps the default on its greeting', () => {
         expect(defaultText(move(card(['a', 'b', 'c', 'd'], 1), 1, 'after', 3))).toBe('b');
         expect(defaultText(move(card(['a', 'b', 'c', 'd'], 2), 0, 'after', 3))).toBe('c');
     });
 
-    test('each end is the greeting of its id, wherever it is now', () => {
+    test('resolves each end by its id wherever it is', () => {
         const moved = card(['c', 'a', 'b'], null, [2, 0, 1]);
         expect(texts(move(moved, 0, 'after', 2))).toEqual(['c', 'a', 'b']);
         expect(texts(move(moved, 2, 'after', 1))).toEqual(['a', 'b', 'c']);
     });
 
-    test('an end that is gone, or whose text changed, is refused', () => {
+    test('rejects a deleted end or one whose text changed', () => {
         expect(ops.opMove(abcde(), 9, h('b'), 'after', 3, h('d'))).toEqual({ ok: false, reason: 'the greeting is gone' });
         expect(ops.opMove(abcde(), 1, h('x'), 'after', 3, h('d'))).toEqual({ ok: false, reason: 'the greeting changed since it was loaded' });
         expect(ops.opMove(abcde(), 1, h('b'), 'after', 9, h('d'))).toEqual({ ok: false, reason: 'the target greeting is gone' });
         expect(ops.opMove(abcde(), 1, h('b'), 'after', 3, h('x'))).toEqual({ ok: false, reason: 'the target greeting changed since it was loaded' });
     });
 
-    test('an end is never found by its text', () => {
+    test('never finds an end by its text', () => {
         expect(ops.opMove(abcde(), 0, h('b'), 'after', 3, h('d'))).toEqual({ ok: false, reason: 'the greeting changed since it was loaded' });
         expect(ops.opMove(abcde(), 1, h('b'), 'after', 4, h('d'))).toEqual({ ok: false, reason: 'the target greeting changed since it was loaded' });
     });
 
-    test('a greeting cannot be moved next to itself', () => {
+    test('rejects moving a greeting next to itself', () => {
         expect(move(abcde(), 2, 'before', 2)).toEqual({ ok: false, reason: 'cannot move a greeting next to itself' });
     });
 
-    test('a no-op placement returns a model equal to the input', () => {
+    test('returns an equal model for a no-op placement', () => {
         const model = card(['a', 'b', 'c'], 1);
         expect(move(model, 1, 'before', 2).model).toEqual(model);
         expect(move(model, 1, 'after', 0).model).toEqual(model);
     });
 
-    test('the input model is never mutated', () => {
+    test('never mutates the input model', () => {
         const model = card(['a', 'b', 'c'], 0);
         move(model, 0, 'after', 2);
         expect(model).toEqual(card(['a', 'b', 'c'], 0));
@@ -84,27 +84,27 @@ describe('opMove', () => {
 describe('opEdit', () => {
     const abc = () => card(['a', 'b', 'c'], 0);
 
-    test('edits the greeting of the id when its text is the one read', () => {
+    test('edits the greeting by id when its text matches', () => {
         expect(ops.opEdit(abc(), 1, h('b'), 'B')).toEqual({ ok: true, model: card(['a', 'B', 'c'], 0), position: 1, id: 1 });
     });
 
-    test('the greeting is found by its id wherever it moved', () => {
+    test('finds the greeting by its id wherever it moved', () => {
         const result = ops.opEdit(card(['c', 'a', 'b'], 0, [2, 0, 1]), 1, h('b'), 'B');
         expect(texts(result)).toEqual(['c', 'a', 'B']);
         expect(result).toMatchObject({ position: 2, id: 1 });
     });
 
-    test('the default stays where it was', () => {
+    test('keeps the default where it was', () => {
         expect(defaultText(ops.opEdit(card(['a', 'b', 'c'], 2), 1, h('b'), 'B'))).toBe('c');
     });
 
-    test('refuses a greeting that is gone, or whose text changed, and never takes another with the text', () => {
+    test('rejects a deleted or changed greeting without matching by text', () => {
         expect(ops.opEdit(abc(), 7, h('b'), 'X')).toEqual({ ok: false, reason: 'the greeting is gone' });
         expect(ops.opEdit(abc(), 1, h('x'), 'X')).toEqual({ ok: false, reason: 'the greeting changed since it was loaded' });
         expect(ops.opEdit(abc(), 0, h('c'), 'C')).toEqual({ ok: false, reason: 'the greeting changed since it was loaded' });
     });
 
-    test('refuses empty text', () => {
+    test('rejects empty text', () => {
         expect(ops.opEdit(abc(), 1, h('b'), '')).toEqual({ ok: false, reason: 'refused to blank stored greeting text' });
     });
 
@@ -118,16 +118,16 @@ describe('opEdit', () => {
 describe('opDelete', () => {
     const abc = (defaultIndex = 0) => card(['a', 'b', 'c'], defaultIndex);
 
-    test('deletes the greeting of the id when its text is the one read', () => {
+    test('deletes the greeting by id when its text matches', () => {
         expect(ops.opDelete(abc(), 1, h('b'))).toEqual({ ok: true, model: { ...card(['a', 'c'], 0, [0, 2]), nextId: 3 }, position: 1, id: 1 });
     });
 
-    test('the default stays on its greeting, or is none when it is the one deleted', () => {
+    test('keeps the default on its greeting or clears it when deleted', () => {
         expect(defaultText(ops.opDelete(abc(2), 1, h('b')))).toBe('c');
         expect(ops.opDelete(abc(1), 1, h('b')).model.defaultId).toBeNull();
     });
 
-    test('refuses a greeting that is gone, or whose text changed, and never takes another with the text', () => {
+    test('rejects a deleted or changed greeting without matching by text', () => {
         expect(ops.opDelete(abc(), 3, h('x'))).toEqual({ ok: false, reason: 'the greeting is gone' });
         expect(ops.opDelete(abc(), 1, h('x'))).toEqual({ ok: false, reason: 'the greeting changed since it was loaded' });
         expect(ops.opDelete(abc(), 0, h('c'))).toEqual({ ok: false, reason: 'the greeting changed since it was loaded' });
@@ -143,15 +143,15 @@ describe('opDelete', () => {
 describe('opSetDefault', () => {
     const abc = () => card(['a', 'b', 'c'], 0);
 
-    test('makes the greeting of the id the default when its text is the one read', () => {
+    test('sets the greeting by id as default when its text matches', () => {
         expect(ops.opSetDefault(abc(), 1, h('b'))).toEqual({ ok: true, model: card(['a', 'b', 'c'], 1), position: 1, id: 1 });
     });
 
-    test('an already default greeting is no change', () => {
+    test('makes no change for an already default greeting', () => {
         expect(ops.opSetDefault(abc(), 0, h('a')).model).toEqual(abc());
     });
 
-    test('refuses a greeting that is gone, or whose text changed, and never takes another with the text', () => {
+    test('rejects a deleted or changed greeting without matching by text', () => {
         expect(ops.opSetDefault(abc(), 3, h('x'))).toEqual({ ok: false, reason: 'the greeting is gone' });
         expect(ops.opSetDefault(abc(), 1, h('x'))).toEqual({ ok: false, reason: 'the greeting changed since it was loaded' });
         expect(ops.opSetDefault(abc(), 1, h('c'))).toEqual({ ok: false, reason: 'the greeting changed since it was loaded' });
@@ -159,16 +159,16 @@ describe('opSetDefault', () => {
 });
 
 describe('opUnsetDefault', () => {
-    test('clears the default when it is the greeting of the id, with the text read', () => {
+    test('clears the default when it is the greeting by id with matching text', () => {
         expect(ops.opUnsetDefault(card(['a', 'b', 'c'], 1), 1, h('b'))).toEqual({ ok: true, model: card(['a', 'b', 'c'], null) });
     });
 
-    test('refuses when the default is another greeting, or its text changed', () => {
+    test('rejects when the default is another greeting or its text changed', () => {
         expect(ops.opUnsetDefault(card(['a', 'b', 'c'], 2), 1, h('b'))).toEqual({ ok: false, reason: 'default greeting changed since it was loaded' });
         expect(ops.opUnsetDefault(card(['a', 'b', 'c'], 1), 1, h('x'))).toEqual({ ok: false, reason: 'default greeting changed since it was loaded' });
     });
 
-    test('with no default any more it is no change', () => {
+    test('makes no change when there is no default', () => {
         expect(ops.opUnsetDefault(card(['a', 'b'], null), 1, h('b'))).toEqual({ ok: true, model: card(['a', 'b'], null) });
     });
 
@@ -179,34 +179,34 @@ describe('opUnsetDefault', () => {
     });
 });
 
-describe('an edit sent again after it was stored', () => {
-    test('succeeds when the greeting of the id already has the new text', () => {
+describe('a repeated edit', () => {
+    test('succeeds when the greeting already has the new text', () => {
         const model = card(['a', 'X', 'c'], 0);
         expect(ops.opEdit(model, 1, h('b'), 'X')).toEqual({ ok: true, model, position: 1, id: 1 });
     });
 
-    test('is refused when only another greeting has the new text', () => {
+    test('is rejected when only another greeting has the new text', () => {
         expect(ops.opEdit(card(['X', 'a', 'c'], 0), 1, h('b'), 'X')).toEqual({ ok: false, reason: 'the greeting changed since it was loaded' });
     });
 });
 
 describe('opAdd and opAppend', () => {
-    test('append puts the text after the last greeting, whatever the length, and keeps the default', () => {
+    test('appends after the last greeting and keeps the default', () => {
         expect(texts(ops.opAppend(card(['a', 'b'], 1), 'c'))).toEqual(['a', 'b', 'c']);
         expect(defaultText(ops.opAppend(card(['a', 'b'], 1), 'c'))).toBe('b');
     });
 
-    test('the first greeting of a card with none is its default, inserted or appended', () => {
+    test('makes the first greeting of an empty card its default', () => {
         expect(ops.opAdd(card([], null), 0, 0, 'Hi')).toEqual({ ok: true, model: card(['Hi'], 0), position: 0, id: 0 });
         expect(ops.opAppend(card([], null), 'Hi')).toEqual({ ok: true, model: card(['Hi'], 0), position: 0, id: 0 });
     });
 
-    test('a later one leaves the default where it is', () => {
+    test('leaves the default in place for later greetings', () => {
         expect(defaultText(ops.opAdd(card(['a'], null), 0, 1, 'b'))).toBeNull();
         expect(defaultText(ops.opAdd(card(['a', 'b'], 1), 1, 2, 'c'))).toBe('b');
     });
 
-    test('refuses empty text, or a list that changed length', () => {
+    test('rejects empty text or a list that changed length', () => {
         expect(ops.opAppend(card(['a'], 0), '')).toEqual({ ok: false, reason: 'refused to add empty greeting text' });
         expect(ops.opAdd(card(['a'], 0), 1, 2, 'b')).toEqual({ ok: false, reason: 'greeting list length changed since it was loaded' });
     });
@@ -218,10 +218,10 @@ describe('opAdd and opAppend', () => {
     });
 });
 
-describe('a greeting keeps its id', () => {
+describe('greeting ids', () => {
     const abc = () => card(['a', 'b', 'c'], 1, [4, 7, 9]);
 
-    test('through an edit, a move and a delete of another; an add takes the next id and says it', () => {
+    test('survive edits, moves and deletes of other greetings', () => {
         expect(ids(ops.opEdit({ ...abc(), nextId: 12 }, 7, h('b'), 'B'))).toEqual([4, 7, 9]);
         expect(ids(move(abc(), 4, 'after', 9))).toEqual([7, 9, 4]);
         expect(ids(ops.opDelete(abc(), 4, h('a')))).toEqual([7, 9]);
@@ -231,7 +231,7 @@ describe('a greeting keeps its id', () => {
         expect(added.model.nextId).toBe(13);
     });
 
-    test('the default is an id: it stays on its greeting wherever that moves, and goes with it', () => {
+    test('keep the default on its greeting wherever it moves', () => {
         expect(move(abc(), 7, 'after', 9).model.defaultId).toBe(7);
         expect(ops.opAdd(abc(), 0, 3, 'x').model.defaultId).toBe(7);
         expect(ops.opDelete(abc(), 7, h('b')).model.defaultId).toBeNull();
@@ -239,16 +239,16 @@ describe('a greeting keeps its id', () => {
     });
 });
 
-describe('a card has each greeting text once', () => {
+describe('unique greeting text', () => {
     const ab = () => card(['a', 'b'], 0, [3, 5]);
 
-    test('an add or an edit to another greeting\'s text is refused, naming that greeting by its place and id', () => {
+    test('rejects a change to another greeting\'s text and names it', () => {
         expect(ops.opAdd(ab(), 2, 2, 'a')).toEqual({ ok: false, reason: 'same as greeting 1', same: 0, sameId: 3 });
         expect(ops.opAppend(ab(), 'b')).toEqual({ ok: false, reason: 'same as greeting 2', same: 1, sameId: 5 });
         expect(ops.opEdit(ab(), 5, h('b'), 'a')).toEqual({ ok: false, reason: 'same as greeting 1', same: 0, sameId: 3 });
     });
 
-    test('whitespace makes a different text; an edit to its own text is no change', () => {
+    test('treats whitespace as different text', () => {
         expect(ops.opAppend(ab(), 'a ').ok).toBe(true);
         expect(ops.opEdit(ab(), 3, h('a'), 'a')).toEqual({ ok: true, model: ab(), position: 0, id: 3 });
     });

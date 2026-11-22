@@ -60,7 +60,7 @@ async function getBytes(urlPath) {
 describe('character whose PNG is missing', () => {
     const avatar = '11ee9c30-3aaa-7000-8000-000000000001.png';
 
-    test('/characters/<avatar> returns the default avatar bytes', async () => {
+    test('serves the default avatar for /characters/<avatar>', async () => {
         await seedPngLessCharacter(avatar);
 
         const { status, bytes } = await getBytes(`/characters/${avatar}`);
@@ -71,15 +71,15 @@ describe('character whose PNG is missing', () => {
 
 });
 
-describe('missing files that keep their 404', () => {
+describe('missing files', () => {
     const avatar = '11ee9c30-3aaa-7000-8000-000000000002.png';
 
-    test('/characters/<avatar> with no row is a 404', async () => {
+    test('returns 404 for /characters/<avatar> with no row', async () => {
         const { status } = await getBytes(`/characters/${avatar}`);
         expect(status).toBe(404);
     });
 
-    test('a missing sprite is a 404 even when its basename has a row', async () => {
+    test('returns 404 for a missing sprite whose basename has a row', async () => {
         await seedPngLessCharacter('joy.png');
 
         const { status } = await getBytes('/characters/Alice/joy.png');

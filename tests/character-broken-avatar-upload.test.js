@@ -92,14 +92,14 @@ function postForm(route, fields, file, fileName = 'my-avatar.webp') {
 const notAnImage = Buffer.from('this is not an image at all');
 const brokenPng = Buffer.concat([PNG_SIGNATURE, Buffer.from('garbage after the signature')]);
 
-describe('a broken avatar upload', () => {
-    test('creating with no upload still gets the default avatar', async () => {
+describe('broken avatar uploads', () => {
+    test('uses the default avatar when creating without an upload', async () => {
         const res = await postForm('create', { ch_name: 'Alice', file_name: 'Alice' }, null);
         expect(res.status).toBe(200);
         expect(await hasCharacter('Alice.png')).toBe(true);
     });
 
-    test.each([['not an image', notAnImage], ['a broken png', brokenPng]])('creating with %s fails and writes nothing', async (_label, bytes) => {
+    test.each([['not an image', notAnImage], ['a broken png', brokenPng]])('fails to create with %s and writes nothing', async (_label, bytes) => {
         const before = written();
         const res = await postForm('create', { ch_name: 'Bob', file_name: 'Bob' }, bytes);
         expect(res.status).toBe(400);
@@ -108,7 +108,7 @@ describe('a broken avatar upload', () => {
         expect(written()).toEqual(before);
     });
 
-    test.each([['not an image', notAnImage], ['a broken png', brokenPng]])('an avatar edit with %s fails and keeps the old avatar', async (_label, bytes) => {
+    test.each([['not an image', notAnImage], ['a broken png', brokenPng]])('fails an avatar edit with %s and keeps the old avatar', async (_label, bytes) => {
         const created = await postForm('create', { ch_name: 'Alice', file_name: 'Alice' }, null);
         expect(created.status).toBe(200);
         const before = await imageOf('Alice.png');

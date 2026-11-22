@@ -49,7 +49,7 @@ function recordChatRequests(page) {
     return paths;
 }
 
-test('a fork is one request and opens the branch with the chat\'s metadata', async ({ page }) => {
+test('forks in one request and opens the branch with its metadata', async ({ page }) => {
     await testSetup.awaitST({ page });
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const avatar = await createCharacter(page, `Bookmark-${stamp}`);

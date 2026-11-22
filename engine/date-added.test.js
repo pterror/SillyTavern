@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { loadEngine } from './load.js';
 
-test('fractional dates added survive loading, updating, ordering and reopening', async () => {
+test('keeps fractional added dates through updates and reopen', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-engine-fractional-dates-'));
     const engine = loadEngine().binding;
     let store;

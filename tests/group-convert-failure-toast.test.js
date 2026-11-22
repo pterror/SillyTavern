@@ -180,7 +180,7 @@ beforeEach(() => {
     global.toastr.error.mockClear();
 });
 
-test('convertSoloToGroupChat() shows an error toast when POST /api/groups/create fails', async () => {
+test('shows an error toast when convertSoloToGroupChat() fails to create the group', async () => {
     global.fetch = jest.fn(async () => ({ ok: false, status: 500, json: async () => ({ error: 'failed' }) }));
 
     await bookmarks.convertSoloToGroupChat();

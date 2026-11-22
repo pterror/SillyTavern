@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { entityAsOf, mergeEntry, unmerged } from './entry-merge.js';
 
-test('each field takes the side that changed it, nested fields one by one', () => {
+test('takes each field from the side that changed it', () => {
     const base = { comment: 'Ilse', depth: 4, characterFilter: { isExclude: false, names: [], tags: [] } };
     const mine = { ...base, depth: 2, characterFilter: { ...base.characterFilter, isExclude: true } };
     const theirs = { ...base, comment: 'Ilse Varro', characterFilter: { ...base.characterFilter, tags: ['t'] } };
@@ -12,7 +12,7 @@ test('each field takes the side that changed it, nested fields one by one', () =
     });
 });
 
-test('lists of names take both sides\' additions and removals; a field both set differently is a conflict', () => {
+test('merges name lists and conflicts on differing sets', () => {
     const base = { key: ['a', 'b', 'c'], depth: 4 };
     assert.deepEqual(mergeEntry(base, { ...base, key: ['a', 'x', 'b', 'c'] }, { ...base, key: ['a', 'c', 'y'] }), {
         merged: { key: ['a', 'x', 'c', 'y'], depth: 4 },
@@ -23,7 +23,7 @@ test('lists of names take both sides\' additions and removals; a field both set 
     });
 });
 
-test('text both changed merges where the changes are apart; else the conflict holds both texts laid together', () => {
+test('merges separate text changes and conflicts otherwise', () => {
     const base = { content: 'one two three' };
     assert.deepEqual(mergeEntry(base, { content: 'One two three' }, { content: 'one two Three' }), { merged: { content: 'One two Three' } });
     assert.deepEqual(mergeEntry(base, { content: 'one 2 three' }, { content: 'one II three' }), {
@@ -32,11 +32,11 @@ test('text both changed merges where the changes are apart; else the conflict ho
     assert.deepEqual(mergeEntry({}, { comment: 'mine' }, { comment: 'theirs' }).conflicts?.[0]?.field, 'comment', 'a title neither had');
 });
 
-test('without the earlier version, every field the edit changes is a conflict', () => {
+test('conflicts on every changed field without the base version', () => {
     assert.deepEqual(unmerged({ content: 'b', depth: 4 }, { content: 'a', depth: 4 }), [{ field: 'content', base: undefined, mine: 'b', theirs: 'a', merged: 'b' }]);
 });
 
-test('the entity as of an earlier version puts back each value and place changed since, or none when one is unknown', () => {
+test('reverts an entity to an earlier version', () => {
     const entity = /** @type {import('../entity-values.js').StoredEntity} */ ({
         id: 1n, type: 0, key: '1:0', added: 0, version: 9n, fav: false, tags: [], hashes: [],
         values: [{ field: 104, text: 'now' }, { field: 7, json: '2' }, { field: 1024, text: 'new key' }],

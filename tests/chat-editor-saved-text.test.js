@@ -1,12 +1,12 @@
 import { describe, expect, test } from '@jest/globals';
 import { savedText } from '../public/scripts/chat-text/saved-text.js';
 
-describe('an editor\'s stored text', () => {
-    test('is the text it opened with, including none of its edits', () => {
+describe('savedText', () => {
+    test('starts with the opening text and no edits', () => {
         expect(savedText('hello').port.get()).toEqual({ text: 'hello', includes: undefined });
     });
 
-    test('is what a save stored, with the latest edit that save held, and is told so', () => {
+    test('stores a save with its latest edit and notifies', () => {
         const stored = savedText('a');
         let heard = 0;
         stored.port.watch(() => heard++);
@@ -15,14 +15,14 @@ describe('an editor\'s stored text', () => {
         expect(heard).toBe(1);
     });
 
-    test('never goes back to an older save answered after a newer one', () => {
+    test('ignores an older save answered after a newer one', () => {
         const stored = savedText('a');
         stored.saved('abc', '1:3', 2);
         stored.saved('ab', '1:2', 1);
         expect(stored.port.get()).toEqual({ text: 'abc', includes: '1:3' });
     });
 
-    test('stops telling a listener that stopped', () => {
+    test('stops notifying an unsubscribed listener', () => {
         const stored = savedText('a');
         let heard = 0;
         const stop = stored.port.watch(() => heard++);

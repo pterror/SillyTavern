@@ -21,7 +21,7 @@ function stand() {
     return { area, run, read };
 }
 
-test('every name /help takes opens its topic, whatever its case, and any other name the overview', () => {
+test('maps every /help name to its topic, else the overview', () => {
     const cases: Record<string, string> = {
         slash: 'slash',
         commands: 'slash',
@@ -48,7 +48,7 @@ test('every name /help takes opens its topic, whatever its case, and any other n
     for (const [name, topic] of Object.entries(cases)) expect(topicNamed(name), name).toBe(topic);
 });
 
-test('help is closed until opened, and open in the tab that opened it only', async () => {
+test('opens help only in the tab that opened it', async () => {
     const { run, read } = stand();
     expect(await read(PANEL_VIEW, tab('a'))).toEqual({ open: false });
     const opened = await run('help.open', tab('a'), { name: 'macro' });
@@ -57,7 +57,7 @@ test('help is closed until opened, and open in the tab that opened it only', asy
     expect(await read(PANEL_VIEW, tab('b'))).toEqual({ open: false });
 });
 
-test('showing a topic or opening again shows that topic', async () => {
+test('shows the requested topic on show or reopen', async () => {
     const { run, read } = stand();
     await run('help.open', tab('a'), { name: 'format' });
     expect(await run('help.show', tab('a'), { topic: 'hotkeys' })).toEqual({ changed: [PANEL_VIEW] });
@@ -66,7 +66,7 @@ test('showing a topic or opening again shows that topic', async () => {
     expect(await read(PANEL_VIEW, tab('a'))).toEqual({ open: true, topic: 'overview' });
 });
 
-test('a closed panel takes no topic, and its answer carries it closed', async () => {
+test('ignores topics while closed', async () => {
     const { run, read } = stand();
     expect(await run('help.show', tab('a'), { topic: 'slash' })).toEqual({
         refused: 'Help is not open.',
@@ -77,7 +77,7 @@ test('a closed panel takes no topic, and its answer carries it closed', async ()
     expect(await read(PANEL_VIEW, tab('a'))).toEqual({ open: false });
 });
 
-test('however many tabs open help, each keeps its panel until it closes it or is gone', async () => {
+test("keeps each tab's panel until it closes or the tab goes away", async () => {
     const { run, read } = stand();
     const sessions = Array.from({ length: 100 }, (_, i) => `t${i}`);
     for (const session of sessions) await run('help.open', tab(session), { name: 'slash' });
@@ -85,7 +85,7 @@ test('however many tabs open help, each keeps its panel until it closes it or is
         expect(await read(PANEL_VIEW, tab(session))).toEqual({ open: true, topic: 'slash' });
 });
 
-test("a tab that's gone keeps no panel", async () => {
+test('drops the panel of a closed tab', async () => {
     const { area, run, read } = stand();
     await run('help.open', tab('a'), { name: 'slash' });
     area.gone('a');

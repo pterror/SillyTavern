@@ -169,10 +169,10 @@ async function hideChangesOf(page, avatar) {
     });
 }
 
-test.describe('Tag restore adds to what a character already has', () => {
+test.describe('tag restore assignments', () => {
     test.setTimeout(180000);
 
-    test('a card this page has not loaded keeps its tags', async ({ browser, page }) => {
+    test('keeps the tags of an unloaded card', async ({ browser, page }) => {
         const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
             const kept = await createTag(setup, `kept-${stamp}`);
@@ -195,7 +195,7 @@ test.describe('Tag restore adds to what a character already has', () => {
         expect((await serverTagsOf(page, fixture.card)).sort()).toEqual([fixture.added, fixture.kept].sort());
     });
 
-    test('a card this page holds an old copy of keeps the tag another tab gave it', async ({ browser, page }) => {
+    test('keeps a tag another tab gave a stale card', async ({ browser, page }) => {
         const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
             const kept = await createTag(setup, `stale-kept-${stamp}`);
@@ -226,7 +226,7 @@ test.describe('Tag restore adds to what a character already has', () => {
         await expect.poll(() => residentTagsOf(page, fixture.card), { timeout: 15000 }).toEqual(expected);
     });
 
-    test('the report names every key and tag that was not assigned', async ({ browser, page }) => {
+    test('reports every unassigned key and tag', async ({ browser, page }) => {
         const stamp = Date.now();
         const fixture = await withSetupPage(browser, async (setup) => {
             const added = await createTag(setup, `report-added-${stamp}`);
@@ -251,10 +251,10 @@ test.describe('Tag restore adds to what a character already has', () => {
     });
 });
 
-test.describe('Tag restore stores the backup\'s tag definitions', () => {
+test.describe('tag restore definitions', () => {
     test.setTimeout(180000);
 
-    test('a tag only the backup has is stored by the restore and is there after a reload', async ({ browser, page }) => {
+    test('stores a tag only the backup has', async ({ browser, page }) => {
         const stamp = Date.now();
         const card = await withSetupPage(browser, setup => createCharacter(setup, `TagRestoreNewTag-${stamp}`));
         const id = `tag-restore-new-${stamp}`;
@@ -286,7 +286,7 @@ test.describe('Tag restore stores the backup\'s tag definitions', () => {
         expect(wholeListSaves).toEqual([]);
     });
 
-    test('Overwrite: a backup tag named like an existing one updates that tag instead of adding a second', async ({ browser, page }) => {
+    test('updates a same-named tag in Overwrite mode', async ({ browser, page }) => {
         const stamp = Date.now();
         const name = `same-name-${stamp}`;
         const fixture = await withSetupPage(browser, async (setup) => {

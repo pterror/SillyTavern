@@ -5,7 +5,7 @@ import { UiProvider } from './context.ts';
 import type { Ui } from './context.ts';
 import { MacroPreview } from './macro-preview.tsx';
 
-test('a failed preview can retry the captured text and safely display the answer', async () => {
+test('retries a failed preview with the captured text', async () => {
     const host = document.createElement('div');
     document.body.append(host);
     const load = vi

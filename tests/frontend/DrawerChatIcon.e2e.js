@@ -52,7 +52,7 @@ test.describe('Chat icon in the drawer bar', () => {
         await setDrawerBarMobilePosition(page, 'top');
     });
 
-    test('shown only with stacked drawers on, first in the bar', async ({ page }) => {
+    test('appears first in the bar only with stacked drawers', async ({ page }) => {
         await setStackedDrawers(page, false);
         await expect(chatIcon(page)).toBeHidden();
 
@@ -63,7 +63,7 @@ test.describe('Chat icon in the drawer bar', () => {
         expect(firstShown).toBe('chat-button');
     });
 
-    test('brings forward a chat that fullscreen character management covers entirely, and is lit while the chat is in front', async ({ page }) => {
+    test('brings forward a chat covered by fullscreen character management', async ({ page }) => {
         await setStackedDrawers(page, true);
         await expect(chatIcon(page)).toHaveClass(/stackFront/);
 
@@ -89,7 +89,7 @@ test.describe('Chat icon in the drawer bar', () => {
         await expect(chatIcon(page)).not.toHaveClass(/stackFront/);
     });
 
-    test('goes dark while a drawer covers part of the chat, and lights when the chat comes forward', async ({ page }) => {
+    test('dims while a drawer partly covers the chat', async ({ page }) => {
         await setStackedDrawers(page, true);
         await page.locator('#user-settings-button .drawer-icon').click();
         await expect(page.locator('#user-settings-block')).toHaveClass(/openDrawer/);
@@ -101,7 +101,7 @@ test.describe('Chat icon in the drawer bar', () => {
     });
 
     for (const position of ['top', 'bottom', 'left', 'right']) {
-        test(`shown in the bar at the ${position}`, async ({ page }) => {
+        test(`appears in the bar at the ${position}`, async ({ page }) => {
             await setStackedDrawers(page, true);
             await setDrawerBarPosition(page, position);
             await expect(chatIcon(page)).toBeVisible();
@@ -125,7 +125,7 @@ test.describe('Chat icon in the drawer bar, mobile', () => {
     });
 
     for (const position of ['top', 'bottom']) {
-        test(`shown in the bar at the ${position}`, async ({ page }) => {
+        test(`appears in the bar at the ${position}`, async ({ page }) => {
             await setStackedDrawers(page, true);
             await setDrawerBarMobilePosition(page, position);
             await expect(chatIcon(page)).toBeVisible();

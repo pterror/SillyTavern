@@ -29,7 +29,7 @@ const corpus = [
 ];
 
 for (const [name, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
-    test(`${name}: every message shape comes back byte for byte`, async () => {
+    test(`${name}: round-trips every message shape byte for byte`, async () => {
         const store = await engine.Store.open(path.join(tmp, name));
         await store.commit([{ kind: 'keyMap', user: 1n, key: Buffer.from('user') }]);
         const records = [];
@@ -59,7 +59,7 @@ for (const [name, engine] of Object.entries({ native: loadEngine().binding, wasm
     });
 }
 
-test('a speaker\'s name at a time is what it was called then; a message stores no name where that is the speaker\'s', () => {
+test('resolves a speaker\'s name at a time and stores only differing names', () => {
     const renamed = { id: 7n, name: 'Third', avatar: 'a.png', renames: [{ until: 100, name: 'First' }, { until: 200, name: 'Second' }] };
     assert.deepEqual([50, 99, 100, 150, 200, 900].map(time => speakerNameAt(renamed, time)), ['First', 'First', 'Second', 'Second', 'Third', 'Third']);
     assert.equal(speakerNameAt(alice, 5), 'Alice');

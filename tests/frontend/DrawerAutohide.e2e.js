@@ -15,7 +15,7 @@ async function pinGallery(page) {
     if (!await pin.isChecked()) await pin.evaluate(el => el.click());
 }
 
-test.describe('Fullscreen drawers hide when split', () => {
+test.describe('fullscreen drawer autohide', () => {
     test.beforeEach(testSetup.awaitST);
 
     test.beforeEach(async ({ page }) => {
@@ -27,7 +27,7 @@ test.describe('Fullscreen drawers hide when split', () => {
         await setStackedDrawers(page, false);
     });
 
-    test('the chat down its middle hides the fullscreen gallery; covering only its top keeps it', async ({ page }) => {
+    test('hides the gallery when the chat splits its middle', async ({ page }) => {
         await setStackedDrawers(page, true);
         await page.locator('#rightNavDrawerIcon').click();
         await expect(page.locator('#right-nav-panel.galleryFullscreen')).toBeVisible();

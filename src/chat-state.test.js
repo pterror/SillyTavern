@@ -41,7 +41,7 @@ async function open(engine) {
 }
 
 for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
-    test(`${kind}: two tabs changing different variables keep both`, async () => {
+    test(`${kind}: keeps both tabs' changes to different variables`, async () => {
         const { chats, t, at, state } = await open(engine);
         await chats.mergeMetadata({ tree: t, at, set: { variables: { hp: 3 } }, unset: [], actor: tabA });
         await chats.mergeMetadata({ tree: t, at, set: { variables: { mp: 1 } }, unset: [], actor: tabB });
@@ -61,7 +61,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
     });
 
 
-    test(`${kind}: a reply's state changes are part of it when it is generated again`, async () => {
+    test(`${kind}: keeps a reply's state changes on regeneration`, async () => {
         const { chats, t, at } = await open(engine);
         const reply = { name: 'Cara', is_user: false, mes: 'You find a coin.', extra: {} };
         const gain = [{ key: 'gold', variable: true, value: 1 }, { key: 'scene', value: 'road' }];
@@ -106,7 +106,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
             [[{ key: 'took', variable: true, value: 'true' }]]);
     });
 
-    test(`${kind}: only a regenerated reply is matched by its changes; a tool-call turn is never matched`, async () => {
+    test(`${kind}: matches changes only to a regenerated reply`, async () => {
         const { chats, t, at } = await open(engine);
         const reply = { name: 'Cara', is_user: false, mes: 'You find a coin.', extra: {} };
         const append = (contents, changes, regenerated = false) => chats.appendMessages({ tree: t, treeSpeaker: cara, after: at, contents, changes, regenerated, actor: tabA });
@@ -127,7 +127,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.equal(edit.refused.length, 1);
     });
 
-    test(`${kind}: a continue's state changes hang on the reply it continues, with the continue`, async () => {
+    test(`${kind}: attaches a continue's state changes to the continued reply`, async () => {
         const { chats, t, at } = await open(engine);
         const reply = { name: 'Cara', is_user: false, mes: 'You find', extra: {} };
         const [r] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: at, contents: [reply], changes: [[{ key: 'gold', variable: true, value: 1 }]], actor: tabA })).node_ids;
@@ -144,7 +144,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.equal((await chats.store.chatRead('nextIds', {})).change, head.change);
     });
 
-    test(`${kind}: two pages' per-variable changes merged by the engine leave each page's change`, async () => {
+    test(`${kind}: merges two pages' per-variable changes`, async () => {
         const { chats, t, at, state } = await open(engine);
         const page = async () => {
             const metadata = {};

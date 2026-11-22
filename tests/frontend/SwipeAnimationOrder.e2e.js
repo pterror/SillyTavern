@@ -102,7 +102,7 @@ function phases(frames, outSign) {
 test.describe('Swipe animation order', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('a greeting swipe slides the old text out and the new text in', async ({ page }) => {
+    test('slides old text out and new text in on a greeting swipe', async ({ page }) => {
         const avatar = await createCharacter(page, `SwipeOrder ${Date.now()}`);
         await openCharacter(page, avatar);
         expect(await page.evaluate(() => {
@@ -119,7 +119,7 @@ test.describe('Swipe animation order', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(GREETINGS[1]);
     });
 
-    test('what follows the swiped message changes once, at the swap', async ({ page }) => {
+    test('updates the following messages once at the swap', async ({ page }) => {
         const avatar = await createCharacter(page, `SwipeOrderCont ${Date.now()}`);
         await openCharacter(page, avatar);
         await page.evaluate(async () => {
@@ -148,7 +148,7 @@ test.describe('Swipe animation order', () => {
         await expect(page.locator('#chat .mes.last_mes')).toHaveAttribute('mesid', '1');
     });
 
-    test('fast repeated swipes and an overswipe end on the right text', async ({ page }) => {
+    test('ends on the right text after fast swipes and an overswipe', async ({ page }) => {
         const avatar = await createCharacter(page, `SwipeOrderFast ${Date.now()}`);
         await openCharacter(page, avatar);
         for (const id of [1, 2, 3]) {

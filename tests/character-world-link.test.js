@@ -74,29 +74,29 @@ function card(link, book) {
 describe('resolveCharacterWorldLink', () => {
     const exists = (...names) => (name) => names.includes(name);
 
-    test('no link is NONE, with or without an embedded book', () => {
+    test('returns NONE without a link', () => {
         expect(resolveCharacterWorldLink(card('', embeddedBook('Any')), exists())).toBe(character_world_link.NONE);
         expect(resolveCharacterWorldLink({ data: {} }, exists())).toBe(character_world_link.NONE);
         expect(resolveCharacterWorldLink(null, exists())).toBe(character_world_link.NONE);
         expect(resolveCharacterWorldLink(undefined, exists())).toBe(character_world_link.NONE);
     });
 
-    test('a World file under the linked name is FILE, even when the card embeds a book', () => {
+    test('returns FILE for a World file under the linked name', () => {
         expect(resolveCharacterWorldLink(card('Book', embeddedBook('Book')), exists('Book'))).toBe(character_world_link.FILE);
         expect(resolveCharacterWorldLink(card('Book'), exists('Book'))).toBe(character_world_link.FILE);
     });
 
-    test('no file and an embedded book is EMBEDDED, whatever the embedded book is named', () => {
+    test('returns EMBEDDED for an embedded book without a file', () => {
         expect(resolveCharacterWorldLink(card('Book', embeddedBook('Book')), exists())).toBe(character_world_link.EMBEDDED);
         expect(resolveCharacterWorldLink(card('Book', embeddedBook('Something Else')), exists())).toBe(character_world_link.EMBEDDED);
         expect(resolveCharacterWorldLink(card('Book', { entries: [] }), exists())).toBe(character_world_link.EMBEDDED);
     });
 
-    test('no file and no embedded book is MISSING', () => {
+    test('returns MISSING without a file or embedded book', () => {
         expect(resolveCharacterWorldLink(card('Book'), exists('Other'))).toBe(character_world_link.MISSING);
     });
 
-    test('asks about the linked name only', () => {
+    test('looks up only the linked name', () => {
         const asked = [];
         resolveCharacterWorldLink(card('Book', embeddedBook('Inner Name')), (name) => {
             asked.push(name);
@@ -107,7 +107,7 @@ describe('resolveCharacterWorldLink', () => {
 });
 
 describe('getCharacterWorldLink (server)', () => {
-    test('answers from the stored books and never prints', async () => {
+    test('answers from stored books without logging', async () => {
         await writeWorld('Stored', {});
         const errors = captureErrors();
 
@@ -119,8 +119,8 @@ describe('getCharacterWorldLink (server)', () => {
     });
 });
 
-describe('generation (resolveWorldInfoCandidates) with a link to the embedded book', () => {
-    test('uses the embedded book, prints nothing and never reads the name as a book', async () => {
+describe('resolveWorldInfoCandidates with an embedded book link', () => {
+    test('uses the embedded book without logging or reading the name', async () => {
         const character = card('Harbor Lore', embeddedBook('Harbor Lore', 'The lighthouse keeper is named Ida.'));
         const errors = captureErrors();
         const reads = countReads('Harbor Lore');
@@ -136,7 +136,7 @@ describe('generation (resolveWorldInfoCandidates) with a link to the embedded bo
         expect(reads()).toBe(0);
     });
 
-    test('the same name as an additional lorebook is not read as a book either', async () => {
+    test('does not read the same name as an additional lorebook', async () => {
         const character = card('Pier Lore', embeddedBook('Pier Lore'));
         const errors = captureErrors();
 
@@ -146,7 +146,7 @@ describe('generation (resolveWorldInfoCandidates) with a link to the embedded bo
         expect(printsFor(errors, 'Pier Lore')).toBe(0);
     });
 
-    test('a book under the linked name wins over the embedded book', async () => {
+    test('prefers a book under the linked name over the embedded book', async () => {
         await writeWorld('Harbor File', { 0: { uid: 0, key: ['pier'], content: 'From the file', order: 5 } });
         const character = card('Harbor File', embeddedBook('Harbor File', 'From the card'));
 
@@ -155,7 +155,7 @@ describe('generation (resolveWorldInfoCandidates) with a link to the embedded bo
         expect(entries.map(e => [e.world, e.content])).toEqual([['Harbor File', 'From the file']]);
     });
 
-    test('a link with no book and no embedded book still reads the name, printing once, as before', async () => {
+    test('reads the name and logs once without any book', async () => {
         const character = card('Nowhere Lore');
         const errors = captureErrors();
 
@@ -178,7 +178,7 @@ describe('card save (charaFormatData)', () => {
         return () => spy.mock.calls.length;
     }
 
-    test('keeps the card\'s own book as sent, whatever world it links, reads no book and prints nothing', async () => {
+    test('keeps the card\'s own book as sent without reading a book', async () => {
         await writeWorld('Keeper File', { 0: { uid: 0, key: ['pier'], content: 'From the file', order: 5 } });
         const book = embeddedBook('Keeper Lore', 'Kept as sent');
         const errors = captureErrors();

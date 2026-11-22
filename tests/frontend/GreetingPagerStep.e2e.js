@@ -41,7 +41,7 @@ async function openCharacter(page, avatar) {
     await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
 }
 
-test.describe('the number box of the greeting pager', () => {
+test.describe('greeting pager number box', () => {
     test.beforeEach(testSetup.awaitST);
 
     /**
@@ -56,7 +56,7 @@ test.describe('the number box of the greeting pager', () => {
         return g;
     }
 
-    test('switches greeting at once on the arrow keys, but not on typing until Enter', async ({ page }) => {
+    test('switches on arrow keys at once and on typing only after Enter', async ({ page }) => {
         const g = await open(page);
         const input = page.locator('.greeting-pager-input');
         let kept = 0;
@@ -81,7 +81,7 @@ test.describe('the number box of the greeting pager', () => {
         await expect(page.locator('#greeting_field')).toHaveValue(g[3]);
     });
 
-    test('does not go past the last greeting or before the first', async ({ page }) => {
+    test('stays between the first and last greeting', async ({ page }) => {
         const g = await open(page);
         const input = page.locator('.greeting-pager-input');
         await input.focus();
@@ -104,7 +104,7 @@ test.describe('the number box of the greeting pager', () => {
         await expect(page.locator('#greeting_field')).toHaveValue(g[1]);
     });
 
-    test('refuses a step while a field is being edited and shows the greeting again', async ({ page }) => {
+    test('rejects a step during a field edit and restores the greeting', async ({ page }) => {
         const g = await open(page);
         const input = page.locator('.greeting-pager-input');
         await page.locator('.field_edit_toggle[data-for="greeting_field"]').click();

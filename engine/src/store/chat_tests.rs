@@ -1321,12 +1321,12 @@ fn open_with_actors(dir: &std::path::Path, pool: Arc<Pool>) -> (Store, Model) {
 }
 
 #[test]
-fn chat_structures_follow_commits_reopens_crashes_and_cleaning() {
+fn chat_structures_follow_changes() {
     chat_structures_follow_commits_reopens_crashes_and_cleaning_in(&small_pool);
 }
 
 #[test]
-fn chat_structures_follow_commits_reopens_crashes_and_cleaning_simulated() {
+fn chat_structures_follow_changes_simulated() {
     for seed in crate::keyspace::exec::sim_seeds(1) {
         chat_structures_follow_commits_reopens_crashes_and_cleaning_in(&|| Pool::simulated(16 << 10, 64 << 10, 2, 2, seed));
     }
@@ -1398,7 +1398,7 @@ fn chat_structures_follow_commits_reopens_crashes_and_cleaning_in(mk: &dyn Fn() 
 }
 
 #[test]
-fn a_large_moved_subtree_gets_its_depths_in_slices_marked_meanwhile() {
+fn large_move_rewrites_depths_in_slices() {
     let dir = temp_dir("depth");
     let (s, mut model) = open_with_actors(&dir, small_pool());
     let n = (sessions::DEPTH_SLICE * 3) as u64;
@@ -1462,7 +1462,7 @@ fn a_large_moved_subtree_gets_its_depths_in_slices_marked_meanwhile() {
 }
 
 #[test]
-fn a_depth_rewrite_cut_off_by_a_crash_resumes_on_open() {
+fn interrupted_depth_rewrite_resumes() {
     let dir = temp_dir("depth-crash");
     let (s, mut model) = open_with_actors(&dir, small_pool());
     let n = (sessions::DEPTH_SLICE * 4) as u64;
@@ -1511,7 +1511,7 @@ fn a_depth_rewrite_cut_off_by_a_crash_resumes_on_open() {
 }
 
 #[test]
-fn deleting_messages_and_sessions_moves_what_named_them() {
+fn deletes_move_dependent_references() {
     let dir = temp_dir("gone");
     let (s, mut model) = open_with_actors(&dir, small_pool());
     let recs = vec![
@@ -1624,7 +1624,7 @@ fn deleting_messages_and_sessions_moves_what_named_them() {
 }
 
 #[test]
-fn a_users_position_set_by_no_session_is_where_they_land_until_a_session_moves() {
+fn sessionless_position_is_landing_spot() {
     let dir = temp_dir("user-position");
     let (s, mut model) = open_with_actors(&dir, small_pool());
     let recs = vec![
@@ -1699,7 +1699,7 @@ fn a_users_position_set_by_no_session_is_where_they_land_until_a_session_moves()
 }
 
 #[test]
-fn a_bookmark_outliving_the_message_it_was_made_at_leaves_nothing_when_it_goes() {
+fn orphaned_bookmark_delete_leaves_nothing() {
     let dir = temp_dir("stray");
     let (s, mut model) = open_with_actors(&dir, small_pool());
     let recs = vec![
@@ -1744,7 +1744,7 @@ fn a_bookmark_outliving_the_message_it_was_made_at_leaves_nothing_when_it_goes()
 }
 
 #[test]
-fn a_current_chat_is_per_session_and_tree_and_changes_only_by_its_records() {
+fn current_chat_is_per_session_and_tree() {
     let dir = temp_dir("current");
     let (s, mut model) = open_with_actors(&dir, small_pool());
     let recs = vec![
@@ -1816,7 +1816,7 @@ fn a_current_chat_is_per_session_and_tree_and_changes_only_by_its_records() {
 }
 
 #[test]
-fn a_conversation_name_is_per_session_and_tree_and_names_find_their_chats_in_any_tree() {
+fn conversation_names_per_session_and_tree() {
     let dir = temp_dir("convo-names");
     let (s, mut model) = open_with_actors(&dir, small_pool());
     let recs = vec![
@@ -1884,7 +1884,7 @@ fn a_conversation_name_is_per_session_and_tree_and_names_find_their_chats_in_any
 }
 
 #[test]
-fn conversations_are_ordered_by_the_meaningful_activity_of_the_acting_sessions_current_chat() {
+fn conversations_ordered_by_activity() {
     use sessions::Convo::{Bookmark, Session};
     let dir = temp_dir("convos");
     let (s, mut model) = open_with_actors(&dir, small_pool());
@@ -1991,7 +1991,7 @@ fn conversations_are_ordered_by_the_meaningful_activity_of_the_acting_sessions_c
 }
 
 #[test]
-fn chat_writes_that_cant_apply_are_refused_and_write_nothing() {
+fn invalid_chat_writes_are_rejected() {
     let dir = temp_dir("refuse");
     let (s, mut model) = open_with_actors(&dir, small_pool());
     let a = append(&mut model, 1, None, 10, "a", Some(vec![1; 16]), Some(1), 1);
@@ -2148,7 +2148,7 @@ fn chat_writes_that_cant_apply_are_refused_and_write_nothing() {
 }
 
 #[test]
-fn a_message_text_lives_in_its_append_until_replaced_and_its_search_follows() {
+fn message_text_stays_in_append_until_replaced() {
     let dir = temp_dir("text");
     let (s, mut model) = open_with_actors(&dir, small_pool());
     s.commit_wait(vec![append(
@@ -2220,7 +2220,7 @@ fn a_message_text_lives_in_its_append_until_replaced_and_its_search_follows() {
 }
 
 #[test]
-fn chat_records_round_trip_their_bytes() {
+fn chat_records_round_trip() {
     let k = kind_by_name("messageAppend").unwrap();
     let r = Record::new(
         k,
@@ -2315,7 +2315,7 @@ fn msg_json(m: u64, code: u64, json: &str) -> Record {
 }
 
 #[test]
-fn stats_count_as_today_and_place_the_owner_in_the_library() {
+fn stats_count_today_and_place_owner() {
     let dir = temp_dir("stats");
     let (s, _) = open_with_actors(&dir, small_pool());
     let chars: Vec<Record> = [(500, "a.png"), (501, "b.png")]
@@ -2458,7 +2458,7 @@ fn stats_count_as_today_and_place_the_owner_in_the_library() {
 }
 
 #[test]
-fn history_steps_move_a_cursor_and_opening_choices_last_until_an_opening_is_chosen() {
+fn history_steps_move_cursor() {
     let dir = temp_dir("steps");
     let (s, mut model) = open_with_actors(&dir, small_pool());
     let recs = vec![
@@ -2621,7 +2621,7 @@ fn fork_rec(s: u64, from: u64, len: u64, cursor: u64) -> Record {
 }
 
 #[test]
-fn a_fork_reads_its_originals_history_and_keeps_it_through_the_originals_delete() {
+fn fork_keeps_original_history() {
     let dir = temp_dir("fork");
     let (s, mut model) = open_with_actors(&dir, small_pool());
     let recs = vec![
@@ -2711,7 +2711,7 @@ fn a_fork_reads_its_originals_history_and_keeps_it_through_the_originals_delete(
 }
 
 #[test]
-fn a_fork_at_a_gone_entry_lands_where_a_step_back_would() {
+fn fork_at_deleted_entry_steps_back() {
     let dir = temp_dir("fork-gone");
     let (s, mut model) = open_with_actors(&dir, small_pool());
     let recs = vec![
@@ -2745,7 +2745,7 @@ fn a_fork_at_a_gone_entry_lands_where_a_step_back_would() {
 }
 
 #[test]
-fn jump_depths_are_myers_skew_binary_and_reach_any_depth_in_log_steps() {
+fn jump_depths_are_skew_binary() {
     let mut j = vec![0u64];
     for n in 1..100_000u64 {
         let p = n - 1;
@@ -2780,7 +2780,7 @@ fn commit_without_slices(s: &Store, recs: Vec<Record>) {
 }
 
 #[test]
-fn a_subtree_being_deleted_reads_as_deleted_and_its_delete_resumes_after_a_crash() {
+fn deleting_subtree_reads_as_deleted() {
     let dir = temp_dir("prune");
     let (s, mut model) = open_with_actors(&dir, small_pool());
     let n = (prune::PRUNE_SLICE * 3) as u64;
@@ -3026,7 +3026,7 @@ fn a_subtree_being_deleted_reads_as_deleted_and_its_delete_resumes_after_a_crash
 }
 
 #[test]
-fn a_delete_beside_a_move_dooms_only_its_subtree_while_depths_are_rewritten() {
+fn delete_during_move_dooms_only_subtree() {
     let dir = temp_dir("prune-move");
     let (s, mut model) = open_with_actors(&dir, small_pool());
     let n = (sessions::DEPTH_SLICE * 3) as u64;
@@ -3089,7 +3089,7 @@ fn a_delete_beside_a_move_dooms_only_its_subtree_while_depths_are_rewritten() {
 }
 
 #[test]
-fn a_send_key_of_a_message_being_deleted_stores_a_new_message() {
+fn send_key_of_deleting_message_stores_new() {
     let dir = temp_dir("prune-send-key");
     let (s, mut model) = open_with_actors(&dir, small_pool());
     let n = (prune::PRUNE_SLICE * 2) as u64;
@@ -3144,7 +3144,7 @@ fn a_send_key_of_a_message_being_deleted_stores_a_new_message() {
 }
 
 #[test]
-fn a_bookmark_at_a_trees_root_is_named_moves_with_a_new_opening_and_goes() {
+fn root_bookmark_follows_new_greeting() {
     let dir = temp_dir("root-bookmark");
     let (s, mut model) = open_with_actors(&dir, small_pool());
     let root = |b: u64, mode: u64, tree: u64| {
@@ -3213,7 +3213,7 @@ fn a_bookmark_at_a_trees_root_is_named_moves_with_a_new_opening_and_goes() {
 }
 
 #[test]
-fn a_moved_bookmark_takes_its_place_and_time_in_its_tree_and_keeps_where_it_was_made() {
+fn moved_bookmark_keeps_origin() {
     let dir = temp_dir("bookmark-move");
     let (s, mut model) = open_with_actors(&dir, small_pool());
     let a = append(&mut model, 7, None, 5, "a", None, None, 1);
@@ -3299,7 +3299,7 @@ fn a_moved_bookmark_takes_its_place_and_time_in_its_tree_and_keeps_where_it_was_
 }
 
 #[test]
-fn an_unowned_tree_keeps_its_messages_until_a_character_takes_its_id() {
+fn unowned_tree_keeps_messages() {
     use super::library::{self, CHARACTER, CHAT_SIZE, LAST_CHAT, TREE};
     let dir = temp_dir("unowned");
     let (s, mut model) = open_with_actors(&dir, small_pool());
@@ -3375,7 +3375,7 @@ fn regroup(m: u64, after: Option<u64>, first: bool, group: u64) -> Record {
 }
 
 #[test]
-fn a_place_moves_a_message_among_its_alternatives_and_nowhere_else() {
+fn place_moves_message_among_swipes() {
     let dir = temp_dir("place");
     let (s, mut model) = open_with_actors(&dir, small_pool());
     s.commit_wait(vec![
@@ -3419,7 +3419,7 @@ fn a_place_moves_a_message_among_its_alternatives_and_nowhere_else() {
 }
 
 #[test]
-fn the_cutover_lists_every_reply_and_opening_in_its_old_order_and_drops_the_old_keys() {
+fn cutover_keeps_reply_and_greeting_order() {
     let dir = temp_dir("order-cutover");
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
     let old = |structure: u64, owner: u64, time: i64, m: u64| {
@@ -3478,7 +3478,7 @@ fn the_cutover_lists_every_reply_and_opening_in_its_old_order_and_drops_the_old_
 }
 
 #[test]
-fn openings_keep_a_list_per_greeting_group_and_a_tree_shows_the_last_of_its_highest_group() {
+fn greetings_listed_per_greeting_group() {
     let dir = temp_dir("groups");
     let (s, mut model) = open_with_actors(&dir, small_pool());
     s.commit_wait(vec![

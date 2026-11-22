@@ -64,7 +64,7 @@ fn get(s: &Store, table: u64, n: u64) -> Option<(u64, Vec<u8>)> {
 }
 
 #[test]
-fn many_results_are_read_at_once_in_the_order_asked() {
+fn batch_reads_keep_request_order() {
     let dir = temp_dir("many");
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
     put(&s, vec![p(0, 1, &[1], false), p(0, 3, &[3], false)], 1000);
@@ -75,7 +75,7 @@ fn many_results_are_read_at_once_in_the_order_asked() {
 }
 
 #[test]
-fn results_are_kept_marked_used_replaced_and_evicted_least_recently_used_first() {
+fn evicts_least_recently_used_first() {
     let dir = temp_dir("lru");
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
     for n in 0..40 {

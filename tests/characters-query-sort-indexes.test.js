@@ -97,8 +97,8 @@ async function listed(params) {
 const SORTS = ['name', 'fav', 'date_added', 'date_last_chat', 'chat_size', 'create_date', 'data_size'];
 const FAVS = [undefined, true, false];
 
-describe('/query sorted pages: ties in creation order', () => {
-    test('every sort, direction and fav filter lists the same, and pages join up', async () => {
+describe('/query sorted pages with creation-order ties', () => {
+    test('lists the expected order for every sort and fav filter', async () => {
         await seed();
         for (const sortField of SORTS) {
             for (const sortOrder of ['asc', 'desc']) {
@@ -116,7 +116,7 @@ describe('/query sorted pages: ties in creation order', () => {
         }
     });
 
-    test('following each page\'s cursor lists the same as paging by offset', async () => {
+    test('matches offset paging when following cursors', async () => {
         await seed();
         for (const sortField of SORTS) {
             for (const sortOrder of ['asc', 'desc']) {
@@ -136,7 +136,7 @@ describe('/query sorted pages: ties in creation order', () => {
         }
     });
 
-    test('a cursor carries on after its last row when rows are added before it, and one made for another sort is refused', async () => {
+    test('keeps a cursor valid when rows are added before it', async () => {
         await seed();
         const first = await user.store.lib.query({ sortField: 'name', sortOrder: 'asc', offset: 0, limit: 3, wantTotal: false });
         const seen = first.rows.map(idOf);
@@ -151,7 +151,7 @@ describe('/query sorted pages: ties in creation order', () => {
     });
 });
 
-describe('/query with characters only: the same walk, cursor and work cap', () => {
+describe('/query with characters only', () => {
     /**
      * @param {string} sortField
      * @param {'asc'|'desc'} sortOrder
@@ -159,7 +159,7 @@ describe('/query with characters only: the same walk, cursor and work cap', () =
      */
     const expectedCharacters = (sortField, sortOrder, fav) => expected(sortField, sortOrder, fav).filter(e => e.startsWith('character:')).map(e => e.slice('character:'.length));
 
-    test('every sort, direction and fav filter lists in order, and following each page\'s cursor joins up', async () => {
+    test('lists in order and joins pages in every sort', async () => {
         await seed();
         for (const sortField of SORTS) {
             for (const sortOrder of ['asc', 'desc']) {
@@ -183,7 +183,7 @@ describe('/query with characters only: the same walk, cursor and work cap', () =
         }
     });
 
-    test('past the work cap, a page answers `more` and a cursor, and following them lists everything once', async () => {
+    test('returns `more` and a cursor past the work cap', async () => {
         await seed();
         {
             const excludeIds = ['a.png', 'b.png'];
@@ -203,7 +203,7 @@ describe('/query with characters only: the same walk, cursor and work cap', () =
         }
     });
 
-    test('hash rows come in the same order as rows', async () => {
+    test('returns hash rows in the same order as rows', async () => {
         await seed();
         const result = await user.store.lib.query({ includeGroups: false, sortField: 'date_added', sortOrder: 'desc', offset: 0, limit: 100, wantTotal: false, wantRows: false, wantHashes: true });
         expect(result.hashRows.map(r => r.id)).toEqual(expectedCharacters('date_added', 'desc', undefined));

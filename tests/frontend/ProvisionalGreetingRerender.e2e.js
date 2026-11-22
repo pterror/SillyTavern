@@ -208,10 +208,10 @@ async function switchPersona(page, avatarId) {
 
 const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 
-test.describe('provisional greeting follows greeting saves', () => {
+test.describe('provisional greeting rerender', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('editing the showing greeting in the sidebar pager keeps it shown with its new text', async ({ page }) => {
+    test('keeps the greeting visible after a pager edit', async ({ page }) => {
         const s = stamp();
         const name = `ProvEdit-${s}`;
         const [g0, g1, g2] = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
@@ -246,7 +246,7 @@ test.describe('provisional greeting follows greeting saves', () => {
         expect((await fetchOpenings(page, avatar)).stored).toBe(0);
     });
 
-    test('deleting the showing greeting when it was last shows the default greeting', async ({ page }) => {
+    test('shows the default after deleting the last current greeting', async ({ page }) => {
         const s = stamp();
         const [g0, g1, g2] = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `ProvDelete-${s}`, [g0, g1, g2]);
@@ -270,7 +270,7 @@ test.describe('provisional greeting follows greeting saves', () => {
         expect((await fetchOpenings(page, avatar)).stored).toBe(0);
     });
 
-    test('add, edit of another greeting and move rebuild the swipes and keep the showing greeting; a default set or unset shows the default', async ({ page }) => {
+    test('rebuilds swipes on add, edit and move and keeps the current greeting', async ({ page }) => {
         const s = stamp();
         const [g0, g1, g2] = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `ProvOtherOps-${s}`, [g0, g1, g2]);
@@ -320,7 +320,7 @@ test.describe('provisional greeting follows greeting saves', () => {
         expect((await fetchOpenings(page, avatar)).stored).toBe(0);
     });
 
-    test('with more than 11 openings, deleting the showing greeting shows the default greeting', async ({ page }) => {
+    test('shows the default after deleting the current greeting beyond 11 greetings', async ({ page }) => {
         const s = stamp();
         const greetings = Array.from({ length: 14 }, (_, i) => `Greeting ${i} ${s}`);
         const avatar = await createCharacter(page, `ProvWide-${s}`, greetings);
@@ -347,7 +347,7 @@ test.describe('provisional greeting follows greeting saves', () => {
         expect((await fetchOpenings(page, avatar)).stored).toBe(0);
     });
 
-    test('deleting the showing greeting shows the default, a stored opening, and leaves that row as it is', async ({ page }) => {
+    test('shows the stored default after deleting the current greeting', async ({ page }) => {
         const s = stamp();
         const name = `ProvStoredDefault-${s}`;
         const [d, a, b] = [`Default ${s}`, `Alpha ${s}`, `Beta ${s}`];
@@ -382,7 +382,7 @@ test.describe('provisional greeting follows greeting saves', () => {
         expect(storedAfter.alternatives.filter(x => x.node_id)).toEqual(storedBefore.alternatives.filter(x => x.node_id));
     });
 
-    test('editing the showing greeting into a stored opening\'s text inside the loaded window shows the edited greeting, the stored one beside it', async ({ page }) => {
+    test('shows an edit matching a stored first message inside the loaded window', async ({ page }) => {
         const s = stamp();
         const name = `ProvCollideIn-${s}`;
         const [g0, a, b] = [`Zero ${s}`, `Alpha ${s}`, `Beta ${s}`];
@@ -417,7 +417,7 @@ test.describe('provisional greeting follows greeting saves', () => {
         expect(storedAfter.alternatives.filter(x => x.node_id)).toEqual(storedBefore.alternatives.filter(x => x.node_id));
     });
 
-    test('editing the showing greeting into a stored opening\'s text outside the loaded window shows the edited greeting, the stored one kept', async ({ page }) => {
+    test('shows an edit matching a stored first message outside the loaded window', async ({ page }) => {
         const s = stamp();
         const name = `ProvCollideOut-${s}`;
         const [g0, a] = [`Zero ${s}`, `Alpha ${s}`];
@@ -464,7 +464,7 @@ test.describe('persona switch and message 0', () => {
     test.beforeEach(testSetup.awaitST);
     test.beforeEach(async ({ page }) => awaitAppReady(page));
 
-    test('solo chat on a provisional greeting', async ({ page }) => {
+    test('rerenders a provisional solo greeting with the new persona', async ({ page }) => {
         const s = stamp();
         const first = await createPersona(page, `PersonaFirst${s}`);
         const second = await createPersona(page, `PersonaSecond${s}`);
@@ -480,7 +480,7 @@ test.describe('persona switch and message 0', () => {
         expect((await openingState(page)).mes).toBe('Hello {{user}}!');
     });
 
-    test('solo chat with a reply, on a stored greeting: it keeps the persona it was stored with', async ({ page }) => {
+    test('keeps the stored persona for a solo chat with a reply', async ({ page }) => {
         const s = stamp();
         const first = await createPersona(page, `PersonaFirst${s}`);
         const second = await createPersona(page, `PersonaSecond${s}`);
@@ -503,7 +503,7 @@ test.describe('persona switch and message 0', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(`Hello PersonaFirst${s}!`);
     });
 
-    test('group chat whose message 0 was edited to hold a macro: it keeps the persona it was edited with', async ({ page }) => {
+    test('keeps the edit-time persona for an edited group message 0', async ({ page }) => {
         const s = stamp();
         const first = await createPersona(page, `PersonaFirst${s}`);
         const second = await createPersona(page, `PersonaSecond${s}`);

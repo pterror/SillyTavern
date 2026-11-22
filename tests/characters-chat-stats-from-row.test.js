@@ -61,8 +61,8 @@ async function postJson(urlPath, body) {
     });
 }
 
-describe('every route sending a character takes chat_size and date_last_chat from its row, not its chats folder', () => {
-    test('a character whose row and chats folder disagree', async () => {
+describe('character chat stats', () => {
+    test('reads chat_size and date_last_chat from the row, not the chats folder', async () => {
         const avatar = 'Zorkmid.png';
         expect((await postJson('/api/characters/create', { ch_name: 'Zorkmid', file_name: 'Zorkmid', description: 'd' })).status).toBe(200);
         await fixture.saveBranch(user.store, { avatar }, 'Zorkmid chat', [{}, { name: 'User', is_user: true, mes: 'hello there', send_date: 5678, extra: {} }]);

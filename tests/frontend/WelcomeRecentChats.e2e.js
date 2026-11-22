@@ -62,7 +62,7 @@ function recentChats(page) {
     });
 }
 
-test('recent chats are the conversations by last activity, one row each', async ({ page }) => {
+test('lists recent chats by last activity', async ({ page }) => {
     await testSetup.awaitST({ page });
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const first = await createCharacter(page, `RecentOne-${stamp}`);
@@ -103,7 +103,7 @@ test('recent chats are the conversations by last activity, one row each', async 
     expect(rows.filter((/** @type {any} */ r) => r.file_name === `${name}.jsonl`)).toHaveLength(1);
 });
 
-test('past the most recent ones, older chats load a page at a time, in order', async ({ page }) => {
+test('loads older chats a page at a time', async ({ page }) => {
     test.setTimeout(120000);
     await testSetup.awaitST({ page });
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;

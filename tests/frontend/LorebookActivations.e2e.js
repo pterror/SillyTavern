@@ -89,7 +89,7 @@ async function openCharacter(page, avatar) {
     await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar, { timeout: 10000 });
 }
 
-test('a reply that a lorebook entry came up for is marked; the mark lists the entry, why, and opens it; the mark stays after a reload', async ({ page }) => {
+test('marks a reply with its activated lorebook entries across reload', async ({ page }) => {
     test.setTimeout(120000);
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const book = `Lore-${stamp}`;
@@ -136,7 +136,7 @@ test('a reply that a lorebook entry came up for is marked; the mark lists the en
     }
 });
 
-test('the words that brought an entry in are marked where they were written; pointing shows its card and why, a click opens it', async ({ page }) => {
+test('marks trigger words with a hover card that opens the entry', async ({ page }) => {
     test.setTimeout(120000);
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const book = `Marks-${stamp}`;
@@ -197,7 +197,7 @@ test('the words that brought an entry in are marked where they were written; poi
     }
 });
 
-test('every reply marks the words that brought its entries in, each from its own record, after a reload too', async ({ page }) => {
+test('marks each reply\'s trigger words from its own record after reload', async ({ page }) => {
     test.setTimeout(120000);
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const book = `Both-${stamp}`;
@@ -262,7 +262,7 @@ test('every reply marks the words that brought its entries in, each from its own
     }
 });
 
-test('names and marks stay drawn when the theme or the chat\'s display changes', async ({ page }) => {
+test('keeps names and marks rendered across theme and display changes', async ({ page }) => {
     test.setTimeout(120000);
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const book = `Restyled-${stamp}`;
@@ -309,7 +309,7 @@ test('names and marks stay drawn when the theme or the chat\'s display changes',
     }
 });
 
-test('an embedded lorebook trigger previews and opens its specific entry', async ({ page }) => {
+test('previews and opens the entry of an embedded trigger', async ({ page }) => {
     test.setTimeout(120000);
     const mock = await startLlamaCpp();
     try {

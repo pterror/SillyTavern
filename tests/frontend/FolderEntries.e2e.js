@@ -102,7 +102,7 @@ test.describe('folders', () => {
         for (const id of made) await api(page, '/api/tags/delete', { id });
     });
 
-    test('there is no "Tags as folders" setting, no "Show only folders" pill, and no folder switcher', async ({ page }) => {
+    test('has no "Tags as folders" setting, "Show only folders" pill or switcher', async ({ page }) => {
         await expect(page.locator('#bogus_folders')).toHaveCount(0);
         expect(await page.evaluate(() => Object.hasOwn(window['stTest'].context().powerUserSettings, 'bogus_folders'))).toBe(false);
         await expect(page.locator('#rm_characters_block .rm_tag_filter .tag.filterByFavorites')).toHaveCount(1);
@@ -110,7 +110,7 @@ test.describe('folders', () => {
         await expect(page.locator('#character_folder_switcher')).toHaveCount(0);
     });
 
-    test('a saved "Show only folders" state is dropped on load', async ({ page }) => {
+    test('drops a saved "Show only folders" state on load', async ({ page }) => {
         await page.evaluate(async () => {
             const { accountStorage } = await import('/scripts/util/AccountStorage.js');
             accountStorage.setItem('CharacterList_TagFilterState_FOLDER', 'SELECTED');
@@ -124,7 +124,7 @@ test.describe('folders', () => {
         })).toBeNull();
     });
 
-    test('a closed folder is the list\'s first entry, drawn as the list draws one: its name, a count and a folder icon', async ({ page }) => {
+    test('renders a closed folder first with name, count and icon', async ({ page }) => {
         const stamp = Date.now();
         const folderId = `closed-${stamp}`;
         made.push(folderId);
@@ -146,7 +146,7 @@ test.describe('folders', () => {
         await expect(row(page, inside)).toHaveCount(0);
     });
 
-    test('opening a folder shows what it holds after the way back; going back shows the rest, and the case survives a reload', async ({ page }) => {
+    test('opens a folder behind a back entry and keeps it after reload', async ({ page }) => {
         const stamp = Date.now();
         const folderId = `closed-open-${stamp}`;
         made.push(folderId);
@@ -176,7 +176,7 @@ test.describe('folders', () => {
         await expect(folderEntry(page, folderId)).toBeVisible();
     });
 
-    test('Back preserves typed search text and cannot be undone by a queued search edit', async ({ page }) => {
+    test('keeps typed search text on Back despite a queued search edit', async ({ page }) => {
         const stamp = Date.now();
         const folderId = `closed-pending-${stamp}`;
         made.push(folderId);
@@ -201,7 +201,7 @@ test.describe('folders', () => {
         expect(await page.evaluate(async () => (await import('/scripts/character-list.js')).getCharacterView().folderCase)).toBe('none');
     });
 
-    test('the keyboard opens a folder and goes back, as it opens any entry', async ({ page }) => {
+    test('opens and leaves a folder by keyboard', async ({ page }) => {
         const stamp = Date.now();
         const folderId = `closed-keys-${stamp}`;
         made.push(folderId);
@@ -224,7 +224,7 @@ test.describe('folders', () => {
         await expect(folderEntry(page, folderId)).toBeVisible();
     });
 
-    test('a search lists the folders whose name holds its words, and no folder for a search of another field', async ({ page }) => {
+    test('lists folders whose name matches the search words', async ({ page }) => {
         const stamp = Date.now();
         const hit = `closed-hit-${stamp}`;
         const miss = `closed-miss-${stamp}`;
@@ -240,7 +240,7 @@ test.describe('folders', () => {
         await expect(page.locator('#rm_print_characters_block .bogus_folder_select')).toHaveCount(0);
     });
 
-    test('a tag made a closed folder becomes an entry; a folder no longer closed while shown sends the list back to the rest', async ({ page }) => {
+    test('updates folder entries when a tag\'s folder type changes', async ({ page }) => {
         const stamp = Date.now();
         const tagId = `made-closed-${stamp}`;
         made.push(tagId);
@@ -263,7 +263,7 @@ test.describe('folders', () => {
         expect(await page.evaluate(async () => (await import('/scripts/character-list.js')).getCharacterView().folderCase)).toBe('none');
     });
 
-    test('a character in two closed folders shows under both', async ({ page }) => {
+    test('lists a character under both of its folders', async ({ page }) => {
         const stamp = Date.now();
         const a = `closed-a-${stamp}`;
         const b = `closed-b-${stamp}`;
@@ -283,7 +283,7 @@ test.describe('folders', () => {
         await expect(row(page, both)).toBeVisible();
     });
 
-    test('upstream\'s chooseBogusFolder() picks a closed folder\'s case', async ({ page }) => {
+    test('picks a closed folder\'s case with upstream\'s chooseBogusFolder()', async ({ page }) => {
         const stamp = Date.now();
         const folderId = `closed-up-${stamp}`;
         made.push(folderId);
@@ -301,7 +301,7 @@ test.describe('folders', () => {
         await expect(folderEntry(page, folderId)).toBeVisible();
     });
 
-    test('many folders are paged as the list\'s first rows, and the total counts them', async ({ page }) => {
+    test('pages many folders as the first rows and counts them', async ({ page }) => {
         const stamp = Date.now();
         const ids = Array.from({ length: 23 }, (_, i) => `closed-many-${stamp}-${i}`);
         made.push(...ids);
@@ -330,7 +330,7 @@ test.describe('folders', () => {
         await expect(entries(page).last()).toHaveAttribute('data-avatar', loose);
     });
 
-    test('the tile layout draws folders and the way back as tiles of the list', async ({ page }) => {
+    test('renders folders and the back entry as tiles', async ({ page }) => {
         const stamp = Date.now();
         const folderId = `closed-tile-${stamp}`;
         made.push(folderId);
@@ -363,7 +363,7 @@ test.describe('folders', () => {
         }
     });
 
-    test('an open folder is a view in the picker\'s Folders section', async ({ page }) => {
+    test('lists an open folder as a view in the picker Folders section', async ({ page }) => {
         const stamp = Date.now();
         const folderId = `open-${stamp}`;
         made.push(folderId);

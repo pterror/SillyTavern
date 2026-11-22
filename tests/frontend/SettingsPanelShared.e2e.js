@@ -48,7 +48,7 @@ const pageLengths = page => page.evaluate(async () => {
 test.describe('shared settings panel fields', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('an edit of the response length is stored, and the old page\'s amount_gen follows it', async ({ page }) => {
+    test('stores a response length edit and updates amount_gen', async ({ page }) => {
         await savePartial(page, { main_api: 'textgenerationwebui', 'textgenerationwebui_settings.type': 'llamacpp' });
         await expect(page.locator('#amount_gen_counter')).toBeAttached();
         await edit(page, '#amount_gen_counter', '333');
@@ -56,7 +56,7 @@ test.describe('shared settings panel fields', () => {
         await expect.poll(async () => (await pageLengths(page)).amountGen).toBe(333);
     });
 
-    test('a model\'s context fits the context size, unlocking past the locked limit', async ({ page }) => {
+    test('fits the context size to the model when unlocked', async ({ page }) => {
         await savePartial(page, { main_api: 'textgenerationwebui', 'textgenerationwebui_settings.type': 'llamacpp' });
         await expect(page.locator('#max_context_counter')).toBeAttached();
         await page.evaluate(async () => {
@@ -70,7 +70,7 @@ test.describe('shared settings panel fields', () => {
         expect(settings.power_user.max_context_unlocked).toBe(true);
     });
 
-    test('locked again, a context past the limit reads as the limit; the stored size stays', async ({ page }) => {
+    test('shows a context past the limit as the limit when relocked', async ({ page }) => {
         await savePartial(page, { main_api: 'textgenerationwebui', 'textgenerationwebui_settings.type': 'llamacpp' });
         await expect(page.locator('#max_context_counter')).toBeAttached();
         await page.evaluate(async () => {
@@ -84,7 +84,7 @@ test.describe('shared settings panel fields', () => {
         expect((await stored(page)).max_context).toBe(20000);
     });
 
-    test('a NovelAI preset of its own sets the response length from max_length and the context from max_context', async ({ page }) => {
+    test('sets response length and context from a NovelAI preset', async ({ page }) => {
         await savePartial(page, { main_api: 'novel' });
         await expect(page.locator('#amount_gen_counter')).toBeAttached();
         const preset = await page.evaluate(async () => {

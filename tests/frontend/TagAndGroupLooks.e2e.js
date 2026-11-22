@@ -59,7 +59,7 @@ async function search(page, text) {
     await field.fill(text);
 }
 
-test('a tag is drawn in its look: upstream\'s colors given at its create are its look, its chip and its Manage tags row are its name, and the row opens its Look screen, used over the dialog', async ({ page }) => {
+test('renders a tag in its style', async ({ page }) => {
     test.setTimeout(180_000);
     await testSetup.awaitST({ page });
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
@@ -110,7 +110,7 @@ test('a tag is drawn in its look: upstream\'s colors given at its create are its
     await expect.poll(() => styleOf(chip, 'color')).toBe('rgb(4, 5, 6)');
 });
 
-test('a group\'s name is drawn in its look in its list row', async ({ page }) => {
+test('renders a group name in its style in the list row', async ({ page }) => {
     test.setTimeout(120_000);
     await testSetup.awaitST({ page });
     const name = `Party-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;

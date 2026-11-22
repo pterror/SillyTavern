@@ -49,7 +49,7 @@ function makeTags(count) {
 const postBackup = () => fetch(`${baseUrl}/api/tags/backup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
 
 
-describe('POST /api/tags/backup: the tag definitions', () => {
+describe('POST /api/tags/backup tag definitions', () => {
     test('streams every live definition in alphabetical order', async () => {
         const tags = makeTags(2500);
         await saveTags(tags);
@@ -64,11 +64,11 @@ describe('POST /api/tags/backup: the tag definitions', () => {
         expect(body.tags.map(tag => ({ id: tag.id, name: tag.name }))).toEqual(tags.filter((_, i) => i !== 1234).sort(byName));
     }, 120000);
 
-    test('answers an empty list when there are no definitions', async () => {
+    test('returns an empty list without definitions', async () => {
         expect((await (await postBackup()).json()).tags).toEqual([]);
     });
 
-    test('a failure after the first write logs and ends the connection, leaving the body incomplete', async () => {
+    test('ends the connection on a failure after the first write', async () => {
         await saveTags(makeTags(1500));
         const store = user.store.lib.store;
         const tagPage = store.tagPage.bind(store);

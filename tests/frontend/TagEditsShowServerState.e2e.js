@@ -148,10 +148,10 @@ async function storedCharacterTagIds(page, avatar) {
 
 const FAIL = { status: 500, body: '{}' };
 
-test.describe('Tag edits show what the server stored', () => {
+test.describe('tag edits', () => {
     test.setTimeout(180000);
 
-    test('New Tag adds nothing and says so when the create fails, and adds the tag once it is stored', async ({ page }) => {
+    test('adds a new tag only once the server stores it', async ({ page }) => {
         await loadApp(page);
         await openTagManagement(page);
         const rows = page.locator('#tag_view_list .tag_view_item');
@@ -175,7 +175,7 @@ test.describe('Tag edits show what the server stored', () => {
         expect(await pageTag(page, id)).toEqual(expect.objectContaining({ name }));
     });
 
-    test('a rename is sent when Enter is pressed, not while typing', async ({ browser, page }) => {
+    test('sends a rename on Enter, not while typing', async ({ browser, page }) => {
         const id = `edit-rename-${Date.now()}`;
         await createTags(browser, [{ id }]);
         await loadApp(page);
@@ -201,7 +201,7 @@ test.describe('Tag edits show what the server stored', () => {
         expect(await page.evaluate(id => localStorage.getItem(`TagNameDraft:${id}`), id)).toBeNull();
     });
 
-    test('a rename that could not be stored keeps the typed name, marked, across a reload, and saves on a later Enter', async ({ browser, page }) => {
+    test('keeps a failed rename marked across a reload', async ({ browser, page }) => {
         const id = `edit-rename-failed-${Date.now()}`;
         await createTags(browser, [{ id }]);
         await loadApp(page);
@@ -235,7 +235,7 @@ test.describe('Tag edits show what the server stored', () => {
         await expect(page.locator(`#tag_view_list .tag_view_item[id="${id}"] .tag_view_name`)).not.toHaveClass(/tag_view_name_unsaved/);
     });
 
-    test('a folder type that could not be stored leaves the tag as it was and says so', async ({ browser, page }) => {
+    test('reverts and reports a failed folder type change', async ({ browser, page }) => {
         const id = `edit-folder-${Date.now()}`;
         await createTags(browser, [{ id }]);
         await loadApp(page);
@@ -259,7 +259,7 @@ test.describe('Tag edits show what the server stored', () => {
         await expect(button).not.toHaveAttribute('title', titleBefore);
     });
 
-    test('a tag that could not be put on a character is taken off it again, and one that could not be taken off is put back', async ({ browser, page }) => {
+    test('reverts a failed tag assignment or removal', async ({ browser, page }) => {
         const stamp = Date.now();
         const id = `edit-assign-${stamp}`;
         await createTags(browser, [{ id }]);
@@ -293,7 +293,7 @@ test.describe('Tag edits show what the server stored', () => {
         expect(await storedCharacterTagIds(page, avatar)).toEqual([id]);
     });
 
-    test('a new tag typed into the tag input is put on the character only once the server has stored the tag', async ({ page }) => {
+    test('assigns a typed new tag only once the server stores it', async ({ page }) => {
         const stamp = Date.now();
         const tagName = `edit-input-new-${stamp}`;
         await loadApp(page);

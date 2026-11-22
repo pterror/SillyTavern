@@ -87,7 +87,7 @@ test.describe('character list count', () => {
     });
 
     test.describe('server-paged', () => {
-        test('when matches go down, re-querying the page brings the count down with it', async ({ page }) => {
+        test('lowers the count when matches go down', async ({ page }) => {
             await page.evaluate(() => {
                 window['__stub'].pageTotal = () => 50;
             });
@@ -100,7 +100,7 @@ test.describe('character list count', () => {
             await expect.poll(() => navigatorText(page)).toBe('1-3 .. 3');
         });
 
-        test('with a tag filter, the count is the tag-filtered page total', async ({ page }) => {
+        test('shows the tag-filtered page total', async ({ page }) => {
             await api(page, '/api/tags/create', {
                 tag: {
                     id: TAG_ID, name: 'count-tag', folder_type: 'NONE', filter_state: 'UNDEFINED', sort_order: 1000,
@@ -124,7 +124,7 @@ test.describe('character list count', () => {
             await expect.poll(() => navigatorText(page)).toBe('1-5 .. 5');
         });
 
-        test('an approximate page total is shown with its ~', async ({ page }) => {
+        test('shows an approximate total with ~', async ({ page }) => {
             await page.evaluate(() => { window['__stub'].pageTotal = () => '~1200'; });
             await setSearchTerm(page, 'zq');
 
@@ -137,7 +137,7 @@ test.describe('character list count', () => {
         });
     });
 
-    test('with a saved sort the server rejects, the count is the fallback page total, with a warning naming the sort', async ({ page }) => {
+    test('falls back with a warning for a rejected saved sort', async ({ page }) => {
         await page.evaluate(async () => {
             const { power_user } = await import('/scripts/power-user.js');
             const { printCharacters } = await import('/scripts/character-list.js');

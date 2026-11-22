@@ -797,7 +797,7 @@ mod tests {
     const K: &[u8] = b"k";
 
     #[test]
-    fn u64_keys_sort_numerically_and_round_trip() {
+    fn u64_keys_sort_numerically() {
         let vals = [0u64, 1, 255, 256, 65535, 1 << 34, u64::MAX];
         let enc: Vec<Vec<u8>> = vals
             .iter()
@@ -818,7 +818,7 @@ mod tests {
     }
 
     #[test]
-    fn byte_keys_sort_as_bytes_and_are_prefix_free() {
+    fn byte_keys_sort_prefix_free() {
         let vals: [&[u8]; 6] = [b"", b"\0", b"\0\0", b"\0a", b"a", b"a\0"];
         let enc: Vec<Vec<u8>> = vals
             .iter()
@@ -945,7 +945,7 @@ mod tests {
     }
 
     #[test]
-    fn added_maps_merged_in_any_order_give_what_adding_each_in_turn_gives() {
+    fn added_map_merge_is_order_independent() {
         let base_pairs = [(1, 2), (5, 1)];
         let base = Val::Put(map_bytes(&base_pairs));
         let adds = vec![
@@ -994,7 +994,7 @@ mod tests {
     }
 
     #[test]
-    fn an_added_map_with_nothing_older_is_its_counts() {
+    fn added_map_alone_is_its_counts() {
         let v = Val::AddMap(vec![(2, 3), (8, 1)]);
         let stored = Val::Put(map_bytes(&[(2, 3), (8, 1)]));
         assert_eq!(
@@ -1019,7 +1019,7 @@ mod tests {
     }
 
     #[test]
-    fn wide_counts_encode_as_narrow_maps_do_when_they_fit() {
+    fn fitting_wide_counts_encode_narrow() {
         let added: [(u32, i32); 4] = [
             (0, 1),
             (7, -1),
@@ -1053,7 +1053,7 @@ mod tests {
     }
 
     #[test]
-    fn wide_counts_round_trip_in_both_forms() {
+    fn wide_counts_round_trip() {
         for big in [1u64 << 32, 1 << 33, u64::MAX] {
             let varints = vec![(0u32, big), (1 << 30, 1)];
             let packed: Vec<(u32, u64)> = (0..200).map(|i| (i, big - u64::from(i))).collect();
@@ -1068,7 +1068,7 @@ mod tests {
     }
 
     #[test]
-    fn an_added_map_keeps_a_count_past_32_bits() {
+    fn added_map_keeps_count_past_32_bits() {
         let past = (1i64 << 32) + 5;
         let v = Val::AddMap(vec![(2, i64::from(u32::MAX)), (8, 1)])
             .over_owned(K, Val::AddMap(vec![(2, 6), (8, 1)]));

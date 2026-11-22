@@ -109,7 +109,7 @@ async function jobAvatars(selection) {
 }
 
 describe('POST /api/characters/bulk/prepare', () => {
-    test('all: every character the filter matches, less those left out, plus those picked', async () => {
+    test('selects all filter matches minus exclusions plus picks', async () => {
         const avatars = await seedMany(30);
         const favs = avatars.filter((_, i) => i % 3 === 0);
 
@@ -123,7 +123,7 @@ describe('POST /api/characters/bulk/prepare', () => {
         expect((await jobAvatars(selection)).sort()).toEqual([...favs.slice(1), 'C0001.png'].sort());
     });
 
-    test('ranges are positions of the list in its own order, across its pages', async () => {
+    test('resolves ranges as list positions across pages', async () => {
         const avatars = await seedMany(1030);
 
         const selection = { query: LIST, ranges: [[5, 9], [995, 1004]] };
@@ -133,7 +133,7 @@ describe('POST /api/characters/bulk/prepare', () => {
         expect((await jobAvatars(selection)).sort()).toEqual([...avatars.slice(5, 10), ...avatars.slice(995, 1005)].sort());
     }, 60000);
 
-    test('excludeRanges leave positions out of all', async () => {
+    test('excludes excludeRanges positions from all', async () => {
         const avatars = await seedMany(20);
 
         const selection = { query: LIST, all: true, excludeRanges: [[0, 4]], include: ['C0002.png'] };
@@ -142,7 +142,7 @@ describe('POST /api/characters/bulk/prepare', () => {
         expect((await jobAvatars(selection)).sort()).toEqual([...avatars.slice(5), 'C0002.png'].sort());
     });
 
-    test('a character picked that no character has is named in missing, and the rest are kept', async () => {
+    test('reports picked avatars without a character as missing', async () => {
         await seedMany(3);
 
         const { body } = await post('/bulk/prepare', { selection: { include: ['C0000.png', 'Nobody.png'] } });
@@ -151,14 +151,14 @@ describe('POST /api/characters/bulk/prepare', () => {
         expect(body.missing).toEqual(['Nobody.png']);
     });
 
-    test('rules without the list they are over, and malformed selections, are refused', async () => {
+    test('rejects malformed selections and rules without a list', async () => {
         expect((await post('/bulk/prepare', { selection: { all: true } })).status).toBe(400);
         expect((await post('/bulk/prepare', { selection: { query: LIST, ranges: [[1]] } })).status).toBe(400);
         expect((await post('/bulk/prepare', { selection: { include: ['../x.png'] } })).status).toBe(400);
         expect((await post('/bulk/prepare', {})).status).toBe(400);
     });
 
-    test('the sample is the first avatars of the selection, at most 30', async () => {
+    test('samples at most the first 30 avatars', async () => {
         await seedMany(40);
         const { body } = await post('/bulk/prepare', { selection: { query: LIST, all: true } });
         expect(body.count).toBe(40);
@@ -167,7 +167,7 @@ describe('POST /api/characters/bulk/prepare', () => {
 });
 
 describe('POST /api/characters/bulk/run', () => {
-    test('fav flips each selected character from its own stored value, a batch at a time, and reports only watched ones', async () => {
+    test('toggles fav per character in batches', async () => {
         const avatars = await seedMany(1200);
         const selection = { query: LIST, all: true };
 
@@ -186,7 +186,7 @@ describe('POST /api/characters/bulk/run', () => {
         expect(avatars.filter(avatar => favs[avatar]).length).toBe(1200 - Math.ceil(1200 / 3));
     }, 60000);
 
-    test('delete removes exactly the selected characters', async () => {
+    test('deletes exactly the selected characters', async () => {
         const avatars = await seedMany(12);
         const selection = { query: LIST, ranges: [[2, 6]] };
 
@@ -197,7 +197,7 @@ describe('POST /api/characters/bulk/run', () => {
         expect(avatars.filter(avatar => exists[avatar])).toEqual([...avatars.slice(0, 2), ...avatars.slice(7)]);
     });
 
-    test('a character that failed is named, and the rest are still done', async () => {
+    test('reports failed characters and continues with the rest', async () => {
         await seedMany(3);
         const selection = { include: ['C0000.png', 'C0001.png'] };
         await post('/bulk/prepare', { selection });
@@ -209,7 +209,7 @@ describe('POST /api/characters/bulk/run', () => {
         expect(lines[lines.length - 1]).toEqual({ type: 'done', done: 1, failed: 1 });
     });
 
-    test('tags: add, the shared ones, remove, reset', async () => {
+    test('adds, lists shared, removes and resets tags', async () => {
         await seedMany(4);
         for (const id of ['own', 'shared', 'other']) await user.store.lib.writeTag({ id, name: id });
         await user.store.lib.assignTag(TYPE.character, 'C0000.png', 'own', true);
@@ -231,7 +231,7 @@ describe('POST /api/characters/bulk/run', () => {
         expect(afterReset['C0001.png'] ?? []).toEqual([]);
     });
 
-    test('a run without a selection, or with an unknown action, is a 400', async () => {
+    test('returns 400 without a selection or for an unknown action', async () => {
         await seedMany(1);
         const selection = { include: ['C0000.png'] };
         const noSelection = await post('/bulk/run', { job: 'nope', action: 'fav' });

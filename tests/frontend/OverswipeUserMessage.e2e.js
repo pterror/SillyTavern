@@ -126,10 +126,10 @@ async function expectNoWarnings(page) {
     await expect(page.locator('#toast-container .toast-warning, #toast-container .toast-error')).toHaveCount(0);
 }
 
-test.describe('overswiping a user message', () => {
+test.describe('user message overswipe', () => {
     test.setTimeout(120000);
 
-    test('writing in the slot changes nothing stored; Done adds it beside the first, and swiping back brings the reply back', async ({ page }) => {
+    test('adds the slot as a swipe on Done without storing drafts', async ({ page }) => {
         const { avatar, question } = await chatWithQuestion(page);
         const message = await overswipeAndWrite(page, 1, 'How far is the city?');
         expect((await shown(page, 1)).counter).toBe('2/2');
@@ -160,7 +160,7 @@ test.describe('overswiping a user message', () => {
         await expectNoWarnings(page);
     });
 
-    test('Save as a new alternative in the slot is Done: one alternative more, not two', async ({ page }) => {
+    test('adds one swipe on "Save as a new alternative"', async ({ page }) => {
         const { question } = await chatWithQuestion(page);
         const message = await overswipeAndWrite(page, 1, 'Is it far?');
         await message.locator('.mes_edit_duplicate').click({ force: true });
@@ -170,7 +170,7 @@ test.describe('overswiping a user message', () => {
         await expectNoWarnings(page);
     });
 
-    test('Cancel drops the slot and brings back what followed', async ({ page }) => {
+    test('drops the slot on Cancel and restores what followed', async ({ page }) => {
         const { avatar, question } = await chatWithQuestion(page);
         const message = await overswipeAndWrite(page, 1, 'Never mind.');
         await message.locator('.mes_edit_cancel').click({ force: true });
@@ -180,7 +180,7 @@ test.describe('overswiping a user message', () => {
         await expectNoWarnings(page);
     });
 
-    test('Done on an empty slot stores nothing and gives it up', async ({ page }) => {
+    test('stores nothing on Done with an empty slot', async ({ page }) => {
         const { question } = await chatWithQuestion(page);
         const message = await overswipeAndWrite(page, 1, '');
         await message.locator('.mes_edit_done').click({ force: true });
@@ -189,7 +189,7 @@ test.describe('overswiping a user message', () => {
         await expectNoWarnings(page);
     });
 
-    test('the opening: Done stores a new opening and leaves the first as it was', async ({ page }) => {
+    test('stores a new first message on Done and keeps the original', async ({ page }) => {
         const { avatar } = await chatWithQuestion(page);
         const message = await overswipeAndWrite(page, 0, 'Welcome back.');
         expect(await openings(page, avatar)).toEqual([{ stored: true, mes: 'Hello there.' }]);

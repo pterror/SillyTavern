@@ -181,8 +181,8 @@ async function createCharacter(name, image, crop = null) {
     return (await response.text()).trim();
 }
 
-describe('an image\'s identity', () => {
-    test('two APNGs with the same first frame have the same still and different animations', async () => {
+describe('image identity', () => {
+    test('gives APNGs with one first frame the same still and separate animations', async () => {
         const a = await apng(png, 1);
         const b = await apng(png, 2);
         expect(identity.isAnimatedImage(a)).toBe(true);
@@ -192,12 +192,12 @@ describe('an image\'s identity', () => {
         expect(identity.animatedHash(png)).toBeNull();
     });
 
-    test('a card\'s text in a PNG doesn\'t change its still', async () => {
+    test('ignores card text in a PNG for the still', async () => {
         const { write } = await import('../src/character-card-parser.js');
         expect(identity.stillHash(write(png, JSON.stringify({ name: 'x' })))).toBe(identity.stillHash(png));
     });
 
-    test('a thumbnail name parses back to its hash, spec, crop and whether it moves; an unknown spec names nothing', () => {
+    test('parses a thumbnail name back to its parts', () => {
         const hex = 'a'.repeat(64);
         const crop = { x: 1, y: 2, width: 30, height: 40 };
         expect(urls.parseThumbnailUrl(urls.stillUrl(hex, 'avatar'))).toEqual({ hex, which: codes.HASH.avatarIdentity, spec: urls.THUMBNAIL_SPECS.avatar, crop: null, animate: false });
@@ -210,7 +210,7 @@ describe('an image\'s identity', () => {
 });
 
 describe('GET /thumbnail/<hash>.<spec>.webp', () => {
-    test('a character\'s thumbnail is its image at the avatar spec, WebP, cached for good, with no redirect', async () => {
+    test('serves a character avatar as an immutable WebP', async () => {
         await seedCharacter('Alice.png', png);
         const character = await (await post('/api/characters/get', { avatar_url: 'Alice.png' })).json();
         expect(character.thumbnail).toBe(urls.stillUrl(identity.stillHash(png), 'avatar'));
@@ -227,7 +227,7 @@ describe('GET /thumbnail/<hash>.<spec>.webp', () => {
         expect((await get(character.thumbnail)).bytes.equals(first.bytes)).toBe(true);
     });
 
-    test('an animated character\'s thumbnail moves, every frame at the avatar spec, and its still is the first frame', async () => {
+    test('animates an animated character thumbnail', async () => {
         const moving = await realApng(60, 90, [[200, 0, 0], [0, 200, 0], [0, 0, 200]]);
         await seedCharacter('Moving.png', moving);
         const character = await (await post('/api/characters/get', { avatar_url: 'Moving.png' })).json();
@@ -240,7 +240,7 @@ describe('GET /thumbnail/<hash>.<spec>.webp', () => {
         expect(await webpFrames(still.bytes)).toEqual({ animated: false, frames: 1, width: 120, height: 180 });
     });
 
-    test('a GIF uploaded as a character\'s avatar becomes an APNG card that keeps every frame', async () => {
+    test('converts an uploaded GIF avatar to an APNG card', async () => {
         const UPNG = (await import('upng-js')).default;
         const omggif = (await import('omggif')).default;
         const w = 20, h = 30;
@@ -257,7 +257,7 @@ describe('GET /thumbnail/<hash>.<spec>.webp', () => {
         expect((await webpFrames((await get(character.thumbnail)).bytes)).frames).toBe(2);
     });
 
-    test('a background\'s thumbnail keeps its aspect within 200px', async () => {
+    test('keeps a background aspect ratio within 200px', async () => {
         const wide = await solidPng(10, 10, 200, 1600, 900);
         fs.writeFileSync(path.join(user.directories.backgrounds, 'wide.png'), wide);
         await images.writeBackground(user.store.lib, 'wide.png', wide);
@@ -268,7 +268,7 @@ describe('GET /thumbnail/<hash>.<spec>.webp', () => {
         expect([shown.bitmap.width, shown.bitmap.height]).toEqual([200, 113]);
     });
 
-    test('a hash no image has now is a 404, and nothing is cached for it', async () => {
+    test('returns 404 for an unknown hash without caching', async () => {
         await seedCharacter('Alice.png', png);
         const changed = await solidPng(1, 2, 3);
         fs.writeFileSync(path.join(user.directories.characters, 'Alice.png'), changed);
@@ -278,7 +278,7 @@ describe('GET /thumbnail/<hash>.<spec>.webp', () => {
         expect((await get('/thumbnail?type=avatar&file=Alice.png')).status).toBe(404);
     });
 
-    test('two animations with the same first frame share their still thumbnail and have their own animated ones', async () => {
+    test('shares the still between animations with one first frame', async () => {
         const a = await apng(png, 1);
         const b = await apng(png, 2);
         for (const [file, image] of /** @type {[string, Buffer][]} */ ([['a.png', a], ['b.png', b]])) {
@@ -294,8 +294,8 @@ describe('GET /thumbnail/<hash>.<spec>.webp', () => {
     });
 });
 
-describe('the thumbnail folder', () => {
-    test('past its size, the least recently shown thumbnails go first', async () => {
+describe('thumbnail cache', () => {
+    test('evicts the least recently served thumbnails past its size', async () => {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-thumbnail-cache-'));
         try {
             const at = Date.now() / 1000;
@@ -312,7 +312,7 @@ describe('the thumbnail folder', () => {
 });
 
 describe('persona images', () => {
-    test('are listed from the store with their thumbnails, and leave it when deleted', async () => {
+    test('lists images with thumbnails until deleted', async () => {
         fs.writeFileSync(path.join(user.directories.avatars, 'me.png'), png);
         await images.writePersonaImage(user.store.lib, 'me.png', png);
         const listed = await (await post('/api/avatars/get')).json();
@@ -323,8 +323,8 @@ describe('persona images', () => {
     });
 });
 
-describe('an upstream data directory\'s images', () => {
-    test('come into the store, backgrounds with the folders upstream kept them in', async () => {
+describe('upstream data directory images', () => {
+    test('imports images, keeping background folders', async () => {
         fs.writeFileSync(path.join(user.directories.backgrounds, 'room.png'), png);
         fs.writeFileSync(path.join(user.directories.avatars, 'user-default.png'), png);
         fs.writeFileSync(path.join(user.directories.backgrounds, 'notes.txt'), 'not an image');
@@ -340,7 +340,7 @@ describe('an upstream data directory\'s images', () => {
     });
 });
 
-describe('a message\'s avatar', () => {
+describe('message avatars', () => {
     const ref = '/thumbnail?type=avatar&file=Bob%20B.png';
 
     /** @param {Record<string, any>} message */
@@ -363,7 +363,7 @@ describe('a message\'s avatar', () => {
         return { tree, speaker, readBack, rawText };
     }
 
-    test('stays the reference it was given, and the thumbnail it shows comes beside it and follows the image', async () => {
+    test('keeps its reference and serves a thumbnail beside it', async () => {
         await seedCharacter('Bob B.png', png);
         const { readBack } = await importOne({ name: 'Bob', is_user: false, mes: 'hi', send_date: 1, force_avatar: ref, extra: {} });
         expect(await readBack()).toMatchObject({ force_avatar: ref, force_avatar_url: urls.stillUrl(identity.stillHash(png), 'avatar') });
@@ -372,7 +372,7 @@ describe('a message\'s avatar', () => {
         expect(await readBack()).toMatchObject({ force_avatar: ref, force_avatar_url: urls.stillUrl(identity.stillHash(next), 'avatar') });
     });
 
-    test('a reference to nothing shows the default image', async () => {
+    test('shows the default image for a missing reference', async () => {
         const shown = await refs.resolveAvatars(user.store.lib.store, [{ force_avatar: '/thumbnail?type=avatar&file=Gone.png' }, { force_avatar: '/thumbnail?type=persona&file=gone.png' }, { force_avatar: 'img/five.png' }]);
         expect(shown.map(m => [m.force_avatar, m.force_avatar_url])).toEqual([
             ['/thumbnail?type=avatar&file=Gone.png', 'img/ai4.png'],
@@ -381,7 +381,7 @@ describe('a message\'s avatar', () => {
         ]);
     });
 
-    test('edited and saved as read back, it keeps its reference byte for byte', async () => {
+    test('keeps its reference byte for byte through an edit', async () => {
         await seedCharacter('Bob B.png', png);
         const { tree, speaker, readBack, rawText } = await importOne({ name: 'Bob', is_user: false, mes: 'hi', send_date: 1, force_avatar: ref, extra: {} });
         const shown = await readBack();
@@ -399,7 +399,7 @@ describe('a message\'s avatar', () => {
         expect(stored.includes('/thumbnail/')).toBe(false);
     });
 
-    test('a thumbnail URL sent as force_avatar is refused when it would be stored, never mapped back', async () => {
+    test('rejects a thumbnail URL sent as force_avatar', async () => {
         await seedCharacter('Bob B.png', png);
         const { readBack, rawText } = await importOne({ name: 'Bob', is_user: false, mes: 'hi', send_date: 1, force_avatar: ref, extra: {} });
         const shown = await readBack();
@@ -414,8 +414,8 @@ describe('a message\'s avatar', () => {
     });
 });
 
-describe('a crop', () => {
-    test('is kept with the image: the card holds the image byte for byte and the rectangle in its data, and the thumbnail is framed by it', async () => {
+describe('crops', () => {
+    test('keeps the image intact and frames the thumbnail', async () => {
         const image = await solidPng(10, 120, 200, 400, 600);
         const crop = { x: 100, y: 150, width: 200, height: 300 };
         const avatar = await createCharacter('Framed', image, crop);
@@ -436,7 +436,7 @@ describe('a crop', () => {
         expect((await get(character.thumbnail)).status).toBe(200);
     });
 
-    test('a new crop of the same image is a new thumbnail address, and an edit without an image keeps the crop', async () => {
+    test('gives a new crop a new thumbnail address', async () => {
         const image = await solidPng(10, 120, 200, 400, 600);
         const first = { x: 0, y: 0, width: 200, height: 300 };
         const avatar = await createCharacter('Recrop', image, first);
@@ -453,7 +453,7 @@ describe('a crop', () => {
         expect((await (await post('/api/characters/get', { avatar_url: avatar })).json()).thumbnail).toBe(after);
     });
 
-    test('a persona image is stored as uploaded with its crop on its entity', async () => {
+    test('stores a persona image as uploaded with its crop', async () => {
         const image = await realApng(40, 60, [[9, 9, 9], [90, 90, 90]]);
         const crop = { x: 0, y: 0, width: 20, height: 30 };
         const form = new FormData();
@@ -466,8 +466,8 @@ describe('a crop', () => {
     });
 });
 
-describe('a user image', () => {
-    test.each(['Alice #1', '100%23 # literal', 'spaces and ünicode'])('special names round-trip through upload, serving and deletion: %s', async folder => {
+describe('user images', () => {
+    test.each(['Alice #1', '100%23 # literal', 'spaces and ünicode'])('round-trips the special folder name %s', async folder => {
         const saved = await (await post('/api/images/upload', { image: png.toString('base64'), format: 'png', ch_name: folder, filename: 'bg%23#1' })).json();
         const rawKey = `user/images/${folder}/bg%23#1.png`;
         expect(saved.path).toBe('/' + rawKey.split('/').map(encodeURIComponent).join('/'));
@@ -481,7 +481,7 @@ describe('a user image', () => {
         expect((await user.store.lib.ids(codes.TYPE.userImage, [rawKey]))[0]).toBeNull();
     });
 
-    test('uploaded is an entity with its thumbnail, and leaves the store when deleted', async () => {
+    test('stores an upload as an entity until deleted', async () => {
         const saved = await (await post('/api/images/upload', { image: png.toString('base64'), format: 'png', ch_name: 'Alice', filename: 'bg' })).json();
         expect(saved.path).toBe('/user/images/Alice/bg.png');
         expect(saved.thumbnail).toBe(urls.stillUrl(identity.stillHash(png), 'avatar'));

@@ -81,8 +81,8 @@ async function cardJsonOf(avatar) {
 
 const changeSeq = () => user.store.lib.changesEnd();
 
-describe('metadata-only edits do not touch the PNG', () => {
-    test('a field merge that changes only text leaves the file byte-identical and parks the content in the db', async () => {
+describe('metadata-only edits', () => {
+    test('stores a text-only merge in the db and keeps the file unchanged', async () => {
         expect((await post('create', { ch_name: 'Alice', description: 'original', file_name: 'Alice' })).status).toBe(200);
 
         expect(JSON.parse(await cardJsonOf('Alice.png')).data.description).toBe('original');
@@ -98,7 +98,7 @@ describe('metadata-only edits do not touch the PNG', () => {
         expect(JSON.parse(parked).data.description).toBe('EDITED');
     });
 
-    test('reads come back with the edited content, not the stale chunk', async () => {
+    test('returns the edited content, not the stale chunk', async () => {
         await post('create', { ch_name: 'Alice', description: 'original', file_name: 'Alice' });
         await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'EDITED' } });
 
@@ -109,7 +109,7 @@ describe('metadata-only edits do not touch the PNG', () => {
         expect(listRow.name).toBe('Alice');
     });
 
-    test('/batch resolves parked content for multiple characters in one request', async () => {
+    test('returns stored content for several characters from /batch', async () => {
         await post('create', { ch_name: 'Alice', description: 'original', file_name: 'Alice' });
         await post('create', { ch_name: 'Bob', description: 'original', file_name: 'Bob' });
         await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'EDITED-ALICE' } });
@@ -121,7 +121,7 @@ describe('metadata-only edits do not touch the PNG', () => {
         expect(byAvatar['Bob.png'].data.description).toBe('EDITED-BOB');
     });
 
-    test('successive edits keep replacing the parked copy', async () => {
+    test('replaces the stored copy on each edit', async () => {
         await post('create', { ch_name: 'Alice', description: 'v1', file_name: 'Alice' });
         const before = await fileStamp('Alice.png');
 
@@ -133,7 +133,7 @@ describe('metadata-only edits do not touch the PNG', () => {
         expect(parked.data.description).toBe('v3');
     });
 
-    test('a rename is a metadata-only edit too', async () => {
+    test('treats a rename as a metadata-only edit', async () => {
         await post('create', { ch_name: 'Alice', description: 'desc', file_name: 'Alice' });
         const before = await fileStamp('Alice.png');
 
@@ -146,8 +146,8 @@ describe('metadata-only edits do not touch the PNG', () => {
     });
 });
 
-describe('export still hands out a self-contained, current card', () => {
-    test('PNG export carries the edited content even though the stored file does not', async () => {
+describe('character export', () => {
+    test('exports a PNG with the edited content', async () => {
         await post('create', { ch_name: 'Alice', description: 'original', file_name: 'Alice' });
         await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'EDITED' } });
 
@@ -161,7 +161,7 @@ describe('export still hands out a self-contained, current card', () => {
         expect(embedded.data.description).toBe('EDITED');
     });
 
-    test('exporting does not mutate the stored file', async () => {
+    test('does not change the stored file', async () => {
         await post('create', { ch_name: 'Alice', description: 'original', file_name: 'Alice' });
         await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'EDITED' } });
         const before = await fileStamp('Alice.png');
@@ -173,7 +173,7 @@ describe('export still hands out a self-contained, current card', () => {
         expect(await cardJsonOf('Alice.png')).not.toBeNull();
     });
 
-    test('JSON export uses the edited content too', async () => {
+    test('exports JSON with the edited content', async () => {
         await post('create', { ch_name: 'Alice', description: 'original', file_name: 'Alice' });
         await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'EDITED' } });
 
@@ -183,8 +183,8 @@ describe('export still hands out a self-contained, current card', () => {
     });
 });
 
-describe('duplicate copies the current content', () => {
-    test('the duplicate is image-only and its row holds the edited content', async () => {
+describe('character duplicate', () => {
+    test('copies the image and stores the edited content in the row', async () => {
         await post('create', { ch_name: 'Alice', description: 'original', file_name: 'Alice' });
         await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'EDITED' } });
 
@@ -197,8 +197,8 @@ describe('duplicate copies the current content', () => {
     });
 });
 
-describe('an image write keeps the stored card set', () => {
-    test('the stored card is the content writeCard() was given', async () => {
+describe('image writes', () => {
+    test('stores the content given to writeCard()', async () => {
         await post('create', { ch_name: 'Alice', description: 'original', file_name: 'Alice' });
         await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'EDITED' } });
 
@@ -212,8 +212,8 @@ describe('an image write keeps the stored card set', () => {
 /** The card's greetings with their ids and hashes, as the server holds them. */
 const greetingList = async (/** @type {string} */ avatar) => (await post('greetings/read', { avatar_url: avatar })).json();
 
-describe('greeting operations read and write the same place', () => {
-    test('add -> edit -> delete chains through returned ids and hashes without a 409', async () => {
+describe('greeting operations', () => {
+    test('chains add, edit and delete without a 409', async () => {
         await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
 
         const add = await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' });
@@ -234,7 +234,7 @@ describe('greeting operations read and write the same place', () => {
         expect((await greetingList('Alice.png')).hashes).toHaveLength(1);
     });
 
-    test('a greeting op parks its result and leaves the PNG alone', async () => {
+    test('stores its result without changing the PNG', async () => {
         await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
         const before = await fileStamp('Alice.png');
 
@@ -245,7 +245,7 @@ describe('greeting operations read and write the same place', () => {
         expect(JSON.parse(await cardJsonOf('Alice.png')).data.alternate_greetings).toEqual(['second']);
     });
 
-    test('a greeting added through the op shows up in /get and in an export', async () => {
+    test('shows an added greeting in /get and in an export', async () => {
         await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
         await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' });
 
@@ -258,10 +258,10 @@ describe('greeting operations read and write the same place', () => {
     });
 });
 
-describe('add is conflict-checked too', () => {
+describe('greeting add', () => {
     const storedCard = async () => JSON.parse(await cardJsonOf('Alice.png'));
 
-    test('add with the current length appends', async () => {
+    test('appends with the current length', async () => {
         await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
 
         const add = await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' });
@@ -271,7 +271,7 @@ describe('add is conflict-checked too', () => {
         expect((await storedCard()).data.alternate_greetings).toEqual(['second']);
     });
 
-    test('add with a stale length is a 409 and leaves the card unchanged', async () => {
+    test('returns 409 for a stale length and keeps the card', async () => {
         await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
         await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' });
         const before = await storedCard();
@@ -281,7 +281,7 @@ describe('add is conflict-checked too', () => {
         expect(await storedCard()).toEqual(before);
     });
 
-    test('add without expected_length is a 400', async () => {
+    test('returns 400 without expected_length', async () => {
         await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
 
         const add = await post('greetings/add', { avatar_url: 'Alice.png', position: 1, text: 'second' });
@@ -290,7 +290,7 @@ describe('add is conflict-checked too', () => {
     });
 });
 
-describe('edit and delete name a greeting by its id, never by its position or text', () => {
+describe('greeting edit and delete by id', () => {
     const storedCard = async () => JSON.parse(await cardJsonOf('Alice.png'));
 
     async function aliceWithThreeGreetings() {
@@ -300,7 +300,7 @@ describe('edit and delete name a greeting by its id, never by its position or te
         return greetingList('Alice.png');
     }
 
-    test('delete takes the greeting of the id and answers where it was', async () => {
+    test('deletes the greeting by id and returns its position', async () => {
         const { ids, hashes } = await aliceWithThreeGreetings();
 
         const deleted = await post('greetings/delete', { avatar_url: 'Alice.png', greeting_id: ids[2], expected_hash: hashes[2] });
@@ -310,7 +310,7 @@ describe('edit and delete name a greeting by its id, never by its position or te
         expect((await storedCard()).data.alternate_greetings).toEqual(['second']);
     });
 
-    test('another greeting\'s text, a gone id, or a position is refused, and the card is left as it was', async () => {
+    test('rejects a deleted id, a position or another greeting\'s text', async () => {
         const { ids, hashes } = await aliceWithThreeGreetings();
         const before = await storedCard();
 
@@ -323,10 +323,10 @@ describe('edit and delete name a greeting by its id, never by its position or te
     });
 });
 
-describe('/greetings/add with append appends without a length check', () => {
+describe('/greetings/add with append', () => {
     const storedCard = async () => JSON.parse(await cardJsonOf('Alice.png'));
 
-    test('it lands after the last greeting whatever the length, and answers with its position', async () => {
+    test('appends after the last greeting and returns its position', async () => {
         await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
         await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' });
 
@@ -339,7 +339,7 @@ describe('/greetings/add with append appends without a length check', () => {
         expect((await storedCard()).data.alternate_greetings).toEqual(['second', 'third']);
     });
 
-    test('append with a position or expected_length is a 400 and leaves the card unchanged', async () => {
+    test('returns 400 with a position or expected_length', async () => {
         await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
         const before = await storedCard();
 
@@ -351,7 +351,7 @@ describe('/greetings/add with append appends without a length check', () => {
         expect(await storedCard()).toEqual(before);
     });
 
-    test('append with empty text is refused', async () => {
+    test('rejects empty text', async () => {
         await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
         const appended = await post('greetings/add', { avatar_url: 'Alice.png', append: true, text: '' });
         expect(appended.status).toBe(400);
@@ -359,8 +359,8 @@ describe('/greetings/add with append appends without a length check', () => {
     });
 });
 
-describe('an op whose outcome is already in place answers 200 and writes nothing', () => {
-    test('edit when the greeting of the id already has the new text', async () => {
+describe('greeting operations already applied', () => {
+    test('returns 200 without a write for an edit to the same text', async () => {
         await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
         const add = await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' });
         const { id, delta: { hash } } = await add.json();
@@ -377,8 +377,8 @@ describe('an op whose outcome is already in place answers 200 and writes nothing
     });
 });
 
-describe('greeting edits answer with a revisioned delta', () => {
-    test('an edit stays compact after another writer changes the list, which can be read by revision', async () => {
+describe('greeting edit responses', () => {
+    test('returns a compact delta after another writer changes the list', async () => {
         await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
         const body = async (response) => {
             expect(response.status).toBe(200);
@@ -407,7 +407,7 @@ describe('greeting edits answer with a revisioned delta', () => {
 });
 
 describe('a character whose PNG is missing', () => {
-    test('/batch still returns it from the stored card, never reading the PNG', async () => {
+    test('returns the stored card from /batch without reading the PNG', async () => {
         await post('create', { ch_name: 'Alice', description: 'from-db', file_name: 'Alice' });
         fs.rmSync(/** @type {string} */ (await imageFile('Alice.png')), { force: true });
 
@@ -418,8 +418,8 @@ describe('a character whose PNG is missing', () => {
 
 });
 
-describe('/batch reads the stored rows', () => {
-    test('returns the db\'s content for an edited character and the file\'s for an untouched one', async () => {
+describe('POST /api/characters/batch', () => {
+    test('returns db content for edited and file content for untouched characters', async () => {
         await post('create', { ch_name: 'Alice', description: 'a', file_name: 'Alice' });
         await post('create', { ch_name: 'Bob', description: 'b', file_name: 'Bob' });
         await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'a2' } });

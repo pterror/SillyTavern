@@ -60,7 +60,7 @@ function mount() {
     return { browser, old, host, show, actions, actionPorts };
 }
 
-test('a fresh answer updates existing rows while preserving bulk selection and stable identity', async () => {
+test('updates rows from a new response without losing bulk selection', async () => {
     const s = mount();
     await s.show([row('a.png', 'First'), row('b.png', 'Second')]);
     const first = s.host.querySelector('[data-avatar="a.png"]')!;
@@ -76,7 +76,7 @@ test('a fresh answer updates existing rows while preserving bulk selection and s
     expect(first.getAttribute('data-list-position')).toBe('1');
 });
 
-test('row activation and keyboard selection send data intents; group rows stay inert during bulk selection', async () => {
+test('sends intents for row activation and keyboard selection', async () => {
     const s = mount();
     await s.show([row('a.png', 'First'), { ...row('group', 'Group'), type: 'group' }]);
     const first = s.host.querySelector<HTMLElement>('[data-avatar="a.png"]')!;
@@ -94,7 +94,7 @@ test('row activation and keyboard selection send data intents; group rows stay i
     expect(s.actionPorts.toggle).toHaveBeenLastCalledWith('a.png', 0, false);
 });
 
-test('pagination requests the next page and waits for the repository answer to change the displayed range', async () => {
+test('waits for the repository response before changing the visible page', async () => {
     const s = mount();
     await s.show([row('a.png', 'First')]);
     s.host.querySelector<HTMLButtonElement>('[aria-label="Next page"]')!.click();
@@ -105,7 +105,7 @@ test('pagination requests the next page and waits for the repository answer to c
     expect(s.host.querySelector('.J-paginationjs-nav')?.textContent).toBe('11-20 .. 40');
 });
 
-test('keyboard activation calls the opener without synthesizing a delegated click', async () => {
+test('calls the opener on keyboard activation without a synthetic click', async () => {
     const s = mount();
     await s.show([row('a.png', 'First')]);
     const character = s.host.querySelector<HTMLElement>('[data-avatar="a.png"]')!;
@@ -116,7 +116,7 @@ test('keyboard activation calls the opener without synthesizing a delegated clic
     expect(activated).not.toHaveBeenCalled();
 });
 
-test('a failed query retains the last answer and reports its error', async () => {
+test('keeps the last response and reports the error of a failed query', async () => {
     const s = mount();
     await s.show([row('a.png', 'First')]);
     flush(() => {
@@ -126,7 +126,7 @@ test('a failed query retains the last answer and reports its error', async () =>
     expect(s.host.querySelector('[data-avatar="a.png"]')).not.toBeNull();
 });
 
-test('a background cache refresh keeps the page-size chooser open', async () => {
+test('keeps the page-size chooser open during a cache refresh', async () => {
     const s = mount();
     await s.show([row('a.png', 'First')]);
     const trigger = s.host.querySelector<HTMLButtonElement>('#character-page-size')!;
@@ -140,7 +140,7 @@ test('a background cache refresh keeps the page-size chooser open', async () => 
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
 });
 
-test('row chips update in place and retain expansion until their row leaves the list', async () => {
+test('updates row chips in place and keeps their expansion', async () => {
     const s = mount();
     const tags = Array.from({ length: 55 }, (_, index) => ({
         id: `tag-${index}`,

@@ -555,7 +555,7 @@ test.describe('Reasoning hidden blocks', () => {
         expect(result.detailsOpen).toBe(false);
     });
 
-    test('draws whitespace-only reasoning as an empty block when trim spaces is disabled', async ({ page }) => {
+    test('renders whitespace-only reasoning as an empty block when trim spaces is disabled', async ({ page }) => {
         const result = await page.evaluate(async (messageHtml) => {
             const [reasoningModule, powerUserModule] = await Promise.all([
                 import('/scripts/reasoning.js'),

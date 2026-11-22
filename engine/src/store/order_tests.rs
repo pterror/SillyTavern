@@ -110,7 +110,7 @@ fn check(s: &Store, model: &[u64]) {
 }
 
 #[test]
-fn random_inserts_and_removes_keep_order_places_and_counts_as_a_plain_list_does() {
+fn random_edits_match_plain_list() {
     let seeds = std::env::var("ST_MODEL_SEEDS")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -178,7 +178,7 @@ fn random_inserts_and_removes_keep_order_places_and_counts_as_a_plain_list_does(
 }
 
 #[test]
-fn inserting_where_a_node_already_is_or_after_a_stranger_is_refused() {
+fn invalid_inserts_are_rejected() {
     let (s, dir) = store("refused");
     run(&s, Op::Insert(1, Where::Last));
     let again = s.derive_now(|v, _| order::insert(&mut Writes::new(v), L(), 1, Where::Last));
@@ -192,7 +192,7 @@ fn inserting_where_a_node_already_is_or_after_a_stranger_is_refused() {
 }
 
 #[test]
-fn an_append_costs_the_same_at_any_length_and_a_middle_insert_grows_with_the_log_of_it() {
+fn insert_cost_is_logarithmic() {
     let (s, dir) = store("costs");
     let n = 4096u64;
     let mut append_max = Cost::default();
@@ -252,7 +252,7 @@ fn an_append_costs_the_same_at_any_length_and_a_middle_insert_grows_with_the_log
 }
 
 #[test]
-fn heights_are_one_in_three_quarters_and_never_change() {
+fn heights_are_geometric_and_fixed() {
     let n = 1 << 16;
     let tall = (0..n).filter(|x| order::height(*x) > 1).count();
     assert!(

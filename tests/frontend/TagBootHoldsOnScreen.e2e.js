@@ -57,10 +57,10 @@ async function heldTagIds(page) {
     });
 }
 
-test.describe('the tags the page holds', () => {
+test.describe('loaded tags', () => {
     test.setTimeout(180000);
 
-    test('boot reads no tag list, and opening a character reads its tags by id', async ({ browser, page }) => {
+    test('fetches no tag list at boot', async ({ browser, page }) => {
         const stamp = Date.now();
         const ids = Array.from({ length: 300 }, (_, i) => `boot-held-${stamp}-${i}`);
         const context = await browser.newContext();
@@ -104,7 +104,7 @@ test.describe('the tags the page holds', () => {
         expect(ids.filter(id => held.includes(id))).toEqual([ids[7], ids[42]]);
     });
 
-    test('a reset of the tag change feed re-reads the held tags by id, with a hash of each', async ({ page }) => {
+    test('refetches loaded tags by id on a tag feed reset', async ({ page }) => {
         await loadApp(page);
         const held = await heldTagIds(page);
 

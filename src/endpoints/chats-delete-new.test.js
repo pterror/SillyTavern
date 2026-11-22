@@ -89,7 +89,7 @@ async function chatNames(owner, tab) {
     return rows.map(r => String(r.name ?? r.session ?? r.bookmark));
 }
 
-test('deleting the current chat (the tab\'s session) lands the tab where the user last was, and can open it', async () => {
+test('lands the tab at the user\'s last place after deleting the current chat', async () => {
     const avatar = 'ida.png';
     await writeCharacter(avatar, 'Ida');
     const tabs = await twoChats(avatar);
@@ -101,7 +101,7 @@ test('deleting the current chat (the tab\'s session) lands the tab where the use
     assert.deepEqual(await user.store.chats.store.chatRead('keyStates', { space: 1, keys: [tabs.Old] }), ['gone']);
 });
 
-test('deleting the bookmark the tab is at deletes only the bookmark: the tab stays where it is', async () => {
+test('keeps the tab in place when deleting its bookmark', async () => {
     const avatar = 'jo.png';
     await writeCharacter(avatar, 'Jo');
     const tabs = await twoChats(avatar);
@@ -113,7 +113,7 @@ test('deleting the bookmark the tab is at deletes only the bookmark: the tab sta
     assert.ok(!(await chatNames({ avatar }, tabs.Old)).includes('Old'));
 });
 
-test('deleting another chat leaves the current one', async () => {
+test('keeps the current chat when deleting another', async () => {
     const avatar = 'kai.png';
     await writeCharacter(avatar, 'Kai');
     const tabs = await twoChats(avatar);
@@ -122,7 +122,7 @@ test('deleting another chat leaves the current one', async () => {
     assert.equal(await activeOf(avatar, tabs.Newer), ownId('Kai', tabs.Newer));
 });
 
-test('a new character chat moves the tab\'s session and deletes the one it replaces, in one request', async () => {
+test('starts a character chat and deletes the replaced one in one request', async () => {
     const avatar = 'lea.png';
     await writeCharacter(avatar, 'Lea');
     const tabs = await twoChats(avatar);
@@ -136,7 +136,7 @@ test('a new character chat moves the tab\'s session and deletes the one it repla
     assert.deepEqual(await chatNames({ avatar }, tabs.Newer), [tabs.Newer, 'Old']);
 });
 
-test('a new group chat is made current and opened, and the replaced one is deleted', async () => {
+test('opens a new group chat as current and deletes the replaced one', async () => {
     const groupId = String(Date.now());
     await user.store.lib.writeGroup({ id: groupId, name: 'Crew', members: [] });
     const tab = newSessionKey();
@@ -152,7 +152,7 @@ test('a new group chat is made current and opened, and the replaced one is delet
     assert.equal(group[0].chat_id, data.chat_id);
 });
 
-test('deleting the bookmark a group\'s tab is at leaves the tab there, listed as its session', async () => {
+test('keeps a group tab in place when deleting its bookmark', async () => {
     const groupId = String(Date.now() + 1);
     await user.store.lib.writeGroup({ id: groupId, name: 'Duo', members: [] });
     /** @type {Record<string, string>} */
@@ -173,7 +173,7 @@ test('deleting the bookmark a group\'s tab is at leaves the tab there, listed as
     assert.deepEqual({ chats: data.chats, chat_id: data.chat_id }, { chats: [own, ids.a], chat_id: own });
 });
 
-test('deleting characters with their chats names the chats deleted', async () => {
+test('lists the deleted chats when deleting characters with chats', async () => {
     const avatar = 'max.png';
     await writeCharacter(avatar, 'Max');
     await twoChats(avatar);

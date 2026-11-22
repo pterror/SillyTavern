@@ -15,7 +15,7 @@ async function showTags(bar) {
     if (await bar.locator('.showTagList').getAttribute('data-toggle-state') !== 'SELECTED') await bar.locator('.showTagList').click();
 }
 
-test('group searches and three-state tag filters are independent, clear from data, and restore after reload', async ({ page }) => {
+test('keeps group searches and tag filters independent across reload', async ({ page }) => {
     await testSetup.awaitST({ page });
     const { id, avatars, tagId, prefix } = await page.evaluate(async () => {
         const headers = window['stTest'].context().getRequestHeaders();

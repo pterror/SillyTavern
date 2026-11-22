@@ -13,7 +13,7 @@ function persona(record) {
     return { description: '', position: 0, depth: 2, role: 0, lorebook: '', title: '', connections: [], ...record };
 }
 
-test('this fork\'s persona_data: a persona per avatar; connections become each character\'s statement, and come back', () => {
+test('converts persona_data to one persona per avatar', () => {
     const persona_data = {
         'a.png': persona({ name: 'Ann', description: 'Ann is {{user}}.', lorebook: 'Ann lore', connections: [{ type: 'character', id: 'Bob.png' }, { type: 'group', id: '17' }] }),
         'b.png': persona({ name: 'Bea', position: 4, depth: 1, role: 2, connections: [{ type: 'character', id: 'Bob.png' }] }),
@@ -38,7 +38,7 @@ test('this fork\'s persona_data: a persona per avatar; connections become each c
     assert.deepEqual([back.default_persona, back.user_avatar, back.username], ['b.png', 'b.png', 'Bea']);
 });
 
-test('upstream\'s two dictionaries merge into one persona each, as the page merges them', () => {
+test('merges upstream dictionaries into one persona each', () => {
     const from = personasFromUpstream({
         personas: { 'a.png': 'Ann', 'only-name.png': 'Nameless' },
         persona_descriptions: { 'a.png': { description: 'd', position: 0, connections: [] }, 'only-desc.png': { description: 'x', name: 'From desc' } },
@@ -49,7 +49,7 @@ test('upstream\'s two dictionaries merge into one persona each, as the page merg
     assert.equal(from.currentPersona, 'a.png');
 });
 
-test('the default and the current persona are each their own', () => {
+test('keeps the default and current persona apart', () => {
     const both = personasFromUpstream({ persona_data: {}, default_persona: 'd.png', user_avatar: 'u.png' });
     assert.deepEqual([both.userPersona, both.currentPersona, both.warnings], ['d.png', 'u.png', []]);
     const back = personasToUpstream([], both);
@@ -57,7 +57,7 @@ test('the default and the current persona are each their own', () => {
     assert.equal(personasToUpstream([], { currentPersona: 'u.png' }).default_persona, null);
 });
 
-test('username is kept only when no persona has the user\'s avatar', () => {
+test('keeps username only when no persona has the user avatar', () => {
     const none = personasFromUpstream({ persona_data: {}, user_avatar: 'user-default.png', username: 'Me' });
     assert.equal(none.username, 'Me');
     assert.equal(personasToUpstream([], { userPersona: 'user-default.png', username: 'Me' }).username, 'Me');
@@ -66,7 +66,7 @@ test('username is kept only when no persona has the user\'s avatar', () => {
     assert.equal(personasToUpstream(named.personas, named).username, 'Persona');
 });
 
-test('a connection naming no character or group is dropped, warned; a repeat once', () => {
+test('drops a connection to no character or group with a warning', () => {
     const from = personasFromUpstream({
         persona_data: { 'a.png': persona({ name: 'A', connections: [{ type: 'character', id: 'X.png' }, { type: 'character', id: 'X.png' }, { type: 'world', id: 'w' }, null] }) },
     });

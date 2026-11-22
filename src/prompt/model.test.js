@@ -43,7 +43,7 @@ async function budgeted(sections, budget) {
 
 registerProvider('test-history', (/** @type {string[]} */ lines) => lines.map((line, i) => ({ id: `m${i}`, role: 'user', text: line, budget: 'drop' })));
 
-test('first and last children sit around a section\'s own text; the rest follow it in order, then id', () => {
+test('places first and last children around a section text', () => {
     assert.equal(text([
         { id: 'note', text: 'NOTE', join: '|' },
         { id: 'top', parent: 'note', at: { first: true }, text: 'top' },
@@ -53,7 +53,7 @@ test('first and last children sit around a section\'s own text; the rest follow 
     ]), 'top|NOTE|z|a|b');
 });
 
-test('before and after put a section next to its target, in the target\'s parent', () => {
+test('places before and after next to the target in its parent', () => {
     assert.equal(text([
         { id: 'list', join: ',' },
         { id: 'x', parent: 'list', text: 'x' },
@@ -63,7 +63,7 @@ test('before and after put a section next to its target, in the target\'s parent
     ]), 'x,post,pre,y');
 });
 
-test('n from the end counts only the provider\'s children; past the start it goes first, the deeper one earlier', async () => {
+test('counts n from the end among the provider children', async () => {
     const sections = await collectSections([
         { id: 'history', provider: 'test-history' },
         { id: 'one', parent: 'history', at: { fromEnd: 1 }, role: 'system', text: 'one' },
@@ -76,7 +76,7 @@ test('n from the end counts only the provider\'s children; past the start it goe
     assert.deepEqual(childrenOf(/** @type {any} */ (findNode(root, 'history'))).map(s => s.id), ['farther', 'far', 'm0', 'from-start', 'm1', 'one', 'm2', 'zero']);
 });
 
-test('n from the end of the rendered section counts everything rendered there, once the budget has settled it', () => {
+test('counts n from the end of the rendered section after budgeting', () => {
     const sections = [
         { id: 'chat' },
         { id: 'a', parent: 'chat', role: 'user', text: 'a' },
@@ -88,7 +88,7 @@ test('n from the end of the rendered section counts everything rendered there, o
     assert.equal(text(/** @type {any} */ (sections), { excluded: new Set(['a']) }), 'CFG\nb\nc\n');
 });
 
-test('a section whose parent isn\'t in the prompt goes to its fallback, or isn\'t placed and says why', () => {
+test('falls back for a section whose parent is missing', () => {
     const { root, unplaced } = place([
         { id: 'home', text: 'H' },
         { id: 'lost', parent: 'gone', text: 'L' },
@@ -98,12 +98,12 @@ test('a section whose parent isn\'t in the prompt goes to its fallback, or isn\'
     assert.deepEqual(childrenOf(/** @type {any} */ (findNode(root, 'home'))).map(s => s.id), ['saved']);
 });
 
-test('placements that loop are refused', () => {
+test('rejects looping placements', () => {
     assert.throws(() => place([{ id: 'a', parent: 'b' }, { id: 'b', parent: 'a' }]), PromptPlacementError);
     assert.throws(() => place([{ id: 'a', at: { after: 'b' } }, { id: 'b', at: { before: 'a' } }]), PromptPlacementError);
 });
 
-test('a reference to an outlet in any section\'s text declares it, and entries placed in it fill it', () => {
+test('declares an outlet referenced in section text', () => {
     assert.equal(text([
         { id: 'description', text: `A ranger. Outlet: ${outletMarker('spot')}.` },
         { id: 'lore1', parent: 'outlet:spot', text: 'cold river' },
@@ -112,7 +112,7 @@ test('a reference to an outlet in any section\'s text declares it, and entries p
     assert.equal(text([{ id: 'description', text: `Outlet: ${outletMarker('empty')}.` }]), 'Outlet: .');
 });
 
-test('a joining text section merges into the message before it with today\'s newline and space rules', () => {
+test('merges a joining text section into the previous message', () => {
     const chat = (/** @type {any} */ joins, /** @type {string} */ joined) => text([
         { id: 'history' },
         { id: 'm', parent: 'history', role: 'user', name: 'User', text: 'hi' },
@@ -127,7 +127,7 @@ test('a joining text section merges into the message before it with today\'s new
     assert.equal(text([{ id: 'history' }, { id: 'reply', parent: 'history', text: 'Aria:', joins: { breakBefore: true } }]), '\nAria:', 'with nothing to join it joins an empty one');
 });
 
-test('the first message, the last user message and the continued one get their variants', () => {
+test('applies variants to the first, last user and continued messages', () => {
     const seen = [];
     text([
         { id: 'a', role: 'assistant', text: 'a' },
@@ -143,7 +143,7 @@ test('the first message, the last user message and the continued one get their v
     ]);
 });
 
-test('chat: each section with a role is a message of its descendants\' text', () => {
+test('renders each section with a role as a chat message', () => {
     const { root } = place([
         { id: 'sys', role: 'system', join: '\n' },
         { id: 'x', parent: 'sys', text: 'one' },
@@ -153,7 +153,7 @@ test('chat: each section with a role is a message of its descendants\' text', ()
     assert.deepEqual(renderChat(root, { excluded: new Set(), unitOf: new Map() }).specs.map(s => [s.role, s.content]), [['system', 'one\ntwo'], ['user', 'hello']]);
 });
 
-test('conditions: always, generation type, all / any / not, and an evaluator\'s outcome', () => {
+test('evaluates always, generation type, all/any/not and evaluator conditions', () => {
     assert.equal(isActive(undefined, {}), true);
     assert.equal(isActive({ types: ['impersonate'] }, { type: 'impersonate' }), true);
     assert.equal(isActive({ types: ['impersonate'] }, { type: 'normal' }), false);
@@ -161,7 +161,7 @@ test('conditions: always, generation type, all / any / not, and an evaluator\'s 
     assert.equal(isActive({ any: [{ is: false, by: 'keywords' }, { types: ['continue'] }] }, { type: 'normal' }), false);
 });
 
-test('budget: what\'s kept is counted first, and alone over the budget the request is refused, naming its parts', async () => {
+test('rejects kept parts alone over the budget, naming them', async () => {
     const sections = [{ id: 'system', text: 'x'.repeat(50) }, { id: 'card', order: 1, text: 'y'.repeat(30) }];
     await assert.rejects(budgeted(sections, 79), (error) => {
         assert.ok(error instanceof PromptOverBudgetError);
@@ -172,7 +172,7 @@ test('budget: what\'s kept is counted first, and alone over the budget the reque
     assert.equal((await budgeted(sections, 80)).text.length, 80, 'a total at the budget fits');
 });
 
-test('budget: history fills newest first in whole messages, stopping at the first that doesn\'t fit; entries in it are kept', async () => {
+test('fills history newest first in whole messages within the budget', async () => {
     const sections = await collectSections([
         { id: 'history', provider: 'test-history', budget: 'trim', trimFrom: 'start', priority: 0 },
         { id: 'note', parent: 'history', at: { fromEnd: 3 }, role: 'system', text: 'NOTE' },
@@ -182,7 +182,7 @@ test('budget: history fills newest first in whole messages, stopping at the firs
     assert.equal(out, 'NOTE\ncccccccc\ndd\nee\n');
 });
 
-test('budget: examples fill after history, or before it when pinned; a dropped-whole section by its priority', async () => {
+test('fills examples after history unless pinned', async () => {
     const layout = (pinned) => collectSections([
         { id: 'examples', budget: 'trim', trimFrom: 'end', priority: pinned ? -1 : 1 },
         { id: 'e0', parent: 'examples', budget: 'drop', text: 'EXAMPLE-A\n' },
@@ -194,7 +194,7 @@ test('budget: examples fill after history, or before it when pinned; a dropped-w
     assert.deepEqual([...(await budgeted(await layout(true), 30)).excluded].sort(), ['filler', 'm0']);
 });
 
-test('the prompt is built in one place: the builders it replaced are gone', () => {
+test('removes the builders the prompt model replaced', () => {
     const src = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
     for (const file of [
         'text-completion-prompt-orchestrator.js', 'chat-completion-prepare-messages.js', 'chat-completion-prepare-prompts.js',

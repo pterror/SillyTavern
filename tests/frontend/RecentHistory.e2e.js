@@ -36,7 +36,7 @@ const dialog = page => page.locator('dialog.recent-history');
 const rows = page => dialog(page).locator('.recent-history-entry');
 
 test.describe('recent history', () => {
-    test('opens from the options menu and the palette, shows where the chat is and the line it left, and goes there', async ({ page }) => {
+    test('opens from the options menu and palette and jumps to an entry', async ({ page }) => {
         await chatWithALineLeft(page);
 
         await page.locator('#options_button').click();

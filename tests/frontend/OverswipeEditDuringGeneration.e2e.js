@@ -159,7 +159,7 @@ async function chatWithOneReply(page, mock, stamp, streaming, beforeSend) {
     return avatar;
 }
 
-test('an edit opened on an overswipe\'s message while its reply streams in is refused; the first alternative stays', async ({ page }) => {
+test('rejects an overswipe edit while its reply streams', async ({ page }) => {
     test.setTimeout(120000);
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const mock = await startLlamaCpp(stamp);
@@ -186,7 +186,7 @@ test('an edit opened on an overswipe\'s message while its reply streams in is re
 });
 
 for (const streaming of [true, false]) {
-    test(`an edit an extension makes when an overswipe's reply arrives lands on the reply, not the first alternative (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
+    test(`lands an extension's edit on the arrived overswipe reply (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
         test.setTimeout(120000);
         const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const mock = await startLlamaCpp(stamp);

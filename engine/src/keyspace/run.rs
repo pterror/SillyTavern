@@ -1089,7 +1089,7 @@ mod writer_tests {
     }
 
     #[test]
-    fn a_run_skips_reads_of_kinds_it_holds_none_of() {
+    fn run_skips_absent_kinds() {
         let mut writer = RunWriter::in_memory(256, 0);
         let mine: Vec<Vec<u8>> = (0..200).map(|i| kinded(32, i)).collect();
         for k in &mine {
@@ -1122,7 +1122,7 @@ mod writer_tests {
     }
 
     #[test]
-    fn oversized_index_keys_finish_and_remain_seekable() {
+    fn oversized_index_keys_stay_seekable() {
         for count in [1u32, 2, 3, 17, 64] {
             let keys: Vec<_> = (0..count)
                 .map(|i| {

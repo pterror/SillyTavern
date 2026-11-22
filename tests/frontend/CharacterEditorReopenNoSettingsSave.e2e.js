@@ -30,10 +30,10 @@ async function createAndSelectTestCharacter(page) {
     return name;
 }
 
-test.describe('character editor reopen settings save', () => {
+test.describe('character editor reopen', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('focusing then blurring a definitions field with no edit does not trigger a settings save', async ({ page }) => {
+    test('skips the settings save on focus and blur without an edit', async ({ page }) => {
         const name = await createAndSelectTestCharacter(page);
 
         try {
@@ -59,7 +59,7 @@ test.describe('character editor reopen settings save', () => {
         }
     });
 
-    test('re-clicking the already-open character in the list does not trigger a settings save', async ({ page }) => {
+    test('skips the settings save when the open character is clicked again', async ({ page }) => {
         const name = await createAndSelectTestCharacter(page);
         await page.locator('#rightNavDrawerIcon').click();
 

@@ -40,10 +40,10 @@ async function stored(page, avatar) {
     }, avatar);
 }
 
-test.describe('card fields edit in the editor', () => {
+test.describe('card field editor', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('the pencil opens the editor on the field; typing and ✓ save, and the preview shows the result', async ({ page }) => {
+    test('edits and saves a field from the pencil', async ({ page }) => {
         const avatar = await createAndOpen(page, { description: 'Old *text*.' });
         await openInfoTab(page, 'description');
         await page.locator('.field_edit_toggle[data-for="description_textarea"]').click();
@@ -59,7 +59,7 @@ test.describe('card fields edit in the editor', () => {
         await expect.poll(async () => (await stored(page, avatar)).description).toBe('Old *text*. New **bold**.');
     });
 
-    test('double-clicking a word in the preview starts the edit in that word, past markup and list numbers', async ({ page }) => {
+    test('starts the edit at the double-clicked word', async ({ page }) => {
         const description = '1. First *item* here\n2. Second **item** with the target word\n\n> the target again';
         await createAndOpen(page, { description });
         await openInfoTab(page, 'description');
@@ -100,7 +100,7 @@ test.describe('card fields edit in the editor', () => {
         }
     });
 
-    test('Escape with the macro suggestions open closes them and keeps editing', async ({ page }) => {
+    test('closes macro suggestions on Escape and keeps editing', async ({ page }) => {
         await createAndOpen(page, { scenario: 'x' });
         await openInfoTab(page, 'scenario');
         await page.locator('.field_edit_toggle[data-for="scenario_pole"]').click();
@@ -114,7 +114,7 @@ test.describe('card fields edit in the editor', () => {
         await page.locator('.field_edit_cancel[data-for="scenario_pole"]').click();
     });
 
-    test('Ctrl+Enter saves without adding a line', async ({ page }) => {
+    test('saves on Ctrl+Enter without adding a line', async ({ page }) => {
         const avatar = await createAndOpen(page, { personality: 'kind' });
         await openInfoTab(page, 'personality');
         await page.locator('.field_edit_toggle[data-for="personality_textarea"]').click();
@@ -126,7 +126,7 @@ test.describe('card fields edit in the editor', () => {
         await expect.poll(async () => (await stored(page, avatar)).personality).toBe('kind and brave');
     });
 
-    test('a macro is a pill showing its value, deleted whole by Backspace; {{ suggests macros', async ({ page }) => {
+    test('shows a macro as a pill with its value', async ({ page }) => {
         const avatar = await createAndOpen(page, { scenario: 'Meet {{char}}' });
         await openInfoTab(page, 'scenario');
         await page.locator('.field_edit_toggle[data-for="scenario_pole"]').click();
@@ -142,7 +142,7 @@ test.describe('card fields edit in the editor', () => {
         await expect.poll(async () => (await stored(page, avatar)).scenario).toBe('Meet {{char}}');
     });
 
-    test('the markdown keys format the text when they are on, and do nothing when off', async ({ page }) => {
+    test('formats text with markdown keys only when enabled', async ({ page }) => {
         await createAndOpen(page, { personality: 'kind' });
         await openInfoTab(page, 'personality');
         const setKeys = (/** @type {boolean} */ on) => page.evaluate(async (on) => {
@@ -169,7 +169,7 @@ test.describe('card fields edit in the editor', () => {
         }
     });
 
-    test.describe('a paste', () => {
+    test.describe('paste', () => {
         const HTML = '<p>Hello <b>bold</b> and <i>it</i>.</p>';
         const PLAIN = 'Hello bold and it.';
         const MARKDOWN = 'Hello **bold** and *it*.';
@@ -186,7 +186,7 @@ test.describe('card fields edit in the editor', () => {
         }
         const value = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#personality_textarea').inputValue();
 
-        test('shows how it went in, beside the cursor; each way replaces exactly the paste', async ({ page }) => {
+        test('shows the paste picker beside the cursor', async ({ page }) => {
             const content = await editPersonality(page);
             await pasteInto(content, { 'text/html': HTML, 'text/plain': PLAIN });
             expect(await value(page)).toBe(`Before ${MARKDOWN}`);
@@ -207,7 +207,7 @@ test.describe('card fields edit in the editor', () => {
             await page.locator('.field_edit_cancel[data-for="personality_textarea"]').click();
         });
 
-        test('Ctrl+Alt+V cycles the ways, one undo goes back one way, Escape dismisses the picker', async ({ page }) => {
+        test('cycles paste modes on Ctrl+Alt+V', async ({ page }) => {
             const content = await editPersonality(page);
             await pasteInto(content, { 'text/html': HTML, 'text/plain': PLAIN });
             const toggle = page.locator('#charInfoTab_personality .paste-picker-toggle');
@@ -225,7 +225,7 @@ test.describe('card fields edit in the editor', () => {
             await page.locator('.field_edit_cancel[data-for="personality_textarea"]').click();
         });
 
-        test('typing after it takes the picker away', async ({ page }) => {
+        test('hides the picker on typing', async ({ page }) => {
             const content = await editPersonality(page);
             await pasteInto(content, { 'text/html': HTML, 'text/plain': PLAIN });
             await expect(page.locator('#charInfoTab_personality .paste-picker')).toBeVisible();
@@ -234,7 +234,7 @@ test.describe('card fields edit in the editor', () => {
             await page.locator('.field_edit_cancel[data-for="personality_textarea"]').click();
         });
 
-        test('an address pasted over selected text makes it a link, which the picker can put back as the address', async ({ page }) => {
+        test('links selected text when pasting an address', async ({ page }) => {
             const content = await editPersonality(page);
             await page.keyboard.type('the docs');
             await page.keyboard.press('Control+Shift+ArrowLeft');
@@ -246,7 +246,7 @@ test.describe('card fields edit in the editor', () => {
             await page.locator('.field_edit_cancel[data-for="personality_textarea"]').click();
         });
 
-        test('an address pasted with nothing selected goes in as it is', async ({ page }) => {
+        test('inserts an address as-is without a selection', async ({ page }) => {
             const content = await editPersonality(page);
             await pasteInto(content, { 'text/plain': 'https://example.com/' });
             expect(await value(page)).toBe('Before https://example.com/');
@@ -255,7 +255,7 @@ test.describe('card fields edit in the editor', () => {
         });
     });
 
-    test('its toolbar holds every formatting command and find and replace when none are chosen', async ({ page }) => {
+    test('shows every formatting command in the toolbar by default', async ({ page }) => {
         await createAndOpen(page, { personality: 'kind' });
         await openInfoTab(page, 'personality');
         await page.locator('.field_edit_toggle[data-for="personality_textarea"]').click();
@@ -268,7 +268,7 @@ test.describe('card fields edit in the editor', () => {
         await page.locator('.field_edit_cancel[data-for="personality_textarea"]').click();
     });
 
-    test('a tooltip beside the cursor says what the macro it is in is and its value, without moving the text', async ({ page }) => {
+    test('shows a macro tooltip beside the cursor', async ({ page }) => {
         await createAndOpen(page, { scenario: 'Meet {{char}} now' });
         await openInfoTab(page, 'scenario');
         await page.locator('.field_edit_toggle[data-for="scenario_pole"]').click();
@@ -293,7 +293,7 @@ test.describe('card fields edit in the editor', () => {
         await page.locator('.field_edit_cancel[data-for="scenario_pole"]').click();
     });
 
-    test('a double-click on a pill opens the macro as written until the cursor leaves it', async ({ page }) => {
+    test('opens a pill as written on double-click', async ({ page }) => {
         const avatar = await createAndOpen(page, { scenario: 'Hello {{char}} there' });
         await openInfoTab(page, 'scenario');
         await page.locator('.field_edit_toggle[data-for="scenario_pole"]').click();
@@ -311,7 +311,7 @@ test.describe('card fields edit in the editor', () => {
         await expect.poll(async () => (await stored(page, avatar)).scenario).toBe('Hello {{char}} there');
     });
 
-    test('a macro typed shows its value once it is complete, asking the server once', async ({ page }) => {
+    test('shows a typed macro value after one server request', async ({ page }) => {
         await createAndOpen(page, { scenario: 'Hello ' });
         await openInfoTab(page, 'scenario');
         await page.locator('.field_edit_toggle[data-for="scenario_pole"]').click();
@@ -325,7 +325,7 @@ test.describe('card fields edit in the editor', () => {
         await page.locator('.field_edit_cancel[data-for="scenario_pole"]').click();
     });
 
-    test('the browser checks the spelling of what is typed in it', async ({ page }) => {
+    test('enables spellcheck', async ({ page }) => {
         await createAndOpen(page, { personality: 'kind' });
         await openInfoTab(page, 'personality');
         await page.locator('.field_edit_toggle[data-for="personality_textarea"]').click();

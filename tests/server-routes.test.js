@@ -5,12 +5,12 @@ import { afterAll, describe, expect, test } from '@jest/globals';
 import { serverRoutes, uncalledServerRoutes } from '../scripts/server-routes.mjs';
 
 describe('server routes', () => {
-    test('are each called by the app: nothing is served for code outside this repository', () => {
+    test('are each called by the app', () => {
         expect(uncalledServerRoutes(path.resolve(process.cwd(), '..'))).toEqual([]);
     });
 });
 
-describe('the check of server routes', () => {
+describe('uncalledServerRoutes', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'st-server-routes-'));
     afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 
@@ -40,7 +40,7 @@ describe('the check of server routes', () => {
     };
     const uncalled = () => uncalledServerRoutes(root).map(line => line.split('\t')[0]);
 
-    test('the routes are the app\'s and those of the routers it mounts, nested ones included; middleware is none', () => {
+    test('lists app and mounted router routes without middleware', () => {
         write(server);
         expect(serverRoutes(root).map(r => `${r.method} ${r.path}`).sort()).toEqual([
             'GET /api/things/resume/:id', 'GET /version', 'POST /api/things/default/set', 'POST /api/things/nested/props',
@@ -48,7 +48,7 @@ describe('the check of server routes', () => {
         ]);
     });
 
-    test('a route is called by its path, by a template and a string of its file, by a path its id is appended to, or by a base and a suffix', () => {
+    test('counts calls by path, template, appended id or base and suffix', () => {
         write({
             ...server,
             'public/a.js': 'fetch(\'/version\');\nconst post = (route) => fetch(`/api/things/${route}`);\npost(\'default/set\');\n',
@@ -57,7 +57,7 @@ describe('the check of server routes', () => {
         expect(uncalled()).toEqual(['POST /api/things/nested/props', 'POST /api/things/save']);
     });
 
-    test('tests, upstream\'s extensions, a route\'s own registration and the server\'s URLs of other servers call nothing', () => {
+    test('ignores calls from tests, extensions, registrations and other servers', () => {
         write({
             ...server,
             'src/endpoints/things.test.js': 'fetch(\'/api/things/save\');\n',

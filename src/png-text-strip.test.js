@@ -42,7 +42,7 @@ async function strip(input, size) {
     return Buffer.concat(out);
 }
 
-test('a PNG streams through without its text chunks, whatever pieces it arrives in', async () => {
+test('strips text chunks from a PNG streamed in any pieces', async () => {
     const card = cardPng();
     const expected = Buffer.from(encode(extract(new Uint8Array(card)).filter(c => !['tEXt', 'iTXt', 'zTXt'].includes(c.name))));
     for (const size of [1, 3, 7, 8, 13, 64, card.length]) {
@@ -50,12 +50,12 @@ test('a PNG streams through without its text chunks, whatever pieces it arrives 
     }
 });
 
-test('anything that isn\'t a PNG passes through as it is', async () => {
+test('passes non-PNG data through unchanged', async () => {
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     for (const size of [1, 5, jpeg.length]) assert.ok((await strip(jpeg, size)).equals(jpeg));
 });
 
-test('linkWithAvatar: the image is the source\'s bytes in a file of its own; a source changed since it was read stores nothing; a file already in place stays', async () => {
+test('linkWithAvatar: stores the source bytes in a file of their own', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'link-with-avatar-'));
     try {
         const directories = { characters: path.join(dir, 'characters') };
