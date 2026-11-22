@@ -361,8 +361,14 @@ fn run_seed(seed: u64, steps: u64, sim: bool) -> Outcome {
         max_frozen: 1 + rng.below(2) as usize,
         prefix: match rng.below(3) {
             0 => None,
-            1 => Some(Prefix { tag: 7, len: |_| 7 }),
-            _ => Some(Prefix { tag: 7, len: |_| 8 }),
+            1 => Some(Prefix {
+                tag: 7,
+                len: |rest| rest.first().map_or(0, |&n| usize::from(n)),
+            }),
+            _ => Some(Prefix {
+                tag: 7,
+                len: |rest| rest.first().map_or(0, |&n| usize::from(n) + 1),
+            }),
         },
     };
     let buffer = if rng.chance(2) {

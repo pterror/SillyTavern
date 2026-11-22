@@ -1,8 +1,13 @@
 //! Bloom filters: over the keys of one data block, kept in the block's index entry, and over the prefixes of a
-//! run's keys, kept in a block of its own.
+//! run's keys, a block for each stretch of them.
 
+/// Bits and probes for each key of a data block's filter, and for each prefix of a prefix filter.
 const BITS_PER_KEY: usize = 10;
 const PROBES: u8 = 7;
+const PREFIX_BITS: usize = 8;
+const PREFIX_PROBES: u8 = 6;
+/// The distinct prefixes one block of a prefix filter holds at most.
+pub const PREFIXES_PER_BLOCK: usize = 4096;
 
 fn hash(key: &[u8]) -> (u32, u32) {
     let mut z = u64::from(crc32c::crc32c(key)) | (key.len() as u64) << 32;
@@ -13,94 +18,59 @@ fn hash(key: &[u8]) -> (u32, u32) {
     (z as u32, (z >> 32) as u32 | 1)
 }
 
-#[derive(Default)]
 pub struct FilterBuilder {
     hashes: Vec<(u32, u32)>,
+    bits: usize,
+    probes: u8,
+}
+
+impl Default for FilterBuilder {
+    fn default() -> FilterBuilder {
+        FilterBuilder {
+            hashes: Vec::new(),
+            bits: BITS_PER_KEY,
+            probes: PROBES,
+        }
+    }
 }
 
 impl FilterBuilder {
+    /// A builder of one block of a prefix filter.
+    pub fn prefixes() -> FilterBuilder {
+        FilterBuilder {
+            hashes: Vec::with_capacity(PREFIXES_PER_BLOCK),
+            bits: PREFIX_BITS,
+            probes: PREFIX_PROBES,
+        }
+    }
+
     pub fn add(&mut self, key: &[u8]) {
         self.hashes.push(hash(key));
     }
 
+    /// How many keys were added since it last finished.
+    pub fn len(&self) -> usize {
+        self.hashes.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.hashes.is_empty()
+    }
+
     pub fn finish(&mut self, out: &mut Vec<u8>) {
-        let bytes = (self.hashes.len() * BITS_PER_KEY).div_ceil(8).max(1);
+        let bytes = (self.hashes.len() * self.bits).div_ceil(8).max(1);
         let bits = bytes as u32 * 8;
         let from = out.len();
         out.resize(from + bytes, 0);
         for (h1, h2) in self.hashes.drain(..) {
             let mut h = h1;
-            for _ in 0..PROBES {
+            for _ in 0..self.probes {
                 let b = h % bits;
                 out[from + (b / 8) as usize] |= 1 << (b % 8);
                 h = h.wrapping_add(h2);
             }
         }
-        out.push(PROBES);
-    }
-}
-
-/// Bits a prefix filter keeps for each prefix it was made for.
-const PREFIX_BITS: usize = 8;
-const PREFIX_PROBES: u8 = 6;
-/// A prefix filter's bytes are a multiple of this when made, so it can be halved this many times over.
-const PREFIX_HALVINGS: u32 = 6;
-
-fn prefix_bytes(prefixes: u64) -> usize {
-    (prefixes as usize).saturating_mul(PREFIX_BITS).div_ceil(8).max(8)
-}
-
-/// A filter over distinct prefixes, made for at most `expect` of them and halved at the end while it still has
-/// [`PREFIX_BITS`] for each it holds: a probe of the halved filter lands where it did, folded. [`may_hold`] reads it.
-pub struct PrefixFilter {
-    bits: Vec<u8>,
-    prefixes: u64,
-    last: Vec<u8>,
-}
-
-impl PrefixFilter {
-    pub fn new(expect: u64) -> PrefixFilter {
-        PrefixFilter {
-            bits: vec![0; prefix_bytes(expect).next_multiple_of(1 << PREFIX_HALVINGS)],
-            prefixes: 0,
-            last: Vec::new(),
-        }
-    }
-
-    /// Adds `prefix`; one equal to the last added is the same prefix, and isn't counted again.
-    pub fn add(&mut self, prefix: &[u8]) {
-        if self.prefixes > 0 && self.last == prefix {
-            return;
-        }
-        self.last.clear();
-        self.last.extend_from_slice(prefix);
-        self.prefixes += 1;
-        let bits = self.bits.len() as u32 * 8;
-        let (mut h, h2) = hash(prefix);
-        for _ in 0..PREFIX_PROBES {
-            let b = h % bits;
-            self.bits[(b / 8) as usize] |= 1 << (b % 8);
-            h = h.wrapping_add(h2);
-        }
-    }
-
-    /// How many distinct prefixes were added.
-    pub fn prefixes(&self) -> u64 {
-        self.prefixes
-    }
-
-    pub fn finish(mut self, out: &mut Vec<u8>) {
-        let need = prefix_bytes(self.prefixes);
-        while self.bits.len().is_multiple_of(2) && self.bits.len() / 2 >= need {
-            let half = self.bits.len() / 2;
-            let (lo, hi) = self.bits.split_at_mut(half);
-            for (a, b) in lo.iter_mut().zip(hi.iter()) {
-                *a |= *b;
-            }
-            self.bits.truncate(half);
-        }
-        out.extend_from_slice(&self.bits);
-        out.push(PREFIX_PROBES);
+        out.push(self.probes);
     }
 }
 
@@ -151,24 +121,21 @@ mod tests {
     }
 
     #[test]
-    fn a_prefix_filter_holds_every_prefix_added_however_far_it_was_halved() {
-        for (n, expect) in [(0u64, 0u64), (1, 1), (100, 100), (100, 6400), (5000, 5000), (5000, 70_000)] {
-            let mut b = PrefixFilter::new(expect);
+    fn a_prefix_filter_block_holds_every_prefix_added_and_few_others() {
+        for n in [1usize, 100, PREFIXES_PER_BLOCK] {
+            let mut b = FilterBuilder::prefixes();
             for i in 0..n {
                 b.add(format!("p{i}").as_bytes());
-                b.add(format!("p{i}").as_bytes());
             }
-            assert_eq!(b.prefixes(), n);
             let mut f = Vec::new();
             b.finish(&mut f);
-            let bytes = f.len() - 1;
-            assert!(bytes >= prefix_bytes(n) && bytes < prefix_bytes(n).max(64) * 2, "{n} in {bytes} bytes");
+            assert_eq!(f.len() - 1, (n * PREFIX_BITS).div_ceil(8));
             for i in 0..n {
                 assert!(may_hold(&f, format!("p{i}").as_bytes()));
             }
             let wrong = (0..20_000).filter(|i| may_hold(&f, format!("q{i}").as_bytes())).count();
             if n >= 100 {
-                assert!(wrong < 20_000 / 10, "{n} prefixes: {wrong} of 20000 others pass");
+                assert!(wrong < 20_000 / 25, "{n} prefixes: {wrong} of 20000 others pass");
             }
         }
     }

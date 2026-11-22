@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use super::block::{Block, BlockBuilder, Cursor, KIND_DATA, KIND_FILTER, KIND_INDEX, KIND_META, RevCursor};
 use super::cache::Cache;
-use super::filter::{self, FilterBuilder, PrefixFilter};
+use super::filter::{self, FilterBuilder, PREFIXES_PER_BLOCK};
 use super::val::Val;
 use super::{KsError, KsResult, Prefix};
 use crate::seal::{FileKind, HEADER_LEN, Nonce, Seal};
@@ -68,6 +68,14 @@ impl Handle {
     fn from_bytes(b: &[u8]) -> Option<Handle> {
         Child::parse(b).map(|c| c.at)
     }
+
+    /// A handle as [`Handle::put`] wrote it, alone.
+    fn parse(b: &[u8]) -> Option<Handle> {
+        let mut at = 0;
+        let offset = get_uvarint(b, &mut at).ok()?;
+        let len = get_uvarint(b, &mut at).ok()?;
+        (at == b.len()).then_some(Handle { offset, len })
+    }
 }
 
 /// What an entry costs in a run, for counting dead space: its key and value and a little for their framing.
@@ -92,11 +100,15 @@ pub fn parse_run_name(name: &str) -> Option<(u64, u64)> {
 /// A block as stored: what it holds (compressed when that saves an eighth), sealed, then its flags.
 fn seal_block(seal: &Seal, nonce: &Nonce, at: u64, payload: Vec<u8>) -> Vec<u8> {
     let packed = lz4_flex::block::compress_prepend_size(&payload);
-    let (mut body, flags) = if packed.len() + packed.len() / 8 < payload.len() {
-        (packed, COMPRESSED)
+    if packed.len() + packed.len() / 8 < payload.len() {
+        seal_as(seal, nonce, at, packed, COMPRESSED)
     } else {
-        (payload, 0)
-    };
+        seal_as(seal, nonce, at, payload, 0)
+    }
+}
+
+/// `body` sealed in place, then `flags`.
+fn seal_as(seal: &Seal, nonce: &Nonce, at: u64, mut body: Vec<u8>, flags: u8) -> Vec<u8> {
     seal.seal(nonce, at, &[flags], &mut body);
     body.push(flags);
     body
@@ -243,8 +255,10 @@ struct Meta {
     top: Handle,
     min_key: Vec<u8>,
     max_key: Vec<u8>,
-    /// The distinct prefixes of the run's keys, and where their filter is; none in a run written without one.
+    /// The distinct prefixes of the run's keys, the bytes their filter's blocks take, and where the index of those
+    /// blocks is; none in a run written without one.
     prefixes: u64,
+    filter_bytes: u64,
     filter: Option<Handle>,
 }
 
@@ -262,6 +276,7 @@ impl Meta {
         }
         if let Some(f) = self.filter {
             put_uvarint(&mut b, self.prefixes);
+            put_uvarint(&mut b, self.filter_bytes);
             f.put(&mut b);
         }
         b.push(KIND_META);
@@ -289,10 +304,11 @@ impl Meta {
             Some(k)
         };
         let (min_key, max_key) = (key()?, key()?);
-        let (mut prefixes, mut filter) = (0, None);
+        let (mut prefixes, mut filter_bytes, mut filter) = (0, 0, None);
         if at < b.len() {
             let mut next = || get_uvarint(b, &mut at).ok();
             prefixes = next()?;
+            filter_bytes = next()?;
             filter = Some(Handle {
                 offset: next()?,
                 len: next()?,
@@ -311,6 +327,7 @@ impl Meta {
             min_key,
             max_key,
             prefixes,
+            filter_bytes,
             filter,
         })
     }
@@ -355,7 +372,9 @@ pub struct Run {
     pub max_key: Vec<u8>,
     /// The distinct prefixes of its keys its filter holds; with no filter, none.
     pub prefixes: u64,
-    filter: Option<Handle>,
+    filter_bytes: u64,
+    /// The index of its prefix filter's blocks, by the last prefix each holds.
+    filters: Option<Arc<Block>>,
     pub obsolete: AtomicBool,
 }
 
@@ -410,7 +429,7 @@ impl Run {
             return Err(corrupt("top block outside the file".into()));
         }
         if meta.filter.is_some_and(|f| f.offset < HEADER_LEN as u64 || f.offset + f.len > at.offset) {
-            return Err(corrupt("prefix filter outside the file".into()));
+            return Err(corrupt("the prefix filter's index lies outside the file".into()));
         }
         let mut run = Run {
             uid: NEXT_UID.fetch_add(1, Ordering::Relaxed),
@@ -431,10 +450,14 @@ impl Run {
             min_key: meta.min_key,
             max_key: meta.max_key,
             prefixes: meta.prefixes,
-            filter: meta.filter,
+            filter_bytes: meta.filter_bytes,
+            filters: None,
             obsolete: AtomicBool::new(false),
         };
         run.top = run.read_block(meta.top, KIND_INDEX, None, None)?;
+        if let Some(h) = meta.filter {
+            run.filters = Some(run.read_block(h, KIND_INDEX, None, None)?);
+        }
         Ok(run)
     }
 
@@ -442,21 +465,23 @@ impl Run {
         self.entries > 0 && from <= self.max_key.as_slice() && to > self.min_key.as_slice()
     }
 
-    /// Whether the run may hold a key with prefix `p`, by its filter, read through the cache.
+    /// Whether the run may hold a key with prefix `p`, by the block of its filter holding the prefixes up to `p`'s,
+    /// read through the cache.
     pub fn may_hold_prefix(&self, p: &[u8], cache: &Cache, counts: &ReadCounts) -> KsResult<bool> {
-        let Some(h) = self.filter else { return Ok(true) };
+        let Some(index) = &self.filters else { return Ok(true) };
+        let at = SEEK_KEY.with_borrow_mut(|k| index.seek_at_least(p, k)).map_err(|e| self.corrupt(e))?;
+        let Some(at) = at else { return Ok(false) };
+        let h = index
+            .put_bytes(at)
+            .and_then(Handle::parse)
+            .ok_or_else(|| self.corrupt("a prefix filter's index entry isn't a handle".into()))?;
         let b = self.read_block(h, KIND_FILTER, Some(cache), Some(counts))?;
         Ok(filter::may_hold(b.body(), p))
     }
 
-    /// The bytes its prefix filter takes.
+    /// The bytes its prefix filter's blocks take.
     pub fn filter_bytes(&self) -> u64 {
-        self.filter.map_or(0, |f| f.len)
-    }
-
-    /// At most how many distinct prefixes its keys have.
-    pub fn prefix_bound(&self) -> u64 {
-        if self.filter.is_some() { self.prefixes } else { self.entries }
+        self.filter_bytes
     }
 
     fn may_hold_key(&self, key: &[u8]) -> bool {
@@ -607,7 +632,7 @@ impl Run {
         if !self.may_hold_key(key) {
             return Ok(None);
         }
-        let by_prefix = self.filter.is_some() && prefix.is_some();
+        let by_prefix = self.filters.is_some() && prefix.is_some();
         if let Some(p) = prefix.filter(|_| by_prefix)
             && !self.may_hold_prefix(p, cache, counts)?
         {
@@ -1299,7 +1324,17 @@ pub struct RunWriter {
     held: u64,
     dead: u64,
     min_key: Option<Vec<u8>>,
-    prefixes: Option<(Prefix, PrefixFilter)>,
+    prefixes: Option<Prefixes>,
+}
+
+/// A run's prefix filter as it is written: the block being filled, and the index of those written.
+struct Prefixes {
+    prefix: Prefix,
+    block: FilterBuilder,
+    last: Vec<u8>,
+    count: u64,
+    bytes: u64,
+    index: BlockBuilder,
 }
 
 enum RunOut {
@@ -1349,10 +1384,34 @@ impl RunWriter {
         })
     }
 
-    /// Keeps a filter of the prefixes of the keys added, made for at most `expect` of them; a key with a prefix
-    /// is then left out of its block's filter.
-    pub fn filter_prefixes(&mut self, prefix: Prefix, expect: u64) {
-        self.prefixes = Some((prefix, PrefixFilter::new(expect)));
+    /// Keeps a filter of the prefixes of the keys added; a key with a prefix is then left out of its block's
+    /// filter.
+    pub fn filter_prefixes(&mut self, prefix: Prefix) {
+        self.prefixes = Some(Prefixes {
+            prefix,
+            block: FilterBuilder::prefixes(),
+            last: Vec::new(),
+            count: 0,
+            bytes: 0,
+            index: BlockBuilder::default(),
+        });
+    }
+
+    /// Writes the prefix filter's block being filled, and its entry in their index.
+    fn flush_prefixes(&mut self) -> io::Result<()> {
+        let mut px = self.prefixes.take().expect("a prefix filter being written");
+        let mut body = Vec::new();
+        px.block.finish(&mut body);
+        let unit = seal_as(&self.seal, &self.nonce, self.offset, Block::unit(body, KIND_FILTER), 0);
+        let h = self.write_unit(unit);
+        if let Ok(h) = &h {
+            px.bytes += h.len;
+            let mut v = Vec::new();
+            h.put(&mut v);
+            px.index.add(&px.last, &Val::Put(v));
+        }
+        self.prefixes = Some(px);
+        h.map(|_| ())
     }
 
     fn header(&mut self) -> io::Result<()> {
@@ -1398,6 +1457,10 @@ impl RunWriter {
 
     fn write_block(&mut self, payload: Vec<u8>) -> io::Result<Handle> {
         let unit = seal_block(&self.seal, &self.nonce, self.offset, payload);
+        self.write_unit(unit)
+    }
+
+    fn write_unit(&mut self, unit: Vec<u8>) -> io::Result<Handle> {
         let h = Handle {
             offset: self.offset,
             len: unit.len() as u64,
@@ -1461,9 +1524,21 @@ impl RunWriter {
             self.min_key = Some(key.to_vec());
         }
         self.data.add(key, val);
-        match self.prefixes.as_ref().and_then(|(prefix, _)| prefix.of(key)) {
-            Some(p) => self.prefixes.as_mut().unwrap().1.add(p),
+        match self.prefixes.as_ref().and_then(|px| px.prefix.of(key)) {
             None => self.filter.add(key),
+            Some(p) => {
+                let px = self.prefixes.as_ref().unwrap();
+                if px.count == 0 || px.last != p {
+                    if px.block.len() == PREFIXES_PER_BLOCK {
+                        self.flush_prefixes()?;
+                    }
+                    let px = self.prefixes.as_mut().unwrap();
+                    px.block.add(p);
+                    px.last.clear();
+                    px.last.extend_from_slice(p);
+                    px.count += 1;
+                }
+            }
         }
         self.block_entries += 1;
         self.block_rank = self.block_rank.max(val.rank());
@@ -1492,12 +1567,13 @@ impl RunWriter {
         }
         let top_payload = self.index[level].0.finish(KIND_INDEX);
         let top = self.write_block(top_payload)?;
-        let (mut prefixes, mut filter) = (0, None);
-        if let Some((_, f)) = self.prefixes.take() {
-            prefixes = f.prefixes();
-            let mut body = Vec::new();
-            f.finish(&mut body);
-            filter = Some(self.write_block(Block::unit(body, KIND_FILTER))?);
+        let (mut prefixes, mut filter_bytes, mut filter) = (0, 0, None);
+        if self.prefixes.as_ref().is_some_and(|px| !px.block.is_empty()) {
+            self.flush_prefixes()?;
+        }
+        if let Some(mut px) = self.prefixes.take() {
+            (prefixes, filter_bytes) = (px.count, px.bytes);
+            filter = Some(self.write_block(px.index.finish(KIND_INDEX))?);
         }
         let meta = Meta {
             covered,
@@ -1512,6 +1588,7 @@ impl RunWriter {
             min_key: self.min_key.clone().unwrap_or_default(),
             max_key,
             prefixes,
+            filter_bytes,
             filter,
         };
         let at = self.write_block(meta.payload())?;
