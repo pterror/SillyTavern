@@ -2431,7 +2431,7 @@ fn stats_count_today_and_place_owner() {
                 Some(size as f64)
             );
             for sort in [library::LAST_CHAT, library::CHAT_SIZE] {
-                let (kind, sk) = library::sort_place(v, e, sort)?.unwrap();
+                let (kind, sk) = library::kind_sort_key(v, e, sort)?.unwrap();
                 let mut k = library::order_prefix(&library::Scope::All, sort, kind, false);
                 k.extend_from_slice(&sk);
                 crate::keyspace::val::put_u64(&mut k, e);
@@ -3401,12 +3401,12 @@ fn place_moves_message_among_swipes() {
     }
     assert_eq!(replies(&s), vec![1, 3, 2], "a refused place changes nothing");
 
-    let places = s
-        .derived(|v| super::chat_query::places(v, &[1, 3, 2, 4, 99]))
+    let ranks = s
+        .derived(|v| super::chat_query::ranks(v, &[1, 3, 2, 4, 99]))
         .unwrap();
-    let want = |p: f64, t: f64| Js::Obj(vec![("place", Js::Num(p)), ("total", Js::Num(t)), ("group", Js::Big(0))]);
+    let want = |p: f64, t: f64| Js::Obj(vec![("rank", Js::Num(p)), ("total", Js::Num(t)), ("group", Js::Big(0))]);
     assert_eq!(
-        places,
+        ranks,
         Js::Arr(vec![want(1.0, 3.0), want(2.0, 3.0), want(3.0, 3.0), want(1.0, 1.0), Js::Null])
     );
     assert_eq!(s.derived(|v| chat::shapes(v, &[0, 1])).unwrap().iter().map(|x| x.replies).collect::<Vec<_>>(), vec![3, 1]);

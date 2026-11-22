@@ -25,14 +25,14 @@ import { looksPorts } from './looks-store.js';
 import { chatReadsBook, resolveChatLinkLooks } from './chat-links.js';
 import { sessionHeaderOf } from './request-session.js';
 import { References } from './world-info/references.js';
-import { placementOf, worldbuildingEntryPorts } from './world-info/worldbuilding-entries.js';
+import { entrySettingsOf, worldbuildingEntryPorts } from './world-info/worldbuilding-entries.js';
 import { entryAsWorld } from './world-info-engine.js';
 import { worldbuildingWorldPorts } from './world-info/worldbuilding-worlds.js';
 import { withPictureUrls } from './world-info/worldbuilding-pictures.js';
 import { worldbuildingSearchPorts } from './world-info/worldbuilding-search.js';
 import { worldbuildingBulkPorts } from './world-info/worldbuilding-bulk.js';
 import { worldbuildingViewPorts } from './world-info/worldbuilding-views.js';
-import { keysThatBroughtUp } from './world-info/activation-record.js';
+import { triggeringKeys } from './world-info/activation-record.js';
 import { resolvedActivations } from './world-info/activation-references.js';
 import { countWithConnection } from './connection-counts.js';
 import { matchDefaultsOf } from './world-info/key-matching.js';
@@ -266,7 +266,7 @@ export const SETTINGS_VIEWS = ['settings', 'presets'];
 export const WORLD_LIST_VIEWS = ['worldbuilding.worlds', 'worldbuilding.world'];
 
 // The views that draw a world's entries, which a slash command's entry write changes.
-export const WORLD_ENTRY_VIEWS = ['worldbuilding.overview', 'worldbuilding.results', 'worldbuilding.entry', 'worldbuilding.pointingAt', 'worldbuilding.card'];
+export const WORLD_ENTRY_VIEWS = ['worldbuilding.overview', 'worldbuilding.results', 'worldbuilding.entry', 'worldbuilding.backlinks', 'worldbuilding.card'];
 
 /**
  * @param {import('@st/protocol').ChatOwner | null} owner
@@ -450,7 +450,7 @@ async function withMacroValues(context, target, listed) {
     }));
     if (!macroRequests.some(each => each.sources.length > 0)) return listed;
     const chat = await chatOfTab(context);
-    const owner = 'greetings' in target ? { avatar: target.greetings, groupId: null, pageFacts: undefined } : { avatar: chat?.avatar ?? null, groupId: chat?.groupId ?? null, pageFacts: undefined };
+    const owner = 'greetings' in target ? { avatar: target.greetings, groupId: null, pageContext: undefined } : { avatar: chat?.avatar ?? null, groupId: chat?.groupId ?? null, pageContext: undefined };
     const key = (/** @type {{ speaker: string | null, persona?: string | null }} */ each) => JSON.stringify([each.speaker, each.persona ?? null]);
     const byScope = new Map((await scopeMacroValues(directoriesOf(context.user), owner, macroRequests)).map(each => [key(each), each.values]));
     return { ...listed, alternatives: listed.alternatives.map((a, i) => ({ ...a, macros: byScope.get(key(macroRequests[i])) ?? {} })) };
@@ -503,10 +503,10 @@ const alternativesPorts = {
         const same = Number.isInteger(result.sameId) ? { id: result.sameId, position: result.same ?? (await store.lib.greetingModel(avatar)).greetings.findIndex(greeting => greeting.id === result.sameId) } : undefined;
         return { ok: false, reason: result.reason ?? 'The greetings changed.', ...(same ? { same } : {}) };
     },
-    async move(context, nodeId, place) {
+    async move(context, nodeId, insertAt) {
         const chat = await chatOfTab(context);
         if (!chat) return { ok: false, reason: 'No chat is open.' };
-        return chat.store.chats.placeMessage({ tree: chat.tree, node_id: nodeId, place, actor: chat.actor });
+        return chat.store.chats.placeMessage({ tree: chat.tree, node_id: nodeId, insertAt, actor: chat.actor });
     },
 };
 
@@ -599,7 +599,7 @@ onUserStoreOpened(({ events, root, handle }) => {
             names: ['worldbuilding.world', 'worldbuilding.entry', 'worldbuilding.found'],
             entries: ['worldbuilding.world', 'worldbuilding.worlds', 'worldbuilding.entry', 'worldbuilding.found', 'worldbuilding.bulkJobs'],
         }[touched];
-        ui.changed(user, ['worldbuilding.loopsLeftByJobs', 'worldbuilding.overview', 'worldbuilding.results', 'worldbuilding.pointingAt', 'worldbuilding.selection', ...also]).catch(error => console.error('Pushing a worldbuilding job step failed.', error));
+        ui.changed(user, ['worldbuilding.loopsLeftByJobs', 'worldbuilding.overview', 'worldbuilding.results', 'worldbuilding.backlinks', 'worldbuilding.selection', ...also]).catch(error => console.error('Pushing a worldbuilding job step failed.', error));
     });
     events.on('commit', (/** @type {any[]} */ records) => {
         if (!records.some(r => r?.kind === 'bookChoose' || (r?.kind === 'stateChange' && r.key === CHAT_WORLD_KEY))) return;
@@ -742,11 +742,11 @@ const worldbuildingPorts = {
         const store = await userStore(directoriesOf(context.user), context.user.handle);
         return chatReadsBook(directoriesOf(context.user), store, BigInt(context.chat.tree), { user: context.user.handle, session: context.session }, BigInt(book));
     },
-    async broughtUpBy(context, reply, entries) {
+    async triggeredBy(context, reply, entries) {
         if (!context.chat) return entries.map(() => null);
         const store = await userStore(directoriesOf(context.user), context.user.handle);
         const replyMessage = await store.chats.displayedMessage(BigInt(context.chat.tree), reply);
-        return keysThatBroughtUp(replyMessage ? await resolvedActivations(store, reply) : null, entries);
+        return triggeringKeys(replyMessage ? await resolvedActivations(store, reply) : null, entries);
     },
     async entryIn(user, book, entry) {
         return (await (await libOf(user)).books.entryIn(BigInt(book), BigInt(entry))) !== null;
@@ -756,11 +756,11 @@ const worldbuildingPorts = {
         const entryPage = await lib.store.worldQuery('worldbuildingEntry', { book: BigInt(book), entry: BigInt(entry) });
         if (entryPage === null || entryPage.deleted) return null;
         const [stored, form] = await Promise.all([lib.books.entryIn(BigInt(book), BigInt(entry)), lib.books.bookForm(BigInt(book))]);
-        const { placement } = placementOf(stored && form ? entryAsWorld(stored, form.form) : {});
+        const { settings } = entrySettingsOf(stored && form ? entryAsWorld(stored, form.form) : {});
         return {
             title: entryPage.title,
             keys: entryPage.keys,
-            placement: /** @type {import('@st/worldbuilding/protocol').Placement} */ (placement),
+            settings: /** @type {import('@st/worldbuilding/protocol').EntrySettings} */ (settings),
             label: entryPage.label,
             picture: entryPage.picture === null ? null : lookImageUrl(entryPage.picture),
             relations: entryPage.relations.slice(0, limits.relations),
@@ -789,9 +789,9 @@ const worldbuildingPorts = {
         const lib = await libOf(user);
         return lib.store.worldQuery('worldbuildingStep', { book: BigInt(book), groupBy: groupBy === null ? null : Number(groupBy), ...regionLayout(layout), ...step });
     },
-    async readPointingAt(user, { book, entry, layout, endRank, loadedRanges, maxCards }) {
+    async readBacklinks(user, { book, entry, layout, endRank, loadedRanges, maxCards }) {
         const lib = await libOf(user);
-        const backlinks = await lib.store.worldQuery('worldbuildingPointingAt', {
+        const backlinks = await lib.store.worldQuery('worldbuildingBacklinks', {
             book: BigInt(book),
             entry: BigInt(entry),
             defaultEndRank: endRank,
@@ -802,7 +802,7 @@ const worldbuildingPorts = {
         });
         return backlinks === null ? null : withPictureUrls(backlinks.sections);
     },
-    async stepPointingAt(user, { book, entry, kind, layout, ...step }) {
+    async stepBacklinks(user, { book, entry, kind, layout, ...step }) {
         const lib = await libOf(user);
         return lib.store.worldQuery('worldbuildingStep', { book: BigInt(book), entry: BigInt(entry), groupBy: Number(kind), ...regionLayout(layout), ...step });
     },

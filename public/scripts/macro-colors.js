@@ -87,8 +87,8 @@ export function macroHues(colors, macros = listMacros()) {
     for (const { name, aliasOf } of macros) {
         if (aliasOf) continue;
         const own = colors.overrides[name.toLowerCase()]?.hue;
-        const place = (step++ * GOLDEN) % 1;
-        hues.set(name.toLowerCase(), Number.isFinite(own) ? wrap(Number(own)) : schemeHue(colors, place));
+        const hueFraction = (step++ * GOLDEN) % 1;
+        hues.set(name.toLowerCase(), Number.isFinite(own) ? wrap(Number(own)) : schemeHue(colors, hueFraction));
     }
     for (const { name, aliasOf } of macros) {
         const hue = aliasOf ? hues.get(aliasOf.toLowerCase()) : undefined;

@@ -601,7 +601,7 @@ fn take_out_of_use(
             writes,
             &book_tree,
             &order_key,
-            CountSlot::DeletedEntryPlaceForKind(kind),
+            CountSlot::DeletedEntryPlaceholderForKind(kind),
             -1,
         )?;
         if !any_relation_in_use_targets(writes, book, target)? {
@@ -865,7 +865,7 @@ pub fn entry_created(
                     &mut writes,
                     &book_tree,
                     &placed,
-                    CountSlot::DeletedEntryPlaceForKind(kind),
+                    CountSlot::DeletedEntryPlaceholderForKind(kind),
                     -1,
                 )?;
             }
@@ -939,7 +939,7 @@ pub fn entry_deleted(
                 &mut writes,
                 &book_tree,
                 &order_key,
-                CountSlot::DeletedEntryPlaceForKind(kind),
+                CountSlot::DeletedEntryPlaceholderForKind(kind),
                 1,
             )?;
         }
@@ -972,7 +972,7 @@ pub fn deleted_entry_erased(
     if let Some(deleting) = deletion_in_progress(view, entity)? {
         let mut slots = vec![CountSlot::DeletedWhileRelationsTargetIt];
         for kind in kinds_of_relations_in_use_targeting(view, book, entity)? {
-            slots.push(CountSlot::DeletedEntryPlaceForKind(kind));
+            slots.push(CountSlot::DeletedEntryPlaceholderForKind(kind));
         }
         tree::remove_entry(
             &mut writes,
@@ -1192,7 +1192,7 @@ pub fn world_order_conversion_step(
         let layered_view = view.with_layer(&local);
         let mut derived = Out::default();
         super::references::entry_keys_came(&layered_view, &mut derived, book, entity)?;
-        super::names_offer::entry_came(&layered_view, &mut derived, book, entity)?;
+        super::name_suggestion::entry_came(&layered_view, &mut derived, book, entity)?;
         out.entries.extend(derived.entries.iter().cloned());
         derived.apply(&mut local);
     }
@@ -1639,7 +1639,7 @@ pub fn pending_worldbuilding_jobs(view: &View) -> Result<Js, StoreError> {
         ("booksWithRelationSteps", Js::Arr(relation_steps)),
         ("merges", Js::Arr(merges)),
         ("mergeRecordsDue", Js::Arr(records_due)),
-        ("namesOffers", super::names_offer::running_jobs(view)?),
+        ("nameSuggestions", super::name_suggestion::running_jobs(view)?),
         ("bulkJobs", super::world_bulk::running_jobs(view)?),
     ]))
 }
@@ -2254,20 +2254,20 @@ pub fn bulk_relation_rewrites(
     Ok(Js::Arr(rewrites))
 }
 
-pub struct UnreachedLoop {
+pub struct UnreachableLoop {
     pub entry: u64,
     pub kind: u64,
     pub entries: Vec<u64>,
 }
 
-pub fn unreached_among(
+pub fn unreachable_among(
     view: &View,
     book: u64,
     changed: &[u64],
     limit: usize,
-) -> Result<Vec<UnreachedLoop>, StoreError> {
+) -> Result<Vec<UnreachableLoop>, StoreError> {
     let mut known_reached: BTreeSet<(u64, u64)> = BTreeSet::new();
-    let mut known_unreached: BTreeSet<(u64, u64)> = BTreeSet::new();
+    let mut known_unreachable: BTreeSet<(u64, u64)> = BTreeSet::new();
     let mut visits = 0;
     let mut found_loops = Vec::new();
     for &entry in changed {
@@ -2275,7 +2275,7 @@ pub fn unreached_among(
             continue;
         }
         for kind in strong_kinds_in_use(&stored_relations_of_entry(view, entry)?) {
-            if known_reached.contains(&(kind, entry)) || known_unreached.contains(&(kind, entry)) {
+            if known_reached.contains(&(kind, entry)) || known_unreachable.contains(&(kind, entry)) {
                 continue;
             }
             let mut seen = BTreeSet::from([entry]);
@@ -2289,7 +2289,7 @@ pub fn unreached_among(
                 if visits > limit {
                     return Ok(found_loops);
                 }
-                if visiting != entry && known_unreached.contains(&(kind, visiting)) {
+                if visiting != entry && known_unreachable.contains(&(kind, visiting)) {
                     continue;
                 }
                 let targets = strong_targets_in_use_of_kind(view, visiting, kind)?;
@@ -2312,8 +2312,8 @@ pub fn unreached_among(
             if reached {
                 known_reached.insert((kind, entry));
             } else {
-                known_unreached.extend(walked.iter().map(|walked_entry| (kind, *walked_entry)));
-                found_loops.push(UnreachedLoop {
+                known_unreachable.extend(walked.iter().map(|walked_entry| (kind, *walked_entry)));
+                found_loops.push(UnreachableLoop {
                     entry,
                     kind,
                     entries: walked,

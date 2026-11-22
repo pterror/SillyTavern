@@ -77,7 +77,7 @@ its target is restored or erased, or it is removed by its own action.
 | a restore | `RESTORE_IN_PROGRESS` | up to 1,000 kept relations put back in use | none kept targets it |
 | a kind's merge | `KINDS_BEING_MERGED` | up to 1,000 sources rewritten from A to B | no live source has A |
 | a merge record's end | `KIND_MERGE_RECORDS_DUE` | the record deleted | at once |
-| marking title keys / undoing | `NAMES_OFFER_RUNNING` | up to 1,000 entries' names written | none is offered / no mark is left |
+| marking title keys / undoing | `NAME_SUGGESTION_RUNNING` | up to 1,000 entries' names written | none is offered / no mark is left |
 | a bulk action | `BULK_JOBS` | up to 1,000 selected entries acted on, with the cursor | its walk ends |
 
 A failed step stops its job until the store next opens; a restarted server finds running jobs by their markers and
@@ -104,7 +104,7 @@ over steps of at most 1,000.
 An entry held only by entries in a loop that nothing at the top level holds appears nowhere. The store keeps no
 reachability state. Instead, after a commit that writes an entry's relations, the server walks up from each such entry
 through its strong relations of each kind, sharing one visited set and one limit of visits per write; a walk that runs
-out without reaching the top names the loop (`unreachedLoops`), so the page can offer making a relation weak. Past the
+out without reaching the top names the loop (`unreachableLoops`), so the page can offer making a relation weak. Past the
 limit the check says nothing more, and an unreached entry stays findable through search.
 
 ## One request's budget
@@ -131,7 +131,7 @@ Navigation, viewport updates and stored edits are separate operations; a new UI 
 change of destination, the viewport for read geometry and range, and an edit for stored data, never navigation merely
 to reload data. Every request is validated by the schemas in `packages/areas/worldbuilding/protocol.ts`.
 
-- **Navigate** has one shape: `{ to, overview: { layout, ahead }, pointingAt: { layout, endRank } }`. `to` is a world
+- **Navigate** has one shape: `{ to, overview: { layout, ahead }, backlinks: { layout, endRank } }`. `to` is a world
   (by id, or the last opened when null, with its grouping and optionally an occurrence to open around), an entry by
   id, a character's own book, an entry of the current world, or back. Opening a world opens its overview, kinds and
   last change in the same request. The world last opened is a choice of the user, so it follows a rename.

@@ -9,13 +9,13 @@ import { useWb } from './context.ts';
 import { dismissOn } from './dismiss.ts';
 import { Icon } from './icons.tsx';
 import { openedView } from './views.ts';
-import { count, fill } from './words.ts';
+import { count, fill } from './format.ts';
 
 export type CurrentWorld = {
     id: string;
     name: string;
     picture: string | null;
-    usedInEveryChat: boolean;
+    isGlobal: boolean;
     // The character whose own lorebook this is: it can't be renamed, duplicated or exported as a world, and deleting
     // it takes it off the character.
     ownBookOf: string | null;
@@ -154,13 +154,13 @@ function WorldsMenu(props: {
                         </button>
                         <input
                             type="checkbox"
-                            class="wb-world-row-used"
-                            checked={world.usedInEveryChat}
+                            class="wb-world-row-global"
+                            checked={world.isGlobal}
                             aria-label={fill(t('${0}: used in every chat'), world.name)}
                             title={t('Used in every chat')}
                             onChange={() =>
-                                void wb.act('worldbuilding.setUsedInEveryChat', {
-                                    changes: [{ book: world.id, used: !world.usedInEveryChat }],
+                                void wb.act('worldbuilding.setGlobal', {
+                                    changes: [{ book: world.id, isGlobal: !world.isGlobal }],
                                 })
                             }
                         />

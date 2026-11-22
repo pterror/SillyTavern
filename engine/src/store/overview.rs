@@ -12,27 +12,27 @@ use crate::log::format::FieldRef;
 #[derive(Clone, Copy)]
 pub enum Grouping {
     World { book: u64, kind: Option<u64> },
-    PointingAt { book: u64, kind: u64, entry: u64 },
+    Backlinks { book: u64, kind: u64, entry: u64 },
 }
 
 impl Grouping {
     pub fn book(self) -> u64 {
         match self {
-            Grouping::World { book, .. } | Grouping::PointingAt { book, .. } => book,
+            Grouping::World { book, .. } | Grouping::Backlinks { book, .. } => book,
         }
     }
 
     pub fn kind(self) -> Option<u64> {
         match self {
             Grouping::World { kind, .. } => kind,
-            Grouping::PointingAt { kind, .. } => Some(kind),
+            Grouping::Backlinks { kind, .. } => Some(kind),
         }
     }
 
     fn root(self) -> Option<u64> {
         match self {
             Grouping::World { .. } => None,
-            Grouping::PointingAt { entry, .. } => Some(entry),
+            Grouping::Backlinks { entry, .. } => Some(entry),
         }
     }
 
@@ -43,7 +43,7 @@ impl Grouping {
     fn list_prefix(self) -> Option<String> {
         match self {
             Grouping::World { .. } => None,
-            Grouping::PointingAt { kind, entry, .. } => Some(format!("{kind}@{entry}")),
+            Grouping::Backlinks { kind, entry, .. } => Some(format!("{kind}@{entry}")),
         }
     }
 
@@ -80,7 +80,7 @@ struct RenderedEntry {
     own_key: Option<EntryKey>,
     occurrence: String,
     grouping_kind_relations_targeting_this: u64,
-    place_of_deleted_entry: bool,
+    deleted_entry_placeholder: bool,
     already_open_above: bool,
     cells: Vec<RegionCell>,
 }
@@ -118,7 +118,7 @@ fn draw_entry(
 ) -> Result<RenderedEntry, StoreError> {
     let entity = *path.last().expect("a drawn entry is on its path");
     let book = grouping.book();
-    let (own_key, place_of_deleted_entry) = match uid_in(view, book, entity)? {
+    let (own_key, deleted_entry_placeholder) = match uid_in(view, book, entity)? {
         Some(own_key) => (Some(own_key), false),
         None => match relations::deletion_in_progress(view, entity)? {
             Some(deleting) if deleting.book == book => (None, true),
@@ -131,7 +131,7 @@ fn draw_entry(
         entity,
         occurrence,
         grouping_kind_relations_targeting_this: 0,
-        place_of_deleted_entry,
+        deleted_entry_placeholder,
         already_open_above,
         cells: Vec::new(),
         own_key,
@@ -205,7 +205,7 @@ pub fn top_level_count(view: &View, grouping: Grouping) -> Result<u64, StoreErro
         Grouping::World { book, kind } => {
             tree::top_level_count(view, &relations::order_tree_space(book), kind)
         }
-        Grouping::PointingAt { book, kind, entry } => {
+        Grouping::Backlinks { book, kind, entry } => {
             relations::count_of_relations_of_kind_targeting(view, book, kind, entry)
         }
     }
@@ -228,7 +228,7 @@ fn top_level_from_rank(
         .iter()
         .map(tree::entity_of_order_key)
         .collect()),
-        Grouping::PointingAt { book, kind, entry } => tree::from_rank(
+        Grouping::Backlinks { book, kind, entry } => tree::from_rank(
             view,
             &relations::sources_tree(book, kind, entry),
             tree::CountScope::Every,
@@ -260,7 +260,7 @@ fn top_level_rank_of(
 ) -> Result<Option<u64>, StoreError> {
     let (book, kind) = match grouping {
         Grouping::World { book, kind } => (book, kind),
-        Grouping::PointingAt { book, kind, entry } => {
+        Grouping::Backlinks { book, kind, entry } => {
             let Some(position) = relations::position_in_use(view, entity, kind, entry)? else {
                 return Ok(None);
             };
@@ -540,9 +540,9 @@ fn card(
     keys_list: Option<u64>,
     entry: &RenderedEntry,
 ) -> Result<Vec<(&'static str, Js)>, StoreError> {
-    if entry.place_of_deleted_entry {
+    if entry.deleted_entry_placeholder {
         return Ok(vec![
-            ("cell", Js::Text(b"placeOfDeletedEntry".to_vec())),
+            ("cell", Js::Text(b"deletedEntryPlaceholder".to_vec())),
             ("occurrence", Js::Text(entry.occurrence.clone().into_bytes())),
             ("entryKey", entry.own_key.as_ref().map_or(Js::Null, |own_key| Js::Text(own_key.text()))),
             (
@@ -716,7 +716,7 @@ pub fn cards_per_top_level_entry(regions: &[RegionLayout]) -> u64 {
 
 // `loaded_ranges` comes most recently asked first; a range is cut, in that order and then the unrequested sections' in kind
 // order, so the whole read draws at most `max_cards` cards.
-pub fn read_pointing_at(
+pub fn read_backlinks(
     view: &View,
     book: u64,
     entry: u64,
@@ -741,7 +741,7 @@ pub fn read_pointing_at(
         .map(|range| (range.kind, range.first_rank, range.end_rank, range.step_landed_on.as_deref()))
         .chain(unrequested);
     for (kind, first_rank, end_rank, step_landed_on) in in_turn {
-        let grouping = Grouping::PointingAt { book, kind, entry };
+        let grouping = Grouping::Backlinks { book, kind, entry };
         let count = top_level_count(view, grouping)?;
         let first_rank = first_rank.min(count);
         let fits = cards_left / per_source;
@@ -751,7 +751,7 @@ pub fn read_pointing_at(
     }
     let mut sections = Vec::new();
     for (kind, (first_rank, end_rank, step_landed_on)) in ranges {
-        let grouping = Grouping::PointingAt { book, kind, entry };
+        let grouping = Grouping::Backlinks { book, kind, entry };
         let Js::Obj(overview_fields) = read_overview(view, grouping, layout, first_rank, end_rank, step_landed_on)? else {
             unreachable!("an overview's read is an object")
         };

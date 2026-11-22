@@ -7,7 +7,7 @@ import { dismissOn } from './dismiss.ts';
 import { Icon } from './icons.tsx';
 import { TargetPicker } from './Picker.tsx';
 import { WorldChoice } from './WorldChoice.tsx';
-import { fill } from './words.ts';
+import { fill } from './format.ts';
 
 // The relation kind a list of cards is grouped by, in the world it shows.
 export type Grouping = { book: string; kind: string; kindName: string };
@@ -15,7 +15,7 @@ export type Grouping = { book: string; kind: string; kindName: string };
 // The region a card is drawn in: the entry its relation of the grouping kind targets; null at the top of a list.
 export type Membership = { entry: string; label: Named } | null;
 
-type Picking = 'move' | 'also' | 'copyToWorld' | 'moveToWorld' | null;
+type MoveMode = 'move' | 'also' | 'copyToWorld' | 'moveToWorld' | null;
 
 export function CardMenuButton(props: {
     entry: string;
@@ -67,7 +67,7 @@ function CardMenu(props: {
 }) {
     const { t } = useUi();
     const wb = useWb();
-    const [picking, setPicking] = createSignal<Picking>(null);
+    const [moveMode, setMoveMode] = createSignal<MoveMode>(null);
     let box: HTMLDivElement | undefined;
     dismissOn(() => box, props.onClose, props.opener, { align: 'end', framed: false });
     const relation = (grouping: Grouping) => ({ book: grouping.book, entry: props.entry, kind: grouping.kind });
@@ -77,9 +77,9 @@ function CardMenu(props: {
         void started;
     };
     const pick = (grouping: Grouping, target: string) => {
-        move(grouping, target, props.region, picking());
+        move(grouping, target, props.region, moveMode());
     };
-    const move = (grouping: Grouping, target: string, region: Membership, how: Picking) => {
+    const move = (grouping: Grouping, target: string, region: Membership, how: MoveMode) => {
         run(() =>
             how === 'move' && region !== null
                 ? wb.act('worldbuilding.moveRelation', {
@@ -108,10 +108,10 @@ function CardMenu(props: {
                     {(grouping) => (
                         <>
                             <button
-                                class={['list-group-item', { 'wb-on': picking() === 'move' }]}
+                                class={['list-group-item', { 'wb-on': moveMode() === 'move' }]}
                                 type="button"
                                 role="menuitem"
-                                onClick={() => setPicking('move')}
+                                onClick={() => setMoveMode('move')}
                             >
                                 {t('Move to…')}
                             </button>
@@ -119,10 +119,10 @@ function CardMenu(props: {
                                 {(region) => (
                                     <>
                                         <button
-                                            class={['list-group-item', { 'wb-on': picking() === 'also' }]}
+                                            class={['list-group-item', { 'wb-on': moveMode() === 'also' }]}
                                             type="button"
                                             role="menuitem"
-                                            onClick={() => setPicking('also')}
+                                            onClick={() => setMoveMode('also')}
                                         >
                                             {t('Add to…')}
                                         </button>
@@ -165,23 +165,23 @@ function CardMenu(props: {
                     {t('Duplicate')}
                 </button>
                 <button
-                    class={['list-group-item', { 'wb-on': picking() === 'copyToWorld' }]}
+                    class={['list-group-item', { 'wb-on': moveMode() === 'copyToWorld' }]}
                     type="button"
                     role="menuitem"
-                    onClick={() => setPicking('copyToWorld')}
+                    onClick={() => setMoveMode('copyToWorld')}
                 >
                     {t('Copy to world…')}
                 </button>
                 <button
-                    class={['list-group-item', { 'wb-on': picking() === 'moveToWorld' }]}
+                    class={['list-group-item', { 'wb-on': moveMode() === 'moveToWorld' }]}
                     type="button"
                     role="menuitem"
-                    onClick={() => setPicking('moveToWorld')}
+                    onClick={() => setMoveMode('moveToWorld')}
                 >
                     {t('Move to world…')}
                 </button>
             </div>
-            <Show when={picking() === 'copyToWorld' || picking() === 'moveToWorld' ? picking() : null} keyed>
+            <Show when={moveMode() === 'copyToWorld' || moveMode() === 'moveToWorld' ? moveMode() : null} keyed>
                 {(how) => (
                     <div class="wb-menu list-group st-floating wb-card-pick" role="menu">
                         <WorldChoice
@@ -204,11 +204,14 @@ function CardMenu(props: {
                     </div>
                 )}
             </Show>
-            <Show when={props.grouping && (picking() === 'move' || picking() === 'also') ? props.grouping : null} keyed>
+            <Show
+                when={props.grouping && (moveMode() === 'move' || moveMode() === 'also') ? props.grouping : null}
+                keyed
+            >
                 {(grouping) => (
                     <TargetPicker
                         class="wb-card-pick st-floating"
-                        heading={fill(picking() === 'move' ? t('Move ${0} to') : t('Add ${0} to'), props.label.text)}
+                        heading={fill(moveMode() === 'move' ? t('Move ${0} to') : t('Add ${0} to'), props.label.text)}
                         book={grouping.book}
                         kind={grouping.kind}
                         leaveOut={[props.entry, ...(props.region ? [props.region.entry] : [])]}

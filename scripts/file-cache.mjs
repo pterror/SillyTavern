@@ -4,13 +4,13 @@ import path from 'node:path';
 
 /**
  * Facts derived from one file's text alone, stored under a hash of the text. `version` must name everything else the
- * facts depend on (the deriving code, the parser's version).
+ * value depend on (the deriving code, the parser's version).
  * @template T
  * @param {string} directory
  * @param {string} version
- * @returns {{ factsOf: (file: string, source: string, compute: (source: string) => T) => T, prune: () => void }}
+ * @returns {{ derive: (file: string, source: string, compute: (source: string) => T) => T, prune: () => void }}
  */
-export function fileFacts(directory, version) {
+export function fileCache(directory, version) {
     const root = path.join(directory, crypto.createHash('sha256').update(version).digest('hex').slice(0, 16));
     fs.mkdirSync(root, { recursive: true });
     for (const other of fs.readdirSync(directory)) {
@@ -19,16 +19,16 @@ export function fileFacts(directory, version) {
     const stored = new Set(fs.readdirSync(root));
     const used = new Set();
     return {
-        factsOf(file, source, compute) {
+        derive(file, source, compute) {
             const key = crypto.createHash('sha256').update(path.extname(file)).update('\0').update(source).digest('hex');
             used.add(key);
             if (stored.has(key)) return JSON.parse(fs.readFileSync(path.join(root, key), 'utf8'));
-            const facts = compute(source);
+            const value = compute(source);
             const temporary = path.join(root, `${key}.${process.pid}`);
-            fs.writeFileSync(temporary, JSON.stringify(facts));
+            fs.writeFileSync(temporary, JSON.stringify(value));
             fs.renameSync(temporary, path.join(root, key));
             stored.add(key);
-            return facts;
+            return value;
         },
         prune() {
             for (const key of stored) if (!used.has(key)) fs.rmSync(path.join(root, key), { force: true });
@@ -38,10 +38,10 @@ export function fileFacts(directory, version) {
 
 /**
  * @template T
- * @returns {{ factsOf: (file: string, source: string, compute: (source: string) => T) => T, prune: () => void }}
+ * @returns {{ derive: (file: string, source: string, compute: (source: string) => T) => T, prune: () => void }}
  */
-export function uncachedFacts() {
-    return { factsOf: (file, source, compute) => compute(source), prune() {} };
+export function noFileCache() {
+    return { derive: (file, source, compute) => compute(source), prune() {} };
 }
 
 /**

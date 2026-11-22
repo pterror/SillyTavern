@@ -74,7 +74,7 @@ export async function importWorldInfoFromRaw(directories, desiredName, fileConte
  * @param {string} desiredName
  * @param {string} fileContents
  * @param {import('../world-info-engine.js').Actor | null} [actor]
- * @returns {Promise<{ name: string, unreachedLoops: import('../world-info-engine.js').UnreachedLoop[] } | null>}
+ * @returns {Promise<{ name: string, unreachableLoops: import('../world-info-engine.js').UnreachableLoop[] } | null>}
  */
 async function importWorldInfo(directories, desiredName, fileContents, actor = null) {
     const filename = `${path.parse(sanitize(desiredName)).name}.json`;
@@ -91,7 +91,7 @@ async function importWorldInfo(directories, desiredName, fileContents, actor = n
     }
 
     const written = await (await userStore(directories)).lib.books.write(worldName, worldContent, actor);
-    return written === 'card copy' ? null : { name: worldName, unreachedLoops: written.unreachedLoops };
+    return written === 'card copy' ? null : { name: worldName, unreachableLoops: written.unreachableLoops };
 }
 
 router.post('/create', storeRoute('creating a World Info book', async (request, response) => {
@@ -127,7 +127,7 @@ router.post('/create', storeRoute('creating a World Info book', async (request, 
         return response.status(400).send({ error: CARD_COPY });
     }
 
-    return response.send({ ok: true, name: finalName, unreachedLoops: written.unreachedLoops });
+    return response.send({ ok: true, name: finalName, unreachableLoops: written.unreachableLoops });
 }));
 
 /**

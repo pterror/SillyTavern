@@ -3,7 +3,7 @@ import { baselineOf, metadataChanges } from '../public/scripts/state-sync.js';
 import { recordStored } from './stored-messages.js';
 
 /**
- * @typedef {object} PageMacroFacts
+ * @typedef {object} PageMacroContext
  * @property {string} [chatId]
  * @property {string} [input]
  * @property {number|null} [firstDisplayedMessageId]
@@ -18,9 +18,9 @@ import { recordStored } from './stored-messages.js';
  * @param {{ body?: any, headers?: Record<string, unknown> }} request
  * @returns {unknown}
  */
-export function pageFactsOf(request) {
-    if (request.body?.macro_facts && typeof request.body.macro_facts === 'object') return request.body.macro_facts;
-    const header = request.headers?.['x-st-macro-facts'];
+export function pageContextOf(request) {
+    if (request.body?.page_macro_context && typeof request.body.page_macro_context === 'object') return request.body.page_macro_context;
+    const header = request.headers?.['x-st-page-macro-context'];
     if (typeof header !== 'string' || header === '') return undefined;
     try {
         return JSON.parse(decodeURIComponent(header));
@@ -31,19 +31,19 @@ export function pageFactsOf(request) {
 
 /**
  * @param {unknown} body
- * @returns {PageMacroFacts}
+ * @returns {PageMacroContext}
  */
-export function readPageMacroFacts(body) {
+export function readPageMacroContext(body) {
     if (!body || typeof body !== 'object') return {};
-    const facts = /** @type {Record<string, any>} */ (body);
+    const sentContext = /** @type {Record<string, any>} */ (body);
     return {
-        ...(typeof facts.chatId === 'string' ? { chatId: facts.chatId } : {}),
-        ...(typeof facts.input === 'string' ? { input: facts.input } : {}),
-        ...(typeof facts.firstDisplayedMessageId === 'number' ? { firstDisplayedMessageId: facts.firstDisplayedMessageId } : {}),
-        ...(typeof facts.isMobile === 'boolean' ? { isMobile: facts.isMobile } : {}),
-        ...(typeof facts.lastGenerationType === 'string' ? { lastGenerationType: facts.lastGenerationType } : {}),
-        ...(typeof facts.persona === 'string' && facts.persona !== '' ? { persona: facts.persona } : {}),
-        ...(Number.isFinite(facts.utcOffset) && Math.abs(facts.utcOffset) <= 16 * 60 ? { utcOffset: facts.utcOffset } : {}),
+        ...(typeof sentContext.chatId === 'string' ? { chatId: sentContext.chatId } : {}),
+        ...(typeof sentContext.input === 'string' ? { input: sentContext.input } : {}),
+        ...(typeof sentContext.firstDisplayedMessageId === 'number' ? { firstDisplayedMessageId: sentContext.firstDisplayedMessageId } : {}),
+        ...(typeof sentContext.isMobile === 'boolean' ? { isMobile: sentContext.isMobile } : {}),
+        ...(typeof sentContext.lastGenerationType === 'string' ? { lastGenerationType: sentContext.lastGenerationType } : {}),
+        ...(typeof sentContext.persona === 'string' && sentContext.persona !== '' ? { persona: sentContext.persona } : {}),
+        ...(Number.isFinite(sentContext.utcOffset) && Math.abs(sentContext.utcOffset) <= 16 * 60 ? { utcOffset: sentContext.utcOffset } : {}),
     };
 }
 
@@ -56,15 +56,15 @@ export function readPageMacroFacts(body) {
  * @param {string} [params.lastGenerationType]
  * @param {number} params.maxContext
  * @param {number} params.maxResponse
- * @param {PageMacroFacts} [params.pageFacts]
+ * @param {PageMacroContext} [params.pageContext]
  * @returns {import('./macro-substitution.js').SubstituteParamsContext}
  */
-export function generationMacroFacts({ powerUser, extensionSettings, mainApi, type, lastGenerationType, maxContext, maxResponse, pageFacts = {} }) {
+export function generationMacroContext({ powerUser, extensionSettings, mainApi, type, lastGenerationType, maxContext, maxResponse, pageContext = {} }) {
     extensionSettings.variables ??= {};
     extensionSettings.variables.global ??= {};
     return {
         globalVariables: extensionSettings.variables.global,
-        chatId: pageFacts.chatId,
+        chatId: pageContext.chatId,
         mainApi,
         maxContextTokens: maxContext,
         maxResponseTokens: maxResponse,
@@ -74,10 +74,10 @@ export function generationMacroFacts({ powerUser, extensionSettings, mainApi, ty
         sysprompt: powerUser.sysprompt,
         contextTemplate: powerUser.context,
         preferCharacterPrompt: !!powerUser.prefer_character_prompt,
-        currentInput: pageFacts.input,
-        firstDisplayedMessageId: pageFacts.firstDisplayedMessageId,
-        isMobile: pageFacts.isMobile,
-        utcOffset: pageFacts.utcOffset,
+        currentInput: pageContext.input,
+        firstDisplayedMessageId: pageContext.firstDisplayedMessageId,
+        isMobile: pageContext.isMobile,
+        utcOffset: pageContext.utcOffset,
     };
 }
 

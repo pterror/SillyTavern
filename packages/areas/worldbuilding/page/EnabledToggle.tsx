@@ -1,29 +1,32 @@
 import { useUi } from '@st/page/context';
-import type { EntryFacts } from '../protocol.ts';
+import type { CardSettings } from '../protocol.ts';
 import { useWb } from './context.ts';
-import { switched } from './facts.ts';
-import { fill } from './words.ts';
+import { switched } from './cardSettings.ts';
+import { fill } from './format.ts';
 
 // Switches an entry on or off in one action; off never comes into the prompt.
-export function OnOff(props: { book: string; entry: string; name: string; facts: EntryFacts }) {
+export function EnabledToggle(props: { book: string; entry: string; name: string; cardSettings: CardSettings }) {
     const { t } = useUi();
     const wb = useWb();
-    const on = () => props.facts.comesIn !== 'never';
+    const on = () => props.cardSettings.comesIn !== 'never';
     return (
         <button
             type="button"
             role="switch"
-            class={['wb-onoff fa-solid fa-fw', { 'fa-toggle-on': on(), 'fa-toggle-off': !on(), 'wb-onoff-off': !on() }]}
+            class={[
+                'wb-toggle fa-solid fa-fw',
+                { 'fa-toggle-on': on(), 'fa-toggle-off': !on(), 'wb-toggle-off': !on() },
+            ]}
             aria-checked={on() ? 'true' : 'false'}
             aria-label={fill(t('${0} enabled'), props.name)}
             title={on() ? t('Enabled') : t('Disabled')}
             onClick={(event) => {
                 event.stopPropagation();
-                void wb.edit('worldbuilding.setPlacement', {
+                void wb.edit('worldbuilding.setEntrySettings', {
                     book: props.book,
                     entry: props.entry,
-                    version: props.facts.version,
-                    fields: switched(props.facts),
+                    version: props.cardSettings.version,
+                    fields: switched(props.cardSettings),
                 });
             }}
         />

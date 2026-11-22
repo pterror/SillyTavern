@@ -10,11 +10,11 @@ import { newWorldInfoEntryDefinition, newWorldInfoEntryTemplate } from '../../pu
 export const SENTENCE_SIDE_CHARACTERS = 200;
 const SENTENCE_WINDOW = 4 * SENTENCE_SIDE_CHARACTERS;
 
-const NOT_PLACEMENT = new Set(['key', 'comment', 'content', 'characterFilterNames', 'characterFilterTags', 'characterFilterExclude']);
+const NOT_ENTRY_SETTINGS = new Set(['key', 'comment', 'content', 'characterFilterNames', 'characterFilterTags', 'characterFilterExclude']);
 
 /** @type {Readonly<Record<string, unknown>>} */
-export const PLACEMENT_DEFAULTS = Object.freeze({
-    ...Object.fromEntries(Object.entries(newWorldInfoEntryDefinition).filter(([field]) => !NOT_PLACEMENT.has(field)).map(([field, { default: value }]) => [field, value])),
+export const ENTRY_SETTINGS_DEFAULTS = Object.freeze({
+    ...Object.fromEntries(Object.entries(newWorldInfoEntryDefinition).filter(([field]) => !NOT_ENTRY_SETTINGS.has(field)).map(([field, { default: value }]) => [field, value])),
     characterFilter: { isExclude: false, names: [], tags: [] },
 });
 
@@ -36,20 +36,20 @@ function sameValue(one, other) {
 }
 
 /**
- * The entry's placement fields as stored, each missing one at upstream's default.
+ * The entry's settings fields as stored, each missing one at upstream's default.
  * @param {Record<string, unknown>} entry
- * @returns {{ placement: Record<string, unknown>, differs: boolean }}
+ * @returns {{ settings: Record<string, unknown>, differs: boolean }}
  */
-export function placementOf(entry) {
+export function entrySettingsOf(entry) {
     /** @type {Record<string, unknown>} */
-    const placement = {};
+    const settings = {};
     let differs = false;
-    for (const [field, fallback] of Object.entries(PLACEMENT_DEFAULTS)) {
+    for (const [field, fallback] of Object.entries(ENTRY_SETTINGS_DEFAULTS)) {
         const value = entry[field] === undefined ? structuredClone(fallback) : entry[field];
-        placement[field] = value;
+        settings[field] = value;
         if (!sameValue(value, fallback)) differs = true;
     }
-    return { placement, differs };
+    return { settings, differs };
 }
 
 /**
@@ -180,7 +180,7 @@ export function editedEntry(current, edit) {
             return keys.includes(edit.key) ? withKeyAs(current, keys, edit.key, edit.as) : { refused: NO_SUCH_KEY };
         case 'removeKey':
             return keys.includes(edit.key) ? { ...current, key: keys.filter(k => k !== edit.key) } : { refused: NO_SUCH_KEY };
-        case 'placement':
+        case 'settings':
             return { ...current, ...edit.fields };
         case 'characterFilter':
             return { ...current, characterFilter: changedFilter(filterOf(current), edit.filter) };
@@ -318,7 +318,7 @@ async function worldKey(lib, book) {
 /**
  * The entry actions and the entry view of the worldbuilding area, over the store.
  * @param {EntryPortsWiring} wiring
- * @returns {Pick<import('@st/worldbuilding/server').Ports, 'readEntry' | 'readFacts' | 'findCharacters' | 'readKeySharers' | 'readKeySuggestions' | 'editEntry' | 'createEntry' | 'deleteEntry' | 'restoreEntry' | 'moveEntryToWorld' | 'copyEntryToWorld' | 'duplicateEntry' | 'applySortAsOrder' | 'placeInWorldOrder'>}
+ * @returns {Pick<import('@st/worldbuilding/server').Ports, 'readEntry' | 'readCardSettings' | 'findCharacters' | 'readKeyEntries' | 'readKeySuggestions' | 'editEntry' | 'createEntry' | 'deleteEntry' | 'restoreEntry' | 'moveEntryToWorld' | 'copyEntryToWorld' | 'duplicateEntry' | 'applySortAsOrder' | 'placeInWorldOrder'>}
  */
 export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
     const actorOf = (/** @type {import('@st/worldbuilding/server').Who} */ who) => ({ user: who.user.handle, session: who.session });
@@ -389,10 +389,10 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
         if (moved === 'no entry') return 'no entry';
         if (moved === 'no target') return { refused: 'That world no longer exists.' };
         if (moved === 'full') return { refused: 'That world has no free entry number left.' };
-        return { entry: String(moved.id), unreachedLoops: moved.unreachedLoops };
+        return { entry: String(moved.id), unreachableLoops: moved.unreachableLoops };
     };
     return {
-        async readFacts(user, book, entries, tokens) {
+        async readCardSettings(user, book, entries, tokens) {
             const lib = await libOf(user);
             const b = BigInt(book);
             const form = await lib.books.bookForm(b);
@@ -404,16 +404,16 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             let counted = 0;
             return worlds.map((world, at) => {
                 if (!world) return null;
-                const { placement } = placementOf(world);
-                const chance = placement.useProbability && Number(placement.probability) < 100 ? Number(placement.probability) : null;
+                const { settings } = entrySettingsOf(world);
+                const chance = settings.useProbability && Number(settings.probability) < 100 ? Number(settings.probability) : null;
                 return {
                     version: String(versions[at]),
-                    comesIn: placement.disable ? 'never' : placement.constant ? 'always' : placement.vectorized ? 'found' : 'broughtUp',
-                    keysecondary: /** @type {string[]} */ (placement.keysecondary),
-                    selectiveLogic: /** @type {import('@st/worldbuilding/protocol').Placement['selectiveLogic']} */ (placement.selectiveLogic),
-                    position: /** @type {import('@st/worldbuilding/protocol').Placement['position']} */ (placement.position),
-                    depth: Number(placement.depth),
-                    order: Number(placement.order),
+                    comesIn: settings.disable ? 'never' : settings.constant ? 'always' : settings.vectorized ? 'found' : 'keyword',
+                    keysecondary: /** @type {string[]} */ (settings.keysecondary),
+                    selectiveLogic: /** @type {import('@st/worldbuilding/protocol').EntrySettings['selectiveLogic']} */ (settings.selectiveLogic),
+                    position: /** @type {import('@st/worldbuilding/protocol').EntrySettings['position']} */ (settings.position),
+                    depth: Number(settings.depth),
+                    order: Number(settings.order),
                     chance,
                     tokens: counts ? counts[counted++] ?? null : null,
                 };
@@ -427,7 +427,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             if (entryContent.deleted) return { deleted: true };
             const [stored, form] = await Promise.all([lib.books.entryIn(b, e), lib.books.bookForm(b)]);
             const asWorld = stored && form ? entryAsWorld(stored, form.form) : {};
-            const { placement, differs } = placementOf(asWorld);
+            const { settings, differs } = entrySettingsOf(asWorld);
             const counts = await countTokens(user, [entryContent.text]);
             const found = (await (await referencesOf(user)).links(b, e, entryContent.text, { maxReads: textLinkReads })) ?? { links: [], complete: true };
             const linked = [...new Set(found.links.map(link => link.entry))];
@@ -438,8 +438,8 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
                 picture: entryContent.picture === null ? null : lookImageUrl(entryContent.picture),
                 links: found.links.map(link => ({ ...link, entry: String(link.entry), picture: linkedPictures.get(link.entry) ?? null })),
                 linksComplete: found.complete,
-                placement: /** @type {import('@st/worldbuilding/protocol').Placement} */ (placement),
-                placementDiffersFromDefaults: differs,
+                settings: /** @type {import('@st/worldbuilding/protocol').EntrySettings} */ (settings),
+                settingsDifferFromDefaults: differs,
                 tokens: counts?.[0] ?? null,
                 characterFilter: await characterFilterView(lib, asWorld),
                 mentionedIn: await mentionsOf(user, b, e, mentions, mentionChecks),
@@ -465,9 +465,9 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             const lib = await libOf(user);
             return lib.store.worldQuery('worldbuildingKeySuggestions', { book: BigInt(book), typed, limit });
         },
-        async readKeySharers(user, { book, entry, key, limit }) {
+        async readKeyEntries(user, { book, entry, key, limit }) {
             const lib = await libOf(user);
-            return lib.store.worldQuery('worldbuildingKeySharers', { book: BigInt(book), entry: BigInt(entry), key, limit });
+            return lib.store.worldQuery('worldbuildingKeyEntries', { book: BigInt(book), entry: BigInt(entry), key, limit });
         },
         async editEntry(who, book, entry, edit, version) {
             const lib = await libOf(who.user);
@@ -484,7 +484,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
                 relation: relation === null ? null : { kind: Number(relation.kind), target: BigInt(relation.target) },
             }, loopCheckLimit, actorOf(who));
             if (made === 'missing' || 'refused' in made) return made;
-            return { entry: String(made.entry), unreachedLoops: made.unreachedLoops };
+            return { entry: String(made.entry), unreachableLoops: made.unreachableLoops };
         },
         async deleteEntry(who, book, entry) {
             const lib = await libOf(who.user);
@@ -496,14 +496,14 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             const set = await lib.books.newDeleteSet();
             const done = await lib.books.deleteEntryById(b, e, actorOf(who), set);
             if (typeof done === 'string' || 'refused' in done) return done;
-            return { label, set: String(set), unreachedLoops: done.unreachedLoops };
+            return { label, set: String(set), unreachableLoops: done.unreachableLoops };
         },
         async restoreEntry(who, book, entry) {
             const lib = await libOf(who.user);
             const done = await lib.books.restoreIn(BigInt(book), BigInt(entry), actorOf(who));
             if (done === 'full') return { refused: 'This world has no free entry number left.' };
             if (typeof done === 'string') return done;
-            return { unreachedLoops: done.unreachedLoops };
+            return { unreachableLoops: done.unreachableLoops };
         },
         moveEntryToWorld: (who, book, entry, toBook) => transferEntry(who, book, entry, toBook, false),
         copyEntryToWorld: (who, book, entry, toBook) => transferEntry(who, book, entry, toBook, true),
@@ -519,7 +519,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             const lib = await libOf(who.user);
             const made = await lib.books.duplicateIn(BigInt(book), BigInt(entry), loopCheckLimit, actorOf(who));
             if (typeof made === 'string' || 'refused' in made) return made;
-            return { entry: String(made.entry), unreachedLoops: made.unreachedLoops };
+            return { entry: String(made.entry), unreachableLoops: made.unreachableLoops };
         },
     };
 }

@@ -8,10 +8,10 @@ import type {
     BulkAction,
     Deleted,
     EntryCell,
-    Placement,
+    EntrySettings,
     RegionCell,
     RelationKind,
-    EntryFacts,
+    CardSettings,
     RowField,
     SelectionView,
 } from '../protocol.ts';
@@ -21,14 +21,14 @@ import type { Wb } from './context.ts';
 import { dismissOn } from './dismiss.ts';
 import { WorldChoice } from './WorldChoice.tsx';
 import { TargetPicker } from './Picker.tsx';
-import { WHERES } from './Placement.tsx';
-import { FIELD_WORDS } from './Views.tsx';
-import { OnOff } from './OnOff.tsx';
-import { goesWords, triggersOf } from './facts.ts';
+import { WHERES } from './EntrySettings.tsx';
+import { FIELD_LABELS } from './Views.tsx';
+import { EnabledToggle } from './EnabledToggle.tsx';
+import { positionLabel, triggersOf } from './cardSettings.ts';
 import { KeyChips } from './KeyChips.tsx';
 import { TriggerLine } from './Keys.tsx';
-import { count, fill } from './words.ts';
-import type { Picking } from './picking.ts';
+import { count, fill } from './format.ts';
+import type { SelectionModel } from './select.ts';
 
 export const ROW_HEIGHT = 40;
 
@@ -45,11 +45,11 @@ const WIDTHS: Record<RowField, string> = {
 
 const NUMERIC = new Set<RowField>(['order', 'chance', 'tokens']);
 
-const COMES: { comes: EntryFacts['comesIn']; words: string; change: Partial<Placement> }[] = [
-    { comes: 'broughtUp', words: 'Keyword', change: { constant: false, vectorized: false, disable: false } },
-    { comes: 'always', words: 'Constant', change: { constant: true, vectorized: false, disable: false } },
-    { comes: 'found', words: 'Vectorized', change: { constant: false, vectorized: true, disable: false } },
-    { comes: 'never', words: 'Disabled', change: { constant: false, disable: true } },
+const COMES: { comes: CardSettings['comesIn']; label: string; change: Partial<EntrySettings> }[] = [
+    { comes: 'keyword', label: 'Keyword', change: { constant: false, vectorized: false, disable: false } },
+    { comes: 'always', label: 'Constant', change: { constant: true, vectorized: false, disable: false } },
+    { comes: 'found', label: 'Vectorized', change: { constant: false, vectorized: true, disable: false } },
+    { comes: 'never', label: 'Disabled', change: { constant: false, disable: true } },
 ];
 
 export const columnsOf = (fields: RowField[]): string =>
@@ -61,7 +61,7 @@ export type RowsContext = {
     book: string;
     fields: RowField[];
     selection: Selected | null;
-    pick: Picking;
+    pick: SelectionModel;
     // The world whose own order the rows are drawn in: each top-level row has a grip that moves it there.
     reorders: string | null;
     open: (entry: string) => void;
@@ -91,7 +91,7 @@ export function RowsHead(props: { fields: RowField[]; selection: Selected | null
             <span class="wb-th-on">{t('On')}</span>
             <span>{t('Name')}</span>
             <For each={props.fields}>
-                {(field) => <span class={{ 'wb-num': NUMERIC.has(field) }}>{t(FIELD_WORDS[field])}</span>}
+                {(field) => <span class={{ 'wb-num': NUMERIC.has(field) }}>{t(FIELD_LABELS[field])}</span>}
             </For>
         </div>
     );
@@ -135,14 +135,14 @@ function Row(props: { cell: EntryCell; depth: number; context: RowsContext }) {
     const { t } = useUi();
     const wb = useWb();
     const selected = () => props.context.pick.isSelected(props.cell.entry);
-    const facts = () => props.cell.facts;
+    const cardSettings = () => props.cell.cardSettings;
     const relations = () =>
         props.cell.relations
             .filter((relation) => relation.inUse && relation.target !== null)
             .map((relation) => `${relation.kindName ?? ''}: ${relation.target?.text ?? ''}`)
             .join(', ');
     const cellOf = (field: RowField): JSX.Element => {
-        const entryMetadata = facts();
+        const entryMetadata = cardSettings();
         switch (field) {
             case 'relations':
                 return <span title={relations()}>{relations() === '' ? '—' : relations()}</span>;
@@ -167,19 +167,19 @@ function Row(props: { cell: EntryCell; depth: number; context: RowsContext }) {
                             entry={props.cell.entry}
                             keys={props.cell.keys}
                             names={props.cell.names}
-                            facts={entryMetadata}
+                            cardSettings={entryMetadata}
                         />
                     </span>
                 );
             case 'comesIn':
                 return entryMetadata ? (
-                    <ComesCell book={props.context.book} entry={props.cell.entry} facts={entryMetadata} />
+                    <ComesCell book={props.context.book} entry={props.cell.entry} cardSettings={entryMetadata} />
                 ) : (
                     <span />
                 );
             case 'goes':
                 return entryMetadata ? (
-                    <GoesCell book={props.context.book} entry={props.cell.entry} facts={entryMetadata} />
+                    <PositionCell book={props.context.book} entry={props.cell.entry} cardSettings={entryMetadata} />
                 ) : (
                     <span />
                 );
@@ -220,7 +220,7 @@ function Row(props: { cell: EntryCell; depth: number; context: RowsContext }) {
     };
     return (
         <div
-            class={['wb-tr', { 'wb-tr-sel': selected(), 'wb-tr-off': facts()?.comesIn === 'never' }]}
+            class={['wb-tr', { 'wb-tr-sel': selected(), 'wb-tr-off': cardSettings()?.comesIn === 'never' }]}
             data-entry={props.cell.entry}
             data-pick={props.cell.entry}
             style={{ 'grid-template-columns': columnsOf(props.context.fields) }}
@@ -260,13 +260,13 @@ function Row(props: { cell: EntryCell; depth: number; context: RowsContext }) {
                 />
             </span>
             <span>
-                <Show when={facts()}>
+                <Show when={cardSettings()}>
                     {(entryMetadata) => (
-                        <OnOff
+                        <EnabledToggle
                             book={props.context.book}
                             entry={props.cell.entry}
                             name={props.cell.label.text}
-                            facts={entryMetadata()}
+                            cardSettings={entryMetadata()}
                         />
                     )}
                 </Show>
@@ -287,45 +287,46 @@ function Row(props: { cell: EntryCell; depth: number; context: RowsContext }) {
     );
 }
 
-function setPlacement(wb: Wb, book: string, entry: string, version: string, fields: Partial<Placement>) {
-    void wb.edit('worldbuilding.setPlacement', { book, entry, version, fields });
+function setEntrySettings(wb: Wb, book: string, entry: string, version: string, fields: Partial<EntrySettings>) {
+    void wb.edit('worldbuilding.setEntrySettings', { book, entry, version, fields });
 }
 
-function ComesCell(props: { book: string; entry: string; facts: EntryFacts }) {
+function ComesCell(props: { book: string; entry: string; cardSettings: CardSettings }) {
     const { t } = useUi();
     const wb = useWb();
     const [editing, setEditing] = createSignal(false);
-    const words = () => t(COMES.find((one) => one.comes === props.facts.comesIn)?.words ?? '');
+    const comesInLabel = () => t(COMES.find((one) => one.comes === props.cardSettings.comesIn)?.label ?? '');
     return (
         <span>
             <Show
                 when={editing()}
                 fallback={
                     <button type="button" class="wb-cell" onClick={() => setEditing(true)}>
-                        {words()}
+                        {comesInLabel()}
                     </button>
                 }
             >
                 <select
                     class="wb-cell-edit text_pole margin0"
                     aria-label={t('Status')}
-                    value={props.facts.comesIn}
+                    value={props.cardSettings.comesIn}
                     ref={(element) => queueMicrotask(() => element.focus())}
                     onBlur={() => setEditing(false)}
                     onChange={(event) => {
                         setEditing(false);
                         const chosen = COMES.find((one) => one.comes === event.currentTarget.value);
-                        if (chosen) setPlacement(wb, props.book, props.entry, props.facts.version, chosen.change);
+                        if (chosen)
+                            setEntrySettings(wb, props.book, props.entry, props.cardSettings.version, chosen.change);
                     }}
                 >
-                    <For each={COMES}>{(one) => <option value={one.comes}>{t(one.words)}</option>}</For>
+                    <For each={COMES}>{(one) => <option value={one.comes}>{t(one.label)}</option>}</For>
                 </select>
             </Show>
         </span>
     );
 }
 
-function GoesCell(props: { book: string; entry: string; facts: EntryFacts }) {
+function PositionCell(props: { book: string; entry: string; cardSettings: CardSettings }) {
     const { t } = useUi();
     const wb = useWb();
     const [editing, setEditing] = createSignal(false);
@@ -335,24 +336,24 @@ function GoesCell(props: { book: string; entry: string; facts: EntryFacts }) {
                 when={editing()}
                 fallback={
                     <button type="button" class="wb-cell" onClick={() => setEditing(true)}>
-                        {goesWords(props.facts, t)}
+                        {positionLabel(props.cardSettings, t)}
                     </button>
                 }
             >
                 <select
                     class="wb-cell-edit text_pole margin0"
                     aria-label={t('Position')}
-                    value={props.facts.position}
+                    value={props.cardSettings.position}
                     ref={(element) => queueMicrotask(() => element.focus())}
                     onBlur={() => setEditing(false)}
                     onChange={(event) => {
                         setEditing(false);
-                        setPlacement(wb, props.book, props.entry, props.facts.version, {
-                            position: Number(event.currentTarget.value) as Placement['position'],
+                        setEntrySettings(wb, props.book, props.entry, props.cardSettings.version, {
+                            position: Number(event.currentTarget.value) as EntrySettings['position'],
                         });
                     }}
                 >
-                    <For each={WHERES}>{(where) => <option value={where.position}>{t(where.words)}</option>}</For>
+                    <For each={WHERES}>{(where) => <option value={where.position}>{t(where.label)}</option>}</For>
                 </select>
             </Show>
         </span>
@@ -366,7 +367,7 @@ function NumberCell(props: {
     value: number | null;
     label: string;
     suffix?: string;
-    set: (value: number) => Partial<Placement>;
+    set: (value: number) => Partial<EntrySettings>;
 }) {
     const { focusActions } = useUi();
     const wb = useWb();
@@ -394,7 +395,7 @@ function NumberCell(props: {
                                 const value = Number(element.value);
                                 setEditing(false);
                                 if (Number.isFinite(value) && element.value.trim() !== '')
-                                    setPlacement(wb, props.book, props.entry, props.version, props.set(value));
+                                    setEntrySettings(wb, props.book, props.entry, props.version, props.set(value));
                             },
                         });
                     })}
@@ -408,7 +409,7 @@ function NumberCell(props: {
 const isCapped = (selection: Selected): boolean =>
     selection.matchingCapped || (selection.matching ?? 0) >= SELECTION_COUNT_LIMIT;
 
-export function selectedWords(selection: Selected, t: (text: string) => string): string {
+export function selectionText(selection: Selected, t: (text: string) => string): string {
     if (selection.base === 'none') return fill(t('${0} selected'), count(selection.except.length));
     const all = isCapped(selection)
         ? `${count(SELECTION_COUNT_LIMIT)}+`
@@ -419,21 +420,21 @@ export function selectedWords(selection: Selected, t: (text: string) => string):
 }
 
 // How many entries the selection is, in words, and whether it is one.
-const selectedCount = (selection: Selected): { words: string; one: boolean } => {
+const selectedCount = (selection: Selected): { countText: string; one: boolean } => {
     if (selection.base === 'matching' && isCapped(selection))
-        return { words: `${count(SELECTION_COUNT_LIMIT)}+`, one: false };
+        return { countText: `${count(SELECTION_COUNT_LIMIT)}+`, one: false };
     const selected = selection.base === 'none' ? selection.except.length : (selection.matching ?? 0);
-    return { words: count(selected), one: selected === 1 };
+    return { countText: count(selected), one: selected === 1 };
 };
 
 export function deleteQuestion(selection: Selected, t: (text: string) => string): string {
-    const { words, one } = selectedCount(selection);
-    return fill(t(one ? 'Delete ${0} entry?' : 'Delete ${0} entries?'), words);
+    const { countText, one } = selectedCount(selection);
+    return fill(t(one ? 'Delete ${0} entry?' : 'Delete ${0} entries?'), countText);
 }
 
-const deletedWords = (selection: Selected, t: (text: string) => string): string => {
-    const { words, one: single } = selectedCount(selection);
-    return fill(t(single ? 'Deleted ${0} entry' : 'Deleted ${0} entries'), words);
+const deletedNotice = (selection: Selected, t: (text: string) => string): string => {
+    const { countText, one: single } = selectedCount(selection);
+    return fill(t(single ? 'Deleted ${0} entry' : 'Deleted ${0} entries'), countText);
 };
 
 export const hasSelection = (selection: Selected | null): selection is Selected =>
@@ -449,7 +450,7 @@ export function BulkBar(props: { selection: Selected; kinds: RelationKind[]; gro
     const run = async (action: BulkAction) => {
         setMenu(null);
         // Worded before the action clears the selection.
-        const many = deletedWords(props.selection, t);
+        const many = deletedNotice(props.selection, t);
         const done = await wb.act('worldbuilding.bulk', {
             book: props.selection.book,
             action,
@@ -458,12 +459,12 @@ export function BulkBar(props: { selection: Selected; kinds: RelationKind[]; gro
         const answer = done.ok ? (done.answer as Deleted | undefined) : undefined;
         if (!answer) return;
         const { book, set, one } = answer.deleted;
-        const words = one ? fill(t('Deleted ${0}'), one.text) : many;
-        wb.offerUndo(words, () => void wb.act('worldbuilding.undoDelete', { book, set }));
+        const notice = one ? fill(t('Deleted ${0}'), one.text) : many;
+        wb.showUndo(notice, () => void wb.act('worldbuilding.undoDelete', { book, set }));
     };
     return (
         <div class="st-floating wb-bulk">
-            <b>{selectedWords(props.selection, t)}</b>
+            <b>{selectionText(props.selection, t)}</b>
             <span class="wb-bulk-slot">
                 <button
                     type="button"
@@ -580,7 +581,11 @@ export function BulkBar(props: { selection: Selected; kinds: RelationKind[]; gro
     );
 }
 
-function SetMenu(props: { onSet: (set: Partial<Placement>) => void; onFillTitles: () => void; onClose: () => void }) {
+function SetMenu(props: {
+    onSet: (set: Partial<EntrySettings>) => void;
+    onFillTitles: () => void;
+    onClose: () => void;
+}) {
     const { t } = useUi();
     let menu: HTMLDivElement | undefined;
     dismissOn(() => menu, props.onClose);
@@ -595,7 +600,7 @@ function SetMenu(props: { onSet: (set: Partial<Placement>) => void; onFillTitles
                         role="menuitem"
                         onClick={() => props.onSet(one.change)}
                     >
-                        {t(one.words)}
+                        {t(one.label)}
                     </button>
                 )}
             </For>
@@ -609,7 +614,7 @@ function SetMenu(props: { onSet: (set: Partial<Placement>) => void; onFillTitles
                         role="menuitem"
                         onClick={() => props.onSet({ position: where.position })}
                     >
-                        {t(where.words)}
+                        {t(where.label)}
                     </button>
                 )}
             </For>

@@ -7,7 +7,7 @@ mock.module('./endpoints/images.js', {
     namedExports: {
         saveUserImageFile: async (/** @type {any} */ directories, /** @type {any} */ lib, /** @type {any} */ image) => {
             saved.push({ directories, lib, image });
-            return { path: `user/images/${image.subFolder}/${image.filename}.${image.format}`, facts: null };
+            return { path: `user/images/${image.subFolder}/${image.filename}.${image.format}`, metadata: null };
         },
     },
 });

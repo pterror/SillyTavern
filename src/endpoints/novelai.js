@@ -19,7 +19,7 @@ import { readReplyFinishSettings } from '../reply-reasoning.js';
 import { answerSessionOnHeaders, chatContext } from '../chat-request.js';
 import { withGenerationStop } from '../generation-stop.js';
 import { forwardAndPersistCompactStream } from './backends/text-completions.js';
-import { pageFactsOf, macroVariableChanges, storeMacroVariables } from '../macro-facts.js';
+import { pageContextOf, macroVariableChanges, storeMacroVariables } from '../macro-context.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
 
 const API_NOVELAI = 'https://api.novelai.net';
@@ -176,7 +176,7 @@ router.post('/status', async function (req, res) {
  * @param {boolean} [params.isContinue]
  * @param {boolean} [params.isSwipe]
  * @param {string} [params.userMessageText]
- * @param {import('../macro-facts.js').PageMacroFacts} [params.pageFacts]
+ * @param {import('../macro-context.js').PageMacroContext} [params.pageContext]
  * @param {import('../prompt/injections.js').PageInjections} [params.pageInjections]
  * @param {object} [params.userMessageExtra]
  * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
@@ -186,7 +186,7 @@ router.post('/status', async function (req, res) {
  */
 export async function buildRawActionNovelRequest(directories, {
     request, characterAvatar, groupId, chat, nodeId,
-    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, pageFacts = {}, pageInjections = {},
+    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, pageContext = {}, pageInjections = {},
     tokenizerOptions = {}, quiet = {}, responseLength, dryRun = false, skipWorldInfoAndNote = false, forceName2 = false,
 } = {}) {
     if (!characterAvatar && !groupId) {
@@ -227,7 +227,7 @@ export async function buildRawActionNovelRequest(directories, {
 
     const orchestratorInput = await resolveTextCompletionGenerationInput(directories, {
         avatar: characterAvatar, groupId, mainApi: 'novel', chatContext: chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, pageFacts, pageInjections, skipWorldInfoAndNote, forceName2,
+        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, pageContext, pageInjections, skipWorldInfoAndNote, forceName2,
         countTokens, encodeTokens, amountGen: responseLength,
         macroExtras: { encodeTokensByType, novelTokenizerType, ...textCompletionQuietInput(quiet), isDryRun: dryRun },
     });
@@ -252,7 +252,7 @@ export async function buildRawActionNovelRequest(directories, {
         anchorNodeId, anchorContent, activations: assembled.activations, tokenCountRows: tokenizer.pending,
         name1: orchestratorInput.name1, name2: orchestratorInput.name2,
         warnings: tokenizer.warnings(assembled.droppedEntries),
-        macroVariables: macroVariableChanges(orchestratorInput.chatMetadata, orchestratorInput.macroFacts.globalVariables, orchestratorInput.variablesBefore),
+        macroVariables: macroVariableChanges(orchestratorInput.chatMetadata, orchestratorInput.generationContext.globalVariables, orchestratorInput.variablesBefore),
         itemize: async () => ({ ...(await assembled.itemize()), tokenizer: tokenizer.answer() }),
         countText: tokenizer.countTokens,
     };
@@ -333,13 +333,13 @@ export const generateNovel = withGenerationStop(async function (req, res) {
         answerSessionOnHeaders(res, chat.session);
         const turn = await generateTurnOf(res, chat, req.body);
         if (!turn) return;
-        const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageFacts, pageInjections, skipWorldInfoAndNote, forceName2 } = turn;
+        const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageContext, pageInjections, skipWorldInfoAndNote, forceName2 } = turn;
 
         let built;
         try {
             built = await buildRawActionNovelRequest(directories, {
                 request: req, characterAvatar, groupId, chat, nodeId,
-                type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, quiet, responseLength, pageFacts, pageInjections, skipWorldInfoAndNote, forceName2,
+                type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, quiet, responseLength, pageContext, pageInjections, skipWorldInfoAndNote, forceName2,
             });
         } catch (error) {
             console.error('Failed to build raw-action NovelAI request:', error);
@@ -363,7 +363,7 @@ export const generateNovel = withGenerationStop(async function (req, res) {
         const continuesUserMessage = isContinue && replyAnchorNodeId !== built.anchorNodeId;
         if (!skipPersistence) {
             pendingAssistantPersist = {
-                chat, pageFacts: pageFactsOf(req), anchorNodeId: replyAnchorNodeId, name2: built.name2,
+                chat, pageContext: pageContextOf(req), anchorNodeId: replyAnchorNodeId, name2: built.name2,
                 isSwipe, isContinue, anchorContent: continuesUserMessage ? userMessage : built.anchorContent,
                 activations: built.activations,
                 sentNodeId: replyAnchorNodeId !== built.anchorNodeId ? replyAnchorNodeId : null,

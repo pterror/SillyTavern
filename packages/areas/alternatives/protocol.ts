@@ -27,7 +27,7 @@ export type Item = {
     date: string | number | null;
     nodeId: string | null;
     /** the card greeting it is (a stored opening: the one it is linked to), on the card of its character */
-    card: CardPlace | null;
+    card: CardGreetingRef | null;
     opening: number | null;
     /** the values of the macros it draws, each macro's source to its value, null for one only known when sent */
     macros: Record<string, string | null> | null;
@@ -43,7 +43,7 @@ export type Item = {
 export type Authorship = { persona: string | null; generated: [number, number][]; fixed: [number, string][] };
 
 /** a card greeting by its character and id, with its text's hash as the card's operations take it, at `position` of its card */
-export type CardPlace = { avatar: string; id: number; position: number; hash: number };
+export type CardGreetingRef = { avatar: string; id: number; position: number; hash: number };
 
 /** a card the list's rows are greetings of */
 export type CardView = {

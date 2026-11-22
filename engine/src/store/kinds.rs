@@ -81,7 +81,7 @@ pub mod key {
     pub const NEXT_ENTITY: u64 = 66;
     pub const TAG_ORDER: u64 = 67;
     pub const TAG_PART_COUNT: u64 = 68;
-    pub const TAG_PLACE: u64 = 69;
+    pub const TAG_SORT_KEY: u64 = 69;
     pub const TAG_ORDER_REC: u64 = 70;
     pub const TAG_CHANGE: u64 = 71;
     pub const TAG_CHANGED: u64 = 72;
@@ -1400,7 +1400,7 @@ pub fn deriver(kind: &str) -> Option<&'static dyn Deriver> {
         "searchPairs" => &SearchPairs,
         "localImportMtime" => &super::local_import::MTIME_VALUE,
         "localImportSkip" => &super::local_import::SKIP_VALUE,
-        "namesOfferMark" => &super::names_offer::NamesOfferMark,
+        "nameSuggestionMark" => &super::name_suggestion::NameSuggestionMark,
         #[cfg(any(test, feature = "measure"))]
         "testSet" => &TestSet,
         other => {

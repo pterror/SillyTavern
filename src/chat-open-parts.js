@@ -17,13 +17,13 @@ import { metadata_keys } from './authors-note.js';
 /**
  * @param {import('express').Request} request
  * @param {OpenedChat} opened
- * @param {{ macro_facts?: unknown }} partRequest
+ * @param {{ page_macro_context?: unknown }} partRequest
  */
 async function openedCardCounts(request, opened, partRequest) {
     if (opened.avatar === null) return null;
     const card = await opened.card();
     if (!card) return null;
-    return cardTokenCounts(request, { avatar: opened.avatar, card, at: opened.at, chatId: opened.chatId, macroFacts: partRequest?.macro_facts });
+    return cardTokenCounts(request, { avatar: opened.avatar, card, at: opened.at, chatId: opened.chatId, sentPageContext: partRequest?.page_macro_context });
 }
 
 /**

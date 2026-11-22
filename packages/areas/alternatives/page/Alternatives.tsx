@@ -391,10 +391,10 @@ function Dialog(props: {
         if (pickedSwipe && hidden(pickedSwipe)) search('');
         queueMicrotask(() => scrollTo(n - 1, false));
     };
-    const selectedWhy = () => {
+    const selectedReason = () => {
         const index = selected();
         const item = index === null ? undefined : itemAt(index);
-        return item ? whyNotGo(item, index!) : t('Select one first.');
+        return item ? cannotGoReason(item, index!) : t('Select one first.');
     };
     const goSelected = () => {
         const index = selected();
@@ -402,7 +402,7 @@ function Dialog(props: {
         if (item) void go(item, index!);
     };
 
-    const whyNotGo = (item: Item, index: number): string | null => {
+    const cannotGoReason = (item: Item, index: number): string | null => {
         if (greetingsList) {
             if (list()?.chatOpen !== true) return t('Open a chat with this character first.');
             if (item.opening === null) return t('The chat can’t show this greeting.');
@@ -412,7 +412,7 @@ function Dialog(props: {
         return mesId === null ? null : props.old.cantGo(mesId);
     };
     const go = async (item: Item, index: number) => {
-        const why = whyNotGo(item, index);
+        const why = cannotGoReason(item, index);
         if (why !== null) {
             setNotice(why);
             return;
@@ -573,11 +573,11 @@ function Dialog(props: {
     const handles = new WeakMap<Element, Item>();
     const handled = () => (document.activeElement ? handles.get(document.activeElement) : undefined);
     // `place`: where among the rows that can be reordered the focused handle's row goes, from its index and the last's
-    const keyMove = (place: (at: number, last: number) => readonly [number, 'before' | 'after']) => () => {
+    const keyMove = (targetOf: (at: number, last: number) => readonly [number, 'before' | 'after']) => () => {
         const item = handled();
         if (!item) return false;
         const cards = items().filter((i) => i.id === item.id || reordersWith(item, i));
-        const [index, side] = place(
+        const [index, side] = targetOf(
             cards.findIndex((i) => i.id === item.id),
             cards.length - 1,
         );
@@ -588,13 +588,13 @@ function Dialog(props: {
     onSettled(() => {
         if (!scroller) return;
         const category = t('Swipes');
-        const moving = (id: string, label: string, key: string, place: Parameters<typeof keyMove>[0]) => ({
+        const moving = (id: string, label: string, key: string, targetOf: Parameters<typeof keyMove>[0]) => ({
             id,
             label,
             category,
             keys: [key],
             when: () => handled() !== undefined,
-            run: keyMove(place),
+            run: keyMove(targetOf),
         });
         return commands.register(
             [
@@ -686,8 +686,8 @@ function Dialog(props: {
                         <button
                             type="submit"
                             class="menu_button alternatives-go"
-                            aria-disabled={selectedWhy() !== null ? 'true' : 'false'}
-                            title={selectedWhy() ?? undefined}
+                            aria-disabled={selectedReason() !== null ? 'true' : 'false'}
+                            title={selectedReason() ?? undefined}
                         >
                             {greetingsList ? t('Show in chat') : t('Switch')}
                         </button>
@@ -804,9 +804,9 @@ function Dialog(props: {
                                                     type="button"
                                                     class="alternative-button alternative-go"
                                                     aria-disabled={
-                                                        whyNotGo(item, item.index) !== null ? 'true' : 'false'
+                                                        cannotGoReason(item, item.index) !== null ? 'true' : 'false'
                                                     }
-                                                    title={whyNotGo(item, item.index) ?? undefined}
+                                                    title={cannotGoReason(item, item.index) ?? undefined}
                                                     onClick={() => void go(item, item.index)}
                                                 >
                                                     {greetingsList ? t('Show in chat') : t('Switch')}

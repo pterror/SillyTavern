@@ -296,7 +296,7 @@ export const CHAT_LINKS_EVENT = 'chat-links';
 
 // The records that can change which words are an entry's name or which worlds a chat reads.
 const KINDS_OF_ENTITIES = new Set(['textValue', 'jsonValue', 'valueDelete', 'itemPlace', 'itemDelete', 'histSet', 'histDelete', 'histEdit']);
-const KINDS_ALWAYS = new Set(['entityDelete', 'histEntityDelete', 'histRestore', 'histRevert', 'namesOfferMark', 'bookChoose', 'stateUnset']);
+const KINDS_ALWAYS = new Set(['entityDelete', 'histEntityDelete', 'histRestore', 'histRevert', 'nameSuggestionMark', 'bookChoose', 'stateUnset']);
 const NAMED_TYPES = new Set([TYPE.entry, TYPE.book, TYPE.character]);
 const ENTITIES_CHECKED_AT_MOST = 64;
 

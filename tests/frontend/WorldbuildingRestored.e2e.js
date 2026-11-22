@@ -63,11 +63,11 @@ test.describe('legacy lorebook features', () => {
                 await selectCharacterByAvatar(avatar);
             }, avatar);
             await page.locator('#char-management-dropdown').selectOption({ label: 'View/Edit Embedded Lore' });
-            await expect(pane(page).locator('h1.wb-front-name')).toHaveText('Keeper book');
+            await expect(pane(page).locator('h1.wb-landing-name')).toHaveText('Keeper book');
             await pane(page).getByRole('button', { name: 'Switch world' }).click();
             await pane(page).getByRole('menuitem', { name: `Remove from ${who}` }).click();
             await page.locator('dialog[open] .popup-button-ok').click();
-            await expect(pane(page).locator('h1.wb-front-name')).not.toHaveText('Keeper book');
+            await expect(pane(page).locator('h1.wb-landing-name')).not.toHaveText('Keeper book');
             await expect.poll(() => page.evaluate(async (avatar) => {
                 const { getRequestHeaders } = await import('/scripts/request-headers.js');
                 const response = await fetch('/api/characters/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar }) });
@@ -85,7 +85,7 @@ test.describe('legacy lorebook features', () => {
         await pane(page).getByRole('button', { name: 'Switch world' }).click();
         await pane(page).getByRole('menuitem', { name: 'Import world…' }).click();
         await (await chooser).setFiles({ name: `${name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ entries: { 0: { uid: 0, key: ['b'], content: 'Second.', displayIndex: 0 } } })) });
-        await expect(pane(page).locator('h1.wb-front-name')).toHaveText(`${name} (1)`);
+        await expect(pane(page).locator('h1.wb-landing-name')).toHaveText(`${name} (1)`);
         await expect(pane(page).locator('.wb-card-open', { hasText: 'Second.' })).toBeVisible();
         await expect.poll(async () => Object.keys(await cachedWorlds(page)).filter(n => n.startsWith(name)).sort()).toEqual([name, `${name} (1)`]);
         await deleteWorld(page, `${name} (1)`);

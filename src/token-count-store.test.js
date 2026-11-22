@@ -271,10 +271,10 @@ try {
     {
         resetFake();
         fakeTokenize.fail = true;
-        const identityFacts = {};
-        const copyIdentity = await tokenizerIdentity(gpt4, identityFacts);
+        const tokenizerConnection = {};
+        const copyIdentity = await tokenizerIdentity(gpt4, tokenizerConnection);
         assert.ok(copyIdentity, 'tiktoken has an identity');
-        const counter = createStoredCounter({ resolved: llamaCpp(gpt4), identity: llamaIdentity, directories: storedDirs, identityFacts });
+        const counter = createStoredCounter({ resolved: llamaCpp(gpt4), identity: llamaIdentity, directories: storedDirs, tokenizerConnection });
         const t3 = 'Counted by the copy';
         const m3 = [{ role: 'user', content: t3 }];
         const count = await counter.countText(t3);

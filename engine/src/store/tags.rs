@@ -59,13 +59,13 @@ fn wtf8_lossy(b: &[u8]) -> String {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Place {
+pub struct TagSortKey {
     pub name_key: Vec<u8>,
     pub folder_type: Vec<u8>,
     pub order: Option<f64>,
 }
 
-impl Place {
+impl TagSortKey {
     pub fn folder(&self) -> bool {
         self.folder_type != b"NONE"
     }
@@ -84,7 +84,7 @@ impl Place {
         b
     }
 
-    pub fn parse(b: &[u8]) -> Result<Place, StoreError> {
+    pub fn parse(b: &[u8]) -> Result<TagSortKey, StoreError> {
         let bad = || StoreError::Entry("a tag's place doesn't decode".into());
         let mut at = 0;
         let name_key = get_bytes(b, &mut at).ok_or_else(bad)?;
@@ -96,7 +96,7 @@ impl Place {
             ))),
             _ => return Err(bad()),
         };
-        Ok(Place {
+        Ok(TagSortKey {
             name_key,
             folder_type,
             order,
@@ -104,9 +104,9 @@ impl Place {
     }
 }
 
-pub fn place(view: &View, tag: u64) -> Result<Option<Place>, StoreError> {
-    view.get(&key::id(key::TAG_PLACE, tag))?
-        .map(|b| Place::parse(&b))
+pub fn sort_key(view: &View, tag: u64) -> Result<Option<TagSortKey>, StoreError> {
+    view.get(&key::id(key::TAG_SORT_KEY, tag))?
+        .map(|b| TagSortKey::parse(&b))
         .transpose()
 }
 
@@ -122,7 +122,7 @@ pub fn part_prefix(sort: u64, folder: bool, used: bool) -> Vec<u8> {
     k
 }
 
-pub fn suffix(sort: u64, p: &Place, count: i64, tag: u64) -> Vec<u8> {
+pub fn suffix(sort: u64, p: &TagSortKey, count: i64, tag: u64) -> Vec<u8> {
     let mut k = Vec::new();
     match sort {
         ALPHA => put_bytes(&mut k, &p.name_key),
@@ -175,13 +175,13 @@ pub fn part_count_key(folder: bool, used: bool) -> Vec<u8> {
     k
 }
 
-pub fn reposition(out: &mut Out, tag: u64, old: Option<(&Place, i64)>, new: Option<(&Place, i64)>) {
-    let at = |(p, c): (&Place, i64), sort: u64| {
+pub fn reposition(out: &mut Out, tag: u64, old: Option<(&TagSortKey, i64)>, new: Option<(&TagSortKey, i64)>) {
+    let at = |(p, c): (&TagSortKey, i64), sort: u64| {
         let mut k = part_prefix(sort, p.folder(), c > 0);
         k.extend_from_slice(&suffix(sort, p, c, tag));
         k
     };
-    let place_changed = old.map(|o| o.0) != new.map(|n| n.0);
+    let sort_key_changed = old.map(|o| o.0) != new.map(|n| n.0);
     for sort in 0..SORTS {
         let ok = old.map(|o| at(o, sort));
         let nk = new.map(|n| at(n, sort));
@@ -190,12 +190,12 @@ pub fn reposition(out: &mut Out, tag: u64, old: Option<(&Place, i64)>, new: Opti
             out.del(ok);
         }
         if let (Some(nk), Some((p, _))) = (nk, new)
-            && (moved || place_changed)
+            && (moved || sort_key_changed)
         {
             out.put(nk, p.bytes());
         }
     }
-    let part = |(p, c): (&Place, i64)| (p.folder(), c > 0);
+    let part = |(p, c): (&TagSortKey, i64)| (p.folder(), c > 0);
     let (op, np) = (old.map(part), new.map(part));
     if op != np {
         if let Some((f, u)) = op {
@@ -207,7 +207,7 @@ pub fn reposition(out: &mut Out, tag: u64, old: Option<(&Place, i64)>, new: Opti
     }
 }
 
-fn place_from_values(view: &View, tag: u64) -> Result<Place, StoreError> {
+fn sort_key_from_values(view: &View, tag: u64) -> Result<TagSortKey, StoreError> {
     let name = FieldRef::Code(super::library::NAME);
     let folder = FieldRef::Code(super::library::FOLDER_TYPE);
     let name_key = match text_value(view, tag, &name)? {
@@ -228,7 +228,7 @@ fn place_from_values(view: &View, tag: u64) -> Result<Place, StoreError> {
         }
         None => None,
     };
-    Ok(Place {
+    Ok(TagSortKey {
         name_key,
         folder_type,
         order,
@@ -293,15 +293,15 @@ pub fn change(
     view: &View,
     out: &mut Out,
     tag: u64,
-    f: impl FnOnce(&mut Place),
+    f: impl FnOnce(&mut TagSortKey),
 ) -> Result<bool, StoreError> {
-    let Some(old) = place(view, tag)? else {
+    let Some(old) = sort_key(view, tag)? else {
         return Ok(false);
     };
     let mut new = old.clone();
     f(&mut new);
     if new != old {
-        out.put(key::id(key::TAG_PLACE, tag), new.bytes());
+        out.put(key::id(key::TAG_SORT_KEY, tag), new.bytes());
         if !view.is_bulk() {
             let c = carriers(view, tag)?;
             reposition(out, tag, Some((&old, c)), Some((&new, c)));
@@ -319,7 +319,7 @@ pub fn carriers_changed(
     if view.is_bulk() || delta == 0 {
         return Ok(());
     }
-    let Some(p) = place(view, tag)? else {
+    let Some(p) = sort_key(view, tag)? else {
         return Ok(());
     };
     let c = carriers(view, tag)?;
@@ -369,7 +369,7 @@ pub fn field_written(
             };
             change(view, out, e, |p| p.folder_type = ft)?
         }
-        FieldRef::Key(_) => place(view, e)?.is_some(),
+        FieldRef::Key(_) => sort_key(view, e)?.is_some(),
     };
     if live {
         touched(view, out, e, at)?;
@@ -387,11 +387,11 @@ fn defined(view: &View, out: &mut Out, tag: u64, at: Loc, on: bool) -> Result<()
     let Some((TAG, k, _)) = entity_info(view, tag)? else {
         return Ok(());
     };
-    let old = place(view, tag)?;
+    let old = sort_key(view, tag)?;
     match (old, on) {
         (None, true) => {
             super::searched::created(view, out, tag, TAG, &k, true)?;
-            placed(view, out, tag, at)
+            sort_key_written(view, out, tag, at)
         }
         (Some(p), false) => {
             super::searched::entity_deleted(view, out, tag, TAG, &k)?;
@@ -399,7 +399,7 @@ fn defined(view: &View, out: &mut Out, tag: u64, at: Loc, on: bool) -> Result<()
                 let c = carriers(view, tag)?;
                 reposition(out, tag, Some((&p, c)), None);
             }
-            out.del(key::id(key::TAG_PLACE, tag));
+            out.del(key::id(key::TAG_SORT_KEY, tag));
             unstamp(view, out, tag)?;
             touched(view, out, tag, at)
         }
@@ -411,26 +411,26 @@ pub fn created(view: &View, out: &mut Out, tag: u64, at: Loc) -> Result<(), Stor
     if !has_marker(view, tag)? {
         return Ok(());
     }
-    placed(view, out, tag, at)
+    sort_key_written(view, out, tag, at)
 }
 
-fn placed(view: &View, out: &mut Out, tag: u64, at: Loc) -> Result<(), StoreError> {
-    let p = place_from_values(view, tag)?;
+fn sort_key_written(view: &View, out: &mut Out, tag: u64, at: Loc) -> Result<(), StoreError> {
+    let p = sort_key_from_values(view, tag)?;
     if !view.is_bulk() {
         let c = carriers(view, tag)?;
         reposition(out, tag, None, Some((&p, c)));
     }
-    out.put(key::id(key::TAG_PLACE, tag), p.bytes());
+    out.put(key::id(key::TAG_SORT_KEY, tag), p.bytes());
     touched(view, out, tag, at)
 }
 
 pub fn tag_deleted(view: &View, out: &mut Out, tag: u64, k: &[u8], at: Loc) -> Result<(), StoreError> {
-    if let Some(p) = place(view, tag)? {
+    if let Some(p) = sort_key(view, tag)? {
         if !view.is_bulk() {
             let c = carriers(view, tag)?;
             reposition(out, tag, Some((&p, c)), None);
         }
-        out.del(key::id(key::TAG_PLACE, tag));
+        out.del(key::id(key::TAG_SORT_KEY, tag));
     }
     let ok = key::id(key::TAG_ORDER_REC, tag);
     if let Some(b) = view.get(&ok)? {
@@ -540,7 +540,7 @@ fn stamp(view: &View, out: &mut Out, tag: u64, pass: u64) -> Result<(), StoreErr
         out.add(key::id(key::TAG_STAMPED, old), -1);
     }
     out.put(sk, uvarint(pass));
-    if place(view, tag)?.is_some() && running_pass(view)? == Some(pass) {
+    if sort_key(view, tag)?.is_some() && running_pass(view)? == Some(pass) {
         out.add(key::id(key::TAG_STAMPED, pass), 1);
     }
     Ok(())
@@ -743,7 +743,7 @@ impl Names {
     }
 }
 
-fn check(q: &Query, names: &Names, p: &Place) -> bool {
+fn check(q: &Query, names: &Names, p: &TagSortKey) -> bool {
     names.matches(&p.name_key) && q.folder_type.as_ref().is_none_or(|t| *t == p.folder_type)
 }
 
@@ -751,7 +751,7 @@ struct Stream {
     prefix: Vec<u8>,
     ranges: Vec<(Vec<u8>, Vec<u8>)>,
     at: usize,
-    buf: std::collections::VecDeque<(Vec<u8>, Place)>,
+    buf: std::collections::VecDeque<(Vec<u8>, TagSortKey)>,
     window: usize,
     rev: bool,
 }
@@ -776,7 +776,7 @@ impl Stream {
         }
     }
 
-    fn peek(&mut self, view: &View) -> Result<Option<&(Vec<u8>, Place)>, StoreError> {
+    fn peek(&mut self, view: &View) -> Result<Option<&(Vec<u8>, TagSortKey)>, StoreError> {
         while self.buf.is_empty() && self.at < self.ranges.len() {
             let (lo, hi) = &self.ranges[self.at];
             let window = self.window;
@@ -805,7 +805,7 @@ impl Stream {
             }
             for (k, v) in found {
                 self.buf
-                    .push_back((k[self.prefix.len()..].to_vec(), Place::parse(&v)?));
+                    .push_back((k[self.prefix.len()..].to_vec(), TagSortKey::parse(&v)?));
             }
         }
         Ok(self.buf.front())
@@ -972,7 +972,7 @@ fn ids_page(
         if !seen.insert(t) {
             continue;
         }
-        let Some(p) = place(view, t)? else {
+        let Some(p) = sort_key(view, t)? else {
             continue;
         };
         let c = carriers(view, t)?;
@@ -1044,7 +1044,7 @@ pub fn unused_count(view: &View) -> Result<u64, StoreError> {
         }
     }
     for t in targets {
-        if place(view, t)?.is_some() && carriers(view, t)? == 0 {
+        if sort_key(view, t)?.is_some() && carriers(view, t)? == 0 {
             n -= 1;
         }
     }
@@ -1193,7 +1193,7 @@ pub fn positions(
     items
         .iter()
         .map(|&(t, order)| {
-            let Some(mut p) = place(view, t)? else {
+            let Some(mut p) = sort_key(view, t)? else {
                 return Ok(None);
             };
             if let Some(o) = order {

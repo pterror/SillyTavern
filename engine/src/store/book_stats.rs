@@ -162,12 +162,12 @@ fn owned_value_changed(
         } else if super::relations::is_relations_field(f) {
             super::relations::relations_field_written(view, out, *book, e, own_key, new)?;
         }
-        super::names_offer::entry_value_written(view, out, *book, e, f, json, new, entry_is_new)?;
+        super::name_suggestion::entry_value_written(view, out, *book, e, f, json, new, entry_is_new)?;
         if !entry_is_new {
             super::sorts::entry_value_written(view, out, *book, e, own_key, f, json, new)?;
         }
-    } else if super::names_offer::is_offer_field(f) {
-        super::names_offer::offer_field_written(out, e, json, new);
+    } else if super::name_suggestion::is_suggestion_field(f) {
+        super::name_suggestion::suggestion_field_written(out, e, json, new);
     } else if let Some(job) = super::world_bulk::job_of_field(f) {
         super::world_bulk::job_field_written(out, e, job, json, new);
     } else if let Some(kind) = super::relations::kind_of_relation_kind_field(f) {
@@ -266,7 +266,7 @@ pub fn created(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8]) -> Resul
     }
     if let Owner::Entry { book, own_key } = &o {
         super::references::entry_keys_came(view, out, *book, e)?;
-        super::names_offer::entry_came(view, out, *book, e)?;
+        super::name_suggestion::entry_came(view, out, *book, e)?;
         super::sorts::entry_came(view, out, *book, e, own_key)?;
     }
     Ok(())
@@ -351,7 +351,7 @@ pub fn entity_deleted(
     if kind == ENTRY {
         if let Some(Owner::Entry { book, own_key }) = owner_of(view, kind, k)? {
             super::relations::entry_deleted(view, out, book, e, &own_key, erased)?;
-            super::names_offer::entry_deleted(view, out, book, e)?;
+            super::name_suggestion::entry_deleted(view, out, book, e)?;
             super::sorts::entry_deleted(view, out, book, e, &own_key)?;
             let s = entry_stat(view, e)?;
             add(
@@ -377,7 +377,7 @@ pub fn entity_deleted(
             for part in [BYTES, HASH, ENTRIES] {
                 out.del(key::ids(STAT_BOOK, e, part));
             }
-            super::names_offer::book_deleted(out, e);
+            super::name_suggestion::book_deleted(out, e);
             super::world_bulk::book_deleted(view, out, e)?;
             drop_fields(view, out, e)
         }

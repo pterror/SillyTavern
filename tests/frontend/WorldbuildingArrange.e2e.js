@@ -140,7 +140,7 @@ test.describe('world arrangement', () => {
         await card(page, 'Ilse Varro').locator('.wb-card-open').click();
         await expect(pane(page).locator('.wb-entry .wb-entry-name')).toContainText('Ilse Varro');
 
-        const selectWords = async (/** @type {string} */ words) => {
+        const selectText = async (/** @type {string} */ words) => {
             await pane(page).locator('.wb-text').evaluate((text, words) => {
                 const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
                 for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -158,17 +158,17 @@ test.describe('world arrangement', () => {
             }, words);
         };
 
-        await selectWords('ledger');
+        await selectText('ledger');
         await pane(page).getByRole('menuitem', { name: 'New entry “ledger”' }).click();
         await expect(pane(page).locator('.wb-text .wb-link', { hasText: 'ledger' })).toBeVisible();
 
-        await selectWords('the inn');
+        await selectText('the inn');
         await pane(page).getByRole('menuitem', { name: 'Add as name key to…' }).click();
         await pane(page).locator('.wb-selmenu input').fill('lantern');
         await pane(page).locator('.wb-selmenu .wb-pick-row', { hasText: 'The Lantern House' }).click();
         await expect(pane(page).locator('.wb-text .wb-link', { hasText: 'the inn' })).toBeVisible();
 
-        await selectWords('keeps');
+        await selectText('keeps');
         await pane(page).getByRole('menuitem', { name: 'Add as key to…' }).click();
         await pane(page).locator('.wb-selmenu input').fill('back room');
         await pane(page).locator('.wb-selmenu .wb-pick-row', { hasText: 'The back room' }).click();

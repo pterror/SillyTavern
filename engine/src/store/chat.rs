@@ -1336,9 +1336,9 @@ pub(super) fn bookmark_deleted(
 ) -> Result<(), StoreError> {
     let (create, _) = view.record(cl.pos)?;
     if create.kind.name == "positionCreate" {
-        let made_at = id(&create, 4);
-        if message_loc(view, made_at)?.is_some() {
-            sessions::branch_deleted(out, made_at, b);
+        let created_at = id(&create, 4);
+        if message_loc(view, created_at)?.is_some() {
+            sessions::branch_deleted(out, created_at, b);
         }
     }
     dead(out, cl);

@@ -2,7 +2,7 @@ import { changeStreamRetryDelayMs } from './change-stream-backoff.js';
 
 const TAB_KEY = 'st:tab-session';
 const TOKEN_KEY = 'st:tab-token';
-const PLACE_KEY = 'st:tab-place';
+const POSITION_KEY = 'st:tab-place';
 const CHATS_KEY = 'st:tab-chats';
 const OLD_DEVICE_KEY = 'st:device-session';
 
@@ -94,9 +94,9 @@ export function newSessionId() {
 /**
  * @returns {{ length: number, cursor: number }}
  */
-export function tabPlace() {
+export function tabPosition() {
     try {
-        const p = JSON.parse(read(globalThis.sessionStorage, PLACE_KEY) ?? 'null');
+        const p = JSON.parse(read(globalThis.sessionStorage, POSITION_KEY) ?? 'null');
         if (Number.isSafeInteger(p?.length) && Number.isSafeInteger(p?.cursor)) return { length: p.length, cursor: p.cursor };
     } catch {
         // Unreadable: none.
@@ -105,10 +105,10 @@ export function tabPlace() {
 }
 
 /**
- * @param {{ length: number, cursor: number } | null} place
+ * @param {{ length: number, cursor: number } | null} position
  */
-function setPlace(place) {
-    write(globalThis.sessionStorage, PLACE_KEY, place ? JSON.stringify({ length: place.length, cursor: place.cursor }) : null);
+function setPosition(position) {
+    write(globalThis.sessionStorage, POSITION_KEY, position ? JSON.stringify({ length: position.length, cursor: position.cursor }) : null);
 }
 
 /**
@@ -183,15 +183,15 @@ function holdLock(session) {
 
 /**
  * @param {string | null} session
- * @param {{ keepPlace?: boolean, follow?: boolean }} [o]
+ * @param {{ keepPosition?: boolean, follow?: boolean }} [o]
  */
-function setSession(session, { keepPlace = false, follow = true } = {}) {
+function setSession(session, { keepPosition = false, follow = true } = {}) {
     const before = tabSession();
     inMemory = session;
     write(globalThis.sessionStorage, TAB_KEY, session ?? '');
     if (session === before) return;
-    if (!keepPlace) {
-        setPlace(null);
+    if (!keepPosition) {
+        setPosition(null);
         setChats([], true);
     }
     holdLock(session);
@@ -211,7 +211,7 @@ export function sessionHeaderValue() {
  * @param {string} session
  */
 export function sessionMoved(session) {
-    setSession(session, { keepPlace: session === tabSession() });
+    setSession(session, { keepPosition: session === tabSession() });
 }
 
 export function sessionDeleted() {
@@ -260,7 +260,7 @@ export function observeSessionAnswers(scope = globalThis) {
  * @param {boolean} [newToken]
  */
 async function forkFrom(from, newToken = false) {
-    const { length, cursor } = tabPlace();
+    const { length, cursor } = tabPosition();
     const chats = Object.entries(tabChats()).map(([k, bookmark]) => ({ tree: k.startsWith('g:') ? { group: k.slice(2) } : { avatar: k.slice(2) }, bookmark }));
     let session = null;
     try {
@@ -280,7 +280,7 @@ async function forkFrom(from, newToken = false) {
         setSession(newSessionId());
         return;
     }
-    setSession(session, { keepPlace: true });
+    setSession(session, { keepPosition: true });
 }
 
 const CHANNEL_NAME = 'st-tab-token';
@@ -425,7 +425,7 @@ function takeSessionFrame(message) {
             }
             const before = tabSession();
             if (message.session !== before) setSession(message.session, { follow: false });
-            if (message.place) setPlace(message.place);
+            if (message.position) setPosition(message.position);
             streamMissing = false;
             gotSession?.();
             gotSession = null;
@@ -441,8 +441,8 @@ function takeSessionFrame(message) {
         case 'current-chat':
             setChats([{ tree: message.tree, bookmark: message.bookmark ?? null }]);
             return true;
-        case 'session-place':
-            if (message.place) setPlace(message.place);
+        case 'session-position':
+            if (message.position) setPosition(message.position);
             return true;
         default:
             return false;

@@ -81,9 +81,9 @@ function world(listed: (target: Target) => Listed | null, stored: Record<string,
             state.ops.push([avatar, op]);
             return { ok: true, opening: null };
         },
-        move: async (_c, nodeId, place) => {
+        move: async (_c, nodeId, insertAt) => {
             if (state.refuse !== null) return { ok: false, reason: state.refuse };
-            state.moves.push([nodeId, place]);
+            state.moves.push([nodeId, insertAt]);
             return { ok: true };
         },
     };

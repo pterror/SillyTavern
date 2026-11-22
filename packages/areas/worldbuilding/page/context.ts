@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import type { ActionResult } from '@st/page/client';
-import type { OverviewLayout, PointingAtShown } from '../protocol.ts';
+import type { OverviewLayout, BacklinksViewport } from '../protocol.ts';
 import type { DragControl } from './Drag.tsx';
 import type { Edited, EntryEditPayload } from './conflict.tsx';
 import type { TextField } from './local-drafts.ts';
@@ -14,11 +14,11 @@ export type Wb = {
     layout: Accessor<OverviewLayout>;
     // The top-level entries a newly shown world reads first.
     overviewWindow: Accessor<{ layout: OverviewLayout; ahead: number }>;
-    pointingAt: Accessor<PointingAtShown>;
+    backlinks: Accessor<BacklinksViewport>;
     open(entry: string): void;
-    say(words: string): void;
+    say(notice: string): void;
     // Says what was done, with Undo, which runs `undo`.
-    offerUndo(words: string, undo: () => void): void;
+    showUndo(notice: string, undo: () => void): void;
     drag: DragControl;
 };
 

@@ -127,7 +127,7 @@ test.describe('boards and grids', () => {
         await expect(pane(page).locator('.wb-grh')).toHaveCount(0);
         await expect(column(page, 'works at')).toBeVisible();
         await bar.getByRole('button', { name: 'Remove works at: any' }).click();
-        await expect(pane(page).locator('h1.wb-front-name')).toHaveText(name);
+        await expect(pane(page).locator('h1.wb-landing-name')).toHaveText(name);
         await expect(tab(page, 'Places').locator('.wb-vdot')).toHaveCount(0);
 
         await deleteWorld(page, name);

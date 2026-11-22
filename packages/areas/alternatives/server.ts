@@ -54,7 +54,7 @@ export type Ports = {
     move(
         context: ActionContext,
         nodeId: string,
-        place: { after: string } | { first: true },
+        insertAt: { after: string } | { first: true },
     ): Promise<{ ok: true } | { ok: false; reason: string }>;
 };
 
@@ -131,7 +131,7 @@ export function cardViewOf(card: ListedCard, hash: (text: string) => number): Ca
 
 export function itemsOf(listed: Listed, hash: (text: string) => number): Item[] {
     const cards = new Map(listed.cards.map((card) => [card.avatar, card]));
-    const placeOf = (greeting: Alternative['greeting']) => {
+    const cardGreetingRefOf = (greeting: Alternative['greeting']) => {
         const card = greeting === null ? undefined : cards.get(greeting.avatar);
         const position = card?.ids.indexOf(greeting!.id) ?? -1;
         if (card === undefined || position < 0) return null;
@@ -147,7 +147,7 @@ export function itemsOf(listed: Listed, hash: (text: string) => number): Item[] 
             role: a.isSystem ? 'system' : a.isUser ? 'user' : 'assistant',
             date: a.date,
             nodeId: a.nodeId,
-            card: placeOf(a.greeting),
+            card: cardGreetingRefOf(a.greeting),
             opening: at >= 0 ? at : null,
             macros: a.macros ?? null,
             authorship: a.authorship ?? null,
@@ -251,8 +251,8 @@ export function alternativesArea(ports: Ports) {
             });
             if (misses.length > 0) {
                 const current = look.current ?? 0;
-                const place = new Map(look.items.map((item, index) => [item.text, Math.abs(index - current)]));
-                misses.sort((a, b) => (place.get(a) ?? 0) - (place.get(b) ?? 0));
+                const distanceOf = new Map(look.items.map((item, index) => [item.text, Math.abs(index - current)]));
+                misses.sort((a, b) => (distanceOf.get(a) ?? 0) - (distanceOf.get(b) ?? 0));
                 const before = look.counting ?? Promise.resolve();
                 const counting = before
                     .then(() => countMisses(context.user, context.session, look, misses))
@@ -373,17 +373,17 @@ export function alternativesArea(ports: Ports) {
                     .slice(0, at)
                     .reverse()
                     .find((item) => item.nodeId !== nodeId)?.nodeId;
-                const place =
+                const insertAt =
                     side === 'after'
                         ? { after: target }
                         : above === undefined || above === null
                           ? ({ first: true } as const)
                           : { after: above };
                 const currentNode = look.current === null ? null : (look.items[look.current]?.nodeId ?? null);
-                const result = await ports.move(context, nodeId, place);
+                const result = await ports.move(context, nodeId, insertAt);
                 if (!result.ok) return { refused: result.reason, changed: [...VIEWS] };
                 const order = look.items.map((item) => item.nodeId).filter((id) => id !== nodeId);
-                order.splice('first' in place ? 0 : order.indexOf(place.after) + 1, 0, nodeId);
+                order.splice('first' in insertAt ? 0 : order.indexOf(insertAt.after) + 1, 0, nodeId);
                 return { ...all, answer: { current: currentNode === null ? null : order.indexOf(currentNode) } };
             },
         },

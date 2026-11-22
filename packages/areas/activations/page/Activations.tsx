@@ -80,13 +80,13 @@ function Panel(props: { look: Look; view: Accessor<PanelView | undefined>; old: 
         return live && live.message === props.look.message ? live : null;
     };
 
-    const where = (place: Where) => {
-        if ('message' in place) {
-            const n = props.old.messageNumber(place.message);
+    const where = (matchedIn: Where) => {
+        if ('message' in matchedIn) {
+            const n = props.old.messageNumber(matchedIn.message);
             return n === null ? t('an earlier message') : t('message #${0}').replace('${0}', String(n));
         }
-        if ('field' in place) return t(FIELDS[place.field] ?? 'the character card');
-        return t(INJECTS[place.inject] ?? 'an added instruction');
+        if ('field' in matchedIn) return t(FIELDS[matchedIn.field] ?? 'the character card');
+        return t(INJECTS[matchedIn.inject] ?? 'an added instruction');
     };
 
     const reason = (entry: PanelEntry) => {

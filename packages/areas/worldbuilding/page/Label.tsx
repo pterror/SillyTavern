@@ -11,8 +11,8 @@ export function Label(props: { named: Named }) {
             <Match when={props.named.labelKind === 'title'}>
                 <span>{props.named.text}</span>
             </Match>
-            <Match when={props.named.labelKind === 'opening'}>
-                <span class="wb-opening">{props.named.text}</span>
+            <Match when={props.named.labelKind === 'excerpt'}>
+                <span class="wb-excerpt">{props.named.text}</span>
             </Match>
         </Switch>
     );

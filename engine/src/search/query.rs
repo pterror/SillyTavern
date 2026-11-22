@@ -26,9 +26,9 @@ pub const SEEK: u64 = 96;
 pub const PAIRS: u64 = 8;
 pub const TEXT: u64 = 128;
 pub const MEMBER_BLOCK_MILLI: u64 = 694;
-pub const MEMBER_PLACE_MILLI: u64 = 131;
+pub const MEMBER_SLOT_MILLI: u64 = 131;
 pub const TERM_MAP_BLOCK_MILLI: u64 = 522;
-pub const TERM_MAP_PLACE_MILLI: u64 = 144;
+pub const TERM_MAP_SLOT_MILLI: u64 = 144;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
@@ -1012,7 +1012,7 @@ struct Members {
     cur: Cursor,
     milli: (u64, u64),
     block: Option<u64>,
-    places: Vec<(u32, u32)>,
+    slots: Vec<(u32, u32)>,
     at: usize,
     doc: Option<u64>,
 }
@@ -1021,14 +1021,14 @@ impl Members {
     fn new(tag: u64) -> Members {
         Members::under(
             key::id(key::MEMBER_BLOCK, tag),
-            (MEMBER_BLOCK_MILLI, MEMBER_PLACE_MILLI),
+            (MEMBER_BLOCK_MILLI, MEMBER_SLOT_MILLI),
         )
     }
 
     fn term_map(kind: TermKind, term: &str) -> Members {
         Members::under(
             key::tag_carriers_of(kind, term),
-            (TERM_MAP_BLOCK_MILLI, TERM_MAP_PLACE_MILLI),
+            (TERM_MAP_BLOCK_MILLI, TERM_MAP_SLOT_MILLI),
         )
     }
 
@@ -1038,7 +1038,7 @@ impl Members {
             prefix,
             milli,
             block: None,
-            places: Vec::new(),
+            slots: Vec::new(),
             at: 0,
             doc: None,
         }
@@ -1047,7 +1047,7 @@ impl Members {
     fn read_block(&mut self, ctx: &mut Ctx) -> StoreResult<()> {
         let Some((k, _)) = self.cur.get() else {
             self.block = None;
-            self.places.clear();
+            self.slots.clear();
             return Ok(());
         };
         let mut at = self.prefix.len();
@@ -1074,7 +1074,7 @@ impl Members {
             }
             _ => return Err(StoreError::Entry("a member block doesn't decode".into())),
         };
-        self.places = block_places(pairs);
+        self.slots = block_slots(pairs);
         ctx.pairs += pairs.len() as u64;
         ctx.charge_milli(self.milli.0 + pairs.len() as u64 * self.milli.1);
         Ok(())
@@ -1086,7 +1086,7 @@ impl Members {
                 self.doc = None;
                 return Ok(());
             };
-            if let Some(&(p, _)) = self.places.get(self.at) {
+            if let Some(&(p, _)) = self.slots.get(self.at) {
                 self.doc = Some(block << key::MEMBER_BITS | u64::from(p));
                 return Ok(());
             }
@@ -1111,7 +1111,7 @@ impl Members {
             return Ok(None);
         };
         ctx.charge_milli(self.milli.0 + pairs.len() as u64 * self.milli.1);
-        let last = block_places(&pairs)
+        let last = block_slots(&pairs)
             .last()
             .map_or(((block + 1) << key::MEMBER_BITS) - 1, |&(p, _)| {
                 block << key::MEMBER_BITS | u64::from(p)
@@ -1120,11 +1120,11 @@ impl Members {
     }
 
     fn count(&self) -> u32 {
-        self.doc.map_or(0, |_| self.places[self.at].1)
+        self.doc.map_or(0, |_| self.slots[self.at].1)
     }
 }
 
-fn block_places(pairs: &[(u32, u32)]) -> Vec<(u32, u32)> {
+fn block_slots(pairs: &[(u32, u32)]) -> Vec<(u32, u32)> {
     pairs
         .iter()
         .filter(|&&(p, v)| v != 0 && p < 1 << key::MEMBER_BITS)
@@ -1150,8 +1150,8 @@ impl Docs for Members {
         }
         self.at = 0;
         if self.block == Some(block) {
-            let place = key::member_slot(d);
-            self.at = self.places.partition_point(|&(p, _)| p < place);
+            let in_block = key::member_slot(d);
+            self.at = self.slots.partition_point(|&(p, _)| p < in_block);
         }
         self.load(ctx)
     }
@@ -1187,8 +1187,8 @@ impl AnyOf {
         for m in &mut self.0 {
             m.seek(ctx, first)?;
             while let Some(c) = m.doc().filter(|&c| c < end) {
-                let place = (c - first) as usize;
-                bits[place >> 6] |= 1 << (place & 63);
+                let in_block = (c - first) as usize;
+                bits[in_block >> 6] |= 1 << (in_block & 63);
                 m.step(ctx)?;
             }
         }
@@ -1317,8 +1317,8 @@ impl TermCarriers {
 impl TermCarriers {
     fn mark(&mut self, ctx: &mut Ctx, first: u64, end: u64, bits: &mut [u64]) -> StoreResult<()> {
         let mut set = |c: u64| {
-            let place = (c - first) as usize;
-            bits[place >> 6] |= 1 << (place & 63);
+            let in_block = (c - first) as usize;
+            bits[in_block >> 6] |= 1 << (in_block & 63);
         };
         for m in &mut self.heavy {
             m.seek(ctx, first)?;
@@ -1433,8 +1433,8 @@ fn members(tag: u64) -> Members {
 fn mark_matching(mask: u64, pairs: &[(u32, u32)], matching_bits: &mut BlockBits) {
     for &(sl, _) in pairs {
         if mask >> (sl & ((1 << FIELD_BITS) - 1)) & 1 == 1 {
-            let place = (sl >> FIELD_BITS) as usize;
-            matching_bits[place >> 6] |= 1 << (place & 63);
+            let in_block = (sl >> FIELD_BITS) as usize;
+            matching_bits[in_block >> 6] |= 1 << (in_block & 63);
         }
     }
 }
@@ -1733,15 +1733,15 @@ impl Tagged {
                     };
                     ctx.pairs += pairs.len() as u64;
                     ctx.charge_milli(
-                        TERM_MAP_BLOCK_MILLI + pairs.len() as u64 * TERM_MAP_PLACE_MILLI,
+                        TERM_MAP_BLOCK_MILLI + pairs.len() as u64 * TERM_MAP_SLOT_MILLI,
                     );
-                    *map_block = Some((block, block_places(&pairs)));
+                    *map_block = Some((block, block_slots(&pairs)));
                 }
-                let places = &map_block.as_ref().unwrap().1;
+                let slots = &map_block.as_ref().unwrap().1;
                 let slot = key::member_slot(d);
-                let counted = places
+                let counted = slots
                     .binary_search_by_key(&slot, |p| p.0)
-                    .map_or(0, |i| places[i].1);
+                    .map_or(0, |i| slots[i].1);
                 if counted > 0 && t.moving.is_empty() {
                     return Ok(true);
                 }
@@ -2464,9 +2464,9 @@ impl Matcher {
                 }
             }
             for &(sl, v) in pairs {
-                let place = (sl >> FIELD_BITS) as usize;
+                let in_block = (sl >> FIELD_BITS) as usize;
                 let f = sl & ((1 << FIELD_BITS) - 1);
-                if only[place >> 6] >> (place & 63) & 1 == 0 || mask >> f & 1 == 0 {
+                if only[in_block >> 6] >> (in_block & 63) & 1 == 0 || mask >> f & 1 == 0 {
                     continue;
                 }
                 let tf = unpack(defs[f as usize].prefix, v).most() as usize;
@@ -2505,10 +2505,10 @@ impl Matcher {
         for (w, (&o, &c)) in only.iter().zip(carried).enumerate() {
             let mut b = o;
             while b != 0 {
-                let place = b.trailing_zeros() as usize;
+                let in_block = b.trailing_zeros() as usize;
                 b &= b - 1;
-                let i = w * 64 + place;
-                let carries = tagged && c >> place & 1 == 1;
+                let i = w * 64 + in_block;
+                let carries = tagged && c >> in_block & 1 == 1;
                 total[i] += if self.phrase {
                     self.phrase_score(texts[i], shorts[i], carries)
                 } else {
@@ -2543,20 +2543,20 @@ impl Matcher {
         let mut doc: Option<(u32, f64)> = None;
         let tagged = self.tagged.is_some();
         let close = |doc: Option<(u32, f64)>, highest: &mut Option<f64>| {
-            if let Some((place, text)) = doc {
-                let p = place as usize;
+            if let Some((in_block, text)) = doc {
+                let p = in_block as usize;
                 let carries = tagged && carried[p >> 6] >> (p & 63) & 1 == 1;
                 let v = if carries { text + super::TAG_WEIGHT } else { text };
                 *highest = Some(highest.map_or(v, |h| h.max(v)));
             }
         };
         for &(sl, v) in pairs {
-            let (place, f) = (sl >> FIELD_BITS, sl & ((1 << FIELD_BITS) - 1));
+            let (in_block, f) = (sl >> FIELD_BITS, sl & ((1 << FIELD_BITS) - 1));
             if !is_hit(&&(sl, v)) {
                 continue;
             }
             let tf = unpack(defs[f as usize].prefix, v).tf(r);
-            let len = match scored.and_then(|m| m.get(&(first | u64::from(place)))) {
+            let len = match scored.and_then(|m| m.get(&(first | u64::from(in_block)))) {
                 Some(codes) => code_length(codes[f as usize]),
                 None => shortest[f as usize],
             };
@@ -2564,10 +2564,10 @@ impl Matcher {
             let one = &mut fields[f as usize];
             *one = Some(one.map_or(x, |o| o.max(x)));
             match &mut doc {
-                Some((p, text)) if *p == place => *text += x,
+                Some((p, text)) if *p == in_block => *text += x,
                 _ => {
                     close(doc, &mut highest);
-                    doc = Some((place, x));
+                    doc = Some((in_block, x));
                 }
             }
         }

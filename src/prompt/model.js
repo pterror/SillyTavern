@@ -164,28 +164,28 @@ export async function provide(id, state) {
 
 /**
  * @param {Condition|undefined} condition
- * @param {{ type?: string }} facts
+ * @param {{ type?: string }} generation
  * @returns {boolean}
  */
-export function isActive(condition, facts) {
+export function isActive(condition, generation) {
     if (!condition) return true;
     if ('always' in condition) return true;
-    if ('types' in condition) return condition.types.length === 0 || condition.types.includes(String(facts.type ?? 'normal'));
-    if ('all' in condition) return condition.all.every(c => isActive(c, facts));
-    if ('any' in condition) return condition.any.some(c => isActive(c, facts));
-    if ('not' in condition) return !isActive(condition.not, facts);
+    if ('types' in condition) return condition.types.length === 0 || condition.types.includes(String(generation.type ?? 'normal'));
+    if ('all' in condition) return condition.all.every(c => isActive(c, generation));
+    if ('any' in condition) return condition.any.some(c => isActive(c, generation));
+    if ('not' in condition) return !isActive(condition.not, generation);
     if ('is' in condition) return condition.is;
     return false;
 }
 
 /**
  * @param {Section[]} sections
- * @param {{ type?: string }} facts
+ * @param {{ type?: string }} generation
  * @param {Record<string, any>} [providerState] Each provider's state, by provider id.
  * @returns {Promise<Section[]>}
  */
-export async function collectSections(sections, facts, providerState = {}) {
-    const active = sections.filter(s => isActive(s.when, facts));
+export async function collectSections(sections, generation, providerState = {}) {
+    const active = sections.filter(s => isActive(s.when, generation));
     /** @type {Section[]} */
     const out = [];
     for (const section of active) {
@@ -193,7 +193,7 @@ export async function collectSections(sections, facts, providerState = {}) {
         if (!section.provider) continue;
         const made = await provide(section.provider, providerState[section.provider]);
         for (const child of made) {
-            if (!isActive(child.when, facts)) continue;
+            if (!isActive(child.when, generation)) continue;
             out.push(child.parent ? child : { ...child, parent: section.id, providedBy: section.id });
         }
     }

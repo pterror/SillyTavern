@@ -95,13 +95,13 @@ async function setWorldsCallback(args, text) {
         toastr.warning(t`The worlds are still loading. Try again in a moment.`);
         return '';
     }
-    /** @type {{ book: string, used: boolean }[]} */
+    /** @type {{ book: string, isGlobal: boolean }[]} */
     const changes = [];
     /** @type {string[]} */
     const done = [];
     const namesText = String(text ?? '').trim();
     if (namesText === '') {
-        changes.push(...known.filter(world => world.usedInEveryChat).map(world => ({ book: world.id, used: false })));
+        changes.push(...known.filter(world => world.isGlobal).map(world => ({ book: world.id, isGlobal: false })));
         done.push(t`Deactivated all worlds`);
     }
     for (const requestedName of namesText === '' ? [] : namesText.split(',').map(name => name.trim()).filter(Boolean)) {
@@ -110,17 +110,17 @@ async function setWorldsCallback(args, text) {
             said(false, t`No world found named: ${requestedName}`);
             continue;
         }
-        const before = [...changes].reverse().find(change => change.book === world.id)?.used ?? world.usedInEveryChat;
+        const before = [...changes].reverse().find(change => change.book === world.id)?.isGlobal ?? world.isGlobal;
         const state = String(args.state ?? 'on').trim().toLowerCase();
         if (state === 'off' && !before) {
             said(false, t`World was not active: ${world.name}`);
             continue;
         }
-        const used = state === 'off' ? false : state === 'toggle' ? !before : true;
-        changes.push({ book: world.id, used });
-        done.push(used ? t`Activated world: ${world.name}` : t`Deactivated world: ${world.name}`);
+        const isGlobal = state === 'off' ? false : state === 'toggle' ? !before : true;
+        changes.push({ book: world.id, isGlobal });
+        done.push(isGlobal ? t`Activated world: ${world.name}` : t`Deactivated world: ${world.name}`);
     }
-    const refused = changes.length ? await newUi().worldbuilding.setUsedInEveryChat(changes) : null;
+    const refused = changes.length ? await newUi().worldbuilding.setGlobal(changes) : null;
     if (refused) {
         toastr.error(refused);
         return '';
@@ -130,7 +130,7 @@ async function setWorldsCallback(args, text) {
 }
 
 async function getGlobalBooksCallback() {
-    return JSON.stringify((worlds() ?? []).filter(world => world.usedInEveryChat).map(world => world.name));
+    return JSON.stringify((worlds() ?? []).filter(world => world.isGlobal).map(world => world.name));
 }
 
 /**

@@ -5,7 +5,7 @@ import { inTopLayer } from '@st/page/popover';
 import { LOOP_CHECK_VISITS_PER_WRITE } from '../protocol.ts';
 import type { ActionResult } from '@st/page/client';
 import type { Grouping, Membership } from './CardMenu.tsx';
-import { fill } from './words.ts';
+import { fill } from './format.ts';
 
 // The drag finds where it is from the elements under the pointer: a region's own element carries these, and each cell
 // of its grid `data-entry`.
@@ -168,7 +168,7 @@ export function dragControl(act: (type: string, payload: unknown) => Promise<Act
 
     const end = () => {
         const was = activeDrag();
-        was?.dragged.element.classList.remove('wb-gone');
+        was?.dragged.element.classList.remove('wb-drag-hidden');
         show(null);
         pressed = null;
         window.removeEventListener('pointermove', moved, true);
@@ -185,7 +185,7 @@ export function dragControl(act: (type: string, payload: unknown) => Promise<Act
             const ghost = pressed.dragged.element.cloneNode(true) as HTMLElement;
             ghost.classList.remove('wb-region');
             ghost.querySelectorAll('.wb-grid, .wb-card-more, .wb-region-search').forEach((part) => part.remove());
-            pressed.dragged.element.classList.add('wb-gone');
+            pressed.dragged.element.classList.add('wb-drag-hidden');
             show({
                 dragged: pressed.dragged,
                 ghost,
@@ -302,7 +302,7 @@ export function dragControl(act: (type: string, payload: unknown) => Promise<Act
 
 export function DragLayer(props: { control: DragControl }) {
     const { t } = useUi();
-    onCleanup(() => props.control.activeDrag()?.dragged.element.classList.remove('wb-gone'));
+    onCleanup(() => props.control.activeDrag()?.dragged.element.classList.remove('wb-drag-hidden'));
     return (
         <Show when={props.control.activeDrag()}>
             {(drag) => {

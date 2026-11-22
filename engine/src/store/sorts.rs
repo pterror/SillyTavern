@@ -88,11 +88,11 @@ pub fn entity_of_leaf(leaf: &[u8]) -> Result<u64, StoreError> {
 }
 
 #[derive(Clone, Default, PartialEq)]
-struct Facts {
+struct SortFields {
     values: Vec<(u64, bool, Vec<u8>)>,
 }
 
-impl Facts {
+impl SortFields {
     fn get(&self, code: u64, json: bool) -> Option<&[u8]> {
         self.values
             .iter()
@@ -113,7 +113,7 @@ impl Facts {
         }
     }
 
-    fn with(mut self, code: u64, json: bool, value: Option<&[u8]>) -> Facts {
+    fn with(mut self, code: u64, json: bool, value: Option<&[u8]>) -> SortFields {
         match value {
             Some(v) => {
                 self.values.retain(|(c, _, _)| *c != code);
@@ -135,7 +135,7 @@ impl Facts {
     }
 }
 
-fn stored_facts(view: &View, entity: u64) -> Result<Facts, StoreError> {
+fn stored_sort_fields(view: &View, entity: u64) -> Result<SortFields, StoreError> {
     let mut values = Vec::new();
     for code in READ {
         let f = FieldRef::Code(code);
@@ -146,7 +146,7 @@ fn stored_facts(view: &View, entity: u64) -> Result<Facts, StoreError> {
             values.push((code, true, j));
         }
     }
-    Ok(Facts { values })
+    Ok(SortFields { values })
 }
 
 fn number_part(value: Option<f64>) -> Vec<u8> {
@@ -168,8 +168,8 @@ fn uid_of(own_key: &EntryKey) -> u64 {
 }
 
 // Titles sort as upstream's `localeCompare` roughly does: case folded, then as written.
-fn title_part(facts: &Facts) -> Vec<u8> {
-    let title = facts.get(COMMENT, false).unwrap_or_default();
+fn title_part(sort_fields: &SortFields) -> Vec<u8> {
+    let title = sort_fields.get(COMMENT, false).unwrap_or_default();
     let text = String::from_utf8_lossy(title);
     let mut out = text.to_lowercase().into_bytes();
     out.push(0);
@@ -177,18 +177,18 @@ fn title_part(facts: &Facts) -> Vec<u8> {
     out
 }
 
-fn leaf(sort: Sort, facts: &Facts, own_key: &EntryKey, entity: u64) -> Vec<u8> {
+fn leaf(sort: Sort, sort_fields: &SortFields, own_key: &EntryKey, entity: u64) -> Vec<u8> {
     let uid = uid_of(own_key);
     let primary = match sort {
-        Sort::Title => title_part(facts),
-        Sort::Depth => number_part(facts.number(DEPTH)),
-        Sort::Order => number_part(facts.order()),
+        Sort::Title => title_part(sort_fields),
+        Sort::Depth => number_part(sort_fields.number(DEPTH)),
+        Sort::Order => number_part(sort_fields.order()),
         Sort::Uid => uid.to_be_bytes().to_vec(),
-        Sort::Probability => number_part(facts.number(PROBABILITY)),
+        Sort::Probability => number_part(sort_fields.number(PROBABILITY)),
         Sort::Priority => {
-            let rank: u8 = if facts.disabled() {
+            let rank: u8 = if sort_fields.disabled() {
                 2
-            } else if facts.flag(CONSTANT).unwrap_or(false) {
+            } else if sort_fields.flag(CONSTANT).unwrap_or(false) {
                 0
             } else {
                 1
@@ -196,7 +196,7 @@ fn leaf(sort: Sort, facts: &Facts, own_key: &EntryKey, entity: u64) -> Vec<u8> {
             vec![rank]
         }
     };
-    let mut ties: Vec<u8> = number_part(facts.order()).iter().map(|byte| !byte).collect();
+    let mut ties: Vec<u8> = number_part(sort_fields.order()).iter().map(|byte| !byte).collect();
     ties.extend_from_slice(&uid.to_be_bytes());
     let mut out = Vec::new();
     put_bytes(&mut out, &primary);
@@ -205,13 +205,13 @@ fn leaf(sort: Sort, facts: &Facts, own_key: &EntryKey, entity: u64) -> Vec<u8> {
     out
 }
 
-fn facts_key(entity: u64) -> Vec<u8> {
+fn sort_fields_key(entity: u64) -> Vec<u8> {
     key::id(SORTED_LEAF, entity)
 }
 
-fn encoded(facts: &Facts) -> Vec<u8> {
+fn encoded(sort_fields: &SortFields) -> Vec<u8> {
     let mut out = Vec::new();
-    for (code, json, value) in &facts.values {
+    for (code, json, value) in &sort_fields.values {
         put_u64(&mut out, *code);
         out.push(u8::from(*json));
         put_bytes(&mut out, value);
@@ -219,7 +219,7 @@ fn encoded(facts: &Facts) -> Vec<u8> {
     out
 }
 
-fn decoded(bytes: &[u8]) -> Result<Facts, StoreError> {
+fn decoded(bytes: &[u8]) -> Result<SortFields, StoreError> {
     let bad = || StoreError::Entry("an entry's sorted facts don't decode".into());
     let (mut at, mut values) = (0, Vec::new());
     while at < bytes.len() {
@@ -228,13 +228,13 @@ fn decoded(bytes: &[u8]) -> Result<Facts, StoreError> {
         at += 1;
         values.push((code, json, get_bytes(bytes, &mut at).ok_or_else(bad)?));
     }
-    Ok(Facts { values })
+    Ok(SortFields { values })
 }
 
 // The facts the entity's leaves were placed by, as this record's earlier hooks left them: a record's hooks all read
 // the view from before it, and a field changing form is announced as the old form's removal and the new write.
-fn placed_facts(writes: &LayeredWrites, entity: u64) -> Result<Option<Facts>, StoreError> {
-    writes.read(&facts_key(entity))?.map(|bytes| decoded(&bytes)).transpose()
+fn placed_sort_fields(writes: &LayeredWrites, entity: u64) -> Result<Option<SortFields>, StoreError> {
+    writes.read(&sort_fields_key(entity))?.map(|bytes| decoded(&bytes)).transpose()
 }
 
 // Moves the entity's leaves from the facts they were placed by to `facts` (none: out of every sort).
@@ -243,13 +243,13 @@ fn place(
     book: u64,
     entity: u64,
     own_key: &EntryKey,
-    facts: Option<&Facts>,
+    sort_fields: Option<&SortFields>,
 ) -> Result<(), StoreError> {
-    let placed = placed_facts(writes, entity)?;
+    let placed = placed_sort_fields(writes, entity)?;
     for sort in SORTS {
         let sorted = sorted_tree(book, sort);
-        let was = placed.as_ref().map(|facts| leaf(sort, facts, own_key, entity));
-        let now = facts.map(|facts| leaf(sort, facts, own_key, entity));
+        let was = placed.as_ref().map(|sort_fields| leaf(sort, sort_fields, own_key, entity));
+        let now = sort_fields.map(|sort_fields| leaf(sort, sort_fields, own_key, entity));
         if was == now {
             continue;
         }
@@ -260,9 +260,9 @@ fn place(
             tree::insert_entry(writes, &sorted, &now, &[])?;
         }
     }
-    match facts {
-        Some(facts) => writes.put(facts_key(entity), encoded(facts)),
-        None => writes.del(facts_key(entity)),
+    match sort_fields {
+        Some(sort_fields) => writes.put(sort_fields_key(entity), encoded(sort_fields)),
+        None => writes.del(sort_fields_key(entity)),
     }
     Ok(())
 }
@@ -300,7 +300,7 @@ pub fn entry_value_written(
     let layer = written_so_far(out);
     let layered = view.with_layer(&layer);
     let mut writes = LayeredWrites::new(&layered);
-    let Some(placed) = placed_facts(&writes, entity)? else {
+    let Some(placed) = placed_sort_fields(&writes, entity)? else {
         return Ok(());
     };
     let now = placed.with(*code, json, new);
@@ -316,11 +316,11 @@ pub fn entry_came(
     entity: u64,
     own_key: &EntryKey,
 ) -> Result<(), StoreError> {
-    let facts = stored_facts(view, entity)?;
+    let sort_fields = stored_sort_fields(view, entity)?;
     let layer = written_so_far(out);
     let layered = view.with_layer(&layer);
     let mut writes = LayeredWrites::new(&layered);
-    place(&mut writes, book, entity, own_key, Some(&facts))?;
+    place(&mut writes, book, entity, own_key, Some(&sort_fields))?;
     writes.finish(out);
     Ok(())
 }

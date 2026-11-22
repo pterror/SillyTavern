@@ -66,15 +66,15 @@ function NewRelation(props: {
     const pickable = () => props.kinds.filter((kind) => kind.mergingInto === null);
     const [kind, setKind] = createSignal<string | null>(pickable()[0]?.id ?? null);
     const [query, setQuery] = createSignal('');
-    const [madeKind, setMadeKind] = createSignal(false);
+    const [kindCreated, setKindCreated] = createSignal(false);
     let box: HTMLDivElement | undefined;
     let target: HTMLInputElement | undefined;
     dismissOn(() => box, props.onClose, props.opener);
     createEffect(
         () => lastChange()?.createdKind,
         (created) => {
-            if (!madeKind() || !created || created.book !== props.entry.book) return;
-            setMadeKind(false);
+            if (!kindCreated() || !created || created.book !== props.entry.book) return;
+            setKindCreated(false);
             setKind(created.kind);
             target?.focus();
         },
@@ -135,7 +135,7 @@ function NewRelation(props: {
                                     const name = field.value.trim();
                                     if (name === '') return false;
                                     field.value = '';
-                                    setMadeKind(true);
+                                    setKindCreated(true);
                                     void wb.act('worldbuilding.createRelationKind', {
                                         book: props.entry.book,
                                         name,

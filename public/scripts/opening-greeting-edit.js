@@ -21,12 +21,12 @@ export function openingGreetingEdit(layout, first, edit, { name, nodeId }) {
     const byGroup = new Map(segments.map(segment => [segment.group, segment]));
     const moves = edit.moves ?? [];
     // Places refer to the state before the edit; remove backwards, then insert in final order.
-    for (const move of [...moves].sort((a, b) => b.from_place - a.from_place)) {
-        byGroup.get(move.from_group)?.stored.splice(move.from_place - 1, 1);
+    for (const move of [...moves].sort((a, b) => b.from_rank - a.from_rank)) {
+        byGroup.get(move.from_group)?.stored.splice(move.from_rank - 1, 1);
     }
-    for (const move of [...moves].sort((a, b) => a.to_place - b.to_place)) {
+    for (const move of [...moves].sort((a, b) => a.to_rank - b.to_rank)) {
         const alternative = move.alternative;
-        byGroup.get(move.to_group)?.stored.splice(move.to_place - 1, 0, {
+        byGroup.get(move.to_group)?.stored.splice(move.to_rank - 1, 0, {
             text: alternative.mes,
             info: { ...alternative, node_id: move.node, greeting: { id: edit.id, avatar: edit.avatar, hash: edit.hash } },
         });

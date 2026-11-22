@@ -11,7 +11,7 @@ import type { EntryVersion, TextLink } from '../protocol.ts';
 import type { Edited } from './conflict.tsx';
 import { localDrafts } from './local-drafts.ts';
 import type { CopyOf } from './local-drafts.ts';
-import { wordsOf } from './Selection.tsx';
+import { collapseWhitespace } from './Selection.tsx';
 import type { Selected } from './Selection.tsx';
 
 export type Piece = { text: string; link: null } | { text: string; link: string; picture: string | null };
@@ -107,10 +107,10 @@ export function EntryText(props: {
         if (!selection || selection.isCollapsed || selection.rangeCount === 0) return false;
         const range = selection.getRangeAt(0);
         if (!within.contains(range.commonAncestorContainer)) return false;
-        const words = wordsOf(selection.toString());
-        if (words === '') return false;
+        const keyText = collapseWhitespace(selection.toString());
+        if (keyText === '') return false;
         const rect = range.getBoundingClientRect();
-        props.onSelect({ words, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom });
+        props.onSelect({ keyText, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom });
         return true;
     };
     return (
@@ -267,12 +267,12 @@ function Editor(props: {
         if (!view) return;
         const { from, to, empty } = view.state.selection.main;
         if (empty) return;
-        const words = wordsOf(view.state.sliceDoc(from, to));
+        const keyText = collapseWhitespace(view.state.sliceDoc(from, to));
         const start = view.coordsAtPos(from);
         const end = view.coordsAtPos(to, -1);
-        if (words === '' || !start || !end) return;
+        if (keyText === '' || !start || !end) return;
         props.onSelect({
-            words,
+            keyText,
             left: Math.min(start.left, end.left),
             right: Math.max(start.right, end.right),
             top: Math.min(start.top, end.top),

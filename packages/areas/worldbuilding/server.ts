@@ -8,8 +8,8 @@ import {
     CHARACTERS_FOUND_VIEW,
     FOUND_PER_QUERY,
     FOUND_VIEW,
-    KEY_SHARERS_SHOWN,
-    KEY_SHARERS_VIEW,
+    KEY_ENTRIES_LIMIT,
+    KEY_ENTRIES_VIEW,
     KEY_SUGGESTIONS_LIMIT,
     KEY_SUGGESTIONS_VIEW,
     LAST_CHANGE_VIEW,
@@ -17,7 +17,7 @@ import {
     MAX_CARDS_PER_REQUEST,
     MENTION_CHECKS_PER_REQUEST,
     OVERVIEW_VIEW,
-    POINTING_AT_VIEW,
+    BACKLINKS_VIEW,
     CARD_LIMIT_ERROR,
     requestFitsBudget,
     sameLayout,
@@ -63,7 +63,7 @@ import type {
     ResultsView,
     EntryView,
     ExportedWorld,
-    KeySharersView,
+    KeyEntriesView,
     KeySuggestionsView,
     World,
     WorldsView,
@@ -74,14 +74,14 @@ import type {
     MentionedIn,
     Named,
     OpenEntryView,
-    Placement,
+    EntrySettings,
     OverviewCell,
     OverviewLayout,
     OverviewPage,
     OverviewView,
-    PointingAtSection,
-    PointingAtShown,
-    PointingAtView,
+    BacklinksSection,
+    BacklinksViewport,
+    BacklinksView,
     RelationKind,
     RelationKindsView,
     SelectionView,
@@ -89,9 +89,9 @@ import type {
     ReportedLoops,
     StepLanding,
     EntryAt,
-    UnreachedLoop,
+    UnreachableLoop,
     RegionCell,
-    EntryFacts,
+    CardSettings,
     SavedView,
     ViewSort,
     ViewsView,
@@ -133,14 +133,14 @@ export type ShowWorldOptions = {
 
 export type OverviewStep = { from: string | null; by: number } | { from: string; to: 'parent' | 'firstChild' };
 
-export type PointingAtRange = { kind: string; firstRank: number; endRank: number; stepLandedOn: string | null };
+export type BacklinksRange = { kind: string; firstRank: number; endRank: number; stepLandedOn: string | null };
 
-export type PointingAtQuery = {
+export type BacklinksQuery = {
     book: string;
     entry: string;
     layout: OverviewLayout;
     endRank: number;
-    loadedRanges: PointingAtRange[];
+    loadedRanges: BacklinksRange[];
     maxCards: number;
 };
 
@@ -151,7 +151,7 @@ export type RelationChange = { entry: string; kind: string; target: string } & (
     | { change: 'setWeak'; weak: boolean }
 );
 
-export type RelationChangeAnswer = { refused: string } | { unreachedLoops: UnreachedLoop[] } | 'missing';
+export type RelationChangeAnswer = { refused: string } | { unreachableLoops: UnreachableLoop[] } | 'missing';
 
 export type EntryContent =
     | (Omit<OpenEntryView, 'book' | 'entry' | 'mentionedIn'> & { mentionedIn: MentionedIn })
@@ -165,7 +165,7 @@ export type EntryEdit =
     | { change: 'renameKey'; key: string; to: string }
     | { change: 'setKeyAs'; key: string; as: 'name' | 'trigger' }
     | { change: 'removeKey'; key: string }
-    | { change: 'placement'; fields: Partial<Omit<Placement, 'characterFilter'>> }
+    | { change: 'settings'; fields: Partial<Omit<EntrySettings, 'characterFilter'>> }
     | { change: 'characterFilter'; filter: { exclude: boolean } | { add: FilterItem } | { remove: FilterItem } };
 
 export type EntryCreation = {
@@ -198,7 +198,7 @@ export type SearchResults = {
 
 export type Found = { entries: FoundEntry[]; next: string | null };
 
-export type NamesOfferChange = 'ok' | 'missing' | { refused: string };
+export type NameSuggestionChange = 'ok' | 'missing' | { refused: string };
 
 // `filter` null: the whole world.
 export type SessionSelection = {
@@ -241,7 +241,7 @@ export type Ports = {
     ): Promise<'ok' | 'missing' | 'no view'>;
     // What rows show of each entry, in the order asked; null for one that isn't a live entry of the world.
     // `tokens`: also count each entry's tokens.
-    readFacts(user: User, book: string, entries: string[], tokens: boolean): Promise<(EntryFacts | null)[]>;
+    readCardSettings(user: User, book: string, entries: string[], tokens: boolean): Promise<(CardSettings | null)[]>;
     // Each cell's entries (its first `limit`) and count: those passing the filter and every one of its items.
     readCells(user: User, query: CellsQuery): Promise<CellPage[]>;
     // The looks of the things a view draws, as the view is read: the session's views' things are what a look's edit
@@ -249,7 +249,7 @@ export type Ports = {
     // `adding`: the things are drawn besides those the view's earlier parts drew.
     looksOf(context: ViewContext, view: string, things: string[], options?: { adding?: boolean }): Promise<Looks>;
     readWorlds(user: User): Promise<World[]>;
-    readWorld(user: User, book: string): Promise<Omit<OpenWorldView, 'usedInThisChat'> | null>;
+    readWorld(user: User, book: string): Promise<Omit<OpenWorldView, 'inCurrentChat'> | null>;
     // Whether a reply in the tab's chat reads the world; false with no chat.
     chatReadsWorld(context: ViewContext, book: string): Promise<boolean>;
     // The character's own lorebook, null when it has none.
@@ -270,10 +270,10 @@ export type Ports = {
         book: string,
         entry: string,
         limits: { relations: number },
-    ): Promise<Omit<HoverCard, 'book' | 'entry' | 'broughtUpBy'> | null>;
+    ): Promise<Omit<HoverCard, 'book' | 'entry' | 'triggeredBy'> | null>;
     // For each entry, the keys that brought it into `reply`, a stored reply of the tab's chat; null where it didn't come
     // up for it, or the reply isn't one.
-    broughtUpBy(context: ViewContext, reply: string, entries: EntryAt[]): Promise<(string[] | null)[]>;
+    triggeredBy(context: ViewContext, reply: string, entries: EntryAt[]): Promise<(string[] | null)[]>;
     entryIn(user: User, book: string, entry: string): Promise<boolean>;
     openWorld(who: Who, book: string | null): Promise<string | null>;
     createWorld(who: Who, name: string): Promise<NewWorld>;
@@ -284,17 +284,17 @@ export type Ports = {
     importWorld(who: Who, file: Upload): Promise<NewWorld>;
     exportWorld(user: User, book: string): Promise<ExportedWorld | null | { refused: string }>;
     // All of `changes` in one write, or none of them.
-    setUsedInEveryChat(
+    setGlobal(
         who: Who,
-        changes: { book: string; used: boolean }[],
+        changes: { book: string; isGlobal: boolean }[],
     ): Promise<'ok' | 'missing' | { refused: string }>;
-    markTitleKeysAsNames(who: Who, book: string): Promise<NamesOfferChange>;
-    declineNamesOffer(who: Who, book: string): Promise<NamesOfferChange>;
-    undoMarkTitleKeysAsNames(who: Who, book: string): Promise<NamesOfferChange>;
+    markTitleKeysAsNames(who: Who, book: string): Promise<NameSuggestionChange>;
+    declineNameSuggestion(who: Who, book: string): Promise<NameSuggestionChange>;
+    undoMarkTitleKeysAsNames(who: Who, book: string): Promise<NameSuggestionChange>;
     readOverview(user: User, query: OverviewQuery): Promise<OverviewRange | null>;
     stepOverview(user: User, query: Grouping & { layout: OverviewLayout } & OverviewStep): Promise<StepLanding | null>;
-    readPointingAt(user: User, query: PointingAtQuery): Promise<PointingAtSection[] | null>;
-    stepPointingAt(
+    readBacklinks(user: User, query: BacklinksQuery): Promise<BacklinksSection[] | null>;
+    stepBacklinks(
         user: User,
         query: { book: string; entry: string; kind: string; layout: OverviewLayout } & OverviewStep,
     ): Promise<StepLanding | null>;
@@ -307,7 +307,7 @@ export type Ports = {
         user: User,
         query: { query: string; limit: number },
     ): Promise<Omit<Extract<CharactersFoundView, { characters: unknown }>, 'query'>>;
-    readLoopsLeftByJobs(user: User, book: string): Promise<UnreachedLoop[]>;
+    readLoopsLeftByJobs(user: User, book: string): Promise<UnreachableLoop[]>;
     // `walkSteps`: the keys a chips-only count's walk reads.
     readSelection(user: User, selection: SessionSelection, walkSteps: number): Promise<SelectionCount | null>;
     // A delete answers `deleted`: its own id (`set`), and the entry's label when it took one.
@@ -317,7 +317,7 @@ export type Ports = {
         action: BulkAction,
         loopCheckLimit: number,
     ): Promise<
-        | { unreachedLoops: UnreachedLoop[]; deleted?: { set: string; one: Named | null } }
+        | { unreachableLoops: UnreachableLoop[]; deleted?: { set: string; one: Named | null } }
         | 'missing'
         | { refused: string }
     >;
@@ -326,7 +326,7 @@ export type Ports = {
         who: Who,
         book: string,
         set: string,
-    ): Promise<{ restored: number; unreachedLoops: UnreachedLoop[] } | 'missing' | { refused: string }>;
+    ): Promise<{ restored: number; unreachableLoops: UnreachableLoop[] } | 'missing' | { refused: string }>;
     readBulkJobs(user: User, book: string): Promise<BulkJob[] | null>;
     createRelationKind(who: Who, book: string, name: string): Promise<string | null>;
     renameRelationKind(who: Who, book: string, kind: string, name: string): Promise<'ok' | 'missing' | 'no kind'>;
@@ -349,7 +349,7 @@ export type Ports = {
         loopCheckLimit: number,
     ): Promise<RelationChangeAnswer>;
     readEntry(user: User, book: string, entry: string, entryRequest: EntryRequest): Promise<EntryContent>;
-    readKeySharers(
+    readKeyEntries(
         user: User,
         query: { book: string; entry: string; key: string; limit: number },
     ): Promise<{ entries: Named[]; more: boolean } | null>;
@@ -371,35 +371,35 @@ export type Ports = {
         book: string,
         creation: EntryCreation,
         loopCheckLimit: number,
-    ): Promise<{ entry: string; unreachedLoops: UnreachedLoop[] } | 'missing' | { refused: string }>;
+    ): Promise<{ entry: string; unreachableLoops: UnreachableLoop[] } | 'missing' | { refused: string }>;
     deleteEntry(
         who: Who,
         book: string,
         entry: string,
-    ): Promise<{ label: Named; set: string; unreachedLoops: UnreachedLoop[] } | EntryWriteRefusal>;
+    ): Promise<{ label: Named; set: string; unreachableLoops: UnreachableLoop[] } | EntryWriteRefusal>;
     restoreEntry(
         who: Who,
         book: string,
         entry: string,
-    ): Promise<{ unreachedLoops: UnreachedLoop[] } | EntryWriteRefusal>;
+    ): Promise<{ unreachableLoops: UnreachableLoop[] } | EntryWriteRefusal>;
     moveEntryToWorld(
         who: Who,
         book: string,
         entry: string,
         toBook: string,
-    ): Promise<{ entry: string; unreachedLoops: UnreachedLoop[] } | EntryWriteRefusal>;
+    ): Promise<{ entry: string; unreachableLoops: UnreachableLoop[] } | EntryWriteRefusal>;
     copyEntryToWorld(
         who: Who,
         book: string,
         entry: string,
         toBook: string,
-    ): Promise<{ entry: string; unreachedLoops: UnreachedLoop[] } | EntryWriteRefusal>;
+    ): Promise<{ entry: string; unreachableLoops: UnreachableLoop[] } | EntryWriteRefusal>;
     duplicateEntry(
         who: Who,
         book: string,
         entry: string,
         loopCheckLimit: number,
-    ): Promise<{ entry: string; unreachedLoops: UnreachedLoop[] } | EntryWriteRefusal>;
+    ): Promise<{ entry: string; unreachableLoops: UnreachableLoop[] } | EntryWriteRefusal>;
     placeInWorldOrder(who: Who, book: string, entry: string, after: string | null): Promise<'ok' | EntryWriteRefusal>;
     // The first entry of `sort` gets `start`, each next one `step` less (to no less than 0), or more when `ascending`.
     applySortAsOrder(
@@ -416,7 +416,7 @@ const NO_OVERVIEW: OverviewView = { book: null, groupBy: null, topLevelCount: 0,
 
 // `loops`: the loops the change left, in the world it changed.
 type LastChange = Omit<LastChangeView, keyof ReportedLoops> & {
-    loops: { book: string; found: UnreachedLoop[] } | null;
+    loops: { book: string; found: UnreachableLoop[] } | null;
 };
 
 const NOTHING_CHANGED: LastChange = {
@@ -430,15 +430,15 @@ const NOTHING_CHANGED: LastChange = {
 
 const NO_ENTRY: EntryView = { book: null };
 
-const NOTHING_POINTED_AT: PointingAtView = { book: null };
+const NO_BACKLINKS: BacklinksView = { book: null };
 
-const NO_KEY_SHARERS: KeySharersView = { book: null };
+const NO_KEY_ENTRIES: KeyEntriesView = { book: null };
 const NO_KEY_SUGGESTIONS: KeySuggestionsView = { book: null };
 
 // The views that show how many entries a world has; an action that adds or takes away an entry answers them all.
 const VIEWS_COUNTING_ENTRIES = [OVERVIEW_VIEW, RESULTS_VIEW, FOUND_VIEW, WORLDS_VIEW, WORLD_VIEW, SELECTION_VIEW];
 
-const VIEWS_OF_CARDS = [OVERVIEW_VIEW, RESULTS_VIEW, ENTRY_VIEW, POINTING_AT_VIEW, SELECTION_VIEW, AXES_VIEW];
+const VIEWS_OF_CARDS = [OVERVIEW_VIEW, RESULTS_VIEW, ENTRY_VIEW, BACKLINKS_VIEW, SELECTION_VIEW, AXES_VIEW];
 
 const NO_RESULTS: ResultsView = { book: null };
 
@@ -497,7 +497,7 @@ export function rangeAround(rank: number, firstRank: number, endRank: number): {
 }
 
 // `ranges` holds the sections' ranges the page asked for, the most recently asked first.
-export type ShownPointingAt = PointingAtShown & { ranges: PointingAtRange[] };
+export type VisibleBacklinks = BacklinksViewport & { ranges: BacklinksRange[] };
 
 // `mentions` is the run of pages of what mentions it the page asked for; its cursors are shown to the page as
 // `<generation>.<cursor>`, the generation counting entries opened, so a cursor of another entry is never read for this one.
@@ -505,8 +505,8 @@ export type OpenEntry = {
     entry: string;
     label: Named | null;
     mentions: PagesRun & { generation: number };
-    pointingAt: ShownPointingAt;
-    sharersOf: string | null;
+    backlinks: VisibleBacklinks;
+    keyEntriesOf: string | null;
 };
 
 export type LabeledChip = Chip & { label: Named };
@@ -575,24 +575,24 @@ const untagged = (generation: number, cursor: string | null): string | null | un
     return cursor.startsWith(ours) ? cursor.slice(ours.length) : undefined;
 };
 
-const opened = (entry: string, { endRank, layout }: PointingAtShown, generation: number): OpenEntry => ({
+const opened = (entry: string, { endRank, layout }: BacklinksViewport, generation: number): OpenEntry => ({
     entry,
     label: null,
     mentions: { ...FIRST_PAGE, generation },
-    pointingAt: { endRank, layout, ranges: [] },
-    sharersOf: null,
+    backlinks: { endRank, layout, ranges: [] },
+    keyEntriesOf: null,
 });
 
-const withRange = (pointingAt: ShownPointingAt, range: PointingAtRange): ShownPointingAt => ({
-    ...pointingAt,
-    ranges: [range, ...pointingAt.ranges.filter((otherRange) => otherRange.kind !== range.kind)],
+const withRange = (backlinks: VisibleBacklinks, range: BacklinksRange): VisibleBacklinks => ({
+    ...backlinks,
+    ranges: [range, ...backlinks.ranges.filter((otherRange) => otherRange.kind !== range.kind)],
 });
 
-const rangeOf = (pointingAt: ShownPointingAt, kind: string): PointingAtRange =>
-    pointingAt.ranges.find((otherRange) => otherRange.kind === kind) ?? {
+const rangeOf = (backlinks: VisibleBacklinks, kind: string): BacklinksRange =>
+    backlinks.ranges.find((otherRange) => otherRange.kind === kind) ?? {
         kind,
         firstRank: 0,
-        endRank: pointingAt.endRank,
+        endRank: backlinks.endRank,
         stepLandedOn: null,
     };
 
@@ -658,7 +658,7 @@ const entryCellsOf = (cells: readonly RegionCell[]): EntryCell[] =>
     cells.flatMap((cell) =>
         cell.cell === 'entry'
             ? [cell, ...entryCellsOf(cell.region)]
-            : cell.cell === 'placeOfDeletedEntry'
+            : cell.cell === 'deletedEntryPlaceholder'
               ? entryCellsOf(cell.region)
               : [],
     );
@@ -667,7 +667,7 @@ export function worldbuildingArea(ports: Ports) {
     const bySession = new Map<string, SessionState>();
     let filtersSet = 0;
     let entriesOpened = 0;
-    const openedNow = (entry: string, pointingAt: PointingAtShown) => opened(entry, pointingAt, ++entriesOpened);
+    const openedNow = (entry: string, backlinks: BacklinksViewport) => opened(entry, backlinks, ++entriesOpened);
 
     const stateOf = (session: string) => bySession.get(session) ?? NO_SESSION_STATE;
 
@@ -700,11 +700,11 @@ export function worldbuildingArea(ports: Ports) {
         });
     };
 
-    const reportedLoops = async (user: User, book: string | null, loops: UnreachedLoop[]): Promise<ReportedLoops> => {
-        if (book === null || loops.length === 0) return { unreachedLoops: [], moreUnreachedLoops: 0 };
+    const reportedLoops = async (user: User, book: string | null, loops: UnreachableLoop[]): Promise<ReportedLoops> => {
+        if (book === null || loops.length === 0) return { unreachableLoops: [], moreUnreachableLoops: 0 };
         const firstLoops = loops.slice(0, LOOPS_LIMIT);
-        const targetOf = (loop: UnreachedLoop) => loop.entries[1] ?? null;
-        const named = (loop: UnreachedLoop) => loop.entries.slice(0, ENTRIES_NAMED_PER_LOOP);
+        const targetOf = (loop: UnreachableLoop) => loop.entries[1] ?? null;
+        const named = (loop: UnreachableLoop) => loop.entries.slice(0, ENTRIES_NAMED_PER_LOOP);
         const loopEntries = [
             ...new Set(firstLoops.flatMap((loop) => [loop.entry, targetOf(loop), ...named(loop)])),
         ].filter((entry) => entry !== null);
@@ -713,7 +713,7 @@ export function worldbuildingArea(ports: Ports) {
             ports.readRelationKinds(user, book),
         ]);
         const labelOf = new Map(loopEntries.map((entry, at) => [entry, labels[at] ?? null]));
-        const unreachedLoops = firstLoops.flatMap((loop): ReportedLoop[] => {
+        const unreachableLoops = firstLoops.flatMap((loop): ReportedLoop[] => {
             const entry = labelOf.get(loop.entry);
             if (!entry) return [];
             const target = targetOf(loop);
@@ -728,7 +728,7 @@ export function worldbuildingArea(ports: Ports) {
                 },
             ];
         });
-        return { unreachedLoops, moreUnreachedLoops: loops.length - firstLoops.length };
+        return { unreachableLoops, moreUnreachableLoops: loops.length - firstLoops.length };
     };
 
     const withOverview =
@@ -757,21 +757,21 @@ export function worldbuildingArea(ports: Ports) {
         return savedView?.drawing === 'rows' && savedView.fields.includes('tokens');
     };
 
-    const withFacts = async (
+    const withCardSettings = async (
         context: ViewContext,
         book: string,
-        cells: { entry: string; facts?: EntryFacts }[],
+        cells: { entry: string; cardSettings?: CardSettings }[],
     ): Promise<void> => {
         if (cells.length === 0) return;
-        const facts = await ports.readFacts(
+        const cardSettings = await ports.readCardSettings(
             context.user,
             book,
             cells.map((cell) => cell.entry),
             await rowsShowTokens(context.user, context.session),
         );
         cells.forEach((cell, at) => {
-            const fact = facts[at];
-            if (fact) cell.facts = fact;
+            const fact = cardSettings[at];
+            if (fact) cell.cardSettings = fact;
         });
     };
 
@@ -834,7 +834,7 @@ export function worldbuildingArea(ports: Ports) {
             ...selectionChange,
         });
         return {
-            changed: [...(closes ? [ENTRY_VIEW, POINTING_AT_VIEW] : []), AXES_VIEW, ...selectionChanged],
+            changed: [...(closes ? [ENTRY_VIEW, BACKLINKS_VIEW] : []), AXES_VIEW, ...selectionChanged],
             opensViews: [RESULTS_VIEW],
         };
     };
@@ -851,7 +851,7 @@ export function worldbuildingArea(ports: Ports) {
             lastChange: {
                 ...NOTHING_CHANGED,
                 changedRelation: { book, entry: change.entry, kind: change.kind, target },
-                loops: { book, found: answer.unreachedLoops },
+                loops: { book, found: answer.unreachableLoops },
             },
         });
         return { changed: [...VIEWS_OF_CARDS, LAST_CHANGE_VIEW], own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW] };
@@ -908,20 +908,20 @@ export function worldbuildingArea(ports: Ports) {
         return { book, entry: openEntry.entry, ...entryContent, mentionedIn };
     };
 
-    const readPointingAtView = async (context: ViewContext): Promise<PointingAtView> => {
+    const readBacklinksView = async (context: ViewContext): Promise<BacklinksView> => {
         const open = entryOf(context.session);
-        if (!open) return NOTHING_POINTED_AT;
+        if (!open) return NO_BACKLINKS;
         const { book } = open;
-        const { entry, pointingAt } = open.openEntry;
-        const sections = await ports.readPointingAt(context.user, {
+        const { entry, backlinks } = open.openEntry;
+        const sections = await ports.readBacklinks(context.user, {
             book,
             entry,
-            layout: pointingAt.layout,
-            endRank: pointingAt.endRank,
-            loadedRanges: pointingAt.ranges,
+            layout: backlinks.layout,
+            endRank: backlinks.endRank,
+            loadedRanges: backlinks.ranges,
             maxCards: MAX_CARDS_PER_REQUEST,
         });
-        await withFacts(
+        await withCardSettings(
             context,
             book,
             (sections ?? []).flatMap((section) => entryCellsOf(section.entries)),
@@ -953,7 +953,7 @@ export function worldbuildingArea(ports: Ports) {
             };
         });
         const taggedCursor = tagged(filter.generation);
-        await withFacts(
+        await withCardSettings(
             context,
             filter.book,
             searchResults.pages.flatMap((page) => entryCellsOf(page.entries)),
@@ -1063,7 +1063,7 @@ export function worldbuildingArea(ports: Ports) {
             };
         });
         const cardsOf = (cards: CellCard[]): CellCard[] => cards.flatMap((card) => [card, ...cardsOf(card.region)]);
-        await withFacts(
+        await withCardSettings(
             context,
             book,
             rendered.flatMap((cell) => cardsOf(cell.entries)),
@@ -1097,7 +1097,7 @@ export function worldbuildingArea(ports: Ports) {
                 endRank: Math.min(endRank, (at + 1) * pageSize),
                 layout: renderedLayout(overview),
             });
-            if (overviewRange) await withFacts(context, book, entryCellsOf(overviewRange.entries));
+            if (overviewRange) await withCardSettings(context, book, entryCellsOf(overviewRange.entries));
             return overviewRange;
         };
         const first = await page(0);
@@ -1152,9 +1152,9 @@ export function worldbuildingArea(ports: Ports) {
         return { query, ...(await ports.findCharacters(context.user, { query, limit: CHARACTERS_FOUND_PER_QUERY })) };
     };
 
-    const namesOfferChanged = async (
+    const nameSuggestionChanged = async (
         context: ActionContext,
-        change: Promise<NamesOfferChange>,
+        change: Promise<NameSuggestionChange>,
         lastChange: LastChange | null,
     ): Promise<ActionResult> => {
         const done = await change;
@@ -1199,7 +1199,7 @@ export function worldbuildingArea(ports: Ports) {
                 LAST_CHANGE_VIEW,
                 LOOPS_LEFT_BY_JOBS_VIEW,
                 ENTRY_VIEW,
-                POINTING_AT_VIEW,
+                BACKLINKS_VIEW,
                 SELECTION_VIEW,
                 BULK_JOBS_VIEW,
             ];
@@ -1256,7 +1256,7 @@ export function worldbuildingArea(ports: Ports) {
             ...(filterStays ? {} : { filter: null }),
             ...(selection?.book === opened ? {} : { selection: null }),
         });
-        const closes = world?.entry && !entry ? [ENTRY_VIEW, POINTING_AT_VIEW] : [];
+        const closes = world?.entry && !entry ? [ENTRY_VIEW, BACKLINKS_VIEW] : [];
         return {
             changed: closes,
             opensViews: VIEWS_OF_A_WORLD,
@@ -1270,14 +1270,14 @@ export function worldbuildingArea(ports: Ports) {
         book: string,
         entry: string | null,
         overview: { layout: OverviewLayout; ahead: number },
-        pointingAt: PointingAtShown,
+        backlinks: BacklinksViewport,
     ): Promise<ActionResult> => {
         const previousOverview = overviewOf(context.session);
         const groupBy = previousOverview?.book === book ? previousOverview.groupBy : undefined;
         const worldChanges = await showWorld(context, book, { ...overview, groupBy, around: entry }, false);
         if (entry === null) return worldChanges;
-        rememberEntry(context.session, openedNow(entry, pointingAt));
-        const entryViews = [ENTRY_VIEW, POINTING_AT_VIEW];
+        rememberEntry(context.session, openedNow(entry, backlinks));
+        const entryViews = [ENTRY_VIEW, BACKLINKS_VIEW];
         return {
             changed: worldChanges.changed.filter((view) => !entryViews.includes(view)),
             opensViews: [...worldChanges.opensViews, ...entryViews],
@@ -1367,11 +1367,11 @@ export function worldbuildingArea(ports: Ports) {
             [WORLD_VIEW]: async (context: ViewContext): Promise<WorldView> => {
                 const book = overviewOf(context.session)?.book;
                 if (book === undefined) return NO_WORLD;
-                const [world, usedInThisChat] = await Promise.all([
+                const [world, inCurrentChat] = await Promise.all([
                     ports.readWorld(context.user, book),
                     ports.chatReadsWorld(context, book),
                 ]);
-                return world ? { ...world, usedInThisChat } : NO_WORLD;
+                return world ? { ...world, inCurrentChat } : NO_WORLD;
             },
             [CARD_VIEW]: async (context: ViewContext): Promise<CardView> => {
                 const cardRequest = stateOf(context.session).card;
@@ -1383,11 +1383,11 @@ export function worldbuildingArea(ports: Ports) {
                     ),
                     cardRequest.reply === null
                         ? cardRequest.entries.map(() => null)
-                        : ports.broughtUpBy(context, cardRequest.reply, cardRequest.entries),
+                        : ports.triggeredBy(context, cardRequest.reply, cardRequest.entries),
                 ]);
                 const cards = cardRequest.entries.flatMap((at, i): HoverCard[] => {
                     const card = fetchedCards[i];
-                    return card ? [{ ...at, ...card, broughtUpBy: why[i] ?? null }] : [];
+                    return card ? [{ ...at, ...card, triggeredBy: why[i] ?? null }] : [];
                 });
                 return { cardRequest, cards };
             },
@@ -1421,18 +1421,18 @@ export function worldbuildingArea(ports: Ports) {
                 return kinds && book !== null ? { book, kinds } : { book: null, kinds: [] };
             },
             [ENTRY_VIEW]: readEntryView,
-            [KEY_SHARERS_VIEW]: async (context: ViewContext): Promise<KeySharersView> => {
+            [KEY_ENTRIES_VIEW]: async (context: ViewContext): Promise<KeyEntriesView> => {
                 const open = entryOf(context.session);
-                if (!open || open.openEntry.sharersOf === null) return NO_KEY_SHARERS;
+                if (!open || open.openEntry.keyEntriesOf === null) return NO_KEY_ENTRIES;
                 const { book } = open;
-                const { entry, sharersOf: key } = open.openEntry;
-                const sharingEntries = await ports.readKeySharers(context.user, {
+                const { entry, keyEntriesOf: key } = open.openEntry;
+                const sharingEntries = await ports.readKeyEntries(context.user, {
                     book,
                     entry,
                     key,
-                    limit: KEY_SHARERS_SHOWN,
+                    limit: KEY_ENTRIES_LIMIT,
                 });
-                return sharingEntries ? { book, entry, key, ...sharingEntries } : NO_KEY_SHARERS;
+                return sharingEntries ? { book, entry, key, ...sharingEntries } : NO_KEY_ENTRIES;
             },
             [KEY_SUGGESTIONS_VIEW]: async (context: ViewContext): Promise<KeySuggestionsView> => {
                 const keySuggestionQuery = stateOf(context.session).suggestingKeys;
@@ -1443,7 +1443,7 @@ export function worldbuildingArea(ports: Ports) {
                 });
                 return keySuggestions ? { ...keySuggestionQuery, suggestions: keySuggestions } : NO_KEY_SUGGESTIONS;
             },
-            [POINTING_AT_VIEW]: readPointingAtView,
+            [BACKLINKS_VIEW]: readBacklinksView,
             [RESULTS_VIEW]: readResultsView,
             [AXES_VIEW]: readAxesView,
             [FOUND_VIEW]: readFoundView,
@@ -1483,7 +1483,7 @@ export function worldbuildingArea(ports: Ports) {
                 });
                 return { changed: [OVERVIEW_VIEW], own: [OVERVIEW_VIEW] };
             },
-            'worldbuilding.navigate': async (context, { to, overview, pointingAt }) => {
+            'worldbuilding.navigate': async (context, { to, overview, backlinks }) => {
                 switch (to.kind) {
                     case 'world':
                         return showWorld(context, to.book, { ...overview, groupBy: to.groupBy, around: to.around });
@@ -1492,12 +1492,12 @@ export function worldbuildingArea(ports: Ports) {
                         if (book === null) return { refused: WORLD_MISSING, changed: [WORLDS_VIEW] };
                         const entry = to.uid === null ? null : await ports.entryOfUid(context.user, book, to.uid);
                         if (to.uid !== null && entry === null) return { refused: NO_SUCH_ENTRY };
-                        return openAt(context, book, entry, overview, pointingAt);
+                        return openAt(context, book, entry, overview, backlinks);
                     }
                     case 'at':
                         if (to.entry !== null && !(await ports.entryIn(context.user, to.book, to.entry)))
                             return { refused: NO_SUCH_ENTRY };
-                        return openAt(context, to.book, to.entry, overview, pointingAt);
+                        return openAt(context, to.book, to.entry, overview, backlinks);
                     case 'character': {
                         const book = await ports.characterBook(context.user, to.character);
                         if (book === null) return { refused: NO_CHARACTER_BOOK };
@@ -1507,11 +1507,11 @@ export function worldbuildingArea(ports: Ports) {
                     }
                     case 'entry':
                         if (!overviewOf(context.session)) return { refused: NO_WORLD_OPEN };
-                        rememberEntry(context.session, openedNow(to.entry, pointingAt));
-                        return { changed: [], opensViews: [ENTRY_VIEW, POINTING_AT_VIEW], own: [ENTRY_VIEW] };
+                        rememberEntry(context.session, openedNow(to.entry, backlinks));
+                        return { changed: [], opensViews: [ENTRY_VIEW, BACKLINKS_VIEW], own: [ENTRY_VIEW] };
                     case 'back':
                         rememberEntry(context.session, null);
-                        return { changed: [ENTRY_VIEW, POINTING_AT_VIEW] };
+                        return { changed: [ENTRY_VIEW, BACKLINKS_VIEW] };
                 }
             },
             'worldbuilding.showRelationKinds': async (context, { book }) => {
@@ -1529,7 +1529,7 @@ export function worldbuildingArea(ports: Ports) {
                 if (done === 'missing') return { refused: WORLD_MISSING };
                 if (done === 'no kind') return { refused: NO_SUCH_KIND, changed: [RELATION_KINDS_VIEW] };
                 return {
-                    changed: [RELATION_KINDS_VIEW, OVERVIEW_VIEW, RESULTS_VIEW, POINTING_AT_VIEW],
+                    changed: [RELATION_KINDS_VIEW, OVERVIEW_VIEW, RESULTS_VIEW, BACKLINKS_VIEW],
                     own: [RELATION_KINDS_VIEW],
                 };
             },
@@ -1548,7 +1548,7 @@ export function worldbuildingArea(ports: Ports) {
                 if (done === 'same kind') return { refused: 'A relation type can’t be merged into itself.' };
                 if (done === 'being merged') return { refused: BEING_MERGED };
                 return {
-                    changed: [RELATION_KINDS_VIEW, OVERVIEW_VIEW, RESULTS_VIEW, POINTING_AT_VIEW],
+                    changed: [RELATION_KINDS_VIEW, OVERVIEW_VIEW, RESULTS_VIEW, BACKLINKS_VIEW],
                     own: [RELATION_KINDS_VIEW],
                 };
             },
@@ -1560,32 +1560,32 @@ export function worldbuildingArea(ports: Ports) {
                 relationChanged(context, { change: 'remove', ...relation }),
             'worldbuilding.setRelationWeak': (context, relation) =>
                 relationChanged(context, { change: 'setWeak', ...relation }),
-            'worldbuilding.showPointingAtRange': withOpenEntry(async (context, { openEntry }, { kind, ...range }) => {
+            'worldbuilding.showBacklinksRange': withOpenEntry(async (context, { openEntry }, { kind, ...range }) => {
                 const { firstRank, endRank } = range;
-                if (!requestFitsBudget(endRank - firstRank, openEntry.pointingAt.layout))
+                if (!requestFitsBudget(endRank - firstRank, openEntry.backlinks.layout))
                     return { refused: CARD_LIMIT_ERROR };
-                const currentRange = { ...rangeOf(openEntry.pointingAt, kind), firstRank, endRank };
+                const currentRange = { ...rangeOf(openEntry.backlinks, kind), firstRank, endRank };
                 rememberEntry(context.session, {
                     ...openEntry,
-                    pointingAt: withRange(openEntry.pointingAt, currentRange),
+                    backlinks: withRange(openEntry.backlinks, currentRange),
                 });
-                return { changed: [POINTING_AT_VIEW] };
+                return { changed: [BACKLINKS_VIEW] };
             }),
-            'worldbuilding.stepPointingAt': withOpenEntry(async (context, { book, openEntry }, { kind, ...step }) => {
-                const { layout } = openEntry.pointingAt;
+            'worldbuilding.stepBacklinks': withOpenEntry(async (context, { book, openEntry }, { kind, ...step }) => {
+                const { layout } = openEntry.backlinks;
                 const crossed = 'by' in step ? Math.abs(step.by) + 1 : 1;
                 if (!stepFitsTheBudget(crossed, layout)) return { refused: CARD_LIMIT_ERROR };
                 const { entry } = openEntry;
-                const landed = await ports.stepPointingAt(context.user, { book, entry, kind, layout, ...step });
-                if (!landed) return { refused: 'That list is out of date.', changed: [POINTING_AT_VIEW] };
-                const currentRange = rangeOf(openEntry.pointingAt, kind);
+                const landed = await ports.stepBacklinks(context.user, { book, entry, kind, layout, ...step });
+                if (!landed) return { refused: 'That list is out of date.', changed: [BACKLINKS_VIEW] };
+                const currentRange = rangeOf(openEntry.backlinks, kind);
                 const range = {
                     kind,
                     ...rangeAround(landed.topLevelRank, currentRange.firstRank, currentRange.endRank),
                     stepLandedOn: landed.occurrence,
                 };
-                rememberEntry(context.session, { ...openEntry, pointingAt: withRange(openEntry.pointingAt, range) });
-                return { changed: [POINTING_AT_VIEW] };
+                rememberEntry(context.session, { ...openEntry, backlinks: withRange(openEntry.backlinks, range) });
+                return { changed: [BACKLINKS_VIEW] };
             }),
             'worldbuilding.showMentions': withOpenEntry(async (context, { openEntry }, { from, pages }) => {
                 const { generation } = openEntry.mentions;
@@ -1606,17 +1606,17 @@ export function worldbuildingArea(ports: Ports) {
                 entryEdited(context, at, { change: 'setKeyAs', key, as }),
             'worldbuilding.removeKey': (context, { key, ...at }) =>
                 entryEdited(context, at, { change: 'removeKey', key }),
-            'worldbuilding.showKeySharers': withOpenEntry(async (context, open, { book, entry, key }) => {
+            'worldbuilding.showKeyEntries': withOpenEntry(async (context, open, { book, entry, key }) => {
                 if (open.book !== book || open.openEntry.entry !== entry) return { refused: NO_ENTRY_OPEN };
-                rememberEntry(context.session, { ...open.openEntry, sharersOf: key });
-                return { changed: [], opensViews: [KEY_SHARERS_VIEW] };
+                rememberEntry(context.session, { ...open.openEntry, keyEntriesOf: key });
+                return { changed: [], opensViews: [KEY_ENTRIES_VIEW] };
             }),
             'worldbuilding.suggestKeys': async (context, { book, typed }) => {
                 remember(context.session, { suggestingKeys: { book, typed } });
                 return { changed: [], opensViews: [KEY_SUGGESTIONS_VIEW] };
             },
-            'worldbuilding.setPlacement': (context, { fields, ...at }) =>
-                entryEdited(context, at, { change: 'placement', fields }),
+            'worldbuilding.setEntrySettings': (context, { fields, ...at }) =>
+                entryEdited(context, at, { change: 'settings', fields }),
             'worldbuilding.createEntry': async (context, { book, after, name, relation, open, loopCheckLimit }) => {
                 if (open && overviewOf(context.session)?.book !== book) return { refused: WORLD_NOT_OPEN };
                 const made = await ports.createEntry(who(context), book, { after, name, relation }, loopCheckLimit);
@@ -1625,18 +1625,18 @@ export function worldbuildingArea(ports: Ports) {
                 const lastChange = {
                     ...NOTHING_CHANGED,
                     createdEntry: { book, entry: made.entry },
-                    loops: { book, found: made.unreachedLoops },
+                    loops: { book, found: made.unreachableLoops },
                 };
-                if (open) rememberEntry(context.session, openedNow(made.entry, open.pointingAt), { lastChange });
+                if (open) rememberEntry(context.session, openedNow(made.entry, open.backlinks), { lastChange });
                 else remember(context.session, { lastChange });
                 return open
                     ? {
                           changed: [...VIEWS_COUNTING_ENTRIES, LAST_CHANGE_VIEW],
-                          opensViews: [ENTRY_VIEW, POINTING_AT_VIEW],
+                          opensViews: [ENTRY_VIEW, BACKLINKS_VIEW],
                           own: [ENTRY_VIEW, LAST_CHANGE_VIEW],
                       }
                     : {
-                          changed: [...VIEWS_COUNTING_ENTRIES, ENTRY_VIEW, POINTING_AT_VIEW, LAST_CHANGE_VIEW],
+                          changed: [...VIEWS_COUNTING_ENTRIES, ENTRY_VIEW, BACKLINKS_VIEW, LAST_CHANGE_VIEW],
                           own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW],
                       };
             },
@@ -1644,14 +1644,14 @@ export function worldbuildingArea(ports: Ports) {
                 const done = await ports.deleteEntry(who(context), book, entry);
                 if (typeof done === 'string' || 'refused' in done) return refusedWrite(done);
                 const open = entryOf(context.session);
-                const lastChange = { ...NOTHING_CHANGED, loops: { book, found: done.unreachedLoops } };
+                const lastChange = { ...NOTHING_CHANGED, loops: { book, found: done.unreachableLoops } };
                 const closes = open?.book === book && open.openEntry.entry === entry;
                 if (closes) rememberEntry(context.session, null, { lastChange });
                 else remember(context.session, { lastChange });
                 const answer: Deleted = { deleted: { book, set: done.set, one: done.label } };
                 return {
-                    changed: [...VIEWS_COUNTING_ENTRIES, ENTRY_VIEW, POINTING_AT_VIEW, LAST_CHANGE_VIEW],
-                    own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW, ...(closes ? [ENTRY_VIEW, POINTING_AT_VIEW] : [])],
+                    changed: [...VIEWS_COUNTING_ENTRIES, ENTRY_VIEW, BACKLINKS_VIEW, LAST_CHANGE_VIEW],
+                    own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW, ...(closes ? [ENTRY_VIEW, BACKLINKS_VIEW] : [])],
                     answer,
                 };
             },
@@ -1659,12 +1659,12 @@ export function worldbuildingArea(ports: Ports) {
                 const done = await ports.restoreEntry(who(context), book, entry);
                 if (typeof done === 'string' || 'refused' in done) return refusedWrite(done);
                 remember(context.session, {
-                    lastChange: { ...NOTHING_CHANGED, loops: { book, found: done.unreachedLoops } },
+                    lastChange: { ...NOTHING_CHANGED, loops: { book, found: done.unreachableLoops } },
                 });
                 const open = entryOf(context.session);
                 const ownView = open?.book === book && open.openEntry.entry === entry ? ENTRY_VIEW : OVERVIEW_VIEW;
                 return {
-                    changed: [...VIEWS_COUNTING_ENTRIES, ENTRY_VIEW, POINTING_AT_VIEW, LAST_CHANGE_VIEW],
+                    changed: [...VIEWS_COUNTING_ENTRIES, ENTRY_VIEW, BACKLINKS_VIEW, LAST_CHANGE_VIEW],
                     own: [ownView, LAST_CHANGE_VIEW],
                 };
             },
@@ -1675,9 +1675,9 @@ export function worldbuildingArea(ports: Ports) {
                 const lastChange = {
                     ...NOTHING_CHANGED,
                     movedEntry: { book, entry, toBook, newEntry: moved.entry },
-                    loops: { book, found: moved.unreachedLoops },
+                    loops: { book, found: moved.unreachableLoops },
                 };
-                const changed = [...VIEWS_COUNTING_ENTRIES, ENTRY_VIEW, POINTING_AT_VIEW, LAST_CHANGE_VIEW];
+                const changed = [...VIEWS_COUNTING_ENTRIES, ENTRY_VIEW, BACKLINKS_VIEW, LAST_CHANGE_VIEW];
                 const open = entryOf(context.session);
                 const overview = overviewOf(context.session);
                 if (!overview || open?.book !== book || open.openEntry.entry !== entry) {
@@ -1689,7 +1689,7 @@ export function worldbuildingArea(ports: Ports) {
                     ahead: overview.endRank,
                     around: moved.entry,
                 });
-                rememberEntry(context.session, openedNow(moved.entry, open.openEntry.pointingAt), { lastChange });
+                rememberEntry(context.session, openedNow(moved.entry, open.openEntry.backlinks), { lastChange });
                 return {
                     changed: [...new Set([...changed, ...worldChanges.changed])].filter(
                         (view) => !worldChanges.opensViews.includes(view),
@@ -1714,11 +1714,11 @@ export function worldbuildingArea(ports: Ports) {
                     lastChange: {
                         ...NOTHING_CHANGED,
                         createdEntry: { book, entry: made.entry },
-                        loops: { book, found: made.unreachedLoops },
+                        loops: { book, found: made.unreachableLoops },
                     },
                 });
                 return {
-                    changed: [...VIEWS_COUNTING_ENTRIES, ENTRY_VIEW, POINTING_AT_VIEW, LAST_CHANGE_VIEW],
+                    changed: [...VIEWS_COUNTING_ENTRIES, ENTRY_VIEW, BACKLINKS_VIEW, LAST_CHANGE_VIEW],
                     own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW],
                 };
             },
@@ -1779,7 +1779,7 @@ export function worldbuildingArea(ports: Ports) {
                         ahead: openOverview.endRank,
                         around: null,
                     });
-                    const changed = [RESULTS_VIEW, FOUND_VIEW, ENTRY_VIEW, POINTING_AT_VIEW, WORLDS_VIEW];
+                    const changed = [RESULTS_VIEW, FOUND_VIEW, ENTRY_VIEW, BACKLINKS_VIEW, WORLDS_VIEW];
                     return {
                         changed: [...new Set([...changed, ...opened.changed])].filter(
                             (view) => !opened.opensViews.includes(view),
@@ -1796,7 +1796,7 @@ export function worldbuildingArea(ports: Ports) {
                         RELATION_KINDS_VIEW,
                         LOOPS_LEFT_BY_JOBS_VIEW,
                         ENTRY_VIEW,
-                        POINTING_AT_VIEW,
+                        BACKLINKS_VIEW,
                         WORLD_VIEW,
                         SELECTION_VIEW,
                         BULK_JOBS_VIEW,
@@ -1815,21 +1815,21 @@ export function worldbuildingArea(ports: Ports) {
                 if ('refused' in exported) return { refused: exported.refused };
                 return { changed: [], answer: exported };
             },
-            'worldbuilding.setUsedInEveryChat': async (context, { changes }) => {
-                const done = await ports.setUsedInEveryChat(who(context), changes);
+            'worldbuilding.setGlobal': async (context, { changes }) => {
+                const done = await ports.setGlobal(who(context), changes);
                 if (done === 'missing') return { refused: WORLD_MISSING, changed: [WORLDS_VIEW] };
                 if (done !== 'ok') return { refused: done.refused };
                 return { changed: [WORLDS_VIEW, WORLD_VIEW] };
             },
             'worldbuilding.markTitleKeysAsNames': (context, { book }) =>
-                namesOfferChanged(context, ports.markTitleKeysAsNames(who(context), book), {
+                nameSuggestionChanged(context, ports.markTitleKeysAsNames(who(context), book), {
                     ...NOTHING_CHANGED,
                     markedTitleKeys: { book },
                 }),
-            'worldbuilding.declineNamesOffer': (context, { book }) =>
-                namesOfferChanged(context, ports.declineNamesOffer(who(context), book), null),
+            'worldbuilding.declineNameSuggestion': (context, { book }) =>
+                nameSuggestionChanged(context, ports.declineNameSuggestion(who(context), book), null),
             'worldbuilding.undoMarkTitleKeysAsNames': (context, { book }) =>
-                namesOfferChanged(context, ports.undoMarkTitleKeysAsNames(who(context), book), NOTHING_CHANGED),
+                nameSuggestionChanged(context, ports.undoMarkTitleKeysAsNames(who(context), book), NOTHING_CHANGED),
             'worldbuilding.setFilter': withOverview(async (context, overview, { book, query, chips, pageSize }) => {
                 if (overview.book !== book) return { refused: WORLD_NOT_OPEN };
                 return setFilterOf(context, book, query, chips, pageSize);
@@ -2124,7 +2124,7 @@ export function worldbuildingArea(ports: Ports) {
                     lastChange: {
                         ...NOTHING_CHANGED,
                         changedRelation: { book, entry, kind: last.kind, target },
-                        loops: { book, found: answer.unreachedLoops },
+                        loops: { book, found: answer.unreachableLoops },
                     },
                 });
                 return { changed: [...VIEWS_OF_CARDS, LAST_CHANGE_VIEW], own: [AXES_VIEW, LAST_CHANGE_VIEW] };
@@ -2138,7 +2138,7 @@ export function worldbuildingArea(ports: Ports) {
                 if ('refused' in done) return { refused: done.refused };
                 remember(context.session, {
                     selection: null,
-                    lastChange: { ...NOTHING_CHANGED, loops: { book, found: done.unreachedLoops } },
+                    lastChange: { ...NOTHING_CHANGED, loops: { book, found: done.unreachableLoops } },
                 });
                 return {
                     changed: [
@@ -2155,7 +2155,7 @@ export function worldbuildingArea(ports: Ports) {
                 if ('refused' in done) return { refused: done.refused };
                 if (done.restored === 0) return { refused: NOTHING_TO_UNDO };
                 remember(context.session, {
-                    lastChange: { ...NOTHING_CHANGED, loops: { book, found: done.unreachedLoops } },
+                    lastChange: { ...NOTHING_CHANGED, loops: { book, found: done.unreachableLoops } },
                 });
                 return {
                     changed: [

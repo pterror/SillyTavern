@@ -80,7 +80,7 @@
     box-shadow: none;
 }
 
-.look-screen :where(.named-name, .named-title, .named-opening) {
+.look-screen :where(.named-name, .named-title, .named-excerpt) {
     color: var(--look-name);
 }
 

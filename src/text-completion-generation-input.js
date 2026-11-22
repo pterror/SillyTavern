@@ -6,7 +6,7 @@ import { resolveSpeakers } from './macro-scope.js';
 import { extension_prompt_types, extension_prompt_roles } from './prompt/injections.js';
 import { resolveWorldInfoCandidates } from './world-info/candidate-resolution.js';
 import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
-import { apiTokenLimits, generationMacroFacts, variablesBefore } from './macro-facts.js';
+import { apiTokenLimits, generationMacroContext, variablesBefore } from './macro-context.js';
 import { storyStringWithAnchors } from '../public/scripts/story-string-anchors.js';
 import { persona_description_defaults, persona_description_positions } from '../public/scripts/constants.js';
 
@@ -209,7 +209,7 @@ async function resolveChatHistory(chat, { nodeId }) {
  * @param {(text: string) => Promise<number>} [params.countPromptTokens]
  * @param {number} [params.amountGen]
  * @param {object} [params.macroExtras]
- * @param {import('./macro-facts.js').PageMacroFacts} [params.pageFacts]
+ * @param {import('./macro-context.js').PageMacroContext} [params.pageContext]
  * @param {import('./prompt/injections.js').PageInjections} [params.pageInjections]
  * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
  * @param {boolean} [params.forceName2] The reply's line starts with the character's name.
@@ -220,7 +220,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
     type, isImpersonate = false, isContinue = false, isSwipe = false,
     textareaText = '', chatMetadata: chatMetadataOverride, userMessageText, userMessageExtra,
     worldInfoCandidates: worldInfoCandidatesOverride, countTokens, encodeTokens, countPromptTokens, amountGen, macroExtras = {},
-    pageFacts = {}, pageInjections = {}, skipWorldInfoAndNote = false, forceName2 = false,
+    pageContext = {}, pageInjections = {}, skipWorldInfoAndNote = false, forceName2 = false,
 } = {}) {
     if (typeof countTokens !== 'function') {
         throw new Error('resolveTextCompletionGenerationInput: countTokens is required (real tokenizer resolution is caller-owned - see module doc comment)');
@@ -294,8 +294,8 @@ export async function resolveTextCompletionGenerationInput(directories, {
         ...connection,
         type, isImpersonate, isContinue, isSwipe, isGroup,
         name1, name2, ownName2, macroPersonas: powerUser,
-        macroFacts: generationMacroFacts({
-            powerUser, extensionSettings, mainApi, type, pageFacts,
+        generationContext: generationMacroContext({
+            powerUser, extensionSettings, mainApi, type, pageContext,
             ...apiTokenLimits({ max_context: settingsMaxContext, amount_gen: amountGen ?? settingsAmountGen }, mainApi),
         }),
 

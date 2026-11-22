@@ -16,7 +16,14 @@ const SHEET_PULL_CLOSES = 60;
 export type Peek = { entries: EntryAt[]; reply: string | null; latest: boolean };
 
 // `sheet`: tapped on a phone, drawn from the bottom until closed; otherwise pointed at, drawn by the word.
-type Pointed = Peek & { word: HTMLElement; left: number; top: number; above: boolean; sheet: boolean; height: number };
+type ActiveCard = Peek & {
+    word: HTMLElement;
+    left: number;
+    top: number;
+    above: boolean;
+    sheet: boolean;
+    height: number;
+};
 
 const TAPPED_CLASS = 'wb-tapped';
 
@@ -25,17 +32,17 @@ const TAPPED_CLASS = 'wb-tapped';
 // reaches the word, so moving between them keeps it.
 export function chatCards(client: Client, open: (at: EntryAt) => void) {
     const view = loadedView<CardView>(client, CARD_VIEW);
-    const [pointed, setPointed] = createSignal<Pointed | null>(null);
+    const [activeCard, setActiveCard] = createSignal<ActiveCard | null>(null);
     let box: HTMLElement | undefined;
     const requestOf = (peek: Peek): CardRequest => ({ entries: peek.entries, reply: peek.reply });
 
-    const point = (next: Pointed | null) => {
-        pointed()?.word.classList.remove(TAPPED_CLASS);
+    const activate = (next: ActiveCard | null) => {
+        activeCard()?.word.classList.remove(TAPPED_CLASS);
         if (next?.sheet === true) next.word.classList.add(TAPPED_CLASS);
-        setPointed(next);
+        setActiveCard(next);
     };
     const show = (word: HTMLElement, wordPeek: Peek, sheet: boolean) => {
-        const now = pointed();
+        const now = activeCard();
         if ((now?.word === word && now.sheet === sheet) || wordPeek.entries.length === 0) return;
         const entries = wordPeek.entries.slice(0, CARD_ENTRIES_AT_MOST);
         const at = word.getBoundingClientRect();
@@ -43,32 +50,32 @@ export function chatCards(client: Client, open: (at: EntryAt) => void) {
         const below = window.innerHeight - at.bottom;
         const above = below < CARD_HEIGHT_GUESS && at.top > below;
         const height = Math.max(80, Math.min(CARD_HEIGHT_GUESS, (above ? at.top : below) - 2 * EDGE));
-        point({ ...wordPeek, entries, word, left, top: above ? at.top : at.bottom, above, sheet, height });
+        activate({ ...wordPeek, entries, word, left, top: above ? at.top : at.bottom, above, sheet, height });
         void client.send('worldbuilding.showCard', requestOf({ ...wordPeek, entries }));
     };
     const peek = (word: HTMLElement, wordPeek: Peek) => {
-        if (pointed()?.sheet === true) return;
+        if (activeCard()?.sheet === true) return;
         show(word, wordPeek, false);
     };
     const tap = (word: HTMLElement, wordPeek: Peek) => {
         show(word, wordPeek, true);
     };
     const unpeek = (to: EventTarget | null) => {
-        const pointedWord = pointed();
+        const pointedWord = activeCard();
         if (!pointedWord || pointedWord.sheet) return;
         if (to instanceof Node && (box?.contains(to) === true || pointedWord.word.contains(to))) return;
-        point(null);
+        activate(null);
     };
     const pointedCards = () => {
-        const at = pointed();
+        const at = activeCard();
         const cards = at ? cardsFor(view(), requestOf(at)) : null;
         return at && cards && cards.length > 0 ? { at, cards } : null;
     };
     const opened = (card: HoverCard) => {
-        point(null);
+        activate(null);
         open({ book: card.book, entry: card.entry });
     };
-    const fromWord = inTopLayer(() => pointed()?.word);
+    const fromWord = inTopLayer(() => activeCard()?.word);
 
     const Card = () => (
         <Show when={pointedCards()}>
@@ -115,7 +122,7 @@ export function chatCards(client: Client, open: (at: EntryAt) => void) {
                         cards={both().cards}
                         reply={both().at.latest ? 'latest' : 'other'}
                         onOpen={opened}
-                        onClose={() => point(null)}
+                        onClose={() => activate(null)}
                     />
                 </Show>
             )}

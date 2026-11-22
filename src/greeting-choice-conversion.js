@@ -37,11 +37,11 @@ export async function convertGreetingChoices(lib, handle) {
         if (page.length === 0) break;
         for (const { session, tree } of page) {
             if (session === null) continue;
-            const place = await lib.store.chatQuery('openingChoice', { session, tree });
-            if (place === null || place === undefined) continue;
+            const choiceIndex = await lib.store.chatQuery('openingChoice', { session, tree });
+            if (choiceIndex === null || choiceIndex === undefined) continue;
             const card = await idsOf(tree);
             if (card === null) continue;
-            const id = card.ids.length === 0 ? null : card.ids[Math.min(Number(place), card.ids.length - 1)];
+            const id = card.ids.length === 0 ? null : card.ids[Math.min(Number(choiceIndex), card.ids.length - 1)];
             found.push({ kind: 'openingChoice', session, user, tree, index: greetingChoice(id, card.epoch) });
         }
         before = page[page.length - 1].position;

@@ -35,7 +35,7 @@ for (const kind of ['native', 'wasm']) {
 
             const none = await claim('tab-zero-0');
             assert.equal(none.reused, false);
-            assert.equal(await chats.sessionPlace(none.session), null);
+            assert.equal(await chats.sessionPosition(none.session), null);
             none.release();
 
             const [a] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: null, contents: [say('a')], actor: { user, session: S1 } })).node_ids;
@@ -46,7 +46,7 @@ for (const kind of ['native', 'wasm']) {
             const three = await claim('device-three');
             assert.ok(![S1, S2].includes(three.session));
             assert.deepEqual(await chats.pointer(three.session), await chats.pointer(S2));
-            assert.deepEqual(await chats.sessionPlace(three.session), { length: 1, cursor: 1 });
+            assert.deepEqual(await chats.sessionPosition(three.session), { length: 1, cursor: 1 });
             assert.equal(await chats.currentChat(three.session, t), null);
 
             one.release();
@@ -76,13 +76,13 @@ for (const kind of ['native', 'wasm']) {
             const bookmark = String(/** @type {any} */ (made).bookmark);
             await chats.setCurrentChat({ tree: t, bookmark, actor });
             assert.equal((await chats.step({ back: true, actor })).ok, true);
-            const place = await chats.sessionPlace(S1);
-            assert.deepEqual(place, { length: 3, cursor: 2 });
+            const position = await chats.sessionPosition(S1);
+            assert.deepEqual(position, { length: 3, cursor: 2 });
 
-            const dup = await chats.forkSession({ from: S1, ...place, chats: [{ tree: t, bookmark }], user });
+            const dup = await chats.forkSession({ from: S1, ...position, chats: [{ tree: t, bookmark }], user });
             assert.equal(dup.ok, true);
             const fork = /** @type {any} */ (dup).session;
-            assert.deepEqual(await chats.sessionPlace(fork), place);
+            assert.deepEqual(await chats.sessionPosition(fork), position);
             assert.deepEqual(await chats.pointer(fork), { tree: t, at: b });
             assert.equal(String(await chats.currentChat(fork, t)), bookmark);
             assert.equal((await chats.step({ back: false, actor: { user, session: fork } })).ok, true);
@@ -93,18 +93,18 @@ for (const kind of ['native', 'wasm']) {
             await chats.goTo({ tree: t, node_id: c, actor });
             assert.deepEqual(await chats.pointer(fork), { tree: t, at: a });
             assert.deepEqual(await chats.pointer(S1), { tree: t, at: c });
-            assert.deepEqual(await chats.sessionPlace(fork), { length: 4, cursor: 4 });
-            assert.deepEqual(await chats.sessionPlace(S1), { length: 4, cursor: 4 });
+            assert.deepEqual(await chats.sessionPosition(fork), { length: 4, cursor: 4 });
+            assert.deepEqual(await chats.sessionPosition(S1), { length: 4, cursor: 4 });
 
             const restored = await chats.forkSession({ from: S1, length: 3, cursor: 2, chats: [], user });
             const r = /** @type {any} */ (restored).session;
-            assert.deepEqual(await chats.sessionPlace(r), { length: 3, cursor: 2 });
+            assert.deepEqual(await chats.sessionPosition(r), { length: 3, cursor: 2 });
             assert.deepEqual(await chats.pointer(r), { tree: t, at: b });
             assert.equal(await chats.currentChat(r, t), null);
 
             assert.deepEqual(await chats.forkSession({ from: S2, length: 0, cursor: 0, chats: [], user }), { ok: false, reason: 'unknown session' });
             await chats.deleteSession(S1);
-            assert.deepEqual(await chats.sessionPlace(r), { length: 3, cursor: 2 });
+            assert.deepEqual(await chats.sessionPosition(r), { length: 3, cursor: 2 });
             assert.equal((await chats.step({ back: true, actor: { user, session: r } })).ok, true);
             assert.deepEqual(await chats.pointer(r), { tree: t, at: a });
         } finally {

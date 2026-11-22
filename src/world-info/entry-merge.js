@@ -129,18 +129,18 @@ export function unmerged(mine, theirs) {
 export function entityAsOf(entity, since) {
     if (since.some(slot => slot.unknown)) return null;
     const values = new Map(entity.values.map(v => [v.field, v]));
-    const places = new Map(entity.items.map(i => [`${i.list}:${i.item}`, i]));
+    const positions = new Map(entity.items.map(i => [`${i.list}:${i.item}`, i]));
     for (const slot of since) {
         if (slot.value !== undefined) {
             if (slot.value === null) values.delete(slot.field);
             else values.set(slot.field, slot.value.json ? { field: slot.field, json: slot.value.value } : { field: slot.field, text: slot.value.value });
         }
-        if (slot.place !== undefined && slot.list !== undefined && slot.item !== undefined) {
+        if (slot.position !== undefined && slot.list !== undefined && slot.item !== undefined) {
             const at = `${slot.list}:${slot.item}`;
-            if (slot.place === null) places.delete(at);
-            else places.set(at, { list: slot.list, item: slot.item, position: slot.place });
+            if (slot.position === null) positions.delete(at);
+            else positions.set(at, { list: slot.list, item: slot.item, position: slot.position });
         }
     }
-    const items = [...places.values()].sort((a, b) => a.list - b.list || a.position - b.position);
+    const items = [...positions.values()].sort((a, b) => a.list - b.list || a.position - b.position);
     return { ...entity, values: [...values.values()], items };
 }

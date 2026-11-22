@@ -181,7 +181,7 @@ function _adoptOpeningRow(mesId, realId, sent) {
     updateMessage(mesId, updates);
     forgetStored([provisional]);
     const adopted = /** @type {Record<string, unknown>} */ (chat[mesId]);
-    markStoredAs(realId, sent === undefined ? adopted : { ...sent, ...Object.fromEntries(PLACE_KEYS.filter(key => key in adopted).map(key => [key, adopted[key]])) });
+    markStoredAs(realId, sent === undefined ? adopted : { ...sent, ...Object.fromEntries(TREE_POSITION_KEYS.filter(key => key in adopted).map(key => [key, adopted[key]])) });
     if (mesId === 0 && (selected_group == null || selected_group === '')) _setCurrentTarget(getCurrentChatId() ?? '', null);
 }
 
@@ -422,7 +422,7 @@ const _openingRowInFlight = new Map();
 const _openingsSent = new Map();
 
 /** A message's keys that say where it is shown rather than what it is */
-const PLACE_KEYS = ['node_id', 'swipes', 'swipe_id', 'swipe_info', 'swipe_speaker_default'];
+const TREE_POSITION_KEYS = ['node_id', 'swipes', 'swipe_id', 'swipe_info', 'swipe_speaker_default'];
 
 /** @typedef {SwipeInfo & {name?: string, is_user?: boolean}} SwipeInfoWithSpeaker */
 
@@ -612,8 +612,8 @@ export async function followSameAlternative(mesId, sameSwipe) {
 /**
  * @param {number} place the alternative's number, as the swipe counter shows it
  */
-function _noticeSameAlternative(place) {
-    toastr.info(t`The text is the same as swipe ${place}, so the message shows that one.`, t`Same as swipe ${place}`);
+function _noticeSameAlternative(swipeNumber) {
+    toastr.info(t`The text is the same as swipe ${swipeNumber}, so the message shows that one.`, t`Same as swipe ${swipeNumber}`);
 }
 
 /**
@@ -927,7 +927,7 @@ function extraOf(extra) {
 function contentOf(message) {
     /** @type {Record<string, any>} */
     const content = { ...message };
-    for (const key of PLACE_KEYS) delete content[key];
+    for (const key of TREE_POSITION_KEYS) delete content[key];
     if ('extra' in content) content.extra = extraOf(content.extra);
     return JSON.parse(JSON.stringify(content));
 }
@@ -1325,13 +1325,13 @@ export async function chatOpAddAlternative(mesId, text, { next = false, typed = 
     /** @type {any} */
     let created;
     if (mesId === 0 && msg && !isStoredNodeId(msg.node_id) && _currentOwner()) {
-        created = await _chatOpPost('/api/chats/message/alternative', { opening: true, contents: [_messageContent(msg, text)], ...(next ? { place: { first: true } } : {}), ...(typed ? { typed: true } : {}) });
+        created = await _chatOpPost('/api/chats/message/alternative', { opening: true, contents: [_messageContent(msg, text)], ...(next ? { insertAt: { first: true } } : {}), ...(typed ? { typed: true } : {}) });
     } else {
         if (!isStoredNodeId(msg?.node_id)) return null;
         created = await _chatOpPost('/api/chats/message/alternative', {
             sibling_node_id: msg.node_id,
             contents: [_messageContent(msg, text)],
-            ...(next ? { place: { after: msg.node_id } } : {}),
+            ...(next ? { insertAt: { after: msg.node_id } } : {}),
             ...(typed ? { typed: true } : {}),
         });
     }

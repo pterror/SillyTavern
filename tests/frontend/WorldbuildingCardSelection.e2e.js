@@ -80,7 +80,7 @@ test.describe('selecting cards', () => {
 
     test('selects all matching cards with Ctrl+A and clears with Escape', async ({ page }) => {
         const name = await openCoast(page);
-        await pane(page).locator('.wb-front-name').first().hover();
+        await pane(page).locator('.wb-landing-name').first().hover();
         await page.keyboard.press('ControlOrMeta+a');
         await expect(bar(page)).toContainText(`All ${TITLES.length} matching`);
         await box(page, 'Saltmarrow').click();

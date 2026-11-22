@@ -261,7 +261,7 @@ fn tail(r: &impl Read, list: List, level: usize) -> Result<Option<(u64, u64)>, S
     r.read(&list.tail_key(level))?
         .map(|b| {
             parse_varints::<2>(&b)
-                .map(|[x, place]| (x, place))
+                .map(|[x, rank]| (x, rank))
                 .map_err(|_| bad("tail"))
         })
         .transpose()
@@ -306,25 +306,25 @@ pub fn prev(r: &impl Read, list: List, x: u64) -> Result<Option<u64>, StoreError
 
 /// The distance from the head to `at`, climbing through each node's top level.
 fn place_of(r: &impl Read, list: List, mut at: At) -> Result<u64, StoreError> {
-    let mut place = 0;
+    let mut rank = 0;
     while let At::Node(x) = at {
         let top = height(x) - 1;
         let l = link(r, list, at, top)?.ok_or_else(|| bad("member"))?;
         let span = link(r, list, l.prev, top)?.ok_or_else(|| bad("link"))?.span;
-        place += span;
+        rank += span;
         at = l.prev;
     }
-    Ok(place)
+    Ok(rank)
 }
 
 /// `x`'s 1-based place in its list.
-pub fn place(r: &impl Read, list: List, x: u64) -> Result<u64, StoreError> {
+pub fn rank(r: &impl Read, list: List, x: u64) -> Result<u64, StoreError> {
     place_of(r, list, At::Node(x))
 }
 
 /// The node at a 1-based place.
-pub fn at_place(r: &impl Read, list: List, place: u64) -> Result<Option<u64>, StoreError> {
-    if place == 0 {
+pub fn at_rank(r: &impl Read, list: List, rank: u64) -> Result<Option<u64>, StoreError> {
+    if rank == 0 {
         return Ok(None);
     }
     let mut at = At::Head;
@@ -332,14 +332,14 @@ pub fn at_place(r: &impl Read, list: List, place: u64) -> Result<Option<u64>, St
     for level in (0..LEVELS).rev() {
         while let Some(l) = link(r, list, at, level)? {
             match l.next {
-                Some(n) if pos + l.span <= place => {
+                Some(n) if pos + l.span <= rank => {
                     pos += l.span;
                     at = At::Node(n);
                 }
                 _ => break,
             }
         }
-        if pos == place {
+        if pos == rank {
             return Ok(match at {
                 At::Head => None,
                 At::Node(x) => Some(x),
@@ -392,7 +392,7 @@ fn predecessors(
     Ok((p, d))
 }
 
-fn place_after(
+fn rank_after(
     r: &impl Read,
     list: List,
     p: &[At; LEVELS],
@@ -413,7 +413,7 @@ pub enum Where {
 fn shift_tails(
     w: &mut Writes,
     list: List,
-    from_place: u64,
+    from_rank: u64,
     by: i64,
     skip: &[bool; LEVELS],
 ) -> Result<(), StoreError> {
@@ -421,12 +421,12 @@ fn shift_tails(
         if skipped {
             continue;
         }
-        if let Some((x, place)) = tail(w, list, level)?
-            && place >= from_place
+        if let Some((x, rank)) = tail(w, list, level)?
+            && rank >= from_rank
         {
             w.put(
                 list.tail_key(level),
-                varints(&[x, place.saturating_add_signed(by)]),
+                varints(&[x, rank.saturating_add_signed(by)]),
             );
         }
     }
@@ -442,9 +442,9 @@ pub fn insert(w: &mut Writes, list: List, x: u64, to: Where) -> Result<(), Store
     let h = height(x);
     match to {
         Where::Last => {
-            let place = n + 1;
+            let rank = n + 1;
             for level in 0..h {
-                let (p, p_place) = match tail(w, list, level)? {
+                let (p, p_rank) = match tail(w, list, level)? {
                     Some((t, tp)) => (At::Node(t), tp),
                     None => (At::Head, 0),
                 };
@@ -454,7 +454,7 @@ pub fn insert(w: &mut Writes, list: List, x: u64, to: Where) -> Result<(), Store
                     span: 0,
                 });
                 pl.next = Some(x);
-                pl.span = place - p_place;
+                pl.span = rank - p_rank;
                 put_link(w, list, p, level, pl);
                 put_link(
                     w,
@@ -467,7 +467,7 @@ pub fn insert(w: &mut Writes, list: List, x: u64, to: Where) -> Result<(), Store
                         span: 0,
                     },
                 );
-                w.put(list.tail_key(level), varints(&[x, place]));
+                w.put(list.tail_key(level), varints(&[x, rank]));
             }
         }
         Where::First | Where::After(_) => {
@@ -481,8 +481,8 @@ pub fn insert(w: &mut Writes, list: List, x: u64, to: Where) -> Result<(), Store
                 _ => At::Head,
             };
             let (p, d) = predecessors(w, list, from)?;
-            let place = place_after(w, list, &p, &d)?;
-            shift_tails(w, list, place, 1, &[false; LEVELS])?;
+            let rank = rank_after(w, list, &p, &d)?;
+            shift_tails(w, list, rank, 1, &[false; LEVELS])?;
             for level in 0..LEVELS {
                 let pl = link(w, list, p[level], level)?;
                 if level < h {
@@ -504,7 +504,7 @@ pub fn insert(w: &mut Writes, list: List, x: u64, to: Where) -> Result<(), Store
                             }
                         }
                         None => {
-                            w.put(list.tail_key(level), varints(&[x, place]));
+                            w.put(list.tail_key(level), varints(&[x, rank]));
                             Link {
                                 prev: p[level],
                                 next: None,
@@ -540,7 +540,7 @@ pub fn remove(w: &mut Writes, list: List, x: u64) -> Result<(), StoreError> {
         return Err(StoreError::Refused(format!("{x} isn't in the list")));
     };
     let (p, d) = predecessors(w, list, l0.prev)?;
-    let place = place_after(w, list, &p, &d)?;
+    let rank = rank_after(w, list, &p, &d)?;
     let h = height(x);
     let mut tail_set = [false; LEVELS];
     for level in 0..LEVELS {
@@ -574,7 +574,7 @@ pub fn remove(w: &mut Writes, list: List, x: u64) -> Result<(), StoreError> {
                                         At::Node(t) => t,
                                         At::Head => unreachable!(),
                                     },
-                                    place - d[level],
+                                    rank - d[level],
                                 ]),
                             );
                         }
@@ -590,7 +590,7 @@ pub fn remove(w: &mut Writes, list: List, x: u64) -> Result<(), StoreError> {
             put_link(w, list, p[level], level, pl);
         }
     }
-    shift_tails(w, list, place + 1, -1, &tail_set)?;
+    shift_tails(w, list, rank + 1, -1, &tail_set)?;
     let n = count(w, list)?;
     if n <= 1 {
         w.del(list.count_key());

@@ -1,6 +1,6 @@
 import { macrosIn, mentionAboutMacro } from '../public/scripts/safe-macros.js';
 import { chatContext } from './chat-request.js';
-import { pageFactsOf } from './macro-facts.js';
+import { pageContextOf } from './macro-context.js';
 import { messageScopeOf } from './message-scope.js';
 import { scopedMacroSources, macroAuthorshipOf } from '../public/scripts/text-authorship.js';
 
@@ -18,7 +18,7 @@ import { scopedMacroSources, macroAuthorshipOf } from '../public/scripts/text-au
  * @property {string | null} groupId
  * @property {import('./chat-request.js').ChatContext | null} [chat] the chat the messages are in, for macros that read it
  * @property {string | null} [at] the message the chat is read up to; its end when none
- * @property {unknown} [pageFacts] what the page knows that macros read (its time zone, the chat box)
+ * @property {unknown} [pageContext] what the page knows that macros read (its time zone, the chat box)
  */
 
 /**
@@ -132,7 +132,7 @@ export async function sentMacroValues(directories, owner, sources) {
  */
 export function chatMacroOwner(request, chat, messages = []) {
     const last = messages.at(-1)?.node_id;
-    return { avatar: chat.avatar, groupId: chat.groupId, chat, at: typeof last === 'string' ? last : null, pageFacts: pageFactsOf(request) };
+    return { avatar: chat.avatar, groupId: chat.groupId, chat, at: typeof last === 'string' ? last : null, pageContext: pageContextOf(request) };
 }
 
 /**
@@ -214,7 +214,7 @@ export async function displayedMacroValues(request, displayedMacros) {
         for (const { avatar, groupId, macroRequests } of byOwner.values()) {
             const chat = avatar !== null || groupId !== null ? await chatContext(request, { avatar, group: groupId }) : null;
             const isOpen = avatar === named(openAvatar) && groupId === named(openGroup);
-            const owner = { avatar, groupId, chat, at: isOpen && typeof at === 'string' && at !== '' ? at : null, pageFacts: pageFactsOf(request) };
+            const owner = { avatar, groupId, chat, at: isOpen && typeof at === 'string' && at !== '' ? at : null, pageContext: pageContextOf(request) };
             for (const each of await scopeMacroValues(request.user.directories, owner, macroRequests)) {
                 answered.push({ ...(avatar ? { avatar_url: avatar } : {}), ...(groupId ? { group_id: groupId } : {}), ...each });
             }

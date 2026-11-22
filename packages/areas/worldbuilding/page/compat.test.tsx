@@ -88,9 +88,9 @@ test('does not reopen the old world when a reopened drawer resizes', async () =>
             picture: null,
             cameWith: null,
             entries: 0,
-            namesOffer: null,
-            usedInEveryChat: false,
-            usedInThisChat: false,
+            nameSuggestion: null,
+            isGlobal: false,
+            inCurrentChat: false,
         },
         [OVERVIEW_VIEW]: {
             book: '1',

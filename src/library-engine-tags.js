@@ -56,7 +56,7 @@ export function tagDefinition(entity) {
 
 /**
  * @typedef {{ seq: number, tag: bigint, after: boolean, anchor?: bigint, value?: string }} Queued
- * @typedef {{ value: number | null } | { anchor: string, g: -1 | 1, i: number, valued?: number | null }} QueuedPlace
+ * @typedef {{ value: number | null } | { anchor: string, g: -1 | 1, i: number, valued?: number | null }} QueuedPosition
  * @typedef {{ tagId: string, tagName: string | null, anchorId: string | null, anchorName: string | null, refusedId: string, reason: string }} TagMoveFailed
  * @typedef {{ id: bigint, key: string, name: unknown, order: number | null, raw: unknown, hasRaw: boolean }} OrderInfo
  */
@@ -80,20 +80,20 @@ function queueRecord(seq, tag, { after = false, anchor, value }) {
 /**
  * @param {Queued[]} entries
  * @param {Set<string>} live
- * @returns {Map<string, QueuedPlace>}
+ * @returns {Map<string, QueuedPosition>}
  */
 export function foldQueue(entries, live) {
-    /** @type {Map<string, QueuedPlace>} */
-    const places = new Map();
+    /** @type {Map<string, QueuedPosition>} */
+    const queuedPositions = new Map();
     /** @type {Map<string, Set<string>>} */
     const gaps = new Map();
     const leave = (/** @type {string} */ t) => {
-        const p = places.get(t);
+        const p = queuedPositions.get(t);
         if (p && 'anchor' in p) gaps.get(`${p.anchor}:${p.g}`)?.delete(t);
-        places.delete(t);
+        queuedPositions.delete(t);
     };
-    const enter = (/** @type {string} */ t, /** @type {QueuedPlace} */ p) => {
-        places.set(t, p);
+    const enter = (/** @type {string} */ t, /** @type {QueuedPosition} */ p) => {
+        queuedPositions.set(t, p);
         if (!('anchor' in p)) return;
         const k = `${p.anchor}:${p.g}`;
         if (!gaps.has(k)) gaps.set(k, new Set());
@@ -112,26 +112,26 @@ export function foldQueue(entries, live) {
         if (t === a || !live.has(a)) continue;
         leave(t);
         const g = e.after ? 1 : -1;
-        const ap = places.get(a);
+        const ap = queuedPositions.get(a);
         if (ap && 'anchor' in ap) {
-            enter(t, { anchor: ap.anchor, g: ap.g, i: besideInGap(places, members(ap.anchor, ap.g), a, g), ...('valued' in ap ? { valued: ap.valued } : {}) });
+            enter(t, { anchor: ap.anchor, g: ap.g, i: besideInGap(queuedPositions, members(ap.anchor, ap.g), a, g), ...('valued' in ap ? { valued: ap.valued } : {}) });
             continue;
         }
-        const is = members(a, g).map(m => /** @type {{ i: number }} */ (places.get(m)).i);
+        const is = members(a, g).map(m => /** @type {{ i: number }} */ (queuedPositions.get(m)).i);
         const i = is.length === 0 ? 0 : g === -1 ? Math.max(...is) + 1 : Math.min(...is) - 1;
         enter(t, { anchor: a, g, i, ...(ap ? { valued: /** @type {{ value: number | null }} */ (ap).value } : {}) });
     }
-    return places;
+    return queuedPositions;
 }
 
 /**
- * @param {Map<string, QueuedPlace>} places
+ * @param {Map<string, QueuedPosition>} queuedPositions
  * @param {string[]} gap
  * @param {string} at
  * @param {-1 | 1} g
  */
-function besideInGap(places, gap, at, g) {
-    const iOf = (/** @type {string} */ t) => /** @type {{ i: number }} */ (places.get(t)).i;
+function besideInGap(queuedPositions, gap, at, g) {
+    const iOf = (/** @type {string} */ t) => /** @type {{ i: number }} */ (queuedPositions.get(t)).i;
     const read = () => {
         const here = iOf(at);
         const beyond = gap.map(iOf).filter(i => (g === 1 ? i > here : i < here));
@@ -142,7 +142,7 @@ function besideInGap(places, gap, at, g) {
     let key = (here + next) / 2;
     if (key === here || key === next) {
         [...gap].sort((x, y) => iOf(x) - iOf(y)).forEach((t, n) => {
-            /** @type {{ i: number }} */ (places.get(t)).i = n + 1;
+            /** @type {{ i: number }} */ (queuedPositions.get(t)).i = n + 1;
         });
         ({ here, next } = read());
         key = next === null ? here + g : (here + next) / 2;
@@ -1133,13 +1133,13 @@ export class LibraryTags extends EventEmitter {
         const placed = new Map();
         /** @type {{ id: bigint, order?: number | null }[]} */
         const items = [];
-        const places = [...foldQueue(queue, live)].filter(([, p]) => stored || 'anchor' in p);
-        for (const [t, p] of places) {
+        const queuedPositions = [...foldQueue(queue, live)].filter(([, p]) => stored || 'anchor' in p);
+        for (const [t, p] of queuedPositions) {
             if ('anchor' in p) items.push(stored && 'valued' in p ? { id: BigInt(p.anchor), order: p.valued } : { id: BigInt(p.anchor) });
             else items.push({ id: BigInt(t), order: p.value });
         }
         const positions = items.length > 0 ? await this.store.tagPositions(base, items) : [];
-        places.forEach(([t, p], n) => {
+        queuedPositions.forEach(([t, p], n) => {
             const pos = positions[n];
             if (!pos) return;
             if ('anchor' in p) placed.set(t, { key: { pos, g: p.g, i: p.i }, due: p.g === -1 && !(stored && 'valued' in p) ? p.anchor : null });

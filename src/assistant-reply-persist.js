@@ -195,7 +195,7 @@ async function persistReply(pending, generatedText) {
 
 /**
  * The values of the macros the reply and the sent message draw, for the page to draw them with
- * @param {{ chat: import('./chat-request.js').ChatContext, directories?: import('./users.js').UserDirectoryList, name2?: string, sentNodeId?: string | null, pageFacts?: unknown }} pending
+ * @param {{ chat: import('./chat-request.js').ChatContext, directories?: import('./users.js').UserDirectoryList, name2?: string, sentNodeId?: string | null, pageContext?: unknown }} pending
  * @param {StoredReply} reply
  * @returns {Promise<StoredReply>}
  */
@@ -206,7 +206,7 @@ async function withReplyMacros(pending, reply) {
         const { chat } = pending;
         const ids = [reply.node_id, ...(typeof pending.sentNodeId === 'string' ? [pending.sentNodeId] : [])];
         const messages = /** @type {Record<string, any>[]} */ ((await Promise.all(ids.map(id => chat.store.chats.displayedMessage(chat.tree, id)))).filter(Boolean));
-        const owner = { avatar: chat.avatar, groupId: chat.groupId, chat, at: reply.node_id, pageFacts: pending.pageFacts };
+        const owner = { avatar: chat.avatar, groupId: chat.groupId, chat, at: reply.node_id, pageContext: pending.pageContext };
         const values = await sentMacroValues(directories, owner, { messages });
         return values ? { ...reply, macro_values: values } : reply;
     } catch (error) {

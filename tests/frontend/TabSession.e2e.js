@@ -8,8 +8,8 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
 /** @param {import('@playwright/test').Page} page */
 async function tabState(page) {
     return page.evaluate(async () => {
-        const { tabSession, tabPlace } = await import('/scripts/tab-session.js');
-        return { session: tabSession(), place: tabPlace() };
+        const { tabSession, tabPosition } = await import('/scripts/tab-session.js');
+        return { session: tabSession(), position: tabPosition() };
     });
 }
 
@@ -43,7 +43,7 @@ async function freshTab(context) {
  * @param {import('@playwright/test').Page} page
  */
 async function moveToNewCharacter(page) {
-    const { place } = await tabState(page);
+    const { position } = await tabState(page);
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     await page.evaluate(async (name) => {
         // @ts-ignore
@@ -58,7 +58,7 @@ async function moveToNewCharacter(page) {
         const chose = await fetch('/api/chats/openings/choose', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, greeting_id: 0, expected_hash: getStringHash(JSON.stringify('Hello.')) }) });
         if (!chose.ok) throw new Error(`choose failed: ${chose.status}`);
     }, `Tab-${stamp}`);
-    await expect.poll(async () => (await tabState(page)).place.length).toBe(place.length + 1);
+    await expect.poll(async () => (await tabState(page)).position.length).toBe(position.length + 1);
 }
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 500));
@@ -129,19 +129,19 @@ test('forks the session for a duplicated tab', async ({ browser, baseURL }) => {
         const duplicate = await tabWith(context, await tabStorage(original));
         const forked = await tabState(duplicate);
         expect(forked.session).not.toBe(before.session);
-        expect(forked.place).toEqual(before.place);
+        expect(forked.position).toEqual(before.position);
 
         await moveToNewCharacter(duplicate);
         expect(await tabState(original)).toEqual(before);
         await moveToNewCharacter(original);
         expect((await tabState(original)).session).toBe(before.session);
-        expect((await tabState(duplicate)).place).toEqual({ length: before.place.length + 1, cursor: before.place.length + 1 });
+        expect((await tabState(duplicate)).position).toEqual({ length: before.position.length + 1, cursor: before.position.length + 1 });
     } finally {
         await context.close();
     }
 });
 
-test('resumes a restored tab at its last place when its session was taken', async ({ browser, baseURL }) => {
+test('resumes a restored tab at its last position when its session was taken', async ({ browser, baseURL }) => {
     const here = await browser.newContext({ baseURL });
     const elsewhere = await browser.newContext({ baseURL });
     try {
@@ -160,7 +160,7 @@ test('resumes a restored tab at its last place when its session was taken', asyn
         const restored = await tabWith(here, storage);
         const now = await tabState(restored);
         expect(now.session).not.toBe(before.session);
-        expect(now.place).toEqual(before.place);
+        expect(now.position).toEqual(before.position);
         expect((await tabState(taker)).session).toBe(before.session);
     } finally {
         await here.close();
@@ -189,7 +189,7 @@ test('forks a duplicated tab without Web Locks', async ({ browser, baseURL }) =>
         const duplicate = await tabWith(context, storage);
         expect(await duplicate.evaluate(() => navigator.locks)).toBeUndefined();
         await expect.poll(async () => (await tabState(duplicate)).session).not.toBe(before.session);
-        expect((await tabState(duplicate)).place).toEqual(before.place);
+        expect((await tabState(duplicate)).position).toEqual(before.position);
         expect((await tabStorage(duplicate))['st:tab-token']).not.toBe(storage['st:tab-token']);
 
         expect(await tabState(original)).toEqual(before);

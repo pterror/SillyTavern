@@ -8,7 +8,7 @@ import { Picture } from './Label.tsx';
 import { useWb } from './context.ts';
 import { Icon } from './icons.tsx';
 import { loadedView } from './views.ts';
-import { fill } from './words.ts';
+import { fill } from './format.ts';
 
 export type FilterChange = { exclude: boolean } | { add: FilterItem } | { remove: FilterItem };
 

@@ -11,7 +11,7 @@ let tooltip = null;
 /** @type {Element | null} */
 let hovered = null;
 /** @type {Element | null} */
-let pointed = null;
+let underPointer = null;
 /** @type {Element | null} */
 let visibleFor = null;
 let hoverTimer = 0;
@@ -104,8 +104,8 @@ function update() {
 
 /** @param {Element | null} el */
 function hover(el) {
-    if (el === pointed) return;
-    pointed = el;
+    if (el === underPointer) return;
+    underPointer = el;
     clearTimeout(hoverTimer);
     if (!el) {
         hovered = null;

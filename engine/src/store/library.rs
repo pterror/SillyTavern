@@ -494,9 +494,9 @@ pub fn sort_num(
     })
 }
 
-pub type Placement = (u64, Vec<u8>);
+pub type KindSortKey = (u64, Vec<u8>);
 
-pub fn sort_place(view: &View, e: u64, sort: u64) -> Result<Option<Placement>, StoreError> {
+pub fn kind_sort_key(view: &View, e: u64, sort: u64) -> Result<Option<KindSortKey>, StoreError> {
     let Some((kind, _, added)) = entity_info(view, e)? else {
         return Ok(None);
     };
@@ -521,11 +521,11 @@ pub fn reposition(
 ) -> Result<(), StoreError> {
     let in_old: BTreeSet<Scope> = old.map(State::scopes).unwrap_or_default().into_iter().collect();
     let in_new: BTreeSet<Scope> = new.map(State::scopes).unwrap_or_default().into_iter().collect();
-    let same_place = match (old, new) {
+    let same_position = match (old, new) {
         (Some(o), Some(n)) => o.kind == n.kind && o.fav == n.fav && (0..SORTS).all(|sort| o.sort_key(sort) == n.sort_key(sort)),
         _ => false,
     };
-    let scopes: Vec<&Scope> = if same_place {
+    let scopes: Vec<&Scope> = if same_position {
         in_old.symmetric_difference(&in_new).collect()
     } else {
         in_old.union(&in_new).collect()
@@ -993,7 +993,7 @@ fn delete_entity(
             let p = key::id(s, e);
             let pend = key::prefix_end(&p);
             for (ik, v) in view.scan(&p, &pend, usize::MAX)? {
-                let (_, l) = parse_place(&v)?;
+                let (_, l) = parse_position(&v)?;
                 dead(out, l);
                 out.del(ik);
             }
@@ -1216,13 +1216,13 @@ fn item_at_key(e: u64, list: u64, item: u64) -> Vec<u8> {
     k
 }
 
-pub(super) fn place_bytes(position: u64, l: Loc) -> Vec<u8> {
+pub(super) fn position_bytes(position: u64, l: Loc) -> Vec<u8> {
     let mut b = uvarint(position);
     b.extend_from_slice(&loc_bytes(l));
     b
 }
 
-pub(super) fn parse_place(b: &[u8]) -> Result<(u64, Loc), StoreError> {
+pub(super) fn parse_position(b: &[u8]) -> Result<(u64, Loc), StoreError> {
     let mut at = 0;
     let bad = || entry_err("an item place doesn't decode");
     let p = get_uvarint(b, &mut at).map_err(|_| bad())?;
@@ -1251,12 +1251,12 @@ impl Deriver for ItemPlace {
             books::link_placed(view, out, e, item, was.is_some())?;
         }
         if let Some(b) = was {
-            let (p, l) = parse_place(&b)?;
+            let (p, l) = parse_position(&b)?;
             dead(out, l);
             out.del(item_key(e, list, p));
         }
         out.put(ik, uvarint(item));
-        out.put(ak, place_bytes(position, at));
+        out.put(ak, position_bytes(position, at));
         version(view, out, e, at)?;
         books::touched(view, out, e, at)?;
         Ok(())
@@ -1265,7 +1265,7 @@ impl Deriver for ItemPlace {
     fn is_live(&self, rec: &Record, pos: u64, view: &View) -> Result<bool, StoreError> {
         let ak = item_at_key(id(rec, 0), id(rec, 1), id(rec, 2));
         Ok(match view.get(&ak)? {
-            Some(b) => parse_place(&b)?.1.pos == pos,
+            Some(b) => parse_position(&b)?.1.pos == pos,
             None => false,
         })
     }
@@ -1280,9 +1280,9 @@ impl Deriver for ItemPlace {
     ) -> Result<(), StoreError> {
         let ak = item_at_key(id(rec, 0), id(rec, 1), id(rec, 2));
         if let Some(b) = view.get(&ak)? {
-            let (p, l) = parse_place(&b)?;
+            let (p, l) = parse_position(&b)?;
             if l.pos == from {
-                out.put(ak, place_bytes(p, to));
+                out.put(ak, position_bytes(p, to));
             }
         }
         Ok(())
@@ -1300,7 +1300,7 @@ impl Deriver for ItemDelete {
         }
         let ak = item_at_key(e, list, item);
         if let Some(b) = view.get(&ak)? {
-            let (p, l) = parse_place(&b)?;
+            let (p, l) = parse_position(&b)?;
             dead(out, l);
             out.del(item_key(e, list, p));
             out.del(ak);

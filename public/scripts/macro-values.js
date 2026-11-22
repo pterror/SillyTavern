@@ -1,8 +1,8 @@
 import { getRequestHeaders } from './request-headers.js';
 import { macrosIn, mentionAboutMacro } from './safe-macros.js';
 
-/** @type {() => import('../../src/macro-facts.js').PageMacroFacts} */
-let pageMacroFacts = () => ({});
+/** @type {() => import('../../src/macro-context.js').PageMacroContext} */
+let pageMacroContext = () => ({});
 
 /**
  * @typedef {{ keys: Record<string, any>, expectedHashes: Record<string, number> }} SettingsChanges
@@ -39,15 +39,15 @@ function settingsSavedOf(response) {
 }
 
 /**
- * @param {() => import('../../src/macro-facts.js').PageMacroFacts} facts
+ * @param {() => import('../../src/macro-context.js').PageMacroContext} getPageContext
  */
-export function setPageMacroFacts(facts) {
-    pageMacroFacts = facts;
+export function setPageMacroContext(getPageContext) {
+    pageMacroContext = getPageContext;
 }
 
-/** @returns {import('../../src/macro-facts.js').PageMacroFacts} */
-export function currentPageMacroFacts() {
-    return pageMacroFacts();
+/** @returns {import('../../src/macro-context.js').PageMacroContext} */
+export function currentPageMacroContext() {
+    return pageMacroContext();
 }
 
 /**
@@ -85,7 +85,7 @@ async function send(batch) {
         response = await fetch('/api/macros/values', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ ...scope, macros, all, macro_facts: pageMacroFacts(), ...(changes ? { settings_changes: changes } : {}) }),
+            body: JSON.stringify({ ...scope, macros, all, page_macro_context: pageMacroContext(), ...(changes ? { settings_changes: changes } : {}) }),
         });
         const answer = await response.json().catch(() => null);
         if (changes) {

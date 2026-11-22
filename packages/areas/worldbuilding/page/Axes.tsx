@@ -8,11 +8,11 @@ import { dismissOn } from './dismiss.ts';
 import type { CellAt, CellsDrag } from './Drag.tsx';
 import type { CardActions } from './Cards.tsx';
 import { Label, Picture } from './Label.tsx';
-import { OnOff } from './OnOff.tsx';
-import { goesWords, triggerWords, triggersOf } from './facts.ts';
+import { EnabledToggle } from './EnabledToggle.tsx';
+import { positionLabel, triggersLabel, triggersOf } from './cardSettings.ts';
 import { TriggerLine } from './Keys.tsx';
 import { TargetPicker } from './Picker.tsx';
-import { count, fill } from './words.ts';
+import { count, fill } from './format.ts';
 
 type OpenAxes = Extract<AxesView, { book: string }>;
 
@@ -55,12 +55,12 @@ function SmallCard(props: { card: CellCard; cell: AxisCell; at: CardsAt }) {
     const wb = useWb();
     let root: HTMLDivElement | undefined;
     const gist = () =>
-        props.card.label.labelKind === 'opening'
+        props.card.label.labelKind === 'excerpt'
             ? ''
             : (props.card.text.split(/\n/u).find((line) => line.trim() !== '') ?? '');
     return (
         <div
-            class={['wb-ec', { 'wb-card-off': props.card.facts?.comesIn === 'never' }]}
+            class={['wb-ec', { 'wb-card-disabled': props.card.cardSettings?.comesIn === 'never' }]}
             data-entry={props.card.entry}
             ref={(element) => (root = element)}
             onMouseEnter={(event) => props.at.hover?.enter(props.card.entry, event.currentTarget)}
@@ -85,42 +85,42 @@ function SmallCard(props: { card: CellCard; cell: AxisCell; at: CardsAt }) {
                 }}
             >
                 <Picture url={props.card.picture} class="wb-ec-pic" />
-                <span class="wb-ec-words">
+                <span class="wb-ec-body">
                     <span class="wb-ec-name">
                         <Label named={props.card.label} />
                     </span>
                     <span class="wb-ec-text">{gist()}</span>
                 </span>
             </button>
-            <Show when={props.card.facts}>
-                {(facts) => (
-                    <div class="wb-card-facts">
-                        <OnOff
+            <Show when={props.card.cardSettings}>
+                {(cardSettings) => (
+                    <div class="wb-card-settings">
+                        <EnabledToggle
                             book={props.at.book}
                             entry={props.card.entry}
                             name={props.card.label.text}
-                            facts={facts()}
+                            cardSettings={cardSettings()}
                         />
                         <StatusControl
                             book={props.at.book}
                             entry={props.card.entry}
                             name={props.card.label.text}
-                            facts={facts()}
+                            cardSettings={cardSettings()}
                         />
                         <span
                             class="wb-card-triggers"
-                            title={triggerWords(triggersOf(props.card.keys, props.card.names), facts(), t)}
+                            title={triggersLabel(triggersOf(props.card.keys, props.card.names), cardSettings(), t)}
                         >
                             <TriggerLine
                                 book={props.at.book}
                                 entry={props.card.entry}
                                 keys={props.card.keys}
                                 names={props.card.names}
-                                facts={facts()}
+                                cardSettings={cardSettings()}
                                 constantInstead
                             />
                         </span>
-                        <span class="wb-card-goes">{goesWords(facts(), t)}</span>
+                        <span class="wb-card-position">{positionLabel(cardSettings(), t)}</span>
                     </div>
                 )}
             </Show>
@@ -389,7 +389,7 @@ export function AxisControl(props: {
     const [adding, setAdding] = createSignal(false);
     let plus: HTMLButtonElement | undefined;
     const kindName = (kind: string) => props.kinds.find((one) => one.id === kind)?.name ?? '';
-    const chipWords = (item: AxisItem, at: number) => {
+    const chipLabel = (item: AxisItem, at: number) => {
         if (typeof item.is !== 'object') return `${kindName(item.kind)}: ${item.is === 'any' ? t('any') : t('none')}`;
         const target = props.headers?.[at]?.target?.text ?? '…';
         return `${kindName(item.kind)}: ${target}${item.is.depth === 'anyDepth' ? ` · ${t('any depth')}` : ''}`;
@@ -405,7 +405,7 @@ export function AxisControl(props: {
                     <span class="tag wb-pill">
                         <button
                             type="button"
-                            class="wb-pill-words"
+                            class="wb-pill-body"
                             title={
                                 typeof item.is === 'object'
                                     ? t('Click to switch between direct members and any depth')
@@ -414,12 +414,12 @@ export function AxisControl(props: {
                             disabled={typeof item.is !== 'object'}
                             onClick={() => set(props.items.map((one, i) => (i === at() ? withDepthToggled(one) : one)))}
                         >
-                            {chipWords(item, at())}
+                            {chipLabel(item, at())}
                         </button>
                         <button
                             type="button"
                             class="wb-pill-x"
-                            aria-label={fill(t('Remove ${0}'), chipWords(item, at()))}
+                            aria-label={fill(t('Remove ${0}'), chipLabel(item, at()))}
                             onClick={() => set(props.items.filter((_, i) => i !== at()))}
                         >
                             ×

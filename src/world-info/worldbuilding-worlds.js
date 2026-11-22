@@ -3,7 +3,7 @@ import path from 'node:path';
 
 import { lookImageUrl } from '@st/looks/look';
 import { FIELD, TYPE } from '../library-codes.js';
-import { SLOT, WORLD_PICTURE_FIELD, characterOfBook, compareBookKeys, namesOfferShown } from '../world-info-engine.js';
+import { SLOT, WORLD_PICTURE_FIELD, characterOfBook, compareBookKeys, nameSuggestionVisible } from '../world-info-engine.js';
 import { bookKey } from '../world-info-keys.js';
 import { CHOICE, chooseRecord } from '../settings-model/book-choices.js';
 import { EMBEDDED_WORLD_NAME } from './candidate-resolution.js';
@@ -151,13 +151,13 @@ async function entryCount(lib, book) {
 }
 
 /**
- * @param {import('../world-info-engine.js').NamesOfferRead} nameSuggestion
- * @returns {import('@st/worldbuilding/protocol').NamesOffer | null}
+ * @param {import('../world-info-engine.js').NameSuggestionStatus} nameSuggestion
+ * @returns {import('@st/worldbuilding/protocol').NameSuggestion | null}
  */
-function namesOfferOf(nameSuggestion) {
+function nameSuggestionOf(nameSuggestion) {
     const running = nameSuggestion.state === 'marking' || nameSuggestion.state === 'undoing' ? nameSuggestion.state : null;
-    if (running === null && !namesOfferShown(nameSuggestion)) return null;
-    return { entries: nameSuggestion.offeredEntries, example: nameSuggestion.example, running, marked: nameSuggestion.marks };
+    if (running === null && !nameSuggestionVisible(nameSuggestion)) return null;
+    return { entries: nameSuggestion.suggestedEntries, example: nameSuggestion.example, running, marked: nameSuggestion.marks };
 }
 
 /**
@@ -196,7 +196,7 @@ async function withFonts(lib, book, fonts) {
 /**
  * The world actions and the worlds views of the worldbuilding area, over the store.
  * @param {WorldPortsWiring} wiring
- * @returns {Pick<import('@st/worldbuilding/server').Ports, 'readWorlds' | 'readWorld' | 'characterBook' | 'worldNamed' | 'entryOfUid' | 'setWorldDescription' | 'setPicture' | 'openWorld' | 'createWorld' | 'renameWorld' | 'duplicateWorld' | 'deleteWorld' | 'importWorld' | 'exportWorld' | 'setUsedInEveryChat' | 'markTitleKeysAsNames' | 'declineNamesOffer' | 'undoMarkTitleKeysAsNames'>}
+ * @returns {Pick<import('@st/worldbuilding/server').Ports, 'readWorlds' | 'readWorld' | 'characterBook' | 'worldNamed' | 'entryOfUid' | 'setWorldDescription' | 'setPicture' | 'openWorld' | 'createWorld' | 'renameWorld' | 'duplicateWorld' | 'deleteWorld' | 'importWorld' | 'exportWorld' | 'setGlobal' | 'markTitleKeysAsNames' | 'declineNameSuggestion' | 'undoMarkTitleKeysAsNames'>}
  */
 export function worldbuildingWorldPorts({ libOf, booksChanged }) {
     const actorOf = (/** @type {import('@st/worldbuilding/server').Who} */ who) => ({ user: who.user.handle, session: who.session });
@@ -223,7 +223,7 @@ export function worldbuildingWorldPorts({ libOf, booksChanged }) {
      * @param {import('@st/server-ui').User} user
      * @param {bigint} book
      */
-    const usedInEveryChat = async (user, book) => {
+    const isGlobalWorld = async (user, book) => {
         const lib = await libOf(user);
         return (await chosen(lib, await ownerOf(lib, user.handle), CHOICE.selected)).some(b => b.id === book);
     };
@@ -234,7 +234,7 @@ export function worldbuildingWorldPorts({ libOf, booksChanged }) {
             const used = new Set((await chosen(lib, await ownerOf(lib, user.handle), CHOICE.selected)).map(b => b.id));
             const worlds = await worldsOf(lib);
             const entities = await lib.entities(worlds.map(({ id }) => id));
-            return Promise.all(worlds.map(async ({ id, key }, at) => ({ id: String(id), name: key, entries: await entryCount(lib, id), usedInEveryChat: used.has(id), picture: pictureOf(entities[at]) })));
+            return Promise.all(worlds.map(async ({ id, key }, at) => ({ id: String(id), name: key, entries: await entryCount(lib, id), isGlobal: used.has(id), picture: pictureOf(entities[at]) })));
         },
         async readWorld(user, book) {
             const lib = await libOf(user);
@@ -244,11 +244,11 @@ export function worldbuildingWorldPorts({ libOf, booksChanged }) {
             const details = { picture: pictureOf(entity), description: descriptionOf(entity) };
             if (card !== null) {
                 const cameWith = { thing: String(card.character), text: card.characterName, labelKind: /** @type {const} */ ('name') };
-                return { id: book, name: card.bookName || card.characterName, entries: await entryCount(lib, id), usedInEveryChat: false, namesOffer: namesOfferOf(await lib.books.namesOffer(id)), ...details, cameWith };
+                return { id: book, name: card.bookName || card.characterName, entries: await entryCount(lib, id), isGlobal: false, nameSuggestion: nameSuggestionOf(await lib.books.nameSuggestion(id)), ...details, cameWith };
             }
             const key = await worldKey(lib, id);
             if (key === null) return null;
-            return { id: book, name: key, entries: await entryCount(lib, id), usedInEveryChat: await usedInEveryChat(user, id), namesOffer: namesOfferOf(await lib.books.namesOffer(id)), ...details, cameWith: null };
+            return { id: book, name: key, entries: await entryCount(lib, id), isGlobal: await isGlobalWorld(user, id), nameSuggestion: nameSuggestionOf(await lib.books.nameSuggestion(id)), ...details, cameWith: null };
         },
         async characterBook(user, character) {
             const lib = await libOf(user);
@@ -401,29 +401,29 @@ export function worldbuildingWorldPorts({ libOf, booksChanged }) {
         async markTitleKeysAsNames({ user }, book) {
             return (await libOf(user)).books.markTitleKeysAsNames(BigInt(book));
         },
-        async declineNamesOffer({ user }, book) {
-            return (await libOf(user)).books.declineNamesOffer(BigInt(book));
+        async declineNameSuggestion({ user }, book) {
+            return (await libOf(user)).books.declineNameSuggestion(BigInt(book));
         },
         async undoMarkTitleKeysAsNames({ user }, book) {
             return (await libOf(user)).books.undoMarkTitleKeysAsNames(BigInt(book));
         },
-        async setUsedInEveryChat({ user }, changes) {
+        async setGlobal({ user }, changes) {
             const lib = await libOf(user);
-            /** @type {Map<bigint, { key: string, used: boolean }>} */
+            /** @type {Map<bigint, { key: string, isGlobal: boolean }>} */
             const usesByBook = new Map();
-            for (const { book, used } of changes) {
+            for (const { book, isGlobal } of changes) {
                 const id = BigInt(book);
                 if ((await lib.books.bookForm(id))?.form === 'card') return { refused: CARD_BOOK_REFUSAL };
                 const key = await worldKey(lib, id);
                 if (key === null) return 'missing';
-                usesByBook.set(id, { key, used });
+                usesByBook.set(id, { key, isGlobal });
             }
             const owner = await ownerOf(lib, user.handle);
             if (owner === null) throw new Error(`${user.handle} has no settings to choose worlds in`);
             await booksChanged(user, async () => {
                 const before = await chosen(lib, owner, CHOICE.selected);
-                const kept = before.filter(b => usesByBook.get(b.id)?.used !== false).map(b => b.key);
-                const added = [...usesByBook.entries()].filter(([id, w]) => w.used && !before.some(b => b.id === id)).map(([, w]) => w.key);
+                const kept = before.filter(b => usesByBook.get(b.id)?.isGlobal !== false).map(b => b.key);
+                const added = [...usesByBook.entries()].filter(([id, w]) => w.isGlobal && !before.some(b => b.id === id)).map(([, w]) => w.key);
                 if (kept.length === before.length && added.length === 0) return { choosers: [] };
                 await lib.store.commit([chooseRecord(owner, CHOICE.selected, [...kept, ...added])]);
                 return { choosers: [{ owner, slot: CHOICE.selected, type: TYPE.user, key: user.handle }] };

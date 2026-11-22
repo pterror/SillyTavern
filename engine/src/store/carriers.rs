@@ -483,20 +483,20 @@ impl Others {
         let first = block << key::MEMBER_BITS;
         let mut k = key::tag_carriers_of(self.kind, &self.term);
         crate::keyspace::val::put_u64(&mut k, block);
-        let mut counts: BTreeMap<u64, i64> = places(view, &k, block)?
+        let mut counts: BTreeMap<u64, i64> = member_slots(view, &k, block)?
             .into_iter()
             .map(|(e, n)| (e, i64::from(n)))
             .collect();
         let mut out = BTreeSet::new();
         for &h in &self.heavy {
             out.extend(
-                places(view, &key::member_block(h, first), block)?
+                member_slots(view, &key::member_block(h, first), block)?
                     .into_iter()
                     .map(|x| x.0),
             );
         }
         for m in &self.movers {
-            for (e, _) in places(view, &key::member_block(m.tag, first), block)? {
+            for (e, _) in member_slots(view, &key::member_block(m.tag, first), block)? {
                 let below = e < m.cursor;
                 let (counted, raised) = if below {
                     (m.counted.0, m.raised.0)
@@ -538,7 +538,7 @@ fn tags_under(view: &View, prefix: Vec<u8>) -> Result<Vec<u64>, StoreError> {
     }
 }
 
-fn places(view: &View, k: &[u8], block: u64) -> Result<Vec<(u64, u32)>, StoreError> {
+fn member_slots(view: &View, k: &[u8], block: u64) -> Result<Vec<(u64, u32)>, StoreError> {
     let Some(v) = view.get_val(k)? else {
         return Ok(Vec::new());
     };

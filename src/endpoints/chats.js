@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { pageFactsOf } from '../macro-facts.js';
+import { pageContextOf } from '../macro-context.js';
 import path from 'node:path';
 
 import readline from 'node:readline';
@@ -35,7 +35,7 @@ import { SESSION_DELETED_HEADER, requireSessionHeader, sessionHeaderOf } from '.
 import { pageLooks, ui, uiUser } from '../ui-wiring.js';
 import { CHATS_LOOKS, CHAT_LOOKS, RECENT_LOOKS } from '../../public/scripts/name-scopes.js';
 import { pageSettingsHash } from '../settings-hash.js';
-import { ChatEngine, PlaceError, placeOf, storedForm } from '../chat-engine.js';
+import { ChatEngine, PlaceError, insertPositionOf, storedForm } from '../chat-engine.js';
 import { TYPE } from '../library-engine.js';
 import { draftOwnerOf, endDraft, opensChat } from '../chat-drafts.js';
 import { baseOf } from '../draft-merge.js';
@@ -775,7 +775,7 @@ async function recordLastOpened(request, opened) {
  */
 function openingsForPage(request, chat) {
     const owner = chat.groupId === null ? { avatar: chat.avatar } : { groupId: chat.groupId };
-    return countedOpeningState(request.user.directories, { store: chat.store, tree: chat.tree, actor: chat.session.reader(), owner, pageFacts: pageFactsOf(request) });
+    return countedOpeningState(request.user.directories, { store: chat.store, tree: chat.tree, actor: chat.session.reader(), owner, pageContext: pageContextOf(request) });
 }
 
 /**
@@ -1344,8 +1344,8 @@ router.post('/message/alternative', validateAvatarUrlMiddleware, async function 
         const given = request.body.contents ?? request.body.content;
         if (!given) return response.status(400).send({ error: 'content or contents is required' });
         const contents = (Array.isArray(given) ? given : [given]).map(storedForm);
-        const place = placeOf(request.body.place);
-        if (place === null) return response.status(400).send({ error: 'place is { last: true }, { first: true } or { after: <node id> }' });
+        const insertAt = insertPositionOf(request.body.insertAt);
+        if (insertAt === null) return response.status(400).send({ error: 'insertAt is { last: true }, { first: true } or { after: <node id> }' });
         const chat = await chatOf(request);
         const s = chat && !opening ? await chat.store.chats.messageOf(chat.tree, sibling) : null;
         if (!chat || (!opening && !s)) return response.status(409).send({ ok: false, reason: 'unknown node' });
@@ -1358,15 +1358,15 @@ router.post('/message/alternative', validateAvatarUrlMiddleware, async function 
         }
         try {
             if (opening || s?.parent === null) {
-                const added = await chats.addOpenings({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, contents, place, actor, writer: chat.writer?.() ?? null });
+                const added = await chats.addOpenings({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, contents, insertAt, actor, writer: chat.writer?.() ?? null });
                 return response.send({ ...added, ...await openingsForPage(request, chat) });
             }
             const [parent] = await chats.externalIds([(s?.parent)]);
             const nodeIds = [];
-            /** @type {import('../chat-engine.js').Place} */
-            let next = place;
+            /** @type {import('../chat-engine.js').InsertPosition} */
+            let next = insertAt;
             for (const content of contents) {
-                const added = await chats.appendMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after: parent, contents: [content], place: next, actor, writer: chat.writer?.() ?? null });
+                const added = await chats.appendMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after: parent, contents: [content], insertAt: next, actor, writer: chat.writer?.() ?? null });
                 if (!added.ok) return response.status(409).send(added);
                 nodeIds.push(added.node_ids[0]);
                 if (!('last' in next)) next = { after: added.node_ids[0] };

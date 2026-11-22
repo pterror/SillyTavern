@@ -12,7 +12,7 @@ const LOOSE = { caseSensitive: false, matchWholeWords: false };
 /**
  * @typedef {import('./key-matching.js').MatchDefaults} Defaults
  * @typedef {{ name1?: string, name2?: string }} MacroContext
- * @typedef {{ id: bigint, key: string[], names: string[], content: string, constant: boolean, caseSensitive: boolean | null, matchWholeWords: boolean | null, broken: string | null }} Facts
+ * @typedef {{ id: bigint, key: string[], names: string[], content: string, constant: boolean, caseSensitive: boolean | null, matchWholeWords: boolean | null, broken: string | null }} EntryMatchFields
  * @typedef {{ entry: bigint, name: string, spans: [number, number][] }} Reference
  * @typedef {{ entry: bigint, from: number, to: number }} Link
  */
@@ -33,9 +33,9 @@ function parseCursor(cursor) {
 /**
  * @param {import('../entity-values.js').StoredEntity} e
  * @param {boolean} owned
- * @returns {Facts}
+ * @returns {EntryMatchFields}
  */
-export function factsOf(e, owned) {
+export function matchFieldsOf(e, owned) {
     const o = entryObject(e, owned);
     if (typeof o !== 'object' || o === null || Array.isArray(o)) {
         return { id: e.id, key: [], names: [], content: '', constant: false, caseSensitive: null, matchWholeWords: null, broken: 'not an entry object' };
@@ -58,7 +58,7 @@ export function factsOf(e, owned) {
 }
 
 /**
- * @param {Facts} f
+ * @param {EntryMatchFields} f
  */
 const flagsOf = f => ({ caseSensitive: f.caseSensitive ?? undefined, matchWholeWords: f.matchWholeWords ?? undefined });
 
@@ -76,7 +76,7 @@ function nameOf(raw, macroContext) {
 /**
  * @param {string} text
  * @param {string} name
- * @param {Facts} target
+ * @param {EntryMatchFields} target
  * @param {Defaults} defaults
  * @returns {{ linked: boolean, spans: [number, number][], unlinked: boolean }}
  */
@@ -130,11 +130,11 @@ export class References {
     /**
      * @param {bigint[]} ids
      * @param {boolean} owned
-     * @returns {Promise<Facts[]>}
+     * @returns {Promise<EntryMatchFields[]>}
      */
-    async facts(ids, owned) {
+    async matchFields(ids, owned) {
         const entities = await this.lib.entities(ids);
-        return entities.flatMap(e => (e ? [factsOf(e, owned)] : []));
+        return entities.flatMap(e => (e ? [matchFieldsOf(e, owned)] : []));
     }
 
     /**
@@ -155,7 +155,7 @@ export class References {
         /** @type {Link[]} */
         const spans = [];
         for (const candidate of found.candidates) {
-            const target = /** @type {Facts} */ ({ caseSensitive: candidate.caseSensitive, matchWholeWords: candidate.matchWholeWords });
+            const target = /** @type {EntryMatchFields} */ ({ caseSensitive: candidate.caseSensitive, matchWholeWords: candidate.matchWholeWords });
             for (const raw of candidate.names) {
                 const name = nameOf(raw, this.macroContext);
                 if (name === null) continue;
@@ -192,7 +192,7 @@ export class References {
         const { id: after, position: from, looked } = parseCursor(cursor);
         const owned = await this.owned(book);
         if (owned === null) return null;
-        const [target] = await this.facts([entry], owned);
+        const [target] = await this.matchFields([entry], owned);
         if (!target) return null;
         /** @type {string[]} */
         const names = [];
@@ -296,10 +296,10 @@ export class References {
                 limit: Math.max(1, Math.min(PAGE, checksAtMost - checked)),
                 ...(position === undefined ? {} : { after: position }),
             });
-            const places = page.entries;
-            const stop = await checkEach(places.map(p => p.id), at => `p${places[at].position}`, page.more);
+            const entriesInOrder = page.entries;
+            const stop = await checkEach(entriesInOrder.map(p => p.id), at => `p${entriesInOrder[at].position}`, page.more);
             if (stop !== undefined) return answer(stop, true);
-            position = places[places.length - 1].position;
+            position = entriesInOrder[entriesInOrder.length - 1].position;
         }
     }
 }

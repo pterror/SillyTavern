@@ -1,25 +1,34 @@
 import { For, Show, createSignal } from 'solid-js';
 import { useUi } from '@st/page/context';
-import type { EntryFacts, Placement } from '../protocol.ts';
+import type { CardSettings, EntrySettings } from '../protocol.ts';
 import { useWb } from './context.ts';
 import { dismissOn } from './dismiss.ts';
-import { fill } from './words.ts';
+import { fill } from './format.ts';
 
-export const statusOf = (placement: Pick<Placement, 'disable' | 'constant' | 'vectorized'>): EntryFacts['comesIn'] =>
-    placement.disable ? 'never' : placement.constant ? 'always' : placement.vectorized ? 'found' : 'broughtUp';
+export const statusOf = (
+    settings: Pick<EntrySettings, 'disable' | 'constant' | 'vectorized'>,
+): CardSettings['comesIn'] =>
+    settings.disable ? 'never' : settings.constant ? 'always' : settings.vectorized ? 'found' : 'keyword';
 
-const STATUSES: { value: EntryFacts['comesIn']; label: string; description: string }[] = [
-    { value: 'broughtUp', label: 'Keyword', description: 'Activated by matching keys' },
+const STATUSES: { value: CardSettings['comesIn']; label: string; description: string }[] = [
+    { value: 'keyword', label: 'Keyword', description: 'Activated by matching keys' },
     { value: 'always', label: 'Constant', description: 'Always included' },
     { value: 'found', label: 'Vectorized', description: 'Activated by vector search' },
     { value: 'never', label: 'Disabled', description: 'Never included' },
 ];
 
-export function StatusDot(props: { status: EntryFacts['comesIn'] }) {
+export function StatusDot(props: { status: CardSettings['comesIn'] }) {
     const { t } = useUi();
     const label = () => STATUSES.find((status) => status.value === props.status);
-    const words = () => `${t(label()?.label ?? '')}: ${t(label()?.description ?? '')}`;
-    return <span class={`wb-status-dot wb-status-${props.status}`} role="img" aria-label={words()} title={words()} />;
+    const statusText = () => `${t(label()?.label ?? '')}: ${t(label()?.description ?? '')}`;
+    return (
+        <span
+            class={`wb-status-dot wb-status-${props.status}`}
+            role="img"
+            aria-label={statusText()}
+            title={statusText()}
+        />
+    );
 }
 
 export function StatusLegend() {
@@ -38,12 +47,12 @@ export function StatusLegend() {
     );
 }
 
-const statusChange = (status: EntryFacts['comesIn']): Partial<Placement> =>
+const statusChange = (status: CardSettings['comesIn']): Partial<EntrySettings> =>
     status === 'never'
         ? { disable: true }
         : { disable: false, constant: status === 'always', vectorized: status === 'found' };
 
-export function StatusControl(props: { book: string; entry: string; name: string; facts: EntryFacts }) {
+export function StatusControl(props: { book: string; entry: string; name: string; cardSettings: CardSettings }) {
     const { t } = useUi();
     const wb = useWb();
     const [open, setOpen] = createSignal(false);
@@ -68,16 +77,16 @@ export function StatusControl(props: { book: string; entry: string; name: string
                         <button
                             type="button"
                             class="wb-status-option"
-                            aria-pressed={props.facts.comesIn === status.value ? 'true' : 'false'}
+                            aria-pressed={props.cardSettings.comesIn === status.value ? 'true' : 'false'}
                             onClick={(event) => {
                                 event.stopPropagation();
                                 close();
                                 opener?.focus();
-                                if (props.facts.comesIn === status.value) return;
-                                void wb.edit('worldbuilding.setPlacement', {
+                                if (props.cardSettings.comesIn === status.value) return;
+                                void wb.edit('worldbuilding.setEntrySettings', {
                                     book: props.book,
                                     entry: props.entry,
-                                    version: props.facts.version,
+                                    version: props.cardSettings.version,
                                     fields: statusChange(status.value),
                                 });
                             }}
@@ -108,7 +117,7 @@ export function StatusControl(props: { book: string; entry: string; name: string
                     setOpen(!open());
                 }}
             >
-                <StatusDot status={props.facts.comesIn} />
+                <StatusDot status={props.cardSettings.comesIn} />
             </button>
             <Show when={open()}>
                 <Picker />

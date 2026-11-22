@@ -2,7 +2,7 @@ import { expect, test } from 'vite-plus/test';
 import { requestFitsBudget } from '../protocol.ts';
 import { gistOf } from './Cards.tsx';
 import { pageLayout } from './layout.ts';
-import { chanceOf, comesOf } from './Placement.tsx';
+import { chanceOf, comesOf } from './EntrySettings.tsx';
 import { NOTHING_TYPED, filterOf } from './Search.tsx';
 import { paragraphsOf } from './Text.tsx';
 
@@ -32,7 +32,7 @@ test('shows the first paragraph on a card unless it is just the name', () => {
     expect(gistOf({ label: { thing: '1', text: 'Ilse', labelKind: 'name' }, text: '\nFirst line.\nSecond.' })).toBe(
         'First line.',
     );
-    expect(gistOf({ label: { thing: '1', text: 'Bells ring', labelKind: 'opening' }, text: 'Bells ring.' })).toBe('');
+    expect(gistOf({ label: { thing: '1', text: 'Bells ring', labelKind: 'excerpt' }, text: 'Bells ring.' })).toBe('');
 });
 
 test('builds the prompt sentence from upstream fields', () => {

@@ -20,9 +20,9 @@ export function storedLinks(stored) {
  */
 function linkItems(stored) {
     if (!stored) return [];
-    const { lists, places } = storedValues(stored);
+    const { lists, positions } = storedValues(stored);
     const texts = lists.get(LINKS) ?? [];
-    return (places.get(LINKS) ?? []).map((p, i) => ({ ...p, book: texts[i] === '' ? null : BigInt(texts[i]) }));
+    return (positions.get(LINKS) ?? []).map((p, i) => ({ ...p, book: texts[i] === '' ? null : BigInt(texts[i]) }));
 }
 
 /**
@@ -76,22 +76,22 @@ export function linkListRecords(entity, before, after, nextItem = 1 + Math.max(0
     const anchors = new Set();
     for (let i = best.indexOf(Math.max(0, ...best)); i !== -1 && kept.length > 0; i = from[i]) anchors.add(kept[i].book);
     /** @type {(number | null)[]} */
-    const places = after.map(b => (anchors.has(b) ? /** @type {any} */ (had.get(b)).position : null));
+    const positions = after.map(b => (anchors.has(b) ? /** @type {any} */ (had.get(b)).position : null));
     const bookByPosition = new Map(before.filter(l => afterBooks.has(l.book) && !anchors.has(l.book)).map(l => [l.position, l.book]));
     let fits = true;
     for (let i = 0; i < after.length;) {
-        if (places[i] !== null) {
+        if (positions[i] !== null) {
             i++;
             continue;
         }
         let j = i;
-        while (j < after.length && places[j] === null) j++;
-        const lo = i > 0 ? /** @type {number} */ (places[i - 1]) : -1;
-        const hi = j < after.length ? /** @type {number} */ (places[j]) : lo + POSITION_GAP * (j - i + 1);
+        while (j < after.length && positions[j] === null) j++;
+        const lo = i > 0 ? /** @type {number} */ (positions[i - 1]) : -1;
+        const hi = j < after.length ? /** @type {number} */ (positions[j]) : lo + POSITION_GAP * (j - i + 1);
         const step = Math.floor((hi - lo) / (j - i + 1));
-        for (let k = i; k < j; k++) places[k] = lo + step * (k - i + 1);
+        for (let k = i; k < j; k++) positions[k] = lo + step * (k - i + 1);
         for (let k = i; k < j; k++) {
-            const by = bookByPosition.get(/** @type {number} */ (places[k]));
+            const by = bookByPosition.get(/** @type {number} */ (positions[k]));
             if (by !== undefined && by !== after[k]) fits = false;
         }
         if (step < 1) fits = false;
@@ -99,11 +99,11 @@ export function linkListRecords(entity, before, after, nextItem = 1 + Math.max(0
     }
     if (!fits) {
         const top = before.reduce((m, l) => Math.max(m, l.position), 0);
-        for (let i = 0; i < after.length; i++) places[i] = top + POSITION_GAP * (i + 1);
+        for (let i = 0; i < after.length; i++) positions[i] = top + POSITION_GAP * (i + 1);
     }
     let item = nextItem;
     after.forEach((book, i) => {
-        const position = /** @type {number} */ (places[i]);
+        const position = /** @type {number} */ (positions[i]);
         const l = had.get(book);
         if (l) {
             if (l.position !== position) records.push({ kind: 'itemPlace', entity, list, item: l.item, position });

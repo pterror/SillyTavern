@@ -68,7 +68,7 @@ test('links entry names in messages and shows their card on hover', async ({ pag
         await expect(card).toBeVisible();
         await expect(card.locator('.wb-entry-title')).toHaveText('Ilse Varro');
         await expect(card.locator('.wb-entry-readonly')).toHaveText('Ilse keeps the Lantern House and its ledger.');
-        await expect(card.locator('.wb-hover-why')).toHaveCount(0);
+        await expect(card.locator('.wb-hover-reason')).toHaveCount(0);
         await page.mouse.move(0, 0);
         await expect(card).toBeHidden();
 

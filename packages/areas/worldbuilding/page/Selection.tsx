@@ -4,14 +4,14 @@ import { LOOP_CHECK_VISITS_PER_WRITE } from '../protocol.ts';
 import { useWb } from './context.ts';
 import { float } from '@st/page/popover';
 import { TargetPicker } from './Picker.tsx';
-import { fill } from './words.ts';
+import { fill } from './format.ts';
 
-export type Selected = { words: string; left: number; top: number; bottom: number; right: number };
+export type Selected = { keyText: string; left: number; top: number; bottom: number; right: number };
 
 const MENU_WIDTH_PX = 300;
 
 // The words a selection holds as a key would be written: white space runs as one space, none around them.
-export const wordsOf = (text: string): string => text.replace(/\s+/gu, ' ').trim();
+export const collapseWhitespace = (text: string): string => text.replace(/\s+/gu, ' ').trim();
 
 export function SelectionMenu(props: {
     selected: Selected;
@@ -62,7 +62,7 @@ export function SelectionMenu(props: {
                                     wb.act('worldbuilding.createEntry', {
                                         book: props.book,
                                         after: props.entry,
-                                        name: props.selected.words,
+                                        name: props.selected.keyText,
                                         relation: null,
                                         open: null,
                                         loopCheckLimit: LOOP_CHECK_VISITS_PER_WRITE,
@@ -70,7 +70,7 @@ export function SelectionMenu(props: {
                                 )
                             }
                         >
-                            {fill(t('New entry “${0}”'), props.selected.words)}
+                            {fill(t('New entry “${0}”'), props.selected.keyText)}
                         </button>
                         <button class="list-group-item" type="button" role="menuitem" onClick={() => setAdding('name')}>
                             {t('Add as name key to…')}
@@ -91,7 +91,7 @@ export function SelectionMenu(props: {
                         class="wb-selmenu-pick st-floating"
                         heading={fill(
                             as === 'name' ? t('Add “${0}” as name key to') : t('Add “${0}” as key to'),
-                            props.selected.words,
+                            props.selected.keyText,
                         )}
                         book={props.book}
                         kind={props.kind}
@@ -102,7 +102,7 @@ export function SelectionMenu(props: {
                                     book: props.book,
                                     entry: target,
                                     version: null,
-                                    keys: [props.selected.words],
+                                    keys: [props.selected.keyText],
                                     as,
                                 }),
                             )

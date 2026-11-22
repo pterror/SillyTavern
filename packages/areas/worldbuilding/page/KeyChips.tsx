@@ -2,19 +2,19 @@ import { For, Show, createSignal, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useUi } from '@st/page/context';
 import { Name } from '@st/page/name';
-import { KEY_SHARERS_VIEW, KEY_SUGGESTIONS_VIEW } from '../protocol.ts';
-import type { EntryVersion, KeySharersView, KeySuggestionsView } from '../protocol.ts';
+import { KEY_ENTRIES_VIEW, KEY_SUGGESTIONS_VIEW } from '../protocol.ts';
+import type { EntryVersion, KeyEntriesView, KeySuggestionsView } from '../protocol.ts';
 import { useWb } from './context.ts';
 import { dismissOn } from './dismiss.ts';
 import { isPattern, splitKeys } from './keyText.ts';
 import { loadedView } from './views.ts';
-import { count, fill } from './words.ts';
+import { count, fill } from './format.ts';
 
 // What the chips are: the entry's names, its keys that only bring it up, or its secondary keys.
 export type KeyKind = 'name' | 'trigger' | 'secondary';
 export type KeyChip = { text: string; alsoBringsUp?: number };
 
-const WORDS: Record<KeyKind, { chip: string; add: string; field: string }> = {
+const KEY_KIND_LABELS: Record<KeyKind, { chip: string; add: string; field: string }> = {
     name: { chip: '“${0}”, name', add: 'Add name', field: 'Name' },
     trigger: { chip: '“${0}”, trigger', add: 'Add trigger', field: 'Trigger' },
     secondary: { chip: '“${0}”, secondary trigger', add: 'Add secondary trigger', field: 'Secondary trigger' },
@@ -37,9 +37,9 @@ export function KeyChips(props: {
     kind: KeyKind;
     chips: KeyChip[];
     // The open entry's page: a key says which other entries it brings up, and asks who they are when opened.
-    sharers?: boolean;
+    showsKeyEntries?: boolean;
     compact?: boolean;
-    addWords?: string | undefined;
+    addLabel?: string | undefined;
     // Whether a "+" adds keys; default yes.
     canAdd?: boolean;
 }) {
@@ -51,7 +51,7 @@ export function KeyChips(props: {
     const edited = () => ({ ...at(), version: props.version });
     const texts = () => props.chips.map((chip) => chip.text);
     const secondary = (keysecondary: string[]) =>
-        wb.edit('worldbuilding.setPlacement', { ...edited(), fields: { keysecondary, selective: true } });
+        wb.edit('worldbuilding.setEntrySettings', { ...edited(), fields: { keysecondary, selective: true } });
     const add = (keys: string[]) => {
         const fresh = keys.filter((key) => !texts().includes(key));
         if (fresh.length === 0) return;
@@ -73,11 +73,11 @@ export function KeyChips(props: {
     const edit = (chip: KeyChip) => {
         setAdding(false);
         setEditing(chip.text);
-        if (props.sharers === true && (chip.alsoBringsUp ?? 0) > 0)
-            void wb.act('worldbuilding.showKeySharers', { ...at(), key: chip.text });
+        if (props.showsKeyEntries === true && (chip.alsoBringsUp ?? 0) > 0)
+            void wb.act('worldbuilding.showKeyEntries', { ...at(), key: chip.text });
     };
-    const words = () => WORDS[props.kind];
-    const plusWords = () => props.addWords ?? '+';
+    const kindLabels = () => KEY_KIND_LABELS[props.kind];
+    const addButtonLabel = () => props.addLabel ?? '+';
     return (
         <>
             <For each={props.chips}>
@@ -91,7 +91,7 @@ export function KeyChips(props: {
                                     'tag wb-key',
                                     { 'wb-pattern': isPattern(chip.text), 'wb-compact': props.compact },
                                 ]}
-                                aria-label={fill(t(words().chip), chip.text)}
+                                aria-label={fill(t(kindLabels().chip), chip.text)}
                                 title={chip.text}
                                 onClick={() => edit(chip)}
                             >
@@ -145,20 +145,20 @@ export function KeyChips(props: {
                         <button
                             type="button"
                             class={['menu_button margin0 whitespacenowrap wb-key-add', { 'wb-compact': props.compact }]}
-                            aria-label={t(words().add)}
-                            title={t(words().add)}
+                            aria-label={t(kindLabels().add)}
+                            title={t(kindLabels().add)}
                             onClick={() => {
                                 setEditing(null);
                                 setAdding(true);
                             }}
                         >
-                            {t(plusWords())}
+                            {t(addButtonLabel())}
                         </button>
                     }
                 >
                     <KeyField
                         book={props.book}
-                        label={t(words().field)}
+                        label={t(kindLabels().field)}
                         initial=""
                         several
                         taken={texts()}
@@ -316,17 +316,17 @@ function KeyMenu(props: {
 }) {
     const { client, t } = useUi();
     const wb = useWb();
-    const sharers = loadedView<KeySharersView>(client, KEY_SHARERS_VIEW);
+    const keyEntriesView = loadedView<KeyEntriesView>(client, KEY_ENTRIES_VIEW);
     const others = () => {
-        const keySharers = sharers();
+        const keyEntries = keyEntriesView();
         if (
-            !keySharers ||
-            keySharers.book === null ||
-            keySharers.key !== props.chip.text ||
-            keySharers.entry !== props.entry
+            !keyEntries ||
+            keyEntries.book === null ||
+            keyEntries.key !== props.chip.text ||
+            keyEntries.entry !== props.entry
         )
             return null;
-        return keySharers;
+        return keyEntries;
     };
     const target = (): 'name' | 'trigger' | null =>
         props.kind === 'name' ? 'trigger' : props.kind === 'trigger' && !isPattern(props.chip.text) ? 'name' : null;
@@ -340,10 +340,10 @@ function KeyMenu(props: {
                 )}
             </Show>
             <Show when={(props.chip.alsoBringsUp ?? 0) > 0 && others()}>
-                {(keySharers) => (
+                {(keyEntries) => (
                     <div class="wb-pop-shared">
                         {t('Also activates ')}
-                        <For each={keySharers().entries}>
+                        <For each={keyEntries().entries}>
                             {(other, n) => (
                                 <>
                                     {n() > 0 ? ', ' : ''}
@@ -359,7 +359,7 @@ function KeyMenu(props: {
                                 </>
                             )}
                         </For>
-                        <Show when={keySharers().more}>{t(' and more')}</Show>
+                        <Show when={keyEntries().more}>{t(' and more')}</Show>
                     </div>
                 )}
             </Show>

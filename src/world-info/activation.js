@@ -30,10 +30,10 @@ import { substituteParams } from '../macro-substitution.js';
  */
 
 /**
- * @typedef {'always' | 'sticky' | 'decorator' | 'key'} ActivationWhy
+ * @typedef {'always' | 'sticky' | 'decorator' | 'key'} ActivationReason
  * @typedef {{
  *   entry: WIEntry,
- *   why: ActivationWhy,
+ *   why: ActivationReason,
  *   step: number,
  *   keys: {key: string, sources: import('./key-matching.js').ScanSource[]}[],
  *   via: WIEntry[],
@@ -121,7 +121,7 @@ export async function activateWorldInfoEntries(entries, chatMessages, options) {
     let activatedText = '';
     let scanState = scan_state.INITIAL;
     let step = 0;
-    /** @type {Map<WIEntry, {why: ActivationWhy, keys: {key: string, sources: import('./key-matching.js').ScanSource[]}[]}>} */
+    /** @type {Map<WIEntry, {why: ActivationReason, keys: {key: string, sources: import('./key-matching.js').ScanSource[]}[]}>} */
     const why = new Map();
     /** @type {Map<WIEntry, CutTrace['why']>} */
     const cut = new Map();

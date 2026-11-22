@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { pageFactsOf } from '../macro-facts.js';
+import { pageContextOf } from '../macro-context.js';
 import { displayedMacroValues, sentMacroValues } from '../message-macros.js';
 import { cardTokenCounts, greetingTokenCount } from '../card-token-counts.js';
 import fs from 'node:fs';
@@ -1242,13 +1242,13 @@ export function changeGreetings(p) {
  * @param {string} avatar
  * @param {{id: number, text: string, hash: number}} edit
  * @param {any[]} moves
- * @param {{directories: import('../users.js').UserDirectoryList, pageFacts?: unknown}} options
+ * @param {{directories: import('../users.js').UserDirectoryList, pageContext?: unknown}} options
  */
-async function greetingOpeningAnswer(store, tree, card, avatar, edit, moves, { directories, pageFacts }) {
+async function greetingOpeningAnswer(store, tree, card, avatar, edit, moves, { directories, pageContext }) {
     const answer = await greetingOpeningEdit(store, tree, card, avatar, edit, moves);
     const owner = answer.owner;
     const opening_macros = await sentMacroValues(directories, { avatar: 'avatar_url' in owner ? owner.avatar_url : null,
-        groupId: 'group_id' in owner ? owner.group_id : null, pageFacts }, { alternatives: [{ ...answer.speaker, mes: edit.text, is_user: false }] });
+        groupId: 'group_id' in owner ? owner.group_id : null, pageContext }, { alternatives: [{ ...answer.speaker, mes: edit.text, is_user: false }] });
     return { ...answer, opening_macros };
 }
 
@@ -2348,7 +2348,7 @@ router.get('/changes/stream', async function (request, response) {
                 if (tab) {
                     const here = await store.chats.pointer(tab.session);
                     if (here && (here.tree === event.card || (await store.people.members(here.tree)).some(member => member.id === event.card))) {
-                        opening = { ...await greetingOpeningAnswer(store, here.tree, event.card, event.avatar, event.edit, event.moves, { directories: request.user.directories, pageFacts: pageFactsOf(request) }), revision: event.revision };
+                        opening = { ...await greetingOpeningAnswer(store, here.tree, event.card, event.avatar, event.edit, event.moves, { directories: request.user.directories, pageContext: pageContextOf(request) }), revision: event.revision };
                     }
                 }
                 send({ type: 'greeting-edit', avatar: event.avatar, edit: event.edit, base_revision: event.base_revision, revision: event.revision, greeting_edit: opening });
@@ -2427,7 +2427,7 @@ async function tabStreamSession(request, store, send) {
         if (!key) return null;
         return key.type === TYPE.group ? { group: key.key } : { avatar: key.key };
     };
-    send({ type: 'session', session, held: claim.held, place: claim.held ? null : await chats.sessionPlace(session) });
+    send({ type: 'session', session, held: claim.held, position: claim.held ? null : await chats.sessionPosition(session) });
     if (claim.held) return null;
     if (claim.reused) {
         for await (const page of chats.currentChats(session)) {
@@ -2441,7 +2441,7 @@ async function tabStreamSession(request, store, send) {
     }
     /** @type {bigint | null} */
     let sid = await chats.sessionId(session);
-    /** @type {{ place: string, hash: number } | null} */
+    /** @type {{ chatAt: string, hash: number } | null} */
     let statePushed = null;
     let stateChain = Promise.resolve();
     const pushState = async (/** @type {any[]} */ records) => {
@@ -2454,7 +2454,7 @@ async function tabStreamSession(request, store, send) {
         if (here === null) return;
         let touched = false;
         for (const r of theirs) {
-            const where = await chats.stateChangePlace(r);
+            const where = await chats.stateChangeTarget(r);
             if (where !== null && (where.tree === null || where.tree === here.tree)) {
                 touched = true;
                 break;
@@ -2463,11 +2463,11 @@ async function tabStreamSession(request, store, send) {
         if (!touched) return;
         const chatState = await chats.stateAt({ tree: here.tree, at: here.at, session });
         if (chatState === null || !('state' in chatState)) return;
-        const place = `${here.tree}:${here.at ?? ''}`;
-        if (statePushed?.place === place && statePushed.hash === chatState.hash) return;
+        const chatAt = `${here.tree}:${here.at ?? ''}`;
+        if (statePushed?.chatAt === chatAt && statePushed.hash === chatState.hash) return;
         const tree = await ownerOf(here.tree);
         if (!tree) return;
-        statePushed = { place, hash: chatState.hash };
+        statePushed = { chatAt, hash: chatState.hash };
         send({ type: 'state', tree, at: here.at, state: chatState.state });
     };
     /** @type {{ tree: bigint, json: string } | null} */
@@ -2481,7 +2481,7 @@ async function tabStreamSession(request, store, send) {
         const cards = 'group' in owner ? [here.tree, ...(await store.people.members(here.tree)).map(m => m.id)] : [here.tree];
         if (!records.some(r => cards.includes(r.entity))) return;
         const named = 'group' in owner ? { group_id: owner.group } : { avatar: owner.avatar };
-        const openings = await countedOpeningState(request.user.directories, { store, tree: here.tree, actor: { user: request.user.profile.handle, session }, owner: 'group' in owner ? { groupId: owner.group } : { avatar: owner.avatar }, pageFacts: pageFactsOf(request) });
+        const openings = await countedOpeningState(request.user.directories, { store, tree: here.tree, actor: { user: request.user.profile.handle, session }, owner: 'group' in owner ? { groupId: owner.group } : { avatar: owner.avatar }, pageContext: pageContextOf(request) });
         const json = JSON.stringify(openings);
         if (openingsPushed?.tree === here.tree && openingsPushed.json === json) return;
         openingsPushed = { tree: here.tree, json };
@@ -2511,7 +2511,7 @@ async function tabStreamSession(request, store, send) {
                 const tree = await ownerOf(r.tree);
                 if (tree) send({ type: 'current-chat', tree, bookmark: r.bookmark === undefined ? null : String(r.bookmark) });
             }
-            if (moved) send({ type: 'session-place', place: await chats.sessionPlace(session) });
+            if (moved) send({ type: 'session-position', position: await chats.sessionPosition(session) });
         },
         release: claim.release,
     };

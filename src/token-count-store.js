@@ -123,7 +123,7 @@ async function readOrMiss(read) {
  * @param {string | null} args.identity
  * @param {import('./users.js').UserDirectoryList} args.directories
  * @param {import('./tokenizer-resolve.js').EncodeWithTokenizerTypeOptions} [args.encodeOptions]
- * @param {import('./tokenizer-resolve.js').TokenizerIdentityFacts} [args.identityFacts]
+ * @param {import('./tokenizer-resolve.js').TokenizerConnection} [args.tokenizerConnection]
  * @param {PendingTokenRows} [args.pending]
  * @param {(text: string, answeredOut: AnsweredOut) => Promise<ArrayLike<number> | null>} [args.encode]
  * @param {(messages: object[], answeredOut: AnsweredOut) => Promise<number>} [args.countMessages]
@@ -135,7 +135,7 @@ export function createStoredCounter({
     identity,
     directories,
     encodeOptions = {},
-    identityFacts = {},
+    tokenizerConnection = {},
     pending = { counts: [], ids: [] },
     encode = undefined,
     countMessages = undefined,
@@ -221,7 +221,7 @@ export function createStoredCounter({
         if (answered === null || answered === undefined || (kind === TOKEN_KEY_KINDS.IDS && result === null)) {
             return result;
         }
-        const answeredIdentity = answered === resolved ? identity : await tokenizerIdentity(answered, identityFacts);
+        const answeredIdentity = answered === resolved ? identity : await tokenizerIdentity(answered, tokenizerConnection);
         if (answeredIdentity === null) {
             return result;
         }
@@ -273,7 +273,7 @@ export function createStoredCounter({
         if (answered === null || answered === undefined || result.ids === null) {
             return result;
         }
-        const answeredIdentity = answered === resolved ? identity : await tokenizerIdentity(answered, identityFacts);
+        const answeredIdentity = answered === resolved ? identity : await tokenizerIdentity(answered, tokenizerConnection);
         if (answeredIdentity === null) {
             return result;
         }
@@ -310,8 +310,8 @@ export function createStoredCounter({
  */
 export function createStoredEncoder({ directories, pending, llamaCppProps = undefined }) {
     return async (resolved, encode) => {
-        const identityFacts = { llamaCppProps: llamaCppProps?.props };
-        const identity = await tokenizerIdentity(resolved, identityFacts);
-        return createStoredCounter({ resolved, identity, directories, identityFacts, pending, encode }).encodeText;
+        const tokenizerConnection = { llamaCppProps: llamaCppProps?.props };
+        const identity = await tokenizerIdentity(resolved, tokenizerConnection);
+        return createStoredCounter({ resolved, identity, directories, tokenizerConnection, pending, encode }).encodeText;
     };
 }

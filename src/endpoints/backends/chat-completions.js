@@ -86,7 +86,7 @@ import { getCookieSecret } from '../../users.js';
 import { fetchGoogleModels, GoogleModelsHttpError } from './google-models.js';
 import { encodeContent, encodeIndexFrame, encodeReasoningFrame, encodeStoredReplyFrame, encodeToolCallDeltaFrame, encodeControlFrame, createGenerationRecord, createResumableWriter, detachFromResponse, writeStoredMessagesFrame } from './llamacpp-compact-stream.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
-import { pageFactsOf, macroVariableChanges, storeMacroVariables } from '../../macro-facts.js';
+import { pageContextOf, macroVariableChanges, storeMacroVariables } from '../../macro-context.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
 
 const API_OPENAI = 'https://api.openai.com/v1';
@@ -2483,7 +2483,7 @@ export async function chatCompletionParameters(directories, {
  * @param {boolean} [params.isContinue]
  * @param {boolean} [params.isSwipe]
  * @param {string} [params.userMessageText]
- * @param {import('../../macro-facts.js').PageMacroFacts} [params.pageFacts]
+ * @param {import('../../macro-context.js').PageMacroContext} [params.pageContext]
  * @param {import('../../prompt/injections.js').PageInjections} [params.pageInjections]
  * @param {object} [params.userMessageExtra]
  * @param {any[]} [params.clientToolSchemas]
@@ -2497,7 +2497,7 @@ export async function chatCompletionParameters(directories, {
  */
 export async function buildRawActionChatCompletionRequest(directories, {
     characterAvatar, groupId, chat, nodeId,
-    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, pageFacts = {}, pageInjections = {},
+    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, pageContext = {}, pageInjections = {},
     clientToolSchemas, stealthClientToolNames, jsonSchema = null, quiet = {}, responseLength, dryRun = false, skipWorldInfoAndNote = false,
 } = {}) {
     if (!characterAvatar && !groupId) {
@@ -2540,7 +2540,7 @@ export async function buildRawActionChatCompletionRequest(directories, {
     const tokenCountRows = { counts: [], ids: [] };
     const orchestratorInput = await resolveChatCompletionGenerationInput(directories, {
         avatar: characterAvatar, groupId, chatContext: chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, pageFacts, pageInjections, llamaCppProps, tokenCountRows,
+        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, pageContext, pageInjections, llamaCppProps, tokenCountRows,
         quietPrompt: quiet.quietPrompt, quietImage: quiet.quietImage, responseLength, dryRun, skipWorldInfoAndNote,
         macroExtras: {
             imageInlining: mediaInliningEnabled, videoInlining: mediaInliningEnabled, audioInlining: mediaInliningEnabled,
@@ -3126,7 +3126,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
             answerSessionOnHeaders(response, chat.session);
             const turn = await generateTurnOf(response, chat, request.body);
             if (!turn) return;
-            const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageFacts, pageInjections, skipWorldInfoAndNote } = turn;
+            const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, pageContext, pageInjections, skipWorldInfoAndNote } = turn;
 
             const isToolResult = type === 'tool_result';
             if (isToolResult) {
@@ -3154,7 +3154,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
                     type: isToolResult ? 'normal' : type, isImpersonate, isContinue, isSwipe,
                     userMessageText: isToolResult ? undefined : userMessageText,
                     userMessageExtra: isToolResult ? undefined : userMessageExtra,
-                    pageFacts,
+                    pageContext,
                     pageInjections,
                     clientToolSchemas,
                     stealthClientToolNames,
@@ -3188,7 +3188,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
             if (!skipPersistence) {
                 chat.session.actor();
                 pendingAssistantPersist = {
-                    chat, directories, pageFacts: pageFactsOf(request), anchorNodeId: replyAnchorNodeId, name2: built.name2,
+                    chat, directories, pageContext: pageContextOf(request), anchorNodeId: replyAnchorNodeId, name2: built.name2,
                     isSwipe, isContinue, anchorContent: continuesUserMessage ? userMessage : built.anchorContent,
                     activations: built.activations,
                     sentNodeId: replyAnchorNodeId !== built.anchorNodeId ? replyAnchorNodeId : null,

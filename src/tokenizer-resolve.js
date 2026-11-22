@@ -409,7 +409,7 @@ export function tokenizerOutcomeBasis(resolved, outcome) {
 }
 
 /**
- * @typedef {object} TokenizerIdentityFacts
+ * @typedef {object} TokenizerConnection
  * @property {string} [textgenApiType]
  * @property {any} [llamaCppProps]
  * @property {import('./tokenizer-map-resolution.js').MapDeps['registry']} [registry]
@@ -417,24 +417,24 @@ export function tokenizerOutcomeBasis(resolved, outcome) {
 
 /**
  * @param {ResolvedTokenizer|LocalTokenizer|null|undefined} tokenizer
- * @param {TokenizerIdentityFacts} [facts]
+ * @param {TokenizerConnection} [tokenizerConnection]
  * @returns {Promise<string|null>}
  */
-export async function tokenizerIdentity(tokenizer, facts = {}) {
+export async function tokenizerIdentity(tokenizer, tokenizerConnection = {}) {
     if (!tokenizer || ('kind' in tokenizer && tokenizer.kind === 'estimate')) {
         return null;
     }
     const { id } = tokenizer;
     const isTextgenRemote = id === tokenizers.API_TEXTGENERATIONWEBUI || id === tokenizers.API_CURRENT;
-    if (('llamaCpp' in tokenizer && tokenizer.llamaCpp) || (isTextgenRemote && facts.textgenApiType === TEXTGEN_TYPES.LLAMACPP)) {
-        return llamaCppIdentity(facts.llamaCppProps);
+    if (('llamaCpp' in tokenizer && tokenizer.llamaCpp) || (isTextgenRemote && tokenizerConnection.textgenApiType === TEXTGEN_TYPES.LLAMACPP)) {
+        return llamaCppIdentity(tokenizerConnection.llamaCppProps);
     }
     if (isTextgenRemote || id === tokenizers.API_KOBOLD || id === tokenizers.NONE || ('kind' in tokenizer && tokenizer.kind === 'remote')) {
         return null;
     }
     try {
         if (tokenizer.source) {
-            return registryIdentity(tokenizer.source, facts.registry);
+            return registryIdentity(tokenizer.source, tokenizerConnection.registry);
         }
         if (id === tokenizers.OPENAI) {
             return getTiktokenIdentity(String(tokenizer.model));
@@ -443,8 +443,8 @@ export async function tokenizerIdentity(tokenizer, facts = {}) {
             return getTiktokenIdentity('gpt2');
         }
         const key = TOKENIZER_TYPE_KEYS[id];
-        if (key && findTokenizerSource(key, facts.registry)) {
-            return registryIdentity(key, facts.registry);
+        if (key && findTokenizerSource(key, tokenizerConnection.registry)) {
+            return registryIdentity(key, tokenizerConnection.registry);
         }
         return key ? await getLocalTokenizerFileIdentity(key) : null;
     } catch (error) {
@@ -468,7 +468,7 @@ function llamaCppIdentity(props) {
 
 /**
  * @param {string} source
- * @param {TokenizerIdentityFacts['registry']} registry
+ * @param {TokenizerConnection['registry']} registry
  * @returns {string|null}
  */
 function registryIdentity(source, registry) {

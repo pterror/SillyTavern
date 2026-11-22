@@ -6,7 +6,7 @@ import type { Wb } from './context.ts';
 
 type Selected = Extract<SelectionView, { book: string }>;
 
-export type Picking = {
+export type SelectionModel = {
     isSelected(entry: string): boolean;
     // Whether the checkboxes stay shown: something is selected, or taps select.
     showing(): boolean;
@@ -38,7 +38,7 @@ export function picking(
     list: () => HTMLElement | undefined,
     page: () => HTMLElement | undefined,
     active: () => boolean,
-): Picking {
+): SelectionModel {
     const { commands, focusActions, t } = useUi();
     let anchor: string | null = null;
     let run: { from: string; to: string; selected: boolean } | null = null;

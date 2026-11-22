@@ -66,17 +66,17 @@ test('converts a store without the markers once', async () => {
     const { id: book } = /** @type {{ id: bigint }} */ (await store.lib.books.find('Imported'));
     const entities = (await store.lib.books.storedEntries(book)).map(({ entity }) => entity.id);
     const counts = async (/** @type {any} */ lib) => ({
-        offer: await lib.books.namesOffer(book),
+        suggestion: await lib.books.nameSuggestion(book),
         keys: await Promise.all(entities.map(async entry => (await lib.store.worldQuery('worldbuildingEntry', { book, entry })).keys)),
-        sharers: await lib.store.worldQuery('worldbuildingKeySharers', { book, entry: entities[0], key: 'Ilse', limit: 5 }),
+        keyEntries: await lib.store.worldQuery('worldbuildingKeyEntries', { book, entry: entities[0], key: 'Ilse', limit: 5 }),
         stats: await lib.store.worldQuery('bookStats', { book, entries: [] }),
         byTitle: await lib.store.worldQuery('worldbuildingSorted', { book, sort: 'title', descending: true, firstRank: 0, limit: 10 }),
         links: (await lib.store.worldQuery('textLinkCandidates', { book, entry: entities[0], text: 'Ilse keeps the lamp of Varro.', maxReads: 1000 })).candidates,
     });
     const before = await counts(store.lib);
-    expect(before.offer).toMatchObject({ namedEntries: 1, offeredEntries: 1 });
+    expect(before.suggestion).toMatchObject({ namedEntries: 1, suggestedEntries: 1 });
     expect(before.keys[0]).toEqual([{ text: 'Ilse', isName: false, alsoBringsUp: 1 }, { text: 'lamp', isName: false, alsoBringsUp: 0 }]);
-    expect(before.sharers).toEqual({ entries: [{ thing: String(entities[1]), text: 'The House', labelKind: 'title' }], more: false });
+    expect(before.keyEntries).toEqual({ entries: [{ thing: String(entities[1]), text: 'The House', labelKind: 'title' }], more: false });
     expect(before.stats.entries).toBe(3);
     expect(before.byTitle).toEqual([entities[2], entities[1], entities[0]]);
     expect(before.links).toEqual([{ entry: entities[2], names: ['Varro'], caseSensitive: null, matchWholeWords: null }]);

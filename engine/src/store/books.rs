@@ -961,7 +961,7 @@ pub fn all_entries(view: &View, book: u64) -> Result<Vec<(u64, u64)>, StoreError
     Ok(out)
 }
 
-pub fn item_places(view: &View, entity: u64, list: u64, items: &[u64]) -> Result<Js, StoreError> {
+pub fn item_positions(view: &View, entity: u64, list: u64, items: &[u64]) -> Result<Js, StoreError> {
     let mut out = Vec::with_capacity(items.len());
     for item in items {
         let mut k = key::ids(key::ITEM_AT, entity, list);
@@ -1077,7 +1077,7 @@ pub struct BookWithEntries {
     pub original: Option<Box<BookWithEntries>>,
 }
 
-const PLACES_PAGE: usize = 1000;
+const POSITIONS_PAGE: usize = 1000;
 
 fn read_book(view: &View, book: u64, world: bool) -> Result<BookWithEntries, StoreError> {
     let prefix = key::ids(key::ITEM, book, ENTRIES);
@@ -1085,8 +1085,8 @@ fn read_book(view: &View, book: u64, world: bool) -> Result<BookWithEntries, Sto
     let mut start = prefix.clone();
     let mut entries = Vec::new();
     loop {
-        let found = view.scan(&start, &end, PLACES_PAGE)?;
-        let full = found.len() == PLACES_PAGE;
+        let found = view.scan(&start, &end, POSITIONS_PAGE)?;
+        let full = found.len() == POSITIONS_PAGE;
         let mut last = None;
         for (k, v) in found {
             let mut at = prefix.len();

@@ -19,7 +19,7 @@ pub mod library_query;
 pub mod library_search;
 pub mod local_import;
 pub mod lock;
-pub mod names_offer;
+pub mod name_suggestion;
 pub mod order;
 pub mod overview;
 pub mod prune;
@@ -76,7 +76,7 @@ pub enum TagState {
 
 fn tag_status(v: &View, k: &[u8]) -> StoreResult<Option<TagStatus>> {
     if let Some(id) = library::entity_by_key(v, library::TAG, k)? {
-        let state = if tags::place(v, id)?.is_some() {
+        let state = if tags::sort_key(v, id)?.is_some() {
             TagState::Live
         } else {
             TagState::Undefined
@@ -91,7 +91,7 @@ fn tag_status(v: &View, k: &[u8]) -> StoreResult<Option<TagStatus>> {
         return Ok(None);
     };
     let into = match library::resolve_tag(v, id)? {
-        Some(t) if tags::place(v, t)?.is_some() => tags::key_of(v, t)?,
+        Some(t) if tags::sort_key(v, t)?.is_some() => tags::key_of(v, t)?,
         _ => None,
     };
     Ok(Some(TagStatus {
@@ -2223,7 +2223,7 @@ mod library_search_diff_tests;
 #[cfg(test)]
 mod library_tests;
 #[cfg(test)]
-mod names_offer_tests;
+mod name_suggestion_tests;
 #[cfg(test)]
 mod overview_tests;
 #[cfg(test)]

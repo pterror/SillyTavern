@@ -1285,7 +1285,7 @@ function MarkPanel(props: { view: Open; state: LookState }) {
     );
 }
 
-const KIND_WORDS: Record<Open['kind'], string> = {
+const KIND_LABELS: Record<Open['kind'], string> = {
     entry: 'Entry',
     world: 'World',
     character: 'Character',
@@ -1300,7 +1300,7 @@ function Renders(props: { view: Open; markOpen: boolean; onMark: () => void }) {
     const picture = () => pictureUrl(props.view);
     const where = () => {
         const world = props.view.levels.find((l) => l.kind === 'world');
-        return props.view.kind === 'entry' && world?.kind === 'world' ? world.name : t(KIND_WORDS[props.view.kind]);
+        return props.view.kind === 'entry' && world?.kind === 'world' ? world.name : t(KIND_LABELS[props.view.kind]);
     };
     const time = new Date(2026, 0, 1, 21, 42).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     const big = (class_: string) => (

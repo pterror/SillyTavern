@@ -174,7 +174,7 @@ function modelApply(book, entryChanges, fieldChanges) {
         // eslint-disable-next-line eqeqeq
         original.entries = original.entries.filter((/** @type {any} */ item) => !deletedUids.some(uid => item?.uid == uid));
     }
-    return json({ ok: true, entries, deleted, fields, conflicts, unreachedLoops: [] });
+    return json({ ok: true, entries, deleted, fields, conflicts, unreachableLoops: [] });
 }
 
 /**
@@ -247,7 +247,7 @@ export function worldInfoEngineTests(kind) {
                     const data = { ...current.entries[uid], content: `edited ${step}`, order: step };
                     const entry = json({ ...data, uid: current.entries[uid].uid });
                     current.entries[uid] = entry;
-                    want = { entry, unreachedLoops: [] };
+                    want = { entry, unreachableLoops: [] };
                     got = json(await books.editEntry(name, uid, data));
                 } else if (op === 2 && uid !== undefined) {
                     const target = model[name === 'A' ? 'B' : 'A'];
@@ -257,11 +257,11 @@ export function worldInfoEngineTests(kind) {
                     moved.uid = k;
                     const indexes = Object.values(target.entries).flatMap((/** @type {any} */ e) => (e.displayIndex != null ? [Number(e.displayIndex)] : []));
                     moved.displayIndex = Math.max(-1, ...indexes) + 1;
-                    want = { entry: json(moved), unreachedLoops: [] };
+                    want = { entry: json(moved), unreachableLoops: [] };
                     target.entries[k] = json(moved);
                     if (deleteOriginal) delete current.entries[uid];
                     const transplanted = await books.transplant({ source: name, target: name === 'A' ? 'B' : 'A', uid, deleteOriginal });
-                    got = typeof transplanted === 'object' ? { entry: transplanted.entry, unreachedLoops: transplanted.unreachedLoops } : transplanted;
+                    got = typeof transplanted === 'object' ? { entry: transplanted.entry, unreachableLoops: transplanted.unreachableLoops } : transplanted;
                 } else if (op === 3) {
                     const entries = [];
                     for (const u of uids.slice(0, 3)) {
@@ -444,7 +444,7 @@ export function worldInfoEngineTests(kind) {
             await books.write('Big', { entries });
             const worldFile = /** @type {any} */ (await books.read('Big'));
             expect(Object.keys(worldFile.entries).length).toBe(12_000);
-            expect(await books.editEntry('Big', 6000, { ...entries[6000], content: 'changed' })).toEqual({ entry: { ...entries[6000], content: 'changed' }, unreachedLoops: [] });
+            expect(await books.editEntry('Big', 6000, { ...entries[6000], content: 'changed' })).toEqual({ entry: { ...entries[6000], content: 'changed' }, unreachableLoops: [] });
             expect((await books.write('Big', { entries: { ...entries, 6000: { ...entries[6000], content: 'changed' } } })).records).toBe(0);
         }, 300_000);
 

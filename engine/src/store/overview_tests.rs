@@ -501,8 +501,8 @@ fn card_label_falls_back_to_greeting() {
     let relation = &list_of(field_of(&cards[2], "relations"))[0];
     assert_eq!(field_of(relation, "target"), &named("201", "Varro", "name"));
     assert!(names(&cards[3]).is_empty());
-    assert_eq!(field_of(&cards[3], "label"), &named("204", &"é".repeat(120), "opening"));
-    assert_eq!(field_of(&cards[4], "label"), &named("205", "", "opening"));
+    assert_eq!(field_of(&cards[3], "label"), &named("204", &"é".repeat(120), "excerpt"));
+    assert_eq!(field_of(&cards[4], "label"), &named("205", "", "excerpt"));
     assert_eq!(field_of(&cards[0], "picture"), &Js::Text(b"abc.png".to_vec()));
     assert_eq!(field_of(&cards[1], "picture"), &Js::Null, "an empty picture is none");
     assert_eq!(field_of(&cards[3], "picture"), &Js::Null);
@@ -510,8 +510,8 @@ fn card_label_falls_back_to_greeting() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-fn pointing_at(entry: u64) -> Grouping {
-    Grouping::PointingAt {
+fn backlinks_of(entry: u64) -> Grouping {
+    Grouping::Backlinks {
         book: 1,
         kind: IN_KIND,
         entry,
@@ -528,11 +528,11 @@ fn outlined(overview_page: &Js) -> Vec<String> {
 
 #[test]
 fn entry_sources_ranked_with_regions() {
-    let dir = temp_dir("pointing-at");
+    let dir = temp_dir("backlinks");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);
     let at_lantern_house = read(&store, |view| {
-        overview::read_overview(view, pointing_at(101), &LAYOUT, 0, 10, Some("1@101/102/106"))
+        overview::read_overview(view, backlinks_of(101), &LAYOUT, 0, 10, Some("1@101/102/106"))
     });
     assert_eq!(number_of(field_of(&at_lantern_house, "topLevelCount")), 5.0);
     assert_eq!(
@@ -543,18 +543,18 @@ fn entry_sources_ranked_with_regions() {
         text_of(field_of(field_of(&at_lantern_house, "stepLanding"), "occurrence")),
         "1@101/102/106"
     );
-    let middle = read(&store, |view| overview::read_overview(view, pointing_at(101), &LAYOUT, 2, 4, None));
+    let middle = read(&store, |view| overview::read_overview(view, backlinks_of(101), &LAYOUT, 2, 4, None));
     assert_eq!(outlined(&middle), ["1@101/104", "1@101/105"]);
     assert_eq!(
         number_of(field_of(&list_of(field_of(&middle, "entries"))[1], "topLevelRank")),
         3.0
     );
-    let itself = read(&store, |view| overview::read_overview(view, pointing_at(109), &LAYOUT, 0, 10, None));
+    let itself = read(&store, |view| overview::read_overview(view, backlinks_of(109), &LAYOUT, 0, 10, None));
     assert_eq!(outlined(&itself), ["1@109/109!"]);
-    let holder = read(&store, |view| overview::read_overview(view, pointing_at(108), &LAYOUT, 0, 10, None));
+    let holder = read(&store, |view| overview::read_overview(view, backlinks_of(108), &LAYOUT, 0, 10, None));
     assert_eq!(outlined(&holder), ["1@108/109", "1@108/109/109!"]);
 
-    let step = |from: Option<&str>, step: OverviewStep| stepped(&store, pointing_at(101), from, step);
+    let step = |from: Option<&str>, step: OverviewStep| stepped(&store, backlinks_of(101), from, step);
     let landing = |occurrence: &str, rank: f64| Some((occurrence.to_string(), rank));
     assert_eq!(step(Some("1@101/103"), OverviewStep::InReadingOrder(1)), landing("1@101/104", 2.0));
     assert_eq!(step(Some("1@101/102/106/107"), OverviewStep::InReadingOrder(1)), landing("1@101/103", 1.0));
@@ -567,7 +567,7 @@ fn entry_sources_ranked_with_regions() {
     assert_eq!(step(Some("1@108/109"), OverviewStep::InReadingOrder(1)), None, "another list's occurrence");
     assert_eq!(step(Some("1@101/111"), OverviewStep::InReadingOrder(1)), None, "not a source of this list");
     let refused = store.chat_query(|view| {
-        overview::step_in_reading_order(view, pointing_at(101), &TWO_BY_TWO_THEN_ONE, Some("102"), OverviewStep::ToParent)
+        overview::step_in_reading_order(view, backlinks_of(101), &TWO_BY_TWO_THEN_ONE, Some("102"), OverviewStep::ToParent)
     });
     assert!(matches!(refused, Err(StoreError::Refused(_))), "a key of the world's overview names no list here");
     store.close();
@@ -599,7 +599,7 @@ fn entry_page_fits_one_read_budget() {
     };
     let sections = |entry: u64, loaded_ranges: Vec<overview::LoadedRange>, default_end_rank: u64, max_cards: u64| {
         read(&store, move |view| {
-            overview::read_pointing_at(view, 1, entry, &flat, &loaded_ranges, default_end_rank, max_cards)
+            overview::read_backlinks(view, 1, entry, &flat, &loaded_ranges, default_end_rank, max_cards)
         })
     };
     let both = sections(108, Vec::new(), 10, 100);
@@ -660,7 +660,7 @@ fn thousands_of_sources_step_from_any_rank() {
         card_text_characters: 0,
     };
     let range = |first: u64, end: u64| {
-        let overview_page = read(&store, |view| overview::read_overview(view, pointing_at(target), &flat, first, end, None));
+        let overview_page = read(&store, |view| overview::read_overview(view, backlinks_of(target), &flat, first, end, None));
         list_of(field_of(&overview_page, "entries"))
             .iter()
             .map(|cell| text_of(field_of(cell, "entry")).parse::<u64>().unwrap())
@@ -670,7 +670,7 @@ fn thousands_of_sources_step_from_any_rank() {
     assert_eq!(range(2998, 3010), order[2998..]);
     let from = format!("1@{target}/{}", order[1234]);
     let landed = read(&store, |view| {
-        overview::step_in_reading_order(view, pointing_at(target), &[], Some(&from), OverviewStep::InReadingOrder(700))
+        overview::step_in_reading_order(view, backlinks_of(target), &[], Some(&from), OverviewStep::InReadingOrder(700))
     });
     assert_eq!(text_of(field_of(&landed, "occurrence")), format!("1@{target}/{}", order[1934]));
     assert_eq!(number_of(field_of(&landed, "topLevelRank")), 1934.0);

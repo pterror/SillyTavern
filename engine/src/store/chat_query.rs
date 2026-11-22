@@ -215,7 +215,7 @@ pub fn children(
             }
             order::next(view, list, a)?
         }
-        (None, Some(place)) => order::at_place(view, list, place)?,
+        (None, Some(rank)) => order::at_rank(view, list, rank)?,
         (None, None) => order::first(view, list)?,
     };
     let mut ids = match start {
@@ -232,7 +232,7 @@ pub fn children(
 }
 
 /// Each message's 1-based place among its alternatives, and how many there are.
-pub fn places(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
+pub fn ranks(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
     let mut out = Vec::new();
     for &m in ids {
         if chat::message_entry(view, m)?.is_none() {
@@ -245,7 +245,7 @@ pub fn places(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
             continue;
         }
         out.push(Js::Obj(vec![
-            ("place", Js::Num(order::place(view, list, m)? as f64)),
+            ("rank", Js::Num(order::rank(view, list, m)? as f64)),
             ("total", Js::Num(order::count(view, list)? as f64)),
             ("group", Js::Big(list.group())),
         ]));
@@ -533,7 +533,7 @@ fn bookmark(view: &View, b: u64) -> Result<Js, StoreError> {
     };
     let (r, _) = view.record(parse_loc(&v)?.pos)?;
     let id = |i| super::kinds::id(&r, i);
-    let made_at = (r.kind.name == "positionCreate").then(|| id(4));
+    let created_at = (r.kind.name == "positionCreate").then(|| id(4));
     Ok(Js::Obj(vec![
         ("id", Js::Big(b)),
         ("at", opt_big(chat::bookmark_at(view, b)?)),
@@ -543,7 +543,7 @@ fn bookmark(view: &View, b: u64) -> Result<Js, StoreError> {
             Js::Num(chat::bookmark_mode(view, b)?.unwrap_or(0) as f64),
         ),
         ("name", position_name(view, b)?),
-        ("createdAt", opt_big(made_at)),
+        ("createdAt", opt_big(created_at)),
         (
             "time",
             match view.get(&key::id(key::BOOKMARK_TIME, b))? {

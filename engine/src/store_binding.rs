@@ -2576,9 +2576,9 @@ fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             let (after, limit) = (opt_integer(a, "after")?, limit(a)?);
             Box::new(move |s| s.chat_query(|v| cr::ungrouped_trees(v, after, limit)).map(JsTree))
         }
-        "places" => {
+        "ranks" => {
             let ids = integers(a, "ids")?;
-            Box::new(move |s| s.chat_query(|v| cr::places(v, &ids)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::ranks(v, &ids)).map(JsTree))
         }
         "path" | "followed" | "landing" | "branchEnd" => {
             let (tree, at, ses, user) = (
@@ -3013,14 +3013,14 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                     .map(JsTree)
             })
         }
-        "itemPlaces" => {
+        "itemPositions" => {
             let (entity, list, items) = (
                 req_integer(a, "entity")?,
                 req_integer(a, "list")?,
                 integers(a, "items")?,
             );
             Box::new(move |s| {
-                s.chat_query(|v| b::item_places(v, entity, list, &items))
+                s.chat_query(|v| b::item_positions(v, entity, list, &items))
                     .map(JsTree)
             })
         }
@@ -3079,11 +3079,11 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                     .map(JsTree)
             })
         }
-        "worldbuildingOverview" | "worldbuildingStep" | "worldbuildingPointingAt" => {
+        "worldbuildingOverview" | "worldbuildingStep" | "worldbuildingBacklinks" => {
             use crate::store::overview;
             let book = req_integer(a, "book")?;
             let kind = opt_integer(a, "groupBy")?;
-            let pointing_at = opt_integer(a, "entry")?;
+            let backlinked_entry = opt_integer(a, "entry")?;
             let text = |name: &str| -> Result<Option<String>> {
                 match a.get::<Unknown>(name)? {
                     Some(js_value)
@@ -3107,9 +3107,9 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                 .zip(rows)
                 .map(|(columns, rows)| overview::RegionLayout { columns, rows })
                 .collect();
-            if op == "worldbuildingPointingAt" {
-                let Some(entry) = pointing_at else {
-                    return Err(invalid("worldbuildingPointingAt takes the entry".into()));
+            if op == "worldbuildingBacklinks" {
+                let Some(entry) = backlinked_entry else {
+                    return Err(invalid("worldbuildingBacklinks takes the entry".into()));
                 };
                 let characters = req_integer(a, "cardTextCharacters")? as usize;
                 let (default_end_rank, max_cards) = (req_integer(a, "defaultEndRank")?, req_integer(a, "maxCards")?);
@@ -3139,14 +3139,14 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                                 regions_by_nesting_level: &regions,
                                 card_text_characters: characters,
                             };
-                            overview::read_pointing_at(view, book, entry, &layout, &loaded_ranges, default_end_rank, max_cards)
+                            overview::read_backlinks(view, book, entry, &layout, &loaded_ranges, default_end_rank, max_cards)
                         })
                         .map(JsTree)
                 })
             } else {
-                let grouping = match (pointing_at, kind) {
+                let grouping = match (backlinked_entry, kind) {
                     (None, kind) => overview::Grouping::World { book, kind },
-                    (Some(entry), Some(kind)) => overview::Grouping::PointingAt { book, kind, entry },
+                    (Some(entry), Some(kind)) => overview::Grouping::Backlinks { book, kind, entry },
                     (Some(_), None) => {
                         return Err(invalid("what points at an entry is read by a kind (groupBy)".into()));
                     }
@@ -3258,7 +3258,7 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                     .map(JsTree)
             })
         }
-        "worldbuildingUnreachedAmong" => {
+        "worldbuildingUnreachableAmong" => {
             use crate::store::chat_query::Js;
             use crate::store::relations;
             let (book, changed, limit) = (
@@ -3270,17 +3270,17 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
             Box::new(move |store| {
                 store
                     .chat_query(|view| {
-                        let found = relations::unreached_among(view, book, &changed, limit)?;
+                        let found = relations::unreachable_among(view, book, &changed, limit)?;
                         Ok(Js::Arr(
                             found
                                 .into_iter()
-                                .map(|unreached| {
+                                .map(|unreachable| {
                                     Js::Obj(vec![
-                                        ("entry", id_text(unreached.entry)),
-                                        ("kind", id_text(unreached.kind)),
+                                        ("entry", id_text(unreachable.entry)),
+                                        ("kind", id_text(unreachable.kind)),
                                         (
                                             "entries",
-                                            Js::Arr(unreached.entries.into_iter().map(id_text).collect()),
+                                            Js::Arr(unreachable.entries.into_iter().map(id_text).collect()),
                                         ),
                                     ])
                                 })
@@ -3344,20 +3344,20 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                     .map(JsTree)
             })
         }
-        "worldbuildingNamesOffer" | "worldbuildingNamesOfferChunk" => {
-            use crate::store::names_offer;
+        "worldbuildingNameSuggestion" | "worldbuildingNameSuggestionChunk" => {
+            use crate::store::name_suggestion;
             let book = req_integer(a, "book")?;
-            if op == "worldbuildingNamesOffer" {
+            if op == "worldbuildingNameSuggestion" {
                 Box::new(move |store| {
                     store
-                        .chat_query(|view| names_offer::read_offer(view, book))
+                        .chat_query(|view| name_suggestion::read_suggestion(view, book))
                         .map(JsTree)
                 })
             } else {
                 let limit = req_integer(a, "limit")? as usize;
                 Box::new(move |store| {
                     store
-                        .chat_query(|view| names_offer::job_chunk(view, book, limit))
+                        .chat_query(|view| name_suggestion::job_chunk(view, book, limit))
                         .map(JsTree)
                 })
             }
@@ -3510,14 +3510,14 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                     .map(JsTree)
             })
         }
-        "worldbuildingPlaceAfter" => {
+        "worldbuildingPositionAfter" => {
             let (book, after) = (req_integer(a, "book")?, opt_integer(a, "after")?);
             let first = a.get::<bool>("first")?.unwrap_or(false);
             Box::new(move |store| {
                 store
                     .chat_query(|view| match (first, after) {
-                        (true, _) => crate::store::entry_page::place_first(view, book),
-                        (false, after) => crate::store::entry_page::place_after(view, book, after),
+                        (true, _) => crate::store::entry_page::position_first(view, book),
+                        (false, after) => crate::store::entry_page::position_after(view, book, after),
                     })
                     .map(JsTree)
             })
@@ -3589,7 +3589,7 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                     .map(JsTree)
             })
         }
-        "worldbuildingKeySharers" => {
+        "worldbuildingKeyEntries" => {
             let (book, entry, limit) = (
                 req_integer(a, "book")?,
                 req_integer(a, "entry")?,
@@ -3601,7 +3601,7 @@ fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
                     .ok_or_else(|| invalid(format!("{op} needs a key")))?,
             )?;
             Box::new(move |s| {
-                s.chat_query(|v| crate::store::references::key_sharers(v, book, entry, &key_text, limit))
+                s.chat_query(|v| crate::store::references::entries_with_key(v, book, entry, &key_text, limit))
                     .map(JsTree)
             })
         }

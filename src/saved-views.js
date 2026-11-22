@@ -573,7 +573,7 @@ export function createRecords(lib, { owner, key, name, view, position }) {
  * @param {{ after?: number | null, before?: number, limit: number }} at
  * @returns {Promise<{ entries: { id: bigint, position: number }[], more: boolean }>}
  */
-export function viewPlaces(lib, owner, { after = null, before, limit }) {
+export function viewPositions(lib, owner, { after = null, before, limit }) {
     return lib.store.worldQuery('entries', { book: owner, ...(after === null ? {} : { after }), ...(before === undefined ? {} : { before }), limit });
 }
 
@@ -600,13 +600,13 @@ export async function listSavedViews(directories, { contains = '', after = null,
     let kept = [];
     let more = false;
     if (!needle) {
-        const page = await viewPlaces(lib, owner, { after, limit: take });
+        const page = await viewPositions(lib, owner, { after, limit: take });
         kept = page.entries;
         more = page.more;
     } else {
         let from = after;
         for (;;) {
-            const page = await viewPlaces(lib, owner, { after: from, limit: NAME_SCAN_PAGE });
+            const page = await viewPositions(lib, owner, { after: from, limit: NAME_SCAN_PAGE });
             const names = await lib.entities(page.entries.map(e => e.id), { fields: [FIELD.name], lists: [] });
             for (const [i, e] of page.entries.entries()) {
                 const name = names[i]?.values.find(v => v.field === FIELD.name)?.text ?? '';
@@ -730,9 +730,9 @@ export async function moveSavedView(directories, id, { anchor, side }) {
         const [vid, aid] = await lib.ids(TYPE.view, [id, anchor]);
         if (owner === null || vid === null || aid === null) return 'missing';
         if (vid === aid) return 'unchanged';
-        const [at, from] = await lib.store.worldQuery('itemPlaces', { entity: owner, list: VIEWS, items: [aid, vid] });
+        const [at, from] = await lib.store.worldQuery('itemPositions', { entity: owner, list: VIEWS, items: [aid, vid] });
         if (at === null || from === null) return 'missing';
-        const near = (await viewPlaces(lib, owner, side === 'after' ? { after: at, limit: 2 } : { before: at, limit: 2 })).entries;
+        const near = (await viewPositions(lib, owner, side === 'after' ? { after: at, limit: 2 } : { before: at, limit: 2 })).entries;
         if (near[0]?.id === vid) return 'unchanged';
         const neighbour = near.find(e => e.id !== vid);
         let position;
@@ -752,7 +752,7 @@ export async function moveSavedView(directories, id, { anchor, side }) {
         const all = [];
         let after = null;
         for (;;) {
-            const page = await viewPlaces(lib, owner, { after, limit: 1000 });
+            const page = await viewPositions(lib, owner, { after, limit: 1000 });
             pushAll(all, page.entries);
             if (!page.more || page.entries.length === 0) break;
             after = page.entries[page.entries.length - 1].position;

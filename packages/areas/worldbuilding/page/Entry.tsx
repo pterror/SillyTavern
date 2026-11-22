@@ -7,9 +7,9 @@ import type {
     Deleted,
     MentionsPage,
     OpenEntryView,
-    Placement,
-    PointingAtSection,
-    PointingAtView,
+    EntrySettings,
+    BacklinksSection,
+    BacklinksView,
     RelationKind,
 } from '../protocol.ts';
 import { Cell, Label, Picture } from './Cards.tsx';
@@ -22,7 +22,7 @@ import { Editable } from './Editable.tsx';
 import { hoverCards } from './HoverCard.tsx';
 import { Icon } from './icons.tsx';
 import { Names, Triggers } from './Keys.tsx';
-import { PlacementPopover } from './Placement.tsx';
+import { EntrySettingsPopover } from './EntrySettings.tsx';
 import { StatusDot, statusOf } from './Status.tsx';
 import { RelationsLine } from './Relations.tsx';
 import { chooseFile } from './Switcher.tsx';
@@ -31,7 +31,7 @@ import type { Selected } from './Selection.tsx';
 import { EntryText } from './Text.tsx';
 import { EntryContent } from './EntryContent.tsx';
 import { WorldChoice } from './WorldChoice.tsx';
-import { fill } from './words.ts';
+import { fill } from './format.ts';
 import { PHONE } from './layout.ts';
 
 // A swipe this far to the right, more across than down, goes back to the world.
@@ -40,7 +40,7 @@ const isPhone = () => window.matchMedia(PHONE).matches;
 
 export function EntryPage(props: {
     entry: OpenEntryView;
-    pointingAt: Extract<PointingAtView, { book: string }> | null;
+    backlinks: Extract<BacklinksView, { book: string }> | null;
     kinds: RelationKind[];
     worldName: string;
     groupBy: string | null;
@@ -53,7 +53,7 @@ export function EntryPage(props: {
     const [placing, setPlacing] = createSignal(false);
     const [menu, setMenu] = createSignal(false);
     const [selected, setSelected] = createSignal<Selected | null>(null);
-    let placeButton: HTMLButtonElement | undefined;
+    let settingsButton: HTMLButtonElement | undefined;
     let menuOpener: HTMLButtonElement | undefined;
     const toggleMenu = (button: HTMLButtonElement) => {
         menuOpener = button;
@@ -135,7 +135,7 @@ export function EntryPage(props: {
                                 <Match when={props.entry.label.labelKind === 'title'}>
                                     <span>{props.entry.label.text}</span>
                                 </Match>
-                                <Match when={props.entry.label.labelKind === 'opening'}>
+                                <Match when={props.entry.label.labelKind === 'excerpt'}>
                                     <span class="wb-ghost">{t('Title')}</span>
                                 </Match>
                             </Switch>
@@ -152,7 +152,7 @@ export function EntryPage(props: {
                             </button>
                         </Show>
                         <button
-                            ref={(element) => (placeButton = element)}
+                            ref={(element) => (settingsButton = element)}
                             type="button"
                             class="right_menu_button interactable wb-icon-button"
                             aria-label={t('Entry settings')}
@@ -163,8 +163,8 @@ export function EntryPage(props: {
                                 setPlacing(!placing());
                             }}
                         >
-                            <StatusDot status={statusOf(props.entry.placement)} />
-                            <Show when={props.entry.placementDiffersFromDefaults}>
+                            <StatusDot status={statusOf(props.entry.settings)} />
+                            <Show when={props.entry.settingsDifferFromDefaults}>
                                 <span class="wb-dot" aria-hidden="true" />
                             </Show>
                         </button>
@@ -179,14 +179,14 @@ export function EntryPage(props: {
                             <Icon name="more" />
                         </button>
                         <Show when={placing()}>
-                            <PlacementPopover
-                                placement={props.entry.placement}
+                            <EntrySettingsPopover
+                                settings={props.entry.settings}
                                 characterFilter={props.entry.characterFilter}
                                 tokens={props.entry.tokens}
-                                opener={() => placeButton}
+                                opener={() => settingsButton}
                                 onClose={() => setPlacing(false)}
-                                onSet={(fields: Partial<Omit<Placement, 'characterFilter'>>) =>
-                                    void wb.edit('worldbuilding.setPlacement', { ...edited(), fields })
+                                onSet={(fields: Partial<Omit<EntrySettings, 'characterFilter'>>) =>
+                                    void wb.edit('worldbuilding.setEntrySettings', { ...edited(), fields })
                                 }
                                 onFilter={(change) =>
                                     void wb.edit('worldbuilding.changeCharacterFilter', { ...edited(), change })
@@ -231,9 +231,9 @@ export function EntryPage(props: {
                     />
                 )}
             </Show>
-            <For each={props.pointingAt?.entry === props.entry.entry ? props.pointingAt.sections : []}>
+            <For each={props.backlinks?.entry === props.entry.entry ? props.backlinks.sections : []}>
                 {(section) => (
-                    <PointingAt
+                    <Backlinks
                         section={section}
                         entry={props.entry}
                         actions={{
@@ -257,7 +257,7 @@ export function EntryPage(props: {
                         after: null,
                         name: null,
                         relation: kind === null ? null : { kind: kind.id, target: props.entry.entry },
-                        open: { pointingAt: wb.pointingAt() },
+                        open: { backlinks: wb.backlinks() },
                         loopCheckLimit: LOOP_CHECK_VISITS_PER_WRITE,
                     });
                 }}
@@ -306,7 +306,7 @@ function carryLocalDrafts(entry: () => OpenEntryView) {
     );
 }
 
-function PointingAt(props: { section: PointingAtSection; entry: OpenEntryView; actions: CardActions }) {
+function Backlinks(props: { section: BacklinksSection; entry: OpenEntryView; actions: CardActions }) {
     const wb = useWb();
     const actions: CardActions = {
         ...props.actions,
@@ -324,7 +324,7 @@ function PointingAt(props: { section: PointingAtSection; entry: OpenEntryView; a
             if (!seen.some((one) => one.isIntersecting) || visibleEnd() >= props.section.count) return;
             const endRank = Math.min(props.section.count, Math.max(visibleEnd() * 2, visibleEnd() + 8));
             const firstRank = Math.max(0, Math.min(props.section.firstRank, endRank - MAX_CARDS_PER_REQUEST));
-            void wb.act('worldbuilding.showPointingAtRange', { kind: props.section.kind, firstRank, endRank });
+            void wb.act('worldbuilding.showBacklinksRange', { kind: props.section.kind, firstRank, endRank });
         });
         if (end) watch.observe(end);
         return () => watch.disconnect();
@@ -384,7 +384,7 @@ function Mentions(props: {
                     {(row) => (
                         <div class="wb-mention">
                             <Picture url={row.picture} class="wb-mention-pic" />
-                            <div class="wb-mention-words">
+                            <div class="wb-mention-body">
                                 <div class="wb-mention-from">
                                     <button type="button" onClick={() => wb.open(row.from.thing)}>
                                         <Label named={row.from} />
@@ -516,7 +516,7 @@ function EntryMenu(props: { entry: OpenEntryView; opener: () => HTMLElement | un
                                     const answer = done.ok ? (done.answer as Deleted | undefined) : undefined;
                                     if (!answer) return;
                                     const { book, set, one } = answer.deleted;
-                                    wb.offerUndo(
+                                    wb.showUndo(
                                         fill(t('Deleted ${0}'), one?.text ?? ''),
                                         () => void wb.act('worldbuilding.undoDelete', { book, set }),
                                     );

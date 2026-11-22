@@ -158,10 +158,10 @@ export function createCommands() {
     function rebind() {
         for (const stop of stops) stop();
         stops = [];
-        const places = new Map<EventTarget, Map<boolean, Command[]>>();
+        const commandsByTarget = new Map<EventTarget, Map<boolean, Command[]>>();
         const add = (target: EventTarget, capture: boolean, list: readonly Command[]) => {
-            const byPhase = places.get(target) ?? new Map<boolean, Command[]>();
-            places.set(target, byPhase);
+            const byPhase = commandsByTarget.get(target) ?? new Map<boolean, Command[]>();
+            commandsByTarget.set(target, byPhase);
             byPhase.set(capture, [...(byPhase.get(capture) ?? []), ...list]);
         };
         for (const { commands, placement } of registrations) {
@@ -171,7 +171,7 @@ export function createCommands() {
                 for (const overlay of overlays) add(overlay, capture, commands);
             }
         }
-        for (const [target, byPhase] of places) {
+        for (const [target, byPhase] of commandsByTarget) {
             for (const [capture, list] of byPhase) bindAt(list, target, capture);
         }
     }

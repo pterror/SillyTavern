@@ -90,7 +90,7 @@ test.describe('worlds page', () => {
         await page.locator('#WIDrawerIcon').click();
         const town = pane(page).locator('.wb-region', { has: page.locator('.wb-region-name', { hasText: 'Saltmarrow' }) }).first();
         await expect(town).toBeVisible();
-        await expect(pane(page).locator('.wb-front-meta')).toContainText('4 entries');
+        await expect(pane(page).locator('.wb-landing-meta')).toContainText('4 entries');
         const inn = town.locator('.wb-region', { has: page.locator('.wb-region-name', { hasText: 'The Lantern House' }) });
         await expect(inn.locator('.wb-card', { hasText: 'Ilse Varro' })).toBeVisible();
         await expect(town.locator('.wb-card', { hasText: 'The Tidegate' })).toBeVisible();
@@ -306,7 +306,7 @@ test.describe('worlds page', () => {
         await page.keyboard.press('Enter');
         await expect(pane(page).locator('.wb-entry .wb-entry-name')).toContainText('Season of fog');
         await pane(page).locator('.wb-rels-world').click();
-        await expect(pane(page).locator('.wb-front-meta')).toContainText('5 entries');
+        await expect(pane(page).locator('.wb-landing-meta')).toContainText('5 entries');
 
         await openEntry(page, 'The Lantern House');
         await expect(pane(page).locator('.wb-new-under')).toContainText('in → The Lantern House');
@@ -323,10 +323,10 @@ test.describe('worlds page', () => {
         await pane(page).getByRole('button', { name: 'More' }).click();
         await pane(page).getByRole('menuitem', { name: 'Delete', exact: true }).click();
         const said = page.locator('#toast-container .toast', { hasText: 'Deleted The Tidegate' });
-        await expect(pane(page).locator('.wb-front-meta')).toContainText('3 entries');
-        await expect(pane(page).locator('.wb-offer', { hasText: 'Deleted' })).toHaveCount(0);
+        await expect(pane(page).locator('.wb-landing-meta')).toContainText('3 entries');
+        await expect(pane(page).locator('.wb-name-suggestion', { hasText: 'Deleted' })).toHaveCount(0);
         await said.getByRole('button', { name: 'Undo' }).click();
-        await expect(pane(page).locator('.wb-front-meta')).toContainText('4 entries');
+        await expect(pane(page).locator('.wb-landing-meta')).toContainText('4 entries');
         await expect(pane(page).locator('.wb-card', { hasText: 'The Tidegate' })).toBeVisible();
         await deleteWorld(page, name);
     });
@@ -360,15 +360,15 @@ test.describe('worlds page', () => {
             1: entry(1, 'Rhea', ['Rhea'], 'A hunter.'),
         });
         await openWorld(page, name);
-        const offer = pane(page).locator('.wb-offer');
+        const offer = pane(page).locator('.wb-name-suggestion');
         await expect(offer).toContainText('In 2 entries, a key is the title');
         await offer.getByRole('button', { name: 'Mark as name keys' }).click();
         await expect(offer).toContainText('Marked as name keys.');
         await openEntry(page, 'Rhea');
         await expect(pane(page).locator('.wb-names').getByLabel('“Rhea”, name', { exact: true })).toBeVisible();
         await pane(page).locator('.wb-rels-world').click();
-        await pane(page).locator('.wb-offer').getByRole('button', { name: 'Undo' }).click();
-        await expect(pane(page).locator('.wb-offer')).toContainText('a key is the title');
+        await pane(page).locator('.wb-name-suggestion').getByRole('button', { name: 'Undo' }).click();
+        await expect(pane(page).locator('.wb-name-suggestion')).toContainText('a key is the title');
         await deleteWorld(page, name);
     });
 
@@ -381,18 +381,18 @@ test.describe('worlds page', () => {
         await pane(page).getByRole('menuitem', { name: 'New world…' }).click();
         await page.locator('dialog[open] .popup-input').fill(made);
         await page.locator('dialog[open] .popup-button-ok').click();
-        await expect(pane(page).locator('h1.wb-front-name')).toHaveText(made);
+        await expect(pane(page).locator('h1.wb-landing-name')).toHaveText(made);
 
         await pane(page).getByRole('button', { name: 'Switch world' }).click();
         const chooser = page.waitForEvent('filechooser');
         await pane(page).getByRole('menuitem', { name: 'Import world…' }).click();
         await (await chooser).setFiles({ name: `${imported}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ entries: { 0: entry(0, 'Brother Hallam', ['Hallam'], 'A priest.') } })) });
-        await expect(pane(page).locator('h1.wb-front-name')).toHaveText(imported);
+        await expect(pane(page).locator('h1.wb-landing-name')).toHaveText(imported);
         await expect(pane(page).locator('.wb-card', { hasText: 'Brother Hallam' })).toBeVisible();
 
         await pane(page).getByRole('button', { name: 'Switch world' }).click();
         await pane(page).getByRole('menuitem', { name: new RegExp(first) }).click();
-        await expect(pane(page).locator('h1.wb-front-name')).toHaveText(first);
+        await expect(pane(page).locator('h1.wb-landing-name')).toHaveText(first);
 
         for (const name of [made, imported, first]) await deleteWorld(page, name);
     });

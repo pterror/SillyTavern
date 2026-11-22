@@ -32,7 +32,7 @@ function page() {
 
 /**
  * Null until the server's first answer is here.
- * @returns {{ id: string, name: string, entries: number, usedInEveryChat: boolean }[] | null}
+ * @returns {{ id: string, name: string, entries: number, isGlobal: boolean }[] | null}
  */
 export function worlds() {
     return page()?.worlds() ?? null;

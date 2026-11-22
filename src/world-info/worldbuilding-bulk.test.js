@@ -42,7 +42,7 @@ test('sets over a filter in one chunk then a job', async () => {
     assert.deepEqual(await lib.books.selectionCount(book, selection, 1000, WALK), { matching: 1000, capped: true });
     assert.deepEqual(await lib.books.selectionCount(book, { ...selection, selected: { query: 'harbour', chips: [] } }, 1000, WALK), { matching: 3, capped: false });
 
-    assert.deepEqual(await lib.books.startBulk(book, selection, { set: { order: 7, group: 'kept' } }, LOOPS, { user: 'u', session: 's' }), { unreachedLoops: [] });
+    assert.deepEqual(await lib.books.startBulk(book, selection, { set: { order: 7, group: 'kept' } }, LOOPS, { user: 'u', session: 's' }), { unreachableLoops: [] });
     const running = await lib.books.bulkJobs(book);
     assert.deepEqual(running, [{ job: 1, action: { set: { order: 7, group: 'kept' } }, done: RELATION_CHANGES_PER_STEP - 1 }], 'the first chunk is done in the request, less its one exception');
     await lib.books.jobs.settled();
@@ -62,7 +62,7 @@ test('deletes the whole world except exceptions', async () => {
     const small = await write('Small', [1, 2, 3, 4, 5].map(uid => entry(uid, `entry ${uid}`)));
     const whole = { selected: { world: true }, except: [small.id(2), small.id(4)] };
     assert.deepEqual(await lib.books.selectionCount(small.book, whole, 1000, WALK), { matching: 3, capped: false });
-    assert.deepEqual(await lib.books.startBulk(small.book, whole, { delete: true }, LOOPS), { unreachedLoops: [] });
+    assert.deepEqual(await lib.books.startBulk(small.book, whole, { delete: true }, LOOPS), { unreachableLoops: [] });
     assert.deepEqual(await lib.books.bulkJobs(small.book), [], 'a selection that fits one chunk leaves no job behind');
     assert.deepEqual(Object.keys(await entriesOf('Small')).sort(), ['2', '4']);
 
@@ -70,7 +70,7 @@ test('deletes the whole world except exceptions', async () => {
     const sources = Array.from({ length: 2 * heavy }, (_, i) => entry(10 + i, `source ${i}`, [{ kind: IN, target: i < heavy ? 1 : 2, position: 'a' }]));
     const hubs = await write('Hubs', [entry(1, 'hub one'), entry(2, 'hub two'), entry(3, 'plain'), ...sources]);
     const picked = { selected: { entries: [hubs.id(1), hubs.id(2), hubs.id(3)] }, except: [] };
-    assert.deepEqual(await lib.books.startBulk(hubs.book, picked, { delete: true }, LOOPS), { unreachedLoops: [] });
+    assert.deepEqual(await lib.books.startBulk(hubs.book, picked, { delete: true }, LOOPS), { unreachableLoops: [] });
     assert.deepEqual((await lib.books.bulkJobs(hubs.book)).map(job => job.done), [1], 'the second hub\'s relations would pass one step with the first\'s');
     await lib.books.jobs.settled();
     const left = await entriesOf('Hubs');
@@ -90,21 +90,21 @@ test('replaces relations with Move to and adds with Also put in', async () => {
     ]);
     const inA = { selected: { query: '', chips: [{ kind: String(IN), target: id(1), depth: 'directly' }] }, except: [] };
     assert.deepEqual(await lib.books.selectionCount(book, inA, 1000, WALK), { matching: 2, capped: false });
-    assert.deepEqual(await lib.books.startBulk(book, inA, { moveTo: { kind: String(IN), target: id(3) } }, LOOPS), { unreachedLoops: [] });
+    assert.deepEqual(await lib.books.startBulk(book, inA, { moveTo: { kind: String(IN), target: id(3) } }, LOOPS), { unreachableLoops: [] });
     let stored = await entriesOf('Places');
     assert.deepEqual(targetsOf(stored, 5), ['1:3']);
     assert.deepEqual(targetsOf(stored, 6), ['1:3'], 'its first relation of the kind goes to the target, the rest go');
     assert.equal(stored[6].extensions.relations[0].weak, undefined);
 
     const picked = { selected: { entries: [id(7), id(4), id(3)] }, except: [] };
-    assert.deepEqual(await lib.books.startBulk(book, picked, { alsoPutIn: { kind: String(IN), target: id(4) } }, LOOPS), { unreachedLoops: [] });
+    assert.deepEqual(await lib.books.startBulk(book, picked, { alsoPutIn: { kind: String(IN), target: id(4) } }, LOOPS), { unreachableLoops: [] });
     stored = await entriesOf('Places');
     assert.deepEqual(targetsOf(stored, 7), ['1:3', '1:4']);
     assert.deepEqual(targetsOf(stored, 3), ['1:4']);
     assert.deepEqual(targetsOf(stored, 4), [], 'the target is never put in itself');
 
     const loop = await lib.books.startBulk(book, { selected: { entries: [id(4)] }, except: [] }, { moveTo: { kind: String(IN), target: id(3) } }, LOOPS);
-    assert.ok('unreachedLoops' in loop && loop.unreachedLoops.some(found => found.entries.includes(id(3)) && found.entries.includes(id(4))), 'C in D and D in C hold each other and nothing else');
+    assert.ok('unreachableLoops' in loop && loop.unreachableLoops.some(found => found.entries.includes(id(3)) && found.entries.includes(id(4))), 'C in D and D in C hold each other and nothing else');
 
     assert.deepEqual(await lib.books.startBulk(book, picked, { moveTo: { kind: String(IN), target: '999999' } }, LOOPS), { refused: 'The target isn\'t an entry of this world.' });
     assert.deepEqual(await lib.books.startBulk(book, picked, { alsoPutIn: { kind: '9', target: id(1) } }, LOOPS), { refused: 'This world has no such relation kind.' });
@@ -118,11 +118,11 @@ test('reports loops from job steps and resumes on store open', async () => {
         entry(2, 'the clasp'),
     ]);
     const first = await lib.books.startBulk(book, { selected: { world: true }, except: [id(1)] }, { moveTo: { kind: String(IN), target: id(1) } }, LOOPS);
-    assert.ok('unreachedLoops' in first);
+    assert.ok('unreachableLoops' in first);
     await lib.books.jobs.settled();
     const stored = await entriesOf('Ring');
     assert.deepEqual(targetsOf(stored, 10 + count - 1), ['1:1']);
-    const loops = [...first.unreachedLoops, ...lib.books.jobs.loopsLeft(book)];
+    const loops = [...first.unreachableLoops, ...lib.books.jobs.loopsLeft(book)];
     assert.ok(loops.some(found => found.entries.includes(id(2)) && found.entries.includes(id(1))), 'the clasp, moved into the ring that is in it, is held only by the loop');
 
     const resumed = await write('Resumed', [1, 2, 3].map(uid => entry(uid, `bead ${uid}`)));
@@ -153,7 +153,7 @@ test('copies selected entries to another world without relations', async () => {
     const to = await write('Library', [entry(0, 'already here')]);
     const all = { selected: { world: true }, except: [from.id(0)] };
 
-    assert.deepEqual(await lib.books.startBulk(from.book, all, { copyToWorld: String(to.book) }, LOOPS), { unreachedLoops: [] });
+    assert.deepEqual(await lib.books.startBulk(from.book, all, { copyToWorld: String(to.book) }, LOOPS), { unreachableLoops: [] });
     await lib.books.jobs.settled();
     const copied = await entriesOf('Library');
     assert.equal(Object.keys(copied).length, count + 1);
@@ -164,7 +164,7 @@ test('copies selected entries to another world without relations', async () => {
     assert.equal(new Set(Object.keys(copied)).size, count + 1, 'each copy has its own key');
 
     const some = { selected: { entries: [from.id(1), from.id(2)] }, except: [] };
-    assert.deepEqual(await lib.books.startBulk(from.book, some, { moveToWorld: String(to.book) }, LOOPS), { unreachedLoops: [] });
+    assert.deepEqual(await lib.books.startBulk(from.book, some, { moveToWorld: String(to.book) }, LOOPS), { unreachableLoops: [] });
     const left = await entriesOf('Shelf');
     assert.equal('1' in left || '2' in left, false, 'a move takes the entries out of their world');
     assert.equal(Object.keys(await entriesOf('Library')).length, count + 3);
@@ -190,7 +190,7 @@ test('fills empty titles from keys', async () => {
     const untitled = { ...entry(2, 'two'), key: ['alpha', 'beta'] };
     const keyless = { ...entry(3, 'three'), key: [] };
     const w = await write('Titles', [titled, untitled, keyless]);
-    assert.deepEqual(await lib.books.startBulk(w.book, { selected: { world: true }, except: [] }, { fillTitles: true }, LOOPS), { unreachedLoops: [] });
+    assert.deepEqual(await lib.books.startBulk(w.book, { selected: { world: true }, except: [] }, { fillTitles: true }, LOOPS), { unreachableLoops: [] });
     const stored = await entriesOf('Titles');
     assert.equal(stored[1].comment, 'Kept');
     assert.equal(stored[2].comment, 'alpha, beta');
@@ -218,8 +218,8 @@ test('restores exactly what a delete took on undo', async () => {
     await lib.books.jobs.settled();
     assert.equal(Object.keys(await entriesOf('Undo')).length, count + 1, 'the rest as a job, and only that delete\'s');
     assert.deepEqual(await lib.books.bulkJobs(shelf.book), [], 'a restore isn\'t listed as a bulk action');
-    assert.deepEqual(await lib.books.restoreSet(shelf.book, many, tab), { restored: 0, unreachedLoops: [] }, 'once');
-    assert.deepEqual(await lib.books.restoreSet(shelf.book, single, tab), { restored: 1, unreachedLoops: [] });
+    assert.deepEqual(await lib.books.restoreSet(shelf.book, many, tab), { restored: 0, unreachableLoops: [] }, 'once');
+    assert.deepEqual(await lib.books.restoreSet(shelf.book, single, tab), { restored: 1, unreachableLoops: [] });
     assert.equal(String(count) in (await entriesOf('Undo')), false, 'another delete stays deleted');
-    assert.deepEqual(await lib.books.restoreSet(shelf.book, other, tab), { restored: 1, unreachedLoops: [] });
+    assert.deepEqual(await lib.books.restoreSet(shelf.book, other, tab), { restored: 1, unreachableLoops: [] });
 });

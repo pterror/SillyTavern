@@ -76,9 +76,9 @@ test.describe('link to a missing World file with an embedded lorebook', () => {
             await expect(page.locator('dialog[open] .character_world_info_selector')).toHaveCount(0);
 
             await page.locator('#char-management-dropdown').selectOption({ label: 'View/Edit Embedded Lore' });
-            const front = page.locator('#Worldbuilding .wb-front');
-            await expect(front.locator('.wb-front-meta')).toContainText('Lorebook of');
-            await expect(front.locator('.wb-front-meta')).toContainText('Link Keeper');
+            const front = page.locator('#Worldbuilding .wb-landing');
+            await expect(front.locator('.wb-landing-meta')).toContainText('Lorebook of');
+            await expect(front.locator('.wb-landing-meta')).toContainText('Link Keeper');
             await expect(front.locator('.wb-card').getByText('The lighthouse keeper is named Ida.')).toBeVisible();
             expect(requestedNames).not.toContain(linkName);
         } finally {

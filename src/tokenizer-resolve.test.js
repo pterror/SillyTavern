@@ -1560,7 +1560,7 @@ const { createRequire } = await import('node:module');
 const fileSha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const tiktokenVersion = JSON.parse(fs.readFileSync(path.join(path.dirname(createRequire(import.meta.url).resolve('tiktoken')), 'package.json'), 'utf8')).version;
 const bundled = (file) => path.join(__dirname, 'tokenizers', file);
-const llamaCppFacts = (props) => ({ textgenApiType: TEXTGEN_TYPES.LLAMACPP, llamaCppProps: props });
+const llamaCppConnection = (props) => ({ textgenApiType: TEXTGEN_TYPES.LLAMACPP, llamaCppProps: props });
 const remoteTextgen = { kind: 'remote', id: tokenizers.API_TEXTGENERATIONWEBUI, name: 'API (Text Completion)', basis: 'remote', localCopy: { id: tokenizers.GEMMA, name: 'Gemma / Gemini' } };
 
 await check('tokenizerIdentity: a bundled file gives its sha256, with the reader that reads it', async () => {
@@ -1606,17 +1606,17 @@ await check('tokenizerIdentity: an estimate, and a remote tokenizer other than l
 
 await check('tokenizerIdentity: llama.cpp is its /props model_path and build_info; a reply missing either gives null', async () => {
     const props = { model_path: '/m/gemma-2-9b-it.gguf', build_info: 'b4567-abcdef0' };
-    const identity = await tokenizerIdentity(remoteTextgen, llamaCppFacts(props));
+    const identity = await tokenizerIdentity(remoteTextgen, llamaCppConnection(props));
     assert.equal(identity, `llamacpp:${JSON.stringify(['/m/gemma-2-9b-it.gguf', 'b4567-abcdef0'])}`);
-    assert.notEqual(await tokenizerIdentity(remoteTextgen, llamaCppFacts({ ...props, build_info: 'b4568-1234567' })), identity, 'a new build');
-    assert.notEqual(await tokenizerIdentity(remoteTextgen, llamaCppFacts({ ...props, model_path: '/m/other.gguf' })), identity, 'another model');
-    assert.equal(await tokenizerIdentity(remoteTextgen, llamaCppFacts({ model_path: props.model_path })), null, 'no build_info');
-    assert.equal(await tokenizerIdentity(remoteTextgen, llamaCppFacts({ build_info: props.build_info })), null, 'no model_path');
-    assert.equal(await tokenizerIdentity(remoteTextgen, llamaCppFacts(null)), null, 'no /props reply');
+    assert.notEqual(await tokenizerIdentity(remoteTextgen, llamaCppConnection({ ...props, build_info: 'b4568-1234567' })), identity, 'a new build');
+    assert.notEqual(await tokenizerIdentity(remoteTextgen, llamaCppConnection({ ...props, model_path: '/m/other.gguf' })), identity, 'another model');
+    assert.equal(await tokenizerIdentity(remoteTextgen, llamaCppConnection({ model_path: props.model_path })), null, 'no build_info');
+    assert.equal(await tokenizerIdentity(remoteTextgen, llamaCppConnection({ build_info: props.build_info })), null, 'no model_path');
+    assert.equal(await tokenizerIdentity(remoteTextgen, llamaCppConnection(null)), null, 'no /props reply');
     assert.equal(await tokenizerIdentity(remoteTextgen, { textgenApiType: TEXTGEN_TYPES.LLAMACPP }), null, 'no /props asked');
     assert.notEqual(
-        await tokenizerIdentity(remoteTextgen, llamaCppFacts({ model_path: 'a:b', build_info: 'c' })),
-        await tokenizerIdentity(remoteTextgen, llamaCppFacts({ model_path: 'a', build_info: 'b:c' })),
+        await tokenizerIdentity(remoteTextgen, llamaCppConnection({ model_path: 'a:b', build_info: 'c' })),
+        await tokenizerIdentity(remoteTextgen, llamaCppConnection({ model_path: 'a', build_info: 'b:c' })),
         'the two fields can\'t run into each other',
     );
 

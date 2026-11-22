@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript';
 
-import { cacheArgument, fileFacts, uncachedFacts } from './file-facts.mjs';
+import { cacheArgument, fileCache, noFileCache } from './file-cache.mjs';
 
 /** The modules that mount the server's routers on the app. */
 const ENTRY_FILES = ['src/server-main.js', 'src/server-startup.js'];
@@ -20,7 +20,7 @@ const HOLE = '\0';
 
 /**
  * The work tree's files, without what SKIPPED names.
- * @type {import('./file-facts.mjs').Files}
+ * @type {import('./file-cache.mjs').Files}
  */
 const workTree = {
     list(dir) {
@@ -42,7 +42,7 @@ const workTree = {
 };
 
 /**
- * @param {import('./file-facts.mjs').Files} files
+ * @param {import('./file-cache.mjs').Files} files
  * @param {string} dir
  * @param {RegExp} pattern
  * @returns {string[]}
@@ -52,11 +52,11 @@ function sourceFiles(files, dir, pattern) {
         && pattern.test(path.basename(file)) && !/\.(test|e2e)\.[jt]sx?$/.test(path.basename(file)));
 }
 
-/** @type {WeakMap<import('./file-facts.mjs').Files, Map<string, ts.SourceFile>>} */
+/** @type {WeakMap<import('./file-cache.mjs').Files, Map<string, ts.SourceFile>>} */
 const parsed = new WeakMap();
 
 /**
- * @param {import('./file-facts.mjs').Files} files
+ * @param {import('./file-cache.mjs').Files} files
  * @param {string} file
  * @returns {ts.SourceFile}
  */
@@ -110,7 +110,7 @@ function segmentsOf(p) {
 
 /**
  * The names a module binds to `express.Router()`.
- * @param {import('./file-facts.mjs').Files} files
+ * @param {import('./file-cache.mjs').Files} files
  * @param {string} file
  */
 function routersOf(files, file) {
@@ -134,7 +134,7 @@ function routersOf(files, file) {
 
 /**
  * The routes `router` of `file` registers under `prefix`, the routers it mounts included.
- * @param {import('./file-facts.mjs').Files} files
+ * @param {import('./file-cache.mjs').Files} files
  * @param {string} file
  * @param {string} router
  * @param {string} prefix
@@ -158,7 +158,7 @@ function routesOfRouter(files, file, router, prefix, out) {
  * Every route the server serves: each one the app registers, and each one of a router a module exports by name and the
  * app mounts. Middleware the app `use`s is not a route.
  * @param {string} root Repository root
- * @param {import('./file-facts.mjs').Files} [files]
+ * @param {import('./file-cache.mjs').Files} [files]
  * @returns {Route[]}
  */
 export function serverRoutes(root, files = workTree) {
@@ -232,7 +232,7 @@ function literalsOf(file, text) {
  * another server.
  * @param {string} root
  * @param {string|null} cache Directory to keep each file's literals in between runs
- * @param {import('./file-facts.mjs').Files} files
+ * @param {import('./file-cache.mjs').Files} files
  * @returns {{ named: Named[], strings: Set<string> }}
  */
 function namedPaths(root, cache, files) {
@@ -249,11 +249,11 @@ function namedPaths(root, cache, files) {
         ...sourceFiles(files, path.join(root, 'packages'), /\.tsx?$/),
         ...sourceFiles(files, path.join(root, 'src'), /\.m?js$/),
     ];
-    const facts = cache ? fileFacts(cache, `${files.read(fileURLToPath(import.meta.url))}\0${ts.version}`) : uncachedFacts();
+    const literalsCache = cache ? fileCache(cache, `${files.read(fileURLToPath(import.meta.url))}\0${ts.version}`) : noFileCache();
     for (const file of code) {
         const own = new Set();
         const fromServer = file.startsWith(server);
-        for (const literal of facts.factsOf(file, files.read(file), text => literalsOf(file, text))) {
+        for (const literal of literalsCache.derive(file, files.read(file), text => literalsOf(file, text))) {
             if ('text' in literal) {
                 own.add(literal.text);
                 if (fromServer && literal.registration) continue;
@@ -267,7 +267,7 @@ function namedPaths(root, cache, files) {
             }
         }
     }
-    facts.prune();
+    literalsCache.prune();
     for (const file of sourceFiles(files, path.join(root, 'public'), /\.html$/)) {
         const own = new Set();
         for (const match of files.read(file).matchAll(/["'`](\/[^"'`\s<>]*)["'`]/g)) {
@@ -318,7 +318,7 @@ function names(route, name, strings, open) {
 /**
  * Every route nothing in the app calls: one served only for code outside this repository.
  * @param {string} root Repository root
- * @param {{ cache?: string|null, files?: import('./file-facts.mjs').Files }} [options] `cache`: a directory to keep each
+ * @param {{ cache?: string|null, files?: import('./file-cache.mjs').Files }} [options] `cache`: a directory to keep each
  *   file's literals in between runs
  * @returns {string[]} `METHOD path<TAB>file:line` for each such route
  */
@@ -341,7 +341,7 @@ export function uncalledServerRoutes(root, { cache = null, files = workTree } = 
 /**
  * The routes nothing in the app calls, as lines to print.
  * @param {string} root Repository root
- * @param {{ cache?: string|null, files?: import('./file-facts.mjs').Files }} [options]
+ * @param {{ cache?: string|null, files?: import('./file-cache.mjs').Files }} [options]
  * @returns {string[]}
  */
 export function serverRouteProblems(root, options) {

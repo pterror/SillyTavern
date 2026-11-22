@@ -7,7 +7,7 @@ import { EntryContent } from './EntryContent.tsx';
 import { useWb } from './context.ts';
 import { PHONE } from './layout.ts';
 import { loadedView } from './views.ts';
-import { fill } from './words.ts';
+import { fill } from './format.ts';
 
 export const CARD_WIDTH = 640;
 const CARD_HEIGHT_GUESS = 480;
@@ -33,12 +33,12 @@ export function quotedList(keys: string[], and: string): string {
 }
 
 // What brought the card's entry into the reply it was asked about, as a sentence; null when it wasn't asked or nothing did.
-export function broughtUpSentence(
+export function triggeredBySentence(
     card: HoverCard,
     reply: 'latest' | 'other',
     t: (text: string) => string,
 ): string | null {
-    const keys = card.broughtUpBy;
+    const keys = card.triggeredBy;
     if (keys === null || keys.length === 0) return null;
     const sentence =
         reply === 'latest' ? t('Activated by ${0} in the last reply') : t('Activated by ${0} in that reply');
@@ -77,8 +77,8 @@ export function HoverItem(props: { card: HoverCard; reply: 'latest' | 'other' })
                     </span>
                 </Show>
                 <EntryContent entry={props.card} />
-                <Show when={broughtUpSentence(props.card, props.reply, t)}>
-                    {(said) => <span class="wb-hover-why">{said()}</span>}
+                <Show when={triggeredBySentence(props.card, props.reply, t)}>
+                    {(said) => <span class="wb-hover-reason">{said()}</span>}
                 </Show>
             </div>
         </>
@@ -86,7 +86,7 @@ export function HoverItem(props: { card: HoverCard; reply: 'latest' | 'other' })
 }
 
 // `card`: pointed at from an entry's card, whose own click opens the entry.
-type Pointed = {
+type Hovered = {
     cardRequest: CardRequest;
     word: HTMLElement;
     card: boolean;
@@ -106,19 +106,19 @@ export function hoverCards() {
     const { client } = useUi();
     const wb = useWb();
     const view = loadedView<CardView>(client, CARD_VIEW);
-    const [pointed, setPointed] = createSignal<Pointed | null>(null);
+    const [hovered, setHovered] = createSignal<Hovered | null>(null);
     const phone = window.matchMedia(PHONE);
     const [onPhone, setOnPhone] = createSignal(phone.matches);
     const layoutChanged = () => {
         setOnPhone(phone.matches);
-        if (phone.matches) setPointed(null);
+        if (phone.matches) setHovered(null);
     };
     phone.addEventListener('change', layoutChanged);
     onCleanup(() => phone.removeEventListener('change', layoutChanged));
     let box: HTMLElement | undefined;
-    const fromWord = inTopLayer(() => pointed()?.word);
+    const fromWord = inTopLayer(() => hovered()?.word);
     const enter = (book: string, entry: string, word: HTMLElement, from: 'word' | 'card' = 'word') => {
-        if (onPhone() || wb.drag.activeDrag() !== null || pointed()?.word === word) return;
+        if (onPhone() || wb.drag.activeDrag() !== null || hovered()?.word === word) return;
         const at = word.getBoundingClientRect();
         const width = Math.min(CARD_WIDTH, window.innerWidth - 32);
         const left = Math.max(16, Math.min(at.left - 12, window.innerWidth - width - 16));
@@ -128,17 +128,17 @@ export function hoverCards() {
         const height = Math.max(80, Math.min(CARD_HEIGHT_GUESS, (above ? over : below) - 16));
         const top = above ? at.top : at.bottom;
         const cardRequest: CardRequest = { entries: [{ book, entry } satisfies EntryAt], reply: null };
-        setPointed({ cardRequest, word, card: from === 'card', left, top, above, width, height });
+        setHovered({ cardRequest, word, card: from === 'card', left, top, above, width, height });
         void wb.act('worldbuilding.showCard', cardRequest);
     };
     const leave = (event: MouseEvent) => {
         const to = event.relatedTarget;
-        const at = pointed();
+        const at = hovered();
         if (to instanceof Node && (box?.contains(to) === true || at?.word.contains(to) === true)) return;
-        setPointed(null);
+        setHovered(null);
     };
     const pointedCard = () => {
-        const at = onPhone() || wb.drag.activeDrag() !== null ? null : pointed();
+        const at = onPhone() || wb.drag.activeDrag() !== null ? null : hovered();
         const card = at ? cardsFor(view(), at.cardRequest)?.[0] : undefined;
         return at && card ? { at, card } : null;
     };
@@ -163,7 +163,7 @@ export function hoverCards() {
                         type="button"
                         class="st-floating wb-hover"
                         onClick={() => {
-                            setPointed(null);
+                            setHovered(null);
                             wb.open(both().card.entry);
                         }}
                     >
@@ -173,5 +173,5 @@ export function hoverCards() {
             )}
         </Show>
     );
-    return { enter, leave, hide: () => setPointed(null), Card };
+    return { enter, leave, hide: () => setHovered(null), Card };
 }

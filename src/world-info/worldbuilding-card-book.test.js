@@ -24,7 +24,7 @@ const who = { user: uiUser, session: 's' };
  * @param {string} entry
  * @param {import('@st/worldbuilding/server').EntryEdit} change
  */
-const edit = async (book, entry, change) => ports.editEntry(who, book, entry, change, (await ports.readFacts(uiUser, book, [entry], false))[0]?.version ?? '0');
+const edit = async (book, entry, change) => ports.editEntry(who, book, entry, change, (await ports.readCardSettings(uiUser, book, [entry], false))[0]?.version ?? '0');
 const ports = {
     ...worldbuildingWorldPorts({ libOf: async () => lib, booksChanged: async (_user, change) => change() }),
     ...worldbuildingEntryPorts({
@@ -80,7 +80,7 @@ test('opens the character book as an unlisted world', async () => {
     assert.ok(id !== null);
     assert.equal(await ports.characterBook(uiUser, plain), null);
     assert.deepEqual(await ports.readWorld(uiUser, id), {
-        id, name: 'Nia\'s notes', entries: 2, usedInEveryChat: false, namesOffer: { entries: 1, example: (await ports.labelEntries(uiUser, id, [(await entryIds(id))[0]]))[0], running: null, marked: 0 },
+        id, name: 'Nia\'s notes', entries: 2, isGlobal: false, nameSuggestion: { entries: 1, example: (await ports.labelEntries(uiUser, id, [(await entryIds(id))[0]]))[0], running: null, marked: 0 },
         picture: null, description: '', cameWith: { thing: character, text: 'Nia', labelKind: 'name' },
     });
     assert.equal((await ports.readWorld(uiUser, plain))?.cameWith, null);
@@ -90,7 +90,7 @@ test('opens the character book as an unlisted world', async () => {
     for (const refused of [
         await ports.renameWorld(who, id, 'Other'),
         await ports.duplicateWorld(who, id),
-        await ports.setUsedInEveryChat(who, [{ book: id, used: true }]),
+        await ports.setGlobal(who, [{ book: id, isGlobal: true }]),
     ]) assert.deepEqual(refused, { refused: CARD_BOOK_REFUSAL });
     const exported = /** @type {{ fileName: string, json: string }} */ (await ports.exportWorld(uiUser, id));
     assert.equal(exported.fileName, 'Nia\'s notes.json');
@@ -108,16 +108,16 @@ test('writes character book edits to the card fields', async () => {
     const [inn, river] = await entryIds(id);
     const entry = await read(id, river);
     assert.equal(entry.text, 'The river.');
-    assert.equal(entry.placement.disable, true);
-    assert.equal(entry.placement.order, 50);
+    assert.equal(entry.settings.disable, true);
+    assert.equal(entry.settings.order, 50);
     const [before] = await lib.entities([nia]);
     const hashBefore = before?.hashes.find(h => h.which === HASH.identity)?.hash.toString('hex');
 
     assert.equal(await edit(id, inn, { change: 'text', text: 'An inn by the bridge.' }), 'ok');
     assert.equal(await edit(id, inn, { change: 'title', title: 'The Lantern' }), 'ok');
     assert.equal(await edit(id, inn, { change: 'setKeyAs', key: 'Lantern Inn', as: 'name' }), 'ok');
-    assert.equal(await edit(id, river, { change: 'placement', fields: { disable: false, order: 7, probability: 40 } }), 'ok');
-    assert.deepEqual(await edit(id, river, { change: 'placement', fields: { characterFilter: { isExclude: false, names: ['Nia'], tags: [] } } }), { refused: NOT_IN_CARD_BOOKS('characterFilter') });
+    assert.equal(await edit(id, river, { change: 'settings', fields: { disable: false, order: 7, probability: 40 } }), 'ok');
+    assert.deepEqual(await edit(id, river, { change: 'settings', fields: { characterFilter: { isExclude: false, names: ['Nia'], tags: [] } } }), { refused: NOT_IN_CARD_BOOKS('characterFilter') });
     const made = await ports.createEntry(who, id, { after: river, name: 'Bridge', relation: null }, 100);
     assert.ok(typeof made === 'object' && 'entry' in made);
 
@@ -140,7 +140,7 @@ test('writes character book edits to the card fields', async () => {
     const gone = await ports.deleteEntry(who, id, river);
     assert.ok(typeof gone === 'object' && 'label' in gone);
     assert.deepEqual((await stored()).entries.map((/** @type {any} */ e) => e.id), [0, 2]);
-    assert.deepEqual(await ports.restoreEntry(who, id, river), { unreachedLoops: [] });
+    assert.deepEqual(await ports.restoreEntry(who, id, river), { unreachableLoops: [] });
     await lib.books.jobs.settled();
     assert.deepEqual((await stored()).entries.map((/** @type {any} */ e) => e.id).sort(), [0, 1, 2]);
 });
@@ -156,7 +156,7 @@ test('exports character book relations with the card', async () => {
     const kind = await lib.books.createRelationKind(id, 'is in');
     assert.equal(typeof kind, 'number');
     const [inn, river] = (await entryIds(String(id))).map(BigInt);
-    assert.deepEqual(await lib.books.changeRelation(id, { change: 'add', entry: inn, kind: /** @type {number} */ (kind), target: river, after: null, before: null, weak: false }, 100), { unreachedLoops: [] });
+    assert.deepEqual(await lib.books.changeRelation(id, { change: 'add', entry: inn, kind: /** @type {number} */ (kind), target: river, after: null, before: null, weak: false }, 100), { unreachableLoops: [] });
     const exported = await stored();
     assert.deepEqual(exported.relationKinds, [{ id: kind, name: 'is in' }]);
     assert.deepEqual(exported.entries[0].extensions.relations.map((/** @type {any} */ r) => [r.kind, r.target]), [[kind, 1]]);
@@ -191,13 +191,13 @@ test('commits the card hash and size with every write', async () => {
         assert.equal(await edit(id, harbour, { change: 'text', text: 'The old harbour.' }), 'ok');
         assert.equal(await edit(id, harbour, { change: 'title', title: 'Harbour' }), 'ok');
         assert.equal(await edit(id, harbour, { change: 'addKeys', keys: ['quay'], as: 'trigger' }), 'ok');
-        assert.equal(await edit(id, ferry, { change: 'placement', fields: { order: 3 } }), 'ok');
+        assert.equal(await edit(id, ferry, { change: 'settings', fields: { order: 3 } }), 'ok');
         const made = await ports.createEntry(who, id, { after: ferry, name: 'Pier', relation: null }, 100);
         assert.ok(typeof made === 'object' && 'entry' in made);
         const kind = await lib.books.createRelationKind(BigInt(id), 'near');
-        assert.deepEqual(await lib.books.changeRelation(BigInt(id), { change: 'add', entry: BigInt(ferry), kind: /** @type {number} */ (kind), target: BigInt(harbour), after: null, before: null, weak: false }, 100), { unreachedLoops: [] });
+        assert.deepEqual(await lib.books.changeRelation(BigInt(id), { change: 'add', entry: BigInt(ferry), kind: /** @type {number} */ (kind), target: BigInt(harbour), after: null, before: null, weak: false }, 100), { unreachableLoops: [] });
         assert.ok(typeof (await ports.deleteEntry(who, id, made.entry)) === 'object');
-        assert.deepEqual(await ports.restoreEntry(who, id, made.entry), { unreachedLoops: [] });
+        assert.deepEqual(await ports.restoreEntry(who, id, made.entry), { unreachableLoops: [] });
         await lib.books.jobs.settled();
     } finally {
         lib.store.commit = commit;

@@ -1003,7 +1003,7 @@ fn entries_read_backward_and_by_id() {
         Err(StoreError::Refused(_))
     ));
     assert_eq!(
-        read(&s, |v| books::item_places(v, 1, books::ENTRIES, &[12, 99])),
+        read(&s, |v| books::item_positions(v, 1, books::ENTRIES, &[12, 99])),
         Js::Arr(vec![Js::Num(300.0), Js::Null]),
         "an item's place by its id"
     );

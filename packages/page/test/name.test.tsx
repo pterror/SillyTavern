@@ -20,11 +20,11 @@ test("renders a style box around one span with the thing's class", () => {
     expect(span?.getAttribute('data-thing')).toBe('42');
     expect(span?.textContent).toBe('Ilse Varro');
     expect(span?.getAttribute('style')).toBeNull();
-    setNamed({ thing: '43', text: 'The tide goes out', labelKind: 'opening' });
+    setNamed({ thing: '43', text: 'The tide goes out', labelKind: 'excerpt' });
     flushSync();
     expect(host.firstElementChild).toBe(box);
     expect(box?.className).toBe('name-box look-box-43');
-    expect(span?.className).toBe('named named-opening look-43');
+    expect(span?.className).toBe('named named-excerpt look-43');
     expect(span?.textContent).toBe('The tide goes out');
     dispose();
 });

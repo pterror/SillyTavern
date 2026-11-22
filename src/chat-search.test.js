@@ -144,7 +144,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const pinned = await chats.createBookmark({ tree: t, node_id: null, name: 'Empty chat', suggested: true, mode: MODE.pinned, actor: one });
         assert.deepEqual([empty.ok, empty.name, pinned.name], [true, 'Empty chat', 'Empty chat (2)']);
         const rows = (await chats.bookmarks({ tree: t, limit: 10 })).rows;
-        assert.deepEqual(rows.map(r => [r.id, r.name, r.at, r.made_at]), [[String(empty.bookmark), 'Empty chat', null, null], [String(pinned.bookmark), 'Empty chat (2)', null, null]]);
+        assert.deepEqual(rows.map(r => [r.id, r.name, r.at, r.created_at]), [[String(empty.bookmark), 'Empty chat', null, null], [String(pinned.bookmark), 'Empty chat (2)', null, null]]);
         const listed = (await chats.chatList({ tree: t, limit: 10 })).rows;
         assert.deepEqual(listed.map(r => [r.bookmark, r.name, r.at, r.message_count]), [[String(pinned.bookmark), 'Empty chat (2)', null, 0], [String(empty.bookmark), 'Empty chat', null, 0]]);
         assert.deepEqual(await chats.changeBookmark({ tree: t, bookmark: String(pinned.ok && pinned.bookmark), change: { name: 'Kept' } }), { ok: true, name: 'Kept' });

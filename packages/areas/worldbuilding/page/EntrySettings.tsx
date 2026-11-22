@@ -2,61 +2,61 @@ import { For, Match, Show, Switch, createSignal, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useUi } from '@st/page/context';
 import { TRIGGERS } from '../protocol.ts';
-import type { CharacterFilterView, Placement } from '../protocol.ts';
+import type { CharacterFilterView, EntrySettings } from '../protocol.ts';
 import { CharacterFilterSentence, filterIsSet } from './CharacterFilter.tsx';
 import type { FilterChange } from './CharacterFilter.tsx';
 import { dismissOn } from './dismiss.ts';
-import { count, fill } from './words.ts';
+import { count, fill } from './format.ts';
 import { StatusLegend } from './Status.tsx';
 
 // Where an entry goes, in the order the sentence offers them, with upstream's `position` for each.
-export const WHERES: { position: Placement['position']; words: string }[] = [
-    { position: 0, words: 'Before character' },
-    { position: 1, words: 'After character' },
-    { position: 5, words: 'Before examples' },
-    { position: 6, words: 'After examples' },
-    { position: 2, words: 'Top of Author’s Note' },
-    { position: 3, words: 'Bottom of Author’s Note' },
-    { position: 4, words: 'At depth' },
+export const WHERES: { position: EntrySettings['position']; label: string }[] = [
+    { position: 0, label: 'Before character' },
+    { position: 1, label: 'After character' },
+    { position: 5, label: 'Before examples' },
+    { position: 6, label: 'After examples' },
+    { position: 2, label: 'Top of Author’s Note' },
+    { position: 3, label: 'Bottom of Author’s Note' },
+    { position: 4, label: 'At depth' },
 ];
-const OUTLET: Placement['position'] = 7;
-const IN_CHAT: Placement['position'] = 4;
+const OUTLET: EntrySettings['position'] = 7;
+const IN_CHAT: EntrySettings['position'] = 4;
 
 export type Comes = 'brought up' | 'always' | 'found' | 'never';
 
-export const comesOf = (placement: Pick<Placement, 'constant' | 'disable' | 'vectorized'>): Comes =>
-    placement.disable ? 'never' : placement.constant ? 'always' : placement.vectorized ? 'found' : 'brought up';
+export const comesOf = (settings: Pick<EntrySettings, 'constant' | 'disable' | 'vectorized'>): Comes =>
+    settings.disable ? 'never' : settings.constant ? 'always' : settings.vectorized ? 'found' : 'brought up';
 
-const COMES: { comes: Comes; words: string; change: Partial<Placement> }[] = [
+const COMES: { comes: Comes; label: string; change: Partial<EntrySettings> }[] = [
     {
         comes: 'brought up',
-        words: 'Keyword',
+        label: 'Keyword',
         change: { constant: false, vectorized: false, disable: false },
     },
-    { comes: 'always', words: 'Constant', change: { constant: true, vectorized: false, disable: false } },
+    { comes: 'always', label: 'Constant', change: { constant: true, vectorized: false, disable: false } },
     {
         comes: 'found',
-        words: 'Vectorized',
+        label: 'Vectorized',
         change: { constant: false, vectorized: true, disable: false },
     },
-    { comes: 'never', words: 'Disabled', change: { disable: true } },
+    { comes: 'never', label: 'Disabled', change: { disable: true } },
 ];
 
-const ROLES: { value: Placement['role']; words: string }[] = [
-    { value: 0, words: 'System' },
-    { value: 1, words: 'User' },
-    { value: 2, words: 'Assistant' },
+const ROLES: { value: EntrySettings['role']; label: string }[] = [
+    { value: 0, label: 'System' },
+    { value: 1, label: 'User' },
+    { value: 2, label: 'Assistant' },
 ];
 
 // Upstream's `selectiveLogic`: 0 AND ANY, 1 NOT ALL, 2 NOT ANY, 3 AND ALL.
-export const LOGICS: { value: Placement['selectiveLogic']; words: string }[] = [
-    { value: 0, words: 'Any of' },
-    { value: 3, words: 'All of' },
-    { value: 2, words: 'None of' },
-    { value: 1, words: 'Not all of' },
+export const LOGICS: { value: EntrySettings['selectiveLogic']; label: string }[] = [
+    { value: 0, label: 'Any of' },
+    { value: 3, label: 'All of' },
+    { value: 2, label: 'None of' },
+    { value: 1, label: 'Not all of' },
 ];
 
-const TRIGGER_WORDS: Record<Placement['triggers'][number], string> = {
+const TRIGGER_LABELS: Record<EntrySettings['triggers'][number], string> = {
     normal: 'Normal',
     continue: 'Continue',
     impersonate: 'Impersonate',
@@ -66,18 +66,18 @@ const TRIGGER_WORDS: Record<Placement['triggers'][number], string> = {
 };
 
 const SOURCES = [
-    { field: 'matchPersonaDescription', words: 'Persona description' },
-    { field: 'matchCharacterDescription', words: 'Character description' },
-    { field: 'matchCharacterPersonality', words: 'Character personality' },
-    { field: 'matchCharacterDepthPrompt', words: 'Character’s note' },
-    { field: 'matchScenario', words: 'Scenario' },
-    { field: 'matchCreatorNotes', words: 'Creator’s notes' },
+    { field: 'matchPersonaDescription', label: 'Persona description' },
+    { field: 'matchCharacterDescription', label: 'Character description' },
+    { field: 'matchCharacterPersonality', label: 'Character personality' },
+    { field: 'matchCharacterDepthPrompt', label: 'Character’s note' },
+    { field: 'matchScenario', label: 'Scenario' },
+    { field: 'matchCreatorNotes', label: 'Creator’s notes' },
 ] as const;
 
 type Source = (typeof SOURCES)[number]['field'];
 
-export const chanceOf = (placement: Pick<Placement, 'probability' | 'useProbability'>): number =>
-    placement.useProbability ? placement.probability : 100;
+export const chanceOf = (settings: Pick<EntrySettings, 'probability' | 'useProbability'>): number =>
+    settings.useProbability ? settings.probability : 100;
 
 type NumberField = 'sticky' | 'cooldown' | 'delay' | 'scanDepth' | 'groupWeight';
 type TextField = 'group' | 'automationId';
@@ -87,20 +87,20 @@ type ChoiceField = 'caseSensitive' | 'matchWholeWords' | 'useGroupScoring';
 // A sentence of the popover past its first three: shown while its field differs from upstream's default, offered under
 // "+ More" otherwise.
 type Extra =
-    | { kind: 'number'; field: NumberField; offer: string; before: string; after: string }
-    | { kind: 'text'; field: TextField; offer: string; before: string; after: string }
-    | { kind: 'flag'; field: FlagField; offer: string; words: string; tip: string }
+    | { kind: 'number'; field: NumberField; menuLabel: string; before: string; after: string }
+    | { kind: 'text'; field: TextField; menuLabel: string; before: string; after: string }
+    | { kind: 'flag'; field: FlagField; menuLabel: string; label: string; tip: string }
     | {
           kind: 'choice';
           field: ChoiceField;
-          offer: string;
+          menuLabel: string;
           before: string;
           after: string;
-          options: { value: boolean; words: string }[];
+          options: { value: boolean; label: string }[];
       }
-    | { kind: 'recursionLevel'; field: 'delayUntilRecursion'; offer: string }
-    | { kind: 'triggers'; field: 'triggers'; offer: string }
-    | { kind: 'sources'; field: 'sources'; offer: string };
+    | { kind: 'recursionLevel'; field: 'delayUntilRecursion'; menuLabel: string }
+    | { kind: 'triggers'; field: 'triggers'; menuLabel: string }
+    | { kind: 'sources'; field: 'sources'; menuLabel: string };
 
 type ExtraField = Extra['field'];
 
@@ -108,154 +108,154 @@ const EXTRAS: Extra[] = [
     {
         kind: 'number',
         field: 'sticky',
-        offer: 'Sticky',
+        menuLabel: 'Sticky',
         before: 'Sticky: ',
         after: ' replies',
     },
     {
         kind: 'number',
         field: 'cooldown',
-        offer: 'Cooldown',
+        menuLabel: 'Cooldown',
         before: 'Cooldown: ',
         after: ' replies',
     },
     {
         kind: 'number',
         field: 'delay',
-        offer: 'Delay',
+        menuLabel: 'Delay',
         before: 'Delay: ',
         after: ' messages',
     },
     {
         kind: 'text',
         field: 'group',
-        offer: 'Inclusion group',
+        menuLabel: 'Inclusion group',
         before: 'Inclusion group: ',
         after: '',
     },
     {
         kind: 'number',
         field: 'groupWeight',
-        offer: 'Group weight',
+        menuLabel: 'Group weight',
         before: 'Group weight: ',
         after: '',
     },
     {
         kind: 'flag',
         field: 'groupOverride',
-        offer: 'Prioritize',
-        words: 'Prioritize',
+        menuLabel: 'Prioritize',
+        label: 'Prioritize',
         tip: 'Wins its inclusion group when its order is highest.',
     },
     {
         kind: 'choice',
         field: 'useGroupScoring',
-        offer: 'Group scoring',
+        menuLabel: 'Group scoring',
         before: 'Group scoring: ',
         after: '',
         options: [
-            { value: true, words: 'Most key matches' },
-            { value: false, words: 'Random' },
+            { value: true, label: 'Most key matches' },
+            { value: false, label: 'Random' },
         ],
     },
     {
         kind: 'number',
         field: 'scanDepth',
-        offer: 'Scan depth',
+        menuLabel: 'Scan depth',
         before: 'Scan depth: ',
         after: ' messages',
     },
     {
         kind: 'choice',
         field: 'caseSensitive',
-        offer: 'Case-sensitive',
+        menuLabel: 'Case-sensitive',
         before: 'Case-sensitive: ',
         after: '',
         options: [
-            { value: true, words: 'Yes' },
-            { value: false, words: 'No' },
+            { value: true, label: 'Yes' },
+            { value: false, label: 'No' },
         ],
     },
     {
         kind: 'choice',
         field: 'matchWholeWords',
-        offer: 'Match whole words',
+        menuLabel: 'Match whole words',
         before: 'Match whole words: ',
         after: '',
         options: [
-            { value: true, words: 'Yes' },
-            { value: false, words: 'No' },
+            { value: true, label: 'Yes' },
+            { value: false, label: 'No' },
         ],
     },
-    { kind: 'sources', field: 'sources', offer: 'Additional matching sources' },
-    { kind: 'triggers', field: 'triggers', offer: 'Generation triggers' },
+    { kind: 'sources', field: 'sources', menuLabel: 'Additional matching sources' },
+    { kind: 'triggers', field: 'triggers', menuLabel: 'Generation triggers' },
     {
         kind: 'flag',
         field: 'excludeRecursion',
-        offer: 'Non-recursable',
-        words: 'Non-recursable',
+        menuLabel: 'Non-recursable',
+        label: 'Non-recursable',
         tip: 'Other entries’ text can’t activate this entry.',
     },
     {
         kind: 'flag',
         field: 'preventRecursion',
-        offer: 'Prevent further recursion',
-        words: 'Prevent further recursion',
+        menuLabel: 'Prevent further recursion',
+        label: 'Prevent further recursion',
         tip: 'This entry’s text can’t activate other entries.',
     },
     {
         kind: 'recursionLevel',
         field: 'delayUntilRecursion',
-        offer: 'Delay until recursion',
+        menuLabel: 'Delay until recursion',
     },
     {
         kind: 'flag',
         field: 'ignoreBudget',
-        offer: 'Ignore budget',
-        words: 'Ignore budget',
+        menuLabel: 'Ignore budget',
+        label: 'Ignore budget',
         tip: 'Included even when the budget is full.',
     },
     {
         kind: 'text',
         field: 'automationId',
-        offer: 'Automation ID',
+        menuLabel: 'Automation ID',
         before: 'Automation ID: ',
         after: '',
     },
 ];
 
-const sourcesOf = (placement: Placement): Source[] =>
-    SOURCES.filter((source) => placement[source.field]).map((source) => source.field);
+const sourcesOf = (settings: EntrySettings): Source[] =>
+    SOURCES.filter((source) => settings[source.field]).map((source) => source.field);
 
 // The extra's value as its sentence shows it, or null when it is at upstream's default and so isn't shown.
-const extraValue = (placement: Placement, extra: Extra): string | null => {
+const extraValue = (settings: EntrySettings, extra: Extra): string | null => {
     switch (extra.kind) {
         case 'number': {
-            const value = placement[extra.field];
+            const value = settings[extra.field];
             if (extra.field === 'groupWeight') return value === 100 ? null : String(value);
             return value === null || (extra.field !== 'scanDepth' && value === 0) ? null : String(value);
         }
         case 'text':
-            return placement[extra.field].trim() === '' ? null : placement[extra.field];
+            return settings[extra.field].trim() === '' ? null : settings[extra.field];
         case 'flag':
-            return placement[extra.field] ? '' : null;
+            return settings[extra.field] ? '' : null;
         case 'choice': {
-            const value = placement[extra.field];
-            return value === null ? null : (extra.options.find((option) => option.value === value)?.words ?? null);
+            const value = settings[extra.field];
+            return value === null ? null : (extra.options.find((option) => option.value === value)?.label ?? null);
         }
         case 'recursionLevel': {
-            const value = placement.delayUntilRecursion;
+            const value = settings.delayUntilRecursion;
             return value === false || value === 0 ? null : value === true ? '' : String(value);
         }
         case 'triggers':
-            return placement.triggers.length === 0 ? null : placement.triggers.join(',');
+            return settings.triggers.length === 0 ? null : settings.triggers.join(',');
         case 'sources':
-            return sourcesOf(placement).length === 0 ? null : sourcesOf(placement).join(',');
+            return sourcesOf(settings).length === 0 ? null : sourcesOf(settings).join(',');
     }
 };
 
 // What setting the extra to upstream's default writes: the sentence's ×.
-const extraCleared = (extra: Extra): Partial<Omit<Placement, 'characterFilter'>> => {
+const extraCleared = (extra: Extra): Partial<Omit<EntrySettings, 'characterFilter'>> => {
     switch (extra.kind) {
         case 'number':
             return extra.field === 'groupWeight' ? { groupWeight: 100 } : { [extra.field]: null };
@@ -275,7 +275,10 @@ const extraCleared = (extra: Extra): Partial<Omit<Placement, 'characterFilter'>>
 };
 
 // The change that sets a typed extra from what was typed; an empty answer takes it away.
-const typedChange = (extra: Extract<Extra, { kind: 'number' | 'text' }>, typed: string): Partial<Placement> | null => {
+const typedChange = (
+    extra: Extract<Extra, { kind: 'number' | 'text' }>,
+    typed: string,
+): Partial<EntrySettings> | null => {
     const text = typed.trim();
     if (extra.kind === 'text') return { [extra.field]: text };
     if (text === '') return extraCleared(extra);
@@ -346,7 +349,7 @@ function TokenField(props: { value: string; label: string; wide: boolean; onDone
 
 function Choices<T>(props: {
     label: string;
-    items: { value: T; words: string }[];
+    items: { value: T; label: string }[];
     chosen: T;
     onPick: (value: T) => void;
     style?: JSX.CSSProperties;
@@ -363,7 +366,7 @@ function Choices<T>(props: {
                         aria-selected={item.value === props.chosen ? 'true' : 'false'}
                         onClick={() => props.onPick(item.value)}
                     >
-                        {t(item.words)}
+                        {t(item.label)}
                     </button>
                 )}
             </For>
@@ -371,9 +374,9 @@ function Choices<T>(props: {
     );
 }
 
-const CHARACTERS_OFFER = 'Character filter';
+const CHARACTERS_MENU_LABEL = 'Character filter';
 
-type Change = Partial<Omit<Placement, 'characterFilter'>>;
+type Change = Partial<Omit<EntrySettings, 'characterFilter'>>;
 
 function Remove(props: { label: string; onRemove: () => void }) {
     return (
@@ -386,7 +389,7 @@ function Remove(props: { label: string; onRemove: () => void }) {
 // Picks any number of `items`; each click is one change.
 function Several<T>(props: {
     label: string;
-    items: { value: T; words: string }[];
+    items: { value: T; label: string }[];
     chosen: T[];
     onToggle: (value: T, on: boolean) => void;
 }) {
@@ -407,7 +410,7 @@ function Several<T>(props: {
                         aria-selected={props.chosen.includes(item.value) ? 'true' : 'false'}
                         onClick={() => props.onToggle(item.value, !props.chosen.includes(item.value))}
                     >
-                        {t(item.words)}
+                        {t(item.label)}
                     </button>
                 )}
             </For>
@@ -417,20 +420,20 @@ function Several<T>(props: {
 
 function ExtraSentence(props: {
     extra: Extra;
-    placement: Placement;
+    settings: EntrySettings;
     adding: boolean;
     onSet: (change: Change) => void;
     onAdded: () => void;
 }) {
     const { t } = useUi();
     const [open, setOpen] = createSignal(props.adding);
-    const p = () => props.placement;
+    const p = () => props.settings;
     const remove = () => {
         props.onAdded();
         props.onSet(extraCleared(props.extra));
     };
     const level = () => (typeof p().delayUntilRecursion === 'number' ? String(p().delayUntilRecursion) : '');
-    const RemoveIt = () => <Remove label={fill(t('Remove ${0}'), t(props.extra.offer))} onRemove={remove} />;
+    const RemoveIt = () => <Remove label={fill(t('Remove ${0}'), t(props.extra.menuLabel))} onRemove={remove} />;
     const kinded = <K extends Extra['kind']>(kind: K) =>
         props.extra.kind === kind ? (props.extra as Extract<Extra, { kind: K }>) : false;
     const typed = () =>
@@ -446,12 +449,12 @@ function ExtraSentence(props: {
                         <Token
                             display={extraValue(p(), extra()) ?? ''}
                             value={extraValue(p(), extra()) ?? ''}
-                            label={t(extra().offer)}
+                            label={t(extra().menuLabel)}
                             wide={extra().kind === 'text'}
                             editing={props.adding}
-                            onSet={(typedWords) => {
+                            onSet={(typedText) => {
                                 props.onAdded();
-                                const change = typedChange(extra(), typedWords);
+                                const change = typedChange(extra(), typedText);
                                 if (change) props.onSet(change);
                             }}
                             onCancel={() => props.onAdded()}
@@ -463,7 +466,7 @@ function ExtraSentence(props: {
             <Match when={kinded('flag')}>
                 {(extra) => (
                     <p>
-                        <span title={t(extra().tip)}>{t(extra().words)}</span>
+                        <span title={t(extra().tip)}>{t(extra().label)}</span>
                         <RemoveIt />
                     </p>
                 )}
@@ -478,13 +481,13 @@ function ExtraSentence(props: {
                             aria-expanded={open() ? 'true' : 'false'}
                             onClick={() => setOpen(!open())}
                         >
-                            {t(extraValue(p(), extra()) ?? extra().options[0]?.words ?? '')}
+                            {t(extraValue(p(), extra()) ?? extra().options[0]?.label ?? '')}
                         </button>
                         {t(extra().after)}
                         <RemoveIt />
                         <Show when={open()}>
                             <Choices
-                                label={t(extra().offer)}
+                                label={t(extra().menuLabel)}
                                 items={extra().options}
                                 chosen={p()[extra().field] ?? undefined}
                                 onPick={(value) => {
@@ -504,8 +507,8 @@ function ExtraSentence(props: {
                         display={level() === '' ? t('any') : level()}
                         value={level()}
                         label={t('Recursion level')}
-                        onSet={(typedWords) => {
-                            const text = typedWords.trim();
+                        onSet={(typedText) => {
+                            const text = typedText.trim();
                             const n = Number(text);
                             if (text === '') props.onSet({ delayUntilRecursion: true });
                             else if (Number.isInteger(n) && n >= 1) props.onSet({ delayUntilRecursion: n });
@@ -527,14 +530,14 @@ function ExtraSentence(props: {
                             {p().triggers.length === 0
                                 ? t('…')
                                 : p()
-                                      .triggers.map((one) => t(TRIGGER_WORDS[one]))
+                                      .triggers.map((one) => t(TRIGGER_LABELS[one]))
                                       .join(', ')}
                         </button>
                         <RemoveIt />
                         <Show when={open()}>
                             <Several
-                                label={t(extra().offer)}
-                                items={TRIGGERS.map((one) => ({ value: one, words: TRIGGER_WORDS[one] }))}
+                                label={t(extra().menuLabel)}
+                                items={TRIGGERS.map((one) => ({ value: one, label: TRIGGER_LABELS[one] }))}
                                 chosen={p().triggers}
                                 onToggle={(one, on) => {
                                     props.onAdded();
@@ -562,14 +565,14 @@ function ExtraSentence(props: {
                             {sourcesOf(p()).length === 0
                                 ? t('…')
                                 : SOURCES.filter((source) => p()[source.field])
-                                      .map((source) => t(source.words))
+                                      .map((source) => t(source.label))
                                       .join(', ')}
                         </button>
                         <RemoveIt />
                         <Show when={open()}>
                             <Several
-                                label={t(extra().offer)}
-                                items={SOURCES.map((source) => ({ value: source.field, words: source.words }))}
+                                label={t(extra().menuLabel)}
+                                items={SOURCES.map((source) => ({ value: source.field, label: source.label }))}
                                 chosen={sourcesOf(p())}
                                 onToggle={(field, on) => {
                                     props.onAdded();
@@ -584,7 +587,7 @@ function ExtraSentence(props: {
     );
 }
 
-export function LogicToken(props: { placement: Placement; onSet: (change: Change) => void }) {
+export function LogicToken(props: { settings: EntrySettings; onSet: (change: Change) => void }) {
     const { t } = useUi();
     const [open, setOpen] = createSignal(false);
     return (
@@ -595,13 +598,13 @@ export function LogicToken(props: { placement: Placement; onSet: (change: Change
                 aria-expanded={open() ? 'true' : 'false'}
                 onClick={() => setOpen(!open())}
             >
-                {t(LOGICS.find((logic) => logic.value === props.placement.selectiveLogic)?.words ?? '')}
+                {t(LOGICS.find((logic) => logic.value === props.settings.selectiveLogic)?.label ?? '')}
             </button>
             <Show when={open()}>
                 <Choices
                     label={t('Secondary key logic')}
                     items={LOGICS}
-                    chosen={props.placement.selectiveLogic}
+                    chosen={props.settings.selectiveLogic}
                     onPick={(value) => {
                         setOpen(false);
                         props.onSet({ selectiveLogic: value });
@@ -612,8 +615,8 @@ export function LogicToken(props: { placement: Placement; onSet: (change: Change
     );
 }
 
-export function PlacementPopover(props: {
-    placement: Placement;
+export function EntrySettingsPopover(props: {
+    settings: EntrySettings;
     characterFilter: CharacterFilterView;
     tokens: number | null;
     opener: () => HTMLElement | undefined;
@@ -628,9 +631,9 @@ export function PlacementPopover(props: {
     const filterVisible = () => filterIsSet(props.characterFilter) || filtering();
     let box: HTMLDivElement | undefined;
     dismissOn(() => box, props.onClose, props.opener);
-    const p = () => props.placement;
+    const p = () => props.settings;
     const chance = () => chanceOf(p());
-    const wheres = () => [...WHERES, { position: OUTLET, words: 'Outlet' }];
+    const wheres = () => [...WHERES, { position: OUTLET, label: 'Outlet' }];
     const toggle = (which: 'more') => setList(list() === which ? null : which);
     const visibleExtras = () => EXTRAS.filter((extra) => extraValue(p(), extra) !== null || adding() === extra.field);
     const offered = () => EXTRAS.filter((extra) => extraValue(p(), extra) === null && adding() !== extra.field);
@@ -641,24 +644,24 @@ export function PlacementPopover(props: {
         else setAdding(extra.field);
     };
     return (
-        <div class="wb-place" role="dialog" aria-label={t('Entry settings')} ref={(element) => (box = element)}>
-            <div class="wb-place-head">
+        <div class="wb-settings" role="dialog" aria-label={t('Entry settings')} ref={(element) => (box = element)}>
+            <div class="wb-settings-head">
                 <b>{t('Entry settings')}</b>
                 <Show when={props.tokens !== null}>
                     <span>{fill(t('${0} tokens'), count(props.tokens ?? 0))}</span>
                 </Show>
                 <button
                     type="button"
-                    class="wb-place-close"
+                    class="wb-settings-close"
                     aria-label={t('Close entry settings')}
                     onClick={props.onClose}
                 >
                     ×
                 </button>
             </div>
-            <div class="wb-place-body">
+            <div class="wb-settings-body">
                 <StatusLegend />
-                <div class="wb-place-fields">
+                <div class="wb-settings-fields">
                     <label>
                         <span>{t('Status')}</span>
                         <select
@@ -671,7 +674,7 @@ export function PlacementPopover(props: {
                                 )
                             }
                         >
-                            <For each={COMES}>{(item) => <option value={item.comes}>{t(item.words)}</option>}</For>
+                            <For each={COMES}>{(item) => <option value={item.comes}>{t(item.label)}</option>}</For>
                         </select>
                     </label>
                     <label>
@@ -691,23 +694,25 @@ export function PlacementPopover(props: {
                             }}
                         />
                     </label>
-                    <label class="wb-place-full">
+                    <label class="wb-settings-full">
                         <span>{t('Position')}</span>
                         <select
                             class="text_pole margin0"
                             aria-label={t('Position')}
                             value={p().position}
                             onChange={(event) =>
-                                props.onSet({ position: Number(event.currentTarget.value) as Placement['position'] })
+                                props.onSet({
+                                    position: Number(event.currentTarget.value) as EntrySettings['position'],
+                                })
                             }
                         >
                             <For each={wheres()}>
-                                {(item) => <option value={item.position}>{t(item.words)}</option>}
+                                {(item) => <option value={item.position}>{t(item.label)}</option>}
                             </For>
                         </select>
                     </label>
                     <Show when={p().position === OUTLET}>
-                        <label class="wb-place-full">
+                        <label class="wb-settings-full">
                             <span>{t('Outlet name')}</span>
                             <input
                                 class="text_pole margin0"
@@ -739,10 +744,10 @@ export function PlacementPopover(props: {
                                 aria-label={t('Role')}
                                 value={p().role}
                                 onChange={(event) =>
-                                    props.onSet({ role: Number(event.currentTarget.value) as Placement['role'] })
+                                    props.onSet({ role: Number(event.currentTarget.value) as EntrySettings['role'] })
                                 }
                             >
-                                <For each={ROLES}>{(item) => <option value={item.value}>{t(item.words)}</option>}</For>
+                                <For each={ROLES}>{(item) => <option value={item.value}>{t(item.label)}</option>}</For>
                             </select>
                         </label>
                     </Show>
@@ -761,13 +766,13 @@ export function PlacementPopover(props: {
                         />
                     </label>
                 </div>
-                <div class="wb-place-advanced">
+                <div class="wb-settings-advanced">
                     <b>{t('Advanced settings')}</b>
                     <For each={visibleExtras()}>
                         {(extra) => (
                             <ExtraSentence
                                 extra={extra}
-                                placement={p()}
+                                settings={p()}
                                 adding={adding() === extra.field}
                                 onSet={props.onSet}
                                 onAdded={() => setAdding(null)}
@@ -785,7 +790,7 @@ export function PlacementPopover(props: {
                     <Show when={offered().length > 0 || !filterVisible()}>
                         <button
                             type="button"
-                            class="menu_button margin0 whitespacenowrap wb-place-more"
+                            class="menu_button margin0 whitespacenowrap wb-settings-more"
                             aria-expanded={list() === 'more' ? 'true' : 'false'}
                             onClick={() => toggle('more')}
                         >
@@ -800,7 +805,7 @@ export function PlacementPopover(props: {
                                             class="list-group-item wb-choice"
                                             onClick={() => add(extra)}
                                         >
-                                            {t(extra.offer)}
+                                            {t(extra.menuLabel)}
                                         </button>
                                     )}
                                 </For>
@@ -813,7 +818,7 @@ export function PlacementPopover(props: {
                                             setFiltering(true);
                                         }}
                                     >
-                                        {t(CHARACTERS_OFFER)}
+                                        {t(CHARACTERS_MENU_LABEL)}
                                     </button>
                                 </Show>
                             </span>
