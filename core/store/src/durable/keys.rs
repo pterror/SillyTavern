@@ -59,11 +59,16 @@ pub const RECLEN: u8 = 0x43;
 pub const REBUILD: u8 = 0x44;
 pub const CONTENT: u8 = 0x50;
 
+/// What a key is made with room for: the longest of a few ids and a short name.
+const KEY_ROOM: usize = 48;
+
 pub struct K(pub Vec<u8>);
 
 impl K {
     pub fn t(tag: u8) -> K {
-        K(vec![tag])
+        let mut k = Vec::with_capacity(KEY_ROOM);
+        k.push(tag);
+        K(k)
     }
     pub fn u(mut self, v: u64) -> K {
         put_u64(&mut self.0, v);

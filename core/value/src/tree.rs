@@ -355,6 +355,7 @@ fn read_entries<N: Names>(
     out: &mut Vec<(Option<Arc<str>>, Value)>,
 ) -> Result<(), N::Err> {
     let count = r.var().ok_or_else(|| n.bad("a count"))?;
+    out.reserve(usize::try_from(count).unwrap_or(usize::MAX).min(r.b.len() - r.at));
     for _ in 0..count {
         let key = if map {
             let len = r.var().ok_or_else(|| n.bad("a key"))? as usize;

@@ -92,6 +92,7 @@ enum Src {
         start: Vec<u8>,
         end: Vec<u8>,
         buf: VecDeque<(EntityId, NodeId)>,
+        batch: usize,
         done: bool,
         past: Option<(u64, bool)>,
     },
@@ -109,6 +110,11 @@ fn row_tail(k: &[u8]) -> Result<(EntityId, NodeId)> {
     Ok((EntityId(u64_of(&k[n - 16..n - 8])?), NodeId(u64_of(&k[n - 8..])?)))
 }
 
+/// The rows of a key read into a buffer at once: first as many as a page of a few rows takes, then twice the last
+/// read each time, up to the most.
+const FIRST_ROWS: usize = 32;
+const MOST_ROWS: usize = 256;
+
 /// Reads the next rows of a key into `buf` when it is empty: current rows (their value the position they hold
 /// from), or closed ones (their key ending in the position they held from, their value the one they held until).
 fn fill<K: Keys>(
@@ -116,31 +122,47 @@ fn fill<K: Keys>(
     start: &mut Vec<u8>,
     end: &[u8],
     buf: &mut VecDeque<(EntityId, NodeId)>,
+    batch: &mut usize,
     done: &mut bool,
     past: Option<(u64, bool)>,
 ) -> Result<()> {
     while buf.is_empty() && !*done {
-        let batch = tx.scan(start, end, 256, false)?;
-        *done = batch.len() < 256;
-        if let Some((k, _)) = batch.last() {
-            *start = k.clone();
-            start.push(0);
-        }
-        for (k, v) in batch {
+        let want = *batch;
+        *batch = (want * 2).min(MOST_ROWS);
+        let mut read = 0;
+        let mut last = None;
+        let mut bad = None;
+        tx.visit(start, end, false, |k, v| {
+            read += 1;
             let n = k.len();
-            match past {
-                None => buf.push_back(row_tail(&k)?),
-                Some((at, false)) => {
-                    if u64_of(&v)? <= at {
-                        buf.push_back(row_tail(&k)?);
-                    }
-                }
-                Some((at, true)) => {
-                    if u64_of(&k[n - 8..])? <= at && at < u64_of(&v)? {
-                        buf.push_back(row_tail(&k[..n - 8])?);
-                    }
+            let row = match past {
+                None => row_tail(k).map(Some),
+                Some((at, false)) => u64_of(v).and_then(|from| (from <= at).then(|| row_tail(k)).transpose()),
+                Some((at, true)) => u64_of(&k[n - 8..]).and_then(|from| {
+                    let to = u64_of(v)?;
+                    (from <= at && at < to).then(|| row_tail(&k[..n - 8])).transpose()
+                }),
+            };
+            match row {
+                Ok(Some(r)) => buf.push_back(r),
+                Ok(None) => {}
+                Err(e) => {
+                    bad = Some(e);
+                    return false;
                 }
             }
+            if read == want {
+                last = Some(k.to_vec());
+            }
+            read < want
+        })?;
+        if let Some(e) = bad {
+            return Err(e);
+        }
+        *done = read < want;
+        if let Some(mut k) = last {
+            k.push(0);
+            *start = k;
         }
     }
     Ok(())
@@ -153,14 +175,15 @@ impl Src {
                 start,
                 end,
                 buf,
+                batch,
                 done,
                 past,
             } => loop {
-                fill(tx, start, end, buf, done, *past)?;
+                fill(tx, start, end, buf, batch, done, *past)?;
                 let Some((e, x)) = buf.pop_front() else { return Ok(None) };
                 let mut hit = tx.is_ancestor(x, n)?;
                 loop {
-                    fill(tx, start, end, buf, done, *past)?;
+                    fill(tx, start, end, buf, batch, done, *past)?;
                     match buf.front() {
                         Some((f, y)) if *f == e => {
                             let y = *y;
@@ -318,6 +341,7 @@ impl<K: Keys> Tx<'_, K> {
                 start,
                 end: prefix_end(&prefix),
                 buf: VecDeque::new(),
+                batch: FIRST_ROWS,
                 done: false,
                 past,
             }

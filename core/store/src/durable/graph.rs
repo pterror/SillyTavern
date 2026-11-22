@@ -75,7 +75,7 @@ impl Enc for Nodes<'_> {
 
 impl<K: Keys> Tx<'_, K> {
     pub fn gnode(&self, n: NodeId) -> Result<Option<Rc<GNode>>> {
-        self.cached_node(n, &keys::gnode(n), GNode::decode)
+        self.cached_node(n, GNode::decode)
     }
 
     fn gn(&self, n: NodeId) -> Result<Rc<GNode>> {
