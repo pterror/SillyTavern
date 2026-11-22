@@ -5,7 +5,7 @@ import {
     NAME_PICTURE_PROPERTY,
     fontFaceCss,
     markCss,
-    markShown,
+    markVisible,
     thingCss,
 } from '@st/protocol/looks';
 import type { Looks, ResolvedLook, ResolvedMark } from '@st/protocol/looks';
@@ -43,8 +43,8 @@ export type LookSheet = {
     drop: (holder: string) => void;
     css: () => string;
     // Whether the trigger mark is drawn at all; true until a view brings it.
-    markShown: () => boolean;
-    onMarkShown: (listener: (shown: boolean) => void) => () => void;
+    markVisible: () => boolean;
+    onMarkVisible: (listener: (visible: boolean) => void) => () => void;
 };
 
 type Held = { at: number; things: Map<string, ResolvedLook> };
@@ -58,7 +58,7 @@ const lookOfThing = (looks: Looks, thing: string): ResolvedLook | undefined => {
 export function createLookSheet(write: (css: string) => void): LookSheet {
     const held = new Map<string, Held>();
     let mark: ResolvedMark | null = null;
-    const markListeners = new Set<(shown: boolean) => void>();
+    const markListeners = new Set<(visible: boolean) => void>();
     let sequence = 0;
     let written: string | null = null;
     let queued = false;
@@ -103,10 +103,10 @@ export function createLookSheet(write: (css: string) => void): LookSheet {
 
     const takeMark = (looks: Looks) => {
         if (!looks.mark) return;
-        const was = mark ? markShown(mark) : true;
+        const was = mark ? markVisible(mark) : true;
         mark = looks.mark;
-        const shown = markShown(mark);
-        if (shown !== was) for (const listener of markListeners) listener(shown);
+        const visible = markVisible(mark);
+        if (visible !== was) for (const listener of markListeners) listener(visible);
     };
 
     return {
@@ -124,8 +124,8 @@ export function createLookSheet(write: (css: string) => void): LookSheet {
             if (held.delete(holder)) changed();
         },
         css,
-        markShown: () => (mark ? markShown(mark) : true),
-        onMarkShown(listener) {
+        markVisible: () => (mark ? markVisible(mark) : true),
+        onMarkVisible(listener) {
             markListeners.add(listener);
             return () => markListeners.delete(listener);
         },

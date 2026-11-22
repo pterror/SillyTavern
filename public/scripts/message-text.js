@@ -3,7 +3,7 @@ import { chat } from './chat-state.js';
 import { loadChatEditor } from './chat-text/editors.js';
 import { macroValuePieces } from './chat-text/macros.js';
 import { chatHtmlPolicy } from './chat-text/policy.js';
-import { drawnText, showText, stopText, textReader } from './chat-text/surface.js';
+import { renderedText, showText, stopText, textReader } from './chat-text/surface.js';
 import { heldMacroSources, MacroValues, macroScopeKey, speakerScope } from './macro-values.js';
 import { withFilledAbout } from './safe-macros.js';
 import { writtenAt, writtenMacrosOf } from './written-text.js';
@@ -21,8 +21,8 @@ import { writtenAt, writtenMacrosOf } from './written-text.js';
  * @property {(macroName: string, options: { name?: string }) => import('./macro-pill.js').MacroPerson | null} macroPerson
  * @property {(text: string) => string} substituteParams for settings that hold macros
  * @property {string} systemName the name the app's own messages are from
- * @property {(shownIn: Element, message: () => ChatMessage | undefined) => import('@pterror/interact-editor/reader').Overlay} loreMarks
- * @property {(shownIn: Element, message: () => ChatMessage | undefined) => import('@pterror/interact-editor/reader').Overlay} chatLinks
+ * @property {(displayedIn: Element, message: () => ChatMessage | undefined) => import('@pterror/interact-editor/reader').Overlay} loreMarks
+ * @property {(displayedIn: Element, message: () => ChatMessage | undefined) => import('@pterror/interact-editor/reader').Overlay} chatLinks
  * @property {() => boolean} mediaAllowed whether media from other sites is loaded
  * @property {() => void} mediaBlocked hears that media from another site was hidden
  * @property {import('./macro-pill.js').Translate} t
@@ -93,7 +93,7 @@ const messageMacroValues = message => chatMacroValues(speakerOf(message), typeof
  * @returns {import('./chat-text/macros.js').MacroValueSource} the values as a text being drawn reads them: one not known
  *   is asked for
  */
-const drawnValues = values => ({ get: source => values.read(source) });
+const macroValueReader = values => ({ get: source => values.read(source) });
 
 /**
  * @param {MacroValues} values
@@ -113,15 +113,15 @@ const valuesKey = values => `${macroScopeKey(values.scope())}#${values.version()
  */
 function chatSetup(speaker, kind, values, loreIn = null, written = null) {
     const grammar = grammarOptions(true);
-    const drawn = drawnValues(values);
+    const valueReader = macroValueReader(values);
     return {
         key: JSON.stringify([kind, speaker, grammar, valuesKey(values), written]),
         grammar,
         html: MESSAGE_POLICY,
-        macro: macroValuePieces(drawn, name => withFilledAbout(page.macroPerson(name, { name: speaker ?? '' }), name, drawn.get), page.t, writtenAt(written)),
-        macroValue: drawn.get,
+        macro: macroValuePieces(valueReader, name => withFilledAbout(page.macroPerson(name, { name: speaker ?? '' }), name, valueReader.get), page.t, writtenAt(written)),
+        macroValue: valueReader.get,
         written,
-        ...(loreIn ? { overlays: () => [page.loreMarks(loreIn, () => messageShownIn(loreIn)), page.chatLinks(loreIn, () => messageShownIn(loreIn))] } : {}),
+        ...(loreIn ? { overlays: () => [page.loreMarks(loreIn, () => messageDisplayedIn(loreIn)), page.chatLinks(loreIn, () => messageDisplayedIn(loreIn))] } : {}),
         now: () => chatSetup(speaker, kind, values, loreIn, written),
     };
 }
@@ -130,7 +130,7 @@ function chatSetup(speaker, kind, values, loreIn = null, written = null) {
 const MODEL_TEXT = Object.freeze({ generated: [], fixed: [], asWritten: /** @type {true} */ (true) });
 
 /** @type {WeakMap<Element, ChatMessage>} */
-const shownMessages = new WeakMap();
+const displayedMessages = new WeakMap();
 
 /**
  * @param {ChatMessage} message a message a model's reply is streaming into, with the streaming's times
@@ -153,9 +153,9 @@ function streamedMacros(message, from) {
  * @param {Element} element a message's text element
  * @returns {ChatMessage | undefined} the message as the chat has it now, or as it was shown when it isn't in the chat
  */
-function messageShownIn(element) {
+function messageDisplayedIn(element) {
     const id = element.closest('.mes')?.getAttribute('mesid');
-    return (id === null || id === undefined ? undefined : chat[Number(id)]) ?? shownMessages.get(element);
+    return (id === null || id === undefined ? undefined : chat[Number(id)]) ?? displayedMessages.get(element);
 }
 
 /**
@@ -179,7 +179,7 @@ export function showMessageText(element, message, { fade = false, streamedFrom }
         element.innerHTML = DOMPurify.sanitize(text);
         return;
     }
-    shownMessages.set(element, message);
+    displayedMessages.set(element, message);
     showText(element, text, chatSetup(speakerOf(message), 'message', messageMacroValues(message), element, streamedFrom === undefined ? writtenMacrosOf(message) : streamedMacros(message, streamedFrom)), { fade });
 }
 
@@ -303,8 +303,8 @@ export function showBiasText(element, message, bias) {
  * @param {{ name: string, isUser: boolean }} speaker
  * @returns {HTMLElement}
  */
-export function drawnMessageText(text, { name, isUser }) {
-    return drawnText(text, chatSetup(isUser ? null : name, 'message', chatMacroValues(isUser ? null : name)));
+export function renderedMessageText(text, { name, isUser }) {
+    return renderedText(text, chatSetup(isUser ? null : name, 'message', chatMacroValues(isUser ? null : name)));
 }
 
 /**
@@ -333,15 +333,15 @@ export function alternativeReader({ host, name, isUser, values, written = null }
     };
     /** @returns {TextSetup} */
     const setupNow = () => ({ ...chatSetup(isUser ? null : name, 'alternative', values, null, written), overlays: () => [search], now: setupNow });
-    const shown = textReader(setupNow(), host);
+    const rendering = textReader(setupNow(), host);
     return {
         show(text, found) {
             const changed = JSON.stringify(found) !== JSON.stringify(matches);
             matches = found ? [...found] : null;
-            shown.show(text);
+            rendering.show(text);
             if (changed) for (const listener of listeners) listener();
         },
-        stop: shown.stop,
+        stop: rendering.stop,
     };
 }
 
@@ -354,17 +354,17 @@ export function alternativeReader({ host, name, isUser, values, written = null }
  * @returns {TextSetup}
  */
 export function cardTextSetup(kind, { values, person, styleScope = '' }) {
-    const drawn = drawnValues(values);
-    const macro = macroValuePieces(drawn, name => withFilledAbout(person(name), name, drawn.get), page.t);
+    const valueReader = macroValueReader(values);
+    const macro = macroValuePieces(valueReader, name => withFilledAbout(person(name), name, valueReader.get), page.t);
     const now = () => cardTextSetup(kind, { values, person, styleScope });
     if (kind === 'greeting') {
         const grammar = grammarOptions(true);
-        return { key: JSON.stringify([kind, grammar, valuesKey(values)]), grammar, html: MESSAGE_POLICY, macro, macroValue: drawn.get, now };
+        return { key: JSON.stringify([kind, grammar, valuesKey(values)]), grammar, html: MESSAGE_POLICY, macro, macroValue: valueReader.get, now };
     }
     if (kind === 'notes') {
-        return { key: JSON.stringify([kind, styleScope, valuesKey(values)]), grammar: {}, html: policyFor(styleScope), macro, macroValue: drawn.get, now };
+        return { key: JSON.stringify([kind, styleScope, valuesKey(values)]), grammar: {}, html: policyFor(styleScope), macro, macroValue: valueReader.get, now };
     }
-    return { key: JSON.stringify([kind, valuesKey(values)]), grammar: { encodeTags: true }, html: MESSAGE_POLICY, macro, macroValue: drawn.get, now };
+    return { key: JSON.stringify([kind, valuesKey(values)]), grammar: { encodeTags: true }, html: MESSAGE_POLICY, macro, macroValue: valueReader.get, now };
 }
 
 /**
@@ -372,7 +372,7 @@ export function cardTextSetup(kind, { values, person, styleScope = '' }) {
  * (`replaceMacroValues`), with where the open chat is read up to
  * @returns {{ avatar_url?: string, group_id?: string, at?: string | null, scopes: ReturnType<typeof heldMacroSources> } | undefined}
  */
-export function shownMessageMacros() {
+export function displayedMessageMacros() {
     const scopes = heldMacroSources();
     return scopes.length ? { ...(page.chatScope() ?? {}), scopes } : undefined;
 }
@@ -384,7 +384,7 @@ export function shownMessageMacros() {
  */
 export function messageStyles(message) {
     if (!message || isAppMessage(message)) return [];
-    return [...drawnMessageText(String(message.mes ?? ''), { name: String(message.name ?? ''), isUser: Boolean(message.is_user) }).querySelectorAll('style')];
+    return [...renderedMessageText(String(message.mes ?? ''), { name: String(message.name ?? ''), isUser: Boolean(message.is_user) }).querySelectorAll('style')];
 }
 
 /**

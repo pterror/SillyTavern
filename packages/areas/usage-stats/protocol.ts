@@ -1,7 +1,7 @@
 import * as v from 'valibot';
 import type { ActionSchemas } from '@st/protocol';
 
-export const VIEW = 'usageStats.shown';
+export const VIEW = 'usageStats.stats';
 
 // Times are milliseconds since the epoch, durations milliseconds.
 export type Counts = {
@@ -18,7 +18,7 @@ export type Counts = {
 
 // `all`: every chat of the user's. `oldStatsFile`: the stats file kept from before the stats were counted from
 // the stored messages, by its name in the user's folder.
-export type ShownView =
+export type StatsView =
     | { of: null }
     | { of: 'all'; counts: Counts; oldStatsFile: string | null }
     | { of: 'character'; avatar: string; counts: Counts };
@@ -33,11 +33,11 @@ export const actions = {
     'usageStats.close': v.object({}),
 } satisfies ActionSchemas;
 
-export type Shown = v.InferOutput<typeof of>;
+export type StatsOf = v.InferOutput<typeof of>;
 
 // For a caller that isn't a tab: the stats a show of the same would show, as a `Stats`.
 export const reads = {
     'usageStats.read': of,
 } satisfies ActionSchemas;
 
-export type Stats = Exclude<ShownView, { of: null }>;
+export type Stats = Exclude<StatsView, { of: null }>;

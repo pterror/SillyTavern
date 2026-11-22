@@ -75,8 +75,8 @@ function setup({ mediaAllowed = true, autoplay = false, values = {}, grammar = {
  * @param {Parameters<typeof setup>[0]} [options]
  * @returns {string} what the reader draws for the text
  */
-function drawn(text, options) {
-    return surface.drawnText(text, setup(options)).innerHTML;
+function renderHtml(text, options) {
+    return surface.renderedText(text, setup(options)).innerHTML;
 }
 
 describe('chat text rendering', () => {
@@ -88,7 +88,7 @@ describe('chat text rendering', () => {
         '``**literal** {{user}}``',
     ])('renders macros inside code with the shared grammar (%s)', source => {
         for (const encodeTags of [false, true]) {
-            const element = surface.drawnText(source, setup({ values: { '{{user}}': '<b>Ann</b>' }, grammar: { encodeTags } }));
+            const element = surface.renderedText(source, setup({ values: { '{{user}}': '<b>Ann</b>' }, grammar: { encodeTags } }));
             expect(element.querySelector('code .macro-value')?.textContent).toBe('<b>Ann</b>');
             expect(element.textContent).toContain('**literal**');
             expect(element.querySelector('b, strong')).toBeNull();
@@ -96,28 +96,28 @@ describe('chat text rendering', () => {
     });
 
     test('renders line breaks and whitespace as written', () => {
-        expect(drawn('one\ntwo')).toBe('<p>one\ntwo</p>');
-        expect(drawn('a\n\nb')).toBe('<p>a</p><p>b</p>');
+        expect(renderHtml('one\ntwo')).toBe('<p>one\ntwo</p>');
+        expect(renderHtml('a\n\nb')).toBe('<p>a</p><p>b</p>');
     });
 
     test('renders dialogue quotes with their quote marks', () => {
-        expect(drawn('He said "hi" and «salut».')).toBe('<p>He said <q>"hi"</q> and <q>«salut»</q>.</p>');
-        expect(drawn('"open\nclose"')).toBe('<p>"open\nclose"</p>');
+        expect(renderHtml('He said "hi" and «salut».')).toBe('<p>He said <q>"hi"</q> and <q>«salut»</q>.</p>');
+        expect(renderHtml('"open\nclose"')).toBe('<p>"open\nclose"</p>');
     });
 
     test('renders strikethrough and bare URLs as links', () => {
-        expect(drawn('a ~b~ ~~c~~')).toBe('<p>a ~b~ <del>c</del></p>');
-        expect(drawn('la la~ la~')).toBe('<p>la la~ la~</p>');
-        expect(drawn('see https://x.y/z_.')).toBe('<p>see <a href="https://x.y/z_" target="_blank" rel="noopener">https://x.y/z_</a>.</p>');
+        expect(renderHtml('a ~b~ ~~c~~')).toBe('<p>a ~b~ <del>c</del></p>');
+        expect(renderHtml('la la~ la~')).toBe('<p>la la~ la~</p>');
+        expect(renderHtml('see https://x.y/z_.')).toBe('<p>see <a href="https://x.y/z_" target="_blank" rel="noopener">https://x.y/z_</a>.</p>');
     });
 
     test('renders emoji shortcodes and keeps unknown ones', () => {
-        expect(drawn('ok :+1: :nope:')).toBe('<p>ok <span>👍</span> :nope:</p>');
+        expect(renderHtml('ok :+1: :nope:')).toBe('<p>ok <span>👍</span> :nope:</p>');
     });
 
     test('renders a macro as its value when known', () => {
         const values = { '{{user}}': 'Ann', '{{random::a::b}}': null, '{{// note}}': '' };
-        expect(drawn('{{user}} {{random::a::b}} {{// note}}', { values })).toBe(
+        expect(renderHtml('{{user}} {{random::a::b}} {{// note}}', { values })).toBe(
             '<p><span class="macro-pill macro-pill-mention macro-value" data-macro-name="user" data-macro-source="{{user}}">Ann</span> '
             + '<span class="macro-pill macro-pill-later macro-value" data-macro-name="random" data-macro-source="{{random::a::b}}" data-macro-note="Filled in when sent"><i class="macro-pill-icon fa-solid fa-code" aria-hidden="true"></i>random · a · b</span> '
             + '<span class="macro-pill macro-pill-empty macro-value" data-macro-name="//" data-macro-source="{{// note}}" data-macro-note="Sends nothing"><i class="macro-pill-icon fa-solid fa-code" aria-hidden="true"></i>// note</span></p>',
@@ -125,42 +125,42 @@ describe('chat text rendering', () => {
     });
 
     test('renders image dimensions only when written', () => {
-        expect(drawn('![a](i.png =100x50)')).toBe('<p><img alt="a" src="i.png" width="100" height="50"></p>');
-        expect(drawn('![a](i.png)')).toBe('<p><img alt="a" src="i.png"></p>');
+        expect(renderHtml('![a](i.png =100x50)')).toBe('<p><img alt="a" src="i.png" width="100" height="50"></p>');
+        expect(renderHtml('![a](i.png)')).toBe('<p><img alt="a" src="i.png"></p>');
     });
 
     test('hides media from other sites unless allowed', () => {
-        expect(drawn('![a](https://e.x/i.png)', { mediaAllowed: false })).toBe('<p><img hidden=""></p>');
-        expect(drawn('<video src="https://e.x/v.mp4"></video>', { mediaAllowed: false })).toBe('<div class="html-block"><video hidden=""></video></div>');
-        expect(drawn('<video src="https://e.x/v.mp4" autoplay></video>')).toBe('<div class="html-block"><video src="https://e.x/v.mp4"></video></div>');
-        expect(drawn('<video src="v.mp4" autoplay></video>', { autoplay: true })).toBe('<div class="html-block"><video src="v.mp4" autoplay=""></video></div>');
+        expect(renderHtml('![a](https://e.x/i.png)', { mediaAllowed: false })).toBe('<p><img hidden=""></p>');
+        expect(renderHtml('<video src="https://e.x/v.mp4"></video>', { mediaAllowed: false })).toBe('<div class="html-block"><video hidden=""></video></div>');
+        expect(renderHtml('<video src="https://e.x/v.mp4" autoplay></video>')).toBe('<div class="html-block"><video src="https://e.x/v.mp4"></video></div>');
+        expect(renderHtml('<video src="v.mp4" autoplay></video>', { autoplay: true })).toBe('<div class="html-block"><video src="v.mp4" autoplay=""></video></div>');
     });
 
     test('prefixes classes and renders rejected markup as text', () => {
-        expect(drawn('a <span class="big fa-solid">b</span>')).toBe('<p>a <span class="custom-big fa-solid">b</span></p>');
-        expect(drawn('<b onclick="x()">b</b>')).toBe('<p><b>b</b></p>');
-        expect(drawn('x <script>alert(1)</script>')).toBe('<p>x &lt;script&gt;alert(1)&lt;/script&gt;</p>');
+        expect(renderHtml('a <span class="big fa-solid">b</span>')).toBe('<p>a <span class="custom-big fa-solid">b</span></p>');
+        expect(renderHtml('<b onclick="x()">b</b>')).toBe('<p><b>b</b></p>');
+        expect(renderHtml('x <script>alert(1)</script>')).toBe('<p>x &lt;script&gt;alert(1)&lt;/script&gt;</p>');
     });
 
     test('limits a style element to message text', () => {
-        expect(drawn('<style>@import url(x.css);\n.box { color: red }</style>')).toBe(
+        expect(renderHtml('<style>@import url(x.css);\n.box { color: red }</style>')).toBe(
             '<div class="html-block"><style>.mes_text .custom-box {\n  color: red;\n}</style></div>',
         );
     });
 
     test('renders HTML blocks with HTML whitespace or markdown', () => {
-        expect(drawn('<div class="k">\n\n  <i>x</i>\n\n</div>')).toBe('<div class="html-block"><div class="custom-k">\n  <i>x</i>\n</div></div>');
-        expect(drawn('<div markdown="1">\n*hi*\n</div>')).toBe('<div><p><em>hi</em></p></div>');
+        expect(renderHtml('<div class="k">\n\n  <i>x</i>\n\n</div>')).toBe('<div class="html-block"><div class="custom-k">\n  <i>x</i>\n</div></div>');
+        expect(renderHtml('<div markdown="1">\n*hi*\n</div>')).toBe('<div><p><em>hi</em></p></div>');
     });
 
     test('renders macros in HTML blocks and attributes as values', () => {
         const values = { '{{user}}': '<b>Ann</b>', '{{char}}': 'Bo' };
-        expect(drawn('<div class="k">Hi {{user}}, <i>{{char}}</i>.</div>', { values })).toBe(
+        expect(renderHtml('<div class="k">Hi {{user}}, <i>{{char}}</i>.</div>', { values })).toBe(
             '<div class="html-block"><div class="custom-k">Hi <span class="macro-pill macro-pill-mention macro-value" data-macro-name="user" data-macro-source="{{user}}">&lt;b&gt;Ann&lt;/b&gt;</span>, '
             + '<i><span class="macro-pill macro-pill-mention macro-value" data-macro-name="char" data-macro-source="{{char}}">Bo</span></i>.</div></div>',
         );
-        expect(drawn('<div title="{{user}}">x</div>', { values })).toBe('<div class="html-block"><div title="<b>Ann</b>">x</div></div>');
-        expect(drawn('Hi <span title="{{user}} &amp; {{char}}">x</span> ![{{char}}](a.png "{{user}}") [go]({{char}} "{{random::a::b}}")', { values })).toBe(
+        expect(renderHtml('<div title="{{user}}">x</div>', { values })).toBe('<div class="html-block"><div title="<b>Ann</b>">x</div></div>');
+        expect(renderHtml('Hi <span title="{{user}} &amp; {{char}}">x</span> ![{{char}}](a.png "{{user}}") [go]({{char}} "{{random::a::b}}")', { values })).toBe(
             '<p>Hi <span title="<b>Ann</b> &amp; Bo">x</span> <img alt="Bo" src="a.png" title="<b>Ann</b>"> <a href="Bo" title="{{random::a::b}}" target="_blank" rel="noopener">go</a></p>',
         );
     });
@@ -169,43 +169,43 @@ describe('chat text rendering', () => {
         const values = { '{{user}}': 'Ann', '{{roll:d6}}': null };
         const text = 'Mine {{roll:d6}} <i title="{{user}}">a</i>. Model {{user}} <i title="{{user}}">b</i>.';
         const written = { generated: [[text.indexOf('Model'), text.length]], fixed: /** @type {[number, string][]} */ ([[5, '4']]) };
-        const html = drawn(text, { values, written });
+        const html = renderHtml(text, { values, written });
         expect(html).toMatch(/data-macro-source="\{\{roll:d6\}\}">(<i [^>]*><\/i>)?4<\/span>/);
         expect(html).toContain('<i title="Ann">a</i>');
         expect(html).toContain('Model <span>{{user}}</span> <i title="{{user}}">b</i>');
     });
 
     test('renders HTML after a comment on its line', () => {
-        expect(drawn('<!-- note --><div>third</div>')).toBe('<div class="html-block"><div>third</div></div>');
+        expect(renderHtml('<!-- note --><div>third</div>')).toBe('<div class="html-block"><div>third</div></div>');
     });
 
     test('renders HTML as written when tags are shown as text', () => {
-        expect(drawn('a <b>b</b>', { grammar: { encodeTags: true } })).toBe('<p>a &lt;b&gt;b&lt;/b&gt;</p>');
+        expect(renderHtml('a <b>b</b>', { grammar: { encodeTags: true } })).toBe('<p>a &lt;b&gt;b&lt;/b&gt;</p>');
     });
 
     test('renders reasoning markers in a body as text', () => {
         const grammar = { reasoningMarkers: ['<think>', '</think>'] };
-        expect(drawn('<think>\n*plan*\n</think>\nreply', { grammar })).toBe('<p>&lt;think&gt;</p><p><em>plan</em></p><p>&lt;/think&gt;</p><p>reply</p>');
-        expect(drawn('a <think> b', { grammar })).toBe('<p>a &lt;think&gt; b</p>');
+        expect(renderHtml('<think>\n*plan*\n</think>\nreply', { grammar })).toBe('<p>&lt;think&gt;</p><p><em>plan</em></p><p>&lt;/think&gt;</p><p>reply</p>');
+        expect(renderHtml('a <think> b', { grammar })).toBe('<p>a &lt;think&gt; b</p>');
     });
 
     test('renders a reasoning marker in an HTML block as text', () => {
         const grammar = { reasoningMarkers: ['<think>', '</think>'] };
-        const shown = surface.drawnText('<div>\n<think>\n*plan*\n</think>\n</div>', setup({ grammar }));
-        expect(shown.querySelector('div > div')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('<think> *plan* </think>');
-        expect(drawn('<div>a </think> b</div>', { grammar })).toBe('<div class="html-block"><div>a &lt;/think&gt; b</div></div>');
+        const element = surface.renderedText('<div>\n<think>\n*plan*\n</think>\n</div>', setup({ grammar }));
+        expect(element.querySelector('div > div')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('<think> *plan* </think>');
+        expect(renderHtml('<div>a </think> b</div>', { grammar })).toBe('<div class="html-block"><div>a &lt;/think&gt; b</div></div>');
     });
 
     test('resolves reference links and sized images', () => {
-        expect(drawn('[a][r] ![i][s]\n\n[r]: http://x.y "T"\n[s]: /i.png =10x20')).toBe(
+        expect(renderHtml('[a][r] ![i][s]\n\n[r]: http://x.y "T"\n[s]: /i.png =10x20')).toBe(
             '<p><a href="http://x.y" title="T" target="_blank" rel="noopener">a</a> <img alt="i" src="/i.png" width="10" height="20"></p>',
         );
-        expect(drawn('[nothing][here]')).toBe('<p>[nothing][here]</p>');
+        expect(renderHtml('[nothing][here]')).toBe('<p>[nothing][here]</p>');
     });
 
     test('renders inline SVG in the SVG namespace', () => {
-        const shown = surface.drawnText('<svg viewBox="0 0 2 2" onload="x()"><circle r="1" onclick="y()"/><image href="https://e.x/a.png"/></svg>', setup({ mediaAllowed: false }));
-        const svg = shown.querySelector('svg');
+        const element = surface.renderedText('<svg viewBox="0 0 2 2" onload="x()"><circle r="1" onclick="y()"/><image href="https://e.x/a.png"/></svg>', setup({ mediaAllowed: false }));
+        const svg = element.querySelector('svg');
         expect(svg?.namespaceURI).toBe('http://www.w3.org/2000/svg');
         expect(svg?.getAttribute('viewBox')).toBe('0 0 2 2');
         expect(svg?.hasAttribute('onload')).toBe(false);
@@ -214,11 +214,11 @@ describe('chat text rendering', () => {
     });
 
     test('keeps escaped lines out of markdown', () => {
-        expect(drawn('***\n---', { grammar: { escapeLines: ['***'] } })).toBe('<p>***</p><hr>');
+        expect(renderHtml('***\n---', { grammar: { escapeLines: ['***'] } })).toBe('<p>***</p><hr>');
     });
 
     test('highlights code blocks', () => {
-        expect(drawn('```js\nlet x = 1\n```')).toBe(
+        expect(renderHtml('```js\nlet x = 1\n```')).toBe(
             '<pre data-language="js"><code class="hljs"><span class="hljs-keyword">let</span> x = <span class="hljs-number">1</span></code></pre>',
         );
     });
@@ -242,13 +242,13 @@ describe('chat text range marks', () => {
         };
         const marks = lore.loreMarksOf([reply], 'r');
         const ranges = lore.loreMarkRanges(marks, 'm', text);
-        const shown = surface.drawnText(text, { ...setup(), overlays: () => [overlayOf(ranges)] });
-        expect([...shown.querySelectorAll('.lore-mark')].map(mark => [mark.textContent, mark.getAttribute('data-lore')])).toEqual([
+        const element = surface.renderedText(text, { ...setup(), overlays: () => [overlayOf(ranges)] });
+        expect([...element.querySelectorAll('.lore-mark')].map(mark => [mark.textContent, mark.getAttribute('data-lore')])).toEqual([
             ['old ', '0'],
             ['lantern', '0 1'],
             ['harbour', '1'],
         ]);
-        expect(shown.querySelector('em')?.textContent).toBe('old lantern');
+        expect(element.querySelector('em')?.textContent).toBe('old lantern');
         expect(lore.loreMarkRanges(marks, 'm', `${text} more`)).toEqual([]);
     });
 
@@ -269,12 +269,12 @@ describe('chat text range marks', () => {
     });
 
     test('marks search matches across elements', () => {
-        const shown = surface.drawnText('a **bold** word', { ...setup(), overlays: () => [overlayOf([{ from: 4, to: 13, class: 'match' }])] });
-        expect(shown.innerHTML).toBe('<p>a <strong><span class="match">bold</span></strong><span class="match"> wo</span>rd</p>');
+        const element = surface.renderedText('a **bold** word', { ...setup(), overlays: () => [overlayOf([{ from: 4, to: 13, class: 'match' }])] });
+        expect(element.innerHTML).toBe('<p>a <strong><span class="match">bold</span></strong><span class="match"> wo</span>rd</p>');
     });
 
     test('does not treat a link title as dialogue', () => {
-        expect(drawn('[a](u "quoted title")')).toBe('<p><a href="u" title="quoted title" target="_blank" rel="noopener">a</a></p>');
+        expect(renderHtml('[a](u "quoted title")')).toBe('<p><a href="u" title="quoted title" target="_blank" rel="noopener">a</a></p>');
     });
 });
 
@@ -314,20 +314,20 @@ describe('Handlebars block tags in chat text', () => {
         '{{outer::one\ntwo}}',
         '{{broken\n\n{{user}}',
     ])('uses the same macro grammar in HTML text (%s)', source => {
-        const macrosIn = (text) => [...surface.drawnText(text, setup()).querySelectorAll('.macro-value')]
+        const macrosIn = (text) => [...surface.renderedText(text, setup()).querySelectorAll('.macro-value')]
             .map(node => node.getAttribute('data-macro-source') ?? node.textContent);
         expect(macrosIn('<div>before ' + source + ' after</div>')).toEqual(macrosIn('before ' + source + ' after'));
     });
 
     test('keeps Markdown literal in HTML text while parsing macros there', () => {
-        const html = drawn('<div>**bold** `code` [link](url) {{user}}</div>', { values: { '{{user}}': 'Ann' } });
+        const html = renderHtml('<div>**bold** `code` [link](url) {{user}}</div>', { values: { '{{user}}': 'Ann' } });
         expect(html).toContain('**bold** `code` [link](url) ');
         expect(html).toContain('data-macro-source="{{user}}">Ann</span>');
         expect(html).not.toMatch(/<(?:p|strong|code|a)[ >]/);
     });
 
     test('renders as written, not as a valueless macro', () => {
-        const html = drawn('{{#if a}}Hi {{user}}{{else}}no{{/if}}', { values: { '{{user}}': 'Ann' } });
+        const html = renderHtml('{{#if a}}Hi {{user}}{{else}}no{{/if}}', { values: { '{{user}}': 'Ann' } });
         expect(html).toBe(
             '<p><span class="macro-value macro-block-tag" data-macro-name="if">{{#if a}}</span>Hi '
             + '<span class="macro-pill macro-pill-mention macro-value" data-macro-name="user" data-macro-source="{{user}}">Ann</span>'
@@ -341,11 +341,11 @@ describe('Handlebars block tags in chat text', () => {
 describe('editor macro pill', () => {
     test('renders as a pill whatever its value', () => {
         const pill = macros.macroPills({ get: source => ({ '{{char}}': 'Mac', '{{input}}': null })[source] }, () => null, translate, () => false);
-        const drawn = (/** @type {string} */ source) => /** @type {HTMLElement} */ (pill(source)?.draw());
-        expect(drawn('{{char}}').className).toBe('macro-pill macro-pill-mention');
-        expect(drawn('{{char}}').textContent).toBe('Mac');
-        expect(drawn('{{input}}').getAttribute('data-macro-note')).toBe('Filled in when sent');
-        const unknown = drawn('{{random::a::b}}');
+        const renderHtml = (/** @type {string} */ source) => /** @type {HTMLElement} */ (pill(source)?.draw());
+        expect(renderHtml('{{char}}').className).toBe('macro-pill macro-pill-mention');
+        expect(renderHtml('{{char}}').textContent).toBe('Mac');
+        expect(renderHtml('{{input}}').getAttribute('data-macro-note')).toBe('Filled in when sent');
+        const unknown = renderHtml('{{random::a::b}}');
         expect(unknown.className).toBe('macro-pill macro-pill-unknown');
         expect(unknown.textContent).toBe('random · a · b');
         expect(unknown.hasAttribute('data-macro-note')).toBe(false);
@@ -356,13 +356,13 @@ describe('editor macro pill', () => {
 describe('chat text positions', () => {
     test('maps a rendered place to its source position', () => {
         const source = 'Some *em* and {{user}} **strong** target.';
-        const shown = surface.drawnText(source, setup({ values: { '{{user}}': 'Ann' } }));
-        const walker = document.createTreeWalker(shown, 4);
+        const element = surface.renderedText(source, setup({ values: { '{{user}}': 'Ann' } }));
+        const walker = document.createTreeWalker(element, 4);
         /** @type {Node | null} */
         let node = walker.nextNode();
         while (node && !node.textContent?.includes('target')) node = walker.nextNode();
         expect(node && surface.sourcePositionAt(node, ' target'.indexOf('get'))).toBe(source.indexOf('get'));
-        const value = shown.querySelector('.macro-value')?.firstChild;
+        const value = element.querySelector('.macro-value')?.firstChild;
         expect(value && surface.sourcePositionAt(value, 1)).toBe(source.indexOf('{{user}}'));
         expect(surface.sourcePositionAt(document.createTextNode('elsewhere'), 0)).toBeUndefined();
     });
@@ -438,8 +438,8 @@ describe('chat text image clicks', () => {
     async function clickImage(html, type = 'click') {
         const { initImageLightbox, onLightboxImageClick } = await import('../public/scripts/image-lightbox.js');
         /** @type {string[]} */
-        const shown = [];
-        initImageLightbox(url => shown.push(url));
+        const opened = [];
+        initImageLightbox(url => opened.push(url));
         const rendered = document.createElement('div');
         rendered.innerHTML = html;
         const image = /** @type {HTMLImageElement} */ (rendered.querySelector('img'));
@@ -458,26 +458,26 @@ describe('chat text image clicks', () => {
         rendered.addEventListener(type, event => { edit = surface.editPosition(/** @type {MouseEvent} */ (event), rendered, true); });
         const event = new window.MouseEvent(type, { bubbles: true, cancelable: true });
         image.dispatchEvent(event);
-        return { shown, prevented: event.defaultPrevented, edit };
+        return { opened, prevented: event.defaultPrevented, edit };
     }
 
     test('opens the lightbox without an edit', async () => {
-        const { shown, prevented, edit } = await clickImage('<p><img src="http://localhost:8000/x.png"></p>');
-        expect(shown).toEqual(['http://localhost:8000/x.png']);
+        const { opened, prevented, edit } = await clickImage('<p><img src="http://localhost:8000/x.png"></p>');
+        expect(opened).toEqual(['http://localhost:8000/x.png']);
         expect(prevented).toBe(true);
         expect(edit).toBeNull();
     });
 
     test('opens one lightbox on a double-click', async () => {
-        const { shown, prevented, edit } = await clickImage('<p><img src="http://localhost:8000/x.png"></p>', 'dblclick');
-        expect(shown).toEqual([]);
+        const { opened, prevented, edit } = await clickImage('<p><img src="http://localhost:8000/x.png"></p>', 'dblclick');
+        expect(opened).toEqual([]);
         expect(prevented).toBe(true);
         expect(edit).toBeNull();
     });
 
     test('follows a link around the image', async () => {
-        const { shown, prevented, edit } = await clickImage('<p><a href="http://example.com/"><img src="http://localhost:8000/x.png"></a></p>');
-        expect(shown).toEqual([]);
+        const { opened, prevented, edit } = await clickImage('<p><a href="http://example.com/"><img src="http://localhost:8000/x.png"></a></p>');
+        expect(opened).toEqual([]);
         expect(prevented).toBe(false);
         expect(edit).toBeNull();
     });

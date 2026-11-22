@@ -69,7 +69,7 @@ const NOT_OFFERED = 'This world offers no names to mark.';
 export const namesOfferShown = read => read.state === null && read.namedEntries === 0 && read.offeredEntries > 0;
 
 /**
- * @typedef {{ state: 'marking' | 'done' | 'declined' | 'undoing' | null, namedEntries: number, offeredEntries: number, marks: number, example: { thing: string, text: string, shownAs: 'name' | 'title' | 'opening' } | null }} NamesOfferRead
+ * @typedef {{ state: 'marking' | 'done' | 'declined' | 'undoing' | null, namedEntries: number, offeredEntries: number, marks: number, example: { thing: string, text: string, labelKind: 'name' | 'title' | 'opening' } | null }} NamesOfferRead
  */
 
 /**

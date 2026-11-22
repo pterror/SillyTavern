@@ -19,7 +19,7 @@ import {
 } from '../../live-editor-lib.js';
 import { DOMPurify } from '../../lib.js';
 import { EDITOR_KEYS, FORMAT_KEYS, commandIdOfTool } from './format-keys.js';
-import { ariaShortcut, shownKeysOf } from './key-names.js';
+import { ariaShortcut, displayedKeysOf } from './key-names.js';
 import { newUi, newUiStarted } from '../new-ui-page.js';
 import { boxSize } from './box-size.js';
 import { caretInTextColor } from './caret.js';
@@ -29,7 +29,7 @@ import { cyclePaste, hasPasteChoice, pastePicker } from './paste.js';
 import { savedText } from './saved-text.js';
 import { liveSearch, showPresets } from './search.js';
 import { macroSuggestions, mentionSuggestions } from './suggest.js';
-import { drawnText, grammarOf, lookOf, redrawEditor, TEXT_CLASS } from './surface.js';
+import { renderedText, grammarOf, lookOf, redrawEditor, TEXT_CLASS } from './surface.js';
 import { escapePastPendingSuggestions } from './escape.js';
 import { editorTooltips } from './tooltips.js';
 
@@ -70,7 +70,7 @@ export const BROWSER_TEXT_AIDS = { spellcheck: 'true', autocorrect: 'on', autoca
 const SEARCH_TOOLS = ['find'];
 
 /** @type {ReturnType<typeof modifierHeld> | undefined} one for every editor, so an editor taken out with its message holds nothing on the window */
-let shortcutsShown;
+let shortcutsVisible;
 
 /** Keys the page has for an editor (Mod+Enter accepts an edit or sends), which CodeMirror's own keys would take first */
 const PAGE_KEYS = new Set(['Mod-Enter']);
@@ -275,7 +275,7 @@ export function focusedTool(id) {
  * @param {ReadonlyMap<string, Tool>} byId the editor's tools by id
  * @returns {import('@pterror/interact-editor/toolbar').Watched<readonly Tool[]>}
  */
-export function shownTools(byId) {
+export function visibleTools(byId) {
     return {
         get() {
             const chosen = page.toolbarChoice();
@@ -293,7 +293,7 @@ export function shownTools(byId) {
  * @returns {{ element: HTMLElement, stop: () => void }}
  */
 export function toolbarFor(view, tools) {
-    shortcutsShown ??= modifierHeld({ modifier: isMac ? 'Meta' : 'Control' });
+    shortcutsVisible ??= modifierHeld({ modifier: isMac ? 'Meta' : 'Control' });
     /** @param {string} id */
     const keyOf = id => {
         if (!newUiStarted()) return undefined;
@@ -301,7 +301,7 @@ export function toolbarFor(view, tools) {
         return binding ? formatSteps(binding, step => formatKey(step)) : undefined;
     };
     const bar = toolbar({ view, tools });
-    const stopHints = keyHints({ buttons: bar.buttons, keyOf, held: shortcutsShown });
+    const stopHints = keyHints({ buttons: bar.buttons, keyOf, held: shortcutsVisible });
     bar.element.classList.add('chat-editor-toolbar');
     bar.element.setAttribute('aria-label', page.t`Formatting`);
     return {
@@ -321,7 +321,7 @@ export function toolbarFor(view, tools) {
  *   values kept with it now
  * @returns {import('@codemirror/state').Extension}
  */
-export function drawnWith(setup, pill, written = () => undefined) {
+export function renderedWith(setup, pill, written = () => undefined) {
     return [grammarLanguage(grammarOf(setup.grammar)), lookDecorations(lookOf(setup, pill, written))];
 }
 
@@ -363,7 +363,7 @@ function writtenField(initial, written) {
  */
 export function pasteFor(setup) {
     return pastePicker({
-        shows: markdown => drawnText(markdown, setup).textContent ?? '',
+        shows: markdown => renderedText(markdown, setup).textContent ?? '',
         clean: html => DOMPurify.sanitize(html, { WHOLE_DOCUMENT: false }),
         t: page.t,
         shortcut: () => ariaShortcut('editor.pasteMode'),
@@ -475,7 +475,7 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
         },
         extensions: [
             kept.extension,
-            drawing.of(drawnWith(setup, pill, written)),
+            drawing.of(renderedWith(setup, pill, written)),
             EditorView.contentAttributes.of({ class: TEXT_CLASS }),
             history(),
             keymap.of(editorKeymap()),
@@ -488,7 +488,7 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
             escapePastPendingSuggestions(),
             drawSelection(),
             caretInTextColor(),
-            liveSearch({ context: presetContext ?? (() => ({ characterName: speaker })), keysOf: shownKeysOf }),
+            liveSearch({ context: presetContext ?? (() => ({ characterName: speaker })), keysOf: displayedKeysOf }),
             overtype(),
             pasteFor(setup),
             suggestions([macroSuggestions(macroValue, page.t), mentionSuggestions(person)]),
@@ -498,9 +498,9 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
         ],
     });
     view = made.view;
-    redrawEditor(view.contentDOM, setup, next => view.dispatch({ effects: drawing.reconfigure(drawnWith(next, pill, written)) }));
+    redrawEditor(view.contentDOM, setup, next => view.dispatch({ effects: drawing.reconfigure(renderedWith(next, pill, written)) }));
 
-    const bar = toolbarFor(view, shownTools(byId));
+    const bar = toolbarFor(view, visibleTools(byId));
     holder.prepend(bar.element);
     const stopKeys = commandKeys(view, byId);
 

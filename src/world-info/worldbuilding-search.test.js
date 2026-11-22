@@ -40,10 +40,10 @@ test('shows results, chips and found entries over the store', async () => {
     const id = (/** @type {number} */ uid) => /** @type {string} */ (ids.get(String(uid)));
     const B = String(book);
 
-    assert.deepEqual(await ports.labelEntries(uiUser, B, [id(1), '424242']), [{ thing: id(1), text: 'Saltmarrow', shownAs: 'name' }, null]);
+    assert.deepEqual(await ports.labelEntries(uiUser, B, [id(1), '424242']), [{ thing: id(1), text: 'Saltmarrow', labelKind: 'name' }, null]);
     const query = { book: B, groupBy: String(IN), layout: LAYOUT, pageSize: 10, from: null, pages: 1, walkSteps: WALK_STEPS_PER_READ };
     const read = await ports.readResults(uiUser, { ...query, query: 'lamp', chips: [{ kind: String(IN), target: id(1), depth: 'anyDepth' }] });
-    assert.deepEqual(read.chips, [{ kindName: 'in', target: { thing: id(1), text: 'Saltmarrow', shownAs: 'name' } }]);
+    assert.deepEqual(read.chips, [{ kindName: 'in', target: { thing: id(1), text: 'Saltmarrow', labelKind: 'name' } }]);
     assert.deepEqual(new Set(read.pages[0].entries.map(card => card.entry)), new Set([id(2), id(3), id(4)]));
     const card = /** @type {any} */ (read.pages[0].entries.find(found => found.entry === id(4)));
     assert.equal(card.occurrence, id(4));

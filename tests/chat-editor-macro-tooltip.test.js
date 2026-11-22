@@ -87,10 +87,10 @@ describe('macro tooltip', () => {
         const values = (/** @type {string} */ source) => (source === '{{getvar::mood}}' ? 'cheerful' : undefined);
         const doc = 'Feeling {{getvar::mood}} today';
         for (const head of [8, 12, 23]) {
-            const shown = tooltipAt(doc, head, values);
-            expect(shown?.text).toBe('{{getvar::mood}}cheerful');
-            expect(shown?.above).toBe(true);
-            expect(shown?.pos).toBe(head);
+            const tooltip = tooltipAt(doc, head, values);
+            expect(tooltip?.text).toBe('{{getvar::mood}}cheerful');
+            expect(tooltip?.above).toBe(true);
+            expect(tooltip?.pos).toBe(head);
         }
     });
 
@@ -109,8 +109,8 @@ describe('macro tooltip', () => {
     });
 
     test('shows a person as their card', () => {
-        const shown = tooltipAt('Hi {{user}}', 6, () => 'Sam');
-        expect(shown?.text).toContain('Sam');
-        expect(shown?.text).toContain('{{user}}');
+        const tooltip = tooltipAt('Hi {{user}}', 6, () => 'Sam');
+        expect(tooltip?.text).toContain('Sam');
+        expect(tooltip?.text).toContain('{{user}}');
     });
 });

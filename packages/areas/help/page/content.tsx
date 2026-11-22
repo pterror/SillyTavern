@@ -62,12 +62,12 @@ export function overviewLines(t: T, onTopic: (topic: Topic) => void): HelpLine[]
 }
 
 export function formattingLines(t: T): HelpLine[] {
-    const line = (code: Text, says: Text, shown?: Text, sample?: (text: string) => JSX.Element): HelpLine => ({
-        search: [said(t, code), said(t, says), shown === undefined ? '' : said(t, shown)].join(' '),
+    const line = (code: Text, says: Text, example?: Text, sample?: (text: string) => JSX.Element): HelpLine => ({
+        search: [said(t, code), said(t, says), example === undefined ? '' : said(t, example)].join(' '),
         body: () => (
             <li>
                 <code>{said(t, code)}</code> - <span>{said(t, says)}</span>
-                {shown === undefined ? null : sample?.(said(t, shown))}
+                {example === undefined ? null : sample?.(said(t, example))}
             </li>
         ),
     });

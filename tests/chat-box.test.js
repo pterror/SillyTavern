@@ -6,14 +6,14 @@ import { boxCopies, guardedStorage } from '../public/scripts/chat-box-copies.js'
 
 let tab = 'tab-a';
 jest.unstable_mockModule('../public/scripts/chat-text/editors.js', () => ({ loadChatEditor: () => Promise.resolve() }));
-jest.unstable_mockModule('../public/scripts/chat-text/chat-box-editor.js', () => ({ chatBoxEditor: (/** @type {any} */ options) => (shown = { ...boxEditor(options.text), macroValue: options.macroValue }) }));
+jest.unstable_mockModule('../public/scripts/chat-text/chat-box-editor.js', () => ({ chatBoxEditor: (/** @type {any} */ options) => (mockEditor = { ...boxEditor(options.text), macroValue: options.macroValue }) }));
 jest.unstable_mockModule('../public/scripts/request-headers.js', () => ({ getRequestHeaders: () => ({}) }));
 jest.unstable_mockModule('../public/scripts/tab-session.js', () => ({ tabToken: () => tab }));
 
 /** @type {typeof import('../public/scripts/chat-box.js')} */
 let box;
 /** @type {ReturnType<typeof boxEditor>} */
-let shown;
+let mockEditor;
 
 /** @param {string} text */
 const doc = text => Text.of(text.split('\n'));
@@ -199,8 +199,8 @@ describe('chat end owner', () => {
     });
 
     test('returns the last visible greeting before any message is stored', () => {
-        const shown = [{ node_id: 'card:1', original_avatar: 'Bo.png', extra: { greeting_id: 2 } }, { node_id: 'card:2', original_avatar: 'Cy.png', extra: { greeting_id: 0 } }];
-        expect(endOwnerOf(shown, null)).toEqual({ greeting: 0, avatar: 'Cy.png' });
+        const greetings = [{ node_id: 'card:1', original_avatar: 'Bo.png', extra: { greeting_id: 2 } }, { node_id: 'card:2', original_avatar: 'Cy.png', extra: { greeting_id: 0 } }];
+        expect(endOwnerOf(greetings, null)).toEqual({ greeting: 0, avatar: 'Cy.png' });
         expect(endOwnerOf([{ node_id: 'card:1', extra: { greeting_id: 3 } }], 'Ada.png')).toEqual({ greeting: 3, avatar: 'Ada.png' });
     });
 
@@ -345,7 +345,7 @@ describe('chat box drafts', () => {
         await settle();
         expect(box.chatBoxText()).toBe('kept for 2');
         expect(box.leavingChatBox()).toBeUndefined();
-        shown.type(', more');
+        mockEditor.type(', more');
         await settle();
         expect(copies().read(ada, { message: '2' }, 'tab-a')).toMatchObject({ text: 'kept for 2, more', changes: [insert(10, ', more')] });
         const left = leaving();
@@ -361,14 +361,14 @@ describe('chat box drafts', () => {
     test('lays typed text over a push arriving mid-typing', async () => {
         box.arriveChatBox(ada, { owner: { message: '11' }, text: 'base' });
         await settle();
-        shown.type(' mine');
+        mockEditor.type(' mine');
         box.takeChatBoxPush(pushed({ message: '11' }, 'other base'));
         box.takeChatBoxPush({ ...pushed({ message: '11' }, 'not this chat'), tree: { avatar: 'Bo.png' } });
         await settle();
         expect(box.chatBoxText()).toBe('other base mine');
         const left = leaving();
         expect(left.changes).toEqual([insert(10, ' mine')]);
-        shown.type(' more');
+        mockEditor.type(' more');
         box.takeChatBoxPush(pushed({ message: '11' }, 'other base mine', { tab: 'tab-a', change: left.change }));
         await settle();
         expect(box.chatBoxText()).toBe('other base mine more');
@@ -402,7 +402,7 @@ describe('chat box drafts', () => {
         box.arriveChatBox(ada, { owner: { message: '5' }, text: 'kept for 5' });
         await settle();
         expect(box.chatBoxText()).toBe('kept for 5');
-        shown.type('!');
+        mockEditor.type('!');
         await settle();
         expect(copies().read(ada, { message: '5' }, 'tab-a')?.text).toBe('kept for 5!');
         expect(box.openingChatBox()).toContainEqual({ avatar_url: 'Ada.png', owner: { message: '5' }, ...unconfirmed, tab: 'tab-a~1' });
@@ -415,7 +415,7 @@ describe('chat box drafts', () => {
         end = { message: '2' };
         expect(box.takeChatBoxText()).toEqual({ text: 'Hi Kit.', sent: { message: '2', text: 'Hi Kit.', changes: [] }, from: { chat: ada, owner: { message: '2' } } });
         expect(box.chatBoxText()).toBe('');
-        shown.type('next');
+        mockEditor.type('next');
         await settle();
         end = { message: '3' };
         box.chatBoxFollowEnd();
@@ -426,7 +426,7 @@ describe('chat box drafts', () => {
     });
 
     test('keeps the text when the end moves by what was written', async () => {
-        shown.type(', about the reply');
+        mockEditor.type(', about the reply');
         end = { message: '4' };
         box.chatBoxFollowEnd();
         await settle();
@@ -457,7 +457,7 @@ describe('chat box drafts', () => {
     test('keeps its text when arriving where the box already is', async () => {
         box.arriveChatBox({ group_id: 'g' }, { owner: { root: true }, text: 'at the root' });
         await settle();
-        shown.type(', edited');
+        mockEditor.type(', edited');
         box.arriveChatBox({ group_id: 'g' }, { owner: { root: true }, text: 'at the root' });
         await settle();
         expect(box.chatBoxText()).toBe('at the root, edited');
@@ -468,17 +468,17 @@ describe('chat box drafts', () => {
         open = { group_id: 'mac' };
         box.arriveChatBox({ group_id: 'mac' }, { owner: { root: true }, text: 'Hi {{char}}, {{input}}', macro_values: { '{{char}}': 'Mac', '{{input}}': null } });
         await settle();
-        expect(shown.macroValue('{{char}}')).toBe('Mac');
-        expect(shown.macroValue('{{input}}')).toBeNull();
-        shown.type(' {{user}}');
+        expect(mockEditor.macroValue('{{char}}')).toBe('Mac');
+        expect(mockEditor.macroValue('{{input}}')).toBeNull();
+        mockEditor.type(' {{user}}');
         await settle();
-        expect(shown.macroValue('{{user}}')).toBeUndefined();
+        expect(mockEditor.macroValue('{{user}}')).toBeUndefined();
         takeMacroValues({ group_id: 'mac' }, [{ speaker: null, values: { '{{user}}': 'Me' } }, { speaker: 'Mac', values: { '{{user}}': 'Not the box\'s' } }]);
-        expect(shown.macroValue('{{user}}')).toBe('Me');
-        expect(shown.macroValue('{{char}}')).toBe('Mac');
+        expect(mockEditor.macroValue('{{user}}')).toBe('Me');
+        expect(mockEditor.macroValue('{{char}}')).toBe('Mac');
         open = { group_id: 'mac2' };
         box.arriveChatBox({ group_id: 'mac2' }, { owner: { root: true }, text: '' });
-        expect(shown.macroValue('{{char}}')).toBeUndefined();
+        expect(mockEditor.macroValue('{{char}}')).toBeUndefined();
         await settle();
         box.writeChatBox('');
         await settle();
@@ -504,12 +504,12 @@ describe('chat box drafts', () => {
     test('empties the box at once on a move', async () => {
         box.arriveChatBox(ada, { owner: { message: '20' }, text: '' });
         await settle();
-        shown.type('for 20');
+        mockEditor.type('for 20');
         await settle();
         const move = box.moveChatBox({ chat: ada, owner: { message: '21' } });
         expect(move.leaving).toEqual([expect.objectContaining({ owner: { message: '20' }, text: 'for 20' })]);
         expect(box.chatBoxText()).toBe('');
-        shown.type('typed while it moves');
+        mockEditor.type('typed while it moves');
         await settle();
         expect(copies().read(ada, { message: '21' }, 'tab-a')?.text).toBe('typed while it moves');
         move.arrive({ owner: { message: '21' }, text: 'draft of 21. ' });
@@ -528,7 +528,7 @@ describe('chat box drafts', () => {
         await settle();
         expect(box.chatBoxText()).toBe('');
         second.arrive({ owner: { message: '24' }, text: '' });
-        shown.type('at 24');
+        mockEditor.type('at 24');
         await settle();
         expect(leaving()).toMatchObject({ owner: { message: '24' }, text: 'at 24' });
         expect(copies().read(ada, { message: '23' }, 'tab-a')).toBeNull();
@@ -537,11 +537,11 @@ describe('chat box drafts', () => {
     test('restores the box after a rejected move', async () => {
         box.arriveChatBox(ada, { owner: { message: '30' }, text: 'kept for 30' });
         await settle();
-        shown.type(', mine');
+        mockEditor.type(', mine');
         await settle();
         const move = box.moveChatBox({ chat: ada, owner: { message: '31' } });
         expect(box.chatBoxText()).toBe('');
-        shown.type(' then this');
+        mockEditor.type(' then this');
         await settle();
         move.undo();
         await settle();
@@ -561,13 +561,13 @@ describe('chat box drafts', () => {
     test('carries every copy on a move to an opening chat', async () => {
         box.arriveChatBox(ada, { owner: { message: '40' }, text: '' });
         await settle();
-        shown.type('left in 40');
+        mockEditor.type('left in 40');
         await settle();
         const opened = { group_id: 'opened' };
         const move = box.moveChatBox({ chat: opened, owner: null, opening: true });
         expect(move.leaving).toContainEqual(expect.objectContaining({ avatar_url: 'Ada.png', owner: { message: '40' }, text: 'left in 40' }));
         expect(box.chatBoxText()).toBe('');
-        shown.type('typed while it opens');
+        mockEditor.type('typed while it opens');
         await settle();
         expect(box.leavingChatBox()).toBeUndefined();
         box.arriveChatBox(opened, { owner: { root: true }, text: 'its draft ' });
@@ -580,11 +580,11 @@ describe('chat box drafts', () => {
     test('restores text taken for a send that is not made', async () => {
         box.arriveChatBox(ada, { owner: { message: '50' }, text: '' });
         await settle();
-        shown.type('pressed');
+        mockEditor.type('pressed');
         await settle();
         const pressed = box.takeChatBoxText();
         expect(box.chatBoxText()).toBe('');
-        shown.type(' and after');
+        mockEditor.type(' and after');
         await settle();
         box.giveBackChatBoxText(pressed);
         await settle();
@@ -602,12 +602,12 @@ describe('chat box drafts', () => {
         const stay = { group_id: 'stay' };
         box.arriveChatBox(stay, { owner: { root: true }, text: 'kept' });
         await settle();
-        shown.type(' here');
+        mockEditor.type(' here');
         await settle();
         const move = box.moveChatBox({ chat: stay, owner: { root: true } });
         expect(move.leaving).toEqual([expect.objectContaining({ owner: { root: true }, text: 'kept here' })]);
         expect(box.chatBoxText()).toBe('kept here');
-        shown.type('!');
+        mockEditor.type('!');
         move.arrive({ owner: { root: true }, text: 'kept here' });
         await settle();
         expect(box.chatBoxText()).toBe('kept here!');

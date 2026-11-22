@@ -49,16 +49,16 @@ function showReplyNotSaved(warning) {
     });
 }
 
-const SHOWN_KEY = 'tokenizerNoticesShown';
+const SEEN_NOTICES_KEY = 'tokenizerNoticesShown';
 
 const ONCE_PER_SESSION_KINDS = new Set(['fallback-copy', 'estimate']);
 
 /**
  * @returns {string[]|null}
  */
-function readShown() {
+function readSeenNotices() {
     try {
-        const raw = sessionStorage.getItem(SHOWN_KEY);
+        const raw = sessionStorage.getItem(SEEN_NOTICES_KEY);
         if (raw === null) return [];
         const parsed = JSON.parse(raw);
         return Array.isArray(parsed) ? parsed : null;
@@ -70,9 +70,9 @@ function readShown() {
 /**
  * @param {string[]} shown
  */
-function writeShown(shown) {
+function writeSeenNotices(seen) {
     try {
-        sessionStorage.setItem(SHOWN_KEY, JSON.stringify(shown));
+        sessionStorage.setItem(SEEN_NOTICES_KEY, JSON.stringify(seen));
     } catch {
         // Not deduped then.
     }
@@ -94,11 +94,11 @@ export function showTokenizerWarnings(warnings) {
 
         if (ONCE_PER_SESSION_KINDS.has(warning.kind)) {
             const id = `${warning.kind}|${warning.key}`;
-            const shown = readShown();
-            if (shown) {
-                if (shown.includes(id)) continue;
-                shown.push(id);
-                writeShown(shown);
+            const seen = readSeenNotices();
+            if (seen) {
+                if (seen.includes(id)) continue;
+                seen.push(id);
+                writeSeenNotices(seen);
             }
         }
 

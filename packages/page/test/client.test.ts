@@ -158,10 +158,10 @@ test("exposes a view's version reactively", async () => {
         return new Response(body, { headers: { 'Content-Type': 'application/x-ndjson' } });
     }) as typeof fetch;
     const client = createClient({ headers: () => ({}) });
-    const shown = createRoot(() => createMemo(() => (client.version('k') > 0 ? client.view<string>('k')() : 'none')));
+    const current = createRoot(() => createMemo(() => (client.version('k') > 0 ? client.view<string>('k')() : 'none')));
     expect(await client.send('x', {})).toEqual({ ok: true });
-    expect(shown()).toBe('none');
+    expect(current()).toBe('none');
     release();
     await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(shown()).toBe('later');
+    expect(current()).toBe('later');
 });

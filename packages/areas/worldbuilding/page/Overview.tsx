@@ -7,7 +7,7 @@ import type { CardActions } from './Cards.tsx';
 import { SCREENS_AHEAD } from './layout.ts';
 
 // The top-level entries of every page read so far, from the first; a page not in yet ends them.
-export function drawnEntries(view: OverviewView): OverviewCell[] {
+export function renderedEntries(view: OverviewView): OverviewCell[] {
     const all: OverviewCell[] = [];
     for (let at = 0; at < view.pageCount; at++) {
         const page = view.pages[at];
@@ -31,7 +31,7 @@ export function TopLevel(props: {
     // Draws each top-level entry, its region with it, in place of its card; one column of them.
     rows?: (cell: OverviewCell) => JSX.Element;
 }) {
-    const entries = createMemo(() => drawnEntries(props.view));
+    const entries = createMemo(() => renderedEntries(props.view));
     const allIn = () => {
         for (let at = 0; at < props.view.pageCount; at++) if (!props.view.pages[at]) return false;
         return true;
@@ -39,19 +39,19 @@ export function TopLevel(props: {
     const hasMore = () => allIn() && entries().length < props.view.topLevelCount;
     let list: HTMLDivElement | undefined;
     // What the last ask asked for, and how many were drawn then: fewer drawn now, or another overview, asks afresh.
-    let asked = { to: 0, drawn: 0 };
+    let asked = { to: 0, rendered: 0 };
     const askIfNear = () => {
         if (!list || !hasMore()) return;
         const screen = props.pane.clientHeight;
-        const drawn = entries().length;
-        if (drawn < asked.drawn) asked = { to: 0, drawn: 0 };
+        const rendered = entries().length;
+        if (rendered < asked.rendered) asked = { to: 0, rendered: 0 };
         const tall = list.getBoundingClientRect();
         const below = tall.bottom - props.pane.getBoundingClientRect().bottom;
         if (below > SCREENS_AHEAD * screen || tall.height === 0) return;
-        const perScreen = Math.max(1, Math.ceil((drawn * screen) / tall.height));
-        const to = drawn + SCREENS_AHEAD * perScreen;
+        const perScreen = Math.max(1, Math.ceil((rendered * screen) / tall.height));
+        const to = rendered + SCREENS_AHEAD * perScreen;
         if (to <= asked.to) return;
-        asked = { to, drawn };
+        asked = { to, rendered };
         props.onMore(to);
     };
     onSettled(() => {
@@ -63,7 +63,7 @@ export function TopLevel(props: {
     createEffect(
         () => [props.view.book, props.view.groupBy, props.view.pageSize],
         () => {
-            asked = { to: 0, drawn: 0 };
+            asked = { to: 0, rendered: 0 };
         },
     );
     createEffect(

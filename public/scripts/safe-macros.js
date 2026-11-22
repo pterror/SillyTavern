@@ -110,7 +110,7 @@ export function withFilledAbout(person, macroName, valueOf) {
 }
 
 /**
- * @typedef {import('./macro-pill.js').MacroShown} MacroShown
+ * @typedef {import('./macro-pill.js').DisplayedMacro} DisplayedMacro
  * @typedef {(source: string) => string | null | undefined} MacroValueOf
  */
 

@@ -69,7 +69,7 @@ export function DeleteTag(props: { tag: MergeTag; old: DeletePorts }) {
         return tag?.thing === undefined ? (
             (tag?.name ?? t('Delete without merging'))
         ) : (
-            <Name named={{ thing: tag.thing, text: tag.name, shownAs: 'name' }} />
+            <Name named={{ thing: tag.thing, text: tag.name, labelKind: 'name' }} />
         );
     };
     return (
@@ -84,7 +84,7 @@ export function DeleteTag(props: { tag: MergeTag; old: DeletePorts }) {
                 {t('Do you want to delete the tag')}{' '}
                 <span id="tag_to_delete" class="tags_inline inline-flex margin-r2">
                     <Show when={props.tag.thing} fallback={props.tag.name}>
-                        {(thing) => <Name named={{ thing: thing(), text: props.tag.name, shownAs: 'name' }} />}
+                        {(thing) => <Name named={{ thing: thing(), text: props.tag.name, labelKind: 'name' }} />}
                     </Show>
                 </span>
                 ?

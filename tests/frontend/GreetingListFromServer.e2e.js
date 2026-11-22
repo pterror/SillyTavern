@@ -378,15 +378,15 @@ test.describe('greeting list after a save', () => {
      * @param {(avatar: string) => Promise<void>} args.otherSession
      * @param {string} args.expected
      */
-    async function chatAfterOtherSession(page, { name, g, shown, otherSession, expected }) {
+    async function chatAfterOtherSession(page, { name, g, selectedSwipe, otherSession, expected }) {
         const avatar = await createCharacter(page, name, g);
         await openCharacter(page, avatar);
-        await page.evaluate(async (shown) => {
+        await page.evaluate(async (selectedSwipe) => {
             const { swipe } = await import('/script.js');
             const { SWIPE_DIRECTION, SWIPE_SOURCE } = await import('/scripts/constants.js');
-            await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSwipeId: shown });
-        }, shown);
-        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(g[shown], { timeout: 10000 });
+            await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSwipeId: selectedSwipe });
+        }, selectedSwipe);
+        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(g[selectedSwipe], { timeout: 10000 });
         await otherSession(avatar);
 
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(expected, { timeout: 10000 });
@@ -401,7 +401,7 @@ test.describe('greeting list after a save', () => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         await chatAfterOtherSession(page, {
-            name: `SlotStillThere-${s}`, g, shown: 2, expected: g[2],
+            name: `SlotStillThere-${s}`, g, selectedSwipe: 2, expected: g[2],
             otherSession: avatar => otherSessionOp(page, 'delete', { avatar_url: avatar, position: 0, expected_hash: hashGreetingText(g[0]) }),
         });
         await expect.poll(() => page.evaluate(() => {
@@ -415,7 +415,7 @@ test.describe('greeting list after a save', () => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`, `Three ${s}`];
         const opening = await chatAfterOtherSession(page, {
-            name: `SlotEmptyNext-${s}`, g, shown: 1, expected: g[0],
+            name: `SlotEmptyNext-${s}`, g, selectedSwipe: 1, expected: g[0],
             otherSession: avatar => otherSessionOp(page, 'delete', { avatar_url: avatar, position: 1, expected_hash: hashGreetingText(g[1]) }),
         });
         expect(opening).toEqual({ mes: g[0], swipe_id: 0, swipes: [g[0], g[2], g[3]] });
@@ -425,7 +425,7 @@ test.describe('greeting list after a save', () => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`, `Three ${s}`];
         const opening = await chatAfterOtherSession(page, {
-            name: `SlotEmptyPrevious-${s}`, g, shown: 3, expected: g[0],
+            name: `SlotEmptyPrevious-${s}`, g, selectedSwipe: 3, expected: g[0],
             otherSession: avatar => otherSessionOp(page, 'delete', { avatar_url: avatar, position: 3, expected_hash: hashGreetingText(g[3]) }),
         });
         expect(opening).toEqual({ mes: g[0], swipe_id: 0, swipes: [g[0], g[1], g[2]] });
@@ -436,7 +436,7 @@ test.describe('greeting list after a save', () => {
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`, `Three ${s}`, `Four ${s}`];
         const [x2, x3] = [`Two changed elsewhere ${s}`, `Three changed elsewhere ${s}`];
         const opening = await chatAfterOtherSession(page, {
-            name: `SlotSeveral-${s}`, g, shown: 3, expected: x3,
+            name: `SlotSeveral-${s}`, g, selectedSwipe: 3, expected: x3,
             otherSession: async (avatar) => {
                 await otherSessionOp(page, 'edit', { avatar_url: avatar, position: 2, expected_hash: hashGreetingText(g[2]), text: x2 });
                 await otherSessionOp(page, 'edit', { avatar_url: avatar, position: 3, expected_hash: hashGreetingText(g[3]), text: x3 });

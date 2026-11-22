@@ -176,7 +176,7 @@ test('shows tag filters despite the legacy hidden-chip style', () => {
 
 test('shows merged tag aliases as one pill', async () => {
     const s = mount();
-    s.old.tagNames = async (ids) => ids.map((id) => ({ id, name: 'Merged', shownAs: 'target' }));
+    s.old.tagNames = async (ids) => ids.map((id) => ({ id, name: 'Merged', canonicalId: 'target' }));
     s.controls.showSearch({
         view: { ...view, tags: { include: ['source', 'target'], exclude: [], mode: 'and' } },
         sort: 'name:asc',

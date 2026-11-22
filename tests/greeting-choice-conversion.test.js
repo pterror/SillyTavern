@@ -137,8 +137,8 @@ test('drops a link to a greeting whose text differs in whitespace', async () => 
     await linkAs(stale, 'Later, before');
     const links = async () => (await chats.openings(tree)).map(o => [o.message.mes, o.message.extra?.greeting_id ?? null, o.message.extra?.greeting_hash ?? null, o.message.name, speakerIdOf(o.stored)]);
     const listed = async () => (await chats.openingAlternatives({ tree, actor, range: { limit: 10 }, card: await chats.cardGreetings(tree) })).alternatives.map((/** @type {any} */ a) => [a.mes, a.node_id === null]);
-    const shown = [['Hello', true], [' Hello\n', false], ['Bye', false], ['Later', true], ['Later, edited', false]];
-    expect(await listed()).toEqual(shown);
+    const expected = [['Hello', true], [' Hello\n', false], ['Bye', false], ['Later', true], ['Later, edited', false]];
+    expect(await listed()).toEqual(expected);
 
     expect(await convertTrimmedOpeningLinks(lib, chats, 'u')).toBe(1);
     expect(await links()).toEqual(expect.arrayContaining([
@@ -146,7 +146,7 @@ test('drops a link to a greeting whose text differs in whitespace', async () => 
         ['Bye', bye, hashGreetingText('Bye'), 'S', tree],
         ['Later, edited', later, hashGreetingText('Later, before'), 'S', tree],
     ]));
-    expect(await listed()).toEqual(shown);
+    expect(await listed()).toEqual(expected);
     expect(await convertTrimmedOpeningLinks(lib, chats, 'u')).toBe(0);
 });
 
@@ -192,7 +192,7 @@ test('keeps the first copy of a duplicate greeting and repoints references', asy
     const { convertDuplicateGreetings } = await import('../src/greeting-choice-conversion.js');
     const { itemField } = await import('../src/entity-values.js');
     const { FIELD, TYPE } = await import('../src/library-codes.js');
-    const { showGreeting, shownGreeting } = await import('../src/tab-views.js');
+    const { showGreeting, selectedGreeting } = await import('../src/tab-views.js');
     await lib.writeCard(user.directories, 'twice.png', JSON.stringify({
         spec: 'chara_card_v2', spec_version: '2.0', name: 'Twice',
         data: { name: 'Twice', description: '', first_mes: 'Same', alternate_greetings: ['Other'], extensions: {} },
@@ -220,7 +220,7 @@ test('keeps the first copy of a duplicate greeting and repoints references', asy
     expect(model.defaultId).toBe(0);
     const [sid] = await lib.store.chatRead('ids', { space: 1, keys: [session] });
     expect(await after.cardChoice(sid, tree)).toEqual({ card: tree, id: 0, epoch: model.defaultEpoch });
-    expect(await shownGreeting(lib, session, 'twice.png')).toBe(0);
+    expect(await selectedGreeting(lib, session, 'twice.png')).toBe(0);
     expect((await after.openings(tree)).map(o => o.message.extra.greeting_id)).toEqual([0]);
     expect(await convertDuplicateGreetings(lib, after, 'u', user.directories)).toBe(0);
 });

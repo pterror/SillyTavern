@@ -121,16 +121,16 @@ export function createReorder(options: {
                 const box = element.getBoundingClientRect();
                 if (at.x < box.left || at.x > box.right || at.y < box.top || at.y > box.bottom)
                     return { target: pressed.key, after: false };
-                const shown = options.keys().flatMap((key) => {
+                const visibleRows = options.keys().flatMap((key) => {
                     const row = rows.get(key);
                     return row === undefined ? [] : [{ key, box: row.getBoundingClientRect() }];
                 });
                 // Returning the dragged key clears a previously valid gap in interact's drag primitive.
-                for (const row of shown) {
+                for (const row of visibleRows) {
                     if (at.y <= row.box.bottom)
                         return { target: row.key, after: at.y > (row.box.top + row.box.bottom) / 2 };
                 }
-                const last = shown.at(-1);
+                const last = visibleRows.at(-1);
                 return { target: last?.key ?? pressed.key, after: true };
             },
             reorder: move,

@@ -1,5 +1,5 @@
 import { expect, test } from 'vite-plus/test';
-import { lookCss, lookPlacementCss, markCss, markShown } from '@st/protocol/looks';
+import { lookCss, lookPlacementCss, markCss, markVisible } from '@st/protocol/looks';
 import {
     MAX_USES,
     declarationsOfCss,
@@ -317,7 +317,7 @@ test('emits mark rules at zero specificity in state order', () => {
 });
 
 test('skips a mark that no state renders', () => {
-    expect(markShown(resolveMark({}))).toBe(true);
-    expect(markShown(resolveMark({ rest: { style: 'none' }, messagePointed: { style: 'dotted' } }))).toBe(true);
-    expect(markShown(resolveMark({ rest: { style: 'none' } }))).toBe(false);
+    expect(markVisible(resolveMark({}))).toBe(true);
+    expect(markVisible(resolveMark({ rest: { style: 'none' }, messagePointed: { style: 'dotted' } }))).toBe(true);
+    expect(markVisible(resolveMark({ rest: { style: 'none' } }))).toBe(false);
 });

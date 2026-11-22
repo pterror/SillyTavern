@@ -42,7 +42,7 @@ async function openCharacter(page, avatar) {
 }
 
 /** @param {import('@playwright/test').Page} page */
-function shownText(page) {
+function displayedText(page) {
     return page.evaluate(() => {
         // @ts-ignore
         return stTest.context().chat[0]?.mes;
@@ -76,9 +76,9 @@ async function showInCharacterInfo(page) {
     await expect(show).not.toHaveClass(/disabled/, { timeout: 10000 });
     await page.locator('#chat .mes[mesid="0"]').hover();
     await page.locator('#chat .mes[mesid="0"] .extraMesButtonsHint').click();
-    const shown = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/greetings/show', { timeout: 10000 });
+    const showResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/greetings/show', { timeout: 10000 });
     await show.click();
-    expect((await shown).ok()).toBe(true);
+    expect((await showResponse).ok()).toBe(true);
 }
 
 /**
@@ -153,7 +153,7 @@ test.describe('greeting copy actions', () => {
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `Copy-${s}`, g);
         await openCharacter(page, avatar);
-        expect(await shownText(page)).toBe(g[0]);
+        expect(await displayedText(page)).toBe(g[0]);
         await openInfoTab(page, 'greeting');
 
         await pageTo(page, 3);
@@ -168,7 +168,7 @@ test.describe('greeting copy actions', () => {
         }, avatar);
         expect(request.postDataJSON()).toMatchObject({ avatar_url: avatar, greeting_id: ids[2] });
         expect(request.postDataJSON()).not.toHaveProperty('position');
-        await expect.poll(() => shownText(page), { timeout: 10000 }).toBe(g[2]);
+        await expect.poll(() => displayedText(page), { timeout: 10000 }).toBe(g[2]);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(g[2]);
 
         const paged = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/greetings/show');
@@ -206,12 +206,12 @@ test.describe('greeting copy actions', () => {
         await page.locator('.field_edit_done[data-for="greeting_field"]').click();
         await expect(page.locator('#charInfoTab_greeting')).not.toHaveClass(/field_editing/);
         await expect(button).toHaveClass(/disabled/, { timeout: 10000 });
-        expect(await shownText(page)).toBe(g[0]);
+        expect(await displayedText(page)).toBe(g[0]);
 
         const used = page.waitForResponse(r => new URL(r.url()).pathname === '/api/chats/openings/use-greeting');
         await page.locator('.greeting-pager-use').click();
         expect((await used).ok()).toBe(true);
-        await expect.poll(() => shownText(page), { timeout: 10000 }).toBe(`Zero edited ${s}`);
+        await expect.poll(() => displayedText(page), { timeout: 10000 }).toBe(`Zero edited ${s}`);
         await expect(page.locator('#chat .mes[mesid="0"] .mes_show_greeting')).not.toHaveClass(/disabled/);
     });
 

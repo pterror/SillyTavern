@@ -32,7 +32,7 @@ function Block(props: {
     children: JSX.Element;
 }) {
     const view = useView();
-    const shown = () => {
+    const visible = () => {
         const current = view();
         if (!current) return false;
         const chosen = bySamplerSelect(
@@ -42,7 +42,7 @@ function Block(props: {
         return chosen ?? forBackend(props.types, current.api.textgen);
     };
     return (
-        <Show when={shown()}>
+        <Show when={visible()}>
             <div id={props.id} class={props.class}>
                 {props.children}
             </div>
@@ -174,8 +174,8 @@ function SamplerSelectDialog(props: { onClose: () => void }) {
         return current ? samplerSelectOf(current) : { manual: false, shown: [] };
     };
     const toggle = (name: string, on: boolean) => {
-        const shown = select().shown.filter((each) => each !== name);
-        void client.send('settings.samplers', { shown: on ? [...shown, name] : shown });
+        const selected = select().shown.filter((each) => each !== name);
+        void client.send('settings.samplers', { shown: on ? [...selected, name] : selected });
     };
     return (
         <dialog

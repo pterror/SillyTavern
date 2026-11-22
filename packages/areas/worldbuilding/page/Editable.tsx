@@ -71,11 +71,11 @@ function Field(props: {
     onSettled(() => {
         fit();
         if (!field) return;
-        const shown = field;
-        shown.focus();
-        return focusActions.attach(shown, {
+        const input = field;
+        input.focus();
+        return focusActions.attach(input, {
             cancel: () => finish(null),
-            ...(props.multiline ? {} : { confirm: () => finish(shown.value) }),
+            ...(props.multiline ? {} : { confirm: () => finish(input.value) }),
         });
     });
     return props.multiline ? (

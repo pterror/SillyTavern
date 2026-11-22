@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import { textEdit } from './text-edit.js';
 import { baseOf, draftAfterSend, mergeDraft } from './draft-merge.js';
 import { META, TOP, decodeMessage, encodeMessage, messageRecords, speakerIdOf } from './chat-codec.js';
-import { avatarRefString, resolveAvatars, withoutShownAvatar } from './avatar-refs.js';
+import { avatarRefString, resolveAvatars, withoutResolvedAvatar } from './avatar-refs.js';
 import { TYPE } from './library-codes.js';
 import { ITEMIZED_PROMPT_FLAG } from './prompt-itemization.js';
 import { jsonHash } from '../public/scripts/hash-utils.js';
@@ -37,9 +37,9 @@ const ALTERNATIVE_WINDOW = 5;
  * @param {boolean} full
  * @returns {[number, number]}
  */
-function alternativeWindow(count, shown, full) {
+function alternativeWindow(count, visible, full) {
     if (full) return [0, count];
-    const at = Math.max(0, shown);
+    const at = Math.max(0, visible);
     return [Math.max(0, at - ALTERNATIVE_WINDOW), Math.min(count, at + ALTERNATIVE_WINDOW + 1)];
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -904,7 +904,7 @@ export class ChatEngine {
      * @param {Speaker | null} speaker
      */
     encoded(content, time, speaker) {
-        return encodeMessage(withoutShownAvatar(content), time, speaker);
+        return encodeMessage(withoutResolvedAvatar(content), time, speaker);
     }
 
     /**
@@ -1145,8 +1145,8 @@ export class ChatEngine {
         const lands = await this.store.chatRead('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
         let defaultIndex = -1;
         if (lands !== null) {
-            const shown = (await this.store.chatRead('path', { tree, at: lands }))[0];
-            const [here] = shown === undefined ? [null] : await this.store.chatRead('places', { ids: [shown] });
+            const visible = (await this.store.chatRead('path', { tree, at: lands }))[0];
+            const [here] = visible === undefined ? [null] : await this.store.chatRead('places', { ids: [visible] });
             const at = here === null ? -1 : segments.findIndex(seg => seg.group === BigInt(here.group));
             if (at >= 0) defaultIndex = starts[at] + slot(segments[at]) + Number(here.place) - 1;
         } else {
@@ -1432,14 +1432,14 @@ export class ChatEngine {
             const model = await this.people.greetingModel(character);
             if (!model || model.greetings.length === 0) continue;
             const speaker = speakers.get(character);
-            const drawn = character === tree || !speaker ? {} : { original_avatar: speaker.avatar, force_avatar: avatarRefString(TYPE.character, speaker.avatar) };
+            const avatarFields = character === tree || !speaker ? {} : { original_avatar: speaker.avatar, force_avatar: avatarRefString(TYPE.character, speaker.avatar) };
             if (first) {
                 const at = model.greetings.findIndex(g => g.id === model.defaultId);
                 card.defaultAt = at < 0 ? null : card.ids.length + at;
                 first = false;
             }
             for (const g of model.greetings) {
-                card.greetings.push({ name: speaker?.name ?? '', is_user: false, is_system: false, mes: g.text, extra: {}, ...drawn });
+                card.greetings.push({ name: speaker?.name ?? '', is_user: false, is_system: false, mes: g.text, extra: {}, ...avatarFields });
                 card.ids.push(g.id);
                 card.cards.push(character);
                 card.avatars.push(speaker?.avatar ?? '');
@@ -1589,15 +1589,15 @@ export class ChatEngine {
         const lands = await this.store.chatRead('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
         if (lands !== null) return { message: lands };
         const card = await this.cardGreetings(tree);
-        const [shown] = /** @type {Record<string, any>[]} */ ((await this.openingAlternatives({ tree, actor, range: { limit: 1 }, card })).alternatives);
-        if (typeof shown?.node_id === 'string') {
-            const [id] = await this.messageIds([shown.node_id]);
+        const [visible] = /** @type {Record<string, any>[]} */ ((await this.openingAlternatives({ tree, actor, range: { limit: 1 }, card })).alternatives);
+        if (typeof visible?.node_id === 'string') {
+            const [id] = await this.messageIds([visible.node_id]);
             if (id !== null) return { message: id };
         }
-        if (!Number.isInteger(shown?.extra?.greeting_id)) return { tree };
-        const avatar = shown.original_avatar;
+        if (!Number.isInteger(visible?.extra?.greeting_id)) return { tree };
+        const avatar = visible.original_avatar;
         const speaker = typeof avatar === 'string' ? (await this.people.byAvatar([avatar])).get(avatar)?.id ?? null : null;
-        return { tree: openingCard(tree, speaker), greeting: shown.extra.greeting_id };
+        return { tree: openingCard(tree, speaker), greeting: visible.extra.greeting_id };
     }
 
     /**
@@ -1650,7 +1650,7 @@ export class ChatEngine {
      * @param {bigint | null} at
      */
     async stateMap(tree, at) {
-        const state = await this.shownState(await this.store.chatRead('state', { tree, ...(at === null ? {} : { at }) }));
+        const state = await this.resolvedState(await this.store.chatRead('state', { tree, ...(at === null ? {} : { at }) }));
         return new Map(state.map(e => [stateKey(e.variable, e.field), e.json]));
     }
 
@@ -1744,9 +1744,9 @@ export class ChatEngine {
         const theirs = await this.store.chatRead('produced', { messages: same });
         const wanted = JSON.stringify(produced);
         for (const [i, list] of theirs.entries()) {
-            const shown = await this.shownState(list.filter(c => c.value !== null).map(c => ({ variable: c.variable, field: c.key, json: c.value })));
+            const visible = await this.resolvedState(list.filter(c => c.value !== null).map(c => ({ variable: c.variable, field: c.key, json: c.value })));
             let k = 0;
-            const changes = list.map(c => ({ key: c.key, variable: c.variable, json: c.value === null ? null : shown[k++].json }));
+            const changes = list.map(c => ({ key: c.key, variable: c.variable, json: c.value === null ? null : visible[k++].json }));
             if (JSON.stringify(changes) === wanted) return same[i];
         }
         return null;
@@ -1893,7 +1893,7 @@ export class ChatEngine {
                         refused.push({ node_id: edit.node_id, reason: 'an alternative with this text already exists', same: await this.sameNamed(tree, same) });
                         continue;
                     }
-                    const path = await this.shownPath(tree, session);
+                    const path = await this.currentPath(tree, session);
                     const at = path?.indexOf(s.id) ?? -1;
                     const child = path !== null && at >= 0 ? path[at + 1] : undefined;
                     if (path === null || child === undefined) {
@@ -1942,8 +1942,8 @@ export class ChatEngine {
                         to_group: String(afterPlaces[i].group), to_place: Number(afterPlaces[i].place),
                         alternative: { ...alternativeEntry(this.externalId(after.get(id)), messages[i], !!after.get(id).itemized), is_system: !!messages[i].is_system } })) };
             }
-            const shown = await Promise.all(went.map(async w => ({ node_id: w.node_id, same: await this.sameNamed(tree, w.same) })));
-            return { ok: true, applied, refused, shown, ...(opening_edit ? { opening_edit } : {}) };
+            const switched = await Promise.all(went.map(async w => ({ node_id: w.node_id, same: await this.sameNamed(tree, w.same) })));
+            return { ok: true, applied, refused, switched, ...(opening_edit ? { opening_edit } : {}) };
         }));
     }
 
@@ -2307,7 +2307,7 @@ export class ChatEngine {
      * @param {string} nodeId
      * @returns {Promise<Record<string, any> | null>}
      */
-    async shownMessage(tree, nodeId) {
+    async displayedMessage(tree, nodeId) {
         const s = await this.messageOf(tree, nodeId);
         if (!s) return null;
         const [message] = await this.decoded([s]);
@@ -2320,7 +2320,7 @@ export class ChatEngine {
      * @param {bigint | null} session
      * @returns {Promise<bigint[] | null>}
      */
-    async shownPath(tree, session) {
+    async currentPath(tree, session) {
         if (session === null) return null;
         const [now] = await this.store.chatRead('sessions', { ids: [session] });
         if (!now || now.tree !== tree) return null;
@@ -2408,7 +2408,7 @@ export class ChatEngine {
         return this.edit(p, async ({ session }) => {
             const s = await this.messageOf(p.tree, p.node_id);
             if (!s) return { ok: false, reason: 'unknown node' };
-            const path = await this.shownPath(p.tree, session);
+            const path = await this.currentPath(p.tree, session);
             const from = path ? path.indexOf(s.id) : -1;
             if (!path || from < 0) return { ok: false, reason: 'not on the path' };
             const stored = await this.stored(path);
@@ -2508,7 +2508,7 @@ export class ChatEngine {
         if (session === null) throw new Error('A path is cut through a session');
         const [a, b] = await Promise.all([this.messageOf(p.tree, p.first), this.messageOf(p.tree, p.last)]);
         if (!a || !b) return { ok: false, reason: 'unknown node' };
-        const path = await this.shownPath(p.tree, session);
+        const path = await this.currentPath(p.tree, session);
         const fi = path ? path.indexOf(a.id) : -1;
         const li = path ? path.indexOf(b.id) : -1;
         if (!path || fi < 0 || li < fi) return { ok: false, reason: 'not on the path' };
@@ -2654,7 +2654,7 @@ export class ChatEngine {
      */
     async importChat({ tree, treeSpeaker, name, messages, metadata, actor, bookmark = true }) {
         const asStart = await this.startWriter(tree);
-        const shown = await this.serialized(tree, async () => {
+        const visible = await this.serialized(tree, async () => {
             const records = [];
             const { user } = await this.actorIds({ user: actor.user }, records);
             const now = this.now();
@@ -2689,14 +2689,14 @@ export class ChatEngine {
             if (records.length) await this.store.commit(records);
             return this.externalIds(chosen);
         });
-        const last = shown.length ? shown[shown.length - 1] : null;
+        const last = visible.length ? visible[visible.length - 1] : null;
         if (metadata && typeof metadata === 'object' && Object.keys(metadata).length > 0) {
             await this.mergeMetadata({ tree, at: last, set: metadata, unset: [], actor });
         }
-        if (!bookmark) return { ok: true, bookmark: null, name: null, node_ids: shown };
+        if (!bookmark) return { ok: true, bookmark: null, name: null, node_ids: visible };
         const made = await this.createBookmark({ tree, node_id: last, name, suggested: true, actor });
         if (!made.ok) return made;
-        return { ok: true, bookmark: made.bookmark, name: made.name, node_ids: shown };
+        return { ok: true, bookmark: made.bookmark, name: made.name, node_ids: visible };
     }
 
     /**
@@ -2789,7 +2789,7 @@ export class ChatEngine {
                 [message] = await this.messageIds([at]);
                 if (message === null) return { ok: false, reason: 'unknown chat' };
             }
-            const state = await this.shownState(await this.store.chatRead('state', { tree, ...(message === null ? {} : { at: message }) }));
+            const state = await this.resolvedState(await this.store.chatRead('state', { tree, ...(message === null ? {} : { at: message }) }));
             const now = new Map(state.filter(e => !e.variable).map(e => [e.field, e.json]));
             const vars = new Map(state.filter(e => e.variable).map(e => [e.field, e.json]));
             /** @type {Map<string, [string, string | undefined, boolean]>} */
@@ -2852,7 +2852,7 @@ export class ChatEngine {
     /**
      * @param {{ variable: boolean, field: string, json: string }[]} state
      */
-    async shownState(state) {
+    async resolvedState(state) {
         const isLink = (/** @type {{ variable: boolean, field: string, json: string }} */ e) => !e.variable && e.field === WORLD_INFO && e.json.startsWith(LINK);
         const links = state.filter(isLink);
         const resolved = links.length && this.people.books ? await this.people.books.resolved(links.map(e => BigInt(e.json.slice(1).split(' ')[0]))) : [];
@@ -2898,7 +2898,7 @@ export class ChatEngine {
      * @param {string | null} [session]
      */
     async metadata(tree, at, session = null) {
-        const state = await this.shownState(await this.store.chatRead('state', { tree, ...(at === null ? {} : { at }) }));
+        const state = await this.resolvedState(await this.store.chatRead('state', { tree, ...(at === null ? {} : { at }) }));
         /** @type {Record<string, unknown>} */
         const out = {};
         for (const e of state) {
@@ -3204,9 +3204,9 @@ export class ChatEngine {
      */
     async recentSessions({ before, limit, withMetadata = false }) {
         const page = await this.store.chatRead('recent', { limit: limit + 1, ...(before === undefined ? {} : { before }) });
-        const shown = page.slice(0, limit);
-        const sessions = shown.length ? await this.store.chatRead('sessions', { ids: shown.map(e => e.session) }) : [];
-        const entries = shown.map((e, i) => ({ sid: e.session, position: e.position, tree: sessions[i]?.tree ?? null, at: sessions[i]?.at ?? null }));
+        const visible = page.slice(0, limit);
+        const sessions = visible.length ? await this.store.chatRead('sessions', { ids: visible.map(e => e.session) }) : [];
+        const entries = visible.map((e, i) => ({ sid: e.session, position: e.position, tree: sessions[i]?.tree ?? null, at: sessions[i]?.at ?? null }));
         return { rows: await this.sessionRows(entries, withMetadata), more: page.length > limit };
     }
 
@@ -3253,8 +3253,8 @@ export class ChatEngine {
             chat = bookmark === null ? { session, tree: of.tree } : { bookmark };
         }
         const page = await this.store.chatRead('recentHistory', { ...chat, limit: limit + 1, ...(before === null ? {} : { before: Buffer.from(before, 'base64url') }) });
-        const shown = page.slice(0, limit);
-        return { entries: await this.historyEntries(shown), next: page.length > limit ? shown[shown.length - 1].cursor.toString('base64url') : null };
+        const visible = page.slice(0, limit);
+        return { entries: await this.historyEntries(visible), next: page.length > limit ? visible[visible.length - 1].cursor.toString('base64url') : null };
     }
 
     /**
@@ -3270,10 +3270,10 @@ export class ChatEngine {
         const chat = bookmark === null ? { session: BigInt(session), tree: BigInt(tree) } : { bookmark: BigInt(bookmark) };
         const page = await this.store.chatRead('historyTips', { ...chat, ...(split === null ? {} : { split: BigInt(split) }), limit: limit + 1, ...(before === null ? {} : { before: Buffer.from(before, 'base64url') }) });
         /** @type {{ cursor: Buffer, message: bigint }[]} */
-        const shown = page.slice(0, limit);
-        const messages = await this.historyMessages(shown.map(t => t.message));
-        const tips = /** @type {HistoryMessage[]} */ (shown.map(t => messages.get(t.message)).filter(m => m !== undefined));
-        return { tips, next: page.length > limit ? shown[shown.length - 1].cursor.toString('base64url') : null };
+        const visible = page.slice(0, limit);
+        const messages = await this.historyMessages(visible.map(t => t.message));
+        const tips = /** @type {HistoryMessage[]} */ (visible.map(t => messages.get(t.message)).filter(m => m !== undefined));
+        return { tips, next: page.length > limit ? visible[visible.length - 1].cursor.toString('base64url') : null };
     }
 
     /**
@@ -3371,11 +3371,11 @@ export class ChatEngine {
      */
     async bookmarks({ tree, after, limit }) {
         const page = await this.store.chatRead('treeBookmarks', { tree, limit: limit + 1, ...(after === undefined ? {} : { after: BigInt(after) }) });
-        const shown = page.slice(0, limit);
-        const external = await this.externalIds(shown.flatMap(b => [b.at, b.createdAt]).filter(id => id !== null));
+        const visible = page.slice(0, limit);
+        const external = await this.externalIds(visible.flatMap(b => [b.at, b.createdAt]).filter(id => id !== null));
         let e = 0;
         const next = (/** @type {bigint | null} */ id) => (id === null ? null : external[e++]);
-        const rows = shown.map(b => ({
+        const rows = visible.map(b => ({
             id: String(b.id),
             name: b.name,
             mode: b.mode === MODE.pinned ? 'pinned' : 'following',

@@ -16,7 +16,7 @@ import {
 import { triggerAutoSave } from './settings.js';
 import { readAllSettings, writeSettingsKeys } from '../settings-store.js';
 import { readUserSettings, settingsContextOf } from '../settings-reads.js';
-import { shownGreeting } from '../tab-views.js';
+import { selectedGreeting } from '../tab-views.js';
 import { hashGreetingText } from '../greeting-ops.js';
 import { applyPageWrites } from '../page-writes.js';
 import { storedMessagesOf } from '../stored-messages.js';
@@ -29,7 +29,7 @@ import { chatOpenParts } from '../chat-open-parts.js';
 import { countedOpeningState, countSent, storedMessageCounts } from '../message-count-service.js';
 import { chatMacroOwner, draftWithMacros, scopeMacroValues, sentMacroValues, storedMessageMacros } from '../message-macros.js';
 import { storedWritten } from '../written-messages.js';
-import { shownTextCounts } from '../shown-text-counts.js';
+import { textTokenCounts } from '../text-token-counts.js';
 import { metadata_keys } from '../authors-note.js';
 import { SESSION_GONE_HEADER, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
 import { pageLooks, ui, uiUser } from '../ui-wiring.js';
@@ -574,15 +574,15 @@ export function compatChatEdits(messages) {
         }
         const swipes = Array.isArray(msg.swipes) ? msg.swipes : null;
         const info = Array.isArray(msg.swipe_info) ? msg.swipe_info : [];
-        const shown = Number.isInteger(msg.swipe_id) ? msg.swipe_id : 0;
+        const displayed = Number.isInteger(msg.swipe_id) ? msg.swipe_id : 0;
         const id = idOf(msg.node_id);
-        const shownSlot = swipes ? idOf(info[shown]?.node_id) : null;
+        const displayedSlot = swipes ? idOf(info[displayed]?.node_id) : null;
         if (id === null) notSaved.push({ index, reason: 'no id' });
-        else if (shownSlot !== null && shownSlot !== id) notSaved.push({ index, reason: 'the shown swipe names another message' });
+        else if (displayedSlot !== null && displayedSlot !== id) notSaved.push({ index, reason: 'the shown swipe names another message' });
         else add(id, { content: storedForm(msg) }, { index });
         if (!swipes) continue;
         for (let k = 0; k < swipes.length; k++) {
-            if (k === shown || typeof swipes[k] !== 'string') continue;
+            if (k === displayed || typeof swipes[k] !== 'string') continue;
             const slot = info[k] && typeof info[k] === 'object' ? info[k] : {};
             const slotId = idOf(slot.node_id);
             if (slotId === null) {
@@ -783,10 +783,10 @@ function openingsForPage(request, chat) {
  * @param {string} avatar
  * @returns {Promise<{ id: number } | null>} the greeting the tab's character info shows, while the card has it
  */
-async function greetingShownOf(chat, avatar) {
+async function selectedGreetingOf(chat, avatar) {
     const tab = chat.session.header;
     if (!tab || tab === 'none') return null;
-    const id = await shownGreeting(chat.store.lib, tab, avatar);
+    const id = await selectedGreeting(chat.store.lib, tab, avatar);
     if (id === null) return null;
     const { greetings } = await chat.store.lib.greetingModel(avatar);
     return greetings.some(g => g.id === id) ? { id } : null;
@@ -857,7 +857,7 @@ async function endAnswer(response, chat) {
  * @param {string | null} parent the edited message's parent; null for a first message
  * @param {{ node_id: string } | { greeting_id: number }} same the alternative it went to
  */
-async function shownAnswer(request, response, chat, parent, same) {
+async function switchedResponse(request, response, chat, parent, same) {
     const { chats } = chat.store;
     const actor = chat.session.actor();
     chat.session.answer(response, { moved: true });
@@ -948,7 +948,7 @@ async function openChatAnswer(request, response, body) {
             ...(character ? { character } : {}),
             ...openings,
             ...await endAnswer(response, chat),
-            greeting_shown: await greetingShownOf(chat, String(avatar)),
+            greeting_shown: await selectedGreetingOf(chat, String(avatar)),
             ...await recordLastOpened(request, { character: avatar, group: null }),
         },
     };
@@ -1189,9 +1189,9 @@ router.post('/message/edit', validateAvatarUrlMiddleware, async function (reques
         const result = await chat.store.chats.editMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, edits: [edit], actor: chat.session.actor(), writer: chat.writer?.() ?? null });
         const refused = result.refused[0];
         if (refused) return response.status(409).send({ ok: false, ...refused });
-        if (result.shown[0]) {
+        if (result.switched[0]) {
             const parent = before?.parent == null ? null : (await chat.store.chats.externalIds([before.parent]))[0];
-            return response.send({ ok: true, shown: await shownAnswer(request, response, chat, parent, result.shown[0].same) });
+            return response.send({ ok: true, switched: await switchedResponse(request, response, chat, parent, result.switched[0].same) });
         }
         return response.send({ ok: true, message_counts: await storedMessageCounts(request, chat, [nodeId]), macro_values: await storedMessageMacros(request, chat, [nodeId]), written: await storedWritten(chat, [nodeId]), links: await storedChatLinks(request.user.directories, chat, [nodeId]), ...(result.opening_edit ? { opening_edit: result.opening_edit } : {}) });
     } catch (error) {
@@ -1238,7 +1238,7 @@ router.post('/message/append', validateAvatarUrlMiddleware, async function (requ
         const contents = (Array.isArray(request.body.messages) ? request.body.messages : []).map(storedForm);
         if (request.body.typed === true && contents.length === 1) {
             const same = await chat.store.chats.showSameAlternative({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, content: contents[0], typing: false, actor: chat.session.actor() });
-            if (same !== null) return response.send({ ok: true, shown: await shownAnswer(request, response, chat, after, same) });
+            if (same !== null) return response.send({ ok: true, switched: await switchedResponse(request, response, chat, after, same) });
         }
         const sendKeys = Array.isArray(request.body.send_keys) ? request.body.send_keys : [];
         const result = await chat.store.chats.appendMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, contents, sendKeys, actor: chat.session.actor(), draftSent: chat.draftSent ?? null, writer: chat.writer?.() ?? null });
@@ -1354,7 +1354,7 @@ router.post('/message/alternative', validateAvatarUrlMiddleware, async function 
         if (request.body.typed === true && contents.length === 1) {
             const after = opening || s?.parent == null ? null : (await chats.externalIds([s.parent]))[0];
             const same = await chats.showSameAlternative({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, content: contents[0], typing: false, actor: chat.session.actor() });
-            if (same !== null) return response.send({ ok: true, shown: await shownAnswer(request, response, chat, after, same) });
+            if (same !== null) return response.send({ ok: true, switched: await switchedResponse(request, response, chat, after, same) });
         }
         try {
             if (opening || s?.parent === null) {
@@ -1447,7 +1447,7 @@ router.post('/message/select', validateAvatarUrlMiddleware, async function (requ
             const typing = request.body.typing === true;
             const same = await chat.store.chats.showSameAlternative({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after: null, content: storedForm(openingMessages[0]), typing, actor: chat.session.actor() });
             if (same !== null && typing) return response.status(409).send({ ok: false, reason: 'an alternative with this text already exists', same });
-            if (same !== null) return response.send({ ok: true, shown: await shownAnswer(request, response, chat, null, same) });
+            if (same !== null) return response.send({ ok: true, switched: await switchedResponse(request, response, chat, null, same) });
         }
         if (!child && request.body.opening) {
             const written = await applyPageWrites(response, chat, { node_id: null, opening: request.body.opening, page_metadata: request.body.page_metadata });
@@ -1502,12 +1502,12 @@ router.post('/metadata', validateAvatarUrlMiddleware, async function (request, r
         }
         const noteChanged = Object.hasOwn(set, metadata_keys.prompt) || unset.includes(metadata_keys.prompt);
         const counts = noteChanged
-            ? await shownTextCounts(request.user.directories, settingsContextOf({ avatar: body.avatar_url ?? null, groupId: body.group_id ?? null }), { chatNote: String(set[metadata_keys.prompt] ?? '') }).catch((error) => {
+            ? await textTokenCounts(request.user.directories, settingsContextOf({ avatar: body.avatar_url ?? null, groupId: body.group_id ?? null }), { chatNote: String(set[metadata_keys.prompt] ?? '') }).catch((error) => {
                 console.error('Could not count the author\'s note:', error);
                 return null;
             })
             : null;
-        return response.send({ ok: true, ...(counts ? { shown_counts: counts } : {}) });
+        return response.send({ ok: true, ...(counts ? { text_token_counts: counts } : {}) });
     } catch (error) {
         console.error('Error saving chat metadata:', error);
         return response.status(500).send({ error: true });
@@ -1882,9 +1882,9 @@ router.post('/recent', async function (request, response) {
         }
         if (paged) {
             const last = recent.rows.length ? recent.rows[recent.rows.length - 1] : null;
-            const shown = [...pinned, ...rows];
-            const looks = await pageLooks(request, RECENT_LOOKS, shown.flatMap(c => [c.thing, c.label_thing]), { adding: before !== undefined });
-            return response.send({ chats: shown, looks, next: recent.more && last !== null ? String(last.position) : null });
+            const displayed = [...pinned, ...rows];
+            const looks = await pageLooks(request, RECENT_LOOKS, displayed.flatMap(c => [c.thing, c.label_thing]), { adding: before !== undefined });
+            return response.send({ chats: displayed, looks, next: recent.more && last !== null ? String(last.position) : null });
         }
         return response.send([...pinned, ...rows]);
     } catch (error) {

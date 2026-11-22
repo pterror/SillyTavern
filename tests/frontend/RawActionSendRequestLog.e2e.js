@@ -404,14 +404,14 @@ test.describe('raw-action send request log', () => {
                 let stopClicked = false;
                 const deadline = performance.now() + 30000;
                 while (performance.now() < deadline) {
-                    const shown = getComputedStyle(document.querySelector('#send_but')).display !== 'none';
+                    const sendVisible = getComputedStyle(document.querySelector('#send_but')).display !== 'none';
                     const streaming = !!document.querySelector('#chat .mes[mesid="2"]') && document.body.dataset.generating === 'true';
                     if (streaming && !stopClicked) {
                         stopClicked = true;
                         await new Promise(resolve => setTimeout(resolve, 300));
                         document.querySelector('#mes_stop').click();
                     }
-                    if (stopClicked && shown && document.body.dataset.generating === undefined && userInputGenerateMutex.isBusy) {
+                    if (stopClicked && sendVisible && document.body.dataset.generating === undefined && userInputGenerateMutex.isBusy) {
                         (await import('/scripts/chat-box.js')).writeChatBox(second);
                         document.querySelector('#send_but').click();
                         return true;

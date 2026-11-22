@@ -242,10 +242,10 @@ window.addEventListener(REPLY_STORED_EVENT, (/** @type {any} */ event) => {
         updates.swipe_info = swipeInfo;
     }
     const updated = updateMessage(mesId, updates);
-    const shown = typeof mes === 'string' ? applyStoredReply(mesId, { mes, extra: event.detail?.extra ?? {} }) : updated;
-    if (shown) {
-        markStoredAs(nodeId, shown);
-        updateMessageBlock(mesId, shown);
+    const stored = typeof mes === 'string' ? applyStoredReply(mesId, { mes, extra: event.detail?.extra ?? {} }) : updated;
+    if (stored) {
+        markStoredAs(nodeId, stored);
+        updateMessageBlock(mesId, stored);
     }
 });
 

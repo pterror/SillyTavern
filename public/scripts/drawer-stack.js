@@ -18,7 +18,7 @@ let savedOrderRestored = false;
 /** @type {Set<HTMLElement>} */
 const cut = new Set();
 /** @type {WeakSet<HTMLElement>} */
-const wasShown = new WeakSet();
+const wasVisible = new WeakSet();
 /** @type {WeakMap<HTMLElement, number>} */
 const hiddenOrder = new WeakMap();
 /** @type {() => void} */
@@ -84,7 +84,7 @@ function panelOf(surface, open) {
         at = surfaces.get(holder) ?? holder.parentElement;
     }
     const panel = /** @type {HTMLElement | null} */ (at?.closest(ORDERED_SELECTOR) ?? null);
-    return panel && isShown(panel) ? panel : null;
+    return panel && isVisible(panel) ? panel : null;
 }
 
 /**
@@ -155,7 +155,7 @@ export function restoreLayerOrder() {
         saved = [];
     }
     if (!Array.isArray(saved)) saved = [];
-    orderedLayers().filter(el => el.id && isShown(el))
+    orderedLayers().filter(el => el.id && isVisible(el))
         .map((el, i) => ({ el, place: saved.indexOf(el.id), i }))
         .sort((a, b) => a.place - b.place || a.i - b.i)
         .forEach(({ el }) => raiseDrawer(el));
@@ -176,14 +176,14 @@ export function frontmostOf(candidates) {
  * @returns {boolean}
  */
 export function isDrawerCovered(el) {
-    return stackOn() && el instanceof HTMLElement && isShown(el) && !isLayerInFront(el);
+    return stackOn() && el instanceof HTMLElement && isVisible(el) && !isLayerInFront(el);
 }
 
 /**
  * @param {HTMLElement} el
  * @returns {boolean}
  */
-function isShown(el) {
+function isVisible(el) {
     if (!el.isConnected || getComputedStyle(el).display === 'none') return false;
     const box = el.getBoundingClientRect();
     return box.width > 0 && box.height > 0;
@@ -195,7 +195,7 @@ function isShown(el) {
  * @param {HTMLElement[]} open
  * @returns {HTMLElement[]}
  */
-function shownLayersBottomUp(ordered, open) {
+function visibleLayersBottomUp(ordered, open) {
     /** @type {Map<HTMLElement | null, HTMLElement[]>} */
     const byPanel = new Map();
     for (const surface of open) {
@@ -203,7 +203,7 @@ function shownLayersBottomUp(ordered, open) {
         byPanel.set(panel, [...(byPanel.get(panel) ?? []), surface]);
     }
     return [
-        ...ordered.filter(isShown).sort(compareOrder).flatMap(panel => [panel, ...(byPanel.get(panel) ?? [])]),
+        ...ordered.filter(isVisible).sort(compareOrder).flatMap(panel => [panel, ...(byPanel.get(panel) ?? [])]),
         ...(byPanel.get(null) ?? []),
     ];
 }
@@ -386,13 +386,13 @@ function isSplitByOne(box, rects, alsoHidden) {
 function raiseAppearedLayers(ordered) {
     for (const el of ordered) {
         if (el.id === CHAT_ID) continue;
-        const shown = isShown(el);
+        const visible = isVisible(el);
         const frontedWhileHidden = hiddenOrder.has(el) && hiddenOrder.get(el) !== drawerOrder(el);
-        if (shown && !wasShown.has(el) && !frontedWhileHidden) raiseDrawer(el);
-        if (shown) {
-            wasShown.add(el);
+        if (visible && !wasVisible.has(el) && !frontedWhileHidden) raiseDrawer(el);
+        if (visible) {
+            wasVisible.add(el);
         } else {
-            wasShown.delete(el);
+            wasVisible.delete(el);
             hiddenOrder.set(el, drawerOrder(el));
         }
     }
@@ -420,15 +420,15 @@ function updateDrawerStack() {
     } else {
         const open = openSurfaces();
         const surfaceSet = new Set(open);
-        const bottomUp = shownLayersBottomUp(ordered, open);
-        const shown = new Set(bottomUp);
+        const bottomUp = visibleLayersBottomUp(ordered, open);
+        const visible = new Set(bottomUp);
         /** @type {Set<HTMLElement>} */
         const parts = new Set();
         for (const el of [...cut]) {
-            if (!shown.has(el)) changed = clearLayer(el) || changed;
+            if (!visible.has(el)) changed = clearLayer(el) || changed;
         }
         const chat = document.getElementById(CHAT_ID);
-        const chatBox = chat && shown.has(chat) ? chat.getBoundingClientRect() : null;
+        const chatBox = chat && visible.has(chat) ? chat.getBoundingClientRect() : null;
         const bar = document.getElementById('top-settings-holder');
         const barBoxes = bar ? [bar.getBoundingClientRect()] : [];
         /** @type {{ el: HTMLElement, covers: Rect[] }[]} */
@@ -454,9 +454,9 @@ function updateDrawerStack() {
  * @returns {boolean}
  */
 function isLayerInFront(el, ordered = orderedLayers()) {
-    if (!isShown(el)) return false;
+    if (!isVisible(el)) return false;
     const box = el.getBoundingClientRect();
-    return !ordered.some(other => other !== el && !el.contains(other) && isShown(other)
+    return !ordered.some(other => other !== el && !el.contains(other) && isVisible(other)
         && compareOrder(el, other) < 0 && holesIn(box, [other.getBoundingClientRect()]).length > 0);
 }
 
@@ -487,7 +487,7 @@ function allLayers() {
  * @returns {string}
  */
 function boxesKey(layers) {
-    return layers.filter(el => isShown(el) || surfaces.has(el)).flatMap(el => {
+    return layers.filter(el => isVisible(el) || surfaces.has(el)).flatMap(el => {
         const box = el.getBoundingClientRect();
         return surfaces.has(el) ? paintedBoxes(el, box, false) : [box];
     }).map(r => `${r.left},${r.top},${r.right},${r.bottom}`).join(';');
@@ -559,10 +559,10 @@ function onUserInput(event) {
     if (!event.isTrusted || !stackOn()) return;
     if (event instanceof KeyboardEvent && ['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) return;
     const layer = orderedLayerOf(event.target);
-    if (!layer || !isShown(layer)) return;
+    if (!layer || !isVisible(layer)) return;
     if (!orderedLayers().includes(layer)) drawerLayersChanged();
-    const shownAbove = orderedLayers().filter(other => other !== layer && isShown(other) && compareOrder(layer, other) < 0);
-    if (shownAbove.length === 0) return;
+    const visibleAbove = orderedLayers().filter(other => other !== layer && isVisible(other) && compareOrder(layer, other) < 0);
+    if (visibleAbove.length === 0) return;
     onFront(layer);
     drawerStackChanged();
 }
@@ -616,7 +616,7 @@ export function initDrawerStack(visibilityChanged, front) {
     document.addEventListener('keydown', onUserInput, true);
     window.addEventListener('resize', drawerStackChanged);
     for (const el of orderedLayers()) {
-        if (isShown(el)) wasShown.add(el); else hiddenOrder.set(el, drawerOrder(el));
+        if (isVisible(el)) wasVisible.add(el); else hiddenOrder.set(el, drawerOrder(el));
     }
     updateDrawerStack();
 }

@@ -1,4 +1,4 @@
-import { drawnText, PLAIN_TEXT } from './chat-text/surface.js';
+import { renderedText, PLAIN_TEXT } from './chat-text/surface.js';
 
 /** @typedef {(strings: TemplateStringsArray, ...values: any[]) => string} Translate */
 
@@ -50,7 +50,7 @@ function macroColorAttributes(name, category) {
     };
 }
 
-const SHOWN_LENGTH = 24;
+const MAX_LABEL_LENGTH = 24;
 const TOOLTIP_VALUE_LENGTH = 200;
 const ABOUT_LENGTH = 600;
 
@@ -68,7 +68,7 @@ const DEFAULT_ICON = 'fa-code';
 const MENTIONS = new Set(['user', 'char', 'charifnotgroup']);
 
 /**
- * @typedef {object} MacroShown
+ * @typedef {object} DisplayedMacro
  * @property {string} source
  * @property {string} [name]
  * @property {string} [category]
@@ -92,7 +92,7 @@ function describe(source) {
 }
 
 /**
- * @param {MacroShown} macro
+ * @param {DisplayedMacro} macro
  * @param {Translate} t
  * @param {boolean} [compact]
  * @returns {{ kind: 'mention' | 'value' | 'empty' | 'later' | 'unknown', label: string, icon: string | null, note: string }}
@@ -100,23 +100,23 @@ function describe(source) {
 export function macroPillContent({ source, name, category, value }, t, compact = false) {
     const icon = CATEGORY_ICONS[/** @type {keyof typeof CATEGORY_ICONS} */ (category)] ?? DEFAULT_ICON;
     if (value === undefined) {
-        return { kind: 'unknown', label: shorten(describe(source), SHOWN_LENGTH), icon, note: '' };
+        return { kind: 'unknown', label: shorten(describe(source), MAX_LABEL_LENGTH), icon, note: '' };
     }
     if (value === null) {
-        return { kind: 'later', label: shorten(describe(source), SHOWN_LENGTH), icon, note: t`Filled in when sent` };
+        return { kind: 'later', label: shorten(describe(source), MAX_LABEL_LENGTH), icon, note: t`Filled in when sent` };
     }
     if (value.trim() === '') {
-        return { kind: 'empty', label: shorten(describe(source), SHOWN_LENGTH), icon, note: t`Sends nothing` };
+        return { kind: 'empty', label: shorten(describe(source), MAX_LABEL_LENGTH), icon, note: t`Sends nothing` };
     }
     if (MENTIONS.has(name?.toLowerCase() ?? '')) {
         return { kind: 'mention', label: value, icon: null, note: '' };
     }
-    const label = compact ? shorten(value, SHOWN_LENGTH) : value;
+    const label = compact ? shorten(value, MAX_LABEL_LENGTH) : value;
     return { kind: 'value', label, icon, note: label === value ? '' : shorten(value, TOOLTIP_VALUE_LENGTH) };
 }
 
 /**
- * @param {MacroShown} macro
+ * @param {DisplayedMacro} macro
  * @param {{ t: Translate, compact?: boolean, person?: MacroPerson | null }} options
  * @returns {Record<string, string>}
  */
@@ -131,7 +131,7 @@ export function macroTooltipAttributes(macro, { t, compact = false, person = nul
 }
 
 /**
- * @param {MacroShown} macro
+ * @param {DisplayedMacro} macro
  * @param {{ t: Translate, compact?: boolean, person?: MacroPerson | null }} options
  * @returns {HTMLElement}
  */
@@ -181,7 +181,7 @@ export function macroPersonCard(person, source) {
     if (person.about.trim()) {
         const about = document.createElement('div');
         about.className = 'macro-person-about';
-        about.append(drawnText(person.about, PLAIN_TEXT));
+        about.append(renderedText(person.about, PLAIN_TEXT));
         text.append(about);
     }
     card.append(avatar, text);

@@ -47,11 +47,11 @@ export function nameElement(named: Named, options: NameOptions = {}, document = 
     const box = document.createElement('span');
     box.className = boxClass(named.thing);
     const picture = (side: 'before' | 'after') => {
-        const shown = document.createElement('span');
-        shown.className = pictureClass(side);
-        shown.style.cssText = pictureStyle(options.picture ?? '');
-        shown.setAttribute('aria-hidden', 'true');
-        return shown;
+        const pictureBox = document.createElement('span');
+        pictureBox.className = pictureClass(side);
+        pictureBox.style.cssText = pictureStyle(options.picture ?? '');
+        pictureBox.setAttribute('aria-hidden', 'true');
+        return pictureBox;
     };
     const name = document.createElement('span');
     name.className = nameClass(named);
@@ -73,5 +73,5 @@ export function inlineName(thing: string, picture: string | null): [Wrap, Wrap] 
         class: `${boxClass(thing)} ${NAME_INLINE_CLASS}`,
         attributes: picture === null ? {} : { style: pictureStyle(picture) },
     };
-    return [box, { class: nameClass({ thing, shownAs: 'name' }), attributes: { 'data-thing': thing } }];
+    return [box, { class: nameClass({ thing, labelKind: 'name' }), attributes: { 'data-thing': thing } }];
 }

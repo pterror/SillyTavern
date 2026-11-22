@@ -11,7 +11,7 @@ import { Icon } from './icons.tsx';
 import { openedView } from './views.ts';
 import { count, fill } from './words.ts';
 
-export type ShownWorld = {
+export type CurrentWorld = {
     id: string;
     name: string;
     picture: string | null;
@@ -53,7 +53,7 @@ function download({ fileName, json }: ExportedWorld) {
 }
 
 export function Switcher(props: {
-    world: ShownWorld | null;
+    world: CurrentWorld | null;
     onOpen: (book: string) => void;
     activationSettings: () => JSX.Element;
 }) {
@@ -119,7 +119,7 @@ function SettingsPanel(props: { opener: () => HTMLElement | undefined; onClose: 
 }
 
 function WorldsMenu(props: {
-    world: ShownWorld | null;
+    world: CurrentWorld | null;
     opener: () => HTMLElement | undefined;
     onClose: () => void;
     onSettings: () => void;

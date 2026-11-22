@@ -24,11 +24,11 @@ const entry = (uid, displayIndex, relations) => ({
 });
 
 /**
- * @param {{ occurrence: string, region?: any[], cell: string, alreadyOpenAbove?: boolean, groupingKindRelationsTargetingRegionEntryNotShown?: number }} item
+ * @param {{ occurrence: string, region?: any[], cell: string, alreadyOpenAbove?: boolean, groupingKindRelationsTargetingRegionEntryHidden?: number }} item
  * @param {string[]} out
  */
 function outline(item, out) {
-    out.push(item.cell === 'notShownTile' ? `${item.occurrence}=${item.groupingKindRelationsTargetingRegionEntryNotShown}` : item.alreadyOpenAbove ? `${item.occurrence}!` : item.occurrence);
+    out.push(item.cell === 'overflowTile' ? `${item.occurrence}=${item.groupingKindRelationsTargetingRegionEntryHidden}` : item.alreadyOpenAbove ? `${item.occurrence}!` : item.occurrence);
     for (const c of item.region ?? []) outline(c, out);
 }
 
@@ -56,8 +56,8 @@ test('groups the overview by relation kinds and round-trips them', async () => {
     const [a, b, c, d] = [1, 2, 3, 4].map(uid => String(ids.get(uid)));
     assert.deepEqual(keys, [a, `${a}/${c}`, `${a}/${b}`, d]);
     assert.deepEqual(view.entries[0].region[0].relations.map(r => [r.kind, r.kindName, r.targetKey, r.targetEntry, r.target, r.weak]), [
-        ['1', 'in', '1', a, { thing: a, text: 'entry 1', shownAs: 'title' }, false],
-        ['2', 'owes', '2', b, { thing: b, text: 'entry 2', shownAs: 'title' }, true],
+        ['1', 'in', '1', a, { thing: a, text: 'entry 1', labelKind: 'title' }, false],
+        ['2', 'owes', '2', b, { thing: b, text: 'entry 2', labelKind: 'title' }, true],
     ]);
     assert.deepEqual(view.entries[0].keys, ['name 1']);
 
@@ -81,14 +81,14 @@ test('derives entry names from marked keys in key order', async () => {
     const { id: book } = await lib.books.find('Names');
     let view = await overview(book, null);
     assert.deepEqual(view.entries.map(e => [e.names, e.label]), [
-        [['Varro', 'Ilse'], { thing: view.entries[0].entry, text: 'Varro', shownAs: 'name' }],
-        [[], { thing: view.entries[1].entry, text: 'Second line', shownAs: 'opening' }],
+        [['Varro', 'Ilse'], { thing: view.entries[0].entry, text: 'Varro', labelKind: 'name' }],
+        [[], { thing: view.entries[1].entry, text: 'Second line', labelKind: 'opening' }],
     ]);
     await lib.books.editEntry('Names', 1, { ...read.entries[1], key: ['Ilse', 'lamp'], comment: 'Ilse' });
     read = await lib.books.read('Names');
     assert.deepEqual(read.entries[1].extensions.names, ['Ilse'], 'a name that is no longer a key is no longer a name');
     view = await overview(book, null);
-    assert.deepEqual(view.entries[0].label, { thing: view.entries[0].entry, text: 'Ilse', shownAs: 'name' });
+    assert.deepEqual(view.entries[0].label, { thing: view.entries[0].entry, text: 'Ilse', labelKind: 'name' });
     const { convertCharacterBook } = await import('./candidate-resolution.js');
     const card = { entries: [{ id: 0, keys: ['Ilse', 'lamp'], content: 'x', extensions: { names: ['lamp', 'Ilse', 'gone'] }, enabled: true, insertion_order: 1 }] };
     await lib.books.write('From card', convertCharacterBook(card));
@@ -317,19 +317,19 @@ test('reads incoming relations per kind in ranked sections', async () => {
     const { id: book } = await lib.books.find('Pointed');
     const ids = await idsOf(book);
     const [a, b, c, d] = [1, 2, 3, 4].map(uid => String(ids.get(uid)));
-    const read = held => lib.store.worldRead('worldbuildingPointingAt', { book, entry: ids.get(1), firstShown: 10, maxCards: 100, held, ...LAYOUT });
+    const read = held => lib.store.worldRead('worldbuildingPointingAt', { book, entry: ids.get(1), defaultEndRank: 10, maxCards: 100, held, ...LAYOUT });
     const { sections } = await read([]);
     assert.deepEqual(sections.map(section => [section.kind, section.kindName, section.count, section.firstRank]), [['1', 'in', 2, 0], ['2', 'owes', 1, 0]]);
     const keys = [];
     for (const item of sections[0].entries) outline(item, keys);
     assert.deepEqual(keys, [`1@${a}/${c}`, `1@${a}/${c}/${d}`, `1@${a}/${b}`]);
-    assert.deepEqual(sections[0].entries[0].label, { thing: c, text: 'entry 3', shownAs: 'title' });
+    assert.deepEqual(sections[0].entries[0].label, { thing: c, text: 'entry 3', labelKind: 'title' });
     const narrowed = await read([{ kind: IN, firstRank: 1, endRank: 2, stepLandedOn: `1@${a}/${b}` }]);
     assert.deepEqual(narrowed.sections[0].entries.map(cell => [cell.occurrence, cell.topLevelRank]), [[`1@${a}/${b}`, 1]]);
     assert.deepEqual(narrowed.sections[0].stepLanding, { occurrence: `1@${a}/${b}`, topLevelRank: 1 });
     const stepped = await lib.store.worldRead('worldbuildingStep', { book, entry: ids.get(1), groupBy: IN, from: `1@${a}/${c}`, by: 2, regionColumns: [2], regionRows: [2] });
     assert.deepEqual(stepped, { occurrence: `1@${a}/${b}`, topLevelRank: 1 });
-    assert.equal(await lib.store.worldRead('worldbuildingPointingAt', { book, entry: 999_999n, firstShown: 10, maxCards: 100, held: [], ...LAYOUT }), null);
+    assert.equal(await lib.store.worldRead('worldbuildingPointingAt', { book, entry: 999_999n, defaultEndRank: 10, maxCards: 100, held: [], ...LAYOUT }), null);
 });
 
 after(async () => {

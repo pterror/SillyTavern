@@ -48,7 +48,7 @@ async function storedCount(page, mesId) {
  * @param {number} mesId
  * @param {string[][]} counted
  */
-async function expectStoredCountShown(page, mesId, counted) {
+async function expectStoredCountVisible(page, mesId, counted) {
     const reply = page.locator(`#chat .mes[mesid="${mesId}"]`);
     await expect(page.locator('#send_but')).toBeVisible({ timeout: 30000 });
     await expect.poll(() => page.evaluate((mesId) => {
@@ -118,7 +118,7 @@ test.describe('streamed reply token count', () => {
             await chatBox(page).fill(`Hello ${s}`);
             await page.locator('#send_but').click();
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('one after another', { timeout: 30000 });
-            await expectStoredCountShown(page, 2, counted);
+            await expectStoredCountVisible(page, 2, counted);
         } finally {
             await mock.close();
         }
@@ -142,14 +142,14 @@ test.describe('streamed reply token count', () => {
             const swiped = countedTexts(page);
             await page.locator('#chat .mes[mesid="2"] .swipe_right').click();
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('Take 2.', { timeout: 30000 });
-            await expectStoredCountShown(page, 2, swiped);
+            await expectStoredCountVisible(page, 2, swiped);
 
             const before = await storedCount(page, 2);
             const continued = countedTexts(page);
             // @ts-ignore
             await page.evaluate(() => stTest.context().generate('continue'));
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('Take 3.', { timeout: 30000 });
-            await expectStoredCountShown(page, 2, continued);
+            await expectStoredCountVisible(page, 2, continued);
             expect(await storedCount(page, 2)).toBeGreaterThan(before);
         } finally {
             await mock.close();
@@ -172,7 +172,7 @@ test.describe('streamed reply token count', () => {
             await page.locator('#send_but').click();
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('word5', { timeout: 30000 });
             await page.locator('#mes_stop').click();
-            await expectStoredCountShown(page, 2, counted);
+            await expectStoredCountVisible(page, 2, counted);
             // @ts-ignore
             expect(await page.evaluate(() => stTest.context().chat[2].mes)).not.toContain('word199');
         } finally {
@@ -206,7 +206,7 @@ test.describe('streamed reply token count', () => {
             await chatBox(page).fill(`Hello ${s}`);
             await page.locator('#send_but').click();
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('one after another', { timeout: 30000 });
-            await expectStoredCountShown(page, 2, counted);
+            await expectStoredCountVisible(page, 2, counted);
         } finally {
             await mock.close();
         }

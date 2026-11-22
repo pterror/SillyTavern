@@ -299,19 +299,19 @@ function ChoiceDrawer(props: {
 }) {
     const { t } = useUi();
     const field = useField(props.id);
-    const shown = () => {
+    const displayText = () => {
         const option = field.field.options?.find((o) => o.value === field.value());
         return option ? t(option.label) : '';
     };
     return (
-        <Show when={field.shown()}>
+        <Show when={field.visible()}>
             <div class={props.class} data-field={props.id} data-settings-level={field.level()}>
                 <div class="inline-drawer-toggle inline-drawer-header">
                     <div class="flex-container alignItemsCenter">
                         <b>{t(props.title)}</b>
                         <span title={t(props.tip)} class="opacity50p fa-solid fa-circle-info" />
                         <small class="flexBasis100p">
-                            (<span id={props.displayId}>{shown()}</span>)
+                            (<span id={props.displayId}>{displayText()}</span>)
                         </small>
                         <UnsetButton field={field} />
                     </div>
@@ -776,7 +776,7 @@ function ClaudePrefills() {
         />
     );
     return (
-        <Show when={prefill.shown()}>
+        <Show when={prefill.visible()}>
             <div class="range-block">
                 <div class="wide100p">
                     <div

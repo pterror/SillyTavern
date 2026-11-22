@@ -172,16 +172,16 @@ test.describe('group chat first message', () => {
         expect(second).not.toBe(first);
         const groupId = await openNewGroup(page, `TwinOpenings-${s}`, [first, second]);
 
-        const shown = await opening(page);
-        expect(shown.swipes).toEqual([text, text]);
-        expect(shown.swipe_avatars).toEqual([first, second]);
-        expect(new Set(shown.swipe_nodes).size).toBe(2);
-        expect(shown.swipe_nodes.every((/** @type {string} */ id) => id.startsWith('card:'))).toBe(true);
-        expect([shown.swipe_id, shown.original_avatar, shown.node_id]).toEqual([0, first, shown.swipe_nodes[0]]);
+        const greeting = await opening(page);
+        expect(greeting.swipes).toEqual([text, text]);
+        expect(greeting.swipe_avatars).toEqual([first, second]);
+        expect(new Set(greeting.swipe_nodes).size).toBe(2);
+        expect(greeting.swipe_nodes.every((/** @type {string} */ id) => id.startsWith('card:'))).toBe(true);
+        expect([greeting.swipe_id, greeting.original_avatar, greeting.node_id]).toEqual([0, first, greeting.swipe_nodes[0]]);
 
         await showOpening(page, 1);
         const swiped = await opening(page);
-        expect([swiped.original_avatar, swiped.node_id]).toEqual([second, shown.swipe_nodes[1]]);
+        expect([swiped.original_avatar, swiped.node_id]).toEqual([second, greeting.swipe_nodes[1]]);
         await page.reload();
         await testSetup.awaitST({ page });
         await page.evaluate(async (groupId) => {
@@ -207,11 +207,11 @@ test.describe('group chat first message', () => {
             { stored: true, mes: secondEdit, by: second },
         ]);
         await expect.poll(async () => (await opening(page)).swipes, { timeout: 10000 }).toEqual([text, text, secondEdit]);
-        expect((await opening(page)).swipe_nodes.slice(0, 2)).toEqual(shown.swipe_nodes);
+        expect((await opening(page)).swipe_nodes.slice(0, 2)).toEqual(greeting.swipe_nodes);
 
         await showOpening(page, 0);
         const back = await opening(page);
-        expect([back.mes, back.original_avatar, back.node_id]).toEqual([text, first, shown.swipe_nodes[0]]);
+        expect([back.mes, back.original_avatar, back.node_id]).toEqual([text, first, greeting.swipe_nodes[0]]);
         const firstEdit = `The first twin, edited ${s}`;
         await edit(firstEdit);
         await expect.poll(() => listedOpenings(page, groupId), { timeout: 10000 }).toEqual([
@@ -226,6 +226,6 @@ test.describe('group chat first message', () => {
 
         await showOpening(page, 2);
         const other = await opening(page);
-        expect([other.mes, other.original_avatar, other.node_id]).toEqual([text, second, shown.swipe_nodes[1]]);
+        expect([other.mes, other.original_avatar, other.node_id]).toEqual([text, second, greeting.swipe_nodes[1]]);
     });
 });

@@ -1,5 +1,5 @@
 import { actions, reads, VIEW } from './protocol.ts';
-import type { Counts, Shown, ShownView, Stats } from './protocol.ts';
+import type { Counts, StatsOf, StatsView, Stats } from './protocol.ts';
 import { defineArea } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
 
@@ -36,9 +36,9 @@ export const countsOf = (stored: Stored): Counts => ({
 
 export function usageStatsArea(ports: Ports) {
     // By session, until its tab is gone; `root`: the user's, to know whose writes change it.
-    const shown = new Map<string, { root: string; of: Shown }>();
+    const openStats = new Map<string, { root: string; of: StatsOf }>();
 
-    const statsOf = async (user: User, of: Shown): Promise<Stats> => {
+    const statsOf = async (user: User, of: StatsOf): Promise<Stats> => {
         if (of.of === 'character') {
             return { of: 'character', avatar: of.avatar, counts: countsOf(await ports.character(user, of.avatar)) };
         }
@@ -46,8 +46,8 @@ export function usageStatsArea(ports: Ports) {
         return { of: 'all', counts: countsOf(totals), oldStatsFile };
     };
 
-    const read = async ({ user, session }: ViewContext): Promise<ShownView> => {
-        const held = shown.get(session);
+    const read = async ({ user, session }: ViewContext): Promise<StatsView> => {
+        const held = openStats.get(session);
         return held ? statsOf(user, held.of) : { of: null };
     };
 
@@ -59,15 +59,15 @@ export function usageStatsArea(ports: Ports) {
             'usageStats.read': async ({ user }, of) => statsOf(user, of),
         },
         gone: (session) => {
-            shown.delete(session);
+            openStats.delete(session);
         },
         actions: {
             'usageStats.show': async ({ user, session }, of) => {
-                shown.set(session, { root: user.directories.root, of });
+                openStats.set(session, { root: user.directories.root, of });
                 return { changed: [VIEW], opensViews: [VIEW] };
             },
             'usageStats.close': async ({ session }) => {
-                shown.delete(session);
+                openStats.delete(session);
                 return { changed: [VIEW] };
             },
         },
@@ -75,6 +75,6 @@ export function usageStatsArea(ports: Ports) {
 
     return {
         area,
-        showing: (root: string): boolean => [...shown.values()].some((held) => held.root === root),
+        showing: (root: string): boolean => [...openStats.values()].some((held) => held.root === root),
     };
 }

@@ -76,7 +76,7 @@ test('converts a store without the markers once', async () => {
     const before = await counts(store.lib);
     expect(before.offer).toMatchObject({ namedEntries: 1, offeredEntries: 1 });
     expect(before.keys[0]).toEqual([{ text: 'Ilse', isName: false, alsoBringsUp: 1 }, { text: 'lamp', isName: false, alsoBringsUp: 0 }]);
-    expect(before.sharers).toEqual({ entries: [{ thing: String(entities[1]), text: 'The House', shownAs: 'title' }], more: false });
+    expect(before.sharers).toEqual({ entries: [{ thing: String(entities[1]), text: 'The House', labelKind: 'title' }], more: false });
     expect(before.stats.entries).toBe(3);
     expect(before.byTitle).toEqual([entities[2], entities[1], entities[0]]);
     expect(before.links).toEqual([{ entry: entities[2], names: ['Varro'], caseSensitive: null, matchWholeWords: null }]);

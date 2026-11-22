@@ -5,7 +5,7 @@ import { expect, test } from 'vite-plus/test';
 import type { Client } from '@st/page/client';
 import { UiProvider } from '@st/page/context';
 import { testCommands } from '@st/page/focus-actions';
-import type { Counts, ShownView } from '../protocol.ts';
+import type { Counts, StatsView } from '../protocol.ts';
 import { UsageStats, generationTime } from './UsageStats.tsx';
 
 const counts: Counts = {
@@ -22,7 +22,7 @@ const counts: Counts = {
 // A close is answered only when the test calls `answerClose`, so what the page shows before the answer can be seen;
 // `push` stands for a view the server pushes meanwhile.
 function mount(refuse = false) {
-    const [view, setView] = createSignal<ShownView | undefined>(undefined);
+    const [view, setView] = createSignal<StatsView | undefined>(undefined);
     const sent: { type: string; payload: unknown }[] = [];
     const failed: string[] = [];
     let viewsRead = 0;
@@ -64,7 +64,7 @@ function mount(refuse = false) {
     const character = document.createElement('i');
     const host = document.createElement('div');
     document.body.append(all, character, host);
-    let shownCharacter: string | null = 'rex.png';
+    let currentCharacter: string | null = 'rex.png';
     createRoot(() =>
         render(
             () => (
@@ -72,7 +72,7 @@ function mount(refuse = false) {
                     <UsageStats
                         buttons={{ all, character }}
                         old={{
-                            shownCharacter: () => shownCharacter,
+                            currentCharacter: () => currentCharacter,
                             failed: (message) => failed.push(message),
                             dialogsChanged: () =>
                                 layers.push(document.querySelectorAll('dialog[open]:not([closing])').length),
@@ -98,9 +98,9 @@ function mount(refuse = false) {
             closes.shift()?.(ok);
             await settle();
         },
-        push: (next: ShownView) => setView(next),
+        push: (next: StatsView) => setView(next),
         viewsRead: () => viewsRead,
-        noCharacter: () => (shownCharacter = null),
+        noCharacter: () => (currentCharacter = null),
     };
 }
 

@@ -276,7 +276,9 @@ export function SavedViews(props: { controls: Controls; old: ControlPorts }) {
                                     >
                                         <Show when={folder.thing} fallback={folder.name}>
                                             {(thing) => (
-                                                <Name named={{ thing: thing(), text: folder.name, shownAs: 'name' }} />
+                                                <Name
+                                                    named={{ thing: thing(), text: folder.name, labelKind: 'name' }}
+                                                />
                                             )}
                                         </Show>
                                     </button>

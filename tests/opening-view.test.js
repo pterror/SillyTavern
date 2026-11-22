@@ -16,16 +16,16 @@ const stored = (node_id, mes, is_user = false) => ({ node_id, mes, name: is_user
  * @param {object[]} cardOpenings
  * @param {number} shown
  */
-function state(storedOpenings, cardOpenings, shown) {
+function state(storedOpenings, cardOpenings, defaultIndex) {
     const all = [...storedOpenings, ...cardOpenings];
     return {
-        openings: { total: all.length, stored: storedOpenings.length, offset: 0, default_index: shown, alternatives: all },
+        openings: { total: all.length, stored: storedOpenings.length, offset: 0, default_index: defaultIndex, alternatives: all },
         card_openings: cardOpenings.length ? { total: all.length, stored: storedOpenings.length, offset: storedOpenings.length, alternatives: cardOpenings } : null,
     };
 }
 
 const page = (first, count = first ? 1 : 0) => ({ first, count, speaker: 'Rex', sendDate: 9, greetingNodeId, isStored, isProvisional });
-const shownCard = (mes, swipes = [mes]) => ({
+const displayedCard = (mes, swipes = [mes]) => ({
     name: 'Rex', mes, node_id: provisionalId(mes), swipes, swipe_id: swipes.indexOf(mes),
     swipe_info: swipes.map(text => ({ node_id: provisionalId(text) })),
 });
@@ -39,20 +39,20 @@ describe('openingView', () => {
     });
 
     test('updates a lone card greeting after an edit, add or default change', () => {
-        const edited = openingView(state([], [card('Hi, edited')], 0), page(shownCard('Hi')));
-        expect(edited).toMatchObject({ kind: 'update', shownChanged: true, updates: { mes: 'Hi, edited', swipes: ['Hi, edited'] } });
+        const edited = openingView(state([], [card('Hi, edited')], 0), page(displayedCard('Hi')));
+        expect(edited).toMatchObject({ kind: 'update', displayedChanged: true, updates: { mes: 'Hi, edited', swipes: ['Hi, edited'] } });
 
-        const added = openingView(state([], [card('Hi'), card('Yo')], 0), page(shownCard('Hi')));
-        expect(added).toMatchObject({ kind: 'update', shownChanged: false, updates: { mes: 'Hi', swipes: ['Hi', 'Yo'], swipe_id: 0 } });
+        const added = openingView(state([], [card('Hi'), card('Yo')], 0), page(displayedCard('Hi')));
+        expect(added).toMatchObject({ kind: 'update', displayedChanged: false, updates: { mes: 'Hi', swipes: ['Hi', 'Yo'], swipe_id: 0 } });
 
-        const otherDefault = openingView(state([], [card('Hi'), card('Yo')], 1), page(shownCard('Hi', ['Hi', 'Yo'])));
-        expect(otherDefault).toMatchObject({ kind: 'update', shownChanged: true, updates: { mes: 'Yo', swipe_id: 1 } });
+        const otherDefault = openingView(state([], [card('Hi'), card('Yo')], 1), page(displayedCard('Hi', ['Hi', 'Yo'])));
+        expect(otherDefault).toMatchObject({ kind: 'update', displayedChanged: true, updates: { mes: 'Yo', swipe_id: 1 } });
 
-        expect(openingView(state([], [card('Hi')], 0), page(shownCard('Hi')))).toEqual({ kind: 'keep' });
+        expect(openingView(state([], [card('Hi')], 0), page(displayedCard('Hi')))).toEqual({ kind: 'keep' });
     });
 
     test('clears the tree when its last card greeting is deleted', () => {
-        expect(openingView(state([], [], 0), page(shownCard('Hi')))).toEqual({ kind: 'clear' });
+        expect(openingView(state([], [], 0), page(displayedCard('Hi')))).toEqual({ kind: 'clear' });
     });
 
     test('updates only the swipes of a stored greeting', () => {
@@ -60,7 +60,7 @@ describe('openingView', () => {
         const view = openingView(state([stored('n1', 'hello', true)], [card('Hi')], 0), page(first, 3));
         expect(view).toEqual({
             kind: 'update',
-            shownChanged: false,
+            displayedChanged: false,
             updates: {
                 swipes: ['hello', 'Hi'],
                 swipe_id: 0,
@@ -75,10 +75,10 @@ describe('openingView', () => {
     });
 
     test('keeps a card greeting followed by messages', () => {
-        const first = shownCard('Hi');
+        const first = displayedCard('Hi');
         expect(openingView(state([], [card('Hi, edited')], 0), page(first, 2))).toEqual({ kind: 'keep' });
         expect(openingView(state([], [], 0), page(first, 2))).toEqual({ kind: 'keep' });
-        expect(openingView(state([], [card('Hi'), card('Yo')], 1), page(first, 2))).toMatchObject({ kind: 'update', shownChanged: false, updates: { swipes: ['Hi', 'Yo'], swipe_id: 0 } });
+        expect(openingView(state([], [card('Hi'), card('Yo')], 1), page(first, 2))).toMatchObject({ kind: 'update', displayedChanged: false, updates: { swipes: ['Hi', 'Yo'], swipe_id: 0 } });
     });
 
     test('keeps a message the page composed', () => {

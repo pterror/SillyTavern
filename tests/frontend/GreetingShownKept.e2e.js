@@ -42,7 +42,7 @@ async function openCharacter(page, avatar) {
 }
 
 /** @param {import('@playwright/test').Page} page */
-function shownText(page) {
+function displayedText(page) {
     return page.evaluate(() => {
         // @ts-ignore
         return stTest.context().chat[0]?.mes;

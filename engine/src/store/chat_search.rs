@@ -462,7 +462,7 @@ fn walk(
     hit: &mut Hit,
 ) -> Result<(), StoreError> {
     let mut items: Vec<(Item, Vec<u8>)> = Vec::new();
-    let mut shown_session = match session {
+    let mut pending_session = match session {
         Some(s) if sessions::current_chat(view, s, tree)?.is_some() => None,
         Some(s) => match sessions::session_tree_entry(view, s, tree)? {
             Some((Some(m), _)) => {
@@ -498,7 +498,7 @@ fn walk(
             let bad = || StoreError::Entry("a bookmark time key doesn't decode".into());
             let tk = get_u64(k, &mut at).ok_or_else(bad)?;
             let b = get_u64(k, &mut at).ok_or_else(bad)?;
-            if let Some((s, sat, key)) = shown_session
+            if let Some((s, sat, key)) = pending_session
                 && key > (tk, b)
             {
                 *reads += 3;
@@ -512,7 +512,7 @@ fn walk(
                     },
                     name,
                 ));
-                shown_session = None;
+                pending_session = None;
             }
             *reads += 2;
             let name = super::searched::position_name(view, b)?.unwrap_or_default();
@@ -526,7 +526,7 @@ fn walk(
                 name,
             ));
         }
-        if !full && let Some((s, sat, key)) = shown_session.take() {
+        if !full && let Some((s, sat, key)) = pending_session.take() {
             *reads += 3;
             let name = super::searched::position_name(view, s)?.unwrap_or_default();
             items.push((

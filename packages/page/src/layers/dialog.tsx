@@ -181,7 +181,7 @@ function dialog(
             >
                 <div class="popup-content">
                     <h3 class="popup-header">{message}</h3>
-                    <Show when={detail}>{(shown) => <p>{shown()}</p>}</Show>
+                    <Show when={detail}>{(value) => <p>{value()}</p>}</Show>
                     <Show when={body}>{(draw) => draw()()}</Show>
                 </div>
                 <Show when={isInput && !multiline}>
@@ -274,8 +274,8 @@ function dialog(
                             </button>
                         }
                     >
-                        {(shown) => (
-                            <For each={shown()}>
+                        {(value) => (
+                            <For each={value()}>
                                 {(option) => (
                                     <button type="button" class="menu_button" onClick={() => onAnswer(option.id)}>
                                         {option.label}

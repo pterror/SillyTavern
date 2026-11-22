@@ -199,8 +199,8 @@ async function linksFor(directories, store, chat, texts, { adding, handle }) {
     const before = heldBySession.get(chat.session);
     const kept = adding && before?.tree === chat.tree ? before.held.filter(id => !answered.includes(id)) : [];
     hold(chat.session, { directories, handle, tree: chat.tree, held: [...answered, ...kept].slice(0, HELD_MESSAGES_AT_MOST) });
-    const drawn = await looksOf({ user: { handle, directories: /** @type {any} */ (directories) }, session: chat.session, chat: null }, CHAT_LINKS_LOOKS, found.things, { adding });
-    return { messages: found.messages, entries: await linkedEntries(store, found.things), looks: drawn };
+    const looks = await looksOf({ user: { handle, directories: /** @type {any} */ (directories) }, session: chat.session, chat: null }, CHAT_LINKS_LOOKS, found.things, { adding });
+    return { messages: found.messages, entries: await linkedEntries(store, found.things), looks: looks };
 }
 
 /**
@@ -235,7 +235,7 @@ async function linkedEntries(store, things) {
  * @param {Record<string, any> | null | undefined} message
  * @returns {string | null}
  */
-const shownText = message => (message && typeof message.mes === 'string' ? message.mes : null);
+const displayedText = message => (message && typeof message.mes === 'string' ? message.mes : null);
 
 /**
  * The links an old answer carries for the messages it carries (`messages`, newest last, as a chat's path is), kept as
@@ -251,11 +251,11 @@ export async function chatLinks(directories, chat, messages, { adding = true, me
     const session = chat.session.header;
     if (!session || session === 'none') return undefined;
     const texts = [...messages].reverse().flatMap(message => {
-        const text = shownText(message);
+        const text = displayedText(message);
         return typeof message?.node_id === 'string' && message.node_id !== '' && text !== null ? [{ nodeId: message.node_id, text }] : [];
     });
-    const shown = metadata ?? await landingMetadata(chat.store, chat.tree, chat.session.reader());
-    return linksFor(directories, chat.store, { session, tree: chat.tree, metadata: shown }, texts, { adding, handle: chat.session.user });
+    const displayed = metadata ?? await landingMetadata(chat.store, chat.tree, chat.session.reader());
+    return linksFor(directories, chat.store, { session, tree: chat.tree, metadata: displayed }, texts, { adding, handle: chat.session.user });
 }
 
 /**
@@ -266,7 +266,7 @@ export async function chatLinks(directories, chat, messages, { adding = true, me
  * @returns {Promise<ChatLinks | undefined>}
  */
 export async function storedChatLinks(directories, chat, nodeIds) {
-    return chatLinks(directories, chat, await shownMessages(chat.store, chat.tree, nodeIds));
+    return chatLinks(directories, chat, await displayedMessages(chat.store, chat.tree, nodeIds));
 }
 
 /**
@@ -274,10 +274,10 @@ export async function storedChatLinks(directories, chat, nodeIds) {
  * @param {bigint} tree
  * @param {unknown[]} nodeIds
  */
-async function shownMessages(store, tree, nodeIds) {
+async function displayedMessages(store, tree, nodeIds) {
     const ids = [...new Set(nodeIds.filter(id => typeof id === 'string' && id !== ''))].map(String);
-    const shown = await Promise.all(ids.map(id => store.chats.shownMessage(tree, id)));
-    return shown.flatMap((message, i) => (message ? [{ ...message, node_id: ids[i] }] : []));
+    const displayed = await Promise.all(ids.map(id => store.chats.displayedMessage(tree, id)));
+    return displayed.flatMap((message, i) => (message ? [{ ...message, node_id: ids[i] }] : []));
 }
 
 /**
@@ -320,7 +320,7 @@ async function touchesNames(lib, records) {
  * @param {import('./user-stores.js').UserStore} store
  */
 async function relink(session, held, store) {
-    const messages = await shownMessages(store, held.tree, [...held.held].reverse());
+    const messages = await displayedMessages(store, held.tree, [...held.held].reverse());
     const texts = [...messages].reverse().flatMap(m => (typeof m.mes === 'string' ? [{ nodeId: m.node_id, text: m.mes }] : []));
     const metadata = await landingMetadata(store, held.tree, { user: held.handle, session });
     const links = await linksFor(held.directories, store, { session, tree: held.tree, metadata }, texts, { adding: false, handle: held.handle });

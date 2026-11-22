@@ -27,7 +27,7 @@ export function EntryContent(props: { entry: Content; title?: JSX.Element; keys?
                 <div class="wb-entry-headwords">
                     <div class="wb-entry-title">
                         {props.title ?? (
-                            <Show when={props.entry.label.shownAs !== 'opening'} fallback={t('Untitled entry')}>
+                            <Show when={props.entry.label.labelKind !== 'opening'} fallback={t('Untitled entry')}>
                                 <Label named={props.entry.label} />
                             </Show>
                         )}

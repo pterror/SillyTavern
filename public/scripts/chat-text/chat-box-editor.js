@@ -10,8 +10,8 @@ import {
 } from '../../live-editor-lib.js';
 import { boxSize } from './box-size.js';
 import { caretInTextColor } from './caret.js';
-import { shownKeysOf } from './key-names.js';
-import { BROWSER_TEXT_AIDS, commandKeys, drawnWith, editTools, editorKeymap, editorPage, findTool, formatTools, macroTool, pasteFor, shownTools, toolbarFor } from './editor.js';
+import { displayedKeysOf } from './key-names.js';
+import { BROWSER_TEXT_AIDS, commandKeys, renderedWith, editTools, editorKeymap, editorPage, findTool, formatTools, macroTool, pasteFor, visibleTools, toolbarFor } from './editor.js';
 import { liveSearch } from './search.js';
 import { macroCursorTooltip, macroPills, macroValueRequests, openableMacros } from './macros.js';
 import { macroSuggestions, mentionSuggestions, slashSuggestions } from './suggest.js';
@@ -77,7 +77,7 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
         text: text.port,
         edit: text.edited,
         extensions: [
-            drawing.of(drawnWith(setup, pill)),
+            drawing.of(renderedWith(setup, pill)),
             EditorView.contentAttributes.of({ ...BROWSER_TEXT_AIDS, class: TEXT_CLASS, 'aria-multiline': 'true', 'aria-label': label }),
             history(),
             keymap.of(editorKeymap()),
@@ -85,7 +85,7 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
             drawSelection(),
             caretInTextColor(),
             overtype(),
-            liveSearch({ keysOf: shownKeysOf }),
+            liveSearch({ keysOf: displayedKeysOf }),
             pasteFor(setup),
             suggestions([slashSuggestions(slashParser, slashWanted), macroSuggestions(macroValue, page.t), mentionSuggestions(name => page.person(name, ''))]),
             boxSize(maxHeight),
@@ -98,7 +98,7 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
         ],
     });
     view = made.view;
-    redrawEditor(view.contentDOM, setup, next => view.dispatch({ effects: drawing.reconfigure(drawnWith(next, pill)) }));
+    redrawEditor(view.contentDOM, setup, next => view.dispatch({ effects: drawing.reconfigure(renderedWith(next, pill)) }));
     const toggleMacros = () => {
         asWritten = !asWritten;
         view.dispatch({ effects: lookChanged.of(undefined) });
@@ -106,7 +106,7 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
     };
     const byId = new Map([...formatTools(), macroTool(toggleMacros, () => asWritten), findTool(), ...editTools()].map(tool => [tool.id, tool]));
     const stopKeys = commandKeys(view, byId);
-    const bar = toolbarFor(view, shownTools(byId));
+    const bar = toolbarFor(view, visibleTools(byId));
     parent.prepend(bar.element);
     return {
         view,
@@ -128,8 +128,8 @@ export function chatBoxEditor({ parent, text, setup, macroValue, macroValues, la
         redraw() {
             view.dispatch({ effects: lookChanged.of(undefined) });
         },
-        placeholder(shown) {
-            view.dispatch({ effects: placeholders.reconfigure(shown ? placeholderText(shown) : []) });
+        placeholder(value) {
+            view.dispatch({ effects: placeholders.reconfigure(value ? placeholderText(value) : []) });
         },
         stop() {
             stopKeys();

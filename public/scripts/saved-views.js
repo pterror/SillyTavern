@@ -51,7 +51,7 @@ let pendingSwitch = null;
 let restored = false;
 let keptApplied = /** @type {SavedView|null} */ (null);
 let draftAtLoad = /** @type {{ id: string|null, view: object } | null} */ (null);
-let draftShownAtLoad = false;
+let draftAppliedAtLoad = false;
 /** @type {SavedView[]} */
 let loaded = [];
 let nextCursor = /** @type {string|null} */ (null);
@@ -364,7 +364,7 @@ export function applyKeptView() {
         drawPicker();
     }
     if (draftAtLoad && draftAtLoad.id === currentId) {
-        draftShownAtLoad = true;
+        draftAppliedAtLoad = true;
         deps.setView(fullView(draftAtLoad.view));
     }
 }
@@ -381,11 +381,11 @@ function readKeptView() {
 
 export async function restoreCurrentView() {
     if (!deps) return;
-    const draft = keptApplied || draftShownAtLoad ? draftAtLoad : readDraft();
+    const draft = keptApplied || draftAppliedAtLoad ? draftAtLoad : readDraft();
     const showing = keptApplied;
     keptApplied = null;
-    let reapplied = !draftShownAtLoad;
-    draftShownAtLoad = false;
+    let reapplied = !draftAppliedAtLoad;
+    draftAppliedAtLoad = false;
     const apply = (/** @type {SavedView} */ saved) => {
         if (showing && showing.id === saved.id && showing.name === saved.name && deps.sameView(fullView(showing.view), fullView(saved.view))) return;
         reapplied = true;

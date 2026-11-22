@@ -51,7 +51,7 @@ const linkMarks = (links: TextLink[], length: number): DecorationSet => {
     for (const link of [...links].sort((a, b) => a.from - b.from)) {
         if (link.to > length || link.from >= link.to) continue;
         marks.push(
-            Decoration.mark({ class: nameClass({ thing: link.entry, shownAs: 'name' }) }).range(link.from, link.to),
+            Decoration.mark({ class: nameClass({ thing: link.entry, labelKind: 'name' }) }).range(link.from, link.to),
         );
     }
     return Decoration.set(marks, true);
@@ -157,7 +157,11 @@ export function EntryText(props: {
                                                     }}
                                                 >
                                                     <Name
-                                                        named={{ thing: piece.link, text: piece.text, shownAs: 'name' }}
+                                                        named={{
+                                                            thing: piece.link,
+                                                            text: piece.text,
+                                                            labelKind: 'name',
+                                                        }}
                                                         picture={piece.picture}
                                                     />
                                                 </a>

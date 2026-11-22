@@ -1,6 +1,6 @@
 import { newUi, newUiStarted } from './new-ui-page.js';
 import { textBox } from './text-box-editor.js';
-import { shownThumbnail } from './shown-thumbnail.js';
+import { displayedThumbnail } from './displayed-thumbnail.js';
 import { blockWhileFieldEditing } from './character-field-editor.js';
 import { Fuse } from '../lib.js';
 
@@ -737,13 +737,13 @@ function isValidImageUrl(url) {
  */
 export function getGroupAvatarView(group) {
     if (!group) return { images: [default_avatar], custom: true };
-    if (isValidImageUrl(group.avatar_url)) return { images: [shownThumbnail(group.avatar_thumbnail, group.avatar_thumbnail_still) ?? group.avatar_url], custom: true };
+    if (isValidImageUrl(group.avatar_url)) return { images: [displayedThumbnail(group.avatar_thumbnail, group.avatar_thumbnail_still) ?? group.avatar_url], custom: true };
     const images = [];
     for (const member of group.members ?? []) {
         const avatar = charactersStore.get(member)?.avatar ?? (/\.(png|webp|jpe?g|gif)$/i.test(member) ? member : undefined);
         if (avatar && avatar !== 'none') {
             const own = group.member_thumbnails?.[member];
-            images.push(own ? shownThumbnail(own, group.member_thumbnails_still?.[member]) : characterThumbnail(charactersStore.get(member) ?? avatar));
+            images.push(own ? displayedThumbnail(own, group.member_thumbnails_still?.[member]) : characterThumbnail(charactersStore.get(member) ?? avatar));
         }
         if (images.length === 4) break;
     }
@@ -1404,8 +1404,8 @@ let memberPage = 1;
 let candidateRequest = 0;
 let candidateQuery;
 let memberRequest = 0;
-let shownCandidates = [];
-let shownMembers = [];
+let listedCandidates = [];
+let listedMembers = [];
 let candidateView = { page: 1, size: 5, total: 0, approximate: false };
 let memberView = { page: 1, size: 5, total: 0, approximate: false };
 
@@ -1425,13 +1425,13 @@ function groupRow(character) {
 
 /** The IDs in the current query answers, including overflow and hidden-on-card chips. */
 export function getGroupRowTagIds() {
-    return new Map([...shownCandidates, ...shownMembers].filter(character => !charactersStore.has(character.avatar)).map(character => [character.avatar, character.tag_ids ?? []]));
+    return new Map([...listedCandidates, ...listedMembers].filter(character => !charactersStore.has(character.avatar)).map(character => [character.avatar, character.tag_ids ?? []]));
 }
 
 export function setGroupRowTagIds(key, ids, fetchStamp) {
     const update = character => character.avatar === key ? { ...character, tag_ids: [...ids], tagFetchStamp: fetchStamp } : character;
-    shownCandidates = shownCandidates.map(update);
-    shownMembers = shownMembers.map(update);
+    listedCandidates = listedCandidates.map(update);
+    listedMembers = listedMembers.map(update);
     refreshGroupRowTags();
 }
 
@@ -1442,8 +1442,8 @@ export function refreshGroupRowTags() {
         const resident = charactersStore.get(character.avatar);
         return groupRow(resident ?? character);
     };
-    void newUi().groupLists.candidates.show({ ...candidateView, rows: shownCandidates.map(fresh) });
-    void newUi().groupLists.members.show({ ...memberView, rows: shownMembers.map(fresh) });
+    void newUi().groupLists.candidates.show({ ...candidateView, rows: listedCandidates.map(fresh) });
+    void newUi().groupLists.members.show({ ...memberView, rows: listedMembers.map(fresh) });
 }
 
 export async function printGroupCandidates(page = 1) {
@@ -1468,10 +1468,10 @@ export async function printGroupCandidates(page = 1) {
         const last = Math.max(1, Math.ceil(total / pageSize));
         if (page > last) return printGroupCandidates(last);
         if ('looks' in result && result.looks) holdLooks(CANDIDATE_LOOKS, result.looks);
-        shownCandidates = result.rows ?? [];
+        listedCandidates = result.rows ?? [];
         candidatePage = page;
         candidateView = { page, size: pageSize, total, approximate: String(result.total).startsWith('~') };
-        await list.show({ ...candidateView, rows: shownCandidates.map(groupRow) });
+        await list.show({ ...candidateView, rows: listedCandidates.map(groupRow) });
     } catch (error) {
         if (request === candidateRequest) list.loading(false, error.message ?? String(error));
         console.error('[groups] candidates:', error);
@@ -1488,9 +1488,9 @@ async function printGroupMembers(page = 1) {
         const entities = await getGroupMemberEntities({ doFilter: true });
         if (request !== memberRequest) return;
         memberPage = Math.min(page, Math.max(1, Math.ceil(entities.length / size)));
-        shownMembers = entities.slice((memberPage - 1) * size, memberPage * size).map(entity => entity.item);
+        listedMembers = entities.slice((memberPage - 1) * size, memberPage * size).map(entity => entity.item);
         memberView = { page: memberPage, size, total: entities.length, approximate: false };
-        await list.show({ ...memberView, rows: shownMembers.map(groupRow) });
+        await list.show({ ...memberView, rows: listedMembers.map(groupRow) });
         publishGroupEditor();
     } catch (error) {
         if (request === memberRequest) list.loading(false, error.message ?? String(error));
@@ -1663,10 +1663,10 @@ async function uploadGroupAvatar(file) {
     const [, mime = 'image/png', base64 = ''] = /^data:([^;]+);base64,(.*)$/.exec(String(result)) ?? [];
     const extension = mime.split('/')[1] ?? 'png';
     const saved = await saveUserImage(base64, String(id ?? ''), undefined, extension, crop);
-    const shown = { avatar_url: saved.path, avatar_thumbnail: saved.thumbnail ?? null, ...(saved.thumbnail_still ? { avatar_thumbnail_still: saved.thumbnail_still } : {}) };
+    const avatarFields = { avatar_url: saved.path, avatar_thumbnail: saved.thumbnail ?? null, ...(saved.thumbnail_still ? { avatar_thumbnail_still: saved.thumbnail_still } : {}) };
     if (version !== editorVersion) return;
-    if (!id) { draftAvatar = shown; publishGroupEditor(); return; }
-    groupsStore.update(id, shown);
+    if (!id) { draftAvatar = avatarFields; publishGroupEditor(); return; }
+    groupsStore.update(id, avatarFields);
     publishGroupEditor();
     await saveGroupField(id, { avatar_url: saved.path }, true, true);
 }

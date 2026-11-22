@@ -85,7 +85,7 @@ import type { Anchor } from '@st/page/command-surfaces';
 import { documentLookSheet } from '@st/page/looks';
 import { hostPopoversInModals } from '@st/page/popover';
 import { inlineName, nameElement } from '@st/page/name';
-import { DRAWN_VIEW } from '@st/protocol/looks';
+import { RENDERED_VIEW } from '@st/protocol/looks';
 import type { Declaration, LookState } from '@st/protocol/looks';
 import { UiProvider } from '@st/page/context';
 import type { Ui } from '@st/page/context';
@@ -197,7 +197,7 @@ export function start(options: StartOptions) {
     const looks = documentLookSheet(document);
     const client = createClient({ headers: options.headers, looks });
     // Brings the trigger mark's rules, which every chat draws.
-    client.view(DRAWN_VIEW);
+    client.view(RENDERED_VIEW);
     const commands = createCommands();
     const focusActions = createFocusActions(commands, options.t);
     const surfaces = commandSurfaces({ commands, focusActions, holdShowsKeys: options.holdShowsKeys, t: options.t });
@@ -397,7 +397,7 @@ export function start(options: StartOptions) {
     const worldbuilding = worldbuildingCompat(client, options.worldbuilding);
     mount(options.containers.worldbuilding, () => (
         <Worldbuilding
-            shown={worldbuilding.shown()}
+            visible={worldbuilding.visible()}
             started={worldbuilding.started()}
             target={worldbuilding.target()}
             onTargetOpened={worldbuilding.targetOpened}
@@ -419,7 +419,7 @@ export function start(options: StartOptions) {
     document.body.append(helpHost);
     mount(helpHost, () => (
         <Help
-            shown={help.shown()}
+            visible={help.visible()}
             old={options.help}
             onRaise={(raise) => help.onRaise(raise)}
             onClose={() => help.close()}
@@ -447,7 +447,7 @@ export function start(options: StartOptions) {
     document.body.append(recentHistoryHost);
     mount(recentHistoryHost, () => (
         <RecentHistory
-            shown={recentHistory.shown()}
+            visible={recentHistory.visible()}
             old={options.recentHistory}
             onShow={showRecentHistory}
             onClose={() => recentHistory.close()}
@@ -463,7 +463,7 @@ export function start(options: StartOptions) {
         commands: {
             register: commands.register,
             all: commands.all,
-            shownKeys: commands.shownKeys,
+            displayedKeys: commands.displayedKeys,
             watch: commands.watch,
             available: commands.available,
             conflicts: commands.conflicts,

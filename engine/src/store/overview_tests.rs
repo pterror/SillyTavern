@@ -82,20 +82,20 @@ fn list_of(value: &Js) -> &[Js] {
     }
 }
 
-fn named(thing: &str, shown: &str, shown_as: &str) -> Js {
+fn named(thing: &str, text: &str, label_kind: &str) -> Js {
     Js::Obj(vec![
         ("thing", Js::Text(thing.as_bytes().to_vec())),
-        ("text", Js::Text(shown.as_bytes().to_vec())),
-        ("shownAs", Js::Text(shown_as.as_bytes().to_vec())),
+        ("text", Js::Text(text.as_bytes().to_vec())),
+        ("labelKind", Js::Text(label_kind.as_bytes().to_vec())),
     ])
 }
 
 fn outline(item: &Js, out: &mut Vec<String>) {
     let occurrence = text_of(field_of(item, "occurrence"));
-    if text_of(field_of(item, "cell")) == "notShownTile" {
+    if text_of(field_of(item, "cell")) == "overflowTile" {
         out.push(format!(
             "{occurrence}={}",
-            number_of(field_of(item, "groupingKindRelationsTargetingRegionEntryNotShown"))
+            number_of(field_of(item, "groupingKindRelationsTargetingRegionEntryHidden"))
         ));
         return;
     }
@@ -597,9 +597,9 @@ fn entry_page_fits_one_read_budget() {
         regions_by_nesting_level: &[],
         card_text_characters: 10,
     };
-    let sections = |entry: u64, held: Vec<overview::HeldRange>, first_shown: u64, max_cards: u64| {
+    let sections = |entry: u64, held: Vec<overview::HeldRange>, default_end_rank: u64, max_cards: u64| {
         read(&store, move |view| {
-            overview::read_pointing_at(view, 1, entry, &flat, &held, first_shown, max_cards)
+            overview::read_pointing_at(view, 1, entry, &flat, &held, default_end_rank, max_cards)
         })
     };
     let both = sections(108, Vec::new(), 10, 100);

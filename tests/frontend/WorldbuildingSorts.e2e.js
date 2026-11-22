@@ -28,7 +28,7 @@ const VIEW = { id: 'all', name: 'All', groupBy: null, drawing: 'cards', fields: 
 test.use({ freshAccount: true, upstreamFiles: { [`worlds/${NAME}.json`]: JSON.stringify({ entries, views: [VIEW] }) } });
 
 const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#Worldbuilding');
-const shownTitles = async (/** @type {import('@playwright/test').Page} */ page, /** @type {number} */ first) =>
+const visibleTitles = async (/** @type {import('@playwright/test').Page} */ page, /** @type {number} */ first) =>
     (await pane(page).locator('.wb-top > .wb-top-cell').evaluateAll(
         (cells, first) => cells.slice(0, first).map(cell => cell.getAttribute('data-name') ?? ''), first));
 
@@ -69,16 +69,16 @@ test.describe('sorting a world', () => {
         const order = pane(page).getByRole('combobox', { name: 'Sort', exact: true });
 
         await order.selectOption({ label: 'Title A-Z' });
-        await expect.poll(() => shownTitles(page, 12)).toEqual(titlesBy(byTitle).slice(0, 12));
+        await expect.poll(() => visibleTitles(page, 12)).toEqual(titlesBy(byTitle).slice(0, 12));
         await order.selectOption({ label: 'Title Z-A' });
-        await expect.poll(() => shownTitles(page, 12)).toEqual(titlesBy(byTitle).reverse().slice(0, 12));
+        await expect.poll(() => visibleTitles(page, 12)).toEqual(titlesBy(byTitle).reverse().slice(0, 12));
         await order.selectOption({ label: 'Depth ↗' });
-        await expect.poll(() => shownTitles(page, 12)).toEqual(titlesBy(byDepth).slice(0, 12));
+        await expect.poll(() => visibleTitles(page, 12)).toEqual(titlesBy(byDepth).slice(0, 12));
         await order.selectOption({ label: 'Priority' });
-        await expect.poll(() => shownTitles(page, 12)).toEqual(titlesBy(byPriority).slice(0, 12));
+        await expect.poll(() => visibleTitles(page, 12)).toEqual(titlesBy(byPriority).slice(0, 12));
 
         await order.selectOption({ label: 'Title A-Z' });
-        await expect.poll(() => shownTitles(page, 3)).toEqual(titlesBy(byTitle).slice(0, 3));
+        await expect.poll(() => visibleTitles(page, 3)).toEqual(titlesBy(byTitle).slice(0, 3));
         await pane(page).getByRole('button', { name: 'Apply as Order' }).click();
         const dialog = page.locator('dialog[open]');
         await dialog.getByLabel('Starting value').fill('500');
@@ -90,7 +90,7 @@ test.describe('sorting a world', () => {
         expect(await storedOrder(page, sorted[COUNT - 1].uid)).toBe(500 - 2 * (COUNT - 1));
 
         await order.selectOption({ label: 'Order ↘' });
-        await expect.poll(() => shownTitles(page, 12)).toEqual(sorted.slice(0, 12).map(e => e.comment));
+        await expect.poll(() => visibleTitles(page, 12)).toEqual(sorted.slice(0, 12).map(e => e.comment));
     });
 
     test('reorders cards and rows by dragging in world order', async ({ page }) => {
@@ -98,7 +98,7 @@ test.describe('sorting a world', () => {
         await openWorld(page, NAME);
         const cells = pane(page).locator('.wb-top > .wb-top-cell');
         await expect(cells.nth(3)).toBeVisible();
-        const first = await shownTitles(page, 4);
+        const first = await visibleTitles(page, 4);
         const moving = cells.nth(3);
         const target = cells.nth(0);
         const [from, to] = [await moving.boundingBox(), await target.boundingBox()];
@@ -109,11 +109,11 @@ test.describe('sorting a world', () => {
         await page.mouse.move(to.x + 10, to.y + to.height / 2, { steps: 8 });
         await expect(page.locator('.wb-intent')).toContainText('World order');
         await page.mouse.up();
-        await expect.poll(() => shownTitles(page, 4)).toEqual([first[3], first[0], first[1], first[2]]);
+        await expect.poll(() => visibleTitles(page, 4)).toEqual([first[3], first[0], first[1], first[2]]);
         await page.reload();
         await testSetup.awaitST({ page });
         await openWorld(page, NAME);
-        await expect.poll(() => shownTitles(page, 4)).toEqual([first[3], first[0], first[1], first[2]]);
+        await expect.poll(() => visibleTitles(page, 4)).toEqual([first[3], first[0], first[1], first[2]]);
 
         await pane(page).locator('.wb-vseg').getByText('Rows', { exact: true }).click();
         const rows = pane(page).locator('.wb-trs > .wb-top-row');

@@ -30,7 +30,7 @@ test.use({
 });
 
 const pane = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#Worldbuilding .wb-pane');
-const drawn = (/** @type {import('@playwright/test').Page} */ page) =>
+const cards = (/** @type {import('@playwright/test').Page} */ page) =>
     page.locator('#Worldbuilding .wb-top > .wb-top-cell, #Worldbuilding .wb-trs > .wb-top-row');
 
 /**
@@ -86,22 +86,22 @@ test.describe('long worlds', () => {
 
     test('renders all of 1,200 entries in order across the page', async ({ page }) => {
         await openWorld(page, 'Twelve Hundred');
-        await expect(drawn(page).first()).toBeVisible();
+        await expect(cards(page).first()).toBeVisible();
         const grid = await page.locator('#Worldbuilding .wb-top').boundingBox();
-        const shown = await pane(page).boundingBox();
-        expect(grid && shown && grid.width).toBeGreaterThan(((shown?.width ?? 0) - 100));
+        const paneBox = await pane(page).boundingBox();
+        expect(grid && paneBox && grid.width).toBeGreaterThan(((paneBox?.width ?? 0) - 100));
         await scrollThrough(page, 1200);
-        await expect(drawn(page)).toHaveCount(1200);
+        await expect(cards(page)).toHaveCount(1200);
     });
 
     test('loads the rest of 3,000 entries while scrolling', async ({ page }) => {
         await openWorld(page, 'Three Thousand');
-        await expect(drawn(page).first()).toBeVisible();
-        expect(await drawn(page).count()).toBeLessThan(3000);
+        await expect(cards(page).first()).toBeVisible();
+        expect(await cards(page).count()).toBeLessThan(3000);
         await scrollThrough(page, 3000);
-        await expect(drawn(page)).toHaveCount(3000);
+        await expect(cards(page)).toHaveCount(3000);
         await pane(page).evaluate(element => element.scrollTo(0, 0));
-        await expect(drawn(page)).toHaveCount(3000);
+        await expect(cards(page)).toHaveCount(3000);
     });
 
     test('fills the pane with rows and loads them while scrolling', async ({ page }) => {

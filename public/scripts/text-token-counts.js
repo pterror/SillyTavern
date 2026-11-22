@@ -2,7 +2,7 @@ import { renderCountBasis, showTokenizerWarnings } from './tokenizer-notices.js'
 import { askOnChatOpen, chatOpenPart } from './chat-open-parts.js';
 
 /**
- * @typedef {object} ShownTextCounts
+ * @typedef {object} TextTokenCounts
  * @property {number} [persona]
  * @property {number} [note_default]
  * @property {number|null} [note_chara]
@@ -18,13 +18,13 @@ const COUNTERS = Object.freeze({
     chat_note: '#extension_floating_prompt_token_counter',
 });
 
-askOnChatOpen('shown_counts', () => ({}));
+askOnChatOpen('text_token_counts', () => ({}));
 
 /**
  * Shows the counts the server answered an action with, beside the texts they count.
- * @param {ShownTextCounts|null|undefined} counts
+ * @param {TextTokenCounts|null|undefined} counts
  */
-export function takeShownCounts(counts) {
+export function takeTextTokenCounts(counts) {
     if (!counts || typeof counts !== 'object') return;
     for (const [key, selector] of Object.entries(COUNTERS)) {
         if (!Object.hasOwn(counts, key)) continue;
@@ -39,6 +39,6 @@ export function takeShownCounts(counts) {
  * Shows the counts the chat was opened with.
  * @param {string|undefined} chatId
  */
-export function takeOpenedShownCounts(chatId) {
-    takeShownCounts(chatOpenPart('shown_counts', chatId));
+export function takeOpenedTextTokenCounts(chatId) {
+    takeTextTokenCounts(chatOpenPart('text_token_counts', chatId));
 }

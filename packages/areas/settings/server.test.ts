@@ -37,10 +37,10 @@ function world() {
     };
     const ports: Ports = {
         async view(_user, _owner, range) {
-            const shown = LEVELS.slice(LEVELS.indexOf(range.from), LEVELS.indexOf(range.to) + 1);
+            const inRange = LEVELS.slice(LEVELS.indexOf(range.from), LEVELS.indexOf(range.to) + 1);
             const flat: Record<string, unknown> = {};
             const sources: Record<string, string> = {};
-            for (const level of shown) {
+            for (const level of inRange) {
                 for (const [path, value] of Object.entries(levels[level])) {
                     flat[path] = value;
                     if (level !== 'default') sources[path] = level;

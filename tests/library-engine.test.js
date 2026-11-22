@@ -405,8 +405,8 @@ describe('library engine', () => {
             expect((await library.writeGroup(/** @type {any} */ (next))).records).toBe(records);
             const [stored] = await library.groups([group.id]);
             const want = withoutChats(/** @type {any} */ (next));
-            const shown = Object.fromEntries(want.members.slice(0, 4).map((/** @type {string} */ m) => [m, null]));
-            expect(stored).toEqual({ ...want, thing: expect.stringMatching(/^\d+$/), fav: !!want.fav, tag_ids: [], member_thumbnails: shown, avatar_thumbnail: null });
+            const thumbnails = Object.fromEntries(want.members.slice(0, 4).map((/** @type {string} */ m) => [m, null]));
+            expect(stored).toEqual({ ...want, thing: expect.stringMatching(/^\d+$/), fav: !!want.fav, tag_ids: [], member_thumbnails: thumbnails, avatar_thumbnail: null });
         }
     });
 

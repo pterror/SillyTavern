@@ -39,12 +39,12 @@ test("consumes Escape when close returns a setter's false value", () => {
     const [open, setOpen] = createSignal(true);
     let anchor: HTMLInputElement | undefined;
     const Probe = () => {
-        let shown: HTMLDivElement | undefined;
-        float(() => shown, { anchor: () => anchor, close: () => setOpen(false) });
+        let el: HTMLDivElement | undefined;
+        float(() => el, { anchor: () => anchor, close: () => setOpen(false) });
         return (
             <div
                 ref={(element) => {
-                    shown = element;
+                    el = element;
                 }}
             >
                 Suggestions

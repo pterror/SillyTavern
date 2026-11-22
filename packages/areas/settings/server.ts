@@ -154,7 +154,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
     const read = async (context: ViewContext): Promise<SettingsView> => {
         const owner = await ownerOf(context);
         const range = rangeOfTab(context.session);
-        const [shown, whole] = await Promise.all([
+        const [viewed, whole] = await Promise.all([
             ports.view(context.user, owner, range),
             ports.view(context.user, owner, FULL),
         ]);
@@ -162,8 +162,8 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
         const sources: SettingsView['sources'] = {};
         const defaults = ports.defaults();
         for (const field of FIELDS) {
-            values[field.path] = valueAt(shown.settings, field.path) ?? valueAt(defaults, field.path);
-            const level = shown.sources[field.path];
+            values[field.path] = valueAt(viewed.settings, field.path) ?? valueAt(defaults, field.path);
+            const level = viewed.sources[field.path];
             if (level !== undefined && isLevel(level)) sources[field.path] = level;
         }
         const counts: SettingsView['counts'] = {};
@@ -177,14 +177,14 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
             values,
             sources,
             counts,
-            ranges: rangesFor(shown.settings, (source) => ports.models(context.user, source)),
+            ranges: rangesFor(viewed.settings, (source) => ports.models(context.user, source)),
             api: {
-                main: textAt(shown.settings, 'main_api'),
-                source: textAt(shown.settings, 'oai_settings.chat_completion_source'),
-                textgen: textAt(shown.settings, 'textgenerationwebui_settings.type'),
+                main: textAt(viewed.settings, 'main_api'),
+                source: textAt(viewed.settings, 'oai_settings.chat_completion_source'),
+                textgen: textAt(viewed.settings, 'textgenerationwebui_settings.type'),
             },
-            zen: valueAt(shown.settings, 'power_user.enableZenSliders') === true,
-            samplerSelects: samplerSelectsOf(shown.settings),
+            zen: valueAt(viewed.settings, 'power_user.enableZenSliders') === true,
+            samplerSelects: samplerSelectsOf(viewed.settings),
         };
     };
 
@@ -200,8 +200,8 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 if (!field) return { refused: `Unknown setting: ${path}` };
                 const owner = await ownerOf(context);
                 const range = rangeOfTab(context.session);
-                const shown = await ports.view(context.user, owner, range);
-                const ranges = rangesFor(shown.settings, (source) => ports.models(context.user, source));
+                const viewed = await ports.view(context.user, owner, range);
+                const ranges = rangesFor(viewed.settings, (source) => ports.models(context.user, source));
                 const refusal = refusalOf(
                     field,
                     value,
@@ -211,7 +211,7 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 if (
                     field.id === 'mirostat_mode_textgenerationwebui' &&
                     value === 1 &&
-                    MINUS_ONE_BACKENDS.includes(textAt(shown.settings, 'textgenerationwebui_settings.type'))
+                    MINUS_ONE_BACKENDS.includes(textAt(viewed.settings, 'textgenerationwebui_settings.type'))
                 )
                     return { refused: 'Mirostat mode 1 isn’t available on this backend.' };
                 const entries: [string, unknown][] = [[path, value]];
@@ -252,8 +252,8 @@ export function settingsArea(ports: Ports, { followRange = [] }: { followRange?:
                 const owner = await ownerOf(context);
                 const range = rangeOfTab(context.session);
                 if (range.to === 'default') return { refused: 'Defaults can’t be changed.' };
-                const shown = await ports.view(context.user, owner, range);
-                const neutral = neutralOf(textAt(shown.settings, 'textgenerationwebui_settings.type'));
+                const viewed = await ports.view(context.user, owner, range);
+                const neutral = neutralOf(textAt(viewed.settings, 'textgenerationwebui_settings.type'));
                 const entries = Object.entries(neutral).map(([key, value]): [string, unknown] => [
                     `textgenerationwebui_settings.${key}`,
                     value,

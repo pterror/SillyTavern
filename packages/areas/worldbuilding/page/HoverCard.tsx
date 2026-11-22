@@ -6,7 +6,7 @@ import type { CardAsked, CardView, EntryAt, HoverCard } from '../protocol.ts';
 import { EntryContent } from './EntryContent.tsx';
 import { useWb } from './context.ts';
 import { PHONE } from './layout.ts';
-import { shownView } from './views.ts';
+import { loadedView } from './views.ts';
 import { fill } from './words.ts';
 
 export const CARD_WIDTH = 640;
@@ -105,7 +105,7 @@ type Pointed = {
 export function hoverCards() {
     const { client } = useUi();
     const wb = useWb();
-    const view = shownView<CardView>(client, CARD_VIEW);
+    const view = loadedView<CardView>(client, CARD_VIEW);
     const [pointed, setPointed] = createSignal<Pointed | null>(null);
     const phone = window.matchMedia(PHONE);
     const [onPhone, setOnPhone] = createSignal(phone.matches);
@@ -137,13 +137,13 @@ export function hoverCards() {
         if (to instanceof Node && (box?.contains(to) === true || at?.word.contains(to) === true)) return;
         setPointed(null);
     };
-    const shown = () => {
+    const visible = () => {
         const at = onPhone() || wb.drag.held() !== null ? null : pointed();
         const card = at ? cardsFor(view(), at.asked)?.[0] : undefined;
         return at && card ? { at, card } : null;
     };
-    const Drawn = () => (
-        <Show when={shown()}>
+    const Card = () => (
+        <Show when={visible()}>
             {(both) => (
                 <div
                     ref={(element) => {
@@ -173,5 +173,5 @@ export function hoverCards() {
             )}
         </Show>
     );
-    return { enter, leave, hide: () => setPointed(null), Drawn };
+    return { enter, leave, hide: () => setPointed(null), Card };
 }

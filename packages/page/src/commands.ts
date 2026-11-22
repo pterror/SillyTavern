@@ -97,7 +97,7 @@ function taken(event: Event): boolean {
 }
 
 /** A command's bindings as people see them: one list of parts (`Ctrl`, `K`) per binding */
-export function shownBindings(command: Pick<Command, 'keys' | 'mouse'>): readonly (readonly string[])[] {
+export function displayedBindings(command: Pick<Command, 'keys' | 'mouse'>): readonly (readonly string[])[] {
     return bindingParts({
         ...(command.keys ? { keys: command.keys.filter(parses(keyLookup)) } : {}),
         ...(command.mouse ? { mouse: command.mouse.filter(parses(mouseLookup)) } : {}),
@@ -339,16 +339,16 @@ export function createCommands() {
     }
 
     /** A command's first binding as people see it on this platform (`Ctrl+Space`), or none if it has none */
-    function shownKeys(id: string): string | undefined {
+    function displayedKeys(id: string): string | undefined {
         const command = allCommands().find((each) => each.id === id);
-        return command === undefined ? undefined : shownBindings(command)[0]?.join('+');
+        return command === undefined ? undefined : displayedBindings(command)[0]?.join('+');
     }
 
     return {
         register: registerCommands,
         pause,
         all: allCommands,
-        shownKeys,
+        displayedKeys,
         available: availableCommands,
         watch: watchCommands,
         keepBindingsIn,

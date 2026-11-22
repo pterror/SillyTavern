@@ -11,7 +11,7 @@ import { createSeen } from './seen.ts';
 import type { Seen } from './seen.ts';
 
 /** An alternative's text drawn for reading, with the parts a search matched marked: pairs of positions in the text */
-export type ShownText = {
+export type TextReader = {
     show(text: string, matches: readonly number[] | null): void;
     stop(): void;
 };
@@ -30,7 +30,7 @@ export type OldPage = {
         item: { name: string; role: Item['role']; macros: Item['macros']; written: Item['written'] },
         mesId: number | null,
         card: string | null,
-    ): ShownText;
+    ): TextReader;
     editor(
         host: HTMLElement,
         item: { name: string; role: Item['role']; macros: Item['macros']; written: Item['written'] },
@@ -372,7 +372,7 @@ function Dialog(props: {
         const found = matches();
         return found !== null && !(item.id in found);
     };
-    const shownCount = () => {
+    const visibleCount = () => {
         const found = matches();
         return found === null ? total() : Object.keys(found).length;
     };
@@ -705,18 +705,18 @@ function Dialog(props: {
                         <Show
                             when={searching()}
                             fallback={
-                                shownCount() === 0
+                                visibleCount() === 0
                                     ? t('Nothing matches.')
-                                    : t(shownCount() === 1 ? '${0} match' : '${0} matches').replace(
+                                    : t(visibleCount() === 1 ? '${0} match' : '${0} matches').replace(
                                           '${0}',
-                                          String(shownCount()),
+                                          String(visibleCount()),
                                       )
                             }
                         >
                             {t('Searching… ${0} of ${1} checked, ${2} found')
                                 .replace('${0}', String(props.views.matches()?.checked ?? 0))
                                 .replace('${1}', String(props.views.matches()?.total ?? 0))
-                                .replace('${2}', String(shownCount()))}
+                                .replace('${2}', String(visibleCount()))}
                         </Show>
                     </p>
                 </Show>

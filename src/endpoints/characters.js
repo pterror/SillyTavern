@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { pageFactsOf } from '../macro-facts.js';
-import { shownMacrosAnswer, sentMacroValues } from '../message-macros.js';
+import { displayedMacrosResponse, sentMacroValues } from '../message-macros.js';
 import { cardTokenCounts, greetingTokenCount } from '../card-token-counts.js';
 import fs from 'node:fs';
 import { promises as fsPromises } from 'node:fs';
@@ -1104,7 +1104,7 @@ router.post('/merge-attributes', getFileNameValidationFunction('avatar'), async 
         }
 
         // ── Single mode (default behavior) ───────────────────────
-        const { shown_macros: shown, ...update } = request.body;
+        const { displayed_macros: displayedMacros, ...update } = request.body;
 
         let result;
         if (request.file) {
@@ -1121,7 +1121,7 @@ router.post('/merge-attributes', getFileNameValidationFunction('avatar'), async 
 
         if (result.ok) {
             const counts = await savedCardCounts(request, update.avatar);
-            response.status(200).json({ ...(result.hashes ? { hashes: result.hashes } : {}), ...(counts ? { card_token_counts: counts } : {}), ...await shownMacrosAnswer(request, shown) });
+            response.status(200).json({ ...(result.hashes ? { hashes: result.hashes } : {}), ...(counts ? { card_token_counts: counts } : {}), ...await displayedMacrosResponse(request, displayedMacros) });
         } else if (result.error === 'conflict' && result.conflictingFields) {
             response.status(409).json({ error: 'conflict', conflictingFields: result.conflictingFields });
         } else if (result.error === 'greeting-fields-forbidden') {

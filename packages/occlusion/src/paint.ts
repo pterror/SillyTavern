@@ -5,7 +5,7 @@ export function inTopLayer(el: Element): boolean {
     return el.matches(':modal, :popover-open');
 }
 
-export function isShown(el: Element): boolean {
+export function isVisible(el: Element): boolean {
     if (!el.isConnected || getComputedStyle(el).display === 'none') return false;
     const box = el.getBoundingClientRect();
     return box.width > 0 && box.height > 0;

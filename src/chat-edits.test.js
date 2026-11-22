@@ -38,7 +38,7 @@ async function fresh(engine) {
         const ids = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: after === null ? null : id[after], contents: texts.map(msg), actor })).node_ids;
         texts.forEach((x, i) => (id[x] = ids[i]));
     };
-    const shown = async (/** @type {any} */ actor) => {
+    const visiblePath = async (/** @type {any} */ actor) => {
         const at = (await chats.pointer(actor.session))?.at ?? null;
         const loaded = await chats.load({ tree: t, at });
         return loaded.messages.map(m => m.mes);
@@ -49,23 +49,23 @@ async function fresh(engine) {
         const stored = await chats.stored(kids);
         return (await chats.decoded(kids.map(k => stored.get(k)))).map(m => m.mes);
     };
-    return { store, chats, t, id, send, shown, replies };
+    return { store, chats, t, id, send, visiblePath, replies };
 }
 
 for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
     test(`${kind}: deletes only what belongs to the path`, async () => {
-        const { store, chats, t, id, send, shown, replies } = await fresh(engine);
+        const { store, chats, t, id, send, visiblePath, replies } = await fresh(engine);
         await send(null, ['g']);
         await send('g', ['u1', 'b1', 'u2', 'b2']);
         await send('u1', ['b1x', 'u2x'], b);
 
         assert.deepEqual(await chats.deletePath({ tree: t, node_id: id.u2, actor: a }), { ok: true });
-        assert.deepEqual(await shown(a), ['g', 'u1', 'b1']);
+        assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1']);
         assert.deepEqual(await replies('b1'), []);
         assert.deepEqual(await chats.deletePath({ tree: t, node_id: id.g, actor: a }), { ok: true });
-        assert.deepEqual(await shown(a), ['g', 'u1']);
+        assert.deepEqual(await visiblePath(a), ['g', 'u1']);
         assert.deepEqual(await replies('u1'), ['b1x']);
-        assert.deepEqual(await shown(b), ['g', 'u1', 'b1x', 'u2x']);
+        assert.deepEqual(await visiblePath(b), ['g', 'u1', 'b1x', 'u2x']);
         assert.deepEqual(await chats.deletePath({ tree: t, node_id: id.u2x, actor: a }), { ok: false, reason: 'not on the path' });
         assert.deepEqual(await chats.deletePath({ tree: t, node_id: id.u1, actor: a }), { ok: true });
         assert.deepEqual(await replies('u1'), ['b1x']);
@@ -73,14 +73,14 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await send('u1', ['b1y']);
         assert.deepEqual(await chats.deleteBelow({ tree: t, node_id: id.u1, actor: a }), { ok: true });
         assert.deepEqual(await replies('u1'), []);
-        assert.deepEqual(await shown(b), ['g', 'u1']);
-        assert.deepEqual(await shown(a), ['g', 'u1']);
+        assert.deepEqual(await visiblePath(b), ['g', 'u1']);
+        assert.deepEqual(await visiblePath(a), ['g', 'u1']);
 
         await send('u1', ['c1', 'c2']);
         await send('u1', ['d1', 'd2'], b);
         assert.deepEqual(await chats.deleteSubtree({ tree: t, node_id: id.c1, actor: a }), { ok: true });
         assert.deepEqual(await replies('u1'), ['d1']);
-        assert.deepEqual(await shown(a), ['g', 'u1'], 'the session moves to the nearest message left above');
+        assert.deepEqual(await visiblePath(a), ['g', 'u1'], 'the session moves to the nearest message left above');
         assert.deepEqual(await chats.deleteAlternatives({ tree: t, node_id: id.d1, actor: a }), { ok: true });
         assert.deepEqual(await replies('u1'), []);
         assert.deepEqual(await chats.deleteAlternatives({ tree: t, node_id: id.g, actor: a }), { ok: true });
@@ -91,7 +91,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
     });
 
     test(`${kind}: lists what a delete drops before confirming it`, async () => {
-        const { store, chats, t, id, send, shown, replies } = await fresh(engine);
+        const { store, chats, t, id, send, visiblePath, replies } = await fresh(engine);
         await send(null, ['g']);
         await send('g', ['u1', 'b1', 'u2']);
         const pinned = await chats.createBookmark({ tree: t, node_id: id.b1, name: 'Pinned', mode: MODE.pinned, actor: a });
@@ -111,12 +111,12 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.deepEqual(await chats.deleteSubtree({ tree: t, node_id: id.b1, actor: a, confirm }), { ok: true });
         assert.deepEqual(await replies('u1'), []);
         assert.deepEqual((await chats.bookmarks({ tree: t, limit: 10 })).rows.map(r => [r.name, r.at]), [['Following', id.u1]]);
-        assert.deepEqual(await shown(a), ['g', 'u1']);
+        assert.deepEqual(await visiblePath(a), ['g', 'u1']);
         await store.close();
     });
 
     test(`${kind}: forks the path on a path cut and closes the gap on a full cut`, async () => {
-        const { store, chats, t, id, send, shown, replies } = await fresh(engine);
+        const { store, chats, t, id, send, visiblePath, replies } = await fresh(engine);
         await send(null, ['g']);
         await send('g', ['u1', 'b1', 'u2', 'b2', 'u3']);
         await chats.select({ tree: t, node_id: id.b2, actor: b });
@@ -128,9 +128,9 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const cut = /** @type {any} */ (await chats.cutFromPath({ tree: t, first: id.b1, last: id.u2, actor: a }));
         assert.equal(cut.ok, true);
         assert.deepEqual(Object.keys(cut.copied), [id.b2]);
-        assert.deepEqual(await shown(a), ['g', 'u1', 'b2', 'u3']);
+        assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b2', 'u3']);
         assert.equal((await chats.load({ tree: t, at: (await chats.pointer(a.session)).at }))?.messages[2].node_id, cut.copied[id.b2]);
-        assert.deepEqual(await shown(b), ['g', 'u1', 'b1', 'u2', 'b2', 'u3x']);
+        assert.deepEqual(await visiblePath(b), ['g', 'u1', 'b1', 'u2', 'b2', 'u3x']);
         assert.deepEqual(await replies('u1'), ['b1', 'b2']);
         assert.deepEqual(await replies('b2'), ['u3x']);
         const at = (await chats.pointer(a.session)).at;
@@ -141,10 +141,10 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await c.send(null, ['g']);
         await c.send('g', ['u1', 'b1', 'u2', 'b2']);
         assert.deepEqual(await c.chats.cutFromPath({ tree: c.t, first: c.id.u1, last: c.id.b1, actor: a }), { ok: true });
-        assert.deepEqual(await c.shown(a), ['g', 'u2', 'b2']);
+        assert.deepEqual(await c.visiblePath(a), ['g', 'u2', 'b2']);
         assert.deepEqual(await c.replies('g'), ['u2']);
         assert.deepEqual(await c.chats.cutFromPath({ tree: c.t, first: c.id.b2, last: c.id.b2, actor: a }), { ok: true });
-        assert.deepEqual(await c.shown(a), ['g', 'u2']);
+        assert.deepEqual(await c.visiblePath(a), ['g', 'u2']);
         assert.deepEqual(await c.replies('u2'), []);
 
         const e = await fresh(engine);
@@ -153,38 +153,38 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await e.chats.select({ tree: e.t, node_id: e.id.b1, actor: b });
         await e.send('b1', ['u2x'], b);
         assert.deepEqual(await e.chats.cutEverywhere({ tree: e.t, first: e.id.u1, last: e.id.b1, actor: a }), { ok: true });
-        assert.deepEqual(await e.shown(a), ['g', 'u2', 'b2']);
-        assert.deepEqual(await e.shown(b), ['g', 'u2x']);
+        assert.deepEqual(await e.visiblePath(a), ['g', 'u2', 'b2']);
+        assert.deepEqual(await e.visiblePath(b), ['g', 'u2x']);
         assert.deepEqual(await e.replies('g'), ['u2', 'u2x']);
         assert.equal((await e.chats.chatList({ tree: e.t, session: a.session, limit: 5 })).rows[0].message_count, 3);
         await Promise.all([store.close(), c.store.close(), e.store.close()]);
     });
 
     test(`${kind}: follows fork choices down a swiped branch`, async () => {
-        const { store, chats, t, id, send, shown } = await fresh(engine);
+        const { store, chats, t, id, send, visiblePath } = await fresh(engine);
         await send(null, ['g']);
         await send('g', ['u1', 'b1', 'u2', 'b2']);
         await send('u1', ['b1x'], b);
         await send('u2', ['b2x', 'u3x'], b);
         await chats.select({ tree: t, node_id: id.b2, actor: a });
-        assert.deepEqual(await shown(a), ['g', 'u1', 'b1', 'u2', 'b2']);
+        assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1', 'u2', 'b2']);
         await chats.select({ tree: t, node_id: id.b2x, actor: a });
-        assert.deepEqual(await shown(a), ['g', 'u1', 'b1', 'u2', 'b2x', 'u3x']);
+        assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1', 'u2', 'b2x', 'u3x']);
         await chats.select({ tree: t, node_id: id.b2, actor: a });
-        assert.deepEqual(await shown(a), ['g', 'u1', 'b1', 'u2', 'b2']);
+        assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1', 'u2', 'b2']);
         await chats.select({ tree: t, node_id: id.b1x, actor: a });
-        assert.deepEqual(await shown(a), ['g', 'u1', 'b1x']);
+        assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1x']);
         await chats.select({ tree: t, node_id: id.b1, actor: a });
-        assert.deepEqual(await shown(a), ['g', 'u1', 'b1', 'u2', 'b2']);
+        assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1', 'u2', 'b2']);
 
         await send(null, ['g2']);
         await send('g2', ['u9'], b);
         await chats.newChat({ tree: t, actor: a });
-        assert.deepEqual(await shown(a), []);
+        assert.deepEqual(await visiblePath(a), []);
         await chats.select({ tree: t, node_id: id.g2, actor: a });
-        assert.deepEqual(await shown(a), ['g2', 'u9']);
+        assert.deepEqual(await visiblePath(a), ['g2', 'u9']);
         await chats.select({ tree: t, node_id: id.g, actor: a });
-        assert.deepEqual(await shown(a), ['g', 'u1', 'b1', 'u2', 'b2']);
+        assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1', 'u2', 'b2']);
         await store.close();
     });
 
@@ -195,7 +195,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await send('u1', ['b1x'], b);
         const [stored] = await chats.decoded([(await chats.stored([(await chats.messageIds([id.b1x]))[0]])).values().next().value]);
         const patched = await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: id.b1x, patch: { mes: 'b1x edited', extra: { note: 1 } } }], actor: a });
-        assert.deepEqual(patched, { ok: true, applied: 1, refused: [], shown: [] });
+        assert.deepEqual(patched, { ok: true, applied: 1, refused: [], switched: [] });
         assert.deepEqual((await replies('u1')).sort(), ['b1', 'b1x edited']);
         const [after] = await chats.decoded([(await chats.stored([(await chats.messageIds([id.b1x]))[0]])).values().next().value]);
         assert.deepEqual(after, { ...stored, mes: 'b1x edited', extra: { note: 1 } });
@@ -210,7 +210,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.equal(unset.extra, undefined);
         const before = await store.chatRead('nextIds', {});
         const same = await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: id.b1x, patch: { mes: 'b1x edited' } }], actor: a });
-        assert.deepEqual(same, { ok: true, applied: 1, refused: [], shown: [] });
+        assert.deepEqual(same, { ok: true, applied: 1, refused: [], switched: [] });
         assert.deepEqual(await store.chatRead('nextIds', {}), before);
         const refused = await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [
             { node_id: id.b1, patch: { mes: '' } }, { node_id: 'no-such-message', patch: { mes: 'x' } }, { node_id: id.b1 },

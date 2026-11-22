@@ -48,7 +48,7 @@ async function usePersona(page, name) {
  * @param {import('@playwright/test').Page} page
  * @param {number} mesId
  */
-const shown = (page, mesId) => page.locator(`#chat .mes[mesid="${mesId}"] .mes_text`);
+const messageText = (page, mesId) => page.locator(`#chat .mes[mesid="${mesId}"] .mes_text`);
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -108,8 +108,8 @@ test('sends and renders each chat completion message from its own scope', async 
         await openCharacter(page, avatar);
         const ann = `Ann ${s}`;
         await usePersona(page, ann);
-        await expect(shown(page, 0)).toHaveText(new RegExp(`^Welcome, ${ann}\\. You drew `));
-        await expect(shown(page, 0).locator('[data-macro-name="roll"]')).toHaveAttribute('data-macro-note', 'Filled in when sent');
+        await expect(messageText(page, 0)).toHaveText(new RegExp(`^Welcome, ${ann}\\. You drew `));
+        await expect(messageText(page, 0).locator('[data-macro-name="roll"]')).toHaveAttribute('data-macro-note', 'Filled in when sent');
 
         await send(page, 'I am {{user}}, I picked {{random::red,green,blue,cyan,amber,olive,plum,teal}} and {{roll:1d1000000}}.', 3);
         const requests = () => mock.log.filter(entry => entry.url.endsWith('/chat/completions'));
@@ -125,36 +125,36 @@ test('sends and renders each chat completion message from its own scope', async 
 
         const greeting = await messageAt(page, 0);
         const sent = await messageAt(page, 1);
-        const [drawn] = greeting.extra.fixed_macros['{{roll:1d1000000}}'];
+        const [greetingRoll] = greeting.extra.fixed_macros['{{roll:1d1000000}}'];
         const [picked] = sent.extra.fixed_macros['{{random::red,green,blue,cyan,amber,olive,plum,teal}}'];
         const [rolled] = sent.extra.fixed_macros['{{roll:1d1000000}}'];
-        const greetingText = `Welcome, ${ann}. You drew ${drawn}.`;
+        const greetingText = `Welcome, ${ann}. You drew ${greetingRoll}.`;
         const sentText = `I am ${ann}, I picked ${picked} and ${rolled}.`;
         sendsEach(0, [greetingText, sentText]);
-        await expect(shown(page, 0)).toHaveText(greetingText);
-        await expect(shown(page, 1)).toHaveText(sentText);
-        await expect(shown(page, 2)).toHaveText('Reply for {{user}}.');
+        await expect(messageText(page, 0)).toHaveText(greetingText);
+        await expect(messageText(page, 1)).toHaveText(sentText);
+        await expect(messageText(page, 2)).toHaveText('Reply for {{user}}.');
         await expect(page.locator('#chat [data-macro-note="Filled in when sent"]')).toHaveCount(0);
 
         const bo = `Bo ${s}`;
         await usePersona(page, bo);
-        await expect(shown(page, 0)).toHaveText(greetingText);
-        await expect(shown(page, 1)).toHaveText(sentText);
-        await expect(shown(page, 2)).toHaveText('Reply for {{user}}.');
+        await expect(messageText(page, 0)).toHaveText(greetingText);
+        await expect(messageText(page, 1)).toHaveText(sentText);
+        await expect(messageText(page, 2)).toHaveText('Reply for {{user}}.');
 
         await send(page, 'Now {{user}} asks {{char}}.', 5);
         await expect.poll(() => requests().length).toBe(2);
         sendsEach(1, [greetingText, sentText, 'Reply for {{user}}.', `Now ${bo} asks ${char}.`]);
 
         await reopen(page, avatar);
-        await expect(shown(page, 0)).toHaveText(greetingText);
-        await expect(shown(page, 1)).toHaveText(sentText);
-        await expect(shown(page, 2)).toHaveText('Reply for {{user}}.');
-        await expect(shown(page, 3)).toHaveText(`Now ${bo} asks ${char}.`);
+        await expect(messageText(page, 0)).toHaveText(greetingText);
+        await expect(messageText(page, 1)).toHaveText(sentText);
+        await expect(messageText(page, 2)).toHaveText('Reply for {{user}}.');
+        await expect(messageText(page, 3)).toHaveText(`Now ${bo} asks ${char}.`);
 
         await connectOpenAICompat(page, mock.url);
         await editAppending(page, 2, ' And {{char}}.');
-        await expect(shown(page, 2)).toHaveText(`Reply for ${bo}. And ${char}.`);
+        await expect(messageText(page, 2)).toHaveText(`Reply for ${bo}. And ${char}.`);
         expect((await messageAt(page, 2)).persona).toBe((await messageAt(page, 3)).persona);
         await send(page, 'Again.', 7);
         await expect.poll(() => requests().length).toBe(3);
@@ -180,14 +180,14 @@ test('sends text completion history as its writers wrote it', async ({ page }) =
         await expect.poll(() => prompts().length).toBe(1);
         expect(prompts()[0]).toContain(`Hello ${cy}.`);
         expect(prompts()[0]).toContain(`Hey ${char}, I am ${cy}.`);
-        await expect(shown(page, 2)).toHaveText('Hi {{user}}.');
+        await expect(messageText(page, 2)).toHaveText('Hi {{user}}.');
 
         await page.evaluate(async () => {
             // @ts-ignore
             await stTest.context().executeSlashCommandsWithOptions('/continue');
         });
         await expect.poll(() => prompts().length, { timeout: 20000 }).toBe(2);
-        await expect(shown(page, 2)).toHaveText('Hi {{user}}. More for {{user}}.');
+        await expect(messageText(page, 2)).toHaveText('Hi {{user}}. More for {{user}}.');
 
         await page.evaluate(async () => {
             // @ts-ignore
@@ -237,7 +237,7 @@ test('sends group history with per-message macro scopes', async ({ page }) => {
         await expect.poll(() => prompts().length).toBeGreaterThan(0);
         expect(prompts()[0]).toContain(`Hello ${dee} here.`);
         expect(prompts()[0]).toMatch(new RegExp(`(Gale|Rook) greets ${dee}\\.`));
-        await expect(shown(page, greetings + 1)).toHaveText('Group hi {{user}}.');
+        await expect(messageText(page, greetings + 1)).toHaveText('Group hi {{user}}.');
     } finally {
         await mock.close();
     }
@@ -254,14 +254,14 @@ test('keeps a macro in an HTML attribute as text', async ({ page }) => {
         const persona = `Eve <b>${s}</b> & "q"`;
         await usePersona(page, persona);
         await send(page, '<span class="mine" title="{{user}}">mine</span> ![{{char}}](/img/ai4.png "{{user}}") [go]({{char}} "{{user}} link")', 3);
-        const mine = shown(page, 1);
+        const mine = messageText(page, 1);
         await expect(mine.locator('span.custom-mine')).toHaveAttribute('title', persona);
         await expect(mine.locator('span.custom-mine b')).toHaveCount(0);
         await expect(mine.locator('img')).toHaveAttribute('alt', char);
         await expect(mine.locator('img')).toHaveAttribute('title', persona);
         await expect(mine.locator('a')).toHaveAttribute('title', `${persona} link`);
         await expect(mine.locator('a')).toHaveAttribute('href', char);
-        await expect(shown(page, 2).locator('span.custom-made')).toHaveAttribute('title', '{{user}}');
+        await expect(messageText(page, 2).locator('span.custom-made')).toHaveAttribute('title', '{{user}}');
     } finally {
         await mock.close();
     }

@@ -19,7 +19,7 @@ async function openDrawer(page) {
 const systemThumb = (page, file) => page.locator(`#bg_menu_content .bg_example[bgfile="${file}"]`);
 
 /** @param {import('@playwright/test').Page} page */
-const shownBackground = page => page.locator('#bg1').evaluate(el => decodeURIComponent(el.style.backgroundImage));
+const currentBackground = page => page.locator('#bg1').evaluate(el => decodeURIComponent(el.style.backgroundImage));
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -83,20 +83,20 @@ test.describe('backgrounds', () => {
         const file = await anotherBackground(page);
         await systemThumb(page, file).click();
         await expect(systemThumb(page, file)).toHaveClass(/selected-background/);
-        await expect.poll(() => shownBackground(page)).toContain(`backgrounds/${file}`);
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${file}`);
 
         const other = await page.context().newPage();
         await testSetup.awaitST({ page: other });
-        await expect.poll(() => shownBackground(other)).toContain(`backgrounds/${file}`);
+        await expect.poll(() => currentBackground(other)).toContain(`backgrounds/${file}`);
 
         const next = await anotherBackground(page);
         await systemThumb(page, next).click();
-        await expect.poll(() => shownBackground(other), { timeout: 10000 }).toContain(`backgrounds/${next}`);
+        await expect.poll(() => currentBackground(other), { timeout: 10000 }).toContain(`backgrounds/${next}`);
         await other.close();
 
         await page.reload();
         await testSetup.awaitST({ page });
-        await expect.poll(() => shownBackground(page)).toContain(`backgrounds/${next}`);
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${next}`);
     });
 
     test('shows the locked background only in its chat', async ({ page }) => {
@@ -108,16 +108,16 @@ test.describe('backgrounds', () => {
         const locked = await anotherBackground(page);
         await thumbAction(systemThumb(page, locked), 'lock');
         await expect(systemThumb(page, locked)).toHaveClass(/locked-background/);
-        await expect.poll(() => shownBackground(page)).toContain(`backgrounds/${locked}`);
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${locked}`);
 
         await openCharacter(page, bea);
-        await expect.poll(() => shownBackground(page)).toContain(`backgrounds/${users}`);
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${users}`);
         await openCharacter(page, cara);
-        await expect.poll(() => shownBackground(page)).toContain(`backgrounds/${locked}`);
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${locked}`);
 
         await openDrawer(page);
         await thumbAction(systemThumb(page, locked), 'unlock');
-        await expect.poll(() => shownBackground(page)).toContain(`backgrounds/${users}`);
+        await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${users}`);
     });
 
     test('uploads, renames and deletes a background', async ({ page }) => {

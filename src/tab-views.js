@@ -1,17 +1,17 @@
 import { TYPE } from './library-codes.js';
 
-export const GREETING_SHOWN = 'greeting shown:';
+export const SELECTED_GREETING_FIELD = 'greeting shown:';
 
 /**
  * The greeting a tab's character info shows for a character, as kept: its id, and the order of the move that showed it
- * @typedef {{ id: number, order: number }} Shown
+ * @typedef {{ id: number, order: number }} SelectedGreeting
  */
 
 /**
  * @param {string | undefined} json
- * @returns {Shown | null}
+ * @returns {SelectedGreeting | null}
  */
-function shownOf(json) {
+function parseSelectedGreeting(json) {
     const value = json === undefined ? null : JSON.parse(json);
     return value && Number.isInteger(value.id) && Number.isSafeInteger(value.order) ? { id: value.id, order: value.order } : null;
 }
@@ -22,9 +22,9 @@ function shownOf(json) {
  * @param {string} avatar
  * @returns {Promise<number | null>} the id of the greeting the tab's character info shows for the character
  */
-export async function shownGreeting(lib, session, avatar) {
+export async function selectedGreeting(lib, session, avatar) {
     const view = await lib.entity(TYPE.tabView, session);
-    return shownOf(view?.values.find(v => v.field === GREETING_SHOWN + avatar)?.json)?.id ?? null;
+    return parseSelectedGreeting(view?.values.find(v => v.field === SELECTED_GREETING_FIELD + avatar)?.json)?.id ?? null;
 }
 
 /**
@@ -40,8 +40,8 @@ export async function shownGreeting(lib, session, avatar) {
 export function showGreeting(lib, session, avatar, greetingId, order) {
     return lib.serialized(TYPE.tabView, session, async () => {
         const view = await lib.entity(TYPE.tabView, session);
-        const field = GREETING_SHOWN + avatar;
-        const kept = shownOf(view?.values.find(v => v.field === field)?.json);
+        const field = SELECTED_GREETING_FIELD + avatar;
+        const kept = parseSelectedGreeting(view?.values.find(v => v.field === field)?.json);
         if (kept && kept.order >= order) return kept.order === order && kept.id === greetingId;
         const records = [];
         const id = view ? view.id : lib.nextId++;

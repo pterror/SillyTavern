@@ -70,9 +70,9 @@ describe('visible row cache', () => {
         const rowsInBudget = Math.floor(cache.MEMORY_ROW_CACHE_BYTES / mib);
         await cache.keepRows([entry(0, mib)]);
         await cache.keepRows([entry(1, mib)]);
-        const shown = (await cache.readRows([entry(0).key])).get(entry(0).key);
-        expect(shown?.name).toBe('c0');
-        shown.name = 'changed by the caller';
+        const firstRow = (await cache.readRows([entry(0).key])).get(entry(0).key);
+        expect(firstRow?.name).toBe('c0');
+        firstRow.name = 'changed by the caller';
         expect((await cache.readRows([entry(0).key])).get(entry(0).key)?.name).toBe('c0');
 
         for (let i = 2; i < rowsInBudget + 4; i++) await cache.keepRows([entry(i, mib)]);

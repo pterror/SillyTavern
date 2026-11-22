@@ -1,4 +1,4 @@
-import { FILTER_ITEMS_SHOWN, MENTIONS_PER_PAGE } from '@st/worldbuilding/protocol';
+import { FILTER_ITEMS_LIMIT, MENTIONS_PER_PAGE } from '@st/worldbuilding/protocol';
 import { wordRuns } from '../draft-merge.js';
 import { FIELD, TYPE } from '../library-codes.js';
 import { thumbnailsOf } from '../thumbnail-urls.js';
@@ -191,7 +191,7 @@ export function editedEntry(current, edit) {
  * @param {import('./entry-merge.js').FieldConflict} conflict
  * @returns {import('@st/worldbuilding/protocol').ConflictField}
  */
-function conflictShown({ field, mine, theirs, merged }) {
+function conflictFieldView({ field, mine, theirs, merged }) {
     const diff = merged === null ? null : wordRuns(String(mine ?? ''), String(theirs ?? '')).map(run => ({ text: run.text, in: run.in === 'from' ? 'mine' : run.in === 'to' ? 'theirs' : 'both' }));
     return { field, mine: mine ?? null, theirs: theirs ?? null, merged, diff };
 }
@@ -228,17 +228,17 @@ const avatarOfFilterKey = key => `${key}.png`;
 /**
  * @param {import('../library-engine.js').LibraryEngine} lib
  * @param {Record<string, unknown>} entry
- * @returns {Promise<import('@st/worldbuilding/protocol').CharacterFilterShown>}
+ * @returns {Promise<import('@st/worldbuilding/protocol').CharacterFilterView>}
  */
-async function shownFilter(lib, entry) {
+async function characterFilterView(lib, entry) {
     const filter = filterOf(entry);
-    const names = filter.names.slice(0, FILTER_ITEMS_SHOWN);
-    const tags = filter.tags.slice(0, Math.max(0, FILTER_ITEMS_SHOWN - names.length));
+    const names = filter.names.slice(0, FILTER_ITEMS_LIMIT);
+    const tags = filter.tags.slice(0, Math.max(0, FILTER_ITEMS_LIMIT - names.length));
     const characters = await lib.entities(await lib.ids(TYPE.character, names.map(avatarOfFilterKey)));
     const tagNames = await tagNamesOf(lib, tags);
     return {
         exclude: filter.isExclude,
-        characters: names.map((key, i) => ({ key, ...characterShown(characters[i]) })),
+        characters: names.map((key, i) => ({ key, ...characterLabel(characters[i]) })),
         tags: tags.map(key => ({ key, named: tagNames.get(key) ?? null })),
         more: filter.names.length + filter.tags.length - names.length - tags.length,
     };
@@ -269,19 +269,19 @@ async function tagNamesOf(lib, keys) {
  */
 function tagNamed(tag) {
     if (typeof tag.id !== 'string' || typeof tag.name !== 'string' || typeof tag.thing !== 'string') return null;
-    return { thing: tag.thing, text: tag.name, shownAs: 'name' };
+    return { thing: tag.thing, text: tag.name, labelKind: 'name' };
 }
 
 /**
  * @param {import('../entity-values.js').StoredEntity | null} entity
  * @returns {{ named: import('@st/protocol/looks').Named | null, picture: string | null }}
  */
-function characterShown(entity) {
+function characterLabel(entity) {
     if (!entity || entity.type !== TYPE.character) return { named: null, picture: null };
     const value = entity.values.find(v => v.field === FIELD.name);
     const name = value?.text ?? (value?.json === undefined ? '' : JSON.parse(value.json));
-    const shown = thumbnailsOf(entity, 'avatar');
-    return { named: { thing: String(entity.id), text: typeof name === 'string' ? name : '', shownAs: 'name' }, picture: shown.thumbnail_still ?? shown.thumbnail };
+    const thumbnails = thumbnailsOf(entity, 'avatar');
+    return { named: { thing: String(entity.id), text: typeof name === 'string' ? name : '', labelKind: 'name' }, picture: thumbnails.thumbnail_still ?? thumbnails.thumbnail };
 }
 
 /**
@@ -441,7 +441,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
                 placement: /** @type {import('@st/worldbuilding/protocol').Placement} */ (placement),
                 placementDiffersFromDefaults: differs,
                 tokens: counts?.[0] ?? null,
-                characterFilter: await shownFilter(lib, asWorld),
+                characterFilter: await characterFilterView(lib, asWorld),
                 mentionedIn: await mentionsOf(user, b, e, mentions, mentionChecks),
             };
         },
@@ -454,7 +454,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             const tags = await lib.tags.query({ sort: 'alphabetical', pageSize: limit, search: query });
             const tagRows = tags === 'invalid-cursor' ? [] : tags.rows;
             return {
-                characters: avatars.map((avatar, i) => ({ key: avatar.slice(0, -'.png'.length), ...characterShown(entities[i]) })),
+                characters: avatars.map((avatar, i) => ({ key: avatar.slice(0, -'.png'.length), ...characterLabel(entities[i]) })),
                 tags: tagRows.flatMap(t => {
                     const named = tagNamed(t);
                     return named === null ? [] : [{ key: /** @type {string} */ (t.id), named }];
@@ -473,7 +473,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             const lib = await libOf(who.user);
             const done = await lib.books.editEntryById(BigInt(book), BigInt(entry), current => editedEntry(current, edit), actorOf(who), version === null ? null : BigInt(version));
             if (typeof done !== 'object' || !('conflict' in done)) return done;
-            return { conflict: { book, entry, version: String(done.conflict.version), fields: done.conflict.fields.map(conflictShown) } };
+            return { conflict: { book, entry, version: String(done.conflict.version), fields: done.conflict.fields.map(conflictFieldView) } };
         },
         async createEntry(who, book, { after, name, relation }, loopCheckLimit) {
             const lib = await libOf(who.user);

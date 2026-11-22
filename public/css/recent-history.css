@@ -62,7 +62,7 @@ dialog.recent-history .popup-body {
     background-color: var(--cobalt30a);
 }
 
-.recent-history-now {
+.recent-history-current {
     font-weight: bold;
 }
 

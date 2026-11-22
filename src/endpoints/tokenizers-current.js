@@ -251,8 +251,8 @@ router.post('/current/trim', currentTokenizerRoute(
  * @param {import('../message-count-service.js').Counting} counting
  * @returns {Promise<Record<string, import('../message-count-service.js').CountRecord>|null>}
  */
-async function shownChatCounts(request, shown, counting) {
-    const chat = await chatContext(request, { avatar: shown.avatar_url, group: shown.group_id });
+async function displayedChatCounts(request, displayedChat, counting) {
+    const chat = await chatContext(request, { avatar: displayedChat.avatar_url, group: displayedChat.group_id });
     if (!chat) return null;
     const reader = chat.session.reader();
     const at = await chat.store.chats.landingOf(chat.tree, reader);
@@ -263,13 +263,13 @@ async function shownChatCounts(request, shown, counting) {
 }
 
 router.post('/current/tokenizer', currentTokenizerRoute(
-    body => ({ shown: body.shown_chat && typeof body.shown_chat === 'object' ? body.shown_chat : null }),
-    async ({ shown }, _resolved, _options, storedCounter, { request, state, opened }) => {
-        if (!shown) return {};
+    body => ({ displayedChat: body.displayed_chat && typeof body.displayed_chat === 'object' ? body.displayed_chat : null }),
+    async ({ displayedChat }, _resolved, _options, storedCounter, { request, state, opened }) => {
+        if (!displayedChat) return {};
         const { countingKey, countingWith } = await import('../message-count-service.js');
         const key = await countingKey(state, opened);
         if (key === request.body.counted_key) return { counted_key: key };
-        const counts = await shownChatCounts(request, shown, countingWith(await storedCounter(), state.api, key, opened.writeCounted));
+        const counts = await displayedChatCounts(request, displayedChat, countingWith(await storedCounter(), state.api, key, opened.writeCounted));
         return counts ? { counted_key: key, message_counts: counts } : { counted_key: key };
     },
 ));

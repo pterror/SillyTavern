@@ -27,7 +27,7 @@ import {
     editMessage,
     messageIdOf,
 } from '../script.js';
-import { drawnText, editPosition } from './chat-text/surface.js';
+import { renderedText, editPosition } from './chat-text/surface.js';
 import { openExpandedText } from './text-box-editor.js';
 import { cardTextSetup } from './message-text.js';
 import { MacroValues } from './macro-values.js';
@@ -491,11 +491,11 @@ async function migrateAllowGlobalStylesToDb() {
  * The scope a card's creator's notes limit their style rules to: the element they are shown in, unless the card's
  * styles are allowed everywhere
  * @param {string} avatarId
- * @param {string} shownIn the selector of the element the notes are shown in
+ * @param {string} displayedIn the selector of the element the notes are shown in
  * @returns {string} the selector rules are prefixed with, '' for none
  */
-export function creatorNotesStyleScope(avatarId, shownIn) {
-    return new StylesPreference(avatarId).get() ? '' : `${shownIn} `;
+export function creatorNotesStyleScope(avatarId, displayedIn) {
+    return new StylesPreference(avatarId).get() ? '' : `${displayedIn} `;
 }
 
 async function openGlobalStylesPreferenceDialog() {
@@ -610,8 +610,8 @@ async function getStyleContentsFromMarkdown(text) {
 
     const values = new MacroValues(openChatMacroScope);
     await values.want(text);
-    const drawn = drawnText(text, cardTextSetup('notes', { values, person: () => null }));
-    return Array.from(drawn.querySelectorAll('style'))
+    const rendered = renderedText(text, cardTextSetup('notes', { values, person: () => null }));
+    return Array.from(rendered.querySelectorAll('style'))
         .filter(s => s.textContent.trim().length > 0)
         .map(s => s.textContent.trim())
         .join('\n\n');

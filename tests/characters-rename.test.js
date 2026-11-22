@@ -160,7 +160,7 @@ describe('POST /api/characters/rename', () => {
                 chats.now = () => Date.now();
             }
         };
-        const shown = async at => {
+        const messagesAt = async at => {
             const tree = await fixture.treeOf(user.store, { avatar });
             return (await user.store.chats.load({ tree, at })).messages.map(m => m.name);
         };
@@ -175,7 +175,7 @@ describe('POST /api/characters/rename', () => {
             expect(await response.json()).toEqual({ avatar });
             await wait();
             const b = await say('b', a);
-            expect(await shown(b)).toEqual(['First', 'Second']);
+            expect(await messagesAt(b)).toEqual(['First', 'Second']);
             const [card] = await user.store.lib.cards([avatar]);
             expect(card.name).toBe('Second');
             expect(JSON.stringify(card)).not.toContain('history:name');
@@ -187,7 +187,7 @@ describe('POST /api/characters/rename', () => {
             expect(await response.json()).toEqual({ avatar, past_chats_renamed: 0 });
             await wait();
             const b = await say('b', a);
-            expect(await shown(b)).toEqual(['Second', 'Second']);
+            expect(await messagesAt(b)).toEqual(['Second', 'Second']);
         });
 
         test('shows the newest name everywhere after chained renames', async () => {
@@ -199,10 +199,10 @@ describe('POST /api/characters/rename', () => {
             await rename('Third', false);
             await wait();
             const c = await say('c', b);
-            expect(await shown(c)).toEqual(['First', 'Second', 'Third']);
+            expect(await messagesAt(c)).toEqual(['First', 'Second', 'Third']);
             await wait();
             await rename('Fourth', true);
-            expect(await shown(c)).toEqual(['Fourth', 'Fourth', 'Fourth']);
+            expect(await messagesAt(c)).toEqual(['Fourth', 'Fourth', 'Fourth']);
         });
 
         test('survives a card edit and a reopen', async () => {
@@ -216,7 +216,7 @@ describe('POST /api/characters/rename', () => {
             const stores = await import('../src/user-stores.js');
             await stores.closeUserStores();
             user.store = await stores.userStore(directories, 'u');
-            expect(await shown(b)).toEqual(['First', 'Second']);
+            expect(await messagesAt(b)).toEqual(['First', 'Second']);
         });
 
         test('stores the history one item per entry', async () => {

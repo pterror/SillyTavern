@@ -1,6 +1,6 @@
 import { SlashCommandParser } from '../SlashCommandParser.js';
 import { SlashCommand } from '../SlashCommand.js';
-import { Generate, deleteCharacter, duplicateCharacter, getCurrentCharacter, characterThumbnail, replaceShownImage, is_send_press, reloadCurrentChat, renameCharacter, chatOpCut, selectCharacterByAvatar, select_selected_character } from '../../../script.js';
+import { Generate, deleteCharacter, duplicateCharacter, getCurrentCharacter, characterThumbnail, replaceDisplayedImage, is_send_press, reloadCurrentChat, renameCharacter, chatOpCut, selectCharacterByAvatar, select_selected_character } from '../../../script.js';
 import { characterSaved, getCharacters, getOneCharacter } from '../../character-list.js';
 import { chat } from '../../chat-state.js';
 import { getRequestHeaders } from '../../request-headers.js';
@@ -277,11 +277,11 @@ async function updateCharacterCallback(args) {
             toastr.warning(t`Avatar update cancelled`);
         }
 
-        const shown = characterThumbnail(character.avatar);
+        const before = characterThumbnail(character.avatar);
         await getOneCharacter(character.avatar);
         if (avatarBlob && !avatarCancelled) {
             await fetch(`/characters/${character.avatar}`, { method: 'GET', cache: 'reload' });
-            replaceShownImage(shown, characterThumbnail(character.avatar));
+            replaceDisplayedImage(before, characterThumbnail(character.avatar));
         }
 
         const edited = charactersStore.get(character.avatar)

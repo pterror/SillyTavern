@@ -19,11 +19,11 @@ export const PLAIN_ROWS_PER_SCREEN = 8;
 // How many screens of top-level entries are read ahead of what is on screen.
 export const SCREENS_AHEAD = 10;
 // Kept equal to the cards' contain-intrinsic-size in public/css/worldbuilding.css: a card's height before it is drawn.
-export const CARD_HEIGHT_BEFORE_DRAWN = 92;
+export const ESTIMATED_CARD_HEIGHT = 92;
 
 // How many top-level entries fill SCREENS_AHEAD screens of a pane `height` tall before any is drawn.
 export const aheadIn = (height: number, columns: number): number =>
-    columns * Math.max(1, Math.ceil((SCREENS_AHEAD * height) / CARD_HEIGHT_BEFORE_DRAWN));
+    columns * Math.max(1, Math.ceil((SCREENS_AHEAD * height) / ESTIMATED_CARD_HEIGHT));
 
 export type PageLayout = { overview: OverviewLayout; columns: number };
 

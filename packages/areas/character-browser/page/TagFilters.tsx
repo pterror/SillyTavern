@@ -24,7 +24,7 @@ export function TagFilters(props: {
                         class={[
                             'tag interactable-control',
                             tag.className,
-                            tag.thing === undefined ? '' : nameClass({ thing: tag.thing, shownAs: 'name' }),
+                            tag.thing === undefined ? '' : nameClass({ thing: tag.thing, labelKind: 'name' }),
                             {
                                 actionable: tag.action,
                                 'clickable-action': tag.action,

@@ -174,21 +174,21 @@ test('resolves a chat only by its unique name', async () => {
     const avatar = 'hal.png';
     await writeCharacter(avatar, 'Hal');
     const messages = await chatWith(avatar, 'Main');
-    const shown = async name => (await chatNamed(user.store, { avatar }, name, newSessionKey()))?.map(m => m.mes);
+    const messagesOf = async name => (await chatNamed(user.store, { avatar }, name, newSessionKey()))?.map(m => m.mes);
     const one = (await postJson('/api/chats/bookmark', { avatar_url: avatar, node_id: messages[1].node_id, label: 'Twice' })).data;
     const two = await postJson('/api/chats/bookmark', { avatar_url: avatar, node_id: messages[2].node_id, label: 'Twice' });
     assert.deepEqual([two.status, two.data], [409, { ok: false, reason: 'name taken' }]);
     assert.equal(one.id, 'Twice');
-    assert.deepEqual(await shown('Twice'), ['One.', 'Two.']);
-    assert.equal(await shown(messages[1].node_id), undefined);
+    assert.deepEqual(await messagesOf('Twice'), ['One.', 'Two.']);
+    assert.equal(await messagesOf(messages[1].node_id), undefined);
     const [b] = (await user.store.chats.bookmarks({ tree: await treeOf(user.store, { avatar }), limit: 500 })).rows.filter(r => r.name === 'Twice');
-    assert.equal(await shown(`b${b.id}`), undefined);
+    assert.equal(await messagesOf(`b${b.id}`), undefined);
 
     assert.equal((await postJson('/api/chats/rename', { avatar_url: avatar, original_file: 'Twice.jsonl', renamed_file: 'Main.jsonl' })).status, 400);
     const renamed = await postJson('/api/chats/rename', { avatar_url: avatar, original_file: 'Twice.jsonl', renamed_file: 'Once.jsonl' });
     assert.deepEqual(renamed.data, { ok: true, sanitizedFileName: 'Once', label: 'Once' });
-    assert.deepEqual(await shown('Once'), ['One.', 'Two.']);
-    assert.equal(await shown('Twice'), undefined);
+    assert.deepEqual(await messagesOf('Once'), ['One.', 'Two.']);
+    assert.equal(await messagesOf('Twice'), undefined);
 });
 
 test('stores and bookmarks an unstored greeting in one request', async () => {

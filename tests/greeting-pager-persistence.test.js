@@ -5,7 +5,7 @@ import { parse } from 'espree';
 import { pagerSelection, selectedGreetingIndex } from '../public/scripts/greeting-pager-selection.js';
 
 const source = fs.readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');
-const names = new Set(['applyGreetingOpSuccess', 'endGreetingPagerEdit', 'dropUncommittedPagerSlot', 'setGreetingPagerGreetings', 'keepShownGreeting', 'navigateGreetingPager']);
+const names = new Set(['applyGreetingOpSuccess', 'endGreetingPagerEdit', 'dropUncommittedPagerSlot', 'setGreetingPagerGreetings', 'keepSelectedGreeting', 'navigateGreetingPager']);
 const functions = parse(source, { ecmaVersion: 'latest', sourceType: 'module', range: true }).body
     .filter(node => node.type === 'FunctionDeclaration' && names.has(node.id.name))
     .map(node => source.slice(...node.range)).join('\n');
@@ -14,11 +14,11 @@ function pager() {
     const context = vm.createContext({
         greetingPagerState: { owner: 'a.png', index: 2, greetings: ['First', 'Second', 'New'], ids: [0, 1, undefined], hashes: [10, 20], defaults: [true, false, false], committed: [true, true, false] },
         greetingPagerEdit: null,
-        shownGreetings: new Map([['a.png', { id: 1 }]]),
+        selectedGreetings: new Map([['a.png', { id: 1 }]]),
         menu_type: 'character_edit',
         renderGreetingPager: jest.fn(), clearSameGreeting: jest.fn(),
         pagerSelection, selectedGreetingIndex,
-        nextGreetingShownOrder: () => 1,
+        nextGreetingSelectionOrder: () => 1,
         getRequestHeaders: () => ({}),
         fetch: jest.fn().mockResolvedValue({ ok: true }),
         $: () => ({ val: () => '' }),
@@ -40,12 +40,12 @@ describe('greeting pager persistence', () => {
         p.endGreetingPagerEdit();
         expect(p.greetingPagerState.index).toBe(2);
         expect(JSON.parse(p.fetch.mock.calls[0][1].body)).toMatchObject({ avatar_url: 'a.png', greeting_id: 7, expected_hash: 70 });
-        expect(p.shownGreetings.get('a.png')).toEqual({ id: 7 });
+        expect(p.selectedGreetings.get('a.png')).toEqual({ id: 7 });
     });
 
     test('remembers the greeting a cancelled empty slot returns to', () => {
         const p = pager();
-        p.shownGreetings.set('a.png', { id: 0 });
+        p.selectedGreetings.set('a.png', { id: 0 });
         p.greetingPagerEdit = { position: 2, committed: false, pending: null };
         p.endGreetingPagerEdit();
         expect(p.greetingPagerState.index).toBe(1);
@@ -54,18 +54,18 @@ describe('greeting pager persistence', () => {
 
     test('skips sending an unsaved slot or an unchanged selection', () => {
         const p = pager();
-        p.keepShownGreeting();
+        p.keepSelectedGreeting();
         expect(p.fetch).not.toHaveBeenCalled();
         p.greetingPagerState.index = 0;
-        p.keepShownGreeting();
-        p.keepShownGreeting();
+        p.keepSelectedGreeting();
+        p.keepSelectedGreeting();
         expect(p.fetch).toHaveBeenCalledTimes(1);
     });
 
     test('remembers the replacement after deleting the current greeting', async () => {
         const p = pager();
         p.greetingPagerState.ids[2] = 7;
-        p.shownGreetings.set('a.png', { id: 7 });
+        p.selectedGreetings.set('a.png', { id: 7 });
         await p.applyGreetingOpSuccess({ avatar: 'a.png' }, { greetings: ['First', 'Second'], ids: [0, 1], hashes: [10, 20], defaultPosition: 0 });
         expect(p.greetingPagerState.index).toBe(1);
         expect(JSON.parse(p.fetch.mock.calls[0][1].body).greeting_id).toBe(1);

@@ -13,7 +13,7 @@ export type Where = { message: string; spans: [number, number][] } | { field: st
 // `thing` null: what has no record of its own to draw by (a removed entry, a card's book).
 export type Label = Named | { thing: null; text: string };
 
-export type Shown = {
+export type PanelEntry = {
     label: Label;
     world: Label;
     start: string;
@@ -25,7 +25,7 @@ export type Shown = {
 
 export type Cut = { label: Label; world: Label; start: string; open: Opener; why: 'budget' | 'chance' | 'group' };
 
-export type PanelView = { message: string | null; entries: Shown[]; cut: Cut[]; looks: Looks };
+export type PanelView = { message: string | null; entries: PanelEntry[]; cut: Cut[]; looks: Looks };
 
 export const actions = {
     'activations.open': v.object({ message: v.pipe(v.string(), v.minLength(1)) }),

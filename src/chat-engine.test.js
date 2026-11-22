@@ -210,10 +210,10 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
 
         const [inTree] = (await chats.sessionsInTree({ tree: t, limit: 10 })).rows;
         const where = (await chats.pointer(actor.session)).at;
-        const shownPath = (await chats.load({ tree: t, at: where })).messages;
+        const currentPath = (await chats.load({ tree: t, at: where })).messages;
         assert.deepEqual(
             { session: inTree.session, name: inTree.name, at: inTree.at, count: inTree.message_count, last: inTree.last_mes },
-            { session: actor.session, name: null, at: where, count: shownPath.length, last: shownPath[shownPath.length - 1].mes },
+            { session: actor.session, name: null, at: where, count: currentPath.length, last: currentPath[currentPath.length - 1].mes },
         );
         assert.deepEqual((await chats.recentSessions({ limit: 10 })).rows.map(r => r.session), [actor.session]);
         await chats.nameSession({ session: actor.session, name: 'Evening', actor });
@@ -349,7 +349,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const g = n => ({ name: 'Ivy', is_user: false, is_system: false, send_date: `2025-10-10T10:0${n}:00.000Z`, mes: `Greeting ${n}`, extra: {} });
         const cardOf = (texts, ids, defaultId, defaultEpoch = 0) => ({ greetings: texts.map((mes, i) => ({ ...g(i), mes })), ids, cards: ids.map(() => t), avatars: ids.map(() => ivy.avatar), epochs: ids.map(() => defaultEpoch), defaultAt: defaultId === null ? null : ids.indexOf(defaultId) });
         const card = cardOf(['Greeting 1', 'Greeting 2', 'Greeting 3'], [5, 7, 9], 7);
-        const shown = async (c = card, who = actor) => {
+        const displayedGreeting = async (c = card, who = actor) => {
             const o = await chats.openingAlternatives({ tree: t, actor: who, card: c });
             return o.alternatives[o.default_index - o.offset]?.mes ?? null;
         };
@@ -357,21 +357,21 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.deepEqual(await chats.openingAlternatives({ tree: t, actor, card: cardOf([], [], null) }), {
             has_saved_chats: false, total: 0, stored: 0, default_index: 0, offset: 0, alternatives: [],
         });
-        assert.equal(await shown(), 'Greeting 2');
-        assert.equal(await shown(cardOf(['Greeting 1', 'Greeting 2', 'Greeting 3'], [5, 7, 9], null)), 'Greeting 1');
+        assert.equal(await displayedGreeting(), 'Greeting 2');
+        assert.equal(await displayedGreeting(cardOf(['Greeting 1', 'Greeting 2', 'Greeting 3'], [5, 7, 9], null)), 'Greeting 1');
 
         await chats.chooseCardGreeting({ tree: t, greeting: { card: t, id: 9 }, actor });
         const [session] = await store.chatRead('ids', { space: 1, keys: [actor.session] });
         assert.deepEqual(await chats.cardChoice(session, t), { card: t, id: 9, epoch: 0 });
-        assert.equal(await shown(), 'Greeting 3');
-        assert.equal(await shown(card, { user: actor.user }), 'Greeting 2');
-        assert.equal(await shown(cardOf(['Greeting 3, edited', 'Greeting 1'], [9, 5], 5)), 'Greeting 3, edited');
-        assert.equal(await shown(cardOf(['Greeting 1', 'Greeting 2'], [5, 7], 7)), 'Greeting 2');
-        assert.equal(await shown(cardOf(['Greeting 1', 'Greeting 2', 'Greeting 3'], [5, 7, 9], 5, 1)), 'Greeting 1', 'a choice holds until the default changes');
+        assert.equal(await displayedGreeting(), 'Greeting 3');
+        assert.equal(await displayedGreeting(card, { user: actor.user }), 'Greeting 2');
+        assert.equal(await displayedGreeting(cardOf(['Greeting 3, edited', 'Greeting 1'], [9, 5], 5)), 'Greeting 3, edited');
+        assert.equal(await displayedGreeting(cardOf(['Greeting 1', 'Greeting 2'], [5, 7], 7)), 'Greeting 2');
+        assert.equal(await displayedGreeting(cardOf(['Greeting 1', 'Greeting 2', 'Greeting 3'], [5, 7, 9], 5, 1)), 'Greeting 1', 'a choice holds until the default changes');
 
         await chats.newChat({ tree: t, actor });
         assert.equal(await chats.cardChoice(session, t), null);
-        assert.equal(await shown(), 'Greeting 2');
+        assert.equal(await displayedGreeting(), 'Greeting 2');
 
         const [said] = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: null, contents: [{ name: 'You', is_user: true, is_system: false, send_date: '2025-10-10T10:09:00.000Z', mes: 'hello', extra: {} }], actor })).node_ids;
         const landed = await chats.openingAlternatives({ tree: t, actor, card });
@@ -537,9 +537,9 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.ok(resolved.every(r => typeof r === 'bigint'));
         assert.deepEqual(await chats.messageIds(resolved.map(String)), resolved.map(() => null));
         assert.deepEqual((await chats.load({ tree: t, at: resolved.map(String)[2], session: actor.session })), null);
-        const shown = await chats.load({ tree: t, at: ids[2], session: actor.session });
-        assert.deepEqual(shown.messages.map(m => m.node_id), ids);
-        assert.equal(shown.node_id, ids[2]);
+        const displayedGreeting = await chats.load({ tree: t, at: ids[2], session: actor.session });
+        assert.deepEqual(displayedGreeting.messages.map(m => m.node_id), ids);
+        assert.equal(displayedGreeting.node_id, ids[2]);
         await store.close();
         store = await engine.Store.open(dir);
         chats = await ChatEngine.open(store, people);

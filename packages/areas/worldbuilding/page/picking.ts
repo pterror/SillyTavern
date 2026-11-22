@@ -44,13 +44,13 @@ export function picking(
     let run: { from: string; to: string; selected: boolean } | null = null;
     const [selecting, setSelecting] = createSignal(false);
     const isSelected = (entry: string) => {
-        const shown = selection();
-        if (!shown) return false;
-        return shown.base === 'none' ? shown.except.includes(entry) : !shown.except.includes(entry);
+        const current = selection();
+        if (!current) return false;
+        return current.base === 'none' ? current.except.includes(entry) : !current.except.includes(entry);
     };
     const any = () => {
-        const shown = selection();
-        return shown !== null && (shown.base === 'matching' || shown.except.length > 0);
+        const current = selection();
+        return current !== null && (current.base === 'matching' || current.except.length > 0);
     };
     const items = () => [...(list()?.querySelectorAll<HTMLElement>('[data-pick]') ?? [])];
     const between = (from: string, to: string): string[] => {
@@ -92,13 +92,13 @@ export function picking(
                 run: () => void wb.act('worldbuilding.selectAllMatching', { book: book() }),
             },
         ]);
-        const shown = page();
-        if (!shown)
+        const current = page();
+        if (!current)
             return () => {
                 unregister();
                 stopListening();
             };
-        const detach = focusActions.attach(shown, {
+        const detach = focusActions.attach(current, {
             when: () => outsideFields() && (any() || selecting()),
             cancel: () => {
                 setSelecting(false);

@@ -20,7 +20,7 @@ export function bySamplerSelect(names: readonly string[] | undefined, select: Sa
     return names.some((name) => select.shown.includes(name));
 }
 
-export function isShown(field: Field, api: SettingsView['api'], samplers?: SamplerSelect): boolean {
+export function isVisible(field: Field, api: SettingsView['api'], samplers?: SamplerSelect): boolean {
     if (field.api && !field.api.includes(api.main)) return false;
     if (field.family === 'cc' && field.sources && !field.sources.includes(api.source)) return false;
     if (field.family === 'textgen') {
@@ -49,24 +49,24 @@ export function useField(id: string) {
             const current = value();
             return typeof current === 'string' ? current : typeof current === 'number' ? String(current) : '';
         },
-        shown: () => {
-            const shown = view();
-            return !!shown && isShown(field, shown.api, samplerSelectOf(shown));
+        visible: () => {
+            const viewed = view();
+            return !!viewed && isVisible(field, viewed.api, samplerSelectOf(viewed));
         },
         zen: () => view()?.zen === true,
         level: (): Level | 'unset' | undefined => {
-            const shown = view();
-            if (!shown) return undefined;
-            return shown.sources[field.path] ?? (shown.range.from === 'default' ? undefined : 'unset');
+            const viewed = view();
+            if (!viewed) return undefined;
+            return viewed.sources[field.path] ?? (viewed.range.from === 'default' ? undefined : 'unset');
         },
         range,
         disabled: () => (view()?.range.to ?? 'default') === 'default',
         unsettable: () => {
-            const shown = view();
+            const viewed = view();
             return (
-                !!shown &&
-                ['group', 'character'].includes(shown.range.to) &&
-                shown.sources[field.path] === shown.range.to
+                !!viewed &&
+                ['group', 'character'].includes(viewed.range.to) &&
+                viewed.sources[field.path] === viewed.range.to
             );
         },
         refusal,
@@ -91,7 +91,7 @@ export function FieldBlock(props: {
 }) {
     const state = useField(props.id);
     return (
-        <Show when={state.shown()}>
+        <Show when={state.visible()}>
             <div
                 id={props.blockId}
                 class={props.class ?? 'range-block'}
@@ -440,7 +440,7 @@ export function JsonArea(props: { field: FieldState; class?: string; rows?: numb
     const { t } = useUi();
     const field = () => props.field;
     const [invalid, setInvalid] = createSignal(false);
-    const shownText = () => {
+    const displayedText = () => {
         const value = field().value();
         return value === null || value === undefined ? '' : JSON.stringify(value, null, 2);
     };
@@ -451,7 +451,7 @@ export function JsonArea(props: { field: FieldState; class?: string; rows?: numb
                 class={props.class ?? 'text_pole textarea_compact monospace'}
                 rows={props.rows ?? 4}
                 placeholder={props.placeholder}
-                value={shownText()}
+                value={displayedText()}
                 disabled={field().disabled()}
                 onChange={(event) => {
                     const text = event.currentTarget.value.trim();

@@ -15,7 +15,7 @@ const REPLY = Array.from({ length: WORDS }, (_, i) => `word${i}`).join(' ');
  * @returns {Promise<number | null>} the opacity the word is drawn with in the reply's text: its element's and every
  *   ancestor's up to `.mes_text`, multiplied; null when the text doesn't hold it
  */
-function shownOpacity(page, word) {
+function renderedOpacity(page, word) {
     return page.evaluate((word) => {
         const text = document.querySelector('#chat .mes[mesid="2"] .mes_text');
         if (!text) return null;
@@ -55,14 +55,14 @@ test.describe('streamed reply', () => {
 
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('word0', { timeout: 30000 });
             await expect.poll(async () => {
-                const opacity = await shownOpacity(page, 'word0');
+                const opacity = await renderedOpacity(page, 'word0');
                 return streaming ? opacity : 'the reply finished streaming first';
             }, { timeout: 2000, intervals: [50] }).toBe(1);
             expect(streaming).toBe(true);
 
             await done;
             await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toHaveText(REPLY);
-            await expect.poll(() => shownOpacity(page, `word${WORDS - 1}`)).toBe(1);
+            await expect.poll(() => renderedOpacity(page, `word${WORDS - 1}`)).toBe(1);
         } finally {
             await mock.close();
         }

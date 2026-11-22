@@ -100,7 +100,7 @@ function countRequests(page) {
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<(number|null)[]>}
  */
-function shownCounts(page) {
+function visibleCounts(page) {
     // @ts-ignore
     return page.evaluate(() => stTest.context().chat.map(m => (typeof m.extra?.token_count === 'number' ? m.extra.token_count : null)));
 }
@@ -111,7 +111,7 @@ function shownCounts(page) {
  */
 async function expectCountersShowChat(page, length) {
     await expect(page.locator('#chat .mes')).toHaveCount(length);
-    const counts = await shownCounts(page);
+    const counts = await visibleCounts(page);
     expect(counts).toHaveLength(length);
     for (const [mesId, count] of counts.entries()) {
         expect(count).toBeGreaterThan(0);
@@ -151,7 +151,7 @@ test('shows the new count of an edited message without a count request', async (
     await page.locator('#chat .mes[mesid="2"] .mes_edit').click();
     await page.locator('.mes_editor .cm-content').fill('Two days on foot, if the bridge still stands, and three more if it has fallen into the water since the spring floods.');
     await page.locator('#chat .mes[mesid="2"] .mes_edit_done').click();
-    await expect.poll(async () => (await shownCounts(page))[2]).toBeGreaterThan(before[2]);
+    await expect.poll(async () => (await visibleCounts(page))[2]).toBeGreaterThan(before[2]);
     const after = await expectCountersShowChat(page, 3);
     await page.waitForTimeout(500);
     expect(requested).toEqual([]);
@@ -175,7 +175,7 @@ test('recounts visible messages in the tokenizer change response', async ({ page
         // @ts-ignore
         $('#tokenizer').val('1').trigger('change');
     });
-    await expect.poll(() => shownCounts(page)).not.toEqual(estimated);
+    await expect.poll(() => visibleCounts(page)).not.toEqual(estimated);
     const recounted = await expectCountersShowChat(page, 3);
     await page.waitForTimeout(500);
     expect(requested).toEqual([]);
@@ -201,7 +201,7 @@ test('shows visible message counts in the response to enabling the counter', asy
         box.dispatchEvent(new Event('input', { bubbles: true }));
         box.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    await expect.poll(() => shownCounts(page)).not.toContain(null);
+    await expect.poll(() => visibleCounts(page)).not.toContain(null);
     await expectCountersShowChat(page, 3);
     await page.waitForTimeout(500);
     expect(requested).toEqual([]);
@@ -233,7 +233,7 @@ test('shows the count of a swipe without a count request', async ({ page }) => {
     const requested = countRequests(page);
     await page.locator(`#chat .mes[mesid="2"] ${swipeId === 0 ? '.swipe_right' : '.swipe_left'}`).click();
     await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toHaveText(other);
-    await expect.poll(async () => (await shownCounts(page))[2]).not.toBe(before[2]);
+    await expect.poll(async () => (await visibleCounts(page))[2]).not.toBe(before[2]);
     await expectCountersShowChat(page, 3);
     await page.waitForTimeout(500);
     expect(requested).toEqual([]);

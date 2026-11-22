@@ -81,7 +81,7 @@ test('opens the character book as an unlisted world', async () => {
     assert.equal(await ports.characterBook(uiUser, plain), null);
     assert.deepEqual(await ports.readWorld(uiUser, id), {
         id, name: 'Nia\'s notes', entries: 2, usedInEveryChat: false, namesOffer: { entries: 1, example: (await ports.labelEntries(uiUser, id, [(await entryIds(id))[0]]))[0], running: null, marked: 0 },
-        picture: null, description: '', cameWith: { thing: character, text: 'Nia', shownAs: 'name' },
+        picture: null, description: '', cameWith: { thing: character, text: 'Nia', labelKind: 'name' },
     });
     assert.equal((await ports.readWorld(uiUser, plain))?.cameWith, null);
     assert.equal(await ports.openWorld(who, id), id);
@@ -106,10 +106,10 @@ test('opens the character book as an unlisted world', async () => {
 test('writes character book edits to the card fields', async () => {
     const id = /** @type {string} */ (await ports.characterBook(uiUser, character));
     const [inn, river] = await entryIds(id);
-    const shown = await read(id, river);
-    assert.equal(shown.text, 'The river.');
-    assert.equal(shown.placement.disable, true);
-    assert.equal(shown.placement.order, 50);
+    const entry = await read(id, river);
+    assert.equal(entry.text, 'The river.');
+    assert.equal(entry.placement.disable, true);
+    assert.equal(entry.placement.order, 50);
     const [before] = await lib.entities([nia]);
     const hashBefore = before?.hashes.find(h => h.which === HASH.identity)?.hash.toString('hex');
 
@@ -160,8 +160,8 @@ test('exports character book relations with the card', async () => {
     const exported = await stored();
     assert.deepEqual(exported.relationKinds, [{ id: kind, name: 'is in' }]);
     assert.deepEqual(exported.entries[0].extensions.relations.map((/** @type {any} */ r) => [r.kind, r.target]), [[kind, 1]]);
-    const shown = await read(String(id), String(inn));
-    assert.deepEqual(shown.relations.map((/** @type {any} */ r) => r.kindName), ['is in']);
+    const entry = await read(String(id), String(inn));
+    assert.deepEqual(entry.relations.map((/** @type {any} */ r) => r.kindName), ['is in']);
 });
 
 test('commits the card hash and size with every write', async () => {

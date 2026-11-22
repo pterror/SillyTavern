@@ -143,9 +143,9 @@ function lastReply(page) {
         return {
             mes: message?.mes,
             reasoning: message?.extra?.reasoning,
-            drawnText: block?.querySelector('.mes_text')?.textContent?.trim(),
-            drawnReasoning: block?.querySelector('.mes_reasoning')?.textContent?.trim(),
-            reasoningShown: block?.classList.contains('reasoning') ?? false,
+            renderedText: block?.querySelector('.mes_text')?.textContent?.trim(),
+            renderedReasoning: block?.querySelector('.mes_reasoning')?.textContent?.trim(),
+            reasoningVisible: block?.classList.contains('reasoning') ?? false,
             stored,
         };
     });
@@ -187,9 +187,9 @@ for (const streaming of [true, false]) {
                 const want = {
                     mes: answer,
                     reasoning,
-                    drawnText: answer,
-                    drawnReasoning: reasoning,
-                    reasoningShown: true,
+                    renderedText: answer,
+                    renderedReasoning: reasoning,
+                    reasoningVisible: true,
                     stored: { mes: answer, reasoning, type: 'parsed' },
                 };
                 await expect.poll(() => lastReply(page), { timeout: 10000 }).toEqual(want);

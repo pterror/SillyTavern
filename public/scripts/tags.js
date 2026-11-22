@@ -27,7 +27,7 @@ import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandE
 import { contentHashOf } from './hash-utils.js';
 import { refreshUnderlayClips, registerUnderlayClip, scrollContainerOf, underlayClip } from './util/underlay-clip.js';
 import { dropOldTagsCache } from './tags-cache.js';
-import { mergedTagTarget, shownTagIds, tagReadDrops, takeInMergedTags } from './tag-merges.js';
+import { mergedTagTarget, displayedTagIds, tagReadDrops, takeInMergedTags } from './tag-merges.js';
 import { beginLocalTagChange, isFetchedTagIdsCurrent, tagFetchStamp } from './tag-fetch-stamps.js';
 import { characterRepository } from './character-repository.js';
 import { newUi, newUiStarted } from './new-ui-page.js';
@@ -174,7 +174,7 @@ function isMainCharacterList(filterHelper) {
 }
 
 /** @type {WeakMap<Tag, string>} */
-const tagFilterStatesShown = new WeakMap();
+const tagFilterStatesDisplayed = new WeakMap();
 
 /**
  * @param {string} tagId
@@ -191,7 +191,7 @@ function savedMainListTagFilterState(tagId) {
  */
 function setTagFilterState(tag, state) {
     tag.filter_state = state;
-    tagFilterStatesShown.set(tag, state);
+    tagFilterStatesDisplayed.set(tag, state);
 }
 
 /**
@@ -1137,7 +1137,7 @@ function takeServerTagFields(local, serverTag) {
     }
     Object.assign(local, serverTag);
     if (hadFilterState) local.filter_state = filterState; else delete local.filter_state;
-    if (!tagFilterStatesShown.has(local)) showSavedTagFilterState(local);
+    if (!tagFilterStatesDisplayed.has(local)) showSavedTagFilterState(local);
     noteStoredTag(local);
 }
 
@@ -1727,11 +1727,11 @@ function getOpenBogusFolders() {
  * @returns {boolean} If currently viewing a folder
  */
 function isBogusFolderOpen() {
-    return getOpenBogusFolders().length > 0 || readShownFolderCase() !== 'none';
+    return getOpenBogusFolders().length > 0 || readCurrentFolderCase() !== 'none';
 }
 
 let showFolderCase = /** @type {((folderCase: string) => void) | null} */ (null);
-let readShownFolderCase = /** @type {() => string} */ (() => 'none');
+let readCurrentFolderCase = /** @type {() => string} */ (() => 'none');
 let onFolderListChanged = () => {};
 let showsFolderEntry = /** @type {(tagId: string) => boolean} */ (() => false);
 
@@ -1742,7 +1742,7 @@ let showsFolderEntry = /** @type {(tagId: string) => boolean} */ (() => false);
  */
 export function registerFolderCaseHandlers({ show, read, listChanged, shows }) {
     showFolderCase = show;
-    readShownFolderCase = read;
+    readCurrentFolderCase = read;
     onFolderListChanged = listChanged;
     showsFolderEntry = shows;
 }
@@ -1790,8 +1790,8 @@ function folderEntriesChangedFrom(before) {
  * @param {boolean} remove Whether the given tag should be removed (otherwise it is added/chosen)
  */
 function chooseBogusFolder(_source, tagId, remove = false) {
-    const shownCase = readShownFolderCase();
-    if (showFolderCase && tagId === 'back' && shownCase !== 'none') {
+    const currentCase = readCurrentFolderCase();
+    if (showFolderCase && tagId === 'back' && currentCase !== 'none') {
         showFolderCase('none');
         return;
     }
@@ -2466,8 +2466,8 @@ let missingTagReads = Promise.resolve();
 function heldTagsForIds(tagIds) {
     /** @type {Tag[]} */
     const found = [];
-    for (const { id, shownId } of shownTagIds(tagIds)) {
-        const tag = tagsStore.get(shownId);
+    for (const { id, displayedId } of displayedTagIds(tagIds)) {
+        const tag = tagsStore.get(displayedId);
         if (tag) found.push(tag);
         else noteMissingTagDefinition(id);
     }
@@ -2781,12 +2781,12 @@ function runTagFilters(listElement) {
     const tagIds = [...($(listElement).find('.tag.selected:not(.actionable)').map((_, el) => $(el).attr('id')))];
     const excludedTagIds = [...($(listElement).find('.tag.excluded:not(.actionable)').map((_, el) => $(el).attr('id')))];
     const filterHelper = getFilterHelper($(listElement));
-    const drawn = new Set($(listElement).find('.tag:not(.actionable)').map((_, el) => $(el).attr('id')).get());
+    const rendered = new Set($(listElement).find('.tag:not(.actionable)').map((_, el) => $(el).attr('id')).get());
     const current = filterHelper.getFilterData(FILTER_TYPES.TAG);
-    const undrawn = (/** @type {string[]} */ ids) => (Array.isArray(ids) ? ids : []).filter(id => !drawn.has(id));
+    const unrendered = (/** @type {string[]} */ ids) => (Array.isArray(ids) ? ids : []).filter(id => !rendered.has(id));
     setFilterDataFromUser(filterHelper, FILTER_TYPES.TAG, {
-        excluded: [...excludedTagIds, ...undrawn(current?.excluded)],
-        selected: [...tagIds, ...undrawn(current?.selected)],
+        excluded: [...excludedTagIds, ...unrendered(current?.excluded)],
+        selected: [...tagIds, ...unrendered(current?.selected)],
     });
 }
 
@@ -3074,10 +3074,10 @@ function savedFilterStandIn(storagePrefix, id) {
  * @param {FilterHelper} filterHelper
  * @returns {Tag[]}
  */
-function withSavedFilterTags(shown, filterHelper) {
+function withSavedFilterTags(listed, filterHelper) {
     const data = filterHelper.getFilterData(FILTER_TYPES.TAG);
     const storagePrefix = getFilterStorageKey(filterHelper);
-    const shownIds = new Set(shown.map(tag => tag.id));
+    const visibleIds = new Set(listed.map(tag => tag.id));
     /** @type {Tag[]} */
     const extra = [];
     for (const [state, ids] of /** @type {[string, string[]][]} */ ([['SELECTED', data?.selected], ['EXCLUDED', data?.excluded]])) {
@@ -3085,12 +3085,12 @@ function withSavedFilterTags(shown, filterHelper) {
             const held = tagsStore.get(id);
             if (held && storagePrefix) saveTagFilterName(storagePrefix, id, state, held.name);
             const tag = held ?? savedFilterStandIn(storagePrefix, id);
-            if (shownIds.has(id)) continue;
-            shownIds.add(id);
+            if (visibleIds.has(id)) continue;
+            visibleIds.add(id);
             extra.push(tag);
         }
     }
-    return extra.length ? [...shown, ...extra.sort(compareTagsForSort)] : shown;
+    return extra.length ? [...listed, ...extra.sort(compareTagsForSort)] : listed;
 }
 
 const groupFilterExpanded = new Set();
@@ -3598,7 +3598,7 @@ async function moveTagOnServer(id, placement, mode) {
 function takeInServerTagDefinitions(serverTags) {
     let sortOrderChanged = false;
     let anyChanged = false;
-    let drawnWithout = false;
+    let renderedWithout = false;
     for (const serverTag of serverTags) {
         if (!isTagObject(serverTag)) continue;
         const local = tagsStore.get(serverTag.id);
@@ -3607,7 +3607,7 @@ function takeInServerTagDefinitions(serverTags) {
             if (tagIdsWithoutDefinition.delete(serverTag.id)) {
                 addStoredTag(serverTag);
                 anyChanged = true;
-                drawnWithout = true;
+                renderedWithout = true;
             }
             continue;
         }
@@ -3631,7 +3631,7 @@ function takeInServerTagDefinitions(serverTags) {
         invalidateGroupsFuseIndex();
         applyCharacterTagsToMessageDivs();
     }
-    if (drawnWithout) redrawTagsOnScreen();
+    if (renderedWithout) redrawTagsOnScreen();
     return { anyChanged, sortOrderChanged };
 }
 
@@ -4563,8 +4563,8 @@ async function refreshViewTags(state) {
         if (found === null) return reloadViewTags(state);
         cursor = found;
     }
-    const shown = viewTagListRows(state).map((_, el) => el.id).get();
-    const pageSize = Math.min(VIEW_TAG_MAX_PAGE_SIZE, Math.max(VIEW_TAG_PAGE_SIZE, shown.length));
+    const onScreen = viewTagListRows(state).map((_, el) => el.id).get();
+    const pageSize = Math.min(VIEW_TAG_MAX_PAGE_SIZE, Math.max(VIEW_TAG_PAGE_SIZE, onScreen.length));
     const answer = await queryViewTags(state, { cursor, pageSize });
     if (!answer || answer === 'invalid-cursor') return false;
     if (isViewTagListInUse(state)) {
@@ -4575,7 +4575,7 @@ async function refreshViewTags(state) {
 
     mergeServerTagDefinitions(answer.rows.filter(row => isTagObject(row) && !tagIdsBeingCreated.has(row.id)));
     const wanted = answer.rows.filter(row => isTagObject(row) && tagsStore.has(row.id)).map(row => row.id);
-    if (wanted.length === shown.length && wanted.every((id, i) => id === shown[i])) {
+    if (wanted.length === onScreen.length && wanted.every((id, i) => id === onScreen[i])) {
         for (const id of wanted) {
             const row = state.rows.find(row => row.id === id);
             if (row) row.count = viewTagCountText(answer, id);

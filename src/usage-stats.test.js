@@ -16,7 +16,7 @@ const { seedMessages } = await import('../tests/converted-user.fixture.js');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-stats-test-'));
 const directories = { root };
 const SESSION = '0b6f3c1e-8a52-4d1b-9c3e-2f7a6d5e4c3b';
-const VIEW = 'usageStats.shown';
+const VIEW = 'usageStats.stats';
 
 function buildTestApp() {
     const app = express();
@@ -47,7 +47,7 @@ async function postJson(app, urlPath, body) {
     }
 }
 
-async function shown(app, payload) {
+async function showStats(app, payload) {
     const { status, data } = await postJson(app, '/api/ui/action', { type: 'usageStats.show', payload });
     assert.equal(status, 200);
     assert.equal(data.ok, true);
@@ -79,7 +79,7 @@ async function run() {
     const user = { handle: 'default-user', directories };
 
     {
-        const view = await shown(app, { of: 'all' });
+        const view = await showStats(app, { of: 'all' });
         assert.equal(view.of, 'all');
         assert.deepEqual(view.counts, {
             firstChat: T0 + 1000,
@@ -95,18 +95,18 @@ async function run() {
     }
 
     {
-        const rex = await shown(app, { of: 'character', avatar: 'rex.png' });
+        const rex = await showStats(app, { of: 'character', avatar: 'rex.png' });
         assert.equal(rex.avatar, 'rex.png');
         assert.equal(rex.counts.characterWords, 7);
-        const nobody = await shown(app, { of: 'character', avatar: 'nobody.png' });
+        const nobody = await showStats(app, { of: 'character', avatar: 'nobody.png' });
         assert.equal(nobody.counts.userMessages, 0, 'a character with no messages shows zeros');
         assert.equal(nobody.counts.firstChat, null);
-        const missing = await shown(app, { of: 'character', avatar: 'missing.png' });
+        const missing = await showStats(app, { of: 'character', avatar: 'missing.png' });
         assert.equal(missing.counts.characterMessages, 0, 'a character that is not stored shows zeros');
     }
 
     {
-        await shown(app, { of: 'character', avatar: 'rex.png' });
+        await showStats(app, { of: 'character', avatar: 'rex.png' });
         /** @type {any[]} */
         const pushed = [];
         let arrived = () => {};
@@ -135,7 +135,7 @@ async function run() {
         fs.writeFileSync(path.join(root, 'stats.json'), '{"old":2}');
         keepOldStatsFile(root);
         assert.equal(fs.readFileSync(path.join(root, STATS_BACKUP_FILE), 'utf8'), '{"old":1}', 'an existing backup is not overwritten');
-        const view = await shown(app, { of: 'all' });
+        const view = await showStats(app, { of: 'all' });
         assert.equal(view.oldStatsFile, STATS_BACKUP_FILE);
     }
 

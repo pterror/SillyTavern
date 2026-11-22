@@ -13,7 +13,7 @@ import { CcOptions, CcSamplers, CcUtility } from './cc.tsx';
 import { TgSamplers, TgTop } from './tg.tsx';
 import { CommonLengths } from './common.tsx';
 import type { Support } from './cc.tsx';
-import { isShown } from './fields.tsx';
+import { isVisible } from './fields.tsx';
 import { settingsCompat } from './compat.ts';
 import { WorldInfoSettings } from './world-info.tsx';
 
@@ -91,11 +91,11 @@ const settle = async () => {
 
 test('shows a field for the sources, backends and APIs it names', () => {
     const api = { main: 'openai', source: 'claude', textgen: 'llamacpp' };
-    expect(isShown(field('temp_openai'), api)).toBe(true);
-    expect(isShown(field('freq_pen_openai'), api)).toBe(false);
-    expect(isShown(field('dry_multiplier_textgenerationwebui'), api)).toBe(true);
-    expect(isShown(field('top_k_textgenerationwebui'), { ...api, textgen: 'generic' })).toBe(false);
-    expect(isShown(field('amount_gen'), api)).toBe(false);
+    expect(isVisible(field('temp_openai'), api)).toBe(true);
+    expect(isVisible(field('freq_pen_openai'), api)).toBe(false);
+    expect(isVisible(field('dry_multiplier_textgenerationwebui'), api)).toBe(true);
+    expect(isVisible(field('top_k_textgenerationwebui'), { ...api, textgen: 'generic' })).toBe(false);
+    expect(isVisible(field('amount_gen'), api)).toBe(false);
 });
 
 test('renders each field under its old ids with its value', () => {
@@ -331,8 +331,8 @@ const worldInfo = (values: Record<string, unknown> = {}) =>
 
 test('renders every World Info field once with an edit each', async () => {
     const { host, sent, setCurrent } = mount(worldInfo(), () => <WorldInfoSettings />);
-    const drawn = [...host.querySelectorAll('[data-field]')].map((block) => block.getAttribute('data-field') ?? '');
-    expect(drawn.toSorted((one, other) => one.localeCompare(other))).toEqual(
+    const rendered = [...host.querySelectorAll('[data-field]')].map((block) => block.getAttribute('data-field') ?? '');
+    expect(rendered.toSorted((one, other) => one.localeCompare(other))).toEqual(
         FIELDS.filter((f) => f.family === 'worldInfo')
             .map((f) => f.id)
             .toSorted((one, other) => one.localeCompare(other)),

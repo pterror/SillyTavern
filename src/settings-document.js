@@ -231,7 +231,7 @@ async function open(directories, handle) {
      * @param {Record<string, any>} saved
      */
     const saveInContext = async (context, range, saved) => {
-        const shown = document.view(context, range).settings;
+        const effective = document.view(context, range).settings;
         /** @type {Map<string, ReturnType<typeof unitOfPath>>} */
         const units = new Map();
         const walk = (/** @type {unknown} */ before, /** @type {unknown} */ after, /** @type {string[]} */ keys) => {
@@ -250,7 +250,7 @@ async function open(directories, handle) {
                 walk(isObject(before) ? before[key] : undefined, isObject(after) ? after[key] : undefined, [...keys, key]);
             }
         };
-        walk(shown, saved, []);
+        walk(effective, saved, []);
         const user = structuredClone(document.settings);
         let userChanged = false;
         for (const [path] of units) {
@@ -328,22 +328,22 @@ async function open(directories, handle) {
      * @returns {{ settings: Record<string, any>, sources: Record<string, string> }}
      */
     const assembledView = (context, range) => {
-        const shown = new Set(levelsIn(range));
+        const levels = new Set(levelsIn(range));
         const closer = /** @type {[string, 'character' | 'group'][]} */ ([
             [context.avatar ? `character:${context.avatar}` : '', 'character'],
             [context.groupId ? `group:${context.groupId}` : '', 'group'],
         ])
-            .filter(([key, name]) => key && shown.has(name) && current.statements.levels?.[key])
+            .filter(([key, name]) => key && levels.has(name) && current.statements.levels?.[key])
             .map(([key, name]) => ({ level: /** @type {'character'} */ ('character'), name, ...current.statements.levels?.[key] }));
-        const whole = shown.has('preset') && shown.has('user');
+        const whole = levels.has('preset') && levels.has('user');
         if (closer.length === 0 && whole) return { settings: document.settings, sources: userSources() };
         const key = `${context.avatar ?? ''}\u0000${context.groupId ?? ''}\u0000${range.from}\u0000${range.to}`;
         let found = contexts.get(key);
         if (!found) {
             const user = {
                 level: /** @type {'user'} */ ('user'),
-                bundles: shown.has('preset') ? current.user.bundles : {},
-                overrides: shown.has('user') ? current.user.overrides : {},
+                bundles: levels.has('preset') ? current.user.bundles : {},
+                overrides: levels.has('user') ? current.user.overrides : {},
             };
             const assembled = assemble({ ...current, user }, { bundles: allBundles, extrasApiKey: extrasKey(), levels: closer });
             found = { settings: assembled.settings, sources: assembled.sources };
@@ -407,24 +407,24 @@ async function open(directories, handle) {
         },
         replace(next) {
             const before = document.settings;
-            const shown = structuredClone(next);
-            document.settings = shown;
+            const effective = structuredClone(next);
+            document.settings = effective;
             const mine = ++latest;
             const run = writing.then(async () => {
-                const bundles = await bundlesOf(lib, shown, userConnections(current));
+                const bundles = await bundlesOf(lib, effective, userConnections(current));
                 const was = new Map(selectedBundles(before).map(({ group, name }) => [group, name]));
                 const lengthsSet = new Set();
-                for (const { group, name } of selectedBundles(shown)) {
+                for (const { group, name } of selectedBundles(effective)) {
                     const file = was.get(group) === name ? undefined : bundles(group, name);
                     for (const { path, key } of file ? ownedFieldsOf(group, file) : []) {
-                        setAtPath(shown, path, structuredClone(file?.[key]));
+                        setAtPath(effective, path, structuredClone(file?.[key]));
                         lengthsSet.add(path);
                     }
                 }
-                const needsUnlock = (lengthsSet.has('amount_gen') && Number(shown.amount_gen) > LIMITS.response.locked.max)
-                    || (lengthsSet.has('max_context') && Number(shown.max_context) > LIMITS.context.locked.max);
-                if (needsUnlock) setAtPath(shown, 'power_user.max_context_unlocked', true);
-                const nextModel = importUpstream(structuredClone(shown), { bundles, newKey });
+                const needsUnlock = (lengthsSet.has('amount_gen') && Number(effective.amount_gen) > LIMITS.response.locked.max)
+                    || (lengthsSet.has('max_context') && Number(effective.max_context) > LIMITS.context.locked.max);
+                if (needsUnlock) setAtPath(effective, 'power_user.max_context_unlocked', true);
+                const nextModel = importUpstream(structuredClone(effective), { bundles, newKey });
                 nextModel.statements.levels = current.statements.levels;
                 for (const { connection, value } of nextModel.secrets) {
                     const entity = nextModel.entities.find(e => e.key === connection);

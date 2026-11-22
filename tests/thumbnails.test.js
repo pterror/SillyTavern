@@ -220,8 +220,8 @@ describe('GET /thumbnail/<hash>.<spec>.webp', () => {
         expect(first.type).toBe('image/webp');
         expect(first.cache).toBe('public, max-age=31536000, immutable');
         const { Jimp } = await import('../src/jimp.js');
-        const shown = await Jimp.read(first.bytes);
-        expect([shown.bitmap.width, shown.bitmap.height]).toEqual([120, 180]);
+        const loaded = await Jimp.read(first.bytes);
+        expect([loaded.bitmap.width, loaded.bitmap.height]).toEqual([120, 180]);
         const name = path.basename(character.thumbnail);
         expect(fs.existsSync(path.join(user.directories.thumbnails, name))).toBe(true);
         expect((await get(character.thumbnail)).bytes.equals(first.bytes)).toBe(true);
@@ -264,8 +264,8 @@ describe('GET /thumbnail/<hash>.<spec>.webp', () => {
         const [bg] = (await images.imagesOf(user.store.lib, codes.TYPE.background)).map(images.backgroundOf);
         expect(bg.aspect).toBeCloseTo(16 / 9, 3);
         const { Jimp } = await import('../src/jimp.js');
-        const shown = await Jimp.read((await get(/** @type {string} */ (bg.thumbnail))).bytes);
-        expect([shown.bitmap.width, shown.bitmap.height]).toEqual([200, 113]);
+        const loaded = await Jimp.read((await get(/** @type {string} */ (bg.thumbnail))).bytes);
+        expect([loaded.bitmap.width, loaded.bitmap.height]).toEqual([200, 113]);
     });
 
     test('returns 404 for an unknown hash without caching', async () => {
@@ -373,8 +373,8 @@ describe('message avatars', () => {
     });
 
     test('shows the default image for a missing reference', async () => {
-        const shown = await refs.resolveAvatars(user.store.lib.store, [{ force_avatar: '/thumbnail?type=avatar&file=Gone.png' }, { force_avatar: '/thumbnail?type=persona&file=gone.png' }, { force_avatar: 'img/five.png' }]);
-        expect(shown.map(m => [m.force_avatar, m.force_avatar_url])).toEqual([
+        const loaded = await refs.resolveAvatars(user.store.lib.store, [{ force_avatar: '/thumbnail?type=avatar&file=Gone.png' }, { force_avatar: '/thumbnail?type=persona&file=gone.png' }, { force_avatar: 'img/five.png' }]);
+        expect(loaded.map(m => [m.force_avatar, m.force_avatar_url])).toEqual([
             ['/thumbnail?type=avatar&file=Gone.png', 'img/ai4.png'],
             ['/thumbnail?type=persona&file=gone.png', 'img/user-default.png'],
             ['img/five.png', undefined],
@@ -384,9 +384,9 @@ describe('message avatars', () => {
     test('keeps its reference byte for byte through an edit', async () => {
         await seedCharacter('Bob B.png', png);
         const { tree, speaker, readBack, rawText } = await importOne({ name: 'Bob', is_user: false, mes: 'hi', send_date: 1, force_avatar: ref, extra: {} });
-        const shown = await readBack();
+        const loaded = await readBack();
         const edited = await user.store.chats.editMessages({
-            tree, treeSpeaker: speaker, edits: [{ node_id: shown.node_id, content: { ...shown, mes: 'hello' } }],
+            tree, treeSpeaker: speaker, edits: [{ node_id: loaded.node_id, content: { ...loaded, mes: 'hello' } }],
             actor: { user: 'u', session: (await import('../src/chat-engine.js')).newSessionKey() },
         });
         expect(edited).toMatchObject({ ok: true, applied: 1, refused: [] });
@@ -402,15 +402,15 @@ describe('message avatars', () => {
     test('rejects a thumbnail URL sent as force_avatar', async () => {
         await seedCharacter('Bob B.png', png);
         const { readBack, rawText } = await importOne({ name: 'Bob', is_user: false, mes: 'hi', send_date: 1, force_avatar: ref, extra: {} });
-        const shown = await readBack();
-        const edit = (/** @type {Record<string, any>} */ content) => post('/api/chats/message/edit', { avatar_url: 'Alice.png', node_id: shown.node_id, content });
-        expect((await edit({ ...shown, mes: 'changed', force_avatar: shown.force_avatar_url })).ok).toBe(false);
-        expect((await edit({ ...shown, mes: 'changed', force_avatar: urls.animatedUrl('b'.repeat(64), 'avatar') })).ok).toBe(false);
+        const loaded = await readBack();
+        const edit = (/** @type {Record<string, any>} */ content) => post('/api/chats/message/edit', { avatar_url: 'Alice.png', node_id: loaded.node_id, content });
+        expect((await edit({ ...loaded, mes: 'changed', force_avatar: loaded.force_avatar_url })).ok).toBe(false);
+        expect((await edit({ ...loaded, mes: 'changed', force_avatar: urls.animatedUrl('b'.repeat(64), 'avatar') })).ok).toBe(false);
         expect((await readBack()).mes).toBe('hi');
-        expect((await edit({ ...shown, mes: 'changed' })).status).toBe(200);
+        expect((await edit({ ...loaded, mes: 'changed' })).status).toBe(200);
         expect(await readBack()).toMatchObject({ mes: 'changed', force_avatar: ref });
         expect((await rawText()).includes('/thumbnail/')).toBe(false);
-        expect(() => refs.withoutShownAvatar({ force_avatar: shown.force_avatar_url })).toThrow(refs.ShownAvatarError);
+        expect(() => refs.withoutResolvedAvatar({ force_avatar: loaded.force_avatar_url })).toThrow(refs.ResolvedAvatarError);
     });
 });
 
@@ -485,8 +485,8 @@ describe('user images', () => {
         const saved = await (await post('/api/images/upload', { image: png.toString('base64'), format: 'png', ch_name: 'Alice', filename: 'bg' })).json();
         expect(saved.path).toBe('/user/images/Alice/bg.png');
         expect(saved.thumbnail).toBe(urls.stillUrl(identity.stillHash(png), 'avatar'));
-        const shown = await images.imageThumbnails(user.store.lib, codes.TYPE.userImage, [images.userImageKey(saved.path)], 'bg');
-        const tile = /** @type {string} */ (shown.get('user/images/Alice/bg.png')?.thumbnail);
+        const loaded = await images.imageThumbnails(user.store.lib, codes.TYPE.userImage, [images.userImageKey(saved.path)], 'bg');
+        const tile = /** @type {string} */ (loaded.get('user/images/Alice/bg.png')?.thumbnail);
         expect(tile).toBe(urls.stillUrl(identity.stillHash(png), 'bg'));
         expect((await get(tile)).status).toBe(200);
         expect((await post('/api/images/delete', { path: saved.path })).status).toBe(200);

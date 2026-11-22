@@ -115,9 +115,9 @@ async function showInCharacterInfo(page) {
     await expect(show).not.toHaveClass(/disabled/, { timeout: 10000 });
     await page.locator('#chat .mes[mesid="0"]').hover();
     await page.locator('#chat .mes[mesid="0"] .extraMesButtonsHint').click();
-    const shown = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/greetings/show', { timeout: 10000 });
+    const showResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/greetings/show', { timeout: 10000 });
     await show.click();
-    expect((await shown).ok()).toBe(true);
+    expect((await showResponse).ok()).toBe(true);
 }
 
 /**

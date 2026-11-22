@@ -415,7 +415,7 @@ export function updateIn(mesId, path, value) {
 }
 
 
-/** @type {Map<string|undefined, { done: Promise<'answered' | 'shown' | 'same'>, typing: boolean }>} */
+/** @type {Map<string|undefined, { done: Promise<'answered' | 'switched' | 'same'>, typing: boolean }>} */
 const _openingRowInFlight = new Map();
 
 /** @type {Map<string, ChatMessage>} each unstored opening an opening request sent, by its store ref, until it is adopted */
@@ -474,27 +474,27 @@ export function _setCurrentTarget(chatId, integrity = null, owner = null) {
  * @returns {{ opening: { refs: string[], messages: object[] }, page_metadata?: object } | null}
  */
 export function openingForRequest(mesId) {
-    const shown = _chatAt(mesId);
-    if (!shown || !isProvisionalNodeId(shown.node_id)) return null;
+    const displayed = _chatAt(mesId);
+    if (!displayed || !isProvisionalNodeId(displayed.node_id)) return null;
     const owner = _currentOwner();
     if (!owner) return null;
-    if (String(shown.mes ?? '').trim() === '') return null;
+    if (String(displayed.mes ?? '').trim() === '') return null;
 
-    let ref = storeRefOf(shown);
+    let ref = storeRefOf(displayed);
     if (ref === undefined) {
         ref = uuidv4();
-        setStoreRef(shown, ref);
+        setStoreRef(displayed, ref);
     }
-    _openingsSent.set(ref, JSON.parse(JSON.stringify(shown)));
+    _openingsSent.set(ref, JSON.parse(JSON.stringify(displayed)));
     const message = {
-        name: shown.name ?? getCurrentCharacter()?.name,
-        is_user: shown.is_user === true,
-        is_system: shown.is_system === true,
-        send_date: shown.send_date ?? getMessageTimeStamp(),
-        mes: shown.mes,
-        extra: shown.extra ?? {},
-        ...(typeof shown.original_avatar === 'string' ? { original_avatar: shown.original_avatar } : {}),
-        ...(typeof shown.force_avatar === 'string' ? { force_avatar: shown.force_avatar } : {}),
+        name: displayed.name ?? getCurrentCharacter()?.name,
+        is_user: displayed.is_user === true,
+        is_system: displayed.is_system === true,
+        send_date: displayed.send_date ?? getMessageTimeStamp(),
+        mes: displayed.mes,
+        extra: displayed.extra ?? {},
+        ...(typeof displayed.original_avatar === 'string' ? { original_avatar: displayed.original_avatar } : {}),
+        ...(typeof displayed.force_avatar === 'string' ? { force_avatar: displayed.force_avatar } : {}),
     };
     const opening = { refs: [ref], messages: [message] };
     if ('avatar_url' in owner) return { opening };
@@ -513,8 +513,8 @@ export async function ensureOpeningRow(mesId = 0) {
 }
 
 /**
- * @typedef {{ node: string, shown?: true } | { same: true } | null} EditSaved what saving a message came to: the node it
- *   is now, which with `shown` is the alternative with the text of the edit, that the edit went to; `same` when the
+ * @typedef {{ node: string, switched?: true } | { same: true } | null} EditSaved what saving a message came to: the node it
+ *   is now, which with `switched` is the alternative with the text of the edit, that the edit went to; `same` when the
  *   edit, still being typed, has the text of another alternative, so it isn't saved yet; null when nothing was saved
  */
 
@@ -539,7 +539,7 @@ async function _storeOpening(mesId, { typing }) {
     const request = openingForRequest(mesId);
     const owner = _currentOwner();
     if (!request || !owner) return null;
-    /** @type {Promise<'answered' | 'shown' | 'same'>} */
+    /** @type {Promise<'answered' | 'switched' | 'same'>} */
     const done = (async () => {
         const response = await fetch('/api/chats/message/select', {
             method: 'POST',
@@ -552,9 +552,9 @@ async function _storeOpening(mesId, { typing }) {
         });
         const answer = response.ok || response.status === 409 ? await response.json().catch(() => null) : null;
         if (answer?.ok === false && answer.same) return 'same';
-        if (response.ok && answer?.shown) {
-            await followSameAlternative(mesId, answer.shown);
-            return 'shown';
+        if (response.ok && answer?.switched) {
+            await followSameAlternative(mesId, answer.switched);
+            return 'switched';
         }
         if (!response.ok) return 'answered';
         adoptStored(answer?.stored);
@@ -575,33 +575,33 @@ async function _storeOpening(mesId, { typing }) {
 
 /**
  * @param {number} mesId
- * @param {'answered' | 'shown' | 'same'} came what the opening's request came to
+ * @param {'answered' | 'switched' | 'same'} came what the opening's request came to
  * @returns {EditSaved}
  */
 function _openingSaved(mesId, came) {
     if (came === 'same') return { same: true };
     const node = _chatAt(mesId)?.node_id;
-    if (came === 'shown') return typeof node === 'string' ? { node, shown: true } : null;
+    if (came === 'switched') return typeof node === 'string' ? { node, switched: true } : null;
     return isStoredNodeId(node) ? { node } : null;
 }
 
 /**
  * Shows what the server answered once an edit of message `mesId` went to the alternative with its text, and says so
  * @param {number} mesId
- * @param {any} shown the answer's `shown`: the messages from `mesId` down, and for a first message its openings
+ * @param {any} switched the answer's `switched`: the messages from `mesId` down, and for a first message its openings
  */
-export async function followSameAlternative(mesId, shown) {
+export async function followSameAlternative(mesId, switched) {
     const owner = _currentOwner();
     forgetStored(chat.slice(mesId).map(m => m.node_id).filter(isStoredNodeId));
-    chat.splice(mesId, chat.length - mesId, ...(Array.isArray(shown.messages) ? shown.messages : []));
+    chat.splice(mesId, chat.length - mesId, ...(Array.isArray(switched.messages) ? switched.messages : []));
     for (const message of chat.slice(mesId)) {
         if (isStoredNodeId(message.node_id)) markStoredAs(message.node_id, message);
     }
-    if (owner) await takeOpenings(owner, shown, { render: false });
-    if (owner) takeMacroValues(owner, shown.macro_values);
-    takeChatLinks(shown.links);
-    if (shown.chat_metadata) (await import('./metadata-store.js')).takeServerState(shown.chat_metadata);
-    if (owner) arriveChatBox(owner, shown.draft);
+    if (owner) await takeOpenings(owner, switched, { render: false });
+    if (owner) takeMacroValues(owner, switched.macro_values);
+    takeChatLinks(switched.links);
+    if (switched.chat_metadata) (await import('./metadata-store.js')).takeServerState(switched.chat_metadata);
+    if (owner) arriveChatBox(owner, switched.draft);
     await redisplayChat({ startIndex: mesId });
     updateViewMessageIds();
     refreshSwipeButtons(true);
@@ -742,10 +742,10 @@ export async function takeOpenings(owner, answer, { render = true } = {}) {
     updateMessage(0, /** @type {Partial<ChatMessage>} */ (view.updates));
     const updated = /** @type {ChatMessage} */ (_chatAt(0));
     if (updated.node_id !== current.node_id) forgetStored([current.node_id]);
-    if ((wasClean || view.shownChanged) && typeof updated.node_id === 'string' && updated.node_id !== '') markStoredAs(updated.node_id, updated);
+    if ((wasClean || view.displayedChanged) && typeof updated.node_id === 'string' && updated.node_id !== '') markStoredAs(updated.node_id, updated);
     claimPushedCounts();
     if (!render) return;
-    if (view.shownChanged) updateMessageBlock(0, updated);
+    if (view.displayedChanged) updateMessageBlock(0, updated);
     refreshSwipeButtons(true);
 }
 
@@ -990,7 +990,7 @@ export async function chatOpEdit(mesId, { typing = false } = {}) {
     let msg = _chatAt(mesId);
     if (isProvisionalNodeId(msg?.node_id)) {
         const opening = await _storeOpening(mesId, { typing });
-        if (opening === null || !('node' in opening) || opening.shown) return opening;
+        if (opening === null || !('node' in opening) || opening.switched) return opening;
         // The row may have been made by a request already under way, from the text before this edit: the edit goes onto it.
         msg = _chatAt(mesId);
     }
@@ -1014,10 +1014,10 @@ export async function chatOpEdit(mesId, { typing = false } = {}) {
             _reportChatOpFailure();
             throw new Error(`The edit was refused: ${answer.reason}`);
         }
-        if (answer?.shown) {
-            await followSameAlternative(mesId, answer.shown);
+        if (answer?.switched) {
+            await followSameAlternative(mesId, answer.switched);
             const node = _chatAt(mesId)?.node_id;
-            return typeof node === 'string' ? { node, shown: true } : null;
+            return typeof node === 'string' ? { node, switched: true } : null;
         }
         _stopWaitingHere([mesId]);
     }
@@ -1048,15 +1048,15 @@ export async function chatOpStoreComposed(mesId) {
     if (mesId === 0) {
         updateMessage(0, { node_id: composedOpeningNodeId() });
         const saved = await _storeOpening(0, { typing: false });
-        if (saved !== null && 'node' in saved && saved.shown) return saved.node;
+        if (saved !== null && 'node' in saved && saved.switched) return saved.node;
         nodeId = saved !== null && 'node' in saved && isStoredNodeId(saved.node) ? saved.node : null;
         if (nodeId === null) updateMessage(0, { node_id: undefined });
     } else {
         const after = appendTarget(mesId);
         if (after === null) return null;
         const result = await _chatOpPost('/api/chats/message/append', { ...(typeof after === 'string' ? { after_node_id: after, typed: true } : after), messages: [_messageContent(msg)], send_keys: [null] });
-        if (result?.shown) {
-            await followSameAlternative(mesId, result.shown);
+        if (result?.switched) {
+            await followSameAlternative(mesId, result.switched);
             return _chatAt(mesId)?.node_id ?? null;
         }
         nodeId = result.node_ids?.[0] ?? null;
@@ -1316,7 +1316,7 @@ export async function chatOpPatch(edits) {
  * @param {{ next?: boolean, typed?: boolean }} [options] next: right after the alternative shown (an opening shown from
  *     the card goes first, so it follows that greeting); otherwise last. typed: the text is an edit of the message, so
  *     with the text of another of its alternatives it goes to that one, not stored
- * @returns {Promise<string | { shown: object } | null>} the new alternative's node; `shown`: the answer saying which
+ * @returns {Promise<string | { switched: object } | null>} the new alternative's node; `switched`: the answer saying which
  *     alternative a typed one went to (`followSameAlternative`)
  */
 export async function chatOpAddAlternative(mesId, text, { next = false, typed = false } = {}) {
@@ -1335,7 +1335,7 @@ export async function chatOpAddAlternative(mesId, text, { next = false, typed = 
             ...(typed ? { typed: true } : {}),
         });
     }
-    if (created?.shown) return { shown: created.shown };
+    if (created?.switched) return { switched: created.switched };
     return created?.node_ids?.[0] ?? null;
 }
 

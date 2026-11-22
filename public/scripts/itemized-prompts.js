@@ -196,7 +196,7 @@ export async function promptItemize(itemizedPrompts, requestedMesId, { loadPrevi
 
     /** @type {HTMLElement} */
     const diffPrevPrompt = popup.dlg.querySelector('#diffPrevPrompt');
-    const shownSet = PromptArrayItemForRawPromptDisplay;
+    const displayedSet = PromptArrayItemForRawPromptDisplay;
     const priorSet = priorPromptArrayItemForRawPromptDisplay;
     /** @type {() => Promise<Record<string, any>|null>} */
     const previousEntry = loadPrevious ?? (async () => itemizedPrompts[priorSet]);
@@ -215,7 +215,7 @@ export async function promptItemize(itemizedPrompts, requestedMesId, { loadPrevi
             }
             const dmp = new DiffMatchPatch();
             const text1 = flatten(previous.rawPrompt);
-            const text2 = flatten(itemizedPrompts[shownSet].rawPrompt);
+            const text2 = flatten(itemizedPrompts[displayedSet].rawPrompt);
 
             dmp.Diff_Timeout = 2.0;
 

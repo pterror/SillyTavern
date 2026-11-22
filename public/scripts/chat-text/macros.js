@@ -66,8 +66,8 @@ export function macroValuePieces(values, person, t, written) {
             fixed,
             draw() {
                 const macro = { source, name, value: fixed ?? values.get(source) };
-                const shownPerson = macroPillContent(macro, t).kind === 'mention' && name ? person(name) : null;
-                const pill = macroPill(macro, { t, person: shownPerson });
+                const displayedPerson = macroPillContent(macro, t).kind === 'mention' && name ? person(name) : null;
+                const pill = macroPill(macro, { t, person: displayedPerson });
                 pill.classList.add('macro-value');
                 return pill;
             },
@@ -94,12 +94,12 @@ export function macroPills(values, person, t, asWritten, opened = () => false, w
         const value = at?.fixed(from) ?? values.get(source);
         const name = macroNameOf(source);
         const macro = { source, name, value };
-        const shownPerson = macroPillContent(macro, t).kind === 'mention' && name ? person(name) : null;
+        const displayedPerson = macroPillContent(macro, t).kind === 'mention' && name ? person(name) : null;
         return {
             same: other => 'source' in other && other.source === source && 'value' in other && other.value === value,
             source,
             value,
-            draw: () => macroPill(macro, { t, compact: true, person: shownPerson }),
+            draw: () => macroPill(macro, { t, compact: true, person: displayedPerson }),
         };
     };
 }
@@ -123,9 +123,9 @@ function fillMacroDetails(dom, source, values, person, t, fixed) {
         if (attribute in colors) dom.setAttribute(attribute, colors[attribute]);
         else dom.removeAttribute(attribute);
     }
-    const shownPerson = kind === 'mention' && name ? withFilledAbout(person(name), name, other => values.get(other)) : null;
-    if (shownPerson) {
-        dom.replaceChildren(macroPersonCard(shownPerson, source), ...macroDescription(name));
+    const displayedPerson = kind === 'mention' && name ? withFilledAbout(person(name), name, other => values.get(other)) : null;
+    if (displayedPerson) {
+        dom.replaceChildren(macroPersonCard(displayedPerson, source), ...macroDescription(name));
         return;
     }
     const code = document.createElement('code');
@@ -169,7 +169,7 @@ export function macroCursorTooltip(values, person, t, written = () => undefined)
     const create = (view) => {
         const dom = document.createElement('div');
         dom.className = 'macro-tooltip macro-cursor-tooltip';
-        let drawn = '';
+        let renderedKey = '';
         /** @param {import('@codemirror/state').EditorState} state */
         const draw = (state) => {
             const macro = macroAtCursor(state);
@@ -177,8 +177,8 @@ export function macroCursorTooltip(values, person, t, written = () => undefined)
             const source = state.sliceDoc(macro.from, macro.to);
             const fixed = written()?.fixed(macro.from);
             const key = JSON.stringify([source, values.get(source), fixed]);
-            if (key === drawn) return;
-            drawn = key;
+            if (key === renderedKey) return;
+            renderedKey = key;
             fillMacroDetails(dom, source, values, person, t, fixed);
         };
         draw(view.state);

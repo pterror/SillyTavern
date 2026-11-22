@@ -7,7 +7,7 @@ import type { EntryVersion, KeySharersView, KeySuggestionsView } from '../protoc
 import { useWb } from './context.ts';
 import { dismissOn } from './dismiss.ts';
 import { isPattern, splitKeys } from './keyText.ts';
-import { shownView } from './views.ts';
+import { loadedView } from './views.ts';
 import { count, fill } from './words.ts';
 
 // What the chips are: the entry's names, its keys that only bring it up, or its secondary keys.
@@ -99,7 +99,7 @@ export function KeyChips(props: {
                                     when={props.kind === 'name'}
                                     fallback={<span class="wb-key-trigger">{chip.text}</span>}
                                 >
-                                    <Name named={{ thing: props.entry, text: chip.text, shownAs: 'name' }} />
+                                    <Name named={{ thing: props.entry, text: chip.text, labelKind: 'name' }} />
                                 </Show>
                                 <Show when={(chip.alsoBringsUp ?? 0) > 0}>
                                     <span class="wb-key-more">
@@ -187,7 +187,7 @@ function KeyField(props: {
 }) {
     const { client, focusActions, t } = useUi();
     const wb = useWb();
-    const suggested = shownView<KeySuggestionsView>(client, KEY_SUGGESTIONS_VIEW);
+    const suggested = loadedView<KeySuggestionsView>(client, KEY_SUGGESTIONS_VIEW);
     const [value, setValue] = createSignal(props.initial);
     const [at, setAt] = createSignal(-1);
     const [hidden, setHidden] = createSignal(false);
@@ -209,16 +209,16 @@ function KeyField(props: {
     };
     onSettled(() => {
         if (!field) return;
-        const shown = field;
-        shown.focus();
-        shown.select();
-        return focusActions.attach(shown, {
+        const element = field;
+        element.focus();
+        element.select();
+        return focusActions.attach(element, {
             next: () => (rows().length > 0 ? void setAt(Math.min(rows().length - 1, at() + 1)) : false),
             previous: () => (rows().length > 0 ? void setAt(Math.max(-1, at() - 1)) : false),
             confirm: () => {
                 const chosen = rows()[at()];
                 if (chosen) picked(chosen.text);
-                else finish(shown.value);
+                else finish(element.value);
             },
             cancel: () => finish(null),
         });
@@ -316,11 +316,12 @@ function KeyMenu(props: {
 }) {
     const { client, t } = useUi();
     const wb = useWb();
-    const sharers = shownView<KeySharersView>(client, KEY_SHARERS_VIEW);
+    const sharers = loadedView<KeySharersView>(client, KEY_SHARERS_VIEW);
     const others = () => {
-        const shown = sharers();
-        if (!shown || shown.book === null || shown.key !== props.chip.text || shown.entry !== props.entry) return null;
-        return shown;
+        const current = sharers();
+        if (!current || current.book === null || current.key !== props.chip.text || current.entry !== props.entry)
+            return null;
+        return current;
     };
     const target = (): 'name' | 'trigger' | null =>
         props.kind === 'name' ? 'trigger' : props.kind === 'trigger' && !isPattern(props.chip.text) ? 'name' : null;
@@ -334,10 +335,10 @@ function KeyMenu(props: {
                 )}
             </Show>
             <Show when={(props.chip.alsoBringsUp ?? 0) > 0 && others()}>
-                {(shown) => (
+                {(current) => (
                     <div class="wb-pop-shared">
                         {t('Also activates ')}
-                        <For each={shown().entries}>
+                        <For each={current().entries}>
                             {(other, n) => (
                                 <>
                                     {n() > 0 ? ', ' : ''}
@@ -353,7 +354,7 @@ function KeyMenu(props: {
                                 </>
                             )}
                         </For>
-                        <Show when={shown().more}>{t(' and more')}</Show>
+                        <Show when={current().more}>{t(' and more')}</Show>
                     </div>
                 )}
             </Show>

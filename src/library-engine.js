@@ -803,8 +803,8 @@ export class LibraryEngine {
      * @param {Record<string, any>[]} groups
      */
     async withMemberThumbnails(groups) {
-        const shown = (/** @type {Record<string, any>} */ g) => (Array.isArray(g.members) ? g.members.filter(m => typeof m === 'string').slice(0, COLLAGE_MEMBERS) : []);
-        const members = [...new Set(groups.flatMap(shown))];
+        const listedMembers = (/** @type {Record<string, any>} */ g) => (Array.isArray(g.members) ? g.members.filter(m => typeof m === 'string').slice(0, COLLAGE_MEMBERS) : []);
+        const members = [...new Set(groups.flatMap(listedMembers))];
         const found = members.length ? await this.entities(await this.ids(TYPE.character, members), { fields: [`${EXTENSION_PREFIX}avatar_crop`], lists: [] }) : [];
         const thumbnailsOfMember = new Map(members.map((m, i) => [m, thumbnailsOf(found[i], 'avatar')]));
         const avatars = groups.map(g => (typeof g.avatar_url === 'string' && g.avatar_url ? userImageKey(g.avatar_url) : null));
@@ -820,8 +820,8 @@ export class LibraryEngine {
             else assignThumbnails(g, { thumbnail: null, thumbnail_still: null }, 'avatar_thumbnail');
         }
         for (const g of groups) {
-            g.member_thumbnails = Object.fromEntries(shown(g).map(m => [m, thumbnailsOfMember.get(m)?.thumbnail ?? null]));
-            const stills = shown(g).flatMap(m => (thumbnailsOfMember.get(m)?.thumbnail_still ? [[m, thumbnailsOfMember.get(m)?.thumbnail_still]] : []));
+            g.member_thumbnails = Object.fromEntries(listedMembers(g).map(m => [m, thumbnailsOfMember.get(m)?.thumbnail ?? null]));
+            const stills = listedMembers(g).flatMap(m => (thumbnailsOfMember.get(m)?.thumbnail_still ? [[m, thumbnailsOfMember.get(m)?.thumbnail_still]] : []));
             if (stills.length) g.member_thumbnails_still = Object.fromEntries(stills);
             else delete g.member_thumbnails_still;
         }
@@ -1454,10 +1454,10 @@ export class LibraryEngine {
         const { tags, fav, world, ranges, excludeIds, ids, sortField, sortOrder, seed, tieSortField, tieSortOrder, tieSeed, offset = 0, limit = 500, cursor, wantRows = true, wantTotal = true, wantHashes = false, wantHidden = false, groupsOnly = false, includeGroups = true, cap = 20_000, search } = params;
         const hiddenKinds = params.hiddenKinds ?? { characters: !groupsOnly, groups: groupsOnly || includeGroups };
         const clauses = typeof search === 'string' ? searchClauses(search, LIBRARY_LABELS) : [];
-        const hiddenOf = async (/** @type {number} */ shown) => {
+        const hiddenOf = async (/** @type {number} */ listed) => {
             if (!wantHidden) return {};
             const all = await this.store.libraryPage({ ...hiddenKinds, count: true, limit: 0, cap, sort: { key: SORT_KEYS.name, desc: false } });
-            return { hidden: Math.max(0, Number(all.total) - shown), approxHidden: !all.totalExact };
+            return { hidden: Math.max(0, Number(all.total) - listed), approxHidden: !all.totalExact };
         };
         const include = (tags?.include ?? []).filter(Boolean).map(String);
         const exclude = (tags?.exclude ?? []).filter(Boolean).map(String);

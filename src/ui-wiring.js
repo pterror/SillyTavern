@@ -13,7 +13,7 @@ import { alternativesArea } from '@st/alternatives/server';
 import { activationsArea } from '@st/activations/server';
 import { worldbuildingArea } from '@st/worldbuilding/server';
 import { looksArea } from '@st/looks/server';
-import { DRAWN_VIEW } from '@st/looks/protocol';
+import { RENDERED_VIEW } from '@st/looks/protocol';
 import { lookImageUrl } from '@st/looks/look';
 import { usageStatsArea } from '@st/usage-stats/server';
 import { VIEW as USAGE_STATS_VIEW } from '@st/usage-stats/protocol';
@@ -242,9 +242,9 @@ const backgroundPorts = {
                 const file = userImageFile(directories, p);
                 return file ? userImageKey(clientRelativePath(directories.root, file)) : '';
             });
-            const shown = await imageThumbnails(lib, TYPE.userImage, keys, 'bg');
+            const displayed = await imageThumbnails(lib, TYPE.userImage, keys, 'bg');
             return Object.fromEntries(paths.map((p, i) => {
-                const found = shown.get(keys[i]);
+                const found = displayed.get(keys[i]);
                 return [p, { thumbnail: found?.thumbnail ?? null, thumbnail_still: found?.thumbnail_still ?? null, animated: (found?.thumbnail_still ?? null) !== null }];
             }));
         },
@@ -358,8 +358,8 @@ const alternativeOf = (entry, avatar = null) => ({
  */
 function writtenOf(entry) {
     const { persona } = messageScopeOf(entry);
-    const drawn = writtenMacrosOf(entry);
-    return persona === null && drawn === null ? null : { persona, generated: drawn?.generated ?? [], fixed: drawn?.fixed ?? [] };
+    const written = writtenMacrosOf(entry);
+    return persona === null && written === null ? null : { persona, generated: written?.generated ?? [], fixed: written?.fixed ?? [] };
 }
 
 /**
@@ -550,7 +550,7 @@ const activationsPorts = {
             ]);
             if (entry && !entry.deleted && world) descriptions.set(ref.entry, {
                 label: entry.label,
-                world: { thing: ref.book, text: world.name, shownAs: 'name' },
+                world: { thing: ref.book, text: world.name, labelKind: 'name' },
                 start: startOf(entry.text),
                 open: ref,
             });
@@ -613,7 +613,7 @@ onUserStoreOpened(({ events, root, handle }) => {
         looksQueued = true;
         setImmediate(() => {
             looksQueued = false;
-            ui.changed(user, [DRAWN_VIEW]).catch(error => console.error('Pushing the looks drawn failed.', error));
+            ui.changed(user, [RENDERED_VIEW]).catch(error => console.error('Pushing the looks drawn failed.', error));
         });
     });
     let historyQueued = false;
@@ -745,13 +745,13 @@ const worldbuildingPorts = {
     async broughtUpBy(context, reply, entries) {
         if (!context.chat) return entries.map(() => null);
         const store = await userStore(directoriesOf(context.user), context.user.handle);
-        const shown = await store.chats.shownMessage(BigInt(context.chat.tree), reply);
-        return keysThatBroughtUp(shown ? await resolvedActivations(store, reply) : null, entries);
+        const displayed = await store.chats.displayedMessage(BigInt(context.chat.tree), reply);
+        return keysThatBroughtUp(displayed ? await resolvedActivations(store, reply) : null, entries);
     },
     async entryIn(user, book, entry) {
         return (await (await libOf(user)).books.entryIn(BigInt(book), BigInt(entry))) !== null;
     },
-    async readCard(user, book, entry, shown) {
+    async readCard(user, book, entry, limits) {
         const lib = await libOf(user);
         const read = await lib.store.worldRead('worldbuildingEntry', { book: BigInt(book), entry: BigInt(entry) });
         if (read === null || read.deleted) return null;
@@ -763,8 +763,8 @@ const worldbuildingPorts = {
             placement: /** @type {import('@st/worldbuilding/protocol').Placement} */ (placement),
             label: read.label,
             picture: read.picture === null ? null : lookImageUrl(read.picture),
-            relations: read.relations.slice(0, shown.relations),
-            moreRelations: Math.max(0, read.relations.length - shown.relations),
+            relations: read.relations.slice(0, limits.relations),
+            moreRelations: Math.max(0, read.relations.length - limits.relations),
             text: read.text,
             textCut: false,
         };
@@ -794,7 +794,7 @@ const worldbuildingPorts = {
         const read = await lib.store.worldRead('worldbuildingPointingAt', {
             book: BigInt(book),
             entry: BigInt(entry),
-            firstShown: endRank,
+            defaultEndRank: endRank,
             maxCards,
             held: held.map(range => ({ ...range, kind: Number(range.kind) })),
             cardTextCharacters: layout.cardTextCharacters,
@@ -867,9 +867,9 @@ export const ui = createUi([backgroundsArea(backgroundPorts), settings, presetsA
  */
 export async function pageLooks(request, holder, things, { adding = false } = {}) {
     const session = sessionHeaderOf(request);
-    const drawn = [...new Set(things.filter(t => t !== null && t !== undefined).map(String))];
+    const rendered = [...new Set(things.filter(t => t !== null && t !== undefined).map(String))];
     if (!request.user || session === undefined || session === 'none') return { styles: {}, things: {} };
-    return looks.looksOf({ user: uiUser(request), session, chat: null }, holder, drawn, { adding });
+    return looks.looksOf({ user: uiUser(request), session, chat: null }, holder, rendered, { adding });
 }
 
 /**

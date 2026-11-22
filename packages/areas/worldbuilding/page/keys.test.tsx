@@ -15,7 +15,7 @@ const ENTRY: OpenEntryView = {
     deleted: false,
     entryKey: '7',
     version: '3',
-    label: { thing: '7', text: 'Ilse Varro', shownAs: 'name' },
+    label: { thing: '7', text: 'Ilse Varro', labelKind: 'name' },
     picture: null,
     title: 'Ilse Varro',
     keys: [

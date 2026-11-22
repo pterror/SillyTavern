@@ -3,7 +3,7 @@ import { TYPE } from './library-codes.js';
 import { greetingModelOf } from './greeting-items.js';
 import { greetingChoice } from './chat-engine.js';
 import { applyGreetingsModelToCard } from './greeting-list.js';
-import { GREETING_SHOWN } from './tab-views.js';
+import { SELECTED_GREETING_FIELD } from './tab-views.js';
 import { hashGreetingText } from './greeting-ops.js';
 
 const PAGE = 500;
@@ -192,10 +192,10 @@ export async function convertDuplicateGreetings(lib, chats, handle, directories)
         const records = [];
         for (const view of await lib.entities(entities.map((/** @type {{ id: bigint }} */ e) => e.id))) {
             for (const v of view?.values ?? []) {
-                if (typeof v.field !== 'string' || !v.field.startsWith(GREETING_SHOWN) || v.json === undefined) continue;
-                const shown = JSON.parse(v.json);
-                const id = byAvatar.get(v.field.slice(GREETING_SHOWN.length))?.get(shown?.id);
-                if (id !== undefined) records.push({ kind: 'jsonValue', entity: /** @type {any} */ (view).id, field: v.field, json: JSON.stringify({ ...shown, id }) });
+                if (typeof v.field !== 'string' || !v.field.startsWith(SELECTED_GREETING_FIELD) || v.json === undefined) continue;
+                const selected = JSON.parse(v.json);
+                const id = byAvatar.get(v.field.slice(SELECTED_GREETING_FIELD.length))?.get(selected?.id);
+                if (id !== undefined) records.push({ kind: 'jsonValue', entity: /** @type {any} */ (view).id, field: v.field, json: JSON.stringify({ ...selected, id }) });
             }
         }
         if (records.length) await lib.store.commit(records);

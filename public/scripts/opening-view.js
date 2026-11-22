@@ -31,7 +31,7 @@
  */
 
 /**
- * @typedef {object} ShownFirst
+ * @typedef {object} PageFirstMessage
  * @property {Record<string, any>|undefined} first the page's first message
  * @property {number} count how many messages the page shows
  * @property {string} speaker the name of an alternative that names none
@@ -45,12 +45,12 @@
  * @typedef {{ kind: 'keep' }
  *   | { kind: 'clear' }
  *   | { kind: 'show', message: Record<string, any> }
- *   | { kind: 'update', updates: Record<string, any>, shownChanged: boolean }} OpeningView
+ *   | { kind: 'update', updates: Record<string, any>, displayedChanged: boolean }} OpeningView
  */
 
 /**
  * @param {OpeningState} state
- * @param {ShownFirst} page
+ * @param {PageFirstMessage} page
  * @returns {OpeningView}
  */
 export function openingView(state, page) {
@@ -89,18 +89,18 @@ export function openingView(state, page) {
 
     /** @param {number} at */
     const messageAt = (at) => {
-        const shown = info[at];
-        if (!shown || typeof swipes[at] !== 'string') return null;
+        const displayed = info[at];
+        if (!displayed || typeof swipes[at] !== 'string') return null;
         return {
-            name: shown.name,
-            is_user: shown.is_user,
-            is_system: shown.is_system,
-            ...(typeof shown.original_avatar === 'string' ? { original_avatar: shown.original_avatar } : {}),
-            ...(typeof shown.force_avatar === 'string' ? { force_avatar: shown.force_avatar } : {}),
-            send_date: shown.send_date,
+            name: displayed.name,
+            is_user: displayed.is_user,
+            is_system: displayed.is_system,
+            ...(typeof displayed.original_avatar === 'string' ? { original_avatar: displayed.original_avatar } : {}),
+            ...(typeof displayed.force_avatar === 'string' ? { force_avatar: displayed.force_avatar } : {}),
+            send_date: displayed.send_date,
             mes: swipes[at],
-            extra: shown.extra,
-            node_id: shown.node_id,
+            extra: displayed.extra,
+            node_id: displayed.node_id,
             swipes,
             swipe_info: info,
             swipe_id: at,
@@ -124,14 +124,14 @@ export function openingView(state, page) {
         // A card greeting the page shows with replies after it stays the text they follow, even as its card's changes.
         if (at < 0 || (!page.isStored(first.node_id) && swipes[at] !== first.mes)) return { kind: 'keep' };
         if (sameSwipes() && first.swipe_id === at) return { kind: 'keep' };
-        return { kind: 'update', updates: { swipes, swipe_info: info, swipe_id: at }, shownChanged: false };
+        return { kind: 'update', updates: { swipes, swipe_info: info, swipe_id: at }, displayedChanged: false };
     }
     if (!page.isProvisional(first.node_id)) return { kind: 'keep' };
 
     if (total === 0) return { kind: 'clear' };
     const message = messageAt(head.default_index ?? 0);
     if (!message) return { kind: 'keep' };
-    const shownChanged = message.node_id !== first.node_id || message.mes !== first.mes;
-    if (!shownChanged && sameSwipes() && first.swipe_id === message.swipe_id) return { kind: 'keep' };
-    return { kind: 'update', updates: message, shownChanged };
+    const displayedChanged = message.node_id !== first.node_id || message.mes !== first.mes;
+    if (!displayedChanged && sameSwipes() && first.swipe_id === message.swipe_id) return { kind: 'keep' };
+    return { kind: 'update', updates: message, displayedChanged };
 }

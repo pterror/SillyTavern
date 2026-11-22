@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { shownMacrosAnswer } from '../message-macros.js';
+import { displayedMacrosResponse } from '../message-macros.js';
 import path from 'node:path';
 
 import express from 'express';
@@ -24,7 +24,7 @@ import { requestStore, storeRoute, userStore } from '../user-stores.js';
 import { listBundles } from '../bundle-store.js';
 import { settingsDocumentOf } from '../settings-documents.js';
 import { openSettingsDocument } from '../settings-document.js';
-import { shownTextCounts } from '../shown-text-counts.js';
+import { textTokenCounts } from '../text-token-counts.js';
 import { cardTokenCounts } from '../card-token-counts.js';
 import { readSettingsFor } from '../settings-reads.js';
 import { wholeCharacter } from './characters.js';
@@ -255,16 +255,16 @@ function checkSettingsConflict(request, directories) {
 /**
  * The counts of the texts the page shows a count beside, as the saved settings make them.
  * @param {import('express').Request} request
- * @returns {Promise<{ shown_counts?: import('../shown-text-counts.js').ShownTextCounts, card_token_counts?: object }>}
+ * @returns {Promise<{ text_token_counts?: import('../text-token-counts.js').TextTokenCounts, card_token_counts?: object }>}
  */
-async function shownCountsOf(request) {
+async function textTokenCountsOf(request) {
     try {
         const context = savedIn(request)?.context ?? {};
-        const counts = await shownTextCounts(request.user.directories, context);
+        const counts = await textTokenCounts(request.user.directories, context);
         const { active_character: avatar } = readSettingsFor(request.user.directories, context, ['active_character']);
         const card = typeof avatar === 'string' && avatar ? await wholeCharacter(request, avatar) : null;
         const cardCounts = card ? await cardTokenCounts(request, { avatar, card }) : null;
-        return { ...(counts ? { shown_counts: counts } : {}), ...(cardCounts ? { card_token_counts: cardCounts } : {}) };
+        return { ...(counts ? { text_token_counts: counts } : {}), ...(cardCounts ? { card_token_counts: cardCounts } : {}) };
     } catch (error) {
         console.error('Could not count the shown texts:', error);
         return {};
@@ -292,7 +292,7 @@ router.post('/save', async function (request, response) {
         const stored = settingsSavedOver(request, directories);
         const keyHashes = {};
         seedKeyHashes(keyHashes, pageSettings(stored));
-        response.send({ result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await shownCountsOf(request) });
+        response.send({ result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await textTokenCountsOf(request) });
     } catch (err) {
         console.error(err);
         response.send(err);
@@ -306,9 +306,9 @@ router.post('/save', async function (request, response) {
  * @param {unknown} expectedHashes The hashes of the values the page changed, by the same keys.
  * @param {unknown} [shown] The macros the page draws in the open chat's messages, whose values the answer carries as
  *   the changed settings fill them in: `{ avatar_url, group_id, at, items: [{ node, speaker, sources }] }`.
- * @returns {Promise<{ status: 200, answer: { result: 'ok', settingsHash: number, keyHashes: Record<string, number>, shown_counts?: object, card_token_counts?: object, macro_values?: object[] } } | { status: 400 | 409, answer: Record<string, unknown> }>}
+ * @returns {Promise<{ status: 200, answer: { result: 'ok', settingsHash: number, keyHashes: Record<string, number>, text_token_counts?: object, card_token_counts?: object, macro_values?: object[] } } | { status: 400 | 409, answer: Record<string, unknown> }>}
  */
-export async function applySettingsChanges(request, sent, expectedHashes, shown) {
+export async function applySettingsChanges(request, sent, expectedHashes, displayedMacros) {
     const directories = request.user.directories;
     if (typeof sent !== 'object' || sent === null || Array.isArray(sent)) {
         return {
@@ -364,7 +364,7 @@ export async function applySettingsChanges(request, sent, expectedHashes, shown)
     for (const top of new Set(Object.keys(keys).map(key => key.split('.')[0]))) {
         if (Object.hasOwn(known, top)) seedKeyHashes(keyHashes, known[top], top);
     }
-    return { status: 200, answer: { result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await shownCountsOf(request), ...await shownMacrosAnswer(request, shown) } };
+    return { status: 200, answer: { result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await textTokenCountsOf(request), ...await displayedMacrosResponse(request, displayedMacros) } };
 }
 
 
@@ -380,7 +380,7 @@ export function carriedSettings(refused) {
         if (carried === undefined || carried === null) return next();
         delete request.body.settings_changes;
         try {
-            const applied = await applySettingsChanges(request, carried?.keys, carried?.expectedHashes, carried?.shown);
+            const applied = await applySettingsChanges(request, carried?.keys, carried?.expectedHashes, carried?.displayedMacros);
             if (applied.status !== 200) {
                 return response.status(applied.status).send({ ...applied.answer, settings_not_saved: true, error: { message: `The settings changed in another tab or device, so ${refused}.` } });
             }
@@ -395,8 +395,8 @@ export function carriedSettings(refused) {
 
 router.post('/save-partial', async function (request, response) {
     try {
-        const { keys: sent, expectedHashes, shown_macros: shown } = request.body ?? {};
-        const applied = await applySettingsChanges(request, sent, expectedHashes, shown);
+        const { keys: sent, expectedHashes, displayed_macros: displayedMacros } = request.body ?? {};
+        const applied = await applySettingsChanges(request, sent, expectedHashes, displayedMacros);
         return response.status(applied.status).send(applied.answer);
     } catch (err) {
         console.error(err);

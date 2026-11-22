@@ -165,7 +165,7 @@ async function storeCase({ label, router, settings, format, json, stream, avatar
         });
     }
 
-    const shown = (/** @type {{ session: string }} */ branch) => sessionPath(user.store, { avatar }, branch.session);
+    const sessionMessages = (/** @type {{ session: string }} */ branch) => sessionPath(user.store, { avatar }, branch.session);
 
     /** @param {{ failReply?: boolean }} [o] */
     async function generate({ failReply = false } = {}) {
@@ -215,7 +215,7 @@ async function storeCase({ label, router, settings, format, json, stream, avatar
             const before = Date.now();
             const result = await generate();
             const afterTime = Date.now();
-            const after = await shown(result.branch);
+            const after = await sessionMessages(result.branch);
             assert.equal(after.length, result.branch.messages.length + 2, `${label}: one user message and one reply`);
             const last = after[after.length - 1];
             assert.equal(last.mes, reply, `${label}: the stored reply is the generated text`);
@@ -229,7 +229,7 @@ async function storeCase({ label, router, settings, format, json, stream, avatar
             const result = await generate({ failReply: true });
             const generatedBy = Date.now();
             failures.reply = 0;
-            const after = await shown(result.branch);
+            const after = await sessionMessages(result.branch);
             const notSaved = result.warnings.find(w => w.kind === 'reply-not-saved');
             assert.ok(notSaved, `${label}: the page is told the reply wasn't saved`);
             assert.equal(notSaved.generation_id, result.id, `${label}: the warning names the generation`);
@@ -248,7 +248,7 @@ async function storeCase({ label, router, settings, format, json, stream, avatar
             const again = await (await fetch(`${base}/api/generation/store/${result.id}`, { method: 'POST' })).json();
             assert.equal(again.node_id, stored.node_id, `${label}: a second retry answers the same node, nothing new`);
 
-            const final = await shown(result.branch);
+            const final = await sessionMessages(result.branch);
             assert.equal(final.length, result.branch.messages.length + 2, `${label}: the reply is stored exactly once`);
             const last = final[final.length - 1];
             assert.equal(last.mes, reply);
@@ -268,7 +268,7 @@ async function storeCase({ label, router, settings, format, json, stream, avatar
             assert.match(body.error.message, /couldn't be saved \(disk is full\)/, `${label}: and why`);
             assert.equal(body.stored, undefined, `${label}: nothing is reported stored`);
             assert.equal(backend.hits.generations, generationsBefore, `${label}: nothing was generated`);
-            const after = await shown(branch);
+            const after = await sessionMessages(branch);
             assert.equal(after.length, branch.messages.length, `${label}: nothing was stored`);
         }
 
@@ -277,7 +277,7 @@ async function storeCase({ label, router, settings, format, json, stream, avatar
             const ref = randomUUID();
             const first = await post(branch, { ref });
             await first.arrayBuffer();
-            const afterFirst = await shown(branch);
+            const afterFirst = await sessionMessages(branch);
             const userNode = afterFirst[branch.messages.length].node_id;
             const replyNode = afterFirst[afterFirst.length - 1].node_id;
             const second = await post(branch, { ref, nodeId: replyNode });

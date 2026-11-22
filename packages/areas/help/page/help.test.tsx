@@ -108,7 +108,7 @@ function stand(first: PanelView = { open: false }, browsersLoaded: Promise<void>
                 }}
             >
                 <Help
-                    shown={compat.shown()}
+                    visible={compat.visible()}
                     old={old}
                     onRaise={(raise) => compat.onRaise(raise)}
                     onClose={() => compat.close()}

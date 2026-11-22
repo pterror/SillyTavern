@@ -132,8 +132,8 @@ export function redrawEditor(content, setup, drawWith) {
  */
 export function sourcePositionAt(node, offset) {
     for (let at = /** @type {Node | null} */ (node); at; at = at.parentNode) {
-        const drawnBy = readers.get(at);
-        if (drawnBy) return drawnBy.positionAt(node, offset);
+        const reader = readers.get(at);
+        if (reader) return reader.positionAt(node, offset);
     }
     return undefined;
 }
@@ -191,7 +191,7 @@ export function readerSelection(rendered) {
 }
 
 /** @type {WeakMap<Element, { key: string, reader: Reader, fade: ReturnType<typeof fadeIn>, text: string }>} */
-const shown = new WeakMap();
+const displayed = new WeakMap();
 
 /**
  * Shows a text in a container through the reader it keeps there, drawing only what changed since it last showed one.
@@ -202,7 +202,7 @@ const shown = new WeakMap();
  * @returns {Reader}
  */
 export function showText(container, text, setup, { fade = false } = {}) {
-    let held = shown.get(container);
+    let held = displayed.get(container);
     if (!held || held.key !== setup.key) {
         held?.reader.stop();
         // Text the container already shows doesn't fade in again in a new reader
@@ -210,10 +210,10 @@ export function showText(container, text, setup, { fade = false } = {}) {
         const made = { key: setup.key, reader: readerOf(setup, [fader, ...(setup.overlays?.() ?? [])]), fade: fader, text: held?.text ?? '' };
         redraws.set(made.reader.element, () => {
             const next = setup.now?.();
-            if (next && next.key !== made.key && shown.get(container) === made) showText(container, made.text, next);
+            if (next && next.key !== made.key && displayed.get(container) === made) showText(container, made.text, next);
         });
         held = made;
-        shown.set(container, held);
+        displayed.set(container, held);
     }
     if (fade) {
         let start = 0;
@@ -233,8 +233,8 @@ export function showText(container, text, setup, { fade = false } = {}) {
  * @param {Element} container
  */
 export function stopText(container) {
-    shown.get(container)?.reader.stop();
-    shown.delete(container);
+    displayed.get(container)?.reader.stop();
+    displayed.delete(container);
 }
 
 /**
@@ -284,9 +284,9 @@ export function textReader(setup, host = null) {
         get element() {
             return made.element;
         },
-        show(shown) {
-            text = shown;
-            made.show(shown);
+        show(nextText) {
+            text = nextText;
+            made.show(nextText);
         },
         positionAt: (node, offset) => made.positionAt(node, offset),
         stop: () => made.stop(),
@@ -299,8 +299,8 @@ export function textReader(setup, host = null) {
  * @param {TextSetup} setup
  * @returns {HTMLElement}
  */
-export function drawnText(text, setup) {
-    const drawn = readerOf(setup, setup.overlays?.() ?? []);
-    drawn.show(text);
-    return drawn.element;
+export function renderedText(text, setup) {
+    const rendering = readerOf(setup, setup.overlays?.() ?? []);
+    rendering.show(text);
+    return rendering.element;
 }

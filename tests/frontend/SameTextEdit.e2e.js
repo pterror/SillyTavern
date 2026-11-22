@@ -90,7 +90,7 @@ function message(page, mesId) {
 /**
  * @param {import('@playwright/test').Page} page
  */
-function shownTexts(page) {
+function visibleTexts(page) {
     // @ts-ignore
     return page.evaluate(() => stTest.context().chat.map(m => m.mes));
 }
@@ -200,7 +200,7 @@ test.describe('edit matching another swipe', () => {
         await startEdit(page, 2, replies[1]);
         await done(page, 2);
 
-        await expect.poll(() => shownTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[1], `Fine ${s}`]);
+        await expect.poll(() => visibleTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[1], `Fine ${s}`]);
         expect((await message(page, 2)).swipe_id).toBe(1);
         await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 2');
         await expectNoWarnings(page);
@@ -209,7 +209,7 @@ test.describe('edit matching another swipe', () => {
         await page.reload();
         await testSetup.awaitST({ page });
         await openCharacter(page, avatar);
-        await expect.poll(() => shownTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[1], `Fine ${s}`]);
+        await expect.poll(() => visibleTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[1], `Fine ${s}`]);
     });
 
     test('switches a reply only on Done when saving while typing is on', async ({ page }) => {
@@ -244,7 +244,7 @@ test.describe('edit matching another swipe', () => {
         await startEdit(page, 2, replies[1]);
         expect((await again).status()).toBe(409);
         await done(page, 2);
-        await expect.poll(() => shownTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[1], `Fine ${s}`]);
+        await expect.poll(() => visibleTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[1], `Fine ${s}`]);
         await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 2');
         expect(await storedAlternatives(page, first)).toEqual([spaced, replies[1]]);
         await expectNoWarnings(page);
@@ -265,7 +265,7 @@ test.describe('edit matching another swipe', () => {
         await expect(asked.locator('.mes_editor .cm-content')).toBeVisible({ timeout: 10000 });
         await asked.locator('.mes_editor .cm-content').fill('How far is it?');
         await asked.locator('.mes_edit_done').click({ force: true });
-        await expect.poll(() => shownTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[0]]);
+        await expect.poll(() => visibleTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[0]]);
         expect((await message(page, 1)).node_id).toBe(question);
         await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 1');
         expect(await storedAlternatives(page, question)).toEqual(['How far is it?']);
@@ -273,7 +273,7 @@ test.describe('edit matching another swipe', () => {
         await page.locator('#chat .mes[mesid="2"] .mes_edit').click();
         await page.locator('.mes_editor .cm-content').fill(replies[1]);
         await page.locator('#chat .mes[mesid="2"] .mes_edit_duplicate').click({ force: true });
-        await expect.poll(() => shownTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[1], `Fine ${s}`]);
+        await expect.poll(() => visibleTexts(page), { timeout: 10000 }).toEqual([`Hello ${s}`, 'How far is it?', replies[1], `Fine ${s}`]);
         await expect(page.locator('.mes_editor .cm-content')).toHaveCount(0);
         await expect.poll(() => notices(page), { timeout: 10000 }).toContain('same as swipe 2');
         expect(await storedAlternatives(page, first)).toEqual(replies);
@@ -403,7 +403,7 @@ test.describe('edit matching another swipe', () => {
         expect((await saved).ok()).toBe(true);
         await expect.poll(() => storedAlternatives(page, question), { timeout: 10000 }).toEqual([other, other]);
         expect((await message(page, 1)).node_id).toBe(question);
-        expect(await shownTexts(page)).toEqual([`Hello ${s}`, other, `Two days ${s}`]);
+        expect(await visibleTexts(page)).toEqual([`Hello ${s}`, other, `Two days ${s}`]);
         expect(await notices(page)).not.toContain('same as swipe');
         await expectNoWarnings(page);
     });

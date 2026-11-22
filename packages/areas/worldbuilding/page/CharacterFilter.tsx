@@ -3,20 +3,20 @@ import { useUi } from '@st/page/context';
 import { Name } from '@st/page/name';
 import type { Named } from '@st/page/name';
 import { CHARACTERS_FOUND_VIEW } from '../protocol.ts';
-import type { CharacterFilterShown, CharactersFoundView, FilterItem } from '../protocol.ts';
+import type { CharacterFilterView, CharactersFoundView, FilterItem } from '../protocol.ts';
 import { Picture } from './Label.tsx';
 import { useWb } from './context.ts';
 import { Icon } from './icons.tsx';
-import { shownView } from './views.ts';
+import { loadedView } from './views.ts';
 import { fill } from './words.ts';
 
 export type FilterChange = { exclude: boolean } | { add: FilterItem } | { remove: FilterItem };
 
-export const filterIsSet = (filter: CharacterFilterShown): boolean =>
+export const filterIsSet = (filter: CharacterFilterView): boolean =>
     filter.characters.length + filter.tags.length + filter.more > 0;
 
 export function CharacterFilterSentence(props: {
-    filter: CharacterFilterShown;
+    filter: CharacterFilterView;
     adding: boolean;
     onChange: (change: FilterChange) => void;
     onAdding: (adding: boolean) => void;
@@ -131,7 +131,7 @@ type Row = { item: FilterItem; key: string };
 function CharacterPicker(props: { leaveOut: string[]; onPick: (item: FilterItem) => void }) {
     const { client, focusActions, t } = useUi();
     const wb = useWb();
-    const found = shownView<CharactersFoundView>(client, CHARACTERS_FOUND_VIEW);
+    const found = loadedView<CharactersFoundView>(client, CHARACTERS_FOUND_VIEW);
     const [query, setQuery] = createSignal('');
     const [at, setAt] = createSignal(0);
     let field: HTMLInputElement | undefined;
@@ -147,12 +147,12 @@ function CharacterPicker(props: { leaveOut: string[]; onPick: (item: FilterItem)
             },
         });
     });
-    const shown = () => {
+    const current = () => {
         const view = found();
         return view && view.query !== null && query().trim() !== '' && view.query === query() ? view : null;
     };
     const rows = (): Row[] => {
-        const view = shown();
+        const view = current();
         if (!view) return [];
         return [
             ...view.characters.map((c) => ({ item: { character: c.key }, key: c.key })),
@@ -180,8 +180,8 @@ function CharacterPicker(props: { leaveOut: string[]; onPick: (item: FilterItem)
                 <span class="wb-pick-rows list-group" role="listbox" aria-label={heading}>
                     <For each={rows()}>
                         {(row, index) => {
-                            const character = () => shown()?.characters.find((c) => c.key === row.key) ?? null;
-                            const tag = () => shown()?.tags.find((g) => g.key === row.key) ?? null;
+                            const character = () => current()?.characters.find((c) => c.key === row.key) ?? null;
+                            const tag = () => current()?.tags.find((g) => g.key === row.key) ?? null;
                             return (
                                 <button
                                     type="button"

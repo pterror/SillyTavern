@@ -6,8 +6,8 @@ import { newUi, newUiStarted } from '../new-ui-page.js';
  * @param {string} id the command's id
  * @returns {string | undefined} the keys, or none if it has none or the page has not started
  */
-export function shownKeysOf(id) {
-    return newUiStarted() ? newUi().commands.shownKeys(id) : undefined;
+export function displayedKeysOf(id) {
+    return newUiStarted() ? newUi().commands.displayedKeys(id) : undefined;
 }
 
 const ARIA_MODIFIERS = new Map([['alt', 'Alt'], ['shift', 'Shift'], ['ctrl', 'Control'], ['control', 'Control'], ['meta', 'Meta'], ['cmd', 'Meta']]);

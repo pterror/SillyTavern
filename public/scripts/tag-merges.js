@@ -21,20 +21,20 @@ export function mergedTagTarget(id) {
 
 /**
  * @param {string[]} tagIds
- * @returns {{ id: string, shownId: string }[]}
+ * @returns {{ id: string, displayedId: string }[]}
  */
-export function shownTagIds(tagIds) {
+export function displayedTagIds(tagIds) {
     /** @type {Set<string>} */
     const seen = new Set();
-    /** @type {{ id: string, shownId: string }[]} */
-    const shown = [];
+    /** @type {{ id: string, displayedId: string }[]} */
+    const displayed = [];
     for (const id of tagIds) {
-        const shownId = typeof id === 'string' ? mergedTagTarget(id) : id;
-        if (seen.has(shownId)) continue;
-        seen.add(shownId);
-        shown.push({ id, shownId });
+        const displayedId = typeof id === 'string' ? mergedTagTarget(id) : id;
+        if (seen.has(displayedId)) continue;
+        seen.add(displayedId);
+        displayed.push({ id, displayedId });
     }
-    return shown;
+    return displayed;
 }
 
 /**

@@ -29,12 +29,12 @@ test.each([true, false])('loads embedded lore before revealing the drawer (succe
     let dispose = () => {};
     let compat!: ReturnType<typeof worldbuildingCompat>;
     const stop = createRoot((cleanup) => {
-        compat = worldbuildingCompat(client, { showPane: () => compat.paneShown(true), notify: () => {} });
+        compat = worldbuildingCompat(client, { showPane: () => compat.setPaneVisible(true), notify: () => {} });
         dispose = render(
             () => (
                 <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
                     <Worldbuilding
-                        shown={compat.shown()}
+                        visible={compat.visible()}
                         started={compat.started()}
                         target={compat.target()}
                         onTargetOpened={compat.targetOpened}
@@ -52,9 +52,9 @@ test.each([true, false])('loads embedded lore before revealing the drawer (succe
     try {
         expect(sent).toEqual(['worldbuilding.navigate']);
         expect(request).toMatchObject({ to: { kind: 'character', character: '42' } });
-        expect(compat.shown()).toBe(false);
+        expect(compat.visible()).toBe(false);
         await vi.waitFor(() => expect(compat.target()).toBeNull());
-        expect(compat.shown()).toBe(ok);
+        expect(compat.visible()).toBe(ok);
     } finally {
         dispose();
         stop();
@@ -116,12 +116,12 @@ test('does not reopen the old world when a reopened drawer resizes', async () =>
     let dispose = () => {};
     let compat!: ReturnType<typeof worldbuildingCompat>;
     const stop = createRoot((cleanup) => {
-        compat = worldbuildingCompat(client, { showPane: () => compat.paneShown(true), notify: () => {} });
+        compat = worldbuildingCompat(client, { showPane: () => compat.setPaneVisible(true), notify: () => {} });
         dispose = render(
             () => (
                 <UiProvider value={{ client, ...testCommands(), t: (text) => text }}>
                     <Worldbuilding
-                        shown={compat.shown()}
+                        visible={compat.visible()}
                         started={compat.started()}
                         target={compat.target()}
                         onTargetOpened={compat.targetOpened}
@@ -135,13 +135,13 @@ test('does not reopen the old world when a reopened drawer resizes', async () =>
         return cleanup;
     });
     try {
-        compat.paneShown(true);
+        compat.setPaneVisible(true);
         flushSync();
         const pane = host.querySelector('.wb-pane')!;
         let paneWidth = 1000;
         Object.defineProperty(pane, 'clientWidth', { get: () => paneWidth });
         for (const resize of resizes) resize();
-        compat.paneShown(false);
+        compat.setPaneVisible(false);
         flushSync();
         paneWidth = 0;
         for (const resize of resizes) resize();
@@ -152,10 +152,10 @@ test('does not reopen the old world when a reopened drawer resizes', async () =>
         for (const resize of resizes) resize();
         expect(resizes.length).toBeGreaterThan(0);
         expect(sent).toEqual(['worldbuilding.navigate']);
-        expect(compat.shown()).toBe(false);
+        expect(compat.visible()).toBe(false);
         finishOpening();
         await opened;
-        await vi.waitFor(() => expect(compat.shown()).toBe(true));
+        await vi.waitFor(() => expect(compat.visible()).toBe(true));
         paneWidth = 1000;
         for (const resize of resizes) resize();
         flushSync();

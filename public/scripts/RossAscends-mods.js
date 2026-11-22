@@ -69,8 +69,8 @@ let editorCountPending = false;
 
 const observerConfig = { childList: true, subtree: true };
 const countTokensDebounced = debounce(RA_CountCharTokens, debounce_timeout.relaxed);
-const countTokensWhenShownDebounced = debounce(countCharTokensIfShown, debounce_timeout.relaxed);
-const countTokensWhenShownSoonDebounced = debounce(countCharTokensIfShown, debounce_timeout.short);
+const countTokensWhenVisibleDebounced = debounce(countCharTokensIfVisible, debounce_timeout.relaxed);
+const countTokensWhenVisibleSoonDebounced = debounce(countCharTokensIfVisible, debounce_timeout.short);
 const checkStatusDebounced = debounce(RA_checkOnlineStatus, debounce_timeout.short);
 
 // eslint-disable-next-line no-restricted-syntax -- watches the page from before the ban: whatever changes it is to say so
@@ -82,7 +82,7 @@ const observer = new MutationObserver(function (mutations) {
         if (mutation.target.classList.contains('online_status_text')) {
             checkStatusDebounced();
         } else if (mutation.target.parentNode === SelectedCharacterTab) {
-            countCharTokensWhenShownSoon();
+            countCharTokensWhenVisibleSoon();
         } else if (mutation.target.classList.contains('mes_text')) {
             for (const element of mutation.target.getElementsByTagName('math')) {
                 element.childNodes.forEach(function (child) {
@@ -97,7 +97,7 @@ const observer = new MutationObserver(function (mutations) {
 
 observer.observe(document.documentElement, observerConfig);
 
-window.matchMedia('screen and (max-width: 1000px)').addEventListener('change', onCharacterEditorMaybeShown);
+window.matchMedia('screen and (max-width: 1000px)').addEventListener('change', onCharacterEditorMaybeVisible);
 
 
 var parsedUA = null;
@@ -193,7 +193,7 @@ function isCharacterEditorShowing() {
         && panel.getAttribute('data-active-menu') === 'rm_ch_create_block';
 }
 
-function countCharTokensIfShown() {
+function countCharTokensIfVisible() {
     if (!isCharacterEditorShowing()) {
         editorCountPending = true;
         return;
@@ -201,15 +201,15 @@ function countCharTokensIfShown() {
     RA_CountCharTokens();
 }
 
-export function countCharTokensWhenShown() {
-    countTokensWhenShownDebounced();
+export function countCharTokensWhenVisible() {
+    countTokensWhenVisibleDebounced();
 }
 
-function countCharTokensWhenShownSoon() {
-    countTokensWhenShownSoonDebounced();
+function countCharTokensWhenVisibleSoon() {
+    countTokensWhenVisibleSoonDebounced();
 }
 
-export function onCharacterEditorMaybeShown() {
+export function onCharacterEditorMaybeVisible() {
     if (editorCountPending && isCharacterEditorShowing()) {
         RA_CountCharTokens();
     }
@@ -229,7 +229,7 @@ export function takeCardCounts(counts) {
     if (!counts || typeof counts.avatar !== 'string' || !Array.isArray(counts.counts)) return;
     editedCardCounts = null;
     savedCardCounts = { avatar: counts.avatar, counts: counts.counts, tokenizer: counts.tokenizer ?? null };
-    countCharTokensWhenShown();
+    countCharTokensWhenVisible();
 }
 
 /**
@@ -730,5 +730,5 @@ export function takeGreetingTokenCount(answer) {
     if (!answer || editedCardCounts?.avatar !== answer.avatar || !Number.isFinite(answer.count)) return;
     editedCardCounts.counts.set(answer.text, answer.count);
     editedCardCounts.tokenizer = answer.tokenizer;
-    countCharTokensWhenShown();
+    countCharTokensWhenVisible();
 }

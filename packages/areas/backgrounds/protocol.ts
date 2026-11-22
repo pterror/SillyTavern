@@ -36,7 +36,7 @@ export type BackgroundsView = {
 
 export type ChatBackgroundsView = {
     chat: { backgrounds: Background[]; locked: Ref | null } | null;
-    shown: { url: string };
+    current: { url: string };
 };
 
 const ref = v.object({ file: v.pipe(v.string(), v.minLength(1)), chat: v.boolean() });

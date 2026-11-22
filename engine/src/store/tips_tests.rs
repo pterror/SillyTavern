@@ -188,23 +188,23 @@ impl Chats {
 
 /// What an entry shows, without its activity: where the chat is, or a group's split, latest tip and count.
 #[derive(Debug, PartialEq)]
-enum Shown {
+enum Displayed {
     At(Convo, u64),
     Group(Convo, Option<u64>, u64, u64),
 }
 
-fn shown(entries: Vec<Entry>) -> Vec<Shown> {
+fn displayed(entries: Vec<Entry>) -> Vec<Displayed> {
     entries
         .into_iter()
         .map(|e| match e {
-            Entry::At { chat, at, .. } => Shown::At(chat, at),
+            Entry::At { chat, at, .. } => Displayed::At(chat, at),
             Entry::Group {
                 chat,
                 split,
                 latest,
                 tips,
                 ..
-            } => Shown::Group(chat, split, latest, tips),
+            } => Displayed::Group(chat, split, latest, tips),
         })
         .collect()
 }
@@ -219,41 +219,41 @@ fn swipe_of_last_message_is_no_tip()
     let r1 = c.send(1, 1, Some(u));
     let r2 = c.send(1, 1, Some(u));
     assert_eq!(
-        shown(c.entries(Some(me))),
-        vec![Shown::At(me, r2)],
+        displayed(c.entries(Some(me))),
+        vec![Displayed::At(me, r2)],
         "a swipe leaves no tip"
     );
     c.go(1, r1);
     assert_eq!(
-        shown(c.entries(Some(me))),
-        vec![Shown::At(me, r1)],
+        displayed(c.entries(Some(me))),
+        vec![Displayed::At(me, r1)],
         "nor does going back to one"
     );
     let u2 = c.send(1, 1, Some(r1));
     let r3 = c.send(1, 1, Some(u2));
     c.go(1, r2);
     assert_eq!(
-        shown(c.entries(Some(me))),
-        vec![Shown::At(me, r2), Shown::Group(me, Some(u), r3, 1)],
+        displayed(c.entries(Some(me))),
+        vec![Displayed::At(me, r2), Displayed::Group(me, Some(u), r3, 1)],
         "the line left ends at r3, which branches off u"
     );
     let u3 = c.send(1, 1, Some(r2));
     let r4 = c.send(1, 1, Some(u3));
     c.go(1, r3);
     assert_eq!(
-        shown(c.entries(Some(me))),
-        vec![Shown::At(me, r3), Shown::Group(me, Some(u), r4, 1)],
+        displayed(c.entries(Some(me))),
+        vec![Displayed::At(me, r3), Displayed::Group(me, Some(u), r4, 1)],
         "the place gone back to is no tip while the chat is at it"
     );
     c.go(1, r4);
     assert_eq!(
-        shown(c.entries(Some(me))),
-        vec![Shown::At(me, r4), Shown::Group(me, Some(u), r3, 1)]
+        displayed(c.entries(Some(me))),
+        vec![Displayed::At(me, r4), Displayed::Group(me, Some(u), r3, 1)]
     );
     let r5 = c.send(1, 1, Some(u2));
     assert_eq!(
-        shown(c.entries(Some(me))),
-        vec![Shown::At(me, r5), Shown::Group(me, Some(u), r4, 2)],
+        displayed(c.entries(Some(me))),
+        vec![Displayed::At(me, r5), Displayed::Group(me, Some(u), r4, 2)],
         "r4 is left for r5, which branches off u too"
     );
     assert_eq!(c.tips(me, Some(u)), vec![r4, r3]);
@@ -270,29 +270,29 @@ fn moving_from_tip_splits_or_ends_it() {
     let d = c.send(1, 1, Some(b));
     c.go(1, a);
     assert_eq!(
-        shown(c.entries(Some(me))),
-        vec![Shown::At(me, a), Shown::Group(me, Some(a), d, 1)]
+        displayed(c.entries(Some(me))),
+        vec![Displayed::At(me, a), Displayed::Group(me, Some(a), d, 1)]
     );
     c.go(1, d);
     assert_eq!(
-        shown(c.entries(Some(me))),
-        vec![Shown::At(me, d)],
+        displayed(c.entries(Some(me))),
+        vec![Displayed::At(me, d)],
         "back at the tip, it is where the chat is"
     );
     let e = c.send(1, 1, Some(d));
     c.go(1, b);
     assert_eq!(
-        shown(c.entries(Some(me))),
-        vec![Shown::At(me, b), Shown::Group(me, Some(b), e, 1)],
+        displayed(c.entries(Some(me))),
+        vec![Displayed::At(me, b), Displayed::Group(me, Some(b), e, 1)],
         "the line went on to e"
     );
     let x = c.send(1, 1, None);
     assert_eq!(
-        shown(c.entries(Some(me))),
+        displayed(c.entries(Some(me))),
         vec![
-            Shown::At(me, x),
-            Shown::Group(me, None, b, 1),
-            Shown::Group(me, Some(b), e, 1)
+            Displayed::At(me, x),
+            Displayed::Group(me, None, b, 1),
+            Displayed::Group(me, Some(b), e, 1)
         ],
         "another opening splits off at the tree's root"
     );
@@ -309,8 +309,8 @@ fn jump_splits_at_common_ancestor() {
     c.go(1, left);
     c.go(1, right);
     assert_eq!(
-        shown(c.entries(Some(me))),
-        vec![Shown::At(me, right), Shown::Group(me, Some(fork), left, 1)]
+        displayed(c.entries(Some(me))),
+        vec![Displayed::At(me, right), Displayed::Group(me, Some(fork), left, 1)]
     );
     let mut seed = 7u64;
     let mut next = |n: u64| {
@@ -357,14 +357,14 @@ fn deleted_tip_leaves_its_group() {
     };
     c.s.commit_wait(vec![delete(b)]).unwrap();
     assert_eq!(
-        shown(c.entries(Some(me))),
-        vec![Shown::At(me, d), Shown::Group(me, Some(u), a, 1)]
+        displayed(c.entries(Some(me))),
+        vec![Displayed::At(me, d), Displayed::Group(me, Some(u), a, 1)]
     );
     c.s.commit_wait(vec![delete(a)]).unwrap();
-    assert_eq!(shown(c.entries(Some(me))), vec![Shown::At(me, d)]);
+    assert_eq!(displayed(c.entries(Some(me))), vec![Displayed::At(me, d)]);
     let above = c.msgs[&d].1.unwrap();
     c.s.commit_wait(vec![delete(d)]).unwrap();
-    assert_eq!(shown(c.entries(Some(me))), vec![Shown::At(me, above)]);
+    assert_eq!(displayed(c.entries(Some(me))), vec![Displayed::At(me, above)]);
     c.close();
 }
 
@@ -382,11 +382,11 @@ fn removed_split_hands_groups_to_parent() {
     c.go(1, b);
     c.go(1, elsewhere);
     assert_eq!(
-        shown(c.entries(Some(me))),
+        displayed(c.entries(Some(me))),
         vec![
-            Shown::At(me, elsewhere),
-            Shown::Group(me, Some(u), b, 1),
-            Shown::Group(me, Some(mid), a, 1)
+            Displayed::At(me, elsewhere),
+            Displayed::Group(me, Some(u), b, 1),
+            Displayed::Group(me, Some(mid), a, 1)
         ]
     );
     let below: Vec<u64> = c
@@ -410,8 +410,8 @@ fn removed_split_hands_groups_to_parent() {
     ));
     c.s.commit_wait(recs).unwrap();
     assert_eq!(
-        shown(c.entries(Some(me))),
-        vec![Shown::At(me, elsewhere), Shown::Group(me, Some(u), b, 2)]
+        displayed(c.entries(Some(me))),
+        vec![Displayed::At(me, elsewhere), Displayed::Group(me, Some(u), b, 2)]
     );
     assert_eq!(c.tips(me, Some(u)), vec![b, a]);
     c.close();
@@ -430,21 +430,21 @@ fn chat_entries_merge_by_activity() {
     c.go(2, a2);
     let b2 = c.send(2, 2, Some(g2));
     assert_eq!(
-        shown(c.entries(None)),
+        displayed(c.entries(None)),
         vec![
-            Shown::At(two, b2),
-            Shown::Group(two, Some(g2), a2, 1),
-            Shown::At(one, b1),
-            Shown::Group(one, Some(g1), a1, 1),
+            Displayed::At(two, b2),
+            Displayed::Group(two, Some(g2), a2, 1),
+            Displayed::At(one, b1),
+            Displayed::Group(one, Some(g1), a1, 1),
         ]
     );
     c.go(1, a1);
     assert_eq!(
-        shown(c.entries(None)),
+        displayed(c.entries(None)),
         vec![
-            Shown::At(one, a1),
-            Shown::At(two, b2),
-            Shown::Group(two, Some(g2), a2, 1)
+            Displayed::At(one, a1),
+            Displayed::At(two, b2),
+            Displayed::Group(two, Some(g2), a2, 1)
         ],
         "b1 is an alternative of where it went, and a1 no tip while the chat is at it"
     );
@@ -509,8 +509,8 @@ fn opened_bookmark_takes_the_moves() {
     c.go(1, b);
     let mark = Bookmark(9);
     assert_eq!(
-        shown(c.entries(None)),
-        vec![Shown::At(mark, b), Shown::Group(mark, Some(g), a, 1)]
+        displayed(c.entries(None)),
+        vec![Displayed::At(mark, b), Displayed::Group(mark, Some(g), a, 1)]
     );
     c.s.commit_wait(vec![rec("positionDelete", vec![Value::Id(9)])])
         .unwrap();
@@ -594,8 +594,8 @@ fn message_and_reply_in_one_commit_continue() {
     let (r, rr) = c.append_rec(Some(1), 1, Some(u));
     c.s.commit_wait(vec![ur, rr]).unwrap();
     assert_eq!(
-        shown(c.entries(Some(me))),
-        vec![Shown::At(me, r), Shown::Group(me, Some(g), a, 1)]
+        displayed(c.entries(Some(me))),
+        vec![Displayed::At(me, r), Displayed::Group(me, Some(g), a, 1)]
     );
     c.s.commit_wait(vec![rec(
         "pointerRoot",
@@ -608,10 +608,10 @@ fn message_and_reply_in_one_commit_continue() {
     )])
     .unwrap();
     assert_eq!(
-        shown(c.entries(Some(me))),
+        displayed(c.entries(Some(me))),
         vec![
-            Shown::Group(me, None, r, 1),
-            Shown::Group(me, Some(g), a, 1)
+            Displayed::Group(me, None, r, 1),
+            Displayed::Group(me, Some(g), a, 1)
         ],
         "at the tree's root the chat shows no message of its own"
     );

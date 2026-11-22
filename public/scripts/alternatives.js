@@ -56,9 +56,9 @@ export function canJumpToSwipeForMessage(messageId) {
 async function go(messageId, index) {
     const message = chat[messageId];
     if (!message) return;
-    const shown = Number(message.swipe_id ?? 0);
-    if (index === shown) return;
-    const direction = index > shown ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT;
+    const current = Number(message.swipe_id ?? 0);
+    if (index === current) return;
+    const direction = index > current ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT;
     await swipe(null, direction, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: messageId, forceSwipeId: index });
 }
 

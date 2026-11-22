@@ -9,7 +9,7 @@ const unique = (/** @type {string} */ name) => `${name} ${Date.now()}${Math.floo
  * @param {import('@playwright/test').Page} page
  * @param {string} name
  */
-async function renameShownWorld(page, name) {
+async function renameCurrentWorld(page, name) {
     const pane = page.locator('#Worldbuilding');
     await pane.getByRole('button', { name: 'World name' }).click();
     await page.keyboard.press('Control+A');
@@ -40,7 +40,7 @@ test.describe('world links', () => {
                 getOrCreatePersonaDescriptor();
                 personaStore.update(user_avatar, { lorebook: name });
             }, before);
-            await renameShownWorld(page, after);
+            await renameCurrentWorld(page, after);
             await expect.poll(() => page.evaluate(async () => {
                 const { chat_metadata } = await import('/scripts/chat-state.js');
                 const { getPersonaDescriptionLorebook } = await import('/scripts/personas.js');

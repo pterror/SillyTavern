@@ -119,13 +119,13 @@ function keySettingsIn(commands: Commands, element: HTMLElement, strings: String
         },
     });
     const inputs = [recorded(rebindKeys({ strings })), recorded(rebindMouse({ strings }))];
-    let shown = '';
+    let applied = '';
     let stop: () => void = () => undefined;
     const make = () => {
         const schema = commands.schema();
         const now = JSON.stringify(schema);
-        if (now === shown) return;
-        shown = now;
+        if (now === applied) return;
+        applied = now;
         stop();
         stop = settings({ element, inputs, overrides: commands.overrides, schema, strings });
     };
@@ -146,7 +146,7 @@ export function commandSurfaces({ commands, focusActions, holdShowsKeys, t }: Su
     let paletteCommands = new Map<string, Command>();
     let menuCommands = new Map<string, Command>();
     const paletteElement = surface('commandPalette');
-    const shown = palette({
+    const commandPalette = palette({
         rest: 0,
         commands: () => {
             const list = commands
@@ -175,7 +175,7 @@ export function commandSurfaces({ commands, focusActions, holdShowsKeys, t }: Su
     const stopCancels = [
         focusActions.attach(paletteElement, {
             cancel: () => {
-                shown.open.set(false);
+                commandPalette.open.set(false);
             },
         }),
         focusActions.attach(menuElement, {
@@ -213,7 +213,7 @@ export function commandSurfaces({ commands, focusActions, holdShowsKeys, t }: Su
             keys: ['$mod+k', '$mod+shift+p'],
             label: t('Command palette'),
             run: () => {
-                shown.open.set(true);
+                commandPalette.open.set(true);
             },
             typing: true,
         },
@@ -247,7 +247,7 @@ export function commandSurfaces({ commands, focusActions, holdShowsKeys, t }: Su
     );
 
     return {
-        palette: shown.open,
+        palette: commandPalette.open,
         /** Opens the menu with these commands below the anchor; with none that apply it opens nothing */
         openMenu: (anchor: Anchor, list: readonly Command[]) => {
             menuCommands = new Map(list.map((command) => [command.id, command]));
@@ -263,7 +263,7 @@ export function commandSurfaces({ commands, focusActions, holdShowsKeys, t }: Su
             stopClose();
             stopTrigger();
             stopSheet();
-            shown.stop();
+            commandPalette.stop();
             menu.stop();
         },
     };

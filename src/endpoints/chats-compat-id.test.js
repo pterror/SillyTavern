@@ -61,7 +61,7 @@ const conversationOf = (/** @type {string} */ name, /** @type {string} */ tab) =
 
 const openedId = async (/** @type {string} */ avatar, /** @type {string} */ tab) => (await postJson('/api/chats/open', { avatar_url: avatar }, tab)).data.chat;
 
-const shown = async (/** @type {string} */ avatar, /** @type {string} */ name, /** @type {string} */ tab) => (await chatNamed(user.store, { avatar }, name, tab))?.map(m => m.mes);
+const messagesOf = async (/** @type {string} */ avatar, /** @type {string} */ name, /** @type {string} */ tab) => (await chatNamed(user.store, { avatar }, name, tab))?.map(m => m.mes);
 
 test('gives two characters in one tab separate ids', async () => {
     await writeCharacter('ann.png', 'Ann');
@@ -84,8 +84,8 @@ test('gives two characters in one tab separate ids', async () => {
     assert.equal(annAgain, ann);
     assert.equal(perChat.get(annAgain), 'Ann\'s memories');
     assert.equal(perChat.get(await openedId('ben.png', tab)), 'Ben\'s memories');
-    assert.deepEqual(await shown('ann.png', ann, tab), ['Hi.', 'Hello Ann.']);
-    assert.deepEqual(await shown('ben.png', ben, tab), []);
+    assert.deepEqual(await messagesOf('ann.png', ann, tab), ['Hi.', 'Hello Ann.']);
+    assert.deepEqual(await messagesOf('ben.png', ben, tab), []);
 
     const other = newSessionKey();
     assert.notEqual(await openedId('ann.png', other), ann);
@@ -129,8 +129,8 @@ test('keeps the id and draft after a reply on a pinned bookmark', async () => {
     const replied = await postJson('/api/chats/message/append', { avatar_url: 'dot.png', after_node_id: pinnedAt, messages: [message(false, 'Two.')] }, tab);
     assert.equal(replied.status, 200);
     assert.equal(await openedId('dot.png', tab), id);
-    assert.deepEqual(await shown('dot.png', id, tab), ['Hi.', 'One.', 'Two.']);
-    assert.deepEqual(await shown('dot.png', id, newSessionKey()), ['Hi.', 'One.']);
+    assert.deepEqual(await messagesOf('dot.png', id, tab), ['Hi.', 'One.', 'Two.']);
+    assert.deepEqual(await messagesOf('dot.png', id, newSessionKey()), ['Hi.', 'One.']);
 });
 
 test('moves the tab to another tab\'s conversation without taking it over', async () => {
@@ -139,14 +139,14 @@ test('moves the tab to another tab\'s conversation without taking it over', asyn
     const second = newSessionKey();
     const firstId = await openedId('eva.png', first);
     await seedMessages(user.store, { avatar: 'eva.png' }, null, [message(false, 'Hi.'), message(true, 'From the first tab.')], { session: first });
-    assert.deepEqual(await shown('eva.png', first, second), ['Hi.', 'From the first tab.']);
+    assert.deepEqual(await messagesOf('eva.png', first, second), ['Hi.', 'From the first tab.']);
 
     const opened = await postJson('/api/chats/open', { avatar_url: 'eva.png', chat: firstId, make_current: true }, second);
     assert.deepEqual(opened.data.messages.map(m => m.mes), ['Hi.', 'From the first tab.']);
     assert.match(opened.data.chat, /^Eva - \d{4}-/);
     assert.notEqual(opened.data.chat, firstId);
     const tree = await treeOf(user.store, { avatar: 'eva.png' });
-    assert.equal(await shown('eva.png', `s${first}.${tree}`, second), undefined);
+    assert.equal(await messagesOf('eva.png', `s${first}.${tree}`, second), undefined);
 });
 
 after(async () => {

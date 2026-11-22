@@ -5,7 +5,7 @@ import { FOUND_VIEW, LAST_CHANGE_VIEW, LOOP_CHECK_VISITS_PER_WRITE } from '../pr
 import type { FoundView, LastChangeView, OpenEntryView, RelationKind } from '../protocol.ts';
 import { useWb } from './context.ts';
 import { dismissOn } from './dismiss.ts';
-import { shownView } from './views.ts';
+import { loadedView } from './views.ts';
 
 export function RelationsLine(props: {
     entry: OpenEntryView;
@@ -61,8 +61,8 @@ function NewRelation(props: {
 }) {
     const { client, focusActions, t } = useUi();
     const wb = useWb();
-    const found = shownView<FoundView>(client, FOUND_VIEW);
-    const lastChange = shownView<LastChangeView>(client, LAST_CHANGE_VIEW);
+    const found = loadedView<FoundView>(client, FOUND_VIEW);
+    const lastChange = loadedView<LastChangeView>(client, LAST_CHANGE_VIEW);
     const pickable = () => props.kinds.filter((kind) => kind.mergingInto === null);
     const [kind, setKind] = createSignal<string | null>(pickable()[0]?.id ?? null);
     const [query, setQuery] = createSignal('');
@@ -85,9 +85,9 @@ function NewRelation(props: {
         if (text.trim() !== '') void wb.act('worldbuilding.findEntries', { book: props.entry.book, query: text });
     };
     const results = () => {
-        const shown = found();
-        if (!shown || shown.book === null || query().trim() === '' || shown.query !== query()) return [];
-        return shown.entries.filter((found) => found.label.thing !== props.entry.entry);
+        const current = found();
+        if (!current || current.book === null || query().trim() === '' || current.query !== query()) return [];
+        return current.entries.filter((found) => found.label.thing !== props.entry.entry);
     };
     const relate = (targetEntry: string) => {
         const chosen = kind();

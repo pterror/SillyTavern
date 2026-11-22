@@ -1616,7 +1616,7 @@ fn random_page(
         let pos = unpermute(r, n, k);
         if desc { n - 1 - pos } else { pos }
     };
-    let mut shown = None;
+    let mut filtered = None;
     if let Some(ids) = &q.filter.ids {
         let mut s = Vec::new();
         let mut seen = HashSet::new();
@@ -1630,7 +1630,7 @@ fn random_page(
                 s.push((place(r), *e));
             }
         }
-        shown = Some(s);
+        filtered = Some(s);
     } else if let Read::Set(_, set) = read {
         let mut s = Vec::new();
         for &(e, kind, fav) in set {
@@ -1640,7 +1640,7 @@ fn random_page(
                 s.push((place(r), e));
             }
         }
-        shown = Some(s);
+        filtered = Some(s);
     } else if !whole && d.light && n <= q.cap {
         let mut s = Vec::new();
         for (r, e, kind, fav) in num.range(view, 0, n)? {
@@ -1648,20 +1648,20 @@ fn random_page(
                 s.push((place(r), e));
             }
         }
-        shown = Some(s);
+        filtered = Some(s);
     }
-    if let Some(mut shown) = shown {
-        shown.sort_unstable();
+    if let Some(mut filtered) = filtered {
+        filtered.sort_unstable();
         let (from, skip) = at.unwrap_or((0, q.offset));
-        let start = shown
+        let start = filtered
             .partition_point(|x| x.0 < from)
             .saturating_add(skip as usize)
-            .min(shown.len());
-        let end = start.saturating_add(q.limit).min(shown.len());
-        let cursor = (end - start == q.limit && end > start && end < shown.len())
-            .then(|| encode_position(shown[end - 1].0 + 1, 0));
-        let ids = shown[start..end].iter().map(|x| x.1).collect();
-        return Ok(((ids, false, cursor), Some(shown.len() as u64)));
+            .min(filtered.len());
+        let end = start.saturating_add(q.limit).min(filtered.len());
+        let cursor = (end - start == q.limit && end > start && end < filtered.len())
+            .then(|| encode_position(filtered[end - 1].0 + 1, 0));
+        let ids = filtered[start..end].iter().map(|x| x.1).collect();
+        return Ok(((ids, false, cursor), Some(filtered.len() as u64)));
     }
     if whole {
         let start = at.map_or(q.offset, |(p, _)| p);

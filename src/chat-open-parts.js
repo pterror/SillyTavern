@@ -1,6 +1,6 @@
 import { cardTokenCounts } from './card-token-counts.js';
 import { personaImagesAnswer } from './endpoints/avatars.js';
-import { shownTextCounts } from './shown-text-counts.js';
+import { textTokenCounts } from './text-token-counts.js';
 import { settingsContextOf } from './settings-reads.js';
 import { metadata_keys } from './authors-note.js';
 
@@ -30,14 +30,14 @@ async function openedCardCounts(request, opened, asked) {
  * @param {import('express').Request} request
  * @param {OpenedChat} opened
  */
-function openedShownCounts(request, opened) {
-    return shownTextCounts(request.user.directories, settingsContextOf({ avatar: opened.avatar, groupId: opened.groupId }), { chatNote: String(opened.metadata?.[metadata_keys.prompt] ?? '') });
+function openedTextTokenCounts(request, opened) {
+    return textTokenCounts(request.user.directories, settingsContextOf({ avatar: opened.avatar, groupId: opened.groupId }), { chatNote: String(opened.metadata?.[metadata_keys.prompt] ?? '') });
 }
 
 /** @type {Record<string, (request: import('express').Request, opened: OpenedChat, asked: any) => Promise<unknown>>} */
 const PARTS = {
     card_token_counts: openedCardCounts,
-    shown_counts: openedShownCounts,
+    text_token_counts: openedTextTokenCounts,
     personas: request => personaImagesAnswer(request),
 };
 

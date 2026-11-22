@@ -283,25 +283,25 @@ test('keeps names and marks rendered across theme and display changes', async ({
         await page.locator('#send_but').click();
         await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('It hangs by the door.', { timeout: 30000 });
         const sent = page.locator('#chat .mes[mesid="1"] .mes_text');
-        const drawn = async () => {
+        const rendered = async () => {
             await expect(sent.locator('.trigger-mark')).toHaveText(['lantern', 'Old Bell'], { timeout: 10000 });
             await expect(sent.locator('.chat-name')).toHaveText('Old Bell');
         };
-        await drawn();
+        await rendered();
 
         await page.evaluate(() => { window['$']('#themes').val('Celestial Macaron').trigger('change'); });
         await expect(page.locator('body')).toHaveClass(/bubblechat/);
-        await drawn();
+        await rendered();
 
         await page.evaluate(() => { window['$']('#chat_display').val('0').trigger('change'); });
         await expect(page.locator('body')).not.toHaveClass(/bubblechat/);
-        await drawn();
+        await rendered();
 
         await page.reload();
         await testSetup.awaitST({ page });
         await openCharacter(page, avatar);
         await expect(sent).toContainText('Old Bell', { timeout: 15000 });
-        await drawn();
+        await rendered();
     } finally {
         // The worker's later tests share its settings.
         if (theme !== null) await page.evaluate((name) => { window['$']('#themes').val(name).trigger('change'); }, theme);

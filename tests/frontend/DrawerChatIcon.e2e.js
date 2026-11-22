@@ -58,9 +58,9 @@ test.describe('Chat icon in the drawer bar', () => {
 
         await setStackedDrawers(page, true);
         await expect(chatIcon(page)).toBeVisible();
-        const firstShown = await page.locator('#top-settings-holder > .drawer').evaluateAll(drawers =>
+        const defaultEndRank = await page.locator('#top-settings-holder > .drawer').evaluateAll(drawers =>
             drawers.find(d => d.getBoundingClientRect().width > 0)?.id);
-        expect(firstShown).toBe('chat-button');
+        expect(defaultEndRank).toBe('chat-button');
     });
 
     test('brings forward a chat covered by fullscreen character management', async ({ page }) => {
