@@ -150,7 +150,7 @@ fn temp(name: &str) -> PathBuf {
 }
 
 #[test]
-fn a_bulk_load_stays_in_its_budget_and_stores_the_same_in_any() {
+fn bulk_load_stays_in_budget() {
     let budget = 256 << 20;
     let (a, b) = (temp("budget-roomy"), temp("budget-tight"));
     let (tight, sampled) = load(&b, Some(budget));

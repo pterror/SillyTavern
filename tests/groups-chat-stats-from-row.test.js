@@ -58,8 +58,8 @@ async function writeGroupWithChatFile(id, name, chatId, chatBytes) {
     await user.store.lib.writeGroup({ id, name, members: [] });
 }
 
-describe('the group routes take chat_size and date_last_chat from the group\'s chats, not the group chat files', () => {
-    test('the groups search', async () => {
+describe('group chat stats', () => {
+    test('come from the group\'s chats in the groups search', async () => {
         await writeGroupWithChatFile('g1', 'Quuxbrook', 'c1', 4321);
         await fixture.saveBranch(user.store, { group: 'g1' }, 'c1', [{}, { name: 'User', is_user: true, mes: 'hello there', send_date: 5678, extra: {} }]);
         const tree = await fixture.treeOf(user.store, { group: 'g1' });

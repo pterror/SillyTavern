@@ -71,7 +71,7 @@ async function chatOf(session = newSessionKey()) {
 const record = (nodeId, entry) => user.store.chats.recordItemization({ node_id: nodeId, entry });
 
 describe('recording and reading one message', () => {
-    test('normal completion returns final counts and removes its Stop hook', async () => {
+    test('returns final counts and removes the Stop hook on completion', async () => {
         const { ids } = await makeChat('Counted');
         const response = { locals: {}, headersSent: false, setHeader() {} };
         const entry = openGenerationStop(/** @type {any} */ ({ user: user.user }), /** @type {any} */ (response));
@@ -88,7 +88,7 @@ describe('recording and reading one message', () => {
         }
     });
 
-    test('Stop returns the saved reply while its final token count is stalled', { timeout: 1500 }, async () => {
+    test('returns the saved reply on Stop while the token count stalls', { timeout: 1500 }, async () => {
         const { ids } = await makeChat('Slow count');
         const response = { locals: {}, headersSent: false, setHeader() {} };
         const entry = openGenerationStop(/** @type {any} */ ({ user: user.user }), /** @type {any} */ (response));
@@ -107,7 +107,7 @@ describe('recording and reading one message', () => {
         assert.equal(entry.aborts.length, 0);
     });
 
-    test('a stored reply records the itemization the server built with its prompt', async () => {
+    test('records the server-built itemization with a stored reply', async () => {
         const { ids } = await makeChat('Recorded');
         const itemization = { api: 'openai', rawPrompt: 'server prompt', total: 3, parts: [{ part: 'main', tokens: 3 }] };
         const persisted = await persistAssistantReply({
@@ -122,7 +122,7 @@ describe('recording and reading one message', () => {
         assert.equal(read.body.previous_node_id, null, 'nothing above it has a raw prompt');
     });
 
-    test('an itemization that can\'t be stored leaves the reply stored and says so, to a stream too', async () => {
+    test('keeps the reply and reports an itemization that cannot be stored', async () => {
         const { ids } = await makeChat('Unstorable');
         const pending = {
             chat: await chatOf(), anchorNodeId: ids[4], name2: 'Alice', isSwipe: false, isContinue: false, anchorContent: null,
@@ -137,7 +137,7 @@ describe('recording and reading one message', () => {
         assert.ok(withWarning.includes(Buffer.from('itemization-not-saved')));
     });
 
-    test('an itemization that failed to be made leaves the reply stored and says so', async () => {
+    test('keeps the reply and reports an itemization that failed to build', async () => {
         const { ids } = await makeChat('Uncounted');
         const pending = {
             chat: await chatOf(), anchorNodeId: ids[4], name2: 'Alice', isSwipe: false, isContinue: false, anchorContent: null,
@@ -149,13 +149,13 @@ describe('recording and reading one message', () => {
         assert.deepEqual(pending.warnings.map(w => w.kind), ['itemization-not-saved']);
     });
 
-    test('a message without one answers 404', async () => {
+    test('returns 404 for a message without one', async () => {
         const { ids } = await makeChat('Without');
         assert.equal((await post('message', { node_id: ids[2] })).status, 404);
         assert.equal((await post('message', {})).status, 400);
     });
 
-    test('the previous one is the nearest message above holding a raw prompt', async () => {
+    test('finds the previous one at the nearest message with a raw prompt', async () => {
         const { ids } = await makeChat('Previous');
         await record(ids[0], { rawPrompt: 'first' });
         await record(ids[2], { presetName: 'no prompt here' });
@@ -165,7 +165,7 @@ describe('recording and reading one message', () => {
         assert.equal((await post('message', { node_id: ids[0] })).body.previous_node_id, null);
     });
 
-    test('recording the same itemization again writes nothing', async () => {
+    test('writes nothing when recording the same itemization again', async () => {
         const { ids } = await makeChat('Same');
         assert.equal(await record(ids[2], { rawPrompt: 'x', mesId: 2 }), 'written');
         assert.equal(await record(ids[2], { rawPrompt: 'x' }), 'unchanged');
@@ -174,7 +174,7 @@ describe('recording and reading one message', () => {
 });
 
 describe('the flag on loaded messages', () => {
-    test('a loaded chat flags its itemized messages and alternatives', async () => {
+    test('flags itemized messages and swipes in a loaded chat', async () => {
         const { ids } = await makeChat('Flags');
         const [alt] = await seedMessages(user.store, alice, ids[1], [reply('Flags two, again')]);
         await record(ids[2], { rawPrompt: 'a' });
@@ -186,7 +186,7 @@ describe('the flag on loaded messages', () => {
         assert.deepEqual(loaded.messages[2].swipe_info.map(flagOf), [true, true]);
     });
 
-    test('the flag is never stored in a message', async () => {
+    test('is never stored in a message', async () => {
         const { ids } = await makeChat('Stored');
         await record(ids[2], { rawPrompt: 'a' });
         const tree = await treeOf(user.store, alice);
@@ -203,7 +203,7 @@ describe('the flag on loaded messages', () => {
 });
 
 describe('clearing', () => {
-    test('/clear removes every itemization', async () => {
+    test('removes every itemization on /clear', async () => {
         const { ids } = await makeChat('Gone');
         const other = await makeChat('Also gone');
         await record(ids[2], { rawPrompt: 'two' });

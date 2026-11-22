@@ -7,7 +7,7 @@ beforeAll(() => {
 const { EventEmitter } = await import('../public/lib/eventemitter.js');
 
 describe('EventEmitter auto-fire events', () => {
-    test('a once listener added while the auto-fire event is being delivered still fires, once, with the emitted args', async () => {
+    test('fires a once listener added during delivery once with the emitted args', async () => {
         const emitter = new EventEmitter(['app_ready']);
         const calls = [];
         let added = false;
@@ -27,7 +27,7 @@ describe('EventEmitter auto-fire events', () => {
         expect(calls).toEqual([['a', 1]]);
     });
 
-    test('an on listener added during delivery fires once for that emit and again on the next one', async () => {
+    test('fires an on listener added during delivery for that emit and the next', async () => {
         const emitter = new EventEmitter(['app_ready']);
         const calls = [];
         let added = false;
@@ -45,7 +45,7 @@ describe('EventEmitter auto-fire events', () => {
         expect(calls).toEqual([['x'], ['y']]);
     });
 
-    test('a listener added after the emit finished is fired immediately with the last emitted args', async () => {
+    test('fires a late listener immediately with the last emitted args', async () => {
         const emitter = new EventEmitter(['app_ready']);
         const calls = [];
 
@@ -57,7 +57,7 @@ describe('EventEmitter auto-fire events', () => {
 });
 
 describe('EventEmitter ordinary events', () => {
-    test('a listener added during delivery of an ordinary event does not fire for the emit in progress', async () => {
+    test('skips a listener added during delivery for the emit in progress', async () => {
         const emitter = new EventEmitter(['app_ready']);
         const calls = [];
 

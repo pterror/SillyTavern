@@ -14,7 +14,7 @@ const cells = [
     { entry: 'd', rect: rect(110, 60) },
 ];
 
-test('a drop lands before the first cell the point is above or left of the middle of, the dragged one left out', () => {
+test("drops before the first cell past the pointer's midpoint", () => {
     expect(slotAt(cells, 20, 20, 'x')).toEqual({ after: null, before: 'a' });
     expect(slotAt(cells, 80, 20, 'x')).toEqual({ after: 'a', before: 'b' });
     expect(slotAt(cells, 200, 20, 'x')).toEqual({ after: 'b', before: 'c' });
@@ -24,7 +24,7 @@ test('a drop lands before the first cell the point is above or left of the middl
     expect(slotAt([], 0, 0, 'x')).toEqual({ after: null, before: null });
 });
 
-test('selected words become a key with their white space run together and none around them', () => {
+test('joins selected words into a key with collapsed whitespace', () => {
     expect(wordsOf('  the Salt\n  Wives ')).toBe('the Salt Wives');
     expect(wordsOf(' \n ')).toBe('');
 });
@@ -40,7 +40,7 @@ const relation = (kind: string, target: string, deleted = false): RelationOnCard
     weak: false,
 });
 
-test('a found entry says where it sits under the grouping kind, from its first live relation of that kind', () => {
+test('locates a found entry under the grouping by its first relation', () => {
     const found: FoundEntry = {
         label: { thing: '3', text: 'The Lantern House', shownAs: 'name' },
         picture: null,

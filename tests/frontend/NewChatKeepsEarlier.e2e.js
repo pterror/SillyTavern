@@ -25,7 +25,7 @@ async function chatWithReply(page, s, url) {
     await expect(page.locator('#send_but')).toBeVisible();
 }
 
-test.describe('a new chat keeps the earlier chat: it is listed and opens with all its messages', () => {
+test.describe('starting a new chat', () => {
     let s = '';
     /** @type {Awaited<ReturnType<typeof startLlamaCpp>>} */
     let mock;
@@ -41,14 +41,14 @@ test.describe('a new chat keeps the earlier chat: it is listed and opens with al
     /** @type {{ title: string, startNewChat: (page: import('@playwright/test').Page) => Promise<void> }[]} */
     const ways = [
         {
-            title: 'from the chat list',
+            title: 'keeps the previous chat when started from the chat list',
             startNewChat: async (page) => {
                 await openChatList(page);
                 await page.locator('#newChatFromManageScreenButton').click();
             },
         },
         {
-            title: 'through /newchat',
+            title: 'keeps the previous chat when started through /newchat',
             startNewChat: async (page) => {
                 await page.evaluate(async () => {
                     // @ts-ignore

@@ -50,7 +50,7 @@ const save = (/** @type {string} */ group, /** @type {string} */ name, /** @type
 
 const header = metadata => ({ chat_metadata: metadata, user_name: 'User', character_name: 'Pia' });
 
-test('an edited message is stored on its id; a message added without an id goes after the stored one before it', async () => {
+test('stores an edit by id and an id-less message after its predecessor', async () => {
     const group = await writeGroup();
     const tab = newSessionKey();
     const saved = await save(group, 'Talk', [header({ note_prompt: 'x' }), { name: 'Pia', is_user: false, mes: 'One.', send_date: 'x', extra: {} }], tab);
@@ -66,7 +66,7 @@ test('an edited message is stored on its id; a message added without an id goes 
     assert.equal(after[0].node_id, first.node_id, 'the edit landed on the same message');
 });
 
-test('an alternative is edited by its own id; one whose shown slot names another message, or with no id, is not saved', async () => {
+test('edits a swipe only by its own id', async () => {
     const group = await writeGroup();
     const tab = newSessionKey();
     await save(group, 'Swipes', [header({}), { name: 'Rho', is_user: false, mes: 'A.', send_date: 'x', extra: {}, swipes: ['A.', 'B.'], swipe_id: 0, swipe_info: [{}, {}] }], tab);
@@ -90,7 +90,7 @@ test('an alternative is edited by its own id; one whose shown slot names another
     assert.deepEqual(await mesOf(), ['A.', 'B, edited.']);
 });
 
-test('a save named by a message id makes a bookmark of that name there', async () => {
+test('makes a bookmark when a save is named by a message id', async () => {
     const group = await writeGroup();
     const tab = newSessionKey();
     await save(group, 'Greeting', [header({}), { name: 'Qin', is_user: false, mes: 'Hi.', send_date: 'x', extra: {} }], tab);

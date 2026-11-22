@@ -104,8 +104,8 @@ async function mergeAttributes(body, tab) {
     });
 }
 
-describe('POST /api/characters/chat (dedicated active-chat write path)', () => {
-    test('happy path: 200 with the tab\'s chat id, and the tab\'s session is at the chat', async () => {
+describe('POST /api/characters/chat', () => {
+    test('returns the chat id and moves the session to the chat', async () => {
         const createResponse = await create({ ch_name: 'Alice', description: 'desc', file_name: 'Alice' });
         expect(createResponse.status).toBe(200);
         const { tab } = await twoChats('Alice - Some Chat');
@@ -116,17 +116,17 @@ describe('POST /api/characters/chat (dedicated active-chat write path)', () => {
         expect(await shownBy(tab)).toEqual(['in Alice - Some Chat']);
     });
 
-    test('404 for an untracked avatar', async () => {
+    test('returns 404 for an unknown avatar', async () => {
         const response = await setChat({ avatar: 'Ghost.png', chat: 'Some Chat' });
         expect(response.status).toBe(404);
     });
 
-    test('400 for a missing avatar', async () => {
+    test('returns 400 for a missing avatar', async () => {
         const response = await setChat({ chat: 'Some Chat' });
         expect(response.status).toBe(400);
     });
 
-    test('400 for a missing chat', async () => {
+    test('returns 400 for a missing chat', async () => {
         const createResponse = await create({ ch_name: 'Alice', description: 'desc', file_name: 'Alice' });
         expect(createResponse.status).toBe(200);
 
@@ -135,8 +135,8 @@ describe('POST /api/characters/chat (dedicated active-chat write path)', () => {
     });
 });
 
-describe('/merge-attributes carves chat out the same way, and never writes it into the card', () => {
-    test('a chat-carrying merge payload updates the db row, not the card content', async () => {
+describe('/merge-attributes chat field', () => {
+    test('writes chat to the row, not the card', async () => {
         const createResponse = await create({ ch_name: 'Alice', description: 'desc', file_name: 'Alice' });
         expect(createResponse.status).toBe(200);
 
@@ -150,7 +150,7 @@ describe('/merge-attributes carves chat out the same way, and never writes it in
         expect(await shownBy(tab)).toEqual(['in Alice - Merged Chat']);
     });
 
-    test('a merge payload with no chat key leaves the existing db active_chat untouched', async () => {
+    test('keeps active_chat when the payload has no chat', async () => {
         const createResponse = await create({ ch_name: 'Alice', description: 'desc', file_name: 'Alice' });
         expect(createResponse.status).toBe(200);
         const { tab } = await twoChats('Alice - Original Chat');
@@ -163,9 +163,9 @@ describe('/merge-attributes carves chat out the same way, and never writes it in
     });
 });
 
-describe('/merge-attributes issues fresh per-field hashes instead of making the caller compute its own', () => {
+describe('/merge-attributes field hashes', () => {
 
-    test('omitting _loadedFieldHashes entirely answers with no hashes', async () => {
+    test('returns no hashes without _loadedFieldHashes', async () => {
         expect((await create({ ch_name: 'Alice', description: 'desc', file_name: 'Alice' })).status).toBe(200);
 
         const mergeResponse = await mergeAttributes({ avatar: 'Alice.png', description: 'no hashes requested' });
@@ -175,7 +175,7 @@ describe('/merge-attributes issues fresh per-field hashes instead of making the 
         expect(body.hashes).toBeUndefined();
     });
 
-    test('a successful save with _loadedFieldHashes gets back a `hashes` object with a fresh hash for every field it sent', async () => {
+    test('returns a fresh hash for every field sent', async () => {
         expect((await create({ ch_name: 'Alice', description: 'v1', file_name: 'Alice', personality: 'p1' })).status).toBe(200);
 
         const mergeResponse = await mergeAttributes({
@@ -195,7 +195,7 @@ describe('/merge-attributes issues fresh per-field hashes instead of making the 
         });
     });
 
-    test('echoing that exact server-issued hash back on the next save succeeds', async () => {
+    test('accepts a returned hash on the next save', async () => {
         expect((await create({ ch_name: 'Alice', description: 'v1', file_name: 'Alice' })).status).toBe(200);
 
         const first = await mergeAttributes({
@@ -217,7 +217,7 @@ describe('/merge-attributes issues fresh per-field hashes instead of making the 
         expect(card.data.description).toBe('v3');
     });
 
-    test('a stale/wrong echoed hash is still rejected with a 409 conflict - the check itself is unchanged', async () => {
+    test('rejects a stale hash with 409', async () => {
         expect((await create({ ch_name: 'Alice', description: 'v1', file_name: 'Alice' })).status).toBe(200);
 
         const mergeResponse = await mergeAttributes({

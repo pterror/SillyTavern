@@ -29,7 +29,7 @@ const lastSwipe = page => page.evaluate(() => {
 });
 
 test.describe('commands', () => {
-    test('the palette opens on Ctrl+K, lists commands with their keys, filters as one types, and runs one', async ({ page }) => {
+    test('opens on Ctrl+K and runs a filtered command', async ({ page }) => {
         await openChat(page);
         await chatBox(page).click();
         await page.keyboard.press(`${MOD}+k`);
@@ -48,7 +48,7 @@ test.describe('commands', () => {
         await expect(page.locator('#chat .mes_editor')).toHaveCount(0);
     });
 
-    test('Ctrl+Shift+P opens the palette too, and Escape closes it, giving focus back', async ({ page }) => {
+    test('opens on Ctrl+Shift+P and closes on Escape', async ({ page }) => {
         await openChat(page);
         await chatBox(page).click();
         await page.keyboard.press(`${MOD}+Shift+p`);
@@ -58,7 +58,7 @@ test.describe('commands', () => {
         await expect(chatBox(page)).toBeFocused();
     });
 
-    test('Escape in the palette closes only the palette, not the drawer under it', async ({ page }) => {
+    test('closes only the palette on Escape', async ({ page }) => {
         await openChat(page);
         await page.locator('#user-settings-button .drawer-toggle').click();
         await expect(page.locator('#user-settings-block')).toHaveClass(/openDrawer/);
@@ -69,7 +69,7 @@ test.describe('commands', () => {
         await expect(page.locator('#user-settings-block')).toHaveClass(/openDrawer/);
     });
 
-    test('keys from the empty chat box: Left swipes, Up edits the last message, Escape leaves the edit', async ({ page }) => {
+    test('handles Left, Up and Escape from the empty chat box', async ({ page }) => {
         await openChat(page);
         await chatBox(page).click();
         await page.keyboard.press('ArrowLeft');
@@ -81,7 +81,7 @@ test.describe('commands', () => {
         await expect(chatBox(page)).toBeFocused();
     });
 
-    test('Enter in the chat box sends', async ({ page }) => {
+    test('sends on Enter in the chat box', async ({ page }) => {
         const model = await startLlamaCpp();
         try {
             await testSetup.awaitST({ page });
@@ -105,7 +105,7 @@ test.describe('commands', () => {
         }
     });
 
-    test('a right click on a message opens its actions instead of the browser menu', async ({ page }) => {
+    test('opens message actions on right-click', async ({ page }) => {
         await openChat(page);
         const message = page.locator('#chat .mes').first();
         const prevented = page.evaluate(() => new Promise(resolve => {
@@ -125,7 +125,7 @@ test.describe('commands', () => {
         await expect(message.locator('.mes_editor')).toHaveCount(1);
     });
 
-    test('the right-click menu acts on the message data and enables what its data allows', async ({ page }) => {
+    test('enables right-click actions from the message data', async ({ page }) => {
         await openChat(page);
         const message = page.locator('#chat .mes[is_user="true"]').last();
         const id = Number(await message.getAttribute('mesid'));
@@ -147,7 +147,7 @@ test.describe('commands', () => {
         }, id)).toBe(false);
     });
 
-    test('a key rebound is the command key from then on, and is kept in the person settings', async ({ page }) => {
+    test('keeps a rebound key in the person settings', async ({ page }) => {
         await openChat(page);
         await page.evaluate(async () => {
             const { newUi } = await import('/scripts/new-ui-page.js');
@@ -162,7 +162,7 @@ test.describe('commands', () => {
         expect(kept).toEqual({ 'palette.open': { keys: ['$mod+shift+k'] } });
     });
 
-    test('a command rebound in the Keys settings runs from its new key, is kept, and resets', async ({ page }) => {
+    test('rebinds, keeps and resets a command in Keys settings', async ({ page }) => {
         await openChat(page);
         const kept = () => page.evaluate(async () => (await import('/scripts/power-user.js')).power_user.keybindings);
         const cheatsheet = page.locator('.commandCheatsheet:popover-open');
@@ -215,7 +215,7 @@ test.describe('commands', () => {
     const MACRO_FIELDS = 'label[for=stscript_autocomplete_showInAllMacroFields]';
     const HOLD_OVERLAY = 'label[for=hotkey_overlay]';
 
-    test('suggestions are asked for on Ctrl+Space, as the settings say too', async ({ page }) => {
+    test('requests suggestions on Ctrl+Space', async ({ page }) => {
         const keys = await suggestionKeys(page);
         expect(keys).toContain('Ctrl');
         expect(keys).toContain('Space');
@@ -223,7 +223,7 @@ test.describe('commands', () => {
         await expect(page.locator(HOLD_OVERLAY)).toHaveText('Show hotkeys while holding Ctrl');
     });
 
-    test('suggestions are asked for on Option+Esc on a Mac, which Ctrl+Space would clash with', async ({ page }) => {
+    test('requests suggestions on Option+Esc on a Mac', async ({ page }) => {
         await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' }));
         const keys = await suggestionKeys(page);
         expect(keys).toContain('⌥');
@@ -233,7 +233,7 @@ test.describe('commands', () => {
         await expect(page.locator(HOLD_OVERLAY)).toHaveText('Show hotkeys while holding ⌘');
     });
 
-    test('the editor actions are commands: find and replace is listed with its key, and runs only while an editor has focus', async ({ page }) => {
+    test('runs find and replace only while an editor has focus', async ({ page }) => {
         await openChat(page);
         await page.locator('body').click({ position: { x: 1, y: 1 } });
         await page.keyboard.press('Shift+Slash');
@@ -246,7 +246,7 @@ test.describe('commands', () => {
         await expect(page.locator('.cm-search')).toBeVisible();
     });
 
-    test('undo, redo and select all run on the focused editor, by their keys and from the palette', async ({ page }) => {
+    test('runs undo, redo and select all on the focused editor', async ({ page }) => {
         await openChat(page);
         const box = chatBox(page);
         await box.click();
@@ -273,7 +273,7 @@ test.describe('commands', () => {
         await expect(box).toHaveText('x');
     });
 
-    test('Ctrl+Y redoes on a platform other than a Mac', async ({ page }) => {
+    test('redoes on Ctrl+Y outside a Mac', async ({ page }) => {
         await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'Linux x86_64' }));
         await openChat(page);
         const box = chatBox(page);
@@ -285,7 +285,7 @@ test.describe('commands', () => {
         await expect(box).toHaveText('one two');
     });
 
-    test('Ctrl+A outside an editor still selects the page text', async ({ page }) => {
+    test('selects the page text on Ctrl+A outside an editor', async ({ page }) => {
         await openChat(page);
         await page.locator('body').click({ position: { x: 1, y: 1 } });
         await page.keyboard.press(`${MOD}+a`);

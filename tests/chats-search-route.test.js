@@ -48,7 +48,7 @@ const msg = (/** @type {string} */ mes) => ({ name: 'Bob', is_user: false, is_sy
 const labels = (/** @type {any[]} */ rows) => rows.map(r => r.label);
 
 describe('POST /api/chats/search', () => {
-    test('finds a chat by a part of a word in its messages: paged with scan_cursor, and the whole list for upstream\'s callers', async () => {
+    test('finds a chat by part of a word in its messages', async () => {
         const [, second] = await fixture.seedMessages(user.store, { avatar: 'Bob.png' }, null, ['first', 'wandering about'].map(msg), { session: SESSION });
         const tree = await fixture.treeOf(user.store, { avatar: 'Bob.png' });
         await user.store.chats.createBookmark({ tree, node_id: second, name: 'The walk', mode: 2, actor: { user: 'u', session: SESSION } });

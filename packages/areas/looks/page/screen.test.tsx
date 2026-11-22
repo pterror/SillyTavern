@@ -11,7 +11,7 @@ import { LookScreen, glyphDeclarations, supplierOf } from './LookScreen.tsx';
 
 const layer = (entries: [string, string][]) => new Map(entries);
 
-test('glow, shadow and blur are parts of one filter: writing one keeps the others', () => {
+test('keeps other filter parts when writing glow, shadow or blur', () => {
     const shown = layer([['filter', 'blur(0.5px) drop-shadow(2px 2px 3px #000000)']]);
     expect(readEffect('glow', shown)).toBe(null);
     expect(readEffect('shadow', shown)).toEqual({ color: '#000000', distance: 2, softness: 3 });
@@ -26,7 +26,7 @@ test('glow, shadow and blur are parts of one filter: writing one keeps the other
     expect(filterParts('none')).toEqual({});
 });
 
-test('a gradient color reads back as its stops and direction; going back to one color clears what only the gradient wrote', () => {
+test('reads a gradient color back as its stops and direction', () => {
     const gradient = layer([
         ['color', '#f6cf86'],
         ['background-image', 'linear-gradient(90deg, #f6cf86, #ec8f6f)'],
@@ -42,7 +42,7 @@ test('a gradient color reads back as its stops and direction; going back to one 
     );
 });
 
-test('a tool draws its letter with the effect as the state shows it, or as it would be turned on', () => {
+test("previews each tool's effect on its letter", () => {
     expect(glyphDeclarations('glow', layer([]))).toEqual([
         { property: 'color', value: 'currentColor' },
         { property: 'filter', value: 'drop-shadow(0 0 6px #f0965a)' },
@@ -57,7 +57,7 @@ const shownAt = (property: string, value: string, state: LookState, level: numbe
     level,
 });
 
-test('an effect is edited where the state sets it, else on the thing itself', () => {
+test('edits an effect at the level that sets it', () => {
     const shown = [shownAt('filter', 'drop-shadow(0 0 4px #9cc3f0)', 'wordPointed', 0)];
     expect(supplierOf('glow', 'wordPointed', shown, 2)).toBe(0);
     expect(supplierOf('glow', 'selected', shown, 2)).toBe(2);
@@ -133,7 +133,7 @@ function stand(view: LookView) {
 
 const byLabel = (host: HTMLElement, label: string) => host.querySelector(`[aria-label="${label}"]`) as HTMLElement;
 
-test('the screen names the thing, its uses with where they live, and each state as a scene', () => {
+test('names the thing, its uses and each state', () => {
     const { host } = stand(VIEW);
     expect(host.querySelector('.look-back')?.textContent).toBe('Ilse Varro');
     expect(host.querySelector('.look-uchip')?.textContent).toContain('Lantern House regulars');
@@ -147,7 +147,7 @@ test('the screen names the thing, its uses with where they live, and each state 
     expect((host.querySelector('.look-notein') as HTMLInputElement).value).toBe('the innkeeper');
 });
 
-test('a dim tool turns its effect on for just this name, in the state picked, with one action', () => {
+test("turns on a dim tool's effect for this name in one action", () => {
     const { host, sent } = stand(VIEW);
     byLabel(host, 'Word hover or focus').click();
     flushSync();
@@ -172,7 +172,7 @@ test('a dim tool turns its effect on for just this name, in the state picked, wi
     ]);
 });
 
-test('Applies to lists the thing’s chain and moves the effect to the level chosen; Reset takes it off its level', () => {
+test('moves an effect to the chosen level and resets it', () => {
     const { host, sent } = stand(VIEW);
     byLabel(host, 'Word hover or focus').click();
     flushSync();
@@ -208,7 +208,7 @@ test('Applies to lists the thing’s chain and moves the effect to the level cho
     });
 });
 
-test('the CSS panel shows the controls’ lines apart and sends what is typed for the thing’s level', () => {
+test("sends typed CSS for the thing's level", () => {
     const { host, sent } = stand(VIEW);
     byLabel(host, 'Word hover or focus').click();
     flushSync();
@@ -231,7 +231,7 @@ test('the CSS panel shows the controls’ lines apart and sends what is typed fo
     });
 });
 
-test('+ shared look offers the looks not in use and uses the one picked', () => {
+test('offers unused shared styles under + shared look', () => {
     const { host, sent } = stand(VIEW);
     (host.querySelector('.look-uadd') as HTMLElement).click();
     flushSync();
@@ -242,7 +242,7 @@ test('+ shared look offers the looks not in use and uses the one picked', () => 
     expect(sent.at(-1)).toEqual({ type: 'looks.use', payload: { thing: '7', shared: 'b', before: null } });
 });
 
-test('clicking the marked word opens the mark’s settings, which are the theme’s', () => {
+test("opens the theme's mark settings on clicking the marked word", () => {
     const { host, sent } = stand(VIEW);
     (host.querySelector('.look-mkbtn') as HTMLElement).click();
     flushSync();

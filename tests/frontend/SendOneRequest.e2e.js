@@ -5,7 +5,7 @@ import { startLlamaCpp, createCharacter, openCharacter, connectLlamaCpp } from '
 test.describe('sending a message', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('is one request, nothing is written after the reply, and the stored chat is as the page showed it', async ({ page }) => {
+    test('makes one request and stores the chat as shown', async ({ page }) => {
         const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const mock = await startLlamaCpp({ reply: n => `Mock reply ${n} ${s}.` });
         try {
@@ -49,7 +49,7 @@ test.describe('sending a message', () => {
     });
 
     for (const streaming of [true, false]) {
-        test(`a new swipe shows nothing of the alternative it swiped from, then only what the server stored (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
+        test(`shows only the stored text in a new swipe (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
             const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
             const mock = await startLlamaCpp({ reply: n => `Mock reply ${n} ${s}.`, delayMs: 1500 });
             try {

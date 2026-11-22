@@ -81,7 +81,7 @@ describe('NovelAI settings', () => {
         expect(naiSettings.math1_temp).toBe(0);
     });
 
-    test('applying a catalog name waits for persistence and updates the generation settings directly', async () => {
+    test('applies a catalog name directly and waits for persistence', async () => {
         const { saveSettings } = await import('../public/script.js');
         loadNovelSettings({ novelai_setting_names: ['Direct'], novelai_settings: [JSON.stringify({ ...naiSettings, temperature: 1.25, math1_temp: 0 })] }, { ...naiSettings });
         let finish;

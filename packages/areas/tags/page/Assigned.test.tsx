@@ -41,7 +41,7 @@ function mount() {
     });
     return { list, host, remove, expand, activate };
 }
-test('a tag refresh preserves chip and removal-button focus while updating its name and look', () => {
+test('keeps chip and removal focus across a tag refresh', () => {
     const s = mount();
     s.list.show({ tags: [tag('one'), tag('two')], skipped: 0 });
     const chip = s.host.querySelector('#one')!;
@@ -57,7 +57,7 @@ test('a tag refresh preserves chip and removal-button focus while updating its n
     expect(s.activate).not.toHaveBeenCalled();
     expect(s.host.querySelector('#one')).toBe(chip);
 });
-test('expansion is an action, and snapshots control the overflow and removable state', () => {
+test('controls overflow and removability from snapshots', () => {
     const s = mount();
     s.list.show({ tags: [{ ...tag('one'), removable: false }], skipped: 5 });
     expect(s.host.querySelector('.tag_remove')).toBeNull();

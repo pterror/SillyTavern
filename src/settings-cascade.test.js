@@ -30,33 +30,33 @@ function levels(stated) {
     return ['tab', 'chat', 'character', 'device', 'user', 'default'].map(level => ({ level, ...stated[level] }));
 }
 
-test('the closest level that states a field supplies it', () => {
+test('takes a field from the closest level that states it', () => {
     const ls = levels({ user: { overrides: { temp: 0.7 } }, chat: { overrides: { temp: 0.2 } } });
     assert.deepEqual(resolveField(ls, 'temp', catalog), { value: 0.2, from: 'override', index: 1 });
 });
 
-test('a bundle stated at a closer level beats a farther override of a field it holds', () => {
+test('prefers a closer bundle over a farther field override', () => {
     const ls = levels({ character: { bundles: { preset: 'preset:Q' } }, user: { overrides: { temp: 0.7 } } });
     assert.deepEqual(resolveField(ls, 'temp', catalog), { value: 0.5, from: 'bundle', bundle: 'preset:Q', index: 2 });
 });
 
-test('a closer override of one field keeps the farther bundle for the rest', () => {
+test('keeps the farther bundle for fields a closer override skips', () => {
     const ls = levels({ character: { overrides: { temp: 0.3 } }, user: { bundles: { preset: 'preset:P' } } });
     assert.equal(resolveField(ls, 'temp', catalog).value, 0.3);
     assert.deepEqual(resolveField(ls, 'top_p', catalog), { value: 0.9, from: 'bundle', bundle: 'preset:P', index: 4 });
 });
 
-test('at one level an override beats the bundle the level states', () => {
+test('prefers an override over the bundle at the same level', () => {
     const ls = levels({ user: { bundles: { preset: 'preset:P' }, overrides: { temp: 0.8 } } });
     assert.equal(resolveField(ls, 'temp', catalog).value, 0.8);
 });
 
-test('a bundle without the field lets it fall through to the next level', () => {
+test('falls through a bundle without the field', () => {
     const ls = levels({ character: { bundles: { preset: 'preset:Q' } }, user: { bundles: { preset: 'preset:P' } } });
     assert.deepEqual(resolveField(ls, 'rep_pen', catalog), { value: 1.1, from: 'bundle', bundle: 'preset:P', index: 4 });
 });
 
-test('a profile states its bundles at its level; a statement made there directly beats the profile\'s', () => {
+test('prefers a direct statement over the profile bundle at its level', () => {
     const viaProfile = levels({ user: { profile: 'profile:Work' } });
     assert.equal(resolveField(viaProfile, 'temp', catalog).value, 0.5);
     assert.equal(resolveField(viaProfile, 'input_sequence', catalog).value, '<|im_start|>user');
@@ -64,7 +64,7 @@ test('a profile states its bundles at its level; a statement made there directly
     assert.equal(resolveField(direct, 'temp', catalog).value, 1.0);
 });
 
-test('a level a field\'s kind may not use is skipped: no chat or character changes a reader-bound setting', () => {
+test('skips levels a field kind may not use', () => {
     const ls = levels({ chat: { overrides: { blur: 0 } }, character: { bundles: { theme: 'theme:Dark' } }, device: { overrides: { blur: 4 } } });
     assert.deepEqual(resolveField(ls, 'blur', catalog), { value: 4, from: 'override', index: 3 });
     const generation = levels({ device: { overrides: { temp: 0.1 } }, user: { overrides: { temp: 0.6 } } });
@@ -73,7 +73,7 @@ test('a level a field\'s kind may not use is skipped: no chat or character chang
     assert.equal(resolveField(levels({ device: { overrides: { tts_voice: 'v' } } }), 'tts_voice', catalog).value, 'v');
 });
 
-test('the order is a setting: stated at a level for every field, or for one field', () => {
+test('reads the order as a setting per level or per field', () => {
     const order = ['tab', 'device', 'user', 'chat', 'character', 'default'];
     const everyField = levels({ device: { overrides: { [ORDER_FIELD]: order } }, chat: { overrides: { temp: 0.2 } }, user: { overrides: { temp: 0.9 } } });
     assert.equal(resolveField(everyField, 'temp', catalog).value, 0.9);
@@ -85,7 +85,7 @@ test('the order is a setting: stated at a level for every field, or for one fiel
     assert.equal(resolveField(oneField, 'top_p', catalog).value, 0.1);
 });
 
-test('in a group, the speaking character\'s statements come before the group\'s', () => {
+test('puts the speaking character before the group', () => {
     const ls = [
         { level: 'tab' }, { level: 'chat' },
         { level: 'character', overrides: { temp: 0.3 } },
@@ -97,11 +97,11 @@ test('in a group, the speaking character\'s statements come before the group\'s'
     assert.deepEqual(levelOrder(ls, 'temp', catalog), [0, 1, 2, 3, 5, 6]);
 });
 
-test('nothing stated anywhere resolves to nothing', () => {
+test('resolves to nothing when nothing is stated', () => {
     assert.deepEqual(resolveField(levels({}), 'temp', catalog), { value: undefined, index: -1, from: 'none' });
 });
 
-test('an edit goes to the level supplying the value, or the user when it comes from the default', () => {
+test('writes an edit to the supplying level or the user', () => {
     const ls = levels({ character: { overrides: { temp: 0.3 } }, default: { overrides: { top_p: 1 } } });
     assert.deepEqual(editField(ls, 'temp', 0.4, catalog), { op: 'set', index: 2, field: 'temp', value: 0.4 });
     assert.deepEqual(editField(ls, 'top_p', 0.5, catalog), { op: 'set', index: 4, field: 'top_p', value: 0.5 });
@@ -111,21 +111,21 @@ test('an edit goes to the level supplying the value, or the user when it comes f
     assert.throws(() => editField(ls, 'temp', 0.4, catalog, 5));
 });
 
-test('an override equal to what its level would resolve without it is not stored: setting it deletes the override', () => {
+test('deletes an override equal to the inherited value', () => {
     const ls = levels({ chat: { overrides: { temp: 0.3 } }, user: { bundles: { preset: 'preset:P' } } });
     assert.deepEqual(editField(ls, 'temp', 1.0, catalog), { op: 'delete', index: 1, field: 'temp' });
     assert.equal(editField(ls, 'top_p', 0.9, catalog, 1), null);
     assert.equal(editField(ls, 'temp', 0.3, catalog), null);
 });
 
-test('save to preset folds a level\'s overrides of the bundle\'s fields into it; reset drops them', () => {
+test('folds level overrides into the preset on save and drops them on reset', () => {
     const user = { level: 'user', bundles: { preset: 'preset:P' }, overrides: { temp: 0.8, top_p: 0.9, input_sequence: 'x' } };
     assert.deepEqual(foldIntoBundle(user, 'preset', catalog), { bundle: 'preset:P', fields: { temp: 0.8 }, drop: ['temp', 'top_p'] });
     assert.equal(foldIntoBundle({ level: 'chat', overrides: { temp: 1 } }, 'preset', catalog), null);
     assert.deepEqual(resetGroup(user, 'preset', catalog), ['temp', 'top_p']);
 });
 
-test('a combined list: each level adds its items, a closer one may remove inherited ones', () => {
+test('merges combined lists with closer removals', () => {
     const chat = { items: ['chat-book'], minus: ['global-b'] };
     const character = { items: ['char-book', 'global-a'] };
     const user = { items: ['global-a', 'global-b'] };

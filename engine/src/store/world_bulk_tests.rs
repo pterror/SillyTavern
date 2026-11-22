@@ -111,7 +111,7 @@ fn position_of(json: &str, target: u64) -> String {
 }
 
 #[test]
-fn a_bulk_job_is_found_by_its_marker_while_its_field_says_it_runs() {
+fn running_bulk_job_found_by_marker() {
     let store = opened("marker");
     let running = || store.chat_read(world_bulk::running_jobs).unwrap();
     store
@@ -145,7 +145,7 @@ fn a_bulk_job_is_found_by_its_marker_while_its_field_says_it_runs() {
 }
 
 #[test]
-fn the_whole_world_is_walked_by_its_entries_keys_and_a_walk_goes_on_past_what_changed_meanwhile() {
+fn world_walk_continues_past_changes() {
     let store = opened("world");
     assert_eq!(
         walk_all(&store, &Selected::World, 3),
@@ -168,7 +168,7 @@ fn the_whole_world_is_walked_by_its_entries_keys_and_a_walk_goes_on_past_what_ch
 }
 
 #[test]
-fn words_are_walked_in_entity_order_each_entry_as_it_is_when_the_walk_reaches_it() {
+fn words_walked_in_entity_order() {
     let store = opened("words");
     assert_eq!(
         walk_all(&store, &lamp(), 2),
@@ -195,7 +195,7 @@ fn words_are_walked_in_entity_order_each_entry_as_it_is_when_the_walk_reaches_it
 }
 
 #[test]
-fn picked_entries_are_walked_in_their_order_leaving_out_those_no_longer_in_the_world() {
+fn picked_entries_walked_in_order() {
     let store = opened("picked");
     let picked = Selected::Entries(vec![109, 110, 201, 102, 103]);
     assert_eq!(
@@ -207,7 +207,7 @@ fn picked_entries_are_walked_in_their_order_leaving_out_those_no_longer_in_the_w
 }
 
 #[test]
-fn move_to_replaces_relations_of_its_kind_and_also_put_in_adds_one_each_new_one_last_in_order() {
+fn move_to_replaces_and_put_in_adds() {
     let store = opened("relations");
     let picked = Selected::Entries(vec![105, 104, 109, 103, 108]);
     let moved = rewrites(&chunk(
@@ -285,7 +285,7 @@ fn move_to_replaces_relations_of_its_kind_and_also_put_in_adds_one_each_new_one_
 }
 
 #[test]
-fn a_count_leaves_out_the_exceptions_and_stops_at_its_cap() {
+fn count_skips_exceptions_up_to_cap() {
     let store = opened("count");
     assert_eq!(count(&store, &lamp(), &[], 100), (8.0, false));
     assert_eq!(count(&store, &lamp(), &[102, 999], 100), (7.0, false));

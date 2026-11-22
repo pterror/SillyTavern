@@ -36,7 +36,7 @@ const scroll = (/** @type {import('@playwright/test').Page} */ page) => list(pag
 const scrollTo = (/** @type {import('@playwright/test').Page} */ page, /** @type {number | 'bottom'} */ to) => list(page).evaluate((el, to) => { el.scrollTop = to === 'bottom' ? el.scrollHeight : to; }, to);
 const firstName = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#rm_print_characters_block .character_select .ch_name').first().textContent();
 
-test('the Solid page-size control requests the new size and keeps the existing preference', async ({ page }) => {
+test('requests the new page size and keeps the saved preference', async ({ page }) => {
     await testSetup.awaitST({ page });
     await showOwnCharacters(page, 12, 10);
     await page.locator('#character-page-size').click();
@@ -49,7 +49,7 @@ test('the Solid page-size control requests the new size and keeps the existing p
     })).toBe('25');
 });
 
-test('a page turned from the list\'s end starts at the other end; from the middle it keeps its place', async ({ page }) => {
+test('scrolls a page turned from the end to the other end', async ({ page }) => {
     await testSetup.awaitST({ page });
     await showOwnCharacters(page, 60, 25);
     expect((await scroll(page)).max).toBeGreaterThan(100);

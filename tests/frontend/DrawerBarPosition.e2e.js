@@ -75,7 +75,7 @@ test.describe('Drawer bar position', () => {
         await setDrawerBarPosition(page, 'top');
     });
 
-    test('top: the bar is at the top edge, the chat and drawers below it', async ({ page }) => {
+    test('places the bar at the top edge above the chat', async ({ page }) => {
         await setDrawerBarPosition(page, 'top');
         const size = await barSize(page);
         await expectBarAtTop(page);
@@ -90,7 +90,7 @@ test.describe('Drawer bar position', () => {
         expect(drawer.top).toBeCloseTo(size, 1);
     });
 
-    test('bottom: the bar is at the bottom edge, as wide as the chat, which starts at the top edge', async ({ page }) => {
+    test('places the bar at the bottom edge at chat width', async ({ page }) => {
         await setDrawerBarPosition(page, 'bottom');
         const size = await barSize(page);
         const holder = await rect(page, '#top-settings-holder');
@@ -108,7 +108,7 @@ test.describe('Drawer bar position', () => {
         expect(sheld.bottom).toBeLessThanOrEqual(holder.top);
     });
 
-    test('bottom: a drawer opens from the top edge, ends above the bar, and its icon still opens and closes it', async ({ page }) => {
+    test('opens a drawer between the top edge and the bottom bar', async ({ page }) => {
         await setDrawerBarPosition(page, 'bottom');
         const holder = await rect(page, '#top-settings-holder');
         const icon = page.locator('#user-settings-button .drawer-icon');
@@ -125,7 +125,7 @@ test.describe('Drawer bar position', () => {
         await expect(page.locator('#user-settings-block')).toBeHidden();
     });
 
-    test('bottom: fullscreen character management starts at the top edge and ends above the bar', async ({ page }) => {
+    test('fits fullscreen character management above the bottom bar', async ({ page }) => {
         await setDrawerBarPosition(page, 'bottom');
         const holder = await rect(page, '#top-settings-holder');
 
@@ -139,7 +139,7 @@ test.describe('Drawer bar position', () => {
         await expect(page.locator('#right-nav-panel')).toBeHidden();
     });
 
-    test('bottom survives a reload', async ({ page }) => {
+    test('keeps the bottom position after reload', async ({ page }) => {
         await setDrawerBarPosition(page, 'bottom');
         await page.reload();
         await page.waitForFunction('document.getElementById("preloader") === null', { timeout: 0 });
@@ -148,7 +148,7 @@ test.describe('Drawer bar position', () => {
         expect((await rect(page, '#top-settings-holder')).bottom).toBeCloseTo(VIEWPORT.height, 1);
     });
 
-    test('bottom has no effect with Force Mobile View', async ({ page }) => {
+    test('ignores the bottom position with Force Mobile View', async ({ page }) => {
         await setDrawerBarPosition(page, 'bottom');
         await setForceMobileView(page, true);
         await expect(page.locator('body')).toHaveClass(/\bdrawerBarBottom\b/);
@@ -257,7 +257,7 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
             await setDrawerBarPosition(page, 'top');
         });
 
-        test(`${side}: the bar runs the full height of the ${side} screen edge, its icons centered over no more than the chat's width`, async ({ page }) => {
+        test(`spans the full screen height with icons centered`, async ({ page }) => {
             const size = await barSize(page);
             const sheld = await rect(page, '#sheld');
             for (const selector of ['#top-bar', '#top-settings-holder']) {
@@ -286,7 +286,7 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
             expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(VIEWPORT.width);
         });
 
-        test(`${side}: the chat starts at the top edge, centered beside the bar at Chat Width % of that space, capped by Chat Width Max`, async ({ page }) => {
+        test(`centers the chat beside the bar within Chat Width limits`, async ({ page }) => {
             const size = await barSize(page);
             const space = spaceBeside(side, size);
             const { chat_width: chatWidth, chat_width_max: chatWidthMax } = await page.evaluate(() => window['stTest'].context().powerUserSettings);
@@ -308,7 +308,7 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
             await expectCentered(await chWidthInSheld(page, 40));
         });
 
-        test(`${side}: the sidebars are equally wide and fill the space beside the bar either side of the chat`, async ({ page }) => {
+        test(`sizes both sidebars equally beside the chat`, async ({ page }) => {
             const size = await barSize(page);
             const space = spaceBeside(side, size);
             const bar = await rect(page, '#top-bar');
@@ -332,7 +332,7 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
             expect(right.left).toBeCloseTo(sheld.left + sheld.width + 1, 1);
         });
 
-        test(`${side}: a drawer opens from the top edge in line with the chat, and its icon opens and closes it`, async ({ page }) => {
+        test(`opens a drawer from the top edge in line with the chat`, async ({ page }) => {
             const sheld = await rect(page, '#sheld');
             const drawer = await openByIcon(page, '#user-settings-button .drawer-icon', '#user-settings-block');
             expect(drawer.top).toBeCloseTo(0, 1);
@@ -341,7 +341,7 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
             await closeByIcon(page, '#user-settings-button .drawer-icon', '#user-settings-block');
         });
 
-        test(`${side}: fullscreen character management fills the space beside the bar`, async ({ page }) => {
+        test(`fits fullscreen character management beside the bar`, async ({ page }) => {
             const space = spaceBeside(side, await barSize(page));
             await expect(page.locator('#right-nav-panel')).toHaveClass(/galleryFullscreen/);
             const panel = await openByIcon(page, '#rightNavDrawerIcon', '#right-nav-panel');
@@ -352,7 +352,7 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
             await closeByIcon(page, '#rightNavDrawerIcon', '#right-nav-panel');
         });
 
-        test(`${side}: fullscreen character info fills the space beside the bar when Chat Width Max is wider, and covers the sidebars only when it reaches them`, async ({ page }) => {
+        test(`sizes fullscreen character info by Chat Width Max`, async ({ page }) => {
             const space = spaceBeside(side, await barSize(page));
             await setStackedDrawers(page, true);
             await setCharInfoFullscreen(page, true);
@@ -375,7 +375,7 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
             expect(panel.left - space.left).toBeCloseTo(space.right - (panel.left + panel.width), 0);
         });
 
-        test(`${side} survives a reload`, async ({ page }) => {
+        test(`keeps the position after reload`, async ({ page }) => {
             await page.reload();
             await page.waitForFunction('document.getElementById("preloader") === null', { timeout: 0 });
             const bodyClass = side === 'left' ? 'drawerBarLeft' : 'drawerBarRight';
@@ -386,7 +386,7 @@ for (const side of /** @type {const} */ (['left', 'right'])) {
             expect(bar.height).toBeCloseTo(VIEWPORT.height, 1);
         });
 
-        test(`${side} has no effect with Force Mobile View`, async ({ page }) => {
+        test(`ignores the position with Force Mobile View`, async ({ page }) => {
             await setForceMobileView(page, true);
             await expect(page.locator('body')).toHaveClass(new RegExp(`\\bdrawerBar${side === 'left' ? 'Left' : 'Right'}\\b`));
             await expectBarAtTop(page);
@@ -456,14 +456,14 @@ test.describe('Drawer bar position, mobile', () => {
     });
 
     for (const [position, bodyClass] of [['bottom', 'drawerBarBottom'], ['left', 'drawerBarLeft'], ['right', 'drawerBarRight']]) {
-        test(`${position} has no effect in the mobile layout`, async ({ page }) => {
+        test(`ignores the desktop ${position} position in the mobile layout`, async ({ page }) => {
             await setDrawerBarPosition(page, position);
             await expect(page.locator('body')).toHaveClass(new RegExp(`\\b${bodyClass}\\b`));
             await expectBarAtTop(page);
         });
     }
 
-    test('mobile top: the bar at the top edge, the full window width, drawers and panels below it, panels rounded at the bottom', async ({ page }) => {
+    test('places the mobile top bar full width above drawers and panels', async ({ page }) => {
         await setDrawerBarMobilePosition(page, 'top');
         const size = await barSize(page);
         await expectBarAtTop(page);
@@ -486,20 +486,20 @@ test.describe('Drawer bar position, mobile', () => {
         }
     });
 
-    test('mobile bottom: the bar at the bottom edge, the full window width, the chat from the top edge to the bar', async ({ page }) => {
+    test('places the mobile bottom bar full width below the chat', async ({ page }) => {
         await setDrawerBarMobilePosition(page, 'bottom');
         await expect(page.locator('body')).toHaveClass(/\bdrawerBarMobileBottom\b/);
         await expectMobileBarAtBottom(page, MOBILE_VIEWPORT);
     });
 
-    test('mobile bottom: drawers and panels open from the top edge down to the bar, panels rounded at the top, by their icons', async ({ page }) => {
+    test('opens drawers and panels above the mobile bottom bar', async ({ page }) => {
         await setDrawerBarMobilePosition(page, 'bottom');
         await expect(page.locator('body')).toHaveClass(/\bdrawerBarMobileBottom\b/);
         await expectMobileBottomDrawers(page);
     });
 
     for (const position of ['bottom', 'left', 'right']) {
-        test(`mobile bottom with the desktop bar at the ${position}: only the mobile setting applies`, async ({ page }) => {
+        test(`applies only the mobile bottom setting with the desktop bar at the ${position}`, async ({ page }) => {
             await setDrawerBarPosition(page, position);
             await setDrawerBarMobilePosition(page, 'bottom');
             await expect(page.locator('body')).toHaveClass(/\bdrawerBarMobileBottom\b/);
@@ -507,7 +507,7 @@ test.describe('Drawer bar position, mobile', () => {
         });
     }
 
-    test('mobile bottom survives a reload', async ({ page }) => {
+    test('keeps the mobile bottom position after reload', async ({ page }) => {
         await setDrawerBarMobilePosition(page, 'bottom');
         await page.reload();
         await page.waitForFunction('document.getElementById("preloader") === null', { timeout: 0 });
@@ -532,7 +532,7 @@ test.describe('Drawer bar position, mobile setting on a wide window', () => {
         await setDrawerBarPosition(page, 'top');
     });
 
-    test('mobile bottom with Force Mobile View: the bar at the bottom edge, drawers and panels from the top edge down to it', async ({ page }) => {
+    test('places the mobile bottom bar with Force Mobile View', async ({ page }) => {
         await setDrawerBarMobilePosition(page, 'bottom');
         await setForceMobileView(page, true);
         await expectMobileBarAtBottom(page, VIEWPORT);
@@ -540,7 +540,7 @@ test.describe('Drawer bar position, mobile setting on a wide window', () => {
         await expect(page.locator('body')).toHaveClass(/\bdrawerBarMobileBottom\b/);
     });
 
-    test('mobile bottom with Force Mobile View and the desktop bar at the left: only the mobile setting applies', async ({ page }) => {
+    test('applies only the mobile setting with Force Mobile View and a left desktop bar', async ({ page }) => {
         await setDrawerBarPosition(page, 'left');
         await setDrawerBarMobilePosition(page, 'bottom');
         await setForceMobileView(page, true);
@@ -548,7 +548,7 @@ test.describe('Drawer bar position, mobile setting on a wide window', () => {
         await expectMobileBarAtBottom(page, VIEWPORT);
     });
 
-    test('mobile bottom has no effect on desktop', async ({ page }) => {
+    test('ignores the mobile bottom position on desktop', async ({ page }) => {
         await setDrawerBarMobilePosition(page, 'bottom');
         await expectBarAtTop(page);
         const holder = await rect(page, '#top-settings-holder');
@@ -557,7 +557,7 @@ test.describe('Drawer bar position, mobile setting on a wide window', () => {
         expect(holder.width).toBeCloseTo(sheld.width, 1);
     });
 
-    test('mobile bottom has no effect on desktop with the desktop bar at the left', async ({ page }) => {
+    test('ignores the mobile bottom position with a left desktop bar', async ({ page }) => {
         await setDrawerBarPosition(page, 'left');
         await setDrawerBarMobilePosition(page, 'bottom');
         const size = await barSize(page);
@@ -610,7 +610,7 @@ for (const [layout, viewport, setPosition] of /** @type {const} */ ([
         });
 
         for (const position of ['top', 'bottom']) {
-            test(`${layout} ${position}: the bar, its icons and the chat are where they are in a browser tab`, async ({ page }) => {
+            test(`places the ${position} bar and chat as in a browser tab`, async ({ page }) => {
                 await setPosition(page, position);
                 const inTab = await barLayout(page);
                 await setPwa(page, true);
@@ -768,7 +768,7 @@ test.describe('Drawer bar position, iOS, desktop layout', () => {
         await setDrawerBarPosition(page, 'top');
     });
 
-    test('top: the bar and the chat are where they were, User Settings, the sidebars and character management where they are outside iOS, clear of the bar', async ({ page }) => {
+    test('places panels clear of the top bar as outside iOS', async ({ page }) => {
         await setDrawerBarPosition(page, 'top');
         const onIos = await iosLayout(page, true);
         const drawers = IOS_DRAWERS.map(([, drawer]) => drawer);
@@ -783,7 +783,7 @@ test.describe('Drawer bar position, iOS, desktop layout', () => {
     });
 
     for (const position of /** @type {const} */ (['bottom', 'left', 'right'])) {
-        test(`${position}: the bar, the chat, User Settings, the sidebars and character management are where they are outside iOS`, async ({ page }) => {
+        test(`lays out the ${position} bar as outside iOS`, async ({ page }) => {
             await setDrawerBarPosition(page, position);
             const onIos = await iosLayout(page, true);
             expectClearOfBar(onIos, position);
@@ -796,7 +796,7 @@ test.describe('Drawer bar position, iOS, desktop layout', () => {
     }
 
     for (const position of /** @type {const} */ (['top', 'left', 'right'])) {
-        test(`${position}, home-screen app: the chat keeps its bottom padding clear of the home indicator, in the same place`, async ({ page }) => {
+        test(`clears the home indicator with the ${position} bar in a home-screen app`, async ({ page }) => {
             await setDrawerBarPosition(page, position);
             const inTab = await barLayout(page);
             await setPwa(page, true);
@@ -808,7 +808,7 @@ test.describe('Drawer bar position, iOS, desktop layout', () => {
         });
     }
 
-    test('bottom, home-screen app: the bar keeps clear of the home indicator, the chat and User Settings end at the bar', async ({ page }) => {
+    test('lifts the bottom bar clear of the home indicator in a home-screen app', async ({ page }) => {
         await setDrawerBarPosition(page, 'bottom');
         const inTab = await barLayout(page);
         await setPwa(page, true);
@@ -827,7 +827,7 @@ test.describe('Drawer bar position, iOS, desktop layout', () => {
         await closeByIcon(page, '#user-settings-button .drawer-icon', '#user-settings-block');
     });
 
-    test('Force Mobile View: the Drawer Bar at the bottom, left or right leaves the layout where it was with the bar at the top', async ({ page }) => {
+    test('keeps the top-bar layout under Force Mobile View for any position', async ({ page }) => {
         await setForceMobileView(page, true);
         for (const position of ['top', 'bottom', 'left', 'right']) {
             await setDrawerBarPosition(page, position);
@@ -858,7 +858,7 @@ test.describe('Drawer bar position, iOS, mobile layout', () => {
     });
 
     for (const [mobilePosition, before] of /** @type {const} */ ([['top', IOS_BEFORE.mobileTop], ['bottom', IOS_BEFORE.mobileBottom]])) {
-        test(`mobile ${mobilePosition}: the bar, the chat, User Settings and the panels are where they were, whatever the desktop Drawer Bar`, async ({ page }) => {
+        test(`keeps the mobile ${mobilePosition} layout whatever the desktop position`, async ({ page }) => {
             await setDrawerBarMobilePosition(page, mobilePosition);
             for (const position of ['top', 'bottom', 'left', 'right']) {
                 await setDrawerBarPosition(page, position);

@@ -48,7 +48,7 @@ async function storeCardCopy(lib, name, data) {
     return id;
 }
 
-test('every world made from a card\'s book is deleted, edited or not, with the links to it; the cards keep their own books', async () => {
+test('deletes lorebook copies of card books and their links', async () => {
     const data = fs.mkdtempSync(path.join(os.tmpdir(), 'st-card-copies-conversion-'));
     made.push(data);
     const root = path.join(data, 'u');

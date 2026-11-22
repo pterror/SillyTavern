@@ -357,12 +357,12 @@ function withOrder(c) {
 }
 
 for (const [name, c] of Object.entries(CASES)) {
-    test(`chat completion prompt: ${name}`, async () => {
+    test(`builds the chat completion prompt for ${name}`, async () => {
         assert.deepEqual(compact((await buildChatCompletionPrompt(withOrder(c))).chat), EXPECTED[name]);
     });
 }
 
-test('over the budget history fills first and the last example dialogue goes; what\'s always sent alone over it is refused', async () => {
+test('fills history before example dialogue over the budget', async () => {
     const count = async (/** @type {Record<string, any>} */ c) => (await buildChatCompletionPrompt(input(c))).chat;
     const full = await count({});
     const size = async (/** @type {any[]} */ messages) => {
@@ -377,7 +377,7 @@ test('over the budget history fills first and the last example dialogue goes; wh
     await assert.rejects(buildChatCompletionPrompt(input({ maxContext: 300 + 50 })), PromptOverBudgetError);
 });
 
-test('the itemization lists each part once, in prompt order, with the messages and example dialogues counted', async () => {
+test('itemizes each part once in prompt order', async () => {
     const { itemize } = await buildChatCompletionPrompt(input({ note: 1, lore: true }));
     const itemized = await /** @type {any} */ (itemize)();
     assert.deepEqual(itemized.parts.map(p => p.part), ['main', 'world_info', 'description', 'personality', 'scenario', 'chat_start', 'examples', 'chat_history', 'injections']);

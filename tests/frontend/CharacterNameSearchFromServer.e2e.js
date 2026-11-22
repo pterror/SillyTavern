@@ -58,13 +58,13 @@ async function deleteCharacter(page, avatar) {
     }, avatar);
 }
 
-test.describe('character names searched on the server', () => {
+test.describe('server character name search', () => {
     test.beforeEach(async ({ page }) => {
         await loadApp(page);
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
     });
 
-    test('the slash command autocomplete offers a character the page does not hold', async ({ page }) => {
+    test('suggests a character not loaded on the page', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const name = `Autocompletee${stamp}`;
         const avatar = await createUnheldCharacter(page, name);
@@ -79,7 +79,7 @@ test.describe('character names searched on the server', () => {
         }
     });
 
-    test('the autocomplete never shows an answer for text that is no longer typed', async ({ page }) => {
+    test('never shows a response for text no longer typed', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const first = `Staleone${stamp}`;
         const avatar = await createUnheldCharacter(page, first);

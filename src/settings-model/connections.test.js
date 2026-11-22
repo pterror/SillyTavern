@@ -55,12 +55,12 @@ function roundTrip(settings) {
     return { from, back: connectionsToUpstream(stored.connections, stored) };
 }
 
-test('the tables cover every connection key of a chat completion preset and of text completion', () => {
+test('covers every connection key of chat and text completion', () => {
     assert.deepEqual([...COVERED.chat].sort(), [...CONNECTION_PRESET_KEYS].sort());
     assert.deepEqual([...COVERED.text].sort(), Object.keys(textgen_connection_defaults).sort());
 });
 
-test('the shipped settings\' connections come back as they came', () => {
+test('round-trips the shipped settings connections', () => {
     const settings = filled(SHIPPED);
     const { from, back } = roundTrip(settings);
     assert.deepEqual(connectionKeys(back), connectionKeys(settings));
@@ -69,7 +69,7 @@ test('the shipped settings\' connections come back as they came', () => {
     assert.ok(from.connections.every(c => c.type === TYPE.connection));
 });
 
-test('a source with a value of its own gets a connection; the selected one is text generation\'s, shared values on each', () => {
+test('creates a connection per source with its own value', () => {
     const settings = filled({
         main_api: 'openai',
         oai_settings: { chat_completion_source: 'claude', claude_model: 'claude-x', openrouter_model: 'meta/llama', reverse_proxy: 'http://proxy', group_models: true },
@@ -85,7 +85,7 @@ test('a source with a value of its own gets a connection; the selected one is te
     assert.deepEqual(connectionKeys(back), connectionKeys(settings));
 });
 
-test('the other families\' selected connections are remembered, and switching back finds them', () => {
+test('remembers the selected connections of other families', () => {
     const settings = filled({
         main_api: 'textgenerationwebui',
         oai_settings: { chat_completion_source: 'openrouter' },
@@ -104,7 +104,7 @@ test('the other families\' selected connections are remembered, and switching ba
     assert.equal(switched.textgenerationwebui_settings.type, 'llamacpp');
 });
 
-test('the Extras key goes to secrets, and comes back from them', () => {
+test('stores the Extras key in secrets', () => {
     const settings = filled({ main_api: 'kobold' });
     settings.extras = { apiUrl: 'http://extras', apiKey: 'k', autoConnect: true };
     const from = connectionsFromUpstream(settings, keys());
@@ -114,7 +114,7 @@ test('the Extras key goes to secrets, and comes back from them', () => {
     assert.deepEqual(connectionsToUpstream(from.connections, { ...from, extrasApiKey: 'k' }).extras, settings.extras);
 });
 
-test('a chat completion preset\'s connection keys: the connection of its source, and back', () => {
+test('maps chat completion preset keys to the source connection', () => {
     const preset = chatCompletionSettingsWithDefaults({ chat_completion_source: 'custom', custom_url: 'http://local/v1', custom_model: 'qwen' });
     const flat = Object.fromEntries(CONNECTION_PRESET_KEYS.map(key => [key, preset[key]]));
     const { connections, selected } = chatConnectionsFromUpstream(flat, keys());

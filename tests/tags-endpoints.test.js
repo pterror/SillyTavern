@@ -78,7 +78,7 @@ describe('POST /api/tags/for', () => {
         expect(await response.json()).toEqual({});
     });
 
-    test('returns [] for an untagged or unknown id, the assigned tag ids otherwise', async () => {
+    test('returns the assigned tag ids, or [] for an untagged id', async () => {
         await seedCharacter('Alice.png');
         await seedCharacter('Bob.png');
         await postJson('/api/tags/assign', { id: 'Alice.png', tagId: 'tag1' });
@@ -95,7 +95,7 @@ describe('POST /api/tags/for', () => {
         expect((await postJson('/api/tags/for', { ids: [123] })).status).toBe(400);
     });
 
-    test('resolves a mix of character and group ids in one call (owner decision: groups share these endpoints)', async () => {
+    test('resolves character and group ids in one call', async () => {
         await seedCharacter('Alice.png');
         await seedGroup('group1');
         await postJson('/api/tags/assign', { id: 'Alice.png', tagId: 'tag1' });
@@ -109,7 +109,7 @@ describe('POST /api/tags/for', () => {
 describe('POST /api/tags/by-ids', () => {
     const idsOf = count => Array.from({ length: count }, (_, i) => `tag${i}`);
 
-    test('answers 500 distinct ids', async () => {
+    test('returns 500 distinct ids', async () => {
         await saveTags([{ id: 'tag0', name: 'Funny' }, { id: 'tag499', name: 'Serious' }]);
         const response = await postJson('/api/tags/by-ids', { ids: idsOf(500) });
         expect(response.status).toBe(200);
@@ -117,7 +117,7 @@ describe('POST /api/tags/by-ids', () => {
         expect(tags.map(tag => tag.id).sort()).toEqual(['tag0', 'tag499']);
     });
 
-    test('400s above 500 distinct ids instead of a cut-short list', async () => {
+    test('400s above 500 distinct ids', async () => {
         const response = await postJson('/api/tags/by-ids', { ids: idsOf(501) });
         expect(response.status).toBe(400);
         expect(await response.json()).toEqual({ error: 'at most 500 distinct ids per request' });
@@ -128,7 +128,7 @@ describe('POST /api/tags/by-ids', () => {
         expect(response.status).toBe(200);
     });
 
-    test('gone lists the ids no tag has: never stored, or deleted', async () => {
+    test('lists unknown and deleted ids as gone', async () => {
         await saveTags([{ id: 'kept', name: 'Kept' }, { id: 'deleted', name: 'Deleted' }]);
         await user.store.lib.tags.delete('deleted', null);
 
@@ -137,7 +137,7 @@ describe('POST /api/tags/by-ids', () => {
         expect(body.gone.sort()).toEqual(['deleted', 'never']);
     });
 
-    test('known leaves out a definition the caller already has, and lists it as unchanged', async () => {
+    test('lists known definitions as unchanged', async () => {
         const { contentHashOf } = await import('../public/scripts/hash-utils.js');
         await saveTags([{ id: 'same', name: 'Same' }, { id: 'edited', name: 'Edited' }]);
         const stored = (await user.store.lib.tags.byIds(['same', 'edited'])).tags;
@@ -157,7 +157,7 @@ describe('POST /api/tags/by-ids', () => {
 });
 
 describe('POST /api/tags/assign and /api/tags/unassign', () => {
-    test('assign then unassign round-trips through /for, single-row semantics (no whole-file rewrite)', async () => {
+    test('round-trips assign and unassign through /for', async () => {
         await seedCharacter('Alice.png');
 
         const assignResponse = await postJson('/api/tags/assign', { id: 'Alice.png', tagId: 'tag1' });
@@ -174,7 +174,7 @@ describe('POST /api/tags/assign and /api/tags/unassign', () => {
         expect((await forResponse.json())['Alice.png']).toEqual([]);
     });
 
-    test('assign is idempotent (no duplicate/second usage-count bump) when called twice', async () => {
+    test('assigns idempotently when called twice', async () => {
         await saveTags([{ id: 'tag1', name: 'One' }]);
         await seedCharacter('Alice.png');
         await postJson('/api/tags/assign', { id: 'Alice.png', tagId: 'tag1' });
@@ -183,19 +183,19 @@ describe('POST /api/tags/assign and /api/tags/unassign', () => {
         expect((await storedTagUsageRows(user.store.lib)).tag1).toBe(1);
     });
 
-    test('assign 404s for an id that is neither a known character nor a known group', async () => {
+    test('404s on assign for an unknown id', async () => {
         const response = await postJson('/api/tags/assign', { id: 'NoSuchCharacter.png', tagId: 'tag1' });
         expect(response.status).toBe(404);
     });
 
-    test('assign works against a group id too, not just characters', async () => {
+    test('assigns to a group id', async () => {
         await seedGroup('group1');
         const response = await postJson('/api/tags/assign', { id: 'group1', tagId: 'tag1' });
         expect(response.status).toBe(200);
         expect((await (await postJson('/api/tags/for', { ids: ['group1'] })).json()).group1).toEqual(['tag1']);
     });
 
-    test('unassign is a harmless no-op for an unknown character', async () => {
+    test('ignores unassign for an unknown character', async () => {
         const response = await postJson('/api/tags/unassign', { id: 'NoSuchCharacter.png', tagId: 'tag1' });
         expect(response.status).toBe(200);
     });
@@ -208,7 +208,7 @@ describe('POST /api/tags/assign and /api/tags/unassign', () => {
 });
 
 describe('tag usage counts', () => {
-    test('reflect assign/unassign as a live {tagId: count} aggregate', async () => {
+    test('reflects assign and unassign', async () => {
         await seedCharacter('Alice.png');
         await seedCharacter('Bob.png');
         await saveTags([{ id: 'tag1', name: 'One' }, { id: 'tag2', name: 'Two' }]);
@@ -226,13 +226,13 @@ describe('tag usage counts', () => {
         expect(await counts()).toEqual({ tag1: 1, tag2: 1 });
     });
 
-    test('there is no route that answers every tag\'s count', async () => {
+    test('404s for a count of every tag', async () => {
         expect((await getJson('/api/tags/usage')).status).toBe(404);
     });
 });
 
 describe('POST /api/tags/get, /digest, /bucket', () => {
-    test('there are no routes that read every tag definition', async () => {
+    test('404s for reads of every tag definition', async () => {
         await saveTags([{ id: 'tag1', name: 'Funny' }]);
 
         expect(fs.existsSync(path.join(directories.root, 'tags.json'))).toBe(false);
@@ -243,7 +243,7 @@ describe('POST /api/tags/get, /digest, /bucket', () => {
 });
 
 describe('POST /api/tags/save', () => {
-    test('there is no route that replaces the stored tags with a posted list', async () => {
+    test('404s and keeps the stored tags', async () => {
         await saveTags([{ id: 'tag1', name: 'Funny' }]);
 
         expect((await postJson('/api/tags/save', { tags: [{ id: 'tag2', name: 'Serious' }] })).status).toBe(404);
@@ -253,7 +253,7 @@ describe('POST /api/tags/save', () => {
 });
 
 describe('POST /api/tags/manifest', () => {
-    test('changesSeq advances after a definitions write, but not on assign/unassign', async () => {
+    test('advances changesSeq only on definition writes', async () => {
         const before = (await (await postJson('/api/tags/manifest', {})).json()).changesSeq;
 
         await user.store.lib.tags.create({ id: 'tag1', name: 'Funny' });

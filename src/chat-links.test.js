@@ -92,14 +92,14 @@ async function post(urlPath, body) {
     }
 }
 
-test('the chat reads the worlds its replies read: the ones used in every chat, the character\'s, the chat\'s', async () => {
+test('reads the global, character and chat worlds', async () => {
     const chatWorld = await writeWorld('Chat world', [{ uid: 1, names: ['Mira'] }]);
     const books = await chatWorlds(directories, store, tree, { world_info: 'Chat world' });
     assert.deepEqual(new Set(books), new Set([everywhere, (await lib.books.find('Plain'))?.id, harbour, chatWorld]));
     assert.ok(!books.includes(elsewhere));
 });
 
-test('a message is linked where it writes a name of an entry of the chat\'s worlds, each link opening its entry in its look', async () => {
+test('links entry names in a message to their entries', async () => {
     const { links } = await post('/api/chats/open', { avatar_url: 'alice.png' });
     const [ilse, lantern, vale] = [await entityOf(harbour, 1), await entityOf(harbour, 2), await entityOf(everywhere, 1)];
     assert.deepEqual(links.messages[first], { of: getStringHash(texts[0]), links: [[0, 10, ilse], [15, 26, lantern]], complete: true });
@@ -108,7 +108,7 @@ test('a message is linked where it writes a name of an entry of the chat\'s worl
     assert.deepEqual(new Set(Object.keys(links.looks.things)), new Set([ilse, lantern, vale]));
 });
 
-test('the texts share one bound: the first one cut is answered as far as it got, the rest not at all', async () => {
+test('truncates texts at a shared bound', async () => {
     const references = new References(lib, { defaults: LOOSE });
     const newestFirst = [{ nodeId: 'b', text: texts[1] }, { nodeId: 'a', text: texts[0] }];
     const whole = await linksOfTexts(references, [harbour, everywhere], newestFirst);
@@ -123,7 +123,7 @@ test('the texts share one bound: the first one cut is answered as far as it got,
     assert.equal(second.messages.b.complete, true);
 });
 
-test('a renamed name is linked as it is now, and the tab holding the chat\'s links is pushed them again', async () => {
+test('relinks a renamed entry and pushes the links again', async () => {
     await post('/api/chats/open', { avatar_url: 'alice.png' });
     await chatLinksSettled();
     const pushed = new Promise(resolve => store.events.once(CHAT_LINKS_EVENT, resolve));
@@ -136,7 +136,7 @@ test('a renamed name is linked as it is now, and the tab holding the chat\'s lin
     assert.deepEqual(answered.messages[first].links[0], [0, 4, ilse]);
 });
 
-test('a chat reads a world when its replies do, and a character\'s own book when the character takes part and names no world in its place', async () => {
+test('reads a participating character\'s own book unless a world replaces it', async () => {
     const actor = { user: 'u', session: tab };
     assert.equal(await chatReadsBook(directories, store, tree, actor, harbour), true);
     assert.equal(await chatReadsBook(directories, store, tree, actor, elsewhere), false);

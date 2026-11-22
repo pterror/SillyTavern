@@ -51,13 +51,13 @@ async function existsOnServer(page, avatar) {
     }, avatar);
 }
 
-test.describe('characters the page does not hold', () => {
+test.describe('unloaded characters', () => {
     test.beforeEach(async ({ page }) => {
         await loadApp(page);
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
     });
 
-    test('deleteCharacter deletes a character the page does not hold', async ({ page }) => {
+    test('deletes an unloaded character through deleteCharacter', async ({ page }) => {
         const avatar = await createUnheldCharacter(page, `DeleteUnheld ${Date.now()}`);
         expect(await existsOnServer(page, avatar)).toBe(true);
 
@@ -71,7 +71,7 @@ test.describe('characters the page does not hold', () => {
         await expect(page.locator('.toast-warning', { hasText: 'not found' })).toHaveCount(0);
     });
 
-    test('deleteCharacter deletes nothing when the characters cannot be looked up', async ({ page }) => {
+    test('deletes nothing through deleteCharacter when lookup fails', async ({ page }) => {
         const avatar = await createUnheldCharacter(page, `DeleteLookupFails ${Date.now()}`);
         await page.route('**/api/characters/query', route => route.fulfill({ status: 500 }));
 

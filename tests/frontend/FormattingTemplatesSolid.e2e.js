@@ -19,7 +19,7 @@ test.beforeEach(async ({ page }) => {
     await expect(page.locator('#context_presets, #instruct_presets, select[data-preset-manager-for=context], select[data-preset-manager-for=instruct]')).toHaveCount(0);
 });
 
-test('one selection applies a linked pair and reaches another tab without cascading page actions', async ({ page, context }) => {
+test('syncs a linked pair selection to another tab without cascading actions', async ({ page, context }) => {
     const name = `Paired-${Date.now()}`;
     await page.evaluate(async name => {
         const { getPresetManager } = await import('/scripts/preset-manager.js');
@@ -76,7 +76,7 @@ test('one selection applies a linked pair and reaches another tab without cascad
     await other.close();
 });
 
-test('context edits, restore, update, rename and ordering preserve metadata and global template fields', async ({ page }) => {
+test('preserves metadata and global fields across context edits', async ({ page }) => {
     const name = `Context-${Date.now()}`;
     const panel = page.locator('#context_template_presets .st-presets');
     await panel.locator('input[type=file]').setInputFiles({ name: `${name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
@@ -116,7 +116,7 @@ test('context edits, restore, update, rename and ordering preserve metadata and 
     await expect(page.locator('#context_template_control')).toContainText(`${name}-renamed`);
 });
 
-test('instruct file import can migrate an embedded prompt even without a name inside the file', async ({ page }) => {
+test('migrates an embedded prompt from an unnamed instruct file', async ({ page }) => {
     const name = `Instruct-${Date.now()}`;
     const panel = page.locator('#instruct_template_presets .st-presets');
     await panel.locator('input[type=file]').setInputFiles({ name: `${name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
@@ -130,7 +130,7 @@ test('instruct file import can migrate an embedded prompt even without a name in
     await expect(panel.getByRole('alert')).toHaveCount(0);
 });
 
-test('a refused linked selection leaves both templates and their fields unchanged', async ({ page }) => {
+test('leaves both templates unchanged after a rejected linked selection', async ({ page }) => {
     const panel = page.locator('#context_template_presets .st-presets');
     const before = await page.locator('#context_template_control').textContent();
     const instruct = await page.locator('#instruct_template_control').textContent();

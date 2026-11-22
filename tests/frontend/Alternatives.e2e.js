@@ -113,10 +113,10 @@ async function headOf(page) {
     });
 }
 
-test.describe('the alternatives of a message', () => {
+test.describe('swipe list', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('the counter opens the list on the current one, numbered, each rendered as the chat renders it; Go sends the chat there', async ({ page }) => {
+    test('opens at the current swipe from the counter', async ({ page }) => {
         const s = stamp();
         const avatar = await createCharacter(page, `Alt-${s}`, [`Hello *there* ${s}.`, `Second **bold** ${s}.`, `Third ${s}.`]);
         await openCharacter(page, avatar);
@@ -139,7 +139,7 @@ test.describe('the alternatives of a message', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toContainText(`Hello there ${s}.`);
     });
 
-    test('a number selects that one in the list; Go and Enter send the chat to the one selected', async ({ page }) => {
+    test('selects a swipe by number and goes there on Go or Enter', async ({ page }) => {
         const s = stamp();
         const avatar = await createCharacter(page, `AltSelect-${s}`, Array.from({ length: 40 }, (_, i) => `Swipe ${i + 1} ${s}.`));
         await openCharacter(page, avatar);
@@ -174,7 +174,7 @@ test.describe('the alternatives of a message', () => {
         await expect.poll(async () => (await chatSwipe(page)).id).toBe(19);
     });
 
-    test('search: the server matches, non-matches hide, matches are marked; clearing it scrolls back to the current one', async ({ page }) => {
+    test('searches swipes on the server and marks matches', async ({ page }) => {
         const s = stamp();
         const avatar = await createCharacter(page, `AltSearch-${s}`, Array.from({ length: 60 }, (_, n) =>
             `Alternative ${n} ${s}.${n === 30 ? ' A red Lighthouse.' : n % 10 === 0 && n > 0 ? ' A lighthouse.' : ''}`));
@@ -208,7 +208,7 @@ test.describe('the alternatives of a message', () => {
         await expect(list(page).locator('.match')).toHaveCount(0);
     });
 
-    test('opened on one near the end, the current one is centred on the first frame it is shown and never moves while the rest draws', async ({ page }) => {
+    test('keeps the current swipe centred while the list renders', async ({ page }) => {
         const s = stamp();
         const avatar = await createCharacter(page, `AltPlace-${s}`, Array.from({ length: 60 }, (_, n) => n % 3 === 0 ? longGreeting(n) : `Short ${n} ${s}.`));
         await openCharacter(page, avatar);
@@ -249,7 +249,7 @@ test.describe('the alternatives of a message', () => {
         expect(samples.filter(x => Math.abs(x.offset - samples[0].offset) > 0.5)).toEqual([]);
     });
 
-    test('the counter shows on every message, user messages too, dimmed on an earlier one with one alternative', async ({ page }) => {
+    test('shows the counter on every message', async ({ page }) => {
         const s = stamp();
         const avatar = await createCharacter(page, `AltCounter-${s}`, [`First ${s}.`, `Second ${s}.`]);
         await openCharacter(page, avatar);
@@ -281,7 +281,7 @@ test.describe('the alternatives of a message', () => {
         await expect(list(page).locator('.alternative-editor')).toHaveCount(0);
     });
 
-    test('a greeting\'s text edits on a double-click, and on a click when click to edit is on, at the word clicked; a link opens instead', async ({ page }) => {
+    test('edits a greeting at the clicked word', async ({ page }) => {
         const s = stamp();
         const g = [`Alpha bravo charlie ${s}.`, `Read [the guide](https://example.com/guide) first ${s}.`];
         const avatar = await createCharacter(page, `AltClickEdit-${s}`, g);
@@ -336,7 +336,7 @@ test.describe('the alternatives of a message', () => {
         await expect(rows(page).nth(1).locator('.alternative-editor')).toHaveCount(0);
     });
 
-    test('greetings: edit, reorder, set the default, remove one emptied; the card and the old page take each', async ({ page }) => {
+    test('edits, reorders, sets the default and removes greetings', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`, `Three ${s}`];
         const avatar = await createCharacter(page, `AltGreet-${s}`, g);
@@ -387,7 +387,7 @@ test.describe('the alternatives of a message', () => {
         expect((await storedModel(page, avatar)).greetings[3]).toBe(`Four ${s}`);
     });
 
-    test('the greetings list is the chat\'s width, counts its greetings when none is the default, and adds one from the box at its bottom without moving the list or setting off the page\'s Ctrl+Enter', async ({ page }) => {
+    test('adds a greeting from the box at the list bottom', async ({ page }) => {
         const s = stamp();
         const one = await createCharacter(page, `AltOne-${s}`, [`Only ${s}`]);
         const avatar = await createCharacter(page, `AltBox-${s}`, Array.from({ length: 12 }, (_, i) => longGreeting(i)));
@@ -438,7 +438,7 @@ test.describe('the alternatives of a message', () => {
         await expect(list(page)).toBeHidden();
     });
 
-    test('an edit the server refuses (the greeting changed elsewhere) says why, and the typing stays in the editor', async ({ page }) => {
+    test('keeps the typed text when the server rejects an edit', async ({ page }) => {
         const s = stamp();
         const avatar = await createCharacter(page, `AltRefused-${s}`, [`Zero ${s}`, `One ${s}`]);
         await openCharacterManagementDrawer(page);
@@ -459,7 +459,7 @@ test.describe('the alternatives of a message', () => {
         expect((await storedModel(page, avatar)).greetings).toEqual([`Zero ${s}`, `One ${s}`]);
     });
 
-    test('operations on one card sent at once all land: the server runs them one after another', async ({ page }) => {
+    test('applies concurrent operations on one card in order', async ({ page }) => {
         const s = stamp();
         const g = Array.from({ length: 6 }, (_, i) => `G${i} ${s}`);
         const avatar = await createCharacter(page, `AltQueue-${s}`, g);
@@ -482,7 +482,7 @@ test.describe('the alternatives of a message', () => {
         expect((await storedModel(page, avatar)).greetings).toEqual(g.map(text => `${text} edited ${s}`));
     });
 
-    test('the list opened from the first message\'s counter has the card\'s controls on the card\'s greetings: edit, default, reorder, add, delete', async ({ page }) => {
+    test('shows the card controls on greetings from the first message', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `AltOpeningCard-${s}`, g);
@@ -525,7 +525,7 @@ test.describe('the alternatives of a message', () => {
         await expect.poll(async () => (await pageModel(page, avatar)).greetings).toEqual([`One edited ${s}`, g[2], g[0]]);
     });
 
-    test('a swipe added to a greeting no chat has stored is stored as its own opening after that greeting: the greeting stays the card\'s, it survives a reload, and editing the greeting leaves no duplicate', async ({ page }) => {
+    test('stores a swipe on an unstored greeting as its own greeting', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`];
         const avatar = await createCharacter(page, `AltAddSwipe-${s}`, g);
@@ -564,7 +564,7 @@ test.describe('the alternatives of a message', () => {
         expect(await openings()).toEqual({ stored: 1, texts: [`Zero edited ${s}`, added, g[1]] });
     });
 
-    test('a greeting is shown in the chat from the list when that character\'s chat is open; otherwise it says why not', async ({ page }) => {
+    test('shows a greeting in the chat of its character', async ({ page }) => {
         const s = stamp();
         const g = [`Morning ${s}.`, `Evening ${s}.`, `Night ${s}.`];
         const avatar = await createCharacter(page, `AltShow-${s}`, g);
@@ -591,7 +591,7 @@ test.describe('the alternatives of a message', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toContainText(`Other ${s}.`);
     });
 
-    test('opened again after a reload, the list shows at once from what this browser kept, then the server\'s', async ({ page }) => {
+    test('shows the cached list at once after a reload', async ({ page }) => {
         const s = stamp();
         const avatar = await createCharacter(page, `AltKept-${s}`, [`A ${s}.`, `B ${s}.`]);
         await openCharacter(page, avatar);
@@ -622,7 +622,7 @@ test.describe('the alternatives of a message', () => {
         release();
     });
 
-    test('with IndexedDB failing, the list still opens and works', async ({ page }) => {
+    test('works when IndexedDB fails', async ({ page }) => {
         await page.addInitScript(() => {
             // @ts-ignore
             indexedDB.open = () => { throw new Error('blocked'); };
@@ -639,7 +639,7 @@ test.describe('the alternatives of a message', () => {
         await expect(rows(page)).toHaveCount(2);
     });
 
-    test('opened again, the list shows at once from what it last saw, then the server\'s', async ({ page }) => {
+    test('shows the last loaded list at once when reopened', async ({ page }) => {
         const s = stamp();
         const avatar = await createCharacter(page, `AltCache-${s}`, [`A ${s}.`, `B ${s}.`]);
         await openCharacter(page, avatar);
@@ -661,12 +661,12 @@ test.describe('the alternatives of a message', () => {
     });
 });
 
-test.describe('on a phone', () => {
+test.describe('swipe list on a phone', () => {
     const { viewport, deviceScaleFactor, isMobile, hasTouch, userAgent } = devices['Pixel 7'];
     test.use({ viewport, deviceScaleFactor, isMobile, hasTouch, userAgent });
     test.beforeEach(testSetup.awaitST);
 
-    test('a tap on the counter opens the list, and its controls are big enough for a finger', async ({ page }) => {
+    test('opens on tap with finger-sized controls', async ({ page }) => {
         const s = stamp();
         await createCharacter(page, `AltTap-${s}`, [`First ${s}.`, `Second ${s}.`]);
         await page.evaluate(async (name) => {
@@ -778,7 +778,7 @@ test.describe('on a phone', () => {
     const SEARCH_MS = 1000;
     const SEARCH_3000_MS = 3000;
 
-    test('1,000 long greetings open and draw within the budget, and a search answers within its own', async ({ page }) => {
+    test('opens and searches 1,000 long greetings within budget', async ({ page }) => {
         test.setTimeout(240000);
         const s = stamp();
         const greetings = Array.from({ length: 1000 }, (_, i) => longGreeting(i) + (i === 700 ? ` A beacon ${s}.` : ''));
@@ -804,7 +804,7 @@ test.describe('on a phone', () => {
         expect(search.done).toBeLessThan(SEARCH_MS);
     });
 
-    test('3,000 alternatives (stored openings and card greetings) open and draw within the budget', async ({ page }) => {
+    test('opens 3,000 swipes within budget', async ({ page }) => {
         test.setTimeout(300000);
         const s = stamp();
         const greetings = Array.from({ length: 1000 }, (_, i) => longGreeting(i));

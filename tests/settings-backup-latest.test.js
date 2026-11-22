@@ -17,7 +17,7 @@ beforeAll(async () => {
 });
 
 describe('settings backup duplicate check', () => {
-    test('compares against the backup with the newest name, whatever the files\' ctimes', () => {
+    test('compares against the newest backup name regardless of ctime', () => {
         const newest = path.join(backupsDir, `settings_${handle}_20260926-150503.json`);
         const older = path.join(backupsDir, `settings_${handle}_20260926-150448.json`);
         fs.writeFileSync(newest, '{"newest":true}');

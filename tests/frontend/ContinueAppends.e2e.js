@@ -64,8 +64,8 @@ async function expectContinuedEverywhere(page, { mock, avatar }) {
     expect(await page.evaluate(() => stTest.context().chat[2].mes)).toBe(PARTIAL + CONTINUATION);
 }
 
-test.describe('continuing a reply gives the reply followed by its continuation', () => {
-    test('streamed: shown so while it streams, and after', async ({ page }) => {
+test.describe('continue', () => {
+    test('appends the continuation while streaming', async ({ page }) => {
         const chat = await chatEndingInPartial(page, true);
         try {
             let finished = false;
@@ -81,7 +81,7 @@ test.describe('continuing a reply gives the reply followed by its continuation',
         }
     });
 
-    test('not streamed', async ({ page }) => {
+    test('appends the continuation without streaming', async ({ page }) => {
         const chat = await chatEndingInPartial(page, false);
         try {
             expect(await continueReply(page)).toBe(PARTIAL + CONTINUATION);

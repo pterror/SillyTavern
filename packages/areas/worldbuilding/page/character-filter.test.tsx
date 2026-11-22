@@ -15,7 +15,7 @@ const client: Client = {
     version: () => 0,
 };
 
-test("a filter's tag is drawn by the name renderer, by its thing; one this user has no tag for by its key", () => {
+test("renders a filter's tag by its thing or its key", () => {
     const filter: CharacterFilterShown = {
         exclude: false,
         characters: [],

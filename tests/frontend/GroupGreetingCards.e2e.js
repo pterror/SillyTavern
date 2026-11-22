@@ -163,10 +163,10 @@ async function operate(page, act) {
     expect((await answerOf(await answer)).ok).toBe(true);
 }
 
-test.describe('a group chat\'s first message, its card greetings', () => {
+test.describe('group chat greeting cards', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('the list has every card control on each member\'s greetings, each acting on that member\'s card only', async ({ page }) => {
+    test('shows every card control per member, each acting on its own card', async ({ page }) => {
         const s = stamp();
         const ann = [`Hi ${s}`, `Ann one ${s}`, `Ann two ${s}`];
         const bo = [`Hi ${s}`, `Bo one ${s}`];
@@ -208,7 +208,7 @@ test.describe('a group chat\'s first message, its card greetings', () => {
         await expect.poll(async () => (await opening(page)).swipes).toEqual([ann[1], ann[2], ann[0], edited, bo[1]]);
     });
 
-    test('a swiped greeting is remembered by its id and member: the same text by two members, and one after an empty greeting', async ({ page }) => {
+    test('remembers a swiped greeting by id and member', async ({ page }) => {
         const s = stamp();
         const same = `Same ${s}`;
         const last = `Bo last ${s}`;
@@ -238,7 +238,7 @@ test.describe('a group chat\'s first message, its card greetings', () => {
         expect(await reopened()).toMatchObject({ mes: same, original_avatar: annAvatar, swipe_id: 0 });
     });
 
-    test('"Show in character info" opens the member\'s greeting in front, and "Use in chat" makes it the group\'s opening again, each by its id', async ({ page }) => {
+    test('shows and reuses a member\'s greeting by its id', async ({ page }) => {
         const s = stamp();
         const ann = [`Ann zero ${s}`, `Ann one ${s}`];
         const bo = [`Bo zero ${s}`, `Bo one ${s}`];

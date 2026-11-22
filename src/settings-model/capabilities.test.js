@@ -25,7 +25,7 @@ function roundTrip(extensionSettings, connections = []) {
 
 const llama = { type: TYPE.connection, key: 'c-llama', values: { type: 'textgenerationwebui:llamacpp', url: 'http://127.0.0.1:8080' } };
 
-test('a provider that is a text completion backend names the connection text generation has for it', () => {
+test('maps a text completion provider to its text generation connection', () => {
     const settings = {
         caption: { source: 'multimodal', multimodal_api: 'llamacpp', multimodal_model: 'llamacpp_current', prompt: 'Describe' },
         vectors: { source: 'llamacpp', chunk_size: 500 },
@@ -38,7 +38,7 @@ test('a provider that is a text completion backend names the connection text gen
     assert.deepEqual(back, { settings, warnings: [] });
 });
 
-test('a type no connection has gets one; two capabilities on one service share it', () => {
+test('shares one connection between capabilities of one service', () => {
     const settings = { tts: { currentProvider: 'OpenAI', OpenAI: { voice: 'alloy' } }, sd: { source: 'openai', width: 512 }, caption: { source: 'multimodal', multimodal_api: 'anthropic' } };
     const { from, back } = roundTrip(settings);
     assert.deepEqual(from.connections.map(c => [c.key, c.values.type]), [['k1', 'openai:claude'], ['k2', 'openai:openai']]);
@@ -46,7 +46,7 @@ test('a type no connection has gets one; two capabilities on one service share i
     assert.deepEqual(back.settings, settings);
 });
 
-test('browser-run providers, the server\'s own models, Extras, none and the main API', () => {
+test('maps browser-run, server, Extras, none and main API providers', () => {
     const settings = {
         tts: { currentProvider: 'System' },
         vectors: { source: 'webllm' },
@@ -67,7 +67,7 @@ test('browser-run providers, the server\'s own models, Extras, none and the main
     assert.deepEqual(none.back.settings, { expressions: { api: 99 } });
 });
 
-test('Google image generation by its API; a provider these tables don\'t know comes back as it came', () => {
+test('maps Google image generation by its API', () => {
     const settings = {
         sd: { source: 'google', google_api: 'vertexai' },
         tts: { currentProvider: 'My Extension Voice' },
@@ -82,13 +82,13 @@ test('Google image generation by its API; a provider these tables don\'t know co
     assert.deepEqual(back.settings, settings);
 });
 
-test('a capability naming a connection its extension has no provider for is left out, warned', () => {
+test('drops a capability with no provider for its connection', () => {
     const { settings, warnings } = capabilitiesToUpstream({ expressions: { translate: false } }, { classification: 'c-llama', tts: 'gone' }, [llama]);
     assert.deepEqual(settings, { expressions: { translate: false } });
     assert.equal(warnings.length, 2);
 });
 
-test('the slots, and every connection type the tables name is a chat or text completion source there is', () => {
+test('covers every slot and connection type', () => {
     assert.deepEqual(CAPABILITY_SLOTS, ['captioning', 'classification', 'tts', 'imageGeneration', 'embeddings', 'translation']);
     const settings = {
         caption: ['aimlapi', 'chutes', 'anthropic', 'workers_ai', 'cohere', 'custom', 'electronhub', 'google', 'vertexai', 'groq', 'koboldcpp', 'llamacpp', 'mistral', 'moonshot', 'nanogpt', 'ollama', 'openai', 'openrouter', 'ooba', 'pollinations', 'vllm', 'xai', 'zai'],

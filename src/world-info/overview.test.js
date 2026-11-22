@@ -38,7 +38,7 @@ async function idsOf(book) {
 
 const overview = (book, groupBy) => lib.store.worldRead('worldbuildingOverview', { book, groupBy, firstRank: 0, endRank: 20, stepLandedOn: null, ...LAYOUT });
 
-test('a world\'s relation kinds and its entries\' relations group the overview and round-trip; a world written whole leaves out relations to what it lacks', async () => {
+test('groups the overview by relation kinds and round-trips them', async () => {
     const entries = [
         entry(1, 0),
         entry(2, 1, [{ kind: IN, target: 1, position: 'b' }]),
@@ -71,7 +71,7 @@ test('a world\'s relation kinds and its entries\' relations group the overview a
     assert.deepEqual(await lib.books.relationKinds(found.id), KINDS);
 });
 
-test('an entry\'s names are the keys it marks, in the keys\' order, through every write and round trip; a value that is no list holds none', async () => {
+test('derives entry names from marked keys in key order', async () => {
     const named = { uid: 1, key: ['Varro', 'Ilse', 'lamp'], comment: '', content: 'Ilse Varro keeps the lamp.', displayIndex: 0, extensions: { names: ['Ilse', 'nobody', 'Varro', 'Ilse'] } };
     const odd = { uid: 2, key: ['x'], comment: '', content: 'Second line\nfirst', displayIndex: 1, extensions: { names: { by: 'another tool' } } };
     await lib.books.write('Names', { entries: { 1: named, 2: odd } });
@@ -95,7 +95,7 @@ test('an entry\'s names are the keys it marks, in the keys\' order, through ever
     assert.deepEqual((await lib.books.read('From card')).entries[0].extensions.names, ['Ilse', 'lamp']);
 });
 
-test('several changes of one entry\'s relations are written together, or none of them when one is refused', async () => {
+test('writes several relation changes of an entry atomically', async () => {
     await lib.books.write('Cells', { entries: Object.fromEntries([entry(1, 0), entry(2, 1), entry(3, 2)].map(e => [e.uid, e])) });
     const { id: book } = await lib.books.find('Cells');
     const kind = await lib.books.createRelationKind(book, 'in');
@@ -111,7 +111,7 @@ test('several changes of one entry\'s relations are written together, or none of
     assert.deepEqual(await relationsOf(), [[kind, 2], [works, 3]], 'the refused second change leaves the first unwritten');
 });
 
-test('relation actions pick a kind by id, place the entry, find a loop nothing at the top holds, and a weak relation opens it', async () => {
+test('applies relation actions and finds unheld loops', async () => {
     await lib.books.write('Loops', { entries: Object.fromEntries([entry(1, 0), entry(2, 1), entry(3, 2)].map(e => [e.uid, e])) });
     const { id: book } = await lib.books.find('Loops');
     const kind = await lib.books.createRelationKind(book, 'in');
@@ -144,7 +144,7 @@ test('relation actions pick a kind by id, place the entry, find a loop nothing a
     assert.deepEqual((await lib.books.relationKinds(book)).map(k => k.id), [1]);
 });
 
-test('a write that leaves entries held only by a loop says so in its own answer: an import, and a delete through apply', async () => {
+test('reports entries held only by a loop in the write response', async () => {
     const loopOnly = [entry(1, 0, [{ kind: IN, target: 2, position: 'a' }]), entry(2, 1, [{ kind: IN, target: 1, position: 'a' }])];
     const imported = await lib.books.write('Imported loop', { relationKinds: KINDS, entries: Object.fromEntries(loopOnly.map(e => [e.uid, e])) });
     assert.ok(typeof imported === 'object');
@@ -166,7 +166,7 @@ test('a write that leaves entries held only by a loop says so in its own answer:
     assert.equal(deleted.unreachedLoops.length, 1, 'entry 1 lost its relation to 3 and only the loop holds it');
 });
 
-test('deleting an entry takes every relation targeting it out of use, kept in its source; restoring it puts back what its sources still hold', async () => {
+test('disables relations to a deleted entry until restored', async () => {
     const entries = [
         entry(1, 0),
         entry(2, 1, [{ kind: IN, target: 1, position: 'a' }, { kind: OWES, target: 3, position: 'a' }]),
@@ -212,7 +212,7 @@ test('deleting an entry takes every relation targeting it out of use, kept in it
     assert.deepEqual(read.entries[restored.uid].extensions.relations, [{ kind: IN, target: 1, position: 'b' }]);
 });
 
-test('a kept relation goes only by its own removal', async () => {
+test('removes a kept relation only by its own removal', async () => {
     await lib.books.write('Removing', { relationKinds: KINDS, entries: Object.fromEntries([entry(1, 0), entry(2, 1, [{ kind: IN, target: 1, position: 'a' }])].map(e => [e.uid, e])) });
     const { id: book } = await lib.books.find('Removing');
     const ids = await idsOf(book);
@@ -225,7 +225,7 @@ test('a kept relation goes only by its own removal', async () => {
     assert.deepEqual((await lib.books.read('Removing')).entries[2].extensions.relations, [], 'removed by its own action, it does not come back');
 });
 
-test('deleting an entry that thousands of entries target removes it at once and takes their relations out of use in steps', async () => {
+test('deletes a heavily targeted entry at once and its relations in steps', async () => {
     const { RELATION_CHANGES_PER_STEP } = await import('../world-info-engine.js');
     const sources = RELATION_CHANGES_PER_STEP + 5;
     const entries = [entry(1, 0)];
@@ -243,7 +243,7 @@ test('deleting an entry that thousands of entries target removes it at once and 
     assert.ok(after.entries.every(cell => cell.cell === 'entry'));
 });
 
-test('a deletion step that leaves entries held only by a loop pushes what it found to the world\'s open tabs', async () => {
+test('pushes loops found by a deletion step to open tabs', async () => {
     const { RELATION_CHANGES_PER_STEP } = await import('../world-info-engine.js');
     const entries = [entry(1, 0), entry(2, 1, [{ kind: IN, target: 1, position: 'z' }, { kind: IN, target: 3, position: 'a' }]), entry(3, 2, [{ kind: IN, target: 2, position: 'a' }])];
     for (let uid = 4; uid < RELATION_CHANGES_PER_STEP + 5; uid++) entries.push(entry(uid, uid, [{ kind: IN, target: 1, position: 'a' }]));
@@ -274,7 +274,7 @@ test('a deletion step that leaves entries held only by a loop pushes what it fou
     assert.deepEqual(new Set(loops[0].entries), new Set([String(ids.get(2)), String(ids.get(3))]));
 });
 
-test('merging a kind into another turns its relations into the other kind, folds twins into one, then removes the kind', async () => {
+test('merges a relation kind into another', async () => {
     const entries = [
         entry(1, 0),
         entry(2, 1, [{ kind: OWES, target: 1, position: 'a', note: 'kept' }]),
@@ -292,7 +292,7 @@ test('merging a kind into another turns its relations into the other kind, folds
     assert.deepEqual(read.entries[3].extensions.relations, [{ kind: IN, target: 1, position: 'b' }]);
 });
 
-test('moving an entry to another world drops its relations there and removes the ones pointing at it here', async () => {
+test('drops relations when moving an entry to another world', async () => {
     const entries = [entry(1, 0, [{ kind: IN, target: 2, position: 'a' }]), entry(2, 1, [{ kind: IN, target: 1, position: 'a' }])];
     await lib.books.write('From', { relationKinds: KINDS, entries: Object.fromEntries(entries.map(e => [e.uid, e])) });
     await lib.books.write('To', { entries: {} });
@@ -306,7 +306,7 @@ test('moving an entry to another world drops its relations there and removes the
     assert.equal((await overview(fromBook, IN)).topLevelCount, 1);
 });
 
-test('what points at an entry reads a section per kind in kind order, each its sources ranked from the range held, and steps within one', async () => {
+test('reads incoming relations per kind in ranked sections', async () => {
     const entries = [
         entry(1, 0),
         entry(2, 1, [{ kind: IN, target: 1, position: 'b' }]),

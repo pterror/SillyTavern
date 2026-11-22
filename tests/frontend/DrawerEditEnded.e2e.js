@@ -39,7 +39,7 @@ async function openNewCharacter(page) {
 /** @param {import('@playwright/test').Locator} layer */
 const isCut = layer => layer.evaluate(el => el.dataset.stackCut === 'true');
 
-test.describe('A drawer brought forward after a field edit goes over character info', () => {
+test.describe('stacked drawers after a field edit', () => {
     test.beforeEach(testSetup.awaitST);
 
     test.beforeEach(async ({ page }) => {
@@ -51,7 +51,7 @@ test.describe('A drawer brought forward after a field edit goes over character i
         await setStackedDrawers(page, false);
     });
 
-    test('DR12: character management opened after the edit is confirmed', async ({ page }) => {
+    test('brings character management over info after a confirmed edit (DR12)', async ({ page }) => {
         await setStackedDrawers(page, true);
         await openNewCharacter(page);
         const info = page.locator('#char-info-panel');
@@ -69,7 +69,7 @@ test.describe('A drawer brought forward after a field edit goes over character i
         expect(await isCut(page.locator('#right-nav-panel'))).toBe(false);
     });
 
-    test('DR12: character management opened while the confirmed edit is still saving', async ({ page }) => {
+    test('brings character management over info while a confirmed edit saves (DR12)', async ({ page }) => {
         await setStackedDrawers(page, true);
         await openNewCharacter(page);
         const info = page.locator('#char-info-panel');
@@ -98,7 +98,7 @@ test.describe('A drawer brought forward after a field edit goes over character i
         expect(await isCut(page.locator('#right-nav-panel'))).toBe(false);
     });
 
-    test('while a field is being edited, character management does not open: it is for picking a character, which the edit refuses', async ({ page }) => {
+    test('keeps character management closed while a field is being edited', async ({ page }) => {
         await setStackedDrawers(page, true);
         await openNewCharacter(page);
         const panel = page.locator('.char_info_tab_panel', { has: page.locator('#description_textarea') });
@@ -112,7 +112,7 @@ test.describe('A drawer brought forward after a field edit goes over character i
         await expect(panel).toHaveClass(/\bfield_editing\b/);
     });
 
-    test('character management open under a field being edited closes on its icon', async ({ page }) => {
+    test('closes character management on its icon during a field edit', async ({ page }) => {
         await setStackedDrawers(page, true);
         await openNewCharacter(page);
         await page.locator('#rightNavDrawerIcon').click();

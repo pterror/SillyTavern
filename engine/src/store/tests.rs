@@ -167,7 +167,7 @@ fn workload(s: &Store, model: &mut Model, from: u64, n: u64) {
 }
 
 #[test]
-fn derived_values_follow_commits_through_flushes_merges_and_reopens() {
+fn derived_values_follow_commits() {
     let dir = temp_dir("follow");
     let mut model = Model::default();
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
@@ -190,7 +190,7 @@ fn derived_values_follow_commits_through_flushes_merges_and_reopens() {
 }
 
 #[test]
-fn a_text_value_is_written_whole_once_its_edits_reach_its_size() {
+fn text_value_rewritten_whole_past_size() {
     let dir = temp_dir("text");
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
     let base = "0123456789".repeat(10);
@@ -214,7 +214,7 @@ fn a_text_value_is_written_whole_once_its_edits_reach_its_size() {
 }
 
 #[test]
-fn a_preview_reads_records_as_committed_and_writes_nothing() {
+fn preview_reads_without_writing() {
     let dir = temp_dir("preview");
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
     s.commit_wait(vec![set_text(1, 1, "héllo")]).unwrap();
@@ -240,7 +240,7 @@ fn a_preview_reads_records_as_committed_and_writes_nothing() {
 }
 
 #[test]
-fn a_commit_that_cant_apply_writes_nothing() {
+fn failed_commit_writes_nothing() {
     let dir = temp_dir("refuse");
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
     s.commit_wait(vec![set_text(1, 1, "héllo")]).unwrap();
@@ -260,7 +260,7 @@ fn a_commit_that_cant_apply_writes_nothing() {
 }
 
 #[test]
-fn after_a_crash_replay_restores_every_acknowledged_commit() {
+fn replay_restores_acknowledged_commits() {
     let dir = temp_dir("replay");
     let mut model = Model::default();
     let mut from = 0;
@@ -288,7 +288,7 @@ fn after_a_crash_replay_restores_every_acknowledged_commit() {
 }
 
 #[test]
-fn reads_before_replay_ends_wait_for_it() {
+fn reads_wait_for_replay() {
     let dir = temp_dir("wait");
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
     s.commit_wait(vec![fav(5, true)]).unwrap();
@@ -323,7 +323,7 @@ fn log_files(dir: &Path) -> Vec<u64> {
 }
 
 #[test]
-fn cleaning_drops_replaced_records_and_keeps_every_live_one() {
+fn cleaning_drops_replaced_records() {
     let dir = temp_dir("clean");
     let mut model = Model::default();
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
@@ -378,7 +378,7 @@ fn cleaning_drops_replaced_records_and_keeps_every_live_one() {
 }
 
 #[test]
-fn concurrent_commits_share_syncs_and_each_sees_the_ones_before() {
+fn concurrent_commits_see_earlier_commits() {
     let dir = temp_dir("concurrent");
     let s = Arc::new(Store::open_in(&dir, SMALL, small_pool()).unwrap());
     let threads: Vec<_> = (0..8)
@@ -410,7 +410,7 @@ fn concurrent_commits_share_syncs_and_each_sees_the_ones_before() {
 }
 
 #[test]
-fn a_log_whose_runs_are_missing_after_cleaning_refuses_to_open() {
+fn missing_runs_after_cleaning_fail_open() {
     let dir = temp_dir("noruns");
     let mut model = Model::default();
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
@@ -435,7 +435,7 @@ fn a_log_whose_runs_are_missing_after_cleaning_refuses_to_open() {
 }
 
 #[test]
-fn a_commit_that_writes_nothing_resolves_after_the_ones_before_it() {
+fn empty_commit_resolves_in_order() {
     let dir = temp_dir("order");
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
     s.wait_ready().unwrap();
@@ -559,7 +559,7 @@ fn bulk_dirs(name: &str) -> (PathBuf, PathBuf) {
 }
 
 #[test]
-fn a_bulk_load_derives_what_commits_derive() {
+fn bulk_load_derives_like_commits() {
     let (a, b) = bulk_dirs("bulk");
     let (sa, sb) = (
         Store::open_in(&a, SMALL, small_pool()).unwrap(),
@@ -601,7 +601,7 @@ fn a_bulk_load_derives_what_commits_derive() {
 }
 
 #[test]
-fn a_bulk_load_spills_to_files_only_past_its_budget() {
+fn bulk_load_spills_past_budget() {
     let recs = library(1, 300);
     let (first, second): (Vec<_>, Vec<_>) = recs
         .iter()
@@ -641,7 +641,7 @@ fn a_bulk_load_spills_to_files_only_past_its_budget() {
 }
 
 #[test]
-fn a_bulk_load_out_of_partition_order_derives_what_commits_derive() {
+fn unordered_bulk_load_derives_like_commits() {
     let (a, b) = bulk_dirs("bulk-order");
     let (sa, sb) = (
         Store::open_in(&a, SMALL, small_pool()).unwrap(),
@@ -666,7 +666,7 @@ fn a_bulk_load_out_of_partition_order_derives_what_commits_derive() {
 }
 
 #[test]
-fn a_bulk_load_add_reports_the_worker_error_before_abandoning() {
+fn bulk_load_add_reports_worker_error() {
     let dir = temp_dir("bulk-worker-error");
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
     let mut load = s.loader().unwrap();
@@ -696,7 +696,7 @@ fn a_bulk_load_add_reports_the_worker_error_before_abandoning() {
 }
 
 #[test]
-fn an_abandoned_or_refused_bulk_load_leaves_the_store_as_it_was() {
+fn abandoned_bulk_load_leaves_store_unchanged() {
     let dir = temp_dir("bulk-abandon");
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
     s.commit_wait(library(1, 5)).unwrap();
@@ -735,7 +735,7 @@ fn an_abandoned_or_refused_bulk_load_leaves_the_store_as_it_was() {
 }
 
 #[test]
-fn a_bulk_load_stopped_while_installing_is_whole_or_absent_after_reopening() {
+fn interrupted_install_is_all_or_nothing() {
     for (point, visible) in [(1u8, false), (2, true)] {
         let dir = temp_dir("bulk-crash");
         let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
@@ -773,7 +773,7 @@ fn a_bulk_load_stopped_while_installing_is_whole_or_absent_after_reopening() {
 }
 
 #[test]
-fn an_added_map_kinds_keys_take_added_maps_and_deletes() {
+fn added_map_keys_take_maps_and_deletes() {
     use crate::keyspace::val::{Val, map_bytes};
     let k = key::test_add_map(3);
     let mut layer = std::collections::BTreeMap::new();
@@ -793,7 +793,7 @@ fn an_added_map_kinds_keys_take_added_maps_and_deletes() {
 }
 
 #[test]
-fn a_feed_key_put_and_deleted_in_one_layer_leaves_no_deletion() {
+fn feed_put_and_delete_leaves_no_deletion() {
     use crate::keyspace::val::Val;
     let feed = key::ids(key::ENTITY_CHANGE, 7, 1);
     let other = key::id(key::VERSION, 1);
@@ -816,7 +816,7 @@ fn a_feed_key_put_and_deleted_in_one_layer_leaves_no_deletion() {
 }
 
 #[test]
-fn a_page_reads_a_commits_own_entries_only_as_far_as_it_goes() {
+fn page_reads_own_entries_up_to_limit() {
     use crate::keyspace::val::Val;
     let dir = temp_dir("page-reads");
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
@@ -888,7 +888,7 @@ fn a_page_reads_a_commits_own_entries_only_as_far_as_it_goes() {
 }
 
 #[test]
-fn a_layers_map_values_read_over_every_published_value_they_can_meet() {
+fn layer_map_values_read_over_published() {
     use crate::keyspace::val::{Val, count_bytes, map_bytes};
     let dir = temp_dir("layered-maps");
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
@@ -988,7 +988,7 @@ fn a_layers_map_values_read_over_every_published_value_they_can_meet() {
 }
 
 #[test]
-fn a_layers_map_values_range_read_over_every_published_value_they_can_meet() {
+fn layer_map_range_reads_over_published() {
     use crate::keyspace::val::{Val, count_bytes, map_bytes};
     let dir = temp_dir("layered-map-ranges");
     let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
@@ -1127,7 +1127,7 @@ fn quiet_pool() -> Arc<Pool> {
 }
 
 #[test]
-fn a_second_open_of_an_open_store_fails_and_leaves_the_first_untouched() {
+fn second_open_fails() {
     let dir = temp_dir("locked");
     let s = Store::open_in(&dir, QUIET, quiet_pool()).unwrap();
     let mut model = Model::default();
@@ -1160,7 +1160,7 @@ fn a_second_open_of_an_open_store_fails_and_leaves_the_first_untouched() {
 }
 
 #[test]
-fn a_bulk_load_holds_the_store_until_it_ends() {
+fn bulk_load_holds_store_until_done() {
     let dir = temp_dir("load-holds");
     let s = Store::open_in(&dir, QUIET, quiet_pool()).unwrap();
     let l = s.loader().unwrap();
@@ -1176,7 +1176,7 @@ fn a_bulk_load_holds_the_store_until_it_ends() {
 const CHILD_OPENS: &str = "ST_ENGINE_TEST_OPEN";
 
 #[test]
-#[ignore = "run by another_process_cant_open_an_open_store"]
+#[ignore = "run by other_process_cant_open_store"]
 fn open_in_child() {
     let dir = PathBuf::from(std::env::var_os(CHILD_OPENS).unwrap());
     let e = Store::open_in(&dir, QUIET, quiet_pool()).err().unwrap();
@@ -1184,7 +1184,7 @@ fn open_in_child() {
 }
 
 #[test]
-fn another_process_cant_open_an_open_store() {
+fn other_process_cant_open_store() {
     let dir = temp_dir("locked-process");
     let s = Store::open_in(&dir, QUIET, quiet_pool()).unwrap();
     let mut model = Model::default();

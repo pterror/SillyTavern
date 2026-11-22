@@ -20,7 +20,7 @@ function server(answer: (sent: Sent) => unknown) {
 
 const frame = (version: number, value: unknown) => ({ key: 'k', version, value });
 
-test('a replacement view with a different identity replaces the previous store value', () => {
+test('replaces the store value for a view with a new identity', () => {
     server(() => ({ ok: true, views: [] }));
     const client = createClient({ headers: () => ({}) });
     const view = createRoot(() => client.view<{ id: string; name: string }>('k'));
@@ -29,7 +29,7 @@ test('a replacement view with a different identity replaces the previous store v
     expect(view()).toEqual({ id: 'b', name: 'Second' });
 });
 
-test('a batch rejects older frames and applies patches to the value staged before them', () => {
+test('applies patches in a batch and rejects older frames', () => {
     server(() => ({ ok: true, views: [] }));
     const client = createClient({ headers: () => ({}) });
     const view = createRoot(() => client.view<{ count: number; kept: boolean }>('k'));
@@ -45,7 +45,7 @@ test('a batch rejects older frames and applies patches to the value staged befor
     expect(client.version('k')).toBe(6);
 });
 
-test('a view keeps the newest version, whichever arrives last', async () => {
+test('keeps the newest view version regardless of arrival order', async () => {
     server(() => ({ ok: true, views: [frame(5, 'five')] }));
     const client = createClient({ headers: () => ({}) });
     const view = createRoot(() => client.view<string>('k'));
@@ -57,7 +57,7 @@ test('a view keeps the newest version, whichever arrives last', async () => {
     expect(view()).toBe('seven');
 });
 
-test('after a reconnect it says its chat first, then opens its views, and takes whatever version comes', async () => {
+test('resends its chat and views after a reconnect', async () => {
     const sent = server((body) =>
         body.type === 'view.open' ? { ok: true, views: [frame(1, 'fresh')] } : { ok: true, views: [] },
     );
@@ -71,7 +71,7 @@ test('after a reconnect it says its chat first, then opens its views, and takes 
     expect(view()).toBe('fresh');
 });
 
-test("a server that can't be reached, or answers no answer, is a refusal, not an exception", async () => {
+test('treats an unreachable server or empty response as a rejection', async () => {
     globalThis.fetch = (async () => {
         throw new TypeError('network');
     }) as typeof fetch;
@@ -81,7 +81,7 @@ test("a server that can't be reached, or answers no answer, is a refusal, not an
     expect(await client.send('x', {})).toMatchObject({ ok: false });
 });
 
-test("a refusal's views are still taken", async () => {
+test('keeps the views of a rejection', async () => {
     server(() => ({ ok: false, error: 'no', views: [frame(9, 'as it is')] }));
     const client = createClient({ headers: () => ({}) });
     const view = createRoot(() => client.view<string>('k'));
@@ -89,7 +89,7 @@ test("a refusal's views are still taken", async () => {
     expect(view()).toBe('as it is');
 });
 
-test('an answer in parts (NDJSON): the first part is the answer, each later one is applied as it comes; a patch merges into what is held', async () => {
+test("applies a streamed response's later parts as they arrive (NDJSON)", async () => {
     let release = () => {};
     const held = new Promise<void>((resolve) => {
         release = resolve;
@@ -121,7 +121,7 @@ test('an answer in parts (NDJSON): the first part is the answer, each later one 
     expect(client.version('k')).toBe(12);
 });
 
-test('a later part that comes in the same chunk as the answer is applied after the answer, never before it', async () => {
+test('applies a same-chunk part after the response', async () => {
     globalThis.fetch = (async () => {
         const lines = [
             { ok: true, views: [frame(20, { counts: { a: 1 } })] },
@@ -140,7 +140,7 @@ test('a later part that comes in the same chunk as the answer is applied after t
     expect(other()).toBe('later');
 });
 
-test("a view's version is reactive, so what waits for a view's first part sees one that comes after the answer", async () => {
+test("exposes a view's version reactively", async () => {
     let release = () => {};
     const held = new Promise<void>((resolve) => {
         release = resolve;

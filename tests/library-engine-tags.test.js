@@ -104,8 +104,8 @@ async function pageIds(query, limit = 3) {
     }
 }
 
-describe('the tag writer', () => {
-    test('a written tag is listed with its coerced order, and writing it again unchanged records nothing', async () => {
+describe('tag writer', () => {
+    test('lists a written tag with its coerced order and skips unchanged rewrites', async () => {
         const tags = [
             { id: 'a', name: 'Alpha', sort_order: 3 },
             { id: 'b', name: 'beta', sort_order: '1' },
@@ -127,7 +127,7 @@ describe('the tag writer', () => {
         expect(a?.tagOrder).toBeNull();
     });
 
-    test('a key only assignments named is listed once its definition is written', async () => {
+    test('lists a key named only by assignments once defined', async () => {
         await library.writeCard(directories, 'x.png', JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'x', data: { name: 'x' } }));
         const id = library.nextId++;
         const [character] = await library.ids(lib.TYPE.character, ['x.png']);
@@ -294,8 +294,8 @@ async function compareReads(keys, tagIds, minimum = 20) {
     expect(await tagMap(library.tags.backupAssignments())).toEqual(await tagMap(/** @type {any} */ (await metadataDb.streamEntityTagAssignmentBatches(directories))));
 }
 
-describe('tags on the engine against the old store', () => {
-    test.each([7, 8, 9])('definitions, assignments, merges and prunes read back as the old store\'s (seed %i)', async (seed) => {
+describe('tags against the old store', () => {
+    test.each([7, 8, 9])('matches the old store for definitions, merges and prunes (seed %i)', async (seed) => {
         const r = rng(seed);
         const keys = await setUpEntities(r);
         const entityEnds = [await metadataDb.getEntityTagChangesEnd(directories), await library.tags.entityChangesEnd()];
@@ -444,7 +444,7 @@ async function setUpOrderedTags(r, n = 24) {
 }
 
 describe('moves and reorders against the old store', () => {
-    test.each([11, 12])('moves write what the old store writes, and the order reads back as its (seed %i)', async (seed) => {
+    test.each([11, 12])('writes and orders moves as the old store does (seed %i)', async (seed) => {
         const r = rng(seed);
         const ids = await setUpOrderedTags(r);
         await compareManual();
@@ -465,7 +465,7 @@ describe('moves and reorders against the old store', () => {
         await compareOrders(ids);
     });
 
-    test('a tie, a spent gap and an anchor with no order are handled as the old store handles them', async () => {
+    test('handles ties, spent gaps and unordered anchors as the old store does', async () => {
         const tags = [['a', 1], ['b', 1], ['c', 1], ['d', 'no'], ['e', 'no'], ['f', 'no'], ['g', 'x'], ['h', 5], ['i', 6]];
         for (const [id, order] of tags) await both.create({ id, name: `name ${id}`, ...(order === undefined ? {} : { sort_order: order }) });
         let spread = 0;
@@ -487,7 +487,7 @@ describe('moves and reorders against the old store', () => {
         await compareOrders(tags.map(([id]) => /** @type {string} */ (id)));
     });
 
-    test.each(['alphabetical', 'by_entries'])('a reorder in %s mode, with moves, values and creates queued behind it, reads and ends as the old store\'s', async (mode) => {
+    test.each(['alphabetical', 'by_entries'])('matches the old store for a reorder in %s mode with queued work', async (mode) => {
         const r = rng(mode.length);
         const ids = await setUpOrderedTags(r);
         library.tags.passBatch = 5;
@@ -519,7 +519,7 @@ describe('moves and reorders against the old store', () => {
     });
 });
 
-describe('the reorder pass on the engine', () => {
+describe('reorder pass', () => {
     const storedManual = async () => {
         const ids = [];
         let after;
@@ -532,7 +532,7 @@ describe('the reorder pass on the engine', () => {
         return library.tags.tagKeys(ids);
     };
 
-    test('while it drains, a manual read shows where the queued moves will leave the tags', async () => {
+    test('shows where queued moves leave tags in a read while draining', async () => {
         const ids = await setUpOrderedTags(rng(5));
         library.tags.passBatch = 4;
         await library.tags.reorderDefinitions(ids[2], { before: ids[15] }, 'alphabetical');
@@ -550,7 +550,7 @@ describe('the reorder pass on the engine', () => {
         expect(await library.tags.query({ sort: 'manual', pageSize: 2, cursor: cursorBefore })).not.toBe('invalid-cursor');
     });
 
-    test('a cursor is good only in the order it was made in', async () => {
+    test('accepts a cursor only in its own order', async () => {
         const ids = await setUpOrderedTags(rng(6));
         const stored = /** @type {any} */ (await library.tags.query({ sort: 'manual', pageSize: 2 })).cursor;
         const oldStored = /** @type {any} */ (await metadataDb.queryTags(directories, { sort: 'manual', pageSize: 2 })).cursor;
@@ -566,7 +566,7 @@ describe('the reorder pass on the engine', () => {
         expect(await library.tags.query({ sort: 'manual', pageSize: 2, cursor: underPass })).toBe('invalid-cursor');
     });
 
-    test('tags whose counts move behind the walk, and tags made meanwhile, get orders after the rest', async () => {
+    test('orders tags with moved counts and new tags after the rest', async () => {
         const ids = await setUpOrderedTags(rng(8));
         library.tags.passBatch = 3;
         await library.tags.reorderDefinitions(ids[0], { after: ids[1] }, 'by_entries');
@@ -591,7 +591,7 @@ describe('the reorder pass on the engine', () => {
         for (const key of [...behind, 'made-meanwhile']) expect(byKey[key]).toBeGreaterThanOrEqual(live - 4);
     });
 
-    test('a queued move whose anchor was deleted leaves its tag where the pass put it, and says so', async () => {
+    test('leaves a tag in place when its queued anchor was deleted', async () => {
         const ids = await setUpOrderedTags(rng(10));
         for (const [o, e] of [
             [await metadataDb.reorderTagDefinitions(directories, ids[1], { after: ids[2] }, 'alphabetical'), await library.tags.reorderDefinitions(ids[1], { after: ids[2] }, 'alphabetical')],
@@ -620,7 +620,7 @@ describe('the reorder pass on the engine', () => {
         await compareOrders(ids.filter((_, i) => i !== 4 && i !== 6));
     });
 
-    test('a pass a stop left recorded resumes from its place when started again', async () => {
+    test('resumes a stopped pass from its recorded place', async () => {
         const ids = await setUpOrderedTags(rng(9));
         await metadataDb.reorderTagDefinitions(directories, ids[4], { before: ids[0] }, 'alphabetical');
         await metadataDb.runTagReorderPassIfNeeded(directories);
@@ -710,7 +710,7 @@ describe('restore and the settings import against the old store', () => {
         undefinedTagIds: [...result.undefinedTagIds].sort((a, b) => (a.key < b.key ? -1 : 1)),
     });
 
-    test.each([true, false])('a restore (overwrite %s) restores what the old store restores and reads back as its', async (overwrite) => {
+    test.each([true, false])('restores as the old store does (overwrite %s)', async (overwrite) => {
         const keys = await setUp();
         const { tags, tagMap } = backup(keys);
         const [old, eng] = await sameUuids(
@@ -725,7 +725,7 @@ describe('restore and the settings import against the old store', () => {
         await compareOrders(ids);
     });
 
-    test('a restore while moves queue queues its orders behind them', async () => {
+    test('queues a restore\'s orders behind queued moves', async () => {
         const keys = await setUp();
         await metadataDb.reorderTagDefinitions(directories, 'keep', { after: 'other' }, 'alphabetical');
         await library.tags.reorderDefinitions('keep', { after: 'other' }, 'alphabetical');
@@ -743,7 +743,7 @@ describe('restore and the settings import against the old store', () => {
         await compareOrders(['keep', 'renamed', 'other', 'named', 'brand-new', 'alpha-new', 'ordered-new', 'odd']);
     });
 
-    test('settings\' tags and tag_map import as the old store imports them, from the legacy file and the key files', async () => {
+    test('imports settings tags and tag_map as the old store does', async () => {
         const keys = await setUp();
         await library.tags.markSeedPending();
         const legacy = { tags: [{ id: 'keep', name: 'Keep from settings' }, { id: 'dropped', name: 'Dropped' }, { id: 's1', name: 'zeta' }, { id: 's2', name: 'Beta', sort_order: 0.25 }, { bad: true }], tag_map: { [keys[4]]: ['s1', 's2', 'nowhere'], 'nobody.png': ['s1'] }, other: 1 };
@@ -771,7 +771,7 @@ describe('restore and the settings import against the old store', () => {
         expect(await library.store.meta(['settings_tags_migrated', 'tags_seed_pending'])).toEqual([null, null]);
     });
 
-    test('a new store with no settings tags gets upstream\'s default tags, once', async () => {
+    test('adds upstream\'s default tags once to a new store without them', async () => {
         await setUpEntities(rng(22), 1, 0);
         await library.tags.markSeedPending();
         await sameUuids(() => metadataDb.migrateSettingsTagsIfNeeded(directories), () => library.tags.importSettingsTags(directories));

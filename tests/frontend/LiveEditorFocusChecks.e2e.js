@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 
-test.describe('focus checks with a live editor mounted', () => {
+test.describe('live editor focus checks', () => {
     test.beforeEach(testSetup.awaitST);
     test.afterEach(async ({ page }) => {
         await page.evaluate(() => {
@@ -10,7 +10,7 @@ test.describe('focus checks with a live editor mounted', () => {
         });
     });
 
-    test('a message being edited in an editor keeps the chat where it was as it grows', async ({ page }) => {
+    test('keeps the chat in place as an edited message grows', async ({ page }) => {
         await page.evaluate(async () => {
             // @ts-ignore
             const ctx = stTest.context();

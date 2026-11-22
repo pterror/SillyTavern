@@ -76,7 +76,7 @@ async function waitForKeptPage(page, term) {
     }, term)).toBe(true);
 }
 
-test.describe('kept character list pages', () => {
+test.describe('cached character list pages', () => {
     test.setTimeout(120000);
 
     test.beforeEach(async ({ page }) => {
@@ -88,7 +88,7 @@ test.describe('kept character list pages', () => {
         await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
 
-    test('after a reload the page is drawn before the server answers, and the server is asked with the kept token', async ({ page }) => {
+    test('renders before the server responds and sends the cached token', async ({ page }) => {
         const stamp = Date.now();
         const avatar = await createCharacter(page, `Kept${stamp}`);
         await setSearchTerm(page, `Kept${stamp}`);
@@ -106,7 +106,7 @@ test.describe('kept character list pages', () => {
         held.release();
     });
 
-    test('a kept page that changed on the server is drawn again with the change', async ({ page }) => {
+    test('rerenders a cached page that changed on the server', async ({ page }) => {
         const stamp = Date.now();
         const first = await createCharacter(page, `Swap${stamp} First`);
         await setSearchTerm(page, `Swap${stamp}`);

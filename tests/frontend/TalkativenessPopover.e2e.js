@@ -69,7 +69,7 @@ for (const path of ['css-anchor', 'js-fallback']) {
         });
         test.beforeEach(testSetup.awaitST);
 
-        test('opens anchored below the button, stays non-modal, saves the slider, and closes on outside click and Escape', async ({ page }) => {
+        test('opens as a non-modal popover below the button', async ({ page }) => {
             const avatar = await createAndOpenCharacter(page, `TalkativenessPopover-${path}-${Date.now()}`);
             try {
                 const button = page.locator('#talkativeness_button');

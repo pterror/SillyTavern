@@ -2,8 +2,8 @@ import { describe, test, expect } from '@jest/globals';
 import { cardGreetingOf, composedOpeningNodeId, isProvisionalNodeId, isStoredNodeId, unstoredGreetingNodeId } from '../public/scripts/node-identity.js';
 import { targetsOf } from '../src/message-counts.js';
 
-describe('an unstored card greeting\'s node id', () => {
-    test('is its character and its greeting id: a member\'s by its avatar, else the chat\'s character', () => {
+describe('unstoredGreetingNodeId', () => {
+    test('derives the id from the avatar and greeting id', () => {
         expect(cardGreetingOf({ original_avatar: 'Bo.png', extra: { greeting_id: 2 } }, null)).toEqual({ greeting: 2, avatar: 'Bo.png' });
         expect(cardGreetingOf({ extra: { greeting_id: 0 } }, 'Ada.png')).toEqual({ greeting: 0, avatar: 'Ada.png' });
         expect(cardGreetingOf({ extra: {} }, 'Ada.png')).toBeNull();
@@ -11,7 +11,7 @@ describe('an unstored card greeting\'s node id', () => {
         expect(unstoredGreetingNodeId({ extra: { greeting_id: 3 } }, 'Ada.png')).toBe(unstoredGreetingNodeId({ original_avatar: 'Ada.png', extra: { greeting_id: 3 } }, null));
     });
 
-    test('is the same for one greeting whatever its text or speaker name, and differs between characters of one name', () => {
+    test('depends only on the avatar and greeting id', () => {
         const ann = { name: 'Ann', mes: 'Hi', original_avatar: 'Ann.png', extra: { greeting_id: 0 } };
         const twin = { ...ann, original_avatar: 'Ann1.png' };
         expect(unstoredGreetingNodeId(ann, null)).not.toBe(unstoredGreetingNodeId(twin, null));
@@ -19,7 +19,7 @@ describe('an unstored card greeting\'s node id', () => {
         expect(unstoredGreetingNodeId({ ...ann, extra: { greeting_id: 1 } }, null)).not.toBe(unstoredGreetingNodeId(ann, null));
     });
 
-    test('is unstored, as is a composed opening\'s, each composed one its own', () => {
+    test('is provisional like a composed greeting id', () => {
         const greeting = unstoredGreetingNodeId({ extra: { greeting_id: 0 } }, 'Ada.png');
         const composed = composedOpeningNodeId();
         for (const id of [greeting, composed]) {
@@ -29,7 +29,7 @@ describe('an unstored card greeting\'s node id', () => {
         expect(composedOpeningNodeId()).not.toBe(composed);
     });
 
-    test('keys the server\'s counts of unstored openings as the page names them', () => {
+    test('keys server greeting counts like the page', () => {
         const alternatives = [
             { node_id: null, mes: 'Hi', name: 'Ann', original_avatar: 'Ann.png', extra: { greeting_id: 0 } },
             { node_id: null, mes: 'Hi', name: 'Ann', original_avatar: 'Ann1.png', extra: { greeting_id: 0 } },

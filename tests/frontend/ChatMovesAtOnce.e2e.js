@@ -51,7 +51,7 @@ const swipeDone = page => expect.poll(() => page.evaluate(async () => (await imp
 /** @param {import('@playwright/test').Page} page */
 const boxText = page => page.evaluate(async () => (await import('/scripts/chat-box.js')).chatBoxText());
 
-test.describe('a move in the chat is made at once', () => {
+test.describe('immediate chat moves', () => {
     /** @type {Awaited<ReturnType<typeof startLlamaCpp>>} */
     let mock;
     test.beforeEach(async () => {
@@ -62,7 +62,7 @@ test.describe('a move in the chat is made at once', () => {
         await mock.close();
     });
 
-    test('an edit made while a swipe is answered goes to the alternative it was opened on; no other is written over', async ({ page }) => {
+    test('saves an edit during a swipe to the swipe it opened on', async ({ page }) => {
         test.setTimeout(90000);
         const { avatar, first } = await twoAlternatives(page, mock.url);
         /** @type {any[]} */
@@ -99,7 +99,7 @@ test.describe('a move in the chat is made at once', () => {
         expect(alternatives).toEqual(['first reply edited', 'second reply']);
     });
 
-    test('an edit opened on an alternative a refused swipe took back is never saved into the one shown instead', async ({ page }) => {
+    test('never saves an edit into the swipe shown after a rejected swipe', async ({ page }) => {
         test.setTimeout(90000);
         const { avatar } = await twoAlternatives(page, mock.url);
         /** @type {any[]} */
@@ -137,7 +137,7 @@ test.describe('a move in the chat is made at once', () => {
         expect(alternatives).toEqual(['first reply', 'second reply']);
     });
 
-    test('a Send pressed while a slow swipe is answered sends the text as it was when pressed', async ({ page }) => {
+    test('sends the text as typed when Send is pressed during a swipe', async ({ page }) => {
         test.setTimeout(90000);
         await twoAlternatives(page, mock.url);
         const held = await holdAnswers(page, '**/api/chats/message/select');
@@ -157,7 +157,7 @@ test.describe('a move in the chat is made at once', () => {
         expect(await boxText(page)).toBe('typed after');
     });
 
-    test('a swipe the server refuses is undone, with a notice, and what was typed stays', async ({ page }) => {
+    test('undoes a rejected swipe with a notice and keeps the typing', async ({ page }) => {
         test.setTimeout(90000);
         const { avatar, second } = await twoAlternatives(page, mock.url);
         const held = await holdAnswers(page, '**/api/chats/message/select');
@@ -180,7 +180,7 @@ test.describe('a move in the chat is made at once', () => {
         await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('second reply');
     });
 
-    test('what is typed while the chat goes to another branch stays, at the end it went to', async ({ page }) => {
+    test('keeps the typing while the chat switches branch', async ({ page }) => {
         test.setTimeout(90000);
         await twoAlternatives(page, mock.url);
         await page.locator('#chat .last_mes .swipe_left').click();

@@ -72,10 +72,10 @@ async function opening(page) {
 
 const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 
-test.describe('editing a card greeting in the chat', () => {
+test.describe('card greeting edit in chat', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('saves the edit as a stored opening, and the card\'s untouched greeting stays offered, after a reload too', async ({ page }) => {
+    test('stores the edit as a first message and keeps offering the card greeting', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `ChatEditsOpening-${s}`, g);
@@ -138,14 +138,14 @@ async function saveWhileTyping(page, on) {
 /** @param {import('@playwright/test').Page} page */
 const notices = page => page.evaluate(() => document.querySelector('#toast-container')?.textContent ?? '');
 
-test.describe('saving an edit of a card greeting not stored in the chat', () => {
+test.describe('unstored card greeting save', () => {
     test.beforeEach(testSetup.awaitST);
     test.afterEach(async ({ page }) => {
         await page.unrouteAll({ behavior: 'ignoreErrors' });
         await saveWhileTyping(page, false);
     });
 
-    test('with saving while typing on, the edit keeps saving into the opening its first save stored', async ({ page }) => {
+    test('keeps autosaving into the first message its first save stored', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `TypingSaves-${s}`, g);
@@ -183,7 +183,7 @@ test.describe('saving an edit of a card greeting not stored in the chat', () => 
         expect(reloaded.swipes).toEqual([g[0], g[1], `One edited twice ${s}`, g[2]]);
     });
 
-    test('what is typed while the edit\'s opening is being stored is saved too', async ({ page }) => {
+    test('saves text typed while the first message is being stored', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`];
         const avatar = await createCharacter(page, `TypedMeanwhile-${s}`, g);
@@ -215,7 +215,7 @@ test.describe('saving an edit of a card greeting not stored in the chat', () => 
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(`Zero edited more ${s}`);
     });
 
-    test('an edit whose opening isn\'t stored shows the card greeting as it is, with a notice', async ({ page }) => {
+    test('shows the card greeting with a notice when the store fails', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`];
         const avatar = await createCharacter(page, `EditRefused-${s}`, g);
@@ -239,10 +239,10 @@ test.describe('saving an edit of a card greeting not stored in the chat', () => 
     });
 });
 
-test.describe('hiding messages that include a card greeting with no row', () => {
+test.describe('/hide over an unstored greeting', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('/hide over the opening saves it as a stored opening that stays hidden after a reload', async ({ page }) => {
+    test('stores the first message as hidden across reload', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`];
         const avatar = await createCharacter(page, `HideOpening-${s}`, g);
@@ -274,7 +274,7 @@ test.describe('hiding messages that include a card greeting with no row', () => 
     });
 });
 
-test.describe('editing the opening to a card greeting\'s text', () => {
+test.describe('first message edited to a card greeting', () => {
     test.beforeEach(testSetup.awaitST);
 
     /**
@@ -287,7 +287,7 @@ test.describe('editing the opening to a card greeting\'s text', () => {
         await page.locator('#chat .mes[mesid="0"] .mes_edit_done').click();
     }
 
-    test('a greeting with macros, typed as the card has it, is that greeting: the chat shows it, says so, and nothing is stored', async ({ page }) => {
+    test('matches a macro greeting typed as on the card without storing', async ({ page }) => {
         const s = stamp();
         const g = [`Hi {{user}} ${s}`, `Bye {{char}} ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `DedupeMacro-${s}`, g);
@@ -304,7 +304,7 @@ test.describe('editing the opening to a card greeting\'s text', () => {
         ]);
     });
 
-    test('a stored opening edited to a card greeting\'s text goes to that greeting, and stays as it was', async ({ page }) => {
+    test('moves a stored first message to the matching greeting', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `DedupeStored-${s}`, g);
@@ -324,7 +324,7 @@ test.describe('editing the opening to a card greeting\'s text', () => {
         ]);
     });
 
-    test('a stored opening with a conversation after it, edited to a card greeting\'s text, stores that greeting once and the conversation goes under it', async ({ page }) => {
+    test('stores the matching greeting once with the conversation after it', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const own = `Own ${s}`;

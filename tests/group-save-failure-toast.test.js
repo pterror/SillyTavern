@@ -295,8 +295,8 @@ afterEach(() => {
     globalThis.fetch = originalFetch;
 });
 
-describe('a failed group write shows an error toast', () => {
-    test('saveGroupProperty() (POST /api/groups/save-partial), via renameGroupChat()', async () => {
+describe('failed group writes', () => {
+    test('shows an error toast from saveGroupProperty() via renameGroupChat()', async () => {
         groupChats.groupsStore.create({ id: 'g-rename', members: [], chats: ['c1'], chat_id: 'c1' });
         fakeFetch({ '/api/groups/save-partial': 500 });
 
@@ -306,7 +306,7 @@ describe('a failed group write shows an error toast', () => {
         expect(global.toastr.error).toHaveBeenCalledTimes(1);
     });
 
-    test('createNewGroupChat() (POST /api/chats/new)', async () => {
+    test('shows an error toast from createNewGroupChat()', async () => {
         groupChats.groupsStore.create({ id: 'g-new-chat', members: [], chats: ['c1'], chat_id: 'c1' });
         fakeFetch({ '/api/chats/new': 500 });
 
@@ -316,7 +316,7 @@ describe('a failed group write shows an error toast', () => {
         expect(groupChats.groupsStore.get('g-new-chat').chats).toEqual(['c1']);
     });
 
-    test('deleteGroupChatByName() replacing the last chat (POST /api/chats/new)', async () => {
+    test('shows an error toast when deleteGroupChatByName() replaces the last chat', async () => {
         groupChats.groupsStore.create({ id: 'g-delete', members: [], chats: ['c1'], chat_id: 'c1' });
         fakeFetch({ '/api/chats/new': 500 });
 
@@ -327,7 +327,7 @@ describe('a failed group write shows an error toast', () => {
 });
 
 describe('deleting a group\'s last chat', () => {
-    test('carries the chat box\'s text it leaves in the request that replaces the chat, and hears what became of it', async () => {
+    test('sends the chat box text with the replacing request', async () => {
         groupChats.groupsStore.create({ id: 'g-leave', members: [], chats: ['c1'], chat_id: 'c1' });
         const left = [{ ...leftDraft[0], sent: 'typed', left: 'kept', text: 'typed' }];
         globalThis.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ chat_id: 'c2', chats: ['c2'], opened: { left } }) }));

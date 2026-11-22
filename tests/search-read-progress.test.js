@@ -2,26 +2,26 @@ import { describe, test, expect } from '@jest/globals';
 import { Window } from 'happy-dom';
 import { SearchReadProgress, searchReadDivider, unreadDividerPoints, unreadDividerSegments } from '../public/scripts/search-read-progress.js';
 
-describe('newest-first search read progress', () => {
-    test('new results extend the unread prefix above the old read results', () => {
+describe('SearchReadProgress', () => {
+    test('extends the unread prefix with new results', () => {
         const progress = new SearchReadProgress([['old', 0]]);
         expect(progress.boundary(['new', 'old'])).toBe(1);
         expect(progress.boundary(['old'])).toBe(-1);
     });
 
-    test('Alt-click marks the clicked card and newer cards unread, retaining older cards', () => {
+    test('marks the clicked card and newer ones unread on Alt-click', () => {
         const progress = new SearchReadProgress([['newer-page', 0], ['older-page', 50]]);
         progress.unreadThrough(['a', 'b', 'c'], 1, 10);
         expect([...progress.seen.keys()]).toEqual(['older-page', 'c']);
         expect(progress.boundary(['a', 'b', 'c'])).toBe(2);
     });
 
-    test('all unread results put the boundary after the last result', () => {
+    test('puts the boundary after the last result when all are unread', () => {
         expect(new SearchReadProgress().boundary(['a', 'b'])).toBe(2);
     });
 });
 
-test('divider survives a refetch and Alt-click does not activate the result', () => {
+test('keeps the divider across a refetch', () => {
     const browser = new Window();
     const previous = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement, IntersectionObserver: globalThis.IntersectionObserver };
     Object.assign(globalThis, {
@@ -57,7 +57,7 @@ test('divider survives a refetch and Alt-click does not activate the result', ()
 });
 
 
-test('catching up saves read progress but preserves the divider until navigation', () => {
+test('keeps the divider until navigation after catching up', () => {
     const browser = new Window();
     const previous = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement, IntersectionObserver: globalThis.IntersectionObserver };
     let intersect;
@@ -125,7 +125,7 @@ describe('stepped unread divider geometry', () => {
         { left: 10, right: 100, top: 110, bottom: 190 },
     ];
 
-    test('splits a row with a connected line below read cards and above unread cards', () => {
+    test('splits a row between read and unread cards', () => {
         expect(unreadDividerPoints(boxes, 1, 5, 305)).toEqual([
             [5, 105], [105, 105], [105, 10], [305, 10],
         ]);
@@ -143,7 +143,7 @@ describe('stepped unread divider geometry', () => {
 });
 
 
-test('caption gap cuts both the horizontal line and an intersecting vertical step', () => {
+test('cuts both lines at a caption gap', () => {
     expect(unreadDividerSegments([[0, 100], [100, 100], [100, 0], [300, 0]], {
         left: 80, right: 120, top: -10, bottom: 10,
     })).toEqual([

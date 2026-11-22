@@ -4,7 +4,7 @@ import { testSetup } from './frontent-test-utils.js';
 test.describe('Preset files', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('a text completion preset holds its samplers and the lengths, not the connection or streaming', async ({ page }) => {
+    test('stores samplers and lengths but not connection in text completion presets', async ({ page }) => {
         const preset = await page.evaluate(async () => {
             const { getPresetManager } = await import('./scripts/preset-manager.js');
             return getPresetManager('textgenerationwebui').getPresetSettings('Probe');
@@ -21,7 +21,7 @@ test.describe('Preset files', () => {
         }
     });
 
-    test('a context template holds the power user keys it carries', async ({ page }) => {
+    test('stores power user keys in a context template', async ({ page }) => {
         const preset = await page.evaluate(async () => {
             const { getPresetManager } = await import('./scripts/preset-manager.js');
             const { power_user } = await import('./scripts/power-user.js');
@@ -35,7 +35,7 @@ test.describe('Preset files', () => {
         expect(Object.hasOwn(preset, 'genamt')).toBe(false);
     });
 
-    test('a file saved through the compatibility route can be renamed and deleted through preset actions', async ({ page }) => {
+    test('renames and deletes a compatibility-route file through preset actions', async ({ page }) => {
         const result = await page.evaluate(async () => {
             const { getRequestHeaders } = await import('./scripts/request-headers.js');
             const { newUi } = await import('./scripts/new-ui-page.js');

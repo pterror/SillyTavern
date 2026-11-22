@@ -176,8 +176,8 @@ async function seedGroupChat(id, name) {
     return (await user.store.lib.chatStats([tree])).get(tree)?.chat_size ?? 0;
 }
 
-describe('POST /api/characters/query - filter.includeGroups (extends the design doc to groups)', () => {
-    test('includeGroups: false/absent is byte-for-byte the existing characters-only response shape', async () => {
+describe('POST /api/characters/query - filter.includeGroups', () => {
+    test('keeps the characters-only response shape without includeGroups', async () => {
         await seedCharacter('Alice.png');
         await seedGroup('g1');
 
@@ -206,7 +206,7 @@ describe('POST /api/characters/query - filter.includeGroups (extends the design 
         expect(typeof body.rows[1].item.date_added).toBe('number');
     });
 
-    test('paginates the merged sequence as one combined page, not per-type pages', async () => {
+    test('paginates characters and groups as one sequence', async () => {
         for (let i = 0; i < 3; i++) {
             await seedCharacter(`Char${i}.png`, { name: `Char${i}`, data: { name: `Char${i}`, tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         }
@@ -223,7 +223,7 @@ describe('POST /api/characters/query - filter.includeGroups (extends the design 
         expect(allNames).toEqual(['Char0', 'Char1', 'Char2', 'Group0', 'Group1', 'Group2']);
     });
 
-    test('each sort field orders characters and groups together: date_added', async () => {
+    test('orders characters and groups together by date_added', async () => {
         await seedCharacter('Old.png', { name: 'Old', data: { name: 'Old', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         await seedGroup('g-mid');
         await new Promise(resolve => setTimeout(resolve, 5));
@@ -235,7 +235,7 @@ describe('POST /api/characters/query - filter.includeGroups (extends the design 
         expect(body.rows[body.rows.length - 1].item.avatar ?? body.rows[body.rows.length - 1].item.id).toBe('New.png');
     });
 
-    test('each sort field orders characters and groups together: create_date (2026-08 regression - a group interleaves by its real date_added, not parked at one end by a TEXT/INTEGER type mismatch)', async () => {
+    test('orders characters and groups together by create_date', async () => {
         await seedCharacter('Old.png', { name: 'Old', create_date: '2020-01-01T00:00:00.000Z', data: { name: 'Old', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         await seedGroup('g-mid');
         await seedCharacter('New.png', { name: 'New', create_date: '2030-01-01T00:00:00.000Z', data: { name: 'New', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
@@ -249,7 +249,7 @@ describe('POST /api/characters/query - filter.includeGroups (extends the design 
         expect(body.rows[2].item.avatar).toBe('New.png');
     });
 
-    test('each sort field orders characters and groups together: date_last_chat', async () => {
+    test('orders characters and groups together by date_last_chat', async () => {
         await seedCharacter('NoChat.png');
         await seedGroup('g1');
         await seedGroupChat('g1', 'c1');
@@ -260,7 +260,7 @@ describe('POST /api/characters/query - filter.includeGroups (extends the design 
         expect(body.rows[1].type).toBe('character');
     });
 
-    test('each sort field orders characters and groups together: chat_size', async () => {
+    test('orders characters and groups together by chat_size', async () => {
         await seedCharacter('NoChat.png');
         await seedGroup('g1');
         const chatSize = await seedGroupChat('g1', 'c1');
@@ -272,7 +272,7 @@ describe('POST /api/characters/query - filter.includeGroups (extends the design 
         expect(body.rows[0].item.chat_size).toBe(chatSize);
     });
 
-    test('each sort field orders characters and groups together: fav', async () => {
+    test('orders characters and groups together by fav', async () => {
         await seedCharacter('NotFav.png');
         await seedGroup('FavGroup', { fav: true });
 
@@ -282,7 +282,7 @@ describe('POST /api/characters/query - filter.includeGroups (extends the design 
         expect(body.rows[0].item.fav).toBe(true);
     });
 
-    test('each sort field orders characters and groups together: random, with a seed', async () => {
+    test('orders characters and groups together by seeded random', async () => {
         for (let i = 0; i < 4; i++) {
             await seedCharacter(`Char${i}.png`, { name: `Char${i}`, data: { name: `Char${i}`, tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         }
@@ -299,7 +299,7 @@ describe('POST /api/characters/query - filter.includeGroups (extends the design 
         expect(new Set(typeSequence)).toEqual(new Set(['character', 'group']));
     });
 
-    test('filter.tags.include ("open a folder") matches characters and groups carrying the tag, together', async () => {
+    test('matches characters and groups carrying an included tag', async () => {
         await seedCharacter('Tagged.png');
         await seedCharacter('Untagged.png', { name: 'Untagged', data: { name: 'Untagged', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         await seedGroup('TaggedGroup');
@@ -313,7 +313,7 @@ describe('POST /api/characters/query - filter.includeGroups (extends the design 
         expect(body.rows.map(r => `${r.type}:${r.item.name}`).sort()).toEqual(['character:Tagged', 'group:TaggedGroup']);
     });
 
-    test('filter.fav narrows both characters and groups', async () => {
+    test('narrows characters and groups by filter.fav', async () => {
         await seedCharacter('FavChar.png', { fav: true, data: { name: 'FavChar', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: true, world: '' } } });
         await seedCharacter('PlainChar.png', { name: 'PlainChar', data: { name: 'PlainChar', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         await seedGroup('FavGroup', { fav: true });
@@ -325,7 +325,7 @@ describe('POST /api/characters/query - filter.includeGroups (extends the design 
         expect(body.rows.map(r => r.item.name).sort()).toEqual(['FavChar', 'FavGroup']);
     });
 
-    test('filter.search includes groups in the merged, relevance-ordered result when both a character and a group match (groups have their own full-text index, groups-search-index.js)', async () => {
+    test('includes matching groups in relevance-ordered search results', async () => {
         await seedCharacterWithFile('Vampire.png', { name: 'Vampire Lord', data: { name: 'Vampire Lord', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         await seedGroup('VampireGroup', { name: 'Vampire Group' });
         await seedCharacterWithFile('Unrelated.png', { name: 'Someone Else', data: { name: 'Someone Else', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
@@ -342,7 +342,7 @@ describe('POST /api/characters/query - filter.includeGroups (extends the design 
         expect(body.rows).toHaveLength(2);
     });
 
-    test('filter.search + includeGroups still excludes a group that does not match the term', async () => {
+    test('excludes a group that does not match the search', async () => {
         await seedCharacterWithFile('Vampire.png', { name: 'Vampire Lord', data: { name: 'Vampire Lord', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         await seedGroup('OtherGroup', { name: 'Other Group' });
 
@@ -353,7 +353,7 @@ describe('POST /api/characters/query - filter.includeGroups (extends the design 
         expect(body.total).toBe(1);
     });
 
-    test('filter.search + includeGroups composes with an ordinary (non-search) sort field across both types', async () => {
+    test('combines search and groups with a column sort', async () => {
         await seedCharacterWithFile('VampireB.png', { name: 'Vampire Baron', data: { name: 'Vampire Baron', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         await seedGroup('VampireA', { name: 'Vampire Alpha' });
 
@@ -365,7 +365,7 @@ describe('POST /api/characters/query - filter.includeGroups (extends the design 
     });
 
 
-    test('filter.search + includeGroups + create_date puts a group between characters just older and just newer than it, ascending and descending reversed', async () => {
+    test('places a group by create_date among searched characters', async () => {
         await seedGroup('VampireGroup', { name: 'Vampire Group' });
         const groupDate = (await user.store.lib.entity(TYPE.group, 'VampireGroup')).added;
         const cardFor = (name, createDate) => ({ name, create_date: new Date(createDate).toISOString(), data: { name, description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
@@ -381,7 +381,7 @@ describe('POST /api/characters/query - filter.includeGroups (extends the design 
         expect(await idsFor('desc')).toEqual(['VampireNewer.png', 'VampireGroup', 'VampireOlder.png']);
     });
 
-    test('filter.search + includeGroups + create_date ascending places characters and a group 2 ms apart exactly', async () => {
+    test('orders searched characters and a group 2 ms apart by create_date', async () => {
         await seedGroup('VampireGroup', { name: 'Vampire Group' });
         const groupDate = (await user.store.lib.entity(TYPE.group, 'VampireGroup')).added;
         const cardFor = (name, createDate) => ({ name, create_date: new Date(createDate).toISOString(), data: { name, description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
@@ -396,7 +396,7 @@ describe('POST /api/characters/query - filter.includeGroups (extends the design 
     test.each([
         ['asc', ['Alexanda.png', 'Alexander.png', 'Alexandra.png', 'Alexandre', 'Same.png', 'Same']],
         ['desc', ['Same', 'Same.png', 'Alexandre', 'Alexandra.png', 'Alexander.png', 'Alexanda.png']],
-    ])('filter.search sorted by name %s through the search index comes back in full name order, ascending ties characters before groups, descending reversed', async (order, expected) => {
+    ])('sorts searched characters and groups by name %s', async (order, expected) => {
         const cardFor = name => ({ name, data: { name, description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         for (const name of ['Alexandra', 'Alexander', 'Alexanda']) await seedCharacterWithFile(`${name}.png`, cardFor(`Vampire ${name}`));
         await seedCharacterWithFile('Same.png', cardFor('Vampire same'));
@@ -410,7 +410,7 @@ describe('POST /api/characters/query - filter.includeGroups (extends the design 
 
 });
 
-describe('POST /api/characters/query - random sort is per user', () => {
+describe('POST /api/characters/query - random sort per user', () => {
     /**
      * @param {string} prefix
      */
@@ -428,7 +428,7 @@ describe('POST /api/characters/query - random sort is per user', () => {
     test.each([
         ['without a search', {}],
         ['with a search', { search: 'vampire' }],
-    ])('two users with the same seed each get only their own ids (%s)', async (_label, extraFilter) => {
+    ])('returns only each user\'s own ids for one seed (%s)', async (_label, extraFilter) => {
         const request = { filter: { includeGroups: true, ...extraFilter }, sort: { field: 'random', seed: 7 }, page: 1, pageSize: 10 };
         const expectA = extraFilter.search ? ['Alpha1.png', 'Alpha2.png'] : ['Alpha1.png', 'Alpha2.png', 'AlphaGroup'];
         const expectB = extraFilter.search ? ['Beta1.png', 'Beta2.png'] : ['Beta1.png', 'Beta2.png', 'BetaGroup'];
@@ -454,7 +454,7 @@ describe('POST /api/characters/query - random sort is per user', () => {
 });
 
 describe('POST /api/characters/query', () => {
-    test('with no characters, returns empty rows and a zero total', async () => {
+    test('returns empty rows and a zero total with no characters', async () => {
         const response = await postJson('/api/characters/query', { page: 1, pageSize: 10 });
         expect(response.status).toBe(200);
         const body = await response.json();
@@ -463,7 +463,7 @@ describe('POST /api/characters/query', () => {
         expect(typeof body.seq).toBe('number');
     });
 
-    test('never reads the filesystem - characters not yet reconciled/indexed are simply absent, not read live', async () => {
+    test('omits characters not yet indexed instead of reading files', async () => {
         fs.writeFileSync(path.join(directories.characters, 'Ghost.png'), 'not a real card');
         const response = await postJson('/api/characters/query', { page: 1, pageSize: 10 });
         const body = await response.json();
@@ -471,7 +471,7 @@ describe('POST /api/characters/query', () => {
         expect(body.total).toBe(0);
     });
 
-    test('returns shallow rows for seeded characters, sorted by name ascending', async () => {
+    test('returns shallow rows sorted by name ascending', async () => {
         await seedCharacter('Bob.png');
         await seedCharacter('Alice.png');
         await seedCharacter('carol.png', { name: 'carol' });
@@ -484,7 +484,7 @@ describe('POST /api/characters/query', () => {
         expect(body.rows[0].shallow).toBe(true);
     });
 
-    test('sort order desc reverses the page', async () => {
+    test('reverses the page for sort order desc', async () => {
         await seedCharacter('Alice.png');
         await seedCharacter('Bob.png');
 
@@ -493,7 +493,7 @@ describe('POST /api/characters/query', () => {
         expect(body.rows.map(r => r.name)).toEqual(['Bob', 'Alice']);
     });
 
-    test('paginates correctly across two pages with a stable id tie-break', async () => {
+    test('paginates across two pages with a stable id tie-break', async () => {
         for (let i = 0; i < 5; i++) {
             await seedCharacter(`Char${i}.png`, { name: `Char${i}`, data: { name: `Char${i}`, tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         }
@@ -507,7 +507,7 @@ describe('POST /api/characters/query', () => {
         expect(allNames).toEqual(['Char0', 'Char1', 'Char2', 'Char3', 'Char4']);
     });
 
-    test('total is never capped by pageSize - a broad match over a big library still reports the real count', async () => {
+    test('reports the real total beyond pageSize', async () => {
         for (let i = 0; i < 12; i++) {
             await seedCharacter(`Char${i}.png`, { name: `Char${i}`, data: { name: `Char${i}`, tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         }
@@ -517,7 +517,7 @@ describe('POST /api/characters/query', () => {
         expect(body.total).toBe(12);
     });
 
-    test('filter.fav narrows to favorites only', async () => {
+    test('narrows to favorites with filter.fav', async () => {
         await seedCharacter('Fav.png', { fav: true, data: { name: 'Fav', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: true, world: '' } } });
         await seedCharacter('NotFav.png', { fav: false, data: { name: 'NotFav', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
 
@@ -527,7 +527,7 @@ describe('POST /api/characters/query', () => {
         expect(body.rows[0].name).toBe('Fav');
     });
 
-    test('filter.world narrows to a lorebook', async () => {
+    test('narrows to a lorebook with filter.world', async () => {
         await seedStoredCharacter('A.png', { extensions: { world: 'Wonderland' } });
         await seedStoredCharacter('B.png', { extensions: { world: 'Oz' } });
 
@@ -537,7 +537,7 @@ describe('POST /api/characters/query', () => {
         expect(body.rows[0].name).toBe('A');
     });
 
-    test('filter.tags include with mode "and" requires every tag', async () => {
+    test('requires every tag in "and" mode', async () => {
         await seedCharacter('Both.png');
         await seedCharacter('OneOnly.png', { name: 'OneOnly', data: { name: 'OneOnly', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         await assignTags('Both.png', ['tag-a', 'tag-b']);
@@ -549,7 +549,7 @@ describe('POST /api/characters/query', () => {
         expect(body.rows[0].name).toBe('Both');
     });
 
-    test('filter.tags include with mode "or" requires any tag', async () => {
+    test('requires any tag in "or" mode', async () => {
         await seedCharacter('HasA.png', { name: 'HasA', data: { name: 'HasA', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         await seedCharacter('HasB.png', { name: 'HasB', data: { name: 'HasB', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         await seedCharacter('HasNeither.png', { name: 'HasNeither', data: { name: 'HasNeither', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
@@ -562,7 +562,7 @@ describe('POST /api/characters/query', () => {
         expect(body.rows.map(r => r.name).sort()).toEqual(['HasA', 'HasB']);
     });
 
-    test('filter.tags exclude removes matching characters', async () => {
+    test('removes characters with an excluded tag', async () => {
         await seedCharacter('Tagged.png');
         await seedCharacter('Untagged.png', { name: 'Untagged', data: { name: 'Untagged', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         await assignTags('Tagged.png', ['tag-x']);
@@ -573,7 +573,7 @@ describe('POST /api/characters/query', () => {
         expect(body.rows[0].name).toBe('Untagged');
     });
 
-    test('filter.ids resolves a specific batch by id', async () => {
+    test('resolves a batch by filter.ids', async () => {
         await seedCharacter('A.png');
         await seedCharacter('B.png', { name: 'B', data: { name: 'B', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         await seedCharacter('C.png', { name: 'C', data: { name: 'C', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
@@ -584,7 +584,7 @@ describe('POST /api/characters/query', () => {
         expect(body.rows.map(r => r.avatar).sort()).toEqual(['A.png', 'C.png']);
     });
 
-    test('filter.ids: [] (explicitly empty) resolves to nothing, not "no filter"', async () => {
+    test('resolves an empty filter.ids to nothing', async () => {
         await seedCharacter('A.png');
         const response = await postJson('/api/characters/query', { filter: { ids: [] }, page: 1, pageSize: 10 });
         const body = await response.json();
@@ -592,7 +592,7 @@ describe('POST /api/characters/query', () => {
         expect(body.rows).toEqual([]);
     });
 
-    test('filter.excludeIds removes group members from the candidate set', async () => {
+    test('removes filter.excludeIds from the candidates', async () => {
         await seedCharacter('Member.png');
         await seedCharacter('NonMember.png', { name: 'NonMember', data: { name: 'NonMember', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
 
@@ -602,7 +602,7 @@ describe('POST /api/characters/query', () => {
         expect(body.rows[0].name).toBe('NonMember');
     });
 
-    test('want: ["total"] alone omits rows from the response', async () => {
+    test('omits rows for want: ["total"]', async () => {
         await seedCharacter('A.png');
         const response = await postJson('/api/characters/query', { want: ['total'], page: 1, pageSize: 10 });
         const body = await response.json();
@@ -610,7 +610,7 @@ describe('POST /api/characters/query', () => {
         expect(body.rows).toBeUndefined();
     });
 
-    test('want: ["rows"] alone omits total from the response', async () => {
+    test('omits total for want: ["rows"]', async () => {
         await seedCharacter('A.png');
         const response = await postJson('/api/characters/query', { want: ['rows'], page: 1, pageSize: 10 });
         const body = await response.json();
@@ -618,13 +618,13 @@ describe('POST /api/characters/query', () => {
         expect(body.total).toBeUndefined();
     });
 
-    test('sort.field "random" without a seed 400s instead of silently falling back to name order', async () => {
+    test('rejects random sort without a seed with 400', async () => {
         const response = await postJson('/api/characters/query', { sort: { field: 'random' } });
         expect(response.status).toBe(400);
         expect((await response.json()).reason).toBe('random-seed-required');
     });
 
-    test('sort.field "search" without filter.search 400s', async () => {
+    test('rejects search sort without filter.search with 400', async () => {
         const response = await postJson('/api/characters/query', { sort: { field: 'search' } });
         expect(response.status).toBe(400);
         expect((await response.json()).reason).toBe('search-sort-requires-search');
@@ -635,12 +635,12 @@ describe('POST /api/characters/query', () => {
         expect(response.status).toBe(400);
     });
 
-    test('rejects want: ["facets"] with 400 rather than silently ignoring it', async () => {
+    test('rejects want: ["facets"] with 400', async () => {
         const response = await postJson('/api/characters/query', { want: ['facets'] });
         expect(response.status).toBe(400);
     });
 
-    test('a rename does not change the row\'s date_added, and seq advances', async () => {
+    test('keeps date_added and advances seq on a rename', async () => {
         await seedCharacter('Old.png', {});
         const before = await (await postJson('/api/characters/query', { filter: { ids: ['Old.png'] } })).json();
 
@@ -685,11 +685,11 @@ function hashResponseToken(buffer) {
     return token;
 }
 
-describe('POST /api/characters/query - the freshness token (token / ifToken)', () => {
+describe('POST /api/characters/query - freshness token', () => {
     /** @param {string} name */
     const cardFor = (name) => ({ name, data: { name, description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
 
-    test('without search: the same token answers unchanged until a write, and a write gets a new token and the new rows', async () => {
+    test('returns unchanged for the same token until a write', async () => {
         await seedCharacter('Alice.png');
         const request = { page: 1, pageSize: 10 };
 
@@ -730,7 +730,7 @@ describe('POST /api/characters/query - the freshness token (token / ifToken)', (
     };
     const typedIds = (body) => body.rows.map(r => `${r.type}:${r.type === 'group' ? r.item.id : r.item.avatar}`).sort();
 
-    test.each(Object.keys(groupRequests))('with includeGroups on %s, a repeat answers unchanged when nothing moved, and a group write that moves only the groups log is not', async (path) => {
+    test.each(Object.keys(groupRequests))('detects group-only writes on %s with includeGroups', async (path) => {
         const request = groupRequests[path];
         await seedCharacterWithFile('Vampire.png', cardFor('Vampire Lord'));
         await seedGroup('g1', { name: 'Vampire Coven' });
@@ -751,7 +751,7 @@ describe('POST /api/characters/query - the freshness token (token / ifToken)', (
 
 
 
-    test('with includeGroups, hash mode carries the token and answers a matching ifToken unchanged', async () => {
+    test('carries the token in hash mode with includeGroups', async () => {
         await seedCharacterWithFile('Vampire.png', cardFor('Vampire Lord'));
         await seedGroup('g1', { name: 'Vampire Coven' });
         for (const request of Object.values(groupRequests)) {
@@ -764,7 +764,7 @@ describe('POST /api/characters/query - the freshness token (token / ifToken)', (
         }
     }, 30000);
 
-    test('hash mode carries the token in its trailer and answers a matching ifToken with the JSON unchanged stub', async () => {
+    test('carries the token in the hash trailer', async () => {
         await seedCharacterWithFile('Vampire.png', cardFor('Vampire Lord'));
         for (const filter of [{}, { search: 'vampire' }]) {
             const request = { filter, page: 1, pageSize: 10, want: ['hashes', 'total'] };
@@ -780,8 +780,8 @@ describe('POST /api/characters/query - the freshness token (token / ifToken)', (
     }, 20000);
 });
 
-describe('POST /api/characters/query - sort.field "random" (design doc §5.3, decisions 8/10/13)', () => {
-    test('with a seed, orders deterministically and consistently across repeated calls', async () => {
+describe('POST /api/characters/query - sort.field "random"', () => {
+    test('orders deterministically for a seed', async () => {
         for (let i = 0; i < 8; i++) {
             await seedCharacter(`Char${i}.png`, { name: `Char${i}`, data: { name: `Char${i}`, tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         }
@@ -793,7 +793,7 @@ describe('POST /api/characters/query - sort.field "random" (design doc §5.3, de
         expect(first.rows.map(r => r.avatar)).toEqual(second.rows.map(r => r.avatar));
     });
 
-    test('a different seed can produce a different order (not a fresh shuffle per render)', async () => {
+    test('can order differently for a different seed', async () => {
         for (let i = 0; i < 8; i++) {
             await seedCharacter(`Char${i}.png`, { name: `Char${i}`, data: { name: `Char${i}`, tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         }
@@ -804,7 +804,7 @@ describe('POST /api/characters/query - sort.field "random" (design doc §5.3, de
         expect(seedA.rows.map(r => r.avatar)).not.toEqual(seedB.rows.map(r => r.avatar));
     });
 
-    test('random order paginates without duplicates or gaps when the seed travels on every page', async () => {
+    test('paginates without duplicates or gaps for one seed', async () => {
         for (let i = 0; i < 9; i++) {
             await seedCharacter(`Char${i}.png`, { name: `Char${i}`, data: { name: `Char${i}`, tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         }
@@ -817,7 +817,7 @@ describe('POST /api/characters/query - sort.field "random" (design doc §5.3, de
         expect(new Set(allAvatars).size).toBe(9);
     });
 
-    test('with includeGroups, a group added or removed with no character change shows on the next page read', async () => {
+    test('shows a group change on the next page with includeGroups', async () => {
         for (let i = 0; i < 4; i++) {
             await seedCharacter(`Char${i}.png`);
         }
@@ -850,8 +850,8 @@ describe('POST /api/characters/query - sort.field "random" (design doc §5.3, de
     });
 });
 
-describe('POST /api/characters/query - filter.search (design doc §5.1/§5)', () => {
-    test('finds a seeded, on-disk character by name and returns its shallow row', async () => {
+describe('POST /api/characters/query - filter.search', () => {
+    test('finds a character by name and returns its shallow row', async () => {
         await seedCharacterWithFile('Vampire.png', { name: 'Vampire Lord', data: { name: 'Vampire Lord', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         await seedCharacterWithFile('Werewolf.png', { name: 'Werewolf', data: { name: 'Werewolf', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
 
@@ -862,7 +862,7 @@ describe('POST /api/characters/query - filter.search (design doc §5.1/§5)', ()
         expect(body.total).toBe(1);
     });
 
-    test('a fav toggle through setCharacterFav() (not the card file) is reflected by favorites-only search, caught up by incremental maintenance rather than the explicit full-rebuild endpoint', async () => {
+    test('reflects a setCharacterFav() toggle in favorites-only search', async () => {
         await seedCharacterWithFile('Vampire.png', { name: 'Vampire Lord', data: { name: 'Vampire Lord', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         await seedCharacterWithFile('Werewolf.png', { name: 'Werewolf', data: { name: 'Werewolf', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
 
@@ -884,7 +884,7 @@ describe('POST /api/characters/query - filter.search (design doc §5.1/§5)', ()
         expect(body.total).toBe(1);
     }, 20000);
 
-    test('a search term composes with an ordinary column sort, not just sort.field "search"', async () => {
+    test('combines a search term with a column sort', async () => {
         await seedCharacterWithFile('AVampire.png', { name: 'A Vampire', data: { name: 'A Vampire', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         await seedCharacterWithFile('ZVampire.png', { name: 'Z Vampire', data: { name: 'Z Vampire', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
 
@@ -893,7 +893,7 @@ describe('POST /api/characters/query - filter.search (design doc §5.1/§5)', ()
         expect(body.rows.map(r => r.name)).toEqual(['Z Vampire', 'A Vampire']);
     });
 
-    test('a search term composes with sort.field "random" (decision 23)', async () => {
+    test('combines a search term with random sort', async () => {
         await seedCharacterWithFile('Vampire.png', { name: 'Vampire Lord', data: { name: 'Vampire Lord', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
 
         const response = await postJson('/api/characters/query', { filter: { search: 'vampire' }, sort: { field: 'random', seed: 5 }, page: 1, pageSize: 10 });
@@ -902,7 +902,7 @@ describe('POST /api/characters/query - filter.search (design doc §5.1/§5)', ()
         expect(body.rows.map(r => r.avatar)).toEqual(['Vampire.png']);
     });
 
-    test('random with a term lists every match in one request, in the order the same seed gives without the term', async () => {
+    test('lists random-sorted matches in the seed\'s order', async () => {
         const card = name => ({ name, data: { name, description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         for (let i = 0; i < 12; i++) {
             await seedCharacterWithFile(`Vamp${i}.png`, card(i % 3 === 0 ? `Vampire ${i}` : `Werewolf ${i}`));
@@ -916,7 +916,7 @@ describe('POST /api/characters/query - filter.search (design doc §5.1/§5)', ()
         }
     });
 
-    test('no matches returns an empty page, not an error', async () => {
+    test('returns an empty page for no matches', async () => {
         await seedCharacterWithFile('Vampire.png', { name: 'Vampire Lord', data: { name: 'Vampire Lord', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
 
         const response = await postJson('/api/characters/query', { filter: { search: 'nonexistentterm' }, page: 1, pageSize: 10 });
@@ -926,7 +926,7 @@ describe('POST /api/characters/query - filter.search (design doc §5.1/§5)', ()
         expect(body.total).toBe(0);
     });
 
-    test('filter.search intersects with filter.ids rather than overriding it', async () => {
+    test('intersects filter.search with filter.ids', async () => {
         await seedCharacterWithFile('VampireA.png', { name: 'Vampire A', data: { name: 'Vampire A', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         await seedCharacterWithFile('VampireB.png', { name: 'Vampire B', data: { name: 'Vampire B', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
 
@@ -936,7 +936,7 @@ describe('POST /api/characters/query - filter.search (design doc §5.1/§5)', ()
     });
 });
 
-describe('POST /api/characters/query - filter.search with a fast-field sort (tantivy sorts, groups merged in)', () => {
+describe('POST /api/characters/query - filter.search with a fast-field sort', () => {
     /** @param {string} name */
     const cardFor = (name, extra = {}) => ({ name, data: { name, description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } }, ...extra });
 
@@ -955,7 +955,7 @@ describe('POST /api/characters/query - filter.search with a fast-field sort (tan
     const byNameAsc = ['a.png', 'grp-b', 'c.png', 'e.png', 'grp-f', 'g.png', 'grp-z'];
     const rowId = (r) => r.type === 'group' ? r.item.id : r.item.avatar;
 
-    test('every page of a name-sorted search is the merged order of characters and groups, with the real total', async () => {
+    test('merges characters and groups on every name-sorted search page', async () => {
         await seedMixed();
         for (const [order, expected] of [['asc', byNameAsc], ['desc', [...byNameAsc].reverse()]]) {
             for (const pageSize of [1, 2, 3, 10]) {
@@ -972,7 +972,7 @@ describe('POST /api/characters/query - filter.search with a fast-field sort (tan
         }
     });
 
-    test('filter.fav false keeps only non-favorites on both sides', async () => {
+    test('keeps only non-favorites on both sides for fav false', async () => {
         await seedMixed();
         await seedCharacterWithFile('d.png', cardFor('Delta vampire'));
         await user.store.lib.setFav(TYPE.character, 'd.png', true);
@@ -990,7 +990,7 @@ describe('POST /api/characters/query - filter.search with a fast-field sort (tan
 
 });
 
-describe('POST /api/characters/query - sort.field "search" applies filters inside the search index, so the page fills', () => {
+describe('POST /api/characters/query - filters in search sort', () => {
     const cardFor = (name, description = '') => ({ name, data: { name, description, personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
     const rowId = (r) => r.type === 'group' ? r.item.id : (r.avatar ?? r.item?.avatar);
 
@@ -1011,7 +1011,7 @@ describe('POST /api/characters/query - sort.field "search" applies filters insid
         await seedGroup('grp-kept', { name: 'Plain', members: ['zephyr.png'] });
     }
 
-    test('fav false: favorited characters ranked above the page don\'t leave it short', async () => {
+    test('fills the page with fav false', async () => {
         await seedCharacters();
         for (const id of aboveCharacterIds) {
             await user.store.lib.setFav(TYPE.character, id, true);
@@ -1022,7 +1022,7 @@ describe('POST /api/characters/query - sort.field "search" applies filters insid
         expect((await response.json()).rows.map(rowId)).toEqual(['kept.png']);
     });
 
-    test('fav false with includeGroups: favorited groups ranked above the page don\'t leave it short', async () => {
+    test('fills the page with fav false and includeGroups', async () => {
         await seedGroups({ fav: true });
 
         const response = await postJson('/api/characters/query', { filter: { includeGroups: true, search: 'zephyr', fav: false }, sort: { field: 'search' }, page: 1, pageSize: 1 });
@@ -1030,7 +1030,7 @@ describe('POST /api/characters/query - sort.field "search" applies filters insid
         expect((await response.json()).rows.map(rowId)).toEqual(['grp-kept']);
     });
 
-    test('tags include with includeGroups: untagged groups ranked above the page don\'t leave it short', async () => {
+    test('fills the page with included tags and includeGroups', async () => {
         await seedGroups();
         await user.store.lib.tags.assign('grp-kept', 'tag-kept');
 
@@ -1039,7 +1039,7 @@ describe('POST /api/characters/query - sort.field "search" applies filters insid
         expect((await response.json()).rows.map(rowId)).toEqual(['grp-kept']);
     });
 
-    test('ids: characters outside the list ranked above the page don\'t leave it short', async () => {
+    test('fills the page with filter.ids', async () => {
         await seedCharacters();
 
         const response = await postJson('/api/characters/query', { filter: { search: 'zephyr', ids: ['kept.png'] }, sort: { field: 'search' }, page: 1, pageSize: 1 });
@@ -1047,7 +1047,7 @@ describe('POST /api/characters/query - sort.field "search" applies filters insid
         expect((await response.json()).rows.map(rowId)).toEqual(['kept.png']);
     });
 
-    test('excludeIds: excluded characters ranked above the page don\'t leave it short', async () => {
+    test('fills the page with filter.excludeIds', async () => {
         await seedCharacters();
 
         const response = await postJson('/api/characters/query', { filter: { search: 'zephyr', excludeIds: aboveCharacterIds }, sort: { field: 'search' }, page: 1, pageSize: 1 });
@@ -1056,7 +1056,7 @@ describe('POST /api/characters/query - sort.field "search" applies filters insid
     });
 });
 
-describe('POST /api/characters/query - a tag filter with only excluded tags', () => {
+describe('POST /api/characters/query - exclude-only tag filter', () => {
     const cardFor = (name) => ({ name, data: { name, description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
     const rowId = (r) => r.type === 'group' ? r.item.id : (r.avatar ?? r.item?.avatar);
 
@@ -1078,7 +1078,7 @@ describe('POST /api/characters/query - a tag filter with only excluded tags', ()
         await user.store.lib.tags.assign('grp-c-tagged', 'tag-x');
     }
 
-    test('search sort: characters without the excluded tag come back', async () => {
+    test('returns characters without the excluded tag in search sort', async () => {
         await seedCharacters();
 
         const response = await postJson('/api/characters/query', { filter: { search: 'zephyr', tags: { exclude: ['tag-x'] } }, sort: { field: 'search' }, page: 1, pageSize: 10 });
@@ -1086,7 +1086,7 @@ describe('POST /api/characters/query - a tag filter with only excluded tags', ()
         expect((await response.json()).rows.map(rowId).sort()).toEqual(['b-kept.png', 'd-kept.png']);
     });
 
-    test('search sort with includeGroups: groups without the excluded tag come back', async () => {
+    test('returns groups without the excluded tag in search sort', async () => {
         await seedGroups();
 
         const response = await postJson('/api/characters/query', { filter: { includeGroups: true, search: 'zephyr', tags: { exclude: ['tag-x'] } }, sort: { field: 'search' }, page: 1, pageSize: 10 });
@@ -1094,7 +1094,7 @@ describe('POST /api/characters/query - a tag filter with only excluded tags', ()
         expect((await response.json()).rows.map(rowId).sort()).toEqual(['grp-b-kept', 'grp-d-kept']);
     });
 
-    test('name sort: characters without the excluded tag come back', async () => {
+    test('returns characters without the excluded tag in name sort', async () => {
         await seedCharacters();
 
         const response = await postJson('/api/characters/query', { filter: { search: 'zephyr', tags: { exclude: ['tag-x'] } }, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 10 });
@@ -1102,7 +1102,7 @@ describe('POST /api/characters/query - a tag filter with only excluded tags', ()
         expect((await response.json()).rows.map(rowId)).toEqual(['b-kept.png', 'd-kept.png']);
     });
 
-    test('name sort with includeGroups: groups without the excluded tag come back', async () => {
+    test('returns groups without the excluded tag in name sort', async () => {
         await seedGroups();
 
         const response = await postJson('/api/characters/query', { filter: { includeGroups: true, search: 'zephyr', tags: { exclude: ['tag-x'] } }, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 10 });
@@ -1112,7 +1112,7 @@ describe('POST /api/characters/query - a tag filter with only excluded tags', ()
 });
 
 describe('POST /api/characters/query - cursors', () => {
-    test('a cursor made for another sort is a 400 invalid-cursor', async () => {
+    test('rejects a cursor for another sort as invalid-cursor', async () => {
         for (const name of ['A.png', 'B.png', 'C.png']) await seedCharacter(name);
         const first = await (await postJson('/api/characters/query', { sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 1 })).json();
         expect(typeof first.cursor).toBe('string');
@@ -1125,7 +1125,7 @@ describe('POST /api/characters/query - cursors', () => {
 });
 
 describe('POST /api/characters/exists', () => {
-    test('returns true/false per requested id, never omitting a key', async () => {
+    test('returns true or false for every requested id', async () => {
         await seedCharacter('Real.png');
 
         const response = await postJson('/api/characters/exists', { ids: ['Real.png', 'Fake.png'] });
@@ -1133,7 +1133,7 @@ describe('POST /api/characters/exists', () => {
         expect(await response.json()).toEqual({ 'Real.png': true, 'Fake.png': false });
     });
 
-    test('a deleted character reads as false, never resolving to whatever reused the filename incorrectly', async () => {
+    test('returns false for a deleted character', async () => {
         await seedCharacter('Churn.png');
         await user.store.lib.deleteEntity(TYPE.character, 'Churn.png');
 
@@ -1159,7 +1159,7 @@ describe('POST /api/characters/exists', () => {
 });
 
 describe('POST /api/characters/changes', () => {
-    test('sinceSeq 0 on an empty store returns no changes and truncated: false', async () => {
+    test('returns no changes for sinceSeq 0 on an empty store', async () => {
         const response = await postJson('/api/characters/changes', { sinceSeq: 0 });
         expect(response.status).toBe(200);
         const body = await response.json();
@@ -1169,7 +1169,7 @@ describe('POST /api/characters/changes', () => {
         expect(body.hasMore).toBe(false);
     });
 
-    test('reports an upsert then a delete as two ops for the same id, since sinceSeq 0', async () => {
+    test('reports an upsert then a delete for the same id', async () => {
         await seedCharacter('A.png');
         await user.store.lib.deleteEntity(TYPE.character, 'A.png');
 
@@ -1178,7 +1178,7 @@ describe('POST /api/characters/changes', () => {
         expect(body.changes).toEqual([{ id: 'A.png', op: 'delete' }]);
     });
 
-    test('sinceSeq = current seq returns no changes (already caught up)', async () => {
+    test('returns no changes at the current seq', async () => {
         await seedCharacter('A.png');
         const first = await (await postJson('/api/characters/changes', { sinceSeq: 0 })).json();
 
@@ -1187,7 +1187,7 @@ describe('POST /api/characters/changes', () => {
         expect(body.changes).toEqual([]);
     });
 
-    test('only returns changes strictly after sinceSeq', async () => {
+    test('returns only changes after sinceSeq', async () => {
         await seedCharacter('A.png');
         const afterA = await (await postJson('/api/characters/changes', { sinceSeq: 0 })).json();
         await seedCharacter('B.png', { name: 'B', data: { name: 'B', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
@@ -1197,15 +1197,15 @@ describe('POST /api/characters/changes', () => {
         expect(body.changes).toEqual([{ id: 'B.png', op: 'upsert', fields: null }]);
     });
 
-    test('rejects a missing/invalid sinceSeq with 400', async () => {
+    test('rejects a missing or invalid sinceSeq with 400', async () => {
         expect((await postJson('/api/characters/changes', {})).status).toBe(400);
         expect((await postJson('/api/characters/changes', { sinceSeq: -1 })).status).toBe(400);
         expect((await postJson('/api/characters/changes', { sinceSeq: 'nope' })).status).toBe(400);
     });
 });
 
-describe('/query relevance pages read from the ranking', () => {
-    test('pages followed by cursor give the one-page list in rank order, each with the index\'s exact total', async () => {
+describe('/query relevance paging', () => {
+    test('follows cursors through the ranking with exact totals', async () => {
         const card = name => ({ name, data: { name, description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         for (let i = 0; i < 9; i++) await seedCharacterWithFile(`Zeta${i}.png`, card(i % 3 === 0 ? `Zeta Zeta ${i}` : `Zeta ${i}`));
         await seedGroup('ZetaGroup', { name: 'Zeta Group' });
@@ -1231,7 +1231,7 @@ describe('/query relevance pages read from the ranking', () => {
         expect(third.rows.map(key)).toEqual(whole.rows.map(key).slice(6, 9));
     });
 
-    test('several words\' cursors carry the idfs page 1 ranked by; weights that don\'t fit the words are invalid-cursor', async () => {
+    test('carries page 1\'s idfs in multi-word cursors', async () => {
         const card = name => ({ name, data: { name, description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         for (let i = 0; i < 9; i++) await seedCharacterWithFile(`Eta${i}.png`, card(i % 3 === 0 ? `Eta Theta Theta ${i}` : `Eta Theta ${i}`));
         const request = { filter: { includeGroups: true, search: 'eta theta' }, sort: { field: 'search' }, want: ['rows', 'total'] };

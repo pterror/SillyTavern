@@ -26,13 +26,13 @@ const keys = () => [...(instances.get('SillyTavern_QueryCache_tester')?.data.key
 describe('query result cache', () => {
     beforeEach(() => instances.get('SillyTavern_QueryCache_tester')?.data.clear());
 
-    test('a kept page is read back, and a missing one reads as null', async () => {
+    test('reads back a cached page and null for a missing one', async () => {
         await cache.writeQueryCache('a', entryOf(1, 'tok-a'));
         expect((await cache.readQueryCache('a'))?.token).toBe('tok-a');
         expect(await cache.readQueryCache('missing')).toBeNull();
     });
 
-    test('past the size budget, the least recently used entries go first', async () => {
+    test('evicts least recently used entries past the size budget', async () => {
         for (const key of ['a', 'b', 'c']) {
             await cache.writeQueryCache(key, entryOf(1200));
             await new Promise(resolve => setTimeout(resolve, 5));
@@ -43,7 +43,7 @@ describe('query result cache', () => {
         expect(keys()).toEqual(['a', 'c', 'd']);
     });
 
-    test('a pinned entry is never evicted, and is evictable again once its owner lets go', async () => {
+    test('never evicts a pinned entry until it is released', async () => {
         await cache.writeQueryCache('pinned', entryOf(1200));
         await cache.pinQueryCache('view-1', ['pinned']);
         expect(await cache.pinnedQueryCacheKeys('view-1')).toEqual(['pinned']);
@@ -59,7 +59,7 @@ describe('query result cache', () => {
         expect(keys()).not.toContain('pinned');
     });
 
-    test('a page pinned before it is kept stays pinned once it is', async () => {
+    test('keeps a page pinned before it is cached', async () => {
         await cache.pinQueryCache('view-2', ['later']);
         await cache.writeQueryCache('later', entryOf(1200));
         for (const key of ['b', 'c', 'd', 'e']) {
@@ -72,12 +72,12 @@ describe('query result cache', () => {
         expect(await cache.pinnedQueryCacheKeys('view-2')).toEqual([]);
     });
 
-    test('an entry larger than the whole budget isn\'t kept', async () => {
+    test('skips an entry larger than the budget', async () => {
         await cache.writeQueryCache('huge', entryOf(5 * 1024));
         expect(keys()).toEqual([]);
     });
 
-    test('a page\'s cursor is read from its kept page, or kept alone for an answer without rows', async () => {
+    test('stores a cursor with its page or alone for a response without rows', async () => {
         void cache.writeQueryCache('page', { ...entryOf(1), cursor: 'p1' });
         expect(await cache.readQueryCursor('page')).toBe('p1');
         await cache.writeQueryCursor('total-only', 'j1');
@@ -86,7 +86,7 @@ describe('query result cache', () => {
         expect(await cache.readQueryCursor('missing')).toBeNull();
     });
 
-    test('changing a kept page\'s cursor keeps its rows; an entry left with nothing goes; the same cursor writes nothing', async () => {
+    test('updates a cached cursor without rewriting its rows', async () => {
         await cache.writeQueryCache('page', { ...entryOf(1, 'tok'), cursor: 'p1' });
         await cache.writeQueryCursor('page', undefined);
         expect(await cache.readQueryCursor('page')).toBeNull();

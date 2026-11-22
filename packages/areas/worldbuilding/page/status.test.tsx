@@ -9,14 +9,14 @@ import { WbProvider } from './context.ts';
 import type { Wb } from './context.ts';
 import { StatusDot, StatusLegend, StatusControl, statusOf } from './Status.tsx';
 
-test('status gives disabled and constant precedence over vector search', () => {
+test('ranks disabled and constant above vector search', () => {
     expect(statusOf({ disable: true, constant: true, vectorized: true })).toBe('never');
     expect(statusOf({ disable: false, constant: true, vectorized: true })).toBe('always');
     expect(statusOf({ disable: false, constant: false, vectorized: true })).toBe('found');
     expect(statusOf({ disable: false, constant: false, vectorized: false })).toBe('broughtUp');
 });
 
-test('the card dot names its status and the legend explains all four patterns', () => {
+test("names the dot's status and explains all four patterns", () => {
     const host = document.createElement('div');
     const dispose = render(
         () => (
@@ -35,7 +35,7 @@ test('the card dot names its status and the legend explains all four patterns', 
     dispose();
 });
 
-test('the overview dot changes status without opening the card and preserves the mode when disabling', () => {
+test('changes status from the overview dot without opening the card', () => {
     const sent: unknown[] = [];
     const host = document.createElement('div');
     document.body.append(host);

@@ -13,10 +13,10 @@ if (process.env.PLAYWRIGHT_BASIC_AUTH_USER) {
     });
 }
 
-test.describe('a link to a name with no World file, on a card with an embedded lorebook', () => {
+test.describe('link to a missing World file with an embedded lorebook', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('links the embedded book: no read of the name, globe and Link popup show it linked, and its page is the card\'s own book', async ({ page }) => {
+    test('links the embedded lorebook without a request', async ({ page }) => {
         const linkName = `Embedded Link ${Date.now()}`;
         const requestedNames = [];
         page.on('request', (request) => {

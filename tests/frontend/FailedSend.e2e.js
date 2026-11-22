@@ -113,13 +113,13 @@ function notice(page, title) {
     return page.locator('.toast-error', { hasText: title });
 }
 
-test.describe('a send the server did not store', () => {
+test.describe('unstored send', () => {
     /** @type {{ url: string, close: () => Promise<void> }} */
     let mock;
     test.beforeAll(async () => { mock = await startLlamaCpp(); });
     test.afterAll(async () => { await mock.close(); });
 
-    test('is kept where it was, survives a reload, and is saved once by "Save it again"', async ({ page }) => {
+    test('keeps the message across reload and saves it once on "Save it again"', async ({ page }) => {
         await testSetup.awaitST({ page });
         const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const avatar = await createCharacter(page, `FailedSend-${stamp}`);
@@ -159,7 +159,7 @@ test.describe('a send the server did not store', () => {
         await expect(page.locator('#chat .mes.failed_send')).toHaveCount(0);
     });
 
-    test('stored after all, the page\'s own store of it lands on the stored message: no notice, the message once', async ({ page }) => {
+    test('merges a late store into the stored message without a notice', async ({ page }) => {
         await testSetup.awaitST({ page });
         const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const avatar = await createCharacter(page, `FailedSendStored-${stamp}`);
@@ -183,7 +183,7 @@ test.describe('a send the server did not store', () => {
         await expect.poll(async () => (await chatState(page)).map(m => m.mes)).toEqual(['Hello.', text, REPLY]);
     });
 
-    test('a reload while it is being sent brings it back, unless the server had stored it', async ({ page }) => {
+    test('restores a message reloaded mid-send unless the server stored it', async ({ page }) => {
         await testSetup.awaitST({ page });
         const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const avatar = await createCharacter(page, `FailedSendReload-${stamp}`);
@@ -224,7 +224,7 @@ test.describe('a send the server did not store', () => {
         expect(await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('FailedSends:')).length)).toBe(0);
     });
 
-    test('whose place moved on is shown at the end, and can be sent as a reply to what it followed', async ({ page }) => {
+    test('shows a moved message at the end and sends it as a reply', async ({ page }) => {
         await testSetup.awaitST({ page });
         const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const avatar = await createCharacter(page, `FailedSendMoved-${stamp}`);

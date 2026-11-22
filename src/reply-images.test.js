@@ -18,7 +18,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 const JPEG = 'data:image/jpeg;base64,/9j/4AAQ';
 
 describe('reply images', () => {
-    test('a non-streamed answer gives its images by source', () => {
+    test('returns the images of a non-streamed response by source', () => {
         const gemini = { responseContent: { parts: [{ text: 'hi' }, { inlineData: { mimeType: 'image/png', data: 'iVBORw0KGgo=' } }, { thought: true, inlineData: { mimeType: 'image/png', data: 'x' } }] } };
         assert.deepEqual(imagesOfAnswer(gemini, { mainApi: 'openai', source: 'makersuite' }), [PNG]);
         const openrouter = { choices: [{ message: { images: [{ type: 'image_url', image_url: { url: JPEG } }, { type: 'image_url', image_url: { url: 'https://example.com/a.png' } }] } }] };
@@ -27,7 +27,7 @@ describe('reply images', () => {
         assert.deepEqual(imagesOfAnswer(openrouter, { mainApi: 'textgenerationwebui', source: 'openrouter' }), []);
     });
 
-    test('streamed events add their images to the pending reply', () => {
+    test('adds streamed images to the pending reply', () => {
         const pending = {};
         noteReplyImages(pending, { choices: [{ delta: { content: 'a' } }] });
         assert.equal(/** @type {any} */ (pending).replyImages, undefined);
@@ -36,7 +36,7 @@ describe('reply images', () => {
         assert.deepEqual(/** @type {any} */ (pending).replyImages, [JPEG, PNG]);
     });
 
-    test('the images are written to the speaker\'s folder and become the reply\'s media, once each', async () => {
+    test('writes images once each to the speaker folder as reply media', async () => {
         saved.length = 0;
         const pending = {
             directories: { userImages: '/x' }, chat: { store: { lib: 'lib' } }, name2: 'Cara',
@@ -52,7 +52,7 @@ describe('reply images', () => {
         assert.equal(extra.inline_image, true);
     });
 
-    test('a continued reply keeps the images it had', async () => {
+    test('keeps the images of a continued reply', async () => {
         saved.length = 0;
         const pending = {
             directories: { userImages: '/x' }, chat: { store: { lib: 'lib' } }, name2: 'Cara', isContinue: true,
@@ -65,7 +65,7 @@ describe('reply images', () => {
         assert.deepEqual(extra.media.map((/** @type {any} */ m) => m.url), ['user/images/Cara/old.png', `user/images/Cara/${/** @type {any} */ (saved[0]).image.filename}.jpeg`]);
     });
 
-    test('a reply without images is left as it is', async () => {
+    test('leaves a reply without images unchanged', async () => {
         saved.length = 0;
         /** @type {Record<string, any>} */
         const extra = { reasoning: '' };

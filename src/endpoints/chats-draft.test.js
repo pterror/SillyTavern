@@ -81,7 +81,7 @@ after(async () => {
     setImmediate(() => process.exit(0));
 });
 
-test('a draft follows the shown greeting, is kept when the person leaves it, and the send that takes it clears it', async () => {
+test('keeps a draft with the current greeting until a send takes it', async () => {
     await writeCharacter('Ada.png', 'Ada', 'Hello.');
     const tab = newSessionKey();
     const opened = await post('open', { avatar_url: 'Ada.png' }, tab);
@@ -117,7 +117,7 @@ test('a draft follows the shown greeting, is kept when the person leaves it, and
     assert.equal(await user.store.chats.draftOf({ tree, greeting }), '');
 });
 
-test('a greeting taken out of its card takes its draft with it, in the same write; the greetings kept keep theirs', async () => {
+test('deletes a removed greeting\'s draft in the same write', async () => {
     await writeCharacter('Gia.png', 'Gia', 'One.', ['Two.', 'Three.']);
     const tab = newSessionKey();
     const opened = await post('open', { avatar_url: 'Gia.png' }, tab);
@@ -141,7 +141,7 @@ test('a greeting taken out of its card takes its draft with it, in the same writ
     assert.deepEqual((await post('draft', { avatar_url: 'Gia.png', owner: { greeting: idOf('Two.'), avatar: 'Gia.png' }, ...over('', 'late') }, tab)).body, { ok: true, left: 'gone' });
 });
 
-test('a draft comes with the values of the macros in it, as the person\'s message after the chat\'s end; what is only known when sent is null', async () => {
+test('returns a draft with its macro values', async () => {
     await writeCharacter('Mac.png', 'Mac', '');
     const tab = newSessionKey();
     await post('open', { avatar_url: 'Mac.png' }, tab);
@@ -157,7 +157,7 @@ test('a draft comes with the values of the macros in it, as the person\'s messag
     assert.deepEqual((await post('open', { avatar_url: 'Mac.png' }, tab)).body.draft, { owner: { root: true }, text: 'plain' }, 'one with no macros comes with none');
 });
 
-test('a draft stays with the message it responds to: each alternative shows its own', async () => {
+test('keeps a separate draft for each swipe', async () => {
     await writeCharacter('Bo.png', 'Bo', 'Yo.');
     const tab = newSessionKey();
     const opened = await post('open', { avatar_url: 'Bo.png' }, tab);
@@ -178,7 +178,7 @@ test('a draft stays with the message it responds to: each alternative shows its 
     assert.equal(await user.store.chats.draftOf({ message: altId }), 'about No', 'the swipe away keeps what was written about the one left');
 });
 
-test('a save goes to the message it names, also after the chat moved on', async () => {
+test('saves a draft to its named message after the chat moves on', async () => {
     await writeCharacter('Fay.png', 'Fay', 'Hi from Fay.');
     const tab = newSessionKey();
     const opened = await post('open', { avatar_url: 'Fay.png' }, tab);
@@ -192,7 +192,7 @@ test('a save goes to the message it names, also after the chat moved on', async 
     assert.equal(await user.store.chats.draftOf({ message: (await user.store.chats.messageIds([reply]))[0] }), '');
 });
 
-test('a chat showing nothing keeps its draft at the root; a draft after what the chat can\'t end at is gone; a save whose changes don\'t fit is refused', async () => {
+test('keeps an empty chat\'s draft at the root', async () => {
     await writeCharacter('Cy.png', 'Cy', '');
     const tab = newSessionKey();
     const opened = await post('open', { avatar_url: 'Cy.png' }, tab);
@@ -216,7 +216,7 @@ test('a chat showing nothing keeps its draft at the root; a draft after what the
     assert.equal(carried.body.draft.text, 'first words');
 });
 
-test('a group chat started opens on its first member\'s default greeting, and its draft follows the greeting shown', async () => {
+test('opens a new group chat on its first member\'s default greeting', async () => {
     await writeCharacter('Dee.png', 'Dee', 'Dee here.', ['Dee again.', 'Dee once more.']);
     await writeCharacter('Eve.png', 'Eve', 'Eve here.');
     await user.store.lib.writeGroup({ id: 'gd', name: 'Pair', members: ['Dee.png', 'Eve.png'] });
@@ -244,7 +244,7 @@ test('a group chat started opens on its first member\'s default greeting, and it
     assert.equal(await user.store.chats.store.chatRead('openingChosen', { session, tree }), null, 'the choice ends with the send');
 });
 
-test('saves of one greeting\'s draft from its own chat and a group chat at once are all kept', async () => {
+test('keeps concurrent saves of one greeting\'s draft from two chats', async () => {
     await writeCharacter('Gil.png', 'Gil', 'Gil speaking.');
     await user.store.lib.writeGroup({ id: 'gg', name: 'Solo', members: ['Gil.png'] });
     const own = newSessionKey();
@@ -261,7 +261,7 @@ test('saves of one greeting\'s draft from its own chat and a group chat at once 
     for (const text of texts) assert.ok(draft.includes(text), `${text} is kept`);
 });
 
-test('two tabs typing in one draft both keep what they wrote; the same copy carried twice changes nothing', async () => {
+test('merges two tabs typing in one draft', async () => {
     await writeCharacter('Hal.png', 'Hal', 'Hal here.');
     const one = newSessionKey();
     const two = newSessionKey();
@@ -286,7 +286,7 @@ test('two tabs typing in one draft both keep what they wrote; the same copy carr
     assert.equal((await post('open', { avatar_url: 'Hal.png' }, one)).body.left, undefined, 'an answer to a request that carried no drafts says nothing of them');
 });
 
-test('short drafts merge as long ones do, however they are stored', async () => {
+test('merges short drafts like long ones', async () => {
     await writeCharacter('Ivy.png', 'Ivy', 'Ivy here.');
     const one = newSessionKey();
     const { owner } = (await post('open', { avatar_url: 'Ivy.png' }, one)).body.draft;
@@ -300,7 +300,7 @@ test('short drafts merge as long ones do, however they are stored', async () => 
     assert.equal(stale.body.text, 'so!?', 'a deletion made since stays deleted');
 });
 
-test('the send "Hi Kit." takes out only what it sent: " Also." written in another tab stays', async () => {
+test('removes only the sent text from a draft', async () => {
     await writeCharacter('Kit.png', 'Kit', 'Kit here.');
     const one = newSessionKey();
     const opened = await post('open', { avatar_url: 'Kit.png' }, one);
@@ -315,7 +315,7 @@ test('the send "Hi Kit." takes out only what it sent: " Also." written in anothe
     assert.equal(await user.store.chats.draftOf({ tree: kit, greeting: owner.greeting }), ' Also.');
 });
 
-test('every draft written is told to every tab, with the tab and edit of the save it came from', async () => {
+test('pushes every saved draft to every tab with its source', async () => {
     await writeCharacter('Lu.png', 'Lu', 'Lu here.');
     const tab = newSessionKey();
     const { owner } = (await post('open', { avatar_url: 'Lu.png' }, tab)).body.draft;

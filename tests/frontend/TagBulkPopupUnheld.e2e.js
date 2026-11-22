@@ -81,14 +81,14 @@ async function openBulkTagPopup(page, avatars) {
     }, avatars);
 }
 
-test.describe('the bulk tag popup on characters the page does not hold', () => {
+test.describe('bulk tag popup on unloaded characters', () => {
     test.beforeEach(async ({ page }) => {
         await loadApp(page);
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
         await page.route('**/api/tags/changes', route => route.fulfill({ status: 500 }));
     });
 
-    test('shows the tags they share, adds a tag to both, and removes the shared ones', async ({ page }) => {
+    test('shows, adds and removes shared tags', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const first = await createUnheldCharacter(page, `BulkTagA ${stamp}`);
         const second = await createUnheldCharacter(page, `BulkTagB ${stamp}`);
@@ -115,7 +115,7 @@ test.describe('the bulk tag popup on characters the page does not hold', () => {
         await expect(page.locator('#bulkTagList .tag')).toHaveCount(0);
     });
 
-    test('a held character and one the page does not hold get the same tag, and the held one shows it at once', async ({ page }) => {
+    test('tags a loaded and an unloaded character together', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const held = await createUnheldCharacter(page, `BulkTagHeld ${stamp}`);
         await holdCharacters(page, [held]);
@@ -133,7 +133,7 @@ test.describe('the bulk tag popup on characters the page does not hold', () => {
         }, held)).toContain(`mixed-${stamp}`);
     });
 
-    test('removing one shared tag and resetting act on the server', async ({ page }) => {
+    test('removes a shared tag and resets on the server', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const first = await createUnheldCharacter(page, `BulkTagC ${stamp}`);
         const second = await createUnheldCharacter(page, `BulkTagD ${stamp}`);

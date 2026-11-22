@@ -9,7 +9,7 @@ import { WORLD_VIEW, OVERVIEW_VIEW } from '../protocol.ts';
 import { Worldbuilding } from './Worldbuilding.tsx';
 import { worldbuildingCompat } from './compat.ts';
 
-test.each([true, false])('embedded lore loads before the drawer is revealed (success: %s)', async (ok) => {
+test.each([true, false])('loads embedded lore before revealing the drawer (success: %s)', async (ok) => {
     const sent: string[] = [];
     let request: unknown;
     const client: Client = {
@@ -62,7 +62,7 @@ test.each([true, false])('embedded lore loads before the drawer is revealed (suc
     }
 });
 
-test('resizing a reopened drawer cannot reopen the old world over an embedded lore request', async () => {
+test('does not reopen the old world when a reopened drawer resizes', async () => {
     const sent: string[] = [];
     const resizes: (() => void)[] = [];
     let finishOpening = () => {};

@@ -63,7 +63,7 @@ async function create(id, name) {
 }
 
 describe('POST /api/tags/by-names', () => {
-    test('finds a tag ignoring case and accents, null for a name no tag has, one entry per distinct name in order', async () => {
+    test('finds tags by name ignoring case and accents', async () => {
         await create('a', 'Café');
         await create('b', 'Serious');
 
@@ -73,7 +73,7 @@ describe('POST /api/tags/by-names', () => {
         expect(body.tags[1].tag).toEqual(expect.objectContaining({ id: 'a', name: 'Café' }));
     });
 
-    test('of several tags with the name, the first created', async () => {
+    test('picks the first created of several same-named tags', async () => {
         await create('first', 'Same');
         await create('second', 'same');
 
@@ -81,7 +81,7 @@ describe('POST /api/tags/by-names', () => {
         expect(body.tags[0].tag.id).toBe('first');
     });
 
-    test('a tag being deleted with a merge target stands for the target; one with none for nothing', async () => {
+    test('resolves a deleted tag to its merge target', async () => {
         await create('old', 'Old');
         await create('new', 'New');
         await create('gone', 'Gone');
@@ -93,7 +93,7 @@ describe('POST /api/tags/by-names', () => {
         expect(body.tags[1].tag).toBeNull();
     });
 
-    test('a live tag with the name wins over a deleted one\'s target', async () => {
+    test('prefers a live tag over a deleted tag\'s target', async () => {
         await create('old', 'Old');
         await create('new', 'New');
         expect((await post('/api/tags/delete', { id: 'old', mergeInto: 'new' })).status).toBe(200);
@@ -103,7 +103,7 @@ describe('POST /api/tags/by-names', () => {
         expect(body.tags[0].tag?.id).toBe('again');
     });
 
-    test('of several deleted tags with the name, the last deleted counts', async () => {
+    test('uses the last deleted of several same-named deleted tags', async () => {
         for (const [id, name] of [['a', 'Dup'], ['b', 'dup'], ['x', 'X'], ['y', 'Y']]) await create(id, name);
         expect((await post('/api/tags/delete', { id: 'a', mergeInto: 'x' })).status).toBe(200);
         expect((await post('/api/tags/delete', { id: 'b', mergeInto: 'y' })).status).toBe(200);
@@ -114,7 +114,7 @@ describe('POST /api/tags/by-names', () => {
         expect((await post('/api/tags/by-names', { names: ['dup'] })).body.tags[0].tag).toBeNull();
     });
 
-    test('400s for names that are not an array of strings, or more than 100 distinct names', async () => {
+    test('400s for invalid names or over 100 distinct names', async () => {
         expect((await post('/api/tags/by-names', {})).status).toBe(400);
         expect((await post('/api/tags/by-names', { names: 'Funny' })).status).toBe(400);
         expect((await post('/api/tags/by-names', { names: [1] })).status).toBe(400);
@@ -125,7 +125,7 @@ describe('POST /api/tags/by-names', () => {
 });
 
 describe('POST /api/tags/create', () => {
-    test('answers the stored definition, with the place in the manual order the server gave it', async () => {
+    test('returns the stored definition with its manual sort order', async () => {
         await create('a', 'A');
         const { body } = await post('/api/tags/create', { tag: { id: 'b', name: 'B' } });
         expect(body).toEqual({ result: 'ok', refused: [], tag: { id: 'b', name: 'B', sort_order: 2, thing: A_THING }, looks: NO_LOOKS });

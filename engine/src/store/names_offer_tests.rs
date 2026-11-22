@@ -206,7 +206,7 @@ fn fields_of_new(changes: &mut Changes, rng: &mut Rng, entity: u64, entry: &mut 
 }
 
 #[test]
-fn every_write_of_an_entry_keeps_whether_it_is_named_or_offered_and_the_conversion_builds_the_same() {
+fn writes_track_named_or_suggested() {
     let dir = temp_dir("model");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     history_user(&store);
@@ -385,7 +385,7 @@ fn names_json(names: &[String]) -> String {
 }
 
 #[test]
-fn the_offers_marks_last_until_the_entrys_names_are_written_again_and_its_jobs_read_their_chunks_from_the_kept_indexes() {
+fn suggestion_marks_last_until_names_rewritten() {
     let dir = temp_dir("marks");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     history_user(&store);

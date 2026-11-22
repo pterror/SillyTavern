@@ -25,7 +25,7 @@ async function draft(page, count) {
     }, { stamp, count });
 }
 
-test('creation saves every draft tag, including the ones behind the overflow control', async ({ page }) => {
+test('saves every draft tag on creation, including overflowed ones', async ({ page }) => {
     const ids = await draft(page, 55);
     await expect(page.locator('#tagList .tag:not(.placeholder-expander)')).toHaveCount(50);
     await expect(page.locator('#tagList .placeholder-expander')).toHaveCount(1);
@@ -42,7 +42,7 @@ test('creation saves every draft tag, including the ones behind the overflow con
     await expect(page.locator('#tagList .placeholder-expander')).toHaveCount(0);
 });
 
-test('draft removal updates the assigned chips, passive preview and creation data together', async ({ page }) => {
+test('updates chips, preview and creation data when a draft tag is removed', async ({ page }) => {
     const [id] = await draft(page, 1);
     const chip = page.locator(`#tagList .tag[id="${id}"]`);
     await expect(chip).toHaveCount(1);

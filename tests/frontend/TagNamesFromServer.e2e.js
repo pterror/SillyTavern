@@ -103,7 +103,7 @@ function countCreates(page) {
     return sent;
 }
 
-test.describe('tag names are looked up on the server', () => {
+test.describe('server tag name lookup', () => {
     test.setTimeout(120000);
 
     test.beforeEach(async ({ page }) => {
@@ -111,7 +111,7 @@ test.describe('tag names are looked up on the server', () => {
         await cutOffTagChanges(page);
     });
 
-    test('the tag input suggests a tag the page doesn\'t hold by the middle of its name, and picking it adds that tag', async ({ page }) => {
+    test('suggests an unloaded tag by a substring of its name', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const avatar = await openNewCharacter(page, `TagNames-${stamp}`);
         await createUnheldTags(page, [{ id: `zebra-${stamp}`, name: `Zebra Stripes ${stamp}` }]);
@@ -126,7 +126,7 @@ test.describe('tag names are looked up on the server', () => {
         expect(creates).toEqual([]);
     });
 
-    test('a typed name a tag has offers that tag, not a new one; one already on the character is not offered', async ({ page }) => {
+    test('suggests the existing tag for a typed name', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const avatar = await openNewCharacter(page, `TagNamesExact-${stamp}`);
         const name = `Exact Match ${stamp}`;
@@ -144,7 +144,7 @@ test.describe('tag names are looked up on the server', () => {
         expect(creates).toEqual([]);
     });
 
-    test('/tag-add and /tag-exists with the name of a tag the page doesn\'t hold use that tag', async ({ page }) => {
+    test('resolves an unloaded tag by name in /tag-add and /tag-exists', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const name = `TagNamesSlash-${stamp}`;
         const avatar = await openNewCharacter(page, name);
@@ -163,7 +163,7 @@ test.describe('tag names are looked up on the server', () => {
         expect(creates).toEqual([]);
     });
 
-    test('/random suggests a used tag the page doesn\'t hold, and only used ones', async ({ page }) => {
+    test('suggests only used tags in /random', async ({ page }) => {
         const stamp = `${Date.now()}`;
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
         await createUnheldTags(page, [
@@ -188,7 +188,7 @@ test.describe('tag names are looked up on the server', () => {
         await expect(page.locator('.autoComplete .item', { hasText: `Randomunused ${stamp}` })).toHaveCount(0);
     });
 
-    test('importing a card\'s tags adds the existing tag by name and creates only the new one, ordered by the server', async ({ page }) => {
+    test('reuses existing tags by name when importing card tags', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const avatar = await openNewCharacter(page, `TagNamesImport-${stamp}`);
         await createUnheldTags(page, [{ id: `imported-${stamp}`, name: `Imported ${stamp}` }]);
@@ -210,7 +210,7 @@ test.describe('tag names are looked up on the server', () => {
         expect(pageOrder).toBe(created.sort_order);
     });
 
-    test('the delete popup finds a merge target past the first 50 tags by name', async ({ page }) => {
+    test('finds a merge target past the first 50 tags in the delete popup', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const targets = Array.from({ length: 60 }, (_, i) => ({ id: `target-${stamp}-${String(i).padStart(2, '0')}`, name: `Target ${stamp} ${String(i).padStart(2, '0')}` }));
         await createUnheldTags(page, [{ id: `victim-${stamp}`, name: `Victim ${stamp}` }, ...targets]);
@@ -234,7 +234,7 @@ test.describe('tag names are looked up on the server', () => {
         expect((await deleted).postDataJSON()).toEqual(expect.objectContaining({ id: `victim-${stamp}`, mergeInto: `target-${stamp}-57` }));
     });
 
-    test('the group tag input assigns an existing server tag by keyboard', async ({ page }) => {
+    test('assigns an existing tag by keyboard in the group tag input', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const group = await api(page, '/api/groups/create', { name: `TagInputGroup-${stamp}`, members: [] });
         await createUnheldTags(page, [{ id: `group-tag-${stamp}`, name: `Group Tag ${stamp}` }]);

@@ -68,7 +68,7 @@ fn set(entries: &[&str]) -> BTreeSet<String> {
 }
 
 #[test]
-fn a_cell_holds_the_entries_passing_every_filter_led_by_any_of_them() {
+fn cell_holds_entries_passing_filters() {
     let dir = temp_dir("filters");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);
@@ -94,7 +94,7 @@ fn a_cell_holds_the_entries_passing_every_filter_led_by_any_of_them() {
 }
 
 #[test]
-fn a_count_stops_at_its_cap_or_its_walk_and_says_so() {
+fn count_reports_cap_or_walk_stop() {
     let dir = temp_dir("counts");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);
@@ -109,7 +109,7 @@ fn a_count_stops_at_its_cap_or_its_walk_and_says_so() {
 }
 
 #[test]
-fn the_views_filter_narrows_every_cell() {
+fn view_filter_narrows_every_cell() {
     let dir = temp_dir("narrowed");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);
@@ -129,7 +129,7 @@ fn the_views_filter_narrows_every_cell() {
 }
 
 #[test]
-fn a_cells_entries_are_drawn_in_their_heads_regions_heads_outside_the_cell_marked() {
+fn cell_entries_rendered_in_head_regions() {
     let dir = temp_dir("grouped");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);

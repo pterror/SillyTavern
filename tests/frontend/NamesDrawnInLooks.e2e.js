@@ -44,7 +44,7 @@ const setRest = (page, thing, set, reset) => page.evaluate(async ({ thing, set, 
 /** @param {import('@playwright/test').Locator} locator */
 const colorOf = locator => locator.evaluate(element => getComputedStyle(element).color);
 
-test('a character\'s look, edited once, shows in its message name line and its row in the character list', async ({ page }) => {
+test('shows an edited character style in its message name and list row', async ({ page }) => {
     test.setTimeout(120_000);
     await testSetup.awaitST({ page });
     const name = `Looked-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;

@@ -9,10 +9,10 @@ function enabledOptions(page) {
         .map(option => option.id || 'placeholder'));
 }
 
-test.describe('the character panel while creating a character', () => {
+test.describe('character panel in create mode', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('actions on a saved character are off, and back on for a saved one', async ({ page }) => {
+    test('disables saved-character actions until saved', async ({ page }) => {
         await page.evaluate(async () => {
             // @ts-ignore
             await stTest.context().executeSlashCommandsWithOptions('/go Seraphina');
@@ -29,7 +29,7 @@ test.describe('the character panel while creating a character', () => {
         await expect(page.locator('#creators_note_styles_button')).toBeVisible();
     });
 
-    test('a lorebook linked before the character exists is saved with it, with no chat open', async ({ page }) => {
+    test('saves a lorebook linked before creation', async ({ page }) => {
         const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const book = `CreateBook-${s}`;
         await page.evaluate(async () => {

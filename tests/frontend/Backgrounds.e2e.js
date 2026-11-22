@@ -78,7 +78,7 @@ async function openCharacter(page, avatar) {
 test.describe('backgrounds', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('a picked background shows behind the chat, in the user\'s other tab without a reload, and after one', async ({ page }) => {
+    test('shows a picked background in other tabs and after a reload', async ({ page }) => {
         await openDrawer(page);
         const file = await anotherBackground(page);
         await systemThumb(page, file).click();
@@ -99,7 +99,7 @@ test.describe('backgrounds', () => {
         await expect.poll(() => shownBackground(page)).toContain(`backgrounds/${next}`);
     });
 
-    test('a chat locked to a background shows it; another chat shows the user\'s', async ({ page }) => {
+    test('shows the locked background only in its chat', async ({ page }) => {
         const cara = await createCharacter(page, `BgLockA-${Date.now()}`);
         const bea = await createCharacter(page, `BgLockB-${Date.now()}`);
         await openCharacter(page, cara);
@@ -120,7 +120,7 @@ test.describe('backgrounds', () => {
         await expect.poll(() => shownBackground(page)).toContain(`backgrounds/${users}`);
     });
 
-    test('an uploaded background becomes the user\'s, and can be renamed and deleted', async ({ page }) => {
+    test('uploads, renames and deletes a background', async ({ page }) => {
         await openDrawer(page);
         const name = `e2e-up-${Date.now()}`;
         await page.locator('#add_bg_button').setInputFiles({ name: `${name}.png`, mimeType: 'image/png', buffer: PNG });
@@ -138,7 +138,7 @@ test.describe('backgrounds', () => {
         await expect(page.locator('#bg_menu_content .bg_example.selected-background')).toHaveCount(1);
     });
 
-    test('a folder holds the backgrounds put in it', async ({ page }) => {
+    test('lists the backgrounds put in a folder', async ({ page }) => {
         await openDrawer(page);
         const folder = `E2E folder ${Date.now()}`;
         await page.locator('#bg_add_folder_button').click();
@@ -160,7 +160,7 @@ test.describe('backgrounds', () => {
         await expect(page.locator('#bg_menu_content .bg_example').nth(1)).toBeVisible();
     });
 
-    test('the fitting is the server\'s', async ({ page }) => {
+    test('uses the fitting from the server', async ({ page }) => {
         await openDrawer(page);
         const current = await page.locator('#background_fitting').inputValue();
         const next = current === 'cover' ? 'contain' : 'cover';

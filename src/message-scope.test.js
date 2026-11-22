@@ -9,7 +9,7 @@ const powerUser = {
 };
 const context = { name1: 'Pat', name2: 'Ann', characterCard: { persona: 'Pat is tall.' } };
 
-test('a message\'s macros are filled in from its scope: its speaker, and the persona it was written with', () => {
+test('fills macros from the message speaker and persona', () => {
     const [user, greeting, other] = filledChat([
         { name: 'Sam', is_user: true, persona: 'sam.png', mes: 'I am {{user}} ({{persona}}), you are {{char}}.', extra: {} },
         { name: 'Bo', is_user: false, mes: 'Hello {{user}}, I am {{char}}.', extra: {} },
@@ -20,7 +20,7 @@ test('a message\'s macros are filled in from its scope: its speaker, and the per
     assert.equal(other.mes, 'Pat', 'a persona no longer the person\'s is the chat\'s now');
 });
 
-test('text a model wrote is sent as written; a varying macro a person wrote is sent with the value kept with it', () => {
+test('sends model text as written and user macros with kept values', () => {
     const generated = 'and {{user}} {{roll:d6}}';
     const person = '{{user}} {{roll:d6}} ';
     const [reply, continued, sent] = filledChat([
@@ -33,6 +33,6 @@ test('text a model wrote is sent as written; a varying macro a person wrote is s
     assert.equal(sent.mes, 'b Pat');
 });
 
-test('a scope with neither a speaker nor a known persona is the context as given, with the chat\'s own name', () => {
+test('falls back to the given context and the chat name', () => {
     assert.deepEqual(scopedContext(context, { speaker: null, persona: null }, powerUser, 'The Inn'), { ...context, name2: 'The Inn' });
 });

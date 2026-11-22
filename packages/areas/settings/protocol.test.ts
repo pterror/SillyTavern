@@ -1,14 +1,14 @@
 import { expect, test } from 'vite-plus/test';
 import { FIELDS, LIMITS, rangeOf } from './protocol.ts';
 
-test('every field is one control at one place', () => {
+test('places every field as one control', () => {
     const ids = [...FIELDS.map((f) => f.id), ...FIELDS.flatMap((f) => f.inputs ?? [])];
     expect(new Set(ids).size).toBe(ids.length);
     const paths = FIELDS.map((f) => f.path);
     expect(new Set(paths).size).toBe(paths.length);
 });
 
-test('ranges are ranges, choices have an input per option, selects have options', () => {
+test('gives each control kind its inputs', () => {
     for (const field of FIELDS) {
         if (field.kind === 'range' || field.kind === 'number') {
             if (field.min !== undefined && field.max !== undefined) expect(field.min, field.id).toBeLessThan(field.max);
@@ -20,7 +20,7 @@ test('ranges are ranges, choices have an input per option, selects have options'
     }
 });
 
-test('a context-limited field follows the unlock; one with meaningful low values keeps its minimum', () => {
+test('follows the unlock for context-limited fields', () => {
     const context = FIELDS.find((f) => f.id === 'max_context');
     const repetition = FIELDS.find((f) => f.id === 'rep_pen_range_textgenerationwebui');
     const response = FIELDS.find((f) => f.id === 'amount_gen');
@@ -35,7 +35,7 @@ test('a context-limited field follows the unlock; one with meaningful low values
     expect(rangeOf(response, true)).toEqual(LIMITS.response.unlocked);
 });
 
-test("World Info's activation settings are fields where the server reads them, and what one excludes is a field", () => {
+test('exposes World Info activation settings as fields', () => {
     const worldInfo = FIELDS.filter((f) => f.family === 'worldInfo');
     expect(worldInfo.map((f) => f.path).toSorted((one, other) => one.localeCompare(other))).toEqual(
         [

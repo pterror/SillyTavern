@@ -210,7 +210,7 @@ fn shown(entries: Vec<Entry>) -> Vec<Shown> {
 }
 
 #[test]
-fn a_swipe_of_the_last_message_is_no_tip_and_a_line_left_is_one_split_off_at_the_closest_common_message()
+fn swipe_of_last_message_is_no_tip()
  {
     let mut c = Chats::open("swipes");
     let me = Session(1, 1);
@@ -261,7 +261,7 @@ fn a_swipe_of_the_last_message_is_no_tip_and_a_line_left_is_one_split_off_at_the
 }
 
 #[test]
-fn going_on_below_a_tip_ends_it_there_and_going_up_leaves_one_split_off_where_it_went() {
+fn moving_from_tip_splits_or_ends_it() {
     let mut c = Chats::open("continue");
     let me = Session(1, 1);
     let g = c.send(1, 1, None);
@@ -300,7 +300,7 @@ fn going_on_below_a_tip_ends_it_there_and_going_up_leaves_one_split_off_where_it
 }
 
 #[test]
-fn a_jump_between_distant_messages_splits_off_at_their_closest_common_message() {
+fn jump_splits_at_common_ancestor() {
     let mut c = Chats::open("distant");
     let me = Session(1, 1);
     let fork = c.chain(1, None, 37);
@@ -337,7 +337,7 @@ fn a_jump_between_distant_messages_splits_off_at_their_closest_common_message() 
 }
 
 #[test]
-fn a_deleted_tip_leaves_its_group_and_a_chat_at_a_deleted_message_is_at_its_parent() {
+fn deleted_tip_leaves_its_group() {
     let mut c = Chats::open("deletes");
     let me = Session(1, 1);
     let g = c.send(1, 1, None);
@@ -369,7 +369,7 @@ fn a_deleted_tip_leaves_its_group_and_a_chat_at_a_deleted_message_is_at_its_pare
 }
 
 #[test]
-fn a_split_taken_out_from_between_its_neighbours_hands_its_groups_to_its_parent() {
+fn removed_split_hands_groups_to_parent() {
     let mut c = Chats::open("degraft");
     let me = Session(1, 1);
     let g = c.send(1, 1, None);
@@ -418,7 +418,7 @@ fn a_split_taken_out_from_between_its_neighbours_hands_its_groups_to_its_parent(
 }
 
 #[test]
-fn every_chats_entries_merge_by_their_latest_activity_and_read_a_page_at_a_time() {
+fn chat_entries_merge_by_activity() {
     let mut c = Chats::open("all");
     let (one, two) = (Session(1, 1), Session(2, 2));
     let g1 = c.send(1, 1, None);
@@ -475,7 +475,7 @@ fn every_chats_entries_merge_by_their_latest_activity_and_read_a_page_at_a_time(
 }
 
 #[test]
-fn a_bookmark_opened_takes_the_moves_and_the_conversation_it_replaced_goes_with_its_entries() {
+fn opened_bookmark_takes_the_moves() {
     let mut c = Chats::open("bookmarks");
     let g = c.send(1, 1, None);
     let a = c.chain(1, Some(g), 2);
@@ -546,7 +546,7 @@ fn convert(s: &Store, batch: usize) {
 }
 
 #[test]
-fn the_conversion_builds_from_the_kept_moves_what_the_moves_built_and_again_the_same() {
+fn conversion_rebuilds_from_moves() {
     let mut c = Chats::open("conversion");
     let g = c.send(1, 1, None);
     let u = c.send(1, 1, Some(g));
@@ -584,7 +584,7 @@ fn the_conversion_builds_from_the_kept_moves_what_the_moves_built_and_again_the_
 }
 
 #[test]
-fn a_message_and_its_reply_sent_in_one_commit_go_on_from_where_the_chat_was() {
+fn message_and_reply_in_one_commit_continue() {
     let mut c = Chats::open("one-commit");
     let me = Session(1, 1);
     let g = c.send(1, 1, None);

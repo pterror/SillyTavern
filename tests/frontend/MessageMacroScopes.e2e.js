@@ -98,7 +98,7 @@ async function editAppending(page, mesId, typed) {
     await expect(mes.locator('.cm-content')).toHaveCount(0);
 }
 
-test('chat completion: each message is sent and drawn from its own scope, a reply a model wrote as written, a varying macro as chosen when stored', async ({ page }) => {
+test('sends and renders each chat completion message from its own scope', async ({ page }) => {
     const mock = await startOpenAICompat({ reply: 'Reply for {{user}}.' });
     try {
         await connectOpenAICompat(page, mock.url);
@@ -164,7 +164,7 @@ test('chat completion: each message is sent and drawn from its own scope, a repl
     }
 });
 
-test('text completion: a reply, a continuation, an impersonation and a quiet generation all send history as its writers wrote it', async ({ page }) => {
+test('sends text completion history as its writers wrote it', async ({ page }) => {
     const replies = ['Hi {{user}}.', ' More for {{user}}.', 'Impersonated {{user}}.', 'Quiet {{user}}.'];
     const mock = await startLlamaCpp({ reply: n => replies[n - 1] ?? 'Done.' });
     try {
@@ -212,7 +212,7 @@ test('text completion: a reply, a continuation, an impersonation and a quiet gen
     }
 });
 
-test('a group\'s history sends the person\'s macros from each message\'s scope and a member\'s reply as written', async ({ page }) => {
+test('sends group history with per-message macro scopes', async ({ page }) => {
     const mock = await startLlamaCpp({ reply: () => 'Group hi {{user}}.' });
     try {
         await connectLlamaCpp(page, mock.url);
@@ -243,7 +243,7 @@ test('a group\'s history sends the person\'s macros from each message\'s scope a
     }
 });
 
-test('a macro in an HTML attribute holds its value as text, and one a model wrote stays as written', async ({ page }) => {
+test('keeps a macro in an HTML attribute as text', async ({ page }) => {
     const mock = await startOpenAICompat({ reply: '<span class="made" title="{{user}}">made</span>' });
     try {
         await connectOpenAICompat(page, mock.url);
@@ -267,7 +267,7 @@ test('a macro in an HTML attribute holds its value as text, and one a model wrot
     }
 });
 
-test('a text stored with \\r\\n keeps it until an edit, which saves \\n', async ({ page }) => {
+test('keeps stored \\r\\n until an edit saves \\n', async ({ page }) => {
     const s = stamp();
     const avatar = await createCharacter(page, `Lines ${s}`, 'Hello.');
     await openCharacter(page, avatar);

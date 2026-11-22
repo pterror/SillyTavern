@@ -56,7 +56,7 @@ function stand(total: number, groupTips = 0) {
     return { act, read, last, asked, showing };
 }
 
-test('a page of entries is read at a time, in order, each more reading the next one', async () => {
+test('fetches entries a page at a time in order', async () => {
     const { act, last, asked } = stand(PAGE * 2 + 5);
     expect(await act('recentHistory.open', { of: 'all' })).toEqual({ changed: [VIEW], opensViews: [VIEW] });
     const first = await last();
@@ -75,7 +75,7 @@ test('a page of entries is read at a time, in order, each more reading the next 
     ]);
 });
 
-test('the pages read come a part each, the first before the rest are read', async () => {
+test('sends each fetched page as a part, the first before the rest', async () => {
     const { act, read } = stand(PAGE * 3);
     await act('recentHistory.open', { of: 'all' });
     await act('recentHistory.more', {});
@@ -84,7 +84,7 @@ test('the pages read come a part each, the first before the rest are read', asyn
     expect(parts.map((p) => p.entries.length)).toEqual([PAGE, PAGE * 2, PAGE * 3]);
 });
 
-test('a group folds its other places, and expanded reads them a page at a time, without the one it shows', async () => {
+test("folds a group's other places and pages them when expanded", async () => {
     const { act, last } = stand(3, TIPS_PAGE + 4);
     await act('recentHistory.open', { of: 'chat' });
     const folded = (await last()).entries[1]!;
@@ -102,7 +102,7 @@ test('a group folds its other places, and expanded reads them a page at a time, 
     expect('refused' in (await act('recentHistory.moreTips', { id: 'group:1' }))).toBe(true);
 });
 
-test("one chat's history with no chat open reads nothing; closed it shows nothing and the tab no longer shows it", async () => {
+test('fetches nothing without an open chat and hides a closed history', async () => {
     const { act, last, showing } = stand(4);
     expect(showing('/u')).toBe(false);
     await act('recentHistory.open', { of: 'chat' }, false);

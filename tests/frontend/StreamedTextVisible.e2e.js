@@ -33,7 +33,7 @@ function shownOpacity(page, word) {
 }
 
 test.describe('streamed reply', () => {
-    test('text streamed in with fade-in on is shown while the reply streams, and the whole reply after', async ({ page }) => {
+    test('shows streamed text with fade-in on while the reply streams', async ({ page }) => {
         const mock = await startLlamaCpp({ reply: () => REPLY, pieceDelayMs: 50 });
         let streaming = true;
         try {

@@ -36,7 +36,7 @@ function startCompletionsServer() {
 }
 
 for (const type of ['koboldcpp', 'generic']) {
-    test(`${type}: a reply records the backend's model`, async ({ page }) => {
+    test(`records the backend model on a reply (${type})`, async ({ page }) => {
         test.setTimeout(90000);
         const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const mock = await startCompletionsServer();

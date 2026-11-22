@@ -56,7 +56,7 @@ const stored = async () => /** @type {any} */ ((await lib.cards(['nia']))[0]).da
 const entryIds = async (/** @type {string} */ b) => (await lib.books.storedEntries(BigInt(b))).map(({ entity }) => String(entity.id));
 const read = async (/** @type {string} */ b, /** @type {string} */ e) => /** @type {any} */ (await ports.readEntry(uiUser, b, e, { mentions: { from: null, pages: 1 }, mentionChecks: 100, textLinkReads: 100 }));
 
-test('a card book entry reads as a world\'s entry as upstream reads it, and a change is written to its own fields', () => {
+test('reads a card book entry as upstream does', () => {
     const [inn, river] = book.entries;
     assert.deepEqual(Object.values(convertCharacterBook(book).entries), book.entries.map((e, i) => cardEntryAsWorld(e, i)));
     const world = cardEntryAsWorld(river, 1);
@@ -75,7 +75,7 @@ test('a card book entry reads as a world\'s entry as upstream reads it, and a ch
     assert.deepEqual(cardEntryWritten(inn, before, { ...before, characterFilter: { isExclude: true, names: ['Nia'], tags: [] } }), { refused: NOT_IN_CARD_BOOKS('characterFilter') });
 });
 
-test('the character\'s own book opens as a world, is never listed among them, and refuses what is done to worlds', async () => {
+test('opens the character book as an unlisted world', async () => {
     const id = await ports.characterBook(uiUser, character);
     assert.ok(id !== null);
     assert.equal(await ports.characterBook(uiUser, plain), null);
@@ -103,7 +103,7 @@ test('the character\'s own book opens as a world, is never listed among them, an
     assert.deepEqual((await ports.findEntries(uiUser, { book: id, query: 'river', limit: 5 })).entries.map(e => e.label.text), ['The river.']);
 });
 
-test('the page\'s edits of the character\'s own book write the card\'s fields, and the card\'s export carries them', async () => {
+test('writes character book edits to the card fields', async () => {
     const id = /** @type {string} */ (await ports.characterBook(uiUser, character));
     const [inn, river] = await entryIds(id);
     const shown = await read(id, river);
@@ -145,13 +145,13 @@ test('the page\'s edits of the character\'s own book write the card\'s fields, a
     assert.deepEqual((await stored()).entries.map((/** @type {any} */ e) => e.id).sort(), [0, 1, 2]);
 });
 
-test('a bulk change of the character\'s own book is refused', async () => {
+test('rejects a bulk change of the character book', async () => {
     const id = BigInt(/** @type {string} */ (await ports.characterBook(uiUser, character)));
     const all = { selected: { world: /** @type {const} */ (true) }, except: [] };
     assert.deepEqual(await lib.books.startBulk(id, all, { set: { disable: true } }, 100), { refused: 'A character\'s own lorebook is changed one entry at a time.' });
 });
 
-test('the character\'s own book has relation kinds and relations, carried in the card\'s export', async () => {
+test('exports character book relations with the card', async () => {
     const id = BigInt(/** @type {string} */ (await ports.characterBook(uiUser, character)));
     const kind = await lib.books.createRelationKind(id, 'is in');
     assert.equal(typeof kind, 'number');
@@ -164,7 +164,7 @@ test('the character\'s own book has relation kinds and relations, carried in the
     assert.deepEqual(shown.relations.map((/** @type {any} */ r) => r.kindName), ['is in']);
 });
 
-test('every write of the character\'s own book carries the card\'s identity hash and size in its own commit', async () => {
+test('commits the card hash and size with every write', async () => {
     const card = { spec: 'chara_card_v2', spec_version: '2.0', name: 'Ivo', data: { name: 'Ivo', description: '', character_book: { entries: [{ id: 0, keys: ['harbour'], content: 'The harbour.', enabled: true, insertion_order: 100, extensions: {} }, { id: 1, keys: ['ferry'], content: 'The ferry.', enabled: true, insertion_order: 100, extensions: {} }] } } };
     await lib.writeCard(user.directories, 'ivo', JSON.stringify(card));
     const [ivo] = await lib.ids(TYPE.character, ['ivo']);
@@ -206,7 +206,7 @@ test('every write of the character\'s own book carries the card\'s identity hash
     assert.deepEqual(apart, []);
 });
 
-test('deleting the character\'s own book takes it off the card, with the figures that covered it, in one commit', async () => {
+test('deletes the character book from the card in one commit', async () => {
     const card = { spec: 'chara_card_v2', spec_version: '2.0', name: 'Oda', data: { name: 'Oda', description: '', character_book: { entries: [{ id: 0, keys: ['x'], content: 'X.', enabled: true, insertion_order: 100, extensions: {} }] } } };
     await lib.writeCard(user.directories, 'oda', JSON.stringify(card));
     const [oda] = await lib.ids(TYPE.character, ['oda']);

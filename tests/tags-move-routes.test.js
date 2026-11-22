@@ -69,7 +69,7 @@ async function manual(more = {}) {
 }
 
 describe('POST /api/tags/move', () => {
-    test('400s unless id is a non-empty string and exactly one of before/after is a non-empty string', async () => {
+    test('400s without an id and exactly one of before/after', async () => {
         for (const body of [
             {}, { before: 'a' }, { id: '', before: 'a' }, { id: 5, before: 'a' },
             { id: 'x' }, { id: 'x', before: 'a', after: 'b' }, { id: 'x', before: 'a', after: null },
@@ -79,7 +79,7 @@ describe('POST /api/tags/move', () => {
         }
     });
 
-    test('answers ok with what it refused and queued false', async () => {
+    test('returns ok with refused and queued false', async () => {
         await seedOrdered(['a', 'x']);
         const moved = await post('move', { id: 'x', before: 'a' });
         expect(moved.status).toBe(200);
@@ -88,7 +88,7 @@ describe('POST /api/tags/move', () => {
         expect(await post('move', { id: 'x', after: 'nope' })).toEqual({ status: 200, body: { result: 'ok', refused: [{ id: 'nope', reason: 'missing' }], written: [], queued: false } });
     });
 
-    test('places the tag before or after an anchor in the manual order, and writes the order it answers', async () => {
+    test('places the tag before or after an anchor', async () => {
         await seedOrdered(['a', 'b', 'c', 'd']);
         const { body } = await post('move', { id: 'd', before: 'b' });
         expect(await manual()).toEqual(['a', 'd', 'b', 'c']);
@@ -99,7 +99,7 @@ describe('POST /api/tags/move', () => {
         expect((await post('move', { id: 'd', before: 'b' })).body.written).toEqual([]);
     });
 
-    test('a tag as its own anchor, a missing tag and a deleted anchor are refused and write nothing', async () => {
+    test('rejects invalid anchors and missing tags without writing', async () => {
         await seedOrdered(['a', 'b']);
         await user.store.lib.tags.delete('b');
         jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -112,7 +112,7 @@ describe('POST /api/tags/move', () => {
 });
 
 describe('POST /api/tags/reorder', () => {
-    test('400s unless id, exactly one of before/after, and mode alphabetical or by_entries are given', async () => {
+    test('400s without an id, one anchor and a valid mode', async () => {
         for (const body of [
             { before: 'a', mode: 'alphabetical' }, { id: '', before: 'a', mode: 'alphabetical' },
             { id: 'x', mode: 'alphabetical' }, { id: 'x', before: 'a', after: 'b', mode: 'alphabetical' },
@@ -124,7 +124,7 @@ describe('POST /api/tags/reorder', () => {
         }
     });
 
-    test('answers queued true and writes no tag at once; the pass then orders them', async () => {
+    test('queues the reorder for a later pass', async () => {
         await seedOrdered(['c', 'a', 'b']);
         // The pass otherwise starts on the reorder and may write before the next request.
         await user.store.lib.tags.stopPass();
@@ -135,7 +135,7 @@ describe('POST /api/tags/reorder', () => {
         expect(await manual()).toEqual(['c', 'a', 'b']);
     });
 
-    test('a refused reorder queues nothing', async () => {
+    test('queues nothing for a rejected reorder', async () => {
         await seedOrdered(['a']);
         await user.store.lib.tags.create({ id: 'd', name: 'd', sort_order: 2 });
         await user.store.lib.tags.delete('d');

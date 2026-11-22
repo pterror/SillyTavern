@@ -61,7 +61,7 @@ test.describe('prompt manager per-prompt count basis', () => {
         await testSetup.awaitST({ page });
     });
 
-    test('a counted prompt shows ~ and the marker in its wrapper, and its tokens span stays upstream\'s', async ({ page }) => {
+    test('marks a counted prompt with ~ and keeps upstream\'s tokens span', async ({ page }) => {
         await openPromptManagerWithCounts(page);
 
         const row = page.locator('#completion_prompt_manager_list li[data-pm-identifier="main"]');
@@ -82,7 +82,7 @@ test.describe('prompt manager per-prompt count basis', () => {
         expect(await row.evaluate(el => el.children.length)).toBe(4);
     });
 
-    test('a prompt with no tokens shows - with no marker', async ({ page }) => {
+    test('shows - with no marker for a prompt without tokens', async ({ page }) => {
         await openPromptManagerWithCounts(page);
 
         const tokens = page.locator('#completion_prompt_manager_list li .prompt_manager_prompt_tokens[data-pm-tokens="-"]').first();
@@ -95,7 +95,7 @@ test.describe('prompt manager per-prompt count basis', () => {
         expect(await tokens.evaluate(el => el.textContent)).toBe(' -');
     });
 
-    test('the tokens column lines up with the header, and the warning span looks as upstream\'s does', async ({ page }) => {
+    test('aligns the tokens column with the header', async ({ page }) => {
         await openPromptManagerWithCounts(page);
 
         const header = page.locator('#completion_prompt_manager_list li.completion_prompt_manager_list_head .prompt_manager_prompt_tokens');

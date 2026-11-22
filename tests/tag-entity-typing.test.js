@@ -85,29 +85,29 @@ async function seedCollision() {
     await user.store.lib.assignTag(TYPE.group, 'Alice.png', 'group-tag', true);
 }
 
-describe('a group whose id ends in .png keeps its own tags', () => {
-    test('/api/tags/for reads only the character\'s tags', async () => {
+describe('group with a .png id', () => {
+    test('returns only the character tags from /api/tags/for', async () => {
         await seedCollision();
         const { status, body } = await post('/api/tags/for', { ids: ['Alice.png'] });
         expect(status).toBe(200);
         expect(body).toEqual({ 'Alice.png': ['char-tag'] });
     });
 
-    test('/api/groups/batch serves the .png group with its own tags', async () => {
+    test('serves the group with its own tags from /api/groups/batch', async () => {
         await seedCollision();
         const { status, body } = await post('/api/groups/batch', { ids: ['Alice.png'] });
         expect(status).toBe(200);
         expect(body.map(g => [g.id, g.tag_ids])).toEqual([['Alice.png', ['group-tag']]]);
     });
 
-    test('a tag filter matches the .png group by its own tag, and the character by its own', async () => {
+    test('matches the group and the character by their own tags', async () => {
         await seedCollision();
         const ids = async (tag) => (await user.store.lib.query({ tags: { include: [tag] }, wantTotal: true })).rows.map(r => `${r.type}:${r.id}`);
         expect(await ids('group-tag')).toEqual(['group:Alice.png']);
         expect(await ids('char-tag')).toEqual(['character:Alice.png']);
     });
 
-    test('hash mode gives the .png group the tag hash of its own tags, matching what /api/groups/batch serves', async () => {
+    test('gives the group its own tag hash in hash mode', async () => {
         await seedCollision();
         const { groupDigestTagIdsHash } = await import('../public/scripts/hash-utils.js');
         const result = await user.store.lib.query({ wantRows: false, wantTotal: false, wantHashes: true });
@@ -115,20 +115,20 @@ describe('a group whose id ends in .png keeps its own tags', () => {
         expect(groupRow.tagIdsHash).toBe(groupDigestTagIdsHash({ tag_ids: ['group-tag'] }) >>> 0);
     });
 
-    test('/api/tags/unassign on the id leaves the group row\'s assignment in place', async () => {
+    test('keeps the group assignment on /api/tags/unassign', async () => {
         await seedCollision();
         expect((await post('/api/tags/unassign', { id: 'Alice.png', tagId: 'group-tag' })).status).toBe(200);
         expect(await groupTagIds('Alice.png')).toEqual(['group-tag']);
     });
 
-    test('/api/tags/assign on a .png id with only a group row is a 404, and writes nothing', async () => {
+    test('returns 404 from /api/tags/assign without a character row', async () => {
         await seedGroup('Bob.png');
         const { status } = await post('/api/tags/assign', { id: 'Bob.png', tagId: 'tag1' });
         expect(status).toBe(404);
         expect(await groupTagIds('Bob.png')).toEqual([]);
     });
 
-    test('/api/tags/copy to a .png id with only a group row is a 404, and writes nothing', async () => {
+    test('returns 404 from /api/tags/copy without a character row', async () => {
         await seedCharacter('Alice.png');
         await seedGroup('Bob.png');
         expect((await post('/api/tags/assign', { id: 'Alice.png', tagId: 'tag1' })).status).toBe(200);
@@ -137,8 +137,8 @@ describe('a group whose id ends in .png keeps its own tags', () => {
     });
 });
 
-describe('an id not ending in .png is always a group', () => {
-    test('assign, read and unassign a legacy non-digit group', async () => {
+describe('id without .png', () => {
+    test('assigns, reads and unassigns a legacy non-digit group', async () => {
         await seedGroup('legacy-group');
         expect((await post('/api/tags/assign', { id: 'legacy-group', tagId: 'tag1' })).status).toBe(200);
         expect((await post('/api/tags/for', { ids: ['legacy-group'] })).body).toEqual({ 'legacy-group': ['tag1'] });
@@ -147,7 +147,7 @@ describe('an id not ending in .png is always a group', () => {
         expect((await post('/api/tags/for', { ids: ['legacy-group'] })).body).toEqual({ 'legacy-group': [] });
     });
 
-    test('a character row whose id doesn\'t end in .png is not assignable or readable as a character', async () => {
+    test('does not treat a character row without .png as a character', async () => {
         await seedCharacter('NoExtension');
         expect((await post('/api/tags/assign', { id: 'NoExtension', tagId: 'tag1' })).status).toBe(404);
         await user.store.lib.assignTag(TYPE.character, 'NoExtension', 'tag1', true);
@@ -155,21 +155,21 @@ describe('an id not ending in .png is always a group', () => {
     });
 });
 
-describe('the requests that still answer 400', () => {
-    test.each(['/api/tags/assign', '/api/tags/unassign'])('%s with an id that isn\'t a non-empty string', async (route) => {
+describe('invalid ids', () => {
+    test.each(['/api/tags/assign', '/api/tags/unassign'])('rejects an empty or non-string id in %s', async (route) => {
         for (const id of ['', 123, null, ['a.png'], { id: 'a.png' }]) {
             expect((await post(route, { id, tagId: 'tag1' })).status).toBe(400);
         }
     });
 
-    test('/api/tags/for with an id that isn\'t a string', async () => {
+    test('rejects a non-string id in /api/tags/for', async () => {
         expect((await post('/api/tags/for', { ids: [123] })).status).toBe(400);
         expect((await post('/api/tags/for', { ids: [['a']] })).status).toBe(400);
     });
 });
 
-describe('/api/tags/for dedups ids and caps them at 500 distinct', () => {
-    test('a repeated id is answered once, with its tags once', async () => {
+describe('/api/tags/for id limits', () => {
+    test('returns a repeated id once', async () => {
         await seedCharacter('Alice.png');
         await post('/api/tags/assign', { id: 'Alice.png', tagId: 'tag1' });
         const { status, body } = await post('/api/tags/for', { ids: Array(1200).fill('Alice.png') });
@@ -177,21 +177,21 @@ describe('/api/tags/for dedups ids and caps them at 500 distinct', () => {
         expect(body).toEqual({ 'Alice.png': ['tag1'] });
     });
 
-    test('500 distinct ids are answered', async () => {
+    test('accepts 500 distinct ids', async () => {
         const ids = Array.from({ length: 500 }, (_, i) => `c${i}.png`);
         const { status, body } = await post('/api/tags/for', { ids: [...ids, ...ids] });
         expect(status).toBe(200);
         expect(Object.keys(body)).toHaveLength(500);
     });
 
-    test('501 distinct ids are a 400', async () => {
+    test('returns 400 for 501 distinct ids', async () => {
         const ids = Array.from({ length: 501 }, (_, i) => `c${i}.png`);
         expect((await post('/api/tags/for', { ids })).status).toBe(400);
     });
 });
 
-describe('/api/groups/batch dedups ids and caps them at 500 distinct', () => {
-    test('a repeated id, including its numeric form, returns the group once with its tags once', async () => {
+describe('/api/groups/batch id limits', () => {
+    test('returns a repeated id once', async () => {
         await seedGroup('1001');
         await post('/api/tags/assign', { id: '1001', tagId: 'tag1' });
         const { status, body } = await post('/api/groups/batch', { ids: [...Array(1200).fill('1001'), 1001] });
@@ -199,7 +199,7 @@ describe('/api/groups/batch dedups ids and caps them at 500 distinct', () => {
         expect(body.map(g => [g.id, g.tag_ids])).toEqual([['1001', ['tag1']]]);
     });
 
-    test('500 distinct ids are answered', async () => {
+    test('accepts 500 distinct ids', async () => {
         await seedGroup('1001');
         const ids = Array.from({ length: 500 }, (_, i) => String(1001 + i));
         const { status, body } = await post('/api/groups/batch', { ids });
@@ -207,12 +207,12 @@ describe('/api/groups/batch dedups ids and caps them at 500 distinct', () => {
         expect(body.map(g => g.id)).toEqual(['1001']);
     });
 
-    test('501 distinct ids are a 400', async () => {
+    test('returns 400 for 501 distinct ids', async () => {
         const ids = Array.from({ length: 501 }, (_, i) => String(1001 + i));
         expect((await post('/api/groups/batch', { ids })).status).toBe(400);
     });
 
-    test('ids it skips don\'t count toward the cap', async () => {
+    test('does not count skipped ids toward the cap', async () => {
         await seedGroup('1001');
         const unusable = Array.from({ length: 600 }, (_, i) => i + 0.5);
         const { status, body } = await post('/api/groups/batch', { ids: ['1001', ...unusable] });
@@ -221,8 +221,8 @@ describe('/api/groups/batch dedups ids and caps them at 500 distinct', () => {
     });
 });
 
-describe('the tags of many ids', () => {
-    test('a repeated id across more than one lookup chunk gets its tags once', async () => {
+describe('tags of many ids', () => {
+    test('returns tags once for an id repeated across chunks', async () => {
         await seedGroup('1001');
         await post('/api/tags/assign', { id: '1001', tagId: 'tag1' });
         const result = await user.store.lib.tags.tagIdsFor(Array(1200).fill('1001'));

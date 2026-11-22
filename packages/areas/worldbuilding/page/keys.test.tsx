@@ -95,7 +95,7 @@ const press = (field: HTMLElement, key: string) => {
     flushSync();
 };
 
-test('names are drawn in the entry’s look under “Also called”, triggers plain under “Triggers”, and a key shared with others says how many', () => {
+test('renders names and triggers with shared-key counts', () => {
     const { host } = stand(ENTRY);
     const [names, triggers] = [...host.querySelectorAll('.wb-keys')] as HTMLElement[];
     expect(names?.querySelector('.wb-keys-label')?.textContent).toBe('Also called');
@@ -113,7 +113,7 @@ test('names are drawn in the entry’s look under “Also called”, triggers pl
     expect(host.querySelector('.wb-always')).toBe(null);
 });
 
-test('a key shared with other entries asks who they are when clicked; moving it between names and triggers sends one action', () => {
+test("asks for a shared key's entries and moves keys in one action", () => {
     const { host, sent } = stand(ENTRY);
     labelled(host, '“ledger”, trigger').click();
     flushSync();
@@ -126,7 +126,7 @@ test('a key shared with other entries asks who they are when clicked; moving it 
     });
 });
 
-test('a pattern can’t be made a name from its menu', () => {
+test('does not offer making a pattern a name', () => {
     const { host } = stand(ENTRY);
     labelled(host, '“/lamp(s|ed)?/i”, trigger').click();
     flushSync();
@@ -134,7 +134,7 @@ test('a pattern can’t be made a name from its menu', () => {
     expect(button(host, 'Remove')).not.toBe(undefined);
 });
 
-test('“+” on the names takes the words typed and adds them as a name on Enter', () => {
+test('adds typed words as a name on Enter from “+”', () => {
     const { host, sent } = stand(ENTRY);
     labelled(host, 'Add name').click();
     flushSync();
@@ -147,7 +147,7 @@ test('“+” on the names takes the words typed and adds them as a name on Ente
     });
 });
 
-test('several keys typed or pasted are added in one action, a comma inside a pattern kept', () => {
+test('adds several typed or pasted keys in one action', () => {
     const { host, sent } = stand(ENTRY);
     labelled(host, 'Add trigger').click();
     flushSync();
@@ -162,7 +162,7 @@ test('several keys typed or pasted are added in one action, a comma inside a pat
     ]);
 });
 
-test('a key is edited in place: Enter renames it, Escape leaves it', () => {
+test('renames a key in place on Enter and cancels on Escape', () => {
     const { host, sent } = stand(ENTRY);
     labelled(host, '“ledger”, trigger').click();
     flushSync();
@@ -192,7 +192,7 @@ test('a key is edited in place: Enter renames it, Escape leaves it', () => {
     expect(labelled(host, '“ledger”, trigger')).not.toBe(null);
 });
 
-test('secondary keys are chips after their logic, edited and added with the placement’s one action', () => {
+test('renders secondary keys as chips after their logic', () => {
     const { host, sent } = stand({
         ...ENTRY,
         placement: { ...ENTRY.placement, keysecondary: ['harbour', 'quay'], selectiveLogic: 2 },
@@ -224,7 +224,7 @@ test('secondary keys are chips after their logic, edited and added with the plac
     });
 });
 
-test('without secondary keys the row offers “+ Secondary”; a constant entry says so and can be made normal', () => {
+test('offers “+ Secondary” without secondary keys', () => {
     const { host, sent } = stand(ENTRY);
     expect(button(host, '+ Secondary')).not.toBe(undefined);
     expect(host.querySelector('.wb-tok')).toBe(null);

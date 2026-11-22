@@ -31,7 +31,7 @@ const remove: Command = {
     run: () => undefined,
 };
 
-test('menu row classes follow command metadata, including disabled rows and reopening with a new style', () => {
+test('sets menu row classes from command metadata', () => {
     const { surfaces } = setup();
     surfaces.openMenu(document.body, [{ ...remove, when: () => false }]);
     expect(document.querySelector('[role="menuitem"].command-danger')?.getAttribute('aria-disabled')).toBe('true');
@@ -40,14 +40,14 @@ test('menu row classes follow command metadata, including disabled rows and reop
     expect(document.querySelector('[role="menuitem"].command-danger')).toBeNull();
 });
 
-test('palette row classes follow command metadata too', () => {
+test('sets palette row classes from command metadata', () => {
     const { commands, surfaces } = setup();
     stops.push(commands.register([remove]));
     surfaces.palette.set(true);
     expect(document.querySelector('[role="option"].command-danger')?.textContent).toContain('Remove');
 });
 
-test('moving over a menu row highlights it without waiting for pointer rest', () => {
+test('highlights a menu row on hover without delay', () => {
     vi.useFakeTimers();
     const { surfaces } = setup();
     surfaces.openMenu(document.body, [{ ...remove, id: 'first' }, remove]);
@@ -58,7 +58,7 @@ test('moving over a menu row highlights it without waiting for pointer rest', ()
     expect(rows[0]!.hasAttribute('data-active')).toBe(false);
 });
 
-test('holding the modifier opens shortcuts after 250 ms and releasing it closes them', () => {
+test('shows shortcuts while the modifier is held for 250 ms', () => {
     vi.useFakeTimers();
     setup();
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true }));
@@ -70,7 +70,7 @@ test('holding the modifier opens shortcuts after 250 ms and releasing it closes 
     expect(document.querySelector('.commandCheatsheet')?.matches(':popover-open')).toBe(false);
 });
 
-test('shortcuts evaluate availability once per opening and refresh it on reopening', () => {
+test('evaluates availability once per shortcuts opening', () => {
     vi.useFakeTimers();
     const { commands } = setup();
     let enabled = true;

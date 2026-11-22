@@ -68,8 +68,8 @@ async function emptyBox(page) {
     await page.evaluate(async () => (await import('/scripts/chat-box.js')).writeChatBox(''));
 }
 
-test.describe('the chat box', () => {
-    test('is an editor whose text is what was typed, with a placeholder when empty', async ({ page }) => {
+test.describe('chat box', () => {
+    test('holds the typed text with a placeholder when empty', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await expect(page.locator('#chat_box .cm-placeholder')).toBeVisible();
@@ -79,7 +79,7 @@ test.describe('the chat box', () => {
         await emptyBox(page);
     });
 
-    test('its text and placeholder are drawn as message text is: its size, from the start of the line', async ({ page }) => {
+    test('renders text and placeholder as message text', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await emptyBox(page);
@@ -97,7 +97,7 @@ test.describe('the chat box', () => {
         await emptyBox(page);
     });
 
-    test('its toolbar holds every formatting command and find and replace, which run on its text', async ({ page }) => {
+    test('runs every toolbar command on its text', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         const buttons = page.locator('#chat_box .chat-editor-toolbar button');
@@ -109,7 +109,7 @@ test.describe('the chat box', () => {
         await emptyBox(page);
     });
 
-    test('with formatting keys on, Ctrl+E makes the selection inline code', async ({ page }) => {
+    test('makes the selection inline code on Ctrl+E', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         const setKeys = on => page.evaluate(async (on) => {
@@ -131,7 +131,7 @@ test.describe('the chat box', () => {
         }
     });
 
-    test('a paste can be switched with the picker', async ({ page }) => {
+    test('switches a paste with the picker', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await chatBox(page).click();
@@ -146,7 +146,7 @@ test.describe('the chat box', () => {
         await emptyBox(page);
     });
 
-    test('a macro the cursor is in is described beside it, over the text', async ({ page }) => {
+    test('describes the macro at the cursor', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await chatBox(page).click();
@@ -161,7 +161,7 @@ test.describe('the chat box', () => {
         await emptyBox(page);
     });
 
-    test('a macro typed shows its value, Ctrl+Shift+M shows macros as written, a double-click opens one', async ({ page }) => {
+    test('shows typed macro values and toggles them with Ctrl+Shift+M', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await chatBox(page).click();
@@ -180,13 +180,13 @@ test.describe('the chat box', () => {
         await emptyBox(page);
     });
 
-    test('the browser checks the spelling of what is typed in it', async ({ page }) => {
+    test('enables spellcheck', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await expect(chatBox(page)).toHaveAttribute('spellcheck', 'true');
     });
 
-    test('Shift+Delete deletes forward and never clears the box', async ({ page }) => {
+    test('deletes forward on Shift+Delete without clearing', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await chatBox(page).click();
@@ -197,7 +197,7 @@ test.describe('the chat box', () => {
         await emptyBox(page);
     });
 
-    test('Ctrl+F opens find and replace in the box', async ({ page }) => {
+    test('opens find and replace on Ctrl+F', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await chatBox(page).click();
@@ -212,7 +212,7 @@ test.describe('the chat box', () => {
         await emptyBox(page);
     });
 
-    test('is drawn again at once when a setting its text is drawn by changes', async ({ page }) => {
+    test('rerenders at once when a text setting changes', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await chatBox(page).click();
@@ -232,7 +232,7 @@ test.describe('the chat box', () => {
         await emptyBox(page);
     });
 
-    test('Enter sends the message and empties the box; Shift+Enter adds a line', async ({ page }) => {
+    test('sends on Enter and adds a line on Shift+Enter', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await page.evaluate(async () => {
@@ -256,7 +256,7 @@ test.describe('the chat box', () => {
         });
     });
 
-    test('a slash command typed in it runs on Enter, and the box is empty after', async ({ page }) => {
+    test('runs a slash command on Enter and empties', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await page.evaluate(async () => {
@@ -272,7 +272,7 @@ test.describe('the chat box', () => {
         expect(await boxText(page)).toBe('');
     });
 
-    test('/setinput writes it', async ({ page }) => {
+    test('takes its text from /setinput', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await page.evaluate(async () => {
@@ -284,7 +284,7 @@ test.describe('the chat box', () => {
         await emptyBox(page);
     });
 
-    test('slash commands, macros and mentions are suggested as typed', async ({ page }) => {
+    test('suggests slash commands, macros and mentions', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await chatBox(page).click();
@@ -302,7 +302,7 @@ test.describe('the chat box', () => {
         await emptyBox(page);
     });
 
-    test('a macro is a pill', async ({ page }) => {
+    test('shows a macro as a pill', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
         await chatBox(page).click();
@@ -314,8 +314,8 @@ test.describe('the chat box', () => {
     });
 });
 
-test.describe('the chat box\'s drafts', () => {
-    test('what was written stays with the chat left, and is there again on coming back, also after a reload', async ({ page }) => {
+test.describe('chat box drafts', () => {
+    test('keeps a draft per chat across reloads', async ({ page }) => {
         await testSetup.awaitST({ page });
         const first = await createCharacter(page, `Draft A ${stamp()}`);
         const second = await createCharacter(page, `Draft B ${stamp()}`);
@@ -351,7 +351,7 @@ test.describe('the chat box\'s drafts', () => {
         await expect.poll(() => boxText(page)).toBe('to B');
     });
 
-    test('a macro in a draft is drawn as its value, as the server sends it with the draft; one only known when sent says so', async ({ page }) => {
+    test('renders a draft macro as its value', async ({ page }) => {
         await testSetup.awaitST({ page });
         const name = `Pill ${stamp()}`;
         const first = await createCharacter(page, name);
@@ -370,7 +370,7 @@ test.describe('the chat box\'s drafts', () => {
         await emptyBox(page);
     });
 
-    test('text the server never confirmed is in the browser, and goes with the next open of any chat after a reload', async ({ page }) => {
+    test('keeps unconfirmed text in the browser across reloads', async ({ page }) => {
         await testSetup.awaitST({ page });
         const first = await createCharacter(page, `Copy A ${stamp()}`);
         const second = await createCharacter(page, `Copy B ${stamp()}`);
@@ -400,7 +400,7 @@ test.describe('the chat box\'s drafts', () => {
         await expect.poll(() => boxText(page)).toBe('never saved');
     });
 
-    test('two tabs writing in one chat both keep what they wrote: a draft saved in one is laid under what the other is typing', async ({ page, context }) => {
+    test('merges drafts typed in two tabs', async ({ page, context }) => {
         test.setTimeout(90000);
         await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, `Two tabs ${stamp()}`);

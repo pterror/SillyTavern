@@ -182,11 +182,11 @@ async function createGroup(body) {
     return postJson('/api/groups/create', { name: 'Group', members: ['a.png', 'b.png'], ...body });
 }
 
-describe('an unchanged group is a cache hit: the client caches the hashes the server ships', () => {
+describe('group hash cache hits', () => {
     test.each([
         ['tagged favourite', { fav: true }, ['tag-b', 'tag-a']],
         ['untagged non-favourite', { fav: false }, []],
-    ])('%s', async (_label, body, tagIds) => {
+    ])('hits the cache for a %s group', async (_label, body, tagIds) => {
         const created = await createGroup(body);
         for (const tagId of tagIds) {
             await assignGroupTag(created.id, tagId);
@@ -205,7 +205,7 @@ describe('an unchanged group is a cache hit: the client caches the hashes the se
         expect(second.groups.get(created.id)).toEqual(first.groups.get(created.id));
     }, 30000);
 
-    test('the cached group is exactly what /api/groups/batch sent: the stored group plus the stamped id/fav/tag_ids and the request\'s chat_id/chats', async () => {
+    test('caches exactly what /api/groups/batch sent', async () => {
         const created = await createGroup({ fav: true });
         await assignGroupTag(created.id, 'tag-a');
         await clientResolve();
@@ -231,13 +231,13 @@ function changedValue(value) {
     return 'changed';
 }
 
-describe('no false hit: a changed group field changes the server digest, and the client refetches', () => {
+describe('group hash cache misses', () => {
     const FIELDS = [
         'name', 'members', 'allow_self_responses', 'activation_strategy', 'generation_mode', 'disabled_members',
         'fav', 'chat_id', 'chats', 'auto_mode_delay', 'generation_mode_join_prefix', 'generation_mode_join_suffix',
     ];
 
-    test('FIELDS covers every field of a created group except its identity', async () => {
+    test('lists every non-identity group field in FIELDS', async () => {
         const created = await createGroup({});
         const [batched] = await postJson('/api/groups/batch', { ids: [created.id] });
         expect(batched.thing).toMatch(/^\d+$/);
@@ -246,7 +246,7 @@ describe('no false hit: a changed group field changes the server digest, and the
         expect(batched.avatar_thumbnail).toBeNull();
     });
 
-    test('a member\'s new avatar changes the server digest, and the client refetches the group with its new thumbnail', async () => {
+    test('refetches the group after a member\'s avatar changes', async () => {
         const card = JSON.stringify({ name: 'a', data: { name: 'a', extensions: {} } });
         await user.store.lib.writeCard(user.directories, 'a.png', card, { avatarIdentityHash: '1'.repeat(64) });
         const created = await createGroup({});
@@ -262,7 +262,7 @@ describe('no false hit: a changed group field changes the server digest, and the
         expect(resolved.groups.get(created.id).member_thumbnails['a.png']).toBe(`/thumbnail/s${'2'.repeat(64)}.c120x180.full.webp`);
     });
 
-    test.each(FIELDS)('%s', async (field) => {
+    test.each(FIELDS)('refetches after a %s change', async (field) => {
         const created = await createGroup({ fav: false });
         await clientResolve();
         const before = (await serverGroupHashes()).get(created.id);
@@ -281,7 +281,7 @@ describe('no false hit: a changed group field changes the server digest, and the
         expect(resolved.groups.get(created.id)[field]).toEqual(stored ? edited[field] : file[field]);
     }, 30000);
 
-    test('tag assignment', async () => {
+    test('refetches after a tag assignment', async () => {
         const created = await createGroup({});
         await clientResolve();
         await assignGroupTag(created.id, 'tag-a');

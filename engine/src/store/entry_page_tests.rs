@@ -91,7 +91,7 @@ fn counted(store: &Store, key_text: &str) -> Option<Vec<u8>> {
 }
 
 #[test]
-fn a_key_says_how_many_other_entries_of_the_world_it_brings_up_from_a_count_kept_by_their_writes() {
+fn key_counts_entries_it_triggers() {
     let dir = temp_dir("keys");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     book(&store, 1, "one");
@@ -184,7 +184,7 @@ fn placement(store: &Store, after: Option<u64>) -> (f64, Vec<(u64, f64)>) {
 }
 
 #[test]
-fn a_new_entry_goes_right_after_another_in_the_worlds_order_by_the_smallest_change() {
+fn new_entry_inserts_after_another() {
     let dir = temp_dir("place");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     book(&store, 1, "one");
@@ -209,7 +209,7 @@ fn a_new_entry_goes_right_after_another_in_the_worlds_order_by_the_smallest_chan
 }
 
 #[test]
-fn a_new_entrys_relation_goes_last_among_the_relations_of_its_kind_to_its_target() {
+fn new_relation_goes_last_of_kind() {
     let dir = temp_dir("new relation");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     book(&store, 1, "one");
@@ -233,7 +233,7 @@ fn a_new_entrys_relation_goes_last_among_the_relations_of_its_kind_to_its_target
 }
 
 #[test]
-fn pictures_are_read_for_the_book_s_entries_only() {
+fn pictures_read_for_book_entries_only() {
     let dir = temp_dir("pictures");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     book(&store, 1, "one");

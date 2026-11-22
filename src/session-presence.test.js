@@ -25,7 +25,7 @@ const S2 = '0190a1b2-0000-7000-8000-000000000002';
 const say = (/** @type {string} */ mes) => ({ name: 'You', is_user: true, is_system: false, send_date: '2025-10-10T10:00:00.000Z', mes, extra: {} });
 
 for (const kind of ['native', 'wasm']) {
-    test(`a fresh tab takes the most recent session no tab holds; two tabs never share one (${kind})`, async () => {
+    test(`assigns a fresh tab the latest free session (${kind})`, async () => {
         const engine = loadEngine(kind === 'wasm' ? { platform: null } : {}).binding;
         const store = await engine.Store.open(path.join(root, `claim-${kind}`));
         const userRoot = `claim-${kind}`;
@@ -64,7 +64,7 @@ for (const kind of ['native', 'wasm']) {
         }
     });
 
-    test(`a fork reads the original's history, goes on its own and keeps the tab's current chats (${kind})`, async () => {
+    test(`forks with the original history and keeps the tab's chats (${kind})`, async () => {
         const engine = loadEngine(kind === 'wasm' ? { platform: null } : {}).binding;
         const store = await engine.Store.open(path.join(root, `fork-${kind}`));
         try {

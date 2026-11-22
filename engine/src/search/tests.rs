@@ -398,7 +398,7 @@ impl std::fmt::Debug for Query {
 }
 
 #[test]
-fn results_equal_a_scan_of_every_document() {
+fn results_match_full_scan() {
     let _turn = turn();
     let dir = temp_dir("scan");
     let lib = build(&dir, 1, 160);
@@ -412,7 +412,7 @@ fn spread_id(d: u64) -> u64 {
 }
 
 #[test]
-fn results_over_sparse_ids_equal_a_scan_of_every_document() {
+fn sparse_id_results_match_full_scan() {
     let _turn = turn();
     let dir = temp_dir("sparse");
     let lib = build_ids(&dir, 1, 400, spread_id);
@@ -482,7 +482,7 @@ fn descending_words() -> Vec<Clause> {
 }
 
 #[test]
-fn a_words_pages_read_best_first_equal_a_scan() {
+fn best_first_pages_match_scan() {
     let _turn = turn();
     for (name, id) in [
         ("best-dense", (|d| d) as fn(u64) -> u64),
@@ -532,7 +532,7 @@ fn a_words_pages_read_best_first_equal_a_scan() {
 }
 
 #[test]
-fn a_words_ties_at_the_page_edge_come_back_in_id_order() {
+fn page_edge_ties_in_id_order() {
     let _turn = turn();
     for (name, id) in [
         ("ties-dense", (|i| 1 + i * 97) as fn(u64) -> u64),
@@ -609,7 +609,7 @@ fn maxima_maps(s: &Store, term: &str) -> Vec<(u64, Vec<(u32, u32)>)> {
 }
 
 #[test]
-fn an_untagged_words_first_page_opens_at_most_k_plus_one_blocks_and_its_ties() {
+fn untagged_first_page_opens_k_plus_one_blocks() {
     let _turn = turn();
     for (name, id) in [
         ("open-dense", (|d| d * 37) as fn(u64) -> u64),
@@ -780,7 +780,7 @@ fn random_edit(lib: &mut Lib, r: &mut Rng, docs: &[u64], i: u64) {
 }
 
 #[test]
-fn edits_flushes_merges_and_reopening_keep_results_equal() {
+fn results_survive_edits_and_reopen() {
     let _turn = turn();
     let dir = temp_dir("edits");
     let mut lib = build(&dir, 3, 100);
@@ -805,7 +805,7 @@ fn edits_flushes_merges_and_reopening_keep_results_equal() {
 }
 
 #[test]
-fn walks_the_limit_cuts_short_say_so() {
+fn limit_cut_walks_report_it() {
     let _turn = turn();
     let dir = temp_dir("limit");
     let lib = build(&dir, 4, 200);
@@ -831,7 +831,7 @@ fn walks_the_limit_cuts_short_say_so() {
 }
 
 #[test]
-fn a_words_total_is_its_counter_when_nothing_restricts_it() {
+fn unrestricted_total_is_counter() {
     let _turn = turn();
     let dir = temp_dir("counter");
     let lib = build(&dir, 6, 150);
@@ -908,7 +908,7 @@ impl SortKey for TestOrder {
 }
 
 #[test]
-fn a_sort_key_orders_matches_by_sorting_or_by_walking() {
+fn sort_key_orders_matches() {
     let _turn = turn();
     let dir = temp_dir("sort");
     let lib = build(&dir, 5, 150);
@@ -950,7 +950,7 @@ fn a_sort_key_orders_matches_by_sorting_or_by_walking() {
 }
 
 #[test]
-fn a_field_edit_writes_only_its_changed_terms_and_other_kinds_write_no_postings() {
+fn field_edit_writes_changed_terms_only() {
     let _turn = turn();
     let dir = temp_dir("writes");
     let s = open(&dir);
@@ -993,7 +993,7 @@ fn a_field_edit_writes_only_its_changed_terms_and_other_kinds_write_no_postings(
 }
 
 #[test]
-fn phrases_equal_a_scan() {
+fn phrases_match_scan() {
     let _turn = turn();
     let dir = temp_dir("phrases");
     let lib = build(&dir, 7, 160);
@@ -1055,7 +1055,7 @@ fn tagged_lib(name: &str) -> Lib {
 }
 
 #[test]
-fn tag_names_rank_carriers_between_names_and_the_body() {
+fn tag_names_rank_between_names_and_body() {
     let _turn = turn();
     let lib = tagged_lib("tagrank");
     let c = |t: &str| clause(t, None, false, false);
@@ -1133,7 +1133,7 @@ fn snapshot_lib(name: &str) -> (Arc<Store>, World) {
 }
 
 #[test]
-fn a_walk_sees_one_state_while_an_edit_publishes() {
+fn walk_sees_one_state_during_publish() {
     let _turn = turn();
     let (store, world) = snapshot_lib("snapshot-walk");
     let c = |t: &str| clause(t, None, false, false);
@@ -1155,7 +1155,7 @@ fn a_walk_sees_one_state_while_an_edit_publishes() {
 }
 
 #[test]
-fn a_long_read_does_not_delay_writes() {
+fn long_read_does_not_delay_writes() {
     let _turn = turn();
     let dir = temp_dir("long-read");
     let Lib { store, .. } = build(&dir, 6, 200);
@@ -1269,7 +1269,7 @@ fn pair_counts(
 }
 
 #[test]
-fn pairs_are_indexed_over_existing_text_while_writes_go_on() {
+fn pairs_indexed_during_writes() {
     let _turn = turn();
     let dir = temp_dir("pairs");
     let mut lib = build(&dir, 9, 300);
@@ -1360,7 +1360,7 @@ fn pairs_are_indexed_over_existing_text_while_writes_go_on() {
 }
 
 #[test]
-fn the_old_options_pairs_are_deleted_then_pairs_are_indexed() {
+fn old_option_pairs_deleted_before_reindex() {
     let _turn = turn();
     let dir = temp_dir("pairs-legacy");
     let mut lib = build(&dir, 11, 200);
@@ -1413,13 +1413,13 @@ fn query_with_corrupt(name: &str, k: Vec<u8>) -> StoreResult<Found> {
 }
 
 #[test]
-fn a_document_count_that_doesnt_decode_fails_the_query() {
+fn bad_document_count_fails_query() {
     let r = query_with_corrupt("corrupt-docs", super::doc_count(Scope::LIBRARY));
     assert!(r.is_err(), "scored with a corrupt document count");
 }
 
 #[test]
-fn a_term_count_map_that_doesnt_decode_fails_the_query() {
+fn bad_term_count_map_fails_query() {
     let r = query_with_corrupt(
         "corrupt-term",
         super::term_counts_of(Scope::LIBRARY, "dragon"),
@@ -1444,7 +1444,7 @@ fn close(got: f64, want: f64) -> bool {
 }
 
 #[test]
-fn the_reference_scores_cases_computed_by_hand() {
+fn reference_scores_hand_cases() {
     let mut w = World::default();
     w.library.docs.insert(1, library_doc(&[(0, "elf")]));
     w.library.docs.insert(2, library_doc(&[(1, "elf ranger")]));
@@ -1519,7 +1519,7 @@ fn the_reference_scores_cases_computed_by_hand() {
 }
 
 #[test]
-fn the_reference_scores_every_card_at_idf_times_local() {
+fn reference_scores_idf_times_local() {
     let mut r = Rng(31);
     let mut w = World::default();
     for t in 1..=12 {
@@ -1640,7 +1640,7 @@ fn word_lib(dir: &Path, word: &str, n: u64) -> Lib {
 }
 
 #[test]
-fn a_page_filtered_only_by_document_checks_reports_an_estimated_total() {
+fn document_checked_page_estimates_total() {
     let _turn = turn();
     let dir = temp_dir("checks-only");
     let lib = word_lib(&dir, "omega", 200);
@@ -1676,7 +1676,7 @@ fn two_word_lib(dir: &Path, n: u64, filler: fn(u64) -> u64, carrier: fn(u64) -> 
 }
 
 #[test]
-fn a_floored_walk_led_by_ids_estimates_at_most_their_count() {
+fn id_led_walk_estimate_is_capped() {
     let _turn = turn();
     let dir = temp_dir("ids-lead");
     let lib = two_word_lib(&dir, 2000, |d| d % 9, |_| false);
@@ -1697,7 +1697,7 @@ fn a_floored_walk_led_by_ids_estimates_at_most_their_count() {
 }
 
 #[test]
-fn a_stopped_walk_led_by_an_evenly_spread_tag_estimates_its_carriers() {
+fn tag_led_walk_estimates_carriers() {
     let _turn = turn();
     let dir = temp_dir("tag-lead");
     let lib = two_word_lib(&dir, 1200, |d| d % 9, |d| d % 12 == 0);
@@ -1765,7 +1765,7 @@ fn counting_pages(s: &Store, q: &Query) -> (Vec<(u64, f64)>, Found) {
 }
 
 #[test]
-fn the_counting_walk_counts_a_filtered_words_every_match() {
+fn counting_walk_counts_filtered_matches() {
     let _turn = turn();
     let dir = temp_dir("counting");
     let word = "supercalifragilisticexpialidocious";
@@ -1824,7 +1824,7 @@ fn the_counting_walk_counts_a_filtered_words_every_match() {
 }
 
 #[test]
-fn the_counting_walk_passes_no_node_for_not_beating_the_page() {
+fn counting_walk_skips_no_node() {
     let _turn = turn();
     let dir = temp_dir("counting-nodes");
     let mut lib = Lib {
@@ -1856,7 +1856,7 @@ fn the_counting_walk_passes_no_node_for_not_beating_the_page() {
 }
 
 #[test]
-fn a_filtered_words_pages_equal_a_scan_whichever_side_reads_them() {
+fn filtered_pages_match_scan() {
     let _turn = turn();
     let c = |t: &str| clause(t, None, false, false);
     let (mut walked, mut descended) = (0, 0);
@@ -1945,7 +1945,7 @@ fn three_reads(lib: &Lib, q: &Query) -> (Found, Found, Found) {
 }
 
 #[test]
-fn a_rare_tag_under_a_common_word_is_read_by_the_walk() {
+fn rare_tag_is_walked() {
     let _turn = turn();
     let dir = temp_dir("r4-rare");
     let (n, carriers) = (3000u64, 10u64);
@@ -1982,7 +1982,7 @@ fn a_rare_tag_under_a_common_word_is_read_by_the_walk() {
 }
 
 #[test]
-fn a_common_tag_under_a_word_is_read_best_first_as_before() {
+fn common_tag_reads_best_first() {
     let _turn = turn();
     let dir = temp_dir("r4-common");
     let lib = rare_tag_lib(&dir, 3000, |d| d % 2 == 0, 0);
@@ -2004,7 +2004,7 @@ fn a_common_tag_under_a_word_is_read_best_first_as_before() {
 }
 
 #[test]
-fn a_words_next_page_goes_on_where_it_was_after_documents_are_created() {
+fn next_page_continues_after_creates() {
     let _turn = turn();
     let dir = temp_dir("rank-stays");
     let mut lib = build_ids(&dir, 5, 300, |d| d);
@@ -2052,7 +2052,7 @@ fn a_words_next_page_goes_on_where_it_was_after_documents_are_created() {
 }
 
 #[test]
-fn several_words_next_page_ranks_by_the_first_pages_idfs() {
+fn next_page_keeps_first_page_idfs() {
     let _turn = turn();
     let dir = temp_dir("weights-stay");
     let mut lib = build_ids(&dir, 6, 300, |d| d);
@@ -2115,7 +2115,7 @@ fn several_words_next_page_ranks_by_the_first_pages_idfs() {
 }
 
 #[test]
-fn weights_that_dont_fit_the_query_are_an_invalid_cursor() {
+fn mismatched_weights_invalidate_cursor() {
     let _turn = turn();
     let dir = temp_dir("weights-fit");
     let lib = build(&dir, 7, 60);
@@ -2150,7 +2150,7 @@ fn weights_that_dont_fit_the_query_are_an_invalid_cursor() {
 }
 
 #[test]
-fn a_filtered_prefix_words_total_is_exact_up_to_128_documents_and_estimated_above_unless_all_were_seen()
+fn filtered_prefix_total_exact_to_128()
  {
     let _turn = turn();
     let c = |t: &str| clause(t, None, false, false);
@@ -2203,7 +2203,7 @@ fn maxima_slots(s: &Store, term: &str) -> Vec<(u32, u32)> {
 }
 
 #[test]
-fn only_terms_read_as_prefixes_have_a_prefix_maximum() {
+fn only_prefix_terms_have_prefix_max() {
     let _turn = turn();
     let dir = temp_dir("prefix-slots");
     let s = open(&dir);
@@ -2233,7 +2233,7 @@ fn only_terms_read_as_prefixes_have_a_prefix_maximum() {
 }
 
 #[test]
-fn a_long_prefix_card_scoring_just_under_an_f32_comes_back() {
+fn long_prefix_near_f32_score_returned() {
     let _turn = turn();
     let dir = temp_dir("just-under");
     let mut lib = Lib {
@@ -2288,7 +2288,7 @@ impl Lib {
 }
 
 #[test]
-fn a_words_blocks_opened_settle_at_k_plus_one_once_jobs_lower_what_its_best_cards_left() {
+fn blocks_opened_settle_after_tightening() {
     let _turn = turn();
     for (name, id) in [
         ("regain-dense", (|d| d * 37) as fn(u64) -> u64),
@@ -2446,7 +2446,7 @@ fn settle_moves(s: &Store) {
 }
 
 #[test]
-fn tightening_jobs_lower_reported_blocks_to_what_their_documents_score() {
+fn tightening_lowers_block_maxima() {
     let _turn = turn();
     for (name, id) in [
         ("tight-dense", (|d| d) as fn(u64) -> u64),
@@ -2535,7 +2535,7 @@ fn carries(w: &World, d: u64, term: &str, prefix: bool) -> bool {
 }
 
 #[test]
-fn a_tagged_words_first_page_opens_at_most_k_plus_one_blocks_and_its_ties() {
+fn tagged_first_page_opens_k_plus_one_blocks() {
     let _turn = turn();
     for (name, id) in [
         ("open-tagged-dense", (|d| d * 37) as fn(u64) -> u64),
@@ -2700,7 +2700,7 @@ fn equal_through_steps(lib: &Lib, at: &str, flown: &mut Flown) {
 }
 
 #[test]
-fn tagged_results_equal_a_scan_while_carriers_move() {
+fn tagged_results_match_scan_during_moves() {
     let _turn = turn();
     let long: String = WORDS.join(" ");
     for (name, id) in [

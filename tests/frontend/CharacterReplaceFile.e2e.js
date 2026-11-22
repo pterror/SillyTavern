@@ -137,7 +137,7 @@ async function expectReplaced(page, dataRoot, before, name, description) {
 
 test.describe('Replace / Update', () => {
     for (const [format, makeCard, description] of /** @type {const} */ ([['PNG', pngCard, 'Replaced from a PNG.'], ['JSON', jsonCard, 'Replaced from a JSON.']])) {
-        test(`Replace with File takes a ${format} card and keeps the character's identity, chats, assets and group`, async ({ page, stServer }) => {
+        test(`keeps identity, chats, assets and group on Replace with File (${format})`, async ({ page, stServer }) => {
             await openAlice(page, stServer.dataRoot);
             const before = await snapshot(page);
             const filesBefore = cardFiles(stServer.dataRoot);
@@ -155,7 +155,7 @@ test.describe('Replace / Update', () => {
         });
     }
 
-    test('Replace with URL takes a card from a loopback server with the same guarantees', async ({ page, stServer }) => {
+    test('keeps the same on Replace with URL from a loopback server', async ({ page, stServer }) => {
         await openAlice(page, stServer.dataRoot);
         const before = await snapshot(page);
         const filesBefore = cardFiles(stServer.dataRoot);
@@ -247,7 +247,7 @@ test.describe('Replace / Update greetings', () => {
         ['fewer', ['Start B']],
         ['none', []],
     ])) {
-        test(`a card with ${what} greetings gives the character exactly the card's greetings`, async ({ page }) => {
+        test(`sets exactly the card greetings from a card with ${what} greetings`, async ({ page }) => {
             await testSetup.awaitST({ page });
             const avatar = await createGreeter(page, `Greeter ${what}`, STARTING_GREETINGS);
             await openGreeter(page, avatar);
@@ -265,7 +265,7 @@ test.describe('Replace / Update greetings', () => {
 });
 
 test.describe('Replace / Update greetings', () => {
-    test('a card repeating a greeting keeps the first of each and the page says so', async ({ page }) => {
+    test('keeps the first of repeated greetings and reports it', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await createGreeter(page, 'Greeter repeated', STARTING_GREETINGS);
         await openGreeter(page, avatar);
@@ -282,7 +282,7 @@ test.describe('Replace / Update greetings', () => {
 
 const ONE_PIXEL_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
 
-test('Replace with File: a JSON card keeps the character\'s picture, a PNG card brings its own', async ({ page, stServer }) => {
+test('Replace with File: keeps the picture for JSON and takes it from PNG', async ({ page, stServer }) => {
     await testSetup.awaitST({ page });
     const avatar = await createGreeter(page, 'Pictured', STARTING_GREETINGS);
     await openGreeter(page, avatar);

@@ -106,7 +106,7 @@ async function listedSet(params) {
 }
 
 describe('/query filter.ranges', () => {
-    test('every sort and direction lists exactly the entities inside the ranges, paged', async () => {
+    test('lists exactly the entities inside the ranges in every sort', async () => {
         await seed();
         for (const ranges of rangesList()) {
             const want = ALL.filter(e => inRanges(e, ranges)).map(e => `${e.type}:${e.id}`).sort();
@@ -121,7 +121,7 @@ describe('/query filter.ranges', () => {
         }
     });
 
-    test('random order with ranges lists each entity inside them once', async () => {
+    test('lists each entity once in random order', async () => {
         await seed();
         for (const ranges of rangesList()) {
             const want = ALL.filter(e => inRanges(e, ranges)).map(e => `${e.type}:${e.id}`).sort();
@@ -131,7 +131,7 @@ describe('/query filter.ranges', () => {
         }
     });
 
-    test('ranges combine with fav, and the characters-only query applies them too', async () => {
+    test('combines ranges with fav and the characters-only query', async () => {
         await seed();
         const ranges = { create_date: { min: 1100, max: 1800 } };
         const favWant = ALL.filter(e => e.fav && inRanges(e, ranges)).map(e => `${e.type}:${e.id}`).sort();
@@ -142,7 +142,7 @@ describe('/query filter.ranges', () => {
         expect(result.rows.map(r => r.item.avatar).sort()).toEqual(charsWant);
     });
 
-    test('the total of a ranged query is right, whether counted or estimated', async () => {
+    test('counts or estimates the total of a ranged query', async () => {
         await seed();
         const ranges = { chat_size: { min: median(e => e.chatSize) } };
         const result = await user.store.lib.query({ ranges, offset: 0, limit: 2, wantTotal: true });
@@ -150,7 +150,7 @@ describe('/query filter.ranges', () => {
         expect(result.total).toBe(want);
     });
 
-    test('the route checks filter.ranges: unknown fields and non-numbers are refused, empty bounds mean no filter', async () => {
+    test('validates filter.ranges', async () => {
         await seed();
         const post = body => fetch(`${baseUrl}/api/characters/query`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 

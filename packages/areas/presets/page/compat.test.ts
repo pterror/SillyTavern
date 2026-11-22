@@ -9,7 +9,7 @@ afterEach(() => {
     globalThis.fetch = realFetch;
 });
 
-test('the legacy boundary receives independent plain snapshots, once per server version and in order', async () => {
+test('sends the legacy boundary independent snapshots in version order', async () => {
     globalThis.fetch = (async () => new Response(JSON.stringify({ ok: true, views: [] }))) as typeof fetch;
     const client = createClient({ headers: () => ({}) });
     const seen: PresetsView[] = [];
@@ -43,7 +43,7 @@ test('the legacy boundary receives independent plain snapshots, once per server 
     expect(seen.map((view) => view.openai.selected)).toEqual(['A', 'B']);
 });
 
-test('settled waits for views queued while an asynchronous backend application is running', async () => {
+test('waits for views queued during an async backend apply', async () => {
     const client = createClient({ headers: () => ({}) });
     let first!: () => void;
     let second!: () => void;

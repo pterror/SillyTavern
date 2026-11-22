@@ -64,7 +64,7 @@ async function stored(id) {
     return (await user.store.lib.groups([id]))[0];
 }
 
-describe('a route whose group write fails answers 500 with a message, and the group is unchanged', () => {
+describe('failed group writes', () => {
     const ROUTES = [
         ['/api/groups/save-partial', (id) => ({ id, props: { name: 'Changed' } })],
         ['/api/chats/group/save', (id) => ({
@@ -77,7 +77,7 @@ describe('a route whose group write fails answers 500 with a message, and the gr
         })],
     ];
 
-    test.each(ROUTES)('%s', async (route, makeBody) => {
+    test.each(ROUTES)('returns 500 from %s and leaves the group unchanged', async (route, makeBody) => {
         const created = (await postRaw('/api/groups/create', { name: 'Group', members: ['a.png'] })).body;
         const before = await stored(created.id);
         breakWrites();
@@ -89,7 +89,7 @@ describe('a route whose group write fails answers 500 with a message, and the gr
         expect(await stored(created.id)).toEqual(before);
     }, 30000);
 
-    test('/api/groups/create', async () => {
+    test('returns 500 from /api/groups/create and creates no group', async () => {
         breakWrites();
         const result = await postRaw('/api/groups/create', { name: 'New' });
         expect(result.status).toBe(500);

@@ -4,7 +4,7 @@ import { testSetup } from './frontent-test-utils.js';
 test.describe('live editor library bundle', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('is served next to lib.js and its packages share one @codemirror/state', async ({ page }) => {
+    test('is served beside lib.js with one @codemirror/state', async ({ page }) => {
         const result = await page.evaluate(async () => {
             const lib = await import('/live-editor-lib.js');
             const { EditorState } = lib.state;
@@ -31,7 +31,7 @@ test.describe('live editor library bundle', () => {
         ]);
     });
 
-    test('lib.js still loads, and a copy the browser already has is answered with 304', async ({ page }) => {
+    test('keeps lib.js loading and returns 304 for a cached copy', async ({ page }) => {
         const hasFuse = await page.evaluate(async () => typeof (await import('/lib.js')).Fuse === 'function');
         expect(hasFuse).toBe(true);
         for (const file of ['/lib.js', '/live-editor-lib.js']) {

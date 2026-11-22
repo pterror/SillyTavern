@@ -105,8 +105,8 @@ function deleteChat(groupId, chatId) {
     return post('/api/chats/group/delete', { id: chatId, group_id: groupId });
 }
 
-describe('/api/chats/group/delete removes the id from the group\'s chats', () => {
-    test('deleting the tab\'s own chat (its session), then new-chat: the id is gone from the list and the answer', async () => {
+describe('POST /api/chats/group/delete', () => {
+    test('removes the current chat from the list and the new-chat response', async () => {
         const group = await createGroupWithChat();
         const deletedId = group.chat_id;
         expect((await readGroupFile(group.id)).chats).toEqual([deletedId]);
@@ -123,7 +123,7 @@ describe('/api/chats/group/delete removes the id from the group\'s chats', () =>
         expect((await readGroupFile(group.id)).chat_id).toBe(newChat.chat_id);
     });
 
-    test('deleting a chat that is not the current one keeps every other chat', async () => {
+    test('keeps every other chat when deleting a non-current one', async () => {
         const group = await createGroupWithChat();
         const other = await saveChat(group.id, 'Other chat', await otherTab());
         expect((await readGroupFile(group.id)).chats).toEqual([other, group.chat_id]);
@@ -137,7 +137,7 @@ describe('/api/chats/group/delete removes the id from the group\'s chats', () =>
         expect((await readGroupFile(group.id)).chats).toEqual([newChat.chat_id]);
     });
 
-    test('deleting the bookmark the tab is at leaves the tab there, listed as its session', async () => {
+    test('keeps the tab at a deleted bookmark as its session', async () => {
         const group = await createGroupWithChat();
         const current = 'Current chat';
         await saveChat(group.id, current, await otherTab());
@@ -150,7 +150,7 @@ describe('/api/chats/group/delete removes the id from the group\'s chats', () =>
         expect((await readGroupFile(group.id))).toMatchObject({ chats: [group.chat_id], chat_id: group.chat_id });
     });
 
-    test('a delete racing group saves and a new-chat loses neither side', async () => {
+    test('loses no change when racing group saves and new-chat', async () => {
         const group = await createGroupWithChat();
         const other = 'Other chat';
         await saveChat(group.id, other, await otherTab());
@@ -167,7 +167,7 @@ describe('/api/chats/group/delete removes the id from the group\'s chats', () =>
         expect(file.chats).toEqual([newChat.body.chat_id]);
     });
 
-    test('a bookmark with no saved messages is removed from the list, and new-chat does not bring it back', async () => {
+    test('removes a bookmark with no messages for good', async () => {
         const group = await createGroupWithChat();
         const empty = 'Empty chat';
         const tree = await fixture.treeOf(user.store, { group: group.id });
@@ -186,7 +186,7 @@ describe('/api/chats/group/delete removes the id from the group\'s chats', () =>
         expect((await readGroupFile(group.id)).chats).toEqual([newChat.chat_id]);
     });
 
-    test('deleting an id the group does not have leaves the group file untouched', async () => {
+    test('leaves the group file untouched for an unknown id', async () => {
         const group = await createGroupWithChat();
         const before = JSON.stringify(await readGroupFile(group.id));
         const changesBefore = await user.store.lib.changesEnd();

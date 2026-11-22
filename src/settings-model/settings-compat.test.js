@@ -24,7 +24,7 @@ function keys() {
     return () => `k${++n}`;
 }
 
-test('unnamed custom reasoning settings become a template during conversion without overwriting an existing one', () => {
+test('converts unnamed custom reasoning settings to a template', () => {
     const model = importUpstream({ power_user: { reasoning: {
         prefix: '<custom>', suffix: '</custom>', separator: 'custom separator', auto_parse: true,
     } } }, {
@@ -40,7 +40,7 @@ test('unnamed custom reasoning settings become a template during conversion with
     });
 });
 
-test('unnamed default reasoning settings choose the shipped template without creating a custom one', () => {
+test('selects the shipped template for default reasoning settings', () => {
     const model = importUpstream({ power_user: { reasoning: {
         prefix: '<think>', suffix: '</think>', separator: '\n',
     } } }, { bundles: shippedBundles, newKey: keys() });
@@ -74,7 +74,7 @@ function lost(settings, back) {
     return lostLeaves(settings, back).map(l => `${l.path.join('.')}: ${JSON.stringify(l.before)?.slice(0, 80)} → ${JSON.stringify(l.after)?.slice(0, 80)}`);
 }
 
-test('the shipped settings come back as they came, but what is dead or derived', () => {
+test('round-trips the shipped settings except dead or derived keys', () => {
     const { model, back, warnings } = roundTrip(SHIPPED);
     assert.deepEqual(lost(SHIPPED, back), []);
     assert.deepEqual(warnings, []);
@@ -85,7 +85,7 @@ test('the shipped settings come back as they came, but what is dead or derived',
     assert.equal(back.user_avatar, SHIPPED.user_avatar);
 });
 
-test('a live value the selected preset doesn\'t have is an override; the preset\'s own values are not stored', () => {
+test('stores live values the preset lacks as overrides', () => {
     const settings = structuredClone(SHIPPED);
     const preset = shippedBundles('preset.textgenerationwebui', settings.textgenerationwebui_settings.preset);
     settings.textgenerationwebui_settings = { ...settings.textgenerationwebui_settings, ...structuredClone(preset), preset: settings.textgenerationwebui_settings.preset };
@@ -98,7 +98,7 @@ test('a live value the selected preset doesn\'t have is an override; the preset\
     assert.deepEqual(lost(settings, back), []);
 });
 
-test('a selection naming a bundle there isn\'t keeps its name, every live value an override, warned', () => {
+test('keeps a missing bundle selection with every value an override', () => {
     const settings = structuredClone(SHIPPED);
     settings.power_user.theme = 'Gone';
     const { model, back } = roundTrip(settings);
@@ -108,7 +108,7 @@ test('a selection naming a bundle there isn\'t keeps its name, every live value 
     assert.deepEqual(lost(settings, back), []);
 });
 
-test('dead keys are dropped, warned; unknown ones kept as they came, warned', () => {
+test('drops dead keys and keeps unknown ones with warnings', () => {
     const settings = structuredClone(SHIPPED);
     settings.selected_button = 'settings';
     settings.power_user.movingUIState = { sheld: { top: 1 } };
@@ -121,7 +121,7 @@ test('dead keys are dropped, warned; unknown ones kept as they came, warned', ()
     assert.ok(model.warnings.some(w => w.startsWith('someday_key')));
 });
 
-test('a settings file using every catalog comes back as it came', () => {
+test('round-trips a settings file using every catalog', () => {
     const settings = structuredClone(SHIPPED);
     Object.assign(settings.power_user, {
         default_persona: 'a.png',
@@ -157,7 +157,7 @@ test('a settings file using every catalog comes back as it came', () => {
     assert.equal(model.statements.capabilities.captioning, claude.key);
 });
 
-test('upstream paths name their units in the model', () => {
+test('maps upstream paths to model units', () => {
     assert.deepEqual(unitOfPath(['oai_settings', 'temp_openai']), { kind: 'field', field: 'preset.openai/temperature', path: 'oai_settings.temp_openai' });
     assert.deepEqual(unitOfPath(['oai_settings', 'claude_model']), { kind: 'connection', path: 'oai_settings.claude_model' });
     assert.deepEqual(unitOfPath(['oai_settings', 'preset_settings_openai']), { kind: 'selection', group: 'preset.openai', path: 'oai_settings.preset_settings_openai' });
@@ -175,7 +175,7 @@ test('upstream paths name their units in the model', () => {
     assert.deepEqual(unitOfPath(['someday']), { kind: 'unknown', key: 'someday' });
 });
 
-test('KoboldAI with no preset: \'gui\' stays the choice, and none stated stays none (the page reads its fallback)', () => {
+test('keeps the KoboldAI \'gui\' choice without a preset', () => {
     const none = structuredClone(SHIPPED);
     delete none.kai_settings.preset_settings;
     assert.equal(roundTrip(none).back.kai_settings?.preset_settings, undefined);
@@ -186,7 +186,7 @@ test('KoboldAI with no preset: \'gui\' stays the choice, and none stated stays n
     assert.equal(model.user.bundles['preset.kobold'], undefined);
 });
 
-test('a field the settings lack stays the page\'s default, not the selected bundle\'s', () => {
+test('keeps the page default for a missing field', () => {
     assert.equal(Object.hasOwn(SHIPPED.power_user, 'expand_message_actions'), false);
     assert.equal(shippedBundles('theme', SHIPPED.power_user.theme).expand_message_actions, false);
     const { model, back } = roundTrip(SHIPPED);
@@ -194,7 +194,7 @@ test('a field the settings lack stays the page\'s default, not the selected bund
     assert.deepEqual(model.user.overrides['theme/expand_message_actions'], { $default: true });
 });
 
-test('"Tags as folders" is no longer a setting: dropped from the settings, and a theme holding it isn\'t read for it', () => {
+test('drops the "Tags as folders" setting', () => {
     const upstream = structuredClone(SHIPPED);
     upstream.power_user.bogus_folders = true;
     /** @type {import('./settings-compat.js').BundleFiles} */
@@ -210,7 +210,7 @@ test('"Tags as folders" is no longer a setting: dropped from the settings, and a
     assert.deepEqual(unitOfPath(['power_user', 'bogus_folders']), { kind: 'ignored', path: 'power_user.bogus_folders' });
 });
 
-test('a context\'s closer levels: a character\'s preset and overrides win over the user\'s, the group\'s after its speaker\'s, the theme stays the reader\'s', () => {
+test('orders closer context levels before the user', () => {
     const model = JSON.parse(JSON.stringify(importUpstream(structuredClone(SHIPPED), { bundles: shippedBundles, newKey: keys() })));
     const userTemp = assemble(model, { bundles: shippedBundles }).settings.oai_settings.temp_openai;
     const character = { level: 'character', bundles: { theme: 'Azure' }, overrides: { 'preset.openai/temperature': 1.25 } };

@@ -24,7 +24,7 @@ const three = { user: 'tester', session: '0190a1b2-0000-7000-8000-0000000000a3' 
 const msg = (/** @type {boolean} */ isUser, /** @type {string} */ mes) => ({ name: isUser ? 'You' : 'Cara', is_user: isUser, is_system: false, mes, extra: {} });
 
 for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
-    test(`${kind}: the chat list, its search and names`, async () => {
+    test(`${kind}: lists, searches and names chats`, async () => {
         const store = await engine.Store.open(path.join(root, kind));
         const chats = await ChatEngine.open(store, people);
         const t = cara.id;
@@ -136,7 +136,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
 }
 
 for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
-    test(`${kind}: a bookmark at the tree's root is listed, renamed, and follows the first opening stored`, async () => {
+    test(`${kind}: keeps a root bookmark on the first stored greeting`, async () => {
         const store = await engine.Store.open(path.join(root, `${kind}-root`));
         const chats = await ChatEngine.open(store, people);
         const t = cara.id;

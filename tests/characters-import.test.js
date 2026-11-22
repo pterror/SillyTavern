@@ -83,7 +83,7 @@ async function importJsonCharacter(overrides = {}) {
 }
 
 describe('POST /api/characters/import', () => {
-    test('a successful import returns the character payload alongside file_name', async () => {
+    test('returns the character payload with file_name', async () => {
         const response = await importJsonCharacter();
         expect(response.status).toBe(200);
         const data = await response.json();
@@ -105,7 +105,7 @@ describe('POST /api/characters/import', () => {
         expect(contentHash.length).toBe(64);
     });
 
-    test('exact byte-identical dedup: importing the same bytes twice skips the second one', async () => {
+    test('skips a second import of identical bytes', async () => {
         const first = await importJsonCharacter();
         const firstData = await first.json();
         expect(firstData.duplicate).toBeUndefined();
@@ -120,7 +120,7 @@ describe('POST /api/characters/import', () => {
         expect(await characterCount()).toBe(1);
     });
 
-    test('different content is never treated as a duplicate', async () => {
+    test('does not treat different content as a duplicate', async () => {
         const first = await importJsonCharacter({ name: 'Ghost' });
         const firstData = await first.json();
         expect(firstData.duplicate).toBeUndefined();
@@ -134,7 +134,7 @@ describe('POST /api/characters/import', () => {
         expect(await characterCount()).toBe(2);
     });
 
-    test('in-batch dedup: two identical files uploaded back to back while batch-import mode is active still dedupe (pending buffer, not yet flushed)', async () => {
+    test('dedupes identical files within a batch import', async () => {
         const beginResponse = await fetch(`${baseUrl}/api/characters/metadata/batch-import/begin`, { method: 'POST' });
         expect(beginResponse.status).toBe(204);
 
@@ -155,7 +155,7 @@ describe('POST /api/characters/import', () => {
         expect(await characterCount()).toBe(1);
     });
 
-    test('a preserved_name replace bypasses dedup even if the bytes match another character', async () => {
+    test('skips dedup for a preserved_name replace', async () => {
         const first = await importJsonCharacter();
         const firstData = await first.json();
 
@@ -177,7 +177,7 @@ describe('POST /api/characters/import', () => {
         expect(replaceData.character.name).toBe('Ghost');
     });
 
-    test('a preserved_name replace still records the NEW content_hash, not the old one', async () => {
+    test('records the new content_hash on a preserved_name replace', async () => {
         const first = await importJsonCharacter({ name: 'Original' });
         const firstData = await first.json();
 
@@ -200,7 +200,7 @@ describe('POST /api/characters/import', () => {
 });
 
 describe('POST /api/characters/import - duplicate greetings', () => {
-    test('a card repeating a greeting keeps the first of each and reports the copies dropped', async () => {
+    test('keeps the first of each repeated greeting and reports the copies', async () => {
         const response = await importJsonCharacter({
             spec: 'chara_card_v2',
             spec_version: '2.0',
@@ -214,7 +214,7 @@ describe('POST /api/characters/import - duplicate greetings', () => {
         expect(card.data.alternate_greetings).toEqual(['Same', 'Other']);
     });
 
-    test('the report shortens a long greeting to an excerpt', async () => {
+    test('shortens a long greeting in the report', async () => {
         const long = 'A long greeting that goes on and on and on, well past the excerpt';
         const data = await (await importJsonCharacter({
             spec: 'chara_card_v2',
@@ -225,7 +225,7 @@ describe('POST /api/characters/import - duplicate greetings', () => {
         expect(data.dropped_greetings).toEqual(['A long greeting that goes on and on and…']);
     });
 
-    test('a card without repeated greetings reports nothing', async () => {
+    test('reports nothing without repeated greetings', async () => {
         const data = await (await importJsonCharacter({
             spec: 'chara_card_v2',
             spec_version: '2.0',
@@ -236,8 +236,8 @@ describe('POST /api/characters/import - duplicate greetings', () => {
     });
 });
 
-describe('POST /api/characters/import - fav/chat no longer written to the card (metadata store is authoritative)', () => {
-    test('a v2-json import never writes fav/data.extensions.fav/chat into the stored card', async () => {
+describe('POST /api/characters/import - fav and chat', () => {
+    test('does not store fav or chat from a v2 JSON card', async () => {
         const body = JSON.stringify({
             spec: 'chara_card_v2', spec_version: '2.0', name: 'Ghost',
             fav: true, chat: 'some incoming chat pointer',
@@ -256,7 +256,7 @@ describe('POST /api/characters/import - fav/chat no longer written to the card (
         expect(storedJson.data && 'fav' in storedJson.data.extensions).toBe(false);
     });
 
-    test('a v1-json import never writes fav/chat into the stored card', async () => {
+    test('does not store fav or chat from a v1 JSON card', async () => {
         const response = await importJsonCharacter({ name: 'V1 Ghost', fav: true });
         const data = await response.json();
 
@@ -268,7 +268,7 @@ describe('POST /api/characters/import - fav/chat no longer written to the card (
     });
 });
 
-describe('POST /api/characters/import - PNG import no longer re-encodes the avatar image', () => {
+describe('POST /api/characters/import - PNG avatar', () => {
     /** @type {typeof import('../src/character-card-parser.js').write} */
     let writeCard;
 
@@ -281,7 +281,7 @@ describe('POST /api/characters/import - PNG import no longer re-encodes the avat
         ({ write: writeCard } = await import('../src/character-card-parser.js'));
     });
 
-    test('importing a PNG with no crop keeps the uploaded file exactly; it is sent without its text chunks', async () => {
+    test('keeps an uncropped PNG upload byte for byte', async () => {
         const { default: extract } = await import('png-chunks-extract');
         const sourceCard = writeCard(BLANK_PNG, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'Ghost', data: { name: 'Ghost' } }));
 
@@ -308,7 +308,7 @@ describe('POST /api/characters/import - PNG import no longer re-encodes the avat
     });
 });
 
-describe('POST /api/characters/import - a failed import names the file', () => {
+describe('POST /api/characters/import - errors', () => {
     const BLANK_PNG = Buffer.from(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
         'base64',
@@ -326,21 +326,21 @@ describe('POST /api/characters/import - a failed import names the file', () => {
         return fetch(`${baseUrl}/api/characters/import`, { method: 'POST', body: formData });
     }
 
-    test('a plain PNG with no card chunk is a 400 whose error names the uploaded file', async () => {
+    test('returns 400 naming the file for a PNG without a card', async () => {
         const response = await importBlankPng();
         expect(response.status).toBe(400);
         const data = await response.json();
         expect(data.error).toBe('Failed to import "not-a-card.png": PNG metadata does not contain any text chunks.');
     });
 
-    test('an upload downloaded from a URL names the URL as well as the file', async () => {
+    test('names the URL and the file for a downloaded upload', async () => {
         const response = await importBlankPng({ source_url: 'https://example.com/cards/42' });
         expect(response.status).toBe(400);
         const data = await response.json();
         expect(data.error).toBe('Failed to import "https://example.com/cards/42 (not-a-card.png)": PNG metadata does not contain any text chunks.');
     });
 
-    test('an unrecognized JSON shape names the uploaded file', async () => {
+    test('names the file for an unrecognized JSON shape', async () => {
         const formData = new FormData();
         formData.append('avatar', new Blob(['{"entries":{}}'], { type: 'application/json' }), 'lorebook.json');
         formData.append('file_type', 'json');
@@ -351,8 +351,8 @@ describe('POST /api/characters/import - a failed import names the file', () => {
     });
 });
 
-describe('unsetPrivateFields is applied on the real import/export routes', () => {
-    test('importing a Spec V2 JSON character clears fav and chat even when the uploaded file sets them', async () => {
+describe('unsetPrivateFields on import and export routes', () => {
+    test('clears fav and chat on a Spec V2 JSON import', async () => {
         const body = JSON.stringify({
             spec: 'chara_card_v2',
             spec_version: '2.0',
@@ -386,7 +386,7 @@ describe('unsetPrivateFields is applied on the real import/export routes', () =>
         expect(exported.name).toBe('Wraith');
     });
 
-    test('exporting as JSON clears fav and chat on the exported copy without mutating the stored file', async () => {
+    test('clears fav and chat on a JSON export without changing the stored file', async () => {
         const importResponse = await importJsonCharacter({ name: 'Specter', fav: true });
         const importData = await importResponse.json();
         const avatarUrl = `${importData.file_name}.png`;
@@ -405,7 +405,7 @@ describe('unsetPrivateFields is applied on the real import/export routes', () =>
     });
 });
 
-describe('POST /api/characters/import - a card whose name sanitizes to empty no longer crashes the import', () => {
+describe('POST /api/characters/import - empty sanitized name', () => {
     /** @type {typeof import('../src/character-card-parser.js').write} */
     let writeCard;
 
@@ -418,7 +418,7 @@ describe('POST /api/characters/import - a card whose name sanitizes to empty no 
         ({ write: writeCard } = await import('../src/character-card-parser.js'));
     });
 
-    test('a v2 PNG card whose data.name is "." (sanitizes to empty, no top-level name) imports instead of throwing', async () => {
+    test('imports a v2 PNG card whose data.name is "."', async () => {
         const sourceCard = writeCard(BLANK_PNG, JSON.stringify({
             spec: 'chara_card_v2', spec_version: '2.0',
             data: { name: '.', description: 'A test character' },
@@ -436,7 +436,7 @@ describe('POST /api/characters/import - a card whose name sanitizes to empty no 
         expect(data.character.name).toBe('');
     });
 
-    test('a v2 JSON card whose data.name is "." (sanitizes to empty, no top-level name) imports instead of throwing', async () => {
+    test('imports a v2 JSON card whose data.name is "."', async () => {
         const body = JSON.stringify({
             spec: 'chara_card_v2', spec_version: '2.0',
             data: { name: '.', description: 'A test character' },
@@ -453,7 +453,7 @@ describe('POST /api/characters/import - a card whose name sanitizes to empty no 
         expect(data.character.name).toBe('');
     });
 
-    test('a v2 card with no name field anywhere (data.name and top-level name both absent) imports instead of throwing', async () => {
+    test('imports a v2 card without any name field', async () => {
         const body = JSON.stringify({
             spec: 'chara_card_v2', spec_version: '2.0',
             data: { description: 'No name field at all' },
@@ -471,7 +471,7 @@ describe('POST /api/characters/import - a card whose name sanitizes to empty no 
     });
 });
 
-describe('POST /api/characters/import - replacing a stored character (preserved_name)', () => {
+describe('POST /api/characters/import - preserved_name replace', () => {
     /** @type {(image: Buffer, data: string) => Buffer} */
     let writeCard;
 
@@ -537,7 +537,7 @@ describe('POST /api/characters/import - replacing a stored character (preserved_
         ['different', ['x', 'y', 'z']],
         ['fewer', ['b']],
         ['none', []],
-    ])('a card with %s greetings replaces the stored ones, and the character keeps its identity', async (_, greetings) => {
+    ])('replaces stored greetings with %s greetings and keeps the character', async (_, greetings) => {
         const first = await importCard({ file: cardWith(['a', 'b', 'c']), type: 'json', name: 'first.json' }, null);
         const avatar = `${first.file_name}.png`;
         const was = await user.store.lib.entity(TYPE.character, avatar);
@@ -551,7 +551,7 @@ describe('POST /api/characters/import - replacing a stored character (preserved_
         expect(await characterCount()).toBe(1);
     });
 
-    test('a JSON card keeps the picture of the character; a PNG card brings its own', async () => {
+    test('keeps the picture for a JSON card and replaces it for a PNG card', async () => {
         const original = writeCard(await tinyPng(10), cardWith(['a']));
         const first = await importCard({ file: original, type: 'png', name: 'first.png' }, null);
         const avatar = `${first.file_name}.png`;
@@ -568,7 +568,7 @@ describe('POST /api/characters/import - replacing a stored character (preserved_
         expect(await greetingsStored(avatar)).toEqual(['c']);
     });
 
-    test('a JSON card for a character that is not stored gets the default picture', async () => {
+    test('uses the default picture for a JSON card of an unknown character', async () => {
         const made = await importCard({ file: cardWith(['a']), type: 'json', name: 'new.json' }, 'Missing.png');
         const stored = fs.readFileSync(/** @type {string} */ (await avatars.avatarPathOf(user.store.lib, directories, `${made.file_name}.png`)));
         expect(stored.equals(fs.readFileSync(path.resolve(originalCwd, '..', 'public/img/ai4.png')))).toBe(true);

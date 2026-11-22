@@ -114,7 +114,7 @@ test.describe('quiet generation and backend errors', () => {
     test.afterAll(async () => { await mock.close(); });
     test.beforeEach(() => { mock.state.refuse = false; });
 
-    test('/sysgen sends its instruction to the backend', async ({ page }) => {
+    test('sends the /sysgen instruction to the backend', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, `Sysgen-${stamp()}`);
         await openCharacter(page, avatar);
@@ -128,7 +128,7 @@ test.describe('quiet generation and backend errors', () => {
         expect(mock.state.prompts.at(-1)).toContain('Describe the weather in one word.');
     });
 
-    test('/sysgen in instruct mode sends its instruction in the template\'s turns', async ({ page }) => {
+    test('wraps the /sysgen instruction in template turns in instruct mode', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, `SysgenInstruct-${stamp()}`);
         await openCharacter(page, avatar);
@@ -168,7 +168,7 @@ test.describe('quiet generation and backend errors', () => {
     });
 
     for (const streaming of [true, false]) {
-        test(`a backend that drops the connection shows one error toast (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
+        test(`shows one error toast when the backend drops the connection (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
             await testSetup.awaitST({ page });
             const avatar = await createCharacter(page, `Refused-${stamp()}`);
             await openCharacter(page, avatar);

@@ -75,8 +75,8 @@ function snapshot(dir) {
     return out;
 }
 
-describe('metadata migration never strips metadata it did not land', () => {
-    test('metadata for a missing chat file, or a chat not in the list, stays in the group JSON; landed metadata is removed', async () => {
+describe('group chat metadata migration', () => {
+    test('keeps unlanded metadata and removes landed metadata', async () => {
         const directories = makeDirectories();
         writeOldFormatGroup(directories, {
             groupId: 'gk',
@@ -106,7 +106,7 @@ describe('metadata migration never strips metadata it did not land', () => {
         expect(snapshot(directories.root)).toEqual(before);
     });
 
-    test('a chat file renamed away (to .pre-migration) keeps its metadata in the group JSON', async () => {
+    test('keeps the metadata of a chat file renamed to .pre-migration', async () => {
         const directories = makeDirectories();
         writeOldFormatGroup(directories, {
             groupId: 'gr',
@@ -122,7 +122,7 @@ describe('metadata migration never strips metadata it did not land', () => {
         expect(readGroup(directories, 'gr').chat_metadata).toEqual({ note_prompt: 'still here' });
     });
 
-    test('a headerless chat file with a malformed line keeps every line when the header is added', async () => {
+    test('keeps every line of a headerless chat with a malformed line', async () => {
         const directories = makeDirectories();
         writeOldFormatGroup(directories, {
             groupId: 'gb',

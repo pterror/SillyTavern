@@ -117,10 +117,10 @@ function recordTagRequests(page) {
 
 const STREAM_SETTLE_MS = 4000;
 
-test.describe('tag assignments changed in another tab', () => {
+test.describe('tag assignments from another tab', () => {
     test.setTimeout(180000);
 
-    test('a character open here, with the list hidden, gains and loses the tag in its data and its tag list', async ({ page, browser }) => {
+    test('adds and removes the tag on the open character with the list hidden', async ({ page, browser }) => {
         const { other, close } = await openOtherTab(browser);
         try {
             const tagId = 'tag-assign-other-tabs-char';
@@ -152,7 +152,7 @@ test.describe('tag assignments changed in another tab', () => {
         }
     });
 
-    test('a character edited elsewhere, with no tag changed, is not asked about', async ({ page, browser }) => {
+    test('skips fetching a character edited elsewhere with no tag change', async ({ page, browser }) => {
         const { other, close } = await openOtherTab(browser);
         try {
             const avatar = await createCharacter(other, 'TagAssignOtherTabsPlainEdit');
@@ -176,7 +176,7 @@ test.describe('tag assignments changed in another tab', () => {
         }
     });
 
-    test('a group held here gains and loses the tag, with the list hidden', async ({ page, browser }) => {
+    test('adds and removes the tag on a loaded group with the list hidden', async ({ page, browser }) => {
         const { other, close } = await openOtherTab(browser);
         try {
             const tagId = 'tag-assign-other-tabs-group';
@@ -199,7 +199,7 @@ test.describe('tag assignments changed in another tab', () => {
         }
     });
 
-    test('a restore made elsewhere reaches the characters and groups held here', async ({ page, browser }) => {
+    test('applies a restore from elsewhere to loaded characters and groups', async ({ page, browser }) => {
         const { other, close } = await openOtherTab(browser);
         try {
             const tagId = 'tag-assign-other-tabs-bulk';
@@ -220,7 +220,7 @@ test.describe('tag assignments changed in another tab', () => {
         }
     });
 
-    test('an ask that fails leaves the cursors where they were: the next ask brings what both changed', async ({ page, browser }) => {
+    test('keeps the cursors after a failed request', async ({ page, browser }) => {
         const { other, close } = await openOtherTab(browser);
         try {
             const tagId = 'tag-assign-other-tabs-retry';
@@ -254,7 +254,7 @@ test.describe('tag assignments changed in another tab', () => {
         }
     });
 
-    test('with more log rows left than entities held, everything held is re-read and the cursors jump to the end', async ({ page, browser }) => {
+    test('refetches all loaded entities when the log outgrows them', async ({ page, browser }) => {
         const { other, close } = await openOtherTab(browser);
         try {
             const tagId = 'tag-assign-other-tabs-far-behind';
@@ -292,7 +292,7 @@ test.describe('tag assignments changed in another tab', () => {
         }
     });
 
-    test('assigning a tag another tab deleted says so at once, and the tag is dropped here', async ({ page, browser }) => {
+    test('reports and drops a tag deleted in another tab on assign', async ({ page, browser }) => {
         const { other, close } = await openOtherTab(browser);
         try {
             const merged = 'tag-assign-other-tabs-merged';

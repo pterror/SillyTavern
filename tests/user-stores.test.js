@@ -30,7 +30,7 @@ function tempRoot() {
 }
 
 describe('user stores', () => {
-    test('a user directory in the old format is refused with one line saying this version can\'t open it; nothing is made', async () => {
+    test('rejects an old-format user directory without creating anything', async () => {
         const root = path.join(tempRoot(), 'u');
         fs.mkdirSync(root);
         fs.writeFileSync(path.join(root, 'message-tree.sqlite'), '');
@@ -42,7 +42,7 @@ describe('user stores', () => {
         expect(fs.existsSync(path.join(root, stores.STORE_DIR))).toBe(false);
     });
 
-    test('with no store/, either old file is refused; with store/, the directory is served', async () => {
+    test('rejects old files only without store/', async () => {
         for (const file of ['character-metadata.sqlite', 'message-tree.sqlite']) {
             const root = path.join(tempRoot(), 'u');
             fs.mkdirSync(root);
@@ -53,7 +53,7 @@ describe('user stores', () => {
         }
     });
 
-    test('a new user gets a store marked for the default tags; opened once, read again after a reopen', async () => {
+    test('creates a store marked for default tags for a new user', async () => {
         const root = path.join(tempRoot(), 'u');
         fs.mkdirSync(root);
         expect(await stores.oldFormatLine({ root })).toBeNull();
@@ -69,7 +69,7 @@ describe('user stores', () => {
         expect((await again.lib.tags.byIds(['t1'])).tags.map((/** @type {any} */ t) => t.name)).toEqual(['One']);
     });
 
-    test('a store a read on this thread made is the one userStore() gives, still marked for the default tags; an old-format user is refused there too', async () => {
+    test('shares the thread store with userStore()', async () => {
         const root = path.join(tempRoot(), 'u');
         fs.mkdirSync(root);
         const here = stores.engineStoreHere({ root });
@@ -87,7 +87,7 @@ describe('user stores', () => {
         expect(fs.existsSync(path.join(old, stores.STORE_DIR))).toBe(false);
     });
 
-    test('the standard user is served: its cards, rows with chat stats, finding, card tags and the change feed', async () => {
+    test('serves the standard user', async () => {
         const root = path.join(tempRoot(), 'u');
         /** @type {any} */
         const directories = { root };

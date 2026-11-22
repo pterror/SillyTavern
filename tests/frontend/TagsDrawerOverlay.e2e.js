@@ -86,7 +86,7 @@ test.describe('tags drawer overlay', () => {
     test.beforeEach(testSetup.awaitST);
     test.beforeEach(async ({ page }) => setStackedDrawers(page, true));
 
-    test('expanded panel starts at the collapsed row, reflows nothing, and hides what it covers', async ({ page }) => {
+    test('expands from the collapsed row without reflow', async ({ page }) => {
         await openCharacterWithTags(page);
         try {
             const collapsed = await measure(page);
@@ -113,7 +113,7 @@ test.describe('tags drawer overlay', () => {
         }
     });
 
-    test('the clip on what lies underneath follows the panel through its expand/collapse transition', async ({ page }) => {
+    test('clips what lies underneath through the expand/collapse transition', async ({ page }) => {
         await openCharacterWithTags(page);
         try {
             await page.evaluate(() => {
@@ -165,11 +165,11 @@ test.describe('tags drawer overlay', () => {
     });
 });
 
-test.describe('tags drawer overlay, stacked drawers off', () => {
+test.describe('tags drawer overlay with stacked drawers off', () => {
     test.beforeEach(testSetup.awaitST);
     test.beforeEach(async ({ page }) => setStackedDrawers(page, false));
 
-    test('the expanded panel clips nothing under it until stacked drawers is turned on, and again once it is off', async ({ page }) => {
+    test('clips nothing until stacked drawers is turned on', async ({ page }) => {
         await openCharacterWithTags(page);
         try {
             await page.locator('#tags_div .inline-drawer-icon').click();
@@ -251,7 +251,7 @@ test.describe('tag suggestion list overlay', () => {
     test.beforeEach(testSetup.awaitST);
     test.afterEach(async ({ page }) => setStackedDrawers(page, false));
 
-    test('with stacked drawers on, the open list cuts what it covers out of character info, and the hole goes when it closes', async ({ page }) => {
+    test('cuts the open list out of character info with stacked drawers on', async ({ page }) => {
         await setStackedDrawers(page, true);
         await openCharacterWithTags(page);
         try {
@@ -267,7 +267,7 @@ test.describe('tag suggestion list overlay', () => {
         }
     });
 
-    test('with stacked drawers off the list clips nothing, and it clips again once the setting is on', async ({ page }) => {
+    test('clips nothing with stacked drawers off', async ({ page }) => {
         await setStackedDrawers(page, false);
         await openCharacterWithTags(page);
         try {

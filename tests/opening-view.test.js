@@ -30,15 +30,15 @@ const shownCard = (mes, swipes = [mes]) => ({
     swipe_info: swipes.map(text => ({ node_id: provisionalId(text) })),
 });
 
-describe('the first message of a character tree', () => {
-    test('an empty tree gets the opening the server shows once there is one', () => {
+describe('openingView', () => {
+    test('shows the server greeting in an empty tree', () => {
         expect(openingView(state([], [], 0), page(undefined))).toEqual({ kind: 'keep' });
         const view = openingView(state([], [card('Hi'), card('Yo')], 1), page(undefined));
         expect(view.kind).toBe('show');
         expect(view.message).toMatchObject({ mes: 'Yo', node_id: provisionalId('Yo'), swipes: ['Hi', 'Yo'], swipe_id: 1 });
     });
 
-    test('a shown card greeting with nothing after it follows an edit, an add and a default change', () => {
+    test('updates a lone card greeting after an edit, add or default change', () => {
         const edited = openingView(state([], [card('Hi, edited')], 0), page(shownCard('Hi')));
         expect(edited).toMatchObject({ kind: 'update', shownChanged: true, updates: { mes: 'Hi, edited', swipes: ['Hi, edited'] } });
 
@@ -51,11 +51,11 @@ describe('the first message of a character tree', () => {
         expect(openingView(state([], [card('Hi')], 0), page(shownCard('Hi')))).toEqual({ kind: 'keep' });
     });
 
-    test('the tree\'s last card greeting deleted leaves it empty', () => {
+    test('clears the tree when its last card greeting is deleted', () => {
         expect(openingView(state([], [], 0), page(shownCard('Hi')))).toEqual({ kind: 'clear' });
     });
 
-    test('a stored opening is history: only its alternatives change', () => {
+    test('updates only the swipes of a stored greeting', () => {
         const first = { ...stored('n1', 'hello', true), swipes: ['hello'], swipe_id: 0, swipe_info: [{ node_id: 'n1' }] };
         const view = openingView(state([stored('n1', 'hello', true)], [card('Hi')], 0), page(first, 3));
         expect(view).toEqual({
@@ -74,19 +74,19 @@ describe('the first message of a character tree', () => {
         expect(openingView(state([], [], 0), page(first, 3))).toEqual({ kind: 'keep' });
     });
 
-    test('a card greeting with messages after it on the page stays as it is', () => {
+    test('keeps a card greeting followed by messages', () => {
         const first = shownCard('Hi');
         expect(openingView(state([], [card('Hi, edited')], 0), page(first, 2))).toEqual({ kind: 'keep' });
         expect(openingView(state([], [], 0), page(first, 2))).toEqual({ kind: 'keep' });
         expect(openingView(state([], [card('Hi'), card('Yo')], 1), page(first, 2))).toMatchObject({ kind: 'update', shownChanged: false, updates: { swipes: ['Hi', 'Yo'], swipe_id: 0 } });
     });
 
-    test('a message the page composed is left alone', () => {
+    test('keeps a message the page composed', () => {
         expect(openingView(state([], [card('Hi')], 0), page({ mes: 'typed', node_id: null }))).toEqual({ kind: 'keep' });
     });
 });
 
-test('a group\'s members\' greetings with the same speaker name and text are each their own alternative', () => {
+test('keeps same-text greetings of group members as separate swipes', () => {
     const member = (avatar, id) => ({ ...card('Hi'), original_avatar: avatar, extra: { greeting_id: id } });
     const view = openingView(state([], [member('Ann.png', 0), member('Ann2.png', 0)], 1), page(undefined));
     expect(view.kind).toBe('show');
@@ -94,7 +94,7 @@ test('a group\'s members\' greetings with the same speaker name and text are eac
     expect(view.message.node_id).toBe('card:0:Ann2.png');
 });
 
-test('an opening that stops being its card greeting is updated, though its text and place are the same', () => {
+test('updates a greeting that loses its card greeting link', () => {
     const link = { id: 3, hash: 7 };
     const first = { ...stored('n1', 'hello', true), swipes: ['hello'], swipe_id: 0, swipe_info: [{ node_id: 'n1', greeting: link }] };
     const view = openingView(state([{ ...stored('n1', 'hello', true), greeting: null }], [], 0), page(first, 3));

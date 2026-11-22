@@ -69,13 +69,13 @@ async function serverTagNames(page, key) {
     }, key);
 }
 
-test.describe('tag slash commands on a character the page does not hold', () => {
+test.describe('tag slash commands on an unloaded character', () => {
     test.beforeEach(async ({ page }) => {
         await loadApp(page);
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
     });
 
-    test('/tag-add, /tag-exists, /tag-list and /tag-remove act on the server', async ({ page }) => {
+    test('runs /tag-add, /tag-exists, /tag-list and /tag-remove on the server', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const name = `TagCmdUnheld ${stamp}`;
         const avatar = await createUnheldCharacter(page, name);
@@ -103,7 +103,7 @@ test.describe('tag slash commands on a character the page does not hold', () => 
         expect(held).toBe(false);
     });
 
-    test('/tag-import imports the card tags of a character the page does not hold', async ({ page }) => {
+    test('imports card tags with /tag-import', async ({ page }) => {
         const stamp = `${Date.now()}`;
         const name = `TagCmdImport ${stamp}`;
         const cardTags = [`cardtag a ${stamp}`, `cardtag b ${stamp}`];
@@ -115,7 +115,7 @@ test.describe('tag slash commands on a character the page does not hold', () => 
         expect(await run(page, `/tag-import name="${name}" mode=all`)).toBe('false');
     });
 
-    test('a name no character or group has warns and changes nothing', async ({ page }) => {
+    test('warns and changes nothing for an unknown name', async ({ page }) => {
         const stamp = `${Date.now()}`;
         expect(await run(page, `/tag-add name="TagCmdNobody ${stamp}" "nobodytag ${stamp}"`)).toBe('false');
         await expect(page.locator('.toast-warning', { hasText: `TagCmdNobody ${stamp} not found` })).toBeVisible();

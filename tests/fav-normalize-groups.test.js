@@ -127,7 +127,7 @@ async function hashModeGroupFavHashes() {
     return new Map(rows.filter(r => r.isGroup).map(r => [r.id, r.favHash]));
 }
 
-describe('group writers store the normalized fav, and the digest of it is the same', () => {
+describe('group fav writers', () => {
     test.each(FAV_CASES)('writeGroup: %s', async (_label, value, expected) => {
         await user.store.lib.writeGroup(withFav({ id: 'g1', name: 'G', members: [] }, value));
         expect(await columnAndDigest('g1')).toEqual(columnAndDigestFor(expected));
@@ -153,8 +153,8 @@ describe('group writers store the normalized fav, and the digest of it is the sa
     });
 });
 
-describe('group routes send the normalized boolean, and the client hash of what they send equals the server digest', () => {
-    test.each(FAV_CASES)('%s', async (_label, value, expected) => {
+describe('group fav routes', () => {
+    test.each(FAV_CASES)('send the normalized boolean whose client hash matches the digest: %s', async (_label, value, expected) => {
         const group = withFav({ id: 'g1', name: 'Zorkmid', members: [], chats: [] }, value);
         await user.store.lib.writeGroup(group);
         const { digestFav } = await columnAndDigest('g1');

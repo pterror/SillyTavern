@@ -66,7 +66,7 @@ function mount() {
     flush();
     return { host, state, draft, save, close, stop };
 }
-test('quick content updates only pristine text; reset changes a local draft and cancel never saves', () => {
+test('applies quick content only to pristine text', () => {
     const s = mount();
     s.state.syncContent('Quick');
     expect(s.state.read().content).toBe('Quick');
@@ -81,7 +81,7 @@ test('quick content updates only pristine text; reset changes a local draft and 
     expect(s.save).not.toHaveBeenCalled();
     expect(s.close).toHaveBeenCalledTimes(1);
 });
-test('save receives immutable data including trigger selections and reports refusal without closing', async () => {
+test('saves immutable data and stays open on rejection', async () => {
     const s = mount();
     s.save.mockResolvedValue(false);
     s.state.text.show('Submitted');

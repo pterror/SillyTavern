@@ -17,7 +17,7 @@ describe('applyGreetingsModelToCard', () => {
         expect(card.data.first_mes).toBe('new default');
     });
 
-    test('an edit survives the read that reconciles the two copies', () => {
+    test('keeps an edit through the read that reconciles both copies', () => {
         const card = cardWith('old default', ['alt one', 'alt two']);
         applyGreetingsModelToCard(card, { greetings: ['edited default', 'alt one', 'alt two'], defaultIndex: 0 });
 
@@ -26,7 +26,7 @@ describe('applyGreetingsModelToCard', () => {
         expect(cardToGreetingsModel(card).greetings).toEqual(['edited default', 'alt one', 'alt two']);
     });
 
-    test('a greeting promoted to default lands in both copies and leaves the alternates', () => {
+    test('writes a promoted default to both copies and keeps the alternates', () => {
         const card = cardWith('was default', ['promote me']);
         applyGreetingsModelToCard(card, { greetings: ['was default', 'promote me'], defaultIndex: 1 });
 
@@ -35,7 +35,7 @@ describe('applyGreetingsModelToCard', () => {
         expect(card.data.alternate_greetings).toEqual(['was default']);
     });
 
-    test('clearing the default empties both copies rather than only one', () => {
+    test('empties both copies when clearing the default', () => {
         const card = cardWith('was default', ['alt one']);
         applyGreetingsModelToCard(card, { greetings: ['was default', 'alt one'], defaultIndex: null });
 

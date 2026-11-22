@@ -19,7 +19,7 @@ async function open(page) {
     return page.locator('#sysprompt_presets .st-presets');
 }
 
-test('system prompt management persists content and extension data without a native selector', async ({ page, context }) => {
+test('persists system prompt content and extension data without a native selector', async ({ page, context }) => {
     const panel = await open(page);
     await expect(page.locator('#sysprompt_select, select[data-preset-manager-for=sysprompt]')).toHaveCount(0);
     const name = `System-${Date.now()}`;
@@ -84,7 +84,7 @@ test('system prompt management persists content and extension data without a nat
 });
 
 
-test('a refused system prompt save leaves the applied prompt intact', async ({ page }) => {
+test('keeps the applied prompt when a system prompt save is rejected', async ({ page }) => {
     const panel = await open(page);
     const before = await panel.getByRole('combobox').textContent();
     await page.route('**/api/ui/action', async route => {

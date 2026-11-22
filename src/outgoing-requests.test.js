@@ -60,7 +60,7 @@ async function refusal(url) {
     return String(error.cause?.message ?? error.message);
 }
 
-test('with the filter on, global fetch never reaches a private address', async () => {
+test('blocks global fetch to private addresses with the filter on', async () => {
     filterOn();
     const before = received;
     assert.match(await refusal(`http://127.0.0.1:${port}/`), /Blocked request to private IP address: 127\.0\.0\.1/);
@@ -69,13 +69,13 @@ test('with the filter on, global fetch never reaches a private address', async (
     assert.equal(received, before, 'the private server got no request');
 });
 
-test('a whitelisted private address is reached', async () => {
+test('reaches a whitelisted private address', async () => {
     filterOn({ privateAddressWhitelist: ['127.0.0.0/8'] });
     const response = await fetch(`http://127.0.0.1:${port}/`);
     assert.equal(await response.text(), 'reached');
 });
 
-test('an unresolvable host is refused unless allowed', async () => {
+test('rejects an unresolvable host unless allowed', async () => {
     filterOn();
     assert.match(await refusal(`http://${UNRESOLVABLE}/`), /Unable to resolve host: unresolvable\.invalid/);
     filterOn({ allowUnresolvedHosts: true });
@@ -84,7 +84,7 @@ test('an unresolvable host is refused unless allowed', async () => {
     assert.match(passedThrough, /ENOTFOUND/, 'the resolver\'s own failure is what the request fails with');
 });
 
-test('with the filter off, a private address is reached', async () => {
+test('reaches a private address with the filter off', async () => {
     initOutgoingRequests({
         enableKeepAlive: true,
         privateRequestFilter: { listen: false, enabled: false, privateAddressWhitelist: [], logBlocked: false, logAllowed: false, allowUnresolvedHosts: false },
@@ -94,7 +94,7 @@ test('with the filter off, a private address is reached', async () => {
     assert.equal(await response.text(), 'reached');
 });
 
-test('fetchOutgoing() says why a request failed', async () => {
+test('reports why a fetchOutgoing() request failed', async () => {
     filterOn();
     const blocked = await fetchOutgoing(`http://127.0.0.1:${port}/`).then(() => null, (/** @type {Error} */ e) => e);
     assert.match(String(blocked?.message), /^Blocked request to private IP address: 127\.0\.0\.1$/);
@@ -109,7 +109,7 @@ test('fetchOutgoing() says why a request failed', async () => {
     assert.equal(refused?.code, 'ECONNREFUSED');
 });
 
-test('a connection that closes mid-reply is reported as that, whichever way the body is read', async () => {
+test('reports a connection closed mid-reply for any body read', async () => {
     filterOn({ privateAddressWhitelist: ['127.0.0.0/8'] });
     const cut = http.createServer((_request, response) => {
         response.writeHead(200, { 'Content-Type': 'text/plain' });

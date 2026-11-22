@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
 
-test('a created character opens at once, without searching the list for it', async ({ page }) => {
+test('opens a created character without searching the list', async ({ page }) => {
     await testSetup.awaitST({ page });
     const name = `Opened-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     await openCharacterManagementDrawer(page);

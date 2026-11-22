@@ -109,7 +109,7 @@ describe('avatar uploads through /edit-avatar', () => {
     });
 
     for (const [label, mime, name] of [['jpg', 'image/jpeg', 'new.jpg'], ['webp', 'image/webp', 'new.webp']]) {
-        test(`a ${label} upload becomes a valid card PNG without a fast-path error`, async () => {
+        test(`converts a ${label} upload to a valid card PNG`, async () => {
             const warnSpy = jest.spyOn(console, 'warn');
             const bytes = sampleImage(mime);
             expect(bytes.subarray(0, 8).equals(PNG_SIGNATURE)).toBe(false);
@@ -124,7 +124,7 @@ describe('avatar uploads through /edit-avatar', () => {
         });
     }
 
-    test('a png upload still goes through the fast path, with no error', async () => {
+    test('uses the fast path for a png upload', async () => {
         const warnSpy = jest.spyOn(console, 'warn');
         const bytes = fs.readFileSync(path.resolve('public/img/user-default.png'));
 

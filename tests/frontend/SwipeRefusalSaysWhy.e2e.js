@@ -131,10 +131,10 @@ const answerOf = answer => (answer.status === 200 ? '200' : `${answer.status} ${
 
 const notSaved = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#toast-container .toast-warning', { hasText: 'Not saved' });
 
-test.describe('a switch to an alternative the server didn\'t save says why', () => {
+test.describe('swipe switch errors', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('a page loaded on another build than the server\'s says to reload, and makes no write', async ({ page }) => {
+    test('asks to reload on a build mismatch without writing', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `Stale-${s}`, g);
@@ -169,7 +169,7 @@ test.describe('a switch to an alternative the server didn\'t save says why', () 
         await expect(notSaved(page)).toHaveCount(0);
     });
 
-    test('a greeting deleted in another tab: the card no longer has it', async ({ page }) => {
+    test('explains a greeting deleted in another tab', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `Gone-${s}`, g);
@@ -184,7 +184,7 @@ test.describe('a switch to an alternative the server didn\'t save says why', () 
         expect((await shown(page, 0)).mes).toBe(g[0]);
     });
 
-    test('a greeting edited in another tab: its text was changed', async ({ page }) => {
+    test('explains a greeting edited in another tab', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`];
         const avatar = await createCharacter(page, `Changed-${s}`, g);
@@ -199,7 +199,7 @@ test.describe('a switch to an alternative the server didn\'t save says why', () 
         expect((await shown(page, 0)).mes).toBe(g[0]);
     });
 
-    test('a group member removed in another tab: its character is no longer in this chat', async ({ page }) => {
+    test('explains a group member removed in another tab', async ({ page }) => {
         const s = stamp();
         const ann = await createCharacter(page, `MemberAnn-${s}`, [`Ann ${s}`]);
         const bo = await createCharacter(page, `MemberBo-${s}`, [`Bo ${s}`]);
@@ -213,7 +213,7 @@ test.describe('a switch to an alternative the server didn\'t save says why', () 
         await expect(notSaved(page)).toContainText('The switch to this greeting wasn\'t saved, because its character is no longer in this chat. The message is back as it was.');
     });
 
-    test('a reply alternative deleted in another tab: the alternative was deleted', async ({ page }) => {
+    test('explains a swipe deleted in another tab', async ({ page }) => {
         const s = stamp();
         const avatar = await createCharacter(page, `ReplyGone-${s}`, [`Hello ${s}`]);
         await openCharacter(page, avatar);
@@ -241,7 +241,7 @@ test.describe('a switch to an alternative the server didn\'t save says why', () 
         expect(await shown(page, 2)).toEqual({ mes: `second ${s}`, swipe_id: 1 });
     });
 
-    test('a server that can\'t be reached: it says so', async ({ page }) => {
+    test('explains an unreachable server', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`];
         const avatar = await createCharacter(page, `Unreached-${s}`, g);
@@ -254,10 +254,10 @@ test.describe('a switch to an alternative the server didn\'t save says why', () 
     });
 });
 
-test.describe('a greeting\'s macros are kept as written', () => {
+test.describe('greeting macros', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('a greeting with {{user}} is chosen after the persona changes, and stored with its macros as written', async ({ page }) => {
+    test('stores a {{user}} greeting chosen after a persona change with its macros', async ({ page }) => {
         const s = stamp();
         const g = [`Hi {{user}} ${s}`, `{{char}} waves at {{user}} ${s}`];
         const avatar = await createCharacter(page, `RawMacros-${s}`, g);

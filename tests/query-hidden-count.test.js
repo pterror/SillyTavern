@@ -134,7 +134,7 @@ async function seedLibrary() {
 const NAME_ASC = { field: 'name', order: 'asc' };
 
 describe('/query want: hidden', () => {
-    test('JSON: every entity less the rows on this page', async () => {
+    test('counts every entity minus the page rows in JSON', async () => {
         await seedLibrary();
         for (const [page, rows, hidden] of [[1, 2, 5], [2, 1, 6], [3, 0, 7]]) {
             const withGroups = await queryJson({ filter: { fav: true, includeGroups: true }, sort: NAME_ASC, page, pageSize: 2, want: ['rows', 'hidden'] });
@@ -155,7 +155,7 @@ describe('/query want: hidden', () => {
         expect(without).not.toHaveProperty('hidden');
     }, 30000);
 
-    test('hash mode through the client repository, on every page and from its unchanged cache', async () => {
+    test('counts hidden rows in hash mode from the client cache', async () => {
         await seedLibrary();
         const repository = new repositoryModule.CharacterRepository(/** @type {any} */ ({ get: () => undefined, has: () => false, onChange: () => noop }));
         const filter = { fav: false, includeGroups: true };
@@ -173,7 +173,7 @@ describe('/query want: hidden', () => {
         expect(without.rows).toHaveLength(2);
     }, 30000);
 
-    test('a relevance page past its listed rows counts every match and the hidden count stays exact', async () => {
+    test('stays exact on a relevance page past its listed rows', async () => {
         for (let i = 0; i < 20; i++) {
             await seedCharacter(`v${String(i).padStart(2, '0')}.png`, { name: `Vampire ${i}`, file: true });
         }

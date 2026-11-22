@@ -1,14 +1,14 @@
 import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 
-test.describe('nothing a test asks for reaches past loopback, and what it asks is told', () => {
-    test('a request from the page is refused and told', async ({ page, pastLoopback }) => {
+test.describe('loopback guard', () => {
+    test('rejects and reports a request from the page', async ({ page, pastLoopback }) => {
         await testSetup.awaitST({ page });
         expect(await page.evaluate(() => fetch('https://example.com/').then(() => 'answered', () => 'refused'))).toBe('refused');
         expect(pastLoopback.take()).toEqual(['the page asked for https://example.com/']);
     });
 
-    test('a request the server makes for the page is refused and told', async ({ page, pastLoopback }) => {
+    test('rejects and reports a server request made for the page', async ({ page, pastLoopback }) => {
         await testSetup.awaitST({ page });
         const status = await page.evaluate(async () => {
             // @ts-ignore
@@ -20,7 +20,7 @@ test.describe('nothing a test asks for reaches past loopback, and what it asks i
         expect(pastLoopback.take()).toEqual(['the server asked for https://api.chub.ai']);
     });
 
-    test('the default API is answered as unreachable, and that is no refusal', async ({ page, pastLoopback }) => {
+    test('answers the default API as unreachable without reporting', async ({ page, pastLoopback }) => {
         await testSetup.awaitST({ page });
         const answered = await page.evaluate(async () => {
             // @ts-ignore

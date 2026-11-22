@@ -26,8 +26,8 @@ test.use({
     },
 });
 
-test.describe('the upstream itemized-prompts import', () => {
-    test('entries land on their messages; what can\'t be placed stays in the browser and is warned about', async ({ page }) => {
+test.describe('upstream itemized-prompts import', () => {
+    test('attaches entries to their messages and warns about unplaced ones', async ({ page }) => {
         await testSetup.awaitFreshST({ page });
         const avatar = `${NAME}.png`;
         await awaitChatMessages(page, avatar, CHAT, 3);

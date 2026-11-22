@@ -78,7 +78,7 @@ async function rowOf(directories, avatar) {
     return { name: card.name, content_hash: e.hashes.find(h => h.which === HASH.content)?.hash.toString('hex'), date_added: e.added };
 }
 
-describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () => {
+describe('scanDirectory', () => {
     /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
     let user;
     let tempDir;
@@ -109,7 +109,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
         return { sourceDir, watcher: null, watchTimers: new Map() };
     }
 
-    test('discovers a new recognized file and imports it through the real write path', async () => {
+    test('imports a new recognized file', async () => {
         writeJsonCharacterFile(sourceDir, 'ghost.json');
 
         await localImportScan.scanDirectory(buildState(), directories);
@@ -132,7 +132,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
         expect((await characters()).length).toBe(0);
     });
 
-    test('does not leave a staged copy behind in the uploads directory after a successful import', async () => {
+    test('leaves no staged copy in uploads after an import', async () => {
         writeJsonCharacterFile(sourceDir, 'ghost.json');
 
         await localImportScan.scanDirectory(buildState(), directories);
@@ -150,7 +150,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
         expect(fs.existsSync(sourcePath)).toBe(true);
     });
 
-    test('dedup: a second scan pass over the same unchanged file does not re-import it', async () => {
+    test('skips an unchanged file on a second pass', async () => {
         writeJsonCharacterFile(sourceDir, 'ghost.json');
 
         const state = buildState();
@@ -160,7 +160,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
         expect((await characters()).length).toBe(1);
     });
 
-    test('dedup: two different source files with byte-identical content only import once (content-hash dedup, not mtime-based)', async () => {
+    test('imports byte-identical files once', async () => {
         writeJsonCharacterFile(sourceDir, 'ghost.json');
         writeJsonCharacterFile(sourceDir, 'ghost-copy.json');
 
@@ -169,7 +169,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
         expect((await characters()).length).toBe(1);
     });
 
-    test('a byte-identical file dropped in after the original was already imported is skipped as a duplicate, not re-imported', async () => {
+    test('skips a byte-identical file added after the original', async () => {
         const existingJson = JSON.stringify({ name: 'Ghost', description: 'A local-import test character' });
         fs.writeFileSync(path.join(sourceDir, 'ghost.json'), existingJson);
         await localImportScan.scanDirectory(buildState(), directories);
@@ -180,7 +180,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
         expect((await characters()).length).toBe(1);
     });
 
-    test('a source file matching an existing character by content hash leaves that character\'s date_added unchanged', async () => {
+    test('keeps date_added of a character matched by content hash', async () => {
         const existingJson = JSON.stringify({ name: 'Ghost', description: 'A local-import test character' });
         fs.writeFileSync(path.join(sourceDir, 'ghost.json'), existingJson);
         await localImportScan.scanDirectory(buildState(), directories);
@@ -199,7 +199,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
         expect(row.date_added).toBe(knownDateAdded);
     });
 
-    test('a changed file (different mtime, different content) is re-processed on the next pass', async () => {
+    test('reprocesses a changed file on the next pass', async () => {
         const filePath = writeJsonCharacterFile(sourceDir, 'ghost.json', { name: 'Ghost' });
 
         const state = buildState();
@@ -214,7 +214,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
         expect((await characters()).length).toBe(2);
     });
 
-    test('an unchanged file is skipped without being read again, from the stored mtime', async () => {
+    test('skips an unchanged file by its stored mtime', async () => {
         const filePath = writeJsonCharacterFile(sourceDir, 'ghost.json');
 
         const state = buildState();
@@ -232,7 +232,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
         expect((await characters()).length).toBe(1);
     });
 
-    test('watcher-triggered processFile() and the start scan agree on dedup (no double-import across the two trigger paths)', async () => {
+    test('dedups across the watcher and the start scan', async () => {
         writeJsonCharacterFile(sourceDir, 'ghost.json');
 
         const state = buildState();
@@ -243,7 +243,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
         expect((await characters()).length).toBe(1);
     });
 
-    test('dedup: two different PNG source files with byte-identical content only import once, and the worker-owned write path never leaves a second character behind (2026-08 worker-owned-write extension)', async () => {
+    test('imports byte-identical PNG files once', async () => {
         const cardBuffer = cardParser.write(BLANK_PNG, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Ghost' } }));
         fs.writeFileSync(path.join(sourceDir, 'ghost.png'), cardBuffer);
         fs.writeFileSync(path.join(sourceDir, 'ghost-copy.png'), cardBuffer);
@@ -257,7 +257,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
         expect(row.name).toBe('Ghost');
     });
 
-    test('a PNG card\'s image is its source file as it is (reflinked or copied, never re-encoded or hardlinked); it goes out without its text chunks, and the store is its card', async () => {
+    test('stores a PNG card image as its unchanged source file', async () => {
         const cardBuffer = cardParser.write(BLANK_PNG, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Ghost' } }));
         const sourcePath = path.join(sourceDir, 'ghost.png');
         fs.writeFileSync(sourcePath, cardBuffer);
@@ -292,7 +292,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
         expect(JSON.parse(cardParser.read(fs.readFileSync(file))).data.name).toBe('Ghost');
     });
 
-    test('a source directory that does not exist is skipped without throwing', async () => {
+    test('skips a missing source directory without throwing', async () => {
         const missingState = { sourceDir: path.join(tempDir, 'does-not-exist'), watcher: null, watchTimers: new Map() };
         await expect(localImportScan.scanDirectory(missingState, directories)).resolves.toBeUndefined();
     });
@@ -332,7 +332,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
             expect(await characters()).toEqual(['Poisoned.png']);
         }
 
-        test('flag on: a semantically-identical byte-different PNG dropped in is recognized as a duplicate of the poisoned row, not re-imported', async () => {
+        test('recognizes a byte-different identical PNG as a duplicate when enabled', async () => {
             process.env.SILLYTAVERN_PERFORMANCE_ALLOWEXPENSIVEDUPLICATEFALLBACK = 'true';
 
             const data = poisonedCardData();
@@ -346,7 +346,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
             expect(await characters()).toEqual(['Poisoned.png']);
         });
 
-        test('flag on: a source file matching an existing character by identity hash leaves that character\'s date_added unchanged', async () => {
+        test('keeps date_added of a character matched by identity hash when enabled', async () => {
             process.env.SILLYTAVERN_PERFORMANCE_ALLOWEXPENSIVEDUPLICATEFALLBACK = 'true';
 
             const data = poisonedCardData();
@@ -365,7 +365,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
             expect(row.date_added).toBe(knownDateAdded);
         });
 
-        test('flag off: the same setup is NOT recognized as a duplicate - the file gets imported as a new character', async () => {
+        test('imports the same file as a new character when disabled', async () => {
             process.env.SILLYTAVERN_PERFORMANCE_ALLOWEXPENSIVEDUPLICATEFALLBACK = 'false';
 
             const data = poisonedCardData();
@@ -379,7 +379,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
             expect((await characters()).length).toBe(2);
         });
 
-        test('flag on: a genuinely different character is still imported normally, not falsely matched to the poisoned row', async () => {
+        test('imports a different character normally when enabled', async () => {
             process.env.SILLYTAVERN_PERFORMANCE_ALLOWEXPENSIVEDUPLICATEFALLBACK = 'true';
 
             await seedPoisonedRow(poisonedCardData());
@@ -421,7 +421,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
         });
     });
 
-    describe('permanently skipping non-character .json files (2026-08 retry-loop fix)', () => {
+    describe('non-character .json files', () => {
         let warnSpy;
 
         beforeEach(() => {
@@ -432,7 +432,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
             warnSpy.mockRestore();
         });
 
-        test('PNG-content-with-.json-extension: not valid JSON at all - skipped, not imported, logged once, and never re-attempted on a later pass', async () => {
+        test('skips an invalid JSON file once and never retries it', async () => {
             const misnamedPath = path.join(sourceDir, 'Nirana.json');
             fs.writeFileSync(misnamedPath, BLANK_PNG);
 
@@ -453,7 +453,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
             expect(warnSpy.mock.calls.filter(call => String(call[0]).includes('Permanently skipping')).length).toBe(1);
         });
 
-        test('valid JSON but not a recognized character-card shape (e.g. a lorebook/world-info export) - skipped, not imported, logged once', async () => {
+        test('skips JSON that is not a character card', async () => {
             const lorePath = path.join(sourceDir, 'Nirana Lore Extension - Elvish Culture.json');
             fs.writeFileSync(lorePath, JSON.stringify({
                 entries: { 0: { key: ['elves'], content: 'The Elvish people of Nirana...' } },
@@ -473,7 +473,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
             expect(permSkipWarnings.length).toBe(1);
         });
 
-        test('the stored skip record survives a fresh scan state (a server restart) and stops the retry', async () => {
+        test('keeps the skip record across a restart', async () => {
             const lorePath = path.join(sourceDir, 'lore.json');
             fs.writeFileSync(lorePath, JSON.stringify({ entries: {} }));
 
@@ -486,7 +486,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
             expect((await characters()).length).toBe(0);
         });
 
-        test('a previously-skipped file that is edited into a real character card gets a fresh classification attempt and imports normally', async () => {
+        test('imports a skipped file once it becomes a character card', async () => {
             const filePath = path.join(sourceDir, 'maybe-a-character.json');
             fs.writeFileSync(filePath, JSON.stringify({ entries: {} }));
 
@@ -504,7 +504,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
             expect(await user.store.lib.localImportSkip(filePath)).toBeNull();
         });
 
-        test('a source file removed after being skipped has its durable skip record cleaned up, not left dangling forever', async () => {
+        test('removes the skip record of a deleted source file', async () => {
             const filePath = path.join(sourceDir, 'temporary-lore.json');
             fs.writeFileSync(filePath, JSON.stringify({ entries: {} }));
 
@@ -518,7 +518,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
             expect(await user.store.lib.localImportSkip(filePath)).toBeNull();
         });
 
-        test('this fix is scoped to .json only: a different format that fails for a non-content reason keeps the pre-existing retry-every-pass behavior, and is never recorded as a permanent skip', async () => {
+        test('retries other failing formats every pass', async () => {
             const brokenPngPath = path.join(sourceDir, 'broken.png');
             fs.writeFileSync(brokenPngPath, Buffer.from('this is not a png'));
 
@@ -533,7 +533,7 @@ describe('scanDirectory (unit: direct directories fixture, no boot wiring)', () 
     });
 });
 
-describe('initializeLocalImportScan / disposeLocalImportScan (config wiring)', () => {
+describe('initializeLocalImportScan / disposeLocalImportScan', () => {
     let dataRoot;
     let userCharactersDir;
     let userChatsDir;
@@ -578,7 +578,7 @@ describe('initializeLocalImportScan / disposeLocalImportScan (config wiring)', (
         delete process.env.SILLYTAVERN_LOCALIMPORT_WATCHENABLED;
     });
 
-    test('config-disabled: enabled=false imports nothing even with directories configured', async () => {
+    test('imports nothing when disabled', async () => {
         writeJsonCharacterFile(sourceDir, 'ghost.json');
         process.env.SILLYTAVERN_LOCALIMPORT_ENABLED = 'false';
         process.env.SILLYTAVERN_LOCALIMPORT_DIRECTORIES = JSON.stringify([sourceDir]);
@@ -588,7 +588,7 @@ describe('initializeLocalImportScan / disposeLocalImportScan (config wiring)', (
         expect((await userCharacters()).length).toBe(0);
     });
 
-    test('config-disabled: an empty directories list imports nothing even with enabled=true', async () => {
+    test('imports nothing with an empty directories list', async () => {
         writeJsonCharacterFile(sourceDir, 'ghost.json');
         process.env.SILLYTAVERN_LOCALIMPORT_ENABLED = 'true';
         process.env.SILLYTAVERN_LOCALIMPORT_DIRECTORIES = JSON.stringify([]);
@@ -598,7 +598,7 @@ describe('initializeLocalImportScan / disposeLocalImportScan (config wiring)', (
         expect((await userCharacters()).length).toBe(0);
     });
 
-    test('enabled with a configured directory imports the default-user library once the background initial scan completes (2026-08 boot-non-blocking fix: initializeLocalImportScan() itself resolves BEFORE the scan runs)', async () => {
+    test('imports the default user library after the initial scan', async () => {
         writeJsonCharacterFile(sourceDir, 'ghost.json');
         process.env.SILLYTAVERN_LOCALIMPORT_ENABLED = 'true';
         process.env.SILLYTAVERN_LOCALIMPORT_DIRECTORIES = JSON.stringify([sourceDir]);
@@ -612,7 +612,7 @@ describe('initializeLocalImportScan / disposeLocalImportScan (config wiring)', (
         expect(row.name).toBe('Ghost');
     });
 
-    test('re-initializing is idempotent and does not duplicate already-imported characters', async () => {
+    test('does not duplicate characters when re-initialized', async () => {
         writeJsonCharacterFile(sourceDir, 'ghost.json');
         process.env.SILLYTAVERN_LOCALIMPORT_ENABLED = 'true';
         process.env.SILLYTAVERN_LOCALIMPORT_DIRECTORIES = JSON.stringify([sourceDir]);
@@ -625,7 +625,7 @@ describe('initializeLocalImportScan / disposeLocalImportScan (config wiring)', (
         expect((await userCharacters()).length).toBe(1);
     });
 
-    test('initializeLocalImportScan() itself resolves without waiting for the initial scan pass to finish (boot must never block on a full corpus pass)', async () => {
+    test('resolves before the initial scan finishes', async () => {
         writeJsonCharacterFile(sourceDir, 'ghost.json');
         process.env.SILLYTAVERN_LOCALIMPORT_ENABLED = 'true';
         process.env.SILLYTAVERN_LOCALIMPORT_DIRECTORIES = JSON.stringify([sourceDir]);
@@ -645,7 +645,7 @@ describe('initializeLocalImportScan / disposeLocalImportScan (config wiring)', (
         await localImportScan.waitForCurrentScanPass();
     });
 
-    test('a restart (fresh in-memory state) does not re-read a source file whose mtime is unchanged since the last completed pass, thanks to the persisted local_import_mtimes record (2026-08 boot-cost fix)', async () => {
+    test('skips files with an unchanged mtime after a restart', async () => {
         const filePath = writeJsonCharacterFile(sourceDir, 'ghost.json');
         process.env.SILLYTAVERN_LOCALIMPORT_ENABLED = 'true';
         process.env.SILLYTAVERN_LOCALIMPORT_DIRECTORIES = JSON.stringify([sourceDir]);
@@ -669,7 +669,7 @@ describe('initializeLocalImportScan / disposeLocalImportScan (config wiring)', (
         expect((await userCharacters()).length).toBe(1);
     });
 
-    test('a file that changes while the server is down (different mtime) IS re-read and re-processed on the next boot, despite the persisted mtime record for its old mtime', async () => {
+    test('reprocesses a file changed while the server was down', async () => {
         const filePath = writeJsonCharacterFile(sourceDir, 'ghost.json', { name: 'Ghost Restart Test Original' });
         process.env.SILLYTAVERN_LOCALIMPORT_ENABLED = 'true';
         process.env.SILLYTAVERN_LOCALIMPORT_DIRECTORIES = JSON.stringify([sourceDir]);
@@ -688,7 +688,7 @@ describe('initializeLocalImportScan / disposeLocalImportScan (config wiring)', (
         expect(files.length).toBe(2);
     });
 
-    test('after the start pass nothing scans again: a file dropped in with no watcher is imported at the next start', async () => {
+    test('imports a file added without a watcher at the next start', async () => {
         process.env.SILLYTAVERN_LOCALIMPORT_ENABLED = 'true';
         process.env.SILLYTAVERN_LOCALIMPORT_DIRECTORIES = JSON.stringify([sourceDir]);
 

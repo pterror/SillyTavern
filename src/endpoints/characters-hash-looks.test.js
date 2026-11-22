@@ -11,7 +11,7 @@ const looks = { styles: { a1: { layers: { rest: [{ property: 'color', value: 'te
 /** @param {Buffer} buffer */
 const read = buffer => deserializeQueryHashesBinary(buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength));
 
-test('a list page\'s hashes carry its names\' looks after everything else, and a page asked without them carries none', () => {
+test('appends name styles to a list page\'s hashes only when asked', () => {
     const base = { seq: 5, token: 'l9', total: 1, approxTotal: false, hashRows: [row], hidden: 2, cursor: 'c', favHashRows: [row] };
     const withLooks = read(serializeQueryHashesBinary({ ...base, looks }));
     assert.deepEqual(withLooks.looks, looks);
@@ -21,7 +21,7 @@ test('a list page\'s hashes carry its names\' looks after everything else, and a
     assert.equal(read(serializeQueryHashesBinary(base)).looks, undefined);
 });
 
-test('a folder list\'s page carries its folder rows, the page\'s first, beside its hash rows', () => {
+test('includes folder rows beside hash rows in a folder list page', () => {
     const leadRows = [{ id: 'f1', name: 'Vault ✦', thing: '12', count: 3, countApprox: true }, { id: 'none' }];
     const base = { seq: 5, token: 'l9', total: 3, approxTotal: false, hashRows: [row], cursor: 'c' };
     const page = read(serializeQueryHashesBinary({ ...base, looks, leadRows }));

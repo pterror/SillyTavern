@@ -24,8 +24,8 @@ function legacyFile() {
     return path.join(tempDir, 'settings.json');
 }
 
-describe('settings-store: writeSettingsKeys never touches unrelated key files', () => {
-    test('writing one top-level key does not rewrite another key\'s on-disk file', () => {
+describe('writeSettingsKeys', () => {
+    test('leaves other key files untouched', () => {
         store.writeAllSettings(directories, { power_user: { theme: 'dark' }, extension_settings: { foo: 1 } });
 
         const extensionSettingsFile = path.join(settingsDir(), 'extension_settings.json');
@@ -41,7 +41,7 @@ describe('settings-store: writeSettingsKeys never touches unrelated key files', 
         expect(store.readAllSettings(directories).extension_settings).toEqual({ foo: 1 });
     });
 
-    test('writing one top-level key creates only that key\'s file, not a monolithic settings.json', () => {
+    test('creates only the written key file', () => {
         store.writeAllSettings(directories, { power_user: { theme: 'dark' }, extension_settings: { foo: 1 } });
         store.writeSettingsKeys(directories, { power_user: { theme: 'light' } });
 
@@ -49,7 +49,7 @@ describe('settings-store: writeSettingsKeys never touches unrelated key files', 
         expect(fs.readdirSync(settingsDir()).sort()).toEqual(['extension_settings.json', 'power_user.json']);
     });
 
-    test('a dotted-path write only rewrites its own top-level key\'s file', () => {
+    test('rewrites only the top-level file of a dotted path', () => {
         store.writeAllSettings(directories, { power_user: { theme: 'dark', font_scale: 1 }, oai_settings: { model: 'gpt' } });
 
         const oaiFile = path.join(settingsDir(), 'oai_settings.json');
@@ -65,8 +65,8 @@ describe('settings-store: writeSettingsKeys never touches unrelated key files', 
     });
 });
 
-describe('settings-store: legacy migration', () => {
-    test('a legacy monolithic settings.json is transparently split into per-key files on first read', () => {
+describe('settings-store legacy migration', () => {
+    test('splits a legacy settings.json into key files on first read', () => {
         fs.writeFileSync(legacyFile(), JSON.stringify({ power_user: { theme: 'dark' }, main_api: 'kobold' }, null, 4), 'utf8');
 
         const result = store.readAllSettings(directories);
@@ -76,7 +76,7 @@ describe('settings-store: legacy migration', () => {
         expect(fs.readdirSync(settingsDir()).sort()).toEqual(['main_api.json', 'power_user.json']);
     });
 
-    test('a legacy monolithic settings.json is transparently split on first write too', () => {
+    test('splits a legacy settings.json on first write', () => {
         fs.writeFileSync(legacyFile(), JSON.stringify({ power_user: { theme: 'dark' }, main_api: 'kobold' }, null, 4), 'utf8');
 
         store.writeSettingsKeys(directories, { main_api: 'openai' });
@@ -85,15 +85,15 @@ describe('settings-store: legacy migration', () => {
         expect(store.readAllSettings(directories)).toEqual({ power_user: { theme: 'dark' }, main_api: 'openai' });
     });
 
-    test('no settings at all yet reads back as an empty object', () => {
+    test('reads an empty object without settings', () => {
         expect(store.settingsExist(directories)).toBe(false);
         expect(store.readAllSettings(directories)).toEqual({});
         expect(store.readAllSettingsAsJson(directories)).toBe('{}');
     });
 });
 
-describe('settings-store: writeAllSettings full replace', () => {
-    test('removes a key\'s file entirely when that key is absent from the new full object', () => {
+describe('writeAllSettings', () => {
+    test('removes the file of a key missing from the new object', () => {
         store.writeAllSettings(directories, { power_user: { theme: 'dark' }, extension_settings: { foo: 1 } });
         store.writeAllSettings(directories, { power_user: { theme: 'dark' } });
 
@@ -102,7 +102,7 @@ describe('settings-store: writeAllSettings full replace', () => {
     });
 });
 
-describe('settings-store: deleteAllSettings', () => {
+describe('deleteAllSettings', () => {
     test('removes both the sharded directory and any legacy file', () => {
         store.writeAllSettings(directories, { power_user: { theme: 'dark' } });
         expect(fs.existsSync(settingsDir())).toBe(true);
@@ -115,8 +115,8 @@ describe('settings-store: deleteAllSettings', () => {
     });
 });
 
-describe('settings-store: isValidSettingsKey / key-name safety', () => {
-    test('a key literally named "__proto__" is handled as an ordinary filename, never a prototype swap', () => {
+describe('isValidSettingsKey', () => {
+    test('stores a "__proto__" key as an ordinary file', () => {
         const keys = JSON.parse('{"__proto__": {"polluted": true}}');
         expect(() => store.writeSettingsKeys(directories, keys)).not.toThrow();
 
@@ -133,7 +133,7 @@ describe('settings-store: isValidSettingsKey / key-name safety', () => {
         expect(() => store.writeSettingsKeys(directories, { 'a/../../evil': 1 })).toThrow();
     });
 
-    test('isValidSettingsKey accepts real settings keys and rejects unsafe ones', () => {
+    test('accepts real settings keys and rejects unsafe ones', () => {
         for (const key of ['power_user', 'extension_settings', 'oai_settings', 'world_info_settings', 'active_character']) {
             expect(store.isValidSettingsKey(key)).toBe(true);
         }

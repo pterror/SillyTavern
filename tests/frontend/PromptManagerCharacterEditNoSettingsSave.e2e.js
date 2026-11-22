@@ -42,7 +42,7 @@ async function createTestCharacter(page) {
 test.describe('prompt manager character-edit settings save', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('editing a character definition field does not trigger a settings save', async ({ page }) => {
+    test('skips the settings save on a character field edit', async ({ page }) => {
         await switchToChatCompletionApi(page);
         const name = await createTestCharacter(page);
 

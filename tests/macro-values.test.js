@@ -32,8 +32,8 @@ beforeEach(async () => {
 
 const ada = { avatar_url: 'Ada.png' };
 
-describe('the page\'s macro values', () => {
-    test('a question with no answer leaves the scope\'s values as they were, and is asked again by the next drawing', async () => {
+describe('MacroValues', () => {
+    test('keeps values and retries on the next render after a failed request', async () => {
         jest.spyOn(console, 'error').mockImplementation(() => {});
         const view = new values.MacroValues(() => ada);
         expect(view.read('{{user}}')).toBeUndefined();
@@ -63,7 +63,7 @@ describe('the page\'s macro values', () => {
         expect(view.version()).toBe(version);
     });
 
-    test('are a scope\'s: every view of the same character and speaker reads them, wherever the chat is read up to', () => {
+    test('shares values across views of one character and speaker', () => {
         values.takeMacroValues(ada, [{ speaker: null, values: { '{{user}}': 'Me' } }, { speaker: 'Ada', values: { '{{char}}': 'Ada' } }]);
         const person = new values.MacroValues(() => ({ ...ada, at: 'n1' }));
         const elsewhere = new values.MacroValues(() => ({ ...ada, at: 'n2' }));
@@ -75,7 +75,7 @@ describe('the page\'s macro values', () => {
         expect(new values.MacroValues(() => ({ group_id: 'g' })).get('{{user}}')).toBeUndefined();
     });
 
-    test('a persona a text was written with is part of its scope: its values are its own, and asked and listed with it', async () => {
+    test('scopes values by persona', async () => {
         values.takeMacroValues(ada, [{ speaker: null, values: { '{{user}}': 'Me' } }, { speaker: null, persona: 'sam.png', values: { '{{user}}': 'Sam' } }]);
         const now = new values.MacroValues(() => ada);
         const sam = new values.MacroValues(() => ({ ...ada, persona: 'sam.png' }));
@@ -94,7 +94,7 @@ describe('the page\'s macro values', () => {
         expect([now.get('{{user}}'), sam.get('{{user}}')]).toEqual([undefined, 'Samuel']);
     });
 
-    test('a value a drawing reads and nobody has is asked for once, with the others read in the same moment', async () => {
+    test('batches missing values into one request', async () => {
         const view = new values.MacroValues(() => ({ ...ada, at: 'n1', name2: 'Ada' }));
         expect(view.read('{{user}}')).toBeUndefined();
         expect(view.read('{{char}}')).toBeUndefined();
@@ -110,7 +110,7 @@ describe('the page\'s macro values', () => {
         expect(heard).toBe(1);
     });
 
-    test('an action that may change every value is answered with every one held, each in its scope; one not answered is dropped', async () => {
+    test('replaces all cached values and drops missing ones', async () => {
         values.takeMacroValues(ada, [{ speaker: null, values: { '{{user}}': 'Me' } }, { speaker: 'Ada', values: { '{{user}}': 'Me', '{{time}}': 'noon' } }]);
         values.takeScopeMacroValues({ avatar_url: 'Bo.png' }, { '{{user}}': 'Me' });
         expect(values.heldMacroSources()).toEqual([
@@ -129,7 +129,7 @@ describe('the page\'s macro values', () => {
         expect(other.get('{{user}}')).toBeUndefined();
     });
 
-    test('a question asked before such an action is answered into nothing, and asked again by whoever draws it', async () => {
+    test('discards a response that predates a replace', async () => {
         const view = new values.MacroValues(() => ada);
         expect(view.read('{{user}}')).toBeUndefined();
         await settle();
@@ -149,7 +149,7 @@ describe('the page\'s macro values', () => {
         expect(view.get('{{user}}')).toBe('Fresh');
     });
 
-    test('a refresh after an edit asks again only for the edited text\'s macros the page holds', async () => {
+    test('refreshes only the cached macros of the edited text', async () => {
         values.takeMacroValues(ada, [{ speaker: null, values: { '{{user}}': 'Me', '{{description}}': 'Tall' } }]);
         const view = new values.MacroValues(() => ada);
         const refreshed = view.refresh(['{{user}}', '{{unheld}}']);

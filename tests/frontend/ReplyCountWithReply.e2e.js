@@ -71,7 +71,7 @@ async function expectStoredCountShown(page, mesId, counted) {
 }
 
 for (const streaming of [false, true]) {
-    test(`a reply's count comes with the reply, and the counter asks for nothing more (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
+    test(`takes a reply's token count from the reply (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
         const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const mock = await startLlamaCpp({ reply: () => `Counted reply ${s}.` });
         try {
@@ -100,11 +100,11 @@ for (const streaming of [false, true]) {
     });
 }
 
-test.describe('a streamed reply shows the count it was stored with', () => {
+test.describe('streamed reply token count', () => {
     /** @param {string} s */
     const words = (s) => `Streamed reply ${s} has a good many words in it, one after another.`;
 
-    test('a sent message\'s reply', async ({ page }) => {
+    test('shows the stored count for a sent message reply', async ({ page }) => {
         const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const mock = await startLlamaCpp({ reply: () => words(s), delayMs: 1500, pieceDelayMs: 20 });
         try {
@@ -124,7 +124,7 @@ test.describe('a streamed reply shows the count it was stored with', () => {
         }
     });
 
-    test('a swipe, and a continue', async ({ page }) => {
+    test('shows the stored count after a swipe and a continue', async ({ page }) => {
         const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const mock = await startLlamaCpp({ reply: n => `${words(s)} Take ${n}.`, delayMs: 1500, pieceDelayMs: 20 });
         try {
@@ -156,7 +156,7 @@ test.describe('a streamed reply shows the count it was stored with', () => {
         }
     });
 
-    test('a reply stopped early', async ({ page }) => {
+    test('shows the stored count for a reply stopped early', async ({ page }) => {
         const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const long = Array.from({ length: 200 }, (_, i) => `word${i}`).join(' ');
         const mock = await startLlamaCpp({ reply: () => `Stopped ${s} ${long}`, delayMs: 1500, pieceDelayMs: 50 });
@@ -180,7 +180,7 @@ test.describe('a streamed reply shows the count it was stored with', () => {
         }
     });
 
-    test('a group member\'s reply', async ({ page }) => {
+    test('shows the stored count for a group member reply', async ({ page }) => {
         const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const mock = await startLlamaCpp({ reply: () => words(s), delayMs: 1500, pieceDelayMs: 20 });
         try {

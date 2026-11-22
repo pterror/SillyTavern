@@ -202,7 +202,7 @@ fn write_field(changes: &mut Changes, rng: &mut Rng, entity: u64, entry: &mut En
 }
 
 #[test]
-fn every_write_keeps_each_sort_and_the_recount_builds_the_same() {
+fn writes_keep_sorts_and_recount_matches() {
     let dir = temp_dir("model");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     history_user(&store);

@@ -78,10 +78,10 @@ async function openEntry(page, title) {
     await expect(pane(page).locator('.wb-entry .wb-entry-name')).toContainText(title);
 }
 
-test.describe('the worlds page', () => {
+test.describe('worlds page', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('the worlds icon opens a world grouped by its relation: regions hold their members, nested', async ({ page }) => {
+    test('opens a world grouped by relation from the worlds icon', async ({ page }) => {
         const name = unique('Regions');
         await makeWorld(page, unique('Other'));
         await openCoast(page, name);
@@ -101,7 +101,7 @@ test.describe('the worlds page', () => {
         await deleteWorld(page, name);
     });
 
-    test('an entry opens from its card; its text is edited in place, saved, and names in it are linked', async ({ page }) => {
+    test('edits an entry text in place from its card', async ({ page }) => {
         const name = unique('Text');
         await openCoast(page, name);
         await openEntry(page, 'The Tidegate');
@@ -123,7 +123,7 @@ test.describe('the worlds page', () => {
         await deleteWorld(page, name);
     });
 
-    test('names and triggers are separate rows: each is added, moved to the other, edited in place and removed', async ({ page }) => {
+    test('manages names and triggers as separate rows', async ({ page }) => {
         const name = unique('Keys');
         await openCoast(page, name);
         await openEntry(page, 'Ilse Varro');
@@ -155,7 +155,7 @@ test.describe('the worlds page', () => {
         await deleteWorld(page, name);
     });
 
-    test('a key\'s words are edited in place: Enter saves, Escape leaves it, and entries sharing the key keep it', async ({ page }) => {
+    test('edits a key in place', async ({ page }) => {
         const name = unique('Rename');
         await makeWorld(page, name, { ...COAST, 4: entry(4, 'Ledger Hall', ['ledger'], 'Where ledgers are kept.') }, { relationKinds: [{ id: 1, name: 'in' }] });
         await openEntry(page, 'Ilse Varro');
@@ -192,7 +192,7 @@ test.describe('the worlds page', () => {
         await deleteWorld(page, name);
     });
 
-    test('several keys typed or pasted are added at once in one action; a comma inside a pattern stays', async ({ page }) => {
+    test('adds several typed or pasted keys in one action', async ({ page }) => {
         const name = unique('Several');
         await openCoast(page, name);
         await openEntry(page, 'The Tidegate');
@@ -214,7 +214,7 @@ test.describe('the worlds page', () => {
         await deleteWorld(page, name);
     });
 
-    test('a regex key is a trigger, shown as written in monospace; it can\'t be a name', async ({ page }) => {
+    test('treats a regex key as a trigger only', async ({ page }) => {
         const name = unique('Regex');
         await openCoast(page, name);
         await openEntry(page, 'The Tidegate');
@@ -240,7 +240,7 @@ test.describe('the worlds page', () => {
         await deleteWorld(page, name);
     });
 
-    test('secondary keys are chips after the logic: added, edited in place and removed', async ({ page }) => {
+    test('manages secondary keys as chips', async ({ page }) => {
         const name = unique('Secondary');
         await openCoast(page, name);
         await openEntry(page, 'Ilse Varro');
@@ -265,7 +265,7 @@ test.describe('the worlds page', () => {
         await deleteWorld(page, name);
     });
 
-    test('keys already in the world are suggested, with how many entries have each, while one is typed', async ({ page }) => {
+    test('suggests existing keys with entry counts while typing', async ({ page }) => {
         const name = unique('Suggest');
         await makeWorld(page, name, { ...COAST, 4: entry(4, 'Ledger Hall', ['ledger'], 'Where ledgers are kept.') }, { relationKinds: [{ id: 1, name: 'in' }] });
         await openEntry(page, 'The Tidegate');
@@ -280,7 +280,7 @@ test.describe('the worlds page', () => {
         await deleteWorld(page, name);
     });
 
-    test('a relation is added from the entry\'s page, and the entry shows under its target', async ({ page }) => {
+    test('adds a relation from the entry page', async ({ page }) => {
         const name = unique('Relations');
         await openCoast(page, name);
         await openEntry(page, 'The Tidegate');
@@ -296,7 +296,7 @@ test.describe('the worlds page', () => {
         await deleteWorld(page, name);
     });
 
-    test('new entries: from the header at the world\'s end, and from "+ New entry" under an entry with that relation', async ({ page }) => {
+    test('creates new entries from the header and "+ New entry"', async ({ page }) => {
         const name = unique('New');
         await openCoast(page, name);
         await pane(page).getByRole('button', { name: 'New entry' }).click();
@@ -316,7 +316,7 @@ test.describe('the worlds page', () => {
         await deleteWorld(page, name);
     });
 
-    test('an entry deleted from its menu comes back with the toast\'s Undo', async ({ page }) => {
+    test('restores a deleted entry with Undo', async ({ page }) => {
         const name = unique('Delete');
         await openCoast(page, name);
         await openEntry(page, 'The Tidegate');
@@ -331,7 +331,7 @@ test.describe('the worlds page', () => {
         await deleteWorld(page, name);
     });
 
-    test('where an entry goes in the prompt is changed from its "Entry settings" sentence', async ({ page }) => {
+    test('changes the entry prompt position from "Entry settings"', async ({ page }) => {
         const name = unique('Prompt');
         await openCoast(page, name);
         await openEntry(page, 'Ilse Varro');
@@ -353,7 +353,7 @@ test.describe('the worlds page', () => {
         await deleteWorld(page, name);
     });
 
-    test('an imported book offers to mark the keys that are titles as names, and the marking can be undone', async ({ page }) => {
+    test('suggests marking title keys as names on import', async ({ page }) => {
         const name = unique('Imported');
         await makeWorld(page, name, {
             0: entry(0, 'Gerold Venn', ['Gerold Venn', 'miller'], 'The miller.'),
@@ -372,7 +372,7 @@ test.describe('the worlds page', () => {
         await deleteWorld(page, name);
     });
 
-    test('the world switcher switches worlds, makes one, imports one and deletes one', async ({ page }) => {
+    test('switches, creates, imports and deletes worlds from the switcher', async ({ page }) => {
         const first = unique('First');
         const made = unique('Made');
         const imported = unique('Imported file');

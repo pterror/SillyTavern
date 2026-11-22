@@ -24,7 +24,7 @@ function person(values = ['4', '2', '6']) {
 const MODEL = /** @type {const} */ ({ origin: 'model' });
 const reply = { name: 'Ann', is_user: false, mes: 'Hi {{user}}, I rolled {{roll:d6}}.', extra: { api: 'openai', model: 'm' } };
 
-test('a generated reply is the model\'s, as upstream\'s marks already say, and its macros are text', async () => {
+test('marks a generated reply as model text with plain macros', async () => {
     const stored = await authoredContent(null, reply, MODEL);
     assert.equal('generated' in stored.extra, false);
     assert.deepEqual(generatedSpansOf(stored), [[0, reply.mes.length]]);
@@ -32,7 +32,7 @@ test('a generated reply is the model\'s, as upstream\'s marks already say, and i
     assert.equal('persona' in stored, false);
 });
 
-test('an edit makes the text the person\'s: its macros are a template, its persona recorded, its new varying macros chosen once', async () => {
+test('makes an edit user-written and fixes its new random macros once', async () => {
     const writer = person();
     const edited = await authoredContent(await authoredContent(null, reply, MODEL), { ...reply, mes: `${reply.mes} {{char}}` }, writer);
     assert.deepEqual(edited.extra.generated, []);
@@ -42,7 +42,7 @@ test('an edit makes the text the person\'s: its macros are a template, its perso
     assert.deepEqual(templateMacrosOf(edited).map(m => [m.source, m.fixed]), [['{{user}}', undefined], ['{{roll:d6}}', '4'], ['{{char}}', undefined]]);
 });
 
-test('an edit keeps the values its text had, and chooses only for the varying macros it adds', async () => {
+test('keeps fixed macro values and asks only for added macros', async () => {
     const first = person(['1', '2']);
     const sent = await authoredContent(null, { name: 'You', is_user: true, persona: 'sam.png', mes: '{{roll:d20}} and {{roll:d20}}', extra: {} }, first);
     assert.deepEqual(sent.extra.fixed_macros, { '{{roll:d20}}': ['1', '2'] });
@@ -55,14 +55,14 @@ test('an edit keeps the values its text had, and chooses only for the varying ma
     assert.deepEqual(kept.extra.fixed_macros, edited.extra.fixed_macros, 'a write that keeps the text keeps what it records');
 });
 
-test('a varying macro stored before values were kept is filled in when sent until an edit adds it again', async () => {
+test('leaves a macro stored before fixing unfixed after an edit', async () => {
     const before = { name: 'You', is_user: true, mes: 'roll {{roll:d6}}', extra: {} };
     const edited = await authoredContent(before, { ...before, mes: 'roll {{roll:d6}}!' }, person(['3']));
     assert.equal('fixed_macros' in edited.extra, false);
     assert.equal(templateMacrosOf(edited)[0].fixed, null);
 });
 
-test('a continuation of what a person wrote is the model\'s after it, the person\'s part kept with its values', async () => {
+test('marks a continuation of user text as generated after it', async () => {
     const edited = await authoredContent(await authoredContent(null, reply, MODEL), { ...reply, mes: 'Hello {{user}} {{roll:d6}}' }, person(['5']));
     const continued = await authoredContent(edited, { ...edited, mes: 'Hello {{user}} {{roll:d6}} and {{char}} said {{user}}', extra: { ...edited.extra } }, MODEL);
     assert.deepEqual(continued.extra.generated, [['Hello {{user}} {{roll:d6}}'.length, continued.mes.length]]);
@@ -71,13 +71,13 @@ test('a continuation of what a person wrote is the model\'s after it, the person
     assert.deepEqual(writtenMacrosOf(continued), { generated: continued.extra.generated, fixed: [['Hello {{user}} '.length, '5']] });
 });
 
-test('a greeting a person stores records the persona the chat is with', async () => {
+test('records the chat persona on a user-stored greeting', async () => {
     const stored = await authoredContent(null, { name: 'Ann', is_user: false, mes: 'Welcome, {{user}}.', extra: {} }, person());
     assert.equal(stored.persona, 'pat.png');
     assert.equal('generated' in stored.extra, false);
 });
 
-test('a text written as upstream wrote it is the model\'s when upstream\'s generation marks it, else as it records', async () => {
+test('follows upstream generation marks without a writer', async () => {
     const imported = await authoredContent(null, reply, null);
     assert.deepEqual(generatedSpansOf(imported), [[0, reply.mes.length]]);
     const exported = await authoredContent(null, { ...reply, extra: { ...reply.extra, generated: [] } }, null);

@@ -158,7 +158,7 @@ const FORMATS = [
 
 for (const streaming of [true, false]) {
     for (const format of FORMATS) {
-        test(`a reply's reasoning block is stored split off and shown after reopening (${format.name}, ${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
+        test(`stores reply reasoning apart from the text and shows it after reopening (${format.name}, ${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
             const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
             const reasoning = `Weighing the road ${stamp}.`;
             const answer = `Two days on foot ${stamp}.`;

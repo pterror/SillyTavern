@@ -217,10 +217,10 @@ async function editAcrossRemoteDeletes(page, browser, { name, greetings, index, 
     });
 }
 
-test.describe('editing the showing provisional greeting keeps it shown', () => {
+test.describe('provisional greeting edit', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('greetings list: editing the showing greeting keeps it shown, with its new text', async ({ page }) => {
+    test('keeps the edited greeting visible from the greetings list', async ({ page }) => {
         const s = stamp();
         const [g0, g1, g2] = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `ProvTypeOn-${s}`, [g0, g1, g2]);
@@ -240,7 +240,7 @@ test.describe('editing the showing provisional greeting keeps it shown', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(typed);
     });
 
-    test('greetings list: another session editing the same greeting again keeps that greeting shown, with the other session\'s text', async ({ page, browser }) => {
+    test('keeps the greeting visible with another session\'s edit', async ({ page, browser }) => {
         const s = stamp();
         const [g0, g1, g2] = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `ProvOtherReEdit-${s}`, [g0, g1, g2]);
@@ -278,7 +278,7 @@ test.describe('editing the showing provisional greeting keeps it shown', () => {
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(otherText);
     });
 
-    test('sidebar pager with auto-save on: confirming while the autosave is in flight keeps the same greeting shown with its new text', async ({ page }) => {
+    test('keeps the greeting visible when confirming during autosave', async ({ page }) => {
         const previousAutoSave = await page.evaluate(async () => {
             const { power_user } = await import('/scripts/power-user.js');
             const previous = power_user.auto_save_msg_edits;
@@ -351,7 +351,7 @@ test.describe('editing the showing provisional greeting keeps it shown', () => {
         }
     });
 
-    test('sidebar pager: editing g2 while g0 is deleted elsewhere and /char-update refreshes the card lands the edit on g2 at position 1', async ({ page, browser }) => {
+    test('lands a pager edit of g2 at position 1 after g0 is deleted elsewhere', async ({ page, browser }) => {
         const s = stamp();
         const [g0, g1, g2] = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const text = `Two edited ${s}`;
@@ -359,7 +359,7 @@ test.describe('editing the showing provisional greeting keeps it shown', () => {
         expect(stored).toEqual([g1, text]);
     });
 
-    test('sidebar pager: editing g2 while g2 itself is deleted elsewhere and /char-update refreshes the card is a 409 and changes nothing', async ({ page, browser }) => {
+    test('returns 409 for a pager edit of g2 deleted elsewhere', async ({ page, browser }) => {
         const s = stamp();
         const [g0, g1, g2] = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const text = `Two edited ${s}`;
@@ -368,7 +368,7 @@ test.describe('editing the showing provisional greeting keeps it shown', () => {
         expect(stored).toEqual([g0, g1]);
     });
 
-    test('sidebar pager: editing g2 while g0 and g1 are deleted elsewhere and /char-update refreshes the card lands the edit at position 0 and leaves g3 untouched', async ({ page, browser }) => {
+    test('lands a pager edit at position 0 after g0 and g1 are deleted elsewhere', async ({ page, browser }) => {
         const s = stamp();
         const [g0, g1, g2, g3] = [`Zero ${s}`, `One ${s}`, `Two ${s}`, `Three ${s}`];
         const text = `Two edited ${s}`;

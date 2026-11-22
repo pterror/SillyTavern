@@ -72,8 +72,8 @@ async function messagesOf(group, name) {
     return (messages ?? []).filter(m => m.mes !== undefined).map(m => m.mes);
 }
 
-describe('the group a group chat route acts on', () => {
-    test('is the one its group id names; with none, a route acts on no group', async () => {
+describe('group chat route group resolution', () => {
+    test('uses the group its id names, or none without an id', async () => {
         await seedGroups({ 'grp-a': ['chat-1'] });
         const chat = [{ chat_metadata: {} }, { name: 'Rex', is_user: false, mes: 'x', send_date: 'x', extra: {} }];
         expect((await post('/api/chats/group/save', { id: 'chat-1', chat })).status).toBe(400);
@@ -82,13 +82,13 @@ describe('the group a group chat route acts on', () => {
         expect(await messagesOf('grp-a', 'chat-1')).toEqual(['grp-a/chat-1']);
     });
 
-    test('a group id names the group: no other group is looked in', async () => {
+    test('looks in no group other than the one named', async () => {
         await seedGroups({ 'grp-a': ['chat-a'], 'grp-b': ['chat-b'] });
         expect(await messagesOf('grp-b', 'chat-b')).toEqual(['grp-b/chat-b']);
         expect(await messagesOf('grp-b', 'chat-a')).toEqual([]);
     });
 
-    test('a label is unique across all groups: the same label saved in another group is given the next free name', async () => {
+    test('gives a label taken in another group the next free name', async () => {
         const ids = await seedGroups({ 'grp-a': ['shared'], 'grp-b': [] });
         const saved = await post('/api/chats/group/save', { id: 'shared', group_id: 'grp-b', chat: [{ chat_metadata: {} }, { name: 'Rex', is_user: false, mes: 'b', send_date: 'x', extra: {} }] });
         expect(saved.status).toBe(200);
@@ -98,7 +98,7 @@ describe('the group a group chat route acts on', () => {
         expect(await messagesOf('grp-b', 'shared (2)')).toEqual(['b']);
     });
 
-    test('a group id that names no group is not found, even when a group has a chat of that name', async () => {
+    test('finds no group for an unknown id even if a chat has that name', async () => {
         await seedGroups({ 'grp-a': ['chat-1'] });
         const saved = await post('/api/chats/group/save', { id: 'chat-1', group_id: 'grp-gone', chat: [{ chat_metadata: {} }, { name: 'Rex', is_user: false, mes: 'x', send_date: 'x', extra: {} }] });
         expect(saved.status).toBe(400);
@@ -106,7 +106,7 @@ describe('the group a group chat route acts on', () => {
         expect(await messagesOf('grp-a', 'chat-1')).toEqual(['grp-a/chat-1']);
     });
 
-    test('a group id is accepted for a chat it doesn\'t have yet: the first save of a new chat', async () => {
+    test('accepts a group id on the first save of a new chat', async () => {
         await seedGroups({ 'grp-a': [] });
         const saved = await post('/api/chats/group/save', { id: 'brand-new-chat', group_id: 'grp-a', chat: [{ chat_metadata: {} }, { name: 'Rex', is_user: false, mes: 'first', send_date: 'x', extra: {} }] });
         expect(saved.status).toBe(200);

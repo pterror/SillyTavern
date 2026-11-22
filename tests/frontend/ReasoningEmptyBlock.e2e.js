@@ -81,10 +81,10 @@ function blockState(page, avatar) {
 const EMPTY = { shown: '', stored: '', drawn: true };
 const NONE = { shown: null, stored: null, drawn: false };
 
-test.describe('an empty reasoning block', () => {
+test.describe('empty reasoning block', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('added in the message editor and saved empty, it stays an empty block after a reload; removed, it is gone', async ({ page }) => {
+    test('persists when added and saved empty in the message editor', async ({ page }) => {
         const avatar = await createCharacter(page, `EmptyBlock-${Date.now()}`);
         await openCharacter(page, avatar);
         await seedReply(page, avatar);
@@ -116,7 +116,7 @@ test.describe('an empty reasoning block', () => {
         await expect.poll(() => blockState(page, avatar)).toEqual(NONE);
     });
 
-    test('set with /reasoning-set to nothing, it stays an empty block after a reload', async ({ page }) => {
+    test('persists when set to nothing with /reasoning-set', async ({ page }) => {
         const avatar = await createCharacter(page, `EmptyBlockCmd-${Date.now()}`);
         await openCharacter(page, avatar);
         await seedReply(page, avatar);

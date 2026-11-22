@@ -25,7 +25,7 @@ async function storedAutoFix(page) {
     });
 }
 
-test.describe('Auto-fix Markdown, with an old settings file that has it on', () => {
+test.describe('removed Auto-fix Markdown setting', () => {
     test.beforeEach(testSetup.awaitST);
 
     test.beforeEach(async ({ page }) => {
@@ -46,7 +46,7 @@ test.describe('Auto-fix Markdown, with an old settings file that has it on', () 
         await page.setViewportSize({ width: 1400, height: 900 });
     });
 
-    test('the setting reads as off, takes writes without effect, and has no checkbox', async ({ page }) => {
+    test('reads as off and ignores writes', async ({ page }) => {
         const seen = await page.evaluate(async () => {
             const { power_user } = await import('/scripts/power-user.js');
             const context = window['stTest'].context();
@@ -73,7 +73,7 @@ test.describe('Auto-fix Markdown, with an old settings file that has it on', () 
         await expect(page.locator('#auto_fix_generated_markdown')).toHaveCount(0);
     });
 
-    test('nothing is written for it until a full settings save has a real change, which leaves the key out', async ({ page }) => {
+    test('drops the key on the next real settings save', async ({ page }) => {
         expect(await storedAutoFix(page)).toEqual({ has: true, value: true });
 
         await page.evaluate(async () => {
@@ -91,7 +91,7 @@ test.describe('Auto-fix Markdown, with an old settings file that has it on', () 
         expect(await storedAutoFix(page)).toEqual({ has: false, value: undefined });
     });
 
-    test('a chat message and a generated reply keep the spaces around nested emphasis', async ({ page }) => {
+    test('keeps spaces around nested emphasis in messages', async ({ page }) => {
         const cleaned = await page.evaluate(async (text) => {
             const { newAssistantChat, cleanUpMessage } = await import('/script.js');
             await newAssistantChat({ temporary: true });
@@ -113,7 +113,7 @@ test.describe('Auto-fix Markdown, with an old settings file that has it on', () 
         }
     });
 
-    test('the greeting preview keeps the spaces around nested emphasis', async ({ page }) => {
+    test('keeps spaces around nested emphasis in the greeting preview', async ({ page }) => {
         const avatar = await page.evaluate(async (text) => {
             const headers = window['stTest'].context().getRequestHeaders({ omitContentType: true });
             const form = new FormData();

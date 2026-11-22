@@ -169,7 +169,7 @@ impl Budget {
 
 #[cfg(test)]
 #[test]
-fn a_sink_under_a_cap_it_cant_meet_is_cut_no_smaller_than_min_cut() {
+fn sink_cut_respects_min_cut() {
     let budget = Budget::new(64 << 20, 1);
     budget.reserved.store(usize::MAX / 2, Ordering::Relaxed);
     for _ in 0..3 {
@@ -1950,7 +1950,7 @@ mod sink_tests {
     use crate::keyspace::val::map_bytes;
 
     #[test]
-    fn a_sink_adds_added_maps_and_spills_each_slot_once() {
+    fn sink_spills_each_slot_once() {
         let dir = std::env::temp_dir().join(format!("st-engine-sink-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -1999,7 +1999,7 @@ mod sink_tests {
     }
 
     #[test]
-    fn a_sink_keeps_a_count_past_32_bits() {
+    fn sink_keeps_count_past_32_bits() {
         use crate::keyspace::val::{count_bytes, map_counts};
         let dir = std::env::temp_dir().join(format!("st-engine-sink-wide-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);

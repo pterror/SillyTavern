@@ -88,10 +88,10 @@ async function drag(page, title, into, alt) {
     if (alt) await page.keyboard.up('Alt');
 }
 
-test.describe('arranging a world', () => {
+test.describe('world arrangement', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('a card\'s menu moves it, also puts it in another group, and takes it out', async ({ page }) => {
+    test('moves a card between groups from its menu', async ({ page }) => {
         const name = unique('Arrange');
         await makeWorld(page, name, COAST, { relationKinds: [{ id: 1, name: 'in' }] });
 
@@ -112,7 +112,7 @@ test.describe('arranging a world', () => {
         await deleteWorld(page, name);
     });
 
-    test('dragging a card to another group moves it there; with Alt held it is kept in both', async ({ page }) => {
+    test('moves a card by drag or copies it with Alt', async ({ page }) => {
         const name = unique('Drag');
         await page.setViewportSize({ width: 1280, height: 1200 });
         await makeWorld(page, name, COAST, { relationKinds: [{ id: 1, name: 'in' }] });
@@ -134,7 +134,7 @@ test.describe('arranging a world', () => {
         await deleteWorld(page, name);
     });
 
-    test('selected words in an entry become a new entry, a name of another entry, or a trigger of one', async ({ page }) => {
+    test('turns selected words into an entry, name or trigger', async ({ page }) => {
         const name = unique('Write');
         await makeWorld(page, name, COAST, { relationKinds: [{ id: 1, name: 'in' }] });
         await card(page, 'Ilse Varro').locator('.wb-card-open').click();

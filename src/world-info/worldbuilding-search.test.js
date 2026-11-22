@@ -14,7 +14,7 @@ const ports = worldbuildingSearchPorts({ libOf: async () => lib });
 const IN = 1;
 const LAYOUT = { regionsByNestingLevel: [], cardTextCharacters: 8 };
 
-test('the filter reads the app\'s search syntax with a world\'s fields as labels; finding looks at keys and titles', () => {
+test('parses the search syntax with world fields as labels', () => {
     assert.deepEqual(filterClauses('title:lamp -text:"old oil" street'), [
         { text: 'lamp', negate: false, quoted: false, fields: [WORLD_FIELD.title] },
         { text: 'old oil', negate: true, quoted: true, fields: [WORLD_FIELD.text] },
@@ -26,7 +26,7 @@ test('the filter reads the app\'s search syntax with a world\'s fields as labels
     ]);
 });
 
-test('results, chips and found entries over the store', async () => {
+test('shows results, chips and found entries over the store', async () => {
     const entries = {
         1: { uid: 1, key: ['Saltmarrow'], comment: '', content: 'a city by the sea', displayIndex: 0, extensions: { names: ['Saltmarrow'] } },
         2: { uid: 2, key: ['docks'], comment: 'The Docks', content: 'lamp oil and nets', displayIndex: 1, extensions: { relations: [{ kind: IN, target: 1, position: 'a' }] } },

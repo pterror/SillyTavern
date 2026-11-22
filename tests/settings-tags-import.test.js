@@ -80,7 +80,7 @@ function logged(...spies) {
 }
 
 describe('migrateSettingsTagsIfNeeded', () => {
-    test('imports settings/tags.json and settings/tag_map.json, renames them to .migrated and marks the pass done', async () => {
+    test('imports tags.json and tag_map.json and marks the pass done', async () => {
         await seedEntities();
         const tags = [
             { id: 't1', name: 'Zeta' },
@@ -107,7 +107,7 @@ describe('migrateSettingsTagsIfNeeded', () => {
         expect(await metaValue('settings_tags_migrated')).toBeTruthy();
     });
 
-    test('imports a legacy settings.json not yet split, never touches it, and stays not done while it exists', async () => {
+    test('imports an unsplit legacy settings.json without touching it', async () => {
         await seedEntities();
         const legacyPath = path.join(directories.root, 'settings.json');
         const legacyText = JSON.stringify({
@@ -126,7 +126,7 @@ describe('migrateSettingsTagsIfNeeded', () => {
         expect(await metaValue('settings_tags_migrated')).toBeUndefined();
     });
 
-    test('skips what already exists and lists every skipped tag, key and tag id', async () => {
+    test('skips and lists existing tags, keys and tag ids', async () => {
         await seedEntities();
         await user.store.lib.tags.create({ id: 'x1', name: 'Kept', sort_order: 1 });
         writeKeyFile('tags', [
@@ -158,7 +158,7 @@ describe('migrateSettingsTagsIfNeeded', () => {
         expect(await metaValue('settings_tags_migrated')).toBeTruthy();
     });
 
-    test('an unreadable tags.json imports nothing from its source, leaves both files and names the file', async () => {
+    test('imports nothing from an unreadable tags.json', async () => {
         await seedEntities();
         fs.mkdirSync(path.join(directories.root, 'settings'), { recursive: true });
         fs.writeFileSync(keyFilePath('tags.json'), '{ not json');
@@ -191,7 +191,7 @@ describe('migrateSettingsTagsIfNeeded', () => {
         expect(fs.existsSync(keyFilePath('tags.json'))).toBe(false);
     });
 
-    test('runs at the boot of a store (resumeStoreWork)', async () => {
+    test('runs at store boot in resumeStoreWork', async () => {
         writeKeyFile('tags', [{ id: 't1', name: 'One' }]);
         const { resumeStoreWork } = await import('../src/user-stores.js');
 
@@ -200,7 +200,7 @@ describe('migrateSettingsTagsIfNeeded', () => {
         expect(Object.keys(await definitionsById())).toEqual(['t1']);
     });
 
-    test('with no source it marks the pass done, and a done pass reads nothing', async () => {
+    test('marks the pass done without a source', async () => {
         await seedEntities();
 
         await migrate();

@@ -100,10 +100,10 @@ async function showOpening(page, swipeId) {
 
 const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 
-test.describe('a group chat\'s first message', () => {
+test.describe('group chat first message', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('offers every member\'s greetings, each by its member, and an edit of one is stored as that member\'s opening', async ({ page }) => {
+    test('offers every member\'s greetings and stores an edit per member', async ({ page }) => {
         const s = stamp();
         const annName = `GroupAnn-${s}`;
         const boName = `GroupBo-${s}`;
@@ -163,7 +163,7 @@ test.describe('a group chat\'s first message', () => {
         expect([reloaded.node_id, reloaded.name, reloaded.swipes]).toEqual([stored.node_id, boName, [...ann, ...bo, edited]]);
     });
 
-    test('two members of one name with the same greeting text are two alternatives, each edited and shown on its own', async ({ page }) => {
+    test('treats same-name members\' identical greetings as two swipes', async ({ page }) => {
         const s = stamp();
         const name = `Twin-${s}`;
         const text = `Hello, I am a twin ${s}`;

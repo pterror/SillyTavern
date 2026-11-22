@@ -40,7 +40,7 @@ test.describe('Zoomed avatar lightbox', () => {
         await expect(page.locator('.zoomed_avatar[forChar] .zoomed_avatar_img')).toBeVisible();
     });
 
-    test('clicking the zoomed avatar shows its image in the lightbox', async ({ page }) => {
+    test('shows the zoomed avatar\'s image in the lightbox on click', async ({ page }) => {
         const zoomedImage = page.locator('.zoomed_avatar[forChar] .zoomed_avatar_img');
         await expect(zoomedImage).toHaveAttribute('src', /.+/);
         const src = await zoomedImage.getAttribute('src');
@@ -54,7 +54,7 @@ test.describe('Zoomed avatar lightbox', () => {
         await expect(page.locator('.zoomed_avatar[forChar]')).toHaveCount(1);
     });
 
-    test('the close button closes the zoomed avatar without showing the lightbox', async ({ page }) => {
+    test('closes from the close button without opening the lightbox', async ({ page }) => {
         await page.locator('.zoomed_avatar[forChar]').hover();
         await page.locator('.zoomed_avatar[forChar] .dragClose').click();
 
@@ -62,7 +62,7 @@ test.describe('Zoomed avatar lightbox', () => {
         await expect(page.locator('.img_enlarged_container')).toHaveCount(0);
     });
 
-    test('the drag handle does not show the lightbox', async ({ page }) => {
+    test('does not open the lightbox from the drag handle', async ({ page }) => {
         await page.locator('.zoomed_avatar[forChar] .drag-grabber').evaluate(el => el.click());
 
         await expect(page.locator('.zoomed_avatar[forChar]')).toHaveCount(1);

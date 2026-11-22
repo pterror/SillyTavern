@@ -115,14 +115,14 @@ const input = (element: HTMLInputElement, value: string) => {
     flush();
 };
 
-test('typed search is a draft sent through the existing query intent', () => {
+test('sends typed search through the query intent', () => {
     const s = mount();
     input(s.host.querySelector<HTMLInputElement>('#character_search_bar')!, 'castle');
     expect(s.changed).toHaveBeenCalledWith({ ...view, text: 'castle' }, true);
     expect(view.text).toBe('');
 });
 
-test('late tag search answers cannot replace the latest results', async () => {
+test('ignores late tag search responses', async () => {
     const s = mount();
     const pending: ((tags: Tag[]) => void)[] = [];
     s.old.searchTags = () =>
@@ -142,7 +142,7 @@ test('late tag search answers cannot replace the latest results', async () => {
     expect(document.querySelector('[data-tag-id="old"]')).toBeNull();
 });
 
-test('a saved-view refresh preserves the rename draft and Escape cancels only that edit', async () => {
+test('keeps the rename draft across a saved-view refresh', async () => {
     const s = mount();
     click(s.host.querySelector('#character_view_picker'));
     click(document.querySelector('[data-action="rename"]'));
@@ -165,7 +165,7 @@ test('a saved-view refresh preserves the rename draft and Escape cancels only th
     expect(document.querySelector('.view_picker_popover')).not.toBeNull();
 });
 
-test('showing tag filters explicitly overrides the legacy bar’s hidden-chip style', () => {
+test('shows tag filters despite the legacy hidden-chip style', () => {
     const s = mount();
     const tags = [{ id: 'used', name: 'Used', icon: '', className: '', title: '', state: 'UNDEFINED', action: false }];
     s.controls.showTags({ tags, folders: [], visible: false, tail: null, expanded: false });
@@ -174,7 +174,7 @@ test('showing tag filters explicitly overrides the legacy bar’s hidden-chip st
     expect(s.host.querySelector<HTMLElement>('#used')?.style.display).toBe('inline-flex');
 });
 
-test('merged tag aliases share one pill while the query keeps its original IDs', async () => {
+test('shows merged tag aliases as one pill', async () => {
     const s = mount();
     s.old.tagNames = async (ids) => ids.map((id) => ({ id, name: 'Merged', shownAs: 'target' }));
     s.controls.showSearch({
@@ -188,7 +188,7 @@ test('merged tag aliases share one pill while the query keeps its original IDs',
     expect(s.changed).not.toHaveBeenCalled();
 });
 
-test('tag-filter snapshots preserve the focused chip when its state changes', () => {
+test('keeps the focused tag-filter chip when its state changes', () => {
     const s = mount();
     const tag = { id: 'used', name: 'Used', icon: '', className: '', title: '', state: 'UNDEFINED', action: false };
     s.controls.showTags({ tags: [tag], folders: [], visible: true, tail: null, expanded: false });
@@ -206,7 +206,7 @@ test('tag-filter snapshots preserve the focused chip when its state changes', ()
     expect(chip.classList.contains('selected')).toBe(true);
 });
 
-test('folder breadcrumbs preserve focused removal buttons across name, look, and order changes', () => {
+test('keeps breadcrumb removal buttons focused across updates', () => {
     const s = mount();
     const folder = (id: string) => ({
         id,

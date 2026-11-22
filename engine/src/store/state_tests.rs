@@ -270,7 +270,7 @@ fn workload(s: &Store, model: &mut Model, rng: &mut Rng, from: u64, n: u64) {
 }
 
 #[test]
-fn the_state_at_every_message_is_the_fold_of_its_path() {
+fn state_is_fold_of_path() {
     let dir = temp_dir("fold");
     let mut model = Model::default();
     let mut rng = Rng(0x2545_f491_4f6c_dd1d);
@@ -316,7 +316,7 @@ fn the_state_at_every_message_is_the_fold_of_its_path() {
 }
 
 #[test]
-fn a_change_moves_with_its_message_and_goes_with_it() {
+fn change_follows_its_message() {
     let dir = temp_dir("moves");
     let s = open(&dir);
     let set = |c: u64, at: Hang, key: &str, v: &str| {
@@ -449,7 +449,7 @@ fn a_change_moves_with_its_message_and_goes_with_it() {
 }
 
 #[test]
-fn a_replys_produced_changes_read_back_reverted_or_not() {
+fn reply_changes_read_back() {
     let dir = temp_dir("produced");
     let s = open(&dir);
     let change = |c: u64, at: Hang, author: u64, key: &str, v: Option<&str>| {
@@ -536,7 +536,7 @@ fn a_replys_produced_changes_read_back_reverted_or_not() {
 }
 
 #[test]
-fn a_root_clear_removes_the_roots_changes_and_their_reverts_in_slices_and_resumes_after_a_crash() {
+fn root_clear_runs_in_slices() {
     let dir = temp_dir("root-clear");
     let s = open(&dir);
     let set = |c: u64, at: Hang, k: &str| {
@@ -699,7 +699,7 @@ fn book(e: u64) -> Record {
 }
 
 #[test]
-fn an_unset_clears_a_changes_value_in_place_and_its_book_link_with_it() {
+fn unset_clears_value_and_book_link() {
     let dir = temp_dir("unset");
     let s = open(&dir);
     s.commit_wait(vec![
@@ -812,7 +812,7 @@ fn an_unset_clears_a_changes_value_in_place_and_its_book_link_with_it() {
 }
 
 #[test]
-fn a_root_clear_drops_the_roots_book_links() {
+fn root_clear_drops_book_links() {
     let dir = temp_dir("clear-links");
     let s = open(&dir);
     let mut recs = vec![book(100), append(0, None, 1, 0)];
@@ -838,7 +838,7 @@ fn a_root_clear_drops_the_roots_book_links() {
 }
 
 #[test]
-fn a_bulk_load_indexes_its_chats_book_links() {
+fn bulk_load_indexes_book_links() {
     let dir = temp_dir("bulk-links");
     let s = open(&dir);
     let mut l = s.loader().unwrap();

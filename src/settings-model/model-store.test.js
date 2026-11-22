@@ -34,7 +34,7 @@ async function open(name) {
 
 const json = value => JSON.parse(JSON.stringify(value));
 
-test('a chat completion preset with its prompts and orders comes back as it was written', async () => {
+test('round-trips a chat completion preset with prompts and orders', async () => {
     const lib = await open('preset');
     const file = JSON.parse(fs.readFileSync(path.join(CONTENT, 'presets/openai/Default.json'), 'utf8'));
     const { preset } = presetFromUpstream('openai', 'Default', file);
@@ -44,14 +44,14 @@ test('a chat completion preset with its prompts and orders comes back as it was 
     assert.ok(main && typeof main.values.content === 'string');
 });
 
-test('text and JSON values stay apart; scalar lists keep their order', async () => {
+test('keeps text and JSON values apart', async () => {
     const lib = await open('values');
     const d = draft(TYPE.samplerPreset, 'textgenerationwebui:T', { a: 'text', b: '"quoted"', c: 1, d: true, e: null, f: { x: [1] } }, { 0: ['6', '0', '1'] });
     await writeDrafts(lib, [d]);
     assert.deepEqual(await readDraft(lib, TYPE.samplerPreset, 'textgenerationwebui:T'), d);
 });
 
-test('rewriting replaces what changed: a value, a list, a part gone', async () => {
+test('replaces only what changed on rewrite', async () => {
     const lib = await open('rewrite');
     const prompts = [{ identifier: 'a', content: 'A' }, { identifier: 'b', content: 'B' }, { identifier: 'c', content: 'C' }];
     const first = presetFromUpstream('openai', 'P', { temperature: 1, prompts }).preset;
@@ -62,7 +62,7 @@ test('rewriting replaces what changed: a value, a list, a part gone', async () =
     assert.equal(await readDraft(lib, TYPE.chatPrompt, 'openai:P:b'), null);
 });
 
-test('refs are stored as ids: a profile names its connection and bundles, a name naming nothing a placeholder', async () => {
+test('stores refs as ids', async () => {
     const lib = await open('refs');
     const connection = draft(TYPE.connection, 'c1', { type: 'openai:claude', model: 'claude-x' });
     const { profiles } = profilesFromUpstream({ profiles: [{ id: 'p1', mode: 'cc', name: 'Claude', api: 'claude', preset: 'Default', proxy: 'Mine', exclude: [] }] }, () => 'c1');
@@ -75,7 +75,7 @@ test('refs are stored as ids: a profile names its connection and bundles, a name
     assert.deepEqual(await readDraft(lib, TYPE.connectionProfile, 'p1'), json(profiles[0]));
 });
 
-test('ref lists, and part lists of parts with lists', async () => {
+test('round-trips ref lists and nested part lists', async () => {
     const lib = await open('lists');
     const { presets } = regexPresetsFromUpstream([{ id: 'rp', name: 'Mine', isSelected: false, global: [{ id: 'r1' }, { id: 'r2' }], scoped: [], preset: [] }], () => 'x');
     const { set } = quickReplySetFromUpstream('Tools', { version: 2, name: 'Tools', qrList: [{ id: 1, label: 'Go', contextList: [{ set: 'Other', isChained: true }] }] });
@@ -84,7 +84,7 @@ test('ref lists, and part lists of parts with lists', async () => {
     assert.deepEqual(await readDraft(lib, TYPE.quickReplySet, 'Tools'), json(set));
 });
 
-test('every write keeps its history', async () => {
+test('keeps history for every write', async () => {
     const lib = await open('history');
     const d = draft(TYPE.proxy, 'P', { url: 'http://a', password: '' });
     const ids = await writeDrafts(lib, [d]);
@@ -94,7 +94,7 @@ test('every write keeps its history', async () => {
     assert.deepEqual(history.changes.map(c => c.kind), ['set', 'set']);
 });
 
-test('a catalog reads a page at a time in key order, parts with their holders, a deleted one gone', async () => {
+test('pages a catalog in key order', async () => {
     const lib = await open('catalog');
     const proxies = ['b', 'a', 'c', 'd'].map(name => draft(TYPE.proxy, name, { url: `http://${name}`, password: '' }));
     await writeDrafts(lib, proxies);
@@ -109,7 +109,7 @@ test('a catalog reads a page at a time in key order, parts with their holders, a
     assert.deepEqual((await readCatalog(lib, TYPE.chatPrompt, { limit: 10 })).drafts.map(d => d.key), ['openai:P:y']);
 });
 
-test('a character\'s statements outlive a write of its card, and aren\'t the card\'s', async () => {
+test('keeps character statements through a card write', async () => {
     const lib = await open('statements');
     const card = name => JSON.stringify({ name, description: '', personality: '', scenario: '', first_mes: 'Hello.', mes_example: '', spec: 'chara_card_v2', spec_version: '2.0', data: { name, description: '', personality: '', scenario: '', first_mes: 'Hello.', mes_example: '', creator_notes: '', system_prompt: '', post_history_instructions: '', alternate_greetings: [], tags: [], creator: '', character_version: '', extensions: {} } });
     const { id } = await lib.writeCard({}, 'cara.png', card('Cara'));

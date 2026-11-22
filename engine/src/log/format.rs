@@ -1485,7 +1485,7 @@ mod tests {
     }
 
     #[test]
-    fn wtf8_round_trips_every_js_string() {
+    fn wtf8_round_trips_js_strings() {
         let cases: Vec<Vec<u16>> = vec![
             "".encode_utf16().collect(),
             "héllo wörld ✓ 😀".encode_utf16().collect(),
@@ -1587,7 +1587,7 @@ mod tests {
     }
 
     #[test]
-    fn out_of_range_values_are_refused() {
+    fn out_of_range_values_are_rejected() {
         let k = kind_by_name("fav").unwrap();
         assert!(Record::new(k, vec![Value::Id(MAX_ID + 1), Value::Bit(true)]).is_err());
         assert!(Record::new(k, vec![Value::Absent, Value::Bit(true)]).is_err());
@@ -1624,7 +1624,7 @@ mod tests {
     }
 
     #[test]
-    fn ids_are_deltas_within_the_context() {
+    fn ids_are_context_deltas() {
         let fav = kind_by_name("fav").unwrap();
         let f = |id| Record::new(fav, vec![Value::Id(id), Value::Bit(true)]).unwrap();
         let b = round_trip(&[f(1 << 33), f(1 << 33)]);

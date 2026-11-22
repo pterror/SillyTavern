@@ -60,7 +60,7 @@ async function fresh(engine) {
 }
 
 for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
-    test(`${kind}: a reply edited to another reply's exact text goes to that one when finished, and is refused while typed`, async () => {
+    test(`${kind}: matches a finished reply edit to the identical swipe`, async () => {
         const { store, chats, t, id, send, shown, textOf, edit } = await fresh(engine);
         await send(null, ['g']);
         await send('g', ['u1', 'b1', 'u2']);
@@ -92,7 +92,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: matching a stored alternative reparents the displayed continuation and retains other branches`, async () => {
+    test(`${kind}: reparents the visible continuation onto a matched swipe`, async () => {
         const { store, chats, t, id, send, shown, edit } = await fresh(engine);
         await send(null, ['g', 'u1', 'b1', 'target child']);
         await send('u1', ['b1x', 'my child', 'my end']);
@@ -110,7 +110,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: a stored opening edited to another stored opening's exact text goes to that one`, async () => {
+    test(`${kind}: matches an edited greeting to the identical stored greeting`, async () => {
         const { store, id, send, shown, textOf, edit } = await fresh(engine);
         await send(null, ['Own A']);
         await send(null, ['Own B']);
@@ -129,7 +129,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: a stored opening edited to a card greeting's exact text shows that greeting; one with other whitespace stays an edit`, async () => {
+    test(`${kind}: matches an edited greeting to the identical card greeting`, async () => {
         const { store, chats, t, id, send, shown, textOf, edit, card, chosen } = await fresh(engine);
         await send(null, [said('Greeting 2, edited', { greeting_id: 7 })]);
         assert.deepEqual(await shown(), ['Greeting 2, edited']);
@@ -149,7 +149,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: a stored opening edited to a card greeting's exact text, with a conversation after it, stores that greeting and moves the conversation under it`, async () => {
+    test(`${kind}: moves the conversation under a matched card greeting`, async () => {
         const { store, chats, t, id, send, shown, textOf, edit, card, chosen } = await fresh(engine);
         await send(null, [said('Greeting 2, edited', { greeting_id: 7 }), 'u1', 'b1']);
         await send('u1', ['b1x']);
@@ -181,7 +181,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: a card greeting's edit stored as an opening goes to the alternative with its exact text: a stored opening, or another card greeting`, async () => {
+    test(`${kind}: matches an edited card greeting to the identical swipe`, async () => {
         const { store, chats, t, id, send, shown, chosen } = await fresh(engine);
         await send(null, ['Own A']);
         const count = async () => (await chats.children(t, null)).length;
@@ -205,7 +205,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.deepEqual(await chats.showSameAlternative({ tree: t, treeSpeaker: ivy, after: null, content: from(5, 'Greeting 3'), typing: false, actor: a }), { node_id: id['Greeting 3'] }, 'a greeting held by a stored opening is that opening');
         await store.close();
     });
-    test(`${kind}: an edit with another alternative's text by another author stays an edit: a persona by its avatar key, a character by its id, never by name`, async () => {
+    test(`${kind}: keeps an edit whose match has another author`, async () => {
         const { store, chats, t, id, send, shown, textOf, edit } = await fresh(engine);
         const as = (/** @type {string} */ mes, /** @type {Record<string, any>} */ who) => ({ ...said(mes), ...who });
         await send(null, ['g']);
@@ -230,7 +230,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: a card greeting's author is the character: a user's opening with its text, or another character's, stays an edit`, async () => {
+    test(`${kind}: treats the character as a card greeting's author`, async () => {
         const { store, chats, t, id, send, shown, textOf, edit, chosen } = await fresh(engine);
         await send(null, [{ ...said('Mine'), is_user: true, name: 'You', persona: 'a.png' }]);
         await send(null, [{ ...said('Theirs'), original_avatar: rowan.avatar }]);
@@ -242,7 +242,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: an opening with a card greeting's text but for whitespace is not linked to it, and the greeting stays listed`, async () => {
+    test(`${kind}: does not link a greeting differing only in whitespace`, async () => {
         const { store, chats, t, id, send, card } = await fresh(engine);
         await send(null, [said(' Greeting 2\n', { greeting_id: 7 })]);
         const [opening] = await chats.openings(t);
@@ -254,7 +254,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: a message sent with an alternative's text and author is that alternative; a name never counts`, async () => {
+    test(`${kind}: matches a sent message to the swipe with its text and author`, async () => {
         const { store, chats, t, id, send } = await fresh(engine);
         const user = (/** @type {string} */ name, /** @type {string} */ persona) => ({ ...said('u1'), is_user: true, name, persona });
         const append = async (/** @type {Record<string, any>} */ content, after = id.g) => (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after, contents: [content], actor: a })).node_ids[0];
@@ -271,7 +271,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: a message grafted with an alternative's text and author is that alternative; a name never counts`, async () => {
+    test(`${kind}: matches a grafted message to the swipe with its text and author`, async () => {
         const { store, chats, t, id, send } = await fresh(engine);
         await send(null, ['g']);
         await send('g', ['u1', 'b1']);
@@ -282,7 +282,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: an opening added with a stored opening's text and author is that opening; a name never counts`, async () => {
+    test(`${kind}: matches an added greeting to the stored one with its text and author`, async () => {
         const { store, chats, t } = await fresh(engine);
         const add = async (/** @type {Record<string, any>} */ content) => (await chats.addOpenings({ tree: t, treeSpeaker: ivy, contents: [content], actor: { user: a.user } })).node_ids[0];
         const hi = await add(said('Hi'));
@@ -296,7 +296,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: an import keeps alternatives apart by author and merges them by author, whatever their names`, async () => {
+    test(`${kind}: separates and merges imported swipes by author, not name`, async () => {
         const { store, chats, t } = await fresh(engine);
         const child = async (/** @type {string | null} */ parent) => {
             const [p] = parent === null ? [null] : await chats.messageIds([parent]);

@@ -23,7 +23,7 @@ async function setClickToEdit(page, value) {
     }, value);
 }
 
-test.describe('Clicking a link in a chat message with click to edit on', () => {
+test.describe('chat message link with click to edit', () => {
     test.beforeEach(testSetup.awaitST);
 
     test.beforeEach(async ({ page }) => {
@@ -52,7 +52,7 @@ test.describe('Clicking a link in a chat message with click to edit on', () => {
         await expect(page.locator('#chat .mes').last().locator('.mes_text a[href]')).toHaveText('the message link');
     });
 
-    test('a link in the message text does not enter edit mode; the words around it do', async ({ page }) => {
+    test('enters edit mode from the text but not a link', async ({ page }) => {
         const previous = await setClickToEdit(page, true);
         try {
             const message = page.locator('#chat .mes').last();
@@ -67,7 +67,7 @@ test.describe('Clicking a link in a chat message with click to edit on', () => {
         }
     });
 
-    test('a link in the reasoning block does not enter edit mode; the words around it do', async ({ page }) => {
+    test('enters edit mode from reasoning but not a link', async ({ page }) => {
         const previous = await setClickToEdit(page, true);
         try {
             const message = page.locator('#chat .mes').last();

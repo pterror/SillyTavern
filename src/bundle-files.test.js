@@ -19,7 +19,7 @@ function directories() {
     return /** @type {any} */ (dirs);
 }
 
-test('upstream preset API ids name their groups', () => {
+test('maps upstream preset API ids to their groups', () => {
     assert.equal(groupOfApi('openai'), 'preset.openai');
     assert.equal(groupOfApi('koboldhorde'), 'preset.kobold');
     assert.equal(groupOfApi('kobold'), 'preset.kobold');
@@ -28,7 +28,7 @@ test('upstream preset API ids name their groups', () => {
     assert.equal(groupOfApi('nope'), undefined);
 });
 
-test('a bundle file is written under its sanitized name, read, renamed and deleted', () => {
+test('writes, reads, renames and deletes a bundle file by sanitized name', () => {
     const dirs = directories();
     assert.equal(writeBundleFile(dirs, 'preset.openai', 'My/Preset', { temperature: 1 }), 'MyPreset');
     assert.deepEqual(readBundleFile(dirs, 'preset.openai', 'MyPreset'), { temperature: 1 });
@@ -45,7 +45,7 @@ test('a bundle file is written under its sanitized name, read, renamed and delet
     assert.equal(writeBundleFile(dirs, 'nope', 'X', {}), undefined);
 });
 
-test('a group\'s files listed by name, skipping what isn\'t JSON, in locale or code-unit order', () => {
+test('lists a group\'s JSON files in locale or code-unit order', () => {
     const dirs = directories();
     const folder = dirs[BUNDLE_FOLDERS.theme];
     fs.writeFileSync(path.join(folder, 'b.json'), '{"name":"b"}');

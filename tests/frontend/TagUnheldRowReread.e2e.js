@@ -62,8 +62,8 @@ async function takeInEntityTagChanges(page) {
     });
 }
 
-test.describe('a tag drawn without its definition', () => {
-    test('a row carrying a tag the page does not hold reads the tag and shows it', async ({ page }) => {
+test.describe('tag rendered without its definition', () => {
+    test('fetches and shows an unloaded tag on a row', async ({ page }) => {
         await loadApp(page);
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
         await page.route('**/api/tags/changes', route => route.fulfill({ status: 500 }));
@@ -90,8 +90,8 @@ test.describe('a tag drawn without its definition', () => {
     });
 });
 
-test.describe('a row on screen the page does not hold', () => {
-    test('shows a tag put on it elsewhere, and the merge target of a tag deleted elsewhere', async ({ page }) => {
+test.describe('unloaded visible row', () => {
+    test('shows tags assigned or merged elsewhere', async ({ page }) => {
         await loadApp(page);
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
         const stamp = `${Date.now()}`;

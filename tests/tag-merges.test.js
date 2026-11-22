@@ -4,25 +4,25 @@ import { clearMergedTags, mergedTagTarget, shownTagIds, tagReadDrops, takeInMerg
 
 beforeEach(() => clearMergedTags());
 
-describe('a merged tag id on the page', () => {
-    test('draws as its target, once next to the target itself', () => {
+describe('merged tag ids', () => {
+    test('renders as its target, once alongside the target', () => {
         takeInMergedTags({ x: 'y', old: 'y' });
         expect(shownTagIds(['x', 'z'])).toEqual([{ id: 'x', shownId: 'y' }, { id: 'z', shownId: 'z' }]);
         expect(shownTagIds(['x', 'y', 'old']).map(t => t.shownId)).toEqual(['y']);
         expect(mergedTagTarget('z')).toBe('z');
     });
 
-    test('a tag read replaces a held merged tag with its target and drops a gone one, as the change feed does', () => {
+    test('replaces cached merged tags with their targets on fetch', () => {
         expect(tagReadDrops({ tags: [], gone: ['d'], merged: { x: 'y' } })).toEqual([{ id: 'd' }, { id: 'x', replaceWithId: 'y' }]);
         expect(tagReadDrops({ tags: [], gone: [] })).toEqual([]);
     });
 
-    test('a saved filter on a merged id is moved to its target: the read names its replacement, not a removal', () => {
+    test('moves a saved filter to the merge target', () => {
         const drops = new Map(tagReadDrops({ gone: [], merged: { x: 'y' } }).map(drop => [drop.id, drop.replaceWithId]));
         expect(drops.get('x')).toBe('y');
     });
 
-    test('a read without merges keeps nothing as merged', () => {
+    test('keeps nothing merged after a fetch without merges', () => {
         takeInMergedTags(undefined);
         takeInMergedTags({ a: 7, b: 'b' });
         expect(shownTagIds(['a', 'b']).map(t => t.shownId)).toEqual(['a', 'b']);

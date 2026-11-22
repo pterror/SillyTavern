@@ -103,8 +103,8 @@ beforeEach(() => {
     };
 });
 
-describe('how a tab gets its session', () => {
-    test('a fresh tab waits for the server to give it one; until then it sends none', async () => {
+describe('tab session', () => {
+    test('sends no session until the server gives one', async () => {
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
         await tick();
@@ -126,7 +126,7 @@ describe('how a tab gets its session', () => {
         expect(lastStream().url.searchParams.get('token')).toBe(token);
     });
 
-    test('a reload goes on with its own session', async () => {
+    test('keeps its session on reload', async () => {
         globalThis.sessionStorage.setItem('st:tab-session', 's2');
         globalThis.sessionStorage.setItem('st:tab-token', 'token-abc');
         const tab = await load();
@@ -141,7 +141,7 @@ describe('how a tab gets its session', () => {
         expect(tab.tabSession()).toBe('s2');
     });
 
-    test('a duplicated tab finds its session held here and forks it from where it was', async () => {
+    test('forks the session of a duplicated tab', async () => {
         globalThis.sessionStorage.setItem('st:tab-session', 's3');
         globalThis.sessionStorage.setItem('st:tab-place', JSON.stringify({ length: 5, cursor: 4 }));
         globalThis.sessionStorage.setItem('st:tab-chats', JSON.stringify({ 'g:g1': '7' }));
@@ -159,7 +159,7 @@ describe('how a tab gets its session', () => {
         expect(ourLocks).toEqual(['st-session:fork-of-s3']);
     });
 
-    test('a restored tab whose session another tab took forks from its own last place', async () => {
+    test('forks a restored tab whose session was taken', async () => {
         globalThis.sessionStorage.setItem('st:tab-session', 's4');
         globalThis.sessionStorage.setItem('st:tab-place', JSON.stringify({ length: 2, cursor: 2 }));
         const tab = await load();
@@ -177,7 +177,7 @@ describe('how a tab gets its session', () => {
         expect(tab.sessionHeaderValue()).toBe('fork-of-s4');
     });
 
-    test('the tab keeps where it is as its session moves and switches chats', async () => {
+    test('keeps its place as the session moves and switches chats', async () => {
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
         await tick();
@@ -197,7 +197,7 @@ describe('how a tab gets its session', () => {
         expect(got).toEqual([{ type: 'tags-changed' }, { type: 'views-changed' }]);
     });
 
-    test('a deleted session leaves the tab with none, and it makes its own without asking for another', async () => {
+    test('leaves the tab without a session after a delete', async () => {
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
         await tick();
@@ -214,8 +214,8 @@ describe('how a tab gets its session', () => {
     });
 });
 
-describe('answers about the tab\'s session', () => {
-    test('a moved session becomes the tab\'s; a gone one leaves it with none; both read from fetch and jQuery answers', async () => {
+describe('session responses', () => {
+    test('follows moved and deleted sessions in fetch and jQuery responses', async () => {
         globalThis.EventSource = undefined;
         const tab = await load();
         await tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
@@ -242,7 +242,7 @@ describe('answers about the tab\'s session', () => {
         expect(tab.sessionHeaderValue()).toBe('s7');
     });
 
-    test('with no storage, the tab keeps its session in memory', async () => {
+    test('keeps the session in memory without storage', async () => {
         globalThis.EventSource = undefined;
         const broken = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); }, removeItem: () => {} };
         globalThis.sessionStorage = broken;
@@ -273,7 +273,7 @@ describe('tabs sharing a token without Web Locks', () => {
         return tab;
     }
 
-    test('a tab announces its session, token and load time, and does not wait for an answer', async () => {
+    test('announces its session without waiting for a response', async () => {
         const tab = await openTab();
         expect(channels.length).toBe(1);
         expect(channels[0].name).toBe('st-tab-token');
@@ -285,7 +285,7 @@ describe('tabs sharing a token without Web Locks', () => {
         expect(tab.tabSession()).toBe('s9');
     });
 
-    test('the tab that loaded earlier answers and keeps its session and token', async () => {
+    test('keeps the session and token of the earlier tab', async () => {
         const tab = await openTab();
         const { loaded, tie } = channels[0].posted[0];
         channels[0].hear({ type: 'hello', session: 's9', token: 'tok-9tok-9', loaded: loaded + 5, tie });
@@ -296,7 +296,7 @@ describe('tabs sharing a token without Web Locks', () => {
         expect(tab.tabSession()).toBe('s9');
     });
 
-    test('the tab that loaded later forks from where it is, and its stream follows with a new token', async () => {
+    test('forks the later tab with a new token', async () => {
         const tab = await openTab();
         const { loaded, tie } = channels[0].posted[0];
         channels[0].hear({ type: 'here', session: 's9', token: 'tok-9tok-9', loaded: loaded - 5, tie });
@@ -315,7 +315,7 @@ describe('tabs sharing a token without Web Locks', () => {
         expect(forks.length).toBe(1);
     });
 
-    test('equal load times are broken by the random number: the larger one forks', async () => {
+    test('breaks load-time ties by the random number', async () => {
         const tab = await openTab();
         const { loaded, tie } = channels[0].posted[0];
         channels[0].hear({ type: 'here', token: 'tok-9tok-9', loaded, tie: tie + 0.5 });
@@ -328,7 +328,7 @@ describe('tabs sharing a token without Web Locks', () => {
         expect(tab.tabSession()).toBe('fork-of-s9');
     });
 
-    test('another tab\'s token is none of this tab\'s business', async () => {
+    test('ignores the token of another tab', async () => {
         const tab = await openTab();
         const { loaded, tie } = channels[0].posted[0];
         channels[0].hear({ type: 'hello', session: 's1', token: 'other-tab-token', loaded: loaded - 5, tie });
@@ -338,7 +338,7 @@ describe('tabs sharing a token without Web Locks', () => {
         expect(tab.tabToken()).toBe('tok-9tok-9');
     });
 
-    test('a tab with no session yet takes a new token and asks for its session again', async () => {
+    test('takes a new token without a session', async () => {
         globalThis.sessionStorage.setItem('st:tab-token', 'tok-9tok-9');
         withoutLocks();
         const tab = await load();
@@ -355,7 +355,7 @@ describe('tabs sharing a token without Web Locks', () => {
         await ready;
     });
 
-    test('where Web Locks exist, no channel is opened', async () => {
+    test('opens no channel where Web Locks exist', async () => {
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
         await tick();
@@ -365,11 +365,11 @@ describe('tabs sharing a token without Web Locks', () => {
     });
 });
 
-describe('a stream that does not answer', () => {
+describe('unresponsive stream', () => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
 
-    test('a fresh tab goes on after the wait with none, asks to be given a session, and takes the one the stream gives', async () => {
+    test('takes the session the stream gives after the wait', async () => {
         const tab = await load();
         let loaded = false;
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' })).then(() => loaded = true);
@@ -388,7 +388,7 @@ describe('a stream that does not answer', () => {
         expect(tab.tabPlace()).toEqual({ length: 1, cursor: 1 });
     });
 
-    test('a tab with a stored session goes on with it', async () => {
+    test('keeps a stored session', async () => {
         globalThis.sessionStorage.setItem('st:tab-session', 's13');
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
@@ -400,7 +400,7 @@ describe('a stream that does not answer', () => {
         expect(tab.sessionHeaderValue()).toBe('s13');
     });
 
-    test('a session the server moves meanwhile is kept, and the stream follows it', async () => {
+    test('keeps a session the server moves meanwhile', async () => {
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
         await jest.advanceTimersByTimeAsync(tab.STREAM_WAIT_MS);
@@ -410,7 +410,7 @@ describe('a stream that does not answer', () => {
         expect(lastStream().url.searchParams.get('session')).toBe('s14');
     });
 
-    test('a stream that answers in time costs no wait', async () => {
+    test('adds no wait when the stream responds in time', async () => {
         const tab = await load();
         const ready = tab.prepareTabSession(() => ({ 'X-CSRF-Token': 't' }));
         await jest.advanceTimersByTimeAsync(0);

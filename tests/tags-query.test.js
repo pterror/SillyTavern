@@ -191,7 +191,7 @@ const FILTERS = [
 ];
 
 describe('POST /api/tags/query', () => {
-    test('ifHash: the answer carries its hash, and is only "unchanged" while the page is what the hash was made of', async () => {
+    test('returns "unchanged" only for the current page ifHash', async () => {
         await seed(mixedTags());
         const ask = { sort: { field: 'alphabetical' }, filter: { used: true }, pageSize: 5 };
 
@@ -218,7 +218,7 @@ describe('POST /api/tags/query', () => {
     });
 
     describe('restCount, indexed path', () => {
-        test('a full page with more after it answers how many match after it; others answer no rest', async () => {
+        test('counts the rows after a full page', async () => {
             await seed(mixedTags());
             for (const sort of SORTS) {
                 for (const filter of [{}, { folders: true }, { contains: 'a', folders: true }, { used: true }]) {
@@ -240,7 +240,7 @@ describe('POST /api/tags/query', () => {
     });
 
     describe('indexed path', () => {
-        test('every sort and filter pages through exactly the expected order, following cursors', async () => {
+        test('pages every sort and filter in the expected order', async () => {
             await seed(mixedTags());
             for (const sort of SORTS) {
                 for (const filter of FILTERS) {
@@ -252,7 +252,7 @@ describe('POST /api/tags/query', () => {
             }
         });
 
-        test('tags marked deleted are left out', async () => {
+        test('omits deleted tags', async () => {
             await seed(mixedTags());
             await user.store.lib.tags.delete('t002', null);
             await user.store.lib.tags.delete('t014', null);
@@ -267,7 +267,7 @@ describe('POST /api/tags/query', () => {
     });
 
     describe('counts, indexed path', () => {
-        test('counts are given only when asked, for the rows on the page, from tag_usage', async () => {
+        test('counts page rows from tag_usage only when asked', async () => {
             await seed(mixedTags());
             const usage = new Map(model.map(({ tag, count }) => [tag.id, count]));
             for (const sort of SORTS) {
@@ -286,7 +286,7 @@ describe('POST /api/tags/query', () => {
             }
         });
 
-        test('a merged tag\'s carriers count for the tag it merges into, listed as approximate until they have moved', async () => {
+        test('counts merged carriers toward the target as approximate', async () => {
             for (const tag of [{ id: 'source', name: 'Source' }, { id: 'target', name: 'Target' }, { id: 'other', name: 'Other' }]) await user.store.lib.writeTag(tag);
             for (const name of ['a.png', 'b.png']) await user.store.lib.writeCard(directories, name, JSON.stringify({ name, data: { name, tags: [], extensions: {} } }));
             await user.store.lib.assignTag(TYPE.character, 'a.png', 'source', true);
@@ -306,7 +306,7 @@ describe('POST /api/tags/query', () => {
             expect(body.approximate).toEqual([]);
         });
 
-        test('a character written in a batch of imports counts, once, and a count of 0 is a tag prune would delete', async () => {
+        test('counts a batch-imported character once', async () => {
             for (const tag of [{ id: 'buffered', name: 'Buffered' }, { id: 'both', name: 'Both' }, { id: 'unused', name: 'Unused' }]) await user.store.lib.writeTag(tag);
             const card = name => JSON.stringify({ name, data: { name, tags: [], extensions: {} } });
             const lib = user.store.lib;
@@ -334,7 +334,7 @@ describe('POST /api/tags/query', () => {
         });
     });
 
-    test('the sort defaults to manual and the page size to 50, clamped to 500', async () => {
+    test('defaults to manual sort and 50 rows, clamped to 500', async () => {
         const tags = Array.from({ length: 620 }, (_, i) => ({ id: `p${String(i).padStart(4, '0')}`, name: `P ${619 - i}`, sort_order: i % 5 === 0 ? undefined : 1000 - i }));
         await seed(tags);
         const first = await query({});
@@ -344,7 +344,7 @@ describe('POST /api/tags/query', () => {
         expect((await query({ pageSize: 'x' })).body.rows).toHaveLength(50);
     });
 
-    test('bad input is a 400', async () => {
+    test('400s for bad input', async () => {
         await seed(mixedTags());
         const manualCursor = (await query({ pageSize: 2 })).body.cursor;
         const cases = [

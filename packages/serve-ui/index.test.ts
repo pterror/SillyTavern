@@ -44,7 +44,7 @@ async function start(dev: boolean, outDir = built) {
     return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, entry: served.entry() };
 }
 
-test('a build of this source is served: its entry, cached for good, and nothing else', async () => {
+test('serves a matching build with an immutable entry only', async () => {
     const { origin, entry } = await start(false);
     const manifest = JSON.parse(fs.readFileSync(path.join(built, 'ui/.vite/manifest.json'), 'utf8')) as Record<
         string,
@@ -62,7 +62,7 @@ test('a build of this source is served: its entry, cached for good, and nothing 
     expect(lib).toMatch(/export\s*\{[^}]*\bFuse\b/);
 });
 
-test('a build of other source is replaced by the release for this one', async () => {
+test('replaces a build of other source with its release', async () => {
     const stale = path.join(temp, 'stale');
     fs.cpSync(built, stale, { recursive: true });
     fs.writeFileSync(path.join(stale, '.source-hash'), 'other source');
@@ -75,13 +75,13 @@ test('a build of other source is replaced by the release for this one', async ()
     }
 });
 
-test('with no release for this source, it is built here (the dev dependencies are installed)', async () => {
+test('builds locally when no release matches the source', async () => {
     const empty = path.join(temp, 'empty');
     expect(await ensureUi({ outDir: empty, releases: releasesUrl.value })).toBe('built');
     expect(await ensureUi({ outDir: empty, releases: releasesUrl.value })).toBe('current');
 });
 
-test('a release that would write outside the build is refused', async () => {
+test('rejects a release that writes outside the build', async () => {
     const target = path.join(temp, 'refused');
     published.bundle = JSON.stringify({ files: { '../escaped.txt': Buffer.from('x').toString('base64') } });
     try {
@@ -92,7 +92,7 @@ test('a release that would write outside the build is refused', async () => {
     }
 });
 
-test("dev: a module is compiled when asked for, JSX by Solid's compiler", async () => {
+test('compiles a module on request in dev mode, including JSX', async () => {
     const { origin } = await start(true);
     const response = await fetch(`${origin}/ui/test/jsx-fixture.tsx`);
     expect(response.status).toBe(200);
@@ -102,7 +102,7 @@ test("dev: a module is compiled when asked for, JSX by Solid's compiler", async 
     expect(await (await fetch(`${origin}/ui/entry.js`)).text()).toBe(`export * from '/ui/src/main.tsx';\n`);
 });
 
-test('the libraries are built beside the page, sharing one copy of what both use', async () => {
+test('builds the libraries beside the page with shared code once', async () => {
     const lib = fs.readFileSync(path.join(built, 'lib/lib.js'), 'utf8');
     expect(lib).toMatch(/export\s*\{[^}]*\bFuse\b/);
     const editor = fs.readFileSync(path.join(built, 'lib/live-editor-lib.js'), 'utf8');
@@ -115,11 +115,11 @@ test('the libraries are built beside the page, sharing one copy of what both use
     expect(holding).toHaveLength(1);
 });
 
-test('the release a source is published as is named by its hash', async () => {
+test("names a source's release by its hash", async () => {
     expect(uiReleaseKey(await uiSourceHash())).toMatch(/^[0-9a-f]{16}$/);
 });
 
-test('the source hash covers every file that shapes the build, and nothing installed, built or tested', async () => {
+test('hashes every build input and no installed, built or test file', async () => {
     const files = (await Promise.all((await sources()).map(filesOf)))
         .flat()
         .map((file) => path.relative(path.resolve(import.meta.dirname, '..'), file));

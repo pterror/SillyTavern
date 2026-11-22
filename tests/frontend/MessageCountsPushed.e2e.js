@@ -89,7 +89,7 @@ function generating(page) {
     return page.evaluate(() => stTest.context().chat.some((_, mesId) => stTest.context().isReplyGenerating?.(mesId)) || document.querySelector('#mes_stop')?.checkVisibility());
 }
 
-test('counts the server has to make come after the answer, newest first, into counters that keep their place', async ({ page }) => {
+test('pushes server counts after the response, newest first', async ({ page }) => {
     const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const { mock, avatar } = await setUp(page, `Pushed ${s}`);
     try {
@@ -116,7 +116,7 @@ test('counts the server has to make come after the answer, newest first, into co
     }
 });
 
-test('a pushed count for another tokenizer or another text is not shown', async ({ page }) => {
+test('ignores a pushed count for another tokenizer or text', async ({ page }) => {
     const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const { mock, avatar } = await setUp(page, `Stale ${s}`);
     try {
@@ -142,7 +142,7 @@ test('a pushed count for another tokenizer or another text is not shown', async 
     }
 });
 
-test('an edit in flight shows its count as waiting, and a failed edit shows no count beside its text', async ({ page }) => {
+test('shows a pending count during an edit and none after a failure', async ({ page }) => {
     const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const { mock, avatar } = await setUp(page, `Edit ${s}`);
     try {
@@ -178,7 +178,7 @@ test('an edit in flight shows its count as waiting, and a failed edit shows no c
     }
 });
 
-test('a message a failed generation stored gets its count, and the page asks for none', async ({ page }) => {
+test('counts a message stored by a failed generation without requesting', async ({ page }) => {
     const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const { mock } = await setUp(page, `Failed ${s}`);
     try {
@@ -198,7 +198,7 @@ test('a message a failed generation stored gets its count, and the page asks for
     }
 });
 
-test('a model the backend swapped in recounts the shown messages with its own tokenizer', async ({ page }) => {
+test('recounts visible messages with a swapped-in model\'s tokenizer', async ({ page }) => {
     const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const { mock, avatar } = await setUp(page, `Swap ${s}`);
     try {
@@ -221,7 +221,7 @@ test('a model the backend swapped in recounts the shown messages with its own to
 });
 
 for (const inGroup of [false, true]) {
-    test(`a sent message's count comes while its reply still streams${inGroup ? ' (group)' : ''}`, async ({ page }) => {
+    test(`counts a sent message while its reply streams${inGroup ? ' (group)' : ''}`, async ({ page }) => {
         const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const long = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ');
         const { mock, avatar } = await setUp(page, `Streaming ${s}`, { streaming: true, mockOptions: { reply: () => `Reply ${s} ${long}`, delayMs: 500, pieceDelayMs: 150 } });

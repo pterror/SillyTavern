@@ -22,7 +22,7 @@ const ok = (property: string, value: string, fonts: ReadonlySet<string> | 'any' 
 const refused = (property: string, value: string, fonts: ReadonlySet<string> | 'any' = new Set()) =>
     isRefusal(sanitizeDeclaration(property, value, fonts));
 
-test('colors, gradients and text clipped to a background are kept as written, spaces folded', () => {
+test('keeps colors, gradients and background-clipped text as written', () => {
     expect(ok('color', 'rgb(200 10 10 / 50%)')).toEqual({ property: 'color', value: 'rgb(200 10 10 / 50%)' });
     expect(ok('Color', '  #c0ffee ')).toEqual({ property: 'color', value: '#c0ffee' });
     expect(ok('color', 'var(--SmartThemeQuoteColor)').value).toBe('var(--SmartThemeQuoteColor)');
@@ -38,7 +38,7 @@ test('colors, gradients and text clipped to a background are kept as written, sp
     expect(refused('background-clip', 'margin-box')).toBe(true);
 });
 
-test('glow, outline, shadow, blur and underline keep to what draws on the span itself', () => {
+test('keeps only effects that render on the span itself', () => {
     expect(ok('text-shadow', '0 0 4px gold, 1px 1px 0 rgba(0, 0, 0, 0.5)')).toBeTruthy();
     expect(ok('filter', 'drop-shadow(0 0 2px red) blur(0.5px)')).toBeTruthy();
     expect(ok('filter', 'none')).toBeTruthy();
@@ -54,7 +54,7 @@ test('glow, outline, shadow, blur and underline keep to what draws on the span i
     expect(ok('text-decoration-thickness', '2px')).toBeTruthy();
 });
 
-test('letters: spacing within bounds, weight, italic, small capitals', () => {
+test('keeps letter spacing within bounds, weight, italic and small caps', () => {
     expect(ok('letter-spacing', '0.1em')).toBeTruthy();
     expect(ok('word-spacing', '4px')).toBeTruthy();
     expect(refused('letter-spacing', '3em')).toBe(true);
@@ -69,7 +69,7 @@ test('letters: spacing within bounds, weight, italic, small capitals', () => {
     expect(refused('opacity', '2')).toBe(true);
 });
 
-test("a typeface is one of the app's fonts or one of the thing's world's", () => {
+test("accepts only the app's fonts or the world's", () => {
     expect(ok('font-family', 'noto-sans, serif')).toEqual({ property: 'font-family', value: 'noto-sans, serif' });
     expect(ok('font-family', `"${FONT}", sans-serif`, new Set([FONT]))).toBeTruthy();
     expect(refused('font-family', `"${FONT}"`)).toBe(true);
@@ -79,7 +79,7 @@ test("a typeface is one of the app's fonts or one of the thing's world's", () =>
     expect(refused('font-family', `${FONT}`, 'any')).toBe(true);
 });
 
-test("motion only by the app's animations", () => {
+test("accepts only the app's animations", () => {
     expect(ok('animation-name', 'shimmer')).toBeTruthy();
     expect(ok('animation-duration', '2s')).toBeTruthy();
     expect(ok('animation-timing-function', 'cubic-bezier(0.2, 0, 0.2, 1)')).toBeTruthy();
@@ -88,7 +88,7 @@ test("motion only by the app's animations", () => {
     expect(refused('animation', 'shimmer 2s')).toBe(true);
 });
 
-test('nothing that moves or sizes the span, or reaches past it, is stored', () => {
+test('drops properties that move, size or escape the span', () => {
     for (const [property, value] of [
         ['position', 'absolute'],
         ['margin', '0'],
@@ -108,7 +108,7 @@ test('nothing that moves or sizes the span, or reaches past it, is stored', () =
         expect(refused(property as string, value as string), property).toBe(true);
 });
 
-test('hostile values are refused: comments, escapes, injections, scripts, at-rules', () => {
+test('rejects hostile values', () => {
     expect(refused('color', 'red /* */')).toBe(true);
     expect(refused('color', 'red; position: fixed')).toBe(true);
     expect(refused('color', 'red} body { display: none')).toBe(true);
@@ -135,7 +135,7 @@ test('hostile values are refused: comments, escapes, injections, scripts, at-rul
     expect(refused('color', '')).toBe(true);
 });
 
-test('CSS text is read as declarations only', () => {
+test('parses CSS text as declarations only', () => {
     expect(declarationsOfCss('color: red; /* glow */ text-shadow: 0 0 2px gold')).toEqual([
         { property: 'color', value: 'red' },
         { property: 'text-shadow', value: '0 0 2px gold' },
@@ -146,7 +146,7 @@ test('CSS text is read as declarations only', () => {
     expect(declarationsOfCss('')).toEqual([]);
 });
 
-test('a stored look keeps what passes, says what was refused, and is no look in another shape', () => {
+test('keeps the valid parts of a stored style and reports rejections', () => {
     const { look, refused: out } = storedLook(
         {
             rest: [
@@ -175,7 +175,7 @@ test('a stored look keeps what passes, says what was refused, and is no look in 
     expect(storedLook({ uses: many }, new Set()).look?.uses).toHaveLength(MAX_USES);
 });
 
-test('levels resolve theme first and the thing last, per layer and per property', () => {
+test('resolves levels from theme to thing per layer and property', () => {
     const theme: StoredLook = { rest: [{ property: 'color', value: 'gray' }], picture: { before: true } };
     const world: StoredLook = {
         rest: [
@@ -215,7 +215,7 @@ test('levels resolve theme first and the thing last, per layer and per property'
     ]);
 });
 
-test('the rules put each state above rest in order, at the specificity of one class', () => {
+test('orders state rules above rest at single-class specificity', () => {
     const css = lookCss('42', {
         layers: {
             rest: [{ property: 'color', value: 'teal' }],
@@ -235,7 +235,7 @@ test('the rules put each state above rest in order, at the specificity of one cl
     ]);
 });
 
-test("a small picture shows a crop of the thing's own picture, or another image, kept only when well formed", () => {
+test('keeps a well-formed small picture crop or image', () => {
     const image = `${'ab'.repeat(32)}.png`;
     const kept = storedLook(
         { picture: { before: true, crop: { x: 0.25, y: 0.1, width: 0.5, height: 0.4 }, image: '../secret.png' } },
@@ -266,7 +266,7 @@ test("a small picture shows a crop of the thing's own picture, or another image,
     ]);
 });
 
-test('the trigger mark is dotted in the text color at rest, and each state is its own settings over those below', () => {
+test('renders the trigger mark dotted at rest with states layered on top', () => {
     expect(resolveMark({})).toEqual({
         rest: { style: 'dotted', color: 'currentColor', opacity: 1 },
         earlierReply: { style: 'dotted', color: 'currentColor', opacity: 1 },
@@ -286,7 +286,7 @@ test('the trigger mark is dotted in the text color at rest, and each state is it
     expect(earlier.messagePointed).toEqual(earlier.rest);
 });
 
-test("a stored mark keeps only a mark's settings: its styles, a color the sanitizer lets in, an opacity from 0 to 1", () => {
+test('keeps only mark settings in a stored mark', () => {
     expect(
         storedMark({
             rest: { style: 'dashed', color: ' #00ff00 ', opacity: 0.4, width: 9 },
@@ -297,7 +297,7 @@ test("a stored mark keeps only a mark's settings: its styles, a color the saniti
     expect(storedMark('dotted')).toEqual({});
 });
 
-test("the mark's rules are the mark class's, at no specificity, the states in order; none draws no line", () => {
+test('emits mark rules at zero specificity in state order', () => {
     const css = markCss(resolveMark({ rest: { style: 'none' }, messagePointed: { style: 'dashed', opacity: 0.5 } }));
     const [rest, earlier, message, word] = css.split('\n');
     expect(rest).toBe(':where(.trigger-mark) { text-decoration-line: none; }');
@@ -316,7 +316,7 @@ test("the mark's rules are the mark class's, at no specificity, the states in or
     );
 });
 
-test('a mark no state draws is not drawn', () => {
+test('skips a mark that no state renders', () => {
     expect(markShown(resolveMark({}))).toBe(true);
     expect(markShown(resolveMark({ rest: { style: 'none' }, messagePointed: { style: 'dotted' } }))).toBe(true);
     expect(markShown(resolveMark({ rest: { style: 'none' } }))).toBe(false);

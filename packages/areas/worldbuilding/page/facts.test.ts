@@ -17,7 +17,7 @@ const facts = (change: Partial<EntryFacts> = {}): EntryFacts => ({
     ...change,
 });
 
-test('a card says what brings its entry up: always, its keys, or its keys with the secondary ones and their logic', () => {
+test("describes an entry's activation on its card", () => {
     expect(triggerWords(['lamp'], facts({ comesIn: 'always' }), t)).toBe('Constant');
     expect(triggerWords(['lamp', 'light'], facts(), t)).toBe('lamp, light');
     expect(triggerWords([], facts(), t)).toBe('No keys');
@@ -27,12 +27,12 @@ test('a card says what brings its entry up: always, its keys, or its keys with t
     );
 });
 
-test('where it goes reads as the sentence does, into the chat with its depth', () => {
+test('phrases placement as a sentence with its depth', () => {
     expect(goesWords(facts({ position: 4, depth: 2 }), t)).toBe('At depth 2');
     expect(goesWords(facts({ position: 1 }), t)).toBe('After character');
 });
 
-test('switching an entry turns on what is off and off what comes in, always or not', () => {
+test("toggles an entry's activation settings", () => {
     expect(switched(facts({ comesIn: 'never' }))).toEqual({ disable: false });
     expect(switched(facts({ comesIn: 'always' }))).toEqual({ disable: true });
     expect(switched(facts())).toEqual({ disable: true });

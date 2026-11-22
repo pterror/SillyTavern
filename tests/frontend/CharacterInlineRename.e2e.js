@@ -27,7 +27,7 @@ async function createAndOpen(page, name) {
 
 const heading = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#rm_button_selected_ch h2');
 
-test('Escape leaves the name; Enter renames it, past messages too, without asking', async ({ page }) => {
+test('renames the character and past messages on Enter', async ({ page }) => {
     await testSetup.awaitST({ page });
     const name = `Renamer-${Date.now()}`;
     await createAndOpen(page, name);

@@ -114,8 +114,8 @@ async function assignTags(id, tagIds) {
     for (const tagId of tagIds) expect((await user.store.lib.tags.assign(id, tagId)).result).toBe('ok');
 }
 
-describe('server: list rows\' tag_ids are read sorted', () => {
-    test('tags assigned in any order', async () => {
+describe('list row tag_ids', () => {
+    test('sorts tags assigned in any order', async () => {
         await user.store.lib.writeCard(directories, 'Bob.png', card('Bob'));
         await assignTags('Bob.png', ['tb', 'ta', 'tc']);
         expect((await readListRow('Bob.png')).tag_ids).toEqual(['ta', 'tb', 'tc']);
@@ -124,7 +124,7 @@ describe('server: list rows\' tag_ids are read sorted', () => {
         expect(fields.tag_ids).toEqual(['ta', 'tb', 'tc']);
     });
 
-    test('a character written in a batch of imports, tagged', async () => {
+    test('sorts the tags of a batch-imported character', async () => {
         user.store.lib.beginBatch();
         try {
             await user.store.lib.writeCard(directories, 'Bob.png', card('Bob'));
@@ -135,15 +135,15 @@ describe('server: list rows\' tag_ids are read sorted', () => {
         expect((await readListRow('Bob.png')).tag_ids).toEqual(['ta', 'tb']);
     });
 
-    test('ids SQLite and JS order differently are stored in JS order', async () => {
+    test('stores ids in JS order where SQLite orders them differently', async () => {
         await user.store.lib.writeCard(directories, 'Bob.png', card('Bob'));
         await assignTags('Bob.png', [HIGH_BMP, ASTRAL]);
         expect((await readListRow('Bob.png')).tag_ids).toEqual(JS_SORTED);
     });
 });
 
-describe('server: every route sending tag_ids sends them sorted', () => {
-    test('characters: /batch, /batch fields and /get', async () => {
+describe('routes sending tag_ids', () => {
+    test('sorts tag_ids from /batch, /batch fields and /get', async () => {
         const created = await fetch(`${baseUrl}/api/characters/create`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -161,7 +161,7 @@ describe('server: every route sending tag_ids sends them sorted', () => {
     });
 });
 
-describe('client: the row cache stores tag_ids sorted, and [] when absent', () => {
+describe('client row cache tag_ids', () => {
     /** @type {() => void} */
     let restore;
     beforeAll(() => {
@@ -169,7 +169,7 @@ describe('client: the row cache stores tag_ids sorted, and [] when absent', () =
     });
     afterAll(() => restore());
 
-    test('keepRows() stores a sorted copy of a character or group row without touching the caller\'s object', async () => {
+    test('stores a sorted copy from keepRows() without mutating the input row', async () => {
         const bob = { avatar: 'Bob.png', name: 'Bob', tag_ids: ['tb', 'ta'] };
         const ann = { avatar: 'Ann.png', name: 'Ann' };
         const g1 = { id: 'g1', name: 'G1', members: [], tag_ids: [HIGH_BMP, ASTRAL] };

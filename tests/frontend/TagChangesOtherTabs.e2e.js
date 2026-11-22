@@ -138,7 +138,7 @@ const STREAM_SETTLE_MS = 4000;
 test.describe('tag changes from another tab', () => {
     test.setTimeout(180000);
 
-    test('a tag created, edited and deleted in another tab is created, edited and dropped here, in place', async ({ page, browser }) => {
+    test('mirrors a tag created, edited and deleted in another tab', async ({ page, browser }) => {
         await loadApp(page);
         const { other, close } = await openOtherTab(browser);
         try {
@@ -168,7 +168,7 @@ test.describe('tag changes from another tab', () => {
         }
     });
 
-    test('a tag merged into another in another tab: a character held here gets the target', async ({ page, browser }) => {
+    test('gives a loaded character the target of a tag merged elsewhere', async ({ page, browser }) => {
         const { other, close } = await openOtherTab(browser);
         try {
             const from = 'tag-other-tabs-merge-from';
@@ -195,7 +195,7 @@ test.describe('tag changes from another tab', () => {
         }
     });
 
-    test('a tag merged in another tab reaches a character held here whose tag this tab never read', async ({ page, browser }) => {
+    test('applies a merge to a loaded character whose tag was never fetched', async ({ page, browser }) => {
         const { other, close } = await openOtherTab(browser);
         try {
             const from = 'tag-other-tabs-unread-from';
@@ -226,7 +226,7 @@ test.describe('tag changes from another tab', () => {
         }
     });
 
-    test('this tab\'s own create and edit are not applied a second time', async ({ page }) => {
+    test('does not reapply its own create and edit', async ({ page }) => {
         await loadApp(page);
         await openTagManagement(page);
         const paths = recordTagRequests(page);
@@ -253,7 +253,7 @@ test.describe('tag changes from another tab', () => {
         expect(paths).not.toContain('/api/tags/get');
     });
 
-    test('a reorder made in another tab shows here in the server\'s order', async ({ page, browser }) => {
+    test('shows a reorder from another tab in server order', async ({ page, browser }) => {
         const { other, close } = await openOtherTab(browser);
         try {
             const ids = ['tag-other-tabs-order-a', 'tag-other-tabs-order-b', 'tag-other-tabs-order-c'];
@@ -274,7 +274,7 @@ test.describe('tag changes from another tab', () => {
         }
     });
 
-    test('an ask that fails leaves the cursor where it was: the next ask brings what both changed', async ({ page, browser }) => {
+    test('keeps the cursor after a failed request', async ({ page, browser }) => {
         const { other, close } = await openOtherTab(browser);
         try {
             const first = 'tag-other-tabs-retry-first';

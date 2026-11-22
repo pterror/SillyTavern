@@ -71,7 +71,7 @@ test.describe('saved views', () => {
         });
     });
 
-    test('the list can be saved as a view, "All characters" clears it, picking the view brings it back, and a reload keeps it', async ({ page }) => {
+    test('saves the list as a view and restores it', async ({ page }) => {
         await setView(page, { text: 'castle', fav: true });
         await saveAs(page, 'Castles');
 
@@ -90,7 +90,7 @@ test.describe('saved views', () => {
         await expect.poll(async () => (await readView(page)).text).toBe('castle');
     });
 
-    test('views are renamed, moved and deleted in the picker, one action each', async ({ page }) => {
+    test('renames, moves and deletes views in the picker', async ({ page }) => {
         for (const name of ['One', 'Two', 'Three']) {
             await setView(page, { text: name.toLowerCase() });
             await saveAs(page, name);
@@ -112,7 +112,7 @@ test.describe('saved views', () => {
         await expect(page.locator('#character_view_picker .view_picker_name')).toHaveText('All characters');
     });
 
-    test('a change from elsewhere redraws the picker around a rename or a delete being confirmed, keeping what was typed', async ({ page }) => {
+    test('keeps a pending rename or delete when the picker changes elsewhere', async ({ page }) => {
         for (const name of ['One', 'Two']) {
             await setView(page, { text: name.toLowerCase() });
             await saveAs(page, name);
@@ -136,14 +136,14 @@ test.describe('saved views', () => {
         await expect.poll(() => pickerNames(page)).toEqual(['All characters', 'Two']);
     });
 
-    test('Escape in the picker closes it and leaves the drawer open', async ({ page }) => {
+    test('closes the picker on Escape and leaves the drawer open', async ({ page }) => {
         await openPicker(page);
         await page.locator('.view_picker_popover input[type="search"]').press('Escape');
         await expect(page.locator('.view_picker_popover')).toHaveCount(0);
         await expect(page.locator('#rm_characters_block')).toBeVisible();
     });
 
-    test('changing a saved view marks it unsaved; Discard puts it back, Save stores it', async ({ page }) => {
+    test('marks a changed view unsaved until saved or discarded', async ({ page }) => {
         await setView(page, { text: 'knight' });
         await saveAs(page, 'Knights');
         await expect(page.locator('#character_view_picker')).not.toHaveClass(/unsaved/);
@@ -166,7 +166,7 @@ test.describe('saved views', () => {
         expect(stored.text).toBe('paladin');
     });
 
-    test('switching away from unsaved changes asks in place: Keep editing stays, Discard switches', async ({ page }) => {
+    test('asks before switching away from unsaved changes', async ({ page }) => {
         await setView(page, { text: 'orc' });
         await saveAs(page, 'Orcs');
         await setView(page, { text: 'goblin' });
@@ -187,7 +187,7 @@ test.describe('saved views', () => {
         expect((await readView(page)).text).toBe('orc');
     });
 
-    test('unsaved changes survive a reload, on a saved view and on "All characters"', async ({ page }) => {
+    test('keeps unsaved changes across a reload', async ({ page }) => {
         await setView(page, { text: 'mage' });
         await saveAs(page, 'Mages');
         await setView(page, { text: 'archmage' });
@@ -210,7 +210,7 @@ test.describe('saved views', () => {
         await expect(page.locator('#character_view_picker .view_picker_name')).toHaveText('All characters');
     });
 
-    test('text typed in the search box just before a reload comes back as a draft', async ({ page }) => {
+    test('restores search text typed just before a reload as a draft', async ({ page }) => {
         await openPicker(page);
         await page.locator('.view_picker_popover input[type="search"]').press('Escape');
         await page.locator('#character_search_bar').fill('');
@@ -220,7 +220,7 @@ test.describe('saved views', () => {
         await expect.poll(async () => (await readView(page)).text).toBe('quick');
     });
 
-    test('a view changed in another tab shows in this one when this tab still shows it as it was', async ({ page, context }) => {
+    test('updates an unchanged view when another tab changes it', async ({ page, context }) => {
         await setView(page, { text: 'dragon' });
         await saveAs(page, 'Dragons');
         const id = await page.locator('#character_view_picker').getAttribute('data-view-id');

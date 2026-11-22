@@ -124,19 +124,19 @@ const EXPECTED = {
 };
 
 for (const [name, overrides] of Object.entries(CASES)) {
-    test(`text completion prompt: ${name}`, async () => {
+    test(`builds the text completion prompt for ${name}`, async () => {
         assert.equal((await buildTextCompletionPrompt(input(overrides))).combinedPrompt, EXPECTED[name]);
     });
 }
 
-test('the alignment message opens an instruct chat that doesn\'t start with the user, and only then', async () => {
+test('adds the alignment message only to an instruct chat not starting with the user', async () => {
     const opened = await buildTextCompletionPrompt(input({ isInstruct: true, instructPreset: alpaca, instructUserAlignmentMessage: 'Let us begin.' }));
     assert.ok(opened.combinedPrompt.includes('Aria.### FirstIn:User: Let us begin.### First:Aria: Hello there!'), opened.combinedPrompt);
     const startsWithUser = await buildTextCompletionPrompt(input({ isInstruct: true, instructPreset: alpaca, instructUserAlignmentMessage: 'Let us begin.', chat: chat.slice(1) }));
     assert.ok(!startsWithUser.combinedPrompt.includes('Let us begin.'));
 });
 
-test('over the budget examples go after history has filled, then history\'s oldest; alone over the budget, what\'s always sent is refused', async () => {
+test('drops examples before the oldest history over the budget', async () => {
     const full = (await buildTextCompletionPrompt(input())).combinedPrompt;
     const lastExample = '***\nUser: Who?\nAria: Aria.\n';
     const allExamples = '***\nUser: Hi.\nAria: Welcome.\n' + lastExample;
@@ -148,12 +148,12 @@ test('over the budget examples go after history has filled, then history\'s olde
     await assert.rejects(buildTextCompletionPrompt(input({ thisMaxContext: 40 })), PromptOverBudgetError);
 });
 
-test('a prompt exactly at the budget fits', async () => {
+test('fits a prompt exactly at the budget', async () => {
     const full = (await buildTextCompletionPrompt(input())).combinedPrompt;
     assert.equal((await buildTextCompletionPrompt(input({ thisMaxContext: full.length }))).combinedPrompt, full);
 });
 
-test('the itemization counts each part as built, post-history instructions among them', async () => {
+test('itemizes each part as built, including post-history instructions', async () => {
     const postHistory = 'Stay in character.';
     const result = await buildTextCompletionPrompt(input({
         sysPromptEnabled: true, sysPromptContent: 'You are Aria.', sysPromptPostHistory: postHistory, tokenPadding: 64,
@@ -171,19 +171,19 @@ test('the itemization counts each part as built, post-history instructions among
     assert.equal(itemized.parts.find(p => p.part === 'post_history')?.tokens, postHistory.length);
 });
 
-test('a turn that skips world info and the author\'s note leaves out every lorebook entry and the note', async () => {
+test('omits lorebook entries and the author note when a turn skips them', async () => {
     const withLore = CASES['lore all positions + note in chat'];
     assert.equal((await buildTextCompletionPrompt(input({ ...withLore, skipWorldInfoAndNote: true }))).combinedPrompt, EXPECTED.plain);
 });
 
-test('a turn that forces the character\'s name starts the reply line with it', async () => {
+test('starts the reply line with a forced character name', async () => {
     const forced = (await buildTextCompletionPrompt(input({ alwaysForceName2: false, forceName2Override: true }))).combinedPrompt;
     const unforced = (await buildTextCompletionPrompt(input({ alwaysForceName2: false }))).combinedPrompt;
     assert.ok(forced.endsWith('\nAria:'), forced);
     assert.ok(!unforced.endsWith('Aria:'), unforced);
 });
 
-test('history sends the macros a person wrote filled in from each message\'s scope, and what a model wrote as written', async () => {
+test('fills user macros in history from each message scope', async () => {
     const written = [
         { name: 'Aria', mes: 'Welcome, {{user}}.', is_user: false, extra: {} },
         { name: 'Sam', mes: 'I am {{user}}, I rolled {{roll:d20}}.', is_user: true, persona: 'sam.png', extra: { fixed_macros: { '{{roll:d20}}': ['17'] } } },

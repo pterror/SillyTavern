@@ -195,7 +195,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_slot_asked_for_and_not_given_adds_none() {
+    fn ungranted_slot_adds_nothing() {
         let pool = Pool::simulated(1 << 10, 1 << 10, 1, 1, 1);
         let a = Activity::new(&pool.exec);
         let held = pool.merge_slot(&a).expect("the one slot");

@@ -43,7 +43,7 @@ const WORLD = {
     },
 };
 
-test('a world file\'s views are the world\'s, their targets the entries its keys name; the reader\'s layer is kept apart and never exported', async () => {
+test('keeps world file views apart from the reader layer', async () => {
     const made = /** @type {{ book: string }} */ (await worlds.importWorld(who, upload('Coast.json', WORLD)));
     const [town, inn] = await lib.ids(TYPE.entry, [`${made.book}:0`, `${made.book}:1`]);
     const read = await views.readViews(uiUser, made.book);
@@ -70,7 +70,7 @@ test('a world file\'s views are the world\'s, their targets the entries its keys
     assert.equal(await views.readViews(uiUser, '999999'), null);
 });
 
-test('a world\'s view is renamed or deleted in the world, with the reader\'s layer, in one write; the file follows', async () => {
+test('renames or deletes a world view in one write', async () => {
     const made = /** @type {{ book: string }} */ (await worlds.importWorld(who, upload('Shore.json', WORLD)));
     const read = await views.readViews(uiUser, made.book);
     const copy = { ...read?.world[0], drawing: /** @type {const} */ ('rows') };

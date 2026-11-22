@@ -71,7 +71,7 @@ async function storedFav(avatar) {
 }
 
 describe('POST /api/characters/fav toggle', () => {
-    test('single toggle flips the stored value and answers it', async () => {
+    test('toggles the stored value and returns it', async () => {
         await seedCharacter('A.png', false);
 
         const first = await fav({ avatar: 'A.png', toggle: true });
@@ -83,12 +83,12 @@ describe('POST /api/characters/fav toggle', () => {
         expect(await storedFav('A.png')).toBeFalsy();
     });
 
-    test('single toggle of an unknown avatar is a 404 and writes nothing', async () => {
+    test('returns 404 for an unknown avatar', async () => {
         const result = await fav({ avatar: 'Nobody.png', toggle: true });
         expect(result.status).toBe(404);
     });
 
-    test('bulk toggle flips each from its own stored value, mixed states included', async () => {
+    test('toggles each avatar from its own stored value', async () => {
         await seedCharacter('A.png', false);
         await seedCharacter('B.png', true);
 
@@ -103,7 +103,7 @@ describe('POST /api/characters/fav toggle', () => {
         expect(await storedFav('B.png')).toBeFalsy();
     });
 
-    test('an explicit fav value still sets it, as before', async () => {
+    test('sets an explicit fav value', async () => {
         await seedCharacter('A.png', false);
         const result = await fav({ bulk: [{ avatar: 'A.png', fav: true }] });
         expect(result.body.results).toEqual([{ avatar: 'A.png', ok: true }]);

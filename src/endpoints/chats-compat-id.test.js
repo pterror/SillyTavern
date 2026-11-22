@@ -63,7 +63,7 @@ const openedId = async (/** @type {string} */ avatar, /** @type {string} */ tab)
 
 const shown = async (/** @type {string} */ avatar, /** @type {string} */ name, /** @type {string} */ tab) => (await chatNamed(user.store, { avatar }, name, tab))?.map(m => m.mes);
 
-test('two characters in one tab have different ids, each gets its own back, and per-chat data keyed by them never crosses', async () => {
+test('gives two characters in one tab separate ids', async () => {
     await writeCharacter('ann.png', 'Ann');
     await writeCharacter('ben.png', 'Ben');
     const tab = newSessionKey();
@@ -91,7 +91,7 @@ test('two characters in one tab have different ids, each gets its own back, and 
     assert.notEqual(await openedId('ann.png', other), ann);
 });
 
-test('the id stays through appends and bookmarks made at the pointer; opening a chat switches it, and a new chat is named anew', async () => {
+test('keeps the id through appends and bookmarks at the pointer', async () => {
     await writeCharacter('cal.png', 'Cal');
     const tab = newSessionKey();
     const id = await openedId('cal.png', tab);
@@ -113,7 +113,7 @@ test('the id stays through appends and bookmarks made at the pointer; opening a 
     assert.equal(await openedId('cal.png', tab), fresh.data.chat);
 });
 
-test('a reply on a pinned current bookmark keeps the id and the draft; the bookmark stays, and the id still names the tab\'s conversation', async () => {
+test('keeps the id and draft after a reply on a pinned bookmark', async () => {
     await writeCharacter('dot.png', 'Dot');
     const tab = newSessionKey();
     const own = await openedId('dot.png', tab);
@@ -133,7 +133,7 @@ test('a reply on a pinned current bookmark keeps the id and the draft; the bookm
     assert.deepEqual(await shown('dot.png', id, newSessionKey()), ['Hi.', 'One.']);
 });
 
-test('a conversation\'s name resolves to its session\'s conversation in its tree: opening another tab\'s moves this tab there, never taking it over', async () => {
+test('moves the tab to another tab\'s conversation without taking it over', async () => {
     await writeCharacter('eva.png', 'Eva');
     const first = newSessionKey();
     const second = newSessionKey();

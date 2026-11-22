@@ -16,7 +16,7 @@ const { scopeMacroValues, sentMacroValues } = await import('./message-macros.js'
 
 const owner = { avatar: 'a.png', groupId: null };
 
-test('the macros of the texts sent are answered by speaker, each filled in once, none put in a message', async () => {
+test('resolves the macros of sent texts once per speaker', async () => {
     asked.length = 0;
     const messages = [
         { name: 'You', is_user: true, mes: 'Hi {{char}}', extra: {} },
@@ -32,13 +32,13 @@ test('the macros of the texts sent are answered by speaker, each filled in once,
     assert.equal(messages.some(message => 'macro_values' in message.extra), false);
 });
 
-test('texts with no macros ask for nothing', async () => {
+test('requests nothing for texts without macros', async () => {
     asked.length = 0;
     assert.equal(await sentMacroValues(/** @type {any} */ ({}), owner, { messages: [{ name: 'Ann', mes: 'plain', extra: {} }], alternatives: [{ name: 'Ann', mes: 'also plain' }] }), undefined);
     assert.equal(asked.length, 0);
 });
 
-test('alternatives and a message\'s other swipes are answered for their own speaker', async () => {
+test('resolves the macros of swipes for their own speaker', async () => {
     const alternatives = [{ name: 'Bo', is_user: false, mes: '{{time}}', extra: {} }];
     const messages = [{ name: 'Ann', is_user: false, mes: 'x', swipes: ['x', 'at {{time}}'], swipe_info: [{ extra: {} }, { name: 'Cy', extra: {} }], extra: {} }];
     assert.deepEqual(await sentMacroValues(/** @type {any} */ ({}), owner, { messages, alternatives }), [
@@ -47,6 +47,6 @@ test('alternatives and a message\'s other swipes are answered for their own spea
     ]);
 });
 
-test('the chat box\'s text is only known when sent', async () => {
+test('knows the chat box text only once sent', async () => {
     assert.deepEqual(await scopeMacroValues(/** @type {any} */ ({}), owner, [{ sources: ['{{input}}'], speaker: null }]), [{ speaker: null, values: { '{{input}}': null } }]);
 });

@@ -11,7 +11,7 @@ function press(key: string, at: Element) {
     return event;
 }
 
-test("Enter and Escape run the focused field's own Confirm and Cancel, found from the field outward", () => {
+test("runs the focused field's Confirm and Cancel on Enter and Escape", () => {
     const { commands, focusActions } = testCommands();
     const form = document.createElement('div');
     const field = document.createElement('input');
@@ -29,7 +29,7 @@ test("Enter and Escape run the focused field's own Confirm and Cancel, found fro
     expect(press('Enter', field).defaultPrevented).toBe(false);
 });
 
-test("an element's actions apply only while its `when` holds, and an action returning false leaves the key", () => {
+test("applies an element's actions only while `when` holds", () => {
     const { focusActions } = testCommands();
     const field = document.createElement('input');
     document.body.append(field);
@@ -42,7 +42,7 @@ test("an element's actions apply only while its `when` holds, and an action retu
     expect(press('Enter', field).defaultPrevented).toBe(false);
 });
 
-test('an action returning false passes the key on: to the next one the element has, then to the next element out', () => {
+test('passes the key on when an action returns false', () => {
     const { focusActions } = testCommands();
     const list = document.createElement('div');
     const item = document.createElement('div');

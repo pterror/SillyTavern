@@ -38,7 +38,7 @@ async function openCharacter(page, avatar) {
     await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
 }
 
-test('a new chat replacing the open one is one write', async ({ page }) => {
+test('replaces the open chat in one write', async ({ page }) => {
     await testSetup.awaitST({ page });
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const avatar = await createCharacter(page, `NewChat-${stamp}`);

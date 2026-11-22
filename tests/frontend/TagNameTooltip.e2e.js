@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures.js';
 import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.js';
 
-test('a cut-short tag name shows whole on hover; a short one has no title', async ({ page }) => {
+test('shows a truncated tag name in full on hover', async ({ page }) => {
     await testSetup.awaitST({ page });
     const long = `A tag with a very long name that cannot fit in the row ${Date.now()}`;
     const short = `short-${Date.now()}`;

@@ -51,7 +51,7 @@ afterAll(() => {
 });
 
 describe('FrontendAssets', () => {
-    test('resolves in the server order: webpack output, then public', () => {
+    test('resolves webpack output before public', () => {
         const assets = makeAssets();
         expect(assets.resolve('/lib.js')).toBe(path.join(root, 'webpack', 'lib.js'));
         expect(assets.resolve('/scripts/a.js')).toBe(path.join(publicDirectory, 'scripts/a.js'));
@@ -59,7 +59,7 @@ describe('FrontendAssets', () => {
         expect(assets.resolve('/missing.js')).toBeNull();
     });
 
-    test('a file\'s hash changes when its content does, and only then', async () => {
+    test('changes a file hash only when its content changes', async () => {
         const assets = makeAssets();
         const before = await assets.version('/scripts/a.js');
         expect(await assets.version('/scripts/a.js')).toBe(before);
@@ -68,7 +68,7 @@ describe('FrontendAssets', () => {
         expect(after).not.toBe(before);
     });
 
-    test('css references carry their hashes, nested @import included, and a changed font changes every css above it', async () => {
+    test('versions css references including nested imports', async () => {
         const assets = makeAssets();
         const font = await assets.version('/fonts/f.woff2');
         const child = await assets.rewritten('/css/child.css', path.join(publicDirectory, 'css/child.css'));
@@ -84,7 +84,7 @@ describe('FrontendAssets', () => {
         expect(parentAfter.hash).not.toBe(parent.hash);
     });
 
-    test('a css we ship carries the images we ship in itself, so showing what it styles fetches nothing', async () => {
+    test('inlines shipped images into shipped css', async () => {
         const assets = makeAssets();
         const css = await assets.rewritten('/style.css', path.join(publicDirectory, 'style.css'));
         expect(css.body).toContain(`url("data:image/png;base64,${Buffer.from(fs.readFileSync(path.join(publicDirectory, 'img/bg.png'))).toString('base64')}")`);
@@ -96,7 +96,7 @@ describe('FrontendAssets', () => {
         expect(after.hash).not.toBe(css.hash);
     });
 
-    test('a template\'s src and href to our files carry their hashes; handlebars and links to pages stay as written', async () => {
+    test('versions template src and href links to shipped files', async () => {
         write(path.join(publicDirectory, 'scripts/templates/img.html'), '<img src="/img/bg.png"><img src="{{avatar}}"><a href="/scripts/templates/t.html">t</a><link href="../../style.css">');
         const assets = makeAssets();
         const image = await assets.version('/img/bg.png');
@@ -109,7 +109,7 @@ describe('FrontendAssets', () => {
         expect(await assets.version('/scripts/templates/img.html')).toBe(template.hash);
     });
 
-    test('the manifest covers public and webpack outputs, and skips .git', async () => {
+    test('lists public and webpack outputs in the manifest without .git', async () => {
         const manifest = await makeAssets().manifest();
         expect(manifest.has('/script.js')).toBe(true);
         expect(manifest.has('/lib.js')).toBe(true);
@@ -117,7 +117,7 @@ describe('FrontendAssets', () => {
         expect(manifest.get('/lib.js')).toBe(await makeAssets().version('/lib.js'));
     });
 
-    test('the index carries an import map of every module, versioned references and the runtime map', async () => {
+    test('adds an import map of every module to the index', async () => {
         const assets = makeAssets();
         const { body, buildId } = await assets.renderIndex(path.join(publicDirectory, 'index.html'));
         const manifest = await assets.manifest();
@@ -161,7 +161,7 @@ describe('frontendAssetMiddleware', () => {
         await new Promise(resolve => server.close(() => resolve(undefined)));
     });
 
-    test('the current hash is cached for good', async () => {
+    test('caches the current hash immutably', async () => {
         const hash = await assets.version('/scripts/a.js');
         const response = await fetch(`${baseUrl}/scripts/a.js?${ASSET_VERSION_PARAM}=${hash}`);
         expect(response.status).toBe(200);
@@ -169,19 +169,19 @@ describe('frontendAssetMiddleware', () => {
         expect(await response.text()).toBe(fs.readFileSync(path.join(publicDirectory, 'scripts/a.js'), 'utf8'));
     });
 
-    test('an old hash gets 409 and the stale marker, never the new file', async () => {
+    test('returns 409 with the stale marker for an old hash', async () => {
         const response = await fetch(`${baseUrl}/scripts/a.js?${ASSET_VERSION_PARAM}=oldhash`);
         expect(response.status).toBe(409);
         expect(response.headers.get('x-st-stale-asset')).toBe('1');
     });
 
-    test('an unversioned request revalidates as before', async () => {
+    test('revalidates an unversioned request', async () => {
         const response = await fetch(`${baseUrl}/scripts/a.js`);
         expect(response.status).toBe(200);
         expect(response.headers.get('cache-control')).toBe('public, max-age=0');
     });
 
-    test('css is served rewritten, with an etag of the rewritten text', async () => {
+    test('serves rewritten css with an etag of the rewritten text', async () => {
         const css = await assets.rewritten('/style.css', path.join(publicDirectory, 'style.css'));
         const response = await fetch(`${baseUrl}/style.css`);
         expect(response.status).toBe(200);
@@ -201,7 +201,7 @@ describe('frontendAssetMiddleware', () => {
         expect(versioned.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
     });
 
-    test('paths that aren\'t frontend files pass through untouched', async () => {
+    test('passes through paths that are not frontend files', async () => {
         const response = await fetch(`${baseUrl}/nothing-here.js?${ASSET_VERSION_PARAM}=abc`);
         expect(response.status).toBe(404);
     });

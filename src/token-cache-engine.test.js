@@ -17,7 +17,7 @@ after(() => {
 const hash = (/** @type {number} */ n) => tokenKeyHash(TOKEN_KEY_KINDS.TEXT, `text ${n}`);
 
 for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
-    test(`${kind}: counts and ids kept, replaced, filled and evicted as the old tables`, async () => {
+    test(`matches the old tables for counts and ids (${kind})`, async () => {
         const store = await engine.Store.open(path.join(root, `engine-${kind}`));
         const cache = new TokenCache(store, { cap: 5, batchRows: 2, pauseMs: 0 });
         /** @type {string[][]} */

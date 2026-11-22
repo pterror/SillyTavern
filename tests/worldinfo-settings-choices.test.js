@@ -103,14 +103,14 @@ async function settingsVersions() {
     return (await lib.entities(/** @type {bigint[]} */ (ids))).map(e => e?.version);
 }
 
-describe('the settings choose lorebooks by id', () => {
-    test('the worlds used in every chat keep the names that are books and leave the rest out', async () => {
+describe('settings lorebook choices', () => {
+    test('keeps only chat world names that are books', async () => {
         await writeBook('Here');
         await chooseBooks(['Nowhere', 'Here'], {});
         expect(chosen().globalSelect).toEqual(['Here']);
     });
 
-    test('a rename shows the new name everywhere the book is chosen, and writes no settings', async () => {
+    test('shows a renamed book everywhere it is chosen', async () => {
         await writeBook('Old');
         await writeBook('Other');
         await chooseBooks(['Old', 'Other'], { 'p.png': 'Old', 'q.png': 'Other' });
@@ -124,7 +124,7 @@ describe('the settings choose lorebooks by id', () => {
 
     });
 
-    test('a delete unchooses the book in the same commit, and a save over the settings as they are then goes in', async () => {
+    test('unchooses a deleted book in the same commit', async () => {
         await writeBook('Gone');
         await writeBook('Stays');
         await chooseBooks(['Gone', 'Stays'], { 'p.png': 'Gone', 'q.png': 'Stays' });
@@ -144,7 +144,7 @@ describe('the settings choose lorebooks by id', () => {
         expect(chosen()).toEqual({ globalSelect: ['Stays'], lorebooks: { 'p.png': '', 'q.png': 'Stays' } });
     });
 
-    test('a save from the page, which holds no world choices, leaves them as they are', async () => {
+    test('keeps world choices on a save from the page', async () => {
         await writeBook('Everywhere');
         await chooseBooks(['Everywhere'], { 'p.png': 'Everywhere' });
         const page = settingsStore.readAllSettings(directories);

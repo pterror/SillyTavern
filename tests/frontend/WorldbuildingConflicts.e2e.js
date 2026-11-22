@@ -88,7 +88,7 @@ async function editText(page, { after = '', remove = 0, type }) {
 test.describe('two tabs on one entry', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('changes in different places merge without asking', async ({ page }) => {
+    test('merges changes in different places without asking', async ({ page }) => {
         const name = unique('Merge');
         await makeWorld(page, name, ENTRIES);
         await openEntry(page);
@@ -135,7 +135,7 @@ test.describe('two tabs on one entry', () => {
         },
     ];
     for (const { choice, kept, answer } of answers) {
-        test(`the same words changed in both ask which to keep: ${choice}`, async ({ page }) => {
+        test(`asks which to keep for the same change in both (${choice})`, async ({ page }) => {
             const name = unique('Conflict');
             await makeWorld(page, name, ENTRIES);
             await openEntry(page);
@@ -160,7 +160,7 @@ test.describe('two tabs on one entry', () => {
         });
     }
 
-    test('a tab closed while asking leaves its text for the next tab to carry', async ({ page }) => {
+    test('keeps a closed tab\'s unresolved text for the next tab', async ({ page }) => {
         const name = unique('Closed');
         await makeWorld(page, name, ENTRIES);
         await openEntry(page);

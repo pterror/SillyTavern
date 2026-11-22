@@ -72,7 +72,7 @@ async function drag(page, title, into, alt = false) {
 test.describe('boards and grids', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('a card dragged to another column changes its relation; with Alt it keeps both', async ({ page }) => {
+    test('changes a card relation by dragging it to another column', async ({ page }) => {
         const name = unique('Board');
         await page.setViewportSize({ width: 1280, height: 900 });
         await makeWorld(page, name, COAST, { relationKinds: KINDS, views: VIEWS });
@@ -94,7 +94,7 @@ test.describe('boards and grids', () => {
         await deleteWorld(page, name);
     });
 
-    test('columns and rows are added, toggled to any depth and taken off from the view bar', async ({ page }) => {
+    test('adds, toggles and removes columns and rows from the view bar', async ({ page }) => {
         const name = unique('Axes');
         await page.setViewportSize({ width: 1280, height: 900 });
         await makeWorld(page, name, COAST, { relationKinds: KINDS, views: VIEWS });

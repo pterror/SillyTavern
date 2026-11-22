@@ -33,8 +33,8 @@ function pager() {
     return context;
 }
 
-describe('remembering greeting pager changes', () => {
-    test('confirming a new greeting remembers its newly assigned id after the pending card arrives', () => {
+describe('greeting pager persistence', () => {
+    test('remembers the assigned id of a confirmed new greeting', () => {
         const p = pager();
         p.greetingPagerEdit = { position: 2, id: 7, committed: true, pending: { owner: 'a.png', card: { greetings: ['First', 'Second', 'New'], ids: [0, 1, 7], hashes: [10, 20, 70], defaultIndex: 0 } } };
         p.endGreetingPagerEdit();
@@ -43,7 +43,7 @@ describe('remembering greeting pager changes', () => {
         expect(p.shownGreetings.get('a.png')).toEqual({ id: 7 });
     });
 
-    test('cancelling an empty new slot remembers the greeting it returns to', () => {
+    test('remembers the greeting a cancelled empty slot returns to', () => {
         const p = pager();
         p.shownGreetings.set('a.png', { id: 0 });
         p.greetingPagerEdit = { position: 2, committed: false, pending: null };
@@ -52,7 +52,7 @@ describe('remembering greeting pager changes', () => {
         expect(JSON.parse(p.fetch.mock.calls[0][1].body).greeting_id).toBe(1);
     });
 
-    test('an unsaved slot sends no selection, and an unchanged saved selection is not sent again', () => {
+    test('skips sending an unsaved slot or an unchanged selection', () => {
         const p = pager();
         p.keepShownGreeting();
         expect(p.fetch).not.toHaveBeenCalled();
@@ -62,7 +62,7 @@ describe('remembering greeting pager changes', () => {
         expect(p.fetch).toHaveBeenCalledTimes(1);
     });
 
-    test('deleting the shown greeting remembers the replacement shown by the pager', async () => {
+    test('remembers the replacement after deleting the current greeting', async () => {
         const p = pager();
         p.greetingPagerState.ids[2] = 7;
         p.shownGreetings.set('a.png', { id: 7 });

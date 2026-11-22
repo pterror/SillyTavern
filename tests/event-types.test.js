@@ -14,7 +14,7 @@ const REFERENCE = /\b(?:event_types|eventTypes)\.([A-Z][A-Z0-9_]*)\b/g;
 const EMIT = /\.emit(?:AndWait)?\(\s*event_types\.([A-Z][A-Z0-9_]*)\b/g;
 
 describe('event types', () => {
-    test('every one the app or its tests names is declared', () => {
+    test('declares every event type the app or tests name', () => {
         const undeclared = [];
         for (const file of [...new Set(appFiles), ...testFiles]) {
             for (const [, name] of fs.readFileSync(file, 'utf8').matchAll(REFERENCE)) {
@@ -24,7 +24,7 @@ describe('event types', () => {
         expect(undeclared).toEqual([]);
     });
 
-    test('every declared one is used by the app other than to emit it', () => {
+    test('uses every declared type other than to emit it', () => {
         /** @type {Map<string, number>} */
         const uses = new Map();
         const eventsFile = path.join(root, 'public/scripts/events.js');

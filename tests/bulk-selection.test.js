@@ -4,7 +4,7 @@ import { emptySelection, isSelected, setOne, setRange, setAll, isEverything, isE
 const LIST = { filter: { includeGroups: true }, sort: { field: 'name', order: 'asc' } };
 
 describe('bulk selection', () => {
-    test('picking one by one selects exactly those, and the count is exact', () => {
+    test('selects individually picked rows with an exact count', () => {
         const selection = emptySelection();
         setOne(selection, 'a.png', 0, true);
         setOne(selection, 'b.png', 1, true);
@@ -15,7 +15,7 @@ describe('bulk selection', () => {
         expect(selectionToWire(selection, LIST)).toEqual({ query: undefined, all: false, ranges: [], excludeRanges: [], include: ['b.png'], exclude: [] });
     });
 
-    test('a range selects every position in it, rows not drawn included, and merges with a neighbour', () => {
+    test('selects a whole range and merges adjacent ranges', () => {
         const selection = emptySelection();
         setRange(selection, 10, 5, true);
         setRange(selection, 11, 20, true);
@@ -25,7 +25,7 @@ describe('bulk selection', () => {
         expect(countSelection(selection, 100)).toEqual({ count: 16, approx: true });
     });
 
-    test('leaving one out of a range, then picking it again, ends where it started', () => {
+    test('restores a range after deselecting and reselecting a row', () => {
         const selection = emptySelection();
         setRange(selection, 0, 9, true);
         setOne(selection, 'c.png', 3, false);
@@ -37,7 +37,7 @@ describe('bulk selection', () => {
         expect(selection.include.size).toBe(0);
     });
 
-    test('a range decides the characters picked or left out inside it', () => {
+    test('overrides individual picks inside a range', () => {
         const selection = emptySelection();
         setOne(selection, 'in.png', 4, true);
         setOne(selection, 'out.png', 50, true);
@@ -49,7 +49,7 @@ describe('bulk selection', () => {
         expect(isSelected(selection, 'in.png', 4)).toBe(false);
     });
 
-    test('everything, less a range and one left out, plus one picked back inside that range', () => {
+    test('combines select-all with excluded ranges and picks', () => {
         const selection = emptySelection();
         setAll(selection, true);
         expect(isEverything(selection)).toBe(true);
@@ -65,7 +65,7 @@ describe('bulk selection', () => {
         expect(selectionToWire(selection, LIST)).toEqual({ query: LIST, all: true, ranges: [], excludeRanges: [[0, 4]], include: ['back.png'], exclude: ['gone.png'] });
     });
 
-    test('nothing selected is empty; clearing everything leaves nothing', () => {
+    test('is empty when nothing is selected or all is cleared', () => {
         const selection = emptySelection();
         expect(isEmpty(selection)).toBe(true);
         setAll(selection, true);
@@ -75,7 +75,7 @@ describe('bulk selection', () => {
         expect(isSelected(selection, 'a.png', 0)).toBe(false);
     });
 
-    test('a row with no known position is picked by name', () => {
+    test('selects a row without a known position by name', () => {
         const selection = emptySelection();
         setOne(selection, 'a.png', NaN, true);
         expect(isSelected(selection, 'a.png', NaN)).toBe(true);

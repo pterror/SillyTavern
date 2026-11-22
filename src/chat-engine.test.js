@@ -93,7 +93,7 @@ function withBranchesOfLabels(messages) {
 
 
 for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
-    testAgainstOld(`${kind}: a conversation built both ways loads the same`, async () => {
+    testAgainstOld(`${kind}: loads a conversation the same as the old store`, async () => {
         const owner = `cara-${kind}`;
         const store = await engine.Store.open(path.join(root, `engine-${kind}`));
         const chats = await ChatEngine.open(store, people);
@@ -287,7 +287,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    testAgainstOld(`${kind}: openings and alternatives answer as the old store's`, async () => {
+    testAgainstOld(`${kind}: returns greetings and swipes as the old store does`, async () => {
         const owner = `ivy-${kind}`;
         const store = await engine.Store.open(path.join(root, `engine-openings-${kind}`));
         const chats = await ChatEngine.open(store, ivyPeople);
@@ -342,7 +342,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
 }
 
 for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
-    test(`${kind}: a tree's openings follow their card greetings, linked when written; it shows where the session landed, else its chosen greeting, else the default`, async () => {
+    test(`${kind}: links greetings to card greetings and picks the current one`, async () => {
         const store = await engine.Store.open(path.join(root, `engine-shown-opening-${kind}`));
         const chats = await ChatEngine.open(store, { ...ivyPeople, greetingModel: async () => ({ greetings: [{ id: 5, text: 'Greeting 1' }, { id: 7, text: 'Greeting 2' }, { id: 9, text: 'Greeting 3' }], defaultId: 7, defaultEpoch: 0 }) });
         const t = ivy.id;
@@ -415,7 +415,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: the cutover's grouping moves each linked opening into its greeting's group in the order it had, the one holding the greeting first`, async () => {
+    test(`${kind}: groups linked greetings under their card greeting at cutover`, async () => {
         const store = await engine.Store.open(path.join(root, `engine-grouping-${kind}`));
         const greetings = [{ id: 5, text: 'Greeting 1' }];
         const chats = await ChatEngine.open(store, { ...ivyPeople, greetingModel: async () => ({ greetings, defaultId: 5, defaultEpoch: 0 }) });
@@ -441,7 +441,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await store.close();
     });
 
-    test(`${kind}: a new alternative goes where it's put, a graft takes the place of the message it goes above, and a move keeps it among its alternatives`, async () => {
+    test(`${kind}: places new swipes, grafts and moves where requested`, async () => {
         const store = await engine.Store.open(path.join(root, `engine-places-${kind}`));
         const chats = await ChatEngine.open(store, people);
         const t = cara.id;
@@ -486,7 +486,7 @@ const groupPeople = {
 groupPeople.owners = fakeOwners(groupPeople);
 
 for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
-    testAgainstOld(`${kind}: a group's send keys and itemizations answer as the old store's`, async () => {
+    testAgainstOld(`${kind}: returns a group's send keys and itemizations as the old store does`, async () => {
         const owner = `group-${kind}`;
         const store = await engine.Store.open(path.join(root, `engine-group-${kind}`));
         const chats = await ChatEngine.open(store, groupPeople);
@@ -522,7 +522,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
 }
 
 for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm: loadEngine({ platform: null }).binding })) {
-    testAgainstOld(`${kind}: every message's id is a UUID, new ones included; a decimal names nothing`, async () => {
+    testAgainstOld(`${kind}: gives every message a UUID and ignores decimal ids`, async () => {
         const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
         const dir = path.join(root, `engine-uuid-${kind}`);
         let store = await engine.Store.open(dir);

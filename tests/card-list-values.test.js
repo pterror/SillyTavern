@@ -72,7 +72,7 @@ function check(card) {
 }
 
 describe('cardListValues', () => {
-    test('matches getCharaCardV2() and toShallow() on the usual shapes and on random cards', () => {
+    test('matches getCharaCardV2() and toShallow() on common and random cards', () => {
         expect.hasAssertions();
         const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
         for (const card of cards) check(card);

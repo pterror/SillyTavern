@@ -75,7 +75,7 @@ function everything() {
     return settings;
 }
 
-test('a user\'s model comes back from the store as it went in: assembled, the same settings', async () => {
+test('round-trips a user model through the store', async () => {
     const lib = await LibraryEngine.open(loadEngine().binding, path.join(root, 'everything'));
     opened.push(lib);
     await lib.writeCard({}, 'Bob.png', card('Bob'));
@@ -94,7 +94,7 @@ test('a user\'s model comes back from the store as it went in: assembled, the sa
     assert.deepEqual(personas, [String((await lib.ids(TYPE.persona, ['a.png']))[0])]);
 });
 
-test('a statement at a character not in the library is kept as it came, warned', async () => {
+test('keeps a statement at a missing character with a warning', async () => {
     const lib = await LibraryEngine.open(loadEngine().binding, path.join(root, 'missing'));
     opened.push(lib);
     const model = importUpstream(everything(), { bundles, newKey: keys() });
@@ -106,7 +106,7 @@ test('a statement at a character not in the library is kept as it came, warned',
     assert.ok(!again.warnings.some(w => w.includes('Bob.png')));
 });
 
-test('the books a model chooses are kept by id: a name that is no lorebook is left out, warned, and a rename shows', async () => {
+test('keeps chosen books by id', async () => {
     const lib = await LibraryEngine.open(loadEngine().binding, path.join(root, 'choices'));
     opened.push(lib);
     await lib.books.write('Shared lore', { entries: {} });
@@ -140,7 +140,7 @@ test('the books a model chooses are kept by id: a name that is no lorebook is le
     assert.deepEqual(read.user.overrides['world_info_settings.world_info'], { globalSelect: ['Ann lore', 'Renamed lore'] });
 });
 
-test('a model stored with its choices by name carries over once: what names a lorebook is kept, the rest left out', async () => {
+test('carries over name-based book choices once', async () => {
     const lib = await LibraryEngine.open(loadEngine().binding, path.join(root, 'carried'));
     opened.push(lib);
     await lib.books.write('Kept lore', { entries: {} });
@@ -186,7 +186,7 @@ function diff(a, b, at = '') {
     return [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap(k => diff(a[k], b[k], `${at}.${k}`));
 }
 
-test('the bundles\' files go into the store with the model, and assemble from there the same', async () => {
+test('stores bundle files with the model', async () => {
     const lib = await LibraryEngine.open(loadEngine().binding, path.join(root, 'bundles'));
     opened.push(lib);
     await lib.writeCard({}, 'Bob.png', card('Bob'));

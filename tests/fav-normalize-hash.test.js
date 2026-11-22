@@ -31,22 +31,22 @@ describe('normalizeFav', () => {
         expect(hashUtils.normalizeFav(value === MISSING ? undefined : value)).toBe(expected);
     });
 
-    test('called with no argument (missing) -> false', () => {
+    test('returns false when called with no argument', () => {
         expect(hashUtils.normalizeFav()).toBe(false);
     });
 });
 
-describe('client group fav fingerprint/hash normalize inside the functions', () => {
+describe('client group fav fingerprint and hash', () => {
     test.each(FAV_CASES)('groupFavFingerprint: %s', (_label, value, expected) => {
         expect(hashUtils.groupFavFingerprint(groupWith(value))).toEqual({ fav: expected });
     });
 
-    test('a missing fav fingerprints as {"fav":false}', () => {
+    test('fingerprints a missing fav as {"fav":false}', () => {
         expect(hashUtils.canonicalStringify(hashUtils.groupFavFingerprint({ id: 'g1' }))).toBe('{"fav":false}');
         expect(hashUtils.canonicalStringify(hashUtils.groupFavFingerprint(undefined))).toBe('{"fav":false}');
     });
 
-    test.each(FAV_CASES)('groupDigestFavHash equals the hash of the normalized boolean: %s', (_label, value, expected) => {
+    test.each(FAV_CASES)('groupDigestFavHash hashes the normalized boolean: %s', (_label, value, expected) => {
         expect(hashUtils.groupDigestFavHash(groupWith(value))).toBe(hashUtils.groupDigestFavHash({ fav: expected }));
         expect(hashUtils.groupDigestFavHash(groupWith(value))).toBe(hashUtils.contentHashOf({ fav: expected }) % 4294967296);
     });

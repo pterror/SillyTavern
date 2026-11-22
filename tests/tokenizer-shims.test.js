@@ -170,17 +170,17 @@ const textgenState = {
 
 
 describe('tokenizer shims', () => {
-    test('getTextTokens with a local id posts to that tokenizer\'s route', () => {
+    test('posts getTextTokens with a local id to its tokenizer route', () => {
         expect(tokenizersModule.getTextTokens(tokenizerIds.LLAMA, 'x')).toEqual([3]);
         expect(requests.map(r => r.url)).toEqual(['/api/tokenizers/llama/encode']);
     });
 
-    test('getTextTokens with an API id posts to /current/encode with the on-screen state', () => {
+    test('posts getTextTokens with an API id to /current/encode', () => {
         expect(tokenizersModule.getTextTokens(tokenizerIds.API_TEXTGENERATIONWEBUI, 'x')).toEqual([1, 2]);
         expect(requests).toEqual([{ url: '/api/tokenizers/current/encode', async: false, body: { state: textgenState, texts: ['x'] } }]);
     });
 
-    test('before the first answer, the shims ask synchronously once; after it they read it', () => {
+    test('fetches synchronously once before the first response', () => {
         expect(tokenizersModule.getTokenizerBestMatch()).toBe(tokenizerIds.GEMMA);
         expect(requests).toEqual([{ url: '/api/tokenizers/current/tokenizer', async: false, body: { state: textgenState } }]);
         expect(tokenizersModule.getFriendlyTokenizerName()).toEqual({ tokenizerName: 'Gemma / Gemini', tokenizerKey: 'gemma', tokenizerId: tokenizerIds.GEMMA });
@@ -188,13 +188,13 @@ describe('tokenizer shims', () => {
         expect(requests.length).toBe(1);
     });
 
-    test('an estimate answer gives NONE, never LLAMA', () => {
+    test('gives NONE for an estimate response', () => {
         respond = () => ({ tokenizer: answer({ id: tokenizerIds.NONE, name: 'None / Estimated', basis: 'unknown' }) });
         expect(tokenizersModule.getTokenizerBestMatch()).toBe(tokenizerIds.NONE);
         expect(tokenizersModule.getFriendlyTokenizerName()).toEqual({ tokenizerName: 'None / Estimated', tokenizerKey: 'none', tokenizerId: tokenizerIds.NONE });
     });
 
-    test('the answer is fetched in the background at boot, and the old stored cache is deleted', async () => {
+    test('fetches the response in the background at boot', async () => {
         await tokenizersModule.initTokenizers();
         await new Promise(resolve => setTimeout(resolve, 0));
         expect(requests).toEqual([{ url: '/api/tokenizers/current/tokenizer', async: true, body: { state: textgenState } }]);
@@ -203,7 +203,7 @@ describe('tokenizer shims', () => {
         expect(requests.length).toBe(1);
     });
 
-    test('a state change asks again; a response for an older state is not remembered', () => {
+    test('fetches again on a state change', () => {
         tokenizersModule.getTokenizerBestMatch();
         settings.power_user.tokenizer = tokenizerIds.LLAMA3;
         respond = () => ({ tokenizer: answer({ id: tokenizerIds.LLAMA3, name: 'Llama 3', key: 'k3' }) });
@@ -212,13 +212,13 @@ describe('tokenizer shims', () => {
         expect(requests[1].body.state.tokenizerSetting).toBe(tokenizerIds.LLAMA3);
     });
 
-    test('another API is asked synchronously with its own state', () => {
+    test('fetches another API synchronously with its own state', () => {
         respond = () => ({ tokenizer: answer({ id: tokenizerIds.NERD2, name: 'NerdStash v2 (NovelAI Kayra)' }) });
         expect(tokenizersModule.getTokenizerBestMatch('novel')).toBe(tokenizerIds.NERD2);
         expect(requests[0].body).toEqual({ state: { api: 'novel', model: 'kayra-v1', tokenizerSetting: tokenizerIds.BEST_MATCH } });
     });
 
-    test('chat completion keeps upstream\'s shapes: best match NONE, friendly name OPENAI with the model string', async () => {
+    test('keeps upstream shapes for chat completion', async () => {
         await useApi('openai');
         respond = () => ({ tokenizer: answer({ id: tokenizerIds.OPENAI, name: 'gpt-4o', model: 'gpt-4o', key: 'openai|nanogpt||gpt-4o|openai' }) });
         expect(tokenizersModule.getTokenizerBestMatch()).toBe(tokenizerIds.NONE);
@@ -227,13 +227,13 @@ describe('tokenizer shims', () => {
         expect(requests.map(r => r.url)).toEqual(['/api/tokenizers/current/tokenizer']);
     });
 
-    test('getTokenizerModel gives the chat-completion model name when the answer is an estimate', () => {
+    test('gives the chat-completion model from getTokenizerModel for an estimate', () => {
         respond = () => ({ tokenizer: answer({ id: tokenizerIds.NONE, name: 'None / Estimated', basis: 'unknown', key: 'openai|nanogpt||claude-sonnet-4|none' }) });
         expect(tokenizersModule.getTokenizerModel()).toBe('claude-sonnet-4');
         expect(requests[0].body.state).toEqual({ api: 'openai', source: 'nanogpt', model: 'claude-sonnet-4', tokenizerSetting: tokenizerIds.BEST_MATCH });
     });
 
-    test('getTextTokens(OPENAI) and decodeTextTokens(OPENAI) keep ?model= and send the chat-completion state in X-ST-Connection-State', () => {
+    test('keeps ?model= for OPENAI and sends the connection state', () => {
         respond = (url, body) => url === '/api/tokenizers/current/tokenizer'
             ? { tokenizer: answer({ id: tokenizerIds.OPENAI, name: 'gpt-4o', model: 'gpt-4o', key: 'openai|nanogpt||claude-sonnet-4|openai' }) }
             : defaultRespond(url, body);
@@ -247,13 +247,13 @@ describe('tokenizer shims', () => {
         ]);
     });
 
-    test('saveTokenCache stays exported and writes nothing', async () => {
+    test('keeps saveTokenCache exported as a no-op', async () => {
         await tokenizersModule.saveTokenCache();
         expect(store.setItem).not.toHaveBeenCalled();
     });
 });
 
-describe('an explicit registry id goes through /current/* as explicitTokenizer', () => {
+describe('explicit registry ids', () => {
     const qwen3Answer = (key) => answer({ id: tokenizerIds.QWEN3, name: 'Qwen3 (official)', key });
     const respondQwen3 = (key) => (url, body) => {
         if (url === '/api/tokenizers/current/encode') {
@@ -265,7 +265,7 @@ describe('an explicit registry id goes through /current/* as explicitTokenizer',
         return defaultRespond(url, body);
     };
 
-    test('getTextTokens(QWEN3) posts to /current/encode with the on-screen state and explicitTokenizer, chunks attached', () => {
+    test('posts getTextTokens(QWEN3) to /current/encode with explicitTokenizer', () => {
         respond = respondQwen3('textgenerationwebui|llamacpp|http://127.0.0.1:8080||qwen3');
         const ids = tokenizersModule.getTextTokens(tokenizerIds.QWEN3, 'ab');
         expect(ids).toEqual([5, 6]);
@@ -274,7 +274,7 @@ describe('an explicit registry id goes through /current/* as explicitTokenizer',
         expect(requests).toEqual([{ url: '/api/tokenizers/current/encode', async: false, body: { state: textgenState, texts: ['ab'], explicitTokenizer: tokenizerIds.QWEN3 } }]);
     });
 
-    test('getTextTokens(QWEN3) while main_api is openai sends the chat-completion state and explicitTokenizer', async () => {
+    test('sends the chat-completion state for getTextTokens(QWEN3) under openai', async () => {
         await useApi('openai');
         respond = respondQwen3('openai|nanogpt||claude-sonnet-4|qwen3');
         const ids = tokenizersModule.getTextTokens(tokenizerIds.QWEN3, 'ab');
@@ -287,19 +287,19 @@ describe('an explicit registry id goes through /current/* as explicitTokenizer',
         }]);
     });
 
-    test('decodeTextTokens(QWEN3) posts to /current/decode with the on-screen state and explicitTokenizer', () => {
+    test('posts decodeTextTokens(QWEN3) to /current/decode with explicitTokenizer', () => {
         respond = respondQwen3('textgenerationwebui|llamacpp|http://127.0.0.1:8080||qwen3');
         expect(tokenizersModule.decodeTextTokens(tokenizerIds.QWEN3, [5, 6])).toEqual({ text: 'ab', chunks: ['a', 'b'] });
         expect(requests).toEqual([{ url: '/api/tokenizers/current/decode', async: false, body: { state: textgenState, ids: [5, 6], explicitTokenizer: tokenizerIds.QWEN3 } }]);
     });
 
-    test('a failed explicit request gives no ids, or empty text and chunks', () => {
+    test('gives empty results for a failed explicit request', () => {
         respond = () => { throw new Error('offline'); };
         expect(tokenizersModule.getTextTokens(tokenizerIds.QWEN3, 'ab')).toEqual([]);
         expect(tokenizersModule.decodeTextTokens(tokenizerIds.QWEN3, [5, 6])).toEqual({ text: '', chunks: [] });
     });
 
-    test('an explicit response is not the on-screen answer, so it is not remembered', () => {
+    test('does not cache an explicit response', () => {
         respond = respondQwen3('textgenerationwebui|llamacpp|http://127.0.0.1:8080||qwen3');
         tokenizersModule.getTextTokens(tokenizerIds.QWEN3, 'ab');
         respond = defaultRespond;
@@ -308,8 +308,8 @@ describe('an explicit registry id goes through /current/* as explicitTokenizer',
     });
 });
 
-describe('decode and trim ask /current/*', () => {
-    test('decodeCurrentTokens posts the ids to /current/decode with the API\'s state', () => {
+describe('decode and trim', () => {
+    test('posts decodeCurrentTokens ids to /current/decode', () => {
         expect(tokenizersModule.decodeCurrentTokens([1, 2], 'novel')).toEqual({ text: 'ab', chunks: ['a', 'b'] });
         expect(requests).toEqual([{
             url: '/api/tokenizers/current/decode',
@@ -318,12 +318,12 @@ describe('decode and trim ask /current/*', () => {
         }]);
     });
 
-    test('a failed decode request gives empty text and chunks', () => {
+    test('gives empty text and chunks for a failed decode', () => {
         respond = () => { throw new Error('offline'); };
         expect(tokenizersModule.decodeCurrentTokens([1, 2], 'novel')).toEqual({ text: '', chunks: [] });
     });
 
-    test('trimCurrentTokens makes one /current/trim request', async () => {
+    test('makes one /current/trim request per trimCurrentTokens call', async () => {
         expect(await tokenizersModule.trimCurrentTokens('hello world', 1, 'end')).toEqual({ text: 'trimmed', tokenizer: answer() });
         expect(requests).toEqual([{
             url: '/api/tokenizers/current/trim',
@@ -332,38 +332,38 @@ describe('decode and trim ask /current/*', () => {
         }]);
     });
 
-    test('a trim response updates the remembered answer', async () => {
+    test('caches the trim response', async () => {
         respond = () => ({ text: 'trimmed', tokenizer: answer({ id: tokenizerIds.LLAMA3, name: 'Llama 3', key: 'k3' }) });
         await tokenizersModule.trimCurrentTokens('hello world', 1, 'end');
         expect(tokenizersModule.getTokenizerBestMatch()).toBe(tokenizerIds.LLAMA3);
         expect(requests.length).toBe(1);
     });
 
-    test('a failed trim request resolves null', async () => {
+    test('resolves null for a failed trim', async () => {
         respond = () => { throw new Error('offline'); };
         await expect(tokenizersModule.trimCurrentTokens('hello world', 1, 'end')).resolves.toBeNull();
     });
 });
 
-describe('the token counter encode asks /current/encode', () => {
-    test('encodeCurrentTokens posts to /current/encode and gives the ids, chunks and tokenizer', () => {
+describe('encodeCurrentTokens', () => {
+    test('returns ids, chunks and tokenizer from /current/encode', () => {
         respond = () => ({ ids: [[1, 2]], chunks: [['a', 'b']], tokenizer: answer() });
         expect(tokenizersModule.encodeCurrentTokens('x')).toEqual({ ids: [1, 2], chunks: ['a', 'b'], tokenizer: answer() });
         expect(requests).toEqual([{ url: '/api/tokenizers/current/encode', async: false, body: { state: textgenState, texts: ['x'] } }]);
     });
 
-    test('an estimate gives no ids and no chunks, with its tokenizer', () => {
+    test('returns only the tokenizer for an estimate', () => {
         const estimate = answer({ id: tokenizerIds.NONE, name: 'None / Estimated', basis: 'unknown' });
         respond = () => ({ ids: [null], tokenizer: estimate });
         expect(tokenizersModule.encodeCurrentTokens('x')).toEqual({ ids: [], chunks: null, tokenizer: estimate });
     });
 
-    test('a failed encode request gives no ids, no chunks and no tokenizer', () => {
+    test('returns nothing for a failed encode', () => {
         respond = () => { throw new Error('offline'); };
         expect(tokenizersModule.encodeCurrentTokens('x')).toEqual({ ids: [], chunks: null, tokenizer: null });
     });
 
-    test('an encode response updates the remembered answer', () => {
+    test('caches the encode response', () => {
         respond = () => ({ ids: [[1, 2]], tokenizer: answer({ id: tokenizerIds.LLAMA3, name: 'Llama 3', key: 'k3' }) });
         tokenizersModule.encodeCurrentTokens('x');
         expect(tokenizersModule.getTokenizerBestMatch()).toBe(tokenizerIds.LLAMA3);
@@ -371,14 +371,14 @@ describe('the token counter encode asks /current/encode', () => {
     });
 });
 
-describe('counting is one action the server answers', () => {
-    test('countWithConnection posts the texts alone, and gives the counts and the tokenizer they are in', async () => {
+describe('countWithConnection', () => {
+    test('returns the server counts and tokenizer', async () => {
         const counted = await tokenizersModule.countWithConnection(['abc', 'hello']);
         expect(requests).toEqual([expect.objectContaining({ url: '/api/tokenizers/count', body: { texts: ['abc', 'hello'] } })]);
         expect(counted).toEqual({ counts: [3, 5], tokenizer: answer() });
     });
 
-    test('a failed count gives estimates and no tokenizer', async () => {
+    test('falls back to estimates on failure', async () => {
         respond = () => { throw new Error('down'); };
         const counted = await tokenizersModule.countWithConnection(['abcdefg']);
         expect(counted.tokenizer).toBeNull();

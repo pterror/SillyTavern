@@ -42,8 +42,8 @@ async function deleteCharacter(page, avatar) {
     }, avatar);
 }
 
-test.describe('the character list while searching', () => {
-    test('a character made elsewhere that matches the search shows up, and leaves when deleted', async ({ page }) => {
+test.describe('character list search', () => {
+    test('adds and removes a matching character made elsewhere', async ({ page }) => {
         await loadList(page);
         const stamp = `${Date.now()}`;
         const name = `Livesearchee${stamp}`;

@@ -89,7 +89,7 @@ const settle = async () => {
     await Promise.resolve();
 };
 
-test('a field shows for the sources, backends and APIs it names', () => {
+test('shows a field for the sources, backends and APIs it names', () => {
     const api = { main: 'openai', source: 'claude', textgen: 'llamacpp' };
     expect(isShown(field('temp_openai'), api)).toBe(true);
     expect(isShown(field('freq_pen_openai'), api)).toBe(false);
@@ -98,7 +98,7 @@ test('a field shows for the sources, backends and APIs it names', () => {
     expect(isShown(field('amount_gen'), api)).toBe(false);
 });
 
-test('each field is drawn under its old ids with its value, and only for the sources it names', () => {
+test('renders each field under its old ids with its value', () => {
     const { host } = mount(viewOf(), () => <CcSamplers />);
     expect(host.querySelector<HTMLInputElement>('#temp_openai')?.value).toBe('1.2');
     expect(host.querySelector<HTMLInputElement>('#temp_counter_openai')?.value).toBe('1.2');
@@ -107,7 +107,7 @@ test('each field is drawn under its old ids with its value, and only for the sou
     expect(host.querySelector('#top_k_openai')).toBeNull();
 });
 
-test("a chat's level is marked; a range above the defaults dims what nothing in it sets", () => {
+test("marks the chat's level and dims what the range leaves unset", () => {
     const character = mount(
         viewOf({ range: { from: 'default', to: 'character' }, sources: { 'oai_settings.temp_openai': 'character' } }),
         () => <CcSamplers />,
@@ -122,7 +122,7 @@ test("a chat's level is marked; a range above the defaults dims what nothing in 
     expect(above.host.querySelector('[data-field="temp_openai"]')?.getAttribute('data-settings-level')).toBe('unset');
 });
 
-test("an edit is sent as the field's value; a refused one goes back and says why", async () => {
+test('sends an edit and reverts a rejected one with its reason', async () => {
     const { host, sent } = mount(viewOf(), () => <CcSamplers />, { ok: false, error: 'Temperature: at most 2' });
     const temp = host.querySelector<HTMLInputElement>('#temp_counter_openai');
     if (!temp) throw new Error('no control');
@@ -135,7 +135,7 @@ test("an edit is sent as the field's value; a refused one goes back and says why
     expect(host.querySelector('.settings_refusal')?.textContent).toBe('Temperature: at most 2');
 });
 
-test('a choice is its radios under their old ids, its choice named in the header', () => {
+test('renders a choice as radios under their old ids', () => {
     const { host, sent } = mount(viewOf(), () => <CcOptions support={support} />);
     expect(host.querySelector<HTMLInputElement>('#character_names_default')?.checked).toBe(true);
     expect(host.querySelector('#character_names_display')?.textContent).toBe('Default');
@@ -144,7 +144,7 @@ test('a choice is its radios under their old ids, its choice named in the header
     expect(sent.at(-1)).toEqual({ type: 'settings.set', payload: { path: 'oai_settings.names_behavior', value: 1 } });
 });
 
-test('what depends on another field follows its value: tool reasoning, the prefill warning', () => {
+test('updates dependent fields from their source value', () => {
     const { host, setCurrent } = mount(viewOf({ api: { main: 'openai', source: 'claude', textgen: '' } }), () => (
         <CcOptions support={support} />
     ));
@@ -165,14 +165,14 @@ test('what depends on another field follows its value: tool reasoning, the prefi
     expect(host.querySelector('#openrouter_interleaved_thinking_disabled_hint')).not.toBeNull();
 });
 
-test('a restore button sets the default', () => {
+test('sets the default from the restore button', () => {
     const { host, sent } = mount(viewOf(), () => <CcUtility />);
     host.querySelector<HTMLElement>('#wi_format_restore')?.click();
     flushSync();
     expect(sent.at(-1)).toEqual({ type: 'settings.reset', payload: { path: 'oai_settings.wi_format' } });
 });
 
-test('the slider sends the range; a level shows how many fields it sets', () => {
+test('sends the range from the slider', () => {
     const { host, sent } = mount(viewOf(), () => <LevelSlider />);
     expect(host.querySelector('[data-level="character"] .settings_level_count')?.textContent).toBe('3');
     const to = host.querySelector<HTMLInputElement>('#settings_level_to');
@@ -183,14 +183,14 @@ test('the slider sends the range; a level shows how many fields it sets', () => 
     expect(sent.at(-1)).toEqual({ type: 'settings.range', payload: { from: 'default', to: 'character' } });
 });
 
-test('a view the server sends redraws the panel', () => {
+test('rerenders the panel from a new view', () => {
     const { host, setCurrent } = mount(viewOf(), () => <CcSamplers />);
     setCurrent(viewOf({ values: { 'oai_settings.temp_openai': 0.4 } }));
     flushSync();
     expect(host.querySelector<HTMLInputElement>('#temp_openai')?.value).toBe('0.4');
 });
 
-test("upstream's settings object reads the view and writes actions; a value already there isn't sent", async () => {
+test("maps upstream's settings object to the view and actions", async () => {
     const { client, sent, setCurrent } = stand(viewOf());
     const oai: Record<string, unknown> = { temp_openai: 0.9, custom_url: 'http://x' };
     createRoot(() => settingsCompat(client).bind(oai, 'oai_settings'));
@@ -209,7 +209,7 @@ test("upstream's settings object reads the view and writes actions; a value alre
     expect(JSON.parse(JSON.stringify(oai))).toMatchObject({ temp_openai: 0.5 });
 });
 
-test('a refused write reads as the view again once the server answers', async () => {
+test('reverts a rejected write once the server responds', async () => {
     const { client } = stand(viewOf(), { ok: false, error: 'no' });
     const oai: Record<string, unknown> = { temp_openai: 0.9 };
     createRoot(() => settingsCompat(client).bind(oai, 'oai_settings'));
@@ -220,7 +220,7 @@ test('a refused write reads as the view again once the server answers', async ()
     expect(oai['temp_openai']).toBe(1.2);
 });
 
-test('a watch runs when its paths change in the view, not for the first', () => {
+test('runs a watch on later changes to its paths', () => {
     const { client, setCurrent } = stand(viewOf());
     let runs = 0;
     settingsCompat(client).watch(['oai_settings.openai_max_context'], () => runs++);
@@ -245,7 +245,7 @@ const textgen = (over: Partial<SettingsView> = {}) =>
         ...over,
     });
 
-test("a text generation field shows for its backends; the user's chosen samplers decide over that", () => {
+test('shows text generation fields for their backends unless samplers decide', () => {
     const { host, setCurrent } = mount(textgen(), () => <TgSamplers />);
     expect(host.querySelector('#temp_textgenerationwebui')).not.toBeNull();
     expect(host.querySelector('#top_a_textgenerationwebui')).toBeNull();
@@ -258,7 +258,7 @@ test("a text generation field shows for its backends; the user's chosen samplers
     expect(host.querySelector('#top_a_textgenerationwebui')).toBeNull();
 });
 
-test('with zen sliders a slider shows its value in its handle, Off at its off value', () => {
+test("shows a zen slider's value in its handle", () => {
     const { host, setCurrent } = mount(textgen({ zen: true }), () => <TgSamplers />);
     expect(host.querySelector('#temp_textgenerationwebui_zenslider .ui-slider-handle')?.textContent).toBe('0.70');
     expect(host.querySelector('#min_p_textgenerationwebui_zenslider .ui-slider-handle')?.textContent).toBe('Off');
@@ -269,14 +269,14 @@ test('with zen sliders a slider shows its value in its handle, Off at its off va
     expect(host.querySelector('#temp_counter_textgenerationwebui')).not.toBeNull();
 });
 
-test('neutralize is one action', () => {
+test('sends neutralize as one action', () => {
     const { host, sent } = mount(textgen(), () => <TgTop />);
     host.querySelector<HTMLElement>('#samplerResetButton')?.click();
     flushSync();
     expect(sent).toEqual([{ type: 'settings.neutralize', payload: {} }]);
 });
 
-test("a JSON schema is sent parsed; text that isn't JSON isn't sent and stays", async () => {
+test('sends a JSON schema parsed and keeps invalid text unsent', async () => {
     const { host, sent } = mount(textgen(), () => <TgSamplers />);
     const area = host.querySelector<HTMLTextAreaElement>('#tabby_json_schema');
     if (!area) throw new Error('no schema');
@@ -298,7 +298,7 @@ test("a JSON schema is sent parsed; text that isn't JSON isn't sent and stays", 
     ]);
 });
 
-test("the shared lengths show for the text APIs, each API's streaming under the response length", () => {
+test('shows the shared lengths for the text APIs', () => {
     const view = (main: string) =>
         viewOf({
             api: { main, source: 'openai', textgen: 'llamacpp' },
@@ -329,7 +329,7 @@ const worldInfo = (values: Record<string, unknown> = {}) =>
         },
     });
 
-test('how worlds are used in replies: every World Info field once, with its words, its value and an edit each', async () => {
+test('renders every World Info field once with an edit each', async () => {
     const { host, sent, setCurrent } = mount(worldInfo(), () => <WorldInfoSettings />);
     const drawn = [...host.querySelectorAll('[data-field]')].map((block) => block.getAttribute('data-field') ?? '');
     expect(drawn.toSorted((one, other) => one.localeCompare(other))).toEqual(
@@ -378,7 +378,7 @@ test('how worlds are used in replies: every World Info field once, with its word
     expect(host.querySelector<HTMLInputElement>('#wi_max_recursion_steps')?.value).toBe('0');
 });
 
-test("the old page reads a setting's value from the view", () => {
+test("reads a setting's value from the view for the old page", () => {
     const { client, setCurrent } = stand(worldInfo());
     const settings = settingsCompat(client);
     expect(settings.value('world_info_settings.world_info_overflow_alert')).toBeUndefined();

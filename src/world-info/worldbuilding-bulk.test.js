@@ -32,7 +32,7 @@ const entriesOf = async name => (await lib.books.read(name)).entries;
 
 const targetsOf = (stored, uid) => (stored[uid]?.extensions?.relations ?? []).map(relation => `${relation.kind}:${relation.target}`).sort();
 
-test('a set over a filter with words runs a chunk in its own request and the rest as a job, skipping the exceptions and what doesn\'t match', async () => {
+test('sets over a filter in one chunk then a job', async () => {
     const count = RELATION_CHANGES_PER_STEP + 5;
     const lamps = Array.from({ length: count }, (_, i) => entry(i, `the lamp keeper ${i}`));
     const others = [0, 1, 2].map(i => entry(count + i, `a quiet harbour ${i}`));
@@ -58,7 +58,7 @@ test('a set over a filter with words runs a chunk in its own request and the res
     assert.equal(Object.keys(await lib.books.read('Lamps')).some(field => field.includes('bulkJob')), false, 'no job is part of the world file');
 });
 
-test('a delete over the whole world takes all but its exceptions; one over picked entries stops a chunk where their relations would pass a step', async () => {
+test('deletes the whole world except exceptions', async () => {
     const small = await write('Small', [1, 2, 3, 4, 5].map(uid => entry(uid, `entry ${uid}`)));
     const whole = { selected: { world: true }, except: [small.id(2), small.id(4)] };
     assert.deepEqual(await lib.books.selectionCount(small.book, whole, 1000, WALK), { matching: 3, capped: false });
@@ -78,7 +78,7 @@ test('a delete over the whole world takes all but its exceptions; one over picke
     assert.deepEqual(targetsOf(left, 10), [], 'a source of a deleted hub keeps no relation to it');
 });
 
-test('Move to replaces the relations of its kind, Also put in adds one; the target itself is skipped and loops are reported', async () => {
+test('replaces relations with Move to and adds with Also put in', async () => {
     const { book, id } = await write('Places', [
         entry(1, 'A'),
         entry(2, 'B'),
@@ -110,7 +110,7 @@ test('Move to replaces the relations of its kind, Also put in adds one; the targ
     assert.deepEqual(await lib.books.startBulk(book, picked, { alsoPutIn: { kind: '9', target: id(1) } }, LOOPS), { refused: 'This world has no such relation kind.' });
 });
 
-test('a job\'s steps report the loops they leave, and a job found when the store opens carries on from its cursor', async () => {
+test('reports loops from job steps and resumes on store open', async () => {
     const count = RELATION_CHANGES_PER_STEP + 3;
     const { book, id } = await write('Ring', [
         entry(1, 'the ring', [{ kind: IN, target: 2, position: 'a' }]),
@@ -147,7 +147,7 @@ after(async () => {
     setImmediate(() => process.exit(0));
 });
 
-test('copying the selected to another world keeps them and adds them there without relations; moving takes them out, a chunk a commit', async () => {
+test('copies selected entries to another world without relations', async () => {
     const count = RELATION_CHANGES_PER_STEP + 3;
     const from = await write('Shelf', [entry(0, 'the hub'), ...Array.from({ length: count }, (_, i) => entry(i + 1, `book ${i + 1}`, [{ kind: IN, target: 0, position: 'a' }]))]);
     const to = await write('Library', [entry(0, 'already here')]);
@@ -172,7 +172,7 @@ test('copying the selected to another world keeps them and adds them there witho
     assert.deepEqual(await lib.books.startBulk(from.book, some, { moveToWorld: String(from.book) }, LOOPS), { refused: 'The entries are in that world already.' });
 });
 
-test('a duplicate goes right after its entry, with its keys and relations', async () => {
+test('inserts a duplicate after its entry', async () => {
     const w = await write('Twins', [entry(0, 'the hub'), entry(1, 'first', [{ kind: IN, target: 0, position: 'a' }]), entry(2, 'second')]);
     const made = await lib.books.duplicateIn(w.book, BigInt(w.id(1)), LOOPS);
     assert.ok(typeof made === 'object' && 'entry' in made);
@@ -185,7 +185,7 @@ test('a duplicate goes right after its entry, with its keys and relations', asyn
     assert.deepEqual(order, ['the hub', 'first', 'first', 'second']);
 });
 
-test('filling titles from keys gives each selected entry with no title its keys, and leaves titled ones', async () => {
+test('fills empty titles from keys', async () => {
     const titled = { ...entry(1, 'one'), comment: 'Kept' };
     const untitled = { ...entry(2, 'two'), key: ['alpha', 'beta'] };
     const keyless = { ...entry(3, 'three'), key: [] };
@@ -197,7 +197,7 @@ test('filling titles from keys gives each selected entry with no title its keys,
     assert.equal(stored[3].comment, '');
 });
 
-test('undoing a delete restores exactly what it took, across its steps and as a job past one chunk, and nothing else', async () => {
+test('restores exactly what a delete took on undo', async () => {
     const count = RELATION_CHANGES_PER_STEP + 5;
     const shelf = await write('Undo', Array.from({ length: count + 3 }, (_, i) => entry(i, `entry ${i}`)));
     const tab = { user: 'u', session: 'undo-tab' };

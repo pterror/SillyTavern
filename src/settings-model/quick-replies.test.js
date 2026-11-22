@@ -10,7 +10,7 @@ import { quickReplySetFromUpstream, quickReplySetToUpstream, setListFromUpstream
 const CONTENT = path.join(import.meta.dirname, '../../default/content');
 const json = value => JSON.parse(JSON.stringify(value));
 
-test('a version 2 quick reply set: replies are parts by id, context menus their lists; it comes back as it came', () => {
+test('round-trips a version 2 quick reply set', () => {
     const file = {
         version: 2, name: 'Tools', disableSend: false, placeBeforeInput: true, injectInput: false, color: 'transparent', onlyBorderColor: false, idIndex: 3,
         qrList: [
@@ -29,7 +29,7 @@ test('a version 2 quick reply set: replies are parts by id, context menus their 
     assert.deepEqual(quickReplySetToUpstream(json(set)), file);
 });
 
-test('a reply with a repeated or non-number id is kept under its place, warned', () => {
+test('keeps a reply with a repeated or non-number id with a warning', () => {
     const file = { version: 2, name: 'S', qrList: [{ id: 1, label: 'a' }, { id: 1, label: 'b' }, { id: 'x', label: 'c' }] };
     const { set, warnings } = quickReplySetFromUpstream('S', structuredClone(file));
     assert.deepEqual(set.lists[0].map(part => part.key), ['S:1', 'S:#1', 'S:#2']);
@@ -37,7 +37,7 @@ test('a reply with a repeated or non-number id is kept under its place, warned',
     assert.deepEqual(quickReplySetToUpstream(json(set)), file);
 });
 
-test('the shipped first-version set is brought to version 2 as the page brings it, its old keys dropped', () => {
+test('upgrades the shipped first-version set to version 2', () => {
     const file = JSON.parse(fs.readFileSync(path.join(CONTENT, 'presets/quick-replies/Default.json'), 'utf8'));
     const { set, warnings } = quickReplySetFromUpstream('Default', file);
     assert.equal(warnings.length, 1);
@@ -47,14 +47,14 @@ test('the shipped first-version set is brought to version 2 as the page brings i
     assert.deepEqual(/** @type {any[]} */ (back.qrList).map(qr => [qr.id, qr.label, qr.message]), file.quickReplySlots.map((slot, i) => [i + 1, slot.label, slot.mes]));
 });
 
-test('a set list statement: its sets in order and the hidden ones', () => {
+test('reads a set list statement with order and hidden sets', () => {
     const config = { setList: [{ set: 'A', isVisible: true }, { set: 'B', isVisible: false }] };
     assert.deepEqual(setListFromUpstream(config), { items: ['A', 'B'], hidden: ['B'] });
     assert.deepEqual(setListToUpstream(setListFromUpstream(config)), config);
     assert.deepEqual(setListFromUpstream(undefined), { items: [], hidden: [] });
 });
 
-test('every shipped theme comes back as it came, and holds only theme fields', () => {
+test('round-trips every shipped theme with only theme fields', () => {
     const files = fs.readdirSync(path.join(CONTENT, 'themes')).filter(file => file.endsWith('.json'));
     assert.ok(files.length > 0);
     for (const file of files) {

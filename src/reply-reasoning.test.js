@@ -31,11 +31,11 @@ function pending(overrides = {}) {
 describe('splitReasoningBlock', () => {
     const s = { prefix: '<think>', suffix: '</think>', trimSpaces: true };
 
-    test('splits a block at the start, whitespace allowed before it', () => {
+    test('splits a block at the start after whitespace', () => {
         assert.deepEqual(splitReasoningBlock('\n<think>\nplan\n</think>\n\nHello', s, false), { reasoning: 'plan', content: 'Hello' });
     });
 
-    test('mixed-case tags split both complete and unfinished streamed reasoning', () => {
+    test('splits mixed-case tags complete or streamed', () => {
         for (const streamed of [false, true]) {
             assert.deepEqual(splitReasoningBlock('<THINK>Plan</ThInK>Answer', s, streamed), { reasoning: 'Plan', content: 'Answer' });
         }
@@ -49,22 +49,22 @@ describe('splitReasoningBlock', () => {
         assert.equal(typeof finished.extra.reasoning_duration, 'number');
     });
 
-    test('a block that is not at the start is not split', () => {
+    test('does not split a block that is not at the start', () => {
         assert.equal(splitReasoningBlock('Hi <think>x</think> there', s, false), null);
     });
 
-    test('an unclosed block is not one when not streamed, and is all reasoning when streamed', () => {
+    test('treats an unclosed block as reasoning only when streamed', () => {
         assert.equal(splitReasoningBlock('<think>still thinking', s, false), null);
         assert.deepEqual(splitReasoningBlock('<think>still thinking', s, true), { reasoning: 'still thinking', content: '' });
     });
 
-    test('custom prefix and suffix match literally', () => {
+    test('matches a custom prefix and suffix literally', () => {
         const custom = { prefix: '<|channel>thought', suffix: '<channel|>', trimSpaces: true };
         assert.deepEqual(splitReasoningBlock('<|channel>thought\nweighing it\n<channel|>Answer.', custom, false), { reasoning: 'weighing it', content: 'Answer.' });
         assert.deepEqual(splitReasoningBlock('<|channel>thought\nweighing it\n<channel|>Answer.', custom, true), { reasoning: 'weighing it', content: 'Answer.' });
     });
 
-    test('trim_spaces off keeps the spaces', () => {
+    test('keeps spaces with trim_spaces off', () => {
         assert.deepEqual(splitReasoningBlock('<think> a </think> b ', { ...s, trimSpaces: false }, false), { reasoning: ' a ', content: ' b ' });
     });
 });
@@ -72,7 +72,7 @@ describe('splitReasoningBlock', () => {
 describe('finishReply', () => {
     const gemma = { prefix: '<|channel>thought\n', suffix: '<channel|>', promptPrefix: '<|channel>thought\n' };
 
-    test('an empty block is kept as an empty block, streamed or not, and with the block started by the reply prefill', () => {
+    test('keeps an empty block, streamed or prefilled', () => {
         for (const stream of [false, true]) {
             for (const [replyBias, text] of [['', '<|channel>thought\n<channel|>Hello.'], ['<|channel>thought\n', '<channel|>Hello.']]) {
                 const p = pending({ finish: settings({ ...gemma, replyBias }) });
@@ -84,20 +84,20 @@ describe('finishReply', () => {
         }
     });
 
-    test('a reply with no block has no block', () => {
+    test('returns no block for a reply without one', () => {
         const finished = finishReply(pending({ finish: settings(gemma) }), 'Hello.');
         assert.equal(finished.mes, 'Hello.');
         assert.equal(reasoningOf(finished.extra), null);
     });
 
-    test('continuing a message whose empty block is still open sends it back as the reply prefix', () => {
+    test('sends an open empty block back as the reply prefix on continue', () => {
         const anchorContent = { mes: '', is_user: false, extra: { reasoning: '', reasoning_type: 'manual' } };
         const finished = finishReply(pending({ isContinue: true, anchorContent, finish: settings(gemma) }), 'Short.<channel|>Hello.');
         assert.equal(finished.mes, 'Hello.');
         assert.equal(reasoningOf(finished.extra), 'Short.');
     });
 
-    test('auto-parse moves the block into extra.reasoning, type parsed (not streamed: no duration)', () => {
+    test('moves the block into extra.reasoning with auto-parse', () => {
         const finished = finishReply(pending(), '<think>plan</think>\nHello there');
         assert.deepEqual(finished, {
             mes: 'Hello there',
@@ -105,7 +105,7 @@ describe('finishReply', () => {
         });
     });
 
-    test('streamed: the duration runs from the request to the text after the block', () => {
+    test('times a streamed block from the request to the text after it', () => {
         const p = pending({ generationStop: { startedAt: Date.now() - 5000 } });
         noteReplyText(p, '<think>pl');
         noteReplyText(p, '<think>plan</think>');
@@ -119,27 +119,27 @@ describe('finishReply', () => {
         assert.ok(finished.extra.reasoning_duration >= 5000 && finished.extra.reasoning_duration < 60000, String(finished.extra.reasoning_duration));
     });
 
-    test('auto-parse off leaves the text as generated', () => {
+    test('leaves the text as generated with auto-parse off', () => {
         const finished = finishReply(pending({ finish: settings({ autoParse: false }) }), '<think>plan</think>Hello');
         assert.equal(finished.mes, '<think>plan</think>Hello');
         assert.equal(finished.extra.reasoning, '');
         assert.equal('reasoning_type' in finished.extra, false);
     });
 
-    test('"Start Reply With" starts the reply, so a <think> it opens is split off too', () => {
+    test('splits off a <think> opened by "Start Reply With"', () => {
         const finished = finishReply(pending({ finish: settings({ replyBias: '<think>\n' }) }), 'plan\n</think>\nHello');
         assert.equal(finished.mes, 'Hello');
         assert.equal(finished.extra.reasoning, 'plan');
     });
 
-    test('native reasoning of a non-streamed answer is kept, with no type, as upstream saveReply() stores it', () => {
+    test('keeps non-streamed native reasoning with no type', () => {
         const p = pending({ finish: settings({ mainApi: 'openai', source: 'deepseek' }) });
         const data = { choices: [{ message: { content: 'Hi', reasoning_content: ' thought ' } }] };
         const finished = finishReply(p, 'Hi', { data });
         assert.deepEqual(finished, { mes: 'Hi', extra: { reasoning: 'thought', reasoning_duration: null, reasoning_signature: null } });
     });
 
-    test('chat completion reasoning is dropped with "show thoughts" off', () => {
+    test('drops chat completion reasoning with "show thoughts" off', () => {
         const p = pending({ finish: settings({ mainApi: 'openai', source: 'deepseek', showThoughts: false, autoParse: false }) });
         const data = { choices: [{ message: { content: 'Hi', reasoning_content: 'thought' } }] };
         assert.equal(finishReply(p, 'Hi', { data }).extra.reasoning, '');
@@ -147,7 +147,7 @@ describe('finishReply', () => {
         assert.equal(p.replyStream, undefined);
     });
 
-    test('streamed native reasoning is type model, timed to the first text', () => {
+    test('types streamed native reasoning as model, timed to the first text', () => {
         const p = pending({ finish: settings({ mainApi: 'openai', source: 'custom' }), generationStop: { startedAt: Date.now() - 2000 } });
         noteReplyReasoning(p, 'step one, ');
         noteReplyReasoning(p, 'step two');
@@ -159,7 +159,7 @@ describe('finishReply', () => {
         assert.ok(finished.extra.reasoning_duration >= 2000);
     });
 
-    test('native reasoning wins over a block in the text, which stays (as upstream)', () => {
+    test('prefers native reasoning over a block in the text', () => {
         const p = pending();
         noteReplyReasoning(p, 'native');
         noteReplyText(p, '<think>x</think>y');
@@ -168,71 +168,71 @@ describe('finishReply', () => {
         assert.equal(finished.mes, '<think>x</think>y');
     });
 
-    test('a continue lengthens the message, keeping its reasoning', () => {
+    test('lengthens the message on continue, keeping its reasoning', () => {
         const anchorContent = { mes: 'Hello', extra: { reasoning: 'old', reasoning_type: 'parsed', reasoning_duration: 1200 } };
         const finished = finishReply(pending({ isContinue: true, anchorContent }), ' world');
         assert.deepEqual(finished, { mes: 'Hello world', extra: { reasoning: 'old', reasoning_duration: 1200, reasoning_signature: null, reasoning_type: 'parsed' } });
     });
 
-    test('a continue of a message that is all reasoning continues the reasoning', () => {
+    test('continues the reasoning of an all-reasoning message', () => {
         const anchorContent = { mes: '', extra: { reasoning: 'first,', reasoning_type: 'parsed' } };
         const finished = finishReply(pending({ isContinue: true, anchorContent }), ' second</think>Answer');
         assert.equal(finished.mes, 'Answer');
         assert.equal(finished.extra.reasoning, 'first, second');
     });
 
-    test('no settings read (a caller that never set them): the text is stored as generated', () => {
+    test('stores the text as generated without settings', () => {
         const finished = finishReply({ isContinue: false }, ' <think>x</think>y ');
         assert.equal(finished.mes, ' <think>x</think>y ');
     });
 });
 
-describe('extracting native reasoning (ports of the page\'s)', () => {
-    test('Claude thinking blocks', () => {
+describe('native reasoning extraction', () => {
+    test('extracts Claude thinking blocks', () => {
         const data = { content: [{ type: 'thinking', thinking: 'a' }, { type: 'text', text: 'b' }, { type: 'thinking', thinking: 'c' }] };
         assert.equal(extractReasoningFromData(data, settings({ mainApi: 'openai', source: 'claude' })), 'a\n\nc');
     });
 
-    test('Ollama thinking', () => {
+    test('extracts Ollama thinking', () => {
         assert.equal(extractReasoningFromData({ thinking: 't' }, settings({ source: 'ollama' })), 't');
     });
 
-    test('OpenRouter signature', () => {
+    test('extracts the OpenRouter signature', () => {
         const data = { choices: [{ message: { reasoning_details: [{ id: 'tool_1', type: 'reasoning.encrypted', data: 'no' }, { id: 'r', type: 'reasoning.encrypted', data: 'sig' }] } }] };
         assert.equal(extractReasoningSignatureFromData(data, settings({ mainApi: 'openai', source: 'openrouter' })), 'sig');
     });
 });
 
-describe('cleaning the reply up (cleanUpMessage(), before the reasoning split)', () => {
-    test('a stopping string the reply ends partway into is cut off', () => {
+describe('cleanUpMessage()', () => {
+    test('cuts off a partial stopping string at the end', () => {
         const s = settings({ stoppingStringsParams: { ...settings().stoppingStringsParams, customStoppingStringsRaw: JSON.stringify(['###END']) } });
         assert.equal(cleanUpReply('A fine answer.\n###E', s, { isContinue: false }), 'A fine answer.');
         assert.equal(cleanUpReply('Hello.\nUs', settings(), { isContinue: false }), 'Hello.');
     });
 
-    test('trim incomplete sentences', () => {
+    test('trims incomplete sentences', () => {
         assert.equal(cleanUpReply('One sentence. And a half', settings({ trimSentences: true }), { isContinue: false }), 'One sentence.');
         assert.equal(trimToEndSentence('No end at all '), 'No end at all');
     });
 
-    test('names: a reply starting as the user is dropped, the character\'s own name is trimmed, other members cut', () => {
+    test('trims speaker names from the reply', () => {
         assert.equal(cleanUpReply('User: hi', settings(), { isContinue: false }), '');
         assert.equal(cleanUpReply('Bot: Hello there.', settings(), { isContinue: false }), 'Hello there.');
         const group = settings({ isGroup: true, groupMemberNames: ['Bot', 'Ann'] });
         assert.equal(cleanUpReply('Hello.\nAnn: me too', group, { isContinue: false }), 'Hello.');
     });
 
-    test('instruct: the stop sequence ends the reply, and output sequences are removed', () => {
+    test('ends at the instruct stop sequence and removes output sequences', () => {
         const instruct = { enabled: true, stop_sequence: '</s>', output_sequence: '<|assistant|>', sequences_as_stop_strings: true };
         assert.equal(cleanUpReply('<|assistant|>Hi.</s>junk', settings({ instruct }), { isContinue: false }), 'Hi.');
         assert.equal(cleanUpReply('Hi.</s>junk', settings({ instruct, mainApi: 'openai' }), { isContinue: false }), 'Hi.</s>junk');
     });
 
-    test('collapse newlines and trailing spaces on each line', () => {
+    test('collapses newlines and trailing spaces on each line', () => {
         assert.equal(cleanUpReply('a  \n\n\nb', settings({ collapseNewlines: true }), { isContinue: false }), 'a\nb');
     });
 
-    test('a continue cleans the whole message, without "Start Reply With"', () => {
+    test('cleans the whole message on continue without "Start Reply With"', () => {
         const s = settings({ replyBias: 'BIAS ' });
         const finished = finishReply(pending({ finish: s, isContinue: true, anchorContent: { mes: 'Hello', extra: {} } }), ' world.  ');
         assert.equal(finished.mes, 'Hello world.');

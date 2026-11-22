@@ -41,7 +41,7 @@ test.describe('character view', () => {
         await recordQueries(page);
     });
 
-    test('a filter an extension sets through upstream\'s FilterHelper is the view, and the list asks for it', async ({ page }) => {
+    test('uses a filter set through FilterHelper as the view', async ({ page }) => {
         await page.evaluate(async () => {
             const { entitiesFilter } = await import('/script.js');
             const { FILTER_TYPES, FILTER_STATES } = await import('/scripts/filters.js');
@@ -59,7 +59,7 @@ test.describe('character view', () => {
         });
     });
 
-    test('a view set on the list is what upstream\'s FilterHelper reads back, and the search box shows it', async ({ page }) => {
+    test('exposes the list view to FilterHelper and the search box', async ({ page }) => {
         await page.evaluate(async () => {
             const { setCharacterView } = await import('/scripts/character-list.js');
             setCharacterView({
@@ -86,7 +86,7 @@ test.describe('character view', () => {
             if (!(await page.locator('#character_search_bar').isVisible())) await page.locator('#rm_button_search').click();
         }
 
-        test('typing field:value and a space makes a pill, and a minus makes it "doesn\'t contain"', async ({ page }) => {
+        test('makes a pill from field:value and a space', async ({ page }) => {
             await openSearch(page);
             await page.locator('#character_search_bar').pressSequentially('by:alice -tag:horror castle');
 
@@ -97,7 +97,7 @@ test.describe('character view', () => {
             await expect.poll(async () => (await lastQuery(page))?.filter?.search).toBe('creator:alice -tag:horror castle');
         });
 
-        test('a pill\'s parts change in place: the operator flips, the field is picked, the value is edited', async ({ page }) => {
+        test('edits pill parts in place', async ({ page }) => {
             await openSearch(page);
             await page.locator('#character_search_bar').pressSequentially('name:bob ');
             const pill = page.locator('#character_search_pills .search_pill[data-field]');
@@ -116,7 +116,7 @@ test.describe('character view', () => {
             await expect.poll(async () => (await lastQuery(page))?.filter?.search).toBe('-creator:carol');
         });
 
-        test('+ adds a pill from the field list; Escape cancels its value without closing the drawer', async ({ page }) => {
+        test('adds a pill from the field list', async ({ page }) => {
             await openSearch(page);
             await page.locator('.view_pill_add').click();
             await page.locator('.view_pill_field_option[data-field="scenario"]').click();
@@ -149,7 +149,7 @@ test.describe('character view', () => {
             return ids;
         }
 
-        test('+ Tag picks a tag from the server; the pill shows its name and the list asks for it', async ({ page }) => {
+        test('adds a tag pill from the server', async ({ page }) => {
             const [moon] = await makeTags(page, ['moon']);
             await openSearch(page);
             await page.locator('.view_pill_add').click();
@@ -161,7 +161,7 @@ test.describe('character view', () => {
             await expect(page.locator(`#character_search_pills .view_tag_pill[data-tag-id="${moon}"] .search_pill_value`)).toHaveText(moon);
         });
 
-        test('two tag pills combine with "and" until the joiner is clicked, then "or"; the operator moves a tag to left out', async ({ page }) => {
+        test('combines tag pills with and until toggled to or', async ({ page }) => {
             const [sun, sea] = await makeTags(page, ['sun', 'sea']);
             await page.evaluate(async (include) => {
                 const { setCharacterView } = await import('/scripts/character-list.js');
@@ -179,7 +179,7 @@ test.describe('character view', () => {
             await expect(page.locator(`#character_search_pills .view_tag_pill[data-tag-id="${sea}"]`)).toHaveAttribute('data-op', 'not_has');
         });
 
-        test('a tag picked in upstream\'s tag filter shows as a tag pill with its name', async ({ page }) => {
+        test('shows a tag from the tag filter as a pill', async ({ page }) => {
             const [star] = await makeTags(page, ['star']);
             await openSearch(page);
             await page.evaluate(async (id) => {
@@ -191,7 +191,7 @@ test.describe('character view', () => {
             await expect(page.locator(`#character_search_pills .view_tag_pill[data-tag-id="${star}"] .search_pill_value`)).toHaveText(star);
         });
 
-        test('+ Favorite adds a favorites-only pill; its value flips to no favorites, and removing it drops the filter', async ({ page }) => {
+        test('adds a favorites-only pill', async ({ page }) => {
             await openSearch(page);
             await page.locator('.view_pill_add').click();
             await page.locator('.view_pill_field_option[data-field="@fav"]').click();
@@ -210,7 +210,7 @@ test.describe('character view', () => {
             await expect.poll(async () => 'fav' in ((await lastQuery(page))?.filter ?? {})).toBe(false);
         });
 
-        test('+ Created adds a date range: From alone is "on or after", To fills the end of that day, and removing it drops it', async ({ page }) => {
+        test('adds a created date range pill', async ({ page }) => {
             await openSearch(page);
             await page.locator('.view_pill_add').click();
             await page.locator('.view_pill_field_option[data-field="@range:create_date"]').click();
@@ -232,7 +232,7 @@ test.describe('character view', () => {
             await expect.poll(async () => 'ranges' in ((await lastQuery(page))?.filter ?? {})).toBe(false);
         });
 
-        test('a size range is typed in kilobytes and sent in bytes, and it survives a reload', async ({ page }) => {
+        test('sends a size range in bytes and keeps it after a reload', async ({ page }) => {
             await openSearch(page);
             await page.locator('.view_pill_add').click();
             await page.locator('.view_pill_field_option[data-field="@range:chat_size"]').click();
@@ -246,7 +246,7 @@ test.describe('character view', () => {
             expect(view.ranges).toEqual({ chat_size: { max: 64 * 1024 } });
         });
 
-        test('a search an extension sets through upstream\'s FilterHelper shows as pills', async ({ page }) => {
+        test('shows an extension search as pills', async ({ page }) => {
             await openSearch(page);
             await page.locator('#character_search_bar').blur();
             await page.evaluate(async () => {
@@ -260,7 +260,7 @@ test.describe('character view', () => {
         });
     });
 
-    test('a sort set on the view is the sort the list asks for and the dropdown shows', async ({ page }) => {
+    test('uses the view sort for the request and the dropdown', async ({ page }) => {
         await page.evaluate(async () => {
             const { setCharacterView } = await import('/scripts/character-list.js');
             setCharacterView({ sort: { field: 'create_date', order: 'asc' } });
@@ -269,7 +269,7 @@ test.describe('character view', () => {
         await expect.poll(async () => (await lastQuery(page))?.sort).toEqual({ field: 'create_date', order: 'asc' });
         await expect(page.locator('#character_sort_order')).toContainText('Oldest');
     });
-    test('the sort picker changes the query and rerolls random order', async ({ page }) => {
+    test('changes the query and rerolls random order from the sort picker', async ({ page }) => {
         const picker = page.locator('#character_sort_order');
         await picker.click();
         await page.getByRole('option', { name: 'Z-A', exact: true }).click();

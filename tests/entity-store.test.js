@@ -210,7 +210,7 @@ describe('DictEntityStore', () => {
         expect(listener).toHaveBeenCalledWith(change);
     });
 
-    test('create() on an existing id returns null without overwriting (use update() instead)', () => {
+    test('create() on an existing id returns null without overwriting', () => {
         const { dict, store } = makeStore({ a: { name: 'Alpha' } });
         const listener = jest.fn();
         store.onChange(listener);
@@ -266,7 +266,7 @@ describe('DictEntityStore', () => {
         expect(store.rename('missing', 'x')).toBeNull();
     });
 
-    test('reset() just emits (dict keys are already the index)', () => {
+    test('reset() only emits', () => {
         const { store } = makeStore();
         const listener = jest.fn();
         store.onChange(listener);
@@ -307,7 +307,7 @@ describe('DictEntityStore', () => {
 });
 
 describe('migrated-subsystem store wiring', () => {
-    test('characters: EntityStore keyed by avatar, as wired in script.js', () => {
+    test('keys the characters EntityStore by avatar', () => {
         const characters = [{ avatar: 'char1.png', name: 'Alice' }];
         const charactersStore = new EntityStore(characters, c => c.avatar);
         const listener = jest.fn();
@@ -322,7 +322,7 @@ describe('migrated-subsystem store wiring', () => {
         expect(listener).toHaveBeenCalledWith(change);
     });
 
-    test('groups: EntityStore keyed by group.id, as wired in group-chats.js', () => {
+    test('keys the groups EntityStore by group.id', () => {
         const groups = [{ id: 'g1', members: [] }];
         const groupsStore = new EntityStore(groups, g => g.id);
         const listener = jest.fn();
@@ -333,7 +333,7 @@ describe('migrated-subsystem store wiring', () => {
         expect(listener).toHaveBeenCalledWith(change);
     });
 
-    test('personas: DictEntityStore over persona_data, as wired in power-user.js', () => {
+    test('wraps persona_data in a DictEntityStore', () => {
         const persona_data = { 'user1.png': { name: 'User One' } };
         const personaStore = new DictEntityStore(persona_data);
         const listener = jest.fn();

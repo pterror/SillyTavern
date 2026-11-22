@@ -25,8 +25,8 @@ test.use({
     },
 });
 
-test.describe('the upstream data import', () => {
-    test('an upstream chat file is imported when the store is made, and opens by its name with its swipes', async ({ page }) => {
+test.describe('upstream data import', () => {
+    test('imports an upstream chat file with its swipes on store creation', async ({ page }) => {
         await testSetup.awaitFreshST({ page });
         const avatar = `${NAME}.png`;
         await awaitChatMessages(page, avatar, 'Upstream chat', 3);

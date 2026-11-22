@@ -6,7 +6,7 @@ import type { Ui } from '@st/page/context';
 import type { Item } from '../protocol.ts';
 import { TextSurface, createTextSurface } from './TextSurface.tsx';
 
-test('a text surface draws synchronously, snapshots matches and disposes its reader on context changes and removal', () => {
+test('renders synchronously and disposes its reader on change or removal', () => {
     const state = createTextSurface();
     const [item, setItem] = createSignal<Item>({
         id: 'a',

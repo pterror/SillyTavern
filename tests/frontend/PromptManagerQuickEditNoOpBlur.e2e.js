@@ -29,7 +29,7 @@ async function blur(area, value) {
 }
 const editorContent = page => page.evaluate(async () => (await import('/scripts/chat-completion-settings.js')).promptManager.editSession.surface.read().content);
 
-test('a no-op quick-edit blur neither saves nor changes an open draft', async ({ page }) => {
+test('neither saves nor changes a draft on a no-op quick-edit blur', async ({ page }) => {
     const area = await setup(page);
     const before = await area.inputValue();
     const box = await openEditor(page, 'main');
@@ -47,7 +47,7 @@ test('a no-op quick-edit blur neither saves nor changes an open draft', async ({
     await expect.poll(() => editorContent(page)).toBe(`${before} unsaved draft`);
 });
 
-test('changed quick-edit content persists and updates a pristine editor on the same prompt', async ({ page }) => {
+test('saves changed quick-edit content and updates a pristine editor', async ({ page }) => {
     const area = await setup(page);
     const before = await area.inputValue();
     await openEditor(page, 'main');
@@ -61,7 +61,7 @@ test('changed quick-edit content persists and updates a pristine editor on the s
     })).toBe(value);
 });
 
-test('quick edits leave another prompt editor alone', async ({ page }) => {
+test('leaves another prompt editor alone on quick edits', async ({ page }) => {
     const area = await setup(page);
     const box = await openEditor(page, 'jailbreak');
     const original = await box.locator('.text_box_view').textContent();
@@ -69,7 +69,7 @@ test('quick edits leave another prompt editor alone', async ({ page }) => {
     await expect(box.locator('.text_box_view')).toHaveText(original);
 });
 
-test('quick edits preserve an unsaved editor draft on the same prompt', async ({ page }) => {
+test('keeps an unsaved editor draft on the same prompt', async ({ page }) => {
     const area = await setup(page);
     const before = await area.inputValue();
     const box = await openEditor(page, 'main');

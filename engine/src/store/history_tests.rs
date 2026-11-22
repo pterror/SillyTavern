@@ -401,7 +401,7 @@ fn wait_forgotten(s: &Store) {
 }
 
 #[test]
-fn every_change_is_kept_with_who_and_when_and_current_reads_are_the_latest() {
+fn changes_kept_with_author_and_time() {
     let dir = temp_dir("kept");
     let s = open(&dir);
     let f = content();
@@ -483,7 +483,7 @@ fn every_change_is_kept_with_who_and_when_and_current_reads_are_the_latest() {
 }
 
 #[test]
-fn every_committed_write_is_a_change_of_its_own_with_its_session() {
+fn each_write_is_own_change() {
     let dir = temp_dir("own");
     let s = open(&dir);
     let f = content();
@@ -561,7 +561,7 @@ fn every_committed_write_is_a_change_of_its_own_with_its_session() {
 }
 
 #[test]
-fn a_revert_is_a_new_change_back_to_an_earlier_value() {
+fn revert_is_new_change() {
     let dir = temp_dir("revert");
     let s = open(&dir);
     let f = content();
@@ -623,7 +623,7 @@ fn a_revert_is_a_new_change_back_to_an_earlier_value() {
 }
 
 #[test]
-fn a_deleted_entry_is_restored_with_its_values() {
+fn deleted_entry_restores_values() {
     let dir = temp_dir("restore");
     let s = open(&dir);
     let f = content();
@@ -709,7 +709,7 @@ fn a_deleted_entry_is_restored_with_its_values() {
 }
 
 #[test]
-fn a_value_written_whole_stays_through_a_delete_and_restore_as_before_one_head() {
+fn whole_value_survives_delete_and_restore() {
     let dir = temp_dir("restore-whole");
     let s = open(&dir);
     let f = FieldRef::Key(b"ext:x".to_vec());
@@ -741,7 +741,7 @@ fn a_value_written_whole_stays_through_a_delete_and_restore_as_before_one_head()
 }
 
 #[test]
-fn forgetting_one_change_leaves_a_marker_or_nothing_and_never_the_current_value() {
+fn forgetting_change_keeps_current_value() {
     let dir = temp_dir("forget-one");
     let s = open(&dir);
     let f = content();
@@ -813,7 +813,7 @@ fn forgetting_one_change_leaves_a_marker_or_nothing_and_never_the_current_value(
 }
 
 #[test]
-fn forgetting_up_to_now_keeps_each_current_value_and_goes_in_slices_through_a_crash() {
+fn forgetting_all_runs_in_slices() {
     let dir = temp_dir("forget-all");
     let s = open(&dir);
     let f = content();
@@ -937,7 +937,7 @@ fn forgetting_up_to_now_keeps_each_current_value_and_goes_in_slices_through_a_cr
 }
 
 #[test]
-fn commits_that_read_what_they_change_stay_right_while_the_log_is_cleaned_flushed_and_merged() {
+fn read_modify_commits_survive_cleaning() {
     let dir = temp_dir("memo-cleaning");
     let uid = FieldRef::Code(UID);
     const N: u64 = 160;
@@ -1034,7 +1034,7 @@ impl Rng {
 }
 
 #[test]
-fn random_history_reads_as_the_model_says_through_flushes_cleaning_and_reopens() {
+fn random_history_matches_model() {
     let seeds: Vec<u64> = match std::env::var("ST_MODEL_SEED") {
         Ok(s) => vec![s.parse().unwrap()],
         Err(_) => {
@@ -1210,7 +1210,7 @@ fn random_history_reads_as_the_model_says_through_flushes_cleaning_and_reopens()
 }
 
 #[test]
-fn a_types_entities_page_by_key_without_the_deleted() {
+fn entities_page_by_key_without_deleted() {
     let dir = temp_dir("of-type");
     let s = open_with(&dir, pool());
     let mk = |e: u64, kind: u64, k: &str| {
@@ -1261,7 +1261,7 @@ fn a_types_entities_page_by_key_without_the_deleted() {
 }
 
 #[test]
-fn a_settings_entity_is_deleted_with_its_history_and_restored_from_it() {
+fn settings_entity_restores_from_history() {
     let dir = temp_dir("settings-delete");
     let s = open_with(&dir, pool());
     const PROXY: u64 = 60;
@@ -1370,7 +1370,7 @@ fn whole() -> Record {
 }
 
 #[test]
-fn a_deleted_entry_is_erased_with_its_tombstone_and_history_even_through_a_reopen() {
+fn erasing_deleted_entry_removes_history() {
     let dir = temp_dir("erase-gone");
     let s = open(&dir);
     let f = content();
@@ -1400,7 +1400,7 @@ fn a_deleted_entry_is_erased_with_its_tombstone_and_history_even_through_a_reope
 }
 
 #[test]
-fn a_live_entry_is_erased_in_one_record_with_its_history() {
+fn live_entry_erases_in_one_record() {
     let dir = temp_dir("erase-live");
     let s = open(&dir);
     let f = content();
@@ -1442,7 +1442,7 @@ fn text_of(js: &Js) -> String {
 }
 
 #[test]
-fn an_entrys_version_is_its_newest_change_and_changes_since_one_read_what_was_there() {
+fn version_is_newest_change() {
     let dir = temp_dir("since");
     let s = open(&dir);
     let f = content();
@@ -1487,7 +1487,7 @@ fn an_entrys_version_is_its_newest_change_and_changes_since_one_read_what_was_th
 }
 
 #[test]
-fn a_value_the_history_no_longer_starts_reads_as_unknown() {
+fn value_before_history_is_unknown() {
     let dir = temp_dir("since-unknown");
     let s = open(&dir);
     let f = content();
@@ -1509,7 +1509,7 @@ fn a_value_the_history_no_longer_starts_reads_as_unknown() {
 }
 
 #[test]
-fn the_kept_version_is_the_newest_change_through_random_writes_deletes_restores_and_reopens() {
+fn kept_version_matches_random_changes() {
     for seed in 1..=3u64 {
         let mut rng = Rng(seed);
         let dir = temp_dir(&format!("kept-version-{seed}"));
@@ -1615,7 +1615,7 @@ fn listed(s: &Store, set: u64) -> Vec<u64> {
 }
 
 #[test]
-fn a_deleted_entry_is_in_its_deletes_set_until_restored_and_only_a_deleted_one_is() {
+fn deletes_set_tracks_restores() {
     let dir = temp_dir("deleted-in");
     let s = open(&dir);
     s.commit_wait(vec![set(100, &content(), "x", false, NOBODY)])
@@ -1632,7 +1632,7 @@ fn a_deleted_entry_is_in_its_deletes_set_until_restored_and_only_a_deleted_one_i
 }
 
 #[test]
-fn the_conversion_keeps_each_version_and_puts_earlier_deletions_in_the_earlier_set() {
+fn conversion_keeps_versions_and_deletions() {
     let dir = temp_dir("sets-and-versions");
     let s = open(&dir);
     s.commit_wait(vec![set(100, &content(), "x", false, NOBODY)])

@@ -57,8 +57,8 @@ function logged(...spies) {
     return spies.flatMap(spy => spy.mock.calls.map(call => call.map(String).join(' '))).join('\n');
 }
 
-describe('the six default tags', () => {
-    test('a new store with settings that have no tags key gets the six, max+1 upward alphabetically, once', async () => {
+describe('default tag seeding', () => {
+    test('seeds the six when settings have no tags key', async () => {
         writeKeyFile('power_user', { theme: 'x' });
 
         expect(await metaValue('tags_seed_pending')).toBeTruthy();
@@ -81,12 +81,12 @@ describe('the six default tags', () => {
         expect(await tagRows()).toHaveLength(6);
     });
 
-    test('a new store with no settings at all gets the six', async () => {
+    test('seeds the six for a new store without settings', async () => {
         await runImportPasses();
         expect((await tagRows()).map(row => row.data.name)).toEqual(SIX_IN_ORDER);
     });
 
-    test('a new store whose legacy settings.json has a tags key gets none of the six', async () => {
+    test('seeds none when legacy settings.json has a tags key', async () => {
         fs.writeFileSync(path.join(directories.root, 'settings.json'), JSON.stringify({ tags: [{ id: 'mine', name: 'Mine' }] }));
 
         await runImportPasses();
@@ -95,7 +95,7 @@ describe('the six default tags', () => {
         expect(await metaValue('tags_seed_pending')).toBeUndefined();
     });
 
-    test('a new store with settings/tags.json gets none of the six, even an empty list', async () => {
+    test('seeds none when settings/tags.json exists', async () => {
         writeKeyFile('tags', []);
 
         await runImportPasses();
@@ -104,7 +104,7 @@ describe('the six default tags', () => {
         expect(await metaValue('tags_seed_pending')).toBeUndefined();
     });
 
-    test('a new store with an unreadable settings file gets none of the six, names the file, and never seeds later', async () => {
+    test('seeds none for an unreadable settings file', async () => {
         const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
         const error = jest.spyOn(console, 'error').mockImplementation(() => {});
         const legacyPath = path.join(directories.root, 'settings.json');
@@ -121,7 +121,7 @@ describe('the six default tags', () => {
         expect(await tagRows()).toEqual([]);
     });
 
-    test('an existing store gets none of the six', async () => {
+    test('seeds none into an existing store', async () => {
         await user.store.lib.store.commit([{ kind: 'metaValue', key: 'tags_seed_pending' }]);
         await runImportPasses();
 

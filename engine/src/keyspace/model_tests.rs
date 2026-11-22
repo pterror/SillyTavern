@@ -612,7 +612,7 @@ fn seeds() -> Vec<u64> {
 }
 
 #[test]
-fn random_writes_flushes_merges_and_reopens_read_as_the_model_says() {
+fn random_ops_match_model() {
     let steps: u64 = std::env::var("ST_MODEL_STEPS")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -623,7 +623,7 @@ fn random_writes_flushes_merges_and_reopens_read_as_the_model_says() {
 }
 
 #[test]
-fn random_writes_flushes_merges_and_reopens_read_as_the_model_says_in_every_simulated_interleaving()
+fn random_ops_match_model_simulated()
 {
     let steps: u64 = std::env::var("ST_MODEL_STEPS")
         .ok()
@@ -635,7 +635,7 @@ fn random_writes_flushes_merges_and_reopens_read_as_the_model_says_in_every_simu
 }
 
 #[test]
-fn a_simulated_seed_replays_exactly() {
+fn simulated_seed_replays_exactly() {
     for seed in [3, 11] {
         let a = run_seed(seed, 400, true);
         let b = run_seed(seed, 400, true);

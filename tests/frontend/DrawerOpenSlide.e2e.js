@@ -35,14 +35,14 @@ async function openingHeights(page, id) {
     }, id);
 }
 
-test.describe('drawers slide open', () => {
+test.describe('drawer open animation', () => {
     test.beforeEach(async ({ page }) => {
         await page.setViewportSize({ width: 1400, height: 900 });
         await loadApp(page);
         await page.evaluate(() => document.documentElement.style.setProperty('--animation-duration', '200ms'));
     });
 
-    test('fullscreen character management', async ({ page }) => {
+    test('slides open fullscreen character management', async ({ page }) => {
         await expect(page.locator('#right-nav-panel')).toHaveClass(/galleryFullscreen/);
         await expect(page.locator('#right-nav-panel')).toHaveClass(/closedDrawer/);
         const heights = await openingHeights(page, 'right-nav-panel');
@@ -51,7 +51,7 @@ test.describe('drawers slide open', () => {
         expect(heights.some(h => h > 120 && h < full - 20)).toBe(true);
     });
 
-    test('fullscreen character info', async ({ page }) => {
+    test('slides open fullscreen character info', async ({ page }) => {
         await page.evaluate(() => {
             const el = document.getElementById('char-info-panel');
             el.classList.add('charInfoFullscreen');

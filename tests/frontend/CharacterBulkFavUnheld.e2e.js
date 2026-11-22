@@ -79,7 +79,7 @@ test.describe('bulk favorite', () => {
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
     });
 
-    test('flips characters the page does not hold, each from its stored value', async ({ page }) => {
+    test('flips unloaded characters from their stored values', async ({ page }) => {
         const stamp = Date.now();
         const notFav = await createUnheldCharacter(page, `BulkFavA ${stamp}`);
         const alreadyFav = await createUnheldCharacter(page, `BulkFavB ${stamp}`);
@@ -96,7 +96,7 @@ test.describe('bulk favorite', () => {
         expect(await storedFav(page, alreadyFav)).toBe(false);
     });
 
-    test('names every selected character that no longer exists, and still flips the rest', async ({ page }) => {
+    test('names deleted characters and flips the rest', async ({ page }) => {
         const stamp = Date.now();
         const avatar = await createUnheldCharacter(page, `BulkFavC ${stamp}`);
         const missing = `Missing ${stamp}.png`;

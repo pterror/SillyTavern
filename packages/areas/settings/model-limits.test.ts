@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 import { UNLOCKED_CONTEXT, limitRecord, limitsFor, withinAllowed, withinLimits } from './model-limits.ts';
 
-test("a model's name decides its context where the source has no list", () => {
+test('derives context from the model name without a source list', () => {
     expect(limitsFor('openai', 'gpt-4.1-mini', false).context).toBe(1_000_000);
     expect(limitsFor('openai', 'gpt-4', false).context).toBe(8191);
     expect(limitsFor('openai', 'something-new', false).context).toBe(128_000);
@@ -13,7 +13,7 @@ test("a model's name decides its context where the source has no list", () => {
     expect(limitsFor('minimax', 'M2-her', true).context).toBe(65536);
 });
 
-test("a source's model list wins over the names, and a model it doesn't list falls back to them", () => {
+test("prefers the source's model list over name rules", () => {
     const models = [{ id: 'gemini-x', inputTokenLimit: 50_000, maxTemperature: 1.5 }, { id: 'gemini-2.5-pro' }];
     expect(limitsFor('makersuite', 'gemini-x', false, models)).toMatchObject({ context: 50_000, temperature: 1.5 });
     expect(limitsFor('makersuite', 'gemini-2.5-pro', false, models)).toMatchObject({
@@ -26,17 +26,17 @@ test("a source's model list wins over the names, and a model it doesn't list fal
     expect(limitsFor('aimlapi', 'a', false, [{ id: 'a', info: { contextLength: 9000 } }]).context).toBe(9000);
 });
 
-test('unlocked, the context is the unlocked maximum; custom is always', () => {
+test('uses the unlocked maximum when unlocked', () => {
     expect(limitsFor('openai', 'gpt-4', true).context).toBe(UNLOCKED_CONTEXT);
     expect(limitsFor('custom', 'anything', false).context).toBe(UNLOCKED_CONTEXT);
 });
 
-test('penalties go from 0 to 1 for Cohere and from -2 to 2 for the rest', () => {
+test('limits penalties by source', () => {
     expect(limitsFor('cohere', 'command', false).penalties).toEqual({ min: 0, max: 1 });
     expect(limitsFor('openai', 'gpt-4', false).penalties).toEqual({ min: -2, max: 2 });
 });
 
-test('settings past what their model allows read as its limits; within them, as they are', () => {
+test("clamps settings to the model's limits", () => {
     const none = () => [];
     const settings = {
         main_api: 'openai',
@@ -69,7 +69,7 @@ test('settings past what their model allows read as its limits; within them, as 
     expect(withinLimits(within, none)).toBe(within);
 });
 
-test("what's kept of a model record is what the limits read", () => {
+test('keeps only the model record fields the limits read', () => {
     const record = {
         id: 'm',
         name: 'Model',
@@ -92,7 +92,7 @@ test("what's kept of a model record is what the limits read", () => {
         expect(limitsFor(source, 'm', false, [kept])).toEqual(limitsFor(source, 'm', false, [record]));
 });
 
-test('a context-limited value past the locked limit reads as it until the user unlocks; the stored value stays', () => {
+test('reads a context-limited value as the locked limit until unlocked', () => {
     const settings = {
         power_user: { max_context_unlocked: false },
         max_context: 20_000,

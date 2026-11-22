@@ -153,13 +153,13 @@ async function createCharacter(value) {
     return 'Zorkmid.png';
 }
 
-describe('character column writers store the normalized fav in the column, and the list row shows it in both fav fields', () => {
+describe('character fav writers', () => {
     test.each(FAV_CASES)('writeCard, new row: %s', async (_label, value, expected) => {
         await user.store.lib.writeCard(directories, 'Bob.png', cardWithFav(value));
         expect(await storedFav('Bob.png')).toEqual(storedFavFor(expected));
     });
 
-    test.each([[true, 'false'], [false, 'true']])('writeCard, existing row keeps its column (%p) over the card (%p), in both shallow fields', async (existing, cardValue) => {
+    test.each([[true, 'false'], [false, 'true']])('writeCard keeps an existing row\'s column (%p) over the card (%p)', async (existing, cardValue) => {
         await user.store.lib.writeCard(directories, 'Bob.png', cardWithFav(existing));
         await user.store.lib.writeCard(directories, 'Bob.png', cardWithFav(cardValue));
         expect(await storedFav('Bob.png')).toEqual(storedFavFor(existing));
@@ -192,7 +192,7 @@ describe('character column writers store the normalized fav in the column, and t
         expect(await storedFav(avatar)).toEqual(storedFavFor(expected));
     });
 
-    test('POST /create with a batch import open: the row and its fav are in the table before the import ends', async () => {
+    test('POST /create stores the row and fav before an open batch import ends', async () => {
         expect((await postJson('/api/characters/metadata/batch-import/begin', {})).status).toBe(204);
         try {
             const avatar = await createCharacter(true);
@@ -204,20 +204,20 @@ describe('character column writers store the normalized fav in the column, and t
     });
 });
 
-describe('the stored card never gains fav', () => {
-    test.each(FAV_CASES)('POST /create: %s', async (_label, value) => {
+describe('stored card', () => {
+    test.each(FAV_CASES)('omits fav after POST /create: %s', async (_label, value) => {
         const avatar = await createCharacter(value);
         expect(await cardJsonFavKeys(avatar)).toEqual({ topLevel: false, extensions: false });
     });
 
-    test.each(PRESENT_FAV_CASES)('POST /merge-attributes: %s', async (_label, value) => {
+    test.each(PRESENT_FAV_CASES)('omits fav after POST /merge-attributes: %s', async (_label, value) => {
         const avatar = await createCharacter(false);
         const response = await postJson('/api/characters/merge-attributes', { avatar, fav: value, data: { extensions: { fav: value } } });
         expect(response.status).toBe(200);
         expect(await cardJsonFavKeys(avatar)).toEqual({ topLevel: false, extensions: false });
     });
 
-    test.each(FAV_CASES)('POST /fav: %s', async (_label, value) => {
+    test.each(FAV_CASES)('omits fav after POST /fav: %s', async (_label, value) => {
         const avatar = await createCharacter(false);
         const response = await postJson('/api/characters/fav', withFav({ avatar }, value));
         expect(response.status).toBe(204);
@@ -225,8 +225,8 @@ describe('the stored card never gains fav', () => {
     });
 });
 
-describe('every card-sending route sends both fav fields as the column boolean', () => {
-    test.each(FAV_CASES)('created with fav %s', async (_label, value, expected) => {
+describe('card-sending routes', () => {
+    test.each(FAV_CASES)('send both fav fields as the column boolean for %s', async (_label, value, expected) => {
         const avatar = await createCharacter(value);
 
         /** @type {[string, any][]} */

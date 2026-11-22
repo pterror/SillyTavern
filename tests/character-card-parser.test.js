@@ -35,14 +35,14 @@ function readTextChunks(buffer) {
     return result;
 }
 
-describe('png/encode.js - CRC32 correctness (2026-08 crc -> crc-32 package swap)', () => {
-    test('a fresh write() output round-trips through an independent PNG extractor without a CRC mismatch', () => {
+describe('png/encode.js CRC32', () => {
+    test('writes chunks an independent PNG extractor accepts', () => {
         const data = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'Ghost', data: { name: 'Ghost' } });
         const buffer = cardParser.write(BLANK_PNG, data);
         expect(() => extract(new Uint8Array(buffer))).not.toThrow();
     });
 
-    test('a single flipped bit in a chunk body IS caught as a CRC mismatch (the check does real work)', () => {
+    test('detects a flipped bit in a chunk body', () => {
         const data = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'Ghost', data: { name: 'Ghost' } });
         const buffer = Buffer.from(cardParser.write(BLANK_PNG, data));
 
@@ -53,8 +53,8 @@ describe('png/encode.js - CRC32 correctness (2026-08 crc -> crc-32 package swap)
     });
 });
 
-describe('character-card-parser write() - spec-fidelity (no forced v2->v3 upgrade)', () => {
-    test('a v2-spec source gets only a chara chunk, no synthesized ccv3', () => {
+describe('write()', () => {
+    test('writes only a chara chunk for a v2 card', () => {
         const data = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'Ghost', data: { name: 'Ghost' } });
         const buffer = cardParser.write(BLANK_PNG, data);
         const chunks = readTextChunks(buffer);
@@ -67,7 +67,7 @@ describe('character-card-parser write() - spec-fidelity (no forced v2->v3 upgrad
         expect(decodedChara.spec_version).toBe('2.0');
     });
 
-    test('a spec-less (V1) source gets only a chara chunk, no synthesized ccv3', () => {
+    test('writes only a chara chunk for a V1 card', () => {
         const data = JSON.stringify({ name: 'Ghost' });
         const buffer = cardParser.write(BLANK_PNG, data);
         const chunks = readTextChunks(buffer);
@@ -76,7 +76,7 @@ describe('character-card-parser write() - spec-fidelity (no forced v2->v3 upgrad
         expect(chunks.ccv3).toBeUndefined();
     });
 
-    test('a v3-spec source gets only a chara chunk, no ccv3 mirror', () => {
+    test('writes only a chara chunk for a v3 card', () => {
         const data = JSON.stringify({ spec: 'chara_card_v3', spec_version: '3.0', name: 'Ghost', data: { name: 'Ghost' } });
         const buffer = cardParser.write(BLANK_PNG, data);
         const chunks = readTextChunks(buffer);
@@ -85,13 +85,13 @@ describe('character-card-parser write() - spec-fidelity (no forced v2->v3 upgrad
         expect(chunks.ccv3).toBeUndefined();
     });
 
-    test('read() still round-trips a v3 card (via chara - write() no longer produces a ccv3 chunk)', () => {
+    test('round-trips a v3 card through read()', () => {
         const data = JSON.stringify({ spec: 'chara_card_v3', spec_version: '3.0', name: 'Ghost', data: { name: 'Ghost' } });
         const buffer = cardParser.write(BLANK_PNG, data);
         expect(JSON.parse(cardParser.read(buffer))).toEqual(JSON.parse(data));
     });
 
-    test('preserves an unrelated tEXt chunk across a re-write (only chara/ccv3 keywords are ever touched)', () => {
+    test('preserves an unrelated tEXt chunk on rewrite', () => {
         const encoded = PNGtext.encode('comment', 'not a character card field');
         const chunks = extract(new Uint8Array(BLANK_PNG));
         chunks.splice(-1, 0, encoded);
@@ -119,8 +119,8 @@ function buildOldStylePng(pristineData) {
     return Buffer.from(encode(chunks));
 }
 
-describe('readCharaChunkPristine() - recovering a poisoned row\'s pre-mutation content', () => {
-    test('recovers the pristine (pre-v3-bump) chara content, ignoring a present ccv3 chunk entirely', () => {
+describe('readCharaChunkPristine()', () => {
+    test('returns the chara chunk and ignores ccv3', () => {
         const pristineData = { spec: 'chara_card_v2', spec_version: '2.0', name: 'Ghost', data: { name: 'Ghost' } };
         const buffer = buildOldStylePng(pristineData);
 
@@ -131,7 +131,7 @@ describe('readCharaChunkPristine() - recovering a poisoned row\'s pre-mutation c
         expect(pristine.spec).toBe('chara_card_v2');
     });
 
-    test('falls back to ccv3 (rather than throwing) for a PNG with no chara chunk at all', () => {
+    test('falls back to ccv3 without a chara chunk', () => {
         const data = JSON.stringify({ spec: 'chara_card_v3', spec_version: '3.0', name: 'Ghost' });
         const chunks = extract(new Uint8Array(BLANK_PNG));
         chunks.splice(-1, 0, PNGtext.encode('ccv3', Buffer.from(data, 'utf8').toString('base64')));
@@ -140,13 +140,13 @@ describe('readCharaChunkPristine() - recovering a poisoned row\'s pre-mutation c
         expect(cardParser.readCharaChunkPristine(buffer)).toBe(data);
     });
 
-    test('throws on a PNG with no character-data tEXt chunks at all, same as read()', () => {
+    test('throws on a PNG without character data chunks', () => {
         expect(() => cardParser.readCharaChunkPristine(BLANK_PNG)).toThrow();
     });
 });
 
-describe('computeAvatarIdentityHashFromChunks() - avatar-identity fingerprint', () => {
-    test('is stable across a tEXt-chunk-only edit (same pixels, different embedded card data)', () => {
+describe('computeAvatarIdentityHashFromChunks()', () => {
+    test('ignores edits to tEXt chunks', () => {
         const withCardA = cardParser.write(BLANK_PNG, JSON.stringify({ name: 'Alice' }));
         const withCardB = cardParser.write(BLANK_PNG, JSON.stringify({ name: 'Bob', spec: 'chara_card_v3', extra: 'field' }));
 
@@ -156,7 +156,7 @@ describe('computeAvatarIdentityHashFromChunks() - avatar-identity fingerprint', 
         expect(hashA).toBe(hashB);
     });
 
-    test('differs when the actual pixel data (IDAT) differs, even with identical embedded card data', () => {
+    test('changes when the pixel data differs', () => {
         const cardData = JSON.stringify({ name: 'Same Text' });
 
         const chunksA = extract(new Uint8Array(BLANK_PNG));
@@ -176,7 +176,7 @@ describe('computeAvatarIdentityHashFromChunks() - avatar-identity fingerprint', 
         expect(chunksA.length).toBeGreaterThan(0);
     });
 
-    test('computeDefaultAvatarIdentityHash() is cached and matches computing it from the same asset directly', async () => {
+    test('caches computeDefaultAvatarIdentityHash() of the default asset', async () => {
         const fs = await import('node:fs');
         const path = await import('node:path');
         const { fileURLToPath } = await import('node:url');

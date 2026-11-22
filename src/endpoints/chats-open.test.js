@@ -90,7 +90,7 @@ after(async () => {
     setImmediate(() => process.exit(0));
 });
 
-test('a card nobody has chatted with opens on its greeting, writing only the last opened', async () => {
+test('opens an unchatted card on its greeting, writing only last opened', async () => {
     await writeCharacter('Fresh.png', 'Fresh', 'Hello there.');
     const first = await open({ avatar_url: 'Fresh.png' });
     assert.equal(first.status, 200);
@@ -105,7 +105,7 @@ test('a card nobody has chatted with opens on its greeting, writing only the las
     assert.equal(again.body.chat, first.body.chat);
 });
 
-test('a character opens on its current chat, a named one, or a new one', async () => {
+test('opens a character on its current, named or new chat', async () => {
     await writeCharacter('Rex.png', 'Rex', 'Hi.');
     const owner = { avatar: 'Rex.png' };
     const older = await saveWholeChat(owner, 'older', [{ chat_metadata: { note: 'old' } }, message('Hi, before.'), message('older reply')]);
@@ -133,7 +133,7 @@ test('a character opens on its current chat, a named one, or a new one', async (
     assert.deepEqual((await sessionPath(user.store, owner, newer)).map(m => m.mes), ['Hi, before.', 'older reply']);
 });
 
-test('with no current chat and no bookmark, a character opens on the choices last made', async () => {
+test('opens a character on its last choices without a current chat', async () => {
     await writeCharacter('Ivy.png', 'Ivy', 'Hey.');
     await writeCharacter('Rex2.png', 'Rex2', 'Hi.');
     const [openingId] = await seedMessages(user.store, { avatar: 'Ivy.png' }, null, [message('Hey.')]);
@@ -155,7 +155,7 @@ test('with no current chat and no bookmark, a character opens on the choices las
     assert.deepEqual(otherOwner.body.stored_sends, [], 'another owner\'s key is not this one\'s');
 });
 
-test('a group opens on its current chat, or a named one, made current only when asked', async () => {
+test('opens a group on its current or named chat', async () => {
     await user.store.lib.writeGroup({ id: 'g1', name: 'Band', members: ['Rex.png'] });
     const c1 = newSessionKey();
     await user.store.chats.newChat({ tree: await treeOf(user.store, { group: 'g1' }), actor: { user: 'u', session: c1 } });
@@ -174,7 +174,7 @@ test('a group opens on its current chat, or a named one, made current only when 
     assert.ok(switched.body.date_last_chat > 5);
 });
 
-test('a group opened by a page that does not hold it answers the whole group too, and only when asked', async () => {
+test('includes the whole group only when the page asks', async () => {
     await user.store.lib.writeGroup({ id: 'g2', name: 'Duo', members: ['Rex.png'], disabled_members: [] });
     const tab = newSessionKey();
     const asked = await open({ group_id: 'g2', with_group: true }, tab);
@@ -187,7 +187,7 @@ test('a group opened by a page that does not hold it answers the whole group too
     assert.equal((await open({ group_id: 'g2' }, tab)).body.group, undefined);
 });
 
-test('unknown owners are 404', async () => {
+test('returns 404 for unknown owners', async () => {
     assert.equal((await open({ avatar_url: 'Nobody.png' })).status, 404);
     assert.equal((await open({ group_id: 'nope' })).status, 404);
 });
@@ -203,7 +203,7 @@ async function answerOf(route, method, body) {
     return res.json();
 }
 
-test('a character opened by a page that does not hold it answers the whole card too, and only when asked', async () => {
+test('includes the whole card only when the page asks', async () => {
     await writeCharacter('Card.png', 'Card', 'Hi from Card.', { description: 'About Card.' });
     const asked = await open({ avatar_url: 'Card.png', with_character: true });
     assert.equal(asked.status, 200);
@@ -212,7 +212,7 @@ test('a character opened by a page that does not hold it answers the whole card 
     assert.equal((await open({ avatar_url: 'Card.png' })).body.character, undefined);
 });
 
-test('an open answers each part the page asked for, the same as the part\'s own route would, and no other', async () => {
+test('returns only the requested parts as their own routes would', async () => {
     await writeCharacter('Parts.png', 'Parts', 'Hello, {{user}}.', { description: 'I am {{char}}.', alternateGreetings: ['Second\r\ngreeting.'] });
     writeAllSettings(directories, { username: 'Tester', main_api: 'textgenerationwebui', power_user: { tokenizer: 1 }, textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } } });
     const tokenizer = { api: 'textgenerationwebui', type: 'ooba', url: '', model: '', tokenizerSetting: 1 };
@@ -237,7 +237,7 @@ test('an open answers each part the page asked for, the same as the part\'s own 
     writeAllSettings(directories, { username: 'Tester' });
 });
 
-test('a character opens with the greeting its character info shows in this tab, kept by id through other greetings\' changes', async () => {
+test('opens with the tab\'s current greeting, tracked by id', async () => {
     await writeCharacter('Shown.png', 'Shown', 'First', { alternateGreetings: ['Second', 'Third'] });
     const tab = newSessionKey();
     const { showGreeting } = await import('../tab-views.js');
@@ -256,7 +256,7 @@ test('a character opens with the greeting its character info shows in this tab, 
     assert.equal((await open({ avatar_url: 'Shown.png' }, tab)).body.greeting_shown, null, 'a deleted greeting gives way to the first');
 });
 
-test('a chat opened by a tab answers the looks of its character, which a look edit answers again', async () => {
+test('returns the character\'s styles again after a style edit', async () => {
     await writeCharacter('Looked.png', 'Looked', 'Hi.');
     const tab = newSessionKey();
     const opened = await open({ avatar_url: 'Looked.png' }, tab);
@@ -277,7 +277,7 @@ test('a chat opened by a tab answers the looks of its character, which a look ed
     assert.deepEqual(untabbed.body.looks, { styles: {}, things: {} });
 });
 
-test('a group chat started opens on its first member\'s default, every member\'s greetings its alternatives', async () => {
+test('opens a new group chat with every member\'s greetings as swipes', async () => {
     await writeCharacter('Mo.png', 'Mo', 'Mo here.', { alternateGreetings: ['Mo again.'] });
     await writeCharacter('Quiet.png', 'Quiet', '');
     await writeCharacter('Lu.png', 'Lu', 'Lu here.');
@@ -294,7 +294,7 @@ test('a group chat started opens on its first member\'s default, every member\'s
     assert.deepEqual(openings.alternatives.map((/** @type {any} */ a) => a.extra.greeting_id).slice(0, 2), greetings.map(g => g.id));
 });
 
-test('a group\'s opening is kept in its member\'s greeting\'s group', async () => {
+test('stores a group greeting in its member\'s greeting group', async () => {
     await writeCharacter('Ned.png', 'Ned', 'Ned here.', { alternateGreetings: ['Ned again.'] });
     await user.store.lib.writeGroup({ id: 'g-stored', name: 'Stored band', members: ['Ned.png'] });
     const tree = await treeOf(user.store, { group: 'g-stored' });
@@ -306,7 +306,7 @@ test('a group\'s opening is kept in its member\'s greeting\'s group', async () =
     assert.deepEqual((await user.store.chats.store.chatRead('rootGroups', { tree })).map(g => g.group), [greetingGroup(tree, ned, 1)]);
 });
 
-test('a group\'s opening is chosen by its greeting\'s id and character, never its text: two members\' same text are two', async () => {
+test('picks a group greeting by id and character, never text', async () => {
     const { hashGreetingText } = await import('../greeting-ops.js');
     const { readCardGreetings } = await import('../opening-state.js');
     await writeCharacter('Pip.png', 'Pip', 'Hi.');
@@ -365,7 +365,7 @@ test('a group\'s opening is chosen by its greeting\'s id and character, never it
     assert.equal((await use('Out.png', { greeting_id: 0 }, 'Hi.')).status, 409, 'a non-member\'s greeting is not the group\'s');
 });
 
-test('stored message edits answer with affected opening groups, including typing and batches', async () => {
+test('returns affected greeting groups for stored message edits', async () => {
     const avatar = 'CompactEdit.png';
     await writeCharacter(avatar, 'CompactEdit', 'Hello', { alternateGreetings: ['Other', 'Unrelated greeting'] });
     const tab = await saveWholeChat({ avatar }, 'compact-edit', [

@@ -84,7 +84,7 @@ function recordWrites(page) {
 test.describe('Manage Tags hide toggle', () => {
     test.setTimeout(180000);
 
-    test('a flip is stored by one edit, survives a reload, and tells extensions', async ({ browser, page }) => {
+    test('stores a toggle with one edit and notifies extensions', async ({ browser, page }) => {
         const id = `hide-stored-${Date.now()}`;
         await createTag(browser, id);
         await loadApp(page);
@@ -112,7 +112,7 @@ test.describe('Manage Tags hide toggle', () => {
         expect(await storedHidden(page, id)).toBe(false);
     });
 
-    test('a flip the server could not store leaves the toggle as it was and says so', async ({ browser, page }) => {
+    test('reverts and reports a toggle the server could not store', async ({ browser, page }) => {
         const id = `hide-failed-${Date.now()}`;
         await createTag(browser, id);
         await loadApp(page);
@@ -130,7 +130,7 @@ test.describe('Manage Tags hide toggle', () => {
         expect(await page.evaluate(async id => (await import('/scripts/tags.js')).tagsStore.getAll().find(tag => tag.id === id).is_hidden_on_character_card, id)).toBe(false);
     });
 
-    test('a stored rename tells extensions', async ({ browser, page }) => {
+    test('notifies extensions of a stored rename', async ({ browser, page }) => {
         const id = `hide-rename-${Date.now()}`;
         await createTag(browser, id);
         await loadApp(page);

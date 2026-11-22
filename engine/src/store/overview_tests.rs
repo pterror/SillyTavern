@@ -206,7 +206,7 @@ fn stepped(
 }
 
 #[test]
-fn the_overview_is_the_top_with_each_region_cut_short_a_count_per_cut_and_repeats_closed() {
+fn overview_truncates_regions() {
     let dir = temp_dir("window");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);
@@ -322,7 +322,7 @@ fn the_overview_is_the_top_with_each_region_cut_short_a_count_per_cut_and_repeat
 }
 
 #[test]
-fn a_move_steps_through_reading_order_across_top_level_entries_and_hops_to_parents_and_children() {
+fn move_steps_in_reading_order() {
     let dir = temp_dir("move");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);
@@ -442,7 +442,7 @@ fn key_item(entity: u64, item: u64, key_text: &str) -> [Record; 2] {
 }
 
 #[test]
-fn every_card_is_labelled_by_its_title_else_its_first_name_else_its_opening() {
+fn card_label_falls_back_to_greeting() {
     let dir = temp_dir("label");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     book(&store, 1, "one");
@@ -527,7 +527,7 @@ fn outlined(read_js: &Js) -> Vec<String> {
 }
 
 #[test]
-fn what_points_at_an_entry_is_its_sources_ranked_each_drawn_with_its_region_the_entry_itself_a_repeat() {
+fn entry_sources_ranked_with_regions() {
     let dir = temp_dir("pointing-at");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);
@@ -589,7 +589,7 @@ fn sections_of(read_js: &Js) -> Vec<(String, f64, f64, Vec<String>)> {
 }
 
 #[test]
-fn an_entrys_page_reads_a_section_per_kind_pointing_at_it_and_cuts_the_ranges_asked_longest_ago_to_one_reads_budget() {
+fn entry_page_fits_one_read_budget() {
     let dir = temp_dir("sections");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);
@@ -638,7 +638,7 @@ fn an_entrys_page_reads_a_section_per_kind_pointing_at_it_and_cuts_the_ranges_as
 }
 
 #[test]
-fn thousands_of_sources_are_read_and_stepped_from_any_rank_in_their_positions_order() {
+fn thousands_of_sources_step_from_any_rank() {
     let dir = temp_dir("many-sources");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     book(&store, 1, "one");

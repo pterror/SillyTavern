@@ -22,8 +22,8 @@ async function cardPng(name) {
     return write(image, JSON.stringify(card));
 }
 
-describe('the scan of the characters folder when its watch starts', () => {
-    test('leaves the files the conversion converted (a character deleted since included) and imports dropped and changed ones', async () => {
+describe('characters folder scan on watch start', () => {
+    test('imports dropped and changed files and keeps converted ones', async () => {
         const { TYPE } = await import('../src/library-codes.js');
         const { watchDroppedCharacters } = await import('../src/endpoints/characters.js');
         const lib = user.store.lib;

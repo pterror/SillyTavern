@@ -346,7 +346,7 @@ async function withCharacter(page, field, value, body) {
     }
 }
 
-test('the app loads without page errors', async ({ page }) => {
+test('loads the app without page errors', async ({ page }) => {
     /** @type {string[]} */
     const errors = [];
     page.on('pageerror', error => errors.push(String(error)));
@@ -368,7 +368,7 @@ test.describe('character field edit mode', () => {
                 });
             });
 
-            test('typing does not save', async ({ page }) => {
+            test('does not save while typing', async ({ page }) => {
                 await withCharacter(page, field, 'original', async (avatar) => {
                     await enterEdit(page, field);
                     const saves = recordSaveRequests(page);
@@ -382,7 +382,7 @@ test.describe('character field edit mode', () => {
                 });
             });
 
-            test('the confirm button saves and returns to the preview', async ({ page }) => {
+            test('saves and returns to the preview on confirm', async ({ page }) => {
                 await withCharacter(page, field, 'original', async (avatar) => {
                     await enterEdit(page, field);
                     const saves = recordSaveRequests(page);
@@ -396,7 +396,7 @@ test.describe('character field edit mode', () => {
                 });
             });
 
-            test('Ctrl+Enter saves and returns to the preview', async ({ page }) => {
+            test('saves and returns to the preview on Ctrl+Enter', async ({ page }) => {
                 await withCharacter(page, field, 'original', async (avatar) => {
                     await enterEdit(page, field);
                     const f = fieldLocators(page, field.id);
@@ -408,7 +408,7 @@ test.describe('character field edit mode', () => {
                 });
             });
 
-            test('the cancel button restores the text and saves nothing', async ({ page }) => {
+            test('restores the text on cancel without saving', async ({ page }) => {
                 await withCharacter(page, field, 'original', async (avatar) => {
                     await enterEdit(page, field);
                     const saves = recordSaveRequests(page);
@@ -423,7 +423,7 @@ test.describe('character field edit mode', () => {
                 });
             });
 
-            test('Escape with no change ends the edit and leaves the drawer open', async ({ page }) => {
+            test('ends an unchanged edit on Escape and keeps the drawer open', async ({ page }) => {
                 await withCharacter(page, field, 'original', async () => {
                     await enterEdit(page, field);
                     const f = fieldLocators(page, field.id);
@@ -435,7 +435,7 @@ test.describe('character field edit mode', () => {
                 });
             });
 
-            test('Escape with a change asks first; No keeps the edit, Yes restores the text and saves nothing; the drawer stays open', async ({ page }) => {
+            test('asks before discarding a changed edit on Escape', async ({ page }) => {
                 await withCharacter(page, field, 'original', async (avatar) => {
                     await enterEdit(page, field);
                     const saves = recordSaveRequests(page);
@@ -464,7 +464,7 @@ test.describe('character field edit mode', () => {
             });
 
             test.describe('with auto_save_msg_edits on', () => {
-                test('typing saves after the debounce and stays in edit mode', async ({ page }) => {
+                test('saves after the debounce and stays in edit mode', async ({ page }) => {
                     const previous = await setPowerUserSetting(page, 'auto_save_msg_edits', true);
                     try {
                         await withCharacter(page, field, 'original', async (avatar) => {
@@ -480,7 +480,7 @@ test.describe('character field edit mode', () => {
                     }
                 });
 
-                test('Escape confirms', async ({ page }) => {
+                test('confirms on Escape', async ({ page }) => {
                     const previous = await setPowerUserSetting(page, 'auto_save_msg_edits', true);
                     try {
                         await withCharacter(page, field, 'original', async (avatar) => {
@@ -500,7 +500,7 @@ test.describe('character field edit mode', () => {
                     }
                 });
 
-                test('the cancel button keeps the autosaved value', async ({ page }) => {
+                test('keeps the autosaved value on cancel', async ({ page }) => {
                     const previous = await setPowerUserSetting(page, 'auto_save_msg_edits', true);
                     try {
                         await withCharacter(page, field, 'original', async (avatar) => {
@@ -520,8 +520,8 @@ test.describe('character field edit mode', () => {
                 });
             });
 
-            test.describe('blocked while the field is in edit', () => {
-                test('switching to another character', async ({ page }) => {
+            test.describe('while the field is in edit', () => {
+                test('blocks switching to another character', async ({ page }) => {
                     const otherName = `FieldEditOther-${stamp()}`;
                     const other = await createCharacter(page, otherName, {});
                     try {
@@ -544,7 +544,7 @@ test.describe('character field edit mode', () => {
                     }
                 });
 
-                test('opening a group', async ({ page }) => {
+                test('blocks opening a group', async ({ page }) => {
                     await withCharacter(page, field, 'original', async (avatar) => {
                         const groupId = await createGroup(page, `FieldEditGroup-${stamp()}`, [avatar]);
                         try {
@@ -572,7 +572,7 @@ test.describe('character field edit mode', () => {
                     });
                 });
 
-                test('Create in create mode', async ({ page }) => {
+                test('blocks Create in create mode', async ({ page }) => {
                     await openCharacterManagementDrawer(page);
                     await page.locator('#rm_button_create').click();
                     await page.locator('#character_name_pole').fill(`FieldEditCreate-${stamp()}`);
@@ -592,7 +592,7 @@ test.describe('character field edit mode', () => {
                     await f.cancel.click();
                 });
 
-                test('starting a chat-message edit', async ({ page }) => {
+                test('blocks starting a chat message edit', async ({ page }) => {
                     await withCharacter(page, field, 'original', async () => {
                         await withDrawerPinned(page, async () => {
                             await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
@@ -610,7 +610,7 @@ test.describe('character field edit mode', () => {
                 });
 
                 if (field.id !== 'greeting_field') {
-                    test('opening the greetings popup', async ({ page }) => {
+                    test('blocks opening the greetings popup', async ({ page }) => {
                         await withCharacter(page, field, 'original', async () => {
                             await enterEdit(page, field);
                             const f = fieldLocators(page, field.id);
@@ -627,7 +627,7 @@ test.describe('character field edit mode', () => {
 
             });
 
-            test('starting the field edit is blocked while a chat message is being edited', async ({ page }) => {
+            test('blocks the field edit while a chat message is in edit', async ({ page }) => {
                 await withCharacter(page, field, 'original', async () => {
                     await withDrawerPinned(page, async () => {
                         await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
@@ -645,7 +645,7 @@ test.describe('character field edit mode', () => {
                 });
             });
 
-            test('starting a reasoning-block edit is blocked while the field is in edit', async ({ page }) => {
+            test('blocks a reasoning edit while the field is in edit', async ({ page }) => {
                 await withCharacter(page, field, 'original', async () => {
                     await withDrawerPinned(page, async () => {
                         const mesId = await addUserMessageWithReasoning(page);
@@ -662,7 +662,7 @@ test.describe('character field edit mode', () => {
                 });
             });
 
-            test('starting the field edit is blocked while a reasoning block is being edited', async ({ page }) => {
+            test('blocks the field edit while a reasoning block is in edit', async ({ page }) => {
                 await withCharacter(page, field, 'original', async () => {
                     await withDrawerPinned(page, async () => {
                         const mesId = await addUserMessageWithReasoning(page);
@@ -680,7 +680,7 @@ test.describe('character field edit mode', () => {
                 });
             });
 
-            test('another tab can\'t be opened while the field is being edited; its ✓ ✕ flash', async ({ page }) => {
+            test('blocks opening another tab during an edit', async ({ page }) => {
                 const nextTab = TABS[(TABS.indexOf(field.tab) + 1) % TABS.length];
                 await withCharacter(page, field, 'original', async () => {
                     await enterEdit(page, field);
@@ -711,7 +711,7 @@ test.describe('character field edit mode', () => {
                 });
             });
 
-            test('select_selected_character does not overwrite the field in edit', async ({ page }) => {
+            test('keeps the field in edit on select_selected_character', async ({ page }) => {
                 await withCharacter(page, field, 'original', async (avatar) => {
                     await enterEdit(page, field);
                     const f = fieldLocators(page, field.id);
@@ -728,7 +728,7 @@ test.describe('character field edit mode', () => {
                 });
             });
 
-            test('an overswipe on the last chat message leaves the field edit intact', async ({ page }) => {
+            test('keeps the field edit on an overswipe of the last message', async ({ page }) => {
                 await withCharacter(page, field, 'original', async () => {
                     await withDrawerPinned(page, async () => {
                         await expect(page.locator('#chat .mes')).toHaveCount(1, { timeout: 10000 });
@@ -753,7 +753,7 @@ test.describe('character field edit mode', () => {
             });
 
             for (const clickToEdit of [true, false]) {
-                test(`clicking a link in the preview stays in the preview (click to edit ${clickToEdit ? 'on' : 'off'})`, async ({ page }) => {
+                test(`stays in the preview on a link click (click to edit ${clickToEdit ? 'on' : 'off'})`, async ({ page }) => {
                     await withCharacter(page, field, 'plain words\n\n[the link](https://example.invalid/page)', async () => {
                         await openInfoTab(page, field.tab);
                         const previous = await setPowerUserSetting(page, 'click_to_edit', clickToEdit);
@@ -787,7 +787,7 @@ test.describe('character field edit mode', () => {
             }
 
             for (const clickToEdit of [true, false]) {
-                test(`clicking an image in the preview shows it in the lightbox and stays in the preview (click to edit ${clickToEdit ? 'on' : 'off'})`, async ({ page }) => {
+                test(`opens a preview image in the lightbox (click to edit ${clickToEdit ? 'on' : 'off'})`, async ({ page }) => {
                     await withCharacter(page, field, 'plain words\n\n![the image](/img/ai4.png)', async () => {
                         await openInfoTab(page, field.tab);
                         const previous = await setPowerUserSetting(page, 'click_to_edit', clickToEdit);
@@ -822,7 +822,7 @@ test.describe('character field edit mode', () => {
             }
 
             for (const clickToEdit of [true, false]) {
-                test(`double-clicking an image in the preview stays in the preview (click to edit ${clickToEdit ? 'on' : 'off'})`, async ({ page }) => {
+                test(`stays in the preview on an image double-click (click to edit ${clickToEdit ? 'on' : 'off'})`, async ({ page }) => {
                     await withCharacter(page, field, 'plain words\n\n![the image](/img/ai4.png)', async () => {
                         await openInfoTab(page, field.tab);
                         const previous = await setPowerUserSetting(page, 'click_to_edit', clickToEdit);
@@ -846,7 +846,7 @@ test.describe('character field edit mode', () => {
                 });
             }
 
-            test('an empty field shows the placeholder hint', async ({ page }) => {
+            test('shows the placeholder hint when empty', async ({ page }) => {
                 await withCharacter(page, field, '', async () => {
                     await openInfoTab(page, field.tab);
                     const f = fieldLocators(page, field.id);
@@ -857,7 +857,7 @@ test.describe('character field edit mode', () => {
                 });
             });
 
-            test('a substituted macro is drawn as its value', async ({ page }) => {
+            test('renders a substituted macro as its value', async ({ page }) => {
                 await withCharacter(page, field, 'Hello {{char}}!', async (_avatar, name) => {
                     await openInfoTab(page, field.tab);
                     const pills = fieldLocators(page, field.id).preview.locator('span.macro-value');
@@ -871,7 +871,7 @@ test.describe('character field edit mode', () => {
             });
 
             for (const mode of ['preview', 'edit']) {
-                test(`maximize moves the panel into an editor layer and back in ${mode} mode`, async ({ page }) => {
+                test(`moves the panel into the editor layer and back in ${mode} mode`, async ({ page }) => {
                     await withCharacter(page, field, 'original', async () => {
                         if (mode === 'edit') {
                             await enterEdit(page, field);
@@ -911,7 +911,7 @@ test.describe('character field edit mode', () => {
     }
 
     for (const field of FIELDS.filter(x => x.id !== 'greeting_field')) {
-        test(`${field.id}: code writing the field outside edit mode, as upstream extensions do, saves it and updates the preview`, async ({ page }) => {
+        test(`${field.id}: saves and previews a value written by code outside edit mode`, async ({ page }) => {
             await withCharacter(page, field, 'original', async (avatar) => {
                 await openInfoTab(page, field.tab);
                 await page.evaluate(id => $(`#${id}`).val('written by code').trigger('input'), field.id);
@@ -922,7 +922,7 @@ test.describe('character field edit mode', () => {
         });
     }
 
-    test('code writing a field during an edit stores its value and keeps the user\'s typing in the editor', async ({ page }) => {
+    test('stores a value written by code during an edit and keeps the typing', async ({ page }) => {
         const field = FIELDS.find(x => x.id === 'description_textarea');
         await withCharacter(page, field, 'original', async (avatar) => {
             await openInfoTab(page, field.tab);
@@ -943,7 +943,7 @@ test.describe('character field edit mode', () => {
     });
 
     test.describe('rendering', () => {
-        test('Greeting renders as chat message 0, HTML included', async ({ page }) => {
+        test('renders Greeting as chat message 0 with HTML', async ({ page }) => {
             const field = FIELDS.find(x => x.id === 'greeting_field');
             await withCharacter(page, field, '<b>bold</b> and **strong**', async () => {
                 await openInfoTab(page, field.tab);
@@ -955,7 +955,7 @@ test.describe('character field edit mode', () => {
             });
         });
 
-        test('Creator\'s Notes render markdown and HTML', async ({ page }) => {
+        test('renders markdown and HTML in Creator\'s Notes', async ({ page }) => {
             const field = FIELDS.find(x => x.id === 'creator_notes_textarea');
             await withCharacter(page, field, '<b>bold</b> and **strong**', async () => {
                 await openInfoTab(page, field.tab);
@@ -966,7 +966,7 @@ test.describe('character field edit mode', () => {
             });
         });
 
-        test('Description renders markdown and the card\'s custom HTML, sanitized as upstream sanitizes card text', async ({ page }) => {
+        test('renders sanitized markdown and custom HTML in Description', async ({ page }) => {
             const field = FIELDS.find(x => x.id === 'description_textarea');
             const text = [
                 '<div class="sheet" style="color: rgb(255, 0, 0)"><b>bold</b> in a box</div>',
@@ -994,7 +994,7 @@ test.describe('character field edit mode', () => {
         });
 
         for (const id of ['system_prompt_textarea', 'post_history_instructions_textarea', 'personality_textarea', 'scenario_pole', 'depth_prompt_prompt', 'mes_example_textarea']) {
-            test(`${id} renders markdown with raw HTML tags shown literally`, async ({ page }) => {
+            test(`${id}: renders markdown and shows raw HTML tags literally`, async ({ page }) => {
                 const field = FIELDS.find(x => x.id === id);
                 const text = '<b>literal</b> and **strong** and `<i>code</i>`\n\n> quoted';
                 await withCharacter(page, field, text, async () => {
@@ -1011,7 +1011,7 @@ test.describe('character field edit mode', () => {
         }
 
         for (const id of ['creator_notes_textarea', 'description_textarea']) {
-            test(`${id}: the preview fills in safe macros and never runs ones with side effects or randomness`, async ({ page }) => {
+            test(`${id}: substitutes only safe macros in the preview`, async ({ page }) => {
                 const field = FIELDS.find(x => x.id === id);
                 const key = `pv${stamp().replace(/\D/g, '')}`;
                 const text = `{{setvar::${key}::set}}{{incvar::${key}n}}[{{char}}] {{random::aa::bb}} {{reverse::{{random::cc::dd}}}}`;
@@ -1043,7 +1043,7 @@ test.describe('character field edit mode', () => {
         const TEXT_METRICS = ['font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing', 'word-break', 'overflow-wrap'];
 
         for (const field of FIELDS) {
-            test(`${field.id}: the editor has the preview's text metrics`, async ({ page }) => {
+            test(`${field.id}: matches the preview text metrics in the editor`, async ({ page }) => {
                 await withCharacter(page, field, 'some text', async () => {
                     await openInfoTab(page, field.tab);
                     const f = fieldLocators(page, field.id);
@@ -1059,7 +1059,7 @@ test.describe('character field edit mode', () => {
             });
         }
 
-        test('a chat message being edited keeps the message text\'s metrics', async ({ page }) => {
+        test('keeps the message text metrics in a chat message edit', async ({ page }) => {
             const field = FIELDS.find(x => x.id === 'description_textarea');
             await withCharacter(page, field, 'x', async () => {
                 await withDrawerPinned(page, async () => {
@@ -1078,7 +1078,7 @@ test.describe('character field edit mode', () => {
             });
         });
 
-        test('greeting_field: the preview shows macros with side effects or randomness as written', async ({ page }) => {
+        test('greeting_field: shows unsafe macros as written in the preview', async ({ page }) => {
             const field = FIELDS.find(x => x.id === 'greeting_field');
             await withCharacter(page, field, '[{{char}}] {{random::aa::bb}}', async (_avatar, name) => {
                 await openInfoTab(page, field.tab);
@@ -1089,7 +1089,7 @@ test.describe('character field edit mode', () => {
         });
     });
 
-    test('Escape with no field being edited still closes the character info drawer', async ({ page }) => {
+    test('closes the character info drawer on Escape outside an edit', async ({ page }) => {
         const field = FIELDS.find(x => x.id === 'description_textarea');
         await withCharacter(page, field, 'original', async () => {
             await openInfoTab(page, field.tab);
@@ -1122,7 +1122,7 @@ test.describe('expanded editor layer', () => {
         }, [x, y]);
     }
 
-    test('spans the three columns capped to Chat Width Max, with no backdrop and no modal', async ({ page }) => {
+    test('spans the three columns up to Chat Width Max without a modal', async ({ page }) => {
         await withCharacter(page, description, 'some text', async () => {
             await openInfoTab(page, description.tab);
             await fieldLocators(page, description.id).maximize.click();
@@ -1144,7 +1144,7 @@ test.describe('expanded editor layer', () => {
         });
     });
 
-    test('Escape and the button close it; in edit mode Escape first ends the edit', async ({ page }) => {
+    test('closes on Escape or its button, ending an edit first', async ({ page }) => {
         await withCharacter(page, description, 'original', async () => {
             const f = fieldLocators(page, description.id);
             await openInfoTab(page, description.tab);
@@ -1170,7 +1170,7 @@ test.describe('expanded editor layer', () => {
         });
     });
 
-    test('typing, the cursor and the edit survive maximize and restore', async ({ page }) => {
+    test('keeps typing, cursor and edit across maximize and restore', async ({ page }) => {
         await withCharacter(page, description, 'original', async () => {
             const f = fieldLocators(page, description.id);
             await enterEdit(page, description);
@@ -1189,7 +1189,7 @@ test.describe('expanded editor layer', () => {
         });
     });
 
-    test('with stacked drawers on, the chat and a drawer come forward over it and it comes back when clicked', async ({ page }) => {
+    test('yields to the chat and drawers with stacked drawers on', async ({ page }) => {
         await setStackedDrawers(page, true);
         try {
             await withCharacter(page, description, 'original', async () => {
@@ -1221,7 +1221,7 @@ test.describe('expanded editor layer', () => {
         }
     });
 
-    test('an .editor_maximize field opens the same layer, kept in sync, and Escape returns to the field', async ({ page }) => {
+    test('opens for an .editor_maximize field and stays in sync', async ({ page }) => {
         await page.evaluate(() => {
             const holder = document.createElement('div');
             holder.id = 'expand_test_holder';

@@ -7,7 +7,7 @@ async function showSearch(page, text) {
     await page.locator('#character_search_bar').fill(text);
 }
 
-test('right-click selects a character and offers shared keyboard-accessible bulk actions', async ({ page }) => {
+test('selects a character on right-click and shows bulk actions', async ({ page }) => {
     await testSetup.awaitST({ page });
     const name = `Actions-${Date.now()}`;
     const avatar = await page.evaluate(async name => {
@@ -46,7 +46,7 @@ test('right-click selects a character and offers shared keyboard-accessible bulk
     await expect.poll(() => page.evaluate(async () => (await import('/scripts/character-store.js')).this_avatar)).toBe(avatar);
 });
 
-test('a group row opens its data even when it was not held before the list query', async ({ page }) => {
+test('opens a group row not loaded before the list query', async ({ page }) => {
     await testSetup.awaitST({ page });
     const name = `GroupAction-${Date.now()}`;
     const id = await page.evaluate(async name => {

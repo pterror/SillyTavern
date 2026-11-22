@@ -6,7 +6,7 @@ import { chanceOf, comesOf } from './Placement.tsx';
 import { NOTHING_TYPED, filterOf } from './Search.tsx';
 import { paragraphsOf } from './Text.tsx';
 
-test('a text is drawn as its paragraphs, each its plain words and its linked names, the links cut at paragraph ends', () => {
+test('renders text as paragraphs with linked names', () => {
     const text = 'Ilse keeps the Lantern House.\n\nThe Pale Choir sings.\nAt low water.';
     const links = [
         { entry: '2', from: 15, to: 28, picture: null },
@@ -28,14 +28,14 @@ test('a text is drawn as its paragraphs, each its plain words and its linked nam
     expect(paragraphsOf('', [])).toEqual([]);
 });
 
-test('a card says the first paragraph of the text, and nothing when its name already is the opening', () => {
+test('shows the first paragraph on a card unless it is just the name', () => {
     expect(gistOf({ label: { thing: '1', text: 'Ilse', shownAs: 'name' }, text: '\nFirst line.\nSecond.' })).toBe(
         'First line.',
     );
     expect(gistOf({ label: { thing: '1', text: 'Bells ring', shownAs: 'opening' }, text: 'Bells ring.' })).toBe('');
 });
 
-test('the prompt sentence reads when an entry comes in and how often from upstream fields', () => {
+test('builds the prompt sentence from upstream fields', () => {
     expect(comesOf({ constant: false, vectorized: false, disable: false })).toBe('brought up');
     expect(comesOf({ constant: true, vectorized: false, disable: false })).toBe('always');
     expect(comesOf({ constant: true, vectorized: false, disable: true })).toBe('never');
@@ -44,7 +44,7 @@ test('the prompt sentence reads when an entry comes in and how often from upstre
     expect(chanceOf({ probability: 50, useProbability: false })).toBe(100);
 });
 
-test('the layout fits the page width, and one top-level entry with its regions full fits a read', () => {
+test('fits one full top-level entry within a request', () => {
     const wide = pageLayout(1280);
     expect(wide.columns).toBe(3);
     expect(wide.overview.regionsByNestingLevel).toEqual([
@@ -61,7 +61,7 @@ test('the layout fits the page width, and one top-level entry with its regions f
     }
 });
 
-test('what is typed in the search box is sent whole: the words and the region it is scoped to', () => {
+test('sends the search box text whole with its region', () => {
     expect(filterOf(NOTHING_TYPED)).toEqual({ query: '', chips: [] });
     const chip = { kind: '1', target: '7', depth: 'anyDepth' as const };
     expect(filterOf({ query: 'lan', scope: { chip, label: 'Saltmarrow' } })).toEqual({ query: 'lan', chips: [chip] });

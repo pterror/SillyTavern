@@ -42,7 +42,7 @@ async function chatWithReply() {
     return { chats, t, actor, greeting, reply, before, list };
 }
 
-test('a new chat creates no bookmark and retains messages', async () => {
+test('creates no bookmark and keeps messages on a new chat', async () => {
     const { chats, t, actor, greeting, reply, before, list } = await chatWithReply();
     const started = await chats.startChat({ tree: t, actor, node_id: greeting });
     assert.ok(started.ok);
@@ -53,7 +53,7 @@ test('a new chat creates no bookmark and retains messages', async () => {
     assert.equal((await chats.load({ tree: t, at: reply })).messages.at(-1).mes, 'How are you?');
 });
 
-test('a new chat retains a manually saved bookmark', async () => {
+test('keeps a manually saved bookmark on a new chat', async () => {
     const { chats, t, actor, reply } = await chatWithReply();
     const made = await chats.createBookmark({ tree: t, node_id: reply, name: 'Saved by me', actor });
     assert.ok(made.ok);
@@ -66,7 +66,7 @@ test('a new chat retains a manually saved bookmark', async () => {
     assert.equal((await chats.pointer(actor.session)).at, null);
 });
 
-test('a new chat from a conversation still at its opening keeps nothing', async () => {
+test('keeps nothing when a new chat replaces a lone greeting', async () => {
     const { chats, t, actor, greeting, list } = await chatWithReply();
     const first = await chats.startChat({ tree: t, actor, node_id: greeting });
     assert.ok(first.ok);

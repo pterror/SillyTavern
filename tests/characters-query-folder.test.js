@@ -118,14 +118,14 @@ async function everyRow(filter, pageSize, by, sort = { field: 'name', order: 'as
 }
 
 describe('/query filter.folder', () => {
-    test('"none" lists what carries no closed folder; a folder lists what carries its tag, overlap included', async () => {
+    test('lists unfoldered rows for "none" and tagged rows for a folder', async () => {
         await seed();
         expect(await listed({ folder: 'none' })).toEqual(['c0.png', 'c4.png', 'c5.png', 'g1']);
         expect(await listed({ folder: 'closedA' })).toEqual(['c1.png', 'c3.png', 'g0']);
         expect(await listed({ folder: 'closedB' })).toEqual(['c2.png', 'c3.png']);
     });
 
-    test('"none" leads with the closed folders in the tag order asked for, each with what it holds; the total counts them', async () => {
+    test('leads "none" with the closed folders in tag order', async () => {
         await seed();
         const body = await query({ filter: { folder: 'none', folderOrder: 'alphabetical' }, sort: { field: 'name', order: 'desc' }, pageSize: 100 });
         expect(body.rows.slice(0, 2)).toEqual([
@@ -137,7 +137,7 @@ describe('/query filter.folder', () => {
         expect(body.total).toBe(2 + 4);
     });
 
-    test('a closed folder\'s case leads with the one way back to the rest case', async () => {
+    test('leads a closed folder with the way back to "none"', async () => {
         await seed();
         const body = await query({ filter: { folder: 'closedA' }, pageSize: 100 });
         expect(body.rows[0]).toEqual({ type: 'folder', item: { id: 'none' } });
@@ -145,7 +145,7 @@ describe('/query filter.folder', () => {
         expect(body.total).toBe(4);
     });
 
-    test('the folder case combines with tag filters, "or" mode included', async () => {
+    test('combines the folder filter with tag filters', async () => {
         await seed();
         expect(await listed({ folder: 'none', tags: { include: ['plain'] } })).toEqual(['c5.png']);
         expect(await listed({ folder: 'closedB', tags: { include: ['plain'] } })).toEqual(['c2.png']);
@@ -153,7 +153,7 @@ describe('/query filter.folder', () => {
         expect(await listed({ folder: 'none', tags: { exclude: ['openC'] } })).toEqual(['c0.png', 'c5.png', 'g1']);
     });
 
-    test('every sort pages "none" without gaps or repeats, folders first, by cursor and by page number', async () => {
+    test('pages "none" without gaps or repeats in every sort', async () => {
         await seed();
         for (const field of ['name', 'date_added', 'chat_size', 'fav']) {
             for (const order of ['asc', 'desc']) {
@@ -166,7 +166,7 @@ describe('/query filter.folder', () => {
         }
     });
 
-    test('many folders page with the rows after them, a page ending inside the folders or on their last', async () => {
+    test('pages many folders together with the rows after them', async () => {
         await seed();
         const many = Array.from({ length: 23 }, (_, i) => `shelf${String(i).padStart(2, '0')}`);
         for (const id of many) await user.store.lib.tags.create({ id, name: `Shelf ${id}`, folder_type: 'CLOSED' });
@@ -182,7 +182,7 @@ describe('/query filter.folder', () => {
         expect(third.total).toBe(25 + 4);
     });
 
-    test('a search lists the folders whose name holds every word, and none for a search of other fields', async () => {
+    test('lists folders whose name matches every search word', async () => {
         await seed();
         await user.store.lib.tags.create({ id: 'arch', name: 'Archive of Cards', folder_type: 'CLOSED' });
         const folders = async search => (await query({ filter: { folder: 'none', folderOrder: 'alphabetical', search }, pageSize: 100 }))
@@ -197,7 +197,7 @@ describe('/query filter.folder', () => {
         expect(body.total).toBe(2 + body.rows.filter(r => r.type !== 'folder').length);
     });
 
-    test('the hash answer carries the folder rows ahead of its rows, and the bulk selection counts them as rows', async () => {
+    test('puts folder rows ahead of the rows in hash responses', async () => {
         await seed();
         const res = await post('/api/characters/query', { filter: { includeGroups: true, folder: 'none', folderOrder: 'alphabetical' }, sort: { field: 'name', order: 'asc' }, pageSize: 3, want: ['hashes', 'total'] });
         const { deserializeQueryHashesBinary } = await import('../public/scripts/query-hashes-binary.js');
@@ -211,7 +211,7 @@ describe('/query filter.folder', () => {
         expect(prepared.sample).toEqual(['c0.png', 'c4.png']);
     });
 
-    test('a tag turned into a closed folder changes the "none" answer and its token', async () => {
+    test('changes the "none" response when a tag becomes a closed folder', async () => {
         await seed();
         const first = await (await post('/api/characters/query', { filter: { includeGroups: true, folder: 'none' }, pageSize: 100 })).json();
         await user.store.lib.tags.edit('plain', { folder_type: 'CLOSED' });
@@ -221,7 +221,7 @@ describe('/query filter.folder', () => {
         expect(again.rows.filter(r => r.type === 'folder').map(r => r.item.id).sort()).toEqual(['closedA', 'closedB', 'plain']);
     });
 
-    test('while no tag is a closed folder, "none" is no filter: every row, with a counted total', async () => {
+    test('treats "none" as no filter while no tag is a closed folder', async () => {
         await seed();
         for (const id of ['closedA', 'closedB']) await user.store.lib.tags.edit(id, { folder_type: 'OPEN' });
         const body = await (await post('/api/characters/query', { filter: { includeGroups: true, folder: 'none' }, pageSize: 2 })).json();
@@ -229,7 +229,7 @@ describe('/query filter.folder', () => {
         expect(body.rows.some(r => r.type === 'folder')).toBe(false);
     });
 
-    test('the route refuses a folder that isn\'t a string, a folder list without groups, and an unknown folder order', async () => {
+    test('rejects invalid folder, folder list and folder order values', async () => {
         await seed();
         expect((await post('/api/characters/query', { filter: { folder: 7, includeGroups: true } })).status).toBe(400);
         expect((await post('/api/characters/query', { filter: { folder: '', includeGroups: true } })).status).toBe(400);
@@ -237,7 +237,7 @@ describe('/query filter.folder', () => {
         expect((await post('/api/characters/query', { filter: { folder: 'none', includeGroups: true, folderOrder: 'size' } })).status).toBe(400);
     });
 
-    test('a folder cursor is refused where the list has no folders', async () => {
+    test('rejects a folder cursor where the list has no folders', async () => {
         await seed();
         const body = await query({ filter: { folder: 'none' }, pageSize: 1 });
         expect(body.cursor.startsWith('f')).toBe(true);

@@ -64,7 +64,7 @@ async function reopen(directories, handle) {
     await openSettingsDocument(directories, handle);
 }
 
-test('the Solid preset ports capture canonical values and preserve connection settings when binding is off', async () => {
+test('captures canonical values in Solid preset ports', async () => {
     const handle = 'preset-ui';
     const directories = seedUser(handle);
     await openSettingsDocument(directories, handle);
@@ -85,7 +85,7 @@ test('the Solid preset ports capture canonical values and preserve connection se
     assert.equal(await presetPorts.save(user, 'openai', { name: 'UI/custom', data: {} }), null);
 });
 
-test('the Solid preset ports interpret imported NovelAI lengths in the right units', async () => {
+test('reads imported NovelAI lengths in the right units', async () => {
     const handle = 'preset-ui-novel';
     const directories = seedUser(handle);
     await openSettingsDocument(directories, handle);
@@ -100,7 +100,7 @@ test('the Solid preset ports interpret imported NovelAI lengths in the right uni
     assert.equal(current.max_length, 8000);
 });
 
-test('selecting a preset writes only what it changes: a write made while the preset is read is kept', async () => {
+test('writes only what a selected preset changes', async () => {
     const handle = 'preset-ui-concurrent';
     const directories = seedUser(handle);
     await openSettingsDocument(directories, handle);
@@ -119,7 +119,7 @@ test('selecting a preset writes only what it changes: a write made while the pre
     }
 });
 
-test('a preset chosen with the range at the character goes to the character\'s level and discards its overrides there', async () => {
+test('writes a preset chosen at the character level there, discarding its overrides', async () => {
     const { userStore } = await import('./user-stores.js');
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const handle = 'preset-ui-character';
@@ -150,7 +150,7 @@ test('a preset chosen with the range at the character goes to the character\'s l
     assert.equal((await presetPorts.list(userScope(user), 'openai')).selected, userBefore.preset_settings_openai);
 });
 
-test('linked context and instruct templates apply together without importing runtime flags', async () => {
+test('applies linked context and instruct templates together', async () => {
     const handle = 'preset-ui-linked';
     const directories = seedUser(handle);
     await openSettingsDocument(directories, handle);
@@ -193,7 +193,7 @@ test('linked context and instruct templates apply together without importing run
     assert.equal(settingsStore.readAllSettings(directories).power_user.instruct.preset, 'Other');
 });
 
-test('template views carry overrides, reloading resets them, and updates retain file metadata', async () => {
+test('carries overrides in template views until reload', async () => {
     const handle = 'preset-ui-current';
     const directories = seedUser(handle);
     await openSettingsDocument(directories, handle);
@@ -216,7 +216,7 @@ test('template views carry overrides, reloading resets them, and updates retain 
     assert.equal((await presetPorts.list(userScope(user), 'context')).current.story_string, original.story_string);
 });
 
-test('reasoning template selection preserves runtime options and captures only template fields', async () => {
+test('keeps runtime options when selecting a reasoning template', async () => {
     const handle = 'preset-ui-reasoning';
     const directories = seedUser(handle);
     await openSettingsDocument(directories, handle);
@@ -260,7 +260,7 @@ test('reasoning template selection preserves runtime options and captures only t
     assert.equal(settingsStore.readAllSettings(directories).power_user.reasoning.separator, '');
 });
 
-test('opening converts the files, moves them aside, and reads the settings from the model', async () => {
+test('converts, moves aside and reads the files on open', async () => {
     const directories = seedUser('fresh');
     await openSettingsDocument(directories, 'fresh');
     assert.equal(fs.existsSync(path.join(directories.root, 'settings.json')), false);
@@ -275,7 +275,7 @@ test('opening converts the files, moves them aside, and reads the settings from 
     await openSettingsDocument(directories, 'fresh');
 });
 
-test('a write is shown at once and kept: the reopened model gives it', async () => {
+test('shows a write at once and keeps it after reopen', async () => {
     const directories = seedUser('writes');
     await openSettingsDocument(directories, 'writes');
     const pending = settingsStore.writeSettingsKeys(directories, { 'power_user.auto_swipe': true, 'oai_settings.temp_openai': 0.42, main_api: 'openai' });
@@ -294,7 +294,7 @@ test('a write is shown at once and kept: the reopened model gives it', async () 
     assert.equal(settingsStore.readAllSettings(directories).swipes, SHIPPED.swipes);
 });
 
-test('statements at a character not in the library are warned of once, not at every save that keeps them', async () => {
+test('warns once about statements at a missing character', async () => {
     const directories = seedUser('kept');
     const upstream = structuredClone(SHIPPED);
     upstream.power_user.persona_descriptions = { 'me.png': { description: '', position: 0, connections: [{ type: 'character', id: 'Gone.png' }] } };
@@ -315,7 +315,7 @@ test('statements at a character not in the library are warned of once, not at ev
     }
 });
 
-test('bundles are the store\'s: listed, saved, renamed and deleted, a selected one\'s values in the settings', async () => {
+test('lists, saves, renames and deletes bundles in the store', async () => {
     const directories = seedUser('bundles');
     await openSettingsDocument(directories, 'bundles');
     assert.deepEqual((await listBundles(directories, 'preset.openai')).map(b => b.name), ['Default']);
@@ -339,7 +339,7 @@ test('bundles are the store\'s: listed, saved, renamed and deleted, a selected o
     assert.equal(back.oai_settings.temp_openai, 1.7);
 });
 
-test('a bundle file arriving later (new content) is imported on open; one the store has stays as the store has it', async () => {
+test('imports a newer bundle file on open', async () => {
     const directories = seedUser('arrivals');
     await openSettingsDocument(directories, 'arrivals');
     await writeBundle(directories, 'theme', 'Dark Lite', { name: 'Dark Lite', main_text_color: 'rgb(1, 2, 3)' });
@@ -351,7 +351,7 @@ test('a bundle file arriving later (new content) is imported on open; one the st
     assert.deepEqual(fs.readdirSync(directories.themes), []);
 });
 
-test('a character\'s own preset and override: its context reads them, the user\'s doesn\'t, a user save and a reopen keep them', async () => {
+test('keeps a character preset and override in its own context', async () => {
     const { userStore } = await import('./user-stores.js');
     const { readSettingsFor, readUserSettings } = await import('./settings-reads.js');
     const { settingsDocumentOf } = await import('./settings-documents.js');
@@ -378,7 +378,7 @@ test('a character\'s own preset and override: its context reads them, the user\'
     assert.deepEqual(read({ avatar: 'Cara.png' }), read({}));
 });
 
-test('a save in a context goes to the range\'s top level: the character\'s, the user\'s, or the preset itself; a preference is the user\'s', async () => {
+test('saves to the top level of the context range', async () => {
     const { userStore } = await import('./user-stores.js');
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const directories = seedUser('ranges');
@@ -416,7 +416,7 @@ test('a save in a context goes to the range\'s top level: the character\'s, the 
     assert.equal((await readBundle(directories, 'preset.openai', document.settings.oai_settings.preset_settings_openai))?.top_p, 0.77);
 });
 
-test('a value past what the model allows reads as its limit, from the model list the source last answered; the stored value stays', async () => {
+test('clamps a value to the model limit on read', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const { readSettingsFor, readUserSettings } = await import('./settings-reads.js');
     const { rememberModelList } = await import('./model-lists.js');
@@ -440,7 +440,7 @@ test('a value past what the model allows reads as its limit, from the model list
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(directories.root, 'model-lists', 'mistralai.json'), 'utf8')), [{ id: 'm', max_context_length: 20000 }]);
 });
 
-test('a write that selects another preset takes its values of the fields the server owns, as the old page wrote them with the selection', async () => {
+test('takes server-owned fields from a newly selected preset', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const { pageWrite } = await import('./settings-hash.js');
     const directories = seedUser('selects');
@@ -459,7 +459,7 @@ test('a write that selects another preset takes its values of the fields the ser
     assert.equal(document.settings.oai_settings.temp_openai, 0.7);
 });
 
-test('upstream books go in before upstream settings are converted, so the books they choose are kept; a name that is no book is left out, warned; the characters\' extra books are held for the import', async () => {
+test('imports upstream books before converting upstream settings', async () => {
     const { userStore } = await import('./user-stores.js');
     const { UPSTREAM_CHAR_LORE_META, upstreamImportPending } = await import('./upstream-import.js');
     const directories = seedUser('upstream-books');
@@ -493,7 +493,7 @@ test('upstream books go in before upstream settings are converted, so the books 
     assert.deepEqual(settingsStore.readAllSettings(directories).world_info_settings.world_info, { globalSelect: ['Lore'] });
 });
 
-test('a save choosing books keeps those that are books, and shows what it kept', async () => {
+test('keeps only real books in a book choice', async () => {
     const { userStore } = await import('./user-stores.js');
     const directories = seedUser('chooses');
     await openSettingsDocument(directories, 'chooses');

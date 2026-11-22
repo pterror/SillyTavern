@@ -98,13 +98,13 @@ async function run(page, command) {
     return page.evaluate(async (command) => (await window['stTest'].context().executeSlashCommandsWithOptions(command)).pipe, command);
 }
 
-test.describe('readers of characters the page does not hold', () => {
+test.describe('unloaded character readers', () => {
     test.beforeEach(async ({ page }) => {
         await loadApp(page);
         await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
     });
 
-    test('/go opens a character the page does not hold', async ({ page }) => {
+    test('opens an unloaded character with /go', async ({ page }) => {
         const name = `GoUnheld ${Date.now()}`;
         const avatar = await createUnheldCharacter(page, name);
 
@@ -112,7 +112,7 @@ test.describe('readers of characters the page does not hold', () => {
         await expect.poll(() => currentAvatar(page)).toBe(avatar);
     });
 
-    test('/char-create select=true selects the new character', async ({ page }) => {
+    test('selects the new character with /char-create select=true', async ({ page }) => {
         const name = `CreateSelect ${Date.now()}`;
         const avatar = await run(page, `/char-create name="${name}" select=true`);
 
@@ -120,13 +120,13 @@ test.describe('readers of characters the page does not hold', () => {
         await expect.poll(() => currentAvatar(page)).toBe(avatar);
     });
 
-    test('getCharaFilename takes the avatar key of a character the page does not hold', async ({ page }) => {
+    test('returns the avatar key of an unloaded character from getCharaFilename', async ({ page }) => {
         const avatar = await createUnheldCharacter(page, `FileName ${Date.now()}`);
         const fileName = await page.evaluate(async (avatar) => (await import('./scripts/utils.js')).getCharaFilename(avatar), avatar);
         expect(fileName).toBe(avatar.replace(/\.png$/, ''));
     });
 
-    test('a welcome page assistant the page does not hold is kept and opens', async ({ page }) => {
+    test('keeps and opens an unloaded welcome page assistant', async ({ page }) => {
         const avatar = await createUnheldCharacter(page, `Assistant ${Date.now()}`);
         const kept = await page.evaluate(async (avatar) => {
             const { accountStorage } = await import('./scripts/util/AccountStorage.js');
@@ -142,7 +142,7 @@ test.describe('readers of characters the page does not hold', () => {
         expect(stored).toBe(avatar);
     });
 
-    test('the page lets go of a character once another is opened', async ({ page }) => {
+    test('unloads a character once another opens', async ({ page }) => {
         const first = await createUnheldCharacter(page, `ReleaseFirst ${Date.now()}`);
         const second = await createUnheldCharacter(page, `ReleaseSecond ${Date.now()}`);
         const open = (avatar) => page.evaluate(async (avatar) => (await import('./script.js')).selectCharacterByAvatar(avatar), avatar);
@@ -157,7 +157,7 @@ test.describe('readers of characters the page does not hold', () => {
         expect(await isHeld(page, second)).toBe(true);
     });
 
-    test('a group draws a member the page does not hold in its avatar', async ({ page }) => {
+    test('renders an unloaded member in a group avatar', async ({ page }) => {
         const avatar = await createUnheldCharacter(page, `GroupMember ${Date.now()}`);
         const { sources, thumbnail } = await page.evaluate(async (avatar) => {
             const { getRequestHeaders } = await import('./script.js');
@@ -173,7 +173,7 @@ test.describe('readers of characters the page does not hold', () => {
         expect(sources).toEqual([thumbnail]);
     });
 
-    test('/go holds the whole card of the character it opens', async ({ page }) => {
+    test('loads the full card of a character opened with /go', async ({ page }) => {
         const name = `GoWhole ${Date.now()}`;
         const avatar = await createUnheldCharacter(page, name);
         await shallowRowReads(page);
@@ -184,7 +184,7 @@ test.describe('readers of characters the page does not hold', () => {
         expect(await page.evaluate(() => window['__heldShallow'])).toEqual([]);
     });
 
-    test('opening a group holds its members as whole cards', async ({ page }) => {
+    test('loads full member cards when a group opens', async ({ page }) => {
         const stamp = Date.now();
         const first = await createUnheldCharacter(page, `WholeMemberA ${stamp}`);
         const second = await createUnheldCharacter(page, `WholeMemberB ${stamp}`);

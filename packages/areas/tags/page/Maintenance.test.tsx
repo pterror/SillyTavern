@@ -28,7 +28,7 @@ function mount(view: MaintenanceView, t = (text: string) => text) {
     return host;
 }
 
-test('prune counts are inserted into the translated confirmation', () => {
+test('inserts prune counts into the translated confirmation', () => {
     const host = mount({ kind: 'prune', count: 501 }, (text) =>
         text === 'Prune ${0} tags' ? 'Remove ${0} unused tags' : text,
     );
@@ -36,7 +36,7 @@ test('prune counts are inserted into the translated confirmation', () => {
     expect(host.textContent).toContain('Are you sure you want to remove all unused tags?');
 });
 
-test('restore warning names and errors render literally and retain every report line', () => {
+test('renders restore warnings literally with every line', () => {
     const lines = ['Tag "<img src=x onerror=alert(1)>" already exists.', 'Tag map key <missing>: nothing assigned.'];
     const host = mount({ kind: 'restoreReport', lines });
     expect(host.querySelector('samp')?.textContent).toBe(lines.join('\n'));

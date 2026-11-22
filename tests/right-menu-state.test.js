@@ -12,11 +12,11 @@ beforeEach(() => {
 });
 
 describe('openRightMenu / isRightMenuOpen', () => {
-    test('a menu is not open until it is opened', () => {
+    test('reports a menu closed until it is opened', () => {
         expect(isRightMenuOpen('rm_ch_create_block')).toBe(false);
     });
 
-    test('opening a menu marks it open', () => {
+    test('marks an opened menu open', () => {
         openRightMenu('rm_ch_create_block');
         expect(isRightMenuOpen('rm_ch_create_block')).toBe(true);
     });
@@ -34,15 +34,15 @@ describe('openRightMenu / isRightMenuOpen', () => {
     });
 });
 
-describe('decoupling from visibility (the actual point of this module)', () => {
-    test('opening one menu does not close another that was already open', () => {
+describe('several open menus', () => {
+    test('keeps another menu open when opening one', () => {
         openRightMenu('rm_ch_create_block');
         openRightMenu('rm_characters_block');
         expect(isRightMenuOpen('rm_ch_create_block')).toBe(true);
         expect(isRightMenuOpen('rm_characters_block')).toBe(true);
     });
 
-    test('multiple menus can be open at once', () => {
+    test('allows several menus open at once', () => {
         openRightMenu('rm_ch_create_block');
         openRightMenu('rm_group_chats_block');
         expect(getOpenRightMenus().sort()).toEqual(['rm_ch_create_block', 'rm_group_chats_block']);
@@ -56,7 +56,7 @@ describe('closeRightMenu', () => {
         expect(isRightMenuOpen('rm_ch_create_block')).toBe(false);
     });
 
-    test('closing does not affect other open menus', () => {
+    test('leaves other open menus open', () => {
         openRightMenu('rm_ch_create_block');
         openRightMenu('rm_characters_block');
         closeRightMenu('rm_ch_create_block');
@@ -64,7 +64,7 @@ describe('closeRightMenu', () => {
         expect(isRightMenuOpen('rm_characters_block')).toBe(true);
     });
 
-    test('closing a menu that was never open is a no-op, not an error', () => {
+    test('ignores a menu that was never open', () => {
         expect(() => closeRightMenu('rm_ch_create_block')).not.toThrow();
         expect(isRightMenuOpen('rm_ch_create_block')).toBe(false);
     });

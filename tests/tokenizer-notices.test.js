@@ -267,27 +267,27 @@ beforeEach(() => {
 const estimate = (key) => ({ kind: 'estimate', key, message: `Counts are estimates for ${key}` });
 
 describe('showTokenizerWarnings', () => {
-    test('a repeated estimate key toasts once', () => {
+    test('toasts a repeated estimate key once', () => {
         showTokenizerWarnings([estimate('textgen|llamacpp|u|m1|t')]);
         showTokenizerWarnings([estimate('textgen|llamacpp|u|m1|t')]);
         expect(globalThis.toastr.warning).toHaveBeenCalledTimes(1);
         expect(globalThis.toastr.warning).toHaveBeenCalledWith('Counts are estimates for textgen|llamacpp|u|m1|t');
     });
 
-    test('a dropped warning toasts on every call', () => {
+    test('toasts a dropped warning on every call', () => {
         const dropped = { kind: 'dropped', key: 'k', message: 'Dropped: a, b', entries: ['a', 'b'] };
         showTokenizerWarnings([dropped]);
         showTokenizerWarnings([dropped]);
         expect(globalThis.toastr.warning).toHaveBeenCalledTimes(2);
     });
 
-    test('a new model key toasts again', () => {
+    test('toasts again for a new model key', () => {
         showTokenizerWarnings([estimate('textgen|llamacpp|u|m1|t')]);
         showTokenizerWarnings([estimate('textgen|llamacpp|u|m2|t')]);
         expect(globalThis.toastr.warning).toHaveBeenCalledTimes(2);
     });
 
-    test('storage throwing still toasts', () => {
+    test('toasts when storage throws', () => {
         globalThis.sessionStorage = {
             getItem: jest.fn(() => { throw new Error('denied'); }),
             setItem: jest.fn(() => { throw new Error('denied'); }),
@@ -304,7 +304,7 @@ describe('renderCountBasis', () => {
      */
     const layout = (parent) => parent.children.map(child => `${child.className}:${child.textContent}`);
 
-    test('basis unknown: ~ before the count, the marker after it with the server\'s title', () => {
+    test('marks an unknown basis with ~ and a titled marker', () => {
         const { parent, counter } = makeCounter('120');
         renderCountBasis(counter, answer('unknown'));
         expect(layout(parent)).toEqual(['token_count_approx:~', 'token_counter:120', 'token_count_basis:']);
@@ -314,20 +314,20 @@ describe('renderCountBasis', () => {
         expect(icon.attrs.title).toBe(unknownModel);
     });
 
-    test('basis failed: ~ and the marker, like unknown', () => {
+    test('marks a failed basis like an unknown one', () => {
         const { parent, counter } = makeCounter('120');
         renderCountBasis(new FakeQuery([counter]), answer('failed'));
         expect(layout(parent)).toEqual(['token_count_approx:~', 'token_counter:120', 'token_count_basis:']);
         expect(parent.children[2].children[0].className).toBe('fa-solid fa-circle-question');
     });
 
-    test('the marker has no title when the answer carries no wording for it', () => {
+    test('omits the marker title without wording in the response', () => {
         const { parent, counter } = makeCounter('120');
         renderCountBasis(counter, { ...answer('unknown'), messages: {} });
         expect(parent.children[2].children[0].attrs.title).toBeUndefined();
     });
 
-    test('basis fallback, none, remote, local and no answer: nothing', () => {
+    test('renders nothing for other bases or no response', () => {
         for (const tokenizer of [answer('fallback'), answer('none'), answer('remote'), answer('local'), null, undefined]) {
             const { parent, counter } = makeCounter('120');
             renderCountBasis(counter, tokenizer);
@@ -336,7 +336,7 @@ describe('renderCountBasis', () => {
         }
     });
 
-    test('re-rendering reuses the two siblings and never changes the count\'s text', () => {
+    test('reuses its siblings on re-render', () => {
         const { parent, counter } = makeCounter('120');
         renderCountBasis(counter, answer('unknown'));
         renderCountBasis(counter, answer('fallback'));
@@ -350,9 +350,9 @@ describe('renderCountBasis', () => {
     });
 });
 
-describe('notices from counts', () => {
+describe('count notices', () => {
 
-    test('decode responses show no warning', async () => {
+    test('shows no warning for decode responses', async () => {
         await useApi('textgenerationwebui');
         respond = respondWith('failed');
         tokenizersModule.decodeCurrentTokens([1, 2]);
@@ -362,9 +362,9 @@ describe('notices from counts', () => {
 });
 
 
-describe('trim on browser-built sends', () => {
+describe('trim on browser-built requests', () => {
 
-    test('no remembered answer shows none and asks nothing', async () => {
+    test('shows no warning without a cached response', async () => {
         await useApi('textgenerationwebui');
         tokenizersModule.showTrimEstimateWarning();
         expect(globalThis.toastr.warning).not.toHaveBeenCalled();

@@ -43,8 +43,8 @@ afterEach(() => {
 
 const heldIds = () => groupStore.groups.map(group => group.id).sort();
 
-describe('the page holds the groups it shows', () => {
-    test('holding groups reads, in one request, only the ones not held yet, and holds the ones that exist', async () => {
+describe('group cache', () => {
+    test('fetches only uncached groups in one request', async () => {
         served.set('g1', { id: 'g1', name: 'One' });
         served.set('g2', { id: 'g2', name: 'Two' });
         groupStore.groupsStore.create({ id: 'g0', name: 'Zero' });
@@ -61,7 +61,7 @@ describe('the page holds the groups it shows', () => {
         expect(asked).toEqual([]);
     });
 
-    test('rows read for showing are not held', async () => {
+    test('does not cache rows fetched for display', async () => {
         served.set('g1', { id: 'g1', name: 'One' });
 
         const rows = await groupStore.getGroupRows(['g1']);
@@ -70,7 +70,7 @@ describe('the page holds the groups it shows', () => {
         expect(heldIds()).toEqual([]);
     });
 
-    test('a held group no keeper names is let go soon after another is held', async () => {
+    test('drops an unreferenced cached group after another is cached', async () => {
         served.set('g1', { id: 'g1' });
         served.set('g2', { id: 'g2' });
         const stop = groupStore.keepHeldGroups(() => ['g1', null, undefined]);
@@ -86,7 +86,7 @@ describe('the page holds the groups it shows', () => {
         }
     });
 
-    test('a group is found by name on the server, not among the held ones', async () => {
+    test('finds a group by name on the server, not in the cache', async () => {
         served.set('g7', { id: 'g7', name: 'Party' });
         groupStore.groupsStore.create({ id: 'g1', name: 'Held' });
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { promptSummaryOf } from './prompt-itemization.js';
 
-test('generation summaries contain counts, never prompt content or sampler settings', async () => {
+test('counts parts without prompt content or sampler settings', async () => {
     const summarize = text => promptSummaryOf({
         itemize: async () => ({ total: 42, tokenizer: { name: 'test' }, rawPrompt: text, sampler_config: { messages: text } }),
         promptManagerParts: () => ({

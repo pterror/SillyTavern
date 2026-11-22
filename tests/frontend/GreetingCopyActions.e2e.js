@@ -98,10 +98,10 @@ async function expectEditorInFront(page) {
 
 const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 
-test.describe('a card has each greeting text once, and the pager and the chat copy greetings to each other', () => {
+test.describe('greeting copy actions', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('confirming another greeting\'s text keeps the field open, unsaved, with a link that pages to that greeting', async ({ page }) => {
+    test('keeps a duplicate greeting field open and unsaved with a link', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`];
         const avatar = await createCharacter(page, `Same-${s}`, g);
@@ -127,7 +127,7 @@ test.describe('a card has each greeting text once, and the pager and the chat co
         await expect(page.locator('#greeting_field')).toHaveValue(g[1]);
     });
 
-    test('the create form keeps a greeting with another\'s text open and unsaved too', async ({ page }) => {
+    test('keeps a duplicate greeting open and unsaved in the create form', async ({ page }) => {
         const s = stamp();
         await openCharacterManagementDrawer(page);
         await page.locator('#rm_button_create').click();
@@ -148,7 +148,7 @@ test.describe('a card has each greeting text once, and the pager and the chat co
         await expect(page.locator('.greeting-pager-total')).toHaveText('/2');
     });
 
-    test('"Use in chat" makes the shown greeting the chat\'s opening, and "Show in character info" pages to the opening\'s greeting', async ({ page }) => {
+    test('links the pager and chat through "Use in chat" and "Show in character info"', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `Copy-${s}`, g);
@@ -188,7 +188,7 @@ test.describe('a card has each greeting text once, and the pager and the chat co
         await expect(page.locator('#right-nav-panel')).not.toHaveClass(/openDrawer/);
     });
 
-    test('"Show in character info" is enabled exactly while the opening is its greeting with that greeting\'s current text', async ({ page }) => {
+    test('enables "Show in character info" only while the first message matches its greeting', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`];
         const avatar = await createCharacter(page, `Live-${s}`, g);
@@ -215,7 +215,7 @@ test.describe('a card has each greeting text once, and the pager and the chat co
         await expect(page.locator('#chat .mes[mesid="0"] .mes_show_greeting')).not.toHaveClass(/disabled/);
     });
 
-    test('the greetings list keeps an edit or an add with another greeting\'s text open, with a link to that greeting', async ({ page }) => {
+    test('keeps a duplicate greeting edit or add open in the greetings list', async ({ page }) => {
         const s = stamp();
         const g = [`Zero ${s}`, `One ${s}`, `Two ${s}`];
         const avatar = await createCharacter(page, `ListSame-${s}`, g);

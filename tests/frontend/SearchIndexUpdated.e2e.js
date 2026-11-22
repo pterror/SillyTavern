@@ -199,7 +199,7 @@ test.describe('change message ({}) on /changes/stream', () => {
         await waitForQuiet(log);
     });
 
-    test('a local character edit enters and leaves an active search without a stream message', async ({ page }) => {
+    test('updates an active search on a local character edit without a stream message', async ({ page }) => {
         const name = `Localedit${Date.now()}`;
         const term = `${name}match`;
         await page.evaluate(async name => {
@@ -227,7 +227,7 @@ test.describe('change message ({}) on /changes/stream', () => {
         await expect(rows).toHaveCount(0);
     });
 
-    test('with a search term, syncs and re-queries the visible page once, not the top-500 search', async ({ page }) => {
+    test('syncs and re-queries the visible page once with a search term', async ({ page }) => {
         await setSearchTerm(page, log, 'zq');
         const from = log.queries.length;
         const changesBefore = log.changes;
@@ -240,7 +240,7 @@ test.describe('change message ({}) on /changes/stream', () => {
         expect(topSearchQueries(log, from)).toEqual([]);
     });
 
-    test('without a search term, syncs and reprints the page as before', async ({ page }) => {
+    test('syncs and reprints the page without a search term', async ({ page }) => {
         const from = log.queries.length;
         const changesBefore = log.changes;
 
@@ -253,7 +253,7 @@ test.describe('change message ({}) on /changes/stream', () => {
         expect(topSearchQueries(log, from)).toEqual([]);
     });
 
-    test('while away with a search term, coming back syncs and fetches the page, not the top-500 search', async ({ page }) => {
+    test('syncs and fetches the page on return with a search term', async ({ page }) => {
         await setSearchTerm(page, log, 'zq');
         await page.locator('#rm_button_create').click();
         await expect.poll(() => listShowing(page)).toBe(false);
@@ -275,7 +275,7 @@ test.describe('change message ({}) on /changes/stream', () => {
     });
 });
 
-test.describe('the list going from hidden to showing', () => {
+test.describe('character list becoming visible', () => {
     /** @type {Awaited<ReturnType<typeof instrument>>} */
     let log;
 
@@ -303,7 +303,7 @@ test.describe('the list going from hidden to showing', () => {
         expect(log.changes).toBe(changesBefore);
     }
 
-    test('partly covered by character info, it is still showing and takes a change message at once', async ({ page }) => {
+    test('handles a change message at once while partly covered by character info', async ({ page }) => {
         drawerSettingsChanged = true;
         await setStackedDrawers(page, true);
         await setGalleryFullscreen(page, true);
@@ -319,7 +319,7 @@ test.describe('the list going from hidden to showing', () => {
         await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
     });
 
-    test('closing the panel covering it re-queries the visible page once', async ({ page }) => {
+    test('re-queries the visible page once when the covering panel closes', async ({ page }) => {
         await coverList(page);
         const from = log.queries.length;
         const changesBefore = log.changes;
@@ -329,7 +329,7 @@ test.describe('the list going from hidden to showing', () => {
         await expectOnePageQueryOnly(page, from, changesBefore);
     });
 
-    test('bringing it to the front while covered re-queries the visible page once', async ({ page }) => {
+    test('re-queries the visible page once when brought to the front while covered', async ({ page }) => {
         await coverList(page);
         const from = log.queries.length;
         const changesBefore = log.changes;
@@ -339,7 +339,7 @@ test.describe('the list going from hidden to showing', () => {
         await expectOnePageQueryOnly(page, from, changesBefore);
     });
 
-    test('opening its drawer re-queries the visible page once', async ({ page }) => {
+    test('re-queries the visible page once when its drawer opens', async ({ page }) => {
         await page.locator('#rightNavDrawerIcon').click();
         await expect.poll(() => listShowing(page)).toBe(false);
         await waitForQuiet(log);
@@ -351,7 +351,7 @@ test.describe('the list going from hidden to showing', () => {
         await expectOnePageQueryOnly(page, from, changesBefore);
     });
 
-    test('bringing it to the front while already showing sends nothing', async ({ page }) => {
+    test('sends nothing when brought to the front while visible', async ({ page }) => {
         const from = log.queries.length;
         const changesBefore = log.changes;
 
@@ -365,7 +365,7 @@ test.describe('the list going from hidden to showing', () => {
         expect(log.changes).toBe(changesBefore);
     });
 
-    test('after a change message while covered, uncovering it syncs and fetches the page once', async ({ page }) => {
+    test('syncs and fetches the page once on uncover after a change message', async ({ page }) => {
         await coverList(page);
         const from = log.queries.length;
         const changesBefore = log.changes;
@@ -382,7 +382,7 @@ test.describe('the list going from hidden to showing', () => {
         expect(topSearchQueries(log, from)).toEqual([]);
     });
 
-    test('with a search term, after a change message while covered, uncovering it syncs and fetches only the page', async ({ page }) => {
+    test('fetches only the page on uncover after a change message with a search term', async ({ page }) => {
         await setSearchTerm(page, log, 'zq');
         await coverList(page);
         const from = log.queries.length;
@@ -401,7 +401,7 @@ test.describe('the list going from hidden to showing', () => {
     });
 });
 
-test.describe('re-rendering the visible page keeps the list\'s scroll distance', () => {
+test.describe('visible page re-render', () => {
     const CHARACTER_COUNT = 40;
     const SCROLLED_TO = 200;
 
@@ -454,7 +454,7 @@ test.describe('re-rendering the visible page keeps the list\'s scroll distance',
         await awaitAppReady(page);
     });
 
-    test('on a change message with a search term', async ({ page }) => {
+    test('keeps scroll position on a change message with a search term', async ({ page }) => {
         const term = `Scrollkeep${Date.now()}`;
         await createCharacters(page, term);
         await page.reload();
@@ -475,7 +475,7 @@ test.describe('re-rendering the visible page keeps the list\'s scroll distance',
         expect(await listScrollTop(page)).toBe(SCROLLED_TO);
     });
 
-    test('on refreshCharacterListCurrentPage(), as after duplicating a character', async ({ page }) => {
+    test('keeps scroll position on refreshCharacterListCurrentPage()', async ({ page }) => {
         const term = `Scrollkeep${Date.now()}`;
         await createCharacters(page, term);
         await page.reload();
@@ -498,7 +498,7 @@ test.describe('re-rendering the visible page keeps the list\'s scroll distance',
     });
 });
 
-test.describe('a refresh the user didn\'t ask for keeps the list\'s page and scroll distance', () => {
+test.describe('background refresh', () => {
     const CHARACTER_COUNT = 30;
     const PAGE_SIZE = 10;
     const SCROLLED_TO = 100;
@@ -580,7 +580,7 @@ test.describe('a refresh the user didn\'t ask for keeps the list\'s page and scr
         });
     }
 
-    test('on a change message with a search term', async ({ page }) => {
+    test('keeps page and scroll on a change message with a search term', async ({ page }) => {
         await searchCreated(page);
         const from = await toPage2Scrolled(page);
         const changesBefore = log.changes;
@@ -593,7 +593,7 @@ test.describe('a refresh the user didn\'t ask for keeps the list\'s page and scr
         await expectPage2Kept(page, from);
     });
 
-    test('on the change stream reopening after an error, without a search term', async ({ page }) => {
+    test('keeps page and scroll when the change stream reopens after an error', async ({ page }) => {
         const from = await toPage2Scrolled(page);
         const changesBefore = log.changes;
 
@@ -605,7 +605,7 @@ test.describe('a refresh the user didn\'t ask for keeps the list\'s page and scr
         await expectPage2Kept(page, from);
     });
 
-    test('on the change stream reopening after an error, with a search term', async ({ page }) => {
+    test('keeps page and scroll when the change stream reopens after an error with a search term', async ({ page }) => {
         await searchCreated(page);
         const from = await toPage2Scrolled(page);
         const changesBefore = log.changes;
@@ -618,7 +618,7 @@ test.describe('a refresh the user didn\'t ask for keeps the list\'s page and scr
         await expectPage2Kept(page, from);
     });
 
-    test('on the list showing again with a change sync pending, without a search term', async ({ page }) => {
+    test('keeps page and scroll when the list becomes visible with a sync pending', async ({ page }) => {
         const from = await toPage2Scrolled(page);
         await coverList(page);
         const changesBefore = log.changes;
@@ -634,7 +634,7 @@ test.describe('a refresh the user didn\'t ask for keeps the list\'s page and scr
         await expectPage2Kept(page, from);
     });
 
-    test('on the list showing again with no change sync pending', async ({ page }) => {
+    test('keeps page and scroll when the list becomes visible with no sync pending', async ({ page }) => {
         const from = await toPage2Scrolled(page);
         await coverList(page);
         const changesBefore = log.changes;
@@ -647,7 +647,7 @@ test.describe('a refresh the user didn\'t ask for keeps the list\'s page and scr
         await expectPage2Kept(page, from);
     });
 
-    test('on duplicating a character, when the visible page is re-queried', async ({ page }) => {
+    test('keeps page and scroll when duplicating a character', async ({ page }) => {
         const from = await toPage2Scrolled(page);
 
         await duplicateFirstRow(page);
@@ -656,7 +656,7 @@ test.describe('a refresh the user didn\'t ask for keeps the list\'s page and scr
         await expectPage2Kept(page, from);
     });
 
-    test('on a background sync dropping a tag filter whose tag is gone', async ({ page }) => {
+    test('keeps page and scroll when a sync drops a filter on a deleted tag', async ({ page }) => {
         const from = await toPage2Scrolled(page);
         const staleTagId = `stale-${Date.now()}`;
         await page.evaluate(async (staleTagId) => {
@@ -680,7 +680,7 @@ test.describe('a refresh the user didn\'t ask for keeps the list\'s page and scr
         await expectPage2Kept(page, from);
     });
 
-    test('on changing how rows look (the extra field shown on each row)', async ({ page }) => {
+    test('keeps page and scroll when the row style changes', async ({ page }) => {
         const from = await toPage2Scrolled(page);
 
         await page.evaluate(() => {
@@ -693,7 +693,7 @@ test.describe('a refresh the user didn\'t ask for keeps the list\'s page and scr
         await expectPage2Kept(page, from);
     });
 
-    test('on saving a character outside the current page with /char-update', async ({ page }) => {
+    test('keeps page and scroll when /char-update saves a character off the page', async ({ page }) => {
         const from = await toPage2Scrolled(page);
 
         await page.evaluate(async name => {
@@ -706,7 +706,7 @@ test.describe('a refresh the user didn\'t ask for keeps the list\'s page and scr
         await expectPage2Kept(page, from);
     });
 
-    test('on editing a character\'s data (adding a tag with /tag-add)', async ({ page }) => {
+    test('keeps page and scroll when /tag-add edits a character', async ({ page }) => {
         const from = await toPage2Scrolled(page);
 
         await page.evaluate(async (name) => {
@@ -719,13 +719,13 @@ test.describe('a refresh the user didn\'t ask for keeps the list\'s page and scr
         await expectPage2Kept(page, from);
     });
 
-    test.describe('except the user changing the query, which goes to page 1 at the top', () => {
+    test.describe('when the user changes the query', () => {
         async function expectPage1Top(page) {
             expect(await currentPage(page)).toBe(1);
             expect(await listScrollTop(page)).toBe(0);
         }
 
-        test('the search term', async ({ page }) => {
+        test('resets to the top of page 1 on a search term change', async ({ page }) => {
             await searchCreated(page);
             await page.locator('#character_search_bar').fill('');
             await expect.poll(() => page.evaluate(async () => {
@@ -742,7 +742,7 @@ test.describe('a refresh the user didn\'t ask for keeps the list\'s page and scr
             await expectPage1Top(page);
         });
 
-        test('a filter (favorites only)', async ({ page }) => {
+        test('resets to the top of page 1 on a filter change', async ({ page }) => {
             await page.evaluate(async (avatars) => {
                 // @ts-ignore
                 const headers = stTest.context().getRequestHeaders();
@@ -766,7 +766,7 @@ test.describe('a refresh the user didn\'t ask for keeps the list\'s page and scr
             await expectPage1Top(page);
         });
 
-        test('the sort', async ({ page }) => {
+        test('resets to the top of page 1 on a sort change', async ({ page }) => {
             const from = await toPage2Scrolled(page);
 
             await page.evaluate(async () => {
@@ -802,7 +802,7 @@ async function fireStreamEvents(page, types) {
     }, types);
 }
 
-test.describe('the change stream reopening', () => {
+test.describe('change stream reconnection', () => {
     /** @type {Awaited<ReturnType<typeof instrument>>} */
     let log;
 
@@ -820,7 +820,7 @@ test.describe('the change stream reopening', () => {
             await bootWithListShowing(page);
         });
 
-        test('with the list showing, syncs and reprints the page', async ({ page }) => {
+        test('syncs and reprints the page when the list is visible', async ({ page }) => {
             const from = log.queries.length;
             const changesBefore = log.changes;
 
@@ -833,7 +833,7 @@ test.describe('the change stream reopening', () => {
             expect(topSearchQueries(log, from)).toEqual([]);
         });
 
-        test('with a search term, re-queries the visible page and syncs, without the top-500 search', async ({ page }) => {
+        test('re-queries the visible page and syncs with a search term', async ({ page }) => {
             await setSearchTerm(page, log, 'zq');
             const from = log.queries.length;
             const changesBefore = log.changes;
@@ -846,7 +846,7 @@ test.describe('the change stream reopening', () => {
             expect(topSearchQueries(log, from)).toEqual([]);
         });
 
-        test('with the list covered, sends nothing; uncovering it syncs and fetches the page once', async ({ page }) => {
+        test('defers the sync until the covered list is uncovered', async ({ page }) => {
             await coverListWithCharacterInfo(page);
             await waitForQuiet(log);
             const from = log.queries.length;
@@ -867,7 +867,7 @@ test.describe('the change stream reopening', () => {
         });
     });
 
-    test('an open with no error before it sends nothing', async ({ page }) => {
+    test('sends nothing on an open without a prior error', async ({ page }) => {
         log = await instrument(page);
         await page.unroute(STREAM_ROUTE);
         await bootWithListShowing(page);
@@ -881,7 +881,7 @@ test.describe('the change stream reopening', () => {
         expect(log.changes).toBe(changesBefore);
     });
 
-    test('a closed stream is rebuilt with backoff, a notice shows once it has been closed 10s, and the reopen clears it and syncs', async ({ page }) => {
+    test('rebuilds a closed stream with backoff and a notice after 10s', async ({ page }) => {
         test.setTimeout(90000);
         log = await instrument(page);
         log.streamRetry = 1000;
@@ -917,7 +917,7 @@ test.describe('the change stream reopening', () => {
         expect(notice.removedAt).toBeGreaterThanOrEqual(reopen.at);
     });
 
-    test('a stream the browser is reconnecting shows the notice once it has been down 10s, and an open clears it', async ({ page }) => {
+    test('shows the notice after 10s of browser reconnecting', async ({ page }) => {
         test.setTimeout(90000);
         log = await instrument(page);
         await bootWithListShowing(page);
@@ -933,7 +933,7 @@ test.describe('the change stream reopening', () => {
         expect(log.streamRequests).toHaveLength(2);
     });
 
-    test('the rebuild delay doubles from 1s and stops at 60s', () => {
+    test('doubles the rebuild delay from 1s up to 60s', () => {
         expect([0, 1, 2, 3, 4, 5, 6, 7, 20].map(changeStreamRetryDelayMs)).toEqual([1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000, 60000]);
     });
 });

@@ -130,7 +130,7 @@ function thumbnailResponses(page) {
 test.describe('thumbnails', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('the character list shows each avatar at the URL the server sent, one request each, no redirect, in a box sized before it loads', async ({ page }) => {
+    test('loads each character list avatar from the server-sent URL', async ({ page }) => {
         const seen = thumbnailResponses(page);
         const avatar = await createCharacter(page, `!Thumb-${Date.now()}`);
         await page.evaluate(async () => {
@@ -153,7 +153,7 @@ test.describe('thumbnails', () => {
         expect(seen.filter(r => r.status >= 300 && r.status < 400)).toEqual([]);
     });
 
-    test('a replaced avatar shows its new image everywhere it was shown, with no reload', async ({ page }) => {
+    test('updates a replaced avatar everywhere without a reload', async ({ page }) => {
         const avatar = await createCharacter(page, `Replace-${Date.now()}`);
         await openCharacterManagementDrawer(page);
         await page.evaluate(async (avatar) => {
@@ -178,7 +178,7 @@ test.describe('thumbnails', () => {
         await expect(page.locator('#avatar_load_preview')).toHaveAttribute('src', /^data:image\//);
     });
 
-    test('personas and backgrounds are listed with the thumbnails the server sent', async ({ page }) => {
+    test('lists personas and backgrounds with server thumbnails', async ({ page }) => {
         const personas = await page.evaluate(async () => {
             // @ts-ignore
             const headers = stTest.context().getRequestHeaders();
@@ -196,7 +196,7 @@ test.describe('thumbnails', () => {
         expect(await tile.evaluate(el => el.style.backgroundImage)).toMatch(/^url\("\/thumbnail\/[sa][0-9a-f]{64}\.f200\.full\.webp"\)$/);
     });
 
-    test('a new crop of the same image shows its new framing where the old one was shown, with no reload', async ({ page }) => {
+    test('updates a recropped avatar everywhere without a reload', async ({ page }) => {
         const avatar = await createCharacter(page, `Recrop-${Date.now()}`);
         await openCharacter(page, avatar);
         const image = solidPng(200, 100, 30);
@@ -219,7 +219,7 @@ test.describe('thumbnails', () => {
         expect((await page.request.get(second)).status()).toBe(200);
     });
 
-    test('an animated avatar\'s list thumbnail moves, and is its first frame with animated thumbnails off', async ({ page }) => {
+    test('animates an animated avatar thumbnail unless animated thumbnails are off', async ({ page }) => {
         const name = `!Moving-${Date.now()}`;
         const avatar = await page.evaluate(async ({ name, bytes }) => {
             // @ts-ignore
@@ -254,7 +254,7 @@ test.describe('thumbnails', () => {
         await expect.poll(thumbnail).toBe(moving);
     });
 
-    test('a chat\'s backgrounds tab shows thumbnails, not the full images', async ({ page }) => {
+    test('shows thumbnails in the chat backgrounds tab', async ({ page }) => {
         const avatar = await createCharacter(page, `ChatBg-${Date.now()}`);
         await openCharacter(page, avatar);
         const drawer = page.locator('#Backgrounds');

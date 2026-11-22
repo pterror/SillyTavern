@@ -19,7 +19,7 @@ function script(fields) {
     };
 }
 
-test('the user\'s regex scripts: a catalog by id, trimStrings and placement as lists keeping their types', () => {
+test('stores user regex scripts as a catalog by id', () => {
     const scripts = [script({}), script({ id: 'r2', placement: [] })];
     const { scripts: drafts, warnings } = regexScriptsFromUpstream(structuredClone(scripts), { newKey: keys() });
     assert.deepEqual(warnings, []);
@@ -29,7 +29,7 @@ test('the user\'s regex scripts: a catalog by id, trimStrings and placement as l
     assert.deepEqual(regexScriptsToUpstream(json(drafts)), scripts);
 });
 
-test('a script with a missing or repeated id gets a new key in the catalog, its place under a holder', () => {
+test('rekeys a script with a missing or repeated id', () => {
     const scripts = [script({}), script({ scriptName: 'again' }), script({ id: undefined })];
     const catalog = regexScriptsFromUpstream(structuredClone(scripts), { newKey: keys() });
     assert.deepEqual(catalog.scripts.map(d => d.key), ['r1', '#new-1', '#new-2']);
@@ -40,7 +40,7 @@ test('a script with a missing or repeated id gets a new key in the catalog, its 
     assert.deepEqual(regexScriptsToUpstream(json(card.scripts), 'Alice.png'), json(scripts));
 });
 
-test('regex presets: lists of the scripts they turn on, and the selected one a slot', () => {
+test('stores regex presets as script lists with a selected slot', () => {
     const presets = [
         { id: 'p1', name: 'Chat', isSelected: false, global: [{ id: 'r1' }], scoped: [], preset: [{ id: 'r9' }] },
         { id: 'p2', name: 'Prose', isSelected: true, global: [{ id: 'r1' }, { id: 'r2' }], scoped: [{ id: 's1' }], preset: [] },
@@ -56,14 +56,14 @@ test('regex presets: lists of the scripts they turn on, and the selected one a s
     assert.equal(twice.warnings.length, 1);
 });
 
-test('global variables, each its own entity', () => {
+test('stores each global variable as its own entity', () => {
     const variables = { score: 3, name: 'x', list: '[1,2]' };
     const drafts = globalVariablesFromUpstream(variables);
     assert.deepEqual(drafts.map(d => [d.type, d.key, d.values.value]), [[TYPE.globalVariable, 'score', 3], [TYPE.globalVariable, 'name', 'x'], [TYPE.globalVariable, 'list', '[1,2]']]);
     assert.deepEqual(globalVariablesToUpstream(json(drafts)), variables);
 });
 
-test('data bank files once each by url; the user\'s and each character\'s lists; turned-off ones', () => {
+test('stores data bank files once by url', () => {
     const file = (url, fields = {}) => ({ url, size: 10, name: url.slice(1), created: 1, ...fields });
     const settings = {
         attachments: [file('/a.txt'), file('/b.txt', { text: 'cached' })],

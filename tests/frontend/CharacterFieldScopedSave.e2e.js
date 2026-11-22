@@ -73,7 +73,7 @@ async function deleteOpenCharacter(page) {
 test.describe('field-scoped character saves', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('editing one field sends only that field and leaves other fields\' unsaved input unsaved', async ({ page }) => {
+    test('sends only the edited field', async ({ page }) => {
         const avatar = await createAndOpenCharacter(page, `FieldScopedSave-${Date.now()}`);
         try {
             const mergeBodies = recordMergeRequests(page);
@@ -105,7 +105,7 @@ test.describe('field-scoped character saves', () => {
         }
     });
 
-    test('two fields edited within one debounce window are saved by one request each', async ({ page }) => {
+    test('saves two fields edited in one debounce window separately', async ({ page }) => {
         const avatar = await createAndOpenCharacter(page, `FieldScopedSaveTwo-${Date.now()}`);
         try {
             const mergeBodies = recordMergeRequests(page);
@@ -135,7 +135,7 @@ test.describe('field-scoped character saves', () => {
         }
     });
 
-    test('the field save callable sends only its own field, with the value it is given', async ({ page }) => {
+    test('saves only the given field through the field save callable', async ({ page }) => {
         const avatar = await createAndOpenCharacter(page, `FieldScopedSaveCallable-${Date.now()}`);
         try {
             const mergeBodies = recordMergeRequests(page);
@@ -159,7 +159,7 @@ test.describe('field-scoped character saves', () => {
         }
     });
 
-    test('Create builds the character from confirmed values, not from what sits in the form', async ({ page }) => {
+    test('creates the character from confirmed values only', async ({ page }) => {
         const name = `FieldScopedCreate-${Date.now()}`;
         await openCharacterManagementDrawer(page);
         await page.locator('#rm_button_create').click();

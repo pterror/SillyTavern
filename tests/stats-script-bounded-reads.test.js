@@ -74,7 +74,7 @@ function section(title) {
 }
 
 describe('scripts/stats.js', () => {
-    test('the five top-10 reads ask the server for at most 10 rows', () => {
+    test('requests at most 10 rows for each top-10 section', () => {
         const lists = asked.filter(a => a.route === '/api/characters/query' && a.body.pageSize === 10);
         expect(lists).toHaveLength(4);
         const tags = asked.filter(a => a.route === '/api/tags/query');
@@ -92,12 +92,12 @@ describe('scripts/stats.js', () => {
         ]));
     });
 
-    test('reads the message counts as a caller that is no tab: with no session', () => {
+    test('requests message counts without a session', () => {
         const read = asked.filter(a => a.route === '/api/ui/read');
         expect(read).toEqual([{ route: '/api/ui/read', body: { type: 'usageStats.read', payload: { of: 'all' } } }]);
     });
 
-    test('each top-10 section lists the 10 highest rows in order', () => {
+    test('lists the 10 highest rows of each top-10 section', () => {
         const top = (from) => Array.from({ length: 10 }, (_, i) => from - i);
         expect(section('Top 10 tags by usage').slice(2).map(l => l.trim().split(/\s{2,}/)))
             .toEqual(top(12).map(i => [`Tag ${i}`, String(i)]));

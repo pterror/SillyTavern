@@ -44,7 +44,7 @@ async function fillTemplate(page, field, value) {
     await box.locator('.fa-check').click();
 }
 
-test('group settings use shared selectors and survive reopening without disturbing typed names', async ({ page }) => {
+test('keeps group settings and typed names across reopening', async ({ page }) => {
     await testSetup.awaitST({ page });
     const id = await createAndOpen(page);
     await showEditor(page);
@@ -72,7 +72,7 @@ test('group settings use shared selectors and survive reopening without disturbi
     await expect(page.locator('#group_favorite_button')).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('new group settings are data-backed and include join templates at creation', async ({ page }) => {
+test('creates new groups with data-backed settings and join templates', async ({ page }) => {
     await testSetup.awaitST({ page });
     await page.evaluate(async () => (await import('/scripts/group-chats.js')).select_group_chats(null, false));
     await showEditor(page);
@@ -93,7 +93,7 @@ test('new group settings are data-backed and include join templates at creation'
     expect(await stored(page, String(group.id))).toMatchObject({ name, generation_mode: 1, generation_mode_join_prefix: 'Draft prefix', allow_self_responses: true, fav: true });
 });
 
-test('missing members remain until removal succeeds and share state with the member popout', async ({ page }) => {
+test('keeps missing members until removal succeeds', async ({ page }) => {
     await testSetup.awaitST({ page });
     const missing = 'solid-missing-member.png';
     const id = await createAndOpen(page, ['default_Seraphina.png', missing]);
@@ -117,7 +117,7 @@ test('missing members remain until removal succeeds and share state with the mem
     await expect(popout).toHaveCount(0);
 });
 
-test('draft tags are independent of the open group and are saved with the new group', async ({ page }) => {
+test('saves draft tags with the new group independent of the open group', async ({ page }) => {
     await testSetup.awaitST({ page });
     const original = await createAndOpen(page);
     const tag = `group-draft-${Date.now()}`;
@@ -150,7 +150,7 @@ test('draft tags are independent of the open group and are saved with the new gr
     expect((await stored(page, original)).tag_ids ?? []).not.toContain(tag);
 });
 
-test('a late tag lookup cannot assign into another group editor session', async ({ page }) => {
+test('ignores a late tag lookup from another editor session', async ({ page }) => {
     await testSetup.awaitST({ page });
     const id = await createAndOpen(page);
     await page.evaluate(async () => (await import('/scripts/group-chats.js')).select_group_chats(null, false));
@@ -173,7 +173,7 @@ test('a late tag lookup cannot assign into another group editor session', async 
     expect((await stored(page, id)).tag_ids ?? []).toEqual([]);
 });
 
-test('lore and media preferences survive reloading and the lore selector uses live world names', async ({ page }) => {
+test('keeps lore and media preferences after reload with live world names', async ({ page }) => {
     await testSetup.awaitST({ page });
     const name = `Group lore ${Date.now()}`;
     await makeWorld(page, name);
@@ -199,7 +199,7 @@ test('lore and media preferences survive reloading and the lore selector uses li
     await expect(page.getByRole('button', { name: 'Open chat lorebook', exact: true })).toBeDisabled();
 });
 
-test('cancelled group cropping and deletion dispose their dialogs without changing the group', async ({ page }) => {
+test('leaves the group unchanged after cancelled cropping and deletion', async ({ page }) => {
     await testSetup.awaitST({ page });
     const id = await createAndOpen(page);
     await showEditor(page);

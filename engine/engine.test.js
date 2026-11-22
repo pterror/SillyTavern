@@ -47,14 +47,14 @@ function publish() {
     release.set(`/engine-${key}/${wasmName}`, path.join(DIST_DIR, wasmName));
 }
 
-test('a file already there for this hash is used with no request', async () => {
+test('uses an existing file for the hash without fetching', async () => {
     const distDir = freshDist();
     fs.copyFileSync(path.join(DIST_DIR, wasmName), path.join(distDir, wasmName));
     assert.equal(await ensureEngine({ releaseBase, distDir }), path.join(distDir, wasmName));
     assert.deepEqual(requests, []);
 });
 
-test('an unpublished hash fails with one message naming it', async () => {
+test('fails with a message naming an unpublished hash', async () => {
     release.clear();
     const distDir = freshDist();
     await assert.rejects(ensureEngine({ releaseBase, distDir }), (error) => {
@@ -65,7 +65,7 @@ test('an unpublished hash fails with one message naming it', async () => {
     assert.deepEqual(fs.readdirSync(distDir), []);
 });
 
-test('the native file is fetched for this platform, and the server loads it', async () => {
+test('fetches and loads the native build for the platform', async () => {
     publish();
     const distDir = freshDist();
     assert.equal(await ensureEngine({ releaseBase, distDir }), path.join(distDir, nativeName));
@@ -75,7 +75,7 @@ test('the native file is fetched for this platform, and the server loads it', as
     assert.equal(engine.binding.ping(), 'st-engine');
 });
 
-test('the wasm is fetched when the platform has no native build, and the server loads it', async () => {
+test('fetches and loads the wasm when the platform has no native build', async () => {
     publish();
     const distDir = freshDist();
     assert.equal(await ensureEngine({ platform: null, releaseBase, distDir }), path.join(distDir, wasmName));
@@ -85,7 +85,7 @@ test('the wasm is fetched when the platform has no native build, and the server 
     assert.equal(engine.binding.ping(), 'st-engine');
 });
 
-test('the wasm is fetched when the release has no native build for the platform', async () => {
+test('fetches the wasm when the release has no native build', async () => {
     publish();
     release.delete(`/engine-${key}/${nativeName}`);
     const distDir = freshDist();
@@ -93,7 +93,7 @@ test('the wasm is fetched when the release has no native build for the platform'
     assert.deepEqual(requests, [`/engine-${key}/${nativeName}`, `/engine-${key}/${wasmName}`]);
 });
 
-test('another hash\'s file is never used', async () => {
+test('never uses another hash\'s file', async () => {
     release.clear();
     const distDir = freshDist();
     fs.copyFileSync(path.join(DIST_DIR, nativeName), path.join(distDir, nativeFileName('0000000000000000', platform)));
@@ -101,7 +101,7 @@ test('another hash\'s file is never used', async () => {
     assert.throws(() => loadEngine({ distDir }), EngineLoadError);
 });
 
-test('once this hash\'s file is there, other hashes\' files are removed', async () => {
+test('removes other hashes\' files once this hash\'s file exists', async () => {
     publish();
     const old = '0000000000000000';
     for (const [fetchPlatform, keptName] of [[platform, nativeName], [null, wasmName]]) {

@@ -25,27 +25,27 @@ beforeAll(async () => {
 /** @param {string[]} ids */
 const toolsById = ids => new Map(ids.map(id => [id, /** @type {any} */ ({ id })]));
 
-describe('the tools an editor\'s toolbar shows', () => {
+describe('editor toolbar tools', () => {
     const formatting = ['bold', 'italic', 'underline', 'strike', 'code', 'heading', 'link', 'quote', 'list', 'codeBlock', 'image'];
 
-    test('are every formatting command, and find and replace where the editor has it, when none are chosen', () => {
+    test('includes every formatting command and find and replace by default', () => {
         chosen = [];
         const all = toolsById([...formatting, 'macros', 'find', 'presets']);
         expect(editor.shownTools(all).get().map(tool => tool.id)).toEqual([...formatting, 'find']);
     });
 
-    test('are only the formatting commands in an editor without find and replace', () => {
+    test('omits find and replace in an editor without it', () => {
         chosen = [];
         expect(editor.shownTools(toolsById(formatting)).get().map(tool => tool.id)).toEqual(formatting);
     });
 
-    test('are those the person chose, in their order, when they chose some', () => {
+    test('follows the chosen tools and their order', () => {
         chosen = ['presets', 'bold', 'nothing'];
         expect(editor.shownTools(toolsById([...formatting, 'find', 'presets'])).get().map(tool => tool.id)).toEqual(['presets', 'bold']);
     });
 });
 
-describe('the Tab keys of the expanded editor', () => {
+describe('expanded editor Tab keys', () => {
     /**
      * @param {string} doc
      * @param {number} anchor
@@ -62,12 +62,12 @@ describe('the Tab keys of the expanded editor', () => {
         return view.state.doc.toString();
     }
 
-    test('Tab writes a tab character, or one at the start of each selected line', async () => {
+    test('inserts a tab or indents each selected line on Tab', async () => {
         expect(await pressed('ab', 1, 1, 'Tab')).toBe('a\tb');
         expect(await pressed('a\nb\nc', 0, 3, 'Tab')).toBe('\ta\n\tb\nc');
     });
 
-    test('Shift+Tab takes one tab from each selected line that has one', async () => {
+    test('removes one tab from each selected line on Shift+Tab', async () => {
         expect(await pressed('\ta\n\tb\nc', 0, 5, 'Shift-Tab')).toBe('a\nb\nc');
     });
 });

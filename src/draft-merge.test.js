@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { baseOf, draftAfterSend, mergeApart, mergeDraft, wordRuns } from './draft-merge.js';
 
-test('a save is laid over what the draft had changed since its base', () => {
+test('applies a save over the draft\'s changes since its base', () => {
     assert.equal(mergeDraft('Hello', 'Hello world', 'Hey Hello'), 'Hey Hello world');
     assert.equal(mergeDraft('the cat sat', 'the dog sat', 'the cat sat down'), 'the dog sat down');
     assert.equal(mergeDraft('abc def', 'abc', 'abc def ghi'), 'abc ghi', 'a deletion made since stays deleted');
@@ -11,7 +11,7 @@ test('a save is laid over what the draft had changed since its base', () => {
     assert.equal(mergeDraft('x', 'y', 'x'), 'y');
 });
 
-test('a change made on both sides is taken once, so merging one already in the draft changes nothing', () => {
+test('takes a change made on both sides once', () => {
     const once = mergeDraft('Hi', 'Hi', 'Hi there');
     assert.equal(mergeDraft('Hi', once, 'Hi there'), 'Hi there');
     const elsewhere = mergeDraft('Hi', 'Hi there', 'Oh, Hi');
@@ -19,32 +19,32 @@ test('a change made on both sides is taken once, so merging one already in the d
     assert.equal(mergeDraft('Hi', 'Hi Kit. Also.', 'Hi Kit.'), 'Hi Kit. Also.', 'a change the draft holds within a longer one');
 });
 
-test('where both changed the same text differently, both are kept, the draft first', () => {
+test('keeps both conflicting changes with the draft first', () => {
     assert.equal(mergeDraft('Hi', 'Hi friend', 'Hi there'), 'Hi friend there');
     assert.equal(mergeDraft('', 'x', 'y'), 'xy');
     assert.equal(mergeDraft('a b c', 'a B c', 'a β c'), 'a Bβ c');
 });
 
-test('short texts merge as long ones do', () => {
+test('merges short texts like long ones', () => {
     assert.equal(mergeDraft('ok', 'ok!', 'so ok'), 'so ok!');
     assert.equal(mergeDraft('ab', 'b', 'abc'), 'bc');
     assert.equal(mergeDraft('a', 'ab', 'ca'), 'cab');
 });
 
-test('a merge never splits a character in two', () => {
+test('never splits a character', () => {
     assert.equal(mergeDraft('x 😀 y', 'x 😃 y', 'x 😀 y!'), 'x 😃 y!');
     const merged = mergeDraft('😀', '😃', '😄');
     assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(merged), merged);
     assert.ok(merged.includes('😃') && merged.includes('😄'), merged);
 });
 
-test('a send takes out exactly what it sent', () => {
+test('removes exactly the sent text on send', () => {
     assert.equal(draftAfterSend('Hi Kit.', 'Hi Kit. Also.', 'Hi Kit.'), ' Also.');
     assert.equal(draftAfterSend('', ' Also.', 'Hi Kit.'), ' Also.', 'a sent text never saved before');
     assert.equal(draftAfterSend('Hi', 'Hi', 'Hi there'), '');
 });
 
-test('the base is the save\'s changes undone on its text; changes that don\'t fit it are refused', () => {
+test('recovers the base and rejects changes that don\'t fit', () => {
     assert.equal(baseOf('Hey Hello', [{ from: 0, to: 0, insert: 'Hey ', deleted: '' }]), 'Hello');
     assert.equal(baseOf('one', [{ from: 0, to: 3, insert: 'one', deleted: 'two' }]), 'two');
     assert.equal(baseOf('a-c', [{ from: 1, to: 2, insert: '-', deleted: 'b' }, { from: 3, to: 5, insert: '', deleted: 'de' }]), 'abcde');
@@ -58,7 +58,7 @@ test('the base is the save\'s changes undone on its text; changes that don\'t fi
     assert.equal(baseOf('ab', [{ from: -1, to: 0, insert: '', deleted: 'x' }]), null);
 });
 
-test('changes apart merge as a draft does, and changes to the same text differently merge to nothing', () => {
+test('merges separate changes and returns null on conflict', () => {
     assert.equal(mergeApart('the cat sat', 'the dog sat', 'the cat sat down'), 'the dog sat down');
     assert.equal(mergeApart('Hi', 'Hi there', 'Hi there'), 'Hi there', 'the same change on both sides');
     assert.equal(mergeApart('x', 'x', 'y'), 'y');
@@ -69,7 +69,7 @@ test('changes apart merge as a draft does, and changes to the same text differen
     assert.equal(mergeApart('one two three four', 'One two three four', 'one two three Four'), 'One two three Four');
 });
 
-test('word runs tell what both texts have from what only one has, a whole word at a time', () => {
+test('splits two texts into shared and unique word runs', () => {
     assert.deepEqual(wordRuns('the red cat sat', 'the blue cat sat down'), [
         { text: 'the ', in: 'both' },
         { text: 'red', in: 'from' },

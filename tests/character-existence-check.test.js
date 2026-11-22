@@ -23,20 +23,20 @@ describe('checkCharactersExistOrNull()', () => {
         expect(existsMock).not.toHaveBeenCalled();
     });
 
-    test('passes ids straight through to characterRepository.exists() and returns its result on success', async () => {
+    test('passes ids to characterRepository.exists() and returns its result', async () => {
         existsMock.mockResolvedValue({ a: true, b: false, c: true });
         const result = await checkCharactersExistOrNull(['a', 'b', 'c']);
         expect(existsMock).toHaveBeenCalledWith(['a', 'b', 'c']);
         expect(result).toEqual({ a: true, b: false, c: true });
     });
 
-    test('returns null (never an all-false map) when the underlying exists() call rejects', async () => {
+    test('returns null when exists() rejects', async () => {
         existsMock.mockRejectedValue(new Error('network down'));
         const result = await checkCharactersExistOrNull(['a', 'b']);
         expect(result).toBeNull();
     });
 
-    test('does not swallow the failure into a false-for-every-id answer', async () => {
+    test('does not turn a failure into all-false results', async () => {
         existsMock.mockRejectedValue(new Error('boom'));
         const result = await checkCharactersExistOrNull(['only-id']);
         expect(result).not.toEqual({ 'only-id': false });

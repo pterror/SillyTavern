@@ -37,7 +37,7 @@ async function openNewCharacter(page) {
 /** @param {import('@playwright/test').Locator} layer */
 const isCut = layer => layer.evaluate(el => el.dataset.stackCut === 'true');
 
-test.describe('Nothing covers what is being edited', () => {
+test.describe('stacked drawers during an edit', () => {
     test.beforeEach(testSetup.awaitST);
 
     test.beforeEach(async ({ page }) => {
@@ -49,7 +49,7 @@ test.describe('Nothing covers what is being edited', () => {
         await setStackedDrawers(page, false);
     });
 
-    test('a character info field being edited stays on top; another character is refused like a tab', async ({ page }) => {
+    test('keeps an edited info field on top and rejects another character', async ({ page }) => {
         await setStackedDrawers(page, true);
         const avatar = await openNewCharacter(page);
         const info = page.locator('#char-info-panel');
@@ -75,7 +75,7 @@ test.describe('Nothing covers what is being edited', () => {
         await expect.poll(() => isCut(page.locator('#right-nav-panel'))).toBe(true);
     });
 
-    test('the chat stays on top while a message is being edited', async ({ page }) => {
+    test('keeps the chat on top while a message is edited', async ({ page }) => {
         await setStackedDrawers(page, true);
         await openNewCharacter(page);
         await page.locator('#charInfoDrawerIcon').click();

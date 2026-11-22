@@ -47,7 +47,7 @@ async function createUnheldCharacter(page, name) {
     }, name);
 }
 
-test('the tag backup holds a character and a tag the page does not hold', async ({ page }) => {
+test('includes characters and tags the page has not loaded', async ({ page }) => {
     await loadApp(page);
     await page.route('**/api/characters/changes', route => route.fulfill({ status: 500 }));
     await page.route('**/api/tags/changes', route => route.fulfill({ status: 500 }));
@@ -69,7 +69,7 @@ test('the tag backup holds a character and a tag the page does not hold', async 
     expect(backup.tag_map[avatar]).toEqual([tagId]);
 });
 
-test('a backup the server could not make is not downloaded, and says so', async ({ page }) => {
+test('reports a failed backup without downloading it', async ({ page }) => {
     await loadApp(page);
     await page.route('**/api/tags/backup', route => route.fulfill({ status: 500 }));
     let downloads = 0;

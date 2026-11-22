@@ -50,7 +50,7 @@ async function characterCount() {
     return (await user.store.lib.query({ wantRows: false, wantTotal: true, includeGroups: false })).total;
 }
 
-describe('local-import-scan: a build-time throw does not permanently orphan a worker pool slot', () => {
+describe('local-import-scan worker slot after a build-time throw', () => {
     let tempDir;
     let sourceDir;
     /** @type {import('../src/users.js').UserDirectoryList} */
@@ -75,7 +75,7 @@ describe('local-import-scan: a build-time throw does not permanently orphan a wo
         delete process.env.SILLYTAVERN_PERFORMANCE_ALLOWEXPENSIVEDUPLICATEFALLBACK;
     });
 
-    test('a well-formed file scanned in a LATER pass still gets imported, not left hanging forever', async () => {
+    test('imports a valid file in a later pass', async () => {
         writeMalformedPngCharacterFile(sourceDir, 'malformed.png');
         const state = { sourceDir, watcher: null, watchTimers: new Map() };
         await localImportScan.scanDirectory(state, directories);

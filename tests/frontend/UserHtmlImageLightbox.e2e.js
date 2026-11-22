@@ -67,7 +67,7 @@ async function setClickToEdit(page, value) {
     }, value);
 }
 
-test.describe('Lightbox on images in user-written HTML', () => {
+test.describe('user HTML image lightbox', () => {
     test.beforeEach(testSetup.awaitST);
 
     test.beforeEach(async ({ page }) => {
@@ -97,7 +97,7 @@ test.describe('Lightbox on images in user-written HTML', () => {
         });
 
         for (const clickToEdit of [true, false]) {
-            test(`an image in the reasoning block shows in the lightbox (click to edit ${clickToEdit ? 'on' : 'off'})`, async ({ page }) => {
+            test(`opens a reasoning block image in the lightbox (click to edit ${clickToEdit ? 'on' : 'off'})`, async ({ page }) => {
                 const previous = await setClickToEdit(page, clickToEdit);
                 try {
                     const message = page.locator('#chat .mes').last();
@@ -117,7 +117,7 @@ test.describe('Lightbox on images in user-written HTML', () => {
             });
         }
 
-        test('an image in the bias shows in the lightbox', async ({ page }) => {
+        test('opens a bias image in the lightbox', async ({ page }) => {
             const image = page.locator('#chat .mes').last().locator('.mes_bias img');
             await expect(image).toBeVisible();
             await expect(image).toHaveCSS('cursor', 'pointer');
@@ -129,7 +129,7 @@ test.describe('Lightbox on images in user-written HTML', () => {
     });
 
     test.describe('STscript popup', () => {
-        test('/popup: an image in the body and in the header shows in the lightbox', async ({ page }) => {
+        test('opens /popup body and header images in the lightbox', async ({ page }) => {
             await runScript(page, `/popup header="<img src='${IMAGE}' alt='in header' class='in_header'>" <img src="${IMAGE}" alt="in body" class="in_body"> popup words`);
             const popup = openPopup(page, 'popup words');
             await expect(popup).toBeVisible();
@@ -145,7 +145,7 @@ test.describe('Lightbox on images in user-written HTML', () => {
             await expect(popup).toHaveCount(0);
         });
 
-        test('/buttons: an image in the text shows in the lightbox', async ({ page }) => {
+        test('opens a /buttons text image in the lightbox', async ({ page }) => {
             await runScript(page, `/buttons labels=["one","two"] <img src="${IMAGE}" alt="in buttons"> buttons words`);
             const popup = openPopup(page, 'buttons words');
             await expect(popup).toBeVisible();
@@ -159,7 +159,7 @@ test.describe('Lightbox on images in user-written HTML', () => {
             await expect(popup).toHaveCount(0);
         });
 
-        test('/input: an image in the prompt shows in the lightbox', async ({ page }) => {
+        test('opens an /input prompt image in the lightbox', async ({ page }) => {
             await runScript(page, `/input <img src="${IMAGE}" alt="in input"> input words`);
             const popup = openPopup(page, 'input words');
             await expect(popup).toBeVisible();
@@ -173,7 +173,7 @@ test.describe('Lightbox on images in user-written HTML', () => {
             await expect(popup).toHaveCount(0);
         });
 
-        test('return=popup-html: an image in the returned value shows in the lightbox', async ({ page }) => {
+        test('opens a return=popup-html image in the lightbox', async ({ page }) => {
             await runScript(page, `/comment return=popup-html <img src="${IMAGE}" alt="in return"> returned words`);
             const popup = openPopup(page, 'returned words');
             await expect(popup).toBeVisible();
@@ -189,7 +189,7 @@ test.describe('Lightbox on images in user-written HTML', () => {
     });
 
     test.describe('STscript toast', () => {
-        test('/echo escapeHtml=false: an image shows in the lightbox; the toast stays and its onClick does not run', async ({ page }) => {
+        test('opens an /echo escapeHtml=false image in the lightbox', async ({ page }) => {
             await runScript(page, `/echo escapeHtml=false timeout=0 extendedTimeout=0 onClick={: /echo closure ran :} <img src="${IMAGE}" alt="in toast" width="40"> <span>toast words</span>`);
             const toast = toastWith(page, 'toast words');
             await expect(toast).toBeVisible();
@@ -206,7 +206,7 @@ test.describe('Lightbox on images in user-written HTML', () => {
             await expect(toast).toHaveCount(0);
         });
 
-        test('/echo escapeHtml=false: an image in the title shows in the lightbox', async ({ page }) => {
+        test('opens an /echo escapeHtml=false title image in the lightbox', async ({ page }) => {
             await runScript(page, `/echo escapeHtml=false timeout=0 extendedTimeout=0 title="<img src='${IMAGE}' alt='in title'>" titled words`);
             const toast = toastWith(page, 'titled words');
             await expect(toast).toBeVisible();
@@ -218,7 +218,7 @@ test.describe('Lightbox on images in user-written HTML', () => {
             await expect(toast).toBeVisible();
         });
 
-        test('/loader-show: an image in the title shows in the lightbox', async ({ page }) => {
+        test('opens a /loader-show title image in the lightbox', async ({ page }) => {
             await runScript(page, `/loader-show blocking=false toast=static title="<img src='${IMAGE}' alt='in loader title'>" message="loader words"`);
             const toast = toastWith(page, 'loader words');
             await expect(toast).toBeVisible();
@@ -234,7 +234,7 @@ test.describe('Lightbox on images in user-written HTML', () => {
             await expect(toast).toHaveCount(0);
         });
 
-        test('return=toast-html: an image in the returned value shows in the lightbox', async ({ page }) => {
+        test('opens a return=toast-html image in the lightbox', async ({ page }) => {
             await runScript(page, `/comment return=toast-html <img src="${IMAGE}" alt="in return"> returned words`);
             const toast = toastWith(page, 'returned words');
             await expect(toast).toBeVisible();

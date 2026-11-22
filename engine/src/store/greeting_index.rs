@@ -264,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_indexes_are_built_in_resumable_pages_and_survive_reopen() {
+    fn missing_indexes_build_resumably() {
         static N: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
             "greeting-index-{}-{}",

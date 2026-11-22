@@ -58,7 +58,7 @@ function mount(search: DeletePorts['search']) {
     return { host, input, type, pick, choose };
 }
 
-test('late search results cannot replace a newer answer, and the source tag is excluded', async () => {
+test('ignores late search results and excludes the source tag', async () => {
     const pending: ((answer: { rows: MergeTag[]; cursor: string | null }) => void)[] = [];
     const s = mount(
         () =>
@@ -88,7 +88,7 @@ test('late search results cannot replace a newer answer, and the source tag is e
     ]);
 });
 
-test('search failures can be retried and later pages are selectable', async () => {
+test('retries failed searches and pages results', async () => {
     const read = vi
         .fn<DeletePorts['search']>()
         .mockResolvedValueOnce(null)
@@ -113,7 +113,7 @@ test('search failures can be retried and later pages are selectable', async () =
     expect(s.host.querySelector('#merge_tag_select .named')).not.toBeNull();
 });
 
-test('search keeps the chosen target until it is explicitly cleared, and Enter does not submit deletion', async () => {
+test('keeps the chosen target until cleared', async () => {
     const s = mount(async (term) => ({ rows: term === '' ? [{ id: 'target', name: 'Target' }] : [], cursor: null }));
     await s.pick('Target');
     s.type('something else');

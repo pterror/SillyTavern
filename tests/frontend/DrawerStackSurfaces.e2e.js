@@ -92,14 +92,14 @@ async function characterReading(page, name, book) {
     }, { name, book });
 }
 
-test.describe('a surface belongs to the panel it was opened from', () => {
+test.describe('stacked drawer surfaces', () => {
     test.beforeEach(async ({ page }) => {
         await page.setViewportSize({ width: 1400, height: 900 });
         await loadApp(page);
         await setStackedDrawers(page, true);
     });
 
-    test('a word\'s card over the chat is cut where a drawer stacked over the chat covers it', async ({ page }) => {
+    test('cuts a word card where a drawer covers it', async ({ page }) => {
         test.setTimeout(120_000);
         const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const book = `Cut-${stamp}`;
@@ -156,7 +156,7 @@ test.describe('a surface belongs to the panel it was opened from', () => {
         }
     });
 
-    test('the chat box\'s suggestions are cut where a drawer stacked over the chat covers them', async ({ page }) => {
+    test('cuts chat box suggestions where a drawer covers them', async ({ page }) => {
         await openCharacterManagementDrawer(page);
         await page.locator('.character_select', { hasText: 'Alice' }).first().click();
         await expect(page.locator('#chatDrawerIcon')).toHaveClass(/stackFront/);

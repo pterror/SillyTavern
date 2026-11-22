@@ -159,7 +159,7 @@ fn check(ks: &Keyspace, model: &BTreeMap<Vec<u8>, Vec<u8>>) {
 }
 
 #[test]
-fn reads_merge_buffers_and_runs_through_flushes_and_merges() {
+fn reads_merge_buffers_and_runs() {
     let dir = temp_dir("rw");
     let ks = open(&dir);
     let mut model = BTreeMap::new();
@@ -186,7 +186,7 @@ fn reads_merge_buffers_and_runs_through_flushes_and_merges() {
 }
 
 #[test]
-fn a_merge_runs_as_many_steps_reads_see_through_it_and_a_stop_part_way_leaves_nothing() {
+fn merge_runs_in_steps() {
     let dir = temp_dir("steps");
     let ks = open(&dir);
     let mut model = BTreeMap::new();
@@ -227,7 +227,7 @@ fn a_merge_runs_as_many_steps_reads_see_through_it_and_a_stop_part_way_leaves_no
 }
 
 #[test]
-fn runs_left_over_from_a_merge_and_unfinished_runs_are_removed_on_open() {
+fn open_removes_stale_runs() {
     let dir = temp_dir("leftover");
     let ks = open(&dir);
     let mut model = BTreeMap::new();
@@ -269,7 +269,7 @@ fn runs_left_over_from_a_merge_and_unfinished_runs_are_removed_on_open() {
 }
 
 #[test]
-fn a_missing_or_damaged_run_refuses_to_open() {
+fn missing_or_damaged_run_fails_open() {
     let dir = temp_dir("damaged");
     let unmerged = KsConfig {
         fan_in: 1000,
@@ -317,7 +317,7 @@ fn a_missing_or_damaged_run_refuses_to_open() {
 }
 
 #[test]
-fn keyspaces_sharing_a_pool_stay_within_its_budget_together() {
+fn shared_pool_stays_in_budget() {
     let pool = Pool::new(16 << 10, 64 << 10, 4, 1, 2, 2);
     let dirs: Vec<PathBuf> = (0..8).map(|i| temp_dir(&format!("pool{i}"))).collect();
     let all: Vec<Arc<Keyspace>> = dirs
@@ -359,7 +359,7 @@ fn keyspaces_sharing_a_pool_stay_within_its_budget_together() {
 }
 
 #[test]
-fn a_range_estimate_reads_few_blocks_and_comes_near_the_count() {
+fn range_estimate_is_cheap_and_close() {
     let dir = temp_dir("estimate");
     let ks = open_with(
         &dir,
@@ -407,7 +407,7 @@ fn a_range_estimate_reads_few_blocks_and_comes_near_the_count() {
 }
 
 #[test]
-fn a_narrow_page_down_reads_few_blocks_in_each_run() {
+fn narrow_page_down_reads_few_blocks() {
     let dir = temp_dir("rev-bound");
     let ks = open_with(
         &dir,
@@ -459,7 +459,7 @@ fn a_narrow_page_down_reads_few_blocks_in_each_run() {
 }
 
 #[test]
-fn sorted_reads_give_each_key_what_a_read_of_it_gives() {
+fn sorted_reads_match_point_reads() {
     let dir = temp_dir("sorted");
     let ks = open(&dir);
     let mut model = BTreeMap::new();
@@ -495,7 +495,7 @@ fn sorted_reads_give_each_key_what_a_read_of_it_gives() {
 }
 
 #[test]
-fn an_older_buffers_page_reaches_past_the_entries_a_newer_buffer_hides() {
+fn older_buffer_page_reaches_past_hidden_entries() {
     let mut older = Mem::default();
     let mut newer = Mem::default();
     for i in [1, 2] {
@@ -527,7 +527,7 @@ fn an_older_buffers_page_reaches_past_the_entries_a_newer_buffer_hides() {
 }
 
 #[test]
-fn a_seek_ahead_lands_where_a_fresh_iterator_starts() {
+fn seek_ahead_matches_fresh_iterator() {
     use run::{Merge, Run, RunIter, RunWriter, Source};
     let dir = temp_dir("seek");
     fs::create_dir_all(&dir).unwrap();
@@ -574,7 +574,7 @@ fn a_seek_ahead_lands_where_a_fresh_iterator_starts() {
 }
 
 #[test]
-fn added_maps_survive_flushes_merges_and_a_reopen() {
+fn added_maps_survive_flush_merge_reopen() {
     let dir = temp_dir("addmap");
     let ks = open(&dir);
     let mut model: BTreeMap<Vec<u8>, BTreeMap<u32, u32>> = BTreeMap::new();
@@ -642,7 +642,7 @@ fn added_maps_survive_flushes_merges_and_a_reopen() {
 }
 
 #[test]
-fn removed_maps_in_a_buffer_hide_a_runs_maps_past_a_page_in_every_scan() {
+fn buffer_removed_maps_hide_run_maps() {
     let dir = temp_dir("removed-maps");
     let ks = open(&dir);
     let mut end = 0;
@@ -711,7 +711,7 @@ fn removed_maps_in_a_buffer_hide_a_runs_maps_past_a_page_in_every_scan() {
 }
 
 #[test]
-fn a_scan_reads_on_past_a_buffers_cut_page_whatever_the_runs_hold_beyond_it() {
+fn scan_continues_past_cut_page() {
     for outside in [&[100u64][..], &[0, 1], &[0, 1, 100]] {
         let dir = temp_dir("short-page");
         let ks = open(&dir);
@@ -773,7 +773,7 @@ fn a_scan_reads_on_past_a_buffers_cut_page_whatever_the_runs_hold_beyond_it() {
 }
 
 #[test]
-fn a_scan_stops_at_a_cut_page_before_folding_a_key_an_older_buffer_holds_past_it() {
+fn scan_stops_at_cut_page_before_older_key() {
     let dir = temp_dir("fold-past-cut");
     let ks = open(&dir);
     let counts = |pairs: &[(u32, u64)]| Val::Put(val::count_bytes(pairs));

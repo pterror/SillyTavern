@@ -56,7 +56,7 @@ fn sample_ids(view: &View, structure: u64, scan: usize, n: usize, seed: &mut u64
 
 #[test]
 #[ignore]
-fn reads_on_a_real_store() {
+fn reads_on_real_store() {
     let Some(dir) = std::env::var_os("ST_BENCH_STORE") else {
         return;
     };

@@ -44,7 +44,7 @@ function stand() {
     return { area, showing, act, read, asked };
 }
 
-test('the totals are shown with the old stats file, replies counted once however many alternatives', async () => {
+test('counts totals once per reply across swipes', async () => {
     const { act, read } = stand();
     expect(await act('usageStats.show', { of: 'all' })).toEqual({ changed: [VIEW], opensViews: [VIEW] });
     expect(await read()).toEqual({
@@ -63,7 +63,7 @@ test('the totals are shown with the old stats file, replies counted once however
     });
 });
 
-test("a character's stats are read by its avatar, and nothing else is read", async () => {
+test("reads only a character's stats by its avatar", async () => {
     const { act, read, asked } = stand();
     await act('usageStats.show', { of: 'character', avatar: 'rex.png' });
     const view = await read();
@@ -75,7 +75,7 @@ test("a character's stats are read by its avatar, and nothing else is read", asy
     expect(asked).toEqual(['rex.png']);
 });
 
-test('what is shown is per tab, and closing or leaving shows nothing', async () => {
+test('keeps visible stats per tab and clears them on close', async () => {
     const { area, act, read, showing } = stand();
     expect(await read()).toEqual({ of: null });
     await act('usageStats.show', { of: 'all' }, 'a');
@@ -91,7 +91,7 @@ test('what is shown is per tab, and closing or leaving shows nothing', async () 
     expect(showing('/u')).toBe(false);
 });
 
-test('a show names what it shows', () => {
+test('validates the show target', () => {
     const show = actions['usageStats.show'];
     expect(v.safeParse(show, { of: 'all' }).success).toBe(true);
     expect(v.safeParse(show, { of: 'character', avatar: 'rex.png' }).success).toBe(true);
@@ -100,7 +100,7 @@ test('a show names what it shows', () => {
     expect(v.safeParse(show, {}).success).toBe(false);
 });
 
-test('a read answers the stats a show of the same would show, for a caller with no tab, holding nothing for it', async () => {
+test('responds to a stats request like a show without a tab', async () => {
     const { area, showing } = stand();
     const user: User = { handle: 'u', directories: { root: '/u' } };
     const read = area.reads['usageStats.read']!;

@@ -117,7 +117,7 @@ ui.attach(alice, sessions.a1, (push) => pushes.a1.push(push));
 ui.attach(alice, sessions.a2, (push) => pushes.a2.push(push));
 ui.attach(bob, sessions.b1, (push) => pushes.b1.push(push));
 
-test("opening a view answers it; an action answers the views it changed to its own tab and pushes them to the user's other tabs showing them", async () => {
+test("answers changed views and pushes them to the user's other tabs", async () => {
     const opened = await send(sessions.a1, 'view.open', { key: 'count' });
     expect(opened.answer).toMatchObject({ ok: true, views: [{ key: 'count', value: { count: 0 } }] });
     await send(sessions.a2, 'view.open', { key: 'count' });
@@ -131,7 +131,7 @@ test("opening a view answers it; an action answers the views it changed to its o
     expect(pushes.b1).toEqual([]);
 });
 
-test('an action that opens a view answers it in the same request, and the view is then pushed like any other', async () => {
+test('answers a view opened by an action in the same request', async () => {
     const fresh = '00000000-0000-4000-8000-000000000009';
     const heard: ViewPush[] = [];
     const stop = ui.attach(bob, fresh, (push) => heard.push(push));
@@ -145,14 +145,14 @@ test('an action that opens a view answers it in the same request, and the view i
     pushes.b1.length = 0;
 });
 
-test('a later view always has a higher version', async () => {
+test('gives each later view a higher version', async () => {
     const first = await send(sessions.a1, 'count.add', { by: 1 });
     const second = await send(sessions.a1, 'count.add', { by: 1 });
     const version = (r: typeof first) => r.answer.views[0]?.version ?? 0;
     expect(version(second)).toBeGreaterThan(version(first));
 });
 
-test('a payload its schema refuses is not run', async () => {
+test('does not run a payload its schema rejects', async () => {
     const before = counts.get('alice');
     const bad = await send(sessions.a1, 'count.add', { by: 0 });
     expect(bad.status).toBe(400);
@@ -161,11 +161,11 @@ test('a payload its schema refuses is not run', async () => {
     expect((await send(sessions.a1, 'no.such', {})).status).toBe(400);
 });
 
-test('a refusal is answered with its reason', async () => {
+test('responds to a rejection with its reason', async () => {
     expect((await send(sessions.a1, 'count.refuse', {})).answer).toEqual({ ok: false, error: 'not now', views: [] });
 });
 
-test('a tab switching chats is answered the views that follow the chat, and nothing is pushed', async () => {
+test("answers a chat switch with the chat's views without pushing", async () => {
     pushes.a1.length = 0;
     pushes.a2.length = 0;
     expect(await ui.showChat(alice, sessions.a1, { tree: '7' })).toMatchObject([
@@ -176,14 +176,14 @@ test('a tab switching chats is answered the views that follow the chat, and noth
     expect(pushes.a2).toEqual([]);
 });
 
-test('a closed view is no longer answered or pushed', async () => {
+test('stops answering and pushing a closed view', async () => {
     await send(sessions.a2, 'view.close', { key: 'count' });
     pushes.a2.length = 0;
     await send(sessions.a1, 'count.add', { by: 1 });
     expect(pushes.a2).toEqual([]);
 });
 
-test('no session, no action', async () => {
+test('rejects an action without a session', async () => {
     const response = await fetch(`${origin()}/api/ui/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -192,13 +192,13 @@ test('no session, no action', async () => {
     expect(response.status).toBe(400);
 });
 
-test('closing the chat answers the views that follow it, read with no chat', async () => {
+test("answers the chat's views without a chat after closing it", async () => {
     await send(sessions.a1, 'view.open', { key: 'count' });
     const closed = await send(sessions.a1, 'chat.close', {});
     expect(closed.answer).toMatchObject({ ok: true, views: [{ key: 'count', value: { chat: null } }] });
 });
 
-test('a chat moved under a tab is pushed to that tab only', async () => {
+test('pushes a chat move only to its tab', async () => {
     await ui.showChat(alice, sessions.a1, { tree: '8' });
     await send(sessions.a2, 'view.open', { key: 'count' });
     await ui.showChat(alice, sessions.a2, { tree: '9' });
@@ -209,7 +209,7 @@ test('a chat moved under a tab is pushed to that tab only', async () => {
     expect(pushes.a2).toEqual([]);
 });
 
-test('views changed for one tab are pushed to that tab only, if it shows them', async () => {
+test('pushes views changed for one tab only to that tab', async () => {
     await send(sessions.a1, 'view.open', { key: 'count' });
     await send(sessions.a2, 'view.open', { key: 'count' });
     pushes.a1.length = 0;
@@ -223,14 +223,14 @@ test('views changed for one tab are pushed to that tab only, if it shows them', 
     expect(pushes.a2).toEqual([]);
 });
 
-test('a tab says which chat it shows (after its stream reconnects), and is answered its views for it', async () => {
+test("answers a tab's views for the chat it reports", async () => {
     await send(sessions.a1, 'view.open', { key: 'count' });
     const shown = await send(sessions.a1, 'chat.show', { avatar: 'cara.png' });
     expect(shown.answer).toMatchObject({ ok: true, views: [{ key: 'count', value: { chat: 'c:cara.png' } }] });
     expect((await send(sessions.a1, 'chat.show', { nobody: 1 })).status).toBe(400);
 });
 
-test('a malformed payload is refused, not a crash', async () => {
+test('rejects a malformed payload without crashing', async () => {
     const response = await fetch(`${origin()}/api/ui/action`, {
         method: 'POST',
         headers: { 'X-ST-Session': sessions.a1 },
@@ -240,7 +240,7 @@ test('a malformed payload is refused, not a crash', async () => {
     expect(await response.json()).toMatchObject({ ok: false, views: [] });
 });
 
-test("an action that fails partway answers its failure, then its area's views as they are now, each a part of its own", async () => {
+test("streams a failed action's error and then its area's views", async () => {
     await send(sessions.a1, 'view.open', { key: 'count' });
     const response = await fetch(`${origin()}/api/ui/action`, {
         method: 'POST',
@@ -258,7 +258,7 @@ test("an action that fails partway answers its failure, then its area's views as
     );
 });
 
-test("an action's own views are its answer; the rest follow on the same answer, each a later part, and only then are the user's other tabs pushed", async () => {
+test("streams an action's own views before later parts and pushes", async () => {
     for (const session of [sessions.a1, sessions.a2]) {
         await send(session, 'view.open', { key: 'count' });
         await send(session, 'view.open', { key: 'late' });
@@ -302,11 +302,11 @@ test("an action's own views are its answer; the rest follow on the same answer, 
     expect(pushes.a2.map((push) => push.views.map((view) => view.key))).toEqual([['count'], ['late']]);
 });
 
-test('an action calling its own a view it did not change fails', async () => {
+test('fails an action that claims an unchanged view as its own', async () => {
     expect((await send(sessions.a1, 'own.unchanged', {})).status).toBe(500);
 });
 
-test('a view read in parts: its first part is answered at once, the rest follow on the same answer (NDJSON), each newer; other tabs get each by push', async () => {
+test('streams a view in parts', async () => {
     await send(sessions.a2, 'view.open', { key: 'parts' });
     hold();
     const response = await fetch(`${origin()}/api/ui/action`, {
@@ -349,13 +349,13 @@ test('a view read in parts: its first part is answered at once, the rest follow 
     ]);
 });
 
-test('a read whose first part is a patch answers a patch, so the page keeps what it holds', async () => {
+test('responds with a patch when the first part is a patch', async () => {
     const { answer } = await send(sessions.a1, 'view.open', { key: 'patched' });
     expect(answer.views[0]).toMatchObject({ key: 'patched', patch: { kept: 1 } });
     expect(answer.views[0]).not.toHaveProperty('value');
 });
 
-test("one view's later parts don't wait for another's", async () => {
+test("streams one view's parts without waiting for another's", async () => {
     await send(sessions.a1, 'view.open', { key: 'slow' });
     slowHeld = new Promise<void>((resolve) => {
         slowRelease = resolve;
@@ -378,7 +378,7 @@ test("one view's later parts don't wait for another's", async () => {
     expect(text).toContain('"slow":2');
 });
 
-test('a tab whose last stream closed is gone: its areas are told', async () => {
+test("tells areas when a tab's last stream closes", async () => {
     const gone: string[] = [];
     const told = createUi(
         [defineArea({ schemas: {}, views: {}, actions: {}, gone: (session) => void gone.push(session) })],
@@ -395,7 +395,7 @@ test('a tab whose last stream closed is gone: its areas are told', async () => {
     expect(gone).toEqual([sessions.a1]);
 });
 
-test("a session taken over by another user is a new tab: the old one's areas are told it's gone", () => {
+test('treats a session taken over by another user as a new tab', () => {
     const gone: string[] = [];
     const told = createUi(
         [defineArea({ schemas: {}, views: {}, actions: {}, gone: (session) => void gone.push(session) })],
@@ -410,7 +410,7 @@ test("a session taken over by another user is a new tab: the old one's areas are
     expect(gone).toEqual([sessions.a1, sessions.a1]);
 });
 
-test("a read answers from the user's data alone, with no tab: it opens no view and pushes nothing", async () => {
+test('answers a read without a tab, view or push', async () => {
     const read = async (body: unknown, user = 'alice') => {
         const response = await fetch(`${origin()}/api/ui/read`, {
             method: 'POST',

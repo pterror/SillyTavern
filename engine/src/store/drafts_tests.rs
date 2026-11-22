@@ -122,7 +122,7 @@ const GREETING: Owner = Owner::Greeting(10, 0);
 const OTHER_GREETING: Owner = Owner::Greeting(10, 3);
 
 #[test]
-fn a_draft_is_kept_by_what_it_follows_and_edited_in_place() {
+fn draft_is_edited_in_place() {
     let dir = temp_dir("kept");
     let s = open(&dir);
     s.commit_wait(vec![card(10), append(0, None, 10), append(1, Some(0), 10)]).unwrap();
@@ -154,7 +154,7 @@ fn a_draft_is_kept_by_what_it_follows_and_edited_in_place() {
 }
 
 #[test]
-fn edits_that_outweigh_the_text_are_written_whole_and_an_emptied_draft_is_gone() {
+fn large_edits_rewrite_draft_whole() {
     let dir = temp_dir("whole");
     let s = open(&dir);
     s.commit_wait(vec![card(10)]).unwrap();
@@ -179,7 +179,7 @@ fn edits_that_outweigh_the_text_are_written_whole_and_an_emptied_draft_is_gone()
 }
 
 #[test]
-fn a_draft_needs_what_it_follows_and_goes_with_it() {
+fn draft_needs_and_follows_its_parent() {
     let dir = temp_dir("goes");
     let s = open(&dir);
     for bad in [value(Owner::Message(7), "x"), value(Owner::Root(11), "x"), value(Owner::Greeting(11, 0), "x")] {

@@ -4,7 +4,7 @@ import { testSetup, openCharacterManagementDrawer } from './frontent-test-utils.
 test.describe('Character Gallery View', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('character list renders as a fullscreen gallery grid', async ({ page }) => {
+    test('renders the character list as a fullscreen grid', async ({ page }) => {
         await expect(page.locator('body')).toHaveClass(/charGalleryView/);
 
         await page.locator('#rightNavDrawerIcon').click();
@@ -32,7 +32,7 @@ test.describe('Character Gallery View', () => {
         await expect(firstCard).toHaveAttribute('data-avatar', /.+/);
     });
 
-    test('a favorite\'s star sits inside its card, clear of the border and the avatar', async ({ page }) => {
+    test('places the favorite star inside the card', async ({ page }) => {
         await openCharacterManagementDrawer(page);
         const card = page.locator('#rm_print_characters_block .character_select').first();
         await expect(card).toBeVisible();
@@ -47,7 +47,7 @@ test.describe('Character Gallery View', () => {
         expect(starBox.x).toBeGreaterThan(avatarBox.x + avatarBox.width);
     });
 
-    test('a search with few results keeps its cards their own height', async ({ page }) => {
+    test('keeps card height with few search results', async ({ page }) => {
         await openCharacterManagementDrawer(page);
         const cards = page.locator('#rm_print_characters_block .character_select');
         await expect(cards.first()).toBeVisible();

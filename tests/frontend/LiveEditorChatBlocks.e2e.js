@@ -97,7 +97,7 @@ async function measureMessageEditor(page) {
     return { rendered, edited, nested, lines, selection };
 }
 
-test('the live editor draws chat blocks as chat does, on lines CodeMirror measures, in Chromium and Firefox', async ({ page, playwright, baseURL }) => {
+test('renders chat blocks as chat does in Chromium and Firefox', async ({ page, playwright, baseURL }) => {
     const firefox = await playwright.firefox.launch();
     try {
         const firefoxPage = await (await firefox.newContext({ baseURL })).newPage();

@@ -18,7 +18,7 @@ test.afterEach(async () => {
     await llama.close();
 });
 
-test('a server-built prompt fills in variables, settings and the page\'s facts', async ({ page }) => {
+test('fills variables, settings and page facts into a server-built prompt', async ({ page }) => {
     await connectLlamaCpp(page, llama.url);
     const description = 'Mood {{getglobalvar::mood}}; ctx {{maxContext}}; gen {{lastGenerationType}}; '
         + '{{if {{getglobalvar::mood}}}}shown{{/if}}; pick {{pick::a::b::c::d::e::f}}.';
@@ -51,7 +51,7 @@ test('a server-built prompt fills in variables, settings and the page\'s facts',
     expect(prompt).toContain(expected);
 });
 
-test('variables a server-built prompt\'s macros set are kept: the chat\'s stored, the global ones by the page', async ({ page }) => {
+test('keeps variables set by server-built prompt macros', async ({ page }) => {
     await connectLlamaCpp(page, llama.url);
     const avatar = await page.evaluate(async () => {
         // @ts-ignore

@@ -11,7 +11,7 @@ beforeAll(async () => {
 
 afterAll(() => user.close());
 
-test('a choice remembered as a place on the card becomes the id of the greeting at that place, in the same order of recent chats', async () => {
+test('converts a remembered greeting position to the greeting id', async () => {
     const { lib, chats } = user.store;
     const { convertGreetingChoices } = await import('../src/greeting-choice-conversion.js');
     const card = (/** @type {string} */ name, /** @type {string[]} */ alternates) => JSON.stringify({
@@ -47,7 +47,7 @@ test('a choice remembered as a place on the card becomes the id of the greeting 
     expect(await order()).toEqual(before);
 });
 
-test('a store from before greeting ids is refused until the conversion script has run on it, once', async () => {
+test('rejects a store from before greeting ids until converted', async () => {
     const fs = await import('node:fs');
     const os = await import('node:os');
     const { execFileSync } = await import('node:child_process');
@@ -81,7 +81,7 @@ test('a store from before greeting ids is refused until the conversion script ha
     }
 });
 
-test('every stored first message with a card greeting\'s exact text is linked to it, once; any other keeps where it came from, unlinked', async () => {
+test('links each first message with a card greeting\'s exact text once', async () => {
     const { lib } = user.store;
     const { convertOpeningLinks } = await import('../src/greeting-choice-conversion.js');
     const { hashGreetingText } = await import('../src/greeting-ops.js');
@@ -111,7 +111,7 @@ test('every stored first message with a card greeting\'s exact text is linked to
     expect(await convertOpeningLinks(lib, after, 'u')).toBe(0);
 });
 
-test('an opening linked to a greeting whose text differs from its own in whitespace doesn\'t hold it, and the conversion drops the link once; the speaker and every other link stay', async () => {
+test('drops a link to a greeting whose text differs in whitespace', async () => {
     const { lib, chats } = user.store;
     const { convertTrimmedOpeningLinks } = await import('../src/greeting-choice-conversion.js');
     const { hashGreetingText } = await import('../src/greeting-ops.js');
@@ -150,7 +150,7 @@ test('an opening linked to a greeting whose text differs from its own in whitesp
     expect(await convertTrimmedOpeningLinks(lib, chats, 'u')).toBe(0);
 });
 
-test('a store converted by the first version of the script gets the links when it runs again, and then opens', async () => {
+test('adds the links to a store converted by the first script version', async () => {
     const fs = await import('node:fs');
     const os = await import('node:os');
     const { execFileSync } = await import('node:child_process');
@@ -187,7 +187,7 @@ test('a store converted by the first version of the script gets the links when i
     }
 });
 
-test('a card stored with the same greeting twice keeps the first copy, and what named the other copy names it', async () => {
+test('keeps the first copy of a duplicate greeting and repoints references', async () => {
     const { lib, chats } = user.store;
     const { convertDuplicateGreetings } = await import('../src/greeting-choice-conversion.js');
     const { itemField } = await import('../src/entity-values.js');

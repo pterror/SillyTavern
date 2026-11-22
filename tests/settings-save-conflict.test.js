@@ -71,7 +71,7 @@ function eraseSettings() {
 }
 
 describe('POST /api/settings/save conflict detection', () => {
-    test('the keys the server owns (background) are kept as stored and left out of the hash the page holds', async () => {
+    test('keeps server-owned keys and leaves them out of the hash', async () => {
         writeSettingsFile({ a: 1, background: { name: 'mine.png' } });
         const pageHash = String(getStringHash(JSON.stringify({ a: 1 }, null, 4)));
 
@@ -87,7 +87,7 @@ describe('POST /api/settings/save conflict detection', () => {
         eraseSettings();
     });
 
-    test('writes unconditionally when no X-Settings-Hash header is sent (backward compatible)', async () => {
+    test('writes unconditionally without an X-Settings-Hash header', async () => {
         const response = await postSave({ a: 1 });
         expect(response.status).toBe(200);
         expect(readSettingsFile()).toEqual({ a: 1 });

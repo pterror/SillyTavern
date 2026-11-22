@@ -311,7 +311,7 @@ fn step(s: &Store, m: &mut Model, rng: &mut Rng, next: &mut u64) {
 }
 
 #[test]
-fn entries_places_free_keys_and_indexes_follow_commits_reopens_crashes_and_cleaning() {
+fn entry_indexes_follow_every_change() {
     let dir = temp_dir("entries");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     s.commit_wait(vec![
@@ -362,7 +362,7 @@ fn entries_places_free_keys_and_indexes_follow_commits_reopens_crashes_and_clean
 }
 
 #[test]
-fn entries_created_one_after_another_rewrite_one_free_entry() {
+fn sequential_entries_rewrite_one_free_entry() {
     let dir = temp_dir("free-churn");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     s.commit_wait(vec![create(1, BOOK, "b")]).unwrap();
@@ -388,7 +388,7 @@ fn entries_created_one_after_another_rewrite_one_free_entry() {
 }
 
 #[test]
-fn an_entry_needs_a_book_and_its_key_once() {
+fn entry_needs_book_and_unique_key() {
     let dir = temp_dir("refusals");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     s.commit_wait(vec![create(1, BOOK, "b"), create(2, CHARACTER, "c.png")])
@@ -543,7 +543,7 @@ fn resolved(s: &Store, book: u64) -> (u64, String, bool) {
 }
 
 #[test]
-fn links_name_books_by_id_and_resolve_unresolved_names() {
+fn links_resolve_books_by_id() {
     let dir = temp_dir("links");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut r = vec![
@@ -600,7 +600,7 @@ fn links_name_books_by_id_and_resolve_unresolved_names() {
 }
 
 #[test]
-fn a_characters_links_are_one_list_each_in_its_books_scope() {
+fn character_links_list_per_scope() {
     let dir = temp_dir("link-list");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut r = Vec::new();
@@ -692,7 +692,7 @@ fn a_characters_links_are_one_list_each_in_its_books_scope() {
 }
 
 #[test]
-fn a_book_link_is_a_reserved_kind_refused_and_dead() {
+fn book_link_kind_is_reserved() {
     use super::derive::Deriver;
     let dir = temp_dir("book-link");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
@@ -711,7 +711,7 @@ fn a_book_link_is_a_reserved_kind_refused_and_dead() {
 }
 
 #[test]
-fn a_change_to_an_entry_or_owned_book_changes_its_books_and_owners_versions() {
+fn entry_change_bumps_book_versions() {
     let dir = temp_dir("versions");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let version = |e: u64| {
@@ -752,7 +752,7 @@ fn a_change_to_an_entry_or_owned_book_changes_its_books_and_owners_versions() {
 }
 
 #[test]
-fn an_entry_edit_writes_the_same_whatever_its_books_size() {
+fn entry_edit_cost_ignores_book_size() {
     let dir = temp_dir("edit-cost");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let content = |e: u64, t: &str| {
@@ -811,7 +811,7 @@ fn an_entry_edit_writes_the_same_whatever_its_books_size() {
 }
 
 #[test]
-fn a_world_book_reads_whole_from_one_view() {
+fn world_book_reads_from_one_view() {
     let dir = temp_dir("world-book");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let json = |e: u64, k: &str, v: &str| {
@@ -903,7 +903,7 @@ fn a_world_book_reads_whole_from_one_view() {
 }
 
 #[test]
-fn saved_view_types_are_created_and_deleted_and_a_type_above_them_is_refused() {
+fn saved_view_types_lifecycle() {
     use super::library::{CONDITION, LAST_TYPE, RANGE, VIEW, VIEW_LIST};
     let dir = temp_dir("view-types");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
@@ -962,7 +962,7 @@ fn saved_view_types_are_created_and_deleted_and_a_type_above_them_is_refused() {
 }
 
 #[test]
-fn entries_read_backward_before_a_place_and_items_by_id() {
+fn entries_read_backward_and_by_id() {
     let dir = temp_dir("entries-before");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     s.commit_wait(vec![create(1, BOOK, "b"), create(2, BOOK, "empty")])
@@ -1048,7 +1048,7 @@ fn unset(c: u64) -> Record {
 }
 
 #[test]
-fn a_book_is_deleted_only_once_nothing_links_it_and_takes_its_forwards_along() {
+fn unlinked_book_is_deleted() {
     let dir = temp_dir("book-delete");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut r = vec![
@@ -1173,7 +1173,7 @@ fn a_book_is_deleted_only_once_nothing_links_it_and_takes_its_forwards_along() {
 }
 
 #[test]
-fn an_unforwarded_placeholder_is_deleted_once_unlinked() {
+fn unlinked_placeholder_is_deleted() {
     let dir = temp_dir("placeholder-delete");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut r = vec![create(2, BOOK, "ghost")];

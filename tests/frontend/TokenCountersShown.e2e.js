@@ -120,7 +120,7 @@ async function expectCountersShowChat(page, length) {
     return /** @type {number[]} */ (counts);
 }
 
-test('an opened chat\'s messages come with their counts, and the page asks for none', async ({ page }) => {
+test('takes message token counts from the opened chat', async ({ page }) => {
     await testSetup.awaitST({ page });
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const avatar = await createCharacter(page, `Counters-${stamp}`);
@@ -137,7 +137,7 @@ test('an opened chat\'s messages come with their counts, and the page asks for n
     expect(requested).toEqual([]);
 });
 
-test('an edited message shows the count of its new text, and the page asks for none', async ({ page }) => {
+test('shows the new count of an edited message without a count request', async ({ page }) => {
     await testSetup.awaitST({ page });
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const avatar = await createCharacter(page, `Edit counts-${stamp}`);
@@ -160,7 +160,7 @@ test('an edited message shows the count of its new text, and the page asks for n
     expect(await expectCountersShowChat(page, 3)).toEqual(after);
 });
 
-test('a changed tokenizer recounts the shown messages in the answer to the change', async ({ page }) => {
+test('recounts visible messages in the tokenizer change response', async ({ page }) => {
     await testSetup.awaitST({ page });
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const avatar = await createCharacter(page, `Tokenizer counts-${stamp}`);
@@ -185,7 +185,7 @@ test('a changed tokenizer recounts the shown messages in the answer to the chang
     expect(await expectCountersShowChat(page, 3)).toEqual(recounted);
 });
 
-test('a counter turned on shows the shown messages\' counts in the answer to turning it on', async ({ page }) => {
+test('shows visible message counts in the response to enabling the counter', async ({ page }) => {
     await testSetup.awaitST({ page });
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const avatar = await createCharacter(page, `Toggle counts-${stamp}`);
@@ -207,7 +207,7 @@ test('a counter turned on shows the shown messages\' counts in the answer to tur
     expect(requested).toEqual([]);
 });
 
-test('an alternative swiped to shows its own count, and the page asks for none', async ({ page }) => {
+test('shows the count of a swipe without a count request', async ({ page }) => {
     await testSetup.awaitST({ page });
     const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const avatar = await createCharacter(page, `Swipe counts-${stamp}`);

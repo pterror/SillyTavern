@@ -23,7 +23,7 @@ const description = (/** @type {import('@playwright/test').Page} */ page) => pag
 test.describe('prompt text boxes', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('show their text drawn by the reader, with macros as values, in place of the textarea', async ({ page }) => {
+    test('renders text with macro values in place of the textarea', async ({ page }) => {
         await openPersona(page);
         await page.evaluate(() => {
             const area = /** @type {HTMLTextAreaElement} */ (document.querySelector('#persona_description'));
@@ -36,7 +36,7 @@ test.describe('prompt text boxes', () => {
         await expect(page.locator('#persona_description + .text_box .cm-editor')).toHaveCount(0);
     });
 
-    test('a double-click starts an edit in the shared editor with its toolbar; edits reach the textarea; confirm closes', async ({ page }) => {
+    test('starts an edit in the shared editor on double-click', async ({ page }) => {
         await openPersona(page);
         await clickToEdit(page, false);
         await page.evaluate(() => {
@@ -58,7 +58,7 @@ test.describe('prompt text boxes', () => {
         expect(await description(page)).toBe('Hello world!');
     });
 
-    test('a click starts the edit when click to edit is on; the pencil always does; cancel puts the text back', async ({ page }) => {
+    test('starts an edit on click when click to edit is on', async ({ page }) => {
         await openPersona(page);
         await clickToEdit(page, true);
         await page.evaluate(() => {
@@ -78,7 +78,7 @@ test.describe('prompt text boxes', () => {
         await clickToEdit(page, false);
     });
 
-    test('a macro typed in an edit shows its value', async ({ page }) => {
+    test('shows the value of a macro typed in an edit', async ({ page }) => {
         await openPersona(page);
         await page.evaluate(() => {
             /** @type {HTMLTextAreaElement} */ (document.querySelector('#persona_description')).value = 'Hi ';
@@ -91,7 +91,7 @@ test.describe('prompt text boxes', () => {
         await box.locator('.fa-xmark').click();
     });
 
-    test('outside writes update a live editor without replacing it; native input updates the reader', async ({ page }) => {
+    test('updates a live editor from outside writes without replacing it', async ({ page }) => {
         await openPersona(page);
         const box = page.locator('#persona_description + .text_box');
         await page.evaluate(() => { document.querySelector('#persona_description').value = 'Original'; });
@@ -113,7 +113,7 @@ test.describe('prompt text boxes', () => {
         await expect(box.locator('.text_box_view')).toHaveText('Native input');
     });
 
-    test('dynamic text boxes dispose their widgets and restore the source property', async ({ page }) => {
+    test('disposes dynamic text box widgets and restores the source property', async ({ page }) => {
         await page.evaluate(async () => {
             const { textBox } = await import('/scripts/text-box-editor.js');
             const source = document.createElement('textarea');
@@ -135,7 +135,7 @@ test.describe('prompt text boxes', () => {
         await page.locator('#dynamic-prompt-test').evaluate(source => source.remove());
     });
 
-    test('the other prompt boxes are the same: an Author\'s Note, a quick prompt, a prompt manager prompt, a story string, an override', async ({ page }) => {
+    test('applies to the other prompt boxes', async ({ page }) => {
         const ids = await page.evaluate(() => [...document.querySelectorAll('textarea[data-text-box]')].map(el => el.id));
         expect(ids).toEqual(expect.arrayContaining([
             'persona_description', 'extension_floating_prompt', 'extension_floating_chara', 'extension_floating_default',
@@ -148,7 +148,7 @@ test.describe('prompt text boxes', () => {
         for (const id of ids) await expect(page.locator(`#${id} + .text_box`)).toHaveCount(1);
     });
 
-    test('the expanded editor is the shared editor, bigger, writing into the field', async ({ page }) => {
+    test('uses the shared editor when expanded', async ({ page }) => {
         await openPersona(page);
         await page.evaluate(() => {
             /** @type {HTMLTextAreaElement} */ (document.querySelector('#persona_description')).value = 'Start';
@@ -171,7 +171,7 @@ test.describe('prompt text boxes', () => {
         await expect(page.locator('#persona_description + .text_box .text_box_view')).toContainText('Outside expanded write');
     });
 
-    test('expanded macro preview closes independently and preserves the editor', async ({ page }) => {
+    test('closes the expanded macro preview without closing the editor', async ({ page }) => {
         await openPersona(page);
         await page.evaluate(() => { document.querySelector('#persona_description').value = 'Hello {{user}}'; });
         await page.locator('.editor_maximize[data-for="persona_description"]').click();
@@ -187,7 +187,7 @@ test.describe('prompt text boxes', () => {
         await expect(page.locator('.editorLayer')).toHaveCount(0);
     });
 
-    test('the story string draws its Handlebars block tags as macros, in reading and in the editor', async ({ page }) => {
+    test('renders story string Handlebars block tags as macros', async ({ page }) => {
         const template = '{{#if description}}{{description}}{{else}}none{{/if}}';
         await page.evaluate((template) => {
             /** @type {HTMLTextAreaElement} */ (document.querySelector('#context_story_string')).value = template;

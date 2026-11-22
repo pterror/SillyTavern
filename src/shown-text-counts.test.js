@@ -22,7 +22,7 @@ function settings(extra = {}) {
     };
 }
 
-test('the shown texts are counted as the chosen connection counts them, the open character\'s note among them', async () => {
+test('counts visible texts with the chosen connection', async () => {
     writeAllSettings(user.directories, settings());
     const counts = await shownTextCounts(user.directories, {}, { chatNote: 'It rains.' });
     assert.ok(counts);
@@ -32,14 +32,14 @@ test('the shown texts are counted as the chosen connection counts them, the open
     assert.equal(typeof counts.tokenizer?.key, 'string');
 });
 
-test('a character with no note of its own has none counted, and an action outside a chat counts no chat note', async () => {
+test('counts no note for a character without one', async () => {
     writeAllSettings(user.directories, settings({ active_character: 'ann.png' }));
     const counts = await shownTextCounts(user.directories, {});
     assert.equal(counts?.note_chara, null);
     assert.equal(counts && 'chat_note' in counts, false);
 });
 
-test('with no connection chosen nothing is counted', async () => {
+test('counts nothing without a chosen connection', async () => {
     writeAllSettings(user.directories, settings({ main_api: '' }));
     assert.equal(await shownTextCounts(user.directories, {}), null);
 });

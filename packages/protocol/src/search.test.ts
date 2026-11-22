@@ -3,7 +3,7 @@ import { searchClauses, searchTokens, typedToken } from './search.ts';
 
 const LABELS = { title: [2], text: [4] };
 
-test('labelled words name their fields, a minus leaves them out, quotes keep words together, other words stay words', () => {
+test('parses labels, negation, quotes and plain words', () => {
     expect(searchClauses('lamp title:lamp -text:"old oil" when:now', LABELS)).toEqual([
         { text: 'lamp', negate: false, quoted: false },
         { text: 'lamp', negate: false, quoted: false, fields: [2] },
@@ -14,7 +14,7 @@ test('labelled words name their fields, a minus leaves them out, quotes keep wor
     expect(searchClauses('  title:  ""', LABELS)).toEqual([{ text: 'title:', negate: false, quoted: false }]);
 });
 
-test('a token typed back reads as the same token', () => {
+test('round-trips a typed token', () => {
     for (const token of searchTokens('lamp TITLE:lamp -text:"old oil" "two words"', LABELS)) {
         expect(searchTokens(typedToken(token), LABELS)).toEqual([token]);
     }

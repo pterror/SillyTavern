@@ -125,7 +125,7 @@ function failStoreInStream(bytes, generationId) {
 }
 
 for (const streaming of [true, false]) {
-    test(`a reply the server couldn't store (${streaming ? 'streaming' : 'not streaming'}) is shown as not saved, never written by the page, and stored again on request`, async ({ page }) => {
+    test(`shows a reply the server could not store as not saved (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
         const mock = await startLlamaCpp();
         try {
             await testSetup.awaitST({ page });

@@ -78,7 +78,7 @@ test.describe('character info tab dimming', () => {
     test.beforeEach(testSetup.awaitST);
     test.beforeEach(async ({ page }) => awaitAppReady(page));
 
-    test('every tab of a character with nothing filled in is dimmed', async ({ page }) => {
+    test('dims every tab of an empty character', async ({ page }) => {
         await withCharacter(page, {}, async () => {
             for (const { tab } of TABS) {
                 await expect(heading(page, tab), tab).toHaveClass(/\btab-empty\b/);
@@ -88,7 +88,7 @@ test.describe('character info tab dimming', () => {
         });
     });
 
-    test('no tab of a character with every field filled in is dimmed', async ({ page }) => {
+    test('dims no tab of a fully filled character', async ({ page }) => {
         const values = Object.fromEntries(TABS.map(({ key }) => [key, `Text of ${key}`]));
         await withCharacter(page, values, async () => {
             for (const { tab } of TABS) {
@@ -97,7 +97,7 @@ test.describe('character info tab dimming', () => {
         });
     });
 
-    test('only the empty field\'s tab is dimmed', async ({ page }) => {
+    test('dims only the tab of the empty field', async ({ page }) => {
         const values = Object.fromEntries(TABS.filter(({ tab }) => tab !== 'creatorNotes').map(({ key }) => [key, `Text of ${key}`]));
         await withCharacter(page, values, async () => {
             for (const { tab } of TABS) {
@@ -110,7 +110,7 @@ test.describe('character info tab dimming', () => {
         });
     });
 
-    test('a field holding only whitespace is not dimmed, and dims again once cleared', async ({ page }) => {
+    test('treats a whitespace-only field as filled', async ({ page }) => {
         await withCharacter(page, { first_mes: 'Greeting' }, async () => {
             await openInfoTab(page, 'personality');
             await expect(heading(page, 'personality')).toHaveClass(/\btab-empty\b/);
@@ -122,7 +122,7 @@ test.describe('character info tab dimming', () => {
         });
     });
 
-    test('the greetings tab stays bright while an empty greeting is shown and another has text', async ({ page }) => {
+    test('keeps the greetings tab bright while another greeting has text', async ({ page }) => {
         await withCharacter(page, { first_mes: 'Greeting' }, async () => {
             await openInfoTab(page, 'greeting');
             await expect(heading(page, 'greeting')).not.toHaveClass(/\btab-empty\b/);

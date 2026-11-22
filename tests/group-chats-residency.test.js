@@ -357,7 +357,7 @@ describe('validateGroup()', () => {
         expect(group.members).toEqual(['alice.png']);
     });
 
-    test('keeps a legacy display-name member the server finds by exact name, though the page does not hold it', async () => {
+    test('keeps an uncached legacy display-name member the server finds by name', async () => {
         existsMock.mockResolvedValue({ 'Bob': false });
         idsByName = { 'Bob': ['bob-real.png'] };
         getMock.mockResolvedValue({ avatar: 'bob-real.png', name: 'Bob' });
@@ -382,7 +382,7 @@ describe('validateGroup()', () => {
         expect(globalThis.fetch).not.toHaveBeenCalledWith(SAVE_URL, expect.anything());
     });
 
-    test('keeps a member exists() says does not exist, warns, and writes nothing', async () => {
+    test('keeps and warns about a member exists() reports missing', async () => {
         existsMock.mockResolvedValue({ 'ghost.png': false });
         const group = { id: 'g1', members: ['ghost.png'], chats: [] };
 
@@ -394,7 +394,7 @@ describe('validateGroup()', () => {
         expect(global.toastr.warning).toHaveBeenCalledWith(expect.stringContaining('ghost.png'), expect.anything(), expect.anything());
     });
 
-    test('keeps a non-resident member that exists() says still exists (not deleted, just not resident)', async () => {
+    test('keeps a non-resident member that exists() reports existing', async () => {
         existsMock.mockResolvedValue({ 'notloaded.png': true });
         const group = { id: 'g1', members: ['notloaded.png'], chats: [] };
 
@@ -403,7 +403,7 @@ describe('validateGroup()', () => {
         expect(group.members).toEqual(['notloaded.png']);
     });
 
-    test('§4.2: aborts the member-pruning mutation (leaves members untouched) when exists() throws', async () => {
+    test('aborts member pruning when exists() throws', async () => {
         existsMock.mockRejectedValue(new Error('network down'));
         const group = { id: 'g1', members: ['maybe-ghost.png'], chats: [] };
 
@@ -413,7 +413,7 @@ describe('validateGroup()', () => {
         expect(globalThis.fetch).not.toHaveBeenCalledWith(SAVE_URL, expect.anything());
     });
 
-    test('§4.2: aborts the member-pruning mutation when exists() returns a partial answer', async () => {
+    test('aborts member pruning when exists() returns a partial response', async () => {
         existsMock.mockResolvedValue({ 'a.png': true });
         const group = { id: 'g1', members: ['a.png', 'b.png'], chats: [] };
 
@@ -423,7 +423,7 @@ describe('validateGroup()', () => {
         expect(globalThis.fetch).not.toHaveBeenCalledWith(SAVE_URL, expect.anything());
     });
 
-    test('writes nothing for duplicate chat ids: opening a group never writes', async () => {
+    test('writes nothing for duplicate chat ids', async () => {
         existsMock.mockRejectedValue(new Error('network down'));
         const group = { id: 'g1', members: ['ghost.png'], chats: ['c1', 'c1', 'c2'] };
 
@@ -434,7 +434,7 @@ describe('validateGroup()', () => {
         expect(globalThis.fetch).not.toHaveBeenCalledWith(SAVE_URL, expect.anything());
     });
 
-    test('does nothing (no dirty save) when there is nothing to prune or dedupe', async () => {
+    test('does nothing when there is nothing to prune or dedupe', async () => {
         addResidentCharacter('alice.png', 'Alice');
         const group = { id: 'g1', members: ['alice.png'], chats: ['c1'] };
         const before = { members: [...group.members], chats: [...group.chats] };
@@ -471,7 +471,7 @@ describe('getGroupMembers()', () => {
         expect(getManyMock).not.toHaveBeenCalled();
     });
 
-    test('returns an explicit unresolved list instead of undefined holes for non-resident members', async () => {
+    test('returns an explicit unresolved list for non-resident members', async () => {
         addResidentCharacter('alice.png', 'Alice');
         getManyMock.mockResolvedValue(new Map());
         groupsStore.create({ id: 'g3', members: ['alice.png', 'missing.png'] });
@@ -483,7 +483,7 @@ describe('getGroupMembers()', () => {
         expect(getManyMock).toHaveBeenCalledWith(['missing.png']);
     });
 
-    test('falls back to the repository for a valid but non-resident member, and it lands in resolved, not unresolved', async () => {
+    test('resolves a valid non-resident member from the repository', async () => {
         const remote = { avatar: 'remote.png', name: 'Remote' };
         getManyMock.mockResolvedValue(new Map([['remote.png', remote]]));
         groupsStore.create({ id: 'g4', members: ['remote.png'] });
@@ -520,7 +520,7 @@ describe('buildGroupCandidateQuery()', () => {
     });
 });
 
-describe('the add-member picker shows the candidates a page at a time from the server', () => {
+describe('add-member picker', () => {
     const originalDollar = global.$;
     let searchOptionSelected = false;
     /** @type {import('../public/scripts/filters.js').FilterHelper} */
@@ -565,7 +565,7 @@ describe('the add-member picker shows the candidates a page at a time from the s
         return { rows: view.rows.map(row => ({ avatar: row.entity, name: row.name })), total: view.total };
     }
 
-    test('the first page is asked for once, at the page size shown, and later pages one at a time', async () => {
+    test('requests the first page once and later pages one at a time', async () => {
         const a = { avatar: 'a.png', name: 'A' };
         const b = { avatar: 'b.png', name: 'B' };
         queryMock.mockResolvedValueOnce({ rows: [a], total: 7 }).mockResolvedValueOnce({ rows: [b], total: 7 });
@@ -581,7 +581,7 @@ describe('the add-member picker shows the candidates a page at a time from the s
         expect(groupCandidatesFilter.applyFiltersCalls).toEqual([]);
     });
 
-    test('a rejected sort is asked for again in name order, with the warning, and later pages keep that order', async () => {
+    test('retries a rejected sort in name order with a warning', async () => {
         power_user.sort_field = 'made_up_field';
         queryMock
             .mockRejectedValueOnce(new CharacterQueryError('bad field', { status: 400, reason: 'invalid-sort-field' }))
@@ -599,7 +599,7 @@ describe('the add-member picker shows the candidates a page at a time from the s
         expect(unsupportedSortWarnings).toEqual(['made_up_field']);
     });
 
-    test('a search term is sent to the server in relevance order, with the members excluded', async () => {
+    test('sends a search term in relevance order without the members', async () => {
         groupCandidatesFilter.filterData.search = 'ali';
         queryMock.mockResolvedValue({ rows: [], total: 0 });
 
@@ -610,7 +610,7 @@ describe('the add-member picker shows the candidates a page at a time from the s
         expect(sort).toEqual({ field: 'search', order: 'asc' });
     });
 
-    test('the tag and fav filters are sent to the server', async () => {
+    test('sends the tag and fav filters to the server', async () => {
         groupCandidatesFilter.filterData.tag = { selected: ['t1'], excluded: ['t2'] };
         groupCandidatesFilter.filterData.fav = 'SELECTED';
         queryMock.mockResolvedValue({ rows: [], total: 0 });
@@ -620,7 +620,7 @@ describe('the add-member picker shows the candidates a page at a time from the s
         expect(queryMock.mock.calls[0][0]).toEqual({ tags: { include: ['t1'], exclude: ['t2'], mode: 'and' }, fav: true, excludeIds: [] });
     });
 
-    test('an excluded fav filter is sent as fav: false', async () => {
+    test('sends an excluded fav filter as fav: false', async () => {
         groupCandidatesFilter.filterData.fav = 'EXCLUDED';
         queryMock.mockResolvedValue({ rows: [], total: 0 });
 
@@ -629,7 +629,7 @@ describe('the add-member picker shows the candidates a page at a time from the s
         expect(queryMock.mock.calls[0][0]).toEqual({ fav: false, excludeIds: [] });
     });
 
-    test('the main list\'s "Search" option with no candidate term uses the saved sort, with no warning', async () => {
+    test('uses the saved sort for the "Search" option without a term', async () => {
         searchOptionSelected = true;
         power_user.sort_field = 'date_added';
         power_user.sort_order = 'desc';
@@ -641,7 +641,7 @@ describe('the add-member picker shows the candidates a page at a time from the s
         expect(unsupportedSortWarnings).toEqual([]);
     });
 
-    test('random order is the server\'s seeded order', async () => {
+    test('uses the server\'s seeded order for random sort', async () => {
         power_user.sort_order = 'random';
         const a = { avatar: 'a.png', name: 'A' };
         const b = { avatar: 'b.png', name: 'B' };
@@ -653,7 +653,7 @@ describe('the add-member picker shows the candidates a page at a time from the s
         expect(await showPage(1, 5)).toEqual({ rows: [a, b], total: 2 });
     });
 
-    test('a selected group filter shows no candidate and asks the server for none', async () => {
+    test('shows and requests no candidates for a group filter', async () => {
         groupCandidatesFilter.filterData.group = 'SELECTED';
 
         await printGroupCandidates();
@@ -663,7 +663,7 @@ describe('the add-member picker shows the candidates a page at a time from the s
         expect(queryMock).not.toHaveBeenCalled();
     });
 
-    test('a different server rejection is reported without silently falling back', async () => {
+    test('reports another server rejection without falling back', async () => {
         queryMock.mockRejectedValue(new CharacterQueryError('server exploded', { status: 500, reason: 'internal-error' }));
 
         await printGroupCandidates();
@@ -671,7 +671,7 @@ describe('the add-member picker shows the candidates a page at a time from the s
         expect(candidatesUi.show).not.toHaveBeenCalled();
     });
 
-    test('a network-level failure is reported without silently falling back', async () => {
+    test('reports a network failure without falling back', async () => {
         queryMock.mockRejectedValue(new TypeError('Failed to fetch'));
 
         await printGroupCandidates();
@@ -679,7 +679,7 @@ describe('the add-member picker shows the candidates a page at a time from the s
         expect(candidatesUi.show).not.toHaveBeenCalled();
     });
 
-    test('a late query answer cannot replace the candidates for a newer filter', async () => {
+    test('ignores a late query response for an older filter', async () => {
         let finishOld;
         queryMock.mockReturnValueOnce(new Promise(resolve => { finishOld = resolve; }))
             .mockResolvedValueOnce({ rows: [{ avatar: 'new.png', name: 'New' }], total: '~1' });
@@ -695,7 +695,7 @@ describe('the add-member picker shows the candidates a page at a time from the s
     });
 });
 
-describe('the held groups are brought up to the server\'s', () => {
+describe('cached group sync', () => {
     const originalFetch = globalThis.fetch;
     /** @type {Map<string, object>} */
     let served;
@@ -720,7 +720,7 @@ describe('the held groups are brought up to the server\'s', () => {
         globalThis.fetch = originalFetch;
     });
 
-    test('a held group changed on the server takes its fields as the server has them, and only held groups are read', async () => {
+    test('updates changed cached groups and fetches only cached ones', async () => {
         groupsStore.create({ id: 'g1', name: 'Old', members: ['a.png'], disabled_members: [], avatar_thumbnail_still: 's.webp' });
         groupsStore.create({ id: 'g2', name: 'Kept', members: [], disabled_members: [] });
         const held = groupsStore.get('g1');
@@ -738,7 +738,7 @@ describe('the held groups are brought up to the server\'s', () => {
         expect(groupsStore.get('g2')).toEqual({ id: 'g2', name: 'Kept', members: [], disabled_members: [] });
     });
 
-    test('a held group deleted, or not there when read, is let go', async () => {
+    test('drops a cached group that was deleted or missing', async () => {
         groupsStore.create({ id: 'g1', members: [], disabled_members: [] });
         groupsStore.create({ id: 'g2', members: [], disabled_members: [] });
 
@@ -748,7 +748,7 @@ describe('the held groups are brought up to the server\'s', () => {
         expect(groupsStore.has('g2')).toBe(false);
     });
 
-    test('when nothing held changed, nothing is read', async () => {
+    test('fetches nothing when no cached group changed', async () => {
         groupsStore.create({ id: 'g1', members: [], disabled_members: [] });
 
         const held = groupsStore.get('g1');

@@ -76,7 +76,7 @@ test.describe('copying and moving entries between worlds', () => {
         await openWorld(page, SHELF);
     });
 
-    test('a card copies its entry to another world, moves it, and duplicates it in its own', async ({ page }) => {
+    test('copies, moves and duplicates an entry from its card', async ({ page }) => {
         const before = await counts(page);
         await card(page, 'Book 10').hover();
         await card(page, 'Book 10').locator('.wb-card-more').click();
@@ -105,7 +105,7 @@ test.describe('copying and moving entries between worlds', () => {
         await expect(card(page, 'Book 11')).toHaveCount(1);
     });
 
-    test('an entry\'s page copies it to another world', async ({ page }) => {
+    test('copies an entry to another world from its page', async ({ page }) => {
         const before = await counts(page);
         await card(page, 'Book 20').locator('.wb-card-open').click();
         await pane(page).locator('.wb-entry-more').click();
@@ -115,7 +115,7 @@ test.describe('copying and moving entries between worlds', () => {
         await expect(pane(page).locator('.wb-entry')).toBeVisible();
     });
 
-    test('the selected rows are copied, then moved, to another world on the server', async ({ page }) => {
+    test('copies and then moves the selected rows to another world', async ({ page }) => {
         const before = await counts(page);
         await pane(page).getByRole('button', { name: '+ View' }).click();
         await pane(page).locator('.wb-vseg label').nth(1).click();

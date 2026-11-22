@@ -72,7 +72,7 @@ async function scrollThrough(page, count) {
     throw new Error(`the end of ${count} was never reached`);
 }
 
-test.describe('a long world is drawn whole as it is scrolled, and nothing drawn goes away', () => {
+test.describe('long worlds', () => {
     test.setTimeout(120_000);
     test.beforeEach(async ({ page }) => {
         await page.goto('/');
@@ -84,7 +84,7 @@ test.describe('a long world is drawn whole as it is scrolled, and nothing drawn 
         }
     });
 
-    test('1,200 entries: every one is drawn, in order, none jumping, and the cards span the page', async ({ page }) => {
+    test('renders all of 1,200 entries in order across the page', async ({ page }) => {
         await openWorld(page, 'Twelve Hundred');
         await expect(drawn(page).first()).toBeVisible();
         const grid = await page.locator('#Worldbuilding .wb-top').boundingBox();
@@ -94,7 +94,7 @@ test.describe('a long world is drawn whole as it is scrolled, and nothing drawn 
         await expect(drawn(page)).toHaveCount(1200);
     });
 
-    test('3,000 entries: the rest are read and kept as the page is scrolled', async ({ page }) => {
+    test('loads the rest of 3,000 entries while scrolling', async ({ page }) => {
         await openWorld(page, 'Three Thousand');
         await expect(drawn(page).first()).toBeVisible();
         expect(await drawn(page).count()).toBeLessThan(3000);
@@ -104,7 +104,7 @@ test.describe('a long world is drawn whole as it is scrolled, and nothing drawn 
         await expect(drawn(page)).toHaveCount(3000);
     });
 
-    test('drawn as rows, the rows fill the pane, are read as it is scrolled, and a view is renamed and deleted', async ({ page }) => {
+    test('fills the pane with rows and loads them while scrolling', async ({ page }) => {
         await openWorld(page, 'Three Thousand');
         await page.locator('#Worldbuilding').getByRole('button', { name: '+ View' }).click();
         await page.locator('#Worldbuilding .wb-vseg label', { hasText: 'Rows' }).click();

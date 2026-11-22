@@ -110,7 +110,7 @@ const rows = (host: HTMLElement) =>
         row.querySelector('.rm_stat_value')?.textContent,
     ]);
 
-test('the user stats are shown once the server answers, and closed at once, the server told afterwards', async () => {
+test('shows user stats on response and closes at once', async () => {
     const stand = mount();
     expect(stand.viewsRead()).toBe(0);
     stand.all.click();
@@ -145,7 +145,7 @@ test('the user stats are shown once the server answers, and closed at once, the 
     expect(stand.failed).toEqual([]);
 });
 
-test('a close the server refuses shows no error, and the stats stay closed', async () => {
+test('stays closed when the server rejects a close', async () => {
     const stand = mount();
     stand.all.click();
     flushSync();
@@ -160,7 +160,7 @@ test('a close the server refuses shows no error, and the stats stay closed', asy
     expect(stand.failed).toEqual([]);
 });
 
-test('stats the server says are closed close here too, and no close is sent', async () => {
+test('closes when the server reports the stats closed', async () => {
     const stand = mount();
     stand.all.click();
     flushSync();
@@ -172,7 +172,7 @@ test('stats the server says are closed close here too, and no close is sent', as
     expect(stand.sent.filter((s) => s.type === 'usageStats.close')).toHaveLength(0);
 });
 
-test('the character stats are of the character the panel shows; with none shown nothing is sent', async () => {
+test('requests stats for the visible character only', async () => {
     const stand = mount();
     stand.character.click();
     flushSync();
@@ -194,7 +194,7 @@ test('the character stats are of the character the panel shows; with none shown 
     expect(stand.sent.filter((s) => s.type === 'usageStats.show')).toHaveLength(1);
 });
 
-test('a refused show says the stats could not be loaded and shows nothing', async () => {
+test('shows a load error on a rejected show', async () => {
     const stand = mount(true);
     stand.all.click();
     flushSync();
@@ -203,7 +203,7 @@ test('a refused show says the stats could not be loaded and shows nothing', asyn
     expect(stand.host.querySelector('dialog')).toBeNull();
 });
 
-test('generation time names each unit above seconds only when it has any', () => {
+test('names only nonzero units above seconds', () => {
     const same = (text: string) => text;
     expect(generationTime(0, same)).toBe('0 seconds');
     expect(generationTime(61_500, same)).toBe('1 minute, 1 second');

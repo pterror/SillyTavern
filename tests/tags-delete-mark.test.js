@@ -112,13 +112,13 @@ async function queryIds(tags) {
 }
 
 describe('POST /api/tags/delete', () => {
-    test('a delete answers what it did: no refusal, the tag merged into, and that tag\'s definition', async () => {
+    test('returns the merge target and its definition', async () => {
         await seedLibrary();
         expect(await deleteTag('x', 'y')).toMatchObject({ result: 'ok', refused: [], mergedInto: 'y', target: { id: 'y', name: 'name-y' } });
         expect(await deleteTag('d')).toEqual({ result: 'ok', refused: [], mergedInto: null, target: null });
     });
 
-    test('an unknown merge target, the tag itself, or a target deleted with no merge: refused, nothing written', async () => {
+    test('rejects an invalid merge target without writing', async () => {
         await seedLibrary();
         await deleteTag('d');
         const before = (await (await post('/api/tags/manifest')).json()).changesSeq;
@@ -131,42 +131,42 @@ describe('POST /api/tags/delete', () => {
         expect((await tagsFor(['c1.png', 'c2.png', 'g1']))).toEqual({ 'c1.png': ['x'], 'c2.png': ['x', 'y'], g1: ['x'] });
     });
 
-    test('a deleted merge target is followed to its own target', async () => {
+    test('follows a deleted merge target to its own target', async () => {
         await seedLibrary();
         await deleteTag('y', 'z');
         expect(await deleteTag('x', 'y')).toMatchObject({ refused: [], mergedInto: 'z', target: { id: 'z' } });
     });
 
-    test('deleting a tag others merge into moves them onto its target', async () => {
+    test('moves tags merged into the deleted tag onto its target', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         await deleteTag('y', 'z');
         expect((await tagsFor(['c1.png', 'c2.png', 'g1']))).toEqual({ 'c1.png': ['z'], 'c2.png': ['z'], g1: ['z'] });
     });
 
-    test('a second delete keeps the first merge target', async () => {
+    test('keeps the first merge target on a second delete', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         expect(await deleteTag('x', 'z')).toEqual({ result: 'ok', refused: [{ id: 'x', reason: 'deleted' }], mergedInto: null, target: null });
         expect(await tagsFor(['c1.png'])).toEqual({ 'c1.png': ['y'] });
     });
 
-    test('deleting an id with no tag writes nothing', async () => {
+    test('writes nothing for an unknown id', async () => {
         await seedLibrary();
         const before = (await (await post('/api/tags/manifest')).json()).changesSeq;
         expect(await deleteTag('ghost', 'y')).toEqual({ result: 'ok', refused: [{ id: 'ghost', reason: 'missing' }], mergedInto: null, target: null });
         expect((await (await post('/api/tags/manifest')).json()).changesSeq).toBe(before);
     });
 
-    test('a non-string mergeInto is a 400', async () => {
+    test('400s for a non-string mergeInto', async () => {
         await seedLibrary();
         const response = await post('/api/tags/delete', { id: 'x', mergeInto: 5 });
         expect(response.status).toBe(400);
     });
 });
 
-describe('every tag definition read leaves a deleted tag out', () => {
-    test('the stored definitions and /by-ids', async () => {
+describe('tag definition reads', () => {
+    test('omits deleted tags from stored definitions and /by-ids', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
 
@@ -176,8 +176,8 @@ describe('every tag definition read leaves a deleted tag out', () => {
     });
 });
 
-describe('entity tag lists read a deleted tag as its merge target', () => {
-    test('/for: x reads as y, once where both are present; a tag with no target is gone', async () => {
+describe('entity tag lists', () => {
+    test('resolves x to y once in /for', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         await deleteTag('d');
@@ -186,7 +186,7 @@ describe('entity tag lists read a deleted tag as its merge target', () => {
         });
     });
 
-    test('group hash rows carry the tag_ids digest of the resolved list', async () => {
+    test('hashes group rows from the resolved tag list', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         const groupHash = hashUtils.groupDigestTagIdsHash({ tag_ids: ['y'] });
@@ -198,7 +198,7 @@ describe('entity tag lists read a deleted tag as its merge target', () => {
         expect(random.hashRows.find(r => r.id === 'g1').tagIdsHash).toBe(groupHash);
     });
 
-    test('a tag read answers a merged id with the live tag it reads as, chains followed', async () => {
+    test('resolves a merged id through merge chains', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         await deleteTag('y', 'z');
@@ -211,20 +211,20 @@ describe('entity tag lists read a deleted tag as its merge target', () => {
     });
 });
 
-describe('tag filters read a deleted tag as its merge target', () => {
-    test('include y matches rows of x, for characters and groups', async () => {
+describe('tag filters with merged tags', () => {
+    test('matches rows of x when including y', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         expect(await queryIds({ include: ['y'] })).toEqual({ ids: ['c1.png', 'c2.png', 'c3.png', 'g1'], total: 4 });
     });
 
-    test('include x acts on y', async () => {
+    test('includes y when including x', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         expect(await queryIds({ include: ['x'] })).toEqual({ ids: ['c1.png', 'c2.png', 'c3.png', 'g1'], total: 4 });
     });
 
-    test('and-mode counts x and y as one tag', async () => {
+    test('counts x and y as one tag in and-mode', async () => {
         await seedLibrary();
         await assign('c1.png', 'z');
         await deleteTag('x', 'y');
@@ -232,13 +232,13 @@ describe('tag filters read a deleted tag as its merge target', () => {
         expect(await queryIds({ include: ['x', 'y'], mode: 'and' })).toEqual({ ids: ['c1.png', 'c2.png', 'c3.png', 'g1'], total: 4 });
     });
 
-    test('exclude y also excludes rows of x', async () => {
+    test('excludes rows of x when excluding y', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         expect(await queryIds({ exclude: ['y'] })).toEqual({ ids: ['c4.png', 'c5.png', 'g2'], total: 3 });
     });
 
-    test('a tag deleted with no target: include matches nothing, or-mode drops it, exclude drops nothing', async () => {
+    test('ignores a tag deleted without a target', async () => {
         await seedLibrary();
         await deleteTag('d');
         expect(await queryIds({ include: ['d'] })).toEqual({ ids: [], total: 0 });
@@ -247,7 +247,7 @@ describe('tag filters read a deleted tag as its merge target', () => {
         expect(await queryIds({ exclude: ['d'] })).toEqual({ ids: ['c1.png', 'c2.png', 'c3.png', 'c4.png', 'c5.png', 'g1', 'g2'], total: 7 });
     });
 
-    test('an id list plus a tag filter (the per-row form)', async () => {
+    test('applies to an id list with a tag filter', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         const result = await user.store.lib.query({ ids: ['c1.png', 'c4.png', 'g1'], tags: { include: ['y'] }, sortField: 'name', limit: 100 });
@@ -258,7 +258,7 @@ describe('tag filters read a deleted tag as its merge target', () => {
 });
 
 describe('usage counts', () => {
-    test('a count takes x\'s carriers into y, leaves x out, and lists y as approximate until they have moved', async () => {
+    test('counts carriers of x toward y as approximate', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         await deleteTag('d');
@@ -276,12 +276,12 @@ describe('usage counts', () => {
         expect(approximate).toEqual([]);
     });
 
-    test('with nothing merging, the approximate list is empty', async () => {
+    test('lists nothing as approximate without merges', async () => {
         await seedLibrary();
         expect((await tagCounts(user.store.lib, ['x', 'y', 'z', 'd'])).approximate).toEqual([]);
     });
 
-    test('unused-tag count and prune keep a target used only through x', async () => {
+    test('keeps a target used only through x from pruning', async () => {
         await saveTags(['x', 'y', 'u']);
         await seedCharacter('c1.png');
         await assign('c1.png', 'x');
@@ -293,8 +293,8 @@ describe('usage counts', () => {
     });
 });
 
-describe('writes that name a deleted tag', () => {
-    test('/edit skips a deleted id', async () => {
+describe('writes naming a deleted tag', () => {
+    test('skips a deleted id in /edit', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         const edited = await post('/api/tags/edit', { id: 'x', patch: { name: 'renamed' } });
@@ -302,7 +302,7 @@ describe('writes that name a deleted tag', () => {
         expect(await listedTagIds()).toEqual(['d', 'y', 'z']);
     });
 
-    test('assign x writes y; assign of a tag with no target writes nothing', async () => {
+    test('assigns y when assigning x', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         await deleteTag('d');
@@ -313,7 +313,7 @@ describe('writes that name a deleted tag', () => {
         expect(await tagsFor(['c4.png', 'g2'])).toEqual({ 'c4.png': ['y', 'z'], g2: ['y', 'z'] });
     });
 
-    test('unassigning x removes nothing and answers deleted: its carriers are y\'s, however far the merge has got', async () => {
+    test('removes nothing when unassigning x', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         expect(await user.store.lib.tags.unassign('c2.png', 'x')).toBe('deleted');
@@ -322,7 +322,7 @@ describe('writes that name a deleted tag', () => {
         expect(await tagsFor(['c1.png', 'c2.png'])).toEqual({ 'c1.png': ['y'], 'c2.png': ['y'] });
     });
 
-    test('a card tag named like x resolves to y', async () => {
+    test('resolves a card tag named like x to y', async () => {
         await saveTags(['x', 'y']);
         await deleteTag('x', 'y');
         await seedCharacter('card.png', ['name-x']);
@@ -332,7 +332,7 @@ describe('writes that name a deleted tag', () => {
         expect(await tagsFor(['card.png'])).toEqual({ 'card.png': ['y'] });
     });
 
-    test('a card tag named like a tag deleted with no target does not resolve to it', async () => {
+    test('does not resolve a card tag to a tag deleted without a target', async () => {
         await saveTags(['d']);
         await deleteTag('d');
         await seedCharacter('card.png', ['name-d']);
@@ -344,7 +344,7 @@ describe('writes that name a deleted tag', () => {
 });
 
 describe('POST /api/tags/create and /api/tags/edit', () => {
-    test('bad input is a 400 and writes nothing', async () => {
+    test('400s for bad input without writing', async () => {
         await saveTags(['a']);
         const cases = [
             ['/api/tags/create', {}],
@@ -369,7 +369,7 @@ describe('POST /api/tags/create and /api/tags/edit', () => {
         expect((await storedTagDefinitions(user.store.lib)).map(({ id, name }) => ({ id, name }))).toEqual([{ id: 'a', name: 'name-a' }]);
     });
 
-    test('create answers { result, refused }: empty when created, exists, deleted', async () => {
+    test('returns { result, refused } from create', async () => {
         await saveTags(['m']);
         await deleteTag('m');
         jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -381,7 +381,7 @@ describe('POST /api/tags/create and /api/tags/edit', () => {
         expect((await storedTagDefinitions(user.store.lib)).find(t => t.id === 'n')).toEqual({ id: 'n', name: 'New', sort_order: 1, thing: A_THING });
     });
 
-    test('edit answers { result, refused }: empty when merged, missing, deleted', async () => {
+    test('returns { result, refused } from edit', async () => {
         await saveTags(['a', 'm']);
         await deleteTag('m');
         jest.spyOn(console, 'warn').mockImplementation(() => {});

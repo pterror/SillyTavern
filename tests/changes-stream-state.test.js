@@ -74,7 +74,7 @@ async function frameArrives(frames, match, within = 4000) {
     return false;
 }
 
-test('another session\'s change to the chat a tab is at is pushed with the state; the tab\'s own change is not pushed', async () => {
+test('pushes chat state changed by another session only', async () => {
     const stream = await openStream('?token=statetab0001&claim=1');
     try {
         expect(await frameArrives(stream.frames, f => f?.type === 'session')).toBe(true);
@@ -111,7 +111,7 @@ test('another session\'s change to the chat a tab is at is pushed with the state
     }
 });
 
-test('deleting a lorebook the tab\'s chat links pushes the state without it, even when the tab set the link', async () => {
+test('pushes the state without a deleted linked lorebook', async () => {
     const stream = await openStream('?token=statetab0002&claim=1');
     try {
         expect(await frameArrives(stream.frames, f => f?.type === 'session')).toBe(true);
@@ -140,7 +140,7 @@ test('deleting a lorebook the tab\'s chat links pushes the state without it, eve
     }
 });
 
-test('a write that changes no character or group sends no library change', async () => {
+test('sends no library change for a write without characters or groups', async () => {
     const stream = await openStream();
     try {
         await user.store.lib.tags.create({ id: 'state-stream-tag', name: 'State stream tag' }, { freeName: false });

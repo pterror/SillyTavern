@@ -151,7 +151,7 @@ async function seedLibrary() {
 const NAME_ASC = { field: 'name', order: 'asc' };
 
 describe('/query filter.group', () => {
-    test('JSON: only groups, or only characters, in the includeGroups row shape; hidden counts every entity', async () => {
+    test('lists only groups or only characters in JSON mode', async () => {
         await seedLibrary();
 
         const groups = await queryJson({ filter: { includeGroups: true, group: true }, sort: NAME_ASC, page: 1, pageSize: 1, want: ['rows', 'total', 'hidden'] });
@@ -186,7 +186,7 @@ describe('/query filter.group', () => {
         expect(await response.json()).toMatchObject({ reason: 'group-requires-include-groups' });
     }, 30000);
 
-    test('hash mode through the client repository, and from its unchanged cache', async () => {
+    test('filters in hash mode through the client repository and its cache', async () => {
         await seedLibrary();
         const repository = new repositoryModule.CharacterRepository(/** @type {any} */ ({ get: () => undefined, has: () => false, onChange: () => noop }));
 
@@ -205,7 +205,7 @@ describe('/query filter.group', () => {
     test.each([
         ['name order', NAME_ASC],
         ['relevance order', { field: 'search' }],
-    ])('with a search term, in %s', async (_, sort) => {
+    ])('filters with a search term in %s', async (_, sort) => {
         await seedCharacter('Vlad.png', { name: 'Vlad the Vampire', file: true });
         await seedCharacter('Anna.png', { name: 'Anna the Vampire', file: true });
         await seedCharacter('Human.png', { name: 'Human', file: true });

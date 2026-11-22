@@ -184,7 +184,7 @@ test.describe('raw-action send request log', () => {
         await mock.close();
     });
 
-    test('a llama.cpp send runs no browser prompt assembly', async ({ page }) => {
+    test('skips browser prompt assembly for a llama.cpp send', async ({ page }) => {
         const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const greeting = `Hello from the greeting ${stamp}.`;
         const avatar = await createCharacter(page, `RawActionLog-${stamp}`, greeting);
@@ -226,7 +226,7 @@ test.describe('raw-action send request log', () => {
         expect(tokenized[1].filter(text => tokenized[0].includes(text))).toEqual([]);
     });
 
-    test('a non-streaming llama.cpp answer with no readable reply shows that it was not saved', async ({ page }) => {
+    test('warns that an unreadable non-streaming llama.cpp reply was not saved', async ({ page }) => {
         const unreadable = await startMockLlamaCpp({ completion: () => ({ unexpected_field: 'Secret unreadable reply.' }) });
         try {
             const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
@@ -246,7 +246,7 @@ test.describe('raw-action send request log', () => {
     });
 
     for (const streaming of [false, true]) {
-        test(`two ${streaming ? 'streaming' : 'non-streaming'} llama.cpp sends store each user message once, and the page holds the stored ids`, async ({ page }) => {
+        test(`stores each user message once across two ${streaming ? 'streaming' : 'non-streaming'} llama.cpp sends`, async ({ page }) => {
             const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
             const avatar = await createCharacter(page, `RawActionTwice-${stamp}`, `Hello from the greeting ${stamp}.`);
             await openCharacter(page, avatar);
@@ -287,7 +287,7 @@ test.describe('raw-action send request log', () => {
     }
 
     for (const streaming of [false, true]) {
-        test(`a ${streaming ? 'streaming' : 'non-streaming'} llama.cpp send that fails, then one that works, store the first user message once`, async ({ page }) => {
+        test(`stores the first user message once after a failed ${streaming ? 'streaming' : 'non-streaming'} llama.cpp send`, async ({ page }) => {
             const failing = await startMockLlamaCpp({ completion: n => (n === 1 ? null : { content: `Mock reply ${n}.` }) });
             try {
                 const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
@@ -344,7 +344,7 @@ test.describe('raw-action send request log', () => {
         },
     }));
     for (const sender of senders) {
-        test(`${sender.name}: the page takes on the stored user message from an error answer`, async ({ page }) => {
+        test(`adopts the stored user message from an error response (${sender.name})`, async ({ page }) => {
             const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
             const avatar = await createCharacter(page, `RawActionAdopt-${stamp}`, `Hello from the greeting ${stamp}.`);
             await openCharacter(page, avatar);
@@ -382,7 +382,7 @@ test.describe('raw-action send request log', () => {
         });
     }
 
-    test('a send clicked after a streamed reply shows the button again, while the previous send is still finishing, goes out', async ({ page }) => {
+    test('sends a message clicked while the previous streamed send is finishing', async ({ page }) => {
         const slow = await startMockLlamaCpp({ streamDelayMs: 5000 });
         await page.route('**/generate/stop/**', async (route) => {
             await new Promise(resolve => setTimeout(resolve, 1500));
@@ -449,7 +449,7 @@ test.describe('raw-action send request log', () => {
     const isQueued = (page) => page.locator('#send_but').evaluate(button => button.classList.contains('send_queued'));
 
     for (const [name, action] of [['a second click cancels it', 'click'], ['Enter keeps it queued', 'enter']]) {
-        test(`a send in the gap shows as queued, and ${name}`, async ({ page }) => {
+        test(`marks a send in the gap as queued (${name})`, async ({ page }) => {
             const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
             const avatar = await createCharacter(page, `RawActionQueued-${stamp}`, `Hello from the greeting ${stamp}.`);
             await openCharacter(page, avatar);
@@ -484,7 +484,7 @@ test.describe('raw-action send request log', () => {
         });
     }
 
-    test('a send queued in the gap is cancelled by a chat change, with a toast, and its text stays in that chat\'s draft', async ({ page }) => {
+    test('cancels a queued send on chat change and keeps its text as a draft', async ({ page }) => {
         const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const avatar = await createCharacter(page, `RawActionQueuedA-${stamp}`, `Hello from the greeting ${stamp}.`);
         const other = await createCharacter(page, `RawActionQueuedB-${stamp}`, `Hello from the other greeting ${stamp}.`);
@@ -513,7 +513,7 @@ test.describe('raw-action send request log', () => {
         await expect(page.locator('#chat .mes[mesid="3"]')).toHaveCount(0);
     });
 
-    test('Enter during a generation does nothing, as before', async ({ page }) => {
+    test('ignores Enter during a generation', async ({ page }) => {
         const slow = await startMockLlamaCpp({ streamDelayMs: 3000 });
         try {
             const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;

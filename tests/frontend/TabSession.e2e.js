@@ -63,7 +63,7 @@ async function moveToNewCharacter(page) {
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 500));
 
-test('two tabs open at once never share a session; closing one and opening a new tab comes back to it', async ({ browser, baseURL }) => {
+test('gives two open tabs separate sessions', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         const first = await freshTab(context);
@@ -83,7 +83,7 @@ test('two tabs open at once never share a session; closing one and opening a new
     }
 });
 
-test('fresh tabs on two devices at once never get the same session', async ({ browser, baseURL }) => {
+test('gives fresh tabs on two devices separate sessions', async ({ browser, baseURL }) => {
     const setup = await browser.newContext({ baseURL });
     const one = await browser.newContext({ baseURL });
     const two = await browser.newContext({ baseURL });
@@ -102,7 +102,7 @@ test('fresh tabs on two devices at once never get the same session', async ({ br
     }
 });
 
-test('a restored tab goes on with its own session', async ({ browser, baseURL }) => {
+test('resumes its own session in a restored tab', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         const page = await freshTab(context);
@@ -118,7 +118,7 @@ test('a restored tab goes on with its own session', async ({ browser, baseURL })
     }
 });
 
-test('a duplicated tab forks the session: the history so far, then each moves on its own', async ({ browser, baseURL }) => {
+test('forks the session for a duplicated tab', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         const original = await freshTab(context);
@@ -141,7 +141,7 @@ test('a duplicated tab forks the session: the history so far, then each moves on
     }
 });
 
-test('a restored tab whose session another tab took resumes at its own last place', async ({ browser, baseURL }) => {
+test('resumes a restored tab at its last place when its session was taken', async ({ browser, baseURL }) => {
     const here = await browser.newContext({ baseURL });
     const elsewhere = await browser.newContext({ baseURL });
     try {
@@ -175,7 +175,7 @@ async function withoutWebLocks(context) {
     });
 }
 
-test('without Web Locks, a duplicated tab still forks: the later loaded of two tabs sharing a token takes a new one', async ({ browser, baseURL }) => {
+test('forks a duplicated tab without Web Locks', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         await withoutWebLocks(context);
@@ -203,7 +203,7 @@ test('without Web Locks, a duplicated tab still forks: the later loaded of two t
     }
 });
 
-test('a stream that fails to connect does not hold the page; the tab goes on without a session and takes the one the stream gives it', async ({ browser, baseURL }) => {
+test('continues without a session when the stream fails to connect', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         let down = true;

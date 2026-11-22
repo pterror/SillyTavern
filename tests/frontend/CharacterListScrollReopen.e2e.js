@@ -26,7 +26,7 @@ for (const { layout, width, height } of [
     { layout: 'mobile', width: 450, height: 600 },
 ]) {
     for (const stacked of [false, true]) {
-        test(`${layout}, stacked drawers ${stacked ? 'on' : 'off'}: reopening character management keeps the list's scroll position`, async ({ page }) => {
+        test(`${layout}, stacked drawers ${stacked ? 'on' : 'off'}: keeps the list scroll position on reopen`, async ({ page }) => {
             await page.setViewportSize({ width, height });
             await testSetup.awaitST({ page });
             await awaitAppReady(page);

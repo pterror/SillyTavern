@@ -4,7 +4,7 @@ import { createCharacter, openCharacter } from './llamacpp-mock.js';
 import { connectOpenAICompat, startOpenAICompat } from './openai-mock.js';
 
 for (const streaming of [true, false]) {
-    test(`prompt details load on opening the panel, never after a reply (${streaming ? 'streaming' : 'whole'})`, async ({ page }) => {
+    test(`loads prompt details on opening the panel, never after a reply (${streaming ? 'streaming' : 'whole'})`, async ({ page }) => {
         const mock = await startOpenAICompat();
         try {
             await testSetup.awaitST({ page });

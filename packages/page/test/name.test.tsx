@@ -7,7 +7,7 @@ import { Name, inlineName, nameElement } from '../src/name.tsx';
 
 const ilse: Named = { thing: '42', text: 'Ilse Varro', shownAs: 'name' };
 
-test("a name is its look's box around one span with the thing's class, following the label", () => {
+test("renders a style box around one span with the thing's class", () => {
     const host = document.createElement('div');
     const [named, setNamed] = createSignal<Named>(ilse);
     const dispose = render(() => <Name named={named()} />, host);
@@ -29,7 +29,7 @@ test("a name is its look's box around one span with the thing's class, following
     dispose();
 });
 
-test('a place with a picture puts it on both sides, outside the name span, and selection marks the span', () => {
+test('renders the picture on both sides and marks selection', () => {
     const host = document.createElement('div');
     const [selected, setSelected] = createSignal(false);
     const dispose = render(() => <Name named={ilse} picture="/thumb/ilse.png" selected={selected()} />, host);
@@ -54,7 +54,7 @@ const shape = (node: Element): unknown => ({
     children: [...node.children].map(shape),
 });
 
-test('the plain-DOM form draws the same markup as the component', () => {
+test('renders the same markup with nameElement as the component', () => {
     for (const options of [
         {},
         { picture: '/thumb/ilse.png' },
@@ -68,7 +68,7 @@ test('the plain-DOM form draws the same markup as the component', () => {
     }
 });
 
-test("a name written in a text is wrapped in its look's box, which carries its picture, around the name's own span", () => {
+test('wraps an inline name in a style box with its picture', () => {
     expect(inlineName('42', '/look-images/a.png')).toEqual([
         {
             class: 'name-box look-box-42 name-inline',

@@ -12,10 +12,10 @@ const ENTRIES = {
 /** @param {string} stamp */
 const bookOf = (stamp) => `Phone-${stamp}`;
 
-test.describe('the worlds page on a phone', () => {
+test.describe('worlds page on a phone', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('a tapped name in the chat brings its card up from the bottom, and Open opens the entry', async ({ page }) => {
+    test('shows a tapped chat name\'s card as a bottom sheet', async ({ page }) => {
         test.setTimeout(120_000);
         const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const book = bookOf(stamp);
@@ -76,7 +76,7 @@ test.describe('the worlds page on a phone', () => {
         }
     });
 
-    test('the world is one column of cards; an entry opens over it, with its own bar, and the back arrow goes back', async ({ page }) => {
+    test('shows the world as one column and opens entries over it', async ({ page }) => {
         test.setTimeout(90_000);
         const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         const book = bookOf(stamp);

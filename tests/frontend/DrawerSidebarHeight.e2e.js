@@ -20,7 +20,7 @@ function verticalExtent(page, id) {
     });
 }
 
-test.describe('Sidebar drawers are full height', () => {
+test.describe('sidebar drawer height', () => {
     test.beforeEach(testSetup.awaitST);
 
     test.beforeEach(async ({ page }) => {
@@ -33,7 +33,7 @@ test.describe('Sidebar drawers are full height', () => {
     });
 
     for (const position of ['top', 'bottom', 'left', 'right']) {
-        test(`with the drawer bar at the ${position}`, async ({ page }) => {
+        test(`fills the height with the drawer bar at the ${position}`, async ({ page }) => {
             await setDrawerBarPosition(page, position);
             await page.evaluate(() => document.getElementById('right-nav-panel').classList.remove('galleryFullscreen'));
             for (const [icon, id] of [['#leftNavDrawerIcon', 'left-nav-panel'], ['#charInfoDrawerIcon', 'char-info-panel'], ['#rightNavDrawerIcon', 'right-nav-panel']]) {

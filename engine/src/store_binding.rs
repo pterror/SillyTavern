@@ -312,7 +312,7 @@ impl ToNapiValue for JsText {
 
 #[cfg(test)]
 #[test]
-fn lone_surrogates_are_pieces_of_their_own() {
+fn lone_surrogates_are_own_pieces() {
     let t = |s: &[u16]| lone_surrogate_pieces(s);
     assert_eq!(t(&[0x61, 0x62]), None);
     assert_eq!(t(&[0xd83d, 0xde00, 0x61]), None);

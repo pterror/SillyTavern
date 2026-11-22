@@ -51,10 +51,10 @@ function shownText(page) {
 
 const stamp = () => `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 
-test.describe('the greeting a card shows', () => {
+test.describe('current card greeting', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('is the last one paged to, however quickly the pager moves, after a reload too', async ({ page }) => {
+    test('keeps the last paged greeting after fast paging and reload', async ({ page }) => {
         test.setTimeout(90000);
         const s = stamp();
         const g = Array.from({ length: 7 }, (_, i) => `Greeting ${i} ${s}`);

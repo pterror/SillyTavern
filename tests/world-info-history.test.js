@@ -57,7 +57,7 @@ async function kinds(id, field) {
 }
 
 describe('world-info history', () => {
-    test('each committed write is a change with who made it and when', async () => {
+    test('records each committed write with author and time', async () => {
         await makeBook();
         const id = await entity(0);
         const before = Date.now();
@@ -84,7 +84,7 @@ describe('world-info history', () => {
         expect(fields.fields).toContain(ORDER);
     });
 
-    test('a deleted entry is listed and restored under its uid, or another when that is taken', async () => {
+    test('restores a deleted entry under its uid or a free one', async () => {
         await makeBook();
         const id = await entity(1);
         const read = async () => /** @type {any} */ (await books.read('b')).entries;
@@ -110,7 +110,7 @@ describe('world-info history', () => {
         expect(await books.restore('b', id, ALICE)).toBe('no entry');
     });
 
-    test('a revert is a new change, and the entry index follows a displayIndex set back', async () => {
+    test('records a revert as a new change', async () => {
         await makeBook();
         const id = await entity(0);
         await books.editEntry('b', 0, { key: ['dragon'], content: 'Gone.', order: 100, displayIndex: 5 }, ALICE);
@@ -129,7 +129,7 @@ describe('world-info history', () => {
         expect(await books.revert('b', 0, '\u0001relations', first.id, ALICE)).toBe('relations change by their own actions');
     });
 
-    test('forgetting leaves a marker or nothing, never the current value', async () => {
+    test('never forgets the current value', async () => {
         await makeBook();
         const id = await entity(0);
         const long = `${'The village keeps its watch from the tower. '.repeat(8)}`;

@@ -50,7 +50,7 @@ async function useBackend(page, backend) {
 test.describe('text generation settings panel', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('an edit is stored, and upstream\'s textgenerationwebui_settings reads it', async ({ page }) => {
+    test('stores an edit and exposes it through textgenerationwebui_settings', async ({ page }) => {
         await useBackend(page, 'llamacpp');
         await expect(page.locator('#temp_counter_textgenerationwebui')).toBeAttached();
         await edit(page, '#temp_counter_textgenerationwebui', '0.45');
@@ -60,7 +60,7 @@ test.describe('text generation settings panel', () => {
         expect(await page.evaluate(() => stTest.context().textCompletionSettings.temp)).toBe(0.45);
     });
 
-    test('neutralize sets the samplers; top K is off as each backend takes it', async ({ page }) => {
+    test('neutralizes samplers with top K off per backend', async ({ page }) => {
         await useBackend(page, 'vllm');
         await expect(page.locator('#top_k_counter_textgenerationwebui')).toBeAttached();
         await edit(page, '#temp_counter_textgenerationwebui', '1.6');
@@ -73,7 +73,7 @@ test.describe('text generation settings panel', () => {
         expect((await stored(page)).textgenerationwebui_settings.top_k).toBe(-1);
     });
 
-    test('the sampler select decides what shows once prioritized, the old blocks too, and stays after a reload', async ({ page }) => {
+    test('shows prioritized samplers from the sampler select across reloads', async ({ page }) => {
         await useBackend(page, 'llamacpp');
         await expect(page.locator('#top_p_textgenerationwebui')).toBeAttached();
         await page.evaluate(() => /** @type {HTMLElement} */ (document.querySelector('#samplerSelectButton')).click());
@@ -94,7 +94,7 @@ test.describe('text generation settings panel', () => {
         expect((await stored(page)).power_user.sampler_select.llamacpp).toEqual({ manual: true, shown: ['temp'] });
     });
 
-    test('the sampler select the old page kept in the browser moves to the server, once', async ({ page }) => {
+    test('migrates the browser-stored sampler select to the server once', async ({ page }) => {
         await useBackend(page, 'tabby');
         await page.evaluate(async () => {
             const { localforage } = await import('/lib.js');

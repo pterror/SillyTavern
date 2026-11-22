@@ -106,7 +106,7 @@ describe('POST /api/tags/unused-count and /api/tags/prune', () => {
         expect(await usage()).toEqual({ onChar: 1 });
     });
 
-    test('keeps a tag carried only by a character written in a batch of imports', async () => {
+    test('keeps a tag used only by a batch-imported character', async () => {
         await saveTags(['pendingTag']);
         user.store.lib.beginBatch();
         try {
@@ -121,7 +121,7 @@ describe('POST /api/tags/unused-count and /api/tags/prune', () => {
         }
     });
 
-    test('deletes at most `limit` per call and reports whether more remain', async () => {
+    test('deletes at most `limit` tags per call', async () => {
         await saveTags(['a', 'b', 'c']);
 
         const first = await (await post('/api/tags/prune', { limit: 2 })).json();

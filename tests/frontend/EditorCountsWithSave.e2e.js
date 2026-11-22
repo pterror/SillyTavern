@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 import { startLlamaCpp, createCharacter, openCharacter, connectLlamaCpp } from './llamacpp-mock.js';
 
-test('the persona description and the author\'s note are counted in the answers to their saves, not by the page', async ({ page }) => {
+test('counts the persona description and author\'s note from their save responses', async ({ page }) => {
     const s = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
     const mock = await startLlamaCpp();
     try {

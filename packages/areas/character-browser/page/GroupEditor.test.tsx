@@ -33,7 +33,7 @@ const initial: GroupEditorView = {
     activeChat: false,
 };
 
-test('snapshots retain focused fields while a different editor session disposes its text widgets', () => {
+test("keeps focused fields while disposing another session's widgets", () => {
     const state = createGroupEditor();
     const disposeText = vi.fn();
     const old = {

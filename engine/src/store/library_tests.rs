@@ -729,7 +729,7 @@ fn tag_records() -> Vec<Record> {
 }
 
 #[test]
-fn pages_follow_every_change_through_flushes_cleaning_and_reopening() {
+fn pages_follow_every_change() {
     let dir = temp_dir("pages");
     let mut lib = Lib {
         m: BTreeMap::new(),
@@ -767,7 +767,7 @@ fn pages_follow_every_change_through_flushes_cleaning_and_reopening() {
 }
 
 #[test]
-fn a_merged_tags_carriers_read_as_the_targets_before_and_after_the_fold() {
+fn merged_tag_carriers_read_as_target() {
     let dir = temp_dir("merge");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let (a, b) = (900, 901);
@@ -864,7 +864,7 @@ fn a_merged_tags_carriers_read_as_the_targets_before_and_after_the_fold() {
 }
 
 #[test]
-fn a_field_has_one_head_whatever_kind_of_value_it_holds() {
+fn field_has_one_head() {
     use super::library_read::Stored;
     let dir = temp_dir("one-head");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
@@ -937,7 +937,7 @@ fn a_field_has_one_head_whatever_kind_of_value_it_holds() {
 }
 
 #[test]
-fn an_entity_key_is_taken_once_and_deleting_frees_everything_it_held() {
+fn entity_key_unique_until_deleted() {
     let dir = temp_dir("delete");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     s.commit_wait(vec![create(900, TAG, "t", 0)]).unwrap();
@@ -1046,7 +1046,7 @@ fn an_entity_key_is_taken_once_and_deleting_frees_everything_it_held() {
 }
 
 #[test]
-fn permute_is_a_bijection_and_unpermute_its_inverse() {
+fn permute_is_invertible_bijection() {
     for n in [1u64, 2, 3, 7, 64, 1000] {
         let mut seen = vec![false; n as usize];
         for i in 0..n {
@@ -1059,7 +1059,7 @@ fn permute_is_a_bijection_and_unpermute_its_inverse() {
 }
 
 #[test]
-fn a_bulk_load_into_an_empty_library_numbers_every_scope() {
+fn bulk_load_numbers_every_scope() {
     for failpoint in [0u8, 2] {
         let dir = temp_dir("bulk-numbers");
         let mut lib = Lib {
@@ -1133,7 +1133,7 @@ fn entity_feed(s: &Store, after: u64) -> Vec<(u64, Option<String>)> {
 }
 
 #[test]
-fn the_entity_change_feed_holds_each_entity_once_at_its_last_change() {
+fn change_feed_lists_entity_once() {
     let dir = temp_dir("feed");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     for e in 1..=3 {
@@ -1161,7 +1161,7 @@ fn the_entity_change_feed_holds_each_entity_once_at_its_last_change() {
 }
 
 #[test]
-fn the_local_import_records_follow_their_paths_and_a_duplicates_delete() {
+fn local_import_records_follow_paths() {
     use super::local_import;
     let dir = temp_dir("local-import");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();

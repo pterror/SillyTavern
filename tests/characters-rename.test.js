@@ -84,8 +84,8 @@ async function seedCharacterWithFile(avatar, overrides = {}) {
     await fixture.writeCardWithImage(user, avatar, JSON.stringify(card), buffer);
 }
 
-describe('POST /api/characters/rename (design doc §9 phase 4d: collapses to a card-data edit)', () => {
-    test('keeps the same avatar/id in the response - no file move', async () => {
+describe('POST /api/characters/rename', () => {
+    test('keeps the same avatar id without moving files', async () => {
         await seedCharacterWithFile('11ee9c30-3aaa-7000-8000-000000000001.png');
         const imageBefore = await avatars.avatarPathOf(user.store.lib, directories, '11ee9c30-3aaa-7000-8000-000000000001.png');
 
@@ -101,7 +101,7 @@ describe('POST /api/characters/rename (design doc §9 phase 4d: collapses to a c
         expect(await avatars.avatarPathOf(user.store.lib, directories, '11ee9c30-3aaa-7000-8000-000000000001.png')).toBe(imageBefore);
     });
 
-    test('updates the display name in the card payload', async () => {
+    test('updates the name in the card', async () => {
         await seedCharacterWithFile('11ee9c30-3aaa-7000-8000-000000000002.png', { name: 'Old Name', data: { name: 'Old Name', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
 
         await postJson('/api/characters/rename', {
@@ -126,7 +126,7 @@ describe('POST /api/characters/rename (design doc §9 phase 4d: collapses to a c
         expect(fs.existsSync(path.join(chatsDir, 'a.jsonl'))).toBe(true);
     });
 
-    test('never changes date_added (id is immutable, so there is no old-row/new-row carry-forward to get wrong)', async () => {
+    test('never changes date_added', async () => {
         const avatar = '11ee9c30-3aaa-7000-8000-000000000004.png';
         await seedCharacterWithFile(avatar);
         const before = await user.store.lib.entity(TYPE.character, avatar);
@@ -138,14 +138,14 @@ describe('POST /api/characters/rename (design doc §9 phase 4d: collapses to a c
         expect(after.added).toBe(before.added);
     });
 
-    test('400s when avatar_url or new_name is missing', async () => {
+    test('returns 400 when avatar_url or new_name is missing', async () => {
         const r1 = await postJson('/api/characters/rename', { new_name: 'X' });
         expect(r1.status).toBe(400);
         const r2 = await postJson('/api/characters/rename', { avatar_url: 'x.png' });
         expect(r2.status).toBe(400);
     });
 
-    describe('past chats: "No" keeps the names messages were sent under', () => {
+    describe('past chat names', () => {
         const avatar = '11ee9c30-3aaa-7000-8000-000000000010.png';
         const wait = () => new Promise(resolve => setTimeout(resolve, 5));
         const rename = (name, pastChats) => postJson('/api/characters/rename', { avatar_url: avatar, new_name: name, rename_past_chats: pastChats });
@@ -169,7 +169,7 @@ describe('POST /api/characters/rename (design doc §9 phase 4d: collapses to a c
             await seedCharacterWithFile(avatar, { name: 'First', data: { name: 'First', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         });
 
-        test('No: older messages keep the old name, newer ones show the new', async () => {
+        test('keeps the old name on older messages after No', async () => {
             const a = await say('a', null, Date.now() - 10000);
             const response = await rename('Second', false);
             expect(await response.json()).toEqual({ avatar });
@@ -181,7 +181,7 @@ describe('POST /api/characters/rename (design doc §9 phase 4d: collapses to a c
             expect(JSON.stringify(card)).not.toContain('history:name');
         });
 
-        test('Yes: every message shows the new name, and answers past_chats_renamed', async () => {
+        test('shows the new name everywhere after Yes', async () => {
             const a = await say('a', null, Date.now() - 10000);
             const response = await rename('Second', true);
             expect(await response.json()).toEqual({ avatar, past_chats_renamed: 0 });
@@ -190,7 +190,7 @@ describe('POST /api/characters/rename (design doc §9 phase 4d: collapses to a c
             expect(await shown(b)).toEqual(['Second', 'Second']);
         });
 
-        test('renames chain, and a Yes after No renames shows the newest name everywhere', async () => {
+        test('shows the newest name everywhere after chained renames', async () => {
             const a = await say('a', null, Date.now() - 10000);
             await rename('Second', false);
             await wait();
@@ -219,7 +219,7 @@ describe('POST /api/characters/rename (design doc §9 phase 4d: collapses to a c
             expect(await shown(b)).toEqual(['First', 'Second']);
         });
 
-        test('the history is stored as one item per entry and reads back as the same list through a reopen', async () => {
+        test('stores the history one item per entry', async () => {
             const { NAME_HISTORY, renamesOf } = await import('../src/library-codes.js');
             const { storedValues } = await import('../src/entity-values.js');
             const stored = async () => storedValues(await user.store.lib.entity(TYPE.character, avatar));
