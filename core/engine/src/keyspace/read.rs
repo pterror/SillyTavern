@@ -44,7 +44,7 @@ fn values_in<'a>(ks: &Keyspace, layers: impl Iterator<Item = Layer<'a>>, key: &[
     let prefix = ks.prefix_of(key);
     for l in layers {
         let v = match l {
-            Layer::Run(r) => r.get(key, prefix, ks.cache(), &ks.counts)?,
+            Layer::Run(r) => r.get(key, prefix, ks.cache(), &ks.counts, true)?,
             l => l.with(|m, seq| mem_get(m, seq, key)).flatten(),
         };
         if let Some(v) = v {

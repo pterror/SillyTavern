@@ -285,7 +285,7 @@ fn read_run(run: Arc<Run>, rng: &mut Rng, keys: &[Vec<u8>]) {
         })
         .collect();
     for p in &probes {
-        let _ = run.get(p, None, &cache, &counts);
+        let _ = run.get(p, None, &cache, &counts, true);
     }
     probes.sort();
     let _ = run.estimate(&probes[0], &probes[probes.len() - 1], &cache, &counts);
@@ -332,7 +332,7 @@ fn fuzz_runs_read_back_and_damaged_ones_never_panic() {
         let cache = Cache::new(1 << 20);
         let counts = ReadCounts::default();
         for (k, v) in &es {
-            assert_eq!(run.get(k, None, &cache, &counts).unwrap().as_ref(), Some(v));
+            assert_eq!(run.get(k, None, &cache, &counts, true).unwrap().as_ref(), Some(v));
         }
         let mut it = RunIter::new(run.clone(), &[], Some(&cache), Some(&counts)).unwrap();
         for (k, v) in &es {

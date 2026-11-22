@@ -754,7 +754,7 @@ impl Keyspace {
 
     /// What writing `v` at `key` over `older` makes dead: the entries it hides down to the first that isn't an
     /// operand, and a deletion itself, which only a merge into the oldest run drops. A hidden deletion was
-    /// counted when it was written.
+    /// counted when it was written. The data blocks it reads stay out of the cache, which keeps what reads use.
     fn shadows(&self, key: &[u8], v: &Val, older: &[Arc<Run>]) -> KsResult<u64> {
         if v.is_partial() {
             return Ok(0);
@@ -766,7 +766,7 @@ impl Keyspace {
         };
         let prefix = self.prefix_of(key);
         for r in older {
-            if let Some(e) = r.get(key, prefix, &self.pool.cache, &self.counts)? {
+            if let Some(e) = r.get(key, prefix, &self.pool.cache, &self.counts, false)? {
                 if e != Val::Del {
                     dead += run::entry_size(key, &e);
                 }

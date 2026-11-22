@@ -373,8 +373,8 @@ pub struct Run {
     /// The distinct prefixes of its keys its filter holds; with no filter, none.
     pub prefixes: u64,
     filter_bytes: u64,
-    /// The index of its prefix filter's blocks, by the last prefix each holds.
-    filters: Option<Arc<Block>>,
+    /// Its prefix filter's blocks, by the last prefix each holds, in order.
+    filters: Option<Vec<(Box<[u8]>, Handle)>>,
     pub obsolete: AtomicBool,
 }
 
@@ -456,7 +456,18 @@ impl Run {
         };
         run.top = run.read_block(meta.top, KIND_INDEX, None, None)?;
         if let Some(h) = meta.filter {
-            run.filters = Some(run.read_block(h, KIND_INDEX, None, None)?);
+            let index = run.read_block(h, KIND_INDEX, None, None)?;
+            let mut filters = Vec::new();
+            let mut c = Cursor::first(index).map_err(|e| run.corrupt(e))?;
+            while c.valid {
+                let h = c
+                    .put_bytes()
+                    .and_then(Handle::parse)
+                    .ok_or_else(|| run.corrupt("a prefix filter's index entry isn't a handle".into()))?;
+                filters.push((c.key.clone().into_boxed_slice(), h));
+                c.advance().map_err(|e| run.corrupt(e))?;
+            }
+            run.filters = Some(filters);
         }
         Ok(run)
     }
@@ -468,14 +479,11 @@ impl Run {
     /// Whether the run may hold a key with prefix `p`, by the block of its filter holding the prefixes up to `p`'s,
     /// read through the cache.
     pub fn may_hold_prefix(&self, p: &[u8], cache: &Cache, counts: &ReadCounts) -> KsResult<bool> {
-        let Some(index) = &self.filters else { return Ok(true) };
-        let at = SEEK_KEY.with_borrow_mut(|k| index.seek_at_least(p, k)).map_err(|e| self.corrupt(e))?;
-        let Some(at) = at else { return Ok(false) };
-        let h = index
-            .put_bytes(at)
-            .and_then(Handle::parse)
-            .ok_or_else(|| self.corrupt("a prefix filter's index entry isn't a handle".into()))?;
-        let b = self.read_block(h, KIND_FILTER, Some(cache), Some(counts))?;
+        let Some(filters) = &self.filters else { return Ok(true) };
+        let Some((_, h)) = filters.get(filters.partition_point(|(last, _)| &**last < p)) else {
+            return Ok(false);
+        };
+        let b = self.read_block(*h, KIND_FILTER, Some(cache), Some(counts))?;
         Ok(filter::may_hold(b.body(), p))
     }
 
@@ -506,6 +514,18 @@ impl Run {
         cache: Option<&Cache>,
         counts: Option<&ReadCounts>,
     ) -> KsResult<Arc<Block>> {
+        self.read_block_filling(h, kind, cache, counts, true)
+    }
+
+    /// A block, through `cache`; one read from the file goes into it when `fill`.
+    fn read_block_filling(
+        &self,
+        h: Handle,
+        kind: u8,
+        cache: Option<&Cache>,
+        counts: Option<&ReadCounts>,
+        fill: bool,
+    ) -> KsResult<Arc<Block>> {
         if let Some(c) = counts {
             c.blocks.fetch_add(1, Ordering::Relaxed);
         }
@@ -529,7 +549,7 @@ impl Run {
             return Err(self.corrupt(format!("block at {} has the wrong kind", h.offset)));
         }
         let block = Arc::new(block);
-        if let Some(c) = cache {
+        if let Some(c) = cache.filter(|_| fill) {
             c.insert(key, block.clone());
         }
         Ok(block)
@@ -606,15 +626,17 @@ impl Run {
         Ok(filter::may_hold(c.filter, key).then_some(c.at))
     }
 
-    /// The value of `key`, whose prefix is `prefix`.
+    /// The value of `key`, whose prefix is `prefix`. A data block it reads from the file goes into the cache when
+    /// `fill`.
     pub fn get(
         &self,
         key: &[u8],
         prefix: Option<&[u8]>,
         cache: &Cache,
         counts: &ReadCounts,
+        fill: bool,
     ) -> KsResult<Option<Val>> {
-        match self.locate(key, prefix, cache, counts)? {
+        match self.locate_filling(key, prefix, cache, counts, fill)? {
             Some((block, at)) => Ok(Some(block.value(at).map_err(|e| self.corrupt(e))?)),
             None => Ok(None),
         }
@@ -628,6 +650,17 @@ impl Run {
         prefix: Option<&[u8]>,
         cache: &Cache,
         counts: &ReadCounts,
+    ) -> KsResult<Option<(Arc<Block>, usize)>> {
+        self.locate_filling(key, prefix, cache, counts, true)
+    }
+
+    fn locate_filling(
+        &self,
+        key: &[u8],
+        prefix: Option<&[u8]>,
+        cache: &Cache,
+        counts: &ReadCounts,
+        fill: bool,
     ) -> KsResult<Option<(Arc<Block>, usize)>> {
         if !self.may_hold_key(key) {
             return Ok(None);
@@ -656,7 +689,7 @@ impl Run {
                         .ok_or_else(|| self.corrupt("index entry isn't a handle".into()))?
                 };
                 let kind = if level == 0 { KIND_DATA } else { KIND_INDEX };
-                block = self.read_block(h, kind, Some(cache), Some(counts))?;
+                block = self.read_block_filling(h, kind, Some(cache), Some(counts), fill || level > 0)?;
             }
             match block.seek_at_least(key, k).map_err(|e| self.corrupt(e))? {
                 Some(at) if k.as_slice() == key => Ok(Some((block, at))),
@@ -1650,12 +1683,12 @@ mod writer_tests {
         let run = Run::in_memory(Path::new("filtered.run"), bytes, 0, 0, &plain()).unwrap();
         let cache = Cache::new(1 << 20);
         for k in &mine {
-            assert_eq!(run.get(k, None, &cache, &ReadCounts::default()).unwrap(), Some(Val::Add(1)));
+            assert_eq!(run.get(k, None, &cache, &ReadCounts::default(), true).unwrap(), Some(Val::Add(1)));
         }
         let counts = ReadCounts::default();
         let mut found = 0;
         for i in 0..400u32 {
-            found += usize::from(run.get(&(i * 2 + 1).to_be_bytes(), None, &cache, &counts).unwrap().is_some());
+            found += usize::from(run.get(&(i * 2 + 1).to_be_bytes(), None, &cache, &counts, true).unwrap().is_some());
         }
         assert_eq!(found, 0);
         let data_reads = counts.blocks.load(Ordering::Relaxed) - 400 * u64::from(run.levels - 1);
@@ -1708,7 +1741,7 @@ mod writer_tests {
         let run = Run::in_memory(Path::new("packed.run"), bytes, 0, 0, &plain()).unwrap();
         let cache = Cache::new(1 << 20);
         for k in &keys {
-            assert!(run.get(k, None, &cache, &ReadCounts::default()).unwrap().is_some());
+            assert!(run.get(k, None, &cache, &ReadCounts::default(), true).unwrap().is_some());
         }
     }
 }
