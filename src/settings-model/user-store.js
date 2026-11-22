@@ -195,7 +195,7 @@ export async function writeUserModel(lib, handle, model, { actor = null, bundles
     const was = previous ? choicesOf(previous) : null;
     const selectedChanged = was ? JSON.stringify(was.selected) !== JSON.stringify(next.selected) : next.selected.length > 0;
     const personasChanged = [...next.personas].filter(([avatar, name]) => (was?.personas.get(avatar) ?? '') !== name);
-    /** @type {{ id: bigint, avatar: string | null, asked: string[] }[]} */
+    /** @type {{ id: bigint, avatar: string | null, requested: string[] }[]} */
     const chose = [];
     const stored = (/** @type {EntityDraft} */ d) => (d.type === TYPE.persona && Object.hasOwn(d.values, 'lorebook') ? { ...d, values: without(d.values, ['lorebook']) } : d);
     await writeDrafts(lib, [...bundles, ...changed.map(stored), user], {
@@ -205,13 +205,13 @@ export async function writeUserModel(lib, handle, model, { actor = null, bundles
             const userId = ids.get(`${TYPE.user}:${handle}`);
             if (selectedChanged && userId !== undefined) {
                 choices.push(chooseRecord(userId, CHOICE.selected, next.selected));
-                chose.push({ id: userId, avatar: null, asked: next.selected });
+                chose.push({ id: userId, avatar: null, requested: next.selected });
             }
             for (const [avatar, name] of personasChanged) {
                 const persona = ids.get(`${TYPE.persona}:${avatar}`);
                 if (persona === undefined) continue;
                 choices.push(chooseRecord(persona, CHOICE.lorebook, name ? [name] : []));
-                chose.push({ id: persona, avatar, asked: name ? [name] : [] });
+                chose.push({ id: persona, avatar, requested: name ? [name] : [] });
             }
             const writes = historyWrites(stamp);
             const deletedIds = await lib.store.libraryIds(gone.flatMap(partsAndSelf).map(d => [d.type, d.key]));
@@ -252,9 +252,9 @@ export async function writeUserModel(lib, handle, model, { actor = null, bundles
     /** @type {Chosen} */
     const chosen = { personas: new Map() };
     const read = chose.length ? await readChoices(lib, chose.map(c => c.id)) : new Map();
-    for (const { id: owner, avatar, asked } of chose) {
+    for (const { id: owner, avatar, requested } of chose) {
         const names = read.get(owner)?.get(avatar === null ? CHOICE.selected : CHOICE.lorebook) ?? [];
-        for (const name of asked) {
+        for (const name of requested) {
             if (names.includes(bookKey(name))) continue;
             warnings.push(avatar === null
                 ? `${SELECTION_FIELD}.globalSelect names ${JSON.stringify(name)}, which is no lorebook; left out`

@@ -35,7 +35,7 @@ import {
     VIEWS_VIEW,
     AXES_VIEW,
     CELL_CARDS_PER_PAGE,
-    CELL_COUNTED_UP_TO,
+    CELL_COUNT_LIMIT,
     CELL_HEADS_ABOVE,
     shapeOf,
     ENTRIES_NAMED_PER_LOOP,
@@ -51,7 +51,7 @@ import type {
     BulkAction,
     BulkJob,
     BulkJobsView,
-    CardAsked,
+    CardRequest,
     CardView,
     Chip,
     EntryCell,
@@ -112,7 +112,7 @@ export type PagesRun = { from: string | null; pages: number };
 
 // The entry view's reads: the run of mention pages, looking through at most `mentionChecks` entries in all, and the
 // names its text writes, looked for in at most `textLinkReads` reads.
-export type EntryReadAsked = { mentions: PagesRun; mentionChecks: number; textLinkReads: number };
+export type EntryRequest = { mentions: PagesRun; mentionChecks: number; textLinkReads: number };
 
 // The top-level entries the tab has read, from the first to `endRank`, streamed a read's worth (topLevelPerRead) a part.
 export type CurrentOverview = Grouping & { sort: ViewSort; endRank: number; layout: OverviewLayout };
@@ -348,7 +348,7 @@ export type Ports = {
         changes: RelationChange[],
         loopCheckLimit: number,
     ): Promise<RelationChangeAnswer>;
-    readEntry(user: User, book: string, entry: string, asked: EntryReadAsked): Promise<EntryRead>;
+    readEntry(user: User, book: string, entry: string, requested: EntryRequest): Promise<EntryRead>;
     readKeySharers(
         user: User,
         query: { book: string; entry: string; key: string; limit: number },
@@ -446,7 +446,7 @@ const NOTHING_FOUND: FoundView = { book: null };
 
 const NO_WORLD: WorldView = { id: null };
 
-const NO_CARD: CardView = { asked: null, cards: [] };
+const NO_CARD: CardView = { requested: null, cards: [] };
 
 const NOTHING_SELECTED: SelectionView = { book: null };
 
@@ -537,7 +537,7 @@ type SessionState = {
     overviewSent: { key: string; count: number } | null;
     cellPages: CellPages | null;
     world: CurrentWorldState | null;
-    card: CardAsked | null;
+    card: CardRequest | null;
     kindsOfBook: string | null;
     lastChange: LastChange;
     filter: CurrentFilter | null;
@@ -705,14 +705,14 @@ export function worldbuildingArea(ports: Ports) {
         const current = loops.slice(0, LOOPS_LIMIT);
         const targetOf = (loop: UnreachedLoop) => loop.entries[1] ?? null;
         const named = (loop: UnreachedLoop) => loop.entries.slice(0, ENTRIES_NAMED_PER_LOOP);
-        const asked = [...new Set(current.flatMap((loop) => [loop.entry, targetOf(loop), ...named(loop)]))].filter(
+        const requested = [...new Set(current.flatMap((loop) => [loop.entry, targetOf(loop), ...named(loop)]))].filter(
             (entry) => entry !== null,
         );
         const [labels, kinds] = await Promise.all([
-            ports.labelEntries(user, book, asked),
+            ports.labelEntries(user, book, requested),
             ports.readRelationKinds(user, book),
         ]);
-        const labelOf = new Map(asked.map((entry, at) => [entry, labels[at] ?? null]));
+        const labelOf = new Map(requested.map((entry, at) => [entry, labels[at] ?? null]));
         const unreachedLoops = current.flatMap((loop): ReportedLoop[] => {
             const entry = labelOf.get(loop.entry);
             if (!entry) return [];
@@ -1007,7 +1007,7 @@ export function worldbuildingArea(ports: Ports) {
                 : 1;
         const cells = cellsOf(columns.length, rows.length);
         const cardsAtMost = Math.floor(MAX_CARDS_PER_READ / ((1 + CELL_HEADS_ABOVE) * Math.max(1, cells.length)));
-        const asked = [
+        const requested = [
             ...[...columns, ...rows].map((item) => ({ items: [item], limit: 0 })),
             ...cells.map(({ column, row }) => ({
                 items: [
@@ -1024,9 +1024,9 @@ export function worldbuildingArea(ports: Ports) {
                 layout: overview.layout,
                 query: filtered?.query ?? '',
                 chips: (filtered?.chips ?? []).map(({ kind, target, depth }) => ({ kind, target, depth })),
-                cells: asked,
-                countUpTo: CELL_COUNTED_UP_TO,
-                walkSteps: Math.max(1, Math.floor(WALK_STEPS_PER_READ / asked.length)),
+                cells: requested,
+                countUpTo: CELL_COUNT_LIMIT,
+                walkSteps: Math.max(1, Math.floor(WALK_STEPS_PER_READ / requested.length)),
             }),
             ports.readRelationKinds(context.user, book),
             ports.labelEntries(
@@ -1373,20 +1373,20 @@ export function worldbuildingArea(ports: Ports) {
                 return world ? { ...world, usedInThisChat } : NO_WORLD;
             },
             [CARD_VIEW]: async (context: ViewContext): Promise<CardView> => {
-                const asked = stateOf(context.session).card;
-                if (asked === null) return NO_CARD;
+                const requested = stateOf(context.session).card;
+                if (requested === null) return NO_CARD;
                 const limits = { relations: CARD_RELATIONS_LIMIT };
                 const [reads, why] = await Promise.all([
-                    Promise.all(asked.entries.map((at) => ports.readCard(context.user, at.book, at.entry, limits))),
-                    asked.reply === null
-                        ? asked.entries.map(() => null)
-                        : ports.broughtUpBy(context, asked.reply, asked.entries),
+                    Promise.all(requested.entries.map((at) => ports.readCard(context.user, at.book, at.entry, limits))),
+                    requested.reply === null
+                        ? requested.entries.map(() => null)
+                        : ports.broughtUpBy(context, requested.reply, requested.entries),
                 ]);
-                const cards = asked.entries.flatMap((at, i): HoverCard[] => {
+                const cards = requested.entries.flatMap((at, i): HoverCard[] => {
                     const read = reads[i];
                     return read ? [{ ...at, ...read, broughtUpBy: why[i] ?? null }] : [];
                 });
-                return { asked, cards };
+                return { requested, cards };
             },
             [OVERVIEW_VIEW]: readOverviewView,
             [VIEWS_VIEW]: async (context: ViewContext): Promise<ViewsView> => {
@@ -1427,10 +1427,13 @@ export function worldbuildingArea(ports: Ports) {
                 return read ? { book, entry, key, ...read } : NO_KEY_SHARERS;
             },
             [KEY_SUGGESTIONS_VIEW]: async (context: ViewContext): Promise<KeySuggestionsView> => {
-                const asked = stateOf(context.session).suggestingKeys;
-                if (!asked) return NO_KEY_SUGGESTIONS;
-                const read = await ports.readKeySuggestions(context.user, { ...asked, limit: KEY_SUGGESTIONS_LIMIT });
-                return read ? { ...asked, suggestions: read } : NO_KEY_SUGGESTIONS;
+                const requested = stateOf(context.session).suggestingKeys;
+                if (!requested) return NO_KEY_SUGGESTIONS;
+                const read = await ports.readKeySuggestions(context.user, {
+                    ...requested,
+                    limit: KEY_SUGGESTIONS_LIMIT,
+                });
+                return read ? { ...requested, suggestions: read } : NO_KEY_SUGGESTIONS;
             },
             [POINTING_AT_VIEW]: readPointingAtView,
             [RESULTS_VIEW]: readResultsView,

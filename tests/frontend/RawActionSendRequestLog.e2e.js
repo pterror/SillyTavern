@@ -214,11 +214,11 @@ test.describe('raw-action send request log', () => {
             expect(generate[0].body.user_message.mes).toBe(text);
             expect(generate[0].body).not.toHaveProperty('prompt');
 
-            const countedChatTexts = requests
+            const countRequestChatTexts = requests
                 .filter(r => r.url.startsWith('/api/tokenizers/'))
                 .flatMap(r => [r.body?.text, ...(Array.isArray(r.body?.texts) ? r.body.texts : [])])
                 .filter(counted => typeof counted === 'string' && chatTexts.some(t => counted.includes(t)));
-            expect(countedChatTexts).toEqual([]);
+            expect(countRequestChatTexts).toEqual([]);
 
             expect(backend.filter(r => r.url === '/props')).toHaveLength(1);
             expect(backend.filter(r => r.url === '/v1/models')).toHaveLength(0);

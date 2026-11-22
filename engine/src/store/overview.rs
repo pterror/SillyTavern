@@ -185,16 +185,16 @@ fn reading_order(rendered: &RenderedEntry, out: &mut Vec<String>) {
     }
 }
 
-fn find_occurrence<'d>(rendered: &'d RenderedEntry, occurrence_wanted: &str) -> Option<&'d RenderedEntry> {
-    if rendered.occurrence == occurrence_wanted {
+fn find_occurrence<'d>(rendered: &'d RenderedEntry, requested_occurrence: &str) -> Option<&'d RenderedEntry> {
+    if rendered.occurrence == requested_occurrence {
         return Some(rendered);
     }
     rendered.cells.iter().find_map(|cell| match cell {
         RegionCell::RelatedEntry(related)
-            if occurrence_wanted.starts_with(&format!("{}/", related.occurrence))
-                || related.occurrence == occurrence_wanted =>
+            if requested_occurrence.starts_with(&format!("{}/", related.occurrence))
+                || related.occurrence == requested_occurrence =>
         {
-            find_occurrence(related, occurrence_wanted)
+            find_occurrence(related, requested_occurrence)
         }
         _ => None,
     })
@@ -231,7 +231,7 @@ fn top_level_from_rank(
         Grouping::PointingAt { book, kind, entry } => tree::from_rank(
             view,
             &relations::sources_tree(book, kind, entry),
-            tree::Counted::Every,
+            tree::CountScope::Every,
             rank,
             amount,
         )?
@@ -266,7 +266,7 @@ fn top_level_rank_of(
             };
             let leaf = relations::source_leaf(&position, entity);
             let sources = relations::sources_tree(book, kind, entry);
-            return tree::rank(view, &sources, &leaf, tree::Counted::Every).map(Some);
+            return tree::rank(view, &sources, &leaf, tree::CountScope::Every).map(Some);
         }
     };
     let Some(own_key) = uid_in(view, book, entity)? else {
@@ -349,14 +349,14 @@ fn locate_occurrence(
     view: &View,
     grouping: Grouping,
     layout: &[RegionLayout],
-    occurrence_wanted: &str,
+    requested_occurrence: &str,
 ) -> Result<Option<(RenderedEntry, String, u64)>, StoreError> {
-    let parts = match parse_occurrence_key(grouping, occurrence_wanted) {
+    let parts = match parse_occurrence_key(grouping, requested_occurrence) {
         Some(ParsedOccurrence::InThisList(parts)) => parts,
         Some(ParsedOccurrence::InAnotherList) => return Ok(None),
         None => {
             return Err(refused(format!(
-                "{occurrence_wanted:?} isn't an occurrence's key"
+                "{requested_occurrence:?} isn't an occurrence's key"
             )));
         }
     };
@@ -372,7 +372,7 @@ fn locate_occurrence(
     let found = (1..=parts.len())
         .rev()
         .map(|length| grouping.occurrence_of(&parts[..length]))
-        .find(|occurrence_wanted| order.contains(occurrence_wanted))
+        .find(|requested_occurrence| order.contains(requested_occurrence))
         .unwrap_or_else(|| rendered.occurrence.clone());
     Ok(Some((rendered, found, rank)))
 }
@@ -409,8 +409,8 @@ pub fn step_in_reading_order(
         return Ok(Js::Null);
     }
     let (rendered, occurrence, rank) = match from {
-        Some(occurrence_wanted) => {
-            match locate_occurrence(view, grouping, layout, occurrence_wanted)? {
+        Some(requested_occurrence) => {
+            match locate_occurrence(view, grouping, layout, requested_occurrence)? {
                 Some(found) => found,
                 None => return Ok(Js::Null),
             }
@@ -442,7 +442,7 @@ pub fn step_in_reading_order(
             reading_order(&rendered, &mut order);
             let at = order
                 .iter()
-                .position(|occurrence_wanted| *occurrence_wanted == occurrence)
+                .position(|requested_occurrence| *requested_occurrence == occurrence)
                 .expect("located in its own drawing");
             step_across_top_level(view, grouping, layout, total, order, at, rank, steps)
         }
@@ -714,7 +714,7 @@ pub fn cards_per_top_level_entry(regions: &[RegionLayout]) -> u64 {
     cards
 }
 
-// `loaded` comes most recently asked first; a range is cut, in that order and then the unasked sections' in kind
+// `loaded` comes most recently asked first; a range is cut, in that order and then the unrequested sections' in kind
 // order, so the whole read draws at most `max_cards` cards.
 pub fn read_pointing_at(
     view: &View,
@@ -732,14 +732,14 @@ pub fn read_pointing_at(
     let per_source = cards_per_top_level_entry(layout.regions_by_nesting_level).max(1);
     let mut cards_left = max_cards;
     let mut ranges = std::collections::BTreeMap::new();
-    let asked = loaded.iter().filter(|range| kinds.contains(&range.kind));
-    let unasked = kinds
+    let requested = loaded.iter().filter(|range| kinds.contains(&range.kind));
+    let unrequested = kinds
         .iter()
         .filter(|kind| !loaded.iter().any(|range| range.kind == **kind))
         .map(|kind| (*kind, 0, default_end_rank, None));
-    let in_turn = asked
+    let in_turn = requested
         .map(|range| (range.kind, range.first_rank, range.end_rank, range.step_landed_on.as_deref()))
-        .chain(unasked);
+        .chain(unrequested);
     for (kind, first_rank, end_rank, step_landed_on) in in_turn {
         let grouping = Grouping::PointingAt { book, kind, entry };
         let count = top_level_count(view, grouping)?;

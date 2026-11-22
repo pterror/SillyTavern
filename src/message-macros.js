@@ -2,7 +2,7 @@ import { macrosIn, mentionAboutMacro } from '../public/scripts/safe-macros.js';
 import { chatContext } from './chat-request.js';
 import { pageFactsOf } from './macro-facts.js';
 import { messageScopeOf } from './message-scope.js';
-import { scopedMacroSources, writtenMacrosOf } from '../public/scripts/written-text.js';
+import { scopedMacroSources, macroAuthorshipOf } from '../public/scripts/text-authorship.js';
 
 /**
  * The values of the macros of texts the page draws, as an answer carries them: by the speaker the texts are from and
@@ -41,7 +41,7 @@ const extraOf = extra => (extra && typeof extra === 'object' && !Array.isArray(e
 function displayedMessage(message) {
     const bias = extraOf(message.extra).bias;
     return {
-        sources: [...scopedMacroSources(String(message.mes ?? ''), writtenMacrosOf(message)), ...(typeof bias === 'string' ? macrosIn(bias) : [])],
+        sources: [...scopedMacroSources(String(message.mes ?? ''), macroAuthorshipOf(message)), ...(typeof bias === 'string' ? macrosIn(bias) : [])],
         ...messageScopeOf(message),
     };
 }
@@ -89,10 +89,10 @@ function withMentionAbouts(sources) {
  * @param {DisplayedMacros[]} wanted
  * @returns {Promise<ScopeValues[]>} for each scope with macros
  */
-export async function scopeMacroValues(directories, owner, wanted) {
+export async function scopeMacroValues(directories, owner, requested) {
     /** @type {Map<string, { speaker: string | null, persona: string | null, sources: Set<string> }>} */
     const byScope = new Map();
-    for (const { sources, speaker, persona = null } of wanted) {
+    for (const { sources, speaker, persona = null } of requested) {
         if (!sources.length) continue;
         const key = JSON.stringify([speaker, persona]);
         const scope = byScope.get(key) ?? { speaker, persona, sources: new Set() };
@@ -193,15 +193,15 @@ export async function displayedMacrosResponse(request, displayed) {
     if (!displayed || typeof displayed !== 'object') return {};
     const { avatar_url: openAvatar, group_id: openGroup, at, scopes } = /** @type {Record<string, unknown>} */ (displayed);
     if (!Array.isArray(scopes)) return {};
-    /** @type {Map<string, { avatar: string | null, groupId: string | null, wanted: DisplayedMacros[] }>} */
+    /** @type {Map<string, { avatar: string | null, groupId: string | null, requested: DisplayedMacros[] }>} */
     const byOwner = new Map();
     for (const each of scopes.slice(0, 1000)) {
         if (!each || typeof each !== 'object' || !Array.isArray(each.sources)) continue;
         const avatar = named(each.avatar_url);
         const groupId = named(each.group_id);
         const key = JSON.stringify([avatar, groupId]);
-        const owner = byOwner.get(key) ?? { avatar, groupId, wanted: [] };
-        owner.wanted.push({
+        const owner = byOwner.get(key) ?? { avatar, groupId, requested: [] };
+        owner.requested.push({
             speaker: typeof each.speaker === 'string' ? each.speaker : null,
             persona: named(each.persona),
             sources: each.sources.filter((/** @type {unknown} */ source) => typeof source === 'string').slice(0, 1000),
@@ -211,11 +211,11 @@ export async function displayedMacrosResponse(request, displayed) {
     try {
         /** @type {(ScopeValues & { avatar_url?: string, group_id?: string })[]} */
         const answered = [];
-        for (const { avatar, groupId, wanted } of byOwner.values()) {
+        for (const { avatar, groupId, requested } of byOwner.values()) {
             const chat = avatar !== null || groupId !== null ? await chatContext(request, { avatar, group: groupId }) : null;
             const isOpen = avatar === named(openAvatar) && groupId === named(openGroup);
             const owner = { avatar, groupId, chat, at: isOpen && typeof at === 'string' && at !== '' ? at : null, pageFacts: pageFactsOf(request) };
-            for (const each of await scopeMacroValues(request.user.directories, owner, wanted)) {
+            for (const each of await scopeMacroValues(request.user.directories, owner, requested)) {
                 answered.push({ ...(avatar ? { avatar_url: avatar } : {}), ...(groupId ? { group_id: groupId } : {}), ...each });
             }
         }

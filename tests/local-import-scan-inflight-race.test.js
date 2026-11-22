@@ -62,7 +62,7 @@ describe('local-import-scan concurrent passes over one file', () => {
     afterEach(() => user.close());
 
     async function characterCount() {
-        return (await user.store.lib.query({ wantRows: false, wantTotal: true, includeGroups: false })).total;
+        return (await user.store.lib.query({ includeRows: false, includeTotal: true, includeGroups: false })).total;
     }
 
     afterAll(() => {

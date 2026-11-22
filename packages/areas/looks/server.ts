@@ -47,7 +47,7 @@ export type ThingRecord = { kind: ThingKind; world: string | null; look: unknown
 
 export type SharedRecord = SharedLookRef & { name: string; look: unknown };
 
-export type Written = 'ok' | 'missing' | { refused: string };
+export type WriteResult = 'ok' | 'missing' | { refused: string };
 
 export type Described = { named: Named; picture: string | null };
 
@@ -64,13 +64,17 @@ export type Ports = {
     listShared(user: User, world: string | null): Promise<SharedLookItem[]>;
     worldFonts(user: User, world: string): Promise<{ id: string; name: string }[]>;
     // `edit` gets the level's look as stored when the write runs, in the level's own lane; an empty look clears it.
-    editLook(who: Who, level: Level, edit: (current: unknown) => StoredLook | { refused: string }): Promise<Written>;
+    editLook(
+        who: Who,
+        level: Level,
+        edit: (current: unknown) => StoredLook | { refused: string },
+    ): Promise<WriteResult>;
     // As editLook, for the trigger mark; an empty mark clears it.
-    editMark(who: Who, edit: (current: unknown) => StoredMark | { refused: string }): Promise<Written>;
-    makeShared(who: Who, ref: SharedLookRef, name: string): Promise<Written>;
-    renameShared(who: Who, ref: SharedLookRef, name: string): Promise<Written>;
-    deleteShared(who: Who, ref: SharedLookRef): Promise<Written>;
-    moveShared(who: Who, ref: SharedLookRef, to: string | null): Promise<Written>;
+    editMark(who: Who, edit: (current: unknown) => StoredMark | { refused: string }): Promise<WriteResult>;
+    makeShared(who: Who, ref: SharedLookRef, name: string): Promise<WriteResult>;
+    renameShared(who: Who, ref: SharedLookRef, name: string): Promise<WriteResult>;
+    deleteShared(who: Who, ref: SharedLookRef): Promise<WriteResult>;
+    moveShared(who: Who, ref: SharedLookRef, to: string | null): Promise<WriteResult>;
     uploadFont(
         who: Who,
         world: string,
@@ -188,15 +192,15 @@ export function looksArea(ports: Ports) {
         const theme = lookOf((read ?? (await ports.readTheme(user))).look);
         const looks = new Map<string, StoredLook>();
         for (const [thing, r] of records) if (r) looks.set(thing, lookOf(r.look));
-        const wanted = new Map<string | null, Set<string>>();
+        const requested = new Map<string | null, Set<string>>();
         let budget = SHARED_LOOKS_PER_READ;
         const want = (world: string | null, ids: string[] | undefined) => {
             for (const id of ids ?? []) {
-                const set = wanted.get(world) ?? new Set<string>();
+                const set = requested.get(world) ?? new Set<string>();
                 if (set.has(id) || budget === 0) continue;
                 budget--;
                 set.add(id);
-                wanted.set(world, set);
+                requested.set(world, set);
             }
         };
         for (const thing of unique) {
@@ -207,7 +211,7 @@ export function looksArea(ports: Ports) {
         }
         const shared = new Map<string, StoredLook>();
         const key = (world: string | null, id: string) => `${world ?? ''}/${id}`;
-        for (const [world, ids] of wanted) {
+        for (const [world, ids] of requested) {
             const list = [...ids];
             (await ports.readShared(user, world, list)).forEach((s, i) => {
                 if (s) shared.set(key(world, list[i] as string), lookOf(s.look));
@@ -343,7 +347,7 @@ export function looksArea(ports: Ports) {
     }
 
     // `theme`: the edit changes what the theme settings show.
-    const answered = (written: Written, refused: Refusal[] = [], theme = false): ActionResult => {
+    const answered = (written: WriteResult, refused: Refusal[] = [], theme = false): ActionResult => {
         if (written === 'missing') return { refused: NOT_FOUND, changed: [LOOK_VIEW] };
         if (typeof written === 'object') return { refused: written.refused, changed: [LOOK_VIEW] };
         return { changed: [LOOK_VIEW, RENDERED_VIEW, ...(theme ? [THEME_VIEW] : [])], answer: { refused } };
@@ -577,7 +581,7 @@ export function looksArea(ports: Ports) {
                     if (!typed.has(property) && from) editAt(from.at).reset.add(property);
                 }
                 const refused: Refusal[] = [];
-                let written: Written = 'ok';
+                let written: WriteResult = 'ok';
                 for (const [at, edit] of [...edits].sort(([a], [b]) => b - a)) {
                     const level = chain.levels[at]?.item.level;
                     if (!level) continue;

@@ -284,7 +284,7 @@ pub struct NamesOfferMark;
 impl Deriver for NamesOfferMark {
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
         let (e, names) = (id(rec, 0), bytes(rec, 1));
-        let Some((book, _)) = super::book_stats::entry_of_counted_book(view, e)? else {
+        let Some((book, _)) = super::book_stats::entry_of_tracked_book(view, e)? else {
             dead(out, at);
             return Ok(());
         };
@@ -311,7 +311,7 @@ impl Deriver for NamesOfferMark {
 
     fn is_live(&self, rec: &Record, pos: u64, view: &View) -> Result<bool, StoreError> {
         let e = id(rec, 0);
-        let Some((book, _)) = super::book_stats::entry_of_counted_book(view, e)? else {
+        let Some((book, _)) = super::book_stats::entry_of_tracked_book(view, e)? else {
             return Ok(false);
         };
         Ok(mark_of(view, book, e)?.is_some_and(|mark| mark.at.pos == pos))
@@ -319,7 +319,7 @@ impl Deriver for NamesOfferMark {
 
     fn repoint(&self, rec: &Record, from: u64, to: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
         let e = id(rec, 0);
-        let Some((book, _)) = super::book_stats::entry_of_counted_book(view, e)? else {
+        let Some((book, _)) = super::book_stats::entry_of_tracked_book(view, e)? else {
             return Ok(());
         };
         if let Some(mark) = mark_of(view, book, e)?

@@ -77,16 +77,16 @@ export async function fetchLlamaCppProps(backend) {
  */
 export function createLlamaCppPropsCheck({ reuse }) {
     /** @type {Map<string, Promise<object|null>>} */
-    const asked = new Map();
+    const requested = new Map();
     /** @type {LlamaCppPropsCheck} */
     const check = {
         props: undefined,
         ask(backend) {
             const key = backendKey(backend);
-            if (!asked.has(key)) {
-                asked.set(key, askProps(backend, key, reuse));
+            if (!requested.has(key)) {
+                requested.set(key, askProps(backend, key, reuse));
             }
-            return asked.get(key).then(props => {
+            return requested.get(key).then(props => {
                 check.props = props;
                 return props;
             });

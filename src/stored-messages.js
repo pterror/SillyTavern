@@ -1,9 +1,9 @@
 import { appendUnderStart } from './pending-opening.js';
 import { storedForm } from './chat-engine.js';
 import { sanitizeUserMessageExtra } from './user-message-extra.js';
-import { writtenRecordOf } from './written-messages.js';
+import { authorshipRecordOf } from './message-authorship.js';
 
-/** @typedef {{ ref: string, node_id: string, written?: import('./written-messages.js').StoredWritten, integrity?: string | null, metadata_not_saved?: true, state?: Record<string, unknown>, variables?: { set: Record<string, unknown>, unset: string[] }, global_variables?: { set: Record<string, unknown>, unset: string[] } }} StoredMessage */
+/** @typedef {{ ref: string, node_id: string, authorship?: import('./message-authorship.js').StoredAuthorship, integrity?: string | null, metadata_not_saved?: true, state?: Record<string, unknown>, variables?: { set: Record<string, unknown>, unset: string[] }, global_variables?: { set: Record<string, unknown>, unset: string[] } }} StoredMessage */
 
 
 /**
@@ -93,7 +93,7 @@ export async function storeUserMessage(response, { chat, anchorNodeId, message, 
         response.status(500).send({ error: { message: `Your message couldn't be saved (${reason}), so nothing was generated.` }, user_message_not_saved: true });
         return null;
     }
-    if (typeof ref === 'string') recordStored(response, { ref, node_id: nodeId, ...await writtenRecordOf(chat, nodeId) });
+    if (typeof ref === 'string') recordStored(response, { ref, node_id: nodeId, ...await authorshipRecordOf(chat, nodeId) });
     return nodeId;
 }
 

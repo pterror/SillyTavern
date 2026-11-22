@@ -1,8 +1,8 @@
-import { generatedSpansOf, templateMacrosOf, validSpans, isUpstreamGenerated } from '../public/scripts/written-text.js';
+import { generatedSpansOf, templateMacrosOf, validSpans, isUpstreamGenerated } from '../public/scripts/text-authorship.js';
 import { isVaryingMacro } from '../public/scripts/safe-macros.js';
 
 /**
- * Who a write that stores a message's text is by, which the store records with the text (`written-text.js`):
+ * Who a write that stores a message's text is by, which the store records with the text (`text-authorship.js`):
  * - `model`: a generation's: a reply, an alternative, a continuation of the text stored before
  * - `person`: a person's: a message sent, a greeting stored, an edit saved
  * - `upstream`: a text written as upstream wrote it, an import's or an upstream-compatible save's: a new message is the
@@ -154,14 +154,14 @@ function withoutEmptyExtra(next, content) {
 /**
  * Who wrote a stored message's text, as the page draws its macros: the persona it was written with and its `extra`'s
  * `generated` and `fixed_macros`, those it records
- * @typedef {{ persona?: string, generated?: unknown, fixed_macros?: unknown }} StoredWritten
+ * @typedef {{ persona?: string, generated?: unknown, fixed_macros?: unknown }} StoredAuthorship
  */
 
 /**
  * @param {Record<string, any>} message
- * @returns {StoredWritten}
+ * @returns {StoredAuthorship}
  */
-export function writtenOfStored(message) {
+export function authorshipOfStored(message) {
     const extra = extraOf(message);
     return {
         ...(typeof message.persona === 'string' ? { persona: message.persona } : {}),
@@ -175,27 +175,27 @@ export function writtenOfStored(message) {
  * write, which the page's copies lack
  * @param {import('./chat-request.js').ChatContext} chat
  * @param {unknown[]} nodeIds
- * @returns {Promise<Record<string, StoredWritten> | undefined>} by node; none when they record none
+ * @returns {Promise<Record<string, StoredAuthorship> | undefined>} by node; none when they record none
  */
-export async function storedWritten(chat, nodeIds) {
+export async function storedAuthorship(chat, nodeIds) {
     const ids = [...new Set(nodeIds.filter(id => typeof id === 'string' && id !== ''))].map(String);
-    /** @type {Record<string, StoredWritten>} */
-    const written = {};
+    /** @type {Record<string, StoredAuthorship>} */
+    const authorship = {};
     for (const id of ids) {
         const message = await chat.store.chats.displayedMessage(chat.tree, id);
-        if (message) written[id] = writtenOfStored(message);
+        if (message) authorship[id] = authorshipOfStored(message);
     }
-    return Object.keys(written).length ? written : undefined;
+    return Object.keys(authorship).length ? authorship : undefined;
 }
 
 /**
  * @param {import('./chat-request.js').ChatContext} chat
  * @param {string} nodeId
- * @returns {Promise<{ written?: StoredWritten }>} who wrote the stored message's text, as the page draws its macros; none
+ * @returns {Promise<{ authorship?: StoredAuthorship }>} who wrote the stored message's text, as the page draws its macros; none
  *   when it records none
  */
-export async function writtenRecordOf(chat, nodeId) {
+export async function authorshipRecordOf(chat, nodeId) {
     const message = await chat.store.chats.displayedMessage(chat.tree, nodeId);
-    const written = message ? writtenOfStored(message) : {};
-    return Object.keys(written).length ? { written } : {};
+    const authorship = message ? authorshipOfStored(message) : {};
+    return Object.keys(authorship).length ? { authorship } : {};
 }

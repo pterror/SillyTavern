@@ -677,15 +677,15 @@ await testCase('/current/count on llama.cpp: two requests within PROPS_REUSE_MS 
     resetStepFake();
     const realNow = Date.now();
     const clock = mock.method(Date, 'now', () => realNow);
-    const propsAsked = () => stepFake.requests.filter(r => r.path === '/props').length;
+    const propsRequests = () => stepFake.requests.filter(r => r.path === '/props').length;
     try {
         await postCurrent('count', { state: stepTextgenState, texts: [text] });
         clock.mock.mockImplementation(() => realNow + PROPS_REUSE_MS - 1);
         await postCurrent('count', { state: stepTextgenState, texts: ['another text'] });
-        assert.equal(propsAsked(), 1, 'within PROPS_REUSE_MS: one /props');
+        assert.equal(propsRequests(), 1, 'within PROPS_REUSE_MS: one /props');
         clock.mock.mockImplementation(() => realNow + PROPS_REUSE_MS);
         await postCurrent('count', { state: stepTextgenState, texts: [text] });
-        assert.equal(propsAsked(), 2, 'after PROPS_REUSE_MS: asked again');
+        assert.equal(propsRequests(), 2, 'after PROPS_REUSE_MS: asked again');
     } finally {
         clock.mock.restore();
     }

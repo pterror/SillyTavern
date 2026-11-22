@@ -196,18 +196,18 @@ fn slot_counts_prefix(tree: &Tree, node_prefix: &[u8]) -> Option<Vec<u8>> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CountedSlot {
+pub enum CountSlot {
     StrongRelationOfKind(u64),
     DeletedWhileRelationsTargetIt,
     DeletedEntryPlaceForKind(u64),
 }
 
-impl CountedSlot {
+impl CountSlot {
     fn bytes(self) -> Vec<u8> {
         let (tag, kind) = match self {
-            CountedSlot::StrongRelationOfKind(kind) => (0, kind),
-            CountedSlot::DeletedWhileRelationsTargetIt => (1, 0),
-            CountedSlot::DeletedEntryPlaceForKind(kind) => (2, kind),
+            CountSlot::StrongRelationOfKind(kind) => (0, kind),
+            CountSlot::DeletedWhileRelationsTargetIt => (1, 0),
+            CountSlot::DeletedEntryPlaceForKind(kind) => (2, kind),
         };
         let mut out = vec![tag];
         put_u64(&mut out, kind);
@@ -215,7 +215,7 @@ impl CountedSlot {
     }
 }
 
-fn slot_count_key(tree: &Tree, node_prefix: &[u8], slot: CountedSlot) -> Result<Vec<u8>, StoreError> {
+fn slot_count_key(tree: &Tree, node_prefix: &[u8], slot: CountSlot) -> Result<Vec<u8>, StoreError> {
     let mut stored_key =
         slot_counts_prefix(tree, node_prefix).ok_or_else(|| corrupt("a counted slot on a tree that keeps none"))?;
     stored_key.extend_from_slice(&slot.bytes());
@@ -295,7 +295,7 @@ fn add_along_edge(
     tree: &Tree,
     node_prefix: &[u8],
     digit: u8,
-    slots: &[CountedSlot],
+    slots: &[CountSlot],
     amount: i64,
 ) -> Result<(), StoreError> {
     writes.add_at_digit(count_key(tree, node_prefix), digit, amount);
@@ -338,7 +338,7 @@ pub fn insert_entry(
     writes: &mut LayeredWrites,
     tree: &Tree,
     entry: &[u8],
-    slots: &[CountedSlot],
+    slots: &[CountSlot],
 ) -> Result<(), StoreError> {
     if !is_leaf(tree, entry) {
         return Err(corrupt("a key inserted that isn't a leaf's"));
@@ -425,7 +425,7 @@ pub fn remove_entry(
     writes: &mut LayeredWrites,
     tree: &Tree,
     entry: &[u8],
-    slots: &[CountedSlot],
+    slots: &[CountSlot],
 ) -> Result<(), StoreError> {
     let path = path_to(writes, tree, entry)?
         .ok_or_else(|| corrupt("an entry removed that isn't in the tree"))?;
@@ -459,7 +459,7 @@ pub fn add_slot_count(
     writes: &mut LayeredWrites,
     tree: &Tree,
     entry: &[u8],
-    slot: CountedSlot,
+    slot: CountSlot,
     amount: i64,
 ) -> Result<(), StoreError> {
     let path = path_to(writes, tree, entry)?
@@ -471,36 +471,36 @@ pub fn add_slot_count(
 }
 
 #[derive(Debug, Clone, Copy)]
-pub enum Counted {
+pub enum CountScope {
     Every,
     TopLevel(Option<u64>),
     // The entries with a strong relation of the kind.
     StrongRelationOf(u64),
 }
 
-fn counted_under(
+fn counts_under(
     reader: &impl ReadDerived,
     tree: &Tree,
     node_prefix: &[u8],
-    counted: Counted,
+    scope: CountScope,
 ) -> Result<Vec<(u8, u64)>, StoreError> {
-    if let Counted::StrongRelationOf(kind) = counted {
-        let mut with_kind = digit_counts(reader, &slot_count_key(tree, node_prefix, CountedSlot::StrongRelationOfKind(kind))?)?;
+    if let CountScope::StrongRelationOf(kind) = scope {
+        let mut with_kind = digit_counts(reader, &slot_count_key(tree, node_prefix, CountSlot::StrongRelationOfKind(kind))?)?;
         with_kind.retain(|(_, amount)| *amount > 0);
         return Ok(with_kind);
     }
     let mut counts = digit_counts(reader, &count_key(tree, node_prefix))?;
-    let Counted::TopLevel(kind) = counted else {
+    let CountScope::TopLevel(kind) = scope else {
         return Ok(counts);
     };
-    let counted_in = |slot| -> Result<Vec<(u8, u64)>, StoreError> {
+    let counts_in = |slot| -> Result<Vec<(u8, u64)>, StoreError> {
         digit_counts(reader, &slot_count_key(tree, node_prefix, slot)?)
     };
-    let deleted = counted_in(CountedSlot::DeletedWhileRelationsTargetIt)?;
+    let deleted = counts_in(CountSlot::DeletedWhileRelationsTargetIt)?;
     let (with_kind, places) = match kind {
         Some(kind) => (
-            counted_in(CountedSlot::StrongRelationOfKind(kind))?,
-            counted_in(CountedSlot::DeletedEntryPlaceForKind(kind))?,
+            counts_in(CountSlot::StrongRelationOfKind(kind))?,
+            counts_in(CountSlot::DeletedEntryPlaceForKind(kind))?,
         ),
         None => (Vec::new(), Vec::new()),
     };
@@ -513,8 +513,8 @@ fn counted_under(
     Ok(counts)
 }
 
-pub fn count(reader: &impl ReadDerived, tree: &Tree, counted: Counted) -> Result<u64, StoreError> {
-    Ok(counted_under(reader, tree, &[], counted)?
+pub fn count(reader: &impl ReadDerived, tree: &Tree, scope: CountScope) -> Result<u64, StoreError> {
+    Ok(counts_under(reader, tree, &[], scope)?
         .iter()
         .map(|(_, amount)| amount)
         .sum())
@@ -525,16 +525,16 @@ pub fn rank(
     reader: &impl ReadDerived,
     tree: &Tree,
     entry: &[u8],
-    counted: Counted,
+    scope: CountScope,
 ) -> Result<u64, StoreError> {
     let mut below = 0;
     let mut node_prefix: Vec<u8> = Vec::new();
     loop {
-        let counted_here = counted_under(reader, tree, &node_prefix, counted)?;
+        let counts_here = counts_under(reader, tree, &node_prefix, scope)?;
         let Some(&digit) = entry.get(node_prefix.len()) else {
             return Ok(below);
         };
-        below += counted_here
+        below += counts_here
             .iter()
             .filter(|(listed_digit, _)| *listed_digit < digit)
             .map(|(_, amount)| amount)
@@ -551,7 +551,7 @@ pub fn rank(
             continue;
         }
         if shared < entry.len() && child[shared] < entry[shared] {
-            below += count_at_digit(&counted_here, digit);
+            below += count_at_digit(&counts_here, digit);
         }
         return Ok(below);
     }
@@ -560,14 +560,14 @@ pub fn rank(
 pub fn from_rank(
     reader: &impl ReadDerived,
     tree: &Tree,
-    counted: Counted,
+    scope: CountScope,
     skip: u64,
     amount: usize,
 ) -> Result<Vec<Vec<u8>>, StoreError> {
     let mut out = Vec::new();
     let mut skip = skip;
     if amount > 0 {
-        collect_under(reader, tree, counted, &[], &mut skip, amount, &mut out)?;
+        collect_under(reader, tree, scope, &[], &mut skip, amount, &mut out)?;
     }
     Ok(out)
 }
@@ -575,13 +575,13 @@ pub fn from_rank(
 fn collect_under(
     reader: &impl ReadDerived,
     tree: &Tree,
-    counted: Counted,
+    scope: CountScope,
     node_prefix: &[u8],
     skip: &mut u64,
     amount: usize,
     out: &mut Vec<Vec<u8>>,
 ) -> Result<(), StoreError> {
-    for (digit, entries_under) in counted_under(reader, tree, node_prefix, counted)? {
+    for (digit, entries_under) in counts_under(reader, tree, node_prefix, scope)? {
         if out.len() >= amount {
             return Ok(());
         }
@@ -594,7 +594,7 @@ fn collect_under(
         if is_leaf(tree, &child) {
             out.push(child);
         } else {
-            collect_under(reader, tree, counted, &child, skip, amount, out)?;
+            collect_under(reader, tree, scope, &child, skip, amount, out)?;
         }
     }
     Ok(())
@@ -605,7 +605,7 @@ pub fn top_level_count(
     tree: &Tree,
     kind: Option<u64>,
 ) -> Result<u64, StoreError> {
-    count(reader, tree, Counted::TopLevel(kind))
+    count(reader, tree, CountScope::TopLevel(kind))
 }
 
 pub fn top_level_rank(
@@ -614,7 +614,7 @@ pub fn top_level_rank(
     entry: &OrderKey,
     kind: Option<u64>,
 ) -> Result<u64, StoreError> {
-    rank(reader, tree, entry, Counted::TopLevel(kind))
+    rank(reader, tree, entry, CountScope::TopLevel(kind))
 }
 
 pub fn top_level_from_rank(
@@ -624,7 +624,7 @@ pub fn top_level_from_rank(
     skip: u64,
     amount: usize,
 ) -> Result<Vec<OrderKey>, StoreError> {
-    from_rank(reader, tree, Counted::TopLevel(kind), skip, amount)?
+    from_rank(reader, tree, CountScope::TopLevel(kind), skip, amount)?
         .into_iter()
         .map(|leaf| {
             OrderKey::try_from(leaf.as_slice()).map_err(|_| corrupt("a world order leaf isn't 16 bytes"))

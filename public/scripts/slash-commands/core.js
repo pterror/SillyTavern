@@ -487,7 +487,7 @@ export function chatBoxSlashParser() {
  * @param {string} text the chat box's text as typed
  * @returns {boolean} whether slash command suggestions show for it, as the autocomplete setting says
  */
-export function slashSuggestionsWanted(text) {
+export function slashSuggestionsEnabled(text) {
     if (!canUseNegativeLookbehind()) return false;
     const state = power_user.stscript.autocomplete.state;
     return state === AUTOCOMPLETE_STATE.ALWAYS || (state === AUTOCOMPLETE_STATE.MIN_LENGTH && text.length > 2);

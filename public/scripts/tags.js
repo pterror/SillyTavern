@@ -478,7 +478,7 @@ function queueTagSave(key, save) {
 }
 
 /** @type {{ key: string, tagId: string, tagName: string, assigned: string | null }[]} */
-const tagAssignsNotAsAsked = [];
+const tagAssignsNotAsRequested = [];
 
 /**
  * @param {string} key
@@ -488,18 +488,18 @@ function nameOfKey(key) {
     return charactersStore.get(key)?.name ?? groupsStore.get(key)?.name ?? key;
 }
 
-async function reportTagAssignsNotAsAsked() {
-    const notAsAsked = tagAssignsNotAsAsked.splice(0);
-    if (!notAsAsked.length) return;
+async function reportTagAssignsNotAsRequested() {
+    const notAsRequested = tagAssignsNotAsRequested.splice(0);
+    if (!notAsRequested.length) return;
 
-    for (const { tagId, assigned } of notAsAsked) {
+    for (const { tagId, assigned } of notAsRequested) {
         if (!tagsStore.has(tagId)) continue;
         if (assigned !== null && assigned !== tagId) await dropTagLocally(tagId, { replaceWithId: assigned });
         else await resyncRefusedTag(tagId);
     }
-    await rereadResidentEntityTagIds(notAsAsked.map(x => x.key).filter(onlyUnique));
+    await rereadResidentEntityTagIds(notAsRequested.map(x => x.key).filter(onlyUnique));
 
-    const lines = notAsAsked.map(({ key, tagId, tagName, assigned }) => {
+    const lines = notAsRequested.map(({ key, tagId, tagName, assigned }) => {
         const tag = escapeHtml(tagName);
         const entityName = escapeHtml(String(nameOfKey(key)));
         if (assigned === null) return t`'${tag}' was not added to ${entityName}: the tag was deleted.`;
@@ -511,7 +511,7 @@ async function reportTagAssignsNotAsAsked() {
 }
 
 function reportTagSavesNotStored() {
-    reportTagAssignsNotAsAsked().catch(error => console.error('Could not report assigns of deleted tags:', error));
+    reportTagAssignsNotAsRequested().catch(error => console.error('Could not report assigns of deleted tags:', error));
     const notStored = tagSavesNotStored.splice(0);
     if (!notStored.length) return;
 
@@ -578,12 +578,12 @@ function queueAssignSave(key, tagId) {
         const answer = await assignTagOnServer(key, tagId);
         if (answer?.assigned === tagId) {
             if (!answer.defined && storedTagFields.has(tagId)) {
-                tagAssignsNotAsAsked.push({ key, tagId, tagName: String(tagsStore.get(tagId)?.name ?? tagId), assigned: tagId });
+                tagAssignsNotAsRequested.push({ key, tagId, tagName: String(tagsStore.get(tagId)?.name ?? tagId), assigned: tagId });
             }
             return true;
         }
         if (answer) {
-            tagAssignsNotAsAsked.push({ key, tagId, tagName: String(tagsStore.get(tagId)?.name ?? tagId), assigned: answer.assigned });
+            tagAssignsNotAsRequested.push({ key, tagId, tagName: String(tagsStore.get(tagId)?.name ?? tagId), assigned: answer.assigned });
         } else {
             tagSavesNotStored.push({ key, tagId, assign: true });
         }
@@ -945,7 +945,7 @@ async function createTagOnServer(tag, { freeName = false } = {}) {
     }
 }
 
-/** @type {Map<string, { wanted: any }>} */
+/** @type {Map<string, { requested: any }>} */
 const tagFieldEditsInFlight = new Map();
 
 /**
@@ -959,18 +959,18 @@ async function storeTagField(id, field, value, onStored) {
     const key = `${id}\n${field}`;
     const inFlight = tagFieldEditsInFlight.get(key);
     if (inFlight) {
-        inFlight.wanted = value;
+        inFlight.requested = value;
         return 'waiting';
     }
 
-    const state = { wanted: value };
+    const state = { requested: value };
     tagFieldEditsInFlight.set(key, state);
     try {
         /** @type {'stored' | 'refused' | 'failed' | 'unchanged'} */
         let outcome = 'unchanged';
         for (;;) {
             const tag = tagsStore.get(id);
-            const sending = state.wanted;
+            const sending = state.requested;
             if (!tag || sameTagValue(sending, tag[field])) return outcome;
             outcome = await editTagOnServer(id, { [field]: sending }, tag, () => {
                 const current = tagsStore.get(id);
@@ -2809,7 +2809,7 @@ const usedTagBar = {
     /** @type {UsedTagChunk[]} */
     chunks: [],
     stale: true,
-    wantMore: false,
+    moreRequested: false,
     queued: false,
     failedAt: 0,
     /** @type {Promise<void>} */
@@ -2853,10 +2853,10 @@ async function readUsedTags() {
     const sort = power_user.tag_sort_mode;
     let old = usedTagBar.sort === sort ? usedTagBar.chunks : [];
     const sizes = old.length ? old.map(chunk => chunk.size) : [USED_TAG_BAR_FIRST];
-    if (usedTagBar.wantMore && old.length) sizes.push(USED_TAG_BAR_MORE);
+    if (usedTagBar.moreRequested && old.length) sizes.push(USED_TAG_BAR_MORE);
     const hadFailed = usedTagBar.failedAt !== 0;
     usedTagBar.stale = false;
-    usedTagBar.wantMore = false;
+    usedTagBar.moreRequested = false;
 
     let changed = usedTagBar.sort !== sort;
     let restarted = false;
@@ -2907,7 +2907,7 @@ async function readUsedTags() {
 
 function readUsedTagsIfNeeded() {
     if (usedTagBar.queued) return;
-    if (!usedTagBar.stale && !usedTagBar.wantMore && usedTagBar.sort === power_user.tag_sort_mode) return;
+    if (!usedTagBar.stale && !usedTagBar.moreRequested && usedTagBar.sort === power_user.tag_sort_mode) return;
     if (usedTagBar.failedAt && Date.now() - usedTagBar.failedAt < USED_TAG_BAR_RETRY_MS) return;
     if (!isUsedTagBarOnScreen()) return;
 
@@ -2945,7 +2945,7 @@ function onUsedTagBarMoreClick(_filterHelper, event) {
         printAllTagFilters();
         return;
     }
-    usedTagBar.wantMore = true;
+    usedTagBar.moreRequested = true;
     readUsedTagsIfNeeded();
 }
 
@@ -3214,7 +3214,7 @@ export function groupTagFilterUi(kind) {
             const expanded = groupFilterExpanded.has(type);
             groupFilterExpanded.add(type);
             if (retry || expanded || usedTagsRead().length <= USED_TAG_BAR_FIRST) {
-                usedTagBar.wantMore = true;
+                usedTagBar.moreRequested = true;
                 readUsedTagsIfNeeded();
             }
             printTagFilters(type);
@@ -3579,11 +3579,11 @@ async function moveTagOnServer(id, placement, mode) {
     if (answer.queued) return;
 
     let changed = false;
-    for (const { id: writtenId, sort_order } of answer.written ?? []) {
-        const tag = tagsStore.get(writtenId);
+    for (const { id: updatedId, sort_order } of answer.updated ?? []) {
+        const tag = tagsStore.get(updatedId);
         if (!tag || tag.sort_order === sort_order) continue;
         tag.sort_order = sort_order;
-        noteStoredTagFields(writtenId, { sort_order });
+        noteStoredTagFields(updatedId, { sort_order });
         changed = true;
     }
     if (changed) {
@@ -4336,12 +4336,12 @@ async function viewTagCursorAfter(state, id) {
 
 /**
  * @param {{ rows: Tag[], counts?: Record<string, number>, approximate?: string[] }} answer
- * @param {(id: string) => boolean} [wanted]
+ * @param {(id: string) => boolean} [requested]
  * @returns {{ id: string, count: string, pinned: boolean }[]}
  */
-function makeViewTagRows(answer, wanted = () => true) {
+function makeViewTagRows(answer, requested = () => true) {
     mergeServerTagDefinitions(answer.rows.filter(row => isTagObject(row) && !tagIdsBeingCreated.has(row.id)));
-    return answer.rows.filter(row => isTagObject(row) && wanted(row.id) && tagsStore.has(row.id))
+    return answer.rows.filter(row => isTagObject(row) && requested(row.id) && tagsStore.has(row.id))
         .map(row => ({ id: row.id, count: viewTagCountText(answer, row.id), pinned: false }));
 }
 
@@ -4574,9 +4574,9 @@ async function refreshViewTags(state) {
     state.stale = false;
 
     mergeServerTagDefinitions(answer.rows.filter(row => isTagObject(row) && !tagIdsBeingCreated.has(row.id)));
-    const wanted = answer.rows.filter(row => isTagObject(row) && tagsStore.has(row.id)).map(row => row.id);
-    if (wanted.length === onScreen.length && wanted.every((id, i) => id === onScreen[i])) {
-        for (const id of wanted) {
+    const requested = answer.rows.filter(row => isTagObject(row) && tagsStore.has(row.id)).map(row => row.id);
+    if (requested.length === onScreen.length && requested.every((id, i) => id === onScreen[i])) {
+        for (const id of requested) {
             const row = state.rows.find(row => row.id === id);
             if (row) row.count = viewTagCountText(answer, id);
         }

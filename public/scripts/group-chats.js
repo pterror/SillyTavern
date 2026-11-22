@@ -355,9 +355,9 @@ async function resolveGroupMembers(members) {
     return { resolved, unresolved };
 }
 
-let askedOpenGroupMembers = new Set();
+let requestedOpenGroupMembers = new Set();
 /** @type {string|null} */
-let askedForGroupId = null;
+let requestedForGroupId = null;
 
 /**
  * @returns {Promise<void>}
@@ -372,15 +372,15 @@ let openGroupMembersLoading = Promise.resolve();
 async function cacheMissingOpenGroupMembers() {
     const groupId = selected_group;
     if (!groupId) return;
-    if (askedForGroupId !== groupId) {
-        askedForGroupId = groupId;
-        askedOpenGroupMembers = new Set();
+    if (requestedForGroupId !== groupId) {
+        requestedForGroupId = groupId;
+        requestedOpenGroupMembers = new Set();
     }
     const members = groupsStore.get(groupId)?.members;
     if (!Array.isArray(members)) return;
-    const missing = members.filter(member => typeof member === 'string' && !charactersStore.has(member) && !askedOpenGroupMembers.has(member));
+    const missing = members.filter(member => typeof member === 'string' && !charactersStore.has(member) && !requestedOpenGroupMembers.has(member));
     if (missing.length === 0) return;
-    for (const member of missing) askedOpenGroupMembers.add(member);
+    for (const member of missing) requestedOpenGroupMembers.add(member);
     try {
         const { resolved } = await resolveGroupMembers(missing);
         const full = await characterRepository.fullMany(resolved.map(character => character.avatar));
@@ -388,7 +388,7 @@ async function cacheMissingOpenGroupMembers() {
         for (const character of full.values()) cacheCharacter(character);
     } catch (error) {
         console.error('Could not read the open group\'s members:', error);
-        for (const member of missing) askedOpenGroupMembers.delete(member);
+        for (const member of missing) requestedOpenGroupMembers.delete(member);
     }
 }
 

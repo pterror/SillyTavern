@@ -36,8 +36,8 @@ let fade;
 let lore;
 /** @type {typeof import('../public/scripts/hash-utils.js')} */
 let hashes;
-/** @type {typeof import('../public/scripts/written-text.js')} */
-let writtenText;
+/** @type {typeof import('../public/scripts/text-authorship.js')} */
+let textAuthorship;
 
 beforeAll(async () => {
     surface = await import('../public/scripts/chat-text/surface.js');
@@ -46,7 +46,7 @@ beforeAll(async () => {
     fade = await import('../public/scripts/chat-text/fade-in.js');
     lore = await import('../public/scripts/chat-text/lore-marks.js');
     hashes = await import('../public/scripts/hash-utils.js');
-    writtenText = await import('../public/scripts/written-text.js');
+    textAuthorship = await import('../public/scripts/text-authorship.js');
 });
 
 /**
@@ -56,17 +56,17 @@ beforeAll(async () => {
 const overlayOf = ranges => ({ ranges: () => ranges, watch: () => () => undefined });
 
 /**
- * @param {{ mediaAllowed?: boolean, autoplay?: boolean, values?: Record<string, string | null>, grammar?: object, written?: import('../public/scripts/written-text.js').WrittenMacros | null }} [options]
+ * @param {{ mediaAllowed?: boolean, autoplay?: boolean, values?: Record<string, string | null>, grammar?: object, authorship?: import('../public/scripts/text-authorship.js').MacroAuthorship | null }} [options]
  * @returns {import('../public/scripts/chat-text/surface.js').TextSetup}
  */
-function setup({ mediaAllowed = true, autoplay = false, values = {}, grammar = {}, written = null } = {}) {
+function setup({ mediaAllowed = true, autoplay = false, values = {}, grammar = {}, authorship = null } = {}) {
     return {
-        key: JSON.stringify([mediaAllowed, autoplay, values, grammar, written]),
+        key: JSON.stringify([mediaAllowed, autoplay, values, grammar, authorship]),
         grammar: { dialogueQuotes: true, ...grammar },
         html: policy.chatHtmlPolicy({ mediaAllowed: () => mediaAllowed, autoplay: () => autoplay, styleScope: '.mes_text ' }),
-        macro: macros.macroValuePieces({ get: source => values[source] }, () => null, translate, writtenText.writtenAt(written)),
+        macro: macros.macroValuePieces({ get: source => values[source] }, () => null, translate, textAuthorship.authorshipLookup(authorship)),
         macroValue: source => values[source],
-        written,
+        authorship,
     };
 }
 
@@ -168,8 +168,8 @@ describe('chat text rendering', () => {
     test('renders macros in model text as written', () => {
         const values = { '{{user}}': 'Ann', '{{roll:d6}}': null };
         const text = 'Mine {{roll:d6}} <i title="{{user}}">a</i>. Model {{user}} <i title="{{user}}">b</i>.';
-        const written = { generated: [[text.indexOf('Model'), text.length]], fixed: /** @type {[number, string][]} */ ([[5, '4']]) };
-        const html = renderHtml(text, { values, written });
+        const authorship = { generated: [[text.indexOf('Model'), text.length]], fixed: /** @type {[number, string][]} */ ([[5, '4']]) };
+        const html = renderHtml(text, { values, authorship });
         expect(html).toMatch(/data-macro-source="\{\{roll:d6\}\}">(<i [^>]*><\/i>)?4<\/span>/);
         expect(html).toContain('<i title="Ann">a</i>');
         expect(html).toContain('Model <span>{{user}}</span> <i title="{{user}}">b</i>');

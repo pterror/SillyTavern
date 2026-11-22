@@ -616,9 +616,9 @@ fn entry_page_fits_one_read_budget() {
         end_rank,
         step_landed_on: None,
     };
-    let owes_asked = sections(108, vec![loaded(OWES, 0, 1)], 10, 1);
+    let owes_requested = sections(108, vec![loaded(OWES, 0, 1)], 10, 1);
     assert_eq!(
-        sections_of(&owes_asked),
+        sections_of(&owes_requested),
         [
             ("in".to_string(), 1.0, 0.0, Vec::new()),
             ("owes".to_string(), 1.0, 0.0, vec!["2@108/105".to_string()]),

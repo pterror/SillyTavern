@@ -128,8 +128,8 @@ test.describe('loaded tags', () => {
 
         await expect.poll(() => reads.some(read => read.known)).toBe(true);
         const reread = reads.filter(read => read.known);
-        const asked = reread.flatMap(read => read.ids);
-        expect([...asked].sort()).toEqual([...cached].sort());
+        const requested = reread.flatMap(read => read.ids);
+        expect([...requested].sort()).toEqual([...cached].sort());
         for (const read of reread) expect(Object.keys(read.known).sort()).toEqual([...read.ids].sort());
         expect((await cachedTagIds(page)).sort()).toEqual([...cached].sort());
     });

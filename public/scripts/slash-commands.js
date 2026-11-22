@@ -5,7 +5,7 @@ import {
     executeSlashCommandsOnChatInput,
     executeSlashCommandsWithOptions,
     chatBoxSlashParser,
-    slashSuggestionsWanted,
+    slashSuggestionsEnabled,
     isExecutingCommandsFromChatInput,
     pauseScriptExecution,
     processChatSlashCommands,
@@ -31,7 +31,7 @@ export {
 export {
     executeSlashCommandsOnChatInput,
     chatBoxSlashParser,
-    slashSuggestionsWanted,
+    slashSuggestionsEnabled,
     isExecutingCommandsFromChatInput,
     pauseScriptExecution,
     stopScriptExecution,

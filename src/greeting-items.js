@@ -122,13 +122,13 @@ export function greetingRecords(entity, stored, model) {
     const texts = new Map((stored?.values ?? []).filter(v => typeof v.field === 'number' && v.field >= 1024).map(v => [v.field, v.text ?? '']));
     const placed = new Map((stored?.items ?? []).filter(i => i.list === GREETING_LIST).map(i => [i.item, i.position]));
     const others = model.greetings.filter(g => g.id !== model.defaultId);
-    const wanted = new Set(others.map(g => g.id));
+    const requested = new Set(others.map(g => g.id));
     for (const item of placed.keys()) {
-        if (!wanted.has(item)) records.push({ kind: 'itemDelete', entity, list: GREETING_LIST, item });
+        if (!requested.has(item)) records.push({ kind: 'itemDelete', entity, list: GREETING_LIST, item });
     }
     const positions = others.map(g => placed.get(g.id) ?? -1);
     const kept = longestIncreasingRun(positions);
-    const taken = new Set([...placed.entries()].filter(([item]) => wanted.has(item)).map(([, position]) => position));
+    const taken = new Set([...placed.entries()].filter(([item]) => requested.has(item)).map(([, position]) => position));
     /** @type {number[]} */
     const next = positions.map((p, i) => (kept.has(i) ? p : -1));
     let fits = true;

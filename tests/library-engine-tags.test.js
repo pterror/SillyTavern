@@ -155,8 +155,8 @@ const ORDERS = [undefined, 1, 2, 2, null, '3', 'x', -5, 1.5];
 
 async function oldByIds(ids) {
     const merged = /** @type {Record<string, string>} */ (await metadataDb.getMergedTagTargets(directories, ids));
-    const asked = new Set(ids.map(String));
-    const targets = [...new Set(Object.values(merged))].filter(id => !asked.has(id));
+    const requested = new Set(ids.map(String));
+    const targets = [...new Set(Object.values(merged))].filter(id => !requested.has(id));
     const tags = await metadataDb.getTagDefinitionsByIds(directories, [...ids, ...targets]);
     const deletedOrMerged = /** @type {string[]} */ (await metadataDb.getGoneTagIds(directories, ids));
     return { tags, deleted: deletedOrMerged.filter(id => !Object.hasOwn(merged, id)), merged };
@@ -343,8 +343,8 @@ describe('tags against the old store', () => {
         }
         expect((await both.assign(keys[7], x))[1]).toEqual({ result: 'ok', assigned: z, reason: 'merged', defined: true });
         expect((await both.assign(keys[7], w))[1]).toEqual({ result: 'ok', assigned: null, reason: 'deleted', defined: false });
-        const asked = [x, y, w, z, tagIds[0], 'nodef-1', 'nobody'];
-        const [ob, eb] = [await oldByIds(asked), await library.tags.byIds(asked)];
+        const requested = [x, y, w, z, tagIds[0], 'nodef-1', 'nobody'];
+        const [ob, eb] = [await oldByIds(requested), await library.tags.byIds(requested)];
         const sortTags = (/** @type {any} */ a) => ({ ...a, tags: [...a.tags].sort((p, q) => (p.id < q.id ? -1 : 1)), deleted: [...a.deleted].sort() });
         expect(sortTags(eb)).toEqual(sortTags(ob));
         await metadataDb.finishDeletedTags(directories);
@@ -459,7 +459,7 @@ describe('moves and reorders against the old store', () => {
             const old = /** @type {any} */ (await metadataDb.moveTagDefinition(directories, id, placement));
             const eng = await library.tags.moveDefinition(id, placement);
             const byId = (/** @type {any[]} */ w) => [...w].sort((a, b) => (a.id < b.id ? -1 : 1));
-            expect({ id, placement, refused: eng.refused, written: byId(eng.written) }).toEqual({ id, placement, refused: old.refused, written: byId(old.written) });
+            expect({ id, placement, refused: eng.refused, updated: byId(eng.updated) }).toEqual({ id, placement, refused: old.refused, updated: byId(old.updated) });
         }
         await compareManual();
         await compareOrders(ids);
@@ -473,13 +473,13 @@ describe('moves and reorders against the old store', () => {
             const old = /** @type {any} */ (await metadataDb.moveTagDefinition(directories, id, placement));
             const eng = await library.tags.moveDefinition(id, placement);
             const byId = (/** @type {any[]} */ w) => [...w].sort((x, y) => (x.id < y.id ? -1 : 1));
-            expect({ id, placement, refused: eng.refused, written: byId(eng.written) }).toEqual({ id, placement, refused: old.refused, written: byId(old.written) });
-            if (eng.written.length > 1) spread++;
+            expect({ id, placement, refused: eng.refused, updated: byId(eng.updated) }).toEqual({ id, placement, refused: old.refused, updated: byId(old.updated) });
+            if (eng.updated.length > 1) spread++;
             return eng;
         };
-        expect((await move('h', { after: 'a' })).written.length).toBeGreaterThan(1);
-        expect((await move('d', { before: 'e' })).written).toEqual([]);
-        expect((await move('f', { before: 'e' })).written.length).toBeGreaterThan(2);
+        expect((await move('h', { after: 'a' })).updated.length).toBeGreaterThan(1);
+        expect((await move('d', { before: 'e' })).updated).toEqual([]);
+        expect((await move('f', { before: 'e' })).updated.length).toBeGreaterThan(2);
         for (let k = 0; k < 70; k++) await move(k % 2 ? 'b' : 'c', { after: 'i' });
         expect(spread).toBeGreaterThan(2);
         await move('g', { before: 'a' });

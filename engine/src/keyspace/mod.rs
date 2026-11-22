@@ -491,9 +491,9 @@ impl Keyspace {
             if open.is_empty() {
                 break;
             }
-            let wanted: Vec<&[u8]> = open.iter().map(|i| keys[*i]).collect();
+            let requested: Vec<&[u8]> = open.iter().map(|i| keys[*i]).collect();
             for (n, val) in r
-                .get_sorted(&wanted, &self.pool.cache, &self.counts)?
+                .get_sorted(&requested, &self.pool.cache, &self.counts)?
                 .into_iter()
                 .enumerate()
             {

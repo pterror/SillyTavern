@@ -125,7 +125,7 @@ export function promptTextPorts({ kind = 'literal', placeholder = '', scope = ()
                 show(text) {
                     const current = ++round;
                     element.textContent = text;
-                    void values.want(text).then(() => {
+                    void values.requestMacrosIn(text).then(() => {
                         if (!stopped && current === round) showText(element, text, cardTextSetup(kind, {
                             values, person: name => deps.macroPerson(name),
                         }));
@@ -137,7 +137,7 @@ export function promptTextPorts({ kind = 'literal', placeholder = '', scope = ()
         editor(element, text, at, changed, done) {
             const values = new MacroValues(scope);
             let stopped = false, desired = text, editor = null, detachActions = null;
-            void values.want(text);
+            void values.requestMacrosIn(text);
             void loadChatEditor().then(({ chatEditor, tabKeys }) => {
                 if (stopped) return;
                 editor = chatEditor({

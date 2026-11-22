@@ -20,7 +20,7 @@ const { SESSION_HEADER } = await import('./request-session.js');
 const { router: generationRouter } = await import('./endpoints/generation.js');
 const { writeAllSettings } = await import('./settings-store.js');
 const { convertedUser, writeLibraryCard, treeOf, seedMessages } = await import('../tests/converted-user.fixture.js');
-const { countedTextHash } = await import('../public/scripts/counted-text.js');
+const { tokenCountTextHash } = await import('../public/scripts/token-count-text.js');
 
 /** @type {Awaited<ReturnType<typeof convertedUser>>} */
 let user;
@@ -266,13 +266,13 @@ test('returns counts with a stored reply and pushes the rest after the response'
     assert.equal(answer.status, 200, JSON.stringify(reply));
     const { extra } = reply.assistant_message;
     assert.ok(Number.isInteger(extra.token_count) && extra.token_count > 0, JSON.stringify(extra));
-    assert.equal(extra.token_count_hash, countedTextHash(extra, reply.assistant_message.mes), 'the count names the text it counts');
+    assert.equal(extra.token_count_hash, tokenCountTextHash(extra, reply.assistant_message.mes), 'the count names the text it counts');
     assert.ok(Number.isInteger(extra.text_token_count) && extra.text_token_count > 0, JSON.stringify(extra));
     const storedIds = Object.fromEntries(reply.stored.map((/** @type {any} */ s) => [s.ref, s.node_id]));
     const pushedNodes = () => [...new Set(pushed.map(p => p.node_id))].sort();
     for (let i = 0; i < 100 && pushedNodes().length < 2; i++) await new Promise(resolve => setTimeout(resolve, 20));
     assert.deepEqual(pushedNodes(), [storedIds.o, storedIds.u].sort(), JSON.stringify(pushed));
-    assert.deepEqual(pushed.find(p => p.node_id === storedIds.u).hash, countedTextHash({}, 'When?'));
+    assert.deepEqual(pushed.find(p => p.node_id === storedIds.u).hash, tokenCountTextHash({}, 'When?'));
     for (const p of pushed) assert.ok(Number.isInteger(p.count) && p.count > 0 && typeof p.key === 'string', JSON.stringify(p));
     const stored = (await pathTo({ avatar }, reply.assistant_node_id)).messages.at(-1);
     assert.equal(stored.extra.token_count, undefined, 'the counts aren\'t stored with the message');

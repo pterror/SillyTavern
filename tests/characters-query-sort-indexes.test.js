@@ -53,7 +53,7 @@ async function seed() {
     } finally {
         now.mockRestore();
     }
-    const page = await user.store.lib.query({ limit: 100, wantRows: true, wantTotal: false });
+    const page = await user.store.lib.query({ limit: 100, includeRows: true, includeTotal: false });
     MODEL = /** @type {any[]} */ (page.rows).map(({ type, item }) => (type === 'group'
         ? { type, id: item.id, name_fold: item.name.toLowerCase(), fav: item.fav, date: item.date_added, lastChat: item.date_last_chat, size: item.chat_size, create_date: item.date_added, data_size: null }
         : { type, id: item.avatar, name_fold: item.name.toLowerCase(), fav: item.fav, date: item.date_added, lastChat: item.date_last_chat, size: item.chat_size, create_date: item.create_date === undefined ? null : Date.parse(item.create_date), data_size: item.data_size }));
@@ -90,7 +90,7 @@ const idOf = r => `${r.type}:${r.type === 'group' ? r.item.id : r.item.avatar}`;
 
 /** @param {object} params */
 async function listed(params) {
-    const result = await user.store.lib.query({ offset: 0, limit: 100, wantTotal: false, ...params });
+    const result = await user.store.lib.query({ offset: 0, limit: 100, includeTotal: false, ...params });
     return result.rows.map(idOf);
 }
 
@@ -125,7 +125,7 @@ describe('/query sorted pages with creation-order ties', () => {
                     const followed = [];
                     let cursor;
                     for (let offset = 0; offset < want.length + 2; offset += 2) {
-                        const result = await user.store.lib.query({ sortField, sortOrder, fav, offset, limit: 2, wantTotal: false, cursor });
+                        const result = await user.store.lib.query({ sortField, sortOrder, fav, offset, limit: 2, includeTotal: false, cursor });
                         followed.push(...result.rows.map(idOf));
                         cursor = result.cursor;
                         if (result.rows.length < 2) break;
@@ -138,15 +138,15 @@ describe('/query sorted pages with creation-order ties', () => {
 
     test('keeps a cursor valid when rows are added before it', async () => {
         await seed();
-        const first = await user.store.lib.query({ sortField: 'name', sortOrder: 'asc', offset: 0, limit: 3, wantTotal: false });
+        const first = await user.store.lib.query({ sortField: 'name', sortOrder: 'asc', offset: 0, limit: 3, includeTotal: false });
         const seen = first.rows.map(idOf);
         const cardJson = JSON.stringify({ name: 'Aaa', data: { name: 'Aaa', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         await user.store.lib.writeCard(directories, 'new.png', cardJson);
-        const next = await user.store.lib.query({ sortField: 'name', sortOrder: 'asc', offset: 3, limit: 100, wantTotal: false, cursor: first.cursor });
+        const next = await user.store.lib.query({ sortField: 'name', sortOrder: 'asc', offset: 3, limit: 100, includeTotal: false, cursor: first.cursor });
         const rest = expected('name', 'asc', undefined).filter(e => !seen.includes(e));
         expect(next.rows.map(idOf)).toEqual(rest);
         for (const sort of [{ sortField: 'date_added', sortOrder: 'asc' }, { sortField: 'name', sortOrder: 'desc' }, { sortField: 'random', seed: 3 }]) {
-            expect(await user.store.lib.query({ ...sort, offset: 0, limit: 100, wantTotal: false, cursor: first.cursor })).toBe('invalid-cursor');
+            expect(await user.store.lib.query({ ...sort, offset: 0, limit: 100, includeTotal: false, cursor: first.cursor })).toBe('invalid-cursor');
         }
     });
 });
@@ -165,13 +165,13 @@ describe('/query with characters only', () => {
             for (const sortOrder of ['asc', 'desc']) {
                 for (const fav of FAVS) {
                     const want = expectedCharacters(sortField, sortOrder, fav);
-                    const all = await user.store.lib.query({ includeGroups: false, sortField, sortOrder, fav, offset: 0, limit: 100, wantTotal: false });
+                    const all = await user.store.lib.query({ includeGroups: false, sortField, sortOrder, fav, offset: 0, limit: 100, includeTotal: false });
                     expect({ sortField, sortOrder, fav, rows: all.rows.map(r => r.item.avatar) }).toEqual({ sortField, sortOrder, fav, rows: want });
                     const followed = [];
                     const fullPagesWithoutCursor = [];
                     let cursor;
                     for (let offset = 0; offset < want.length + 2; offset += 2) {
-                        const page = await user.store.lib.query({ includeGroups: false, sortField, sortOrder, fav, offset, limit: 2, wantTotal: false, cursor });
+                        const page = await user.store.lib.query({ includeGroups: false, sortField, sortOrder, fav, offset, limit: 2, includeTotal: false, cursor });
                         followed.push(...page.rows.map(r => r.item.avatar));
                         if (page.rows.length === 2 && typeof page.cursor !== 'string') fullPagesWithoutCursor.push(offset);
                         cursor = page.cursor;
@@ -192,7 +192,7 @@ describe('/query with characters only', () => {
             let cursor;
             let sawMore = false;
             for (let i = 0; i < 50; i++) {
-                const page = await user.store.lib.query({ includeGroups: false, sortField: 'name', sortOrder: 'asc', excludeIds, offset: 0, limit: 1, wantTotal: false, cursor, cap: 1 });
+                const page = await user.store.lib.query({ includeGroups: false, sortField: 'name', sortOrder: 'asc', excludeIds, offset: 0, limit: 1, includeTotal: false, cursor, cap: 1 });
                 if (page.more) sawMore = true;
                 followed.push(...page.rows.map(r => r.item.avatar));
                 cursor = page.cursor;
@@ -205,7 +205,7 @@ describe('/query with characters only', () => {
 
     test('returns hash rows in the same order as rows', async () => {
         await seed();
-        const result = await user.store.lib.query({ includeGroups: false, sortField: 'date_added', sortOrder: 'desc', offset: 0, limit: 100, wantTotal: false, wantRows: false, wantHashes: true });
+        const result = await user.store.lib.query({ includeGroups: false, sortField: 'date_added', sortOrder: 'desc', offset: 0, limit: 100, includeTotal: false, includeRows: false, includeHashes: true });
         expect(result.hashRows.map(r => r.id)).toEqual(expectedCharacters('date_added', 'desc', undefined));
         expect(result.hashRows[0]).toHaveProperty('chat');
         expect(result.hashRows[0]).toEqual(expect.objectContaining({ version: expect.any(Number) }));

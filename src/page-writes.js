@@ -2,13 +2,13 @@ import { storedForm } from './chat-engine.js';
 import { recordStored, sentUserMessageOf } from './stored-messages.js';
 import { readPageMacroFacts } from './macro-facts.js';
 import { readPageInjections } from './page-injections.js';
-import { authoredContent, writtenRecordOf } from './written-messages.js';
+import { authoredContent, authorshipRecordOf } from './message-authorship.js';
 
 /**
  * @param {Record<string, any> | null} message
  * @returns {Record<string, unknown>} who wrote its text and its varying macros' values, as its `extra` records them
  */
-function writtenExtra(message) {
+function authorshipExtra(message) {
     const extra = message?.extra ?? {};
     return Object.fromEntries(['generated', 'fixed_macros'].filter(key => key in extra).map(key => [key, extra[key]]));
 }
@@ -77,7 +77,7 @@ export async function applyPageWrites(response, chat, body, { waitForReply = fal
                 draftSent: chat.draftSent ?? null, writer: chat.writer?.() ?? null,
             });
             if (!made.ok || made.node_ids.length !== contents.length) return fail(made.reason ?? 'the opening could not be stored');
-            for (const [i, id] of made.node_ids.entries()) recordStored(response, { ref: refs[i], node_id: id, ...await writtenRecordOf(chat, id) });
+            for (const [i, id] of made.node_ids.entries()) recordStored(response, { ref: refs[i], node_id: id, ...await authorshipRecordOf(chat, id) });
             nodeId = made.node_ids[made.node_ids.length - 1];
             pushedIds = made.node_ids.slice(opening.messages.length);
             pushed = null;
@@ -91,7 +91,7 @@ export async function applyPageWrites(response, chat, body, { waitForReply = fal
             draftSent: chat.draftSent ?? null, writer: chat.writer?.() ?? null,
         });
         if (!appended.ok || appended.node_ids.length !== pushed.messages.length) return fail(appended.reason ?? 'the messages could not be stored');
-        for (const [i, id] of appended.node_ids.entries()) recordStored(response, { ref: pushed.refs[i], node_id: id, ...await writtenRecordOf(chat, id) });
+        for (const [i, id] of appended.node_ids.entries()) recordStored(response, { ref: pushed.refs[i], node_id: id, ...await authorshipRecordOf(chat, id) });
         nodeId = appended.node_ids[appended.node_ids.length - 1];
         pushedIds = appended.node_ids;
     }
@@ -155,7 +155,7 @@ export async function generateTurnOf(response, chat, body) {
     return {
         nodeId: written.nodeId,
         userMessageText: sent?.text,
-        userMessageExtra: { ...(sent?.extra ?? {}), ...writtenExtra(message) },
+        userMessageExtra: { ...(sent?.extra ?? {}), ...authorshipExtra(message) },
         userMessage: message,
         quiet: quietOf(body),
         responseLength: responseLengthOf(body),

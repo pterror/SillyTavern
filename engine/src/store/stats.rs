@@ -396,9 +396,9 @@ pub fn removed(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
     Ok(())
 }
 
-pub struct Counted(pub &'static dyn Deriver);
+pub struct WithStats(pub &'static dyn Deriver);
 
-impl Deriver for Counted {
+impl Deriver for WithStats {
     fn prepare(&self, rec: Record, view: &View) -> Result<Record, StoreError> {
         self.0.prepare(rec, view)
     }

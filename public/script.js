@@ -152,12 +152,12 @@ import {
     uuidv4,
 } from './scripts/utils.js';
 import { getAtPath, seedKeyHashes, setAtPath, settingsWithoutCharLore, normalizeFav } from './scripts/hash-utils.js';
-import { countedCardFieldValue, isCountedCardField } from './scripts/card-token-texts.js';
+import { tokenCountedCardFieldValue, isTokenCountedCardField } from './scripts/card-token-texts.js';
 import { chatOpenAsks, takeChatOpenParts } from './scripts/chat-open-parts.js';
 import { debounce_timeout, MEDIA_DISPLAY, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE, UNSET_VALUE } from './scripts/constants.js';
 
 import { extension_settings } from './scripts/extension-settings.js';
-import { chatBoxSlashParser, executeSlashCommandsOnChatInput, initDefaultSlashCommands, isExecutingCommandsFromChatInput, slashSuggestionsWanted, pauseScriptExecution, stopScriptExecution } from './scripts/slash-commands.js';
+import { chatBoxSlashParser, executeSlashCommandsOnChatInput, initDefaultSlashCommands, isExecutingCommandsFromChatInput, slashSuggestionsEnabled, pauseScriptExecution, stopScriptExecution } from './scripts/slash-commands.js';
 import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.js';
 import {
     loadTagsFromServer,
@@ -496,7 +496,7 @@ const FORM_TO_CARD = {
  * @returns {string}
  */
 function characterFormValue(character, formId) {
-    if (isCountedCardField(formId)) return countedCardFieldValue(character, formId);
+    if (isTokenCountedCardField(formId)) return tokenCountedCardFieldValue(character, formId);
     const data = character.data;
     switch (formId) {
         case '#creator_notes_textarea': return String(data?.creator_notes || character.creatorcomment || '');
@@ -1450,7 +1450,7 @@ async function firstLoadInit() {
         macroScope: () => chatMacroScope() ?? {},
         label: t`Message`,
         slashParser: chatBoxSlashParser,
-        slashWanted: slashSuggestionsWanted,
+        slashSuggestionsEnabled: slashSuggestionsEnabled,
     }).catch(error => console.error('The chat box could not be made:', error));
     initMacroAutoComplete();
     initWorldLinks();
@@ -5030,10 +5030,10 @@ export async function hydrateSwipes(mesId, { index = null, all = false } = {}) {
     }
 
     const isHole = i => typeof message.swipes[i] !== 'string';
-    const wanted = all
+    const needsHydration = all
         ? message.swipes.some((_, i) => isHole(i))
         : (index !== null && index >= 0 && index < message.swipes.length && isHole(index));
-    if (!wanted) {
+    if (!needsHydration) {
         return true;
     }
 

@@ -1,21 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { authoredContent } from './written-messages.js';
-import { generatedSpansOf, templateMacrosOf, writtenMacrosOf } from '../public/scripts/written-text.js';
+import { authoredContent } from './message-authorship.js';
+import { generatedSpansOf, templateMacrosOf, macroAuthorshipOf } from '../public/scripts/text-authorship.js';
 
 /**
  * @param {string[]} values chosen in turn
- * @returns {import('./written-messages.js').MessageWriter & { asked: string[][] }}
+ * @returns {import('./message-authorship.js').MessageWriter & { requested: string[][] }}
  */
 function person(values = ['4', '2', '6']) {
     /** @type {string[][]} */
-    const asked = [];
+    const requested = [];
     let next = 0;
     return {
-        origin: 'person', persona: 'pat.png', asked,
+        origin: 'person', persona: 'pat.png', requested,
         fix: async (sources) => {
-            asked.push(sources);
+            requested.push(sources);
             return sources.map(() => values[next++] ?? null);
         },
     };
@@ -37,7 +37,7 @@ test('makes an edit user-written and fixes its new random macros once', async ()
     const edited = await authoredContent(await authoredContent(null, reply, MODEL), { ...reply, mes: `${reply.mes} {{char}}` }, writer);
     assert.deepEqual(edited.extra.generated, []);
     assert.equal(edited.persona, 'pat.png');
-    assert.deepEqual(writer.asked, [['{{roll:d6}}']]);
+    assert.deepEqual(writer.requested, [['{{roll:d6}}']]);
     assert.deepEqual(edited.extra.fixed_macros, { '{{roll:d6}}': ['4'] });
     assert.deepEqual(templateMacrosOf(edited).map(m => [m.source, m.fixed]), [['{{user}}', undefined], ['{{roll:d6}}', '4'], ['{{char}}', undefined]]);
 });
@@ -49,7 +49,7 @@ test('keeps fixed macro values and asks only for added macros', async () => {
     assert.equal(sent.persona, 'sam.png', 'a user message keeps the persona it was sent as');
     const second = person(['9']);
     const edited = await authoredContent(sent, { ...sent, mes: '{{roll:d20}}, then {{random::a::b}}, and {{roll:d20}}', extra: { ...sent.extra } }, second);
-    assert.deepEqual(second.asked, [['{{random::a::b}}']]);
+    assert.deepEqual(second.requested, [['{{random::a::b}}']]);
     assert.deepEqual(edited.extra.fixed_macros, { '{{roll:d20}}': ['1', '2'], '{{random::a::b}}': ['9'] });
     const kept = await authoredContent(edited, { ...edited, extra: { ...edited.extra, fixed_macros: { '{{roll:d20}}': ['x', 'y'] } } }, person([]));
     assert.deepEqual(kept.extra.fixed_macros, edited.extra.fixed_macros, 'a write that keeps the text keeps what it records');
@@ -68,7 +68,7 @@ test('marks a continuation of user text as generated after it', async () => {
     assert.deepEqual(continued.extra.generated, [['Hello {{user}} {{roll:d6}}'.length, continued.mes.length]]);
     assert.equal(continued.persona, 'pat.png');
     assert.deepEqual(templateMacrosOf(continued).map(m => [m.source, m.fixed]), [['{{user}}', undefined], ['{{roll:d6}}', '5']]);
-    assert.deepEqual(writtenMacrosOf(continued), { generated: continued.extra.generated, fixed: [['Hello {{user}} '.length, '5']] });
+    assert.deepEqual(macroAuthorshipOf(continued), { generated: continued.extra.generated, fixed: [['Hello {{user}} '.length, '5']] });
 });
 
 test('records the chat persona on a user-stored greeting', async () => {

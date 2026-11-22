@@ -206,7 +206,7 @@ async function resolveChatHistory(chat, { nodeId }) {
  * @param {import('./llamacpp-props.js').LlamaCppPropsCheck} [params.llamaCppProps]
  * @param {import('./token-count-store.js').PendingTokenRows} [params.tokenCountRows]
  * @param {boolean} [params.skipWorldInfoAndNote] No lorebook entries and no author's note go in.
- * @returns {Promise<import('./prompt/chat-prompt.js').ChatCompletionPromptInput & { worldInfoCandidates: WIEntry[], activations: import('./world-info/activation-record.js').ActivationRecord | null, tokenizerOutcome: import('./tokenizer-resolve.js').TokenizerOutcome, countedWith: () => object|null, tokenCountRows: import('./token-count-store.js').PendingTokenRows }>}
+ * @returns {Promise<import('./prompt/chat-prompt.js').ChatCompletionPromptInput & { worldInfoCandidates: WIEntry[], activations: import('./world-info/activation-record.js').ActivationRecord | null, tokenizerOutcome: import('./tokenizer-resolve.js').TokenizerOutcome, countingTokenizer: () => object|null, tokenCountRows: import('./token-count-store.js').PendingTokenRows }>}
  */
 export async function resolveChatCompletionGenerationInput(directories, {
     avatar, groupId, chatContext, nodeId,
@@ -327,14 +327,14 @@ export async function resolveChatCompletionGenerationInput(directories, {
         tokenHandler = new TokenHandler(countTokenAsyncFnOverride);
     }
     /** @type {() => object|null} */
-    let countedWith = () => null;
+    let countingTokenizer = () => null;
     if (!tokenHandler) {
         const tokenizerState = /** @type {import('./tokenizer-resolve.js').TokenizerState} */ (tokenizerStateFor(directories, settingsContextOf({ avatar, groupId, chat: chatContext, nodeId }), 'openai', { model: model ?? null }));
         const resolved = await resolveTokenizer(
             tokenizerState,
             { directories, customIncludeHeaders: substituteParams(oaiSettings.custom_include_headers, macroContext), llamaCppProps },
         );
-        countedWith = () => tokenizerAnswer(tokenizerState, resolved, tokenizerOutcome);
+        countingTokenizer = () => tokenizerAnswer(tokenizerState, resolved, tokenizerOutcome);
         const identityFacts = { llamaCppProps: llamaCppProps?.props };
         const storedCounter = createStoredCounter({
             resolved, identity: await tokenizerIdentity(resolved, identityFacts), directories,
@@ -437,7 +437,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
 
         tokenHandler,
         tokenizerOutcome,
-        countedWith,
+        countingTokenizer,
         tokenCountRows,
         maxContext: oaiSettings.openai_max_context ?? 4095,
         maxTokens: oaiSettings.openai_max_tokens ?? 300,

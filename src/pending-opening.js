@@ -1,8 +1,8 @@
 import { storedForm } from './chat-engine.js';
 import { openingState } from './opening-state.js';
-import { authoredContent, writtenRecordOf } from './written-messages.js';
+import { authoredContent, authorshipRecordOf } from './message-authorship.js';
 
-/** @type {import('./written-messages.js').MessageWriter} a message whose authorship `authoredContent` already wrote */
+/** @type {import('./message-authorship.js').MessageWriter} a message whose authorship `authoredContent` already wrote */
 const AS_AUTHORED = { origin: 'upstream' };
 
 /**
@@ -48,7 +48,7 @@ function metadataOps(metadata, state) {
  * @param {(import('./chat-engine.js').StateOp[] | null | undefined)[]} [p.changes]
  * @param {boolean} [p.regenerated]
  * @param {Record<string, any> | null} [p.opening] the opening's content in place of the one sent
- * @param {import('./written-messages.js').MessageWriter | null} [p.writer] who the contents' texts are by; the
+ * @param {import('./message-authorship.js').MessageWriter | null} [p.writer] who the contents' texts are by; the
  *   opening's are a person's, and what a replaced opening adds to the one sent is this writer's
  * @returns {Promise<{ ok: boolean, reason?: string, node_ids: string[] }>} the ids of the contents, the opening's left out
  */
@@ -80,7 +80,7 @@ export async function appendUnderStart(chat, { contents, sendKeys = [], changes 
     chat.opening = null;
     const openingIds = made.node_ids.slice(0, openingContents.length);
     chat.openedAt = openingIds[openingIds.length - 1];
-    for (const [i, id] of openingIds.entries()) pending.record({ ref: pending.refs[i], node_id: id, ...await writtenRecordOf(chat, id) });
+    for (const [i, id] of openingIds.entries()) pending.record({ ref: pending.refs[i], node_id: id, ...await authorshipRecordOf(chat, id) });
     if (pending.variables) pending.record({ ref: 'macro-variables', node_id: openingIds[openingIds.length - 1], variables: pending.variables });
     if (pending.metadata) pending.record({ ref: pending.metadata.ref, node_id: openingIds[openingIds.length - 1], integrity: session.actor().session });
     const owner = chat.groupId === null ? { avatar: chat.avatar } : { groupId: chat.groupId };

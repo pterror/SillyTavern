@@ -114,7 +114,7 @@ async function messageState(page, mesId) {
  * @param {{ answered?: boolean }} [options] answered: false when the switch gets no answer
  */
 async function swipeTo(page, mesId, swipeId, { answered = true } = {}) {
-    const asked = answered ? page.waitForResponse(r => ['/api/chats/openings/choose', '/api/chats/message/select'].includes(new URL(r.url()).pathname), { timeout: 10000 }) : Promise.resolve(null);
+    const pending = answered ? page.waitForResponse(r => ['/api/chats/openings/choose', '/api/chats/message/select'].includes(new URL(r.url()).pathname), { timeout: 10000 }) : Promise.resolve(null);
     await page.evaluate(async ({ mesId, swipeId }) => {
         const { swipe } = await import('/script.js');
         const { SWIPE_DIRECTION, SWIPE_SOURCE } = await import('/scripts/constants.js');
@@ -122,7 +122,7 @@ async function swipeTo(page, mesId, swipeId, { answered = true } = {}) {
         const current = stTest.context().chat[mesId].swipe_id ?? 0;
         await swipe(null, swipeId > current ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: mesId, forceSwipeId: swipeId });
     }, { mesId, swipeId });
-    const response = await asked;
+    const response = await pending;
     return response ? { status: response.status(), body: await response.json().catch(() => null) } : null;
 }
 

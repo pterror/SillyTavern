@@ -265,12 +265,12 @@ export function writeAllSettings(directories, fullObject) {
         for (const key of Object.keys(fullObject ?? {}).filter(isValidSettingsKey)) setOwnProperty(next, key, settingsWithoutCharLore(key, fullObject[key]).value);
         return document.replace(next);
     }
-    const wantedFiles = new Set(Object.keys(fullObject ?? {}).filter(isValidSettingsKey).map(k => `${k}.json`));
+    const expectedFiles = new Set(Object.keys(fullObject ?? {}).filter(isValidSettingsKey).map(k => `${k}.json`));
     void writeNamedSettings(directories, fullObject);
     const dir = settingsDirPath(directories);
 
     for (const file of fs.readdirSync(dir)) {
-        if (file.endsWith('.json') && !wantedFiles.has(file)) {
+        if (file.endsWith('.json') && !expectedFiles.has(file)) {
             fs.rmSync(path.join(dir, file), { force: true });
         }
     }

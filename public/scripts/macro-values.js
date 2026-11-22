@@ -133,7 +133,7 @@ export async function fetchMacroValues(macros, scope, { all = false } = {}) {
  * @typedef {object} CachedScope
  * @property {MacroScope} scope as it was last asked with
  * @property {Map<string, string | null>} values each macro's value, by its source; null when only known when sent
- * @property {Map<string, Promise<void>>} asked the macros asked for and not answered yet
+ * @property {Map<string, Promise<void>>} requested the macros asked for and not answered yet
  * @property {number} version how many times its values changed, for setups to tell drawings with older values
  * @property {object} epoch what an answer to a question must still be asked under to be taken
  */
@@ -196,7 +196,7 @@ function cachedScope(scope) {
     const key = macroScopeKey(scope);
     let entry = cachedScopes.get(key);
     if (!entry) {
-        entry = { scope, values: new Map(), asked: new Map(), version: 0, epoch: {} };
+        entry = { scope, values: new Map(), requested: new Map(), version: 0, epoch: {} };
         cachedScopes.set(key, entry);
     }
     entry.scope = scope;
@@ -336,8 +336,8 @@ export function replaceMacroValues(answered) {
     }
     let any = false;
     for (const [key, entry] of cachedScopes) {
-        const unanswered = entry.asked.size > 0;
-        entry.asked = new Map();
+        const unanswered = entry.requested.size > 0;
+        entry.requested = new Map();
         entry.epoch = {};
         const values = fresh.get(key)?.values ?? new Map();
         fresh.delete(key);
@@ -347,7 +347,7 @@ export function replaceMacroValues(answered) {
         any = true;
     }
     for (const [key, { scope, values }] of fresh) {
-        cachedScopes.set(key, { scope, values, asked: new Map(), version: 1, epoch: {} });
+        cachedScopes.set(key, { scope, values, requested: new Map(), version: 1, epoch: {} });
         any = true;
     }
     if (any) changed();
@@ -382,7 +382,7 @@ export class MacroValues {
      */
     read(source) {
         const value = this.get(source);
-        if (value === undefined) void this.wantMacros([source]);
+        if (value === undefined) void this.requestMacros([source]);
         return value;
     }
 
@@ -395,32 +395,32 @@ export class MacroValues {
      * @param {string} text
      * @returns {Promise<boolean>}
      */
-    async want(text) {
-        return this.wantMacros(macrosIn(text));
+    async requestMacrosIn(text) {
+        return this.requestMacros(macrosIn(text));
     }
 
     /**
      * @param {string[]} sources
      * @returns {Promise<boolean>} whether values were learned
      */
-    async wantMacros(sources) {
+    async requestMacros(sources) {
         sources = [...new Set([...sources, ...sources.map(source => mentionAboutMacro(/^\{\{\s*([^\s:{}]+)\s*\}\}$/.exec(source)?.[1] ?? '')).filter(Boolean)])];
         const scope = this.scope();
         const entry = cachedScope(scope);
-        const missing = sources.filter(source => !entry.values.has(source) && !entry.asked.has(source));
-        const waiting = sources.map(source => entry.asked.get(source)).filter(Boolean);
+        const missing = sources.filter(source => !entry.values.has(source) && !entry.requested.has(source));
+        const waiting = sources.map(source => entry.requested.get(source)).filter(Boolean);
         let learned = false;
         if (missing.length > 0) {
             const { epoch } = entry;
             const asking = fetchMacroValues(missing, scope).then((values) => {
                 if (entry.epoch !== epoch) return;
-                for (const source of missing) entry.asked.delete(source);
+                for (const source of missing) entry.requested.delete(source);
                 learned = learn(entry, missing.map((source, i) => [source, values[i]]));
             }, () => {
                 // Left unknown, so the next text that draws one asks again.
-                if (entry.epoch === epoch) for (const source of missing) entry.asked.delete(source);
+                if (entry.epoch === epoch) for (const source of missing) entry.requested.delete(source);
             });
-            for (const source of missing) entry.asked.set(source, asking);
+            for (const source of missing) entry.requested.set(source, asking);
             waiting.push(asking);
         }
         await Promise.all(waiting);
@@ -429,13 +429,13 @@ export class MacroValues {
 
     /**
      * Asks for the values held of some macros again, since an edit may have changed them
-     * @param {string[]} written the macros
+     * @param {string[]} macros the macros
      * @returns {Promise<boolean>} whether any changed
      */
-    async refresh(written) {
+    async refresh(macros) {
         const scope = this.scope();
         const entry = cachedScopes.get(macroScopeKey(scope));
-        const sources = entry ? written.filter(source => entry.values.has(source)) : [];
+        const sources = entry ? macros.filter(source => entry.values.has(source)) : [];
         if (!entry || sources.length === 0) return false;
         const { epoch } = entry;
         let values;

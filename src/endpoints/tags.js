@@ -84,7 +84,7 @@ router.post('/move', async (request, response) => {
 
         const result = await (await requestStore(request)).lib.tags.moveDefinition(id, before !== undefined ? { before } : { after });
 
-        response.send({ result: 'ok', refused: result.refused, written: result.written, queued: result.queued === true });
+        response.send({ result: 'ok', refused: result.refused, updated: result.updated, queued: result.queued === true });
     } catch (err) {
         console.error('Could not move tag definition', err);
         response.status(500).send({ error: 'Could not move tag definition' });

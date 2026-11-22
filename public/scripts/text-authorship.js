@@ -136,17 +136,17 @@ export function templateMacrosOf(message) {
 
 /**
  * How a view draws a message's macros, by where each starts in its text
- * @typedef {object} WrittenMacros
+ * @typedef {object} MacroAuthorship
  * @property {Spans} generated the ranges a model wrote, whose macros are drawn as written
  * @property {[number, string][]} fixed where each macro with a value chosen when it was stored starts, with that value
- * @property {true} [asWritten] every macro in it is text, edited or not: a reasoning's, which is the model's
+ * @property {true} [allLiteral] every macro in it is text, edited or not: a reasoning's, which is the model's
  */
 
 /**
  * @param {Record<string, any>} message
- * @returns {WrittenMacros | null} none when every macro in it is drawn from its scope
+ * @returns {MacroAuthorship | null} none when every macro in it is drawn from its scope
  */
-export function writtenMacrosOf(message) {
+export function macroAuthorshipOf(message) {
     const generated = generatedSpansOf(message);
     /** @type {[number, string][]} */
     const fixed = templateMacrosOf(message).flatMap(macro => (typeof macro.fixed === 'string' ? [[macro.from, macro.fixed]] : []));
@@ -154,12 +154,12 @@ export function writtenMacrosOf(message) {
 }
 
 /**
- * @param {unknown} written
- * @returns {WrittenMacros | null} as a view was sent it, checked
+ * @param {unknown} authorship
+ * @returns {MacroAuthorship | null} as a view was sent it, checked
  */
-export function writtenMacrosFrom(written) {
-    if (!written || typeof written !== 'object') return null;
-    const { generated, fixed } = /** @type {Record<string, unknown>} */ (written);
+export function macroAuthorshipFrom(authorship) {
+    if (!authorship || typeof authorship !== 'object') return null;
+    const { generated, fixed } = /** @type {Record<string, unknown>} */ (authorship);
     const spans = validSpans(generated, Number.MAX_SAFE_INTEGER) ?? [];
     const values = Array.isArray(fixed) ? fixed.filter(each => Array.isArray(each) && Number.isInteger(each[0]) && typeof each[1] === 'string') : [];
     return spans.length || values.length ? { generated: spans, fixed: /** @type {[number, string][]} */ (values) } : null;
@@ -169,33 +169,33 @@ export function writtenMacrosFrom(written) {
  * The sources of the macros in a text whose values a view draws from its scope: all but those in text a model wrote and
  * those whose value was chosen when it was stored
  * @param {string} text
- * @param {WrittenMacros | null} written
+ * @param {MacroAuthorship | null} authorship
  * @returns {string[]}
  */
-export function scopedMacroSources(text, written) {
-    const fixed = new Set(written?.fixed.map(([from]) => from) ?? []);
+export function scopedMacroSources(text, authorship) {
+    const fixed = new Set(authorship?.fixed.map(([from]) => from) ?? []);
     return topLevelMacroSpans(text)
-        .filter(({ start, end }) => !fixed.has(start) && !overlapsSpans(written?.generated ?? [], start, end))
+        .filter(({ start, end }) => !fixed.has(start) && !overlapsSpans(authorship?.generated ?? [], start, end))
         .map(({ start, end }) => text.slice(start, end));
 }
 
 /**
  * How a view draws a text's macros by where they are in it, besides from their scope's values
- * @typedef {object} WrittenAt
+ * @typedef {object} AuthorshipLookup
  * @property {(from: number, to: number) => boolean} literal whether a model wrote text there, whose macros are drawn
  *   as written
  * @property {(from: number) => string | undefined} fixed the value kept with the text of the macro starting there
  */
 
 /**
- * @param {WrittenMacros | null} written
- * @returns {WrittenAt | undefined} none when every macro is drawn from its scope's values
+ * @param {MacroAuthorship | null} authorship
+ * @returns {AuthorshipLookup | undefined} none when every macro is drawn from its scope's values
  */
-export function writtenAt(written) {
-    if (!written) return undefined;
-    const fixed = new Map(written.fixed);
+export function authorshipLookup(authorship) {
+    if (!authorship) return undefined;
+    const fixed = new Map(authorship.fixed);
     return {
-        literal: (from, to) => written.asWritten === true || overlapsSpans(written.generated, from, to),
+        literal: (from, to) => authorship.allLiteral === true || overlapsSpans(authorship.generated, from, to),
         fixed: from => fixed.get(from),
     };
 }

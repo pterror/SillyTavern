@@ -1,7 +1,7 @@
 import { jsonHash } from '../public/scripts/hash-utils.js';
 import { POSITION_GAP, historyWrites, pushAll, valueRecords } from './entity-values.js';
 import { LOOK_FIELD, TYPE } from './library-codes.js';
-import { cardEntryAsWorld, cardEntryWritten, newCardEntry } from './world-info/card-book-entries.js';
+import { cardEntryAsWorld, cardEntryToStore, newCardEntry } from './world-info/card-book-entries.js';
 import { bookKey } from './world-info-keys.js';
 import { LOOP_CHECK_VISITS_PER_WRITE, RELATION_CHANGES_PER_STEP, WALK_STEPS_PER_READ } from '@st/worldbuilding/protocol';
 import { WorldbuildingJobs } from './world-info/worldbuilding-jobs.js';
@@ -635,7 +635,7 @@ export function entryAsWorld(e, form) {
  */
 function entryToStore(e, form, current, next) {
     if (form === 'world') return { ...next, uid: current.uid };
-    return cardEntryWritten(/** @type {Record<string, any>} */ (entryObject(e, true)), current, next);
+    return cardEntryToStore(/** @type {Record<string, any>} */ (entryObject(e, true)), current, next);
 }
 
 /**
@@ -1395,8 +1395,8 @@ export class WorldInfoEngine {
             const found = await this.find(name);
             if (!found?.defined) return 'missing';
             const numbers = await this.store.worldRead('numbers', { book: found.id });
-            const asked = uid === undefined ? null : (await this.lib.ids(TYPE.entry, [`${found.id}:${uid}`]))[0] === null ? uid : null;
-            const at = asked ?? numbers.freeKey;
+            const requested = uid === undefined ? null : (await this.lib.ids(TYPE.entry, [`${found.id}:${uid}`]))[0] === null ? uid : null;
+            const at = requested ?? numbers.freeKey;
             if (at >= MAX_UID) return 'full';
             const id = this.lib.nextId++;
             await this.store.commit([
@@ -1653,13 +1653,13 @@ export class WorldInfoEngine {
         const k = String(numbers.freeKey);
         const id = this.lib.nextId++;
         const extensions = isPlainObject(entry.extensions) ? /** @type {Record<string, unknown>} */ (entry.extensions) : {};
-        const asked = {
+        const requested = {
             ...entry,
             uid: numbers.freeKey,
             displayIndex: placed.displayIndex,
             ...(relations.length > 0 ? { extensions: { ...extensions, relations } } : {}),
         };
-        const written = form === 'card' ? newCardEntry(numbers.freeKey, asked) : asked;
+        const written = form === 'card' ? newCardEntry(numbers.freeKey, requested) : requested;
         if (typeof written.refused === 'string') return { refused: written.refused };
         const created = await this.relationTargets(book, [written], [], new Map([[k, id]]), new Set());
         if (relation) created.liveAfter.add(String(relation.target));
@@ -1824,8 +1824,8 @@ export class WorldInfoEngine {
             const book = books.get(world);
             return book === null || book === undefined ? null : `${book}:${String(uid)}`;
         });
-        const asked = keys.filter(k => k !== null);
-        const ids = asked.length ? await this.lib.ids(TYPE.entry, asked) : [];
+        const requested = keys.filter(k => k !== null);
+        const ids = requested.length ? await this.lib.ids(TYPE.entry, requested) : [];
         let next = 0;
         return keys.map((key, i) => {
             if (key === null) return null;

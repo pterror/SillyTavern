@@ -15,16 +15,16 @@ const originalFetch = globalThis.fetch;
 /** @type {Map<string, object>} */
 let served;
 /** @type {[string, any][]} */
-let asked;
+let requested;
 
 beforeEach(() => {
     jest.useFakeTimers();
     for (const group of [...groupStore.groups]) groupStore.groupsStore.remove(group.id);
     served = new Map();
-    asked = [];
+    requested = [];
     globalThis.fetch = jest.fn(async (url, options) => {
         const body = JSON.parse(options.body);
-        asked.push([url, body]);
+        requested.push([url, body]);
         if (url === '/api/groups/batch') {
             return { ok: true, status: 200, json: async () => body.ids.filter(id => served.has(id)).map(id => structuredClone(served.get(id))) };
         }
@@ -51,14 +51,14 @@ describe('group cache', () => {
 
         const cached = await groupStore.getGroups(['g0', 'g1', 'g2', 'gone']);
 
-        expect(asked).toEqual([['/api/groups/batch', { ids: ['g1', 'g2', 'gone'] }]]);
+        expect(requested).toEqual([['/api/groups/batch', { ids: ['g1', 'g2', 'gone'] }]]);
         expect([...cached.keys()].sort()).toEqual(['g0', 'g1', 'g2']);
         expect(cachedIds()).toEqual(['g0', 'g1', 'g2']);
         expect(cached.get('g1')).toBe(groupStore.groupsStore.get('g1'));
 
-        asked = [];
+        requested = [];
         await groupStore.getGroups(['g1']);
-        expect(asked).toEqual([]);
+        expect(requested).toEqual([]);
     });
 
     test('does not cache rows fetched for display', async () => {
@@ -92,7 +92,7 @@ describe('group cache', () => {
 
         expect(await groupStore.findGroupByName('Party')).toBe('g7');
         expect(await groupStore.findGroupByName('Held')).toBe(null);
-        expect(asked).toEqual([
+        expect(requested).toEqual([
             ['/api/characters/find', { type: 'group', name: 'Party' }],
             ['/api/characters/find', { type: 'group', name: 'Held' }],
         ]);

@@ -57,7 +57,7 @@ async function seed() {
         await user.store.lib.writeGroup({ id: g.id, name: g.id, members: [], fav: g.fav }, { dateAdded: g.created });
         if (g.messages > 0) await fixture.saveBranch(user.store, { group: g.id }, `chat ${g.id}`, [{}, ...Array.from({ length: g.messages }, (_, m) => ({ name: 'User', is_user: true, mes: `message ${m} `.repeat(m + 1), send_date: 'x', extra: {} }))]);
     }
-    const page = await user.store.lib.query({ limit: 100, wantRows: true, wantTotal: false });
+    const page = await user.store.lib.query({ limit: 100, includeRows: true, includeTotal: false });
     ALL = /** @type {any[]} */ (page.rows).map(({ type, item }) => (type === 'group'
         ? { type, id: item.id, fav: item.fav, created: item.date_added, lastChat: item.date_last_chat, chatSize: item.chat_size }
         : { type, id: item.avatar, fav: item.fav, created: Date.parse(item.create_date), lastChat: item.date_last_chat, chatSize: item.chat_size, dataSize: item.data_size }));
@@ -98,7 +98,7 @@ function rangesList() {
 async function listedSet(params) {
     const rows = [];
     for (let offset = 0; ; offset += 4) {
-        const result = await user.store.lib.query({ offset, limit: 4, wantTotal: false, ...params });
+        const result = await user.store.lib.query({ offset, limit: 4, includeTotal: false, ...params });
         rows.push(...result.rows.map(r => `${r.type}:${r.type === 'group' ? r.item.id : r.item.avatar}`));
         if (result.rows.length < 4) break;
     }
@@ -137,7 +137,7 @@ describe('/query filter.ranges', () => {
         const favWant = ALL.filter(e => e.fav && inRanges(e, ranges)).map(e => `${e.type}:${e.id}`).sort();
         expect((await listedSet({ ranges, fav: true, sortField: 'name', sortOrder: 'asc' })).sort()).toEqual(favWant);
 
-        const result = await user.store.lib.query({ ranges, sortField: 'name', sortOrder: 'asc', offset: 0, limit: 100, wantTotal: true, includeGroups: false });
+        const result = await user.store.lib.query({ ranges, sortField: 'name', sortOrder: 'asc', offset: 0, limit: 100, includeTotal: true, includeGroups: false });
         const charsWant = ALL.filter(e => e.type === 'character' && inRanges(e, ranges)).map(e => e.id).sort();
         expect(result.rows.map(r => r.item.avatar).sort()).toEqual(charsWant);
     });
@@ -145,7 +145,7 @@ describe('/query filter.ranges', () => {
     test('counts or estimates the total of a ranged query', async () => {
         await seed();
         const ranges = { chat_size: { min: median(e => e.chatSize) } };
-        const result = await user.store.lib.query({ ranges, offset: 0, limit: 2, wantTotal: true });
+        const result = await user.store.lib.query({ ranges, offset: 0, limit: 2, includeTotal: true });
         const want = ALL.filter(e => inRanges(e, ranges)).length;
         expect(result.total).toBe(want);
     });

@@ -1,5 +1,5 @@
 import { baseChatReplace, substituteParams } from './macro-substitution.js';
-import { filledMessageText } from '../public/scripts/written-text.js';
+import { filledMessageText } from '../public/scripts/text-authorship.js';
 
 /**
  * The scope a text's macros are filled in from, besides the chat or card it is in: the speaker it is from (null for the

@@ -355,7 +355,7 @@ fn sources_trees(store: &Store) -> BTreeMap<(u64, u64), Vec<u64>> {
         }
         for ((kind, target), in_order) in by_target {
             let sources = relations::sources_tree(B, kind, target);
-            let every = tree::Counted::Every;
+            let every = tree::CountScope::Every;
             assert_eq!(tree::count(view, &sources, every)?, in_order.len() as u64);
             assert_eq!(relations::count_of_relations_of_kind_targeting(view, B, kind, target)?, in_order.len() as u64);
             let leaves = tree::from_rank(view, &sources, every, 0, usize::MAX)?;

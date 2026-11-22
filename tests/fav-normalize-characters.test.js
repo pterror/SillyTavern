@@ -94,7 +94,7 @@ async function postJson(urlPath, body) {
  */
 async function readCharacterRow(id) {
     const fav = (await user.store.lib.entity(TYPE.character, id))?.fav ? 1 : 0;
-    const page = await user.store.lib.query({ ids: [id], wantRows: true, limit: 1 });
+    const page = await user.store.lib.query({ ids: [id], includeRows: true, limit: 1 });
     const shallow = /** @type {any} */ (page.rows?.[0]?.item);
     const [card] = await user.store.lib.cards([id]);
     return { fav, shallow, card };

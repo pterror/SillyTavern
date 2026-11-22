@@ -7,7 +7,7 @@ import { codeHighlighting } from './highlight.js';
 import { htmlInChatText } from './html-text.js';
 import { chatLook } from './look.js';
 import { macrosInCode } from './macro-text.js';
-import { writtenAt } from '../written-text.js';
+import { authorshipLookup } from '../text-authorship.js';
 
 /**
  * @typedef {import('@pterror/interact-editor/reader').Overlay} Overlay
@@ -27,7 +27,7 @@ import { writtenAt } from '../written-text.js';
  *   reading
  * @property {(source: string) => string | null | undefined} [macroValue] a macro's value from its scope, for a macro in
  *   an HTML attribute, which holds its value as text; none draws those as written
- * @property {import('../written-text.js').WrittenMacros | null} [written] who wrote the text, as its macros are drawn:
+ * @property {import('../text-authorship.js').MacroAuthorship | null} [authorship] who wrote the text, as its macros are drawn:
  *   none when every macro is drawn from its scope's values
  * @property {() => Overlay[]} [overlays] the overlays of a reader made for a container
  * @property {() => TextSetup} [now] the setup as the settings it reads are now: what a text shown with this one is
@@ -78,15 +78,15 @@ function readerOf(setup, overlays) {
  * How a kind of text is drawn, for reading and, with the pieces macros are drawn as there, for editing
  * @param {TextSetup} setup
  * @param {(source: string, from: number) => Piece | undefined} [pill] the piece the macro starting at `from` is drawn as in an editor
- * @param {() => import('../written-text.js').WrittenAt | undefined} [written] who wrote the text drawn, in its positions; by
+ * @param {() => import('../text-authorship.js').AuthorshipLookup | undefined} [authorship] who wrote the text drawn, in its positions; by
  *   default the setup's
  * @returns {import('@pterror/interact-editor/look').Look}
  */
-export function lookOf(setup, pill, written) {
-    const own = writtenAt(setup.written ?? null);
+export function lookOf(setup, pill, authorship) {
+    const own = authorshipLookup(setup.authorship ?? null);
     return chatLook({
         html: setup.html, emojis: EMOJIS, macro: setup.macro, pill, reasoningMarkers: setup.grammar.reasoningMarkers,
-        macroValue: setup.macroValue, written: written ?? (() => own),
+        macroValue: setup.macroValue, authorship: authorship ?? (() => own),
     });
 }
 
@@ -241,7 +241,7 @@ export function stopText(container) {
  * @param {string} source
  * @returns {Piece} a macro drawn as written
  */
-function writtenMacro(source) {
+function literalMacro(source) {
     return {
         draw() {
             const made = document.createElement('span');
@@ -253,7 +253,7 @@ function writtenMacro(source) {
 }
 
 /** @type {TextSetup} plain text with markdown: no HTML, macros as written */
-export const PLAIN_TEXT = { key: 'plain', grammar: { encodeTags: true }, html: () => undefined, macro: writtenMacro };
+export const PLAIN_TEXT = { key: 'plain', grammar: { encodeTags: true }, html: () => undefined, macro: literalMacro };
 
 /**
  * A reader of its own for a kind of text, for a place that keeps it. Drawn again when the settings it reads change, it

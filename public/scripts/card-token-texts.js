@@ -7,7 +7,7 @@ function editorText(text) {
 }
 
 /** @type {Record<string, (character: Record<string, any>) => string>} */
-const COUNTED_FIELDS = {
+const TOKEN_COUNTED_FIELDS = {
     '#character_name_pole': character => String(character.name ?? ''),
     '#description_textarea': character => String(character.description ?? ''),
     '#personality_textarea': character => String(character.personality ?? ''),
@@ -22,17 +22,17 @@ const COUNTED_FIELDS = {
  * @param {string} formId
  * @returns {boolean}
  */
-export function isCountedCardField(formId) {
-    return Object.hasOwn(COUNTED_FIELDS, formId);
+export function isTokenCountedCardField(formId) {
+    return Object.hasOwn(TOKEN_COUNTED_FIELDS, formId);
 }
 
 /**
  * @param {Record<string, any>} character
- * @param {string} formId One for which isCountedCardField() is true
+ * @param {string} formId One for which isTokenCountedCardField() is true
  * @returns {string}
  */
-export function countedCardFieldValue(character, formId) {
-    return COUNTED_FIELDS[formId](character);
+export function tokenCountedCardFieldValue(character, formId) {
+    return TOKEN_COUNTED_FIELDS[formId](character);
 }
 
 /**
@@ -43,7 +43,7 @@ export function countedCardFieldValue(character, formId) {
  */
 export function cardTokenTexts(character, greetings) {
     return [
-        ...Object.values(COUNTED_FIELDS).map(read => read(character)),
+        ...Object.values(TOKEN_COUNTED_FIELDS).map(read => read(character)),
         ...greetings.map(text => String(text ?? '')),
     ].map(editorText);
 }

@@ -251,7 +251,7 @@ export function looksPorts({ libOf }) {
      * @param {LibraryEngine} lib
      * @param {string} field
      * @param {(current: unknown) => object | { refused: string }} edit
-     * @returns {Promise<import('@st/looks/server').Written>}
+     * @returns {Promise<import('@st/looks/server').WriteResult>}
      */
     const editUserField = (lib, field, edit) => lib.serialized(TYPE.look, USER_LOOKS, async () => {
         const records = [];

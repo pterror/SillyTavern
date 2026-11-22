@@ -5,7 +5,7 @@ import { recordGenerationPersisted } from './generation-stop.js';
 import { finishReply } from './reply-reasoning.js';
 import { storeReplyImages } from './reply-images.js';
 import { mergeRecords, withSentMessage } from './world-info/activation-record.js';
-import { countedText } from '../public/scripts/counted-text.js';
+import { tokenCountText } from '../public/scripts/token-count-text.js';
 import { getStringHash } from '../public/scripts/hash-utils.js';
 
 /**
@@ -248,7 +248,7 @@ async function withReplyCounts(pending, reply) {
     const cancelled = new Promise(resolve => { stopped = () => resolve(null); });
     entry?.aborts.push(stopped);
     try {
-        const counted = countedText(reply.extra, reply.mes);
+        const counted = tokenCountText(reply.extra, reply.mes);
         const counts = await Promise.race([Promise.all([pending.countText(counted), pending.countText(reply.mes)]), cancelled]);
         if (!counts) return reply;
         const [tokenCount, textTokenCount] = counts;
@@ -302,7 +302,7 @@ function activationsOf(pending) {
 
 const REPLIED = Object.freeze({ key: 'tainted', value: true });
 
-/** @type {import('./written-messages.js').MessageWriter} */
+/** @type {import('./message-authorship.js').MessageWriter} */
 const MODEL = Object.freeze({ origin: 'model' });
 
 /** @returns {Promise<StoredReply|{error: string}|null>} */

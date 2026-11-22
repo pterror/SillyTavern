@@ -58,7 +58,7 @@ import { TOKEN_KEY_KINDS, readCount, tokenKeyHash } from './token-count-store.js
 import { textMatches } from './text-matches.js';
 import { getEngine } from '../engine/load.js';
 import { hashGreetingText } from './greeting-ops.js';
-import { scopedMacroSources, writtenMacrosOf } from '../public/scripts/written-text.js';
+import { scopedMacroSources, macroAuthorshipOf } from '../public/scripts/text-authorship.js';
 import { scopeMacroValues } from './message-macros.js';
 import { messageScopeOf } from './message-scope.js';
 
@@ -341,7 +341,7 @@ async function chatOfTab(context) {
  * @returns {import('@st/alternatives/server').Alternative}
  */
 const alternativeOf = (entry, avatar = null) => ({
-    written: writtenOf(entry),
+    authorship: authorshipOf(entry),
     id: entry.node_id ?? unstoredGreetingNodeId(entry, avatar) ?? '',
     nodeId: entry.node_id ?? null,
     greeting: greetingOf(entry.greeting),
@@ -354,12 +354,12 @@ const alternativeOf = (entry, avatar = null) => ({
 
 /**
  * @param {Record<string, any>} entry an alternative as the chat engine reads it
- * @returns {import('@st/alternatives/protocol').Written | null}
+ * @returns {import('@st/alternatives/protocol').Authorship | null}
  */
-function writtenOf(entry) {
+function authorshipOf(entry) {
     const { persona } = messageScopeOf(entry);
-    const written = writtenMacrosOf(entry);
-    return persona === null && written === null ? null : { persona, generated: written?.generated ?? [], fixed: written?.fixed ?? [] };
+    const authorship = macroAuthorshipOf(entry);
+    return persona === null && authorship === null ? null : { persona, generated: authorship?.generated ?? [], fixed: authorship?.fixed ?? [] };
 }
 
 /**
@@ -443,17 +443,17 @@ async function listedAlternatives(context, target) {
  */
 async function withMacroValues(context, target, listed) {
     if (!listed) return listed;
-    const wanted = listed.alternatives.map(a => ({
-        sources: scopedMacroSources(a.text, a.written ?? null),
+    const requested = listed.alternatives.map(a => ({
+        sources: scopedMacroSources(a.text, a.authorship ?? null),
         speaker: a.isUser ? null : a.name,
-        persona: a.written?.persona ?? null,
+        persona: a.authorship?.persona ?? null,
     }));
-    if (!wanted.some(each => each.sources.length > 0)) return listed;
+    if (!requested.some(each => each.sources.length > 0)) return listed;
     const chat = await chatOfTab(context);
     const owner = 'greetings' in target ? { avatar: target.greetings, groupId: null, pageFacts: undefined } : { avatar: chat?.avatar ?? null, groupId: chat?.groupId ?? null, pageFacts: undefined };
     const key = (/** @type {{ speaker: string | null, persona?: string | null }} */ each) => JSON.stringify([each.speaker, each.persona ?? null]);
-    const byScope = new Map((await scopeMacroValues(directoriesOf(context.user), owner, wanted)).map(each => [key(each), each.values]));
-    return { ...listed, alternatives: listed.alternatives.map((a, i) => ({ ...a, macros: byScope.get(key(wanted[i])) ?? {} })) };
+    const byScope = new Map((await scopeMacroValues(directoriesOf(context.user), owner, requested)).map(each => [key(each), each.values]));
+    return { ...listed, alternatives: listed.alternatives.map((a, i) => ({ ...a, macros: byScope.get(key(requested[i])) ?? {} })) };
 }
 
 /** @type {import('@st/alternatives/server').Ports} */
@@ -488,7 +488,7 @@ const alternativesPorts = {
                 }
             };
             await Promise.all(Array.from({ length: COUNTING_AT_ONCE }, worker));
-            await opened.writeCounted();
+            await opened.writeTokenCounts();
         },
     },
     match: (query, texts) => textMatches(getEngine(), query, texts),

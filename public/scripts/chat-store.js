@@ -13,7 +13,7 @@ import { uuidv4 } from './utils.js';
 import { setStoredAdopter } from './stored-report.js';
 import { askToDrop, confirmOf, hasDrops, warnDropped } from './edit-drops.js';
 import { ITEMIZED_PROMPT_FLAG } from './itemized-prompts.js';
-import { countedTextHash } from './counted-text.js';
+import { tokenCountTextHash } from './token-count-text.js';
 import { arriveChatBox, chatBoxFollowCut, chatBoxLeft, moveChatBox } from './chat-box.js';
 import { takeChatLinks } from './chat-links.js';
 import { askSwitch } from './switch-answer.js';
@@ -158,7 +158,7 @@ export function adoptStored(stored) {
             _waitForCounts([i]);
             break;
         }
-        if (entry.written && typeof entry.written === 'object') takeWritten({ [entry.node_id]: entry.written });
+        if (entry.authorship && typeof entry.authorship === 'object') takeAuthorship({ [entry.node_id]: entry.authorship });
     }
 }
 
@@ -228,35 +228,35 @@ function _changeCounts(change, mesIds) {
     }
 }
 
-const WRITTEN_EXTRA = ['generated', 'fixed_macros'];
+const AUTHORSHIP_EXTRA_KEYS = ['generated', 'fixed_macros'];
 
 /**
  * @param {Record<string, any>} message a message or alternative as the page holds it
- * @param {Record<string, unknown>} written as the store recorded it
+ * @param {Record<string, unknown>} authorship as the store recorded it
  * @returns {Record<string, any> | null} it with who wrote its text as recorded; null when it has that already
  */
-function withWritten(message, written) {
+function withAuthorship(message, authorship) {
     const extra = { ...(message.extra && typeof message.extra === 'object' ? message.extra : {}) };
-    for (const key of WRITTEN_EXTRA) {
-        if (key in written) extra[key] = written[key];
+    for (const key of AUTHORSHIP_EXTRA_KEYS) {
+        if (key in authorship) extra[key] = authorship[key];
         else delete extra[key];
     }
     /** @type {Record<string, any>} */
     const next = { ...message, extra };
-    if (typeof written.persona === 'string') next.persona = written.persona;
+    if (typeof authorship.persona === 'string') next.persona = authorship.persona;
     else delete next.persona;
-    const same = JSON.stringify([message.persona, ...WRITTEN_EXTRA.map(key => message.extra?.[key])]) === JSON.stringify([next.persona, ...WRITTEN_EXTRA.map(key => extra[key])]);
+    const same = JSON.stringify([message.persona, ...AUTHORSHIP_EXTRA_KEYS.map(key => message.extra?.[key])]) === JSON.stringify([next.persona, ...AUTHORSHIP_EXTRA_KEYS.map(key => extra[key])]);
     return same ? null : next;
 }
 
 /**
  * Takes who wrote the texts of messages a write stored, as the store recorded it: the persona and which text a model
- * wrote, and the values chosen for its varying macros (`written-text.js`). The page's copies are drawn by it again.
- * @param {unknown} written by node
+ * wrote, and the values chosen for its varying macros (`text-authorship.js`). The page's copies are drawn by it again.
+ * @param {unknown} authorship by node
  */
-function takeWritten(written) {
-    if (!written || typeof written !== 'object' || Array.isArray(written)) return;
-    const byNode = /** @type {Record<string, unknown>} */ (written);
+function takeAuthorship(authorship) {
+    if (!authorship || typeof authorship !== 'object' || Array.isArray(authorship)) return;
+    const byNode = /** @type {Record<string, unknown>} */ (authorship);
     for (const mesId of chat.keys()) {
         const old = _chatAt(mesId);
         if (!old) continue;
@@ -266,10 +266,10 @@ function takeWritten(written) {
         };
         const own = of(old.node_id);
         /** @type {Record<string, any>} */
-        const updates = own ? withWritten(old, own) ?? {} : {};
+        const updates = own ? withAuthorship(old, own) ?? {} : {};
         const infos = /** @type {any[] | undefined} */ (old.swipe_info);
         if (Array.isArray(infos)) {
-            const changed = infos.map(info => (info && of(info.node_id) ? withWritten(info, /** @type {Record<string, unknown>} */ (of(info.node_id))) : null));
+            const changed = infos.map(info => (info && of(info.node_id) ? withAuthorship(info, /** @type {Record<string, unknown>} */ (of(info.node_id))) : null));
             if (changed.some(Boolean)) updates.swipe_info = infos.map((info, k) => changed[k] ?? info);
         }
         if (!Object.keys(updates).length) continue;
@@ -286,14 +286,14 @@ function takeWritten(written) {
  * @returns {boolean} whether the count it holds is the count of this text
  */
 export function hasCountOf(extra, text) {
-    return typeof extra?.token_count === 'number' && extra.token_count_hash === countedTextHash(extra, text);
+    return typeof extra?.token_count === 'number' && extra.token_count_hash === tokenCountTextHash(extra, text);
 }
 
 /**
  * @param {Record<string, any>} extra
  * @param {{ count: number, hash: number, key?: string }} counted
  */
-function _counted(extra, { count, hash, key }) {
+function _withTokenCount(extra, { count, hash, key }) {
     const next = { ...extra, token_count: count, token_count_hash: hash, ...(typeof key === 'string' ? { token_count_key: key } : {}) };
     if (typeof key !== 'string') delete next.token_count_key;
     delete next.token_count_waiting;
@@ -321,7 +321,7 @@ export function takeMessageCounts(records) {
     _changeCounts((nodeId, extra, text) => {
         const record = typeof nodeId === 'string' && Object.hasOwn(byNode, nodeId) ? byNode[nodeId] : null;
         if (!record || typeof record !== 'object') return null;
-        if (typeof record.count === 'number') return record.hash === countedTextHash(extra, text) ? _counted(extra, record) : null;
+        if (typeof record.count === 'number') return record.hash === tokenCountTextHash(extra, text) ? _withTokenCount(extra, record) : null;
         if (typeof record.waiting !== 'string') return null;
         const arrived = hasCountOf(extra, text) && extra.token_count_key === record.waiting;
         return arrived || extra.token_count_waiting === record.waiting ? null : _waiting(extra, record.waiting);
@@ -354,9 +354,9 @@ export function claimPushedCounts() {
     _changeCounts((nodeId, extra, text) => {
         const push = typeof nodeId === 'string' ? _unclaimedCounts.get(nodeId) : undefined;
         const waiting = extra.token_count_waiting;
-        if (!push || (waiting !== true && waiting !== push.key) || push.hash !== countedTextHash(extra, text)) return null;
+        if (!push || (waiting !== true && waiting !== push.key) || push.hash !== tokenCountTextHash(extra, text)) return null;
         _unclaimedCounts.delete(push.node_id);
-        return _counted(extra, push);
+        return _withTokenCount(extra, push);
     });
 }
 
@@ -628,15 +628,15 @@ export async function rememberCardOpening(info) {
     const greeting = info?.greeting;
     if (!owner || !greeting || !Number.isInteger(greeting.id) || typeof greeting.avatar !== 'string' || greeting.avatar === '') return { answer: null };
     const move = moveChatBox({ chat: owner });
-    const asked = await askSwitch('/api/chats/openings/choose', { ...owner, greeting_avatar: greeting.avatar, greeting_id: greeting.id, expected_hash: greeting.hash, leaving: move.leaving });
-    if (!('answer' in asked)) {
+    const result = await askSwitch('/api/chats/openings/choose', { ...owner, greeting_avatar: greeting.avatar, greeting_id: greeting.id, expected_hash: greeting.hash, leaving: move.leaving });
+    if (!('answer' in result)) {
         move.undo();
-        return asked;
+        return result;
     }
-    chatBoxLeft(asked.answer.left);
-    await takeOpenings(owner, asked.answer);
-    move.arrive(asked.answer.draft);
-    return asked;
+    chatBoxLeft(result.answer.left);
+    await takeOpenings(owner, result.answer);
+    move.arrive(result.answer.draft);
+    return result;
 }
 
 /**
@@ -835,7 +835,7 @@ async function _chatOpPost(path, body, silent = false) {
     }
     adoptStored(answer?.stored);
     takeMessageCounts(answer?.message_counts);
-    takeWritten(answer?.written);
+    takeAuthorship(answer?.authorship);
     takeMacroValues(owner, answer?.macro_values);
     takeChatLinks(answer?.links);
     await takeOpenings(owner, answer);
@@ -873,7 +873,7 @@ async function _chatOpPostAnswering(path, body, answered) {
     }
     adoptStored(answer?.stored);
     takeMessageCounts(answer?.message_counts);
-    takeWritten(answer?.written);
+    takeAuthorship(answer?.authorship);
     takeMacroValues(owner, answer?.macro_values);
     takeChatLinks(answer?.links);
     await takeOpenings(owner, answer);

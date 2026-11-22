@@ -73,7 +73,7 @@ export class TokenCache {
         /** @type {Map<number, Promise<void>>} */
         this.evicting = new Map();
         /** @type {Map<string, { table: number, identity: string, asks: { hash: string, resolve: (found: any) => void, reject: (error: unknown) => void }[] }>} */
-        this.asked = new Map();
+        this.requested = new Map();
     }
 
     /**
@@ -86,19 +86,19 @@ export class TokenCache {
     read(table, identity, hash) {
         return new Promise((resolve, reject) => {
             const key = `${table}\n${identity}`;
-            let batch = this.asked.get(key);
+            let batch = this.requested.get(key);
             if (!batch) {
-                if (this.asked.size === 0) setImmediate(() => this.readAsked());
+                if (this.requested.size === 0) setImmediate(() => this.readRequested());
                 batch = { table, identity, asks: [] };
-                this.asked.set(key, batch);
+                this.requested.set(key, batch);
             }
             batch.asks.push({ hash, resolve, reject });
         });
     }
 
-    readAsked() {
-        const batches = [...this.asked.values()];
-        this.asked.clear();
+    readRequested() {
+        const batches = [...this.requested.values()];
+        this.requested.clear();
         for (const { table, identity, asks } of batches) {
             Promise.resolve()
                 .then(() => this.store.chatRead('tokenCache', { table, identity, hashes: asks.map(ask => Buffer.from(ask.hash, 'hex')) }))

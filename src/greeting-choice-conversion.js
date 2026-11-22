@@ -101,7 +101,7 @@ async function eachCharacter(lib, fn) {
     /** @type {string | undefined} */
     let cursor;
     for (;;) {
-        const page = await lib.query({ sortField: 'name', limit: PAGE, cursor, wantRows: false, wantTotal: false, wantHashes: true, includeGroups: false });
+        const page = await lib.query({ sortField: 'name', limit: PAGE, cursor, includeRows: false, includeTotal: false, includeHashes: true, includeGroups: false });
         const avatars = /** @type {{ id: string }[]} */ (page.hashRows).map(r => r.id);
         for (const avatar of avatars) {
             const entity = await lib.entity(TYPE.character, avatar);
@@ -129,7 +129,7 @@ export async function convertDuplicateGreetings(lib, chats, handle, directories)
     /** @type {string | undefined} */
     let cursor;
     for (;;) {
-        const page = await lib.query({ sortField: 'name', limit: PAGE, cursor, wantRows: false, wantTotal: false, wantHashes: true, includeGroups: false });
+        const page = await lib.query({ sortField: 'name', limit: PAGE, cursor, includeRows: false, includeTotal: false, includeHashes: true, includeGroups: false });
         const avatars = /** @type {{ id: string }[]} */ (page.hashRows).map(r => r.id);
         for (const avatar of avatars) {
             const entity = await lib.entity(TYPE.character, avatar);

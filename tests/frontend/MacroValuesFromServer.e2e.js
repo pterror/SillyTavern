@@ -32,9 +32,9 @@ async function openWithDescription(page, description, notes = '') {
 }
 
 test('previews server-filled macro values and leaves send-time macros as written', async ({ page }) => {
-    const asked = page.waitForRequest(request => request.url().endsWith('/api/macros/values') && request.postData()?.includes('getglobalvar'));
+    const pending = page.waitForRequest(request => request.url().endsWith('/api/macros/values') && request.postData()?.includes('getglobalvar'));
     await openWithDescription(page, 'Feeling {{getglobalvar::mood}}, rolled {{roll::d6}}.');
-    await asked;
+    await pending;
     const preview = page.locator('.field_preview[data-for="description_textarea"]');
     await expect(preview).toContainText('Feeling sunny, rolled');
     await expect(preview.locator('.macro-value[data-macro-name="roll"]')).toHaveCount(1);

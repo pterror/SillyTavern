@@ -476,11 +476,11 @@ async function refreshCurrentTokenizer({ recount = false } = {}) {
     }
     const stateKey = JSON.stringify(state);
     const owner = power_user.message_token_count_enabled ? currentChatOwner() : null;
-    const countedKey = recount ? null : refreshedKey;
+    const countsKey = recount ? null : refreshedKey;
     const data = owner
-        ? await postCurrent('tokenizer', { state, displayed_chat: owner, counted_key: countedKey }, true, getRequestHeaders())
+        ? await postCurrent('tokenizer', { state, displayed_chat: owner, counts_key: countsKey }, true, getRequestHeaders())
         : await postCurrent('tokenizer', { state }, true);
-    if (typeof data?.counted_key === 'string') refreshedKey = data.counted_key;
+    if (typeof data?.counts_key === 'string') refreshedKey = data.counts_key;
     rememberTokenizer(stateKey, data?.tokenizer);
     takeMessageCounts(data?.message_counts);
 }

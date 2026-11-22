@@ -129,9 +129,9 @@ test.describe('Help panel', () => {
             await printCharacters();
         });
         /** @type {string[]} */
-        const asked = [];
+        const requested = [];
         page.on('request', request => {
-            if (request.url().includes('/api/')) asked.push(request.url());
+            if (request.url().includes('/api/')) requested.push(request.url());
         });
 
         await search.fill('strikethrough');
@@ -148,7 +148,7 @@ test.describe('Help panel', () => {
 
         await search.fill('');
         await expect(activeTopic(page)).toHaveAttribute('data-topic', 'overview');
-        expect(asked).toEqual([]);
+        expect(requested).toEqual([]);
     });
 
     test('hides the topic list behind a menu button on narrow screens', async ({ page }) => {

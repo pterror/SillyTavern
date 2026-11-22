@@ -15,7 +15,7 @@ import { SPACE, actorIds, idOf } from './actor-ids.js';
 import { humanizedDateTime, humanizedTail } from '../public/scripts/humanized-date.js';
 import { hashGreetingText } from './greeting-ops.js';
 import { bookmarkLookDeletes } from './bookmark-looks.js';
-import { authoredContent } from './written-messages.js';
+import { authoredContent } from './message-authorship.js';
 
 export { SPACE };
 
@@ -1234,7 +1234,7 @@ export class ChatEngine {
      * @param {Record<string, any> | Record<string, any>[]} p.contents
      * @param {Place} [p.place] where the first new opening goes; each one after it follows the one before
      * @param {Actor} p.actor
-     * @param {import('./written-messages.js').MessageWriter | null} [p.writer] who the openings' texts are by
+     * @param {import('./message-authorship.js').MessageWriter | null} [p.writer] who the openings' texts are by
      * @returns {Promise<{ ok: true, node_ids: (string | null)[], added: number, total: number }>}
      */
     addOpenings({ tree, treeSpeaker, contents, place = LAST, actor, writer = null }) {
@@ -1292,9 +1292,9 @@ export class ChatEngine {
      * @param {Record<string, any>} given
      * @param {Speaker | null} treeSpeaker
      * @param {TreeGreeting[]} greetings the tree's card greetings; read only for a first message
-     * @param {import('./written-messages.js').MessageWriter | null} writer
+     * @param {import('./message-authorship.js').MessageWriter | null} writer
      */
-    async writtenContent(tree, parent, given, treeSpeaker, greetings, writer) {
+    async contentToStore(tree, parent, given, treeSpeaker, greetings, writer) {
         const linked = parent === null ? linkedToCard(given, greetings, openingCard(tree, (await this.speakerFor(given, treeSpeaker))?.id ?? null)) : given;
         return authoredContent(null, linked, writer);
     }
@@ -1304,7 +1304,7 @@ export class ChatEngine {
      * @param {object[]} records where the records go
      * @param {bigint} tree
      * @param {bigint | null} parent
-     * @param {Record<string, any>} content as written (`writtenContent`)
+     * @param {Record<string, any>} content as written (`contentToStore`)
      * @param {Speaker | null} speaker
      * @param {{ time: number, session: bigint | null, user: bigint, sendKey: Buffer | null }} at
      * @returns {bigint} the new message
@@ -1331,8 +1331,8 @@ export class ChatEngine {
      * @param {Actor} p.actor
      * @param {{ owner: DraftOwner } & DraftSave | null} [p.draftSent] the draft the append sends, with the changes it
      *   was written with: what it sent is taken out of the draft, and what was written elsewhere stays
-     * @param {import('./written-messages.js').MessageWriter | null} [p.writer] who the messages' texts are by
-     * @param {(import('./written-messages.js').MessageWriter | null | undefined)[]} [p.writers] who each message's text
+     * @param {import('./message-authorship.js').MessageWriter | null} [p.writer] who the messages' texts are by
+     * @param {(import('./message-authorship.js').MessageWriter | null | undefined)[]} [p.writers] who each message's text
      *   is by, in place of `writer`
      * @returns {Promise<{ ok: boolean, reason?: string, node_ids: string[], already_stored?: string[] }>}
      */
@@ -1369,7 +1369,7 @@ export class ChatEngine {
                     state = null;
                     continue;
                 }
-                const content = await this.writtenContent(tree, cursor, given, treeSpeaker, greetings, writers[i] ?? writer);
+                const content = await this.contentToStore(tree, cursor, given, treeSpeaker, greetings, writers[i] ?? writer);
                 state ??= await this.stateMap(tree, cursor);
                 const produced = producedChanges(changes[i], state);
                 const speaker = await this.speakerFor(content, treeSpeaker);
@@ -1519,13 +1519,13 @@ export class ChatEngine {
 
     /**
      * Records that store a card greeting no stored opening holds as the opening that holds it, written as a first
-     * message the page sends with that greeting's content is (`writtenContent`) and placed as `appendMessages` places it
+     * message the page sends with that greeting's content is (`contentToStore`) and placed as `appendMessages` places it
      * @param {bigint} tree
      * @param {Speaker | null} treeSpeaker
      * @param {GreetingRef} greeting
      * @param {bigint} user
      * @param {bigint} session
-     * @param {import('./written-messages.js').MessageWriter | null} writer
+     * @param {import('./message-authorship.js').MessageWriter | null} writer
      * @param {object[]} records where the records go
      * @returns {Promise<bigint>} the stored opening
      */
@@ -1535,7 +1535,7 @@ export class ChatEngine {
         if (k < 0) throw new Error(`no greeting ${greeting.id} of character ${greeting.card}`);
         const given = storedForm(card.greetings[k]);
         const greetings = ChatEngine.treeGreetings(card);
-        const content = await this.writtenContent(tree, null, { ...given, extra: { ...given.extra, greeting_id: greeting.id } }, treeSpeaker, greetings, writer);
+        const content = await this.contentToStore(tree, null, { ...given, extra: { ...given.extra, greeting_id: greeting.id } }, treeSpeaker, greetings, writer);
         const speaker = await this.speakerFor(content, treeSpeaker);
         const id = this.newMessageRecords(records, tree, null, content, speaker, { time: this.now(), session, user, sendKey: null });
         records.push(...await this.rootPlacement(tree, id, content, speaker?.id ?? null, greetings, user, session, false));
@@ -1742,12 +1742,12 @@ export class ChatEngine {
         const same = siblings.filter((id, i) => twinKey(decoded[i], speakerIdOf(stored.get(id))) === want);
         if (!same.length || produced === undefined) return same[0] ?? null;
         const theirs = await this.store.chatRead('produced', { messages: same });
-        const wanted = JSON.stringify(produced);
+        const requested = JSON.stringify(produced);
         for (const [i, list] of theirs.entries()) {
             const visible = await this.resolvedState(list.filter(c => c.value !== null).map(c => ({ variable: c.variable, field: c.key, json: c.value })));
             let k = 0;
             const changes = list.map(c => ({ key: c.key, variable: c.variable, json: c.value === null ? null : visible[k++].json }));
-            if (JSON.stringify(changes) === wanted) return same[i];
+            if (JSON.stringify(changes) === requested) return same[i];
         }
         return null;
     }
@@ -1835,7 +1835,7 @@ export class ChatEngine {
      * @param {Actor} p.actor
      * @param {((content: Record<string, any>, speaker: bigint | null) => Record<string, any>) | null} [p.asStart] how a
      *   first message is written, given the character it is stored as spoken by, in place of by the card as stored
-     * @param {import('./written-messages.js').MessageWriter | null} [p.writer] who the edits' texts are by
+     * @param {import('./message-authorship.js').MessageWriter | null} [p.writer] who the edits' texts are by
      */
     editMessages({ tree, treeSpeaker, edits, author = AUTHOR.user, ref = null, actor, asStart = null, writer = null }) {
         const lorebooks = edits.flatMap(e => (Array.isArray(e.changes) ? e.changes : [])).filter(op => op?.key === WORLD_INFO && !op.variable).map(op => op.value);
@@ -2184,7 +2184,7 @@ export class ChatEngine {
      * @param {Record<string, any>} p.content
      * @param {string | null} [p.sendKey]
      * @param {Actor} p.actor
-     * @param {import('./written-messages.js').MessageWriter | null} [p.writer] who its text is by
+     * @param {import('./message-authorship.js').MessageWriter | null} [p.writer] who its text is by
      */
     graftMessage({ tree, treeSpeaker, after, before, content: given, sendKey = null, actor, writer = null }) {
         return this.serialized(tree, async () => {
@@ -2919,10 +2919,10 @@ export class ChatEngine {
      * @returns {Promise<string[]>}
      */
     async storedSendKeys(tree, keys) {
-        const wanted = Array.isArray(keys) ? keys.filter(k => typeof k === 'string' && k !== '').slice(0, 100) : [];
-        if (!wanted.length) return [];
-        const found = await this.store.chatRead('sent', { owner: tree, keys: wanted.map(k => Buffer.from(k, 'utf8')) });
-        return wanted.filter((_, i) => found[i] !== null);
+        const requested = Array.isArray(keys) ? keys.filter(k => typeof k === 'string' && k !== '').slice(0, 100) : [];
+        if (!requested.length) return [];
+        const found = await this.store.chatRead('sent', { owner: tree, keys: requested.map(k => Buffer.from(k, 'utf8')) });
+        return requested.filter((_, i) => found[i] !== null);
     }
 
 

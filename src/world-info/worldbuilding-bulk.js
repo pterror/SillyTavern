@@ -1,4 +1,4 @@
-import { SELECTION_COUNTED_UP_TO } from '@st/worldbuilding/protocol';
+import { SELECTION_COUNT_LIMIT } from '@st/worldbuilding/protocol';
 
 /**
  * @param {import('@st/worldbuilding/server').SessionSelection} selection
@@ -26,7 +26,7 @@ export function worldbuildingBulkPorts({ libOf }) {
                 const kept = new Set(live.map(String));
                 return { except: selection.except.filter(entry => kept.has(entry)), matching: null, matchingCapped: false };
             }
-            const { matching, capped } = await lib.books.selectionCount(book, bulkSelection(selection), SELECTION_COUNTED_UP_TO, walkSteps);
+            const { matching, capped } = await lib.books.selectionCount(book, bulkSelection(selection), SELECTION_COUNT_LIMIT, walkSteps);
             return { except: selection.except, matching, matchingCapped: capped };
         },
         async startBulk(who, selection, action, loopCheckLimit) {

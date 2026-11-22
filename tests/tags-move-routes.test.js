@@ -84,8 +84,8 @@ describe('POST /api/tags/move', () => {
         const moved = await post('move', { id: 'x', before: 'a' });
         expect(moved.status).toBe(200);
         expect(moved.body).toMatchObject({ result: 'ok', refused: [], queued: false });
-        expect(moved.body.written.map(w => w.id)).toContain('x');
-        expect(await post('move', { id: 'x', after: 'nope' })).toEqual({ status: 200, body: { result: 'ok', refused: [{ id: 'nope', reason: 'missing' }], written: [], queued: false } });
+        expect(moved.body.updated.map(w => w.id)).toContain('x');
+        expect(await post('move', { id: 'x', after: 'nope' })).toEqual({ status: 200, body: { result: 'ok', refused: [{ id: 'nope', reason: 'missing' }], updated: [], queued: false } });
     });
 
     test('places the tag before or after an anchor', async () => {
@@ -93,10 +93,10 @@ describe('POST /api/tags/move', () => {
         const { body } = await post('move', { id: 'd', before: 'b' });
         expect(await manual()).toEqual(['a', 'd', 'b', 'c']);
         const stored = await storedTagDefinitions(user.store.lib);
-        for (const { id, sort_order } of body.written) expect(stored.find(t => t.id === id).sort_order).toBe(sort_order);
+        for (const { id, sort_order } of body.updated) expect(stored.find(t => t.id === id).sort_order).toBe(sort_order);
         await post('move', { id: 'a', after: 'c' });
         expect(await manual()).toEqual(['d', 'b', 'c', 'a']);
-        expect((await post('move', { id: 'd', before: 'b' })).body.written).toEqual([]);
+        expect((await post('move', { id: 'd', before: 'b' })).body.updated).toEqual([]);
     });
 
     test('rejects invalid anchors and missing tags without writing', async () => {

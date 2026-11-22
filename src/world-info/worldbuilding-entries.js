@@ -447,7 +447,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
         },
         async findCharacters(user, { query, limit }) {
             const lib = await libOf(user);
-            const found = await lib.query({ search: query, limit, includeGroups: false, wantTotal: false, sortField: 'search', tieSortField: 'name', tieSortOrder: 'asc' });
+            const found = await lib.query({ search: query, limit, includeGroups: false, includeTotal: false, sortField: 'search', tieSortField: 'name', tieSortOrder: 'asc' });
             const rows = found === 'invalid-cursor' ? [] : /** @type {{ type?: unknown, id?: unknown }[]} */ (found.rows ?? []);
             const avatars = rows.flatMap(r => (r.type === 'character' && typeof r.id === 'string' && r.id.endsWith('.png') ? [r.id] : []));
             const entities = await lib.entities(await lib.ids(TYPE.character, avatars));

@@ -144,7 +144,7 @@ function modelTotal(filter) {
         && !(filter.excludeIds ?? []).includes(e.id)).length;
 }
 
-const COUNTED_TAG_SHAPES = [
+const COUNT_TAG_SHAPES = [
     ['no tag filter', undefined],
     ['one included tag', { include: ['t1'] }],
     ['one included tag, or mode', { include: ['t2'], mode: 'or' }],
@@ -152,7 +152,7 @@ const COUNTED_TAG_SHAPES = [
     ['empty include and exclude lists', { include: [], exclude: [''] }],
 ];
 const FAV_VALUES = [undefined, true, false];
-const COUNTED_CASES = COUNTED_TAG_SHAPES.flatMap(([label, tags]) => FAV_VALUES.flatMap(fav => [false, true].map(includeGroups => ({
+const COUNT_CASES = COUNT_TAG_SHAPES.flatMap(([label, tags]) => FAV_VALUES.flatMap(fav => [false, true].map(includeGroups => ({
     label: `${label}, fav ${fav}, includeGroups ${includeGroups}`,
     filter: { ...(tags ? { tags } : {}), ...(fav === undefined ? {} : { fav }), ...(includeGroups ? { includeGroups } : {}) },
 }))));
@@ -160,7 +160,7 @@ const COUNTED_CASES = COUNTED_TAG_SHAPES.flatMap(([label, tags]) => FAV_VALUES.f
 describe('/query totals', () => {
     test('match the entity count for every shape', async () => {
         await seedLibrary();
-        for (const { label, filter } of COUNTED_CASES) {
+        for (const { label, filter } of COUNT_CASES) {
             const want = modelTotal(filter);
             expect({ label, total: await jsonTotal(filter) }).toEqual({ label, total: want });
             expect({ label, ...await binaryTotal(filter) }).toEqual({ label, total: want, approx: false });
@@ -180,7 +180,7 @@ describe('/query totals', () => {
         expect((await user.store.lib.tags.unassign('e.png', 't1'))).toBe('ok');
         LIBRARY.find(e => e.id === 'e.png').tags = [];
         try {
-            for (const { label, filter } of COUNTED_CASES) {
+            for (const { label, filter } of COUNT_CASES) {
                 expect({ label, total: await jsonTotal(filter) }).toEqual({ label, total: modelTotal(filter) });
             }
         } finally {

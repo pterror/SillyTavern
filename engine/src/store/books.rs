@@ -376,7 +376,7 @@ impl Deriver for EntryIndex {
                 )));
             }
         }
-        if let Some((counted_book, own_key)) = super::book_stats::entry_of_counted_book(view, entry)? {
+        if let Some((tracked_book, own_key)) = super::book_stats::entry_of_tracked_book(view, entry)? {
             let new_index = match rec.values[2] {
                 Value::F64(index) => Some(index),
                 _ => None,
@@ -384,7 +384,7 @@ impl Deriver for EntryIndex {
             super::relations::display_index_changed(
                 view,
                 out,
-                counted_book,
+                tracked_book,
                 entry,
                 &own_key,
                 entry_index(view, entry)?,

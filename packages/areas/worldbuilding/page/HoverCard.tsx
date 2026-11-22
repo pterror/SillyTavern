@@ -2,7 +2,7 @@ import { For, Show, createSignal, onCleanup } from 'solid-js';
 import { useUi } from '@st/page/context';
 import { inTopLayer } from '@st/page/popover';
 import { CARD_VIEW } from '../protocol.ts';
-import type { CardAsked, CardView, EntryAt, HoverCard } from '../protocol.ts';
+import type { CardRequest, CardView, EntryAt, HoverCard } from '../protocol.ts';
 import { EntryContent } from './EntryContent.tsx';
 import { useWb } from './context.ts';
 import { PHONE } from './layout.ts';
@@ -12,7 +12,7 @@ import { fill } from './words.ts';
 export const CARD_WIDTH = 640;
 const CARD_HEIGHT_GUESS = 480;
 
-const sameAsked = (one: CardAsked | null, other: CardAsked): boolean =>
+const sameRequest = (one: CardRequest | null, other: CardRequest): boolean =>
     one !== null &&
     one.reply === other.reply &&
     one.entries.length === other.entries.length &&
@@ -21,9 +21,9 @@ const sameAsked = (one: CardAsked | null, other: CardAsked): boolean =>
         return theirs !== undefined && at.book === theirs.book && at.entry === theirs.entry;
     });
 
-// The cards the view holds for `asked`, or null while it holds another request's.
-export const cardsFor = (view: CardView | undefined, asked: CardAsked): HoverCard[] | null =>
-    view !== undefined && sameAsked(view.asked, asked) ? view.cards : null;
+// The cards the view holds for `requested`, or null while it holds another request's.
+export const cardsFor = (view: CardView | undefined, requested: CardRequest): HoverCard[] | null =>
+    view !== undefined && sameRequest(view.requested, requested) ? view.cards : null;
 
 // “Ilse”, “Ilse” and “ledger”, “a”, “b” and “c”.
 export function quotedList(keys: string[], and: string): string {
@@ -87,7 +87,7 @@ export function HoverItem(props: { card: HoverCard; reply: 'latest' | 'other' })
 
 // `card`: pointed at from an entry's card, whose own click opens the entry.
 type Pointed = {
-    asked: CardAsked;
+    requested: CardRequest;
     word: HTMLElement;
     card: boolean;
     left: number;
@@ -127,9 +127,9 @@ export function hoverCards() {
         const above = below < CARD_HEIGHT_GUESS && over > below;
         const height = Math.max(80, Math.min(CARD_HEIGHT_GUESS, (above ? over : below) - 16));
         const top = above ? at.top : at.bottom;
-        const asked: CardAsked = { entries: [{ book, entry } satisfies EntryAt], reply: null };
-        setPointed({ asked, word, card: from === 'card', left, top, above, width, height });
-        void wb.act('worldbuilding.showCard', asked);
+        const requested: CardRequest = { entries: [{ book, entry } satisfies EntryAt], reply: null };
+        setPointed({ requested, word, card: from === 'card', left, top, above, width, height });
+        void wb.act('worldbuilding.showCard', requested);
     };
     const leave = (event: MouseEvent) => {
         const to = event.relatedTarget;
@@ -139,7 +139,7 @@ export function hoverCards() {
     };
     const visible = () => {
         const at = onPhone() || wb.drag.dragState() !== null ? null : pointed();
-        const card = at ? cardsFor(view(), at.asked)?.[0] : undefined;
+        const card = at ? cardsFor(view(), at.requested)?.[0] : undefined;
         return at && card ? { at, card } : null;
     };
     const Card = () => (

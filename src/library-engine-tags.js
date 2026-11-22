@@ -202,7 +202,7 @@ export class LibraryTags extends EventEmitter {
         this.store = lib.store;
         /** @type {Promise<void> | null} */
         this.passRun = null;
-        this.passWanted = false;
+        this.passRequested = false;
         this.passStopped = false;
         this.passBatch = PASS_BATCH;
     }
@@ -453,8 +453,8 @@ export class LibraryTags extends EventEmitter {
      * @param {Record<string, string>} [known]
      */
     async byIds(ids, known) {
-        const asked = [...new Set(ids.map(String))];
-        const statuses = await this.status(asked);
+        const requested = [...new Set(ids.map(String))];
+        const statuses = await this.status(requested);
         /** @type {Record<string, string>} */
         const merged = {};
         /** @type {string[]} */
@@ -463,11 +463,11 @@ export class LibraryTags extends EventEmitter {
         const live = [];
         statuses.forEach((s, i) => {
             if (s?.state === 'live') live.push(s.id);
-            else if (s?.state === 'deleted' && s.into !== undefined) merged[asked[i]] = s.into;
-            else deleted.push(asked[i]);
+            else if (s?.state === 'deleted' && s.into !== undefined) merged[requested[i]] = s.into;
+            else deleted.push(requested[i]);
         });
-        const askedSet = new Set(asked);
-        const targets = [...new Set(Object.values(merged))].filter(k => !askedSet.has(k));
+        const requestedSet = new Set(requested);
+        const targets = [...new Set(Object.values(merged))].filter(k => !requestedSet.has(k));
         for (const s of await this.status(targets)) if (s?.state === 'live') live.push(s.id);
         const tags = /** @type {Record<string, unknown>[]} */ ((await this.definitions(live)).filter(d => d !== null));
         if (!known) return { tags, deleted, merged };
@@ -875,14 +875,14 @@ export class LibraryTags extends EventEmitter {
      * @param {string} key
      * @param {string} anchorKey
      * @param {'before' | 'after'} side
-     * @returns {Promise<{ refused: TagRefusal[], records: object[], written: { id: string, sort_order: number }[], warnings: string[] }>}
+     * @returns {Promise<{ refused: TagRefusal[], records: object[], updated: { id: string, sort_order: number }[], warnings: string[] }>}
      */
     async applyMove(key, anchorKey, side) {
         const read = await this.readMove(key, anchorKey);
-        if (read.refused.length > 0) return { refused: read.refused, records: [], written: [], warnings: [] };
+        if (read.refused.length > 0) return { refused: read.refused, records: [], updated: [], warnings: [] };
         const ids = /** @type {bigint[]} */ ([read.moved, read.anchor]);
         let [moved, anchor] = await this.orderInfo(ids);
-        const none = { refused: [], records: [], written: [], warnings: [] };
+        const none = { refused: [], records: [], updated: [], warnings: [] };
         const noRoom = () => ({ ...none, refused: [{ id: key, reason: 'no-room' }], warnings: [`[library-engine-tags] Couldn't move tag ${label(moved)} ${side} ${label(anchor)}: there is no room for a sort_order there.`] });
         /** @type {{ info: OrderInfo, value: number }[]} */
         let tail = [];
@@ -908,7 +908,7 @@ export class LibraryTags extends EventEmitter {
         return {
             refused: [],
             records: placed.flatMap(w => this.orderRecords(w.info, w.value)),
-            written: [...tail, ...placed].map(w => ({ id: w.info.key, sort_order: w.value })),
+            updated: [...tail, ...placed].map(w => ({ id: w.info.key, sort_order: w.value })),
             warnings: replaced.length === 0 ? [] : [`[library-engine-tags] Tag move: ${replaced.length} tag(s) whose sort_order had no order (non-numeric, NaN or an object) were given one; their old values:\n${replaced.join('\n')}`],
         };
     }
@@ -916,7 +916,7 @@ export class LibraryTags extends EventEmitter {
     /**
      * @param {string} key
      * @param {{ before?: string, after?: string }} placement
-     * @returns {Promise<{ refused: TagRefusal[], written: { id: string, sort_order: number }[], queued?: true }>}
+     * @returns {Promise<{ refused: TagRefusal[], updated: { id: string, sort_order: number }[], queued?: true }>}
      */
     moveDefinition(key, placement) {
         const side = placement.before !== undefined ? 'before' : 'after';
@@ -924,14 +924,14 @@ export class LibraryTags extends EventEmitter {
         return this.lane(async () => {
             if (!(await this.settled())) {
                 const read = await this.readMove(key, anchorKey);
-                if (read.refused.length > 0) return { refused: read.refused, written: [] };
+                if (read.refused.length > 0) return { refused: read.refused, updated: [] };
                 await this.store.commit([queueRecord(await this.nextSeq(), /** @type {bigint} */ (read.moved), { after: side === 'after', anchor: read.anchor })]);
-                return { refused: [], written: [], queued: /** @type {const} */ (true) };
+                return { refused: [], updated: [], queued: /** @type {const} */ (true) };
             }
             const result = await this.applyMove(key, anchorKey, side);
             if (result.records.length > 0) await this.store.commit(result.records);
             for (const line of result.warnings) console.warn(line);
-            return { refused: result.refused, written: [...new Map(result.written.map(w => [w.id, w])).values()] };
+            return { refused: result.refused, updated: [...new Map(result.updated.map(w => [w.id, w])).values()] };
         });
     }
 
@@ -965,12 +965,12 @@ export class LibraryTags extends EventEmitter {
      * @returns {Promise<void>}
      */
     startPass() {
-        this.passWanted = true;
+        this.passRequested = true;
         if (this.passRun) return this.passRun;
         this.passRun = (async () => {
             try {
-                while (this.passWanted && !this.passStopped) {
-                    this.passWanted = false;
+                while (this.passRequested && !this.passStopped) {
+                    this.passRequested = false;
                     while (!this.passStopped && await this.lane(() => this.passStep())) await delay(PASS_PAUSE_MS);
                 }
             } catch (err) {
@@ -1075,7 +1075,7 @@ export class LibraryTags extends EventEmitter {
         const result = await this.applyMove(key, /** @type {string} */ (anchorKey), entry.after ? 'after' : 'before');
         await this.store.commit([...result.records, pop]);
         for (const line of result.warnings) console.warn(line);
-        if (result.written.length > 0) this.emit('tag-changes');
+        if (result.updated.length > 0) this.emit('tag-changes');
         const dropped = result.refused.some(r => r.reason === 'same' || (r.id === key && (r.reason === 'deleted' || r.reason === 'missing')));
         if (result.refused.length === 0 || dropped) return;
         const pair = /** @type {string[]} */ ([key, anchorKey]);
@@ -1148,19 +1148,19 @@ export class LibraryTags extends EventEmitter {
         const filters = { ...q, sort: base };
         delete filters.limit;
         delete filters.ids;
-        const passing = async (/** @type {bigint[]} */ wanted) => (wanted.length === 0 ? new Set() : new Set((await this.store.tagPage({ ...filters, ids: wanted, limit: wanted.length })).ids.map(String)));
+        const passing = async (/** @type {bigint[]} */ requested) => (requested.length === 0 ? new Set() : new Set((await this.store.tagPage({ ...filters, ids: requested, limit: requested.length })).ids.map(String)));
         const pageSize = params.pageSize;
         /** @type {{ id: bigint, key: OverlayKey, due: string | null }[]} */
         const listed = [];
         const done = (/** @type {boolean} */ more) => this.overlayResult(params, listed, baseTag, more, listed.length === pageSize || more);
 
         if (q.ids) {
-            const wanted = [...(await passing(/** @type {bigint[]} */ (q.ids)))].map(BigInt);
-            const own = wanted.filter(id => !placed.has(String(id)));
+            const requested = [...(await passing(/** @type {bigint[]} */ (q.ids)))].map(BigInt);
+            const own = requested.filter(id => !placed.has(String(id)));
             const ownPos = own.length > 0 ? await this.store.tagPositions(base, own.map(id => ({ id }))) : [];
             const all = [
                 ...own.flatMap((id, n) => (ownPos[n] ? [{ id, key: { pos: ownPos[n], g: 0, i: 0 }, due: null }] : [])),
-                ...wanted.filter(id => placed.has(String(id))).map(id => ({ id, ...(placed.get(String(id))) })),
+                ...requested.filter(id => placed.has(String(id))).map(id => ({ id, ...(placed.get(String(id))) })),
             ].filter(e => !after || compareKeys(e.key, after) > 0).sort((x, y) => compareKeys(x.key, y.key));
             listed.push(...all.slice(0, pageSize));
             return done(false);

@@ -62,7 +62,7 @@ async function seed() {
 }
 
 async function readModel() {
-    const page = await user.store.lib.query({ limit: 100, wantRows: true, wantTotal: false });
+    const page = await user.store.lib.query({ limit: 100, includeRows: true, includeTotal: false });
     MODEL = /** @type {any[]} */ (page.rows).map(({ type, item }) => (type === 'group'
         ? { type, id: item.id, name_fold: item.name.toLowerCase(), fav: item.fav, date: item.date_added, lastChat: item.date_last_chat, size: item.chat_size, create_date: item.date_added, data_size: null, tags: item.tag_ids }
         : { type, id: item.avatar, name_fold: item.name.toLowerCase(), fav: item.fav, date: item.date_added, lastChat: item.date_last_chat, size: item.chat_size, create_date: item.create_date === undefined ? null : Date.parse(item.create_date), data_size: item.data_size, tags: item.tag_ids }));
@@ -99,7 +99,7 @@ const idOf = r => `${r.type}:${r.type === 'group' ? r.item.id : r.item.avatar}`;
 
 /** @param {object} params */
 async function listed(params) {
-    const result = await user.store.lib.query({ offset: 0, limit: 100, wantTotal: false, ...params });
+    const result = await user.store.lib.query({ offset: 0, limit: 100, includeTotal: false, ...params });
     return result.rows.map(idOf);
 }
 
@@ -191,7 +191,7 @@ describe('/query included and excluded tags', () => {
                         let cursor;
                         let sawMore = false;
                         for (let requests = 0; requests < 200; requests++) {
-                            const result = await user.store.lib.query({ ...filter, offset: followed.length, limit: pageSize, wantTotal: false, cursor, cap: 1 });
+                            const result = await user.store.lib.query({ ...filter, offset: followed.length, limit: pageSize, includeTotal: false, cursor, cap: 1 });
                             followed.push(...result.rows.map(idOf));
                             sawMore ||= result.more === true;
                             cursor = result.cursor;
@@ -212,12 +212,12 @@ describe('/query included and excluded tags', () => {
         const whole = await listed({ sortField: 'date_added', sortOrder: 'desc' });
         {
             const offset = 6;
-            let result = await user.store.lib.query({ sortField: 'date_added', sortOrder: 'desc', offset, limit: 2, wantTotal: false, cap: 1 });
+            let result = await user.store.lib.query({ sortField: 'date_added', sortOrder: 'desc', offset, limit: 2, includeTotal: false, cap: 1 });
             expect(result.rows).toEqual([]);
             expect(result.more).toBe(true);
             const rows = [];
             for (let requests = 0; requests < 100 && result.more === true && rows.length < 2; requests++) {
-                result = await user.store.lib.query({ sortField: 'date_added', sortOrder: 'desc', offset, limit: 2 - rows.length, wantTotal: false, cursor: result.cursor, cap: 1 });
+                result = await user.store.lib.query({ sortField: 'date_added', sortOrder: 'desc', offset, limit: 2 - rows.length, includeTotal: false, cursor: result.cursor, cap: 1 });
                 rows.push(...result.rows.map(idOf));
             }
             expect(rows).toEqual(whole.slice(offset, offset + 2));

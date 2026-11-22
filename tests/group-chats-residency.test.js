@@ -700,15 +700,15 @@ describe('cached group sync', () => {
     /** @type {Map<string, object>} */
     let served;
     /** @type {[string, any][]} */
-    let asked;
+    let requested;
 
     beforeEach(() => {
         for (const group of [...groupsStore.getAll()]) groupsStore.remove(group.id);
         served = new Map();
-        asked = [];
+        requested = [];
         globalThis.fetch = jest.fn(async (url, options) => {
             const body = JSON.parse(options.body);
-            asked.push([url, body]);
+            requested.push([url, body]);
             if (url === '/api/groups/batch') {
                 return { ok: true, status: 200, json: async () => body.ids.filter(id => served.has(id)).map(id => structuredClone(served.get(id))) };
             }
@@ -731,7 +731,7 @@ describe('cached group sync', () => {
         await applyCachedGroupChanges(new Set(['g1', 'unheld']), new Set(['other']));
         stop();
 
-        expect(asked).toEqual([['/api/groups/batch', { ids: ['g1'] }]]);
+        expect(requested).toEqual([['/api/groups/batch', { ids: ['g1'] }]]);
         expect(groupsStore.get('g1')).toBe(cached);
         expect(cached).toEqual({ id: 'g1', name: 'New', members: ['a.png'], disabled_members: [] });
         expect(changes).toEqual([['updated', 'g1', { name: 'New' }]]);
@@ -753,7 +753,7 @@ describe('cached group sync', () => {
 
         const cached = groupsStore.get('g1');
         await applyCachedGroupChanges(new Set(['unheld']), new Set(['other']));
-        expect(asked).toEqual([]);
+        expect(requested).toEqual([]);
         expect(groupsStore.get('g1')).toBe(cached);
     });
 });

@@ -31,7 +31,7 @@ for (const kind of ['native', 'wasm']) {
         const userRoot = `claim-${kind}`;
         try {
             const chats = await ChatEngine.open(store, people);
-            const claim = (/** @type {string} */ token, /** @type {string | null} */ asked = null) => claimTabSession({ root: userRoot, user, chats, asked, token });
+            const claim = (/** @type {string} */ token, /** @type {string | null} */ requested = null) => claimTabSession({ root: userRoot, user, chats, requested, token });
 
             const none = await claim('tab-zero-0');
             assert.equal(none.reused, false);

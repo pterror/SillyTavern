@@ -480,7 +480,7 @@ export function worldInfoEngineTests(kind) {
         test('moves links with renames and drops them on delete', async () => {
             const card = (/** @type {string} */ world, name = 'A') => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name, extensions: { world } } });
             const worldOf = async (/** @type {string} */ avatar) => /** @type {any} */ ((await library.cards([avatar]))[0]).data.extensions.world;
-            const linked = async (/** @type {string} */ world) => (await library.query({ world, wantRows: false, wantHashes: true })).hashRows.map((/** @type {any} */ row) => row.id).sort();
+            const linked = async (/** @type {string} */ world) => (await library.query({ world, includeRows: false, includeHashes: true })).hashRows.map((/** @type {any} */ row) => row.id).sort();
             const { computeContentIdentityHash } = await import('../src/character-card-normalize.js');
             const hashesCurrent = async () => {
                 for (const avatar of ['a.png', 'b.png']) {
@@ -493,12 +493,12 @@ export function worldInfoEngineTests(kind) {
             await library.writeCard(directories, 'b.png', card('Ghost', 'B'));
             expect(await linked('Lore')).toEqual(['a.png']);
             expect(await linked('Ghost')).toEqual(['b.png']);
-            const before = (await library.query({ ids: ['a.png'], wantRows: false, wantHashes: true })).hashRows[0].version;
+            const before = (await library.query({ ids: ['a.png'], includeRows: false, includeHashes: true })).hashRows[0].version;
             expect(await books.rename('Lore', 'Lore 2')).toBe('ok');
             expect(await worldOf('a.png')).toBe('Lore 2');
             expect(await linked('Lore 2')).toEqual(['a.png']);
             expect(await linked('Lore')).toEqual([]);
-            const after = (await library.query({ ids: ['a.png'], wantRows: false, wantHashes: true })).hashRows[0].version;
+            const after = (await library.query({ ids: ['a.png'], includeRows: false, includeHashes: true })).hashRows[0].version;
             expect(after).toBeGreaterThan(before);
             await hashesCurrent();
             expect(await library.findByHash(lib.HASH.identity, computeContentIdentityHash(JSON.parse(card('Lore'))))).toBeNull();
@@ -543,7 +543,7 @@ export function worldInfoEngineTests(kind) {
             const card = (/** @type {string | undefined} */ world, name = 'A') => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name, extensions: world === undefined ? {} : { world } } });
             const worldOf = async (/** @type {string} */ avatar) => /** @type {any} */ ((await library.cards([avatar]))[0]).data.extensions?.world;
             const extras = (/** @type {string} */ avatar) => library.extraBookNames(avatar);
-            const linked = async (/** @type {string} */ world) => (await library.query({ world, wantRows: false, wantHashes: true })).hashRows.map((/** @type {any} */ row) => row.id).sort();
+            const linked = async (/** @type {string} */ world) => (await library.query({ world, includeRows: false, includeHashes: true })).hashRows.map((/** @type {any} */ row) => row.id).sort();
             const { computeContentIdentityHash } = await import('../src/character-card-normalize.js');
             const hashCurrent = async (/** @type {string} */ avatar) => {
                 const [read] = await library.cards([avatar]);
@@ -624,7 +624,7 @@ export function worldInfoEngineTests(kind) {
             const extras = () => library.extraBookNames('n.png');
             const stored = async () => /** @type {any} */ ((await library.entities(await library.ids(lib.TYPE.character, ['n.png'])))[0]);
             const items = async () => (await stored()).items.filter((/** @type {any} */ i) => i.list === lib.LIST.links).length;
-            const linked = async (/** @type {string} */ world) => (await library.query({ world, wantRows: false, wantHashes: true })).hashRows.map((/** @type {any} */ row) => row.id);
+            const linked = async (/** @type {string} */ world) => (await library.query({ world, includeRows: false, includeHashes: true })).hashRows.map((/** @type {any} */ row) => row.id);
             const { computeContentIdentityHash } = await import('../src/character-card-normalize.js');
             const hashCurrent = async () => {
                 const [read] = await library.cards(['n.png']);

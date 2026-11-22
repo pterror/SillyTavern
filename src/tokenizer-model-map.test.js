@@ -628,8 +628,8 @@ for (const [name, expected] of mistralCases) {
         const selected = selectBackendResult(lookupModelTokenizer(state.api, name), state);
         const isMistralApi = state.api === 'openai' && state.source === CHAT_COMPLETION_SOURCES.MISTRALAI;
         const isNemoElsewhere = expected === nemo && state.api !== 'novel' && !(state.api === 'openai' && state.source === CHAT_COMPLETION_SOURCES.DEEPSEEK);
-        const wanted = isMistralApi ? /** @type {any} */ (expected).byBackend.vendorApis.mistralai : isNemoElsewhere ? tokenizers.NEMO : null;
-        assert.deepEqual(selected, wanted, `${name} on ${JSON.stringify(state)}`);
+        const expectedTokenizer = isMistralApi ? /** @type {any} */ (expected).byBackend.vendorApis.mistralai : isNemoElsewhere ? tokenizers.NEMO : null;
+        assert.deepEqual(selected, expectedTokenizer, `${name} on ${JSON.stringify(state)}`);
     }
 }
 
@@ -705,8 +705,8 @@ for (const [name, expected] of cohereCases) {
         const isCohereApi = state.api === 'openai' && state.source === CHAT_COMPLETION_SOURCES.COHERE;
         const unmapped = state.api === 'novel' || (state.api === 'openai' && state.source === CHAT_COMPLETION_SOURCES.DEEPSEEK);
         const severalFiles = typeof expected === 'object' && 'byBackend' in expected;
-        const wanted = unmapped ? null : severalFiles ? (isCohereApi ? expected.byBackend.vendorApis.cohere : null) : expected;
-        assert.deepEqual(selected, wanted, `${name} on ${JSON.stringify(state)}`);
+        const expectedTokenizer = unmapped ? null : severalFiles ? (isCohereApi ? expected.byBackend.vendorApis.cohere : null) : expected;
+        assert.deepEqual(selected, expectedTokenizer, `${name} on ${JSON.stringify(state)}`);
     }
 }
 
@@ -786,10 +786,10 @@ for (const [name, expected] of vendorFamilyCases) {
     for (const state of backendStates) {
         const selected = selectBackendResult(lookupModelTokenizer(state.api, name), state);
         const unmapped = state.api === 'novel' || (state.api === 'openai' && state.source === CHAT_COMPLETION_SOURCES.DEEPSEEK);
-        const wanted = unmapped ? null : typeof expected === 'object' && 'byBackend' in expected
+        const expectedTokenizer = unmapped ? null : typeof expected === 'object' && 'byBackend' in expected
             ? (isSelfHosted(state) ? expected.byBackend.other : null)
             : expected;
-        assert.deepEqual(selected, wanted, `${name} on ${JSON.stringify(state)}`);
+        assert.deepEqual(selected, expectedTokenizer, `${name} on ${JSON.stringify(state)}`);
     }
 }
 
@@ -803,10 +803,10 @@ function checkOnEveryBackend(cases) {
         for (const state of backendStates) {
             const selected = selectBackendResult(lookupModelTokenizer(state.api, name), state);
             const unmapped = state.api === 'novel' || (state.api === 'openai' && state.source === CHAT_COMPLETION_SOURCES.DEEPSEEK);
-            const wanted = unmapped ? null : typeof expected === 'object' && 'byBackend' in expected
+            const expectedTokenizer = unmapped ? null : typeof expected === 'object' && 'byBackend' in expected
                 ? (isSelfHosted(state) ? expected.byBackend.other : null)
                 : expected;
-            assert.deepEqual(selected, wanted, `${name} on ${JSON.stringify(state)}`);
+            assert.deepEqual(selected, expectedTokenizer, `${name} on ${JSON.stringify(state)}`);
         }
     }
 }

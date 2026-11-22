@@ -156,11 +156,11 @@ test.describe('Solid preset controls', () => {
                 await manager.selectPreset(manager.findPreset(another));
                 const value = manager.findPreset(name);
                 await manager.selectPreset(value);
-                return { names: manager.getAllPresets(), selected: manager.getSelectedPresetName(), value: manager.getSelectedPreset(), wanted: value };
+                return { names: manager.getAllPresets(), selected: manager.getSelectedPresetName(), value: manager.getSelectedPreset(), requested: value };
             }, { family, name });
             expect(catalog.names).toContain(name);
             expect(catalog.selected).toBe(name);
-            expect(catalog.value).toBe(catalog.wanted);
+            expect(catalog.value).toBe(catalog.requested);
             expect(await stored(page)).toMatchObject(expected);
 
         });

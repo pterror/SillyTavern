@@ -64,7 +64,7 @@ async function stored(id) {
 }
 
 async function storedIds() {
-    const page = await user.store.lib.query({ sortField: 'name', limit: 100, wantRows: false, wantTotal: false, wantHashes: true, groupsOnly: true });
+    const page = await user.store.lib.query({ sortField: 'name', limit: 100, includeRows: false, includeTotal: false, includeHashes: true, groupsOnly: true });
     return /** @type {{ id: string }[]} */ (page.hashRows).map(row => row.id).sort();
 }
 
