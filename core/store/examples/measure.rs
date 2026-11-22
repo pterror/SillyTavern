@@ -185,16 +185,11 @@ fn main() {
         &dir,
         common::sized(),
         pool,
-        std::sync::Arc::new(common::StoreDeriver),
+        std::sync::Arc::new(common::StoreDeriver::default()),
         &Unlock::Plain,
     )
     .unwrap();
-    let log = common::EngineLog::<common::Quiet> {
-        engine: e,
-        dir: dir.clone(),
-        temporary: false,
-        probe: std::marker::PhantomData,
-    };
+    let log = common::EngineLog::<common::Quiet>::new(e, &dir, false);
     let toys = Rc::new(Toys::default());
     let s = DurableStore::open(log, toys, Config::default()).unwrap();
     let k = |p: &str| Key::Path(path(&[p]));
@@ -408,16 +403,11 @@ fn main() {
         &dir,
         common::sized(),
         pool,
-        std::sync::Arc::new(common::StoreDeriver),
+        std::sync::Arc::new(common::StoreDeriver::default()),
         &Unlock::Plain,
     )
     .unwrap();
-    let log = common::EngineLog::<common::Counted> {
-        engine: e,
-        dir: dir.clone(),
-        temporary: false,
-        probe: std::marker::PhantomData,
-    };
+    let log = common::EngineLog::<common::Counted>::new(e, &dir, false);
     let s = DurableStore::open(log, Rc::new(Toys::default()), Config::default()).unwrap();
     println!("\nthe boundary: the engine work each store call made, through the interface and called directly");
     let engine = &s.log().engine;

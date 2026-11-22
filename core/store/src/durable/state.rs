@@ -1,5 +1,5 @@
 //! What the store keeps in memory, bounded by the number of indexes: its counters and the registry of indexes, each
-//! also kept in the keyspace and written with every commit that changes it.
+//! also kept in the keyspace and written with every commit that changes it. Its position is the log's.
 
 use std::collections::BTreeMap;
 
@@ -8,7 +8,6 @@ use crate::interface::*;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Meta {
-    pub last: u64,
     pub next_node: u64,
     /// Entity ids below this may have been handed out.
     pub ents: u64,
@@ -39,7 +38,6 @@ impl Meta {
 
     pub fn write<S: Sink>(&self, w: &mut W<S>) {
         for v in [
-            self.last,
             self.next_node,
             self.ents,
             self.holds,
@@ -58,7 +56,6 @@ impl Meta {
     pub fn decode(b: &[u8]) -> Dec<Meta> {
         let mut r = R::new(b);
         Ok(Meta {
-            last: r.var()?,
             next_node: r.var()?,
             ents: r.var()?,
             holds: r.var()?,

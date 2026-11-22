@@ -115,7 +115,7 @@ impl<K: Keys> Tx<'_, K> {
         if old.len() == new.len() && old.iter().all(|(k, _)| new.binary_search(k).is_ok()) {
             return Ok(());
         }
-        let pos = self.meta.last;
+        let pos = self.last;
         let mut back: Back = Vec::new();
         for (k, from) in &old {
             if new.binary_search(k).is_ok() {
@@ -147,7 +147,6 @@ impl<K: Keys> Tx<'_, K> {
                 .saturating_sub(old.iter().map(|k| size(&k.0)).sum::<u64>());
             self.reg_dirty.insert(id);
         }
-        self.tag_entity(e);
         Ok(())
     }
 
@@ -353,6 +352,7 @@ impl<K: Keys> Tx<'_, K> {
     where
         K: Staging,
     {
+        // The positions held at once, so remaking a long history holds a bounded number of them.
         const BATCH: usize = 256;
         let pid = self.presence_id(c);
         let mut ids: Vec<(u64, Option<Index>)> = vec![(pid, None)];
@@ -370,7 +370,7 @@ impl<K: Keys> Tx<'_, K> {
                 .and_then(|d| d.1.schema.as_ref())
                 .is_some_and(|s| s.indexes.contains(i))
         };
-        let now = self.meta.last;
+        let now = self.last;
         for y in self.history_nodes(e, c)? {
             let made = self.gnode(y)?.map(|g| g.made);
             let mut open: Vec<BTreeMap<Vec<u8>, u64>> = Vec::with_capacity(ids.len());
@@ -441,7 +441,6 @@ impl<K: Keys> Tx<'_, K> {
                     self.put(keys::exnode(e, y), &[]);
                 }
             }
-            self.tag_entity(e);
         }
         for y in self.history_nodes(e, c)? {
             self.derive_cell(e, c, y)?;

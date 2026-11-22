@@ -14,6 +14,7 @@ pub fn corrupt(what: &str) -> Error {
 
 pub type Dec<T> = std::result::Result<T, Error>;
 
+/// The kind bytes of the encoding whose byte order is key order: values of different kinds sort in this order.
 const NIL: u8 = 1;
 const BOOL: u8 = 2;
 const NUM: u8 = 3;
@@ -297,6 +298,23 @@ pub fn get_u64(b: &[u8], at: &mut usize) -> Dec<u64> {
     let s = b.get(*at..*at + 8).ok_or_else(|| corrupt("a number runs out"))?;
     *at += 8;
     Ok(u64::from_be_bytes(s.try_into().unwrap()))
+}
+
+/// `v` as a varint, alone.
+pub fn var_bytes(v: u64) -> Vec<u8> {
+    let mut w = W::new();
+    w.var(v);
+    w.0
+}
+
+/// The varint that is the whole of `b`.
+pub fn var_of(b: &[u8]) -> Dec<u64> {
+    let mut r = R::new(b);
+    let v = r.var()?;
+    if !r.end() {
+        return Err(corrupt("a number runs on"));
+    }
+    Ok(v)
 }
 
 pub fn u64_of(b: &[u8]) -> Dec<u64> {

@@ -76,22 +76,27 @@ impl<K: Keys> Tx<'_, K> {
     /// What changed in the watch's ranges after `w.upto`, from the log.
     pub fn catch_up(&self, w: &Watch) -> Result<Vec<Event>> {
         let mut out = Vec::new();
-        let from = keys::log(w.upto + 1);
-        let to = keys::log(self.meta.last + 1);
-        let mut at = from;
-        loop {
-            let batch = self.scan(&at, &to, 64, false)?;
-            for (k, b) in &batch {
-                let p = u64_of(&k[1..9])?;
-                self.catch_up_entry(w, p, &Ent::decode(b)?, &mut out)?;
+        let mut failed = None;
+        let last = self.last;
+        self.visit_records(w.upto, |p, rec| {
+            if p > last {
+                return false;
             }
-            if batch.len() < 64 {
-                break;
+            let step = super::ops::read_at(rec)
+                .and_then(|at| self.ent_of(p, &at))
+                .and_then(|ent| match ent {
+                    Some(ent) => self.catch_up_entry(w, p, &ent, &mut out),
+                    None => Ok(()),
+                });
+            match step {
+                Ok(()) => true,
+                Err(e) => {
+                    failed = Some(e);
+                    false
+                }
             }
-            at = batch.last().unwrap().0.clone();
-            at.push(0);
-        }
-        Ok(out)
+        })?;
+        failed.map_or(Ok(out), Err)
     }
 
     fn catch_up_entry(&self, w: &Watch, p: u64, ent: &Ent, out: &mut Vec<Event>) -> Result<()> {

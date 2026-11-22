@@ -1,14 +1,17 @@
 //! Changes and what they hold over time: each change with its results (each from the position it was computed at)
-//! and its toggles (when it was live), the log of every position, and the value of a component at a node,
-//! composed from the changes above it as of any position.
+//! and its toggles (when it was live), and the value of a component at a node, composed from the changes above it as
+//! of any position. What a position did is its record in the log; a change's entry keeps only what reads compose
+//! values from, and its argument by content id.
 
 use std::collections::BTreeSet;
+
+use st_core_value::tree::Id;
 
 use super::codec::{Dec, Enc, R, Sink, W, corrupt, u64_of};
 use super::content::Tree;
 use super::disk::{Keys, Staging};
 use super::keys;
-use super::tx::{IdMap, Tx};
+use super::tx::{Holder, IdMap, Tx};
 use crate::interface::*;
 use crate::rules::{self, Facts, Merged};
 
@@ -27,7 +30,9 @@ impl View {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum How {
-    Func { field: Path, func: Func, arg: Tree },
+    /// A function's result, written at the change's path; its function is in its record, its argument is the value
+    /// node `arg`, kept in the keyspace while the change is.
+    Func { arg: Id },
     Fixed,
     Delete,
 }
@@ -101,8 +106,8 @@ impl Rec {
         };
         w.path(&self.path);
         match &self.how {
-            How::Func { field, func, arg } => {
-                w.byte(0).path(field).bytes(&func.0).bytes(&arg.enc);
+            How::Func { arg } => {
+                w.byte(0).raw(arg);
             }
             How::Fixed => {
                 w.byte(1);
@@ -134,13 +139,9 @@ impl Rec {
         let path = r.path()?;
         let how = match r.byte()? {
             0 => {
-                let field = r.path()?;
-                let func = Func(r.bytes()?.into());
-                How::Func {
-                    field,
-                    func,
-                    arg: Tree::stored(r.bytes()?),
-                }
+                let arg: Id = r.b.get(r.at..r.at + 32).ok_or_else(|| corrupt("an argument's id"))?.try_into().unwrap();
+                r.at += 32;
+                How::Func { arg }
             }
             1 => How::Fixed,
             2 => How::Delete,
@@ -166,16 +167,20 @@ impl Rec {
         })
     }
 
-    /// Its results and its argument.
+    /// Its results.
     pub fn trees(&self) -> impl Iterator<Item = &Tree> {
-        let arg = match &self.how {
-            How::Func { arg, .. } => Some(arg),
-            _ => None,
-        };
-        self.results.iter().map(|r| &r.1).chain(arg)
+        self.results.iter().map(|r| &r.1)
     }
 
-    /// The blobs and holds this change keeps itself: those its results' and its argument's roots name.
+    /// Its argument's node.
+    pub fn arg(&self) -> Option<&Id> {
+        match &self.how {
+            How::Func { arg } => Some(arg),
+            _ => None,
+        }
+    }
+
+    /// The blobs and holds this change keeps itself: those its results' roots name.
     pub fn kept(&self, out: &mut impl FnMut(Kept)) {
         for t in self.trees() {
             t.kept(out);
@@ -193,86 +198,6 @@ fn put_toggles<S: Sink>(w: &mut W<S>, t: &[(u64, bool)]) {
 fn get_toggles(r: &mut R) -> Dec<Vec<(u64, bool)>> {
     let n = r.var()?;
     (0..n).map(|_| Ok((r.var()?, r.byte()? != 0))).collect()
-}
-
-impl Ent {
-    pub fn write<S: Sink>(&self, w: &mut W<S>) {
-        match self {
-            Ent::Rec { entity, comp, node } => {
-                w.byte(0).var(entity.0).var(node.0);
-                match comp {
-                    None => w.byte(0),
-                    Some(c) => w.byte(1).name(c),
-                };
-            }
-            Ent::Revert { target, toggles } => {
-                w.byte(1).var(*target);
-                put_toggles(w, toggles);
-            }
-            Ent::Node { id, parents } => {
-                w.byte(2).var(id.0).var(parents.len() as u64);
-                parents.iter().for_each(|p| {
-                    w.var(p.0);
-                });
-            }
-            Ent::Declare(c) => {
-                w.byte(3).name(c);
-            }
-            Ent::Squash { node, entity, comp } => {
-                w.byte(4).var(node.0).var(entity.0).name(comp);
-            }
-            Ent::Expired { node, entity, comp } => {
-                w.byte(5).var(node.0).var(entity.0).name(comp);
-            }
-            Ent::Reset => {
-                w.byte(6);
-            }
-        }
-    }
-
-    pub fn decode(b: &[u8]) -> Dec<Ent> {
-        let mut r = R::new(b);
-        Ok(match r.byte()? {
-            0 => {
-                let entity = EntityId(r.var()?);
-                let node = NodeId(r.var()?);
-                let comp = match r.byte()? {
-                    0 => None,
-                    _ => Some(r.name()?),
-                };
-                Ent::Rec { entity, comp, node }
-            }
-            1 => {
-                let target = r.var()?;
-                Ent::Revert {
-                    target,
-                    toggles: get_toggles(&mut r)?,
-                }
-            }
-            2 => {
-                let id = NodeId(r.var()?);
-                let n = r.var()?;
-                Ent::Node {
-                    id,
-                    parents: (0..n).map(|_| r.var().map(NodeId)).collect::<Dec<_>>()?,
-                }
-            }
-            3 => Ent::Declare(r.name()?),
-            4 | 5 => {
-                let tag = r.b[0];
-                let node = NodeId(r.var()?);
-                let entity = EntityId(r.var()?);
-                let comp = r.name()?;
-                if tag == 4 {
-                    Ent::Squash { node, entity, comp }
-                } else {
-                    Ent::Expired { node, entity, comp }
-                }
-            }
-            6 => Ent::Reset,
-            _ => return Err(corrupt("a log entry")),
-        })
-    }
 }
 
 /// What changes an entity has: per component it has ever had a change to, the nodes with changes to it now; and
@@ -349,8 +274,60 @@ fn pos_of(k: &[u8]) -> Dec<u64> {
 }
 
 impl<K: Keys> Tx<'_, K> {
+    /// What the position `pos` did, from its record, while history keeps it.
     pub fn ent(&self, pos: u64) -> Result<Option<Ent>> {
-        self.get(&keys::log(pos))?.map(|b| Ent::decode(&b)).transpose()
+        let Some(rec) = self.record_at(pos)? else {
+            return Ok(None);
+        };
+        self.ent_of(pos, &super::ops::read_at(&rec)?)
+    }
+
+    /// What the position `pos`, whose record holds `at`, did, while history keeps it.
+    pub fn ent_of(&self, pos: u64, at: &super::ops::At) -> Result<Option<Ent>> {
+        use super::ops::At;
+        Ok(match at {
+            At::Change(node, Change::Write { entity, component, .. }) => self
+                .has(&keys::cell(*entity, component, *node, pos))?
+                .then(|| Ent::Rec {
+                    entity: *entity,
+                    comp: Some(component.clone()),
+                    node: *node,
+                }),
+            At::Change(node, Change::Delete { entity }) => self.has(&keys::del(*entity, *node, pos))?.then_some(Ent::Rec {
+                entity: *entity,
+                comp: None,
+                node: *node,
+            }),
+            At::Change(_, Change::Revert { position }) => self.revert_toggles(position.0, pos)?.map(|toggles| Ent::Revert {
+                target: position.0,
+                toggles,
+            }),
+            At::Expired { node, entity, comp } => self.has(&keys::epos(*entity, pos))?.then(|| Ent::Expired {
+                node: *node,
+                entity: *entity,
+                comp: comp.clone(),
+            }),
+            At::Op(super::ops::Op::Squash { node, entity, c, .. }, _) => self.has(&keys::epos(*entity, pos))?.then(|| Ent::Squash {
+                node: *node,
+                entity: *entity,
+                comp: c.clone(),
+            }),
+            At::Op(super::ops::Op::Node { parents }, meta) => {
+                let id = NodeId(meta.next_node);
+                self.exists(id)?.then(|| Ent::Node {
+                    id,
+                    parents: parents.clone(),
+                })
+            }
+            At::Op(super::ops::Op::Declare { c, .. }, _) => Some(Ent::Declare(c.clone())),
+            At::Op(super::ops::Op::Purge { .. }, _) => Some(Ent::Reset),
+            At::Op(..) | At::Nothing => None,
+        })
+    }
+
+    /// The toggles of the revert at `r` of the entry at `target`; `None` when history keeps no such revert.
+    pub fn revert_toggles(&self, target: u64, r: u64) -> Result<Option<Vec<(u64, bool)>>> {
+        self.get_with(&keys::rev(target, r), |b| b.map(|b| get_toggles(&mut R::new(b))).transpose())?
     }
 
     pub fn rec(&self, pos: u64) -> Result<Option<Rec>> {
@@ -366,7 +343,16 @@ impl<K: Keys> Tx<'_, K> {
 
     fn must_rec(&self, pos: u64) -> Result<Rec> {
         self.rec(pos)?
-            .ok_or_else(|| corrupt("a change the log names is missing"))
+            .ok_or_else(|| corrupt("a change history names is missing"))
+    }
+
+    /// The function and field of the change at `pos`, from its record.
+    pub fn func_of(&self, pos: u64) -> Result<(Func, Path)> {
+        let rec = self.record_at(pos)?.ok_or_else(|| corrupt("a change's record is missing"))?;
+        match super::ops::read_at(&rec)? {
+            super::ops::At::Change(_, Change::Write { func, field, .. }) => Ok((func, field)),
+            _ => Err(corrupt("a change's record holds no write")),
+        }
     }
 
     /// Writes a change's entry over `old`, keeping the counts of what each keeps right.
@@ -400,8 +386,12 @@ impl<K: Keys> Tx<'_, K> {
             }
             self.unlink_tree(t)?;
         }
+        if let Some(a) = old.and_then(Rec::arg)
+            && r.arg() != Some(a)
+        {
+            self.unlink_node(*a)?;
+        }
         self.put_enc(r.key(pos), r);
-        self.tag_entity(r.entity);
         Ok(())
     }
 
@@ -414,10 +404,6 @@ impl<K: Keys> Tx<'_, K> {
             Some(Ent::Revert { toggles, .. }) => live(p, &toggles, at),
             _ => false,
         })
-    }
-
-    pub fn is_live(&self, p: u64) -> Result<bool> {
-        self.ent_live(p, self.meta.last)
     }
 
     // ---------------------------------------------------------------- declarations
@@ -454,19 +440,10 @@ impl<K: Keys> Tx<'_, K> {
 
     /// What changes the entity has.
     pub fn sum(&self, e: EntityId) -> Result<std::rc::Rc<Sum>> {
-        if let Some(s) = self.sums.borrow().get(&e) {
-            return Ok(s.clone());
-        }
-        let s = std::rc::Rc::new(match self.get(&keys::sum(e))? {
-            Some(b) => Sum::decode(&b)?,
-            None => Sum::default(),
-        });
-        let mut sums = self.sums.borrow_mut();
-        if sums.len() >= super::tx::MEMO {
-            sums.clear();
-        }
-        sums.insert(e, s.clone());
-        Ok(s)
+        Ok(std::rc::Rc::new(
+            self.get_with(&keys::sum(e), |b| b.map(Sum::decode).transpose())??
+                .unwrap_or_default(),
+        ))
     }
 
     pub fn put_sum(&mut self, e: EntityId, s: Sum)
@@ -478,11 +455,6 @@ impl<K: Keys> Tx<'_, K> {
         } else {
             self.put_enc(keys::sum(e), &s);
         }
-        let mut sums = self.sums.borrow_mut();
-        if sums.len() >= super::tx::MEMO {
-            sums.clear();
-        }
-        sums.insert(e, std::rc::Rc::new(s));
     }
 
     /// The merges beside a node where the entity has a change to `c` or a delete: some may hold rows of it.
@@ -550,36 +522,38 @@ impl<K: Keys> Tx<'_, K> {
     /// value (or deletes) on, in position order. Read newest first, so a long history at one node costs what
     /// its last whole write left.
     fn own_tail(&self, e: EntityId, c: &str, x: NodeId, v: View, has_dels: bool) -> Result<Vec<(u64, Rec)>> {
-        const STEP: usize = 16;
         let mut dels: Vec<(u64, Rec)> = if has_dels { self.dels_at(e, x)? } else { vec![] };
         dels.retain(|(p, r)| *p < v.upto && live(*p, &r.toggles, v.at));
         let mut dels = dels.into_iter().rev().peekable();
-        let start = keys::cell_at(e, c, x);
-        let mut hi = keys::cell(e, c, x, v.upto);
         let mut out: Vec<(u64, Rec)> = Vec::new();
-        'read: loop {
-            let batch = self.scan(&start, &hi, STEP, true)?;
-            for (k, b) in &batch {
-                let p = pos_of(k)?;
-                if dels.peek().is_some_and(|d| d.0 > p) {
-                    out.push(dels.next().unwrap());
-                    break 'read;
+        let mut bad = None;
+        let mut deleted = false;
+        self.visit(&keys::cell_at(e, c, x), &keys::cell(e, c, x, v.upto), true, |k, b| {
+            let rec = pos_of(k).and_then(|p| Ok((p, Rec::decode(b)?)));
+            let (p, r) = match rec {
+                Ok(pr) => pr,
+                Err(err) => {
+                    bad = Some(err);
+                    return false;
                 }
-                let r = Rec::decode(b)?;
-                if !live(p, &r.toggles, v.at) {
-                    continue;
-                }
-                let whole = r.path.is_empty();
-                out.push((p, r));
-                if whole {
-                    break 'read;
-                }
+            };
+            if dels.peek().is_some_and(|d| d.0 > p) {
+                deleted = true;
+                return false;
             }
-            if batch.len() < STEP {
-                out.extend(dels.next());
-                break;
+            if !live(p, &r.toggles, v.at) {
+                return true;
             }
-            hi = batch.last().unwrap().0.clone();
+            let whole = r.path.is_empty();
+            out.push((p, r));
+            !whole
+        })?;
+        if let Some(err) = bad {
+            return Err(err);
+        }
+        let whole = out.last().is_some_and(|o| o.1.path.is_empty());
+        if deleted || !whole {
+            out.extend(dels.next());
         }
         out.reverse();
         Ok(out)
@@ -632,17 +606,19 @@ impl<K: Keys> Tx<'_, K> {
     /// The entity's `c` at `n`: what its parents give (merged at a merge), with the node's own changes written over
     /// it in order, each at its path.
     pub fn value(&self, n: NodeId, e: EntityId, c: &str, v: View) -> Result<Merged> {
-        let k = (n, e, Name::from(c), v.upto, v.at);
-        if let Some(m) = self.values.borrow().get(&k) {
-            return Ok(m.clone());
+        let mut k = W::new();
+        k.var(n.0).var(e.0).var(v.upto).var(v.at).name(c);
+        let key = self.value_key(&k.0);
+        let d = self.decoded();
+        if let Some(m) = key.as_ref().and_then(|k| d.get::<Merged>(k)) {
+            return Ok((*m).clone());
         }
         let mut cx = self.ctx(e, c, v)?;
         let m = self.value_in(&mut cx, n)?;
-        let mut values = self.values.borrow_mut();
-        if values.len() >= super::tx::MEMO {
-            values.clear();
+        if let Some(k) = key {
+            let bytes = rules::merged_bytes(&m);
+            d.put(k, std::sync::Arc::new(m.clone()), bytes);
         }
-        values.insert(k, m.clone());
         Ok(m)
     }
 
@@ -740,7 +716,7 @@ impl<K: Keys> Tx<'_, K> {
     }
 
     pub fn now_view(&self) -> View {
-        View::asof(self.meta.last)
+        View::asof(self.last)
     }
 
     /// The entity's value of `c` at `x` once per side, where `x` holds rows for it as of `v`: where its own changes
@@ -852,12 +828,19 @@ impl<K: Keys> Tx<'_, K> {
 
     // ---------------------------------------------------------------- changing
 
-    /// What the function of a change makes of the value before it at `pos`, as of `at`; `arg` its argument.
+    /// What `func` makes, as a change at `pos` writing `field`, of the value before it, as of `at`; `arg` its
+    /// argument.
     #[allow(clippy::too_many_arguments)]
-    fn compute(&self, node: NodeId, e: EntityId, c: &str, how: &How, arg: &Value, pos: u64, at: u64) -> Result<Value> {
-        let How::Func { field, func, .. } = how else {
-            unreachable!("only functions are run")
-        };
+    fn compute(
+        &self,
+        node: NodeId,
+        e: EntityId,
+        c: &str,
+        (func, field): (&Func, &Path),
+        arg: &Value,
+        pos: u64,
+        at: u64,
+    ) -> Result<Value> {
         let old = self.value(node, e, c, View { upto: pos, at })?;
         if old.inside_conflict(field) {
             return Err(Error::Conflict);
@@ -881,7 +864,8 @@ impl<K: Keys> Tx<'_, K> {
         Ok(out)
     }
 
-    fn insert_rec(&mut self, pos: u64, r: Rec) -> Result<()>
+    /// Enters the change at `pos`, the current record's step; `arg` is its argument's tree for a write.
+    fn insert_rec(&mut self, pos: u64, r: Rec, arg: Option<&Tree>) -> Result<()>
     where
         K: Staging,
     {
@@ -924,20 +908,31 @@ impl<K: Keys> Tx<'_, K> {
             self.put(keys::expiring(t, pos), &[]);
         }
         self.put(keys::epos(e, pos), &[]);
-        self.put_enc(
-            keys::log(pos),
-            &Ent::Rec {
-                entity: e,
-                comp: r.comp.clone(),
-                node: r.node,
-            },
-        );
+        self.hold(Holder::Entity(e));
+        if let Some(t) = arg {
+            self.link_root(t)?;
+        }
         self.put_rec(pos, &r, None)
     }
 
     /// The reverts made of the entry at `p`.
     pub fn reverts_of(&self, p: u64) -> Result<BTreeSet<u64>> {
         self.all(&keys::revs(p))?.into_iter().map(|(k, _)| pos_of(&k)).collect()
+    }
+
+    /// Takes the position `p` out of the entity's index, releasing its record. A position of this write has no length
+    /// yet; its record is released as the write settles.
+    pub fn forget_epos(&mut self, e: EntityId, p: u64) -> Result<()>
+    where
+        K: Staging,
+    {
+        let k = keys::epos(e, p);
+        let len = self.get_with(&k, |b| b.filter(|b| !b.is_empty()).map(super::codec::var_of).transpose())??;
+        if let Some(len) = len {
+            self.release_record(p, len, e.0);
+        }
+        self.del(k);
+        Ok(())
     }
 
     /// Removes changes from history with the reverts of them.
@@ -971,10 +966,9 @@ impl<K: Keys> Tx<'_, K> {
         }
         for (p, target, e) in revs {
             if let Some(e) = e {
-                self.del(keys::epos(e, p));
+                self.forget_epos(e, p)?;
             }
             self.del(keys::rev(target, p));
-            self.del(keys::log(p));
         }
         for (p, r) in recs {
             let mut was = Vec::new();
@@ -985,13 +979,14 @@ impl<K: Keys> Tx<'_, K> {
             for t in r.trees() {
                 self.unlink_tree(t)?;
             }
+            if let Some(a) = r.arg() {
+                self.unlink_node(*a)?;
+            }
             self.del(r.key(p));
-            self.del(keys::epos(r.entity, p));
-            self.del(keys::log(p));
+            self.forget_epos(r.entity, p)?;
             if let Some(t) = r.expires {
                 self.del(keys::expiring(t, p));
             }
-            self.tag_entity(r.entity);
             let mut sum = (*self.sum(r.entity)?).clone();
             match &r.comp {
                 Some(c) => {
@@ -1043,8 +1038,8 @@ impl<K: Keys> Tx<'_, K> {
         Ok((kept, list.iter().copied().filter(|p| Some(*p) != keep).collect()))
     }
 
-    /// Applies a plan, giving where history before it was taken away.
-    pub fn apply_current(&mut self, c: &str, plan: CurrentPlan) -> Result<Option<u64>>
+    /// Applies a plan for the entity's `c` at `x`, giving where history before it was taken away.
+    pub fn apply_current(&mut self, e: EntityId, c: &str, x: NodeId, plan: CurrentPlan) -> Result<Option<u64>>
     where
         K: Staging,
     {
@@ -1052,27 +1047,28 @@ impl<K: Keys> Tx<'_, K> {
         let lo = drop.iter().next().copied();
         self.remove_recs(&drop)?;
         if let Some((k, whole)) = kept {
-            let ver = self.version_at(c, self.meta.last)?;
+            let ver = self.version_at(c, self.last)?;
             let whole = self.tree(&whole);
-            self.fix(k, path(&[]), whole, ver)?;
+            self.fix(keys::cell(e, c, x, k), k, path(&[]), whole, ver)?;
         }
         Ok(lo)
     }
 
     /// The argument of a change's function.
     fn arg_of(&self, r: &Rec) -> Result<Value> {
-        match &r.how {
-            How::Func { arg, .. } => self.load(arg),
-            _ => Ok(Value::Nil),
+        match r.arg() {
+            Some(a) => self.load_id(a),
+            None => Ok(Value::Nil),
         }
     }
 
-    /// Makes the change at `k` a fixed write of `whole` at `at`, with no history of reverts.
-    pub fn fix(&mut self, k: u64, at: Path, whole: Tree, version: u32) -> Result<()>
+    /// Makes the change at `k`, whose entry is at `key`, a fixed write of `whole` at `at`, with no history of
+    /// reverts.
+    pub fn fix(&mut self, key: Vec<u8>, k: u64, at: Path, whole: Tree, version: u32) -> Result<()>
     where
         K: Staging,
     {
-        if let Some(old) = self.rec(k)? {
+        if let Some(old) = self.get(&key)?.map(|b| Rec::decode(&b)).transpose()? {
             let mut r = old.clone();
             r.how = How::Fixed;
             r.path = at;
@@ -1117,12 +1113,8 @@ impl<K: Keys> Tx<'_, K> {
                 if rules::has_ref(arg) {
                     return Err(Error::invalid("a stored value can't hold a reference"));
                 }
-                let how = How::Func {
-                    field: field.clone(),
-                    func: func.clone(),
-                    arg: self.tree(arg),
-                };
-                let v = self.compute(node, *entity, component, &how, arg, pos, pos)?;
+                let arg_tree = self.tree(arg);
+                let v = self.compute(node, *entity, component, (func, field), arg, pos, pos)?;
                 let v = self.tree(&v);
                 let ver = self.version_at(component, pos)?;
                 self.insert_rec(
@@ -1132,16 +1124,17 @@ impl<K: Keys> Tx<'_, K> {
                         entity: *entity,
                         comp: Some(component.clone()),
                         path: field.clone(),
-                        how,
+                        how: How::Func { arg: arg_tree.id() },
                         expires: *expires,
                         results: vec![(pos, v, ver)],
                         toggles: vec![],
                     },
+                    Some(&arg_tree),
                 )?;
                 let mut rewrites = vec![];
                 if ret != Retention::Full {
                     let plan = self.current_plan(*entity, component, node)?;
-                    if let Some(lo) = self.apply_current(component, plan)? {
+                    if let Some(lo) = self.apply_current(*entity, component, node, plan)? {
                         rewrites.push((*entity, Some(component.clone()), lo));
                     }
                 }
@@ -1160,12 +1153,13 @@ impl<K: Keys> Tx<'_, K> {
                         results: vec![],
                         toggles: vec![],
                     },
+                    None,
                 )?;
                 let mut rewrites = vec![];
                 for c in self.comps_of(*entity)? {
                     if self.retention(&c)? != Retention::Full {
                         let plan = self.current_plan(*entity, &c, node)?;
-                        if let Some(lo) = self.apply_current(&c, plan)? {
+                        if let Some(lo) = self.apply_current(*entity, &c, node, plan)? {
                             rewrites.push((*entity, Some(c.clone()), lo));
                         }
                     }
@@ -1179,19 +1173,21 @@ impl<K: Keys> Tx<'_, K> {
                     Some(b) => self.must_rec(b)?.entity,
                     None => return Err(Error::invalid("only a change or a revert can be reverted")),
                 };
-                self.put_enc(
-                    keys::log(pos),
-                    &Ent::Revert {
-                        target,
-                        toggles: vec![],
-                    },
-                );
-                self.put(keys::rev(target, pos), &[]);
+                self.put_toggles(target, pos, &[]);
                 self.put(keys::epos(entity, pos), &[]);
-                self.tag_entity(entity);
+                self.hold(Holder::Entity(entity));
                 Ok((self.revert(pos, target)?, vec![]))
             }
         }
+    }
+
+    fn put_toggles(&mut self, target: u64, r: u64, toggles: &[(u64, bool)])
+    where
+        K: Staging,
+    {
+        let mut w = W::new();
+        put_toggles(&mut w, toggles);
+        self.put(keys::rev(target, r), &w.0);
     }
 
     fn set_toggles(&mut self, p: u64, add: (u64, bool)) -> Result<Option<u64>>
@@ -1208,7 +1204,7 @@ impl<K: Keys> Tx<'_, K> {
             }
             Some(Ent::Revert { target, mut toggles }) => {
                 toggles.push(add);
-                self.put_enc(keys::log(p), &Ent::Revert { target, toggles });
+                self.put_toggles(target, p, &toggles);
                 Ok(Some(target))
             }
             _ => Err(corrupt("a revert's target is no change")),
@@ -1220,7 +1216,7 @@ impl<K: Keys> Tx<'_, K> {
     where
         K: Staging,
     {
-        if !matches!(self.ent(target)?, Some(Ent::Rec { .. } | Ent::Revert { .. })) || target >= pos {
+        if target >= pos || !matches!(self.ent(target)?, Some(Ent::Rec { .. } | Ent::Revert { .. })) {
             return Err(Error::invalid("only a change or a revert can be reverted"));
         }
         if !self.ent_live(target, pos)? {
@@ -1232,7 +1228,7 @@ impl<K: Keys> Tx<'_, K> {
             let live_now = self.ent_live(cur, pos)?;
             let mut should = true;
             for r in self.reverts_of(cur)? {
-                if self.ent_live(r, pos)? {
+                if self.revert_toggles(cur, r)?.is_some_and(|t| live(r, &t, pos)) {
                     should = false;
                     break;
                 }
@@ -1271,12 +1267,12 @@ impl<K: Keys> Tx<'_, K> {
                 }
             }
             todo.sort_by_key(|t| t.0);
-            for (p, _) in todo {
-                let y = self.must_rec(p)?;
+            for (p, y) in todo {
                 if !matches!(y.how, How::Func { .. }) || !live(p, &y.toggles, pos) {
                     continue;
                 }
-                let v = self.compute(y.node, r.entity, &c, &y.how, &self.arg_of(&y)?, p, pos)?;
+                let (func, field) = self.func_of(p)?;
+                let v = self.compute(y.node, r.entity, &c, (&func, &field), &self.arg_of(&y)?, p, pos)?;
                 let v = self.tree(&v);
                 let ver = self.version_at(&c, pos)?;
                 if y.result_at(pos).map(|(o, over)| (o.clone(), over)) != Some((v.clone(), ver)) {
@@ -1314,13 +1310,7 @@ impl<K: Keys> Tx<'_, K> {
                     }
                 }
                 Some(Ent::Revert { target, toggles }) if !toggles.is_empty() => {
-                    self.put_enc(
-                        keys::log(*p),
-                        &Ent::Revert {
-                            target,
-                            toggles: vec![],
-                        },
-                    );
+                    self.put_toggles(target, *p, &[]);
                 }
                 _ => {}
             }
@@ -1330,8 +1320,9 @@ impl<K: Keys> Tx<'_, K> {
                 Some(Ent::Rec { .. }) => {
                     let old = self.must_rec(p)?;
                     if let How::Func { .. } = old.how {
-                        let c = old.comp.clone().unwrap();
-                        let v = self.compute(old.node, e, &c, &old.how, &self.arg_of(&old)?, p, p)?;
+                        let c = old.comp.clone().ok_or_else(|| corrupt("a write of no component"))?;
+                        let (func, field) = self.func_of(p)?;
+                        let v = self.compute(old.node, e, &c, (&func, &field), &self.arg_of(&old)?, p, p)?;
                         let v = self.tree(&v);
                         let ver = self.version_at(&c, p)?;
                         let mut r = old.clone();
@@ -1380,11 +1371,6 @@ impl Enc for Rec {
     }
 }
 
-impl Enc for Ent {
-    fn enc<S: Sink>(&self, w: &mut W<S>) {
-        self.write(w);
-    }
-}
 
 impl Enc for Sum {
     fn enc<S: Sink>(&self, w: &mut W<S>) {

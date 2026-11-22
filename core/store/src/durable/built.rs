@@ -15,7 +15,8 @@ use crate::rules;
 
 pub type Need = (Option<Name>, Index);
 
-/// How many entries of dropped indexes one commit sweeps.
+/// How many entries of dropped indexes one commit sweeps: the bound of one step, so a commit's work for a drop is
+/// bounded whatever the index held.
 const SWEEP: usize = 512;
 
 impl<K: Keys> Tx<'_, K> {

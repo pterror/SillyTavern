@@ -1,10 +1,12 @@
 //! The store on the engine: every rule of the interface, kept in a log of records and the keyspace derived from
-//! them ([`Log`]). What it holds in memory is bounded by constants (caches, the registry of indexes) and by the
-//! operation running (its own entries until they are committed).
+//! them ([`Log`]). The log is the history: each position is a record, and what a position did is read back from
+//! it. What the store decodes is kept in the engine's cache, bounded in bytes with everything else it caches; what it
+//! holds in memory besides is the registry of indexes and what the operation running holds (its own entries until
+//! they are committed).
 //!
 //! A write runs in a [`Tx`] on a stage: what it reads is what it wrote over the snapshot the stage was made on, and
 //! the entries it derives (values with their history, index rows with the positions they hold between, list
-//! placements, counts) go to the stage, which spills what memory can't hold, and to the log with its record as one
+//! placements, counts) go to the stage, which spills what memory can't hold, and to the log with its records as one
 //! commit only when every part of it succeeded. A read runs on a snapshot.
 
 mod built;
@@ -29,9 +31,9 @@ use std::ops::Range as Span;
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub use disk::{Fault, Keys, Log, Staging};
+pub use disk::{Cache, Fault, Keys, Log, Records, Staging};
 pub use keys::prefix;
-pub use ops::derive;
+pub use ops::Replay;
 
 /// The length of a value in the encoding whose byte order is key order.
 pub(crate) fn value_len(v: &Value) -> u64 {
@@ -44,23 +46,24 @@ use self::codec::u64_of;
 use self::ops::{Answer, Op};
 use self::query::Q;
 use self::state::{Ix, Meta, Registry};
-use self::tx::{Caches, Tx, storage};
+use self::tx::{Decoded, Tx, storage};
 use self::watch::Watch;
 use crate::interface::*;
 use crate::rules;
 
-/// Entity and hold ids are reserved this many at a time, so handing one out rarely writes.
-const RESERVE: u64 = 1024;
-
 struct St {
     meta: Meta,
-    reg: Rc<Registry>,
+    reg: Arc<Registry>,
     /// Registry entries changed by reads (a query's use of a built index), written with the next commit.
     dirty: BTreeSet<u64>,
     wanted: Vec<Need>,
     /// The next entity and hold ids to hand out; ids up to `meta.ents` and `meta.holds` are reserved.
     next_ent: u64,
     next_hold: u64,
+    /// How many entity ids the next reservation takes. An id is reserved durably before it is handed out, so no id
+    /// is handed out twice; reservations double, so handing out n ids writes O(log n) of them, and a restart skips at
+    /// most as many ids as were handed out since the store opened.
+    reserve: u64,
 }
 
 struct Shared<L: Log> {
@@ -68,7 +71,8 @@ struct Shared<L: Log> {
     run: Rc<dyn Run>,
     config: Config,
     st: RefCell<St>,
-    cache: RefCell<Caches>,
+    /// The namespace of this store's own entries in the cache.
+    ns: u64,
     watches: RefCell<BTreeMap<WatchId, Watch>>,
     next_watch: Cell<u64>,
 }
@@ -95,40 +99,42 @@ impl<L: Log> Clone for DurableStore<L> {
 /// What one write leaves besides its entries.
 struct Done {
     meta: Meta,
-    reg: Rc<Registry>,
-    clear_graph: bool,
-    clear_decls: bool,
+    reg: Arc<Registry>,
+    gone_nodes: Vec<NodeId>,
+    declared: Vec<Name>,
 }
 
 impl<L: Log> Shared<L> {
+    fn decoded(&self) -> Decoded<'_> {
+        Decoded {
+            cache: self.log.cache(),
+            ns: Some(self.ns),
+        }
+    }
+
     fn read<T>(&self, f: impl FnOnce(&Tx<'_, L::View<'_>>) -> Result<T>) -> Result<T> {
         let st = self.st.borrow();
+        let last = self.log.last();
         self.log.read(|keys| {
-            let tx = Tx::new(
-                keys,
-                st.meta.clone(),
-                st.reg.clone(),
-                &*self.run,
-                self.config,
-                &self.cache,
-            );
+            let tx = Tx::new(keys, last, st.meta.clone(), st.reg.clone(), &*self.run, self.config, self.decoded());
             f(&tx)
         })
     }
 
-    /// Runs a write on a stage, writing its record there as it goes, and commits the record with what it derived
-    /// there, all or none. A write that wrote no entry and says it needn't be written now (a query's use of a built
-    /// index) keeps its counters and registry in memory, for the next record.
+    /// Runs a write on a stage, writing its records there as it goes, and commits them with what it derived there,
+    /// all or none. A write that wrote no entry and says it needn't be written now (a query's use of a built index)
+    /// keeps its counters and registry in memory, for the next commit.
     fn op(&self, op: Op) -> Result<Answer> {
         let soft = matches!(op, Op::Prepare { .. });
         let mut stage = self.log.stage();
-        let next = L::next(&stage);
+        let first = L::next(&stage);
+        let decoded = self.decoded();
         let (answer, out) = {
             let mut st = self.st.borrow_mut();
             let st = &mut *st;
             let rec = ops::Recording {
                 inner: &*self.run,
-                cache: &self.cache,
+                decoded,
                 facts: RefCell::new(BTreeMap::new()),
             };
             let start = ops::Start {
@@ -144,23 +150,25 @@ impl<L: Log> Shared<L> {
                 .map(|id| (*id, start.reg.ix.get(id).cloned()))
                 .collect();
             ops::header(&mut stage, &start.meta, &dirty, self.config.index_space);
-            let mut listed = match &op {
-                Op::Apply { changes, .. } => {
-                    ops::apply_frame(&mut stage, &op)?;
-                    Some(ops::Listed {
-                        changes,
-                        at: 0,
-                        rec: &rec,
-                    })
-                }
-                _ => None,
+            let (node, changes): (NodeId, &[Change]) = match &op {
+                Op::Apply { node, changes, .. } => (*node, changes),
+                _ => (NodeId(0), &[]),
             };
-            let mut none = ops::NoChanges;
-            let changes: &mut dyn ops::Changes<L::Stage> = match &mut listed {
+            let mut listed = ops::stepped(&op).then_some(ops::Listed {
+                node,
+                changes,
+                at: 0,
+                rec: &rec,
+            });
+            if listed.is_some() {
+                ops::stepped_frame(&mut stage, &op)?;
+            }
+            let mut none = ops::NoSteps;
+            let steps: &mut dyn ops::Steps<L::Stage> = match &mut listed {
                 Some(l) => l,
                 None => &mut none,
             };
-            let (answer, mut tx) = ops::run_op(&mut stage, &start, &rec, &self.cache, live, &op, next, changes)?;
+            let (answer, mut tx) = ops::run_op(&mut stage, &start, &rec, decoded, live, &op, first - 1, steps, None)?;
             let now = !soft || matches!(answer, Answer::Prepared(_, true, _));
             if !tx.wrote() && (!now || (tx.reg_dirty.is_empty() && tx.meta == start.meta)) {
                 let ran = ops::Ran::of(answer, &mut tx);
@@ -169,19 +177,17 @@ impl<L: Log> Shared<L> {
                 st.reg = ran.reg;
                 (ran.answer, None)
             } else {
-                match &listed {
-                    Some(l) => l.frame(&mut tx, None)?,
-                    None => ops::op_frame(&mut tx, &rec.facts.borrow(), &op)?,
+                if listed.is_none() {
+                    ops::op_frame(&mut tx, &rec.facts.borrow(), &op)?;
                 }
-                let len = tx.base().record_len();
                 let ran = ops::Ran::of(answer, &mut tx);
                 tx.finish(&start.dirty);
-                tx.settle(next, len);
+                tx.settle(None)?;
                 let done = Done {
                     meta: ran.meta,
                     reg: ran.reg,
-                    clear_graph: ran.cleared_graph,
-                    clear_decls: ran.declared,
+                    gone_nodes: ran.gone_nodes,
+                    declared: ran.declared,
                 };
                 (ran.answer, Some((done, ran.emitted)))
             }
@@ -189,25 +195,26 @@ impl<L: Log> Shared<L> {
         let Some((done, emitted)) = out else {
             return Ok(answer);
         };
+        let old_last = self.log.last();
         self.log.commit(stage).map_err(storage)?;
-        let old_last = {
+        {
             let mut st = self.st.borrow_mut();
-            let old = st.meta.last;
             st.meta = done.meta;
             st.reg = done.reg;
             st.dirty.clear();
-            old
-        };
-        {
-            let mut c = self.cache.borrow_mut();
-            if done.clear_graph {
-                c.graph.clear();
-            }
-            if done.clear_decls {
-                c.decls.clear();
+        }
+        let d = self.decoded();
+        for n in done.gone_nodes {
+            if let Some(k) = d.own(tx::entry::GRAPH, &n.0.to_be_bytes()) {
+                d.cache.forget(&k);
             }
         }
-        let last = self.st.borrow().meta.last;
+        for c in done.declared {
+            if let Some(k) = d.own(tx::entry::DECLS, c.as_bytes()) {
+                d.cache.forget(&k);
+            }
+        }
+        let last = self.log.last();
         if last > old_last {
             let mut ws = self.watches.borrow_mut();
             for (id, ev) in emitted {
@@ -244,9 +251,10 @@ impl<L: Log> DurableStore<L> {
             next_ent: meta.ents,
             next_hold: meta.holds,
             meta,
-            reg: Rc::new(reg),
+            reg: Arc::new(reg),
             dirty: BTreeSet::new(),
             wanted: Vec::new(),
+            reserve: 1,
         };
         Ok(DurableStore {
             s: Rc::new(Shared {
@@ -254,7 +262,7 @@ impl<L: Log> DurableStore<L> {
                 run,
                 config,
                 st: RefCell::new(st),
-                cache: RefCell::new(Caches::default()),
+                ns: tx::namespace(),
                 watches: RefCell::new(BTreeMap::new()),
                 next_watch: Cell::new(1),
             }),
@@ -336,7 +344,7 @@ impl<L: Log> DurableStore<L> {
     }
 
     fn view<K: Keys>(&self, tx: &Tx<'_, K>) -> View {
-        View::asof(self.at.unwrap_or(tx.meta.last))
+        View::asof(self.at.unwrap_or(tx.last))
     }
 
     fn track(&self, r: Range) {
@@ -399,7 +407,7 @@ impl<L: Log> Store for DurableStore<L> {
     }
 
     fn position(&self) -> Position {
-        Position(self.at.unwrap_or(self.s.st.borrow().meta.last))
+        Position(self.at.unwrap_or(self.s.log.last()))
     }
 
     fn at(&self, position: Position) -> Result<Self> {
@@ -481,14 +489,15 @@ impl<L: Log> Store for DurableStore<L> {
             let mut st = self.s.st.borrow_mut();
             let e = st.next_ent;
             st.next_ent += 1;
-            (e, st.next_ent > st.meta.ents)
+            (e, (st.next_ent > st.meta.ents).then_some(st.reserve))
         };
-        if reserve {
-            let r = self.s.op(Op::Reserve { ents: e + RESERVE }).map(|_| ());
+        if let Some(n) = reserve {
+            let r = self.s.op(Op::Reserve { ents: e + n }).map(|_| ());
             if let Err(err) = r {
                 self.s.st.borrow_mut().next_ent = e;
                 return Err(err);
             }
+            self.s.st.borrow_mut().reserve = n.saturating_mul(2);
         }
         Ok(EntityId(e))
     }
@@ -790,7 +799,7 @@ impl<L: Log> Store for DurableStore<L> {
 
     fn watch(&self, ranges: Vec<Range>, since: Position) -> Result<WatchId> {
         self.need(Rights::READ)?;
-        if since.0 > self.s.st.borrow().meta.last {
+        if since.0 > self.s.log.last() {
             return Err(Error::invalid("a watch can't start after the last position"));
         }
         let w = self.s.read(|tx| {
@@ -814,7 +823,7 @@ impl<L: Log> Store for DurableStore<L> {
                 pending: vec![],
             };
             w.pending = tx.catch_up(&w)?;
-            w.upto = tx.meta.last;
+            w.upto = tx.last;
             Ok(w)
         })?;
         let id = WatchId(self.s.next_watch.get());
@@ -860,7 +869,7 @@ impl<L: Log> Store for DurableStore<L> {
         if !named {
             return Ok(None);
         }
-        self.s.read(|tx| Ok(tx.blob_rec(&hash)?.map(|b| Arc::from(b.bytes))))
+        self.s.read(|tx| Ok(tx.blob_bytes(&hash)?.map(Arc::from)))
     }
 
     fn hold(&self, kind: &str, data: Value, until: Time) -> Result<HoldId> {
@@ -969,11 +978,14 @@ impl<K: Keys> Tx<'_, K> {
                     position: Position(p),
                     node: r.node,
                     made: match &r.how {
-                        How::Func { field, func, arg } => Made::Write {
-                            field: field.clone(),
-                            func: func.clone(),
-                            arg: self.load(arg)?,
-                        },
+                        How::Func { arg } => {
+                            let (func, field) = self.func_of(p)?;
+                            Made::Write {
+                                field,
+                                func,
+                                arg: self.load_id(arg)?,
+                            }
+                        }
                         How::Fixed => Made::Fixed { field: r.path.clone() },
                         How::Delete => Made::Delete,
                     },
