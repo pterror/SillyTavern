@@ -133,11 +133,12 @@ fn boundary(
 fn held(e: &engine::Engine) {
     let ks = e.stats().ks;
     println!(
-        "heap {} kB: engine buffers {} kB, block cache {} kB, top index blocks {} kB",
+        "heap {} kB: engine buffers {} kB, block cache {} kB, top index blocks {} kB; {} runs",
         LIVE.load(Relaxed) >> 10,
         ks.buffer_bytes >> 10,
         ks.cache_bytes >> 10,
-        ks.top_bytes >> 10
+        ks.top_bytes >> 10,
+        ks.runs
     );
 }
 
@@ -302,6 +303,7 @@ fn main() {
             .collect();
         s.apply(root, ch).unwrap();
     });
+    held(&s.log().engine);
     time("get a message", 20_000, |_| {
         s.get(root, pick(&mut rng), "m").unwrap();
     });
