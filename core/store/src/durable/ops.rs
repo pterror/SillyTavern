@@ -11,8 +11,9 @@ use std::sync::Arc;
 use st_core_value::tree::Id;
 
 use super::built::Need;
+use super::content::Tree;
 use super::cells::{self, Ent};
-use super::codec::{Enc, R, W, corrupt, u64_of, value_bytes};
+use super::codec::{Enc, R, W, corrupt, u64_of};
 use super::disk::{Keys, Staging};
 use super::keys;
 use super::state::{self, Ix, Meta, Registry, get_index, put_index};
@@ -674,37 +675,41 @@ fn op_released<K: Staging>(tx: &mut Tx<'_, K>, kind: &str, hold: HoldId) -> Resu
 
 // ---------------------------------------------------------------- what functions gave
 
-fn fact_key(func: &Func, args: &[Value]) -> [u8; 32] {
+/// A call's key: its function, and the root content id of each argument's value tree.
+fn fact_key(func: &Func, args: &[Value], cache: &std::cell::RefCell<Caches>) -> [u8; 32] {
     let mut h = blake3::Hasher::new();
     h.update(&(func.0.len() as u64).to_be_bytes());
     h.update(&func.0);
     for a in args {
-        h.update(&value_bytes(a));
+        h.update(&Tree::of(a, cache).id());
     }
     *h.finalize().as_bytes()
 }
 
-/// Runs functions through `inner`, keeping what each call gave.
+/// Runs functions through `inner`, keeping what each call gave as a tree, whose nodes the record holds only where
+/// the keyspace before it lacks them.
 pub struct Recording<'a> {
     pub inner: &'a dyn Run,
-    pub facts: std::cell::RefCell<BTreeMap<[u8; 32], Value>>,
+    pub cache: &'a std::cell::RefCell<Caches>,
+    pub facts: std::cell::RefCell<BTreeMap<[u8; 32], Tree>>,
 }
 
 impl Run for Recording<'_> {
     fn run(&self, func: &Func, args: &[Value]) -> Outcome {
         let out = self.inner.run(func, args)?;
-        self.facts.borrow_mut().insert(fact_key(func, args), out.clone());
+        let key = fact_key(func, args, self.cache);
+        self.facts.borrow_mut().insert(key, Tree::of(&out, self.cache));
         Ok(out)
     }
 }
 
 /// Answers each call from what the commit kept of it.
-struct Facts(HashMap<[u8; 32], Value>);
+struct Facts<'a>(HashMap<[u8; 32], Value>, &'a std::cell::RefCell<Caches>);
 
-impl Run for Facts {
+impl Run for Facts<'_> {
     fn run(&self, func: &Func, args: &[Value]) -> Outcome {
         self.0
-            .get(&fact_key(func, args))
+            .get(&fact_key(func, args, self.1))
             .cloned()
             .ok_or_else(|| Fail::msg(format!("a store record lacks what {func:?} gave")))
     }
@@ -712,7 +717,7 @@ impl Run for Facts {
 
 // ---------------------------------------------------------------- records
 
-const VERSION: u8 = 3;
+const VERSION: u8 = 4;
 
 fn put_names(w: &mut W, ns: &Option<Vec<Name>>) {
     match ns {
@@ -1143,7 +1148,7 @@ pub fn record<S: Staging>(
     meta: &Meta,
     dirty: &[(u64, Option<Ix>)],
     index_space: u64,
-    facts: &BTreeMap<[u8; 32], Value>,
+    facts: &BTreeMap<[u8; 32], Tree>,
     op: &Op,
 ) -> Result<Vec<u8>> {
     let mut nodes = BTreeMap::new();
@@ -1151,7 +1156,7 @@ pub fn record<S: Staging>(
     body.var(facts.len() as u64);
     for (k, v) in facts {
         body.0.extend_from_slice(k);
-        body.bytes(&tx.portable(v, &mut nodes)?);
+        body.bytes(&tx.portable_tree(v, &mut nodes)?);
     }
     put_op(&mut body, op, &mut |v| tx.portable(v, &mut nodes))?;
     let mut w = W::new();
@@ -1208,7 +1213,7 @@ fn derive_in<S: Staging>(pos: u64, record: &[u8], stage: &mut S) -> Result<()> {
     }
     let cache = std::cell::RefCell::new(Caches::default());
     let (facts, op) = {
-        let none = Facts(HashMap::new());
+        let none = Facts(HashMap::new(), &cache);
         let reader = Tx::new(
             &mut *stage,
             meta.clone(),
@@ -1241,7 +1246,7 @@ fn derive_in<S: Staging>(pos: u64, record: &[u8], stage: &mut S) -> Result<()> {
         config: Config { index_space },
     };
     let len = record.len() as u64;
-    run_write(stage, &start, &Facts(facts), &cache, vec![], &op, pos, |_, _, _| {
+    run_write(stage, &start, &Facts(facts, &cache), &cache, vec![], &op, pos, |_, _, _| {
         Some(len)
     })?;
     Ok(())
