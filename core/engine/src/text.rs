@@ -528,7 +528,7 @@ mod tests {
 
     use super::*;
     use crate::engine::tests::{Rng, SMALL, small_pool, temp_dir};
-    use crate::engine::{Deriver, Engine, Record};
+    use crate::engine::{Deriver, Engine, Records};
     use crate::unlock::Unlock;
 
     fn index() -> TextIndex {
@@ -578,8 +578,17 @@ mod tests {
     struct Docs;
 
     impl Deriver for Docs {
-        fn derive(&self, _: u64, record: &mut Record, view: &View, out: &mut Out) -> Result<(), String> {
-            let record = &record.rest().map_err(|e| e.to_string())?[..];
+        fn derive(&self, _: u64, records: &mut Records, view: &View, out: &mut Out) -> Result<(), String> {
+            while records.next_record().map_err(|e| e.to_string())?.is_some() {
+                let record = records.rest().map_err(|e| e.to_string())?;
+                Docs::one(&record, view, out)?;
+            }
+            Ok(())
+        }
+    }
+
+    impl Docs {
+        fn one(record: &[u8], view: &View, out: &mut Out) -> Result<(), String> {
             let (doc, new) = decode(record);
             let mut key = b"d".to_vec();
             key.extend_from_slice(&doc.to_be_bytes());

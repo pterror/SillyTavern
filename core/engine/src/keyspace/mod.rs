@@ -94,23 +94,24 @@ pub struct KsConfig {
     pub prefix: Option<Prefix>,
 }
 
-/// Which prefix a key has: a key starting with `tag` has `tag` and the first `len(rest)` bytes of the rest, none
-/// when `len` gives 0 or more than the rest holds; other keys have none. `len` must be decided by the bytes it
-/// covers, so every key starting with a prefix has that prefix.
+/// The first byte of the keys the engine keeps for itself: no key starting with it has a prefix.
+pub const RESERVED: u8 = 0xFF;
+
+/// Which prefix a key has: its first `len(key)` bytes, none when `len` gives 0 or more than the key holds, and none
+/// for a key starting with [`RESERVED`]. `len` must be decided by the bytes it covers, so every key starting with
+/// a prefix has that prefix.
 #[derive(Debug, Clone, Copy)]
 pub struct Prefix {
-    pub tag: u8,
     pub len: fn(&[u8]) -> usize,
 }
 
 impl Prefix {
     pub fn of<'k>(&self, key: &'k [u8]) -> Option<&'k [u8]> {
-        let (&tag, rest) = key.split_first()?;
-        if tag != self.tag {
+        if key.first().is_none_or(|&b| b == RESERVED) {
             return None;
         }
-        let n = (self.len)(rest);
-        (n > 0 && n <= rest.len()).then(|| &key[..=n])
+        let n = (self.len)(key);
+        (n > 0 && n <= key.len()).then(|| &key[..n])
     }
 
     /// The prefix every key of `[start, end)` has, when they all have one.
@@ -299,6 +300,9 @@ pub struct Keyspace {
     hooks: OnceLock<Box<dyn Hooks>>,
     flush_unit: AtomicU64,
     seqs: Mutex<Seqs>,
+    /// The furthest location `require_bottom` was asked for.
+    #[cfg(test)]
+    pub(crate) required: AtomicU64,
 }
 
 #[derive(Default)]
@@ -428,6 +432,8 @@ impl Keyspace {
                 seqs: Mutex::new(Seqs::default()),
                 hooks: OnceLock::new(),
                 flush_unit: AtomicU64::new(unit),
+                #[cfg(test)]
+                required: AtomicU64::new(0),
             }
         });
         pool.register(&ks);
@@ -1164,6 +1170,17 @@ impl Keyspace {
 
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    /// Asks that every run holding entries older than log location `covered` be merged into the bottom run, in
+    /// bounded steps, so that what those entries hid or deleted leaves every run. Asking again with a location
+    /// no further is asking nothing new; [`Keyspace::wait_merged`] returns once it is done.
+    // TODO(E2): merge toward the bottom; until then this records the request for the engine's tests only.
+    pub fn require_bottom(&self, covered: u64) {
+        #[cfg(test)]
+        self.required.fetch_max(covered, Ordering::AcqRel);
+        #[cfg(not(test))]
+        let _ = covered;
     }
 
     pub fn wait_merged(&self) {

@@ -11,6 +11,8 @@ pub struct Pool {
     pub exec: Executor,
     active: AtomicI64,
     frozen: AtomicI64,
+    /// Bytes writers buffer before they publish them, which share the buffers' budget.
+    unpublished: AtomicI64,
     stores: Mutex<Vec<Weak<Keyspace>>>,
     room: Waiters,
     merges: Slots,
@@ -108,6 +110,7 @@ impl Pool {
             exec,
             active: AtomicI64::new(0),
             frozen: AtomicI64::new(0),
+            unpublished: AtomicI64::new(0),
             stores: Mutex::new(Vec::new()),
             room: Waiters::default(),
             merges: Slots::new(merges),
@@ -124,6 +127,20 @@ impl Pool {
         let mut stores = self.stores.lock().unwrap();
         stores.retain(|w| w.strong_count() > 0);
         stores.push(Arc::downgrade(ks));
+    }
+
+    /// Counts `delta` more bytes a writer buffers unpublished.
+    pub fn charge(&self, delta: i64) {
+        self.unpublished.fetch_add(delta, Ordering::Relaxed);
+    }
+
+    /// Whether what is buffered, published or not, is within the buffers' budget: an active and a frozen
+    /// buffer's worth, as [`Pool::room_or_wait`] keeps the published ones.
+    pub fn has_room(&self) -> bool {
+        self.active.load(Ordering::Relaxed)
+            + self.frozen.load(Ordering::Relaxed)
+            + self.unpublished.load(Ordering::Relaxed)
+            < 2 * self.buffer_bytes as i64
     }
 
     pub(super) fn add_active(&self, delta: i64) {

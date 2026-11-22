@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicU64;
+use std::sync::Mutex;
 
 use super::*;
 use crate::keyspace::val::counter_value;
@@ -59,6 +60,35 @@ pub fn bad() -> Vec<u8> {
     vec![b'X', 0]
 }
 
+/// Purges the record that set `key`, and deletes it.
+pub fn purge(key: &[u8]) -> Vec<u8> {
+    let mut r = vec![b'P', key.len() as u8];
+    r.extend_from_slice(key);
+    r
+}
+
+/// Purges every record released with the tag `key`'s first byte names.
+pub fn purge_tag(key: &[u8]) -> Vec<u8> {
+    let mut r = vec![b'T', key.len() as u8];
+    r.extend_from_slice(key);
+    r
+}
+
+/// Reads itself and the record before it by position.
+pub fn read_back() -> Vec<u8> {
+    vec![b'R', 0]
+}
+
+/// Forgets what the commit deletes.
+pub fn forget() -> Vec<u8> {
+    vec![b'F', 0]
+}
+
+/// The tag the toy releases a key's records with.
+pub fn tag_of(key: &[u8]) -> u64 {
+    key.first().map_or(0, |&b| u64::from(b))
+}
+
 fn prefixed(p: u8, key: &[u8]) -> Vec<u8> {
     let mut k = vec![p];
     k.extend_from_slice(key);
@@ -74,8 +104,9 @@ pub fn counter_key(key: &[u8]) -> Vec<u8> {
 }
 
 impl Toy {
-    fn holder(view: &View, key: &[u8]) -> Result<Option<(u64, u64)>, String> {
-        let Some(b) = view.get(&prefixed(b'h', key)).map_err(|e| e.to_string())? else {
+    fn holder(view: &View, out: &Out, key: &[u8]) -> Result<Option<(u64, u64)>, String> {
+        let b = out.get_in(view, &prefixed(b'h', key), |b| b.map(<[u8]>::to_vec)).map_err(|e| e.to_string())?;
+        let Some(b) = b else {
             return Ok(None);
         };
         let mut at = 0;
@@ -85,17 +116,17 @@ impl Toy {
     }
 }
 
-impl Deriver for Toy {
-    fn derive(&self, pos: u64, record: &mut Record, view: &View, out: &mut Out) -> Result<(), String> {
-        let record = &record.rest().map_err(|e| e.to_string())?[..];
+impl Toy {
+    fn one(pos: u64, record: &[u8], view: &View, out: &mut Out) -> Result<(), String> {
         let (&op, rest) = record.split_first().ok_or("an empty record")?;
         let (&n, rest) = rest.split_first().ok_or("a record without a key")?;
         let (key, value) = rest.split_at_checked(n as usize).ok_or("a key longer than its record")?;
         let len = record.len() as u64;
+        let tag = tag_of(key);
         match op {
             b'S' | b'D' => {
-                if let Some((p, l)) = Toy::holder(view, key)? {
-                    out.release(p, l);
+                if let Some((p, l)) = Toy::holder(view, out, key)? {
+                    out.release(p, l, tag);
                 }
                 if op == b'S' {
                     out.put(&value_key(key), value.to_vec());
@@ -106,14 +137,49 @@ impl Deriver for Toy {
                 } else {
                     out.del(&value_key(key));
                     out.del(&prefixed(b'h', key));
-                    out.release(pos, len);
+                    out.release(pos, len, tag);
                 }
+            }
+            b'P' => {
+                if let Some((p, l)) = Toy::holder(view, out, key)? {
+                    out.purge(p, l, tag);
+                }
+                out.del(&value_key(key));
+                out.del(&prefixed(b'h', key));
+                out.release(pos, len, 0);
+            }
+            b'T' => {
+                out.purge_tagged(tag);
+                out.release(pos, len, 0);
+            }
+            b'F' => {
+                out.forget();
+                out.release(pos, len, 0);
             }
             b'A' => {
                 out.add(&counter_key(key), i64::from(value[0] as i8));
-                out.release(pos, len);
+                out.release(pos, len, tag);
+            }
+            b'W' => out.put(value, Vec::new()),
+            b'R' => {
+                let own = view.record(pos).map_err(|e| e.to_string())?;
+                if own.as_deref() != Some(record) {
+                    return Err(format!("record {pos} reads itself as {own:?}"));
+                }
+                let prev = view.record(pos - 1).map_err(|e| e.to_string())?;
+                out.put(b"prev", prev.unwrap_or_default());
             }
             _ => return Err(format!("record {pos} isn't one the toy store knows")),
+        }
+        Ok(())
+    }
+}
+
+impl Deriver for Toy {
+    fn derive(&self, _: u64, records: &mut Records, view: &View, out: &mut Out) -> Result<(), String> {
+        while let Some(pos) = records.next_record().map_err(|e| e.to_string())? {
+            let record = records.rest().map_err(|e| e.to_string())?;
+            Toy::one(pos, &record, view, out)?;
         }
         Ok(())
     }
@@ -176,6 +242,17 @@ impl Model {
                         self.live.remove(&pos);
                     }
                 }
+                b'P' => {
+                    if let Some(p) = self.holders.remove(&key) {
+                        self.live.remove(&p);
+                    }
+                    self.values.remove(&key);
+                    self.live.remove(&pos);
+                }
+                b'T' | b'F' => {
+                    self.live.remove(&pos);
+                }
+                b'R' => {}
                 _ => {
                     *self.counters.entry(key).or_default() += i64::from(r[2 + r[1] as usize] as i8);
                     self.live.remove(&pos);
@@ -270,18 +347,32 @@ fn records_read_back_by_position_and_their_entries_by_key() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A record staged as its committer derives it: the toy's deriver run on the stage's view.
-fn staged(e: &Engine, r: &[u8]) -> Stage {
+/// Records staged as their committer derives them: the toy's deriver run on the stage's view.
+pub fn staged_all(e: &Engine, rs: &[Vec<u8>]) -> Stage {
     let mut st = e.stage();
-    let next = st.next();
-    st.record(r);
-    let Stage { pin, out, .. } = &mut st;
+    let first = st.next();
+    for (i, r) in rs.iter().enumerate() {
+        if i > 0 {
+            st.next_record();
+        }
+        st.record(r);
+    }
+    let slices: Vec<&[u8]> = rs.iter().map(|r| &r[..]).collect();
+    let Stage { inner, pin, out, recs, .. } = &mut st;
     let view = View {
         ks: pin.keyspace(),
         layers: pin.layers(),
+        log: Some(view::Log {
+            stage: Some(recs),
+            ..view::Log::of(inner)
+        }),
     };
-    Toy.derive(next, &mut Record::bytes(r), &view, out).unwrap();
+    Toy.derive(first, &mut Records::whole(first, &slices), &view, out).unwrap();
     st
+}
+
+fn staged(e: &Engine, r: &[u8]) -> Stage {
+    staged_all(e, &[r.to_vec()])
 }
 
 #[test]
@@ -648,12 +739,14 @@ fn a_scrub_reads_everything_back_and_names_each_damaged_file() {
     e.keyspace().wait_flushed().unwrap();
     let clean = e.scrub_wait().unwrap();
     assert!(clean.damaged.is_empty(), "{clean:?}");
-    assert!(clean.runs > 0 && clean.blocks > 0 && clean.log_files > 0 && clean.records >= 150, "{clean:?}");
+    let live = e.after(0, usize::MAX).unwrap().len() as u64;
+    assert!(clean.runs > 0 && clean.blocks > 0 && clean.log_files > 0 && clean.records >= live, "{clean:?}");
     let run = e.keyspace().version().runs[0].path.clone();
-    let log = dir.join("log").join(log::file_name(0));
-    for p in [&run, &log] {
+    let log = dir.join("log").join(log::file_name(last_log_file(&dir.join("log")).unwrap().unwrap()));
+    // A byte inside the log's first item: bytes padding a block are no item's.
+    for (p, at) in [(&run, None), (&log, Some(crate::seal::HEADER_LEN + 4))] {
         let mut b = fs::read(p).unwrap();
-        let at = b.len() / 2;
+        let at = at.unwrap_or(b.len() / 2);
         b[at] ^= 0x40;
         fs::write(p, &b).unwrap();
     }
@@ -788,7 +881,345 @@ fn a_record_larger_than_a_piece_commits_staged_or_not_reads_back_replays_and_mov
     let e = Engine::open(&dir, cfg, small_pool(None), Arc::new(Toy), &Unlock::Plain).unwrap();
     m.check(&e, "reopened");
     assert_eq!(e.read(last).unwrap().as_deref(), Some(&records[3][..]));
-    assert!(fs::read_dir(dir.join("log")).unwrap().all(|f| !f.unwrap().file_name().to_string_lossy().starts_with("pend-")));
+    assert!(fs::read_dir(dir.join("log")).unwrap().all(|f| !f.unwrap().file_name().to_string_lossy().starts_with("stage-")));
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Every entry of the keyspace, the engine's own with the user's, as bytes.
+fn all_entries(e: &Engine) -> Vec<(Vec<u8>, Vec<u8>)> {
+    e.keyspace().scan(&[], &[0xff, 0xff], usize::MAX).unwrap()
+}
+
+#[test]
+fn a_stage_of_many_records_commits_them_at_consecutive_positions_reads_them_back_and_replays_to_the_same_entries() {
+    let dir = temp_dir("multi-stage");
+    let mut m = Model::new();
+    let mut rng = Rng(41);
+    let e = open(&dir, None);
+    let mut commits = Vec::new();
+    for round in 0..20 {
+        let n = 1 + rng.below(6);
+        let rs = random_records(&mut rng, 10, n);
+        let range = if round % 2 == 0 {
+            e.commit_staged_wait(staged_all(&e, &rs)).unwrap()
+        } else {
+            e.commit_wait(rs.clone()).unwrap()
+        };
+        assert_eq!(range, m.next..m.next + n, "round {round}");
+        m.apply(&rs);
+        commits.push((range, rs));
+    }
+    m.check(&e, "committed");
+    let before = all_entries(&e);
+    e.abandon();
+    drop(e);
+    let e = open(&dir, None);
+    assert!(e.stats().replayed > 0);
+    m.check(&e, "replayed");
+    assert_eq!(all_entries(&e), before, "the entries a replay derives are those the commits made");
+    for (range, rs) in &commits {
+        for (p, r) in range.clone().zip(rs) {
+            assert_eq!(e.read(p).unwrap(), m.live.get(&p).cloned(), "read {p}");
+            if m.live.contains_key(&p) {
+                assert_eq!(e.read(p).unwrap().as_ref(), Some(r));
+            }
+        }
+    }
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+fn stage_files(dir: &Path) -> usize {
+    fs::read_dir(dir.join("log"))
+        .unwrap()
+        .filter(|f| f.as_ref().unwrap().file_name().to_string_lossy().starts_with("stage-"))
+        .count()
+}
+
+#[test]
+fn a_large_stage_writes_its_records_into_the_log_once_and_leaves_no_file_behind() {
+    let dir = temp_dir("large-stage");
+    let cfg = Config {
+        log: LogConfig {
+            block_size: 4096,
+            file_target: 1 << 20,
+        },
+        ..SMALL
+    };
+    let e = Engine::open(&dir, cfg, small_pool(None), Arc::new(Toy), &Unlock::Plain).unwrap();
+    let mut m = Model::new();
+    let small = vec![set(b"a", b"before")];
+    e.commit_wait(small.clone()).unwrap();
+    m.apply(&small);
+    let rs: Vec<Vec<u8>> = (0..40u32)
+        .map(|i| set(format!("k{}", i % 25).as_bytes(), &vec![i as u8; 1000 + 97 * i as usize]))
+        .chain([set(b"big", &vec![9; 5 * crate::log::PIECE_BYTES + 5])])
+        .collect();
+    let bytes: u64 = rs.iter().map(|r| r.len() as u64).sum();
+    let st = staged_all(&e, &rs);
+    assert!(st.recs.file.is_some() && stage_files(&dir) == 1, "a stage past its budget writes its own file");
+    for (i, r) in rs[..rs.len() - 1].iter().enumerate() {
+        assert_eq!(st.read_record(st.next() + i as u64).unwrap().as_ref(), Some(r), "stage record {i}");
+    }
+    assert_eq!(st.read_record(1).unwrap(), Some(small[0].clone()), "a record of the log, through the stage");
+    let log_before = e.stats().log_file_bytes;
+    let range = e.commit_staged_wait(st).unwrap();
+    m.apply(&rs);
+    assert_eq!(range, 2..2 + rs.len() as u64);
+    assert_eq!(stage_files(&dir), 0);
+    let grown = e.stats().log_file_bytes - log_before;
+    assert!(grown >= bytes && grown < bytes + bytes / 10, "{grown} bytes of log for {bytes} of records");
+    m.check(&e, "committed");
+    let after = e.commit_wait(vec![set(b"a", b"after")]).unwrap();
+    m.apply(&[set(b"a", b"after")]);
+    assert_eq!(after.start, range.end);
+    e.abandon();
+    drop(e);
+    let e = Engine::open(&dir, cfg, small_pool(None), Arc::new(Toy), &Unlock::Plain).unwrap();
+    m.check(&e, "replayed");
+    let st = staged_all(&e, &rs);
+    drop(st);
+    assert_eq!(stage_files(&dir), 0, "a dropped stage removes its file");
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The toy, counting how many records each call derives.
+struct Counting(Arc<Mutex<Vec<(u64, u64)>>>);
+
+impl Deriver for Counting {
+    fn derive(&self, first: u64, records: &mut Records, view: &View, out: &mut Out) -> Result<(), String> {
+        let mut n = 0;
+        while let Some(pos) = records.next_record().map_err(|e| e.to_string())? {
+            let record = records.rest().map_err(|e| e.to_string())?;
+            Toy::one(pos, &record, view, out)?;
+            n += 1;
+        }
+        self.0.lock().unwrap().push((first, n));
+        Ok(())
+    }
+}
+
+#[test]
+fn the_records_of_a_staged_commit_reach_one_derive_on_replay() {
+    for big in [false, true] {
+        let dir = temp_dir("joined");
+        // The runs cover none of what follows, so a reopen replays it all.
+        let cfg = Config {
+            ks: KsConfig {
+                log_bytes: 1 << 40,
+                ..SMALL.ks
+            },
+            ..SMALL
+        };
+        let pool = || Pool::new(64 << 20, 64 << 10, 4, 1, 2, 2);
+        let e = Engine::open(&dir, cfg, pool(), Arc::new(Toy), &Unlock::Plain).unwrap();
+        let pad = if big { 400_000 } else { 10 };
+        let rs: Vec<Vec<u8>> = (0..4u8).map(|i| set(&[b'j', i], &vec![i; pad])).collect();
+        let lone = vec![set(b"x", b"1"), set(b"y", b"2")];
+        e.commit_wait(lone.clone()).unwrap();
+        let range = e.commit_staged_wait(staged_all(&e, &rs)).unwrap();
+        e.abandon();
+        drop(e);
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let e = Engine::open(&dir, cfg, pool(), Arc::new(Counting(calls.clone())), &Unlock::Plain).unwrap();
+        assert_eq!(*calls.lock().unwrap(), vec![(1, 1), (2, 1), (range.start, 4)], "big {big}");
+        let mut m = Model::new();
+        m.apply(&lone);
+        m.apply(&rs);
+        m.check(&e, "replayed");
+        drop(e);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[test]
+fn a_stage_reads_its_own_records_held_or_written() {
+    let dir = temp_dir("stage-read");
+    let e = open(&dir, None);
+    e.commit_wait(vec![set(b"a", b"in the log")]).unwrap();
+    for len in [5usize, 300_000] {
+        let mut st = e.stage();
+        let first = st.next();
+        assert_eq!(st.position(), first);
+        let mut made = Vec::new();
+        for i in 0..6u8 {
+            let r = vec![i; len];
+            st.record(&r[..len / 2]);
+            st.record(&r[len / 2..]);
+            assert_eq!(st.record_len(), len as u64);
+            assert_eq!(st.read_record(st.position()).unwrap(), None, "the current record");
+            made.push(r);
+            assert_eq!(st.next_record(), first + i as u64 + 1);
+        }
+        for (i, r) in made.iter().enumerate() {
+            assert_eq!(st.read_record(first + i as u64).unwrap().as_ref(), Some(r), "len {len} record {i}");
+        }
+        assert_eq!(st.read_record(1).unwrap().as_deref(), Some(&set(b"a", b"in the log")[..]));
+        let seen: Vec<u64> = st.view(|v| {
+            let mut seen = Vec::new();
+            v.visit_records(0, |p, _| {
+                seen.push(p);
+                true
+            })
+            .unwrap();
+            seen
+        });
+        assert_eq!(seen, (1..first + 6).collect::<Vec<_>>());
+    }
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_user_key_in_the_engine_s_range_refuses_its_commit_and_nothing_else() {
+    let dir = temp_dir("sys-key");
+    let e = open(&dir, None);
+    e.commit_wait(vec![set(b"a", b"1")]).unwrap();
+    let write = |k: &[u8]| {
+        let mut r = vec![b'W', 0];
+        r.extend_from_slice(k);
+        r
+    };
+    for k in [&[0xff][..], &[0xff, b'S'], &[0xff, 0xff, 0]] {
+        assert!(matches!(e.commit_wait(vec![write(k)]), Err(EngineError::Refused(_))), "{k:?}");
+        let mut st = e.stage();
+        st.out().put(k, b"x".to_vec());
+        assert!(matches!(e.commit_staged_wait(st), Err(EngineError::Refused(_))), "staged {k:?}");
+    }
+    e.commit_wait(vec![write(&[0xfe, 1])]).unwrap();
+    assert_eq!(e.commit_wait(vec![set(b"b", b"2")]).unwrap().start, 3);
+    e.view(|v| {
+        assert_eq!(v.get(&[0xfe, 1]).unwrap(), Some(Vec::new()));
+        assert_eq!(v.get(&keys::last()).unwrap(), None, "the engine's keys don't read as the user's");
+        assert!(v.scan(&[0xfe], None, usize::MAX).unwrap().iter().all(|(k, _)| !keys::is_sys(k)));
+    });
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+fn log_holds(dir: &Path, needle: &[u8]) -> bool {
+    fs::read_dir(dir.join("log")).unwrap().any(|e| {
+        let b = fs::read(e.unwrap().path()).unwrap();
+        b.windows(needle.len()).any(|w| w == needle)
+    })
+}
+
+#[test]
+fn a_purge_takes_the_record_s_bytes_out_of_every_log_file() {
+    let dir = temp_dir("purge");
+    let e = open(&dir, None);
+    let mut m = Model::new();
+    let (needle, old) = (b"a secret nobody may keep".to_vec(), b"an old secret, released".to_vec());
+    let commit = |e: &Engine, m: &mut Model, rs: Vec<Vec<u8>>| {
+        e.commit_wait(rs.clone()).unwrap();
+        m.apply(&rs);
+    };
+    commit(&e, &mut m, vec![set(b"pk", &old)]);
+    for i in 0..12u8 {
+        commit(&e, &mut m, vec![set(&[b'z', i], &[i; 400])]);
+    }
+    let at = m.next;
+    commit(&e, &mut m, vec![set(b"pk", &needle), set(b"q", &[1; 40])]);
+    let tail = |e: &Engine| e.inner.writer.lock().unwrap().tail.as_ref().map(|t| t.file);
+    let (in_tail, needle_file) = (tail(&e), e.view(|v| pos::file_of_pos(v, at).unwrap().unwrap().1));
+    assert!(needle_file > 0, "the old record is in a file of its own");
+    assert!(log_holds(&dir, &needle) && log_holds(&dir, &old));
+    commit(&e, &mut m, vec![purge(b"pk")]);
+    if in_tail == Some(needle_file) {
+        assert_eq!(tail(&e), None, "a purge of the tail's record ends it");
+    }
+    commit(&e, &mut m, vec![set(b"after", b"the purge")]);
+    e.clean().unwrap();
+    assert!(!log_holds(&dir, &needle), "the purged record's bytes are gone");
+    assert!(log_holds(&dir, &old), "a record released earlier stays until its tag is purged");
+    commit(&e, &mut m, vec![purge_tag(b"p")]);
+    commit(&e, &mut m, vec![set(b"after", b"the tag's purge")]);
+    e.clean().unwrap();
+    assert!(!log_holds(&dir, &old), "the tag's released records are gone");
+    m.check(&e, "purged");
+    drop(e);
+    let e = open(&dir, None);
+    m.check(&e, "reopened");
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_commit_that_forgets_asks_the_keyspace_to_merge_into_its_bottom_again_after_a_reopen() {
+    let dir = temp_dir("forget");
+    let e = open(&dir, None);
+    e.commit_wait(vec![set(b"a", b"1")]).unwrap();
+    assert_eq!(e.keyspace().required.load(Ordering::Acquire), 0);
+    e.commit_wait(vec![del(b"a"), forget()]).unwrap();
+    let asked = e.keyspace().required.load(Ordering::Acquire);
+    assert!(asked > 0 && asked <= e.inner.durable.lock().unwrap().loc);
+    e.commit_wait(vec![set(b"b", b"2")]).unwrap();
+    e.abandon();
+    drop(e);
+    let e = open(&dir, None);
+    assert_eq!(e.keyspace().required.load(Ordering::Acquire), asked, "after replay");
+    drop(e);
+    let e = open(&dir, None);
+    assert_eq!(e.keyspace().required.load(Ordering::Acquire), asked, "from the runs");
+    e.compact().unwrap();
+    assert_eq!(e.keyspace().required.load(Ordering::Acquire), e.inner.durable.lock().unwrap().loc);
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_deriver_reads_its_own_record_and_those_before_it_by_position_at_commit_staged_and_on_replay() {
+    let dir = temp_dir("read-own");
+    let cfg = Config {
+        ks: KsConfig {
+            log_bytes: 1 << 40,
+            ..SMALL.ks
+        },
+        ..SMALL
+    };
+    let pool = || Pool::new(64 << 20, 64 << 10, 4, 1, 2, 2);
+    let e = Engine::open(&dir, cfg, pool(), Arc::new(Toy), &Unlock::Plain).unwrap();
+    let prev = |e: &Engine| e.view(|v| v.get(b"prev").unwrap());
+    let mut m = Model::new();
+    let mut last = Vec::new();
+    for round in 0..6 {
+        let big = set(b"big", &vec![round as u8; 300_000 * (round % 3)]);
+        let rs = vec![set(b"a", &[round as u8; 9]), big.clone(), read_back(), set(b"c", b"after")];
+        if round % 2 == 0 {
+            e.commit_wait(rs.clone()).unwrap();
+        } else {
+            e.commit_staged_wait(staged_all(&e, &rs)).unwrap();
+        }
+        m.apply(&rs);
+        assert_eq!(prev(&e), Some(big.clone()), "round {round}");
+        last = big;
+    }
+    m.check(&e, "committed");
+    e.abandon();
+    drop(e);
+    let e = Engine::open(&dir, cfg, pool(), Arc::new(Toy), &Unlock::Plain).unwrap();
+    assert!(e.stats().replayed > 0);
+    assert_eq!(prev(&e), Some(last));
+    m.check(&e, "replayed");
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_commit_releasing_any_number_of_records_holds_its_releases_in_bounded_memory() {
+    let dir = temp_dir("many-releases");
+    let e = open(&dir, None);
+    let rs: Vec<Vec<u8>> = (0..3000u32).map(|i| [&[b'W', 0][..], &i.to_be_bytes()].concat()).collect();
+    let range = e.commit_wait(rs).unwrap();
+    let mut st = e.stage();
+    for p in range.clone() {
+        st.out().release(p, 6, 0);
+    }
+    assert!(!st.out.pending.runs.is_empty(), "the releases spilled");
+    e.commit_staged_wait(st).unwrap();
+    assert!(e.after(0, usize::MAX).unwrap().iter().all(|(p, _)| !range.contains(p)));
     drop(e);
     fs::remove_dir_all(&dir).unwrap();
 }

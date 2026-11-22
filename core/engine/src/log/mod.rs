@@ -26,6 +26,9 @@ const REMOVED: u8 = 0x06;
 /// A piece of a record, and of a moved one; its head holds which piece it is after its length.
 const PIECE: u8 = 0x07;
 const MOVED_PIECE: u8 = 0x08;
+/// A record, or a piece of one, of the same commit as the record before it; see `Item::Record::joined`.
+const JOINED: u8 = 0x09;
+const JOINED_PIECE: u8 = 0x0a;
 /// The most bytes of a record one item holds.
 pub const PIECE_BYTES: usize = 256 << 10;
 pub const TRAILER_LEN: usize = 5;
@@ -150,10 +153,11 @@ impl Piece {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
     /// A record at its permanent position, or a piece of one; `moved` when cleaning copied it here from an older
-    /// file.
+    /// file, `joined` when it is of the same commit as the record before it (never both: a copy is no commit's).
     Record {
         pos: u64,
         moved: bool,
+        joined: bool,
         payload: Vec<u8>,
         piece: Piece,
     },
@@ -315,18 +319,32 @@ impl Layout {
     /// Lays out a record; returns where it starts, and its block when it is the first record not moved to
     /// start there.
     pub fn record(&mut self, seal: &Seal, pos: u64, moved: bool, payload: &[u8]) -> (u64, Option<u64>) {
-        self.piece(seal, pos, moved, Piece::Whole, payload)
+        self.piece(seal, pos, moved, false, Piece::Whole, payload)
     }
 
-    /// Lays out a piece of a record; returns where it starts, and for a record's first piece its block when it is
-    /// the first record not moved to start there.
-    pub fn piece(&mut self, seal: &Seal, pos: u64, moved: bool, piece: Piece, payload: &[u8]) -> (u64, Option<u64>) {
-        let at = match (piece, moved) {
-            (Piece::Whole, false) => self.item(seal, RECORD, None, pos, payload),
-            (Piece::Whole, true) => self.item(seal, MOVED, None, pos, payload),
-            (_, false) => self.item(seal, PIECE, Some(piece), pos, payload),
-            (_, true) => self.item(seal, MOVED_PIECE, Some(piece), pos, payload),
+    /// Lays out a piece of a record, `joined` to the commit of the record before it (see `Item::Record`); returns
+    /// where it starts, and for a record's first piece its block when it is the first record not moved to start
+    /// there.
+    pub fn piece(
+        &mut self,
+        seal: &Seal,
+        pos: u64,
+        moved: bool,
+        joined: bool,
+        piece: Piece,
+        payload: &[u8],
+    ) -> (u64, Option<u64>) {
+        debug_assert!(!(moved && joined), "a moved copy is joined to no commit");
+        let whole = piece == Piece::Whole;
+        let tag = match (moved, joined, whole) {
+            (true, _, true) => MOVED,
+            (true, _, false) => MOVED_PIECE,
+            (false, true, true) => JOINED,
+            (false, true, false) => JOINED_PIECE,
+            (false, false, true) => RECORD,
+            (false, false, false) => PIECE,
         };
+        let at = self.item(seal, tag, (!whole).then_some(piece), pos, payload);
         (at, (piece.first() && !moved).then(|| self.first_in_block(at)).flatten())
     }
 
@@ -380,6 +398,11 @@ impl Layout {
         self.prev = 0;
         self.crc = group_seed(&self.nonce, self.offset);
         self.offset
+    }
+
+    /// The bytes laid out and not yet taken, at their offsets.
+    pub fn pending(&self) -> &[(u64, Vec<u8>)] {
+        &self.runs
     }
 
     pub fn pending_bytes(&self) -> usize {
@@ -524,7 +547,7 @@ impl<'a> Scanner<'a> {
                 self.prev = 0;
                 Ok(Some((start, Found::Gap)))
             }
-            RECORD | MOVED | PIECE | MOVED_PIECE | CLEANED | REMOVED => {
+            RECORD | MOVED | PIECE | MOVED_PIECE | JOINED | JOINED_PIECE | CLEANED | REMOVED => {
                 let mut at = i + 1;
                 let varint = |e: VarintError| match e {
                     VarintError::Incomplete => ScanError::Cut,
@@ -533,7 +556,7 @@ impl<'a> Scanner<'a> {
                 let delta = get_uvarint(self.bytes, &mut at).map_err(varint)?;
                 let len = get_uvarint(self.bytes, &mut at).map_err(varint)?;
                 let piece = match tag {
-                    PIECE | MOVED_PIECE => {
+                    PIECE | MOVED_PIECE | JOINED_PIECE => {
                         let code = *self.bytes.get(at).ok_or(ScanError::Cut)?;
                         at += 1;
                         match code {
@@ -575,6 +598,7 @@ impl<'a> Scanner<'a> {
                     _ => Item::Record {
                         pos,
                         moved: tag == MOVED || tag == MOVED_PIECE,
+                        joined: tag == JOINED || tag == JOINED_PIECE,
                         payload: body,
                         piece,
                     },
@@ -666,6 +690,50 @@ fn whole_group_at(cfg: &LogConfig, seal: &Seal, nonce: Nonce, bytes: &[u8], from
     }
 }
 
+/// Bytes of a log file read by offset.
+pub trait ReadAt {
+    /// Reads into `buf` from `offset`; returns how many bytes there were, fewer only at the end.
+    fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize>;
+}
+
+impl ReadAt for File {
+    fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+        read_at(self, buf, offset)
+    }
+}
+
+/// A file being written as it will read once what a layout holds unwritten is: `runs` at their offsets, past
+/// what the file holds.
+pub struct Overlay<'a> {
+    pub file: &'a File,
+    pub runs: &'a [(u64, Vec<u8>)],
+}
+
+impl Overlay<'_> {
+    /// How long the file will be.
+    pub fn len(&self) -> io::Result<u64> {
+        let end = self.runs.last().map_or(0, |(at, b)| at + b.len() as u64);
+        Ok(self.file.metadata()?.len().max(end))
+    }
+}
+
+impl ReadAt for Overlay<'_> {
+    fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+        let mut n = read_at(self.file, buf, offset)?;
+        buf[n..].fill(0);
+        for (at, b) in self.runs {
+            let (from, to) = ((*at).max(offset), (at + b.len() as u64).min(offset + buf.len() as u64));
+            if from < to {
+                let (i, j) = ((from - offset) as usize, (to - offset) as usize);
+                buf[i..j].copy_from_slice(&b[(from - at) as usize..(to - at) as usize]);
+                n = n.max(j);
+            }
+        }
+        Ok(n)
+    }
+}
+
+/// Bytes a scan reads at once: the log's write chunk, so reading costs no more memory than writing.
 const WINDOW: usize = 1 << 20;
 
 /// A scan over a log file, read a window at a time; a window grows to hold an item larger than it.
@@ -673,7 +741,7 @@ pub struct FileScan<'a> {
     cfg: LogConfig,
     seal: &'a Seal,
     nonce: Nonce,
-    file: &'a File,
+    file: &'a dyn ReadAt,
     len: u64,
     buf: Vec<u8>,
     base: u64,
@@ -687,7 +755,7 @@ impl<'a> FileScan<'a> {
         cfg: &LogConfig,
         seal: &'a Seal,
         nonce: Nonce,
-        file: &'a File,
+        file: &'a dyn ReadAt,
         len: u64,
         state: ScanState,
     ) -> FileScan<'a> {
@@ -734,7 +802,7 @@ impl<'a> FileScan<'a> {
                     };
                     let want = want.min((self.len - from) as usize);
                     self.buf.resize(want, 0);
-                    let n = read_at(self.file, &mut self.buf, from)?;
+                    let n = self.file.read_at(&mut self.buf, from)?;
                     self.buf.truncate(n);
                     self.base = from;
                     if n == 0 {

@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use st_core_engine::engine::{Config, Deriver, Engine, Out, Record, View};
+use st_core_engine::engine::{Config, Deriver, Engine, Out, Records, View};
 use st_core_engine::keyspace::KsConfig;
 use st_core_engine::keyspace::pool::Pool;
 use st_core_engine::log::LogConfig;
@@ -23,8 +23,17 @@ static ALLOCATOR: Counting<std::alloc::System> = Counting(std::alloc::System);
 struct Sets;
 
 impl Deriver for Sets {
-    fn derive(&self, pos: u64, record: &mut Record, view: &View, out: &mut Out) -> Result<(), String> {
-        let record = &record.rest().map_err(|e| e.to_string())?[..];
+    fn derive(&self, _: u64, records: &mut Records, view: &View, out: &mut Out) -> Result<(), String> {
+        while let Some(pos) = records.next_record().map_err(|e| e.to_string())? {
+            let record = records.rest().map_err(|e| e.to_string())?;
+            Sets::one(pos, &record, view, out)?;
+        }
+        Ok(())
+    }
+}
+
+impl Sets {
+    fn one(pos: u64, record: &[u8], view: &View, out: &mut Out) -> Result<(), String> {
         let key = &record[..8];
         let mut h = b"h".to_vec();
         h.extend_from_slice(key);
@@ -32,7 +41,7 @@ impl Deriver for Sets {
             let mut at = 0;
             let p = get_uvarint(&b, &mut at).map_err(|_| "a holder")?;
             let l = get_uvarint(&b, &mut at).map_err(|_| "a holder")?;
-            out.release(p, l);
+            out.release(p, l, 0);
         }
         let mut v = b"v".to_vec();
         v.extend_from_slice(key);
