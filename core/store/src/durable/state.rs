@@ -106,9 +106,38 @@ pub struct Ix {
     pub built: Option<BuiltState>,
 }
 
+/// A component's indexes being made again in steps after the declaration at `from` changed them: queries that use
+/// them answer `NotCurrent` until it is done.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rebuild {
+    pub since: u64,
+    /// The last entity stepped over.
+    pub done: Option<EntityId>,
+    pub from: u64,
+}
+
+impl Enc for Rebuild {
+    fn enc<S: Sink>(&self, w: &mut W<S>) {
+        w.var(self.since).opt(self.done.map(|e| e.0)).var(self.from);
+    }
+}
+
+impl Rebuild {
+    pub fn decode(b: &[u8]) -> Dec<Rebuild> {
+        let mut r = R::new(b);
+        Ok(Rebuild {
+            since: r.var()?,
+            done: r.opt()?.map(EntityId),
+            from: r.var()?,
+        })
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Registry {
     pub ix: BTreeMap<u64, Ix>,
+    /// The components being made again, by name.
+    pub rebuilds: BTreeMap<Name, Rebuild>,
 }
 
 impl Registry {
@@ -127,7 +156,29 @@ impl Registry {
             bad.is_none()
         })
         .map_err(Error::Storage)?;
+        if let Some(e) = bad {
+            return Err(e);
+        }
+        let (s, e) = super::keys::table(super::keys::REBUILD);
+        k.visit(&s, &e, false, |key, v| {
+            let mut at = 1;
+            let c =
+                super::codec::get_esc(key, &mut at).and_then(|n| String::from_utf8(n).map_err(|_| corrupt("a name")));
+            match (c, Rebuild::decode(v)) {
+                (Ok(c), Ok(r)) => {
+                    reg.rebuilds.insert(c.into(), r);
+                }
+                (Err(e), _) | (_, Err(e)) => bad = Some(e),
+            }
+            bad.is_none()
+        })
+        .map_err(Error::Storage)?;
         bad.map_or(Ok(reg), Err)
+    }
+
+    /// Whether reads of `c` that use its indexes wait for a declaration's rebuild of them.
+    pub fn rebuilding(&self, c: &str) -> bool {
+        self.rebuilds.contains_key(c)
     }
 
     pub fn find(&self, kind: Kind, comp: Option<&str>, index: Option<&Index>) -> Option<u64> {

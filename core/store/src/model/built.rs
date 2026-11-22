@@ -129,6 +129,10 @@ impl Model {
 
     /// The built index still building that was started first.
     fn next_to_build(&self) -> Option<Need> {
+        self.oldest_built().map(|b| b.1)
+    }
+
+    fn oldest_built(&self) -> Option<(u64, Need)> {
         let mut best: Option<(u64, Need)> = None;
         for (c, ci) in &self.idx {
             for r in &ci.rows {
@@ -145,14 +149,40 @@ impl Model {
                 best = Some((o.built.since, (None, Index::Order(o.order.clone()))));
             }
         }
-        best.map(|b| b.1)
+        best
     }
 
-    /// Reads up to `steps` entities into the indexes being built; true while any still is.
+    /// Reads up to `steps` entities into the indexes being built, and steps over as many for the components being
+    /// made again, the oldest of either first; true while any still is.
     pub fn build(&mut self, steps: usize) -> Result<bool> {
         let mut left = steps;
         while left > 0 {
-            let Some(n) = self.next_to_build() else { break };
+            let built = self.oldest_built();
+            let rebuild = self
+                .rebuilds
+                .iter()
+                .min_by_key(|(_, r)| r.since)
+                .map(|(c, r)| (r.since, c.clone()));
+            if let Some((since, c)) = rebuild
+                && built.as_ref().is_none_or(|b| since < b.0)
+            {
+                let done = self.rebuilds[&c].done;
+                let next = match done {
+                    Some(d) => self.ents.range(EntityId(d.0 + 1)..).next().copied(),
+                    None => self.ents.iter().next().copied(),
+                };
+                match next {
+                    Some(e) => {
+                        self.rebuilds.get_mut(&c).unwrap().done = Some(e);
+                        left -= 1;
+                    }
+                    None => {
+                        self.rebuilds.remove(&c);
+                    }
+                }
+                continue;
+            }
+            let Some((_, n)) = built else { break };
             let done = self.find_built(&n).unwrap().done;
             let next = match done {
                 Some(d) => self.ents.range(EntityId(d.0 + 1)..).next().copied(),
@@ -170,7 +200,7 @@ impl Model {
                 }
             }
         }
-        Ok(self.next_to_build().is_some())
+        Ok(self.next_to_build().is_some() || !self.rebuilds.is_empty())
     }
 
     /// Reads one entity's rows, at every node that holds rows for it, into the index `n`.

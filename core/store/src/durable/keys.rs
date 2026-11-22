@@ -56,6 +56,7 @@ pub const RECENT: u8 = 0x40;
 pub const RELEASED: u8 = 0x41;
 pub const BLOBREC: u8 = 0x42;
 pub const RECLEN: u8 = 0x43;
+pub const REBUILD: u8 = 0x44;
 pub const CONTENT: u8 = 0x50;
 
 pub struct K(pub Vec<u8>);
@@ -340,6 +341,10 @@ pub fn recent(e: EntityId) -> Vec<u8> {
 }
 pub fn released(pos: u64) -> Vec<u8> {
     K::t(RELEASED).u(pos).k()
+}
+/// A component's indexes or history a declaration started making again.
+pub fn rebuild(c: &str) -> Vec<u8> {
+    K::t(REBUILD).n(c).k()
 }
 /// The length of a record some tag names.
 pub fn reclen(pos: u64) -> Vec<u8> {

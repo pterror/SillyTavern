@@ -369,13 +369,29 @@ fn op_declare<K: Staging>(tx: &mut Tx<'_, K>, c: &Name, decl: &Decl) -> Result<P
         comp: Some(c.clone()),
     };
     let probes = tx.probe(&step)?;
+    let old = tx.decl(c)?;
     let pos = tx.take_pos();
-    let full = decl.retention == Retention::Full;
+    let comp = keys::compes(c);
+    if crate::rules::rebuilds(old.as_ref(), decl) && tx.first_in(&comp, &super::codec::prefix_end(&comp))?.is_some() {
+        tx.meta.since += 1;
+        let r = state::Rebuild {
+            since: tx.meta.since,
+            done: None,
+            from: tx.reg.rebuilds.get(c).map_or(pos, |w| w.from),
+        };
+        tx.put_enc(keys::rebuild(c), &r);
+        tx.registry().rebuilds.insert(c.clone(), r);
+    }
+    let listed = |d: Option<&Decl>| {
+        d.and_then(|d| d.schema.as_ref())
+            .is_some_and(|s| s.indexes.iter().any(|i| matches!(i, Index::List { .. })))
+    };
+    let relist = tx.reg.rebuilding(c) && (listed(old.as_ref()) || listed(Some(decl)));
     tx.put_enc(keys::decl(c, pos), &state::DeclEntry(decl));
     tx.put_enc(keys::log(pos), &Ent::Declare(c.clone()));
     tx.declared = true;
     let mut rewrites = Vec::new();
-    if !full {
+    if decl.retention != Retention::Full {
         let mut cells = Vec::new();
         for (k, _) in tx.all(&keys::compes(c))? {
             let e = EntityId(u64_of(&k[k.len() - 8..])?);
@@ -395,6 +411,12 @@ fn op_declare<K: Staging>(tx: &mut Tx<'_, K>, c: &Name, decl: &Decl) -> Result<P
     }
     tx.reindex(c)?;
     tx.rederive(rewrites)?;
+    if relist {
+        for (x, e) in tx.cells_of(c)? {
+            let vals = tx.row_values(e, c, x)?;
+            tx.derive_list(e, c, x, &vals)?;
+        }
+    }
     tx.report(&step, probes, pos)?;
     tx.collect()?;
     Ok(Position(pos))
@@ -665,6 +687,7 @@ fn op_expire<K: Staging>(tx: &mut Tx<'_, K>, now: Time) -> Result<Option<Span<Po
 fn op_build<K: Staging>(tx: &mut Tx<'_, K>, steps: usize, wanted: &[Need]) -> Result<bool> {
     let more = tx.build(steps, wanted)?;
     tx.sweep()?;
+    tx.collect()?;
     Ok(more)
 }
 

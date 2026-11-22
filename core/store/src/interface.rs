@@ -512,8 +512,8 @@ pub enum Error {
     /// The storage under the store failed; nothing of the operation was written, and a store may refuse every
     /// write after it until it is opened again.
     Storage(String),
-    /// A query needs an index the store is still building ([`Store::build`]); asked again once it is current,
-    /// the query answers.
+    /// A read needs what the store is still building ([`Store::build`]): an index a query needs, or what a
+    /// declaration changed; asked again once it is current, the read answers.
     NotCurrent,
 }
 
@@ -550,6 +550,11 @@ pub trait Store: Sized {
     fn entity(&self) -> Result<EntityId>;
 
     /// Declares a component's retention and schema, in force on every branch from this position.
+    ///
+    /// A declaration that changes the schema's version, reader or indexes of a component with values starts
+    /// making its indexes again, in bounded steps through [`Store::build`]; its ordered list is placed again at
+    /// once. Until that is done a query naming the component, past or present, answers [`Error::NotCurrent`]; other
+    /// reads answer as usual, a value as it did, its old shapes read through the schema's reader.
     fn declare(&self, component: &str, decl: Decl) -> Result<Position>;
 
     /// Applies the changes at `node` in order, all or none.
@@ -595,7 +600,8 @@ pub trait Store: Sized {
     /// space ([`Config`]): when they need more, the one whose last use is longest ago, weighed by what keeping it
     /// current has cost since, goes first; those the latest query needs, and declared ones, never go.
     fn query(&self, node: NodeId, cond: &Cond, order: &[Sort], cursor: Option<&Cursor>, limit: usize) -> Result<Page>;
-    /// Reads up to `steps` entities into the indexes being built, oldest first; true while any is still building.
+    /// Reads up to `steps` entities into the indexes being built, and makes as many again for the components a
+    /// declaration changed ([`Store::declare`]), the oldest of either first; true while any is still building.
     fn build(&self, steps: usize) -> Result<bool>;
     /// The indexes the store has built, and is building.
     fn built(&self) -> Vec<Built>;

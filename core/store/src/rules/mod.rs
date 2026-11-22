@@ -18,6 +18,24 @@ pub fn covers(names: &Option<Vec<Name>>, name: &str) -> bool {
     }
 }
 
+/// Whether declaring `new` over `old` starts making a component's indexes again: when its schema's version, reader
+/// or indexes change.
+pub fn rebuilds(old: Option<&Decl>, new: &Decl) -> bool {
+    fn shape(d: Option<&Decl>) -> Option<(u32, &Option<Func>, &Vec<Index>)> {
+        d.and_then(|d| d.schema.as_ref())
+            .map(|s| (s.version, &s.reads, &s.indexes))
+    }
+    shape(old) != shape(Some(new))
+}
+
+/// The components a query reads: those its condition names and those its order sorts by.
+pub fn query_names(cond: &Cond, order: &[Sort]) -> Vec<Name> {
+    let mut out = Vec::new();
+    names(cond, &mut out);
+    out.extend(order.iter().map(|s| s.field.component.clone()));
+    out
+}
+
 /// Whether `name` is `owner` or a name under it.
 pub fn under(owner: &str, name: &str) -> bool {
     name == owner || (name.len() > owner.len() && name.starts_with(owner) && name.as_bytes()[owner.len()] == b'.')

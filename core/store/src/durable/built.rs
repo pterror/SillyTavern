@@ -84,17 +84,46 @@ impl<K: Keys> Tx<'_, K> {
     }
 
     pub fn building(&self) -> bool {
-        self.next_to_build().is_some()
+        self.next_to_build().is_some() || !self.reg.rebuilds.is_empty()
     }
 
-    /// Reads up to `steps` entities into the indexes being built; true while any still is.
+    /// Reads up to `steps` entities into the indexes being built, and makes as many again for the components a
+    /// declaration changed, the oldest of either first; true while any still is.
     pub fn build(&mut self, steps: usize, wanted: &[Need]) -> Result<bool>
     where
         K: Staging,
     {
         let mut left = steps;
         while left > 0 {
-            let Some(id) = self.next_to_build() else { break };
+            let built = self.next_to_build();
+            let since = built.and_then(|id| self.built_state(id)).map(|b| b.since);
+            let rebuild = self
+                .reg
+                .rebuilds
+                .iter()
+                .min_by_key(|(_, r)| r.since)
+                .map(|(c, r)| (c.clone(), r.clone()));
+            if let Some((c, mut r)) = rebuild
+                && since.is_none_or(|s| r.since < s)
+            {
+                let from = keys::ent(EntityId(r.done.map_or(0, |d| d.0 + 1)));
+                match self.first_in(&from, &keys::table(keys::ENT).1)? {
+                    Some((k, _)) => {
+                        let e = EntityId(u64_of(&k[1..9])?);
+                        self.rebuild_entity(&c, &r, e)?;
+                        r.done = Some(e);
+                        self.put_enc(keys::rebuild(&c), &r);
+                        self.registry().rebuilds.insert(c, r);
+                        left -= 1;
+                    }
+                    None => {
+                        self.del(keys::rebuild(&c));
+                        self.registry().rebuilds.remove(&c);
+                    }
+                }
+                continue;
+            }
+            let Some(id) = built else { break };
             let done = self.built_state(id).unwrap().done;
             let from = keys::ent(EntityId(done.map_or(0, |d| d.0 + 1)));
             let next = match self.first_in(&from, &keys::table(keys::ENT).1)? {

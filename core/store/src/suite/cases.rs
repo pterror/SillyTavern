@@ -506,6 +506,69 @@ pub fn a_schema_reads_old_shapes_into_the_current_one<S: Store>(open: Open<S>) {
     ));
 }
 
+pub fn a_declaration_that_changes_indexes_makes_them_again_in_steps<S: Store>(open: Open<S>) {
+    let (s, _) = setup(open);
+    let root = s.node(&[]).unwrap();
+    let ents: Vec<EntityId> = (0..6).map(|_| s.entity().unwrap()).collect();
+    for (i, e) in ents.iter().enumerate() {
+        s.apply(root, vec![set(*e, "a", Value::map([("x", num((i % 3) as f64))]))])
+            .unwrap();
+        s.apply(root, vec![set_field(*e, "a", "y", num(i as f64))]).unwrap();
+    }
+    let before = s.position();
+    let x = Field::at("a", &["x"]);
+    let indexed = |retention| Decl {
+        retention,
+        schema: Some(Schema {
+            version: 1,
+            reads: None,
+            indexes: vec![Index::Ordered(Key::Path(path(&["x"])))],
+        }),
+    };
+    s.declare("a", indexed(Retention::Full)).unwrap();
+    let eq = Cond::Eq(x.clone(), num(1.0));
+    assert_eq!(s.query(root, &eq, &[], None, 10), Err(Error::NotCurrent));
+    assert_eq!(
+        s.query(root, &Cond::Has("a".into()), &[], None, 10),
+        Err(Error::NotCurrent)
+    );
+    assert_eq!(
+        s.at(before).unwrap().query(root, &eq, &[], None, 10),
+        Err(Error::NotCurrent)
+    );
+    assert_eq!(
+        s.get(root, ents[1], "a").unwrap(),
+        one(Value::map([("x", num(1.0)), ("y", num(1.0))])),
+        "a value reads as it did while its indexes are made again"
+    );
+    assert_eq!(s.history(root, ents[1], "a", None, 10).unwrap().len(), 2);
+    assert!(s.build(1).unwrap(), "a step at a time");
+    s.apply(root, vec![set_field(ents[4], "a", "x", num(1.0))]).unwrap();
+    while s.build(2).unwrap() {}
+    assert_eq!(s.query(root, &eq, &[], None, 10).unwrap().rows, vec![ents[1], ents[4]]);
+    assert_eq!(
+        s.at(before).unwrap().query(root, &eq, &[], None, 10).unwrap().rows,
+        vec![ents[1], ents[4]]
+    );
+    s.declare("a", indexed(Retention::Full)).unwrap();
+    assert!(
+        s.query(root, &eq, &[], None, 10).is_ok(),
+        "the same declaration again changes nothing"
+    );
+    s.declare("a", indexed(Retention::Current)).unwrap();
+    assert!(
+        s.query(root, &eq, &[], None, 10).is_ok(),
+        "a retention leaves the indexes as they are"
+    );
+    let h = s.history(root, ents[0], "a", None, 10).unwrap();
+    assert_eq!(h.len(), 1);
+    assert!(matches!(h[0].made, Made::Fixed { .. }));
+    assert_eq!(
+        s.get(root, ents[0], "a").unwrap(),
+        one(Value::map([("x", num(0.0)), ("y", num(0.0))]))
+    );
+}
+
 pub fn every_index_kind_and_a_module_operator_answer_queries<S: Store>(open: Open<S>) {
     let (s, _) = setup(open);
     let root = s.node(&[]).unwrap();
@@ -1275,6 +1338,7 @@ macro_rules! store_suite {
             a_delete_is_a_change_that_can_be_undone,
             a_purge_removes_the_bytes_and_leaves_no_record,
             a_schema_reads_old_shapes_into_the_current_one,
+            a_declaration_that_changes_indexes_makes_them_again_in_steps,
             every_index_kind_and_a_module_operator_answer_queries,
             a_query_no_index_serves_builds_one_in_bounded_steps_and_answers_once_it_is_current,
             a_built_index_is_kept_current_on_later_writes_and_branches,

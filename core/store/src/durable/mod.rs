@@ -690,6 +690,9 @@ impl<L: Log> Store for DurableStore<L> {
             node,
             cond: cond.clone(),
         });
+        if rules::query_names(cond, order).iter().any(|c| self.s.st.borrow().reg.rebuilding(c)) {
+            return Err(Error::NotCurrent);
+        }
         if self.at.is_none() && !self.prepare(cond, order)? {
             return Err(Error::NotCurrent);
         }
