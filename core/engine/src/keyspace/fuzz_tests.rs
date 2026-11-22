@@ -321,7 +321,7 @@ fn fuzz_runs_read_back_and_damaged_ones_never_panic() {
         let n = 1 + rng.below(600);
         let es = entries(&mut rng, n);
         let block = 128 + rng.below(1024) as usize;
-        let mut w = RunWriter::in_memory(block, &plain());
+        let mut w = RunWriter::in_memory(block, 10, &plain());
         for (k, v) in &es {
             w.add(k, v).unwrap();
         }

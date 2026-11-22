@@ -358,6 +358,7 @@ fn run_seed(seed: u64, steps: u64, sim: bool) -> Outcome {
         },
         fan_in: 2 + rng.below(3) as usize,
         block_size: 128 + rng.below(1024) as usize,
+        bits_per_key: 4 + rng.below(12) as usize,
         max_frozen: 1 + rng.below(2) as usize,
         prefix: match rng.below(3) {
             0 => None,

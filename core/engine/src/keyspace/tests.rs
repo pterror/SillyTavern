@@ -23,6 +23,7 @@ const SMALL: KsConfig = KsConfig {
     log_bytes: u64::MAX,
     fan_in: 3,
     block_size: 256,
+    bits_per_key: 10,
     max_frozen: 2,
     prefix: None,
 };
@@ -45,6 +46,14 @@ fn open_with(dir: &Path, cfg: KsConfig) -> Arc<Keyspace> {
 
 fn open(dir: &Path) -> Arc<Keyspace> {
     open_with(dir, SMALL)
+}
+
+/// Opened with merges stopped, so its runs stay as flushes leave them.
+fn open_unmerged(dir: &Path, cfg: KsConfig) -> Arc<Keyspace> {
+    let ks = Keyspace::open(dir, cfg, small_pool(), plain()).unwrap();
+    ks.merges_stopped.store(true, Ordering::Release);
+    ks.start(Box::new(NoHooks)).unwrap();
+    ks
 }
 
 fn key(i: u64) -> Vec<u8> {
@@ -261,13 +270,7 @@ fn runs_left_over_from_a_merge_and_unfinished_runs_are_removed_on_open() {
         b"half",
     )
     .unwrap();
-    let ks = open_with(
-        &dir,
-        KsConfig {
-            fan_in: 1000,
-            ..SMALL
-        },
-    );
+    let ks = open_unmerged(&dir, SMALL);
     check(&ks, &model);
     let mut names: Vec<String> = fs::read_dir(&dir)
         .unwrap()
@@ -284,11 +287,7 @@ fn runs_left_over_from_a_merge_and_unfinished_runs_are_removed_on_open() {
 #[test]
 fn a_missing_or_damaged_run_refuses_to_open() {
     let dir = temp_dir("damaged");
-    let unmerged = KsConfig {
-        fan_in: 1000,
-        ..SMALL
-    };
-    let ks = open_with(&dir, unmerged);
+    let ks = open_unmerged(&dir, SMALL);
     let mut model = BTreeMap::new();
     let mut end = 0;
     load(&ks, 1500, &mut model, &mut end);
@@ -374,7 +373,7 @@ fn keyspaces_sharing_a_pool_stay_within_its_budget_together() {
 #[test]
 fn a_range_estimate_reads_few_blocks_and_comes_near_the_count() {
     let dir = temp_dir("estimate");
-    let ks = open_with(
+    let ks = open_unmerged(
         &dir,
         KsConfig {
             block_size: 4096,
@@ -422,7 +421,7 @@ fn a_range_estimate_reads_few_blocks_and_comes_near_the_count() {
 #[test]
 fn a_narrow_page_down_reads_few_blocks_in_each_run() {
     let dir = temp_dir("rev-bound");
-    let ks = open_with(
+    let ks = open_unmerged(
         &dir,
         KsConfig {
             block_size: 4096,
@@ -537,7 +536,7 @@ fn a_seek_ahead_lands_where_a_fresh_iterator_starts() {
     let mut runs = Vec::new();
     for (r, keep) in [|i: u32| i % 3 != 1, |i: u32| i % 3 != 2].into_iter().enumerate() {
         let path = dir.join(format!("{r}.run"));
-        let mut w = RunWriter::create(&path, 256, &plain()).unwrap();
+        let mut w = RunWriter::create(&path, 256, 10, &plain()).unwrap();
         for i in (0..6000).filter(|&i| keep(i)) {
             w.add(&key(i), &val::Val::Add(1)).unwrap();
         }
@@ -809,76 +808,186 @@ fn a_scan_stops_at_a_cut_page_before_folding_a_key_an_older_buffer_holds_past_it
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// Merges everything into the bottom run, as `Engine::compact` does.
+fn compact(ks: &Keyspace, end: u64) {
+    ks.require_bottom(end);
+    ks.freeze_at(end);
+    ks.wait_flushed().unwrap();
+    ks.wait_merged();
+}
+
+/// The tiers of the upper runs, oldest first, and whether their bytes stay below the bottom's over T - 1.
+fn upper_tiers(ks: &Keyspace) -> (Vec<u32>, bool) {
+    let t = ks.config().fan_in;
+    let v = ks.version();
+    let (bottom, upper) = v.runs.split_last().unwrap();
+    let tiers = upper.iter().rev().map(|r| tier(r.hi - r.lo + 1, t)).collect();
+    let bytes: u64 = upper.iter().map(|r| r.bytes).sum();
+    (tiers, bytes * (t as u64 - 1) < bottom.bytes.max(1) || upper.is_empty())
+}
+
 #[test]
-fn runs_hold_at_most_the_space_bound_over_what_a_full_merge_keeps_whatever_sizes_replace_what() {
+fn overwrites_settle_within_the_leveling_bound_of_what_a_merge_of_everything_keeps() {
     let dir = temp_dir("space");
-    let ks = open_with(
-        &dir,
-        KsConfig {
-            log_bytes: 6 << 10,
-            ..SMALL
-        },
-    );
-    let mut model: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
-    let mut rng = 0x5eed_u64;
-    let mut next = || {
-        rng = rng.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = rng;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    };
+    let ks = open_with(&dir, KsConfig { log_bytes: 3 << 10, ..SMALL });
+    let t = SMALL.fan_in as u64;
+    let mut model = BTreeMap::new();
     let mut end = 0;
     let mut settled = 0;
-    for round in 0..40u64 {
-        for _ in 0..300 {
-            let k = key(next() % 500);
-            let (v, held) = match (round / 10, next() % 10) {
-                (_, 0) => (Val::Del, None),
-                (0 | 2, _) => {
-                    let b = vec![round as u8; 1200 + (next() % 800) as usize];
-                    (Val::Put(b.clone()), Some(b))
-                }
-                _ => {
-                    let b = vec![round as u8; (next() % 8) as usize];
-                    (Val::Put(b.clone()), Some(b))
-                }
-            };
-            match held {
-                Some(b) => model.insert(k.clone(), b),
-                None => model.remove(&k),
-            };
+    for round in 0..60u64 {
+        for i in 0..200u64 {
+            let k = key(i);
+            let v = format!("{round:04}-{i:04}-{}", "v".repeat(40)).into_bytes();
+            model.insert(k.clone(), v.clone());
             end += 1;
             wait_for_room(ks.pool());
-            ks.insert([(k, v)], Some((end, 64)));
+            ks.insert([(k, Val::Put(v))], Some((end, 64)));
         }
-        if round % 3 != 2 {
+        if round % 7 != 6 {
             continue;
         }
         ks.freeze_at(end);
         ks.wait_flushed().unwrap();
         ks.wait_merged();
-        let live: u64 = model
-            .iter()
-            .map(|(k, v)| run::entry_size(k, &Val::Put(v.clone())))
-            .sum();
-        let s = ks.stats();
-        assert_eq!(s.held - s.dead, live, "round {round}: what a full merge keeps");
+        let before = ks.stats();
+        let (tiers, below) = upper_tiers(&ks);
+        assert!(below, "round {round}: the upper runs outgrew the bottom: {before:?}");
+        for w in tiers.windows(t as usize) {
+            assert!(w.iter().any(|&x| x != w[0]), "round {round}: {t} runs of one tier left unmerged: {tiers:?}");
+        }
+        compact(&ks, end);
+        let after = ks.stats();
+        assert_eq!(after.runs, 1);
+        // Each run beside the bottom carries its own index, filter, summary and footer, and a data block short
+        // of full: at most three blocks beyond its entries.
+        let overhead = before.runs * 3 * SMALL.block_size as u64;
         assert!(
-            s.held <= SPACE_FACTOR * live,
-            "round {round}: runs hold {} for {live} live",
-            s.held
-        );
-        assert!(
-            s.run_bytes <= SPACE_FACTOR * live + live / 4 + s.runs * 4096,
-            "round {round}: {} bytes of runs for {live} live",
-            s.run_bytes
+            before.run_bytes <= after.run_bytes * t / (t - 1) + overhead,
+            "round {round}: {} bytes in {} runs, {} once merged",
+            before.run_bytes,
+            before.runs,
+            after.run_bytes
         );
         settled += 1;
     }
-    assert!(settled > 10);
+    assert!(settled >= 8 && ks.stats().merges > 20, "{:?}", ks.stats());
+    check_all(&ks, &model);
+    ks.stop();
+    drop(ks);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+fn check_all(ks: &Keyspace, model: &BTreeMap<Vec<u8>, Vec<u8>>) {
     let got = ks.scan(&[7], &[8], usize::MAX).unwrap();
-    assert_eq!(got, model.into_iter().collect::<Vec<_>>());
+    assert_eq!(got, model.clone().into_iter().collect::<Vec<_>>());
+}
+
+#[test]
+fn a_read_faces_the_bottom_and_fewer_than_t_upper_runs_of_each_tier() {
+    let dir = temp_dir("read-runs");
+    let ks = open(&dir);
+    let t = SMALL.fan_in;
+    let mut model = BTreeMap::new();
+    let mut end = 0;
+    let mut most = 0;
+    for round in 0..120u64 {
+        let k = key(round * 7919 % 3000);
+        let v = vec![round as u8; 20 + (round % 50) as usize];
+        model.insert(k.clone(), v.clone());
+        end += 1;
+        ks.insert([(k, Val::Put(v))], Some((end, 1)));
+        ks.freeze_at(end);
+        ks.wait_flushed().unwrap();
+        ks.wait_merged();
+        let (tiers, below) = upper_tiers(&ks);
+        assert!(below, "round {round}");
+        let top = tiers.iter().copied().max().unwrap_or(0) as usize;
+        for tier in 0..=top as u32 {
+            let n = tiers.iter().filter(|&&x| x == tier).count();
+            assert!(n < t, "round {round}: {n} upper runs of tier {tier}: {tiers:?}");
+        }
+        let runs = ks.stats().runs as usize;
+        assert!(runs <= 1 + (t - 1) * (top + 1), "round {round}: {runs} runs");
+        most = most.max(runs);
+        let counts = ks.counts.blocks.load(Ordering::Relaxed);
+        check_all(&ks, &model);
+        assert!(ks.counts.blocks.load(Ordering::Relaxed) > counts);
+    }
+    assert!(most > 2, "the upper runs never held more than one");
+    ks.stop();
+    drop(ks);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Whether any run file in `dir` holds `needle`.
+fn runs_hold(dir: &Path, needle: &[u8]) -> bool {
+    fs::read_dir(dir).unwrap().any(|e| {
+        let b = fs::read(e.unwrap().path()).unwrap();
+        b.windows(needle.len()).any(|w| w == needle)
+    })
+}
+
+#[test]
+fn a_required_bottom_leaves_no_entry_of_a_deleted_key_in_any_run_file() {
+    let dir = temp_dir("require");
+    let ks = open(&dir);
+    let gone = [&[7u8][..], b"a key nobody may keep"].concat();
+    let secret: Vec<u8> = (0..64u64).map(|i| (i * 167 + 13) as u8 ^ 0x5a).collect();
+    let mut model = BTreeMap::new();
+    let mut end = 1;
+    ks.insert([(gone.clone(), Val::Put(secret.clone()))], Some((end, 1)));
+    for round in 0..6 {
+        load(&ks, 500, &mut model, &mut end);
+        if round % 2 == 0 {
+            end += 1;
+            ks.insert([(gone.clone(), Val::Put([&secret[..], &[round]].concat()))], Some((end, 1)));
+        }
+        ks.freeze_at(end);
+        ks.wait_flushed().unwrap();
+    }
+    assert!(runs_hold(&dir, &secret) && runs_hold(&dir, &gone));
+    end += 1;
+    ks.insert([(gone.clone(), Val::Del)], Some((end, 1)));
+    load(&ks, 50, &mut model, &mut end);
+    ks.require_bottom(end);
+    load(&ks, 50, &mut model, &mut end);
+    ks.wait_merged();
+    assert!(ks.version().runs.last().unwrap().covered >= end - 50);
+    assert!(!runs_hold(&dir, &secret), "the deleted value is left in a run");
+    assert!(!runs_hold(&dir, &gone), "the deleted key is left in a run");
+    assert_eq!(ks.get(&gone).unwrap(), None);
+    check(&ks, &model);
+    ks.stop();
+    drop(ks);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_merge_without_room_on_the_disk_waits_for_a_kick_without_stepping() {
+    let dir = temp_dir("room");
+    let pool = Pool::simulated(16 << 10, 64 << 10, 2, 1, 7);
+    let ks = Keyspace::open(&dir, SMALL, pool.clone(), plain()).unwrap();
+    ks.start(Box::new(NoHooks)).unwrap();
+    ks.free.store(0, Ordering::Relaxed);
+    let mut model = BTreeMap::new();
+    let mut end = 0;
+    for _ in 0..4 {
+        load(&ks, 300, &mut model, &mut end);
+        ks.freeze_at(end);
+        ks.wait_flushed().unwrap();
+    }
+    pool.exec.run_until_quiet();
+    let runs = ks.stats().runs;
+    assert!(runs > 2 && ks.stats().merges == 0, "{:?}", ks.stats());
+    assert!(ks.pick(&[]).is_some(), "a merge is due");
+    ks.kick_merges();
+    assert!(pool.exec.run_until_quiet() <= 1, "a merge short of room stepped again");
+    assert!(ks.short_of_room.load(Ordering::Relaxed));
+    ks.free.store(u64::MAX, Ordering::Relaxed);
+    ks.wait_merged();
+    assert!(ks.stats().merges > 0 && ks.stats().runs < runs, "{:?}", ks.stats());
+    assert!(!ks.short_of_room.load(Ordering::Relaxed));
+    check(&ks, &model);
     ks.stop();
     drop(ks);
     fs::remove_dir_all(&dir).unwrap();
@@ -892,7 +1001,7 @@ fn a_lone_run_of_deletions_is_kept_and_reopens() {
     ks.freeze_at(1);
     ks.wait_flushed().unwrap();
     ks.wait_merged();
-    assert!(ks.stats().dead > 0);
+    assert_eq!(ks.stats().runs, 1);
     ks.stop();
     drop(ks);
     let ks = open(&dir);
@@ -907,7 +1016,6 @@ fn a_lone_run_of_deletions_is_kept_and_reopens() {
 fn a_read_inside_one_prefix_reads_only_the_runs_holding_it() {
     let dir = temp_dir("prefix");
     let cfg = KsConfig {
-        fan_in: 64,
         prefix: Some(Prefix {
             len: |k| match k {
                 [7, n, ..] if *n > 0 => 1 + usize::from(*n),
@@ -916,7 +1024,7 @@ fn a_read_inside_one_prefix_reads_only_the_runs_holding_it() {
         }),
         ..SMALL
     };
-    let ks = open_with(&dir, cfg);
+    let ks = open_unmerged(&dir, cfg);
     let mut end = 0;
     for group in 1..7u64 {
         let mut entries: Vec<_> = (0..40).map(|i| (key(group << 8 | i), Val::Put(vec![group as u8; 20]))).collect();
@@ -947,7 +1055,7 @@ fn a_read_inside_one_prefix_reads_only_the_runs_holding_it() {
     }
     assert_eq!(ks.scan(&key(9 << 8), &key(10 << 8), usize::MAX).unwrap(), vec![]);
     drop(ks);
-    let ks = open_with(&dir, cfg);
+    let ks = open_unmerged(&dir, cfg);
     assert_eq!(ks.scan(&key(2 << 8), &key(3 << 8), usize::MAX).unwrap().len(), 40);
     assert!(ks.stats().filter_bytes > 0);
     drop(ks);

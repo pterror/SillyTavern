@@ -1,13 +1,17 @@
 //! Bloom filters: over the keys of one data block, kept in the block's index entry, and over the prefixes of a
 //! run's keys, a block for each stretch of them.
 
-/// Bits and probes for each key of a data block's filter, and for each prefix of a prefix filter.
-const BITS_PER_KEY: usize = 10;
-const PROBES: u8 = 7;
-const PREFIX_BITS: usize = 8;
-const PREFIX_PROBES: u8 = 6;
-/// The distinct prefixes one block of a prefix filter holds at most.
-pub const PREFIXES_PER_BLOCK: usize = 4096;
+/// The probes that make a filter of `bits` bits per key pass the fewest other keys: round(bits · ln 2), within what
+/// [`may_hold`] reads as a filter.
+fn probes(bits: usize) -> u8 {
+    (bits as f64 * std::f64::consts::LN_2).round().clamp(1.0, 30.0) as u8
+}
+
+/// The distinct prefixes one block of a prefix filter holds at most: as many as fit a block of `block_size` bytes
+/// at `bits` bits each, beside the probe count and the block's tail.
+pub fn prefixes_per_block(block_size: usize, bits: usize) -> usize {
+    (block_size.saturating_sub(1 + super::block::TAIL) * 8 / bits.max(1)).max(1)
+}
 
 fn hash(key: &[u8]) -> (u32, u32) {
     let mut z = u64::from(crc32c::crc32c(key)) | (key.len() as u64) << 32;
@@ -24,23 +28,13 @@ pub struct FilterBuilder {
     probes: u8,
 }
 
-impl Default for FilterBuilder {
-    fn default() -> FilterBuilder {
-        FilterBuilder {
-            hashes: Vec::new(),
-            bits: BITS_PER_KEY,
-            probes: PROBES,
-        }
-    }
-}
-
 impl FilterBuilder {
-    /// A builder of one block of a prefix filter.
-    pub fn prefixes() -> FilterBuilder {
+    /// A builder of a filter of `bits` bits per key, with room for `keys` of them.
+    pub fn new(bits: usize, keys: usize) -> FilterBuilder {
         FilterBuilder {
-            hashes: Vec::with_capacity(PREFIXES_PER_BLOCK),
-            bits: PREFIX_BITS,
-            probes: PREFIX_PROBES,
+            hashes: Vec::with_capacity(keys),
+            bits: bits.max(1),
+            probes: probes(bits),
         }
     }
 
@@ -101,7 +95,7 @@ mod tests {
     #[test]
     fn a_filter_holds_every_key_added_and_few_others() {
         for n in [0usize, 1, 7, 100, 5000] {
-            let mut b = FilterBuilder::default();
+            let mut b = FilterBuilder::new(10, 0);
             for i in 0..n {
                 b.add(format!("key{i}").as_bytes());
             }
@@ -122,14 +116,16 @@ mod tests {
 
     #[test]
     fn a_prefix_filter_block_holds_every_prefix_added_and_few_others() {
-        for n in [1usize, 100, PREFIXES_PER_BLOCK] {
-            let mut b = FilterBuilder::prefixes();
+        let per_block = prefixes_per_block(4096, 8);
+        assert!((4096 - 16) * 8 / 8 <= per_block && per_block * 8 / 8 < 4096);
+        for n in [1usize, 100, per_block] {
+            let mut b = FilterBuilder::new(8, per_block);
             for i in 0..n {
                 b.add(format!("p{i}").as_bytes());
             }
             let mut f = Vec::new();
             b.finish(&mut f);
-            assert_eq!(f.len() - 1, (n * PREFIX_BITS).div_ceil(8));
+            assert_eq!(f.len() - 1, (n * 8).div_ceil(8));
             for i in 0..n {
                 assert!(may_hold(&f, format!("p{i}").as_bytes()));
             }

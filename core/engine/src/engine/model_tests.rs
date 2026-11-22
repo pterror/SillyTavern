@@ -84,7 +84,8 @@ fn run_seed(seed: u64, steps: u64, sim: bool) -> u64 {
             57..=74 => m.check_reads(&e, &mut rng, &at),
             75..=79 => m.check(&e, &at),
             80..=84 => {
-                e.keyspace().freeze_at(e.inner.durable.lock().unwrap().loc);
+                let loc = e.inner.durable.lock().unwrap().loc;
+                e.keyspace().freeze_at(loc);
                 e.keyspace().wait_flushed().unwrap();
             }
             85..=87 => e.keyspace().wait_merged(),

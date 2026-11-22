@@ -70,6 +70,7 @@ const CFG: Config = Config {
         log_bytes: 512 << 10,
         fan_in: 4,
         block_size: 4096,
+        bits_per_key: 10,
         max_frozen: 2,
         prefix: None,
     },

@@ -26,6 +26,7 @@ pub const SMALL: Config = Config {
         log_bytes: 2 << 10,
         fan_in: 2,
         block_size: 256,
+        bits_per_key: 10,
         max_frozen: 1,
         prefix: None,
     },
@@ -587,7 +588,8 @@ fn positions_and_records_stay_through_cleaning_and_files_cleaned_are_removed() {
         m.apply(&rs);
     }
     let before = e.stats();
-    e.keyspace().freeze_at(e.inner.durable.lock().unwrap().loc);
+    let loc = e.inner.durable.lock().unwrap().loc;
+    e.keyspace().freeze_at(loc);
     e.keyspace().wait_flushed().unwrap();
     e.clean().unwrap();
     let after = e.stats();
@@ -642,6 +644,7 @@ fn a_commit_that_spills_publishes_under_simulation_while_other_tasks_run_in_its_
             log_bytes: 32 << 10,
             fan_in: 2,
             block_size: 512,
+            bits_per_key: 10,
             max_frozen: 1,
             prefix: None,
         },
@@ -737,7 +740,8 @@ fn a_scrub_reads_everything_back_and_names_each_damaged_file() {
     }
     const MARK: &[u8] = b"a record to damage";
     e.commit_wait(vec![set(b"mark", MARK)]).unwrap();
-    e.keyspace().freeze_at(e.inner.durable.lock().unwrap().loc);
+    let loc = e.inner.durable.lock().unwrap().loc;
+    e.keyspace().freeze_at(loc);
     e.keyspace().wait_flushed().unwrap();
     let clean = e.scrub_wait().unwrap();
     assert!(clean.damaged.is_empty(), "{clean:?}");
@@ -786,7 +790,8 @@ fn a_backup_opens_as_the_store_and_a_second_copies_only_what_changed() {
         commit(&e, &mut m, 120);
         // Cleaning and merges done first, so what the second backup finds changed is what the commits wrote.
         e.clean().unwrap();
-        e.keyspace().freeze_at(e.inner.durable.lock().unwrap().loc);
+        let loc = e.inner.durable.lock().unwrap().loc;
+        e.keyspace().freeze_at(loc);
         e.keyspace().wait_flushed().unwrap();
         e.keyspace().wait_merged();
         let first = e.backup(&dest).unwrap();
@@ -820,7 +825,8 @@ fn cleaning_keeps_the_log_within_twice_what_lives_in_it_and_the_file_being_writt
             e.commit_wait(rs.clone()).unwrap();
             m.apply(&rs);
         }
-        e.keyspace().freeze_at(e.inner.durable.lock().unwrap().loc);
+        let loc = e.inner.durable.lock().unwrap().loc;
+        e.keyspace().freeze_at(loc);
         e.keyspace().wait_flushed().unwrap();
         e.clean().unwrap();
         let s = e.stats();
@@ -1176,8 +1182,56 @@ fn a_commit_that_forgets_asks_the_keyspace_to_merge_into_its_bottom_again_after_
     drop(e);
     let e = open(&dir, None);
     assert_eq!(e.keyspace().required.load(Ordering::Acquire), asked, "from the runs");
+    let end = e.inner.durable.lock().unwrap().loc;
     e.compact().unwrap();
-    assert_eq!(e.keyspace().required.load(Ordering::Acquire), e.inner.durable.lock().unwrap().loc);
+    assert!(e.keyspace().required.load(Ordering::Acquire) >= end);
+    assert!(e.keyspace().version().runs.last().unwrap().covered >= end, "the bottom covers what compact asked");
+    drop(e);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+fn runs_hold(dir: &Path, needle: &[u8]) -> bool {
+    fs::read_dir(dir.join("runs")).unwrap().any(|e| {
+        let b = fs::read(e.unwrap().path()).unwrap();
+        b.windows(needle.len()).any(|w| w == needle)
+    })
+}
+
+#[test]
+fn what_a_forgetting_commit_deleted_leaves_every_run_once_merged_even_after_a_reopen_cut_the_merge_short() {
+    let dir = temp_dir("forget-runs");
+    let e = open(&dir, None);
+    // Bytes that repeat nothing, so a compressed block keeps them as they are.
+    let noise = |seed: u64, n: usize| -> Vec<u8> {
+        let mut rng = Rng(seed);
+        (0..n).map(|_| rng.below(256) as u8).collect()
+    };
+    let (gone, secret) = (noise(3, 24), noise(5, 48));
+    e.commit_wait(vec![set(&gone, &secret)]).unwrap();
+    for i in 0..30u8 {
+        e.commit_wait(vec![set(&[b'z', i], &[i; 300])]).unwrap();
+    }
+    let ks = e.keyspace().clone();
+    let loc = e.inner.durable.lock().unwrap().loc;
+    ks.freeze_at(loc);
+    ks.wait_flushed().unwrap();
+    assert!(runs_hold(&dir, &secret) && runs_hold(&dir, &gone));
+    ks.merges_stopped.store(true, Ordering::Release);
+    e.commit_wait(vec![del(&gone), forget()]).unwrap();
+    e.commit_wait(vec![set(b"after", b"the forgetting")]).unwrap();
+    ks.wait_flushed().unwrap();
+    drop(ks);
+    e.abandon();
+    drop(e);
+    assert!(runs_hold(&dir, &secret), "the merge into the bottom ran before the reopen");
+    let e = open(&dir, None);
+    e.keyspace().wait_merged();
+    assert!(!runs_hold(&dir, &secret), "the deleted value is left in a run");
+    assert!(!runs_hold(&dir, &gone), "the deleted key is left in a run");
+    e.view(|v| {
+        assert_eq!(v.get(&value_key(&gone)).unwrap(), None);
+        assert_eq!(v.get(&value_key(b"after")).unwrap(), Some(b"the forgetting".to_vec()));
+    });
     drop(e);
     fs::remove_dir_all(&dir).unwrap();
 }

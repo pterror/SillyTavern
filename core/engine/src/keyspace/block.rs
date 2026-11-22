@@ -9,7 +9,8 @@ pub const KIND_INDEX: u8 = 1;
 pub const KIND_META: u8 = 2;
 /// A block of no entries whose body is a run's prefix filter.
 pub const KIND_FILTER: u8 = 3;
-const TAIL: usize = 4 + 1;
+/// A block's restart count and kind, after its entries.
+pub const TAIL: usize = 4 + 1;
 
 #[derive(Default)]
 pub struct BlockBuilder {
@@ -253,29 +254,43 @@ struct Segment {
     scratch: Vec<u8>,
 }
 
-/// How many segments of ended reverse cursors a thread keeps for the next to decode into, and the most key bytes
-/// one it keeps holds room for.
-const SPARE_SEGMENTS: usize = 32;
-const SPARE_KEY_BYTES: usize = 16 << 10;
+/// The segments of a thread's ended reverse cursors, for its next to decode into. It keeps no more than its reads
+/// had cursors at once, so a spare and a live cursor together never outnumber them, and only segments a block of
+/// their cursor's size could fill: `RESTART` keys no longer than the block, and a key being decoded.
+#[derive(Default)]
+struct Spare {
+    segments: Vec<Segment>,
+    live: usize,
+    most: usize,
+}
 
 thread_local! {
-    static SPARE: std::cell::RefCell<Vec<Segment>> = const { std::cell::RefCell::new(Vec::new()) };
+    static SPARE: std::cell::RefCell<Spare> = std::cell::RefCell::new(Spare::default());
 }
 
 impl Segment {
     fn spare() -> Segment {
-        SPARE.try_with(|s| s.borrow_mut().pop()).ok().flatten().unwrap_or_default()
+        SPARE
+            .try_with(|s| {
+                let mut s = s.borrow_mut();
+                s.live += 1;
+                s.most = s.most.max(s.live);
+                s.segments.pop()
+            })
+            .ok()
+            .flatten()
+            .unwrap_or_default()
     }
 
-    fn give_back(self) {
-        if self.keys.capacity() <= SPARE_KEY_BYTES && self.scratch.capacity() <= SPARE_KEY_BYTES {
-            let _ = SPARE.try_with(|s| {
-                let mut s = s.borrow_mut();
-                if s.len() < SPARE_SEGMENTS {
-                    s.push(self);
-                }
-            });
-        }
+    fn give_back(self, block_size: usize) {
+        let fits = self.keys.capacity() <= RESTART * block_size && self.scratch.capacity() <= 2 * block_size;
+        let _ = SPARE.try_with(|s| {
+            let mut s = s.borrow_mut();
+            s.live = s.live.saturating_sub(1);
+            if fits && s.segments.len() + s.live < s.most {
+                s.segments.push(self);
+            }
+        });
     }
 
     fn len(&self) -> usize {
@@ -312,7 +327,7 @@ pub struct RevCursor {
 
 impl Drop for RevCursor {
     fn drop(&mut self) {
-        std::mem::take(&mut self.entries).give_back();
+        std::mem::take(&mut self.entries).give_back(self.block.size());
     }
 }
 

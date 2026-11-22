@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use super::block::{Block, BlockBuilder, Cursor, KIND_DATA, KIND_FILTER, KIND_INDEX, KIND_META, RevCursor};
 use super::cache::Cache;
-use super::filter::{self, FilterBuilder, PREFIXES_PER_BLOCK};
+use super::filter::{self, FilterBuilder};
 use super::val::Val;
 use super::{KsError, KsResult, Prefix};
 use crate::seal::{FileKind, HEADER_LEN, Nonce, Seal};
@@ -76,11 +76,6 @@ impl Handle {
         let len = get_uvarint(b, &mut at).ok()?;
         (at == b.len()).then_some(Handle { offset, len })
     }
-}
-
-/// What an entry costs in a run, for counting dead space: its key and value and a little for their framing.
-pub fn entry_size(key: &[u8], val: &Val) -> u64 {
-    (key.len() + val.payload_len() + 2) as u64
 }
 
 pub fn run_name(lo: u64, hi: u64) -> String {
@@ -249,8 +244,6 @@ struct Meta {
     hi: u64,
     entries: u64,
     dels: u64,
-    held: u64,
-    dead: u64,
     levels: u32,
     top: Handle,
     min_key: Vec<u8>,
@@ -265,7 +258,7 @@ struct Meta {
 impl Meta {
     fn payload(&self) -> Vec<u8> {
         let mut b = Vec::new();
-        for v in [self.covered, self.lo, self.hi, self.entries, self.dels, self.held, self.dead] {
+        for v in [self.covered, self.lo, self.hi, self.entries, self.dels] {
             put_uvarint(&mut b, v);
         }
         put_uvarint(&mut b, u64::from(self.levels));
@@ -291,7 +284,6 @@ impl Meta {
         let mut at = 0;
         let mut next = || get_uvarint(b, &mut at).ok();
         let (covered, lo, hi, entries, dels) = (next()?, next()?, next()?, next()?, next()?);
-        let (held, dead) = (next()?, next()?);
         let levels = u32::try_from(next()?).ok()?;
         let top = Handle {
             offset: next()?,
@@ -320,8 +312,6 @@ impl Meta {
             hi,
             entries,
             dels,
-            held,
-            dead,
             levels,
             top,
             min_key,
@@ -364,17 +354,14 @@ pub struct Run {
     pub bytes: u64,
     levels: u32,
     pub dels: u64,
-    /// The `entry_size` of every entry, and of those a merge of every run would drop.
-    pub held: u64,
-    pub dead: u64,
     top: Arc<Block>,
     pub min_key: Vec<u8>,
     pub max_key: Vec<u8>,
     /// The distinct prefixes of its keys its filter holds; with no filter, none.
     pub prefixes: u64,
     filter_bytes: u64,
-    /// Its prefix filter's blocks, by the last prefix each holds, in order.
-    filters: Option<Vec<(Box<[u8]>, Handle)>>,
+    /// The index of its prefix filter's blocks, by the last prefix each holds, read through the cache.
+    filter: Option<Handle>,
     pub obsolete: AtomicBool,
 }
 
@@ -444,30 +431,17 @@ impl Run {
             bytes,
             levels: meta.levels,
             dels: meta.dels,
-            held: meta.held,
-            dead: meta.dead,
             top: Arc::new(empty_index()),
             min_key: meta.min_key,
             max_key: meta.max_key,
             prefixes: meta.prefixes,
             filter_bytes: meta.filter_bytes,
-            filters: None,
+            filter: meta.filter,
             obsolete: AtomicBool::new(false),
         };
         run.top = run.read_block(meta.top, KIND_INDEX, None, None)?;
-        if let Some(h) = meta.filter {
-            let index = run.read_block(h, KIND_INDEX, None, None)?;
-            let mut filters = Vec::new();
-            let mut c = Cursor::first(index).map_err(|e| run.corrupt(e))?;
-            while c.valid {
-                let h = c
-                    .put_bytes()
-                    .and_then(Handle::parse)
-                    .ok_or_else(|| run.corrupt("a prefix filter's index entry isn't a handle".into()))?;
-                filters.push((c.key.clone().into_boxed_slice(), h));
-                c.advance().map_err(|e| run.corrupt(e))?;
-            }
-            run.filters = Some(filters);
+        if let Some(h) = run.filter {
+            run.read_block(h, KIND_INDEX, None, None)?;
         }
         Ok(run)
     }
@@ -476,14 +450,18 @@ impl Run {
         self.entries > 0 && from <= self.max_key.as_slice() && to > self.min_key.as_slice()
     }
 
-    /// Whether the run may hold a key with prefix `p`, by the block of its filter holding the prefixes up to `p`'s,
-    /// read through the cache.
+    /// Whether the run may hold a key with prefix `p`, by the block of its filter holding the prefixes up to `p`'s;
+    /// that block and their index are read through the cache.
     pub fn may_hold_prefix(&self, p: &[u8], cache: &Cache, counts: &ReadCounts) -> KsResult<bool> {
-        let Some(filters) = &self.filters else { return Ok(true) };
-        let Some((_, h)) = filters.get(filters.partition_point(|(last, _)| &**last < p)) else {
-            return Ok(false);
-        };
-        let b = self.read_block(*h, KIND_FILTER, Some(cache), Some(counts))?;
+        let Some(index) = self.filter else { return Ok(true) };
+        let index = self.read_block(index, KIND_INDEX, Some(cache), Some(counts))?;
+        let at = SEEK_KEY.with_borrow_mut(|k| index.seek_at_least(p, k)).map_err(|e| self.corrupt(e))?;
+        let Some(at) = at else { return Ok(false) };
+        let h = index
+            .put_bytes(at)
+            .and_then(Handle::parse)
+            .ok_or_else(|| self.corrupt("a prefix filter's index entry isn't a handle".into()))?;
+        let b = self.read_block(h, KIND_FILTER, Some(cache), Some(counts))?;
         Ok(filter::may_hold(b.body(), p))
     }
 
@@ -665,7 +643,7 @@ impl Run {
         if !self.may_hold_key(key) {
             return Ok(None);
         }
-        let by_prefix = self.filters.is_some() && prefix.is_some();
+        let by_prefix = self.filter.is_some() && prefix.is_some();
         if let Some(p) = prefix.filter(|_| by_prefix)
             && !self.may_hold_prefix(p, cache, counts)?
         {
@@ -1236,14 +1214,8 @@ impl<'a, S: Source + ?Sized + 'a> Merge<'a, S> {
         Ok(upto)
     }
 
+    /// The next key and its value folded from every source.
     pub fn next_entry(&mut self) -> KsResult<Option<(Vec<u8>, Val)>> {
-        Ok(self.next_counted()?.map(|(k, v, _)| (k, v)))
-    }
-
-    /// The next key, its folded value, and the `entry_size` of the entries folding it dropped that dead-space
-    /// counting counted: those under the newest entry that isn't an operand, and that entry when it is a
-    /// deletion operands fold into.
-    pub fn next_counted(&mut self) -> KsResult<Option<(Vec<u8>, Val, u64)>> {
         self.start();
         let Some(Reverse((key, first))) = self.heap.pop() else {
             return Ok(None);
@@ -1264,19 +1236,8 @@ impl<'a, S: Source + ?Sized + 'a> Merge<'a, S> {
                 self.heap.push(Reverse((k.to_vec(), i)));
             }
         }
-        let dropped = match vals.iter().position(|v| !v.is_partial()) {
-            Some(j) => {
-                let folded_del = if j > 0 && vals[j] == Val::Del {
-                    entry_size(&key, &vals[j])
-                } else {
-                    0
-                };
-                folded_del + vals[j + 1..].iter().map(|v| entry_size(&key, v)).sum::<u64>()
-            }
-            None => 0,
-        };
         let v = super::val::fold(&key, vals).unwrap();
-        Ok(Some((key, v, dropped)))
+        Ok(Some((key, v)))
     }
 }
 
@@ -1347,6 +1308,7 @@ pub struct RunWriter {
     nonce: Nonce,
     offset: u64,
     block_size: usize,
+    bits_per_key: usize,
     data: BlockBuilder,
     filter: FilterBuilder,
     index: Vec<(BlockBuilder, u64, Option<u32>)>,
@@ -1354,8 +1316,6 @@ pub struct RunWriter {
     block_rank: Option<u32>,
     entries: u64,
     dels: u64,
-    held: u64,
-    dead: u64,
     min_key: Option<Vec<u8>>,
     prefixes: Option<Prefixes>,
 }
@@ -1364,6 +1324,7 @@ pub struct RunWriter {
 struct Prefixes {
     prefix: Prefix,
     block: FilterBuilder,
+    per_block: usize,
     last: Vec<u8>,
     count: u64,
     bytes: u64,
@@ -1376,11 +1337,13 @@ enum RunOut {
 }
 
 impl RunWriter {
-    pub fn create(path: &Path, block_size: usize, seal: &Arc<Seal>) -> io::Result<RunWriter> {
+    /// A writer of a run of blocks of `block_size` bytes, whose filters keep `bits_per_key` bits for each key.
+    pub fn create(path: &Path, block_size: usize, bits_per_key: usize, seal: &Arc<Seal>) -> io::Result<RunWriter> {
         let file = OpenOptions::new().write(true).create_new(true).open(path)?;
         let mut w = RunWriter::to(
             RunOut::File(BufWriter::with_capacity(1 << 20, file)),
             block_size,
+            bits_per_key,
             seal,
         )?;
         w.path = Some(path.to_path_buf());
@@ -1388,14 +1351,14 @@ impl RunWriter {
         Ok(w)
     }
 
-    pub fn in_memory(block_size: usize, seal: &Arc<Seal>) -> RunWriter {
-        let mut w = RunWriter::to(RunOut::Memory(Vec::new()), block_size, seal)
+    pub fn in_memory(block_size: usize, bits_per_key: usize, seal: &Arc<Seal>) -> RunWriter {
+        let mut w = RunWriter::to(RunOut::Memory(Vec::new()), block_size, bits_per_key, seal)
             .expect("a run in memory needs no file");
         w.header().expect("a run in memory takes any write");
         w
     }
 
-    fn to(out: RunOut, block_size: usize, seal: &Arc<Seal>) -> io::Result<RunWriter> {
+    fn to(out: RunOut, block_size: usize, bits_per_key: usize, seal: &Arc<Seal>) -> io::Result<RunWriter> {
         Ok(RunWriter {
             out,
             path: None,
@@ -1403,15 +1366,14 @@ impl RunWriter {
             nonce: [0; 16],
             offset: 0,
             block_size,
+            bits_per_key,
             data: BlockBuilder::default(),
-            filter: FilterBuilder::default(),
+            filter: FilterBuilder::new(bits_per_key, 0),
             index: Vec::new(),
             block_entries: 0,
             block_rank: None,
             entries: 0,
             dels: 0,
-            held: 0,
-            dead: 0,
             min_key: None,
             prefixes: None,
         })
@@ -1420,9 +1382,11 @@ impl RunWriter {
     /// Keeps a filter of the prefixes of the keys added; a key with a prefix is then left out of its block's
     /// filter.
     pub fn filter_prefixes(&mut self, prefix: Prefix) {
+        let per_block = filter::prefixes_per_block(self.block_size, self.bits_per_key);
         self.prefixes = Some(Prefixes {
             prefix,
-            block: FilterBuilder::prefixes(),
+            block: FilterBuilder::new(self.bits_per_key, per_block),
+            per_block,
             last: Vec::new(),
             count: 0,
             bytes: 0,
@@ -1455,15 +1419,6 @@ impl RunWriter {
 
     pub fn entries(&self) -> u64 {
         self.entries
-    }
-
-    pub fn held(&self) -> u64 {
-        self.held
-    }
-
-    /// Records how much of what this run and older ones hold a merge of every run would drop.
-    pub fn set_dead(&mut self, bytes: u64) {
-        self.dead = bytes;
     }
 
     pub fn offset(&self) -> u64 {
@@ -1562,7 +1517,7 @@ impl RunWriter {
             Some(p) => {
                 let px = self.prefixes.as_ref().unwrap();
                 if px.count == 0 || px.last != p {
-                    if px.block.len() == PREFIXES_PER_BLOCK {
+                    if px.block.len() == px.per_block {
                         self.flush_prefixes()?;
                     }
                     let px = self.prefixes.as_mut().unwrap();
@@ -1576,7 +1531,6 @@ impl RunWriter {
         self.block_entries += 1;
         self.block_rank = self.block_rank.max(val.rank());
         self.entries += 1;
-        self.held += entry_size(key, val);
         if matches!(val, Val::Del) {
             self.dels += 1;
         }
@@ -1614,8 +1568,6 @@ impl RunWriter {
             hi,
             entries: self.entries,
             dels: self.dels,
-            held: self.held,
-            dead: self.dead,
             levels: self.index.len() as u32,
             top,
             min_key: self.min_key.clone().unwrap_or_default(),
@@ -1674,7 +1626,7 @@ mod writer_tests {
 
     #[test]
     fn a_get_of_a_key_a_block_lacks_reads_no_data_block() {
-        let mut writer = RunWriter::in_memory(256, &plain());
+        let mut writer = RunWriter::in_memory(256, 10, &plain());
         let mine: Vec<Vec<u8>> = (0..400u32).map(|i| (i * 2).to_be_bytes().to_vec()).collect();
         for k in &mine {
             writer.add(k, &Val::Add(1)).unwrap();
@@ -1709,7 +1661,7 @@ mod writer_tests {
                     key
                 })
                 .collect();
-            let mut writer = RunWriter::in_memory(256, &plain());
+            let mut writer = RunWriter::in_memory(256, 10, &plain());
             for key in &keys {
                 writer.add(key, &Val::Add(1)).unwrap();
                 assert!(writer.index.len() <= 7);
@@ -1728,7 +1680,7 @@ mod writer_tests {
 
     #[test]
     fn repetitive_blocks_are_stored_compressed_and_read_back() {
-        let mut plainer = RunWriter::in_memory(4096, &plain());
+        let mut plainer = RunWriter::in_memory(4096, 10, &plain());
         let mut keys = Vec::new();
         for i in 0..2000u32 {
             let k = format!("key-{i:08}").into_bytes();
