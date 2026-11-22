@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use super::StoreError;
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::derive::{Out, View};
 use super::kinds::key;
 use super::relations::{self, RELATION_CHANGES_PER_STEP};
@@ -73,7 +73,7 @@ pub enum BulkAction {
     AlsoPutIn { kind: u64, target: u64 },
 }
 
-pub struct BulkRead {
+pub struct BulkQuery {
     pub book: u64,
     pub selected: Selected,
     pub except: HashSet<u64>,
@@ -107,16 +107,16 @@ fn relations_in_use_targeting(view: &View, book: u64, entity: u64) -> Result<u64
 // Each deletion makes up to RELATION_CHANGES_PER_STEP relations targeting its entry kept in its own commit.
 fn deletions_fitting_a_step(
     view: &View,
-    read: &BulkRead,
+    query: &BulkQuery,
     walked: &[u64],
 ) -> Result<usize, StoreError> {
     let mut weight = 0u64;
     let mut seen = HashSet::new();
     for (at, &entity) in walked.iter().enumerate() {
-        if read.except.contains(&entity) || !seen.insert(entity) {
+        if query.except.contains(&entity) || !seen.insert(entity) {
             continue;
         }
-        let this = 1 + relations_in_use_targeting(view, read.book, entity)?;
+        let this = 1 + relations_in_use_targeting(view, query.book, entity)?;
         if weight > 0 && weight + this > RELATION_CHANGES_PER_STEP as u64 {
             return Ok(at);
         }
@@ -129,19 +129,19 @@ fn ended(why: &str) -> Js {
     Js::Obj(vec![("ended", Js::Text(why.as_bytes().to_vec()))])
 }
 
-pub fn bulk_chunk(view: &View, cache: &StatsCache, read: &BulkRead) -> Result<Js, StoreError> {
+pub fn bulk_chunk(view: &View, cache: &StatsCache, query: &BulkQuery) -> Result<Js, StoreError> {
     if let BulkAction::MoveTo { kind, target } | BulkAction::AlsoPutIn { kind, target } =
-        read.action
+        query.action
     {
-        if relations::relation_kind_name(view, read.book, kind)?.is_none() {
+        if relations::relation_kind_name(view, query.book, kind)?.is_none() {
             return Ok(ended("This world has no such relation kind."));
         }
-        if relations::relation_kind_being_merged_into(view, read.book, kind)?.is_some() {
+        if relations::relation_kind_being_merged_into(view, query.book, kind)?.is_some() {
             return Ok(ended(
                 "This relation kind is being merged into another; pick that one.",
             ));
         }
-        if !relations::is_entry_of(view, read.book, target)? {
+        if !relations::is_entry_of(view, query.book, target)? {
             return Ok(ended("The target isn't an entry of this world."));
         }
     }
@@ -149,27 +149,27 @@ pub fn bulk_chunk(view: &View, cache: &StatsCache, read: &BulkRead) -> Result<Js
         world_search::walk_selected(
             view,
             cache,
-            read.book,
-            &read.selected,
-            read.cursor.as_deref(),
+            query.book,
+            &query.selected,
+            query.cursor.as_deref(),
             limit,
-            read.walk_steps,
+            query.walk_steps,
         )
     };
-    let mut walked = walk(read.limit)?;
-    if read.action == BulkAction::Delete {
-        let fitting = deletions_fitting_a_step(view, read, &walked.entries)?;
+    let mut walked = walk(query.limit)?;
+    if query.action == BulkAction::Delete {
+        let fitting = deletions_fitting_a_step(view, query, &walked.entries)?;
         if fitting < walked.entries.len() {
             walked = walk(fitting)?;
         }
     }
-    let entities = chosen(&walked.entries, &read.except);
-    let rewrites = match read.action {
+    let entities = chosen(&walked.entries, &query.except);
+    let rewrites = match query.action {
         BulkAction::MoveTo { kind, target } => {
-            relations::bulk_relation_rewrites(view, read.book, kind, target, &entities, true)?
+            relations::bulk_relation_rewrites(view, query.book, kind, target, &entities, true)?
         }
         BulkAction::AlsoPutIn { kind, target } => {
-            relations::bulk_relation_rewrites(view, read.book, kind, target, &entities, false)?
+            relations::bulk_relation_rewrites(view, query.book, kind, target, &entities, false)?
         }
         BulkAction::Delete | BulkAction::Set => Js::Arr(Vec::new()),
     };

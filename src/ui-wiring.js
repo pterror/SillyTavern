@@ -373,7 +373,7 @@ function greetingOf(greeting) {
 
 /**
  * @param {string} avatar
- * @param {import('./opening-state.js').CardGreetingsRead} card
+ * @param {import('./opening-state.js').CardGreetingList} card
  * @returns {import('@st/alternatives/server').ListedCard}
  */
 const listedCard = (avatar, card) => ({ avatar, ids: card.ids, greetings: card.texts, defaultPosition: card.defaultIndex });
@@ -405,12 +405,12 @@ async function listedAlternatives(context, target) {
         const offered = await chat.store.chats.cardGreetings(chat.tree);
         const openings = await chat.store.chats.openingAlternatives({ tree: chat.tree, actor: chat.actor, range: WHOLE, card: offered });
         const avatars = chat.avatar ? [chat.avatar] : [...new Set(offered.avatars.filter(a => a !== ''))];
-        const read = await Promise.all(avatars.map(avatar => readCardGreetings(chat.store, avatar)));
+        const cardGreetings = await Promise.all(avatars.map(avatar => readCardGreetings(chat.store, avatar)));
         return {
             alternatives: openings.alternatives.map(entry => alternativeOf(entry, chat.avatar)),
             current: openings.total > 0 ? openings.default_index : null,
-            cards: avatars.flatMap((avatar, i) => (read[i] ? [listedCard(avatar, /** @type {import('./opening-state.js').CardGreetingsRead} */ (read[i]))] : [])),
-            addsTo: chat.avatar && read[0] ? chat.avatar : null,
+            cards: avatars.flatMap((avatar, i) => (cardGreetings[i] ? [listedCard(avatar, /** @type {import('./opening-state.js').CardGreetingList} */ (cardGreetings[i]))] : [])),
+            addsTo: chat.avatar && cardGreetings[0] ? chat.avatar : null,
             openings: null,
         };
     }
@@ -545,7 +545,7 @@ const activationsPorts = {
         for (const ref of refs) {
             if (!ref || descriptions.has(ref.entry)) continue;
             const [entry, world] = await Promise.all([
-                store.lib.store.worldRead('worldbuildingEntry', { book: BigInt(ref.book), entry: BigInt(ref.entry) }),
+                store.lib.store.worldQuery('worldbuildingEntry', { book: BigInt(ref.book), entry: BigInt(ref.entry) }),
                 worldbuildingPorts.readWorld(user, ref.book),
             ]);
             if (entry && !entry.deleted && world) descriptions.set(ref.entry, {
@@ -694,14 +694,14 @@ const NO_STATS = { userMsgs: 0, charMsgs: 0, userWords: 0, charWords: 0, swipes:
 
 const usageStats = usageStatsArea({
     async totals(user) {
-        const { totals } = await (await libOf(user)).store.chatRead('stats', { owners: [] });
+        const { totals } = await (await libOf(user)).store.chatQuery('stats', { owners: [] });
         return totals;
     },
     async character(user, avatar) {
         const lib = await libOf(user);
         const [id] = await lib.ids(TYPE.character, [avatar]);
         if (id === null || id === undefined) return NO_STATS;
-        const { owners: [stats] } = await lib.store.chatRead('stats', { owners: [id] });
+        const { owners: [stats] } = await lib.store.chatQuery('stats', { owners: [id] });
         return stats ?? NO_STATS;
     },
     async oldStatsFile(user) {
@@ -753,19 +753,19 @@ const worldbuildingPorts = {
     },
     async readCard(user, book, entry, limits) {
         const lib = await libOf(user);
-        const read = await lib.store.worldRead('worldbuildingEntry', { book: BigInt(book), entry: BigInt(entry) });
-        if (read === null || read.deleted) return null;
+        const entryPage = await lib.store.worldQuery('worldbuildingEntry', { book: BigInt(book), entry: BigInt(entry) });
+        if (entryPage === null || entryPage.deleted) return null;
         const [stored, form] = await Promise.all([lib.books.entryIn(BigInt(book), BigInt(entry)), lib.books.bookForm(BigInt(book))]);
         const { placement } = placementOf(stored && form ? entryAsWorld(stored, form.form) : {});
         return {
-            title: read.title,
-            keys: read.keys,
+            title: entryPage.title,
+            keys: entryPage.keys,
             placement: /** @type {import('@st/worldbuilding/protocol').Placement} */ (placement),
-            label: read.label,
-            picture: read.picture === null ? null : lookImageUrl(read.picture),
-            relations: read.relations.slice(0, limits.relations),
-            moreRelations: Math.max(0, read.relations.length - limits.relations),
-            text: read.text,
+            label: entryPage.label,
+            picture: entryPage.picture === null ? null : lookImageUrl(entryPage.picture),
+            relations: entryPage.relations.slice(0, limits.relations),
+            moreRelations: Math.max(0, entryPage.relations.length - limits.relations),
+            text: entryPage.text,
             textCut: false,
         };
     },
@@ -774,7 +774,7 @@ const worldbuildingPorts = {
     },
     async readOverview(user, { book, groupBy, sort, firstRank, endRank, layout }) {
         const lib = await libOf(user);
-        return withPictureUrls(await lib.store.worldRead('worldbuildingOverview', {
+        return withPictureUrls(await lib.store.worldQuery('worldbuildingOverview', {
             book: BigInt(book),
             groupBy: groupBy === null ? null : Number(groupBy),
             ...(groupBy === null && sort.by !== 'world' ? { sort: sort.by, descending: sort.descending } : {}),
@@ -787,11 +787,11 @@ const worldbuildingPorts = {
     },
     async stepOverview(user, { book, groupBy, layout, ...step }) {
         const lib = await libOf(user);
-        return lib.store.worldRead('worldbuildingStep', { book: BigInt(book), groupBy: groupBy === null ? null : Number(groupBy), ...regionLayout(layout), ...step });
+        return lib.store.worldQuery('worldbuildingStep', { book: BigInt(book), groupBy: groupBy === null ? null : Number(groupBy), ...regionLayout(layout), ...step });
     },
     async readPointingAt(user, { book, entry, layout, endRank, loaded, maxCards }) {
         const lib = await libOf(user);
-        const read = await lib.store.worldRead('worldbuildingPointingAt', {
+        const backlinks = await lib.store.worldQuery('worldbuildingPointingAt', {
             book: BigInt(book),
             entry: BigInt(entry),
             defaultEndRank: endRank,
@@ -800,11 +800,11 @@ const worldbuildingPorts = {
             cardTextCharacters: layout.cardTextCharacters,
             ...regionLayout(layout),
         });
-        return read === null ? null : withPictureUrls(read.sections);
+        return backlinks === null ? null : withPictureUrls(backlinks.sections);
     },
     async stepPointingAt(user, { book, entry, kind, layout, ...step }) {
         const lib = await libOf(user);
-        return lib.store.worldRead('worldbuildingStep', { book: BigInt(book), entry: BigInt(entry), groupBy: Number(kind), ...regionLayout(layout), ...step });
+        return lib.store.worldQuery('worldbuildingStep', { book: BigInt(book), entry: BigInt(entry), groupBy: Number(kind), ...regionLayout(layout), ...step });
     },
     async readRelationKinds(user, book) {
         const lib = await libOf(user);

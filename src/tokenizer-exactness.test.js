@@ -67,7 +67,7 @@ for (const name of fixtureFiles) {
         }
     }
 
-    let read = fixture;
+    let tokenizerFixture = fixture;
     if (fixture.file.sameContentAs) {
         const referencedPath = path.join(fixturesDir, `${fixture.file.sameContentAs}.json`);
         if (!fs.existsSync(referencedPath)) {
@@ -76,9 +76,9 @@ for (const name of fixtureFiles) {
             console.log(`not ok - ${descriptor}: no fixture ${fixture.file.sameContentAs}`);
             continue;
         }
-        read = JSON.parse(fs.readFileSync(referencedPath, 'utf8'));
+        tokenizerFixture = JSON.parse(fs.readFileSync(referencedPath, 'utf8'));
     }
-    const { filePath, getEncode } = locate(read.file, read.format);
+    const { filePath, getEncode } = locate(tokenizerFixture.file, tokenizerFixture.format);
 
     if (!fs.existsSync(filePath)) {
         summary.notRun++;
@@ -86,9 +86,9 @@ for (const name of fixtureFiles) {
         continue;
     }
     const sha256 = crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
-    if (sha256 !== read.sha256) {
+    if (sha256 !== tokenizerFixture.sha256) {
         summary.notRun++;
-        console.log(`not run: ${descriptor} (${filePath} has sha256 ${sha256}, the fixture is for ${read.sha256})`);
+        console.log(`not run: ${descriptor} (${filePath} has sha256 ${sha256}, the fixture is for ${tokenizerFixture.sha256})`);
         continue;
     }
 

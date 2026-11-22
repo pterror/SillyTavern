@@ -1,6 +1,6 @@
 import { ROW_FIELDS, SORTS, WORLD_SORT } from '@st/worldbuilding/protocol';
 import { TYPE } from '../library-codes.js';
-import { READER_VIEWS_FIELD } from '../world-info-engine.js';
+import { USER_VIEWS_FIELD } from '../world-info-engine.js';
 
 // The author's views: a field of the book, carried by a world file as `views`, each target named by its entry's key.
 export const WORLD_VIEWS_FIELD = 'views';
@@ -100,9 +100,9 @@ const axisWithTargets = (items, to) => items.flatMap(item => {
 
 /**
  * @param {unknown} text
- * @returns {import('@st/worldbuilding/server').ReaderViews}
+ * @returns {import('@st/worldbuilding/server').UserViews}
  */
-function readerViewsOf(text) {
+function userViewsOf(text) {
     let parsed;
     try {
         parsed = typeof text === 'string' ? JSON.parse(text) : null;
@@ -136,15 +136,15 @@ function storedWorldViews(entity) {
 
 /**
  * @param {bigint} id
- * @param {import('@st/worldbuilding/server').ReaderViews} reader
+ * @param {import('@st/worldbuilding/server').UserViews} userViews
  */
-const readerRecord = (id, reader) => (Object.keys(reader.changed).length === 0 && reader.own.length === 0
-    ? { kind: 'valueDelete', entity: id, field: READER_VIEWS_FIELD }
-    : { kind: 'textValue', entity: id, field: READER_VIEWS_FIELD, text: JSON.stringify(reader) });
+const userViewsRecord = (id, userViews) => (Object.keys(userViews.changed).length === 0 && userViews.own.length === 0
+    ? { kind: 'valueDelete', entity: id, field: USER_VIEWS_FIELD }
+    : { kind: 'textValue', entity: id, field: USER_VIEWS_FIELD, text: JSON.stringify(userViews) });
 
 /**
  * @param {{ libOf: (user: import('@st/server-ui').User) => Promise<any> }} options
- * @returns {Pick<import('@st/worldbuilding/server').Ports, 'readViews' | 'writeReaderViews' | 'changeWorldView'>}
+ * @returns {Pick<import('@st/worldbuilding/server').Ports, 'readViews' | 'writeUserViews' | 'changeWorldView'>}
  */
 export function worldbuildingViewPorts({ libOf }) {
     return {
@@ -162,16 +162,16 @@ export function worldbuildingViewPorts({ libOf }) {
             const entityOf = new Map(uids.map((uid, at) => [uid, ids[at] === null || ids[at] === undefined ? null : String(ids[at])]));
             return {
                 world: world.map(view => withTargets(view, uid => entityOf.get(uid) ?? null)),
-                reader: readerViewsOf(valueOf(READER_VIEWS_FIELD)?.text),
+                userViews: userViewsOf(valueOf(USER_VIEWS_FIELD)?.text),
             };
         },
-        async writeReaderViews({ user }, book, reader) {
+        async writeUserViews({ user }, book, userViews) {
             const lib = await libOf(user);
             const id = BigInt(book);
-            const done = await lib.books.inWorld(id, (form, commit) => commit([readerRecord(id, reader)]));
+            const done = await lib.books.inWorld(id, (form, commit) => commit([userViewsRecord(id, userViews)]));
             return done === 'missing' ? 'missing' : 'ok';
         },
-        async changeWorldView({ user }, book, viewId, change, reader) {
+        async changeWorldView({ user }, book, viewId, change, userViews) {
             const lib = await libOf(user);
             const id = BigInt(book);
             const [entity] = await lib.entities([id]);
@@ -186,7 +186,7 @@ export function worldbuildingViewPorts({ libOf }) {
                 next.length === 0
                     ? { kind: 'valueDelete', entity: id, field: WORLD_VIEWS_FIELD }
                     : { kind: 'jsonValue', entity: id, field: WORLD_VIEWS_FIELD, json: JSON.stringify(next) },
-                readerRecord(id, reader),
+                userViewsRecord(id, userViews),
             ]));
             return done === 'missing' ? 'missing' : 'ok';
         },

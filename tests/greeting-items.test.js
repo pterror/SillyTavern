@@ -108,7 +108,7 @@ describe('overwriting a stored card', () => {
      */
     async function draftOf(avatar, greeting) {
         const entity = await user.store.lib.entity(0, avatar);
-        return user.store.lib.store.chatRead('draft', { tree: entity?.id, greeting });
+        return user.store.lib.store.chatQuery('draft', { tree: entity?.id, greeting });
     }
 
     test('keeps ids and drafts only for unchanged greetings', async () => {

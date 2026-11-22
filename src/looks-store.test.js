@@ -66,8 +66,8 @@ const entryOf = async (book, uid) => String((await lib.ids(TYPE.entry, [`${book}
  * @param {string[]} things
  */
 async function rendered(things) {
-    const read = await looks.looksFor(uiUser, things);
-    return Object.fromEntries(things.map(t => [t, read.things[t] === NO_LOOK_STYLE ? null : read.styles[read.things[t]]]));
+    const foundLooks = await looks.looksFor(uiUser, things);
+    return Object.fromEntries(things.map(t => [t, foundLooks.things[t] === NO_LOOK_STYLE ? null : foundLooks.styles[foundLooks.things[t]]]));
 }
 
 const red = [{ property: 'color', value: 'red' }];

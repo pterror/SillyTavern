@@ -108,13 +108,13 @@ function ensureMigrated(directories) {
  */
 export function valuesAtPaths(settings, dottedPaths) {
     /** @type {Record<string, unknown>} */
-    const read = {};
+    const selectedSettings = {};
     for (const dottedPath of dottedPaths) {
         const dot = dottedPath.indexOf('.');
         const top = settings[dot === -1 ? dottedPath : dottedPath.slice(0, dot)];
-        setOwnProperty(read, dottedPath, structuredClone(dot === -1 ? top : getAtPath(top, dottedPath.slice(dot + 1))));
+        setOwnProperty(selectedSettings, dottedPath, structuredClone(dot === -1 ? top : getAtPath(top, dottedPath.slice(dot + 1))));
     }
-    return read;
+    return selectedSettings;
 }
 
 /** @param {import('./users.js').UserDirectoryList} directories */

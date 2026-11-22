@@ -3,10 +3,10 @@ import { lookImageUrl } from '@st/looks/look';
 /**
  * Every entry card in `read` with its picture's id as the picture's URL.
  * @template T
- * @param {T} read
+ * @param {T} root
  * @returns {T}
  */
-export function withPictureUrls(read) {
+export function withPictureUrls(root) {
     /** @param {unknown} part */
     const walk = part => {
         if (Array.isArray(part)) {
@@ -18,6 +18,6 @@ export function withPictureUrls(read) {
         if (cell.cell === 'entry' && typeof cell.picture === 'string') cell.picture = lookImageUrl(cell.picture);
         Object.values(cell).forEach(walk);
     };
-    walk(read);
-    return read;
+    walk(root);
+    return root;
 }

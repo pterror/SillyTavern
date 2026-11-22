@@ -380,9 +380,9 @@ export function worldInfoEngineTests(kind) {
             expect(await lorebook()).toBe('Lore');
             await books.rename('Lore', 'Lore 2');
             expect(await lorebook()).toBe('Lore 2');
-            const head = await library.store.chatRead('nextIds', {});
+            const head = await library.store.chatQuery('nextIds', {});
             await chats.mergeMetadata({ tree, at: null, set: { world_info: 'Lore 2' }, unset: [], actor });
-            expect(await library.store.chatRead('nextIds', {})).toEqual(head);
+            expect(await library.store.chatQuery('nextIds', {})).toEqual(head);
             expect(await books.delete('Lore 2')).toEqual({ characters: [], trees: [tree], choosers: [] });
             expect(await lorebook()).toBeUndefined();
             await books.write('Lore 2', { entries: {} });
@@ -434,7 +434,7 @@ export function worldInfoEngineTests(kind) {
                 [group, CHOICE.selected, lib.TYPE.group, 'g1'],
             ].sort((a, b) => (a[0] < b[0] ? -1 : 1)));
             expect(await choices()).toEqual([{ 0: ['Other'] }, {}, {}, { 0: ['Other'] }]);
-            expect(await library.store.worldRead('choosers', { book: id, limit: 10 })).toEqual({ choosers: [], more: false });
+            expect(await library.store.worldQuery('choosers', { book: id, limit: 10 })).toEqual({ choosers: [], more: false });
             await books.write('Lore 2', { entries: {} });
             expect(await choices()).toEqual([{ 0: ['Other'] }, {}, {}, { 0: ['Other'] }]);
         }, 120_000);
@@ -442,8 +442,8 @@ export function worldInfoEngineTests(kind) {
         test('writes and edits a large book per entry', async () => {
             const entries = Object.fromEntries(Array.from({ length: 12_000 }, (_, i) => [i, { uid: i, key: [`k${i}`], content: `c${i}`, displayIndex: i }]));
             await books.write('Big', { entries });
-            const read = /** @type {any} */ (await books.read('Big'));
-            expect(Object.keys(read.entries).length).toBe(12_000);
+            const worldFile = /** @type {any} */ (await books.read('Big'));
+            expect(Object.keys(worldFile.entries).length).toBe(12_000);
             expect(await books.editEntry('Big', 6000, { ...entries[6000], content: 'changed' })).toEqual({ entry: { ...entries[6000], content: 'changed' }, unreachedLoops: [] });
             expect((await books.write('Big', { entries: { ...entries, 6000: { ...entries[6000], content: 'changed' } } })).records).toBe(0);
         }, 300_000);
@@ -459,8 +459,8 @@ export function worldInfoEngineTests(kind) {
             const entries = Array.from({ length: 6 }, (_, i) => ({ keys: [`k${i}`], content: `c${i}`, extensions: { depth: i }, enabled: true, insertion_order: i, ...(i % 2 ? { id: i } : {}) }));
             const card = { spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'C', description: 'd', extensions: {}, character_book: { name: 'cb', entries, extensions: {} } } };
             await library.writeCard(directories, 'c.png', JSON.stringify(card));
-            const [read] = await library.cards(['c.png']);
-            expect(JSON.stringify(/** @type {any} */ (read).data.character_book)).toBe(JSON.stringify(card.data.character_book));
+            const [storedCard] = await library.cards(['c.png']);
+            expect(JSON.stringify(/** @type {any} */ (storedCard).data.character_book)).toBe(JSON.stringify(card.data.character_book));
             const next = JSON.parse(JSON.stringify(card));
             next.data.character_book.entries[2].content = 'changed';
             const { records } = await library.writeCard(directories, 'c.png', JSON.stringify(next));
@@ -484,8 +484,8 @@ export function worldInfoEngineTests(kind) {
             const { computeContentIdentityHash } = await import('../src/character-card-normalize.js');
             const hashesCurrent = async () => {
                 for (const avatar of ['a.png', 'b.png']) {
-                    const [read] = await library.cards([avatar]);
-                    expect(await library.findByHash(lib.HASH.identity, computeContentIdentityHash(read))).toBe(avatar);
+                    const [storedCard] = await library.cards([avatar]);
+                    expect(await library.findByHash(lib.HASH.identity, computeContentIdentityHash(storedCard))).toBe(avatar);
                 }
             };
             await books.write('Lore', { entries: {} });
@@ -546,8 +546,8 @@ export function worldInfoEngineTests(kind) {
             const linked = async (/** @type {string} */ world) => (await library.query({ world, includeRows: false, includeHashes: true })).hashRows.map((/** @type {any} */ row) => row.id).sort();
             const { computeContentIdentityHash } = await import('../src/character-card-normalize.js');
             const hashCurrent = async (/** @type {string} */ avatar) => {
-                const [read] = await library.cards([avatar]);
-                expect(await library.findByHash(lib.HASH.identity, computeContentIdentityHash(read))).toBe(avatar);
+                const [storedCard] = await library.cards([avatar]);
+                expect(await library.findByHash(lib.HASH.identity, computeContentIdentityHash(storedCard))).toBe(avatar);
             };
             for (const name of ['A', 'B', 'C', 'D']) await books.write(name, { entries: {} });
             await library.writeCard(directories, 'a.png', card('A'));
@@ -627,8 +627,8 @@ export function worldInfoEngineTests(kind) {
             const linked = async (/** @type {string} */ world) => (await library.query({ world, includeRows: false, includeHashes: true })).hashRows.map((/** @type {any} */ row) => row.id);
             const { computeContentIdentityHash } = await import('../src/character-card-normalize.js');
             const hashCurrent = async () => {
-                const [read] = await library.cards(['n.png']);
-                expect(await library.findByHash(lib.HASH.identity, computeContentIdentityHash(read))).toBe('n.png');
+                const [storedCard] = await library.cards(['n.png']);
+                expect(await library.findByHash(lib.HASH.identity, computeContentIdentityHash(storedCard))).toBe('n.png');
             };
             for (const name of ['A', 'B', 'C']) await books.write(name, { entries: {} });
             await library.writeCard(directories, 'n.png', card(''));
@@ -692,10 +692,10 @@ export function worldInfoEngineTests(kind) {
                 const records = linkListRecords(/** @type {any} */ (stored).id, characterLinks(stored).items, linkList(main, extras));
                 if (records.length) await library.store.commit(records);
                 const [after] = await library.entities(await library.ids(lib.TYPE.character, ['a.png']));
-                const read = characterLinks(after);
-                expect(read.main).toBe(main === null ? null : main);
-                expect(read.extras).toEqual(extras);
-                expect(read.items.length).toBe(main === null && extras.length === 0 ? 0 : extras.length + 1);
+                const links = characterLinks(after);
+                expect(links.main).toBe(main === null ? null : main);
+                expect(links.extras).toEqual(extras);
+                expect(links.items.length).toBe(main === null && extras.length === 0 ? 0 : extras.length + 1);
                 expect(/** @type {any} */ (after).link?.book ?? null).toBe(main);
             }
         }, 120_000);

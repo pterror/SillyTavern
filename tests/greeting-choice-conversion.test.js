@@ -26,14 +26,14 @@ test('converts a remembered greeting position to the greeting id', async () => {
     for (const [session, tree] of [[sessions[0], p], [sessions[1], q], [sessions[2], p]]) {
         await chats.chooseCardGreeting({ tree, greeting: null, actor: { user: 'u', session } });
     }
-    const ids = await lib.store.chatRead('ids', { space: 1, keys: sessions });
-    const [u] = await lib.store.chatRead('ids', { space: 2, keys: ['u'] });
+    const ids = await lib.store.chatQuery('ids', { space: 1, keys: sessions });
+    const [u] = await lib.store.chatQuery('ids', { space: 2, keys: ['u'] });
     await lib.store.commit([
         { kind: 'openingChoice', session: ids[0], user: u, tree: p, index: 1 },
         { kind: 'openingChoice', session: ids[1], user: u, tree: q, index: 5 },
         { kind: 'openingChoice', session: ids[2], user: u, tree: p, index: 0 },
     ]);
-    const order = async () => (await lib.store.chatRead('conversations', { limit: 10 })).map(c => c.session);
+    const order = async () => (await lib.store.chatQuery('conversations', { limit: 10 })).map(c => c.session);
     const before = await order();
 
     expect(await convertGreetingChoices(lib, 'u')).toBe(3);
@@ -218,7 +218,7 @@ test('keeps the first copy of a duplicate greeting and repoints references', asy
     const model = await lib.greetingModel('twice.png');
     expect(model.greetings.map(g => [g.id, g.text])).toEqual([[0, 'Same'], [1, 'Other']]);
     expect(model.defaultId).toBe(0);
-    const [sid] = await lib.store.chatRead('ids', { space: 1, keys: [session] });
+    const [sid] = await lib.store.chatQuery('ids', { space: 1, keys: [session] });
     expect(await after.cardChoice(sid, tree)).toEqual({ card: tree, id: 0, epoch: model.defaultEpoch });
     expect(await selectedGreeting(lib, session, 'twice.png')).toBe(0);
     expect((await after.openings(tree)).map(o => o.message.extra.greeting_id)).toEqual([0]);

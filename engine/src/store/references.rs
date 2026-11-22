@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::StoreError;
 use super::book_stats::{book_stat, entry_stat};
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::books::{BOOK, OWNED};
 use super::derive::{Out, View};
 use super::kinds::{key, text_value};
@@ -376,13 +376,13 @@ struct LinkLookup<'a, 'b> {
     entry: u64,
     flags: (u64, u64),
     reads: usize,
-    reads_at_most: usize,
+    max_reads: usize,
     candidates: BTreeMap<u64, Candidate>,
 }
 
 impl LinkLookup<'_, '_> {
     fn spend(&mut self, reads: usize) -> bool {
-        if self.reads + reads > self.reads_at_most {
+        if self.reads + reads > self.max_reads {
             return false;
         }
         self.reads += reads;
@@ -511,14 +511,14 @@ impl LinkLookup<'_, '_> {
 }
 
 /// The entries whose names `text` may write, each with those names and its matching flags, for the matcher to check:
-/// every name the index finds in the text's fold, then every name checked one by one, in at most `reads_at_most`
+/// every name the index finds in the text's fold, then every name checked one by one, in at most `max_reads`
 /// reads. `complete` is false when the bound came first; what was found until then is kept.
 pub fn link_candidates(
     view: &View,
     book: u64,
     entry: u64,
     text: &str,
-    reads_at_most: usize,
+    max_reads: usize,
 ) -> Result<Js, StoreError> {
     let flags = match entity_info(view, book)? {
         Some((BOOK, _, _)) => (WORLD_CASE_SENSITIVE, WORLD_MATCH_WHOLE_WORDS),
@@ -531,7 +531,7 @@ pub fn link_candidates(
         entry,
         flags,
         reads: 0,
-        reads_at_most,
+        max_reads,
         candidates: BTreeMap::new(),
     };
     let folded = names_fold(text);

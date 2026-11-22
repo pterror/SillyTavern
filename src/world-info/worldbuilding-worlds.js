@@ -53,7 +53,7 @@ async function worldsOf(lib) {
     const books = [];
     let after;
     for (;;) {
-        const page = await lib.store.worldRead('books', { after, limit: PAGE });
+        const page = await lib.store.worldQuery('books', { after, limit: PAGE });
         books.push(...page.books);
         if (!page.more) break;
         after = books[books.length - 1].key;
@@ -67,7 +67,7 @@ async function worldsOf(lib) {
  * @returns {Promise<string | null>}
  */
 async function worldKey(lib, book) {
-    const [found] = await lib.store.worldRead('resolved', { ids: [book] });
+    const [found] = await lib.store.worldQuery('resolved', { ids: [book] });
     return found && found.id === book && found.defined && typeof found.key === 'string' ? found.key : null;
 }
 
@@ -136,7 +136,7 @@ function withoutPictures(world) {
 async function chosen(lib, owner, slot) {
     if (owner === null) return [];
     /** @type {{ slot: number, books: { id: bigint, key: string | null }[] }[][]} */
-    const [slots] = await lib.store.worldRead('choices', { owners: [owner] });
+    const [slots] = await lib.store.worldQuery('choices', { owners: [owner] });
     const books = slots.find(s => s.slot === slot)?.books ?? [];
     return /** @type {{ id: bigint, key: string }[]} */ (books.filter(b => typeof b.key === 'string'));
 }
@@ -147,17 +147,17 @@ async function chosen(lib, owner, slot) {
  * @returns {Promise<number>}
  */
 async function entryCount(lib, book) {
-    return (await lib.store.worldRead('bookStats', { book, entries: [] })).entries;
+    return (await lib.store.worldQuery('bookStats', { book, entries: [] })).entries;
 }
 
 /**
- * @param {import('../world-info-engine.js').NamesOfferRead} read
+ * @param {import('../world-info-engine.js').NamesOfferRead} nameSuggestion
  * @returns {import('@st/worldbuilding/protocol').NamesOffer | null}
  */
-function namesOfferOf(read) {
-    const running = read.state === 'marking' || read.state === 'undoing' ? read.state : null;
-    if (running === null && !namesOfferShown(read)) return null;
-    return { entries: read.offeredEntries, example: read.example, running, marked: read.marks };
+function namesOfferOf(nameSuggestion) {
+    const running = nameSuggestion.state === 'marking' || nameSuggestion.state === 'undoing' ? nameSuggestion.state : null;
+    if (running === null && !namesOfferShown(nameSuggestion)) return null;
+    return { entries: nameSuggestion.offeredEntries, example: nameSuggestion.example, running, marked: nameSuggestion.marks };
 }
 
 /**
@@ -373,11 +373,11 @@ export function worldbuildingWorldPorts({ libOf, booksChanged }) {
             return deleted ? { next: next === null ? null : String(next.id) } : 'missing';
         },
         async importWorld(who, file) {
-            const read = worldFromFile(await fs.promises.readFile(file.path));
-            if ('refused' in read) return read;
+            const imported = worldFromFile(await fs.promises.readFile(file.path));
+            if ('refused' in imported) return imported;
             const name = path.parse(file.name).name.trim();
             if (name === '') return { refused: 'The file needs a name for the world to take.' };
-            const { fonts, ...world } = withoutPictures(read.world);
+            const { fonts, ...world } = withoutPictures(imported.world);
             const kept = await putFontsOfFile(who.user.directories.root, fonts);
             const made = await writeNew(who, name, world);
             if ('book' in made) await withFonts(await libOf(who.user), BigInt(made.book), kept);
@@ -392,9 +392,9 @@ export function worldbuildingWorldPorts({ libOf, booksChanged }) {
                 return { fileName: `${name}.json`, json: JSON.stringify(withoutPictures({ name, ...(await lib.books.cardBookAsWorld(BigInt(book))) })) };
             }
             const key = await worldKey(lib, BigInt(book));
-            const read = key === null ? null : await lib.books.read(key);
-            if (key === null || read === null) return null;
-            const data = withoutPictures(read);
+            const worldFile = key === null ? null : await lib.books.read(key);
+            if (key === null || worldFile === null) return null;
+            const data = withoutPictures(worldFile);
             const fonts = await worldFontsForFile(lib, user.directories.root, BigInt(book));
             return { fileName: `${key}.json`, json: JSON.stringify(fonts.length > 0 ? { ...data, fonts } : data) };
         },

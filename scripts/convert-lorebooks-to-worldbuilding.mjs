@@ -39,7 +39,7 @@ for (const handle of users) {
     try {
         let books = null;
         do {
-            const page = await lib.store.worldRead('books', { after: books, limit: 1000 });
+            const page = await lib.store.worldQuery('books', { after: books, limit: 1000 });
             for (const book of page.books) rewritten += await lib.books.relationsByEntity(book.id);
             books = page.more ? page.books[page.books.length - 1].key : null;
         } while (books !== null);

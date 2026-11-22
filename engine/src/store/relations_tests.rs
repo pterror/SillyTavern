@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::books::{BOOK, ENTRY, EntryKey};
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::relations::{
     self, DELETION_IN_PROGRESS, RETAINED_RELATIONS_BY_KIND, RETAINED_RELATIONS_BY_TARGET, KIND_MERGE_RECORDS_DUE,
     KINDS_BEING_MERGED, RELATIONS_BY_TARGET, RELATIONS_OF_DELETED_ENTRIES_BY_KIND, RELATIONS_OF_ENTRY,
@@ -147,7 +147,7 @@ pub(super) fn book(store: &Store, id: u64, key: &str) {
 }
 
 fn read<T>(store: &Store, field: impl FnOnce(&derive::View) -> StoreResult<T>) -> T {
-    store.chat_read(field).unwrap()
+    store.chat_query(field).unwrap()
 }
 
 const B: u64 = 1;

@@ -14,12 +14,12 @@ import {
     KEY_SUGGESTIONS_VIEW,
     LAST_CHANGE_VIEW,
     LOOPS_LEFT_BY_JOBS_VIEW,
-    MAX_CARDS_PER_READ,
-    MENTION_CHECKS_PER_READ,
+    MAX_CARDS_PER_REQUEST,
+    MENTION_CHECKS_PER_REQUEST,
     OVERVIEW_VIEW,
     POINTING_AT_VIEW,
-    READ_REFUSAL,
-    readFitsTheBudget,
+    CARD_LIMIT_ERROR,
+    requestFitsBudget,
     sameLayout,
     RELATION_KINDS_VIEW,
     RESULTS_VIEW,
@@ -27,9 +27,9 @@ import {
     SELECTION_VIEW,
     SELECTION_WALK_STEPS,
     stepFitsTheBudget,
-    topLevelPerRead,
-    TEXT_LINK_READS_PER_READ,
-    WALK_STEPS_PER_READ,
+    topLevelPerRequest,
+    TEXT_LINK_READS_PER_REQUEST,
+    WALK_STEPS_PER_REQUEST,
     WORLD_VIEW,
     WORLDS_VIEW,
     VIEWS_VIEW,
@@ -114,13 +114,13 @@ export type PagesRun = { from: string | null; pages: number };
 // names its text writes, looked for in at most `textLinkReads` reads.
 export type EntryRequest = { mentions: PagesRun; mentionChecks: number; textLinkReads: number };
 
-// The top-level entries the tab has read, from the first to `endRank`, streamed a read's worth (topLevelPerRead) a part.
+// The top-level entries the tab has read, from the first to `endRank`, streamed a read's worth (topLevelPerRequest) a part.
 export type CurrentOverview = Grouping & { sort: ViewSort; endRank: number; layout: OverviewLayout };
 
 // `sort`: a field's sort reads the world ungrouped (`groupBy` null); grouped, the world's order.
-export type OverviewRead = Grouping & { sort: ViewSort; firstRank: number; endRank: number; layout: OverviewLayout };
+export type OverviewQuery = Grouping & { sort: ViewSort; firstRank: number; endRank: number; layout: OverviewLayout };
 
-export type OverviewRangeRead = { topLevelCount: number; firstRank: number; entries: OverviewCell[] };
+export type OverviewRange = { topLevelCount: number; firstRank: number; entries: OverviewCell[] };
 
 // `groupBy` undefined: the world's default grouping, its first relation kind (none when it has none). `around`: an
 // occurrence whose top-level entry the read reaches.
@@ -153,7 +153,7 @@ export type RelationChange = { entry: string; kind: string; target: string } & (
 
 export type RelationChangeAnswer = { refused: string } | { unreachedLoops: UnreachedLoop[] } | 'missing';
 
-export type EntryRead =
+export type EntryContent =
     | (Omit<OpenEntryView, 'book' | 'entry' | 'mentionedIn'> & { mentionedIn: MentionedIn })
     | { deleted: true }
     | null;
@@ -191,7 +191,7 @@ export type ResultsQuery = {
     walkSteps: number;
 };
 
-export type ResultsRead = {
+export type SearchResults = {
     chips: { kindName: string | null; target: Named | null }[];
     pages: { cursor: string | null; entries: EntryCell[]; next: string | null }[];
 };
@@ -208,7 +208,7 @@ export type SessionSelection = {
     except: string[];
 };
 
-export type SelectionRead = Omit<Extract<SelectionView, { base: unknown }>, 'book' | 'base'>;
+export type SelectionCount = Omit<Extract<SelectionView, { base: unknown }>, 'book' | 'base'>;
 
 // The reader's layer over a world's views: changed copies of the world's, by id, and views of the reader's own.
 export type CellsQuery = {
@@ -222,28 +222,28 @@ export type CellsQuery = {
     walkSteps: number;
 };
 
-export type CellRead = { entries: CellCard[]; count: number; capped: boolean; more: boolean };
+export type CellPage = { entries: CellCard[]; count: number; capped: boolean; more: boolean };
 
-export type ReaderViews = { changed: Record<string, SavedView>; own: SavedView[] };
+export type UserViews = { changed: Record<string, SavedView>; own: SavedView[] };
 
-export type StoredViews = { world: SavedView[]; reader: ReaderViews };
+export type StoredViews = { world: SavedView[]; userViews: UserViews };
 
 export type Ports = {
     readViews(user: User, book: string): Promise<StoredViews | null>;
-    writeReaderViews(who: Who, book: string, reader: ReaderViews): Promise<'ok' | 'missing'>;
+    writeUserViews(who: Who, book: string, userViews: UserViews): Promise<'ok' | 'missing'>;
     // Renames or deletes the world's view `id`, and writes the reader's layer, in one write.
     changeWorldView(
         who: Who,
         book: string,
         id: string,
         change: { name: string } | { deleted: true },
-        reader: ReaderViews,
+        userViews: UserViews,
     ): Promise<'ok' | 'missing' | 'no view'>;
     // What rows show of each entry, in the order asked; null for one that isn't a live entry of the world.
     // `tokens`: also count each entry's tokens.
     readFacts(user: User, book: string, entries: string[], tokens: boolean): Promise<(EntryFacts | null)[]>;
     // Each cell's entries (its first `limit`) and count: those passing the filter and every one of its items.
-    readCells(user: User, query: CellsQuery): Promise<CellRead[]>;
+    readCells(user: User, query: CellsQuery): Promise<CellPage[]>;
     // The looks of the things a view draws, as the view is read: the session's views' things are what a look's edit
     // answers looks for.
     // `adding`: the things are drawn besides those the view's earlier parts drew.
@@ -291,7 +291,7 @@ export type Ports = {
     markTitleKeysAsNames(who: Who, book: string): Promise<NamesOfferChange>;
     declineNamesOffer(who: Who, book: string): Promise<NamesOfferChange>;
     undoMarkTitleKeysAsNames(who: Who, book: string): Promise<NamesOfferChange>;
-    readOverview(user: User, query: OverviewRead): Promise<OverviewRangeRead | null>;
+    readOverview(user: User, query: OverviewQuery): Promise<OverviewRange | null>;
     stepOverview(user: User, query: Grouping & { layout: OverviewLayout } & OverviewStep): Promise<StepLanding | null>;
     readPointingAt(user: User, query: PointingAtQuery): Promise<PointingAtSection[] | null>;
     stepPointingAt(
@@ -300,7 +300,7 @@ export type Ports = {
     ): Promise<StepLanding | null>;
     readRelationKinds(user: User, book: string): Promise<RelationKind[] | null>;
     labelEntries(user: User, book: string, entries: string[]): Promise<(Named | null)[]>;
-    readResults(user: User, query: ResultsQuery): Promise<ResultsRead>;
+    readResults(user: User, query: ResultsQuery): Promise<SearchResults>;
     findEntries(user: User, query: { book: string; query: string; limit: number }): Promise<Found>;
     // The user's characters and tags whose names have the words, for an entry's character filter.
     findCharacters(
@@ -309,7 +309,7 @@ export type Ports = {
     ): Promise<Omit<Extract<CharactersFoundView, { characters: unknown }>, 'query'>>;
     readLoopsLeftByJobs(user: User, book: string): Promise<UnreachedLoop[]>;
     // `walkSteps`: the keys a chips-only count's walk reads.
-    readSelection(user: User, selection: SessionSelection, walkSteps: number): Promise<SelectionRead | null>;
+    readSelection(user: User, selection: SessionSelection, walkSteps: number): Promise<SelectionCount | null>;
     // A delete answers `deleted`: its own id (`set`), and the entry's label when it took one.
     startBulk(
         who: Who,
@@ -348,7 +348,7 @@ export type Ports = {
         changes: RelationChange[],
         loopCheckLimit: number,
     ): Promise<RelationChangeAnswer>;
-    readEntry(user: User, book: string, entry: string, requested: EntryRequest): Promise<EntryRead>;
+    readEntry(user: User, book: string, entry: string, requested: EntryRequest): Promise<EntryContent>;
     readKeySharers(
         user: User,
         query: { book: string; entry: string; key: string; limit: number },
@@ -488,7 +488,7 @@ const renderedLayout = ({ groupBy, layout }: Grouping & { layout: OverviewLayout
     groupBy === null ? { ...layout, regionsByNestingLevel: [] } : layout;
 
 export const pageSizeOf = (overview: Grouping & { layout: OverviewLayout }): number =>
-    topLevelPerRead(renderedLayout(overview));
+    topLevelPerRequest(renderedLayout(overview));
 
 export function rangeAround(rank: number, firstRank: number, endRank: number): { firstRank: number; endRank: number } {
     if (rank >= firstRank && rank < endRank) return { firstRank, endRank };
@@ -624,8 +624,8 @@ export function renderedThings(view: string, value: unknown): string[] {
 
 // The tabs of a world's views: the world's, each as the reader changed it, then the reader's own.
 export const tabsOf = (stored: StoredViews): SavedView[] => [
-    ...stored.world.map((view) => stored.reader.changed[view.id] ?? view),
-    ...stored.reader.own,
+    ...stored.world.map((view) => stored.userViews.changed[view.id] ?? view),
+    ...stored.userViews.own,
 ];
 
 const sameView = (one: SavedView, other: SavedView): boolean => JSON.stringify(one) === JSON.stringify(other);
@@ -881,16 +881,16 @@ export function worldbuildingArea(ports: Ports) {
         if (!open) return NO_ENTRY;
         const { book, current } = open;
         const { generation, ...mentions } = current.mentions;
-        const read = await ports.readEntry(context.user, book, current.entry, {
+        const entryContent = await ports.readEntry(context.user, book, current.entry, {
             mentions,
-            mentionChecks: MENTION_CHECKS_PER_READ,
-            textLinkReads: TEXT_LINK_READS_PER_READ,
+            mentionChecks: MENTION_CHECKS_PER_REQUEST,
+            textLinkReads: TEXT_LINK_READS_PER_REQUEST,
         });
-        if (read === null) return NO_ENTRY;
-        if (read.deleted === true) return { book, entry: current.entry, deleted: true, label: current.label };
+        if (entryContent === null) return NO_ENTRY;
+        if (entryContent.deleted === true) return { book, entry: current.entry, deleted: true, label: current.label };
         const taggedCursor = tagged(generation);
         const mentionedIn = {
-            pages: read.mentionedIn.pages.map((page) => ({
+            pages: entryContent.mentionedIn.pages.map((page) => ({
                 ...page,
                 cursor: taggedCursor(page.cursor),
                 next: taggedCursor(page.next),
@@ -901,10 +901,10 @@ export function worldbuildingArea(ports: Ports) {
         if (world?.overview.book === book && world.entry?.entry === current.entry) {
             bySession.set(context.session, {
                 ...state,
-                world: { ...world, entry: { ...world.entry, label: read.label } },
+                world: { ...world, entry: { ...world.entry, label: entryContent.label } },
             });
         }
-        return { book, entry: current.entry, ...read, mentionedIn };
+        return { book, entry: current.entry, ...entryContent, mentionedIn };
     };
 
     const readPointingAtView = async (context: ViewContext): Promise<PointingAtView> => {
@@ -918,7 +918,7 @@ export function worldbuildingArea(ports: Ports) {
             layout: pointingAt.layout,
             endRank: pointingAt.endRank,
             loaded: pointingAt.ranges,
-            maxCards: MAX_CARDS_PER_READ,
+            maxCards: MAX_CARDS_PER_REQUEST,
         });
         await withFacts(
             context,
@@ -932,7 +932,7 @@ export function worldbuildingArea(ports: Ports) {
         const current = stateOf(context.session).filter;
         const overview = overviewOf(context.session);
         if (!current || overview?.book !== current.book) return NO_RESULTS;
-        const read = await ports.readResults(context.user, {
+        const searchResults = await ports.readResults(context.user, {
             book: current.book,
             groupBy: overview.groupBy,
             layout: overview.layout,
@@ -940,13 +940,13 @@ export function worldbuildingArea(ports: Ports) {
             chips: current.chips.map(({ kind, target, depth }) => ({ kind, target, depth })),
             pageSize: current.pageSize,
             ...current.run,
-            walkSteps: WALK_STEPS_PER_READ,
+            walkSteps: WALK_STEPS_PER_REQUEST,
         });
         const chips = current.chips.map((chip, at) => {
-            const target = read.chips[at]?.target ?? null;
+            const target = searchResults.chips[at]?.target ?? null;
             return {
                 ...chip,
-                kindName: read.chips[at]?.kindName ?? null,
+                kindName: searchResults.chips[at]?.kindName ?? null,
                 label: target ?? chip.label,
                 targetDeleted: !target,
             };
@@ -955,9 +955,9 @@ export function worldbuildingArea(ports: Ports) {
         await withFacts(
             context,
             current.book,
-            read.pages.flatMap((page) => entryCellsOf(page.entries)),
+            searchResults.pages.flatMap((page) => entryCellsOf(page.entries)),
         );
-        const pages = read.pages.map((page) => ({
+        const pages = searchResults.pages.map((page) => ({
             cursor: taggedCursor(page.cursor),
             entries: page.entries,
             next: taggedCursor(page.next),
@@ -1006,7 +1006,7 @@ export function worldbuildingArea(ports: Ports) {
                 ? (pages.pages[cellKey(column, row)] ?? 1)
                 : 1;
         const cells = cellsOf(columns.length, rows.length);
-        const cardsAtMost = Math.floor(MAX_CARDS_PER_READ / ((1 + CELL_HEADS_ABOVE) * Math.max(1, cells.length)));
+        const cardsAtMost = Math.floor(MAX_CARDS_PER_REQUEST / ((1 + CELL_HEADS_ABOVE) * Math.max(1, cells.length)));
         const requested = [
             ...[...columns, ...rows].map((item) => ({ items: [item], limit: 0 })),
             ...cells.map(({ column, row }) => ({
@@ -1017,7 +1017,7 @@ export function worldbuildingArea(ports: Ports) {
                 limit: Math.min(cardsAtMost, pagesOf(column, row) * CELL_CARDS_PER_PAGE),
             })),
         ];
-        const [read, kinds, labels] = await Promise.all([
+        const [cellPages, kinds, labels] = await Promise.all([
             ports.readCells(context.user, {
                 book,
                 groupBy: overview.groupBy,
@@ -1026,7 +1026,7 @@ export function worldbuildingArea(ports: Ports) {
                 chips: (filtered?.chips ?? []).map(({ kind, target, depth }) => ({ kind, target, depth })),
                 cells: requested,
                 countUpTo: CELL_COUNT_LIMIT,
-                walkSteps: Math.max(1, Math.floor(WALK_STEPS_PER_READ / requested.length)),
+                walkSteps: Math.max(1, Math.floor(WALK_STEPS_PER_REQUEST / requested.length)),
             }),
             ports.readRelationKinds(context.user, book),
             ports.labelEntries(
@@ -1038,7 +1038,7 @@ export function worldbuildingArea(ports: Ports) {
         let labelAt = 0;
         const header = (item: AxisItem, at: number): AxisHeader => {
             const target = typeof item.is === 'object' ? (labels[labelAt++] ?? null) : null;
-            const counted = read[at];
+            const counted = cellPages[at];
             return {
                 item,
                 kindName: kinds?.find((kind) => kind.id === item.kind)?.name ?? null,
@@ -1051,7 +1051,7 @@ export function worldbuildingArea(ports: Ports) {
         };
         const headers = [...columns, ...rows].map(header);
         const rendered: AxisCell[] = cells.map(({ column, row }, at) => {
-            const cell = read[headers.length + at];
+            const cell = cellPages[headers.length + at];
             return {
                 column,
                 row,
@@ -1087,8 +1087,8 @@ export function worldbuildingArea(ports: Ports) {
         const { book, groupBy, endRank } = overview;
         const sort = groupBy === null ? overview.sort : WORLD_SORT;
         const pageSize = pageSizeOf(overview);
-        const page = async (at: number): Promise<OverviewRangeRead | null> => {
-            const read = await ports.readOverview(context.user, {
+        const page = async (at: number): Promise<OverviewRange | null> => {
+            const overviewRange = await ports.readOverview(context.user, {
                 book,
                 groupBy,
                 sort,
@@ -1096,8 +1096,8 @@ export function worldbuildingArea(ports: Ports) {
                 endRank: Math.min(endRank, (at + 1) * pageSize),
                 layout: renderedLayout(overview),
             });
-            if (read) await withFacts(context, book, entryCellsOf(read.entries));
-            return read;
+            if (overviewRange) await withFacts(context, book, entryCellsOf(overviewRange.entries));
+            return overviewRange;
         };
         const first = await page(0);
         if (!first) {
@@ -1117,11 +1117,11 @@ export function worldbuildingArea(ports: Ports) {
         const head = { book, groupBy, topLevelCount: first.topLevelCount, pageSize, pageCount, pages };
         yield sentCount !== null ? patch(head) : head;
         for (let at = 1; at < pageCount; at++) {
-            const read = await page(at);
-            if (!read) return;
+            const overviewRange = await page(at);
+            if (!overviewRange) return;
             yield patch({
-                topLevelCount: read.topLevelCount,
-                pages: { [at]: { firstRank: read.firstRank, entries: read.entries } },
+                topLevelCount: overviewRange.topLevelCount,
+                pages: { [at]: { firstRank: overviewRange.firstRank, entries: overviewRange.entries } },
             });
         }
     };
@@ -1129,8 +1129,8 @@ export function worldbuildingArea(ports: Ports) {
     const readSelectionView = async (context: ViewContext): Promise<SelectionView> => {
         const selection = currentSelection(context.session);
         if (!selection) return NOTHING_SELECTED;
-        const read = await ports.readSelection(context.user, selection, SELECTION_WALK_STEPS);
-        return read ? { book: selection.book, base: selection.base, ...read } : NOTHING_SELECTED;
+        const selectionCount = await ports.readSelection(context.user, selection, SELECTION_WALK_STEPS);
+        return selectionCount ? { book: selection.book, base: selection.base, ...selectionCount } : NOTHING_SELECTED;
     };
 
     const selected = (context: ActionContext, selection: SessionSelection | null): ActionResult => {
@@ -1376,15 +1376,15 @@ export function worldbuildingArea(ports: Ports) {
                 const requested = stateOf(context.session).card;
                 if (requested === null) return NO_CARD;
                 const limits = { relations: CARD_RELATIONS_LIMIT };
-                const [reads, why] = await Promise.all([
+                const [fetchedCards, why] = await Promise.all([
                     Promise.all(requested.entries.map((at) => ports.readCard(context.user, at.book, at.entry, limits))),
                     requested.reply === null
                         ? requested.entries.map(() => null)
                         : ports.broughtUpBy(context, requested.reply, requested.entries),
                 ]);
                 const cards = requested.entries.flatMap((at, i): HoverCard[] => {
-                    const read = reads[i];
-                    return read ? [{ ...at, ...read, broughtUpBy: why[i] ?? null }] : [];
+                    const card = fetchedCards[i];
+                    return card ? [{ ...at, ...card, broughtUpBy: why[i] ?? null }] : [];
                 });
                 return { requested, cards };
             },
@@ -1394,13 +1394,13 @@ export function worldbuildingArea(ports: Ports) {
                 if (!state) return NO_VIEWS;
                 const stored = await ports.readViews(context.user, state.book);
                 if (!stored) return NO_VIEWS;
-                const ownIds = new Set(stored.reader.own.map((view) => view.id));
+                const ownIds = new Set(stored.userViews.own.map((view) => view.id));
                 const tabs = tabsOf(stored).map((view) => ({
                     id: view.id,
                     name: view.name,
                     shape: shapeOf(view.id === state.id && state.draft ? state.draft : view),
                     own: ownIds.has(view.id),
-                    changed: stored.reader.changed[view.id] !== undefined,
+                    changed: stored.userViews.changed[view.id] !== undefined,
                 }));
                 const saved = tabsOf(stored).find((view) => view.id === state.id) ?? null;
                 const current = state.draft ?? saved;
@@ -1423,17 +1423,22 @@ export function worldbuildingArea(ports: Ports) {
                 if (!open || open.current.sharersOf === null) return NO_KEY_SHARERS;
                 const { book } = open;
                 const { entry, sharersOf: key } = open.current;
-                const read = await ports.readKeySharers(context.user, { book, entry, key, limit: KEY_SHARERS_SHOWN });
-                return read ? { book, entry, key, ...read } : NO_KEY_SHARERS;
+                const sharingEntries = await ports.readKeySharers(context.user, {
+                    book,
+                    entry,
+                    key,
+                    limit: KEY_SHARERS_SHOWN,
+                });
+                return sharingEntries ? { book, entry, key, ...sharingEntries } : NO_KEY_SHARERS;
             },
             [KEY_SUGGESTIONS_VIEW]: async (context: ViewContext): Promise<KeySuggestionsView> => {
                 const requested = stateOf(context.session).suggestingKeys;
                 if (!requested) return NO_KEY_SUGGESTIONS;
-                const read = await ports.readKeySuggestions(context.user, {
+                const keySuggestions = await ports.readKeySuggestions(context.user, {
                     ...requested,
                     limit: KEY_SUGGESTIONS_LIMIT,
                 });
-                return read ? { ...requested, suggestions: read } : NO_KEY_SUGGESTIONS;
+                return keySuggestions ? { ...requested, suggestions: keySuggestions } : NO_KEY_SUGGESTIONS;
             },
             [POINTING_AT_VIEW]: readPointingAtView,
             [RESULTS_VIEW]: readResultsView,
@@ -1554,8 +1559,8 @@ export function worldbuildingArea(ports: Ports) {
                 relationChanged(context, { change: 'setWeak', ...relation }),
             'worldbuilding.showPointingAtRange': withOpenEntry(async (context, { current }, { kind, ...range }) => {
                 const { firstRank, endRank } = range;
-                if (!readFitsTheBudget(endRank - firstRank, current.pointingAt.layout))
-                    return { refused: READ_REFUSAL };
+                if (!requestFitsBudget(endRank - firstRank, current.pointingAt.layout))
+                    return { refused: CARD_LIMIT_ERROR };
                 const currentRange = { ...rangeOf(current.pointingAt, kind), firstRank, endRank };
                 rememberEntry(context.session, { ...current, pointingAt: withRange(current.pointingAt, currentRange) });
                 return { changed: [POINTING_AT_VIEW] };
@@ -1563,7 +1568,7 @@ export function worldbuildingArea(ports: Ports) {
             'worldbuilding.stepPointingAt': withOpenEntry(async (context, { book, current }, { kind, ...step }) => {
                 const { layout } = current.pointingAt;
                 const crossed = 'by' in step ? Math.abs(step.by) + 1 : 1;
-                if (!stepFitsTheBudget(crossed, layout)) return { refused: READ_REFUSAL };
+                if (!stepFitsTheBudget(crossed, layout)) return { refused: CARD_LIMIT_ERROR };
                 const { entry } = current;
                 const landed = await ports.stepPointingAt(context.user, { book, entry, kind, layout, ...step });
                 if (!landed) return { refused: 'That list is out of date.', changed: [POINTING_AT_VIEW] };
@@ -1826,7 +1831,7 @@ export function worldbuildingArea(ports: Ports) {
             'worldbuilding.showResults': async (context, { from, pages }) => {
                 const current = stateOf(context.session).filter;
                 if (!current) return { refused: NO_FILTER, changed: [RESULTS_VIEW] };
-                if (pages * current.pageSize > MAX_CARDS_PER_READ) return { refused: READ_REFUSAL };
+                if (pages * current.pageSize > MAX_CARDS_PER_REQUEST) return { refused: CARD_LIMIT_ERROR };
                 const stored = untagged(current.generation, from);
                 if (stored === undefined) return { refused: RESULTS_STALE, changed: [RESULTS_VIEW] };
                 remember(context.session, { filter: { ...current, run: { from: stored, pages } } });
@@ -1904,12 +1909,15 @@ export function worldbuildingArea(ports: Ports) {
                 const current = await currentView(context.user, context.session);
                 if (!current || current.state.book !== book) return { refused: NO_VIEW_OPEN, changed: [VIEWS_VIEW] };
                 if (!current.state.draft) return { changed: [VIEWS_VIEW] };
-                const { reader } = current.stored;
-                const own = reader.own.some((view) => view.id === current.state.id);
+                const { userViews } = current.stored;
+                const own = userViews.own.some((view) => view.id === current.state.id);
                 const next = own
-                    ? { ...reader, own: reader.own.map((view) => (view.id === current.state.id ? current.view : view)) }
-                    : { ...reader, changed: { ...reader.changed, [current.saved.id]: current.view } };
-                const done = await ports.writeReaderViews(who(context), book, next);
+                    ? {
+                          ...userViews,
+                          own: userViews.own.map((view) => (view.id === current.state.id ? current.view : view)),
+                      }
+                    : { ...userViews, changed: { ...userViews.changed, [current.saved.id]: current.view } };
+                const done = await ports.writeUserViews(who(context), book, next);
                 if (done === 'missing') return { refused: WORLD_MISSING, changed: [WORLDS_VIEW] };
                 remember(context.session, { view: { ...current.state, draft: null } });
                 return { changed: [VIEWS_VIEW] };
@@ -1922,11 +1930,11 @@ export function worldbuildingArea(ports: Ports) {
             'worldbuilding.resetView': async (context, { book, overview }) => {
                 const current = await currentView(context.user, context.session);
                 if (!current || current.state.book !== book) return { refused: NO_VIEW_OPEN, changed: [VIEWS_VIEW] };
-                const { reader, world } = current.stored;
+                const { userViews, world } = current.stored;
                 const worlds = world.find((view) => view.id === current.state.id);
                 if (!worlds) return { refused: NOT_THE_WORLDS_VIEW };
-                const { [current.saved.id]: _dropped, ...changed } = reader.changed;
-                const done = await ports.writeReaderViews(who(context), book, { ...reader, changed });
+                const { [current.saved.id]: _dropped, ...changed } = userViews.changed;
+                const done = await ports.writeUserViews(who(context), book, { ...userViews, changed });
                 if (done === 'missing') return { refused: WORLD_MISSING, changed: [WORLDS_VIEW] };
                 return showViewOf(context, book, current.state.id, null, worlds, overview);
             },
@@ -1935,7 +1943,7 @@ export function worldbuildingArea(ports: Ports) {
                 if (!stored) return { refused: WORLD_MISSING, changed: [WORLDS_VIEW] };
                 const current = await currentView(context.user, context.session);
                 const ids = new Set(tabsOf(stored).map((view) => view.id));
-                let n = stored.reader.own.length + 1;
+                let n = stored.userViews.own.length + 1;
                 while (ids.has(`own-${n}`)) n++;
                 const groupBy = overviewOf(context.session)?.groupBy ?? null;
                 const made: SavedView = {
@@ -1954,9 +1962,9 @@ export function worldbuildingArea(ports: Ports) {
                     id: `own-${n}`,
                     name: NEW_VIEW_NAME,
                 };
-                const done = await ports.writeReaderViews(who(context), book, {
-                    ...stored.reader,
-                    own: [...stored.reader.own, made],
+                const done = await ports.writeUserViews(who(context), book, {
+                    ...stored.userViews,
+                    own: [...stored.userViews.own, made],
                 });
                 if (done === 'missing') return { refused: WORLD_MISSING, changed: [WORLDS_VIEW] };
                 return showViewOf(context, book, made.id, null, made, overview);
@@ -1964,12 +1972,12 @@ export function worldbuildingArea(ports: Ports) {
             'worldbuilding.renameView': async (context, { book, view, name }) => {
                 const stored = await ports.readViews(context.user, book);
                 if (!stored) return { refused: WORLD_MISSING, changed: [WORLDS_VIEW] };
-                const { reader } = stored;
+                const { userViews } = stored;
                 const renamed = <T extends { name: string }>(item: T): T => ({ ...item, name });
-                const done = reader.own.some((own) => own.id === view)
-                    ? await ports.writeReaderViews(who(context), book, {
-                          ...reader,
-                          own: reader.own.map((own) => (own.id === view ? renamed(own) : own)),
+                const done = userViews.own.some((own) => own.id === view)
+                    ? await ports.writeUserViews(who(context), book, {
+                          ...userViews,
+                          own: userViews.own.map((own) => (own.id === view ? renamed(own) : own)),
                       })
                     : await ports.changeWorldView(
                           who(context),
@@ -1977,9 +1985,9 @@ export function worldbuildingArea(ports: Ports) {
                           view,
                           { name },
                           {
-                              ...reader,
+                              ...userViews,
                               changed: Object.fromEntries(
-                                  Object.entries(reader.changed).map(([id, item]) => [
+                                  Object.entries(userViews.changed).map(([id, item]) => [
                                       id,
                                       id === view ? renamed(item) : item,
                                   ]),
@@ -1996,15 +2004,21 @@ export function worldbuildingArea(ports: Ports) {
             'worldbuilding.deleteView': async (context, { book, view, overview }) => {
                 const stored = await ports.readViews(context.user, book);
                 if (!stored) return { refused: WORLD_MISSING, changed: [WORLDS_VIEW] };
-                const { reader } = stored;
-                const own = reader.own.some((item) => item.id === view);
-                const { [view]: _dropped, ...changed } = reader.changed;
+                const { userViews } = stored;
+                const own = userViews.own.some((item) => item.id === view);
+                const { [view]: _dropped, ...changed } = userViews.changed;
                 const done = own
-                    ? await ports.writeReaderViews(who(context), book, {
-                          ...reader,
-                          own: reader.own.filter((item) => item.id !== view),
+                    ? await ports.writeUserViews(who(context), book, {
+                          ...userViews,
+                          own: userViews.own.filter((item) => item.id !== view),
                       })
-                    : await ports.changeWorldView(who(context), book, view, { deleted: true }, { ...reader, changed });
+                    : await ports.changeWorldView(
+                          who(context),
+                          book,
+                          view,
+                          { deleted: true },
+                          { ...userViews, changed },
+                      );
                 if (done === 'missing') return { refused: WORLD_MISSING, changed: [WORLDS_VIEW] };
                 if (done === 'no view') return { refused: NO_SUCH_VIEW, changed: [VIEWS_VIEW] };
                 const state = stateOf(context.session).view;

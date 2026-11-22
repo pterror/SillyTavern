@@ -3,7 +3,7 @@ export const LEVELS = Object.freeze(['tab', 'chat', 'character', 'device', 'user
 export const ORDER_FIELD = 'levelOrder';
 
 export const KIND_LEVELS = Object.freeze({
-    reader: Object.freeze(['tab', 'device', 'user', 'default']),
+    appearance: Object.freeze(['tab', 'device', 'user', 'default']),
     background: LEVELS,
     generation: Object.freeze(['tab', 'chat', 'character', 'user', 'default']),
     browser: Object.freeze(['tab', 'chat', 'character', 'device', 'user', 'default']),

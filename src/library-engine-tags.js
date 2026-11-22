@@ -878,9 +878,9 @@ export class LibraryTags extends EventEmitter {
      * @returns {Promise<{ refused: TagRefusal[], records: object[], updated: { id: string, sort_order: number }[], warnings: string[] }>}
      */
     async applyMove(key, anchorKey, side) {
-        const read = await this.readMove(key, anchorKey);
-        if (read.refused.length > 0) return { refused: read.refused, records: [], updated: [], warnings: [] };
-        const ids = /** @type {bigint[]} */ ([read.moved, read.anchor]);
+        const tagMove = await this.readMove(key, anchorKey);
+        if (tagMove.refused.length > 0) return { refused: tagMove.refused, records: [], updated: [], warnings: [] };
+        const ids = /** @type {bigint[]} */ ([tagMove.moved, tagMove.anchor]);
         let [moved, anchor] = await this.orderInfo(ids);
         const none = { refused: [], records: [], updated: [], warnings: [] };
         const noRoom = () => ({ ...none, refused: [{ id: key, reason: 'no-room' }], warnings: [`[library-engine-tags] Couldn't move tag ${label(moved)} ${side} ${label(anchor)}: there is no room for a sort_order there.`] });
@@ -923,9 +923,9 @@ export class LibraryTags extends EventEmitter {
         const anchorKey = /** @type {string} */ (placement.before ?? placement.after);
         return this.lane(async () => {
             if (!(await this.settled())) {
-                const read = await this.readMove(key, anchorKey);
-                if (read.refused.length > 0) return { refused: read.refused, updated: [] };
-                await this.store.commit([queueRecord(await this.nextSeq(), /** @type {bigint} */ (read.moved), { after: side === 'after', anchor: read.anchor })]);
+                const tagMove = await this.readMove(key, anchorKey);
+                if (tagMove.refused.length > 0) return { refused: tagMove.refused, updated: [] };
+                await this.store.commit([queueRecord(await this.nextSeq(), /** @type {bigint} */ (tagMove.moved), { after: side === 'after', anchor: tagMove.anchor })]);
                 return { refused: [], updated: [], queued: /** @type {const} */ (true) };
             }
             const result = await this.applyMove(key, anchorKey, side);
@@ -945,12 +945,12 @@ export class LibraryTags extends EventEmitter {
         const side = placement.before !== undefined ? 'before' : 'after';
         const anchorKey = /** @type {string} */ (placement.before ?? placement.after);
         return this.lane(async () => {
-            const read = await this.readMove(key, anchorKey);
-            if (read.refused.length > 0) return { refused: read.refused, queued: false };
+            const tagMove = await this.readMove(key, anchorKey);
+            if (tagMove.refused.length > 0) return { refused: tagMove.refused, queued: false };
             const { pass } = await this.store.tagPass();
             await this.store.commit([
                 { kind: 'tagPass', pass: pass + 1, mode: TAG_SORTS[mode], phase: PHASE.walk, n: 0 },
-                queueRecord(await this.nextSeq(), /** @type {bigint} */ (read.moved), { after: side === 'after', anchor: read.anchor }),
+                queueRecord(await this.nextSeq(), /** @type {bigint} */ (tagMove.moved), { after: side === 'after', anchor: tagMove.anchor }),
             ]);
             return { refused: [], queued: true };
         });
@@ -1485,27 +1485,27 @@ export class LibraryTags extends EventEmitter {
             }
         }
         const dir = settingsDirPath(directories);
-        const keyFiles = [path.join(dir, 'tags.json'), path.join(dir, 'tag_map.json')].map(filePath => ({ filePath, read: readSettingsTagsSource(filePath) }));
-        const present = keyFiles.filter(file => !('missing' in file.read));
-        if (!('missing' in keyFiles[0].read)) seedCheck.tagsKey = true;
+        const keyFiles = [path.join(dir, 'tags.json'), path.join(dir, 'tag_map.json')].map(filePath => ({ filePath, contents: readSettingsTagsSource(filePath) }));
+        const present = keyFiles.filter(file => !('missing' in file.contents));
+        if (!('missing' in keyFiles[0].contents)) seedCheck.tagsKey = true;
         if (present.length > 0) {
             const label = `settings tags import (${present.map(file => file.filePath).join(' + ')})`;
-            const unreadable = present.filter(file => 'error' in file.read);
+            const unreadable = present.filter(file => 'error' in file.contents);
             if (unreadable.length > 0) {
                 sourceLeft = true;
                 seedCheck.unreadable.push(...unreadable.map(file => file.filePath));
                 for (const file of unreadable) {
-                    console.error(`[library-engine-tags] ${label}: could not read ${file.filePath}, nothing imported from the key files; retrying next boot: ${/** @type {{ error: string }} */ (file.read).error}`);
+                    console.error(`[library-engine-tags] ${label}: could not read ${file.filePath}, nothing imported from the key files; retrying next boot: ${/** @type {{ error: string }} */ (file.contents).error}`);
                 }
             } else {
                 /** @type {{ tags?: unknown, tag_map?: unknown }} */
                 const source = {};
                 const [tagsFile, tagMapFile] = keyFiles;
-                if ('value' in tagsFile.read) source.tags = tagsFile.read.value;
-                if ('value' in tagMapFile.read) source.tag_map = tagMapFile.read.value;
+                if ('value' in tagsFile.contents) source.tags = tagsFile.contents.value;
+                if ('value' in tagMapFile.contents) source.tag_map = tagMapFile.contents.value;
                 await this.importSettingsSource(label, source);
                 for (const file of present) {
-                    if (!moveImportedSettingsFile(file.filePath, /** @type {{ text: string }} */ (file.read).text)) sourceLeft = true;
+                    if (!moveImportedSettingsFile(file.filePath, /** @type {{ text: string }} */ (file.contents).text)) sourceLeft = true;
                 }
             }
         }

@@ -36,9 +36,9 @@ test('suggests title keys as names for an imported book', async () => {
     assert.deepEqual(await namesOf('Imported', 5), ['Person 5']);
     assert.equal(await namesOf('Imported', count), undefined, 'an entry with no key of its title is left as it was');
 
-    const read = await lib.books.read('Imported');
-    assert.equal(Object.keys(read).some(field => field.includes('namesOffer')), false, 'the offer is no part of the world file');
-    await lib.books.write('Imported', { ...read, name: 'Imported again' });
+    const worldFile = await lib.books.read('Imported');
+    assert.equal(Object.keys(worldFile).some(field => field.includes('namesOffer')), false, 'the offer is no part of the world file');
+    await lib.books.write('Imported', { ...worldFile, name: 'Imported again' });
     assert.equal((await lib.books.namesOffer(book)).state, 'done', 'a whole-world save keeps the offer as it was');
 });
 

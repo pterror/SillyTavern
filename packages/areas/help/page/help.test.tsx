@@ -34,7 +34,7 @@ function stand(first: PanelView = { open: false }, browsersLoaded: Promise<void>
     commands.register(REGISTERED);
     flushSync();
     const sent: { type: string; payload: unknown }[] = [];
-    const read: string[] = [];
+    const requestedViews: string[] = [];
     let held = false;
     let waiting: (() => void)[] = [];
     const client: Client = {
@@ -46,7 +46,7 @@ function stand(first: PanelView = { open: false }, browsersLoaded: Promise<void>
             return { ok: true };
         },
         view: <T,>(key: string) => {
-            read.push(key);
+            requestedViews.push(key);
             return (key === PANEL_VIEW ? panel : () => undefined) as () => T | undefined;
         },
         receive: () => {},
@@ -132,7 +132,7 @@ function stand(first: PanelView = { open: false }, browsersLoaded: Promise<void>
         commands,
         setPanel,
         sent,
-        read,
+        requestedViews,
         layers,
         panelElement,
         hold,
@@ -181,11 +181,11 @@ const topics = (root: HTMLElement) =>
     [...root.querySelectorAll<HTMLElement>('.helpTopic')].map((item) => item.dataset['topic']);
 
 test('fetches and renders nothing until help opens', async () => {
-    const { compat, sent, read, layers, panelElement, dispose } = stand();
+    const { compat, sent, requestedViews, layers, panelElement, dispose } = stand();
     expect(panelElement()).toBeNull();
-    expect(read).toEqual([]);
+    expect(requestedViews).toEqual([]);
     expect(await compat.open('')).toBeNull();
-    expect(read).toContain(PANEL_VIEW);
+    expect(requestedViews).toContain(PANEL_VIEW);
     expect(sent).toEqual([{ type: 'help.open', payload: { name: '' } }]);
     const root = panelElement();
     expect(root).not.toBeNull();

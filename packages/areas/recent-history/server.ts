@@ -44,9 +44,9 @@ export function recentHistoryArea(ports: Ports) {
         const messages: Message[] = [];
         let before: string | null = null;
         for (let page = 0; page < pages; page++) {
-            const read = await ports.leaves(context, listed.group, before, LEAVES_PAGE);
-            messages.push(...read.leaves.filter((leaf) => leaf.nodeId !== listed.message.nodeId));
-            before = read.next;
+            const leafPage = await ports.leaves(context, listed.group, before, LEAVES_PAGE);
+            messages.push(...leafPage.leaves.filter((leaf) => leaf.nodeId !== listed.message.nodeId));
+            before = leafPage.next;
             if (before === null) break;
         }
         return { messages, more: before !== null };
@@ -61,9 +61,9 @@ export function recentHistoryArea(ports: Ports) {
         const entries: Entry[] = [];
         let before: string | null = null;
         for (let page = 0; page < look.pages; page++) {
-            const read = await ports.entries(context, look.of, before, PAGE);
-            if (read === null) break;
-            for (const listed of read.entries) {
+            const entryPage = await ports.entries(context, look.of, before, PAGE);
+            if (entryPage === null) break;
+            for (const listed of entryPage.entries) {
                 const { group, leaves, ...rest } = listed;
                 const pages = group === null ? undefined : look.expanded.get(listed.id);
                 entries.push({
@@ -72,7 +72,7 @@ export function recentHistoryArea(ports: Ports) {
                     leaves: pages === undefined ? null : await leavesOf(context, listed, pages),
                 });
             }
-            before = read.next;
+            before = entryPage.next;
             if (before === null) break;
             if (page + 1 < look.pages)
                 yield { of: look.of, entries: [...entries], more: true, chatOpen: context.chat !== null };

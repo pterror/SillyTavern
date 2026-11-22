@@ -2,7 +2,7 @@ use super::StoreError;
 use super::derive::{Deriver, Loc, Out, View};
 use super::kinds::{dead, id, key, loc_bytes, parse_loc, text_value, version, whole_json};
 use super::library::{self, entity_info, uvarint};
-use super::library_read;
+use super::library_query;
 use crate::keyspace::val::{get_u64, put_bytes, put_u64};
 use crate::log::format::{FieldRef, Record, Value, get_uvarint, put_uvarint};
 
@@ -870,7 +870,7 @@ pub fn deriver(kind: &str) -> Option<&'static dyn Deriver> {
     })
 }
 
-use super::chat_read::Js;
+use super::chat_query::Js;
 
 pub fn books_page(view: &View, after: Option<&[u8]>, limit: usize) -> Result<Js, StoreError> {
     let prefix = key::of(BOOKS);
@@ -1070,16 +1070,16 @@ pub fn resolving_page(view: &View, book: u64) -> Result<Js, StoreError> {
     ))
 }
 
-pub struct BookRead {
+pub struct BookWithEntries {
     pub id: u64,
-    pub entity: Option<library_read::Entity>,
-    pub entries: Vec<(library_read::Entity, u64)>,
-    pub original: Option<Box<BookRead>>,
+    pub entity: Option<library_query::Entity>,
+    pub entries: Vec<(library_query::Entity, u64)>,
+    pub original: Option<Box<BookWithEntries>>,
 }
 
 const PLACES_PAGE: usize = 1000;
 
-fn book_read(view: &View, book: u64, world: bool) -> Result<BookRead, StoreError> {
+fn read_book(view: &View, book: u64, world: bool) -> Result<BookWithEntries, StoreError> {
     let prefix = key::ids(key::ITEM, book, ENTRIES);
     let end = key::prefix_end(&prefix);
     let mut start = prefix.clone();
@@ -1093,7 +1093,7 @@ fn book_read(view: &View, book: u64, world: bool) -> Result<BookRead, StoreError
             let position =
                 get_u64(&k, &mut at).ok_or_else(|| err("an entry place doesn't decode"))?;
             last = Some(position);
-            if let Some(e) = library_read::entity(view, library::parse_uvarint(&v)?)? {
+            if let Some(e) = library_query::entity(view, library::parse_uvarint(&v)?)? {
                 entries.push((e, position));
             }
         }
@@ -1107,15 +1107,15 @@ fn book_read(view: &View, book: u64, world: bool) -> Result<BookRead, StoreError
     }
     let original = if world {
         match library::entity_by_key(view, OWNED, format!("{book}:o").as_bytes())? {
-            Some(o) => Some(Box::new(book_read(view, o, false)?)),
+            Some(o) => Some(Box::new(read_book(view, o, false)?)),
             None => None,
         }
     } else {
         None
     };
-    Ok(BookRead {
+    Ok(BookWithEntries {
         id: book,
-        entity: library_read::entity(view, book)?,
+        entity: library_query::entity(view, book)?,
         entries,
         original,
     })
@@ -1128,12 +1128,12 @@ pub fn world_book_exists(view: &View, k: &[u8]) -> Result<bool, StoreError> {
     Ok(resolve(view, id)? == id && is_defined(view, id)?)
 }
 
-pub fn world_book(view: &View, k: &[u8]) -> Result<Option<BookRead>, StoreError> {
+pub fn world_book(view: &View, k: &[u8]) -> Result<Option<BookWithEntries>, StoreError> {
     let Some(id) = library::entity_by_key(view, BOOK, k)? else {
         return Ok(None);
     };
     if resolve(view, id)? != id || !is_defined(view, id)? {
         return Ok(None);
     }
-    book_read(view, id, true).map(Some)
+    read_book(view, id, true).map(Some)
 }

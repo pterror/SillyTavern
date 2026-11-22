@@ -1,7 +1,7 @@
 use super::StoreError;
 use super::derive::View;
 use super::library::{CHARACTER, GROUP, Scope as LibScope, count_key, counter};
-use super::library_read::{self, LibraryCheck, Query};
+use super::library_query::{self, LibraryCheck, Query};
 use crate::search::Scope;
 use crate::search::query::{
     self, After, Clause, Filter, Limits, Matching, Order, StatsCache, TagNames, Take,
@@ -46,7 +46,7 @@ pub(super) fn filters(view: &View, q: &Query) -> Result<Vec<Filter>, StoreError>
     if let Some(ids) = &f.ids {
         out.push(Filter::Ids(ids.clone()));
     }
-    let (all, any) = library_read::carried_sources(view, f)?;
+    let (all, any) = library_query::carried_sources(view, f)?;
     out.extend(all.into_iter().map(Filter::AnyTag));
     if !any.is_empty() {
         out.push(Filter::AnyTag(any));
@@ -306,7 +306,7 @@ fn by_list(
     if let Some(ids) = all {
         let mut listed = q.clone();
         listed.filter.ids = Some(ids);
-        let p = library_read::page(view, &listed)?;
+        let p = library_query::page(view, &listed)?;
         out.ids = p.ids;
         out.more = p.more;
         out.cursor = p.cursor;
@@ -318,7 +318,7 @@ fn by_list(
     clauses_only.filters.clear();
     let mut m = Matching::new(view, &clauses_only, cache, take, names)?;
     let complete = m.complete();
-    let p = library_read::page_with(view, q, Some(Box::new(move |e| m.matches(e))))?;
+    let p = library_query::page_with(view, q, Some(Box::new(move |e| m.matches(e))))?;
     out.ids = p.ids;
     out.more = p.more || !complete;
     out.cursor = p.cursor;

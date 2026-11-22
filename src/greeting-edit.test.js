@@ -52,11 +52,11 @@ test('edits one field without rewriting the whole card', async () => {
         assert.equal(saved.data.alternate_greetings[0], 'Changed 🐈');
         assert.equal(e.dataSize, calculateDataSize(saved.data));
         assert.equal(e.hashes.some(h => h.which === HASH.identity), false);
-        assert.deepEqual(await lib.store.chatRead('dirtyCardIdentities', {}), [user.tree]);
+        assert.deepEqual(await lib.store.chatQuery('dirtyCardIdentities', {}), [user.tree]);
         const { computeContentIdentityHash } = await import('./card-identity-hash.js');
         assert.equal(await lib.findByHash(HASH.identity, originalIdentity), null);
         assert.equal(await lib.findByHash(HASH.identity, computeContentIdentityHash(saved)), 'Cara.png');
-        assert.deepEqual(await lib.store.chatRead('dirtyCardIdentities', {}), []);
+        assert.deepEqual(await lib.store.chatQuery('dirtyCardIdentities', {}), []);
     } finally { await user.close(); }
 });
 
@@ -71,7 +71,7 @@ test('keeps the greeting text index current across changes and reopen', async ()
         ] });
         const [root, reply] = await chats.messageIds(sent.node_ids);
         let activeStore = user.store;
-        const matching = text => activeStore.lib.store.chatRead('openingsMatchingText', { card: user.tree, text });
+        const matching = text => activeStore.lib.store.chatQuery('openingsMatchingText', { card: user.tree, text });
         assert.deepEqual((await matching('Hello')).map(r => r.id), [root]);
         await chats.editMessages({ tree: user.tree, treeSpeaker: speaker, actor, edits: [{ node_id: sent.node_ids[0], patch: { mes: 'New' }, finished: true }] });
         assert.equal((await matching('Hello')).length, 0);
@@ -100,9 +100,9 @@ test('keeps a name-macro edit compact among 1000 greetings', async () => {
         await lib.writeCard(user.directories, 'Cara.png', card('Hello', Array.from({ length: 999 }, (_, i) => `Greeting ${i}`)));
         const target = (await lib.greetingModel('Cara.png')).greetings.find(g => g.text === 'Greeting 499');
         const { changeGreetings } = await import('./endpoints/characters.js');
-        const read = lib.store.chatRead.bind(lib.store);
-        const reads = [];
-        lib.store.chatRead = (op, args) => { reads.push(op); assert.notEqual(op, 'conversations'); return read(op, args); };
+        const read = lib.store.chatQuery.bind(lib.store);
+        const queriedOps = [];
+        lib.store.chatQuery = (op, args) => { queriedOps.push(op); assert.notEqual(op, 'conversations'); return read(op, args); };
         let wholeReads = 0;
         lib.greetingModel = lib.assembled = lib.writeCard = () => { wholeReads++; throw Error('whole greeting/card read'); };
         const start = performance.now();
@@ -112,7 +112,7 @@ test('keeps a name-macro edit compact among 1000 greetings', async () => {
         assert.equal(result.ok, true);
         assert.equal(wholeReads, 0);
         assert.equal(JSON.stringify(result, (_, v) => typeof v === 'bigint' ? String(v) : v).length < 500, true);
-        assert.deepEqual(reads.filter(op => op === 'greetingsMatchingText' || op === 'openingsMatchingText'), ['greetingsMatchingText', 'openingsMatchingText']);
+        assert.deepEqual(queriedOps.filter(op => op === 'greetingsMatchingText' || op === 'openingsMatchingText'), ['greetingsMatchingText', 'openingsMatchingText']);
         process.stderr.write(`1000-greeting edit: ${(performance.now() - start).toFixed(2)} ms\n`);
     } finally { await user.close(); }
 });

@@ -17,7 +17,7 @@ use crate::search::Scope;
 use crate::search::query::{After, Clause, Filter, Found, Limits, Order, Query};
 use crate::store::kinds::key;
 use crate::store::{
-    Store as Inner, StoreConfig, StoreError, StoreResult, library, library_read, library_search,
+    Store as Inner, StoreConfig, StoreError, StoreResult, library, library_query, library_search,
     tags,
 };
 
@@ -338,14 +338,14 @@ impl Task for RunTask {
     }
 }
 
-fn derived<'env, T, F>(env: &'env Env, store: &Arc<Inner>, read: F) -> Result<Object<'env>>
+fn derived<'env, T, F>(env: &'env Env, store: &Arc<Inner>, query: F) -> Result<Object<'env>>
 where
     T: ToNapiValue + Send + 'static,
     F: FnOnce(&Inner) -> StoreResult<T> + Send + 'static,
 {
     let (deferred, promise) = env.create_deferred()?;
     let s = store.clone();
-    let job: Box<dyn FnOnce() + Send> = Box::new(move || match read(&s) {
+    let job: Box<dyn FnOnce() + Send> = Box::new(move || match query(&s) {
         Ok(v) => deferred.resolve(move |_| Ok(v)),
         Err(e) => deferred.reject(store_error(e)),
     });
@@ -355,13 +355,13 @@ where
     Ok(promise)
 }
 
-type TreeRead = Box<dyn FnOnce(&Inner) -> StoreResult<JsTree> + Send>;
+type TreeQuery = Box<dyn FnOnce(&Inner) -> StoreResult<JsTree> + Send>;
 
-pub struct JsTree(crate::store::chat_read::Js);
+pub struct JsTree(crate::store::chat_query::Js);
 
 impl ToNapiValue for JsTree {
     unsafe fn to_napi_value(raw_env: sys::napi_env, val: Self) -> Result<sys::napi_value> {
-        use crate::store::chat_read::Js;
+        use crate::store::chat_query::Js;
         let env = Env::from_raw(raw_env);
         unsafe {
             match val.0 {
@@ -915,7 +915,7 @@ impl ToNapiValue for LibrarySearched {
     }
 }
 
-pub struct LibraryPage(library_read::Page);
+pub struct LibraryPage(library_query::Page);
 
 impl ToNapiValue for LibraryPage {
     unsafe fn to_napi_value(raw_env: sys::napi_env, val: Self) -> Result<sys::napi_value> {
@@ -935,9 +935,9 @@ impl ToNapiValue for LibraryPage {
     }
 }
 
-pub struct LibraryEntities(Vec<Option<library_read::Entity>>);
+pub struct LibraryEntities(Vec<Option<library_query::Entity>>);
 
-fn entity_js<'env>(env: &'env Env, e: library_read::Entity) -> Result<Object<'env>> {
+fn entity_js<'env>(env: &'env Env, e: library_query::Entity) -> Result<Object<'env>> {
     let mut o = Object::new(env)?;
     o.set("id", e.id)?;
     o.set("type", e.kind as f64)?;
@@ -954,8 +954,8 @@ fn entity_js<'env>(env: &'env Env, e: library_read::Entity) -> Result<Object<'en
             FieldRef::Key(k) => vo.set("field", text_to_js(k)?)?,
         }
         match v {
-            library_read::Stored::Text(t) => vo.set("text", text_to_js(t)?)?,
-            library_read::Stored::Json(j) => vo.set("json", text_to_js(j)?)?,
+            library_query::Stored::Text(t) => vo.set("text", text_to_js(t)?)?,
+            library_query::Stored::Json(j) => vo.set("json", text_to_js(j)?)?,
         }
         values.push(vo);
     }
@@ -1017,9 +1017,9 @@ impl ToNapiValue for LibraryEntities {
 }
 
 pub struct CardPreview {
-    character: Option<library_read::Entity>,
-    book: Option<library_read::Entity>,
-    entries: Vec<(library_read::Entity, u64)>,
+    character: Option<library_query::Entity>,
+    book: Option<library_query::Entity>,
+    entries: Vec<(library_query::Entity, u64)>,
 }
 
 impl ToNapiValue for CardPreview {
@@ -1046,9 +1046,9 @@ impl ToNapiValue for CardPreview {
     }
 }
 
-pub struct BookReadJs(crate::store::books::BookRead);
+pub struct BookWithEntriesJs(crate::store::books::BookWithEntries);
 
-fn book_read_js<'env>(env: &'env Env, b: crate::store::books::BookRead) -> Result<Object<'env>> {
+fn book_with_entries_js<'env>(env: &'env Env, b: crate::store::books::BookWithEntries) -> Result<Object<'env>> {
     let mut o = Object::new(env)?;
     o.set("id", b.id)?;
     match b.entity {
@@ -1064,21 +1064,21 @@ fn book_read_js<'env>(env: &'env Env, b: crate::store::books::BookRead) -> Resul
     }
     o.set("entries", entries)?;
     if let Some(original) = b.original {
-        o.set("original", book_read_js(env, *original)?)?;
+        o.set("original", book_with_entries_js(env, *original)?)?;
     }
     Ok(o)
 }
 
-impl ToNapiValue for BookReadJs {
+impl ToNapiValue for BookWithEntriesJs {
     unsafe fn to_napi_value(raw_env: sys::napi_env, val: Self) -> Result<sys::napi_value> {
         let env = Env::from_raw(raw_env);
-        let o = book_read_js(&env, val.0)?;
+        let o = book_with_entries_js(&env, val.0)?;
         unsafe { Object::to_napi_value(raw_env, o) }
     }
 }
 
-fn library_query_from_js(q: &Object, sorted: bool) -> Result<library_read::Query> {
-    use library_read::{Filter, RangeField, Sort};
+fn library_query_from_js(q: &Object, sorted: bool) -> Result<library_query::Query> {
+    use library_query::{Filter, RangeField, Sort};
     let tags = |name: &str| ids_arg(name, q.get(name)?).map(Option::unwrap_or_default);
     let mut ranges = Vec::new();
     for r in q.get::<Vec<Object>>("ranges")?.unwrap_or_default() {
@@ -1153,16 +1153,16 @@ fn library_query_from_js(q: &Object, sorted: bool) -> Result<library_read::Query
 
 fn library_query_rest(
     q: &Object,
-    filter: library_read::Filter,
-    sort: library_read::Sort,
-) -> Result<library_read::Query> {
+    filter: library_query::Filter,
+    sort: library_query::Sort,
+) -> Result<library_query::Query> {
     let num = |name: &str, default: u64| -> Result<u64> {
         match q.get::<Unknown>(name)? {
             Some(v) => integer(name, v),
             None => Ok(default),
         }
     };
-    Ok(library_read::Query {
+    Ok(library_query::Query {
         filter,
         sort,
         offset: num("offset", 0)?,
@@ -1423,13 +1423,13 @@ impl Store {
     }
 
     #[napi(ts_args_type = "key: string", ts_return_type = "any")]
-    pub fn world_book_sync(&self, key: Unknown) -> Result<Option<BookReadJs>> {
+    pub fn world_book_sync(&self, key: Unknown) -> Result<Option<BookWithEntriesJs>> {
         let key = string("key", key)?;
         Ok(self
             .store
             .world_book(&key)
             .map_err(store_error)?
-            .map(BookReadJs))
+            .map(BookWithEntriesJs))
     }
 
     #[napi(ts_args_type = "key: string")]
@@ -1651,7 +1651,7 @@ impl Store {
             limit.max(1) as usize,
             Box::new(move |r| match r {
                 Ok(step) => deferred.resolve(move |_| {
-                    use crate::store::chat_read::Js;
+                    use crate::store::chat_query::Js;
                     Ok(JsTree(match step {
                         None => Js::Null,
                         Some(step) => Js::Obj(vec![
@@ -1722,19 +1722,19 @@ impl Store {
         ts_args_type = "op: string, args: object",
         ts_return_type = "Promise<any>"
     )]
-    pub fn chat_read<'env>(
+    pub fn chat_query<'env>(
         &self,
         env: &'env Env,
         op: String,
         args: Object,
     ) -> Result<Object<'env>> {
-        let read = chat_read_job(op, &args)?;
-        derived(env, &self.store, read)
+        let query = chat_query_job(op, &args)?;
+        derived(env, &self.store, query)
     }
 
     #[napi(ts_args_type = "op: string, args: object", ts_return_type = "any")]
-    pub fn chat_read_sync(&self, op: String, args: Object) -> Result<JsTree> {
-        chat_read_job(op, &args)?(&self.store).map_err(store_error)
+    pub fn chat_query_sync(&self, op: String, args: Object) -> Result<JsTree> {
+        chat_query_job(op, &args)?(&self.store).map_err(store_error)
     }
 
     #[napi(
@@ -1746,7 +1746,7 @@ impl Store {
         env: &'env Env,
         query: Object,
     ) -> Result<Object<'env>> {
-        use crate::store::chat_read::Js;
+        use crate::store::chat_query::Js;
         use crate::store::chat_search::{SCAN_BYTES, Start};
         let tree = req_integer(&query, "tree")?;
         let limit = req_integer(&query, "limit")? as usize;
@@ -1811,7 +1811,7 @@ impl Store {
         ts_return_type = "Promise<{ hits: { bookmark: bigint | null, session: bigint | null, at: bigint | null, key: [bigint, bigint] }[], scanned: { bookmark: bigint | null, session: bigint | null, at: bigint | null, key: [bigint, bigint] }[], more: boolean, next?: [bigint, bigint], exact: boolean, scan?: bigint }>"
     )]
     pub fn chat_search_list<'env>(&self, env: &'env Env, query: Object) -> Result<Object<'env>> {
-        use crate::store::chat_read::Js;
+        use crate::store::chat_query::Js;
         use crate::store::chat_search::{self, ListScan, ListStart, SCAN_BYTES};
         let tree = req_integer(&query, "tree")?;
         let limit = req_integer(&query, "limit")? as usize;
@@ -1875,19 +1875,19 @@ impl Store {
         ts_args_type = "op: string, args: object",
         ts_return_type = "Promise<any>"
     )]
-    pub fn world_read<'env>(
+    pub fn world_query<'env>(
         &self,
         env: &'env Env,
         op: String,
         args: Object,
     ) -> Result<Object<'env>> {
-        let read = world_read_job(op, &args)?;
-        derived(env, &self.store, read)
+        let query = world_query_job(op, &args)?;
+        derived(env, &self.store, query)
     }
 
     #[napi(ts_args_type = "op: string, args: object", ts_return_type = "any")]
-    pub fn world_read_sync(&self, op: String, args: Object) -> Result<JsTree> {
-        world_read_job(op, &args)?(&self.store).map_err(store_error)
+    pub fn world_query_sync(&self, op: String, args: Object) -> Result<JsTree> {
+        world_query_job(op, &args)?(&self.store).map_err(store_error)
     }
 
     #[napi(
@@ -1991,7 +1991,7 @@ impl Store {
         derived(env, &self.store, move |s| {
             s.preview(records, |v| {
                 use crate::store::{books, library};
-                let owner = library_read::entity(v, character)?;
+                let owner = library_query::entity(v, character)?;
                 let book_key = format!("{character}:{slot}");
                 let Some(book) = library::entity_by_key(v, books::OWNED, book_key.as_bytes())?
                 else {
@@ -2003,13 +2003,13 @@ impl Store {
                 };
                 let mut entries = Vec::new();
                 for (id, position) in books::all_entries(v, book)? {
-                    if let Some(e) = library_read::entity(v, id)? {
+                    if let Some(e) = library_query::entity(v, id)? {
                         entries.push((e, position));
                     }
                 }
                 Ok(CardPreview {
                     character: owner,
-                    book: library_read::entity(v, book)?,
+                    book: library_query::entity(v, book)?,
                     entries,
                 })
             })
@@ -2045,7 +2045,7 @@ impl Store {
 fn library_entities_args(
     ids: Vec<Unknown>,
     only: Option<Object>,
-) -> Result<(Vec<u64>, Option<library_read::Only>)> {
+) -> Result<(Vec<u64>, Option<library_query::Only>)> {
     let ids = ids
         .into_iter()
         .map(|v| integer("id", v))
@@ -2066,7 +2066,7 @@ fn library_entities_args(
                 .into_iter()
                 .map(|v| integer("list", v))
                 .collect::<Result<Vec<_>>>()?;
-            Some(library_read::Only { fields, lists })
+            Some(library_query::Only { fields, lists })
         }
     };
     Ok((ids, only))
@@ -2545,14 +2545,14 @@ impl Load {
     }
 }
 
-fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
-    use crate::store::chat_read as cr;
+fn chat_query_job(op: String, args: &Object) -> Result<TreeQuery> {
+    use crate::store::chat_query as cr;
     let a = &args;
     let limit = |a: &Object| -> Result<usize> { Ok(req_integer(a, "limit")? as usize) };
-    let read: TreeRead = match op.as_str() {
+    let query: TreeQuery = match op.as_str() {
         "messages" => {
             let ids = integers(a, "ids")?;
-            Box::new(move |s| s.chat_read(|v| cr::messages(v, &ids)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::messages(v, &ids)).map(JsTree))
         }
         "children" => {
             let (parent, tree, group, after, from, limit) = (
@@ -2564,21 +2564,21 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 limit(a)?,
             );
             Box::new(move |s| {
-                s.chat_read(|v| cr::children(v, parent, tree, group, after, from, limit))
+                s.chat_query(|v| cr::children(v, parent, tree, group, after, from, limit))
                     .map(JsTree)
             })
         }
         "rootGroups" => {
             let tree = req_integer(a, "tree")?;
-            Box::new(move |s| s.chat_read(|v| cr::root_groups(v, tree)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::root_groups(v, tree)).map(JsTree))
         }
         "ungroupedTrees" => {
             let (after, limit) = (opt_integer(a, "after")?, limit(a)?);
-            Box::new(move |s| s.chat_read(|v| cr::ungrouped_trees(v, after, limit)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::ungrouped_trees(v, after, limit)).map(JsTree))
         }
         "places" => {
             let ids = integers(a, "ids")?;
-            Box::new(move |s| s.chat_read(|v| cr::places(v, &ids)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::places(v, &ids)).map(JsTree))
         }
         "path" | "followed" | "landing" | "branchEnd" => {
             let (tree, at, ses, user) = (
@@ -2589,7 +2589,7 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
             );
             let op = op.clone();
             Box::new(move |s| {
-                s.chat_read(|v| match op.as_str() {
+                s.chat_query(|v| match op.as_str() {
                     "path" => cr::path(v, at),
                     "followed" => cr::followed(v, tree, at, ses, user),
                     "branchEnd" => cr::branch_end(v, tree, at, ses, user),
@@ -2601,21 +2601,21 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
         "rootGroup" => {
             let tree = req_integer(a, "tree")?;
             let group = req_integer(a, "group")?;
-            Box::new(move |s| s.chat_read(|v| {
+            Box::new(move |s| s.chat_query(|v| {
                 use crate::store::order::{self, List};
                 let list = List::roots(tree, group);
                 Ok(cr::Js::Obj(vec![("count", cr::Js::Num(order::count(v, list)? as f64)), ("first", order::first(v, list)?.map_or(cr::Js::Null, cr::Js::Big))]))
             }).map(JsTree))
         }
         "dirtyCardIdentities" => {
-            Box::new(move |s| s.chat_read(|v| {
+            Box::new(move |s| s.chat_query(|v| {
                 Ok(cr::Js::Arr(crate::store::greeting_index::dirty_identities(v)?.into_iter().map(cr::Js::Big).collect()))
             }).map(JsTree))
         }
         "greetingField" => {
             let card = req_integer(a, "card")?;
             let id = req_integer(a, "id")?;
-            Box::new(move |s| s.chat_read(|v| {
+            Box::new(move |s| s.chat_query(|v| {
                 crate::store::greeting_index::greeting_field_of(v, card, id).map(|f| f.map_or(cr::Js::Null, |f| cr::Js::Num(f as f64)))
             }).map(JsTree))
         }
@@ -2623,7 +2623,7 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
             let card = req_integer(a, "card")?;
             let text = string("text", a.get::<Unknown>("text")?.ok_or_else(|| invalid("text is required".into()))?)?;
             let openings = op == "openingsMatchingText";
-            Box::new(move |s| s.chat_read(|v| {
+            Box::new(move |s| s.chat_query(|v| {
                 use crate::store::greeting_index as gi;
                 Ok(if openings {
                     cr::Js::Arr(gi::matching_openings(v, card, &text)?.into_iter().map(|(tree, m)| cr::Js::Obj(vec![("tree", cr::Js::Big(tree)), ("id", cr::Js::Big(m))])).collect())
@@ -2634,12 +2634,12 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
         }
         "sessions" => {
             let ids = integers(a, "ids")?;
-            Box::new(move |s| s.chat_read(|v| cr::sessions(v, &ids)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::sessions(v, &ids)).map(JsTree))
         }
         "sessionInTree" => {
             let (ses, tree) = (req_integer(a, "session")?, req_integer(a, "tree")?);
             Box::new(move |s| {
-                s.chat_read(|v| cr::session_in_tree(v, ses, tree))
+                s.chat_query(|v| cr::session_in_tree(v, ses, tree))
                     .map(JsTree)
             })
         }
@@ -2650,7 +2650,7 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
                     .ok_or_else(|| invalid("sessionsNamed needs a name".into()))?,
             )?;
             Box::new(move |s| {
-                s.chat_read(|v| {
+                s.chat_query(|v| {
                     Ok(cr::Js::Arr(
                         crate::store::sessions::by_name(v, &name)?
                             .into_iter()
@@ -2663,7 +2663,7 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
         }
         "userInTree" => {
             let (user, tree) = (req_integer(a, "user")?, req_integer(a, "tree")?);
-            Box::new(move |s| s.chat_read(|v| cr::user_in_tree(v, user, tree)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::user_in_tree(v, user, tree)).map(JsTree))
         }
         "history" => {
             let (ses, from, limit) = (
@@ -2672,22 +2672,22 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 limit(a)?,
             );
             Box::new(move |s| {
-                s.chat_read(|v| cr::history(v, ses, from, limit))
+                s.chat_query(|v| cr::history(v, ses, from, limit))
                     .map(JsTree)
             })
         }
         "historyStep" => {
             let ses = req_integer(a, "session")?;
             let back: bool = a.get("back")?.unwrap_or(false);
-            Box::new(move |s| s.chat_read(|v| cr::history_step(v, ses, back)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::history_step(v, ses, back)).map(JsTree))
         }
         "currentChat" => {
             let (ses, tree) = (req_integer(a, "session")?, req_integer(a, "tree")?);
-            Box::new(move |s| s.chat_read(|v| cr::current_chat(v, ses, tree)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::current_chat(v, ses, tree)).map(JsTree))
         }
         "conversationName" => {
             let (ses, tree) = (req_integer(a, "session")?, req_integer(a, "tree")?);
-            Box::new(move |s| s.chat_read(|v| cr::conversation_name(v, ses, tree)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::conversation_name(v, ses, tree)).map(JsTree))
         }
         "chatsNamed" => {
             let name = string(
@@ -2696,7 +2696,7 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
                     .ok_or_else(|| invalid("chatsNamed needs a name".into()))?,
             )?;
             let limit = limit(a)?;
-            Box::new(move |s| s.chat_read(|v| cr::chats_named(v, &name, limit)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::chats_named(v, &name, limit)).map(JsTree))
         }
         "currentChats" => {
             let (ses, after, limit) = (
@@ -2705,7 +2705,7 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 limit(a)?,
             );
             Box::new(move |s| {
-                s.chat_read(|v| cr::current_chats(v, ses, after, limit))
+                s.chat_query(|v| cr::current_chats(v, ses, after, limit))
                     .map(JsTree)
             })
         }
@@ -2717,27 +2717,27 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 (None, Some(t), Some(g)) => Owner::Greeting(t, g),
                 _ => return Err(invalid("a draft is read by message, or by tree with or without greeting".into())),
             };
-            Box::new(move |s| s.chat_read(|v| cr::draft(v, owner)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::draft(v, owner)).map(JsTree))
         }
         "openingChoice" => {
             let (ses, tree, card) = (req_integer(a, "session")?, req_integer(a, "tree")?, opt_integer(a, "card")?);
             Box::new(move |s| {
-                s.chat_read(|v| cr::opening_choice(v, ses, tree, card))
+                s.chat_query(|v| cr::opening_choice(v, ses, tree, card))
                     .map(JsTree)
             })
         }
         "openingChosen" => {
             let (ses, tree) = (req_integer(a, "session")?, req_integer(a, "tree")?);
-            Box::new(move |s| s.chat_read(|v| cr::opening_chosen(v, ses, tree)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::opening_chosen(v, ses, tree)).map(JsTree))
         }
         "recent" => {
             let (before, limit) = (opt_integer(a, "before")?, limit(a)?);
-            Box::new(move |s| s.chat_read(|v| cr::recent(v, before, limit)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::recent(v, before, limit)).map(JsTree))
         }
         "conversations" => {
             let (before, limit) = (opt_integer(a, "before")?, limit(a)?);
             Box::new(move |s| {
-                s.chat_read(|v| cr::conversations(v, before, limit))
+                s.chat_query(|v| cr::conversations(v, before, limit))
                     .map(JsTree)
             })
         }
@@ -2749,7 +2749,7 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
                     .ok_or_else(|| invalid("libraryNamed needs a name".into()))?,
             )?;
             Box::new(move |s| {
-                s.chat_read(|v| cr::library_named(v, kind, &name, limit))
+                s.chat_query(|v| cr::library_named(v, kind, &name, limit))
                     .map(JsTree)
             })
         }
@@ -2761,7 +2761,7 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 .map(|v| string("path", v))
                 .collect::<Result<Vec<_>>>()?;
             Box::new(move |s| {
-                s.chat_read(|v| cr::local_import_mtimes(v, &paths))
+                s.chat_query(|v| cr::local_import_mtimes(v, &paths))
                     .map(JsTree)
             })
         }
@@ -2771,7 +2771,7 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 a.get::<Unknown>("path")?
                     .ok_or_else(|| invalid("localImportSkip needs a path".into()))?,
             )?;
-            Box::new(move |s| s.chat_read(|v| cr::local_import_skip(v, &path)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::local_import_skip(v, &path)).map(JsTree))
         }
         "localImportPaths" => {
             let after = match a.get::<Unknown>("after")? {
@@ -2780,14 +2780,14 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
             };
             let limit = limit(a)?;
             Box::new(move |s| {
-                s.chat_read(|v| cr::local_import_paths(v, after.as_deref(), limit))
+                s.chat_query(|v| cr::local_import_paths(v, after.as_deref(), limit))
                     .map(JsTree)
             })
         }
         "entityChanges" => {
             let (after, limit) = (opt_integer(a, "after")?.unwrap_or(0), limit(a)?);
             Box::new(move |s| {
-                s.chat_read(|v| cr::entity_changes(v, after, limit))
+                s.chat_query(|v| cr::entity_changes(v, after, limit))
                     .map(JsTree)
             })
         }
@@ -2798,17 +2798,17 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 limit(a)?,
             );
             Box::new(move |s| {
-                s.chat_read(|v| cr::in_tree(v, tree, before, limit))
+                s.chat_query(|v| cr::in_tree(v, tree, before, limit))
                     .map(JsTree)
             })
         }
         "messageCount" => {
             let (tree, at) = (req_integer(a, "tree")?, opt_integer(a, "at")?);
-            Box::new(move |s| s.chat_read(|v| cr::message_count(v, tree, at)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::message_count(v, tree, at)).map(JsTree))
         }
         "within" => {
             let (message, at) = (req_integer(a, "message")?, req_integer(a, "at")?);
-            Box::new(move |s| s.chat_read(|v| cr::within(v, message, at)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::within(v, message, at)).map(JsTree))
         }
         "ids" => {
             let space = req_integer(a, "space")?;
@@ -2817,7 +2817,7 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
             }
             let keys = byte_list(a, "keys")?;
             Box::new(move |s| {
-                s.chat_read(|v| cr::ids_by_keys(v, space as u8, &keys))
+                s.chat_query(|v| cr::ids_by_keys(v, space as u8, &keys))
                     .map(JsTree)
             })
         }
@@ -2828,20 +2828,20 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
             }
             let keys = byte_list(a, "keys")?;
             Box::new(move |s| {
-                s.chat_read(|v| cr::key_states(v, space as u8, &keys))
+                s.chat_query(|v| cr::key_states(v, space as u8, &keys))
                     .map(JsTree)
             })
         }
-        "nextIds" => Box::new(|s| s.chat_read(cr::next_ids).map(JsTree)),
+        "nextIds" => Box::new(|s| s.chat_query(cr::next_ids).map(JsTree)),
         "bookmarks" => {
             let ids = integers(a, "ids")?;
-            Box::new(move |s| s.chat_read(|v| cr::bookmarks(v, &ids)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::bookmarks(v, &ids)).map(JsTree))
         }
         "treeBookmarks" => {
             let (tree, after, limit) =
                 (req_integer(a, "tree")?, opt_integer(a, "after")?, limit(a)?);
             Box::new(move |s| {
-                s.chat_read(|v| cr::tree_bookmarks(v, tree, after, limit))
+                s.chat_query(|v| cr::tree_bookmarks(v, tree, after, limit))
                     .map(JsTree)
             })
         }
@@ -2858,29 +2858,29 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 }
             };
             Box::new(move |s| {
-                s.chat_read(|v| cr::tree_bookmarks_newest(v, tree, before, limit))
+                s.chat_query(|v| cr::tree_bookmarks_newest(v, tree, before, limit))
                     .map(JsTree)
             })
         }
         "bookmarksAt" => {
             let m = req_integer(a, "message")?;
-            Box::new(move |s| s.chat_read(|v| cr::bookmarks_at(v, m)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::bookmarks_at(v, m)).map(JsTree))
         }
         "state" => {
             let (tree, at) = (req_integer(a, "tree")?, opt_integer(a, "at")?);
-            Box::new(move |s| s.chat_read(|v| cr::state_at(v, tree, at)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::state_at(v, tree, at)).map(JsTree))
         }
         "stats" => {
             let owners = integers(a, "owners")?;
-            Box::new(move |s| s.chat_read(|v| cr::chat_stats(v, &owners)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::chat_stats(v, &owners)).map(JsTree))
         }
         "itemization" => {
             let m = req_integer(a, "message")?;
-            Box::new(move |s| s.chat_read(|v| cr::itemization(v, m)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::itemization(v, m)).map(JsTree))
         }
         "itemized" => {
             let (after, limit) = (opt_integer(a, "after")?, limit(a)?);
-            Box::new(move |s| s.chat_read(|v| cr::itemized(v, after, limit)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::itemized(v, after, limit)).map(JsTree))
         }
         "tokenCache" => {
             let (table, identity, hashes) = (
@@ -2889,7 +2889,7 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 byte_list(a, "hashes")?,
             );
             Box::new(move |s| {
-                s.chat_read(|v| {
+                s.chat_query(|v| {
                     Ok(cr::Js::Arr(
                         crate::store::token_cache::get(v, table, &identity, &hashes)?
                             .into_iter()
@@ -2909,7 +2909,7 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
         "tokenCacheCount" => {
             let table = req_integer(a, "table")?;
             Box::new(move |s| {
-                s.chat_read(|v| {
+                s.chat_query(|v| {
                     Ok(cr::Js::Num(
                         crate::store::token_cache::count(v, table)? as f64
                     ))
@@ -2925,7 +2925,7 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
                     .ok_or_else(|| invalid("bookmarksNamed needs a name".into()))?,
             )?;
             Box::new(move |s| {
-                s.chat_read(|v| cr::bookmarks_named(v, tree, &name))
+                s.chat_query(|v| cr::bookmarks_named(v, tree, &name))
                     .map(JsTree)
             })
         }
@@ -2940,29 +2940,29 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
             };
             let root = a.get::<bool>("root")?.unwrap_or(false);
             Box::new(move |s| {
-                s.chat_read(|v| cr::subtree_drops(v, tree, &roots, &keep, root))
+                s.chat_query(|v| cr::subtree_drops(v, tree, &roots, &keep, root))
                     .map(JsTree)
             })
         }
         "produced" => {
             let ms = integers(a, "messages")?;
-            Box::new(move |s| s.chat_read(|v| cr::produced(v, &ms)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::produced(v, &ms)).map(JsTree))
         }
         "activeChanges" => {
             let m = req_integer(a, "message")?;
-            Box::new(move |s| s.chat_read(|v| cr::active_changes(v, m)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::active_changes(v, m)).map(JsTree))
         }
         "pendingDelete" => {
             let tree = req_integer(a, "tree")?;
             Box::new(move |s| {
-                s.chat_read(|v| Ok(cr::Js::Bool(crate::store::prune::pending_in(v, tree)?)))
+                s.chat_query(|v| Ok(cr::Js::Bool(crate::store::prune::pending_in(v, tree)?)))
                     .map(JsTree)
             })
         }
         "recentHistory" => {
             let (chat, before, limit) = (opt_convo(a)?, opt_buffer(a, "before")?, limit(a)?);
             Box::new(move |s| {
-                s.chat_read(|v| cr::recent_history(v, chat, before.as_deref(), limit))
+                s.chat_query(|v| cr::recent_history(v, chat, before.as_deref(), limit))
                     .map(JsTree)
             })
         }
@@ -2970,24 +2970,24 @@ fn chat_read_job(op: String, args: &Object) -> Result<TreeRead> {
             let chat = opt_convo(a)?.ok_or_else(|| invalid("historyLeaves needs a chat".into()))?;
             let (split, before, limit) = (opt_integer(a, "split")?, opt_buffer(a, "before")?, limit(a)?);
             Box::new(move |s| {
-                s.chat_read(|v| cr::history_leaves(v, chat, split, before.as_deref(), limit))
+                s.chat_query(|v| cr::history_leaves(v, chat, split, before.as_deref(), limit))
                     .map(JsTree)
             })
         }
         "sent" => {
             let (owner, keys) = (req_integer(a, "owner")?, byte_list(a, "keys")?);
-            Box::new(move |s| s.chat_read(|v| cr::sent(v, owner, &keys)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| cr::sent(v, owner, &keys)).map(JsTree))
         }
         other => return Err(invalid(format!("no chat read {other}"))),
     };
-    Ok(read)
+    Ok(query)
 }
 
-fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
+fn world_query_job(op: String, args: &Object) -> Result<TreeQuery> {
     use crate::store::books as b;
     use crate::store::history as h;
     let a = &args;
-    let read: TreeRead = match op.as_str() {
+    let query: TreeQuery = match op.as_str() {
         "books" => {
             let after = match a.get::<Unknown>("after")? {
                 Some(v) if !matches!(v.get_type()?, ValueType::Null | ValueType::Undefined) => {
@@ -2997,7 +2997,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
             };
             let limit = req_integer(a, "limit")? as usize;
             Box::new(move |s| {
-                s.chat_read(|v| b::books_page(v, after.as_deref(), limit))
+                s.chat_query(|v| b::books_page(v, after.as_deref(), limit))
                     .map(JsTree)
             })
         }
@@ -3009,7 +3009,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 req_integer(a, "limit")? as usize,
             );
             Box::new(move |s| {
-                s.chat_read(|v| b::entries_page(v, book, after, before, limit))
+                s.chat_query(|v| b::entries_page(v, book, after, before, limit))
                     .map(JsTree)
             })
         }
@@ -3020,24 +3020,24 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 integers(a, "items")?,
             );
             Box::new(move |s| {
-                s.chat_read(|v| b::item_places(v, entity, list, &items))
+                s.chat_query(|v| b::item_places(v, entity, list, &items))
                     .map(JsTree)
             })
         }
         "resolved" => {
             let ids = integers(a, "ids")?;
-            Box::new(move |s| s.chat_read(|v| b::resolved(v, &ids)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| b::resolved(v, &ids)).map(JsTree))
         }
         "multiLinks" => {
             let (after, limit) = (opt_integer(a, "after")?, req_integer(a, "limit")? as usize);
             Box::new(move |s| {
-                s.chat_read(|v| b::multi_links_page(v, after, limit))
+                s.chat_query(|v| b::multi_links_page(v, after, limit))
                     .map(JsTree)
             })
         }
         "numbers" => {
             let book = req_integer(a, "book")?;
-            Box::new(move |s| s.chat_read(|v| b::book_numbers(v, book)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| b::book_numbers(v, book)).map(JsTree))
         }
         "linkers" => {
             let (book, after, limit) = (
@@ -3046,7 +3046,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 req_integer(a, "limit")? as usize,
             );
             Box::new(move |s| {
-                s.chat_read(|v| b::linkers_page(v, book, after, limit))
+                s.chat_query(|v| b::linkers_page(v, book, after, limit))
                     .map(JsTree)
             })
         }
@@ -3057,7 +3057,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 req_integer(a, "limit")? as usize,
             );
             Box::new(move |s| {
-                s.chat_read(|v| crate::store::state::chat_links_page(v, book, after, limit))
+                s.chat_query(|v| crate::store::state::chat_links_page(v, book, after, limit))
                     .map(JsTree)
             })
         }
@@ -3068,14 +3068,14 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 req_integer(a, "limit")? as usize,
             );
             Box::new(move |s| {
-                s.chat_read(|v| crate::store::choices::choosers_page(v, book, after, limit))
+                s.chat_query(|v| crate::store::choices::choosers_page(v, book, after, limit))
                     .map(JsTree)
             })
         }
         "choices" => {
             let owners = integers(a, "owners")?;
             Box::new(move |s| {
-                s.chat_read(|v| crate::store::choices::choices(v, &owners))
+                s.chat_query(|v| crate::store::choices::choices(v, &owners))
                     .map(JsTree)
             })
         }
@@ -3134,7 +3134,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 }
                 Box::new(move |store| {
                     store
-                        .chat_read(|view| {
+                        .chat_query(|view| {
                             let layout = overview::OverviewLayout {
                                 regions_by_nesting_level: &regions,
                                 card_text_characters: characters,
@@ -3171,7 +3171,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                     };
                     Box::new(move |store| {
                         store
-                            .chat_read(|view| {
+                            .chat_query(|view| {
                                 let layout = overview::OverviewLayout {
                                     regions_by_nesting_level: &regions,
                                     card_text_characters: characters,
@@ -3215,7 +3215,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                     };
                     Box::new(move |store| {
                         store
-                            .chat_read(|view| {
+                            .chat_query(|view| {
                                 overview::step_in_reading_order(view, grouping, &regions, from.as_deref(), step)
                             })
                             .map(JsTree)
@@ -3252,14 +3252,14 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
             let over: Option<String> = a.get("over")?;
             Box::new(move |store| {
                 store
-                    .chat_read(|view| {
+                    .chat_query(|view| {
                         relations::relation_edit(view, book, &edit, over.as_deref().map(str::as_bytes))
                     })
                     .map(JsTree)
             })
         }
         "worldbuildingUnreachedAmong" => {
-            use crate::store::chat_read::Js;
+            use crate::store::chat_query::Js;
             use crate::store::relations;
             let (book, changed, limit) = (
                 req_integer(a, "book")?,
@@ -3269,7 +3269,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
             let id_text = |entity: u64| Js::Text(entity.to_string().into_bytes());
             Box::new(move |store| {
                 store
-                    .chat_read(|view| {
+                    .chat_query(|view| {
                         let found = relations::unreached_among(view, book, &changed, limit)?;
                         Ok(Js::Arr(
                             found
@@ -3291,22 +3291,22 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
             })
         }
         "worldbuildingRelationKindRetained" => {
-            use crate::store::chat_read::Js;
+            use crate::store::chat_query::Js;
             use crate::store::relations;
             let (book, kind) = (req_integer(a, "book")?, req_integer(a, "kind")?);
             Box::new(move |store| {
                 store
-                    .chat_read(|view| Ok(Js::Bool(relations::relation_kind_retained(view, book, kind)?)))
+                    .chat_query(|view| Ok(Js::Bool(relations::relation_kind_retained(view, book, kind)?)))
                     .map(JsTree)
             })
         }
         "worldbuildingRelationKindInUse" => {
-            use crate::store::chat_read::Js;
+            use crate::store::chat_query::Js;
             use crate::store::relations;
             let (book, kind) = (req_integer(a, "book")?, req_integer(a, "kind")?);
             Box::new(move |store| {
                 store
-                    .chat_read(|view| Ok(Js::Bool(relations::relation_kind_in_use(view, book, kind)?)))
+                    .chat_query(|view| Ok(Js::Bool(relations::relation_kind_in_use(view, book, kind)?)))
                     .map(JsTree)
             })
         }
@@ -3317,13 +3317,13 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 let limit = req_integer(a, "limit")? as usize;
                 Box::new(move |store| {
                     store
-                        .chat_read(|view| relations::sources_targeting(view, book, &entities, limit))
+                        .chat_query(|view| relations::sources_targeting(view, book, &entities, limit))
                         .map(JsTree)
                 })
             } else {
                 Box::new(move |store| {
                     store
-                        .chat_read(|view| relations::live_entries_of_world(view, book, &entities))
+                        .chat_query(|view| relations::live_entries_of_world(view, book, &entities))
                         .map(JsTree)
                 })
             }
@@ -3338,7 +3338,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
             );
             Box::new(move |store| {
                 store
-                    .chat_read(|view| {
+                    .chat_query(|view| {
                         relations::rewrites_merging_relation_kind(view, book, merged, into, limit)
                     })
                     .map(JsTree)
@@ -3350,14 +3350,14 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
             if op == "worldbuildingNamesOffer" {
                 Box::new(move |store| {
                     store
-                        .chat_read(|view| names_offer::read_offer(view, book))
+                        .chat_query(|view| names_offer::read_offer(view, book))
                         .map(JsTree)
                 })
             } else {
                 let limit = req_integer(a, "limit")? as usize;
                 Box::new(move |store| {
                     store
-                        .chat_read(|view| names_offer::job_chunk(view, book, limit))
+                        .chat_query(|view| names_offer::job_chunk(view, book, limit))
                         .map(JsTree)
                 })
             }
@@ -3366,12 +3366,12 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
             use crate::store::relations;
             Box::new(move |store| {
                 store
-                    .chat_read(relations::pending_worldbuilding_jobs)
+                    .chat_query(relations::pending_worldbuilding_jobs)
                     .map(JsTree)
             })
         }
         "worldbuildingBulkChunk" => {
-            use crate::store::world_bulk::{BulkAction, BulkRead};
+            use crate::store::world_bulk::{BulkAction, BulkQuery};
             let book = req_integer(a, "book")?;
             let kind_and_target = || -> Result<(u64, u64)> { Ok((req_integer(a, "kind")?, req_integer(a, "target")?)) };
             let action = match a.get::<String>("action")?.as_deref() {
@@ -3387,7 +3387,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 }
                 _ => return Err(invalid("a bulk action is delete, set, moveTo or alsoPutIn".into())),
             };
-            let read = BulkRead {
+            let query = BulkQuery {
                 book,
                 selected: selected_from_js(a, book)?,
                 except: integers(a, "except")?.into_iter().collect(),
@@ -3401,7 +3401,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 walk_steps: req_integer(a, "walkSteps")? as usize,
                 action,
             };
-            Box::new(move |store| store.world_bulk_chunk(&read).map(JsTree))
+            Box::new(move |store| store.world_bulk_chunk(&query).map(JsTree))
         }
         "worldbuildingSelectionCount" => {
             let book = req_integer(a, "book")?;
@@ -3412,7 +3412,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
             Box::new(move |store| store.world_selection_count(book, &selected, &except, cap, walk_steps).map(JsTree))
         }
         "worldbuildingResults" => {
-            use crate::store::world_search::ResultsRead;
+            use crate::store::world_search::ResultsQuery;
             let book = req_integer(a, "book")?;
             let chips = chips_from_js(a)?;
             let from = match a.get::<Unknown>("from")? {
@@ -3422,7 +3422,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 ),
                 _ => None,
             };
-            let read = ResultsRead {
+            let query = ResultsQuery {
                 book,
                 grouping_kind: opt_integer(a, "groupBy")?,
                 card_text_characters: req_integer(a, "cardTextCharacters")? as usize,
@@ -3433,10 +3433,10 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 limit: req_integer(a, "limit")? as usize,
                 walk_steps: req_integer(a, "walkSteps")? as usize,
             };
-            Box::new(move |store| store.world_results(&read).map(JsTree))
+            Box::new(move |store| store.world_results(&query).map(JsTree))
         }
         "worldbuildingCells" => {
-            use crate::store::world_cells::{AxisFilter, CellAsk, CellsRead, Is};
+            use crate::store::world_cells::{AxisFilter, CellAsk, CellsQuery, Is};
             use crate::store::world_search::Depth;
             let book = req_integer(a, "book")?;
             let mut cells = Vec::new();
@@ -3460,7 +3460,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                     limit: req_integer(&cell, "limit")? as usize,
                 });
             }
-            let read = CellsRead {
+            let query = CellsQuery {
                 book,
                 grouping_kind: opt_integer(a, "groupBy")?,
                 card_text_characters: req_integer(a, "cardTextCharacters")? as usize,
@@ -3470,7 +3470,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 count_up_to: req_integer(a, "countUpTo")? as usize,
                 walk_steps: req_integer(a, "walkSteps")? as usize,
             };
-            Box::new(move |store| store.world_cells(&read).map(JsTree))
+            Box::new(move |store| store.world_cells(&query).map(JsTree))
         }
         "worldbuildingFind" => {
             let (book, limit) = (req_integer(a, "book")?, req_integer(a, "limit")? as usize);
@@ -3482,7 +3482,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
             let (book, entity) = (req_integer(a, "book")?, req_integer(a, "entity")?);
             Box::new(move |store| {
                 store
-                    .chat_read(|view| relations::relations_retained(view, book, entity))
+                    .chat_query(|view| relations::relations_retained(view, book, entity))
                     .map(JsTree)
             })
         }
@@ -3490,7 +3490,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
             let (book, entity) = (req_integer(a, "book")?, req_integer(a, "entry")?);
             Box::new(move |store| {
                 store
-                    .chat_read(|view| crate::store::entry_page::read_entry(view, book, entity))
+                    .chat_query(|view| crate::store::entry_page::read_entry(view, book, entity))
                     .map(JsTree)
             })
         }
@@ -3498,7 +3498,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
             let (book, entities) = (req_integer(a, "book")?, integers(a, "entities")?);
             Box::new(move |store| {
                 store
-                    .chat_read(|view| crate::store::entry_page::labels(view, book, &entities))
+                    .chat_query(|view| crate::store::entry_page::labels(view, book, &entities))
                     .map(JsTree)
             })
         }
@@ -3506,7 +3506,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
             let (book, entities) = (req_integer(a, "book")?, integers(a, "entities")?);
             Box::new(move |store| {
                 store
-                    .chat_read(|view| crate::store::entry_page::pictures(view, book, &entities))
+                    .chat_query(|view| crate::store::entry_page::pictures(view, book, &entities))
                     .map(JsTree)
             })
         }
@@ -3515,7 +3515,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
             let first = a.get::<bool>("first")?.unwrap_or(false);
             Box::new(move |store| {
                 store
-                    .chat_read(|view| match (first, after) {
+                    .chat_query(|view| match (first, after) {
                         (true, _) => crate::store::entry_page::place_first(view, book),
                         (false, after) => crate::store::entry_page::place_after(view, book, after),
                     })
@@ -3533,11 +3533,11 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
             let descending = a.get::<bool>("descending")?.unwrap_or(false);
             Box::new(move |store| {
                 store
-                    .chat_read(|view| {
+                    .chat_query(|view| {
                         let found =
                             crate::store::sorts::from_rank(view, book, sort, descending, first_rank, limit)?;
-                        Ok(crate::store::chat_read::Js::Arr(
-                            found.into_iter().map(crate::store::chat_read::Js::Big).collect(),
+                        Ok(crate::store::chat_query::Js::Arr(
+                            found.into_iter().map(crate::store::chat_query::Js::Big).collect(),
                         ))
                     })
                     .map(JsTree)
@@ -3551,7 +3551,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
             );
             Box::new(move |store| {
                 store
-                    .chat_read(|view| {
+                    .chat_query(|view| {
                         crate::store::relations::relations_of_new_entry(view, book, kind, target)
                     })
                     .map(JsTree)
@@ -3559,20 +3559,20 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
         }
         "resolving" => {
             let book = req_integer(a, "book")?;
-            Box::new(move |s| s.chat_read(|v| b::resolving_page(v, book)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| b::resolving_page(v, book)).map(JsTree))
         }
         "textLinkCandidates" => {
-            let (book, entry, reads_at_most) = (
+            let (book, entry, max_reads) = (
                 req_integer(a, "book")?,
                 req_integer(a, "entry")?,
-                req_integer(a, "readsAtMost")? as usize,
+                req_integer(a, "maxReads")? as usize,
             );
             let text = a
                 .get::<String>("text")?
                 .ok_or_else(|| invalid(format!("{op} needs a text")))?;
             Box::new(move |s| {
-                s.chat_read(|v| {
-                    crate::store::references::link_candidates(v, book, entry, &text, reads_at_most)
+                s.chat_query(|v| {
+                    crate::store::references::link_candidates(v, book, entry, &text, max_reads)
                 })
                 .map(JsTree)
             })
@@ -3585,7 +3585,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                     .ok_or_else(|| invalid(format!("{op} needs a typed")))?,
             )?;
             Box::new(move |s| {
-                s.chat_read(|v| crate::store::references::key_suggestions(v, book, &typed, limit))
+                s.chat_query(|v| crate::store::references::key_suggestions(v, book, &typed, limit))
                     .map(JsTree)
             })
         }
@@ -3601,7 +3601,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                     .ok_or_else(|| invalid(format!("{op} needs a key")))?,
             )?;
             Box::new(move |s| {
-                s.chat_read(|v| crate::store::references::key_sharers(v, book, entry, &key_text, limit))
+                s.chat_query(|v| crate::store::references::key_sharers(v, book, entry, &key_text, limit))
                     .map(JsTree)
             })
         }
@@ -3626,21 +3626,21 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 names.push(r::MentionName { text, regex_flags });
             }
             Box::new(move |s| {
-                s.chat_read(|v| r::mention_candidates(v, book, &names, after, limit))
+                s.chat_query(|v| r::mention_candidates(v, book, &names, after, limit))
                     .map(JsTree)
             })
         }
         "entryTexts" => {
             let (book, entries) = (req_integer(a, "book")?, integers(a, "entries")?);
             Box::new(move |s| {
-                s.chat_read(|v| crate::store::references::entry_texts(v, book, &entries))
+                s.chat_query(|v| crate::store::references::entry_texts(v, book, &entries))
                     .map(JsTree)
             })
         }
         "bookStats" => {
             let (book, entries) = (req_integer(a, "book")?, integers(a, "entries")?);
             Box::new(move |s| {
-                s.chat_read(|v| crate::store::references::stats(v, book, &entries))
+                s.chat_query(|v| crate::store::references::stats(v, book, &entries))
                     .map(JsTree)
             })
         }
@@ -3657,7 +3657,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 _ => None,
             };
             Box::new(move |s| {
-                s.chat_read(|v| h::history_page(v, entity, slot.as_ref(), before, limit))
+                s.chat_query(|v| h::history_page(v, entity, slot.as_ref(), before, limit))
                     .map(JsTree)
             })
         }
@@ -3668,7 +3668,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                     .ok_or_else(|| invalid("historyValue needs a field".into()))?,
             )?;
             Box::new(move |s| {
-                s.chat_read(|v| h::history_value(v, entity, &f, id))
+                s.chat_query(|v| h::history_value(v, entity, &f, id))
                     .map(JsTree)
             })
         }
@@ -3676,24 +3676,24 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
             let (entity, since) = (req_integer(a, "entity")?, req_integer(a, "since")?);
             let session = opt_integer(a, "session")?;
             Box::new(move |s| {
-                s.chat_read(|v| h::changes_since(v, entity, since, session))
+                s.chat_query(|v| h::changes_since(v, entity, since, session))
                     .map(JsTree)
             })
         }
         "deletedIn" => {
             let (book, set) = (req_integer(a, "book")?, req_integer(a, "set")?);
             let limit = req_integer(a, "limit")? as usize;
-            Box::new(move |s| s.chat_read(|v| h::deleted_in(v, book, set, limit)).map(JsTree))
+            Box::new(move |s| s.chat_query(|v| h::deleted_in(v, book, set, limit)).map(JsTree))
         }
         "lastChanges" => {
             let entities = integers(a, "entities")?;
             Box::new(move |s| {
-                s.chat_read(|v| {
+                s.chat_query(|v| {
                     let mut out = Vec::with_capacity(entities.len());
                     for &e in &entities {
-                        out.push(crate::store::chat_read::Js::Big(h::last_change(v, e)?));
+                        out.push(crate::store::chat_query::Js::Big(h::last_change(v, e)?));
                     }
-                    Ok(crate::store::chat_read::Js::Arr(out))
+                    Ok(crate::store::chat_query::Js::Arr(out))
                 })
                 .map(JsTree)
             })
@@ -3709,7 +3709,7 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 None => None,
             };
             Box::new(move |s| {
-                s.chat_read(|v| h::history_fields(v, entity, after.clone(), limit))
+                s.chat_query(|v| h::history_fields(v, entity, after.clone(), limit))
                     .map(JsTree)
             })
         }
@@ -3720,13 +3720,13 @@ fn world_read_job(op: String, args: &Object) -> Result<TreeRead> {
                 req_integer(a, "limit")? as usize,
             );
             Box::new(move |s| {
-                s.chat_read(|v| h::deleted_page(v, book, after, limit))
+                s.chat_query(|v| h::deleted_page(v, book, after, limit))
                     .map(JsTree)
             })
         }
         other => return Err(invalid(format!("no world read {other}"))),
     };
-    Ok(read)
+    Ok(query)
 }
 
 #[napi(object)]

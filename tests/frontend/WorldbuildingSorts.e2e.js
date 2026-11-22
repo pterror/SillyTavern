@@ -46,8 +46,8 @@ const titlesBy = (/** @type {(a: any, b: any) => number} */ sort) => Object.valu
 async function storedOrder(page, uid) {
     return page.evaluate(async ({ name, uid }) => {
         const { getRequestHeaders } = await import('/scripts/request-headers.js');
-        const read = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name, uid }) });
-        return (await read.json()).entry.order;
+        const entryResponse = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name, uid }) });
+        return (await entryResponse.json()).entry.order;
     }, { name: NAME, uid });
 }
 

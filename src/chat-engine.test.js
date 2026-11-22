@@ -148,7 +148,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.deepEqual(refused.refused.map(r => r.reason), ['refused to blank stored text', 'an alternative with this text already exists']);
 
         const oldStats = (await tree.readMessageStats(directories, [owner])).owners.get(owner);
-        const { owners: [newStats] } = await store.chatRead('stats', { owners: [t] });
+        const { owners: [newStats] } = await store.chatQuery('stats', { owners: [t] });
         assert.deepEqual(
             { user: newStats.userMsgs, char: newStats.charMsgs, userWords: newStats.userWords, charWords: newStats.charWords, swipes: newStats.swipes },
             { user: oldStats.user_msgs, char: oldStats.char_msgs, userWords: oldStats.user_words, charWords: oldStats.char_words, swipes: oldStats.swipes },
@@ -191,20 +191,20 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.deepEqual(await chats.metadata(t, (await chats.messageIds([nb]))[0]), { variables: {} });
 
         await chats.mergeMetadata({ tree: t, at: ng, set: { scene: 'inn' }, unset: [], variables: { set: { hp: 10 } }, actor });
-        const head = await store.chatRead('nextIds', {});
+        const head = await store.chatQuery('nextIds', {});
         await chats.mergeMetadata({ tree: t, at: new1.node_ids[0], set: { scene: 'inn', integrity: 'x' }, unset: [], actor, author: AUTHOR.script });
-        assert.deepEqual(await store.chatRead('nextIds', {}), head, 'a key left as it is, and a derived key, record nothing');
+        assert.deepEqual(await store.chatQuery('nextIds', {}), head, 'a key left as it is, and a derived key, record nothing');
         await chats.mergeMetadata({ tree: t, at: new1.node_ids[0], set: {}, unset: [], variables: { set: { hp: 9 } }, actor, author: AUTHOR.script });
-        const read = await chats.stateAt({ tree: t, at: new1.node_ids[0] });
-        assert.deepEqual(read.state, { variables: { hp: 9 }, scene: 'inn' });
-        assert.deepEqual(await chats.stateAt({ tree: t, at: new1.node_ids[0], ifHash: read.hash }), { unchanged: true });
+        const chatState = await chats.stateAt({ tree: t, at: new1.node_ids[0] });
+        assert.deepEqual(chatState.state, { variables: { hp: 9 }, scene: 'inn' });
+        assert.deepEqual(await chats.stateAt({ tree: t, at: new1.node_ids[0], ifHash: chatState.hash }), { unchanged: true });
         assert.deepEqual((await chats.stateAt({ tree: t, at: ng })).state, { variables: { hp: 10 }, scene: 'inn' });
         assert.deepEqual(await chats.mergeMetadata({ tree: t, at: 'no such message', set: {}, unset: [], actor }), { ok: false, reason: 'unknown chat' });
         await chats.mergeMetadata({ tree: t, at: ng, set: {}, unset: ['scene'], variables: { unset: ['hp'] }, actor });
         await chats.mergeMetadata({ tree: t, at: new1.node_ids[0], set: {}, unset: [], variables: { unset: ['hp'] }, actor });
 
         assert.equal((await chats.load({ tree: t, at: nb, session: actor.session })).metadata.integrity, actor.session);
-        const history = async () => store.chatRead('history', { session: (await store.chatRead('ids', { space: 1, keys: [actor.session] }))[0], limit: 1000 });
+        const history = async () => store.chatQuery('history', { session: (await store.chatQuery('ids', { space: 1, keys: [actor.session] }))[0], limit: 1000 });
         await chats.mergeMetadata({ tree: t, at: nb, set: { integrity: 'other', main_chat: 'x' }, unset: ['integrity'], actor });
         assert.deepEqual(await chats.metadata(t, (await chats.messageIds([nb]))[0]), { variables: {} });
 
@@ -247,9 +247,9 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await tree.endPathAt(directories, owner, old1.node_ids[0]);
         assert.deepEqual(await chats.goTo({ tree: t, node_id: new1.node_ids[0], actor }), { ok: true });
         await compare('after ending the path', edit);
-        const ends = (await store.chatRead('history', { session: (await store.chatRead('ids', { space: 1, keys: [actor.session] }))[0], limit: 1000 })).length;
+        const ends = (await store.chatQuery('history', { session: (await store.chatQuery('ids', { space: 1, keys: [actor.session] }))[0], limit: 1000 })).length;
         assert.deepEqual(await chats.goTo({ tree: t, node_id: new1.node_ids[0], actor }), { ok: true });
-        assert.equal((await store.chatRead('history', { session: (await store.chatRead('ids', { space: 1, keys: [actor.session] }))[0], limit: 1000 })).length, ends, 'nothing written when nothing moves');
+        assert.equal((await store.chatQuery('history', { session: (await store.chatQuery('ids', { space: 1, keys: [actor.session] }))[0], limit: 1000 })).length, ends, 'nothing written when nothing moves');
         await tree.endPathAtAnchor(directories, owner);
         assert.deepEqual(await chats.goTo({ tree: t, node_id: null, actor }), { ok: true });
         assert.equal(await tree.loadDefaultChain(directories, owner), null);
@@ -257,15 +257,15 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.deepEqual((await chats.load({ tree: t, at: null })).messages, []);
         assert.deepEqual(await chats.goTo({ tree: t, node_id: 'no such message', actor }), { ok: false, reason: 'unknown node' });
 
-        const sid = (await store.chatRead('ids', { space: 1, keys: [actor.session] }))[0];
-        const entries = await store.chatRead('history', { session: sid, limit: 1000 });
+        const sid = (await store.chatQuery('ids', { space: 1, keys: [actor.session] }))[0];
+        const entries = await store.chatQuery('history', { session: sid, limit: 1000 });
         const back1 = await chats.step({ back: true, actor });
         assert.deepEqual(back1, { ok: true, tree: t, at: new1.node_ids[0] });
         const back2 = await chats.step({ back: true, actor });
         assert.equal(back2.ok, true);
         assert.deepEqual(await chats.pointer(actor.session), { tree: t, at: back2.at });
         assert.deepEqual(await chats.step({ back: false, actor }), back1);
-        assert.equal((await store.chatRead('history', { session: sid, limit: 1000 })).length, entries.length);
+        assert.equal((await store.chatQuery('history', { session: sid, limit: 1000 })).length, entries.length);
         await chats.goTo({ tree: t, node_id: ng, actor });
         assert.deepEqual(await chats.step({ back: false, actor }), { ok: false, reason: 'nothing forward' });
         assert.deepEqual(await chats.step({ back: true, actor: { user: actor.user, session: '0190a1b2-0000-7000-8000-0000000000cc' } }), { ok: false, reason: 'nothing back' });
@@ -280,7 +280,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const made = newSessionKey();
         assert.match(made, /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
         assert.notEqual(made, newSessionKey());
-        const [sessionId] = await store.chatRead('ids', { space: 1, keys: [actor.session] });
+        const [sessionId] = await store.chatQuery('ids', { space: 1, keys: [actor.session] });
         await store.commit([{ kind: 'positionDelete', id: sessionId }]);
         assert.deepEqual(await chats.resolveSession({ tree: t, user: handle, header: actor.session }), { session: null, identifier: v5, deleted: true });
 
@@ -312,9 +312,9 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         nameAll(old2.node_ids, new2.node_ids, ['g2', 'g3']);
         assert.deepEqual(mapped(new2), mapped(old2));
         assert.equal(await chats.pointer(actor.session), null);
-        const before = await store.chatRead('nextIds', {});
+        const before = await store.chatQuery('nextIds', {});
         await chats.addOpenings({ tree: t, treeSpeaker: ivy, contents: [g(1)], actor: { user: actor.user } });
-        assert.deepEqual(await store.chatRead('nextIds', {}), before);
+        assert.deepEqual(await store.chatQuery('nextIds', {}), before);
 
         await chats.select({ tree: t, node_id: new1.node_ids[1], actor });
         await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: null, contents: [g(5)], actor });
@@ -361,7 +361,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         assert.equal(await displayedGreeting(cardOf(['Greeting 1', 'Greeting 2', 'Greeting 3'], [5, 7, 9], null)), 'Greeting 1');
 
         await chats.chooseCardGreeting({ tree: t, greeting: { card: t, id: 9 }, actor });
-        const [session] = await store.chatRead('ids', { space: 1, keys: [actor.session] });
+        const [session] = await store.chatQuery('ids', { space: 1, keys: [actor.session] });
         assert.deepEqual(await chats.cardChoice(session, t), { card: t, id: 9, epoch: 0 });
         assert.equal(await displayedGreeting(), 'Greeting 3');
         assert.equal(await displayedGreeting(card, { user: actor.user }), 'Greeting 2');
@@ -409,7 +409,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
             assert.deepEqual(part.alternatives, kept.alternatives.slice(offset, offset + 3), `the page from ${offset}`);
         }
         const copy = kept.alternatives.find(a => a.mes === 'Greeting 3, a copy of the first edit');
-        const [here] = await store.chatRead('places', { ids: [(await chats.messageIds([copy.node_id]))[0]] });
+        const [here] = await store.chatQuery('places', { ids: [(await chats.messageIds([copy.node_id]))[0]] });
         assert.deepEqual([Number(here.group), Number(here.place), Number(here.total)], [10, 3, 3]);
 
         await store.close();
@@ -428,12 +428,12 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         const internal = await chats.messageIds(ids);
         const { user } = await chats.knownActorIds(actor);
         await store.commit(internal.map(message => ({ kind: 'messagePlace', message, first: false, group: 0, user })));
-        const groups = async () => (await store.chatRead('rootGroups', { tree: t })).map(g => Number(g.group));
+        const groups = async () => (await store.chatQuery('rootGroups', { tree: t })).map(g => Number(g.group));
         assert.deepEqual(await groups(), [0]);
 
         assert.equal(await chats.groupOpenings({ tree: t, actor }), 3);
         assert.deepEqual(await groups(), [0, 3, 6]);
-        const group = async (/** @type {number} */ g) => (await store.chatRead('children', { tree: t, group: g, limit: 10 })).ids;
+        const group = async (/** @type {number} */ g) => (await store.chatQuery('children', { tree: t, group: g, limit: 10 })).ids;
         assert.deepEqual(await group(6), [internal[2], internal[0]]);
         assert.deepEqual(await group(0), [internal[1]]);
         assert.deepEqual(await group(3), [internal[3]]);

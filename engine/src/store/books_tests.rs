@@ -4,9 +4,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::books::{self, BOOK, ENTRY, EntryKey, OWNED};
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::library::{self, BY_NAME, CHARACTER, NAME};
-use super::library_read::{Filter, Query, Sort};
+use super::library_query::{Filter, Query, Sort};
 use super::*;
 use crate::log::format::{FieldRef, Record, Value, kind_by_name};
 
@@ -165,7 +165,7 @@ fn forward(from: u64, into: u64) -> Record {
 }
 
 fn read<T>(s: &Store, f: impl FnOnce(&derive::View) -> StoreResult<T>) -> T {
-    s.chat_read(f).unwrap()
+    s.chat_query(f).unwrap()
 }
 
 fn field<'a>(o: &'a Js, name: &str) -> &'a Js {
@@ -999,7 +999,7 @@ fn entries_read_backward_and_by_id() {
     let page = read(&s, |v| books::entries_page(v, 2, None, Some(100), 5));
     assert_eq!(ids(&page), (vec![], Js::Bool(false)), "an empty list");
     assert!(matches!(
-        s.chat_read(|v| books::entries_page(v, 1, Some(100), Some(300), 5)),
+        s.chat_query(|v| books::entries_page(v, 1, Some(100), Some(300), 5)),
         Err(StoreError::Refused(_))
     ));
     assert_eq!(

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use st_engine::log::format::{Record, Value, kind_by_name};
 use st_engine::store::chat::{FOLLOWING, KEYED_SESSION, KEYED_USER};
-use st_engine::store::{Store, StoreConfig, chat_read, sessions};
+use st_engine::store::{Store, StoreConfig, chat_query, sessions};
 
 const SESSIONS: u64 = 64;
 const PER_TREE: u64 = 200;
@@ -298,7 +298,7 @@ fn actions(s: &Store, l: &mut Load, trees: u64, dev: &str) {
         isolated(s, dev, n, |i| {
             let p = 1 + i % SESSIONS;
             let (n, _) = s
-                .chat_read(|v| sessions::step_target(v, p, true))
+                .chat_query(|v| sessions::step_target(v, p, true))
                 .unwrap()
                 .expect("a step back");
             vec![rec(
@@ -358,17 +358,17 @@ fn median_ms(mut f: impl FnMut()) -> f64 {
     t[15]
 }
 
-fn replies(js: &chat_read::Js) -> Vec<u64> {
-    let chat_read::Js::Arr(list) = js else {
+fn replies(js: &chat_query::Js) -> Vec<u64> {
+    let chat_query::Js::Arr(list) = js else {
         unreachable!()
     };
     list.iter()
         .map(|m| {
-            let chat_read::Js::Obj(fields) = m else {
+            let chat_query::Js::Obj(fields) = m else {
                 unreachable!()
             };
             match fields.iter().find(|(k, _)| *k == "replies") {
-                Some((_, chat_read::Js::Num(n))) => *n as u64,
+                Some((_, chat_query::Js::Num(n))) => *n as u64,
                 _ => unreachable!(),
             }
         })
@@ -381,21 +381,21 @@ fn alternatives(
     ids: &[u64],
     replies: &[u64],
 ) -> Result<(), st_engine::store::StoreError> {
-    chat_read::children(v, None, tree, None, 500)?;
+    chat_query::children(v, None, tree, None, 500)?;
     for (i, m) in ids.iter().enumerate() {
         if i + 1 < ids.len() && replies[i] > 1 {
-            chat_read::children(v, Some(*m), tree, None, 500)?;
+            chat_query::children(v, Some(*m), tree, None, 500)?;
         }
     }
     Ok(())
 }
 
 fn open_position(s: &Store, tree: u64, at: u64) -> usize {
-    s.chat_read(|v| {
+    s.chat_query(|v| {
         let ids = st_engine::store::chat::path_to(v, Some(at))?;
-        let r = replies(&chat_read::messages(v, &ids)?);
+        let r = replies(&chat_query::messages(v, &ids)?);
         alternatives(v, tree, &ids, &r)?;
-        chat_read::state_at(v, tree, Some(at))?;
+        chat_query::state_at(v, tree, Some(at))?;
         Ok(ids.len())
     })
     .unwrap()
@@ -407,17 +407,17 @@ fn reads(s: &Store, l: &Load) {
     let rows: Vec<(String, f64)> = vec![
         (
             "session list: all sessions, a page of 50".into(),
-            median_ms(|| drop(s.chat_read(|v| chat_read::recent(v, None, 50)).unwrap())),
+            median_ms(|| drop(s.chat_query(|v| chat_query::recent(v, None, 50)).unwrap())),
         ),
         (
             "session list: a tree's, a page of 50".into(),
-            median_ms(|| drop(s.chat_read(|v| chat_read::in_tree(v, 1, None, 50)).unwrap())),
+            median_ms(|| drop(s.chat_query(|v| chat_query::in_tree(v, 1, None, 50)).unwrap())),
         ),
         (
             "bookmark list: a tree's, a page of 50".into(),
             median_ms(|| {
                 drop(
-                    s.chat_read(|v| chat_read::tree_bookmarks(v, 1, None, 50))
+                    s.chat_query(|v| chat_query::tree_bookmarks(v, 1, None, 50))
                         .unwrap(),
                 )
             }),
@@ -429,13 +429,13 @@ fn reads(s: &Store, l: &Load) {
     let at = l.long_end;
     let tree = l.long_tree;
     let ids: Vec<u64> = s
-        .chat_read(|v| {
-            let chat_read::Js::Arr(p) = chat_read::path(v, Some(at))? else {
+        .chat_query(|v| {
+            let chat_query::Js::Arr(p) = chat_query::path(v, Some(at))? else {
                 unreachable!()
             };
             Ok(p.iter()
                 .map(|j| match j {
-                    chat_read::Js::Big(m) => *m,
+                    chat_query::Js::Big(m) => *m,
                     _ => unreachable!(),
                 })
                 .collect())
@@ -444,19 +444,19 @@ fn reads(s: &Store, l: &Load) {
     let parts: Vec<(&str, f64)> = vec![
         (
             "path",
-            median_ms(|| drop(s.chat_read(|v| chat_read::path(v, Some(at))).unwrap())),
+            median_ms(|| drop(s.chat_query(|v| chat_query::path(v, Some(at))).unwrap())),
         ),
         (
             "messages",
-            median_ms(|| drop(s.chat_read(|v| chat_read::messages(v, &ids)).unwrap())),
+            median_ms(|| drop(s.chat_query(|v| chat_query::messages(v, &ids)).unwrap())),
         ),
         (
             "alternatives",
             median_ms(|| {
-                s.chat_read(|v| {
+                s.chat_query(|v| {
                     let mut parent = None;
                     for m in &ids {
-                        chat_read::children(v, parent, tree, None, 500)?;
+                        chat_query::children(v, parent, tree, None, 500)?;
                         parent = Some(*m);
                     }
                     Ok(())
@@ -468,7 +468,7 @@ fn reads(s: &Store, l: &Load) {
             "state",
             median_ms(|| {
                 drop(
-                    s.chat_read(|v| chat_read::state_at(v, tree, Some(at)))
+                    s.chat_query(|v| chat_query::state_at(v, tree, Some(at)))
                         .unwrap(),
                 )
             }),
@@ -484,7 +484,7 @@ fn reads(s: &Store, l: &Load) {
             (
                 "point gets",
                 median_ms(|| {
-                    s.chat_read(|v| {
+                    s.chat_query(|v| {
                         for k in &keys {
                             v.get(k)?;
                         }
@@ -495,12 +495,12 @@ fn reads(s: &Store, l: &Load) {
             ),
             (
                 "get_many",
-                median_ms(|| drop(s.chat_read(|v| v.get_many(&keys)).unwrap())),
+                median_ms(|| drop(s.chat_query(|v| v.get_many(&keys)).unwrap())),
             ),
             (
                 "prefix scans",
                 median_ms(|| {
-                    s.chat_read(|v| {
+                    s.chat_query(|v| {
                         for k in &keys {
                             v.scan(k, &key::prefix_end(k), 10)?;
                         }
@@ -512,7 +512,7 @@ fn reads(s: &Store, l: &Load) {
             (
                 "record reads",
                 median_ms(|| {
-                    s.chat_read(|v| {
+                    s.chat_query(|v| {
                         for b in v.get_many(&keys)? {
                             v.record(parse_loc(&b.unwrap())?.pos)?;
                         }

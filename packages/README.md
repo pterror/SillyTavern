@@ -9,7 +9,7 @@ how new code is shaped.
 - **The server owns state; the page draws it.** The page keeps no copy of anything it could compute or that the
   server stores. It holds the latest view the server sent for each thing it shows, and nothing else.
 - **One HTTP endpoint per operation**, never a combined dispatch. Today `server-ui` serves every area's actions
-  through `POST /api/ui/action` and its reads through `POST /api/ui/read`; both are to be replaced.
+  through `POST /api/ui/action` and its reads through `POST /api/ui/query`; both are to be replaced.
 - **The page sends what the user did**, never the state it leads to. The answer carries the new view of everything
   the operation changed that this tab shows: first the views its result names its own (what shows the operation
   done), then each other one as a later part of the same answer; the user's other tabs are pushed after that, a view

@@ -529,7 +529,7 @@ export class ChatEngine {
      * @param {import('./actor-ids.js').NextIds} [next]
      */
     static async open(store, people, next) {
-        return new ChatEngine(store, people, next ?? await store.chatRead('nextIds', {}));
+        return new ChatEngine(store, people, next ?? await store.chatQuery('nextIds', {}));
     }
 
     /**
@@ -556,7 +556,7 @@ export class ChatEngine {
      * @returns {Promise<(bigint | null)[]>}
      */
     async messageIds(externals) {
-        return this.store.chatRead('ids', { space: SPACE.message, keys: externals });
+        return this.store.chatQuery('ids', { space: SPACE.message, keys: externals });
     }
 
     /**
@@ -603,7 +603,7 @@ export class ChatEngine {
      */
     async resolveSession({ tree, user, header }) {
         if (header === 'none') return { session: null, identifier: defaultSessionKey(user, tree) };
-        const [state] = await this.store.chatRead('keyStates', { space: SPACE.session, keys: [header] });
+        const [state] = await this.store.chatQuery('keyStates', { space: SPACE.session, keys: [header] });
         if (state === 'deleted') return { session: null, identifier: defaultSessionKey(user, tree), deleted: true };
         return { session: header, identifier: header };
     }
@@ -615,7 +615,7 @@ export class ChatEngine {
      */
     async currentChat(session, tree) {
         const sid = session ? await this.sessionId(session) : null;
-        return sid === null ? null : await this.store.chatRead('currentChat', { session: sid, tree });
+        return sid === null ? null : await this.store.chatQuery('currentChat', { session: sid, tree });
     }
 
     /**
@@ -628,7 +628,7 @@ export class ChatEngine {
         /** @type {Map<string, string>} */
         const out = new Map();
         if (ids.length === 0) return out;
-        const rows = await this.store.chatRead('bookmarks', { ids });
+        const rows = await this.store.chatQuery('bookmarks', { ids });
         for (const [i, id] of ids.entries()) out.set(String(id), rows[i]?.name ?? '');
         return out;
     }
@@ -672,7 +672,7 @@ export class ChatEngine {
      */
     async nameTaken(tree, name, except = null) {
         const group = (await this.owner(tree)).group;
-        const rows = (await this.store.chatRead('chatsNamed', { name, limit: 64 })).filter((/** @type {any} */ r) => !(except !== null && ('bookmark' in except ? r.bookmark === except.bookmark : r.session === except.session)));
+        const rows = (await this.store.chatQuery('chatsNamed', { name, limit: 64 })).filter((/** @type {any} */ r) => !(except !== null && ('bookmark' in except ? r.bookmark === except.bookmark : r.session === except.session)));
         if (!group) return rows.some((/** @type {any} */ r) => r.tree === tree);
         const owners = await this.people.owners([...new Set(rows.map((/** @type {any} */ r) => r.tree))]);
         return rows.some((/** @type {any} */ r) => owners.get(r.tree)?.group === true);
@@ -686,7 +686,7 @@ export class ChatEngine {
     async conversationName(session, identifier, tree) {
         const sid = session ? await this.sessionId(session) : null;
         if (sid !== null) {
-            const stored = await this.store.chatRead('conversationName', { session: sid, tree });
+            const stored = await this.store.chatQuery('conversationName', { session: sid, tree });
             if (stored !== null) return /** @type {string} */ (stored);
         }
         const owner = await this.owner(tree);
@@ -702,8 +702,8 @@ export class ChatEngine {
      */
     async claimConversation(records, tree, actor, ids) {
         if (ids.session === null || !actor.session || !records.some(r => /** @type {any} */ (r).kind !== 'keyMap')) return;
-        if (await this.store.chatRead('currentChat', { session: ids.session, tree }) !== null) return;
-        if (await this.store.chatRead('conversationName', { session: ids.session, tree }) !== null) return;
+        if (await this.store.chatQuery('currentChat', { session: ids.session, tree }) !== null) return;
+        if (await this.store.chatQuery('conversationName', { session: ids.session, tree }) !== null) return;
         const name = await this.conversationName(actor.session, actor.session, tree);
         records.push({ kind: 'conversationName', session: ids.session, user: ids.user, tree, name });
     }
@@ -728,7 +728,7 @@ export class ChatEngine {
         return this.serialized(tree, async () => {
             const b = bookmark === null ? null : BigInt(bookmark);
             const known = await this.knownActorIds(actor);
-            const now = known.session === null ? null : await this.store.chatRead('currentChat', { session: known.session, tree });
+            const now = known.session === null ? null : await this.store.chatQuery('currentChat', { session: known.session, tree });
             if (now === b) return { ok: true };
             /** @type {object[]} */
             const records = [];
@@ -764,9 +764,9 @@ export class ChatEngine {
      * @param {string} session
      */
     async pointer(session) {
-        const [sid] = await this.store.chatRead('ids', { space: SPACE.session, keys: [session] });
+        const [sid] = await this.store.chatQuery('ids', { space: SPACE.session, keys: [session] });
         if (sid === null) return null;
-        const [s] = await this.store.chatRead('sessions', { ids: [sid] });
+        const [s] = await this.store.chatQuery('sessions', { ids: [sid] });
         if (!s || s.tree === null) return null;
         return { tree: s.tree, at: s.at === null ? null : (await this.externalIds([s.at]))[0] };
     }
@@ -778,7 +778,7 @@ export class ChatEngine {
     async sessionPlace(session) {
         const sid = await this.sessionId(session);
         if (sid === null) return null;
-        const [s] = await this.store.chatRead('sessions', { ids: [sid] });
+        const [s] = await this.store.chatQuery('sessions', { ids: [sid] });
         return s ? { length: s.length, cursor: s.cursor ?? 0 } : null;
     }
 
@@ -793,7 +793,7 @@ export class ChatEngine {
         /** @type {bigint | undefined} */
         let after;
         for (;;) {
-            const page = await this.store.chatRead('currentChats', { session: sid, limit, ...(after === undefined ? {} : { after }) });
+            const page = await this.store.chatQuery('currentChats', { session: sid, limit, ...(after === undefined ? {} : { after }) });
             const live = page.filter((/** @type {any} */ c) => c.bookmark !== null).map((/** @type {any} */ c) => ({ tree: c.tree, bookmark: String(c.bookmark) }));
             if (live.length) yield live;
             if (page.length < limit) return;
@@ -813,7 +813,7 @@ export class ChatEngine {
     forkSession({ from, length, cursor, chats, user }) {
         const session = newSessionKey();
         return this.serialized(`session:${from}`, async () => {
-            const [state] = await this.store.chatRead('keyStates', { space: SPACE.session, keys: [from] });
+            const [state] = await this.store.chatQuery('keyStates', { space: SPACE.session, keys: [from] });
             if (state === null || state === 'deleted') return { ok: false, reason: 'unknown session' };
             const records = [];
             const ids = await this.actorIds({ user, session }, records);
@@ -834,12 +834,12 @@ export class ChatEngine {
      */
     async sessionAt(from, user) {
         const session = newSessionKey();
-        const [s] = await this.store.chatRead('sessions', { ids: [from] });
+        const [s] = await this.store.chatQuery('sessions', { ids: [from] });
         if (!s || s.tree === null) return session;
         return this.serialized(s.tree, async () => {
             const records = [];
             const ids = await this.actorIds({ user, session }, records);
-            const [now] = await this.store.chatRead('sessions', { ids: [from] });
+            const [now] = await this.store.chatQuery('sessions', { ids: [from] });
             if (!now || now.tree === null) return session;
             records.push(now.at === null
                 ? { kind: 'pointerRoot', session: ids.session, user: ids.user, tree: now.tree, time: this.now() }
@@ -855,8 +855,8 @@ export class ChatEngine {
      * @param {number} p.limit
      */
     async recentSessionKeys({ before, limit }) {
-        const page = await this.store.chatRead('recent', { limit, ...(before === undefined ? {} : { before }) });
-        const rows = page.length ? await this.store.chatRead('sessions', { ids: page.map((/** @type {any} */ e) => e.session) }) : [];
+        const page = await this.store.chatQuery('recent', { limit, ...(before === undefined ? {} : { before }) });
+        const rows = page.length ? await this.store.chatQuery('sessions', { ids: page.map((/** @type {any} */ e) => e.session) }) : [];
         return page.map((/** @type {any} */ e, /** @type {number} */ i) => ({ position: e.position, id: e.session, session: rows[i]?.key ?? null }));
     }
 
@@ -865,9 +865,9 @@ export class ChatEngine {
      * @returns {Promise<string | null>}
      */
     async sessionNamed(name) {
-        const ids = await this.store.chatRead('sessionsNamed', { name });
+        const ids = await this.store.chatQuery('sessionsNamed', { name });
         if (ids.length !== 1) return null;
-        const [row] = await this.store.chatRead('sessions', { ids: [ids[0]] });
+        const [row] = await this.store.chatQuery('sessions', { ids: [ids[0]] });
         return row?.key ?? null;
     }
 
@@ -878,7 +878,7 @@ export class ChatEngine {
      */
     async stored(ids) {
         const unique = [...new Set(ids)];
-        const found = unique.length ? await this.store.chatRead('messages', { ids: unique }) : [];
+        const found = unique.length ? await this.store.chatQuery('messages', { ids: unique }) : [];
         return new Map(found.filter(Boolean).map(m => [m.id, m]));
     }
 
@@ -915,7 +915,7 @@ export class ChatEngine {
     async children(tree, parent) {
         if (parent === null) {
             const out = [];
-            for (const { group } of await this.store.chatRead('rootGroups', { tree })) out.push(...await this.listed(tree, null, BigInt(group)));
+            for (const { group } of await this.store.chatQuery('rootGroups', { tree })) out.push(...await this.listed(tree, null, BigInt(group)));
             return out;
         }
         return this.listed(tree, parent, 0);
@@ -932,7 +932,7 @@ export class ChatEngine {
         const out = [];
         let after;
         for (;;) {
-            const page = await this.store.chatRead('children', { tree, ...(parent === null ? { group } : { parent }), ...(after === undefined ? {} : { after }), limit: 500 });
+            const page = await this.store.chatQuery('children', { tree, ...(parent === null ? { group } : { parent }), ...(after === undefined ? {} : { after }), limit: 500 });
             out.push(...page.ids);
             if (!page.more) return out;
             after = page.ids[page.ids.length - 1];
@@ -944,7 +944,7 @@ export class ChatEngine {
      * @param {bigint} tree
      */
     async hasOpenings(tree) {
-        return (await this.store.chatRead('rootGroups', { tree })).length > 0;
+        return (await this.store.chatQuery('rootGroups', { tree })).length > 0;
     }
 
     /**
@@ -966,8 +966,8 @@ export class ChatEngine {
      * @returns {Promise<{ user: bigint | null, session: bigint | null }>}
      */
     async knownActorIds(actor) {
-        const [user] = await this.store.chatRead('ids', { space: SPACE.user, keys: [actor.user] });
-        const [session] = actor.session ? await this.store.chatRead('ids', { space: SPACE.session, keys: [actor.session] }) : [null];
+        const [user] = await this.store.chatQuery('ids', { space: SPACE.user, keys: [actor.user] });
+        const [session] = actor.session ? await this.store.chatQuery('ids', { space: SPACE.session, keys: [actor.session] }) : [null];
         return { user, session };
     }
 
@@ -983,9 +983,9 @@ export class ChatEngine {
         const [id] = await this.messageIds([node_id]);
         const s = id === null ? undefined : (await this.stored([id])).get(id);
         if (!s) return null;
-        const [here] = await this.store.chatRead('places', { ids: [id] });
+        const [here] = await this.store.chatQuery('places', { ids: [id] });
         const from = Math.max(0, offset ?? 0);
-        const page = await this.store.chatRead('children', { tree: s.owner, ...(s.parent === null ? { group: BigInt(here.group) } : { parent: s.parent }), from: from + 1, limit: limit ?? Number(here.total) });
+        const page = await this.store.chatQuery('children', { tree: s.owner, ...(s.parent === null ? { group: BigInt(here.group) } : { parent: s.parent }), from: from + 1, limit: limit ?? Number(here.total) });
         const window = page.ids;
         const stored = await this.stored(window);
         const decoded = await this.decoded(window.map(x => stored.get(x)));
@@ -1048,7 +1048,7 @@ export class ChatEngine {
      * @param {Actor} actor
      */
     async linkGreetingMatches(card, greeting, actor) {
-        const matches = await this.store.chatRead('openingsMatchingText', { card, text: greeting.text });
+        const matches = await this.store.chatQuery('openingsMatchingText', { card, text: greeting.text });
         /** @type {Map<bigint, bigint[]>} */
         const trees = new Map();
         for (const row of matches) {
@@ -1059,14 +1059,14 @@ export class ChatEngine {
         for (const [tree, ids] of trees) {
             await this.serialized(tree, async () => {
                 if (tree !== card && !(await this.people.members(tree)).some(member => member.id === card)) return;
-                const places = await this.store.chatRead('places', { ids });
+                const places = await this.store.chatQuery('places', { ids });
                 const stored = await this.stored(ids);
                 const decoded = await this.decoded(ids.map(id => stored.get(id)));
                 const records = [];
                 const { user } = await this.actorIds(actor, records);
                 const speakers = await this.people.speakers([card]);
                 const group = greetingGroup(tree, card, greeting.id);
-                const groupState = await this.store.chatRead('rootGroup', { tree, group });
+                const groupState = await this.store.chatQuery('rootGroup', { tree, group });
                 let hasFirst = groupState.first !== null && ids.includes(groupState.first);
                 for (let i = 0; i < ids.length; i++) {
                     const before = stored.get(ids[i]);
@@ -1085,7 +1085,7 @@ export class ChatEngine {
                 if (records.length) await this.store.commit(records);
             });
         }
-        const positions = changed.length ? await this.store.chatRead('places', { ids: changed.map(row => row.id) }) : [];
+        const positions = changed.length ? await this.store.chatQuery('places', { ids: changed.map(row => row.id) }) : [];
         return changed.map((row, i) => ({ ...row, to_group: String(positions[i].group), to_place: Number(positions[i].place) }));
     }
 
@@ -1099,7 +1099,7 @@ export class ChatEngine {
      * @returns {Promise<OpeningSegment[]>}
      */
     async openingSegments(tree, card) {
-        const groups = /** @type {{ group: bigint, count: number, first: bigint | null }[]} */ (await this.store.chatRead('rootGroups', { tree }));
+        const groups = /** @type {{ group: bigint, count: number, first: bigint | null }[]} */ (await this.store.chatQuery('rootGroups', { tree }));
         const byGroup = new Map(groups.map(g => [BigInt(g.group), g]));
         const firsts = groups.map(g => g.first).filter(id => id !== null);
         const stored = await this.stored(/** @type {bigint[]} */ (firsts));
@@ -1142,11 +1142,11 @@ export class ChatEngine {
             storedCount += seg.count;
         }
         const { user, session } = await this.knownActorIds(actor);
-        const lands = await this.store.chatRead('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
+        const lands = await this.store.chatQuery('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
         let defaultIndex = -1;
         if (lands !== null) {
-            const visible = (await this.store.chatRead('path', { tree, at: lands }))[0];
-            const [here] = visible === undefined ? [null] : await this.store.chatRead('places', { ids: [visible] });
+            const visible = (await this.store.chatQuery('path', { tree, at: lands }))[0];
+            const [here] = visible === undefined ? [null] : await this.store.chatQuery('places', { ids: [visible] });
             const at = here === null ? -1 : segments.findIndex(seg => seg.group === BigInt(here.group));
             if (at >= 0) defaultIndex = starts[at] + slot(segments[at]) + Number(here.place) - 1;
         } else {
@@ -1184,7 +1184,7 @@ export class ChatEngine {
             const place = at - slot(seg) + 1;
             const want = hi - starts[i] - slot(seg) - place + 1;
             if (want <= 0) continue;
-            const page = await this.store.chatRead('children', { tree, group: seg.group, from: place, limit: want });
+            const page = await this.store.chatQuery('children', { tree, group: seg.group, from: place, limit: want });
             page.ids.forEach((/** @type {bigint} */ id, j) => picked.push({ id, cardGreeting: seg.greetingStored && place + j === 1 ? /** @type {number} */ (seg.card) : null }));
         }
         const ids = picked.flatMap(e => ('id' in e ? [e.id] : []));
@@ -1210,7 +1210,7 @@ export class ChatEngine {
      * @returns {Promise<(GreetingRef & { epoch: number }) | null>} the chosen greeting; null for the default
      */
     async cardChoice(session, tree) {
-        const chosen = await this.store.chatRead('openingChosen', { session, tree });
+        const chosen = await this.store.chatQuery('openingChosen', { session, tree });
         const value = chosen === null || chosen === undefined ? 0 : Number(chosen.index);
         if (value === 0) return null;
         return { card: chosen.card === null ? tree : BigInt(chosen.card), id: (value % EPOCH) - 1, epoch: Math.floor(value / EPOCH) };
@@ -1223,7 +1223,7 @@ export class ChatEngine {
      */
     async landingOf(tree, actor) {
         const { user, session } = await this.knownActorIds(actor);
-        const lands = await this.store.chatRead('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
+        const lands = await this.store.chatQuery('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
         return lands === null ? null : (await this.externalIds([lands]))[0];
     }
 
@@ -1351,7 +1351,7 @@ export class ChatEngine {
             const placed = await this.placer(place, user, session);
             const keys = sendKeys.map(k => (typeof k === 'string' && k !== '' ? Buffer.from(k, 'utf8') : null));
             const present = keys.filter(k => k !== null);
-            const sent = present.length ? await this.store.chatRead('sent', { owner: tree, keys: present }) : [];
+            const sent = present.length ? await this.store.chatQuery('sent', { owner: tree, keys: present }) : [];
             const sentBy = new Map(present.map((k, i) => [k.toString('utf8'), sent[i]]));
             const ids = [];
             const already = [];
@@ -1586,7 +1586,7 @@ export class ChatEngine {
      */
     async endOwner({ tree, actor }) {
         const { user, session } = await this.knownActorIds(actor);
-        const lands = await this.store.chatRead('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
+        const lands = await this.store.chatQuery('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
         if (lands !== null) return { message: lands };
         const card = await this.cardGreetings(tree);
         const [visible] = /** @type {Record<string, any>[]} */ ((await this.openingAlternatives({ tree, actor, range: { limit: 1 }, card })).alternatives);
@@ -1619,7 +1619,7 @@ export class ChatEngine {
      * @returns {Promise<string>} the draft's text, '' when there is none
      */
     async draftOf(owner) {
-        return (await this.store.chatRead('draft', owner)) ?? '';
+        return (await this.store.chatQuery('draft', owner)) ?? '';
     }
 
     /**
@@ -1650,7 +1650,7 @@ export class ChatEngine {
      * @param {bigint | null} at
      */
     async stateMap(tree, at) {
-        const state = await this.resolvedState(await this.store.chatRead('state', { tree, ...(at === null ? {} : { at }) }));
+        const state = await this.resolvedState(await this.store.chatQuery('state', { tree, ...(at === null ? {} : { at }) }));
         return new Map(state.map(e => [stateKey(e.variable, e.field), e.json]));
     }
 
@@ -1678,7 +1678,7 @@ export class ChatEngine {
         const text = own.find(g => g.id === greetingId)?.text;
         const isGreeting = (/** @type {Record<string, any> | undefined} */ c) => text !== undefined && c?.extra?.greeting_id === greetingId && c?.mes === text;
         if (isGreeting(content)) return [{ ...base, first: true, group }];
-        const [first] = (await this.store.chatRead('children', { tree, group, limit: 1 })).ids;
+        const [first] = (await this.store.chatQuery('children', { tree, group, limit: 1 })).ids;
         if (first !== undefined && first !== id) {
             const [message] = await this.decoded([(await this.stored([first])).get(first)]);
             if (isGreeting(message)) return [{ ...base, first: false, group, after: first }];
@@ -1741,7 +1741,7 @@ export class ChatEngine {
         const want = twinKey(content, speaker?.id ?? null);
         const same = siblings.filter((id, i) => twinKey(decoded[i], speakerIdOf(stored.get(id))) === want);
         if (!same.length || produced === undefined) return same[0] ?? null;
-        const theirs = await this.store.chatRead('produced', { messages: same });
+        const theirs = await this.store.chatQuery('produced', { messages: same });
         const requested = JSON.stringify(produced);
         for (const [i, list] of theirs.entries()) {
             const visible = await this.resolvedState(list.filter(c => c.value !== null).map(c => ({ variable: c.variable, field: c.key, json: c.value })));
@@ -1810,7 +1810,7 @@ export class ChatEngine {
      */
     async editedOpeningGroups(tree, groups, card) {
         return Promise.all(groups.map(async group => {
-            const state = await this.store.chatRead('rootGroup', { tree, group: BigInt(group) });
+            const state = await this.store.chatQuery('rootGroup', { tree, group: BigInt(group) });
             const k = card.ids.findIndex((id, i) => String(greetingGroup(tree, card.cards[i], id)) === group);
             const [first] = state.first === null ? [] : await this.decoded([(await this.stored([state.first])).get(state.first)]);
             const greeting = k < 0 ? null : { id: card.ids[k], avatar: card.avatars[k], hash: hashGreetingText(card.greetings[k].mes) };
@@ -1924,7 +1924,7 @@ export class ChatEngine {
             }
             await this.claimConversation(records, tree, actor, { user, session });
             const rootIds = [...roots];
-            const beforePlaces = rootIds.length ? await this.store.chatRead('places', { ids: rootIds }) : [];
+            const beforePlaces = rootIds.length ? await this.store.chatQuery('places', { ids: rootIds }) : [];
             const groups = [...new Set([...beforePlaces.map(p => String(p.group)),
                 ...records.filter(r => r.kind === 'messagePlace' && roots.has(r.message)).map(r => String(r.group))])];
             const card = rootIds.length ? await this.cardGreetings(tree) : null;
@@ -1932,7 +1932,7 @@ export class ChatEngine {
             if (records.length) await this.store.commit(records);
             let opening_edit;
             if (card) {
-                const afterPlaces = await this.store.chatRead('places', { ids: rootIds });
+                const afterPlaces = await this.store.chatQuery('places', { ids: rootIds });
                 const after = await this.stored(rootIds);
                 const messages = await this.decoded(rootIds.map(id => after.get(id)));
                 opening_edit = { before: beforeGroups.map(({ virtual: _virtual, ...group }) => group),
@@ -1984,7 +1984,7 @@ export class ChatEngine {
      * @param {bigint} session
      */
     async selectRecords(tree, parent, id, user, session) {
-        const end = await this.store.chatRead('branchEnd', { tree, at: id, session, user });
+        const end = await this.store.chatQuery('branchEnd', { tree, at: id, session, user });
         return [this.moveTo(session, user, parent, id)[0], { kind: 'pointerMove', session, user, target: end }];
     }
 
@@ -2030,7 +2030,7 @@ export class ChatEngine {
             const records = [];
             const { user, session } = await this.actorIds(actor, records);
             if (session === null) throw new Error('A session moves through itself');
-            const [now] = await this.store.chatRead('sessions', { ids: [session] });
+            const [now] = await this.store.chatQuery('sessions', { ids: [session] });
             if (now && now.tree === tree && now.at === id) return { ok: true };
             records.push(id === null ? { kind: 'pointerRoot', session, user, tree, time: this.now() } : { kind: 'pointerMove', session, user, target: id });
             await this.claimConversation(records, tree, actor, { user, session });
@@ -2047,11 +2047,11 @@ export class ChatEngine {
      */
     async step({ back, actor }) {
         const { session } = await this.knownActorIds(actor);
-        const reached = session === null ? null : await this.store.chatRead('historyStep', { session, back });
+        const reached = session === null ? null : await this.store.chatQuery('historyStep', { session, back });
         if (reached === null) return { ok: false, reason: back ? 'nothing back' : 'nothing forward' };
         const tree = reached.target === null ? reached.tree : (await this.stored([reached.target])).get(reached.target).owner;
         return this.serialized(tree, async () => {
-            const now = await this.store.chatRead('historyStep', { session, back });
+            const now = await this.store.chatQuery('historyStep', { session, back });
             if (now?.n !== reached.n) return { ok: false, reason: 'moved meanwhile' };
             const records = [];
             const { user } = await this.actorIds(actor, records);
@@ -2101,7 +2101,7 @@ export class ChatEngine {
      * @returns {Promise<object[]>} none when the session shows that greeting already
      */
     async choiceRecords(tree, greeting, epoch, user, session) {
-        const [now] = await this.store.chatRead('sessions', { ids: [session] });
+        const [now] = await this.store.chatQuery('sessions', { ids: [session] });
         const atRoot = !!now && now.tree === tree && now.at === null;
         const chosen = now ? await this.cardChoice(session, tree) : null;
         if (atRoot && (chosen === null ? greeting === null : greeting !== null && chosen.card === greeting.card && chosen.id === greeting.id && chosen.epoch === epoch)) return [];
@@ -2191,7 +2191,7 @@ export class ChatEngine {
             const records = [];
             const { user, session } = await this.actorIds(actor, records);
             if (sendKey) {
-                const [stored] = await this.store.chatRead('sent', { owner: tree, keys: [Buffer.from(sendKey, 'utf8')] });
+                const [stored] = await this.store.chatQuery('sent', { owner: tree, keys: [Buffer.from(sendKey, 'utf8')] });
                 if (stored !== null) return { ok: true, node_id: (await this.externalIds([stored]))[0], already_stored: true };
             }
             const [a, b] = await this.messageIds([after, before]);
@@ -2202,8 +2202,8 @@ export class ChatEngine {
             if (!sb || sb.owner !== tree) return { ok: false, reason: 'unknown before node' };
             if (sb.parent !== a) return { ok: false, reason: 'not adjacent' };
             const content = await authoredContent(null, given, writer);
-            const [now] = session === null ? [null] : await this.store.chatRead('sessions', { ids: [session] });
-            const moves = session !== null && !(now?.tree === tree && now.at !== null && await this.store.chatRead('within', { message: b, at: now.at }));
+            const [now] = session === null ? [null] : await this.store.chatQuery('sessions', { ids: [session] });
+            const moves = session !== null && !(now?.tree === tree && now.at !== null && await this.store.chatQuery('within', { message: b, at: now.at }));
             const speaker = await this.speakerFor(content, treeSpeaker);
             let id = await this.twinOf(tree, a, content, speaker, []);
             if (id === null) {
@@ -2232,7 +2232,7 @@ export class ChatEngine {
      * @returns {Promise<bigint | null>}
      */
     followedReply(tree, at, session, user) {
-        return this.store.chatRead('followed', { tree, at, ...(session === null ? {} : { session }), user });
+        return this.store.chatQuery('followed', { tree, at, ...(session === null ? {} : { session }), user });
     }
 
     /**
@@ -2243,8 +2243,8 @@ export class ChatEngine {
      */
     async dropsOf(tree, roots, keep, root = false) {
         if (!roots.length && !root) return { bookmarks: [], changes: [] };
-        const d = await this.store.chatRead('subtreeDrops', { tree, roots, keep, root });
-        const marks = d.bookmarks.length ? await this.store.chatRead('bookmarks', { ids: d.bookmarks.map((/** @type {any} */ b) => b.id) }) : [];
+        const d = await this.store.chatQuery('subtreeDrops', { tree, roots, keep, root });
+        const marks = d.bookmarks.length ? await this.store.chatQuery('bookmarks', { ids: d.bookmarks.map((/** @type {any} */ b) => b.id) }) : [];
         const onMessages = d.changes.filter((/** @type {any} */ c) => c.message !== null);
         const at = await this.externalIds([...d.bookmarks.map((/** @type {any} */ b) => b.at), ...onMessages.map((/** @type {any} */ c) => c.message)]);
         const changeAt = new Map(onMessages.map((/** @type {any} */ c, /** @type {number} */ i) => [c, at[d.bookmarks.length + i]]));
@@ -2322,9 +2322,9 @@ export class ChatEngine {
      */
     async currentPath(tree, session) {
         if (session === null) return null;
-        const [now] = await this.store.chatRead('sessions', { ids: [session] });
+        const [now] = await this.store.chatQuery('sessions', { ids: [session] });
         if (!now || now.tree !== tree) return null;
-        return now.at === null ? [] : this.store.chatRead('path', { tree, at: now.at });
+        return now.at === null ? [] : this.store.chatQuery('path', { tree, at: now.at });
     }
 
     /**
@@ -2536,10 +2536,10 @@ export class ChatEngine {
         for (const v of s.values) records.push({ kind: 'jsonValue', message: id, field: v.field, json: v.json });
         for (const t of s.times) records.push({ kind: 'messageTime', message: id, field: t.field, delta: t.delta });
         if (s.itemized) {
-            const it = await this.store.chatRead('itemization', { message: s.id });
+            const it = await this.store.chatQuery('itemization', { message: s.id });
             if (it) records.push({ kind: 'itemization', message: id, raw: it.raw, data: it.data });
         }
-        for (const c of await this.store.chatRead('activeChanges', { message: s.id })) {
+        for (const c of await this.store.chatQuery('activeChanges', { message: s.id })) {
             /** @type {Record<string, unknown>} */
             const r = { kind: 'stateChange', id: this.next.change++, message: id, time: c.time, author: c.author, key: c.key, user };
             if (c.ref !== null) r.ref = c.ref;
@@ -2592,13 +2592,13 @@ export class ChatEngine {
             const records = [];
             const { user, session } = await this.actorIds(actor, records);
             if (session === null) throw new Error('A conversation is a session\'s');
-            if (await this.store.chatRead('currentChat', { session, tree }) !== null) return { ok: false, reason: 'a current chat' };
+            if (await this.store.chatQuery('currentChat', { session, tree }) !== null) return { ok: false, reason: 'a current chat' };
             const own = { session };
             let label;
             if (name === null) label = await freeName(chatNameAt(await this.owner(tree), this.now()), n => this.nameTaken(tree, n, own));
             else if (await this.nameTaken(tree, name, own)) return { ok: false, reason: 'name taken' };
             else label = name;
-            if (await this.store.chatRead('conversationName', { session, tree }) === label) return { ok: true, name: label };
+            if (await this.store.chatQuery('conversationName', { session, tree }) === label) return { ok: true, name: label };
             records.push({ kind: 'conversationName', session, user, tree, name: label });
             await this.store.commit(records);
             return { ok: true, name: label };
@@ -2624,9 +2624,9 @@ export class ChatEngine {
             const records = [];
             const { user, session } = await this.actorIds(actor, records);
             if (session === null) throw new Error('A chat is started through a session');
-            const [now] = await this.store.chatRead('sessions', { ids: [session] });
+            const [now] = await this.store.chatQuery('sessions', { ids: [session] });
             const here = now && now.tree === tree ? now : null;
-            const current = await this.store.chatRead('currentChat', { session, tree });
+            const current = await this.store.chatQuery('currentChat', { session, tree });
             if (target !== null) {
                 if (here?.at !== target) records.push({ kind: 'pointerMove', session, user, target });
             } else {
@@ -2707,13 +2707,13 @@ export class ChatEngine {
      * @returns {Promise<{ bookmark: bigint } | { session: string, derived?: true } | null>}
      */
     async resolveChatName({ tree, name, own }) {
-        const [state] = await this.store.chatRead('keyStates', { space: SPACE.session, keys: [name] });
+        const [state] = await this.store.chatQuery('keyStates', { space: SPACE.session, keys: [name] });
         if (state !== null && state !== 'deleted') return { session: name };
-        const rows = (await this.store.chatRead('chatsNamed', { name, limit: 64 })).filter((/** @type {any} */ r) => r.tree === tree);
+        const rows = (await this.store.chatQuery('chatsNamed', { name, limit: 64 })).filter((/** @type {any} */ r) => r.tree === tree);
         if (rows.length > 1) return null;
         if (rows.length === 1) {
             if (rows[0].bookmark !== null) return { bookmark: rows[0].bookmark };
-            const [s] = await this.store.chatRead('sessions', { ids: [rows[0].session] });
+            const [s] = await this.store.chatQuery('sessions', { ids: [rows[0].session] });
             return s ? { session: s.key, derived: true } : null;
         }
         if (own && name === await this.conversationName(own.session, own.identifier, tree)) return { session: own.identifier, derived: true };
@@ -2789,7 +2789,7 @@ export class ChatEngine {
                 [message] = await this.messageIds([at]);
                 if (message === null) return { ok: false, reason: 'unknown chat' };
             }
-            const state = await this.resolvedState(await this.store.chatRead('state', { tree, ...(message === null ? {} : { at: message }) }));
+            const state = await this.resolvedState(await this.store.chatQuery('state', { tree, ...(message === null ? {} : { at: message }) }));
             const now = new Map(state.filter(e => !e.variable).map(e => [e.field, e.json]));
             const vars = new Map(state.filter(e => e.variable).map(e => [e.field, e.json]));
             /** @type {Map<string, [string, string | undefined, boolean]>} */
@@ -2898,7 +2898,7 @@ export class ChatEngine {
      * @param {string | null} [session]
      */
     async metadata(tree, at, session = null) {
-        const state = await this.resolvedState(await this.store.chatRead('state', { tree, ...(at === null ? {} : { at }) }));
+        const state = await this.resolvedState(await this.store.chatQuery('state', { tree, ...(at === null ? {} : { at }) }));
         /** @type {Record<string, unknown>} */
         const out = {};
         for (const e of state) {
@@ -2921,7 +2921,7 @@ export class ChatEngine {
     async storedSendKeys(tree, keys) {
         const requested = Array.isArray(keys) ? keys.filter(k => typeof k === 'string' && k !== '').slice(0, 100) : [];
         if (!requested.length) return [];
-        const found = await this.store.chatRead('sent', { owner: tree, keys: requested.map(k => Buffer.from(k, 'utf8')) });
+        const found = await this.store.chatQuery('sent', { owner: tree, keys: requested.map(k => Buffer.from(k, 'utf8')) });
         return requested.filter((_, i) => found[i] !== null);
     }
 
@@ -2940,7 +2940,7 @@ export class ChatEngine {
         delete stored.mesId;
         const data = await zstdCompress(Buffer.from(JSON.stringify(stored)));
         return this.serialized(s.owner, async () => {
-            const now = await this.store.chatRead('itemization', { message: id });
+            const now = await this.store.chatQuery('itemization', { message: id });
             if (now && Buffer.compare(Buffer.from(now.data), data) === 0) return 'unchanged';
             if (!(await this.stored([s.id])).has(s.id)) return 'no-message';
             await this.store.commit([{ kind: 'itemization', message: id, raw: Boolean(stored.rawPrompt), data }]);
@@ -2976,7 +2976,7 @@ export class ChatEngine {
                 delete kept.mesId;
                 const data = await zstdCompress(Buffer.from(JSON.stringify(kept)));
                 if (s.itemized) {
-                    const now = await this.store.chatRead('itemization', { message: s.id });
+                    const now = await this.store.chatQuery('itemization', { message: s.id });
                     if (now && Buffer.compare(Buffer.from(now.data), data) === 0) result.unchanged++;
                     else leave('the message has another itemization already');
                     continue;
@@ -2998,9 +2998,9 @@ export class ChatEngine {
         const [id] = await this.messageIds([node_id]);
         const s = id === null ? undefined : (await this.stored([id])).get(id);
         if (!s) return null;
-        const found = await this.store.chatRead('itemization', { message: id });
+        const found = await this.store.chatQuery('itemization', { message: id });
         if (!found) return null;
-        const above = (await this.store.chatRead('path', { tree: s.owner, at: id })).slice(0, -1).reverse();
+        const above = (await this.store.chatQuery('path', { tree: s.owner, at: id })).slice(0, -1).reverse();
         const stored = await this.stored(above);
         const previous = above.find(m => stored.get(m)?.itemized?.raw === true);
         return {
@@ -3016,7 +3016,7 @@ export class ChatEngine {
     async clearItemizations({ batch = 256, pause = 10 } = {}) {
         let removed = 0;
         for (;;) {
-            const page = await this.store.chatRead('itemized', { limit: batch });
+            const page = await this.store.chatQuery('itemized', { limit: batch });
             if (!page.ids.length) return removed;
             await this.store.commit(page.ids.map(message => ({ kind: 'itemization', message, raw: false })));
             removed += page.ids.length;
@@ -3035,7 +3035,7 @@ export class ChatEngine {
         const [id] = await this.messageIds([at]);
         const s = id === null ? undefined : (await this.stored([id])).get(id);
         if (!s || s.owner !== tree) return null;
-        return this.store.chatRead('path', { tree, at: id });
+        return this.store.chatQuery('path', { tree, at: id });
     }
 
 
@@ -3044,7 +3044,7 @@ export class ChatEngine {
      * @param {boolean} withMetadata
      */
     async sessionRows(entries, withMetadata) {
-        const sessions = entries.length ? await this.store.chatRead('sessions', { ids: entries.map(e => e.sid) }) : [];
+        const sessions = entries.length ? await this.store.chatQuery('sessions', { ids: entries.map(e => e.sid) }) : [];
         const ats = entries.map(e => e.at).filter(a => a !== null);
         const stored = await this.stored(/** @type {bigint[]} */ (ats));
         const ids = [...stored.keys()];
@@ -3054,7 +3054,7 @@ export class ChatEngine {
             const s = sessions[i];
             if (!s || e.tree === null) continue;
             const m = e.at === null ? undefined : stored.get(e.at);
-            const count = await this.store.chatRead('messageCount', { tree: e.tree, ...(e.at === null ? {} : { at: e.at }) });
+            const count = await this.store.chatQuery('messageCount', { tree: e.tree, ...(e.at === null ? {} : { at: e.at }) });
             /** @type {Record<string, any>} */
             const row = {
                 session: s.key,
@@ -3081,10 +3081,10 @@ export class ChatEngine {
      * @param {boolean} [p.withMetadata]
      */
     async sessionsInTree({ tree, before, limit, withMetadata = false }) {
-        const page = await this.store.chatRead('inTree', { tree, limit: limit + 1, ...(before === undefined ? {} : { before }) });
+        const page = await this.store.chatQuery('inTree', { tree, limit: limit + 1, ...(before === undefined ? {} : { before }) });
         const entries = [];
         for (const { position, session } of page.slice(0, limit)) {
-            const where = await this.store.chatRead('sessionInTree', { session, tree });
+            const where = await this.store.chatQuery('sessionInTree', { session, tree });
             entries.push({ sid: session, position, tree, at: where?.at ?? null });
         }
         return { rows: await this.sessionRows(entries, withMetadata), more: page.length > limit };
@@ -3095,7 +3095,7 @@ export class ChatEngine {
      */
     async sessionId(session) {
         if (session === undefined) return null;
-        const [sid] = await this.store.chatRead('ids', { space: SPACE.session, keys: [session] });
+        const [sid] = await this.store.chatQuery('ids', { space: SPACE.session, keys: [session] });
         return sid;
     }
 
@@ -3106,9 +3106,9 @@ export class ChatEngine {
      */
     async listRows(tree, items, withMetadata) {
         const bookmarks = items.filter(i => i.bookmark !== null).map(i => /** @type {bigint} */ (i.bookmark));
-        const marks = new Map((bookmarks.length ? await this.store.chatRead('bookmarks', { ids: bookmarks }) : []).filter(Boolean).map(b => [b.id, b]));
+        const marks = new Map((bookmarks.length ? await this.store.chatQuery('bookmarks', { ids: bookmarks }) : []).filter(Boolean).map(b => [b.id, b]));
         const sessionIds = items.filter(i => i.session !== null).map(i => /** @type {bigint} */ (i.session));
-        const sessionRows = sessionIds.length ? await this.store.chatRead('sessions', { ids: sessionIds }) : [];
+        const sessionRows = sessionIds.length ? await this.store.chatQuery('sessions', { ids: sessionIds }) : [];
         const ats = items.map(i => i.at).filter(a => a !== null);
         const stored = await this.stored(/** @type {bigint[]} */ (ats));
         const ids = [...stored.keys()];
@@ -3117,7 +3117,7 @@ export class ChatEngine {
         let si = 0;
         for (const item of items) {
             const m = item.at === null ? undefined : stored.get(item.at);
-            const count = await this.store.chatRead('messageCount', { tree, ...(item.at === null ? {} : { at: item.at }) });
+            const count = await this.store.chatQuery('messageCount', { tree, ...(item.at === null ? {} : { at: item.at }) });
             /** @type {Record<string, any>} */
             const row = {};
             if (item.bookmark !== null) {
@@ -3203,9 +3203,9 @@ export class ChatEngine {
      * @param {boolean} [p.withMetadata]
      */
     async recentSessions({ before, limit, withMetadata = false }) {
-        const page = await this.store.chatRead('recent', { limit: limit + 1, ...(before === undefined ? {} : { before }) });
+        const page = await this.store.chatQuery('recent', { limit: limit + 1, ...(before === undefined ? {} : { before }) });
         const visible = page.slice(0, limit);
-        const sessions = visible.length ? await this.store.chatRead('sessions', { ids: visible.map(e => e.session) }) : [];
+        const sessions = visible.length ? await this.store.chatQuery('sessions', { ids: visible.map(e => e.session) }) : [];
         const entries = visible.map((e, i) => ({ sid: e.session, position: e.position, tree: sessions[i]?.tree ?? null, at: sessions[i]?.at ?? null }));
         return { rows: await this.sessionRows(entries, withMetadata), more: page.length > limit };
     }
@@ -3217,15 +3217,15 @@ export class ChatEngine {
      * @param {boolean} [p.withMetadata]
      */
     async recentConversations({ before, limit, withMetadata = false }) {
-        const page = await this.store.chatRead('conversations', { limit: limit + 1, ...(before === undefined ? {} : { before }) });
+        const page = await this.store.chatQuery('conversations', { limit: limit + 1, ...(before === undefined ? {} : { before }) });
         const rows = [];
         for (const e of page.slice(0, limit)) {
             let at;
             if (e.bookmark !== null) {
-                const [b] = await this.store.chatRead('bookmarks', { ids: [e.bookmark] });
+                const [b] = await this.store.chatQuery('bookmarks', { ids: [e.bookmark] });
                 at = b?.at ?? null;
             } else {
-                const where = await this.store.chatRead('sessionInTree', { session: e.session, tree: e.tree });
+                const where = await this.store.chatQuery('sessionInTree', { session: e.session, tree: e.tree });
                 at = where?.at ?? null;
             }
             const [row] = await this.listRows(e.tree, [{ bookmark: e.bookmark, session: e.bookmark === null ? e.session : null, at }], withMetadata);
@@ -3249,10 +3249,10 @@ export class ChatEngine {
         if (of !== null) {
             const session = await this.sessionId(of.actor.session ?? undefined);
             if (session === null) return { entries: [], next: null };
-            const bookmark = await this.store.chatRead('currentChat', { session, tree: of.tree });
+            const bookmark = await this.store.chatQuery('currentChat', { session, tree: of.tree });
             chat = bookmark === null ? { session, tree: of.tree } : { bookmark };
         }
-        const page = await this.store.chatRead('recentHistory', { ...chat, limit: limit + 1, ...(before === null ? {} : { before: Buffer.from(before, 'base64url') }) });
+        const page = await this.store.chatQuery('recentHistory', { ...chat, limit: limit + 1, ...(before === null ? {} : { before: Buffer.from(before, 'base64url') }) });
         const visible = page.slice(0, limit);
         return { entries: await this.historyEntries(visible), next: page.length > limit ? visible[visible.length - 1].cursor.toString('base64url') : null };
     }
@@ -3268,7 +3268,7 @@ export class ChatEngine {
     async historyLeaves({ group, before = null, limit }) {
         const { tree, bookmark, session, split } = JSON.parse(group);
         const chat = bookmark === null ? { session: BigInt(session), tree: BigInt(tree) } : { bookmark: BigInt(bookmark) };
-        const page = await this.store.chatRead('historyLeaves', { ...chat, ...(split === null ? {} : { split: BigInt(split) }), limit: limit + 1, ...(before === null ? {} : { before: Buffer.from(before, 'base64url') }) });
+        const page = await this.store.chatQuery('historyLeaves', { ...chat, ...(split === null ? {} : { split: BigInt(split) }), limit: limit + 1, ...(before === null ? {} : { before: Buffer.from(before, 'base64url') }) });
         /** @type {{ cursor: Buffer, message: bigint }[]} */
         const visible = page.slice(0, limit);
         const messages = await this.historyMessages(visible.map(t => t.message));
@@ -3304,7 +3304,7 @@ export class ChatEngine {
     async historyEntries(rows) {
         const messages = await this.historyMessages(rows.flatMap(r => (r.split === null ? [r.message] : [r.message, r.split])));
         const sessionIds = [...new Set(rows.flatMap(r => (r.session === null ? [] : [r.session])))];
-        const sessionRows = sessionIds.length ? await this.store.chatRead('sessions', { ids: sessionIds }) : [];
+        const sessionRows = sessionIds.length ? await this.store.chatQuery('sessions', { ids: sessionIds }) : [];
         const keys = new Map(sessionIds.map((id, i) => [id, sessionRows[i]?.key ?? null]));
         const out = [];
         for (const r of rows) {
@@ -3316,7 +3316,7 @@ export class ChatEngine {
             if (r.kind === 'group') {
                 const at = r.split === null ? null : messages.get(r.split);
                 if (r.split !== null && !at) continue;
-                const number = r.split === null ? null : (await this.store.chatRead('messageCount', { tree: r.tree, at: r.split })).count - 1;
+                const number = r.split === null ? null : (await this.store.chatQuery('messageCount', { tree: r.tree, at: r.split })).count - 1;
                 split = { node_id: at ? at.node_id : null, number };
             }
             out.push({
@@ -3343,7 +3343,7 @@ export class ChatEngine {
         return this.serialized(`session:${session}`, async () => {
             const records = [];
             const { session: sid } = await this.actorIds({ ...actor, session }, records);
-            const [now] = await this.store.chatRead('sessions', { ids: [sid] });
+            const [now] = await this.store.chatQuery('sessions', { ids: [sid] });
             if ((now?.name ?? null) === name) return { ok: true, name };
             records.push({ kind: 'positionName', id: sid, ...(name === null ? {} : { name }) });
             await this.store.commit(records);
@@ -3356,7 +3356,7 @@ export class ChatEngine {
      */
     deleteSession(session) {
         return this.serialized(`session:${session}`, async () => {
-            const [sid] = await this.store.chatRead('ids', { space: SPACE.session, keys: [session] });
+            const [sid] = await this.store.chatQuery('ids', { space: SPACE.session, keys: [session] });
             if (sid === null) return { ok: false, reason: 'unknown session' };
             await this.store.commit([{ kind: 'positionDelete', id: sid }]);
             return { ok: true };
@@ -3370,7 +3370,7 @@ export class ChatEngine {
      * @param {number} p.limit
      */
     async bookmarks({ tree, after, limit }) {
-        const page = await this.store.chatRead('treeBookmarks', { tree, limit: limit + 1, ...(after === undefined ? {} : { after: BigInt(after) }) });
+        const page = await this.store.chatQuery('treeBookmarks', { tree, limit: limit + 1, ...(after === undefined ? {} : { after: BigInt(after) }) });
         const visible = page.slice(0, limit);
         const external = await this.externalIds(visible.flatMap(b => [b.at, b.createdAt]).filter(id => id !== null));
         let e = 0;
@@ -3391,7 +3391,7 @@ export class ChatEngine {
      */
     async bookmarkOf(tree, bookmark) {
         if (!DECIMAL.test(bookmark)) return null;
-        const [b] = await this.store.chatRead('bookmarks', { ids: [BigInt(bookmark)] });
+        const [b] = await this.store.chatQuery('bookmarks', { ids: [BigInt(bookmark)] });
         if (!b) return null;
         if (b.at === null) return b.root === tree ? b : null;
         const s = (await this.stored([b.at])).get(b.at);
@@ -3461,7 +3461,7 @@ export class ChatEngine {
             [atId] = await this.messageIds([at]);
             if (atId === null) return null;
         }
-        const ids = atId === null ? [] : await this.store.chatRead('path', { tree, at: atId });
+        const ids = atId === null ? [] : await this.store.chatQuery('path', { tree, at: atId });
         const stored = await this.stored(ids);
         /** @type {Map<string, bigint[]>} */
         const siblings = new Map();
@@ -3484,7 +3484,7 @@ export class ChatEngine {
         const decodedList = await this.decoded(allIds.map(id => all.get(id)));
         const decoded = new Map(allIds.map((id, i) => [id, decodedList[i]]));
         const bookmarkIds = [...new Set(ids.flatMap(id => all.get(id).branches))];
-        const bookmarks = bookmarkIds.length ? await this.store.chatRead('bookmarks', { ids: bookmarkIds }) : [];
+        const bookmarks = bookmarkIds.length ? await this.store.chatQuery('bookmarks', { ids: bookmarkIds }) : [];
         const labels = new Map(bookmarkIds.map((b, i) => [b, bookmarks[i]?.name]).filter(([, name]) => name));
         const messages = [];
         for (const id of ids) {

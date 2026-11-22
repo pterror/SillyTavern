@@ -22,7 +22,7 @@ export function worldbuildingBulkPorts({ libOf }) {
             const book = BigInt(selection.book);
             if (selection.base === 'none') {
                 /** @type {bigint[]} */
-                const live = await lib.store.worldRead('worldbuildingLiveEntriesOf', { book, entities: selection.except.map(BigInt) });
+                const live = await lib.store.worldQuery('worldbuildingLiveEntriesOf', { book, entities: selection.except.map(BigInt) });
                 const kept = new Set(live.map(String));
                 return { except: selection.except.filter(entry => kept.has(entry)), matching: null, matchingCapped: false };
             }
@@ -35,7 +35,7 @@ export function worldbuildingBulkPorts({ libOf }) {
             const set = 'delete' in action ? await lib.books.newDeleteSet() : null;
             /** @type {(import('@st/worldbuilding/protocol').Named | null)[]} */
             const [one] = set !== null && selection.base === 'none' && selection.except.length === 1
-                ? await lib.store.worldRead('worldbuildingLabels', { book, entities: [BigInt(selection.except[0])] })
+                ? await lib.store.worldQuery('worldbuildingLabels', { book, entities: [BigInt(selection.except[0])] })
                 : [null];
             const done = await lib.books.startBulk(book, bulkSelection(selection), action, loopCheckLimit, { user: who.user.handle, session: who.session }, set);
             if (set === null || typeof done === 'string' || 'refused' in done) return done;
@@ -51,7 +51,7 @@ export function worldbuildingBulkPorts({ libOf }) {
             const targets = jobs.map(({ action }) => ('moveTo' in action ? action.moveTo.target : 'alsoPutIn' in action ? action.alsoPutIn.target : null));
             const named = targets.filter(target => target !== null);
             /** @type {(import('@st/worldbuilding/protocol').Named | null)[]} */
-            const labels = named.length === 0 ? [] : await lib.store.worldRead('worldbuildingLabels', { book: BigInt(book), entities: named.map(BigInt) });
+            const labels = named.length === 0 ? [] : await lib.store.worldQuery('worldbuildingLabels', { book: BigInt(book), entities: named.map(BigInt) });
             const labelOf = new Map(named.map((target, i) => [target, labels[i] ?? null]));
             return jobs.map(({ job, action, done }, i) => {
                 const target = targets[i];

@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::StoreError;
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::derive::{Deriver, Loc, Out, View};
 use super::entry_label::{self, COMMENT};
 use super::kinds::{bytes, dead, id, key, loc_bytes, text_value};

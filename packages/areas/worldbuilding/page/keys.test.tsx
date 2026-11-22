@@ -59,7 +59,7 @@ function stand(entry: OpenEntryView) {
             return { done: 'saved', text: null };
         },
         layout: () => ({ regionsByNestingLevel: [], cardTextCharacters: 0 }),
-        firstRead: () => ({ layout: { regionsByNestingLevel: [], cardTextCharacters: 0 }, ahead: 1 }),
+        overviewWindow: () => ({ layout: { regionsByNestingLevel: [], cardTextCharacters: 0 }, ahead: 1 }),
         pointingAt: () => ({ endRank: 1, layout: { regionsByNestingLevel: [], cardTextCharacters: 0 } }),
         open: () => {},
         say: () => {},

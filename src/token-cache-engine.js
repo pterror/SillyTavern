@@ -101,7 +101,7 @@ export class TokenCache {
         this.requested.clear();
         for (const { table, identity, asks } of batches) {
             Promise.resolve()
-                .then(() => this.store.chatRead('tokenCache', { table, identity, hashes: asks.map(ask => Buffer.from(ask.hash, 'hex')) }))
+                .then(() => this.store.chatQuery('tokenCache', { table, identity, hashes: asks.map(ask => Buffer.from(ask.hash, 'hex')) }))
                 .then(found => asks.forEach((ask, i) => ask.resolve(found[i] ?? null)), error => asks.forEach(ask => ask.reject(error)));
         }
     }
@@ -144,7 +144,7 @@ export class TokenCache {
         await this.store.tokenCachePut(puts, now, LAST_USED_GRANULARITY_MS);
         for (const [table, name] of /** @type {const} */ ([[TABLE.counts, 'token_counts'], [TABLE.ids, 'token_ids']])) {
             if (!puts.some(p => p.table === table) || this.evicting.has(table)) continue;
-            if (await this.store.chatRead('tokenCacheCount', { table }) <= this.limits.cap) continue;
+            if (await this.store.chatQuery('tokenCacheCount', { table }) <= this.limits.cap) continue;
             this.evicting.set(table, this.evict(table).finally(() => this.evicting.delete(table)));
             prunesScheduled.push(name);
         }

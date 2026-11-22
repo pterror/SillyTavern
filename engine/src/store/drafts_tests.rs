@@ -127,7 +127,7 @@ fn draft_is_edited_in_place() {
     let s = open(&dir);
     s.commit_wait(vec![card(10), append(0, None, 10), append(1, Some(0), 10)]).unwrap();
     let card_version = version(&s, 10);
-    let message = s.derived(|v| super::chat_read::messages(v, &[1])).unwrap();
+    let message = s.derived(|v| super::chat_query::messages(v, &[1])).unwrap();
     s.commit_wait(vec![
         value(M, "after one"),
         value(ROOT, "at the root"),
@@ -148,7 +148,7 @@ fn draft_is_edited_in_place() {
     assert_eq!(read(&s, M).unwrap(), format!("A{}", &long[1..]));
     assert!(live(&s, first) && live(&s, edited));
     assert_eq!(version(&s, 10), card_version, "a draft is no change to the card");
-    assert_eq!(s.derived(|v| super::chat_read::messages(v, &[1])).unwrap(), message, "nor to the message");
+    assert_eq!(s.derived(|v| super::chat_query::messages(v, &[1])).unwrap(), message, "nor to the message");
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
 }

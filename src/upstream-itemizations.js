@@ -72,7 +72,7 @@ async function chatOf(store, mapped, chatId) {
     let candidates = [];
     if (bookmarks.length === 1) {
         const id = importedBookmarkOf(bookmarks[0]);
-        const [b] = id === null ? [] : await chats.store.chatRead('bookmarks', { ids: [id] });
+        const [b] = id === null ? [] : await chats.store.chatQuery('bookmarks', { ids: [id] });
         const tree = !b ? null : b.at === null ? b.root : (await chats.stored([b.at])).get(b.at)?.owner ?? null;
         if (id === null || tree === null) return { status: 'not-found', why: `the chat imported from "${chatId}" is gone` };
         candidates = [{ tree, bookmark: id }];
@@ -82,7 +82,7 @@ async function chatOf(store, mapped, chatId) {
         if (!candidates.length) return { status: 'not-found', why: `no chat is named "${chatId}"` };
     }
     const [{ tree, bookmark }] = candidates;
-    const [b] = await chats.store.chatRead('bookmarks', { ids: [bookmark] });
+    const [b] = await chats.store.chatQuery('bookmarks', { ids: [bookmark] });
     if (!b) return { status: 'not-found', why: `the chat named "${chatId}" is gone` };
     return { tree, at: b.at === null ? null : (await chats.externalIds([b.at]))[0] };
 }
@@ -98,13 +98,13 @@ async function labelled(store, chatId) {
     /** @type {Map<bigint, bigint[]>} */
     const found = new Map();
     for (const name of names) {
-        const rows = await store.lib.store.chatRead('libraryNamed', { type: TYPE.character, name, limit: NAMED_CAP });
+        const rows = await store.lib.store.chatQuery('libraryNamed', { type: TYPE.character, name, limit: NAMED_CAP });
         if (!rows.length) continue;
         const keys = (await store.lib.store.libraryKeys(rows.map((/** @type {any} */ r) => r.id))).filter(Boolean);
         const trees = await store.people.trees(keys.map((/** @type {any} */ k) => ({ avatar: k.key })));
         for (const tree of trees) {
             if (tree === null || tree === undefined || found.has(tree)) continue;
-            found.set(tree, await store.lib.store.chatRead('bookmarksNamed', { tree, name: chatId }));
+            found.set(tree, await store.lib.store.chatQuery('bookmarksNamed', { tree, name: chatId }));
         }
     }
     return [...found].flatMap(([tree, ids]) => ids.map(bookmark => ({ tree, bookmark: BigInt(bookmark) })));

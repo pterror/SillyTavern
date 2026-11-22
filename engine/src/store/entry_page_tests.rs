@@ -1,7 +1,7 @@
 use std::fs;
 
 use super::books::ENTRY;
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::entry_label;
 use super::entry_page;
 use super::references;
@@ -70,12 +70,12 @@ fn field<'a>(fields: &'a Js, name: &str) -> &'a Js {
 }
 
 fn read<T>(store: &Store, read_with: impl FnOnce(&derive::View) -> StoreResult<T>) -> T {
-    store.chat_read(read_with).unwrap()
+    store.chat_query(read_with).unwrap()
 }
 
 fn also_brings_up(store: &Store, entity: u64) -> Vec<(String, f64)> {
-    let entry_read = read(store, |view| entry_page::read_entry(view, 1, entity));
-    let Js::Arr(keys) = field(&entry_read, "keys") else { panic!("no keys") };
+    let opened_entry = read(store, |view| entry_page::read_entry(view, 1, entity));
+    let Js::Arr(keys) = field(&opened_entry, "keys") else { panic!("no keys") };
     keys.iter()
         .map(|key_cell| {
             let (Js::Text(key_text), Js::Num(also)) = (field(key_cell, "text"), field(key_cell, "alsoBringsUp")) else {
@@ -108,11 +108,11 @@ fn key_counts_entries_it_triggers() {
     records.push(set_json(101, entry_label::names_field(), r#"["Ilse"]"#));
     store.commit_wait(records).unwrap();
     assert_eq!(also_brings_up(&store, 101), [("Ilse".into(), 3.0), ("lamp".into(), 0.0)]);
-    let entry_read = read(&store, |view| entry_page::read_entry(view, 1, 101));
-    let Js::Arr(keys) = field(&entry_read, "keys") else { panic!() };
+    let opened_entry = read(&store, |view| entry_page::read_entry(view, 1, 101));
+    let Js::Arr(keys) = field(&opened_entry, "keys") else { panic!() };
     assert_eq!(field(&keys[0], "isName"), &Js::Bool(true));
     assert_eq!(field(&keys[1], "isName"), &Js::Bool(false));
-    assert_eq!(field(&entry_read, "deleted"), &Js::Bool(false));
+    assert_eq!(field(&opened_entry, "deleted"), &Js::Bool(false));
 
     store.commit_wait(vec![set_code_text(102, library::ITEM_BASE, "Varro")]).unwrap();
     assert_eq!(also_brings_up(&store, 101)[0], ("Ilse".into(), 2.0));

@@ -158,7 +158,7 @@ describe('user stores', () => {
         expect(await marks(/** @type {bigint} */ (alice))).toBe(aliceMarks);
         const [bob] = await s.people.trees([{ avatar: 'Bob.png' }]);
         const bobTree = /** @type {bigint} */ (bob);
-        const rootChange = String((await s.chats.store.chatRead('nextIds', {})).change);
+        const rootChange = String((await s.chats.store.chatQuery('nextIds', {})).change);
         expect((await s.chats.mergeMetadata({ tree: bobTree, at: null, set: { 'root note': 'x' }, unset: [], actor: { user: 'u' } })).ok).toBe(true);
         const gone = await s.chats.deleteTree({ tree: bobTree, actor: { user: 'u' } });
         expect(gone.ok).toBe(true);
@@ -168,7 +168,7 @@ describe('user stores', () => {
         await s.lib.deleteEntity(0, 'Bob.png');
         expect((await s.lib.ids(6, ['Bob']))[0]).toBeNull();
         expect(await marks(/** @type {bigint} */ (bob))).toBe(0);
-        expect((await s.lib.store.chatRead('children', { tree: bob, limit: 5 })).ids).toEqual([]);
+        expect((await s.lib.store.chatQuery('children', { tree: bob, limit: 5 })).ids).toEqual([]);
         await stores.resumeStoreWork([{ root }]);
     });
 });

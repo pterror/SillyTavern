@@ -116,9 +116,9 @@ test('truncates texts at a shared bound', async () => {
     const short = await linksOfTexts(references, [harbour, everywhere], newestFirst, 12);
     assert.deepEqual(Object.keys(short.messages), ['b']);
     assert.equal(short.messages.b.complete, false);
-    let readsOfNewest = 0;
-    for (const book of [harbour, everywhere]) readsOfNewest += /** @type {any} */ (await references.spans(book, 0n, texts[1])).reads;
-    const second = await linksOfTexts(references, [harbour, everywhere], newestFirst, readsOfNewest + 1);
+    let newestTextReads = 0;
+    for (const book of [harbour, everywhere]) newestTextReads += /** @type {any} */ (await references.spans(book, 0n, texts[1])).reads;
+    const second = await linksOfTexts(references, [harbour, everywhere], newestFirst, newestTextReads + 1);
     assert.deepEqual(Object.keys(second.messages), ['b'], 'the second text, not reached whole, is left for the page to ask again');
     assert.equal(second.messages.b.complete, true);
 });

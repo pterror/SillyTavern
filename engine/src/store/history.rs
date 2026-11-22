@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use super::StoreError;
 use super::books::{self, ENTRIES, ENTRY, LINKS};
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::derive::{Deriver, Loc, Out, View};
 use super::kinds::{
     Cur, Head, Owner, apply_edit, bytes, dead, field, id, key, loc_bytes, parse_loc,

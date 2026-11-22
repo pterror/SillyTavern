@@ -130,7 +130,7 @@ function WorldsMenu(props: {
     const worlds = openedView<WorldsView>(client, WORLDS_VIEW);
     let menu: HTMLDivElement | undefined;
     dismissOn(() => menu, props.onClose, props.opener);
-    const overview = () => wb.firstRead();
+    const overview = () => wb.overviewWindow();
     // The action starts before the menu closes, so what it reads of the menu's props is read while they are there.
     const run = (action: () => Promise<unknown>) => {
         const started = action();

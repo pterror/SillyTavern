@@ -109,9 +109,9 @@ test.describe('loaded tags', () => {
         const cached = await cachedTagIds(page);
 
         /** @type {any[]} */
-        const reads = [];
+        const tagRequests = [];
         page.on('request', (request) => {
-            if (new URL(request.url()).pathname === '/api/tags/by-ids') reads.push(request.postDataJSON());
+            if (new URL(request.url()).pathname === '/api/tags/by-ids') tagRequests.push(request.postDataJSON());
         });
         let answered = false;
         await page.route('**/api/tags/changes', async (route) => {
@@ -126,11 +126,11 @@ test.describe('loaded tags', () => {
             onTagsChanged();
         });
 
-        await expect.poll(() => reads.some(read => read.known)).toBe(true);
-        const reread = reads.filter(read => read.known);
-        const requested = reread.flatMap(read => read.ids);
+        await expect.poll(() => tagRequests.some(tagRequest => tagRequest.known)).toBe(true);
+        const reread = tagRequests.filter(tagRequest => tagRequest.known);
+        const requested = reread.flatMap(tagRequest => tagRequest.ids);
         expect([...requested].sort()).toEqual([...cached].sort());
-        for (const read of reread) expect(Object.keys(read.known).sort()).toEqual([...read.ids].sort());
+        for (const tagRequest of reread) expect(Object.keys(tagRequest.known).sort()).toEqual([...tagRequest.ids].sort());
         expect((await cachedTagIds(page)).sort()).toEqual([...cached].sort());
     });
 });

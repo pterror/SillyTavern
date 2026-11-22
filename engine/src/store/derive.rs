@@ -211,8 +211,8 @@ impl View<'_> {
     ) -> Result<Vec<(Vec<u8>, Val)>, StoreError> {
         let range = (start.to_vec(), end.to_vec());
         if let Some(m) = self.memo
-            && let Some((read, found)) = m.rev.lock().unwrap().get(&range)
-            && (limit <= *read || found.len() < *read)
+            && let Some((scanned_limit, found)) = m.rev.lock().unwrap().get(&range)
+            && (limit <= *scanned_limit || found.len() < *scanned_limit)
         {
             return Ok(found.iter().take(limit).cloned().collect());
         }
@@ -570,10 +570,10 @@ impl View<'_> {
                 from_log.push(i);
             }
         }
-        let read = self
+        let from_log_records = self
             .log
             .read_many(&from_log.iter().map(|&i| positions[i]).collect::<Vec<_>>())?;
-        for (i, (r, _)) in from_log.into_iter().zip(read) {
+        for (i, (r, _)) in from_log.into_iter().zip(from_log_records) {
             out[i] = Some(r);
         }
         Ok(out

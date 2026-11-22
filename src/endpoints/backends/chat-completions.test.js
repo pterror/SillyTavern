@@ -907,7 +907,7 @@ async function run() {
      * @param {string} identity
      * @param {string} hash
      */
-    const cached = async (table, identity, hash) => (await user.store.chats.store.chatRead('tokenCache', { table, identity, hashes: [Buffer.from(hash, 'hex')] }))[0];
+    const cached = async (table, identity, hash) => (await user.store.chats.store.chatQuery('tokenCache', { table, identity, hashes: [Buffer.from(hash, 'hex')] }))[0];
     async function storedRowsUnder(identity) {
         let rows = 0;
         let newest = 0;

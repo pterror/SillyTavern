@@ -473,7 +473,7 @@ export function assemble(model, { bundles, extrasApiKey, levels: closer = [] }) 
     /** @type {import('../settings-cascade.js').Catalog} */
     const catalog = {
         groupOf: field => (field.includes('/') ? field.slice(0, field.indexOf('/')) : Object.values(TEXT_PRESET_LENGTH_KEYS).includes(field) && family ? `preset.${family}` : null),
-        kindOf: field => (field.startsWith('theme/') ? 'reader' : 'generation'),
+        kindOf: field => (field.startsWith('theme/') ? 'appearance' : 'generation'),
         bundle: (ref, group) => bundleFields(bundles, group, ref),
         profile: () => undefined,
     };

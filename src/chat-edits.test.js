@@ -96,7 +96,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await send('g', ['u1', 'b1', 'u2']);
         const pinned = await chats.createBookmark({ tree: t, node_id: id.b1, name: 'Pinned', mode: MODE.pinned, actor: a });
         await chats.createBookmark({ tree: t, node_id: id.u2, name: 'Following', actor: a });
-        const change = String((await chats.store.chatRead('nextIds', {})).change);
+        const change = String((await chats.store.chatQuery('nextIds', {})).change);
         await chats.mergeMetadata({ tree: t, at: id.b1, set: { scene: 'inn' }, unset: [], actor: a });
         const preview = await chats.deleteSubtree({ tree: t, node_id: id.b1, actor: a, preview: true });
         const drops = {
@@ -208,10 +208,10 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: id.b1x, unset: ['extra'] }], actor: a });
         const [unset] = await chats.decoded([(await chats.stored([(await chats.messageIds([id.b1x]))[0]])).values().next().value]);
         assert.equal(unset.extra, undefined);
-        const before = await store.chatRead('nextIds', {});
+        const before = await store.chatQuery('nextIds', {});
         const same = await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: id.b1x, patch: { mes: 'b1x edited' } }], actor: a });
         assert.deepEqual(same, { ok: true, applied: 1, refused: [], switched: [] });
-        assert.deepEqual(await store.chatRead('nextIds', {}), before);
+        assert.deepEqual(await store.chatQuery('nextIds', {}), before);
         const refused = await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [
             { node_id: id.b1, patch: { mes: '' } }, { node_id: 'no-such-message', patch: { mes: 'x' } }, { node_id: id.b1 },
         ], actor: a });

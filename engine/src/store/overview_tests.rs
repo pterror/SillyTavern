@@ -1,7 +1,7 @@
 use std::fs;
 
 use super::books::ENTRY;
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::overview::{self, Grouping, OverviewLayout, OverviewStep, RegionLayout};
 use super::entry_label;
 use super::relations;
@@ -185,7 +185,7 @@ fn world(store: &Store) {
 }
 
 fn read<T>(store: &Store, read_with: impl FnOnce(&derive::View) -> StoreResult<T>) -> T {
-    store.chat_read(read_with).unwrap()
+    store.chat_query(read_with).unwrap()
 }
 
 fn stepped(
@@ -210,12 +210,12 @@ fn overview_truncates_regions() {
     let dir = temp_dir("window");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);
-    let overview_read = read(&store, |view| {
+    let overview_page = read(&store, |view| {
         overview::read_overview(view, IN, &LAYOUT, 0, 10, Some("101/102/999"))
     });
-    assert_eq!(number_of(field_of(&overview_read, "topLevelCount")), 3.0);
+    assert_eq!(number_of(field_of(&overview_page, "topLevelCount")), 3.0);
     let mut fields = Vec::new();
-    for item in list_of(field_of(&overview_read, "entries")) {
+    for item in list_of(field_of(&overview_page, "entries")) {
         outline(item, &mut fields);
     }
     assert_eq!(
@@ -233,7 +233,7 @@ fn overview_truncates_regions() {
             "108/109/109!",
         ]
     );
-    let lantern_house = &list_of(field_of(&overview_read, "entries"))[1];
+    let lantern_house = &list_of(field_of(&overview_page, "entries"))[1];
     assert_eq!(number_of(field_of(lantern_house, "topLevelRank")), 1.0);
     assert_eq!(number_of(field_of(lantern_house, "groupingKindRelationsTargetingThis")), 5.0);
     assert_eq!(
@@ -261,7 +261,7 @@ fn overview_truncates_regions() {
     );
     assert_eq!(
         text_of(field_of(
-            field_of(&overview_read, "stepLanding"),
+            field_of(&overview_page, "stepLanding"),
             "occurrence"
         )),
         "101/102"
@@ -414,10 +414,10 @@ fn move_steps_in_reading_order() {
     .is_err())));
     history_user(&store);
     store.commit_wait(vec![soft_delete(101, 1)]).unwrap();
-    let overview_read = read(&store, |view| {
+    let overview_page = read(&store, |view| {
         overview::read_overview(view, IN, &LAYOUT, 0, 10, None)
     });
-    let keys: Vec<String> = list_of(field_of(&overview_read, "entries"))
+    let keys: Vec<String> = list_of(field_of(&overview_page, "entries"))
         .iter()
         .map(|entry_cell| text_of(field_of(entry_cell, "occurrence")))
         .collect();
@@ -479,7 +479,7 @@ fn card_label_falls_back_to_greeting() {
         ));
     }
     store.commit_wait(records).unwrap();
-    let overview_read = read(&store, |view| {
+    let overview_page = read(&store, |view| {
         overview::read_overview(
             view,
             Grouping::World {
@@ -492,7 +492,7 @@ fn card_label_falls_back_to_greeting() {
             None,
         )
     });
-    let cards = list_of(field_of(&overview_read, "entries"));
+    let cards = list_of(field_of(&overview_page, "entries"));
     let names = |card: &Js| -> Vec<String> { list_of(field_of(card, "names")).iter().map(text_of).collect() };
     assert_eq!(names(&cards[0]), ["Ilse", "Varro"]);
     assert_eq!(field_of(&cards[0], "label"), &named("201", "Varro", "name"));
@@ -518,9 +518,9 @@ fn pointing_at(entry: u64) -> Grouping {
     }
 }
 
-fn outlined(read_js: &Js) -> Vec<String> {
+fn outlined(overview_page: &Js) -> Vec<String> {
     let mut fields = Vec::new();
-    for item in list_of(field_of(read_js, "entries")) {
+    for item in list_of(field_of(overview_page, "entries")) {
         outline(item, &mut fields);
     }
     fields
@@ -566,7 +566,7 @@ fn entry_sources_ranked_with_regions() {
     assert_eq!(step(Some("1@101/102"), OverviewStep::ToFirstChild), landing("1@101/102/106", 0.0));
     assert_eq!(step(Some("1@108/109"), OverviewStep::InReadingOrder(1)), None, "another list's occurrence");
     assert_eq!(step(Some("1@101/111"), OverviewStep::InReadingOrder(1)), None, "not a source of this list");
-    let refused = store.chat_read(|view| {
+    let refused = store.chat_query(|view| {
         overview::step_in_reading_order(view, pointing_at(101), &TWO_BY_TWO_THEN_ONE, Some("102"), OverviewStep::ToParent)
     });
     assert!(matches!(refused, Err(StoreError::Refused(_))), "a key of the world's overview names no list here");
@@ -574,8 +574,8 @@ fn entry_sources_ranked_with_regions() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-fn sections_of(read_js: &Js) -> Vec<(String, f64, f64, Vec<String>)> {
-    list_of(field_of(read_js, "sections"))
+fn sections_of(overview_page: &Js) -> Vec<(String, f64, f64, Vec<String>)> {
+    list_of(field_of(overview_page, "sections"))
         .iter()
         .map(|section| {
             (
@@ -660,8 +660,8 @@ fn thousands_of_sources_step_from_any_rank() {
         card_text_characters: 0,
     };
     let range = |first: u64, end: u64| {
-        let read_js = read(&store, |view| overview::read_overview(view, pointing_at(target), &flat, first, end, None));
-        list_of(field_of(&read_js, "entries"))
+        let overview_page = read(&store, |view| overview::read_overview(view, pointing_at(target), &flat, first, end, None));
+        list_of(field_of(&overview_page, "entries"))
             .iter()
             .map(|cell| text_of(field_of(cell, "entry")).parse::<u64>().unwrap())
             .collect::<Vec<_>>()

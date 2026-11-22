@@ -67,11 +67,11 @@ test('converts a store without the markers once', async () => {
     const entities = (await store.lib.books.storedEntries(book)).map(({ entity }) => entity.id);
     const counts = async (/** @type {any} */ lib) => ({
         offer: await lib.books.namesOffer(book),
-        keys: await Promise.all(entities.map(async entry => (await lib.store.worldRead('worldbuildingEntry', { book, entry })).keys)),
-        sharers: await lib.store.worldRead('worldbuildingKeySharers', { book, entry: entities[0], key: 'Ilse', limit: 5 }),
-        stats: await lib.store.worldRead('bookStats', { book, entries: [] }),
-        byTitle: await lib.store.worldRead('worldbuildingSorted', { book, sort: 'title', descending: true, firstRank: 0, limit: 10 }),
-        links: (await lib.store.worldRead('textLinkCandidates', { book, entry: entities[0], text: 'Ilse keeps the lamp of Varro.', readsAtMost: 1000 })).candidates,
+        keys: await Promise.all(entities.map(async entry => (await lib.store.worldQuery('worldbuildingEntry', { book, entry })).keys)),
+        sharers: await lib.store.worldQuery('worldbuildingKeySharers', { book, entry: entities[0], key: 'Ilse', limit: 5 }),
+        stats: await lib.store.worldQuery('bookStats', { book, entries: [] }),
+        byTitle: await lib.store.worldQuery('worldbuildingSorted', { book, sort: 'title', descending: true, firstRank: 0, limit: 10 }),
+        links: (await lib.store.worldQuery('textLinkCandidates', { book, entry: entities[0], text: 'Ilse keeps the lamp of Varro.', maxReads: 1000 })).candidates,
     });
     const before = await counts(store.lib);
     expect(before.offer).toMatchObject({ namedEntries: 1, offeredEntries: 1 });
@@ -111,10 +111,10 @@ test('keeps entry versions and earlier deletes', async () => {
     const { id: book } = /** @type {{ id: bigint }} */ (await store.lib.books.find('Older'));
     const [kept, gone] = (await store.lib.books.storedEntries(book)).map(({ entity }) => entity.id);
     await store.lib.books.deleteEntryById(book, gone);
-    const version = async (/** @type {any} */ lib) => (await lib.store.worldRead('lastChanges', { entities: [kept] }))[0];
+    const version = async (/** @type {any} */ lib) => (await lib.store.worldQuery('lastChanges', { entities: [kept] }))[0];
     const was = await version(store.lib);
     expect(was).toBeGreaterThan(0n);
-    expect(await store.lib.store.worldRead('deletedIn', { book, set: 0n, limit: 5 })).toEqual([]);
+    expect(await store.lib.store.worldQuery('deletedIn', { book, set: 0n, limit: 5 })).toEqual([]);
     await stores.closeUserStores();
 
     fs.rmSync(path.join(root, stores.STORE_DIR, stores.WORLDBUILDING_VERSIONS_AND_DELETE_SETS));
@@ -123,6 +123,6 @@ test('keeps entry versions and earlier deletes', async () => {
     convert(data);
     const after = await stores.userStore({ root });
     expect(await version(after.lib)).toBe(was);
-    expect(await after.lib.store.worldRead('deletedIn', { book, set: 0n, limit: 5 })).toEqual([gone]);
+    expect(await after.lib.store.worldQuery('deletedIn', { book, set: 0n, limit: 5 })).toEqual([gone]);
     await stores.closeUserStores();
 });

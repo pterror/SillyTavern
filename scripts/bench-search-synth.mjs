@@ -59,7 +59,7 @@ async function main() {
         const page = /** @type {any} */ (await lib.query({ sortField: 'name', limit: Number(values.edits) }));
         let found = 0;
         const write = [];
-        const read = [];
+        const queryMs = [];
         for (const [i, row] of page.rows.entries()) {
             const [card] = /** @type {any[]} */ (await lib.cards([row.id]));
             const word = `freshjs${i}word`;
@@ -69,11 +69,11 @@ async function main() {
             write.push(performance.now() - t);
             t = performance.now();
             const hit = /** @type {any} */ (await lib.query({ search: word, sortField: 'search', limit: 5 }));
-            read.push(performance.now() - t);
+            queryMs.push(performance.now() - t);
             if (hit.rows.some((/** @type {any} */ r) => r.id === row.id)) found++;
         }
         const p50 = (/** @type {number[]} */ xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
-        console.log(JSON.stringify({ phase: 'freshness', edits: page.rows.length, found_by_next_query: found, write_ms_p50: Number(p50(write).toFixed(3)), query_ms_p50: Number(p50(read).toFixed(3)) }));
+        console.log(JSON.stringify({ phase: 'freshness', edits: page.rows.length, found_by_next_query: found, write_ms_p50: Number(p50(write).toFixed(3)), query_ms_p50: Number(p50(queryMs).toFixed(3)) }));
     } finally {
         await lib.close();
     }

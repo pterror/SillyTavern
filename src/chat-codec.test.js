@@ -38,7 +38,7 @@ for (const [name, engine] of Object.entries({ native: loadEngine().binding, wasm
             records.push(...messageRecords(BigInt(i), enc, { parent: i > 0 ? BigInt(i - 1) : null, owner: 1n, time: t + i, user: 1n }));
         }
         await store.commit(records);
-        const stored = await store.chatRead('messages', { ids: corpus.map((_, i) => BigInt(i)) });
+        const stored = await store.chatQuery('messages', { ids: corpus.map((_, i) => BigInt(i)) });
         for (const [i, [message]] of corpus.entries()) {
             const json = decodeMessage(stored[i], id => speakers.get(id) ?? null);
             assert.equal(json, JSON.stringify(message), `message ${i}`);

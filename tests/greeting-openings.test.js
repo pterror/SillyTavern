@@ -58,7 +58,7 @@ async function post(route, body, session) {
         expect(typeof answer.base_revision).toBe('string');
         expect(typeof answer.revision).toBe('string');
         // Existing opening assertions use an explicitly refreshed card snapshot.
-        const snapshot = await post('greetings/read', { avatar_url: body.avatar_url }, session);
+        const snapshot = await post('greetings/get', { avatar_url: body.avatar_url }, session);
         return { status: response.status, body: { ...answer, ...snapshot.body } };
     }
     return { status: response.status, body: answer };

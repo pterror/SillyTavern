@@ -251,9 +251,9 @@ export async function writeUserModel(lib, handle, model, { actor = null, bundles
     });
     /** @type {Chosen} */
     const chosen = { personas: new Map() };
-    const read = chose.length ? await readChoices(lib, chose.map(c => c.id)) : new Map();
+    const choicesByOwner = chose.length ? await readChoices(lib, chose.map(c => c.id)) : new Map();
     for (const { id: owner, avatar, requested } of chose) {
-        const names = read.get(owner)?.get(avatar === null ? CHOICE.selected : CHOICE.lorebook) ?? [];
+        const names = choicesByOwner.get(owner)?.get(avatar === null ? CHOICE.selected : CHOICE.lorebook) ?? [];
         for (const name of requested) {
             if (names.includes(bookKey(name))) continue;
             warnings.push(avatar === null
@@ -375,16 +375,16 @@ async function storedChoices(lib, handle, level, entities) {
     const personas = entities.filter(e => e.type === TYPE.persona);
     const [userId] = await lib.ids(TYPE.user, [handle]);
     const personaIds = personas.length ? await lib.ids(TYPE.persona, personas.map(p => p.key)) : [];
-    const read = await readChoices(lib, [userId, ...personaIds].filter(id => id !== null));
+    const choicesByOwner = await readChoices(lib, [userId, ...personaIds].filter(id => id !== null));
     const stored = level.overrides[SELECTION_FIELD];
     const selection = selectionOf(stored);
     const named = selection !== null && (typeof stored !== 'object' || Array.isArray(stored) || Object.hasOwn(/** @type {object} */ (stored), 'globalSelect'));
     if (named) byName = true;
-    const selected = named ? /** @type {{ names: string[] }} */ (selection).names : (userId === null ? undefined : read.get(userId)?.get(CHOICE.selected)) ?? [];
+    const selected = named ? /** @type {{ names: string[] }} */ (selection).names : (userId === null ? undefined : choicesByOwner.get(userId)?.get(CHOICE.selected)) ?? [];
     level.overrides[SELECTION_FIELD] = { ...(selection?.rest ?? {}), globalSelect: selected };
     const oldIds = personas.map(p => p.values.lorebook).filter(v => typeof v === 'string' && /^[1-9]\d*$/.test(v));
     /** @type {{ id: bigint, key: string | null, defined: boolean }[]} */
-    const resolved = oldIds.length ? await lib.store.worldRead('resolved', { ids: oldIds.map(v => BigInt(/** @type {string} */ (v))) }) : [];
+    const resolved = oldIds.length ? await lib.store.worldQuery('resolved', { ids: oldIds.map(v => BigInt(/** @type {string} */ (v))) }) : [];
     const oldNames = new Map(oldIds.map((v, i) => [v, resolved[i]?.defined ? resolved[i].key : null]));
     personas.forEach((persona, i) => {
         if (Object.hasOwn(persona.values, 'lorebook')) {
@@ -396,7 +396,7 @@ async function storedChoices(lib, handle, level, entities) {
             return;
         }
         const id = personaIds[i];
-        persona.values.lorebook = (id === null ? undefined : read.get(id)?.get(CHOICE.lorebook)?.[0]) ?? '';
+        persona.values.lorebook = (id === null ? undefined : choicesByOwner.get(id)?.get(CHOICE.lorebook)?.[0]) ?? '';
     });
     return { byName, warnings };
 }

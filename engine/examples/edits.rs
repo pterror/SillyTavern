@@ -49,7 +49,7 @@ fn append(id: u64, parent: Option<u64>, tree: u64, session: Option<u64>) -> Reco
 
 fn settle(s: &Store) {
     while s
-        .chat_read(|v| Ok(prune::any_pending(v)? || sessions::any_pending(v)?))
+        .chat_query(|v| Ok(prune::any_pending(v)? || sessions::any_pending(v)?))
         .unwrap()
     {
         std::thread::sleep(Duration::from_millis(1));

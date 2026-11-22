@@ -31,8 +31,8 @@ export function modelListOf(directories, source) {
     let list = user.lists.get(source);
     if (!list) {
         try {
-            const read = JSON.parse(fs.readFileSync(fileOf(directories, source), 'utf8'));
-            list = Array.isArray(read) ? read : [];
+            const fileModels = JSON.parse(fs.readFileSync(fileOf(directories, source), 'utf8'));
+            list = Array.isArray(fileModels) ? fileModels : [];
         } catch (error) {
             if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') console.warn(`[model lists] ${source} unreadable, taken as empty:`, error);
             list = [];

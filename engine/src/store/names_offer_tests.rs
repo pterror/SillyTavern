@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 use super::books::ENTRY;
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::entry_label::{self, COMMENT, LabelKind};
 use super::kinds::key;
 use super::names_offer::{self, NAMES_OFFER_COUNTS, NAMES_STATE_OF_ENTRY, OFFER_MARKS, OFFERED_ENTRIES};
@@ -131,13 +131,13 @@ impl Entry {
 }
 
 fn count(store: &Store, part: u64) -> i64 {
-    store.chat_read(|view| library::counter(view, &key::ids(NAMES_OFFER_COUNTS, B, part))).unwrap()
+    store.chat_query(|view| library::counter(view, &key::ids(NAMES_OFFER_COUNTS, B, part))).unwrap()
 }
 
 fn offered_index(store: &Store) -> BTreeSet<u64> {
     let prefix = key::id(OFFERED_ENTRIES, B);
     store
-        .chat_read(|view| view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX))
+        .chat_query(|view| view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX))
         .unwrap()
         .into_iter()
         .map(|(k, _)| {
@@ -156,7 +156,7 @@ fn check(store: &Store, model: &BTreeMap<u64, Entry>, when: &str) {
         if is_offered {
             offered.insert(*entity);
         }
-        let stored = store.chat_read(|view| view.get(&key::id(NAMES_STATE_OF_ENTRY, *entity))).unwrap();
+        let stored = store.chat_query(|view| view.get(&key::id(NAMES_STATE_OF_ENTRY, *entity))).unwrap();
         let want = u8::from(is_named) | (u8::from(is_offered) << 1);
         assert_eq!(stored.map_or(0, |b| b[0]), want, "entry {entity} {entry:?} after {when}");
     }
@@ -351,8 +351,8 @@ fn texts(list: &Js) -> Vec<String> {
 }
 
 fn chunk(store: &Store) -> Vec<(u64, Vec<String>, Vec<String>)> {
-    let read = store.chat_read(|view| names_offer::job_chunk(view, B, 1000)).unwrap();
-    let Js::Arr(entries) = field(&read, "entries") else { panic!() };
+    let chunk = store.chat_query(|view| names_offer::job_chunk(view, B, 1000)).unwrap();
+    let Js::Arr(entries) = field(&chunk, "entries") else { panic!() };
     entries
         .iter()
         .map(|e| {
@@ -363,13 +363,13 @@ fn chunk(store: &Store) -> Vec<(u64, Vec<String>, Vec<String>)> {
 }
 
 fn offer(store: &Store) -> Js {
-    store.chat_read(|view| names_offer::read_offer(view, B)).unwrap()
+    store.chat_query(|view| names_offer::read_offer(view, B)).unwrap()
 }
 
 fn marks(store: &Store) -> BTreeSet<u64> {
     let prefix = key::id(OFFER_MARKS, B);
     store
-        .chat_read(|view| view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX))
+        .chat_query(|view| view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX))
         .unwrap()
         .into_iter()
         .map(|(k, _)| {
@@ -409,13 +409,13 @@ fn suggestion_marks_last_until_names_rewritten() {
     assert_eq!(field(&offer(&store), "offeredEntries"), &Js::Num(3.0));
     assert_eq!(field(&offer(&store), "namedEntries"), &Js::Num(0.0));
     assert_eq!(field(&offer(&store), "state"), &Js::Null);
-    let read = offer(&store);
-    let Js::Obj(example) = field(&read, "example") else { panic!() };
+    let offered_names = offer(&store);
+    let Js::Obj(example) = field(&offered_names, "example") else { panic!() };
     assert_eq!(example[1].1, Js::Text(b"Gerold Venn".to_vec()), "the example is the first offered entry, by its label");
     assert_eq!(chunk(&store), vec![], "no job runs");
 
     store.commit_wait(vec![set_text(B, names_offer::offer_field(), "marking")]).unwrap();
-    let pending = store.chat_read(relations::pending_worldbuilding_jobs).unwrap();
+    let pending = store.chat_query(relations::pending_worldbuilding_jobs).unwrap();
     assert_eq!(texts_of_books(field(&pending, "namesOffers")), vec![B]);
     let marking = chunk(&store);
     assert_eq!(
@@ -437,9 +437,9 @@ fn suggestion_marks_last_until_names_rewritten() {
     assert_eq!(field(&offer(&store), "namedEntries"), &Js::Num(3.0));
     assert_eq!(field(&offer(&store), "marks"), &Js::Num(3.0));
     assert_eq!(marks(&store), BTreeSet::from([101, 102, 104]));
-    let pending = store.chat_read(relations::pending_worldbuilding_jobs).unwrap();
+    let pending = store.chat_query(relations::pending_worldbuilding_jobs).unwrap();
     assert_eq!(texts_of_books(field(&pending, "namesOffers")), Vec::<u64>::new());
-    let label = store.chat_read(|view| entry_label::named(view, Some(0), 101)).unwrap();
+    let label = store.chat_query(|view| entry_label::named(view, Some(0), 101)).unwrap();
     assert_eq!(label.label_kind, LabelKind::Name, "a name with the title's words shows the title as a name");
 
     store

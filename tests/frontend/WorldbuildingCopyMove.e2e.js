@@ -59,8 +59,8 @@ async function titled(page, world, title) {
         const { getRequestHeaders } = await import('/scripts/request-headers.js');
         const found = await (await fetch('/api/worldinfo/entry/find', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name: world, field: 'comment', text: title }) })).json();
         if (found.uid === null) return null;
-        const read = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name: world, uid: found.uid }) });
-        return (await read.json()).entry;
+        const entryResponse = await fetch('/api/worldinfo/entry/get', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name: world, uid: found.uid }) });
+        return (await entryResponse.json()).entry;
     }, { world, title });
 }
 

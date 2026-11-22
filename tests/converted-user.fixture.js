@@ -160,7 +160,7 @@ export async function repliesOf(store, owner, nodeId) {
     const tree = await treeOf(store, owner);
     const [id] = await store.chats.messageIds([nodeId]);
     if (id === null) return [];
-    const { ids } = await store.chats.store.chatRead('children', { tree, parent: id, limit: 500 });
+    const { ids } = await store.chats.store.chatQuery('children', { tree, parent: id, limit: 500 });
     const out = [];
     for (const external of await store.chats.externalIds(ids)) {
         if (external === null) continue;

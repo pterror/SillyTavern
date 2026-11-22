@@ -683,7 +683,7 @@ async function run() {
 
     async function storedRows() {
         let n = 0;
-        for (const table of [0, 1]) n += Number(await user.store.chats.store.chatRead('tokenCacheCount', { table }));
+        for (const table of [0, 1]) n += Number(await user.store.chats.store.chatQuery('tokenCacheCount', { table }));
         return n;
     }
 

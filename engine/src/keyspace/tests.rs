@@ -393,12 +393,12 @@ fn range_estimate_is_cheap_and_close() {
         let exact = (b.min(n + 500) - a.min(n + 500)) as f64;
         let blocks = ks.stats().blocks;
         let est = ks.estimate(&key(a), &key(b)).unwrap();
-        let read = ks.stats().blocks - blocks;
+        let blocks_read = ks.stats().blocks - blocks;
         assert!(
             (est - exact).abs() <= exact * 0.05 + 10.0,
             "[{a}, {b}): {est} for {exact}"
         );
-        assert!(read <= 4 * 6 * ks.stats().runs, "[{a}, {b}): {read} blocks");
+        assert!(blocks_read <= 4 * 6 * ks.stats().runs, "[{a}, {b}): {blocks_read} blocks");
         assert_eq!(ks.snapshot().estimate(&key(a), &key(b)).unwrap(), est);
     }
     ks.stop();
@@ -442,7 +442,7 @@ fn narrow_page_down_reads_few_blocks() {
                     (k, b)
                 })
                 .collect();
-            let read = ks.stats().blocks - blocks;
+            let blocks_read = ks.stats().blocks - blocks;
             let expect: Vec<_> = model
                 .range(key(lo)..key(hi))
                 .rev()
@@ -450,7 +450,7 @@ fn narrow_page_down_reads_few_blocks() {
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect();
             assert_eq!(got, expect, "[{lo}, {hi})");
-            assert!(read <= 4 * runs, "[{lo}, {hi}): {read} blocks over {runs} runs");
+            assert!(blocks_read <= 4 * runs, "[{lo}, {hi}): {blocks_read} blocks over {runs} runs");
         }
     }
     ks.stop();

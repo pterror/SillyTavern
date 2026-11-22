@@ -13,7 +13,7 @@ export type Wb = {
     edit(type: string, payload: EntryEditPayload, text?: TextField): Promise<Edited>;
     layout: Accessor<OverviewLayout>;
     // The top-level entries a newly shown world reads first.
-    firstRead: Accessor<{ layout: OverviewLayout; ahead: number }>;
+    overviewWindow: Accessor<{ layout: OverviewLayout; ahead: number }>;
     pointingAt: Accessor<PointingAtShown>;
     open(entry: string): void;
     say(words: string): void;

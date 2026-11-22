@@ -73,9 +73,9 @@ const area = defineArea({
             throw new Error('failed after writing');
         },
     },
-    readSchemas: { 'count.read': v.object({ plus: v.number() }) },
-    reads: {
-        'count.read': async ({ user }, { plus }) => {
+    querySchemas: { 'count.get': v.object({ plus: v.number() }) },
+    queries: {
+        'count.get': async ({ user }, { plus }) => {
             if (plus < 0) throw new Error('no');
             return { count: (counts.get(user.handle) ?? 0) + plus };
         },
@@ -91,7 +91,7 @@ const app = express();
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use('/api/ui/action', ui.router);
-app.use('/api/ui/read', ui.readRouter);
+app.use('/api/ui/query', ui.queryRouter);
 const server = app.listen(0);
 afterAll(() => void server.close());
 const origin = () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -412,7 +412,7 @@ test('treats a session taken over by another user as a new tab', () => {
 
 test('answers a read without a tab, view or push', async () => {
     const read = async (body: unknown, user = 'alice') => {
-        const response = await fetch(`${origin()}/api/ui/read`, {
+        const response = await fetch(`${origin()}/api/ui/query`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-User': user },
             body: JSON.stringify(body),
@@ -421,11 +421,11 @@ test('answers a read without a tab, view or push', async () => {
     };
     const before = { a1: pushes.a1.length, a2: pushes.a2.length, b1: pushes.b1.length };
     counts.set('bob', 5);
-    expect(await read({ type: 'count.read', payload: { plus: 1 } }, 'bob')).toEqual({
+    expect(await read({ type: 'count.get', payload: { plus: 1 } }, 'bob')).toEqual({
         status: 200,
         answer: { ok: true, value: { count: 6 } },
     });
-    expect(await read({ type: 'count.read', payload: { plus: 'x' } })).toMatchObject({
+    expect(await read({ type: 'count.get', payload: { plus: 'x' } })).toMatchObject({
         status: 400,
         answer: { ok: false },
     });
@@ -433,7 +433,7 @@ test('answers a read without a tab, view or push', async () => {
         status: 400,
         answer: { ok: false, error: 'no read count.add' },
     });
-    expect(await read({ type: 'count.read', payload: { plus: -1 } })).toEqual({
+    expect(await read({ type: 'count.get', payload: { plus: -1 } })).toEqual({
         status: 500,
         answer: { ok: false, error: 'internal' },
     });

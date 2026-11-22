@@ -98,9 +98,9 @@ test('reads a context-limited value as the locked limit until unlocked', () => {
         max_context: 20_000,
         textgenerationwebui_settings: { rep_pen_range: 9000, type: 'ooba', top_k: -1 },
     };
-    const read = withinAllowed(settings, () => []);
-    expect(read.max_context).toBe(8192);
-    expect(read.textgenerationwebui_settings).toMatchObject({ rep_pen_range: 8192, top_k: 0 });
+    const limitedSettings = withinAllowed(settings, () => []);
+    expect(limitedSettings.max_context).toBe(8192);
+    expect(limitedSettings.textgenerationwebui_settings).toMatchObject({ rep_pen_range: 8192, top_k: 0 });
     expect(settings.max_context).toBe(20_000);
     const unlocked = { ...settings, power_user: { max_context_unlocked: true } };
     expect(withinAllowed(unlocked, () => []).max_context).toBe(20_000);

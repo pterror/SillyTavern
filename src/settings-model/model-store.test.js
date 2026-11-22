@@ -90,7 +90,7 @@ test('keeps history for every write', async () => {
     const ids = await writeDrafts(lib, [d]);
     await writeDrafts(lib, [draft(TYPE.proxy, 'P', { url: 'http://b', password: '' })]);
     const id = ids.get(`${TYPE.proxy}:P`);
-    const history = await lib.store.worldRead('history', { entity: id, field: 'url', limit: 10 });
+    const history = await lib.store.worldQuery('history', { entity: id, field: 'url', limit: 10 });
     assert.deepEqual(history.changes.map(c => c.kind), ['set', 'set']);
 });
 

@@ -98,7 +98,7 @@ test('lands the tab at the user\'s last place after deleting the current chat', 
     const { status, data } = await postJson('/api/chats/delete', { avatar_url: avatar, chatfile: `${ownId('Ida', tabs.Old)}.jsonl`, open: true }, { [SESSION_HEADER]: tabs.Old });
     assert.equal(status, 200);
     assert.deepEqual(data.opened.messages.map(m => m.mes), ['B.']);
-    assert.deepEqual(await user.store.chats.store.chatRead('keyStates', { space: 1, keys: [tabs.Old] }), ['deleted']);
+    assert.deepEqual(await user.store.chats.store.chatQuery('keyStates', { space: 1, keys: [tabs.Old] }), ['deleted']);
 });
 
 test('keeps the tab in place when deleting its bookmark', async () => {

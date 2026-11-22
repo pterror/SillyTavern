@@ -367,7 +367,7 @@ export class LibraryEngine {
      * @returns {Promise<import('./actor-ids.js').NextIds>}
      */
     nextIds() {
-        this.counters ??= this.store.chatRead('nextIds', {});
+        this.counters ??= this.store.chatQuery('nextIds', {});
         return /** @type {Promise<import('./actor-ids.js').NextIds>} */ (this.counters);
     }
 
@@ -457,7 +457,7 @@ export class LibraryEngine {
         if (actor) {
             let session = actor.session && actor.session !== 'none' ? actor.session : null;
             if (session !== null) {
-                const [state] = await this.store.chatRead('keyStates', { space: SPACE.session, keys: [session] });
+                const [state] = await this.store.chatQuery('keyStates', { space: SPACE.session, keys: [session] });
                 if (state === 'deleted') session = null;
             }
             ids = await actorIds(this.store, next, { user: actor.user, session }, records);
@@ -552,7 +552,7 @@ export class LibraryEngine {
             records.push(...valueRecords(id, withoutGreetingItems(withoutLook(withoutStatements(stored))), next));
             records.push(...byId.records);
             for (const greeting of removedGreetings(stored, model)) {
-                if (await this.store.chatRead('draft', { tree: id, greeting }) !== null) records.push({ kind: 'draftValue', tree: id, greeting, text: '' });
+                if (await this.store.chatQuery('draft', { tree: id, greeting }) !== null) records.push({ kind: 'draftValue', tree: id, greeting, text: '' });
             }
             const { getCharaCardV2 } = await import('./character-card-normalize.js');
             const normalized = getCharaCardV2(structuredClone(card), false);
@@ -618,7 +618,7 @@ export class LibraryEngine {
      */
     async bookNames(books) {
         const distinct = [...new Set(books)];
-        const found = distinct.length ? await this.store.worldRead('resolved', { ids: distinct }) : [];
+        const found = distinct.length ? await this.store.worldQuery('resolved', { ids: distinct }) : [];
         return new Map(distinct.map((b, i) => [b, found[i]?.key ?? null]));
     }
 
@@ -668,7 +668,7 @@ export class LibraryEngine {
         const out = [];
         let after;
         for (;;) {
-            const page = await this.store.worldRead('multiLinks', { after, limit: 256 });
+            const page = await this.store.worldQuery('multiLinks', { after, limit: 256 });
             const entities = await this.entities(page.ids, { fields: [], lists: [LIST.links] });
             for (const e of entities) {
                 if (!e) continue;
@@ -713,11 +713,11 @@ export class LibraryEngine {
             const stored = await this.entity(TYPE.character, avatar);
             if (!stored) return null;
             const { items, main, extras } = characterLinks(stored);
-            const read = await this.bookNames(main === null ? extras : [main, ...extras]);
+            const namesByBook = await this.bookNames(main === null ? extras : [main, ...extras]);
             const keys = [...new Set(names.map(n => bookKey(n)))];
             const ids = await this.ids(TYPE.book, keys);
             const byKey = new Map(keys.map((k, i) => [k, ids[i]]));
-            const nameOf = (/** @type {bigint} */ b) => read.get(b) ?? null;
+            const nameOf = (/** @type {bigint} */ b) => namesByBook.get(b) ?? null;
             const mainName = main === null ? null : nameOf(main);
             /** @type {(bigint | null | undefined)[]} */
             let rest;
@@ -835,7 +835,7 @@ export class LibraryEngine {
      * @returns {Promise<{ seq: number, changes: { id: string, op: 'upsert' | 'delete', fields?: null, type?: 'group' }[], truncated: false, hasMore: boolean }>}
      */
     async changes(sinceSeq, limit, { revisions = false } = {}) {
-        const page = await this.store.chatRead('entityChanges', { after: BigInt(Math.max(0, Math.trunc(sinceSeq))), limit });
+        const page = await this.store.chatQuery('entityChanges', { after: BigInt(Math.max(0, Math.trunc(sinceSeq))), limit });
         const live = page.entries.filter((/** @type {any} */ e) => e.deleted === null);
         const keys = live.length ? await this.store.libraryKeys(live.map((/** @type {any} */ e) => e.id)) : [];
         const keyOf = new Map(live.map((/** @type {any} */ e, /** @type {number} */ i) => [e.id, keys[i]]));
@@ -859,7 +859,7 @@ export class LibraryEngine {
      * @returns {Promise<number>}
      */
     async changesEnd() {
-        return Number((await this.store.chatRead('entityChanges', { after: 0n, limit: 0 })).end);
+        return Number((await this.store.chatQuery('entityChanges', { after: 0n, limit: 0 })).end);
     }
 
     /**
@@ -895,10 +895,10 @@ export class LibraryEngine {
         }
         if (hasName) {
             const nameKey = tagNameKey(name);
-            const candidates = await this.store.chatRead('libraryNamed', { type: TYPE.character, name, limit: FIND_WORK_CAP + 1 });
+            const candidates = await this.store.chatQuery('libraryNamed', { type: TYPE.character, name, limit: FIND_WORK_CAP + 1 });
             const capped = candidates.length > FIND_WORK_CAP;
-            const read = candidates.slice(0, FIND_WORK_CAP);
-            const entities = await this.entities(read.map((/** @type {any} */ c) => c.id), { fields: [FIELD.name], lists: [] });
+            const firstCandidates = candidates.slice(0, FIND_WORK_CAP);
+            const entities = await this.entities(firstCandidates.map((/** @type {any} */ c) => c.id), { fields: [FIELD.name], lists: [] });
             const named = entities.filter(e => {
                 if (!e) return false;
                 const v = e.values.find(x => x.field === FIELD.name);
@@ -920,7 +920,7 @@ export class LibraryEngine {
      */
     async findGroups(name) {
         const key = tagNameKey(String(name));
-        const candidates = await this.store.chatRead('libraryNamed', { type: TYPE.group, name: String(name), limit: FIND_WORK_CAP });
+        const candidates = await this.store.chatQuery('libraryNamed', { type: TYPE.group, name: String(name), limit: FIND_WORK_CAP });
         const groups = await this.groups((await this.store.libraryKeys(candidates.map((/** @type {any} */ c) => c.id))).filter(Boolean).map((/** @type {any} */ k) => k.key));
         return groups.filter(g => g && tagNameKey(String(g.name)) === key).map(g => /** @type {any} */ (g).id).sort().slice(0, 2);
     }
@@ -933,7 +933,7 @@ export class LibraryEngine {
         /** @type {Map<string, number>} */
         const out = new Map();
         if (paths.length === 0) return out;
-        const found = await this.store.chatRead('localImportMtimes', { paths });
+        const found = await this.store.chatQuery('localImportMtimes', { paths });
         paths.forEach((p, i) => {
             if (found[i]) out.set(p, found[i].mtime);
         });
@@ -947,14 +947,14 @@ export class LibraryEngine {
      */
     async setLocalImportMtime(path, mtimeMs, duplicateOf = null) {
         const dup = duplicateOf === null ? null : (await this.ids(TYPE.character, [duplicateOf]))[0];
-        const [now] = await this.store.chatRead('localImportMtimes', { paths: [path] });
+        const [now] = await this.store.chatQuery('localImportMtimes', { paths: [path] });
         if (now && now.mtime === mtimeMs && (now.duplicateOf ?? null) === dup) return;
         await this.store.commit([{ kind: 'localImportMtime', path, mtime: mtimeMs, ...(dup === null ? {} : { duplicateOf: dup }) }]);
     }
 
     /** @param {string} path */
     async clearLocalImportMtime(path) {
-        const [now] = await this.store.chatRead('localImportMtimes', { paths: [path] });
+        const [now] = await this.store.chatQuery('localImportMtimes', { paths: [path] });
         if (now) await this.store.commit([{ kind: 'localImportMtime', path }]);
     }
 
@@ -964,7 +964,7 @@ export class LibraryEngine {
      * @returns {Promise<string[]>}
      */
     localImportPathsAfter(after, limit) {
-        return this.store.chatRead('localImportPaths', { ...(after === '' ? {} : { after }), limit });
+        return this.store.chatQuery('localImportPaths', { ...(after === '' ? {} : { after }), limit });
     }
 
     /**
@@ -972,7 +972,7 @@ export class LibraryEngine {
      * @returns {Promise<{ mtimeMs: number, reason: string } | null>}
      */
     async localImportSkip(path) {
-        const found = await this.store.chatRead('localImportSkip', { path });
+        const found = await this.store.chatQuery('localImportSkip', { path });
         return found === null ? null : { mtimeMs: found.mtime, reason: found.reason };
     }
 
@@ -1000,7 +1000,7 @@ export class LibraryEngine {
         /** @type {Map<bigint, { date_last_chat: number, chat_size: number }>} */
         const out = new Map();
         if (ids.length === 0) return out;
-        const { owners } = await this.store.chatRead('stats', { owners: ids });
+        const { owners } = await this.store.chatQuery('stats', { owners: ids });
         ids.forEach((id, i) => out.set(id, { date_last_chat: owners[i]?.lastAt ?? 0, chat_size: owners[i]?.chatSize ?? 0 }));
         return out;
     }
@@ -1049,7 +1049,7 @@ export class LibraryEngine {
         if (hex === null) return null;
         let [id] = await this.store.libraryByHash(which, Buffer.from(hex, 'hex'), 1);
         if (id === undefined && which === HASH.identity) {
-            for (const dirty of await this.store.chatRead('dirtyCardIdentities', {})) await this.refreshIdentityHash(dirty);
+            for (const dirty of await this.store.chatQuery('dirtyCardIdentities', {})) await this.refreshIdentityHash(dirty);
             [id] = await this.store.libraryByHash(which, Buffer.from(hex, 'hex'), 1);
         }
         return id === undefined ? null : (await this.entities([id]))[0]?.key ?? null;
@@ -1200,15 +1200,15 @@ export class LibraryEngine {
      * @param {bigint} tree
      */
     async hasChats(tree) {
-        if ((await this.store.chatRead('rootGroups', { tree })).length > 0) return true;
-        return (await this.store.chatRead('treeBookmarks', { tree, limit: 1 })).length > 0;
+        if ((await this.store.chatQuery('rootGroups', { tree })).length > 0) return true;
+        return (await this.store.chatQuery('treeBookmarks', { tree, limit: 1 })).length > 0;
     }
 
     /** @param {string} avatar @param {number} id */
     async readGreeting(avatar, id) {
         const [card] = await this.ids(TYPE.character, [avatar]);
         if (card === null || !Number.isSafeInteger(id) || id < 0) return null;
-        const field = await this.store.chatRead('greetingField', { card, id });
+        const field = await this.store.chatQuery('greetingField', { card, id });
         if (field === null) return null;
         const [entity] = await this.entities([card], { fields: [field], lists: [] });
         return entity ? { id, text: entity.values.find(value => value.field === field)?.text ?? '' } : null;
@@ -1227,13 +1227,13 @@ export class LibraryEngine {
             if (!Number.isSafeInteger(greetingId) || greetingId < 0 || !Number.isFinite(expectedHash)) return { ok: false, status: 400, reason: 'greeting_id and expected_hash are required' };
             const [id] = await this.ids(TYPE.character, [avatar]);
             if (id === null) return { ok: false, status: 404, reason: 'character not found' };
-            const field = await this.store.chatRead('greetingField', { card: id, id: greetingId });
+            const field = await this.store.chatQuery('greetingField', { card: id, id: greetingId });
             if (field === null) return { ok: false, status: 409, reason: 'the greeting is gone' };
             const [e] = await this.entities([id], { fields: [field, FIELD.first_mes_item], lists: [] });
             if (!e) return { ok: false, status: 404, reason: 'character not found' };
             const old = e.values.find(v => v.field === field)?.text ?? '';
             if (hashGreetingText(old) !== expectedHash && old !== text) return { ok: false, status: 409, reason: 'the greeting changed since it was loaded' };
-            const same = (await this.store.chatRead('greetingsMatchingText', { card: id, text })).find(f => f !== field);
+            const same = (await this.store.chatQuery('greetingsMatchingText', { card: id, text })).find(f => f !== field);
             if (same !== undefined) {
                 const defaultId = JSON.parse(e.values.find(value => value.field === FIELD.first_mes_item)?.json ?? '0');
                 const duplicate = same === FIELD.first_mes ? defaultId : (same - 1024) / 8;
@@ -1530,8 +1530,8 @@ export class LibraryEngine {
         } else {
             page = await this.store.libraryPage(q);
         }
-        const read = includeRows && !includeHashes ? listRowValues() : NO_VALUES;
-        const pageEntities = /** @type {StoredEntity[]} */ ((await this.entities(page.ids, read)).filter(e => e !== null));
+        const wantedValues = includeRows && !includeHashes ? listRowValues() : NO_VALUES;
+        const pageEntities = /** @type {StoredEntity[]} */ ((await this.entities(page.ids, wantedValues)).filter(e => e !== null));
         const out = {
             total: includeTotal ? page.total : undefined,
             approxTotal: includeTotal ? !page.totalExact : false,

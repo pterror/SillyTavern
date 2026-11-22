@@ -3,7 +3,7 @@ pub mod books;
 pub mod bulk;
 pub mod carriers;
 pub mod chat;
-pub mod chat_read;
+pub mod chat_query;
 pub mod chat_search;
 pub mod choices;
 pub mod commit_checks;
@@ -15,7 +15,7 @@ pub mod history;
 pub mod greeting_index;
 pub mod kinds;
 pub mod library;
-pub mod library_read;
+pub mod library_query;
 pub mod library_search;
 pub mod local_import;
 pub mod lock;
@@ -585,8 +585,8 @@ impl Store {
         })
     }
 
-    pub fn library_page(&self, q: &library_read::Query) -> StoreResult<library_read::Page> {
-        self.derived(|v| library_read::page(v, q))
+    pub fn library_page(&self, q: &library_query::Query) -> StoreResult<library_query::Page> {
+        self.derived(|v| library_query::page(v, q))
     }
 
     pub fn chat_search_messages(
@@ -637,7 +637,7 @@ impl Store {
 
     pub fn library_search(
         &self,
-        q: &library_read::Query,
+        q: &library_query::Query,
         clauses: &[crate::search::query::Clause],
         ordered: library_search::Ordered,
     ) -> StoreResult<library_search::Searched> {
@@ -667,15 +667,15 @@ impl Store {
         }
     }
 
-    pub fn world_results(&self, read: &world_search::ResultsRead) -> StoreResult<chat_read::Js> {
+    pub fn world_results(&self, query: &world_search::ResultsQuery) -> StoreResult<chat_query::Js> {
         let (found, tighten) =
-            self.derived(|v| world_search::read_results(v, &self.inner.search_stats, read))?;
+            self.derived(|v| world_search::read_results(v, &self.inner.search_stats, query))?;
         self.inner.tighten(&tighten);
         Ok(found)
     }
 
-    pub fn world_cells(&self, read: &world_cells::CellsRead) -> StoreResult<chat_read::Js> {
-        let (found, tighten) = self.derived(|v| world_cells::read_cells(v, &self.inner.search_stats, read))?;
+    pub fn world_cells(&self, query: &world_cells::CellsQuery) -> StoreResult<chat_query::Js> {
+        let (found, tighten) = self.derived(|v| world_cells::read_cells(v, &self.inner.search_stats, query))?;
         self.inner.tighten(&tighten);
         Ok(found)
     }
@@ -685,7 +685,7 @@ impl Store {
         book: u64,
         clauses: &[crate::search::query::Clause],
         limit: usize,
-    ) -> StoreResult<chat_read::Js> {
+    ) -> StoreResult<chat_query::Js> {
         let (found, tighten) = self.derived(|v| {
             world_search::find_entries(v, &self.inner.search_stats, book, clauses, limit)
         })?;
@@ -693,8 +693,8 @@ impl Store {
         Ok(found)
     }
 
-    pub fn world_bulk_chunk(&self, read: &world_bulk::BulkRead) -> StoreResult<chat_read::Js> {
-        self.derived(|v| world_bulk::bulk_chunk(v, &self.inner.search_stats, read))
+    pub fn world_bulk_chunk(&self, query: &world_bulk::BulkQuery) -> StoreResult<chat_query::Js> {
+        self.derived(|v| world_bulk::bulk_chunk(v, &self.inner.search_stats, query))
     }
 
     pub fn world_selection_count(
@@ -704,26 +704,26 @@ impl Store {
         except: &std::collections::HashSet<u64>,
         cap: usize,
         walk_steps: usize,
-    ) -> StoreResult<chat_read::Js> {
+    ) -> StoreResult<chat_query::Js> {
         self.derived(|v| world_bulk::selection_count(v, &self.inner.search_stats, book, selected, except, cap, walk_steps))
     }
 
-    pub fn library_entities(&self, ids: &[u64]) -> StoreResult<Vec<Option<library_read::Entity>>> {
+    pub fn library_entities(&self, ids: &[u64]) -> StoreResult<Vec<Option<library_query::Entity>>> {
         self.library_entities_with(ids, None)
     }
 
     pub fn library_entities_with(
         &self,
         ids: &[u64],
-        only: Option<&library_read::Only>,
-    ) -> StoreResult<Vec<Option<library_read::Entity>>> {
+        only: Option<&library_query::Only>,
+    ) -> StoreResult<Vec<Option<library_query::Entity>>> {
         self.derived(|v| match only {
-            Some(only) => library_read::entities_only(v, ids, only),
-            None => ids.iter().map(|e| library_read::entity(v, *e)).collect(),
+            Some(only) => library_query::entities_only(v, ids, only),
+            None => ids.iter().map(|e| library_query::entity(v, *e)).collect(),
         })
     }
 
-    pub fn world_book(&self, k: &[u8]) -> StoreResult<Option<books::BookRead>> {
+    pub fn world_book(&self, k: &[u8]) -> StoreResult<Option<books::BookWithEntries>> {
         self.derived(|v| books::world_book(v, k))
     }
 
@@ -757,7 +757,7 @@ impl Store {
     }
 
     pub fn library_by_hash(&self, which: u64, hash: &[u8], limit: usize) -> StoreResult<Vec<u64>> {
-        self.derived(|v| library_read::by_hash(v, which, hash, limit))
+        self.derived(|v| library_query::by_hash(v, which, hash, limit))
     }
 
     pub fn library_by_hashes(
@@ -766,7 +766,7 @@ impl Store {
         b: (u64, &[u8]),
         limit: usize,
     ) -> StoreResult<Vec<u64>> {
-        self.derived(|v| library_read::by_hashes(v, a, b, limit))
+        self.derived(|v| library_query::by_hashes(v, a, b, limit))
     }
 
     pub fn tag_page(&self, q: &tags::Query) -> StoreResult<tags::Page> {
@@ -805,7 +805,7 @@ impl Store {
         self.derived(|v| kinds::meta(v, names))
     }
 
-    pub fn chat_read<T>(&self, f: impl FnOnce(&View) -> StoreResult<T>) -> StoreResult<T> {
+    pub fn chat_query<T>(&self, f: impl FnOnce(&View) -> StoreResult<T>) -> StoreResult<T> {
         self.derived(f)
     }
 
@@ -981,11 +981,11 @@ impl Store {
     }
 
     pub fn library_keys(&self, ids: &[u64]) -> StoreResult<Vec<Option<EntityKey>>> {
-        self.derived(|v| library_read::keys_many(v, ids))
+        self.derived(|v| library_query::keys_many(v, ids))
     }
 
     pub fn library_tag_ids(&self, ids: &[u64]) -> StoreResult<Vec<Vec<u64>>> {
-        self.derived(|v| ids.iter().map(|e| library_read::tags_now(v, *e)).collect())
+        self.derived(|v| ids.iter().map(|e| library_query::tags_now(v, *e)).collect())
     }
 
     pub fn tag_assignments(&self, from: u64, limit: usize) -> StoreResult<AssignmentsPage> {
@@ -1004,7 +1004,7 @@ impl Store {
                 if out.len() == limit {
                     return Ok((out, Some(e)));
                 }
-                out.push((e, library_read::tags_now(v, e)?));
+                out.push((e, library_query::tags_now(v, e)?));
                 at = key::prefix_end(&key::id(key::MEMBER_OF, e));
             }
         })

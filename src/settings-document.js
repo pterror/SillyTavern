@@ -452,10 +452,10 @@ async function open(directories, handle) {
                 const user = result.choosers.filter(c => c.type === TYPE.user && c.key === handle);
                 const personas = result.choosers.filter(c => c.type === TYPE.persona);
                 if (!user.length && !personas.length) return { ...result, settings: {} };
-                const read = await readChoices(lib, [...user, ...personas].map(c => c.owner));
+                const choicesByOwner = await readChoices(lib, [...user, ...personas].map(c => c.owner));
                 /** @type {import('./settings-model/book-choices.js').Chosen} */
-                const chosen = { personas: new Map(personas.map(c => [c.key, read.get(c.owner)?.get(CHOICE.lorebook)?.[0] ?? ''])) };
-                if (user.length) chosen.selected = read.get(user[0].owner)?.get(CHOICE.selected) ?? [];
+                const chosen = { personas: new Map(personas.map(c => [c.key, choicesByOwner.get(c.owner)?.get(CHOICE.lorebook)?.[0] ?? ''])) };
+                if (user.length) chosen.selected = choicesByOwner.get(user[0].owner)?.get(CHOICE.selected) ?? [];
                 current = withChosen(current, chosen);
                 userSourcesMemo = null;
                 contexts.clear();

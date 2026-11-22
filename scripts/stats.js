@@ -102,7 +102,7 @@ async function main() {
     console.log(line('Total characters:', totalOf(characters)));
     console.log(line('Total groups:', both.approxTotal || characters.approxTotal ? `~${both.total - characters.total}` : both.total - characters.total));
     console.log(line('Total favorites:', `${totalOf(favCharacters)} characters, ${favBoth.total - favCharacters.total} groups`));
-    const stats = await post(session, '/api/ui/read', { type: 'usageStats.read', payload: { of: 'all' } });
+    const stats = await post(session, '/api/ui/query', { type: 'usageStats.get', payload: { of: 'all' } });
     console.log(line('Messages counted:', `${stats.value.counts.userMessages} user, ${stats.value.counts.characterMessages} character`));
 
     heading(`Top ${TOP_N} tags by usage`);

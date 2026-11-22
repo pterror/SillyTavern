@@ -2,10 +2,10 @@ use std::collections::BTreeSet;
 use std::fs;
 
 use super::books::ENTRY;
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::relations;
 use super::relations_tests::{IN, OWES, book, create, history_user, index, json_of, rec, soft_delete, text};
-use super::world_search::{Chip, Depth, ResultsRead, TEST_CHIP_WALK_VISITS};
+use super::world_search::{Chip, Depth, ResultsQuery, TEST_CHIP_WALK_VISITS};
 use super::*;
 use crate::log::format::{FieldRef, Value};
 use crate::search::query::Clause;
@@ -169,7 +169,7 @@ fn results_walking(
     walk_steps: usize,
 ) -> Js {
     store
-        .world_results(&ResultsRead {
+        .world_results(&ResultsQuery {
             book: 1,
             grouping_kind: Some(IN),
             card_text_characters: 5,
@@ -202,8 +202,8 @@ fn one_page_walking(
     limit: usize,
     walk_steps: usize,
 ) -> (Vec<String>, Option<String>) {
-    let read = results_walking(store, query, chips, cursor, 1, limit, walk_steps);
-    let page = &list(field(&read, "pages"))[0];
+    let searched = results_walking(store, query, chips, cursor, 1, limit, walk_steps);
+    let page = &list(field(&searched, "pages"))[0];
     (occurrences_of(page), next_of(page))
 }
 
@@ -264,8 +264,8 @@ fn search_pages_live_world_entries() {
     assert_eq!(list(field(&later, "pages")), &run_pages[1..3], "a run from a later cursor reads the same pages");
     let (_, next) = one_page(&store, "lamp the", &[], None, 1);
     assert!(next.unwrap().contains('.'), "a cursor of several words carries their weights");
-    let read = results(&store, "lamp", &[], None, 1, 1);
-    let card = &list(field(&list(field(&read, "pages"))[0], "entries"))[0];
+    let searched = results(&store, "lamp", &[], None, 1, 1);
+    let card = &list(field(&list(field(&searched, "pages"))[0], "entries"))[0];
     assert_eq!(text_of(field(card, "cell")), "entry");
     assert!(list(field(card, "region")).is_empty());
     store.close();
@@ -337,15 +337,15 @@ fn page_run_shares_one_walk_bound() {
         let run = results_walking(&store, "", &[any_depth(101)], None, 100, 1, steps);
         let pages = list(field(&run, "pages"));
         assert!(pages.len() <= steps, "each page reads a step at least, so {steps} steps read at most {steps} pages");
-        let mut read: Vec<String> = pages.iter().flat_map(occurrences_of).collect();
+        let mut walked: Vec<String> = pages.iter().flat_map(occurrences_of).collect();
         let mut cursor = next_of(pages.last().unwrap());
         assert!(cursor.is_some(), "the run ends at the bound with a cursor that goes on");
         while let Some(at) = cursor {
             let (more, next) = one_page(&store, "", &[any_depth(101)], Some(at), 1);
-            read.extend(more);
+            walked.extend(more);
             cursor = next;
         }
-        assert_eq!(read, expected, "going on from where the run stopped reads the rest in order");
+        assert_eq!(walked, expected, "going on from where the run stopped reads the rest in order");
     }
     store.close();
 }
@@ -355,8 +355,8 @@ fn chips_read_with_target_labels() {
     let dir = temp_dir("find");
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     world(&store);
-    let read = results(&store, "", &[directly(101), any_depth(110)], None, 0, 10);
-    let chips = list(field(&read, "chips"));
+    let searched = results(&store, "", &[directly(101), any_depth(110)], None, 0, 10);
+    let chips = list(field(&searched, "chips"));
     assert_eq!(text_of(field(&chips[0], "kindName")), "in");
     assert_eq!(text_of(field(field(&chips[0], "target"), "text")), "Saltmarrow");
     assert_eq!(field(&chips[1], "target"), &Js::Null);

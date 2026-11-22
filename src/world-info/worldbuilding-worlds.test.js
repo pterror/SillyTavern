@@ -64,13 +64,13 @@ test('creates a world by name unless taken or invalid', async () => {
 test('imports a file under a free name', async () => {
     const book = { entries: { 0: { uid: 0, key: ['Ilse'], comment: ' Ilse', content: 'Keeper.' }, 1: { uid: 1, key: ['lamp'], content: 'A lamp.' } } };
     const ashfall = bookOf(await ports.importWorld(who, upload('Ashfall.json', book)));
-    const read = await ports.readWorld(uiUser, ashfall);
-    assert.deepEqual({ ...read, namesOffer: null }, { id: ashfall, name: 'Ashfall', entries: 2, usedInEveryChat: false, namesOffer: null, picture: null, description: '', cameWith: null });
-    assert.deepEqual({ ...read?.namesOffer, example: read?.namesOffer?.example?.text }, { entries: 1, example: ' Ilse', running: null, marked: 0 }, 'an imported key with the title\'s words is offered as a name');
+    const world = await ports.readWorld(uiUser, ashfall);
+    assert.deepEqual({ ...world, namesOffer: null }, { id: ashfall, name: 'Ashfall', entries: 2, usedInEveryChat: false, namesOffer: null, picture: null, description: '', cameWith: null });
+    assert.deepEqual({ ...world?.namesOffer, example: world?.namesOffer?.example?.text }, { entries: 1, example: ' Ilse', running: null, marked: 0 }, 'an imported key with the title\'s words is offered as a name');
     assert.equal(await ports.markTitleKeysAsNames(who, ashfall), 'ok');
     assert.deepEqual((await ports.readWorld(uiUser, ashfall))?.namesOffer, null, 'a book of one chunk is marked in the action\'s own request');
-    const thing = String(read?.namesOffer?.example?.thing);
-    assert.deepEqual(await lib.store.worldRead('worldbuildingLabels', { book: BigInt(ashfall), entities: [BigInt(thing)] }), [{ thing, text: ' Ilse', labelKind: 'name' }]);
+    const thing = String(world?.namesOffer?.example?.thing);
+    assert.deepEqual(await lib.store.worldQuery('worldbuildingLabels', { book: BigInt(ashfall), entities: [BigInt(thing)] }), [{ thing, text: ' Ilse', labelKind: 'name' }]);
     const again = bookOf(await ports.importWorld(who, upload('Ashfall.json', { kind: 'memory', entries: [{ name: 'Inn', entry: 'An inn.', keywords: ['inn'], weight: 1, enabled: true }] })));
     assert.deepEqual(await ports.readWorld(uiUser, again), { id: again, name: 'Ashfall (1)', entries: 1, usedInEveryChat: false, namesOffer: null, picture: null, description: '', cameWith: null });
     assert.deepEqual(await ports.importWorld(who, upload('notes.json', { notes: [] })), { refused: 'This file isn\'t a world: it holds no entries SillyTavern, NovelAI, Agnai or Risu can make.' });
@@ -176,9 +176,9 @@ test('stores world and entry pictures outside the world file', async () => {
 
     const [{ entity: ilse }] = await lib.books.storedEntries(BigInt(book));
     assert.equal(await ports.setPicture(who, book, String(ilse.id), image('ilse.png', PNG)), 'ok');
-    const overview = withPictureUrls(await lib.store.worldRead('worldbuildingOverview', { book: BigInt(book), groupBy: null, firstRank: 0, endRank: 5, stepLandedOn: null, cardTextCharacters: 50, regionColumns: [], regionRows: [] }));
+    const overview = withPictureUrls(await lib.store.worldQuery('worldbuildingOverview', { book: BigInt(book), groupBy: null, firstRank: 0, endRank: 5, stepLandedOn: null, cardTextCharacters: 50, regionColumns: [], regionRows: [] }));
     assert.equal(overview.entries[0].picture, `/look-images/${id}`);
-    assert.equal((await lib.store.worldRead('worldbuildingEntry', { book: BigInt(book), entry: ilse.id })).picture, id);
+    assert.equal((await lib.store.worldQuery('worldbuildingEntry', { book: BigInt(book), entry: ilse.id })).picture, id);
 
     const copy = bookOf(await ports.duplicateWorld(who, book));
     assert.equal((await ports.readWorld(uiUser, copy))?.picture, `/look-images/${id}`);
@@ -188,10 +188,10 @@ test('stores world and entry pictures outside the world file', async () => {
     assert.ok(!Object.keys(exported).some(k => k.includes('picture')), 'and the world\'s');
     const imported = bookOf(await ports.importWorld(who, upload('Again.json', { entries: { 0: { uid: 0, key: ['x'], content: 'x', extensions: { picture: id } } } })));
     const [{ entity: kept }] = await lib.books.storedEntries(BigInt(imported));
-    assert.equal((await lib.store.worldRead('worldbuildingEntry', { book: BigInt(imported), entry: kept.id })).picture, null, 'an imported file names no picture');
+    assert.equal((await lib.store.worldQuery('worldbuildingEntry', { book: BigInt(imported), entry: kept.id })).picture, null, 'an imported file names no picture');
 
     assert.equal(await ports.setPicture(who, book, String(ilse.id), null), 'ok');
-    assert.equal((await lib.store.worldRead('worldbuildingEntry', { book: BigInt(book), entry: ilse.id })).picture, null);
+    assert.equal((await lib.store.worldQuery('worldbuildingEntry', { book: BigInt(book), entry: ilse.id })).picture, null);
     assert.equal(await ports.setPicture(who, book, null, null), 'ok');
     assert.equal((await ports.readWorld(uiUser, book))?.picture, null);
     assert.equal(await ports.setPicture(who, book, '999999', null), 'no entry');

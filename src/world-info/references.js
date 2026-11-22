@@ -1,4 +1,4 @@
-import { MENTION_CHECKS_PER_READ, TEXT_LINK_READS_PER_READ } from '@st/worldbuilding/protocol';
+import { MENTION_CHECKS_PER_REQUEST, TEXT_LINK_READS_PER_REQUEST } from '@st/worldbuilding/protocol';
 
 import { TYPE } from '../library-codes.js';
 import { entryObject } from '../world-info-engine.js';
@@ -139,18 +139,18 @@ export class References {
 
     /**
      * Where `text` writes a name of an entry of `book` other than `entry`: every span of every name, overlapping or not.
-     * The store names the entries whose names the text may write (`textLinkCandidates`) in at most `readsAtMost` reads,
+     * The store names the entries whose names the text may write (`textLinkCandidates`) in at most `maxReads` reads,
      * and the matcher checks each; `complete` is false when the store stopped at that bound, so a name it hadn't
      * reached may be missing. `reads` is what the store read.
      * @param {bigint} book
      * @param {bigint} entry `0n` for a text no entry holds (entity ids start at 1)
      * @param {string} text
-     * @param {{ readsAtMost?: number }} [bound]
+     * @param {{ maxReads?: number }} [bound]
      * @returns {Promise<{ spans: Link[], complete: boolean, reads: number } | null>}
      */
-    async spans(book, entry, text, { readsAtMost = TEXT_LINK_READS_PER_READ } = {}) {
+    async spans(book, entry, text, { maxReads = TEXT_LINK_READS_PER_REQUEST } = {}) {
         /** @type {{ candidates: { entry: bigint, names: string[], caseSensitive: boolean | null, matchWholeWords: boolean | null }[], complete: boolean, reads: number } | null} */
-        const found = await this.store.worldRead('textLinkCandidates', { book, entry, text, readsAtMost });
+        const found = await this.store.worldQuery('textLinkCandidates', { book, entry, text, maxReads });
         if (found === null) return null;
         /** @type {Link[]} */
         const spans = [];
@@ -171,7 +171,7 @@ export class References {
      * @param {bigint} book
      * @param {bigint} entry
      * @param {string} text
-     * @param {{ readsAtMost?: number }} [bound]
+     * @param {{ maxReads?: number }} [bound]
      * @returns {Promise<{ links: Link[], complete: boolean } | null>}
      */
     async links(book, entry, text, bound) {
@@ -188,7 +188,7 @@ export class References {
      * @param {{ cursor?: string, limit?: number, withText?: boolean, checksAtMost?: number }} [page] withText: each reference also carries its source's text.
      * @returns {Promise<{ references: (Reference & { text?: string })[], unlinked: { entry: bigint, name: string }[], scanned: boolean, unresolved: string[], next: string | null, checked: number, lookedThrough: number, stoppedForBound: boolean } | null>}
      */
-    async to(book, entry, { cursor, limit = 100, withText = false, checksAtMost = MENTION_CHECKS_PER_READ } = {}) {
+    async to(book, entry, { cursor, limit = 100, withText = false, checksAtMost = MENTION_CHECKS_PER_REQUEST } = {}) {
         const { id: after, position: from, looked } = parseCursor(cursor);
         const owned = await this.owned(book);
         if (owned === null) return null;
@@ -256,7 +256,7 @@ export class References {
         const checkEach = async (ids, cursorAt, more) => {
             if (ids.length === 0) return null;
             /** @type {(string | null)[]} */
-            const texts = await this.store.worldRead('entryTexts', { book, entries: ids });
+            const texts = await this.store.worldQuery('entryTexts', { book, entries: ids });
             for (let at = 0; at < ids.length; at++) {
                 const text = texts[at];
                 if (ids[at] !== entry) {
@@ -276,7 +276,7 @@ export class References {
         let afterId = after;
         for (;;) {
             /** @type {{ entries: bigint[], more: boolean } | null} */
-            const page = await this.store.worldRead('mentionCandidates', {
+            const page = await this.store.worldQuery('mentionCandidates', {
                 book,
                 names: lookups,
                 limit: Math.max(1, Math.min(PAGE, checksAtMost - checked)),
@@ -291,7 +291,7 @@ export class References {
         let position = from;
         for (;;) {
             /** @type {{ entries: { id: bigint, position: number }[], more: boolean }} */
-            const page = await this.store.worldRead('entries', {
+            const page = await this.store.worldQuery('entries', {
                 book,
                 limit: Math.max(1, Math.min(PAGE, checksAtMost - checked)),
                 ...(position === undefined ? {} : { after: position }),

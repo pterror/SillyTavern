@@ -262,13 +262,13 @@ describe('usage counts', () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         await deleteTag('d');
-        let read;
+        let tagCountReport;
         const deadline = Date.now() + 10_000;
         do {
-            read = await tagCounts(user.store.lib, ['x', 'y', 'z', 'd']);
-            expect(read.approximate.filter(id => id !== 'y')).toEqual([]);
-        } while (read.approximate.length > 0 && Date.now() < deadline && await new Promise(resolve => setTimeout(resolve, 20, true)));
-        const { counts, approximate } = read;
+            tagCountReport = await tagCounts(user.store.lib, ['x', 'y', 'z', 'd']);
+            expect(tagCountReport.approximate.filter(id => id !== 'y')).toEqual([]);
+        } while (tagCountReport.approximate.length > 0 && Date.now() < deadline && await new Promise(resolve => setTimeout(resolve, 20, true)));
+        const { counts, approximate } = tagCountReport;
         expect(counts.x).toBeUndefined();
         expect(counts.d).toBeUndefined();
         expect(counts.y).toBe(4);

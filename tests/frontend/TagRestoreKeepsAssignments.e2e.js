@@ -276,12 +276,12 @@ test.describe('tag restore definitions', () => {
         await page.reload();
         await loadApp(page);
         await cacheCharacters(page, [card]);
-        const read = await page.evaluate(async (id) => {
+        const restoredTag = await page.evaluate(async (id) => {
             const { readTagsForIds } = await import('/scripts/tags.js');
             const tag = (await readTagsForIds([id]))?.tags.get(id);
             return tag ? { id: tag.id, name: tag.name, marker: tag.marker } : null;
         }, id);
-        expect(read).toEqual({ id, name, marker: 'first' });
+        expect(restoredTag).toEqual({ id, name, marker: 'first' });
         expect(await residentTagsOf(page, card)).toEqual([id]);
         expect(wholeListSaves).toEqual([]);
     });

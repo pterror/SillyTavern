@@ -141,11 +141,11 @@ test('reads only candidates for an index-only name', async () => {
     });
     const book = await bookOf('Index');
     const uidOf = await ids(book);
-    const reads = [];
+    const queriedOps = [];
     const store = lib.store;
-    const original = store.worldRead.bind(store);
-    store.worldRead = (op, args) => {
-        reads.push(op);
+    const original = store.worldQuery.bind(store);
+    store.worldQuery = (op, args) => {
+        queriedOps.push(op);
         return original(op, args);
     };
     try {
@@ -154,16 +154,16 @@ test('reads only candidates for an index-only name', async () => {
         assert.equal(to.scanned, false);
         assert.deepEqual(to.references.map(r => r.entry), [uidOf.get(1)]);
         assert.deepEqual(to.references[0].spans, [[8, 25]]);
-        assert.ok(!reads.includes('entries'), `read ${reads}`);
-        reads.length = 0;
+        assert.ok(!queriedOps.includes('entries'), `read ${queriedOps}`);
+        queriedOps.length = 0;
         const text = 'she met Sir Rowan of Vale at the mill';
         const links = await refs.links(book, uidOf.get(1), text);
         assert.deepEqual(links, { links: [{ entry: uidOf.get(0), from: 8, to: 25 }, { entry: uidOf.get(2), from: 33, to: 37 }], complete: true });
-        assert.deepEqual(reads, ['textLinkCandidates']);
+        assert.deepEqual(queriedOps, ['textLinkCandidates']);
         const short = await refs.to(book, uidOf.get(2));
         assert.equal(short.scanned, true);
     } finally {
-        store.worldRead = original;
+        store.worldQuery = original;
     }
 });
 
@@ -182,7 +182,7 @@ test('reports stopping when a text exceeds its bound', async () => {
     const whole = await refs.links(book, uidOf.get(2), text);
     assert.deepEqual(whole.links.map(l => l.entry), [uidOf.get(0), uidOf.get(1)]);
     assert.equal(whole.complete, true);
-    const cut = await refs.links(book, uidOf.get(2), text, { readsAtMost: 40 });
+    const cut = await refs.links(book, uidOf.get(2), text, { maxReads: 40 });
     assert.deepEqual(cut, { links: [{ entry: uidOf.get(0), from: 0, to: 4 }], complete: false });
 });
 
@@ -192,12 +192,12 @@ test('reports stopping when a text exceeds its bound', async () => {
  */
 async function counting(body) {
     const store = lib.store;
-    const original = store.worldRead.bind(store);
+    const original = store.worldQuery.bind(store);
     /** @type {number[]} */
     const texts = [];
     /** @type {string[]} */
     const ops = [];
-    store.worldRead = (op, args) => {
+    store.worldQuery = (op, args) => {
         ops.push(op);
         if (op === 'entryTexts') texts.push(args.entries.length);
         return original(op, args);
@@ -205,7 +205,7 @@ async function counting(body) {
     try {
         await body(texts, ops);
     } finally {
-        store.worldRead = original;
+        store.worldQuery = original;
     }
 }
 
@@ -235,11 +235,11 @@ test('walks the world in bounded reads for a non-indexed name', async () => {
     const back = new Map([...uidOf].map(([uid, id]) => [id, uid]));
     const refs = new References(lib, { defaults: LOOSE });
     await counting(async texts => {
-        const read = await pages(cursor => refs.to(book, uidOf.get(0), { cursor, checksAtMost: 7 }));
-        assert.ok(read.every(page => page.scanned));
-        assert.deepEqual(read.map(page => page.lookedThrough), [7, 14, 21, 25]);
-        assert.deepEqual(read.map(page => page.stoppedForBound), [true, true, true, false]);
-        assert.deepEqual(new Set(read.flatMap(page => page.references.map((/** @type {any} */ r) => back.get(r.entry)))), new Set([10, 20]));
+        const referencePages = await pages(cursor => refs.to(book, uidOf.get(0), { cursor, checksAtMost: 7 }));
+        assert.ok(referencePages.every(page => page.scanned));
+        assert.deepEqual(referencePages.map(page => page.lookedThrough), [7, 14, 21, 25]);
+        assert.deepEqual(referencePages.map(page => page.stoppedForBound), [true, true, true, false]);
+        assert.deepEqual(new Set(referencePages.flatMap(page => page.references.map((/** @type {any} */ r) => back.get(r.entry)))), new Set([10, 20]));
         assert.ok(texts.every(n => n <= 7 + 1), `texts read per call: ${texts}`);
     });
     const filled = await refs.to(book, uidOf.get(0), { limit: 1 });
@@ -258,11 +258,11 @@ test('bounds reads for an indexed name', async () => {
     const uidOf = await ids(book);
     const refs = new References(lib, { defaults: LOOSE });
     await counting(async (texts, ops) => {
-        const read = await pages(cursor => refs.to(book, uidOf.get(0), { cursor, checksAtMost: 5 }));
-        assert.ok(read.every(page => !page.scanned));
+        const referencePages = await pages(cursor => refs.to(book, uidOf.get(0), { cursor, checksAtMost: 5 }));
+        assert.ok(referencePages.every(page => !page.scanned));
         assert.ok(!ops.includes('entries'), `read ${ops}`);
-        assert.deepEqual(read.map(page => page.lookedThrough), [5, 10, 12]);
-        assert.deepEqual(read.flatMap(page => page.references.map((/** @type {any} */ r) => r.entry)), [uidOf.get(9)]);
+        assert.deepEqual(referencePages.map(page => page.lookedThrough), [5, 10, 12]);
+        assert.deepEqual(referencePages.flatMap(page => page.references.map((/** @type {any} */ r) => r.entry)), [uidOf.get(9)]);
         assert.ok(texts.every(n => n <= 5), `texts read per call: ${texts}`);
     });
 });

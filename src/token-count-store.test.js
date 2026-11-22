@@ -28,8 +28,8 @@ const { store } = user;
 
 async function counted() {
     return {
-        counts: await store.lib.store.chatRead('tokenCacheCount', { table: TABLE.counts }),
-        ids: await store.lib.store.chatRead('tokenCacheCount', { table: TABLE.ids }),
+        counts: await store.lib.store.chatQuery('tokenCacheCount', { table: TABLE.counts }),
+        ids: await store.lib.store.chatQuery('tokenCacheCount', { table: TABLE.ids }),
     };
 }
 
@@ -227,11 +227,11 @@ try {
         await writeBack(storedDirs, seed.pending);
         resetFake();
         const engineStore = store.tokens.store;
-        const chatRead = engineStore.chatRead.bind(engineStore);
+        const chatQuery = engineStore.chatQuery.bind(engineStore);
         let reads = 0;
-        engineStore.chatRead = (kind, args) => {
+        engineStore.chatQuery = (kind, args) => {
             if (kind === 'tokenCache') reads++;
-            return chatRead(kind, args);
+            return chatQuery(kind, args);
         };
         try {
             const counter = createStoredCounter({ resolved: llamaCpp(), identity: llamaIdentity, directories: storedDirs });
@@ -240,7 +240,7 @@ try {
             assert.equal(reads, 1, 'the stored counts an answer needs are read at once');
             assert.deepEqual(fakeTokenize.contents, ['Not stored yet'], 'only what isn\'t stored is counted');
         } finally {
-            engineStore.chatRead = chatRead;
+            engineStore.chatQuery = chatQuery;
         }
     }
 

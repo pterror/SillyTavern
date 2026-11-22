@@ -43,7 +43,7 @@ for (const [kind, engine] of Object.entries({ native: loadEngine().binding, wasm
         for (let n = 0; n <= 7; n++) counts.push(await cache.readCount('tok', hash(n)));
         assert.deepEqual(counts, [null, 1, null, null, 4, 5, 6, 7]);
         assert.equal(await cache.readCount('other', hash(0)), null);
-        assert.equal(await store.chatRead('tokenCacheCount', { table: 0 }), 5);
+        assert.equal(await store.chatQuery('tokenCacheCount', { table: 0 }), 5);
         assert.deepEqual(prunes, [[], [], [], [], [], [], ['token_counts'], ['token_counts'], ['token_counts'], ['token_counts'], ['token_counts']], 'an eviction scheduled whenever a write leaves the table over its cap');
         await store.close();
     });

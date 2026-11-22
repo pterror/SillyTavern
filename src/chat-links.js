@@ -1,4 +1,4 @@
-import { CHAT_TEXT_LINK_READS_PER_ANSWER } from '@st/worldbuilding/protocol';
+import { CHAT_TEXT_LINK_READS_PER_RESPONSE } from '@st/worldbuilding/protocol';
 import { lookImageUrl } from '@st/looks/look';
 
 import { getStringHash } from '../public/scripts/hash-utils.js';
@@ -105,28 +105,28 @@ export async function chatReadsBook(directories, store, tree, actor, book) {
 }
 
 /**
- * Where each text writes a name of an entry of `books`, newest first: the texts share `readsAtMost` reads. A text that
+ * Where each text writes a name of an entry of `books`, newest first: the texts share `maxReads` reads. A text that
  * the reads left can't look through whole is answered only when it is the first, which had them all (`complete`
  * false: the links found are right, a later word may be a name it didn't reach); the rest are not answered, so the
  * page asks for them again when it shows them. Every name is matched as the entry's world matches it.
  * @param {References} references
  * @param {bigint[]} books
  * @param {LinkedText[]} texts
- * @param {number} [readsAtMost]
+ * @param {number} [maxReads]
  * @returns {Promise<{ messages: Record<string, MessageLinks>, things: string[] }>}
  */
-export async function linksOfTexts(references, books, texts, readsAtMost = CHAT_TEXT_LINK_READS_PER_ANSWER) {
+export async function linksOfTexts(references, books, texts, maxReads = CHAT_TEXT_LINK_READS_PER_RESPONSE) {
     /** @type {Record<string, MessageLinks>} */
     const messages = {};
     /** @type {Set<string>} */
     const things = new Set();
-    let left = readsAtMost;
+    let left = maxReads;
     for (const [i, { nodeId, text }] of texts.entries()) {
         /** @type {import('./world-info/references.js').Link[]} */
         const spans = [];
         let complete = true;
         for (const book of books) {
-            const found = await references.spans(book, 0n, text, { readsAtMost: left });
+            const found = await references.spans(book, 0n, text, { maxReads: left });
             if (found === null) continue;
             left -= found.reads;
             spans.push(...found.spans);
@@ -222,7 +222,7 @@ async function linkedEntries(store, things) {
     const linked = {};
     for (const [world, inWorld] of byWorld) {
         /** @type {(string | null)[]} */
-        const pictures = await store.lib.store.worldRead('worldbuildingPictures', { book: BigInt(world), entities: inWorld.map(BigInt) });
+        const pictures = await store.lib.store.worldQuery('worldbuildingPictures', { book: BigInt(world), entities: inWorld.map(BigInt) });
         inWorld.forEach((thing, i) => {
             const picture = pictures[i];
             linked[thing] = { world, picture: picture ? lookImageUrl(picture) : null };

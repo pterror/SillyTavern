@@ -23,7 +23,7 @@ async function chatNamed(owner, name, tab) {
     const tree = await treeOf(user.store, owner);
     const found = await user.store.chats.resolveChatName({ tree, name });
     if (found === null) return null;
-    const [b] = 'bookmark' in found ? await user.store.chats.store.chatRead('bookmarks', { ids: [found.bookmark] }) : [null];
+    const [b] = 'bookmark' in found ? await user.store.chats.store.chatQuery('bookmarks', { ids: [found.bookmark] }) : [null];
     const at = b ? (b.at === null ? null : (await user.store.chats.externalIds([b.at]))[0]) : undefined;
     return at === undefined ? null : await user.store.chats.load({ tree, at, session: tab });
 }

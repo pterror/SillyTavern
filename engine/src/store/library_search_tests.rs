@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 
 use super::library::{BY_NAME, CHARACTER, GROUP, TAG, fold_name};
-use super::library_read::{Filter, Query, Sort};
+use super::library_query::{Filter, Query, Sort};
 use super::library_search::{Ordered, Resume, Searched};
 use super::*;
 use crate::log::format::{Value, kind_by_name};

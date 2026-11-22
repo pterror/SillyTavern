@@ -36,8 +36,8 @@ export const actions = {
 export type StatsOf = v.InferOutput<typeof of>;
 
 // For a caller that isn't a tab: the stats a show of the same would show, as a `Stats`.
-export const reads = {
-    'usageStats.read': of,
+export const queries = {
+    'usageStats.get': of,
 } satisfies ActionSchemas;
 
 export type Stats = Exclude<StatsView, { of: null }>;

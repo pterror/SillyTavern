@@ -942,7 +942,7 @@ export async function updatePersonaConnectionsAvatarList() {
     const connections = personaStore.get(user_avatar)?.connections ?? [];
     const uncached = connections.filter(connection => connection.type === 'character' && !charactersStore.has(connection.id)).map(connection => connection.id);
     const groupIds = connections.filter(connection => connection.type === 'group').map(connection => String(connection.id));
-    const [read, groupRows] = await Promise.all([
+    const [fetchedCharacters, groupRows] = await Promise.all([
         uncached.length === 0 ? new Map() : characterRepository.getMany(uncached).catch((error) => {
             console.error('Could not read the characters connected to the persona:', error);
             return /** @type {Map<string, Character>} */ (new Map());
@@ -955,7 +955,7 @@ export async function updatePersonaConnectionsAvatarList() {
     if (drawId !== connectionsListDrawId) return;
     const entities = connections.map(connection => {
         if (connection.type === 'character') {
-            const character = charactersStore.get(connection.id) ?? read.get(connection.id);
+            const character = charactersStore.get(connection.id) ?? fetchedCharacters.get(connection.id);
             if (character) return characterToEntity(character);
         }
         if (connection.type === 'group') {

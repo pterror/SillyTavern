@@ -78,7 +78,7 @@ export function libraryPeople(lib) {
             lane: (keys, fn) => lib.books.lane(keys, fn),
             find: async key => (await lib.ids(TYPE.book, [key]))[0],
             newId: () => lib.nextId++,
-            resolved: ids => lib.store.worldRead('resolved', { ids }),
+            resolved: ids => lib.store.worldQuery('resolved', { ids }),
         },
         /**
          * @param {{ avatar?: string, group?: string }[]} owners

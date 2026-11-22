@@ -206,12 +206,12 @@ export function createStoredCounter({
         if (seen.has(readKey)) {
             return seen.get(readKey);
         }
-        const read = recount && kind !== TOKEN_KEY_KINDS.IDS ? null : await readOrMiss(() => (kind === TOKEN_KEY_KINDS.IDS
+        const storedCount = recount && kind !== TOKEN_KEY_KINDS.IDS ? null : await readOrMiss(() => (kind === TOKEN_KEY_KINDS.IDS
             ? readIds(directories, identity, readHash)
             : readCount(directories, identity, readHash)));
-        if (read !== null) {
-            push(kind, identity, readHash, read);
-            return read;
+        if (storedCount !== null) {
+            push(kind, identity, readHash, storedCount);
+            return storedCount;
         }
 
         /** @type {AnsweredOut} */
@@ -242,9 +242,9 @@ export function createStoredCounter({
         const readKey = `${identity}\n${readHash}`;
         if (seen.has(readKey)) return /** @type {number} */ (seen.get(readKey));
         if (recount) return null;
-        const read = await readOrMiss(() => readCount(directories, identity, readHash));
-        if (read !== null && !seen.has(readKey)) push(kind, identity, readHash, read);
-        return read;
+        const storedCount = await readOrMiss(() => readCount(directories, identity, readHash));
+        if (storedCount !== null && !seen.has(readKey)) push(kind, identity, readHash, storedCount);
+        return storedCount;
     };
 
     /**
@@ -259,11 +259,11 @@ export function createStoredCounter({
         if (seenWithChunks.has(readKey)) {
             return seenWithChunks.get(readKey);
         }
-        const read = await readOrMiss(() => readIdsRow(directories, identity, hash));
-        if (read !== null && read.chunks !== null) {
-            push(TOKEN_KEY_KINDS.IDS, identity, hash, read.ids);
-            seenWithChunks.set(readKey, read);
-            return read;
+        const idsRow = await readOrMiss(() => readIdsRow(directories, identity, hash));
+        if (idsRow !== null && idsRow.chunks !== null) {
+            push(TOKEN_KEY_KINDS.IDS, identity, hash, idsRow.ids);
+            seenWithChunks.set(readKey, idsRow);
+            return idsRow;
         }
 
         /** @type {AnsweredOut} */

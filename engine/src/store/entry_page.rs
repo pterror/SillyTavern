@@ -1,5 +1,5 @@
 use super::StoreError;
-use super::chat_read::Js;
+use super::chat_query::Js;
 use super::derive::View;
 use super::entry_label::{self, COMMENT, CONTENT};
 use super::kinds::text_value;

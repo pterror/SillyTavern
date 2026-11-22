@@ -303,7 +303,7 @@ test('stores a group greeting in its member\'s greeting group', async () => {
         tree, treeSpeaker: null, after: null, actor: { user: 'u', session: newSessionKey() },
         contents: [{ name: 'Ned', is_user: false, mes: 'Ned again.', send_date: 1, original_avatar: 'Ned.png', extra: { greeting_id: 1 } }],
     });
-    assert.deepEqual((await user.store.chats.store.chatRead('rootGroups', { tree })).map(g => g.group), [greetingGroup(tree, ned, 1)]);
+    assert.deepEqual((await user.store.chats.store.chatQuery('rootGroups', { tree })).map(g => g.group), [greetingGroup(tree, ned, 1)]);
 });
 
 test('picks a group greeting by id and character, never text', async () => {
@@ -328,7 +328,7 @@ test('picks a group greeting by id and character, never text', async () => {
         const a = openings.alternatives[openings.default_index - (openings.offset ?? 0)];
         return [a.original_avatar, a.mes];
     };
-    const pop = /** @type {import('../opening-state.js').CardGreetingsRead} */ (await readCardGreetings(user.store, 'Pop.png'));
+    const pop = /** @type {import('../opening-state.js').CardGreetingList} */ (await readCardGreetings(user.store, 'Pop.png'));
     assert.deepEqual(pop.texts, ['Hi.', '', 'Bye.']);
     assert.equal(pop.ids.length, pop.texts.length, 'each greeting, an empty one too, has its id');
     const { character } = (await open({ avatar_url: 'Pop.png', with_character: true }, tab)).body;
