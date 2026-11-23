@@ -16,6 +16,7 @@ import {
     adoptStored,
     firstMessageForRequest,
     messageIdOf,
+    updateMessageBookmarkButton,
 } from '../script.js';
 import { getCharacters } from './character-list.js';
 import { chat_metadata, chat } from './chat-state.js';
@@ -311,7 +312,8 @@ export async function createNewBookmark(mesId, { forceName = null } = {}) {
 
         const extra = typeof chat[mesId]?.extra === 'object' ? { ...chat[mesId].extra } : {};
         extra.bookmark_link = madeBookmark.id;
-        updateMessage(mesId, { extra });
+        const updated = updateMessage(mesId, { extra });
+        if (updated) updateMessageBookmarkButton(updated, $(`#chat .mes[mesid="${mesId}"]`));
         toastr.success('Bookmarked. It shows up in the chat list.', 'Bookmark', { timeOut: 6000 });
         return madeBookmark.id;
     }

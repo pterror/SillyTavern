@@ -99,3 +99,32 @@ test('forks in one request and opens the branch with its metadata', async ({ pag
     expect(state.messages).toEqual(['Hello.', 'Where to?']);
     expect(state.note).toBe('Stay calm.');
 });
+
+test('fills the bookmark button of a bookmarked message, before and after a reload', async ({ page }) => {
+    await testSetup.awaitST({ page });
+    const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+    const avatar = await createCharacter(page, `Bookmark-${stamp}`);
+    await openCharacter(page, avatar);
+    await page.evaluate(async () => {
+        const { ensureFirstMessageRow } = await import('/scripts/chat-store.js');
+        await ensureFirstMessageRow(0);
+    });
+
+    const button = page.locator('#chat .mes[mesid="0"] .mes_bookmark_add');
+    await expect(button).toHaveClass(/fa-regular/);
+
+    const label = `Saved ${stamp}`;
+    await page.evaluate(async (label) => {
+        const { createNewBookmark } = await import('/scripts/bookmarks.js');
+        await createNewBookmark(0, { forceName: label });
+    }, label);
+    await expect(button).toHaveClass(/fa-solid/);
+    await expect(button).not.toHaveClass(/fa-regular/);
+    await expect(button).toHaveAttribute('title', `Bookmarked: ${label}`);
+
+    await page.reload();
+    await testSetup.awaitST({ page });
+    await openCharacter(page, avatar);
+    await expect(button).toHaveClass(/fa-solid/);
+    await expect(button).toHaveAttribute('title', `Bookmarked: ${label}`);
+});
