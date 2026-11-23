@@ -51,7 +51,7 @@ import hostWhitelistMiddleware from './middleware/hostWhitelist.js';
 import userCssMiddleware from './middleware/userCss.js';
 import { FrontendAssets, frontendAssetMiddleware } from './frontend-assets.js';
 import compressionMiddleware from './middleware/compression.js';
-import { serveUi, ENTRY as UI_ENTRY } from '@st/serve-ui';
+import { serveUi } from '@st/serve-ui';
 import {
     getVersion,
     color,
@@ -217,11 +217,22 @@ if (!cliArgs.disableCsrf) {
 // Static files
 const frontendAssets = new FrontendAssets({
     publicDirectory: path.join(serverDirectory, 'public'),
-    libraryDirectory: () => servedUi?.libraries.directory,
-    libraryFiles: () => servedUi?.libraries.files ?? [],
     userCssPath: () => path.join(globalThis.DATA_ROOT, '_css', 'user.css'),
-    moduleAliases: () => (servedUi ? { [UI_ENTRY]: servedUi.entry() } : {}),
+    moduleAliases: async () => (servedUi ? (await servedUi.current()).imports : {}),
 });
+const indexPath = path.join(serverDirectory, 'public', 'index.html');
+/** @type {string|null} the build of the new page `frontendAssets.buildId` was last rendered with */
+let indexUiBuild = null;
+
+/**
+ * @returns {Promise<{body: string, buildId: string}>}
+ */
+async function renderIndex() {
+    const uiBuild = servedUi ? (await servedUi.current()).id : null;
+    const rendered = await frontendAssets.renderIndex(indexPath);
+    indexUiBuild = uiBuild;
+    return rendered;
+}
 
 // Host index page
 app.get('/', cacheBuster.middleware, async (request, response, next) => {
@@ -232,7 +243,7 @@ app.get('/', cacheBuster.middleware, async (request, response, next) => {
     }
 
     try {
-        const { body, buildId } = await frontendAssets.renderIndex(path.join(serverDirectory, 'public', 'index.html'));
+        const { body, buildId } = await renderIndex();
         response.setHeader('Cache-Control', 'no-cache');
         response.setHeader('ETag', `"${buildId}"`);
         response.type('html');
@@ -246,7 +257,14 @@ app.get('/', cacheBuster.middleware, async (request, response, next) => {
 });
 
 // The build of the page the server serves, on every API answer, so a page loaded before an update knows it is outdated
-app.use('/api', (_request, response, next) => {
+app.use('/api', async (_request, response, next) => {
+    try {
+        if (servedUi && (await servedUi.current()).id !== indexUiBuild) {
+            await renderIndex();
+        }
+    } catch (error) {
+        return next(error);
+    }
     if (frontendAssets.buildId) response.setHeader('X-ST-Build', frontendAssets.buildId);
     next();
 });
@@ -256,7 +274,7 @@ app.get('/api/frontend/build', async (request, response, next) => {
         return response.sendStatus(403);
     }
     try {
-        const { buildId } = await frontendAssets.renderIndex(path.join(serverDirectory, 'public', 'index.html'));
+        const { buildId } = await renderIndex();
         response.setHeader('Cache-Control', 'no-store');
         return response.json({ buildId });
     } catch (error) {
@@ -285,6 +303,8 @@ let servedUi = null;
 app.use((request, response, next) => (servedUi ? servedUi.router(request, response, next) : next()));
 app.use(userCssMiddleware);
 app.use(express.static(path.join(serverDirectory, 'public'), {}));
+// A vendored library file that isn't there is missing, not a route of the server's.
+app.use('/lib', (_request, response) => response.sendStatus(404));
 
 // Public API
 app.use('/api/users', usersPublicRouter);
@@ -413,7 +433,7 @@ async function preSetupTasks() {
     });
 
     servedUi = await serveUi({ dev: process.env.ST_UI_DEV === '1', ...(process.env.ST_UI_DIST ? { outDir: process.env.ST_UI_DIST } : {}) });
-    await frontendAssets.renderIndex(path.join(serverDirectory, 'public', 'index.html'));
+    await renderIndex();
     __mark('serveUi');
 }
 

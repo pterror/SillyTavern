@@ -60,10 +60,8 @@ export class FrontendAssets {
     /**
      * @param {object} options
      * @param {string} options.publicDirectory
-     * @param {() => string|undefined} options.libraryDirectory
-     * @param {() => string[]} options.libraryFiles
      * @param {() => string|undefined} options.userCssPath
-     * @param {() => Record<string, string>} [options.moduleAliases]
+     * @param {() => Promise<Record<string, string>>} [options.moduleAliases] import map entries over the public files'
      */
     constructor(options) {
         this.options = options;
@@ -86,13 +84,6 @@ export class FrontendAssets {
     resolve(urlPath) {
         if (!urlPath.startsWith('/') || urlPath.includes('\0')) {
             return null;
-        }
-
-        const parsed = path.posix.parse(urlPath);
-        if (parsed.dir === '/' && this.options.libraryFiles().includes(parsed.base)) {
-            const outputDirectory = this.options.libraryDirectory();
-            const filePath = outputDirectory ? path.join(outputDirectory, parsed.base) : null;
-            return filePath && isFile(filePath) ? filePath : null;
         }
 
         if (urlPath === '/css/user.css') {
@@ -216,9 +207,6 @@ export class FrontendAssets {
         for (const relative of await walk(this.options.publicDirectory)) {
             urlPaths.add(`/${relative}`);
         }
-        for (const file of this.options.libraryFiles()) {
-            urlPaths.add(`/${file}`);
-        }
         urlPaths.add('/css/user.css');
 
         /** @type {Map<string, string>} */
@@ -264,7 +252,7 @@ export class FrontendAssets {
             return hash ? `${before}${withVersion(reference, hash)}${after}` : match;
         });
 
-        Object.assign(imports, this.options.moduleAliases?.() ?? {});
+        Object.assign(imports, (await this.options.moduleAliases?.()) ?? {});
         const importMap = JSON.stringify({ imports });
         const runtimeMap = JSON.stringify(runtime);
         const buildId = contentHash(`${importMap}\n${runtimeMap}\n${page}`);
