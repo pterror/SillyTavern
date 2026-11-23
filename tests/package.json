@@ -5,8 +5,8 @@
     "scripts": {
         "test": "pnpm run test:unit && pnpm run test:e2e",
         "test:unit": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.config.json",
-        "test:e2e": "playwright test",
-        "test:network": "unshare -rn sh -c 'ip link set lo up && exec playwright test -c network.config.js \"$@\"' sh",
+        "test:e2e": "PWTEST_CACHE_DIR=\"$PWD/../node_modules/.cache/st-tests/playwright\" playwright test",
+        "test:network": "PWTEST_CACHE_DIR=\"$PWD/../node_modules/.cache/st-tests/playwright\" unshare -rn sh -c 'ip link set lo up && exec playwright test -c network.config.js \"$@\"' sh",
         "lint": "eslint \"**/*.js\" ./*.js",
         "lint:fix": "eslint \"**/*.js\" ./*.js --fix"
     },
