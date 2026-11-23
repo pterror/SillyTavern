@@ -248,6 +248,13 @@ impl Layered {
 
     /// Takes `lay` in, above what it holds.
     fn absorb(&mut self, ks: &Keyspace, mut lay: Layered) -> EngineResult<()> {
+        if self.is_empty() {
+            self.uncharge();
+            std::mem::swap(&mut self.mem, &mut lay.mem);
+            std::mem::swap(&mut self.runs, &mut lay.runs);
+            drop(lay);
+            return self.spill_if_full(ks);
+        }
         if lay.runs.is_empty() {
             for (k, v) in lay.mem.iter() {
                 self.mem.fold_in(k, v);
@@ -954,7 +961,7 @@ impl Inner {
     /// The engine's own entries of a record not moved, whose head is at `loc` and whose parts are `total` bytes:
     /// its entry in the index, its bytes in its file's account, and where the next record goes.
     fn place_record(&self, lay: &mut Layered, head: Head, loc: u64, total: u64) {
-        lay.put(keys::record(head.pos, head.nth), Val::Put(keys::record_value(loc, head.count)));
+        lay.put(keys::record(head.pos, head.nth, head.count), Val::Put(keys::record_value(loc, head.count)));
         lay.put(keys::account(split(loc).0), Val::AddMap(vec![(keys::TOTAL, total as i64)]));
         let next = after_record(RecordAt { pos: head.pos, nth: head.nth }, head.count);
         lay.put(keys::next(), Val::Put(keys::next_value(next.pos, next.nth)));
@@ -962,7 +969,7 @@ impl Inner {
 
     /// Takes in what deriving a commit wrote; the commit's first record is `first`, whose parts are `total` bytes
     /// when it holds no position, and the commit ends at log location `end`; `tail` is the file the writer appends
-    /// to.
+    /// to; `lay_is_own` when `lay` holds nothing but the engine's entries of this commit's record.
     #[allow(clippy::too_many_arguments)]
     fn take_out(
         &self,
@@ -973,6 +980,7 @@ impl Inner {
         total: u64,
         end: u64,
         tail: Option<u64>,
+        lay_is_own: bool,
     ) -> Result<Taken, JobError> {
         if let Some(e) = out.failed.take() {
             return Err(JobError::Fail(e));
@@ -980,7 +988,15 @@ impl Inner {
         if let Some(why) = out.refused.take() {
             return Err(JobError::Refused(why));
         }
-        lay.absorb(&self.ks, std::mem::take(&mut out.lay))?;
+        if lay_is_own {
+            // `lay` holds only the engine's entries of the commit's record, none of whose keys an entry the commit
+            // derived has, so the commit's entries, the larger, are taken whole and the record's folded in.
+            let own = std::mem::take(lay);
+            lay.absorb(&self.ks, std::mem::take(&mut out.lay))?;
+            lay.absorb(&self.ks, own)?;
+        } else {
+            lay.absorb(&self.ks, std::mem::take(&mut out.lay))?;
+        }
         let mut taken = Taken {
             roll: false,
             forget: out.forget.then_some(end),
@@ -1078,11 +1094,11 @@ impl Inner {
     /// Releases the record of no position at `at`, whose part is `len` bytes long: its entry goes, so nothing reads
     /// it again and cleaning drops it.
     fn release_held(&self, lay: &mut Layered, below: Below, at: RecordAt, len: u64) -> Result<(), JobError> {
-        let rec = pos::record_at(&self.view(lay, below), at)?.filter(|r| r.count == 0);
+        let rec = pos::record_at(&self.view(lay, below), at, 0)?;
         let Some(rec) = rec else {
             return Err(JobError::Refused(format!("no record of no position is held at {at:?}")));
         };
-        lay.put(keys::record(at.pos, at.nth), Val::Del);
+        lay.put(keys::record(at.pos, at.nth, 0), Val::Del);
         self.released_bytes(lay, below, rec.file(), len, false)?;
         Ok(())
     }
@@ -1142,7 +1158,7 @@ impl Inner {
                 && n == r.count
                 && r.file() == file
             {
-                lay.put(keys::record(r.at.pos, r.at.nth), Val::Del);
+                lay.put(r.key(), Val::Del);
             }
         };
         loop {
@@ -1429,7 +1445,7 @@ impl Inner {
                 layers: idx.layers().collect(),
                 log: None,
             };
-            let (mut k, to) = keys::records(0, u64::MAX);
+            let (mut k, to) = keys::all_records();
             loop {
                 let (page, more, _charge) = self.page(&staged, &mut k, &to)?;
                 for (key, v) in page {
@@ -1454,7 +1470,7 @@ impl Inner {
             joined: false,
             moved: false,
         };
-        let taken = match self.take_out(&mut lay, below, out, first, recs.total, items_end, None) {
+        let taken = match self.take_out(&mut lay, below, out, first, recs.total, items_end, None, true) {
             Ok(t) => t,
             Err(e) => {
                 remove(&f);
@@ -1608,7 +1624,7 @@ impl Inner {
                         snap: &g.snap,
                     };
                     let end = location(g.layout.file, g.layout.offset());
-                    taken = taken.and(self.take_out(lay, below, out, head, record.len() as u64, end, Some(tail.file))?);
+                    taken = taken.and(self.take_out(lay, below, out, head, record.len() as u64, end, Some(tail.file), false)?);
                     self.spill_if_full(lay)?;
                 }
             }
@@ -1645,7 +1661,7 @@ impl Inner {
                     snap: &g.snap,
                 };
                 let end = location(g.layout.file, g.layout.offset());
-                taken = self.take_out(lay, below, out, head, held.len() as u64, end, Some(tail.file))?;
+                taken = self.take_out(lay, below, out, head, held.len() as u64, end, Some(tail.file), true)?;
                 self.spill_if_full(lay)?;
             }
             Work::Relocate {
@@ -1741,7 +1757,7 @@ impl Inner {
                 let c = copying.take().unwrap();
                 let live = c.live.clone();
                 if let Some((head, loc, total)) = c.finish(self, g).map_err(|e| corrupt(e.to_string()))? {
-                    lay.put(keys::record(head.pos, head.nth), Val::Put(keys::record_value(loc, head.count)));
+                    lay.put(keys::record(head.pos, head.nth, head.count), Val::Put(keys::record_value(loc, head.count)));
                     lay.put(keys::account(g.layout.file), Val::AddMap(vec![(keys::TOTAL, total as i64)]));
                     for (i, l) in live.iter().flatten().enumerate() {
                         if !l {
@@ -1769,7 +1785,7 @@ impl Inner {
         count: u64,
     ) -> EngineResult<Option<Vec<bool>>> {
         let view = self.view(lay, below);
-        if pos::record_at(&view, at)?.is_none_or(|r| r.loc != loc) {
+        if pos::record_at(&view, at, count)?.is_none_or(|r| r.loc != loc) {
             return Ok(None);
         }
         let mut live = vec![true; count.max(1) as usize];
@@ -1888,7 +1904,7 @@ impl Inner {
                                 }
                             }
                         }
-                        lay.put(keys::record(pos, nth), Val::Put(keys::record_value(location(file, at), count)));
+                        lay.put(keys::record(pos, nth, count), Val::Put(keys::record_value(location(file, at), count)));
                         lay.put(keys::account(file), Val::AddMap(vec![(keys::TOTAL, total as i64)]));
                         Ok(())
                     }
@@ -2012,7 +2028,7 @@ impl Inner {
             group: &empty,
             snap: &snap,
         };
-        self.take_out(lay, below, out, first, st.total, location(st.file, st.end), None)?;
+        self.take_out(lay, below, out, first, st.total, location(st.file, st.end), None, false)?;
         Ok(st.next)
     }
 
@@ -2269,7 +2285,7 @@ impl Replaying<'_, '_> {
             r.lens = out;
         }
         let mut idx = self.idx.write().unwrap();
-        idx.put(keys::record(head.pos, head.nth), Val::Put(keys::record_value(location(self.file, at), head.count)));
+        idx.put(keys::record(head.pos, head.nth, head.count), Val::Put(keys::record_value(location(self.file, at), head.count)));
         drop(idx);
         self.next = after_record(RecordAt { pos: head.pos, nth: head.nth }, head.count);
         Ok(())
