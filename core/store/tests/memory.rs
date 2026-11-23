@@ -1,6 +1,5 @@
 //! Memory stays bounded by constants however large one write is: an apply of any number of changes commits, and
-//! replays from the log, within the engine's buffers, cache and writers and the store's caches, which hold a bounded
-//! number of entries.
+//! replays from the log, within the engine's buffers, cache and writers.
 //!
 //! Alone in its binary, so the allocation count it reads is the store's and the engine's.
 
@@ -132,7 +131,8 @@ fn an_apply_of_any_size_commits_and_replays_within_the_constants() {
     let n = std::env::var("ST_MEMORY_CHANGES")
         .ok()
         .and_then(|s| s.parse().ok())
-        .unwrap_or(40_000);
+        // Both sizes past what fills the pool's buffers, so the second's peak is what four times the changes add.
+        .unwrap_or(160_000);
     let mut seen = Vec::new();
     for changes in [n / 4, n] {
         let (commit, replay) = peaks(&dir, changes);

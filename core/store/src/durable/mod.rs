@@ -950,9 +950,10 @@ impl<K: Keys> Tx<'_, K> {
     ) -> Result<Vec<Entry>> {
         let hi = before.unwrap_or(u64::MAX).min(v.at.saturating_add(1));
         let mut ps: Vec<(u64, cells::Rec)> = Vec::new();
-        for x in self.cell_nodes(e, c)? {
+        let sum = self.sum(e)?;
+        for x in cells::nodes_of(&sum, c) {
             if self.is_ancestor(x, node)? {
-                ps.extend(self.newest(e, c, x, hi, limit)?);
+                ps.extend(self.newest(e, c, x, hi, limit, sum.dels.contains(&x))?);
             }
         }
         ps.sort_by_key(|p| std::cmp::Reverse(p.0));
@@ -970,13 +971,9 @@ impl<K: Keys> Tx<'_, K> {
                     position: Position(p),
                     node: r.node,
                     made: match &r.how {
-                        How::Func { arg } => {
-                            let (func, field) = self.func_of(p)?;
-                            Made::Write {
-                                field,
-                                func,
-                                arg: self.load_id(arg)?,
-                            }
+                        How::Func { .. } => {
+                            let (func, field, arg) = self.write_at(p)?;
+                            Made::Write { field, func, arg }
                         }
                         How::Fixed => Made::Fixed { field: r.path.clone() },
                         How::Delete => Made::Delete,

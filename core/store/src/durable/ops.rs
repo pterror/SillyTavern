@@ -779,7 +779,7 @@ impl Run for Facts<'_> {
 // ---------------------------------------------------------------- records
 
 /// The version of the records' format.
-const VERSION: u8 = 6;
+const VERSION: u8 = 7;
 
 fn put_names(w: &mut W, ns: &Option<Vec<Name>>) {
     match ns {
@@ -1273,18 +1273,33 @@ fn facts_frame<S: Staging>(
     body: impl FnOnce(&Tx<'_, S>, &mut W, &mut dyn FnMut(&Value) -> Result<Vec<u8>>) -> Result<()>,
 ) -> Result<()> {
     let mut nodes = BTreeMap::new();
+    let mut roots: Vec<Vec<u8>> = Vec::new();
+    let mut root_at: HashMap<Vec<u8>, u64> = HashMap::new();
+    let mut named = |enc: Vec<u8>| {
+        let i = *root_at.entry(enc.clone()).or_insert_with(|| {
+            roots.push(enc);
+            roots.len() as u64 - 1
+        });
+        let mut b = W::new();
+        b.var(i);
+        b.0
+    };
     let mut w = W::new();
     w.var(facts.len() as u64);
     for (k, v) in facts {
         w.0.extend_from_slice(k);
-        w.bytes(&tx.portable_tree(v, &mut nodes, &|id| present(tx, id))?);
+        w.bytes(&named(tx.portable_tree(v, &mut nodes, &|id| present(tx, id))?));
     }
     body(tx, &mut w, &mut |v| {
-        tx.portable_tree(&Tree::of(v, tx.decoded()), &mut nodes, &|id| present(tx, id))
+        Ok(named(tx.portable_tree(&Tree::of(v, tx.decoded()), &mut nodes, &|id| present(tx, id))?))
     })?;
     let mut f = W::new();
     f.var(nodes.len() as u64);
     for enc in nodes.values() {
+        f.bytes(enc);
+    }
+    f.var(roots.len() as u64);
+    for enc in &roots {
         f.bytes(enc);
     }
     f.0.extend_from_slice(&w.0);
@@ -1311,7 +1326,7 @@ pub fn stepped(op: &Op) -> bool {
 /// The frame of a stepped operation before its steps: the operation without its changes.
 pub fn stepped_frame<S: Staging>(stage: &mut S, op: &Op) -> Result<()> {
     let mut w = W::new();
-    w.var(0).var(0);
+    w.var(0).var(0).var(0);
     put_op(&mut w, op);
     frame(stage, &w.done());
     Ok(())
@@ -1422,21 +1437,41 @@ impl<S: Keys> Steps<S> for NoSteps {
 /// A frame's own value nodes, by id.
 type Nodes = HashMap<Id, Arc<[u8]>>;
 
-/// Reads a frame's nodes and what its functions gave, giving those to `facts`; returns the frame's reader past them.
-fn read_facts<'f, S: Keys>(tx: &Tx<'_, S>, f: &'f [u8], facts: &Facts) -> Result<(R<'f>, Nodes)> {
+/// A frame's value roots, each once, which its facts and its step name by their index.
+type Roots<'f> = Vec<&'f [u8]>;
+
+/// The root a frame's value names: `b` holds its index.
+fn root<'f>(roots: &Roots<'f>, b: &[u8]) -> Result<&'f [u8]> {
+    let i = R::new(b).var()?;
+    usize::try_from(i).ok().and_then(|i| roots.get(i).copied()).ok_or_else(|| corrupt("a frame's value"))
+}
+
+/// Reads a frame's nodes and roots.
+fn read_trees<'f>(f: &'f [u8]) -> Result<(R<'f>, Nodes, Roots<'f>)> {
     let mut r = R::new(f);
     let mut nodes = Nodes::new();
     for _ in 0..r.var()? {
         let enc = r.bytes()?;
         nodes.insert(st_core_value::tree::id(enc), enc.into());
     }
+    let mut roots = Roots::new();
+    for _ in 0..r.var()? {
+        roots.push(r.bytes()?);
+    }
+    Ok((r, nodes, roots))
+}
+
+/// Reads a frame's nodes, roots and what its functions gave, giving those to `facts`; returns the frame's reader
+/// past them.
+fn read_facts<'f, S: Keys>(tx: &Tx<'_, S>, f: &'f [u8], facts: &Facts) -> Result<(R<'f>, Nodes, Roots<'f>)> {
+    let (mut r, nodes, roots) = read_trees(f)?;
     let mut got = HashMap::new();
     for _ in 0..r.var()? {
         let k = fact_id(&mut r)?;
-        got.insert(k, tx.load_enc(r.bytes()?, Some(&nodes))?);
+        got.insert(k, tx.load_enc(root(&roots, r.bytes()?)?, Some(&nodes))?);
     }
     *facts.0.borrow_mut() = got;
-    Ok((r, nodes))
+    Ok((r, nodes, roots))
 }
 
 fn fact_id(r: &mut R) -> Result<[u8; 32]> {
@@ -1449,17 +1484,14 @@ fn fact_id(r: &mut R) -> Result<[u8; 32]> {
     Ok(k)
 }
 
-/// Passes over a frame's nodes and facts, to what it adds.
-fn past_facts(f: &[u8]) -> Result<R<'_>> {
-    let mut r = R::new(f);
-    for _ in 0..r.var()? {
-        r.bytes()?;
-    }
+/// Passes over a frame's facts, to what it adds, with its nodes and roots.
+fn past_facts(f: &[u8]) -> Result<(R<'_>, Nodes, Roots<'_>)> {
+    let (mut r, nodes, roots) = read_trees(f)?;
     for _ in 0..r.var()? {
         fact_id(&mut r)?;
         r.bytes()?;
     }
-    Ok(r)
+    Ok((r, nodes, roots))
 }
 
 /// A commit's records, read as one stream of frames: each record's first byte checked and its length counted.
@@ -1555,8 +1587,8 @@ impl<S: Keys> Steps<S> for Framed<'_, '_, '_> {
             .reader
             .frame()?
             .ok_or_else(|| corrupt("a stepped record ends before its last frame"))?;
-        let (mut r, nodes) = read_facts(tx, &f, self.facts)?;
-        let body = get_body(&mut r, &|enc| tx.load_enc(enc, Some(&nodes)))?;
+        let (mut r, nodes, roots) = read_facts(tx, &f, self.facts)?;
+        let body = get_body(&mut r, &|b| tx.load_enc(root(&roots, b)?, Some(&nodes)))?;
         if !r.end() {
             return Err(corrupt("a step's frame runs on"));
         }
@@ -1635,7 +1667,7 @@ impl Replay {
                 Config { index_space },
                 decoded,
             );
-            let (mut r, _) = read_facts(&reader, &opf, &facts)?;
+            let (mut r, ..) = read_facts(&reader, &opf, &facts)?;
             let op = get_op(&mut r)?.0;
             if !r.end() {
                 return Err(corrupt("a store record's operation runs on"));
@@ -1698,7 +1730,7 @@ pub fn read_at(rec: &[u8]) -> Result<At> {
         }
         let meta = Meta::decode(r.bytes()?)?;
         let opf = read_frame(&mut rd)?.ok_or_else(|| corrupt("a record without its operation"))?;
-        let op = get_op(&mut past_facts(&opf)?)?.0;
+        let op = get_op(&mut past_facts(&opf)?.0)?.0;
         if !stepped(&op) {
             return Ok(At::Op(op, meta));
         }
@@ -1708,10 +1740,34 @@ pub fn read_at(rec: &[u8]) -> Result<At> {
     let Some(f) = read_frame(&mut rd)? else {
         return Ok(At::Nothing);
     };
-    let mut r = past_facts(&f)?;
+    let mut r = past_facts(&f)?.0;
     Ok(match get_body(&mut r, &|_| Ok(Value::Nil))? {
         None => At::Nothing,
         Some(Body::Change(node, ch)) => At::Change(node, ch),
         Some(Body::Expired { node, entity, comp, .. }) => At::Expired { node, entity, comp },
+    })
+}
+
+/// The function, field and argument of the write the record `rec` holds at its own position, the argument read
+/// from the record and the nodes below it the record lacks from the keyspace; `None` when it holds no write.
+pub fn write_of<K: Keys>(tx: &Tx<'_, K>, rec: &[u8]) -> Result<Option<(Func, Path, Value)>> {
+    let (&kind, rest) = rec.split_first().ok_or_else(|| corrupt("an empty record"))?;
+    let mut rd = rest;
+    if kind == FIRST {
+        read_frame(&mut rd)?.ok_or_else(|| corrupt("a record without its header"))?;
+        let opf = read_frame(&mut rd)?.ok_or_else(|| corrupt("a record without its operation"))?;
+        if !stepped(&get_op(&mut past_facts(&opf)?.0)?.0) {
+            return Ok(None);
+        }
+    } else if kind != STEP {
+        return Err(corrupt("a record of no kind"));
+    }
+    let Some(f) = read_frame(&mut rd)? else {
+        return Ok(None);
+    };
+    let (mut r, nodes, roots) = past_facts(&f)?;
+    Ok(match get_body(&mut r, &|b| tx.load_enc(root(&roots, b)?, Some(&nodes)))? {
+        Some(Body::Change(_, Change::Write { func, field, arg, .. })) => Some((func, field, arg)),
+        _ => None,
     })
 }
