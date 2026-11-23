@@ -4,16 +4,11 @@
 //! and goes on as it does. Reopening after a close or with the log's tail unflushed derives exactly the entries
 //! the commits did.
 //!
-//! The store gives a position to every write, the models only to what changes history, so the store's positions are
-//! compared through which of them holds each of the models' ([`Positions`]).
-//!
 //! Points are spread over a run's operations (`ST_FAULT_POINTS`, default 24 per kind, every one when it is at least
 //! their number; `ST_FAULT_AT` for one; `ST_FAULT_VERBOSE` times each), seeds from `ST_SIM_SEED` or
 //! `ST_SIM_BASE`/`ST_SIM_SEEDS`, `ST_FAULT_STEPS` operations a run.
 
 mod common;
-
-use common::Positions;
 
 use std::collections::BTreeSet;
 use std::mem::ManuallyDrop;
@@ -229,47 +224,6 @@ fn op(rng: &mut Rng, w: &World) -> Op {
     }
 }
 
-/// `op` with the model's positions it names as the store's.
-fn store_op(ps: &Positions, op: &Op) -> Op {
-    let p = |x: &Position| Position(ps.exact(x.0));
-    match op {
-        Op::Apply(n, ch) => Op::Apply(*n, ch.iter().map(|c| ps.change(c)).collect()),
-        Op::Squash(n, e, c, a, b) => Op::Squash(*n, *e, c.clone(), p(a), p(b)),
-        Op::Purge(Purge::Change(x)) => Op::Purge(Purge::Change(p(x))),
-        o => o.clone(),
-    }
-}
-
-/// How a store's positions read as a model's: the same for a model, through [`Positions`] for the store.
-#[derive(Clone, Copy)]
-enum As<'a> {
-    Model,
-    Store(&'a Positions),
-}
-
-impl As<'_> {
-    fn pos(&self, p: u64) -> u64 {
-        match self {
-            As::Model => p,
-            As::Store(x) => x.to_model(p),
-        }
-    }
-
-    fn span(&self, s: &std::ops::Range<Position>) -> std::ops::Range<Position> {
-        match self {
-            As::Model => s.clone(),
-            As::Store(x) => x.span(s),
-        }
-    }
-
-    fn at(&self, m: u64) -> u64 {
-        match self {
-            As::Model => m,
-            As::Store(x) => x.to_store(m),
-        }
-    }
-}
-
 /// A query's rows, all pages, building what it needs first.
 fn answer<S: Store>(s: &S, n: NodeId, c: &Cond, order: &[Sort]) -> Result<Vec<EntityId>> {
     let mut out = Vec::new();
@@ -290,62 +244,21 @@ fn answer<S: Store>(s: &S, n: NodeId, c: &Cond, order: &[Sort]) -> Result<Vec<En
     panic!("a query at {n:?} of {c:?} by {order:?} never answers");
 }
 
-/// What an operation gave.
-enum Out {
-    Text(String),
-    Span(std::ops::Range<Position>),
-    Pos(Position),
-    OptPos(Option<Position>),
-    OptSpan(Option<std::ops::Range<Position>>),
-}
-
-impl Out {
-    /// As text comparable across stores, its positions as `ps` reads them.
-    fn show(&self, ps: As) -> String {
-        let pos = |p: &Position| Position(ps.pos(p.0));
-        match self {
-            Out::Text(t) => t.clone(),
-            Out::Span(r) => format!("{:?}", ps.span(r)),
-            Out::Pos(p) => format!("{:?}", pos(p)),
-            Out::OptPos(p) => format!("{:?}", p.as_ref().map(pos)),
-            Out::OptSpan(r) => format!("{:?}", r.as_ref().map(|r| ps.span(r))),
-        }
-    }
-}
-
-fn exec<S: Store>(s: &S, op: &Op) -> Result<Out> {
-    let text = |t: String| Out::Text(t);
+/// What an operation gave, comparable across stores.
+fn run<S: Store>(s: &S, op: &Op) -> Result<String> {
     Ok(match op {
-        Op::Node(parents) => text(format!("{:?}", s.node(parents)?)),
-        Op::Entity => text(format!("{:?}", s.entity()?)),
-        Op::Apply(n, ch) => Out::Span(s.apply(*n, ch.clone())?),
-        Op::Squash(n, e, c, a, b) => Out::OptPos(s.squash(*n, *e, c, *a, *b)?),
-        Op::Purge(p) => Out::Pos(s.purge(p.clone())?),
-        Op::Declare(c, d) => Out::Pos(s.declare(c, d.clone())?),
-        Op::Expire(t) => Out::OptSpan(s.expire(*t)?),
-        Op::Query(n, c, o) => text(format!("{:?}", answer(s, *n, c, o)?)),
-        Op::Blob(b, t) => text(format!("{:?}", s.put_blob(b, *t)?)),
-        Op::Hold(d, t) => text(format!("{:?}", s.hold(KIND, d.clone(), *t)?)),
-        Op::Released(h) => text(format!("{:?}", s.released(KIND, *h)?)),
+        Op::Node(ps) => format!("{:?}", s.node(ps)?),
+        Op::Entity => format!("{:?}", s.entity()?),
+        Op::Apply(n, ch) => format!("{:?}", s.apply(*n, ch.clone())?),
+        Op::Squash(n, e, c, a, b) => format!("{:?}", s.squash(*n, *e, c, *a, *b)?),
+        Op::Purge(p) => format!("{:?}", s.purge(p.clone())?),
+        Op::Declare(c, d) => format!("{:?}", s.declare(c, d.clone())?),
+        Op::Expire(t) => format!("{:?}", s.expire(*t)?),
+        Op::Query(n, c, o) => format!("{:?}", answer(s, *n, c, o)?),
+        Op::Blob(b, t) => format!("{:?}", s.put_blob(b, *t)?),
+        Op::Hold(d, t) => format!("{:?}", s.hold(KIND, d.clone(), *t)?),
+        Op::Released(h) => format!("{:?}", s.released(KIND, *h)?),
     })
-}
-
-/// What an operation gave a model, comparable across stores.
-fn run(s: &ModelStore, op: &Op) -> Result<String> {
-    exec(s, op).map(|o| o.show(As::Model))
-}
-
-/// Runs `op`, given with the model's positions, on the store, after a model ran it from `m0` to `m1`: pairs the
-/// positions it took on each, and gives what it gave as the model reads it.
-fn run_store(s: &Engine, op: &Op, ps: &mut Positions, m0: u64, m1: u64) -> Result<String> {
-    let s0 = s.position().0;
-    let out = exec(s, &store_op(ps, op))?;
-    let s1 = s.position().0;
-    if m1 > m0 {
-        assert!(s1 - s0 >= m1 - m0, "{op:?} took fewer positions on the store than on the model");
-        ps.pair(m0, m1, s1);
-    }
-    Ok(out.show(As::Store(ps)))
 }
 
 /// What the workload learns from an operation that succeeded.
@@ -373,10 +286,10 @@ fn learn(w: &mut World, op: &Op, out: &str, s: &ModelStore) {
 }
 
 /// Everything a store reads, as text: nodes, every component's value and history at every node, lists, queries,
-/// reads as of past positions, and released holds; positions as `ps` reads them.
-fn dump<S: Store>(s: &S, w: &World, ps: As) -> String {
+/// reads as of past positions, and released holds.
+fn dump<S: Store>(s: &S, w: &World) -> String {
     let mut out = String::new();
-    let last = ps.pos(s.position().0);
+    let last = s.position().0;
     out += &format!("position {last}\n");
     let comps = ["a", "b", "c", "l", "e"];
     let max_node = w.nodes.iter().map(|n| n.0).max().unwrap_or(0) + 2;
@@ -393,15 +306,7 @@ fn dump<S: Store>(s: &S, w: &World, ps: As) -> String {
         for e in &ents {
             out += &format!("  {e:?} {:?}\n", s.components(n, *e));
             for c in comps {
-                let h = s.history(n, *e, c, None, 1000).map(|es| {
-                    es.into_iter()
-                        .map(|mut x| {
-                            x.position = Position(ps.pos(x.position.0));
-                            x
-                        })
-                        .collect::<Vec<_>>()
-                });
-                out += &format!("    {c} {h:?}\n");
+                out += &format!("    {c} {:?}\n", s.history(n, *e, c, None, 1000));
             }
         }
         for k in 0..2 {
@@ -427,7 +332,7 @@ fn dump<S: Store>(s: &S, w: &World, ps: As) -> String {
         }
     }
     for p in (0..=last).step_by(9) {
-        let h = s.at(Position(ps.at(p))).unwrap();
+        let h = s.at(Position(p)).unwrap();
         for n in w.nodes.iter().take(3) {
             for e in ents.iter().take(6) {
                 out += &format!("as of {p} at {n:?} {e:?}: {:?}\n", h.components(*n, *e));
@@ -478,67 +383,38 @@ fn setup<S: Store>(s: &S, w: &mut World) -> Result<()> {
     Ok(())
 }
 
-/// [`setup`] on the store and on a model, pairing the positions each gave it.
-fn setup_paired(s: &Engine, m: &ModelStore, w: &mut World, ps: &mut Positions) -> Result<()> {
-    let decl = Op::Declare(
-        "e",
-        Decl {
-            retention: Retention::Expiring,
-            schema: None,
-        },
-    );
-    let mut world = World::default();
-    for op in [decl, Op::Node(vec![])] {
-        let m0 = m.position().0;
-        let want = run(m, &op).unwrap();
-        let got = run_store(s, &op, ps, m0, m.position().0)?;
-        assert_eq!(got, want);
-        learn(&mut world, &op, &got, m);
-    }
-    w.nodes = world.nodes;
-    for _ in 0..4 {
-        m.entity().unwrap();
-        w.ents.push(s.entity()?);
-    }
-    Ok(())
-}
-
-/// What a run left: the models given every acknowledged operation, and that one and the one that failed; which of
-/// the store's positions holds each of theirs; and the model's position before the operation that failed.
+/// What a run left: the models given every acknowledged operation, and that one and the one that failed.
 struct Left {
     acked: ModelStore,
     tried: ModelStore,
     world: World,
     rng: Rng,
     failed: bool,
-    positions: Positions,
 }
 
 /// Runs the workload on `s` and the models until it ends or the store fails.
 fn drive(s: &Engine, seed: u64, toys: &Rc<Toys>, left: &mut Option<Left>) {
     let (acked, tried) = models(toys);
     let mut world = World::default();
-    let mut positions = Positions::default();
-    if setup_paired(s, &tried, &mut world, &mut positions).is_err() {
+    if setup(s, &mut world).is_err() {
         return;
     }
-    setup(&acked, &mut World::default()).unwrap();
+    let mut w2 = World::default();
+    setup(&acked, &mut w2).unwrap();
+    setup(&tried, &mut World::default()).unwrap();
     *left = Some(Left {
         acked,
         tried,
         world,
         rng: Rng(seed),
         failed: false,
-        positions,
     });
     let l = left.as_mut().unwrap();
     for i in 0..steps() {
         let o = op(&mut l.rng, &l.world);
-        let m0 = l.tried.position().0;
         let want = run(&l.tried, &o);
-        let m1 = l.tried.position().0;
         l.failed = true;
-        let got = run_store(s, &o, &mut l.positions, m0, m1);
+        let got = run(s, &o);
         if got.as_ref().is_err_and(storage_failed) {
             return;
         }
@@ -579,22 +455,14 @@ fn check_reopened(dir: &Path, seed: u64, toys: &Rc<Toys>, left: Option<Left>, at
     )
     .unwrap_or_else(|e| panic!("{at}: doesn't reopen: {e:?}"));
     let Some(mut l) = left else { return };
-    let s_last = s.position().0;
-    let acked_ps = l.positions.clone();
-    let mut tried_ps = l.positions.clone();
-    let (ma, mt) = (l.acked.position().0, l.tried.position().0);
-    let mapped = tried_ps.store.values().max().copied().unwrap_or(0);
-    if mt > ma && s_last >= mapped + (mt - ma) {
-        tried_ps.pair(ma, mt, s_last);
-    }
-    let acked = dump(&l.acked, &l.world, As::Model);
-    let now = dump(&s, &l.world, As::Store(&acked_ps));
+    let now = dump(&s, &l.world);
+    let acked = dump(&l.acked, &l.world);
     let mut models = Vec::new();
     if now == acked {
-        models.push((l.acked, acked_ps));
+        models.push(l.acked);
     }
-    if l.failed && dump(&s, &l.world, As::Store(&tried_ps)) == dump(&l.tried, &l.world, As::Model) {
-        models.push((l.tried, tried_ps));
+    if l.failed && now == dump(&l.tried, &l.world) {
+        models.push(l.tried);
     }
     assert!(
         !models.is_empty(),
@@ -607,41 +475,31 @@ fn check_reopened(dir: &Path, seed: u64, toys: &Rc<Toys>, left: Option<Left>, at
         if matches!(o, Op::Entity | Op::Hold(..)) {
             continue;
         }
-        let s0 = s.position().0;
-        let raw = exec(&s, &store_op(&models[0].1, &o));
-        let s1 = s.position().0;
+        let got = run(&s, &o).map_err(|e| format!("{e:?}"));
+        let wants: Vec<_> = models
+            .iter()
+            .map(|m| run(m, &o).map_err(|e| format!("{e:?}")))
+            .collect();
+        let first = wants[0].clone();
         let mut kept = Vec::new();
-        let mut first = None;
-        let mut shown = None;
-        for (m, mut ps) in models {
-            let m0 = m.position().0;
-            let want = run(&m, &o).map_err(|e| format!("{e:?}"));
-            let m1 = m.position().0;
-            if raw.is_ok() && m1 > m0 && s1 - s0 >= m1 - m0 {
-                ps.pair(m0, m1, s1);
-            }
-            let got = raw.as_ref().map(|r| r.show(As::Store(&ps))).map_err(|e| format!("{e:?}"));
-            first.get_or_insert_with(|| want.clone());
-            shown.get_or_insert_with(|| got.clone());
-            if want == got {
-                kept.push((m, ps));
+        for (m, w) in models.into_iter().zip(wants) {
+            if w == got {
+                kept.push(m);
             }
         }
         models = kept;
         assert!(
             !models.is_empty(),
-            "{at}: after reopening, step {i}: {o:?}: {shown:?}, not {first:?}"
+            "{at}: after reopening, step {i}: {o:?}: {got:?}, not {first:?}"
         );
-        if let Some(Ok(out)) = &shown {
-            learn(&mut l.world, &o, out, &models[0].0);
+        if let Ok(out) = &got {
+            learn(&mut l.world, &o, out, &models[0]);
         }
     }
-    let a = dump(&s, &l.world, As::Store(&models[0].1));
-    let b = dump(&models[0].0, &l.world, As::Model);
+    let a = dump(&s, &l.world);
+    let b = dump(&models[0], &l.world);
     assert!(
-        models
-            .iter()
-            .any(|(m, ps)| dump(m, &l.world, As::Model) == dump(&s, &l.world, As::Store(ps))),
+        models.iter().any(|m| dump(m, &l.world) == a),
         "{at}: after going on: {}",
         first_difference(&a, &b)
     );
