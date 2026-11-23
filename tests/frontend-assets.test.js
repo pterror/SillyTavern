@@ -21,12 +21,14 @@ function write(file, content) {
     fs.utimesSync(file, time, time);
 }
 
-function makeAssets() {
+/**
+ * @param {Record<string, string>} [moduleAliases]
+ */
+function makeAssets(moduleAliases = {}) {
     return new FrontendAssets({
         publicDirectory,
-        libraryDirectory: () => path.join(root, 'webpack'),
-        libraryFiles: () => ['lib.js'],
         userCssPath: () => path.join(root, 'data', '_css', 'user.css'),
+        moduleAliases: async () => moduleAliases,
     });
 }
 
@@ -42,7 +44,6 @@ beforeAll(() => {
     write(path.join(publicDirectory, 'fonts/f.woff2'), 'font-1');
     write(path.join(publicDirectory, 'img/bg.png'), 'png-1');
     write(path.join(publicDirectory, 'lib.js'), 'source of lib');
-    write(path.join(root, 'webpack', 'lib.js'), 'built lib');
     write(path.join(publicDirectory, '.git/HEAD'), 'ref');
 });
 
@@ -51,9 +52,9 @@ afterAll(() => {
 });
 
 describe('FrontendAssets', () => {
-    test('resolves webpack output before public', () => {
+    test('resolves public files', () => {
         const assets = makeAssets();
-        expect(assets.resolve('/lib.js')).toBe(path.join(root, 'webpack', 'lib.js'));
+        expect(assets.resolve('/lib.js')).toBe(path.join(publicDirectory, 'lib.js'));
         expect(assets.resolve('/scripts/a.js')).toBe(path.join(publicDirectory, 'scripts/a.js'));
         expect(assets.resolve('/../outside.js')).toBeNull();
         expect(assets.resolve('/missing.js')).toBeNull();
@@ -109,12 +110,21 @@ describe('FrontendAssets', () => {
         expect(await assets.version('/scripts/templates/img.html')).toBe(template.hash);
     });
 
-    test('lists public and webpack outputs in the manifest without .git', async () => {
+    test('lists public files in the manifest without .git', async () => {
         const manifest = await makeAssets().manifest();
         expect(manifest.has('/script.js')).toBe(true);
-        expect(manifest.has('/lib.js')).toBe(true);
         expect([...manifest.keys()].some(key => key.includes('.git'))).toBe(false);
         expect(manifest.get('/lib.js')).toBe(await makeAssets().version('/lib.js'));
+    });
+
+    test('maps a module alias over its public file, and renders another build for other aliases', async () => {
+        const index = path.join(publicDirectory, 'index.html');
+        const importMap = (/** @type {string} */ body) => JSON.parse(/<script type="importmap">(.*?)<\/script>/.exec(body)[1]).imports;
+        const before = await makeAssets({ '/lib.js': '/lib-A.js' }).renderIndex(index);
+        const after = await makeAssets({ '/lib.js': '/lib-B.js' }).renderIndex(index);
+        expect(importMap(before.body)['/lib.js']).toBe('/lib-A.js');
+        expect(importMap(after.body)['/lib.js']).toBe('/lib-B.js');
+        expect(after.buildId).not.toBe(before.buildId);
     });
 
     test('adds an import map of every module to the index', async () => {
