@@ -31,7 +31,7 @@ use std::ops::Range as Span;
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub use disk::{Cacheable, Fault, Keys, Log, Records, Staging};
+pub use disk::{Cacheable, Fault, Keys, Log, RecordAt, Records, Staging};
 pub use keys::prefix;
 pub use ops::Replay;
 

@@ -159,7 +159,12 @@ pub fn replay_deriving(engine: &Engine, calls: &[Call], through: bool) -> u64 {
     engine.view(|view| {
         let mut out = Out::default();
         if through {
-            let mut o = Over { view, out: &mut out };
+            let mut o = Over {
+                view,
+                out: &mut out,
+                at: engine::RecordAt::default(),
+                taken: 0,
+            };
             for c in calls {
                 match c {
                     Call::Get(k) => {
@@ -198,10 +203,21 @@ pub fn replay_deriving(engine: &Engine, calls: &[Call], through: bool) -> u64 {
     acc
 }
 
-/// A view with what one record's deriving wrote read above it.
+/// A view with what one commit's deriving wrote read above it: the commit's record at `at`, which gives the
+/// positions from `at.pos` on.
 struct Over<'a, 'b> {
     view: &'a View<'b>,
     out: &'a mut Out,
+    at: engine::RecordAt,
+    taken: u64,
+}
+
+fn store_at(at: engine::RecordAt) -> durable::RecordAt {
+    durable::RecordAt { pos: at.pos, nth: at.nth }
+}
+
+fn engine_at(at: durable::RecordAt) -> engine::RecordAt {
+    engine::RecordAt { pos: at.pos, nth: at.nth }
 }
 
 impl Over<'_, '_> {
@@ -238,6 +254,10 @@ impl Keys for Over<'_, '_> {
         self.out.over(self.view).record(pos).map_err(|e| e.to_string())
     }
 
+    fn read_held(&self, at: durable::RecordAt) -> Result<Option<Vec<u8>>, Fault> {
+        self.out.over(self.view).held(engine_at(at)).map_err(|e| e.to_string())
+    }
+
     fn visit_records(&self, pos: u64, f: impl FnMut(u64, &[u8]) -> bool) -> Result<(), Fault> {
         self.out.over(self.view).visit_records(pos, f).map_err(|e| e.to_string())
     }
@@ -269,11 +289,23 @@ impl Staging for Over<'_, '_> {
     fn forget(&mut self) {
         self.out.forget();
     }
+    fn hold(&mut self) {
+        self.out.hold();
+    }
+    fn release_held(&mut self, at: durable::RecordAt, len: u64) {
+        self.out.release_held(engine_at(at), len);
+    }
+    fn at(&self) -> durable::RecordAt {
+        store_at(self.at)
+    }
     fn record(&mut self, _: &[u8]) {}
     fn record_len(&self) -> u64 {
         0
     }
-    fn next_record(&mut self) {}
+    fn take_position(&mut self) -> u64 {
+        self.taken += 1;
+        self.at.pos + self.taken - 1
+    }
 }
 
 /// The engine's records of one commit, as the store reads them.
@@ -296,8 +328,14 @@ impl durable::Records for CommitRecords<'_, '_> {
 pub struct StoreDeriver(std::sync::Mutex<Replay>);
 
 impl Deriver for StoreDeriver {
-    fn derive(&self, _first: u64, records: &mut Records, view: &View, out: &mut Out) -> Result<(), String> {
-        self.0.lock().unwrap().derive(&mut CommitRecords(records), &mut Over { view, out })
+    fn derive(&self, at: engine::RecordAt, records: &mut Records, view: &View, out: &mut Out) -> Result<(), String> {
+        let mut over = Over {
+            view,
+            out,
+            at,
+            taken: 0,
+        };
+        self.0.lock().unwrap().derive(&mut CommitRecords(records), &mut over)
     }
 }
 
@@ -360,6 +398,10 @@ impl<P: Probe> Keys for ViewKeys<'_, P> {
         self.0.record(pos).map_err(|e| e.to_string())
     }
 
+    fn read_held(&self, at: durable::RecordAt) -> Result<Option<Vec<u8>>, Fault> {
+        self.0.held(engine_at(at)).map_err(|e| e.to_string())
+    }
+
     fn visit_records(&self, pos: u64, f: impl FnMut(u64, &[u8]) -> bool) -> Result<(), Fault> {
         self.0.visit_records(pos, f).map_err(|e| e.to_string())
     }
@@ -404,6 +446,10 @@ impl<P: Probe> Keys for EngineStage<P> {
         self.0.read_record(pos).map_err(|e| e.to_string())
     }
 
+    fn read_held(&self, at: durable::RecordAt) -> Result<Option<Vec<u8>>, Fault> {
+        self.0.view(|v| v.held(engine_at(at))).map_err(|e| e.to_string())
+    }
+
     fn visit_records(&self, pos: u64, f: impl FnMut(u64, &[u8]) -> bool) -> Result<(), Fault> {
         self.0.view(|v| v.visit_records(pos, f)).map_err(|e| e.to_string())
     }
@@ -443,6 +489,15 @@ impl<P: Probe> Staging for EngineStage<P> {
     fn forget(&mut self) {
         self.0.out().forget();
     }
+    fn hold(&mut self) {
+        self.0.out().hold();
+    }
+    fn release_held(&mut self, at: durable::RecordAt, len: u64) {
+        self.0.out().release_held(engine_at(at), len);
+    }
+    fn at(&self) -> durable::RecordAt {
+        store_at(self.0.at())
+    }
     #[inline]
     fn record(&mut self, bytes: &[u8]) {
         self.0.record(bytes);
@@ -450,8 +505,8 @@ impl<P: Probe> Staging for EngineStage<P> {
     fn record_len(&self) -> u64 {
         self.0.record_len()
     }
-    fn next_record(&mut self) {
-        self.0.next_record();
+    fn take_position(&mut self) -> u64 {
+        self.0.take_position()
     }
 }
 
@@ -573,63 +628,4 @@ pub fn open_at(dir: &Path, cfg: engine::Config, seed: Option<u64>, temporary: bo
 pub fn fresh(run: Rc<dyn Run>, config: Config, seed: Option<u64>) -> DurableStore<EngineLog> {
     let dir = temp_dir("suite");
     DurableStore::open(open_at(&dir, SMALL, seed, true), run, config).unwrap()
-}
-
-/// Which of the store's positions holds each of a model's: the store gives a position to every write, a model only to
-/// what changes history, in the same order. Tests comparing the two read the store's positions through it.
-#[derive(Clone, Default)]
-pub struct Positions {
-    pub store: std::collections::BTreeMap<u64, u64>,
-    model: std::collections::BTreeMap<u64, u64>,
-}
-
-impl Positions {
-    /// Pairs the model's positions `(m0, m1]` with the store's last as many up to `s1`.
-    pub fn pair(&mut self, m0: u64, m1: u64, s1: u64) {
-        let k = m1 - m0;
-        for i in 0..k {
-            let (m, st) = (m0 + 1 + i, s1 + 1 - k + i);
-            self.store.insert(m, st);
-            self.model.insert(st, m);
-        }
-    }
-
-    /// The store's position reading as the model at `m` does.
-    pub fn to_store(&self, m: u64) -> u64 {
-        self.store.range(..=m).next_back().map_or(0, |e| *e.1)
-    }
-
-    /// The store's position of the model's change at `m`; one the store never gives when the model gave `m` to none.
-    pub fn exact(&self, m: u64) -> u64 {
-        self.store.get(&m).copied().unwrap_or(u64::MAX / 2)
-    }
-
-    /// The model's position reading as the store at `st` does.
-    pub fn to_model(&self, st: u64) -> u64 {
-        self.model.range(..=st).next_back().map_or(0, |e| *e.1)
-    }
-
-    /// The store's bound before which its history entries are the model's before `m`.
-    pub fn before(&self, m: u64) -> u64 {
-        if m == 0 { 0 } else { self.to_store(m - 1) + 1 }
-    }
-
-    /// A span of the store's positions as the model's.
-    pub fn span(&self, s: &std::ops::Range<st_core_store::Position>) -> std::ops::Range<st_core_store::Position> {
-        use st_core_store::Position;
-        if s.is_empty() {
-            return Position(self.to_model(s.start.0) + 1)..Position(self.to_model(s.start.0) + 1);
-        }
-        Position(self.to_model(s.start.0))..Position(self.to_model(s.end.0 - 1) + 1)
-    }
-
-    /// A change naming the model's positions as one naming the store's.
-    pub fn change(&self, c: &st_core_store::Change) -> st_core_store::Change {
-        match c {
-            st_core_store::Change::Revert { position } => st_core_store::Change::Revert {
-                position: st_core_store::Position(self.exact(position.0)),
-            },
-            c => c.clone(),
-        }
-    }
 }

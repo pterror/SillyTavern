@@ -351,22 +351,23 @@ impl<'a, K: Keys> Tx<'a, K> {
 }
 
 impl<K: Staging> Tx<'_, K> {
-    /// Takes the next position for a step of this write: the first record's, or a record begun after the last.
+    /// Takes the next position for a step of this write: the first part's, or a part begun after the last.
     pub fn take_pos(&mut self) -> Result<u64> {
         if self.claimed {
             let len = self.ended_len()?;
             self.end_record(len)?;
-            self.base.next_record();
+            self.current = self.base.take_position();
             self.base.record(&[super::ops::STEP]);
-            self.current += 1;
             self.holder = Holder::None;
+        } else {
+            self.current = self.base.take_position();
         }
         self.claimed = true;
         self.last = self.current;
         Ok(self.last)
     }
 
-    /// The length of the record this write is in, which has ended.
+    /// The length of the part this write is in, which has ended.
     fn ended_len(&mut self) -> Result<u64> {
         match &self.replay_lens {
             None => Ok(self.base.record_len()),
@@ -377,18 +378,23 @@ impl<K: Staging> Tx<'_, K> {
         }
     }
 
-    /// The position of the record this write is in now.
+    /// The position of the part this write is in now: the next to be given while it took none.
     pub fn record_pos(&self) -> u64 {
         self.current
     }
 
-    /// Notes what the current record holds.
+    /// Where this write's record goes.
+    pub fn own_record(&self) -> super::disk::RecordAt {
+        self.base.at()
+    }
+
+    /// Notes what the current part holds.
     pub fn hold(&mut self, h: Holder) {
         self.holder = h;
     }
 
-    /// Releases the record at `pos`, `len` bytes long and tagged `tag`, once nothing history keeps holds it. The
-    /// record this write is in is released as it ends, when nothing holds it then.
+    /// Releases the part at `pos`, `len` bytes long and tagged `tag`, once nothing history keeps holds it. The part
+    /// this write is in is released as it ends, when nothing holds it then.
     pub fn release_record(&mut self, pos: u64, len: u64, tag: u64) {
         if pos < self.current {
             self.release_now(pos, len, tag);
@@ -429,7 +435,7 @@ impl<K: Staging> Tx<'_, K> {
                 held
             }
             Holder::Node(n) => self.node_len(n, pos, len)?,
-            Holder::Blob(h) => self.blob_len(&h, pos, len)?,
+            Holder::Blob(_) => return Err(super::codec::corrupt("a blob's bytes in a part of history")),
         };
         if !held {
             self.release_now(pos, len, tag);
@@ -466,14 +472,21 @@ impl<K: Staging> Tx<'_, K> {
         Ok(())
     }
 
-    /// Ends the write, its last record `len` bytes long (the stage's length of it at a commit). What took nothing
-    /// away from the log and the runs forgets nothing.
+    /// Ends the write, its last part `len` bytes long (the stage's length of it at a commit). A write that took no
+    /// position keeps its record only when a blob it put holds it. What took nothing away from the log and the runs
+    /// forgets nothing.
     pub fn settle(mut self, len: Option<u64>) -> Result<()> {
         let len = match len {
             Some(l) => l,
             None => self.base.record_len(),
         };
-        self.end_record(len)?;
+        if self.claimed {
+            self.end_record(len)?;
+        } else if let Holder::Blob(h) = self.holder
+            && self.blob_len(&h, self.base.at(), len)?
+        {
+            self.base.hold();
+        }
         if self.purging {
             self.base.forget();
         }

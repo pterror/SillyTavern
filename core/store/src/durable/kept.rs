@@ -4,7 +4,7 @@
 //! where that record is.
 
 use super::codec::{Enc, R, Sink, W, corrupt, u64_of};
-use super::disk::{Keys, Staging};
+use super::disk::{Keys, RecordAt, Staging};
 use super::keys;
 use super::tx::{Holder, Tx};
 use crate::interface::*;
@@ -12,8 +12,8 @@ use crate::rules;
 
 pub struct BlobRec {
     pub until: Time,
-    /// The position of the record holding its bytes, and the record's length.
-    pub pos: u64,
+    /// The record holding its bytes, of no position, and the record's length.
+    pub at: RecordAt,
     pub len: u64,
 }
 
@@ -52,7 +52,7 @@ impl Enc for HoldRec {
 
 impl Enc for BlobRec {
     fn enc<S: Sink>(&self, w: &mut W<S>) {
-        w.var(self.until.0).var(self.pos).var(self.len);
+        w.var(self.until.0).var(self.at.pos).var(u64::from(self.at.nth)).var(self.len);
     }
 }
 
@@ -94,9 +94,12 @@ impl<K: Keys> Tx<'_, K> {
             return Ok(None);
         };
         let mut r = R::new(&b);
+        let until = Time(r.var()?);
+        let pos = r.var()?;
+        let nth = u32::try_from(r.var()?).map_err(|_| corrupt("a blob's record"))?;
         Ok(Some(BlobRec {
-            until: Time(r.var()?),
-            pos: r.var()?,
+            until,
+            at: RecordAt { pos, nth },
             len: r.var()?,
         }))
     }
@@ -106,7 +109,8 @@ impl<K: Keys> Tx<'_, K> {
         let Some(b) = self.blob_rec(h)? else {
             return Ok(None);
         };
-        let rec = self.record_at(b.pos)?.ok_or_else(|| corrupt("a blob's record is missing"))?;
+        let rec = self.base().read_held(b.at).map_err(super::tx::storage)?;
+        let rec = rec.ok_or_else(|| corrupt("a blob's record is missing"))?;
         match super::ops::read_at(&rec)? {
             super::ops::At::Op(super::ops::Op::Blob { bytes, .. }, _) => Ok(Some(bytes)),
             _ => Err(corrupt("a blob's record holds no blob")),
@@ -135,8 +139,8 @@ impl<K: Keys> Tx<'_, K> {
                 }
             }
             None => {
-                let pos = self.record_pos();
-                self.put_blob_rec(&h, &BlobRec { until, pos, len: 0 });
+                let at = self.own_record();
+                self.put_blob_rec(&h, &BlobRec { until, at, len: 0 });
                 self.hold(Holder::Blob(h));
             }
         }
@@ -144,13 +148,13 @@ impl<K: Keys> Tx<'_, K> {
         Ok(h)
     }
 
-    /// Gives the blob whose bytes the record at `pos` of this write holds that record's length; whether it is kept.
-    pub fn blob_len(&mut self, h: &Hash, pos: u64, len: u64) -> Result<bool>
+    /// Gives the blob whose bytes this write's record at `at` holds that record's length; whether it is kept.
+    pub fn blob_len(&mut self, h: &Hash, at: RecordAt, len: u64) -> Result<bool>
     where
         K: Staging,
     {
         match self.blob_rec(h)? {
-            Some(mut b) if b.pos == pos => {
+            Some(mut b) if b.at == at => {
                 b.len = len;
                 self.put_enc(keys::blob(h), &b);
                 Ok(true)
@@ -311,7 +315,7 @@ impl<K: Keys> Tx<'_, K> {
                     {
                         self.del(keys::blob(&h));
                         self.del(keys::blobuntil(b.until, &h));
-                        self.release_record(b.pos, b.len, 0);
+                        self.base_mut().release_held(b.at, b.len);
                     }
                 }
             }

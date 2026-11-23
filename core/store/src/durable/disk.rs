@@ -1,16 +1,25 @@
 //! What the store needs of the engine under it, and the records it writes there.
 //!
-//! The store's position is the log's: every position is one record, and one write is one commit of the records of
-//! the positions it takes (see `ops`), written to its [`Log::stage`] as the operation runs there and committed with
-//! what it derived there. The engine's deriver, [`Replay::derive`](super::Replay::derive), makes the same entries
-//! from a commit's records and the keyspace before them, for a replay, reading the records as it goes. Neither
-//! need fit in memory. History is read back from the log by position ([`Keys::read_record`]).
+//! The store's position is the log's: one write is one commit, a record whose parts are the positions it takes in
+//! history (see `ops`), or one part and no position for a write that changes no history, written to its
+//! [`Log::stage`] as the operation runs there and committed with what it derived there. The engine's deriver,
+//! [`Replay::derive`](super::Replay::derive), makes the same entries from a commit's record and the keyspace before
+//! it, for a replay, reading its parts as it goes. Neither need fit in memory. History is read back from the log by
+//! position ([`Keys::read_record`]).
 
 use std::any::Any;
 use std::ops::Deref;
 
 /// What a storage error says.
 pub type Fault = String;
+
+/// Where a record is in the log's order: the first position it holds (the next one given, for a record of none),
+/// and which of the records starting there it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct RecordAt {
+    pub pos: u64,
+    pub nth: u32,
+}
 
 /// A value the engine's cache can hold: one owning `heap` bytes of heap besides itself, exactly, so the cache's
 /// bound holds in memory.
@@ -35,8 +44,10 @@ pub trait Keys {
     fn visit(&self, start: &[u8], end: &[u8], rev: bool, f: impl FnMut(&[u8], &[u8]) -> bool) -> Result<(), Fault>;
     /// The record at `pos`, a position this read has reached; `None` once it was released.
     fn read_record(&self, pos: u64) -> Result<Option<Vec<u8>>, Fault>;
-    /// Calls `f` with each record after `pos` in position order, released ones left out, until it returns false.
-    /// `f` may read the keyspace.
+    /// The record of no position at `at`, while a commit's [`Staging::hold`] keeps it.
+    fn read_held(&self, at: RecordAt) -> Result<Option<Vec<u8>>, Fault>;
+    /// Calls `f` with each position's part after `pos` in position order, released ones left out, until it returns
+    /// false. `f` may read the keyspace.
     fn visit_records(&self, pos: u64, f: impl FnMut(u64, &[u8]) -> bool) -> Result<(), Fault>;
 }
 
@@ -60,18 +71,26 @@ pub trait Staging: Keys {
     fn purge_tagged(&mut self, tag: u64);
     /// What this commit deletes must leave every run of the keyspace.
     fn forget(&mut self);
-    /// Appends `bytes` to the current record of this stage's commit. A stage a replay derives on keeps none.
+    /// Keeps the record of this commit, which takes no position, until [`Staging::release_held`]; else nothing
+    /// reads it once the commit ends.
+    fn hold(&mut self);
+    /// Releases the record of no position at `at`, `len` bytes long, that a commit held.
+    fn release_held(&mut self, at: RecordAt, len: u64);
+    /// Where this commit's record goes.
+    fn at(&self) -> RecordAt;
+    /// Appends `bytes` to the current part of this stage's commit. A stage a replay derives on keeps none.
     fn record(&mut self, bytes: &[u8]);
-    /// How long the current record is so far.
+    /// How long the current part is so far.
     fn record_len(&self) -> u64;
-    /// Ends the current record; the next begins at the next position.
-    fn next_record(&mut self);
+    /// Gives the current part the next position: the first part's own the first time, and else it ends and the
+    /// next part begins; returns the position.
+    fn take_position(&mut self) -> u64;
 }
 
-/// The records of one commit, as a replay reads them: each in turn, read from its first byte to its end.
+/// The record of one commit, as a replay reads it: each part in turn, read from its first byte to its end.
 pub trait Records: std::io::Read {
-    /// Moves to the next record of the commit (the first, on the first call), giving its position; `None` after
-    /// the last.
+    /// Moves to the next part of the commit (the first, on the first call), giving its position, or for the one
+    /// part of a commit of none, the position after the last; `None` after the last.
     fn next_record(&mut self) -> Result<Option<u64>, Fault>;
 }
 
