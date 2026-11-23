@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { loadEngine } from '../engine/load.js';
 import { oldStoreOracle } from '../tests/util/old-store-oracle.js';
 import { fakeOwners } from './chat-test-people.js';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 const oracles = [await oldStoreOracle('chat-engine/message-tree', 'message-tree-db.js', () => directories, { files: false })];
 const tree = oracles[0].store;
 const { AUTHOR, ChatEngine, MODE, defaultSessionKey, newSessionKey } = await import('./chat-engine.js');
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chat-engine-test-'));
+const root = fs.mkdtempSync(path.join(testTmpdir(), 'chat-engine-test-'));
 const directories = { root };
 
 function testAgainstOld(/** @type {string} */ name, /** @type {() => Promise<void>} */ fn) {

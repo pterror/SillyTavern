@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { write as writeCardIntoPng } from '../character-card-parser.js';
 import { worldInfoGlobalsOf } from '../../public/scripts/world-info-globals.js';
+import { testTmpdir } from '../../tests/util/temp-run-root.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const { buildTextCompletionPrompt } = await import('./text-prompt.js');
@@ -36,7 +36,7 @@ function card(fields = {}) {
     };
 }
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'st-text-prompt-test-'));
+const root = fs.mkdtempSync(path.join(testTmpdir(), 'st-text-prompt-test-'));
 const directories = { characters: path.join(root, 'characters'), chats: path.join(root, 'chats'), root, files: path.join(root, 'user', 'files') };
 for (const dir of [directories.characters, directories.chats, directories.files]) fs.mkdirSync(dir, { recursive: true });
 for (const [avatar, cardV2] of [['aria.png', card()], ['outlet.png', card({ description: 'Aria. Outlet: {{outlet::spot}}' })]]) {

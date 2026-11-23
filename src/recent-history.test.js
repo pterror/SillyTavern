@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import express from 'express';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -15,7 +15,7 @@ const stores = await import('./user-stores.js');
 const engineBinding = (await import('../engine/load.js')).loadEngine().binding;
 stores.setStoreEngine(() => engineBinding);
 
-const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'recent-history-test-'));
+const dataRoot = fs.mkdtempSync(path.join(testTmpdir(), 'recent-history-test-'));
 const root = path.join(dataRoot, 'default-user');
 const directories = { root };
 const SESSION = '0190a1b2-0000-7000-8000-0000000000d1';

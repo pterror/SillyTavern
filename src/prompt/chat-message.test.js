@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import '../fetch-patch.js';
 import { Jimp, JimpMime } from '../jimp.js';
 import { imageSize } from 'image-size';
 import { TokenHandler, Message } from './chat-message.js';
+import { testTmpdir } from '../../tests/util/temp-run-root.js';
 
 const fakeCountTokens = async (messages) => JSON.stringify(messages).length;
 
@@ -165,7 +165,7 @@ async function makeJpegDataUrl(width, height, { paddedTo = 0 } = {}) {
 
 {
     const th = new TokenHandler(async () => 0);
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'st-chat-message-test-'));
+    const root = await fs.mkdtemp(path.join(testTmpdir(), 'st-chat-message-test-'));
     const userImages = path.join(root, 'user', 'images');
     const charDir = path.join(userImages, 'Alice');
     await fs.mkdir(charDir, { recursive: true });

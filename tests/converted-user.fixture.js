@@ -1,8 +1,8 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 import { USER_DIRECTORY_TEMPLATE } from '../src/constants.js';
+import { testTmpdir } from './util/temp-run-root.js';
 
 /**
  * @param {string} prefix
@@ -23,7 +23,7 @@ export async function emptyUser(prefix, stores) {
     const engine = (await import('../engine/load.js')).loadEngine().binding;
     stores ??= await import('../src/user-stores.js');
     stores.setStoreEngine(() => engine);
-    const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    const dataRoot = fs.mkdtempSync(path.join(testTmpdir(), prefix));
     const root = path.join(dataRoot, 'u');
     /** @type {any} */
     const directories = { root };

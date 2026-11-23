@@ -1,12 +1,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {typeof import('../src/endpoints/content-manager.js')} */
 let contentManager;
 
-const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'st-content-manager-fixture-'));
+const fixtureRoot = fs.mkdtempSync(path.join(testTmpdir(), 'st-content-manager-fixture-'));
 
 jest.unstable_mockModule('../src/server-directory.js', () => ({
     serverDirectory: fixtureRoot,
@@ -49,7 +49,7 @@ describe('content.log writes', () => {
     let appendSpy;
 
     beforeEach(() => {
-        userRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'st-content-manager-user-'));
+        userRoot = fs.mkdtempSync(path.join(testTmpdir(), 'st-content-manager-user-'));
         backgroundsDir = path.join(userRoot, 'backgrounds');
         directories = { root: userRoot, backgrounds: backgroundsDir };
         appendSpy = jest.spyOn(fs, 'appendFileSync');

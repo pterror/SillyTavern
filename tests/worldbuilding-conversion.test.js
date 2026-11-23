@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, test } from '@jest/globals';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {typeof import('../src/user-stores.js')} */
 let stores;
@@ -23,7 +23,7 @@ afterAll(async () => {
 });
 
 function dataRoot() {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-worldbuilding-conversion-'));
+    const dir = fs.mkdtempSync(path.join(testTmpdir(), 'st-worldbuilding-conversion-'));
     made.push(dir);
     return dir;
 }

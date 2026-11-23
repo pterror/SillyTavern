@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {typeof import('../src/character-card-parser.js')} */
 let cardParser;
@@ -32,7 +32,7 @@ beforeAll(async () => {
     const express = (await import('express')).default;
     const multer = (await import('multer')).default;
     const app = express();
-    uploadsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-non-png-upload-test-uploads-'));
+    uploadsDir = fs.mkdtempSync(path.join(testTmpdir(), 'st-non-png-upload-test-uploads-'));
     app.use(multer({ dest: uploadsDir }).single('avatar'));
     app.use(express.json());
     app.use((req, res, next) => {

@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, jest, test } from '@jest/globals';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {typeof import('../src/endpoints/content-manager.js')} */
 let contentManager;
-const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'st-content-manager-urls-'));
+const fixtureRoot = fs.mkdtempSync(path.join(testTmpdir(), 'st-content-manager-urls-'));
 jest.unstable_mockModule('../src/server-directory.js', () => ({ serverDirectory: fixtureRoot }));
 
 beforeAll(async () => {

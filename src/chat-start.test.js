@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { loadEngine } from '../engine/load.js';
 import { fakeOwners } from './chat-test-people.js';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 const { ChatEngine } = await import('./chat-engine.js');
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chat-start-test-'));
+const root = fs.mkdtempSync(path.join(testTmpdir(), 'chat-start-test-'));
 /** @type {any[]} */
 const stores = [];
 after(async () => {

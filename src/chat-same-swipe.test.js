@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { loadEngine } from '../engine/load.js';
 import { fakeOwners } from './chat-test-people.js';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 const { ChatEngine } = await import('./chat-engine.js');
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chat-same-swipe-test-'));
+const root = fs.mkdtempSync(path.join(testTmpdir(), 'chat-same-swipe-test-'));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const ivy = { id: 2n, name: 'Ivy', avatar: 'ivy.png' };

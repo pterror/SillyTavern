@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { loadEngine } from '../engine/load.js';
 import { fakeOwners } from './chat-test-people.js';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 const { ChatEngine } = await import('./chat-engine.js');
 const { baselineAfter, baselineOf, metadataChanges, replaceInPlace } = await import('../public/scripts/state-sync.js');
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chat-state-test-'));
+const root = fs.mkdtempSync(path.join(testTmpdir(), 'chat-state-test-'));
 const stores = [];
 after(async () => {
     for (const store of stores) await store.close();

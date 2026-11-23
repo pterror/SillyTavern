@@ -1,9 +1,9 @@
 import { describe, test, expect, beforeAll, afterEach } from '@jest/globals';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 import { USER_DIRECTORY_TEMPLATE } from '../src/constants.js';
+import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {any} */
 let engine;
@@ -24,7 +24,7 @@ afterEach(async () => {
 });
 
 function tempRoot() {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'user-stores-'));
+    const dir = fs.mkdtempSync(path.join(testTmpdir(), 'user-stores-'));
     dirs.push(dir);
     return dir;
 }

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { test, after } from 'node:test';
 
 import { loadEngine } from './load.js';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'st-engine-load-budget-test-'));
+const tmp = fs.mkdtempSync(path.join(testTmpdir(), 'st-engine-load-budget-test-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const engine = loadEngine().binding;

@@ -1,8 +1,8 @@
 import { describe, test, expect, jest, beforeAll, afterAll, beforeEach, afterEach } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import process from 'node:process';
+import { testTmpdir } from './util/temp-run-root.js';
 
 const originalCwd = process.cwd();
 
@@ -155,7 +155,7 @@ describe('cached character and group sync', () => {
         const express = (await import('express')).default;
         const multer = (await import('multer')).default;
         const app = express();
-        uploadsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-cache-sync-uploads-'));
+        uploadsDir = fs.mkdtempSync(path.join(testTmpdir(), 'st-cache-sync-uploads-'));
         app.use(multer({ dest: uploadsDir }).single('avatar'));
         app.use(express.json());
         app.use((req, res, next) => {

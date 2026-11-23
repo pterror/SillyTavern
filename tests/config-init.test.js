@@ -1,8 +1,8 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { addMissingConfigValues } from '../src/config-init.js';
+import { testTmpdir } from './util/temp-run-root.js';
 
 const oldEnvKey = 'SILLYTAVERN_DISABLECHATBACKUP';
 const newEnvKey = 'SILLYTAVERN_BACKUPS_CHAT_ENABLED';
@@ -12,7 +12,7 @@ describe('addMissingConfigValues', () => {
     let configPath;
 
     beforeEach(() => {
-        tempDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'sillytavern-config-'));
+        tempDirectory = fs.mkdtempSync(path.join(testTmpdir(), 'sillytavern-config-'));
         configPath = path.join(tempDirectory, 'config.yaml');
         fs.writeFileSync(configPath, '{}\n');
         delete process.env[oldEnvKey];

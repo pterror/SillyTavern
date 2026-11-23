@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { test, after } from 'node:test';
 
 import { loadEngine } from '../engine/load.js';
 import { decodeMessage, encodeMessage, messageRecords, speakerNameAt } from './chat-codec.js';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'chat-codec-test-'));
+const tmp = fs.mkdtempSync(path.join(testTmpdir(), 'chat-codec-test-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const t = 1_760_100_000_000;

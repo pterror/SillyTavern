@@ -1,10 +1,10 @@
 import { describe, test, expect, beforeAll, afterAll } from '@jest/globals';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 import express from 'express';
 import storage from 'node-persist';
+import { testTmpdir } from './util/temp-run-root.js';
 
 
 /** @type {string} */
@@ -20,7 +20,7 @@ beforeAll(async () => {
     stores = await import('../src/user-stores.js');
     const engine = (await import('../engine/load.js')).loadEngine().binding;
     stores.setStoreEngine(() => engine);
-    dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'users-admin-drop-'));
+    dataRoot = fs.mkdtempSync(path.join(testTmpdir(), 'users-admin-drop-'));
     globalThis.DATA_ROOT = dataRoot;
     await storage.init({ dir: path.join(dataRoot, '_storage'), ttl: false, expiredInterval: 0 });
     const { router } = await import('../src/endpoints/users-admin.js');

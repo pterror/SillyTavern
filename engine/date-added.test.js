@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { loadEngine } from './load.js';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 test('keeps fractional added dates through updates and reopen', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-engine-fractional-dates-'));
+    const dir = fs.mkdtempSync(path.join(testTmpdir(), 'st-engine-fractional-dates-'));
     const engine = loadEngine().binding;
     let store;
     try {

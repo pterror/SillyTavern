@@ -1,7 +1,6 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -11,8 +10,9 @@ import { STATEMENT_PREFIX, TYPE } from '../library-codes.js';
 import { assemble, importUpstream } from './settings-compat.js';
 import { readUserModel, writeUserModel } from './user-store.js';
 import { bundleDraftsFromFiles, bundleFileFromStore, statedBundleFiles } from './bundle-import.js';
+import { testTmpdir } from '../../tests/util/temp-run-root.js';
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'user-store-test-'));
+const root = fs.mkdtempSync(path.join(testTmpdir(), 'user-store-test-'));
 const CONTENT = path.join(import.meta.dirname, '../../default/content');
 const SHIPPED = JSON.parse(fs.readFileSync(path.join(CONTENT, 'settings.json'), 'utf8'));
 const FOLDERS = {

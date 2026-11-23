@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {typeof import('../src/settings-store.js')} */
 let settingsStore;
@@ -12,7 +12,7 @@ let tempDir;
 let directories;
 
 beforeAll(async () => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-settings-keeps-keys-test-'));
+    tempDir = fs.mkdtempSync(path.join(testTmpdir(), 'st-settings-keeps-keys-test-'));
     fs.mkdirSync(path.join(tempDir, 'backups'), { recursive: true });
     directories = { root: tempDir, backups: path.join(tempDir, 'backups') };
 

@@ -1,10 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { closeRunRoot, realTmpdir } from './util/temp-run-root.js';
+import { fileURLToPath } from 'node:url';
+import { closeRunRoot } from './util/temp-run-root.js';
 
 export const FAILED_MARKER = 'E2E-FAILED';
 export const WORKER_DONE_MARKER = 'E2E-WORKER-DONE';
 export const SEED_DONE_MARKER = 'E2E-SEED-DONE';
+
+/**
+ * Where a run that did not pass leaves, for each worker root that failed or did not finish, what tells why: the failed
+ * tests and the logs the server wrote, not the store. It holds the latest run's only: each run empties it first.
+ */
+export const KEPT_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'test-results', 'run-roots');
 
 /**
  * @param {string} runRoot
@@ -23,6 +30,16 @@ function rootsToKeep(runRoot) {
 }
 
 /**
+ * @param {string} root
+ * @returns {string[]} the files of the root that say what happened in it
+ */
+function filesTelling(root) {
+    return fs.readdirSync(root, { withFileTypes: true })
+        .filter(entry => entry.isFile() && (entry.name === FAILED_MARKER || entry.name.endsWith('.log')))
+        .map(entry => entry.name);
+}
+
+/**
  * @param {string} runRoot
  */
 function closeE2ERunRoot(runRoot) {
@@ -31,11 +48,13 @@ function closeE2ERunRoot(runRoot) {
     }
     const keep = rootsToKeep(runRoot);
     if (keep.length > 0) {
-        const retainedRoot = fs.mkdtempSync(path.join(realTmpdir(), 'st-e2e-retained-'));
         const lines = keep.map(root => {
-            const destination = path.join(retainedRoot, path.basename(root));
-            fs.cpSync(root, destination, { recursive: true });
-            const failedPath = path.join(destination, FAILED_MARKER);
+            const destination = path.join(KEPT_ROOT, path.basename(root));
+            fs.mkdirSync(destination, { recursive: true });
+            for (const name of filesTelling(root)) {
+                fs.copyFileSync(path.join(root, name), path.join(destination, name));
+            }
+            const failedPath = path.join(root, FAILED_MARKER);
             const why = fs.existsSync(failedPath)
                 ? fs.readFileSync(failedPath, 'utf8').trim().split('\n').map(line => `    ${line}`).join('\n')
                 : path.basename(root) === 'seed'
@@ -52,5 +71,6 @@ function closeE2ERunRoot(runRoot) {
  * @param {string} runRoot
  */
 export function closeE2ERunRootOnExit(runRoot) {
+    fs.rmSync(KEPT_ROOT, { recursive: true, force: true });
     process.on('exit', () => closeE2ERunRoot(runRoot));
 }

@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeEach } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {typeof import('../src/settings-store.js')} */
 let store;
@@ -12,7 +12,7 @@ beforeEach(async () => {
     if (!store) {
         store = await import('../src/settings-store.js');
     }
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-settings-store-test-'));
+    tempDir = fs.mkdtempSync(path.join(testTmpdir(), 'st-settings-store-test-'));
     directories = { root: tempDir };
 });
 

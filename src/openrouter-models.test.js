@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { mock } from 'node:test';
 
 import express from 'express';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 
 const MODELS_URL = 'https://openrouter.ai/api/v1/models';
@@ -137,7 +137,7 @@ await testCase('an hour-old list whose refetch fails answers not ok', async () =
     }
 });
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'st-openrouter-models-'));
+const root = fs.mkdtempSync(path.join(testTmpdir(), 'st-openrouter-models-'));
 globalThis.DATA_ROOT = root;
 const directories = { root };
 const { writeSecret, SECRET_KEYS } = await import('./endpoints/secrets.js');

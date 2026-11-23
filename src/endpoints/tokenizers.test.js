@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 import { mock } from 'node:test';
+import { testTmpdir } from '../../tests/util/temp-run-root.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -166,7 +166,7 @@ await testCase('computeLogitBias, claude: no bias, nothing listed as dropped', a
     assert.deepEqual(dropped, []);
 });
 
-const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'st-tokenizers-test-'));
+const dataRoot = fs.mkdtempSync(path.join(testTmpdir(), 'st-tokenizers-test-'));
 globalThis.DATA_ROOT = dataRoot;
 const stores = await import('../user-stores.js');
 const engineBinding = (await import('../../engine/load.js')).loadEngine().binding;

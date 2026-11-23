@@ -1,10 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { Buffer } from 'node:buffer';
+import { testTmpdir } from './util/temp-run-root.js';
 
-const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'st-stored-bytes-server-'));
+const fixtureRoot = fs.mkdtempSync(path.join(testTmpdir(), 'st-stored-bytes-server-'));
 
 jest.unstable_mockModule('../src/server-directory.js', () => ({
     serverDirectory: fixtureRoot,
@@ -36,7 +36,7 @@ beforeAll(async () => {
     const express = (await import('express')).default;
     const multer = (await import('multer')).default;
     const app = express();
-    app.use(multer({ dest: fs.mkdtempSync(path.join(os.tmpdir(), 'st-stored-bytes-uploads-')) }).single('avatar'));
+    app.use(multer({ dest: fs.mkdtempSync(path.join(testTmpdir(), 'st-stored-bytes-uploads-')) }).single('avatar'));
     app.use(express.json());
     app.use((req, _res, next) => {
         req.user = user.user;
