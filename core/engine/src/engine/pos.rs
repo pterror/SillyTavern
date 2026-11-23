@@ -341,15 +341,17 @@ impl Inner {
     }
 
     /// The part at position `pos` of the record `rec`, unless it was released; `None` when its file is gone.
-    fn read_part(&self, files: &mut Files, v: &View, rec: Rec, pos: u64) -> EngineResult<Option<Option<Vec<u8>>>> {
-        if v.sys_get(&keys::released(rec.file(), pos))?.is_some() {
+    fn read_part(&self, files: &mut Files, v: &View, rec: Rec, pos: u64, checked: bool) -> EngineResult<Option<Option<Vec<u8>>>> {
+        if checked && v.sys_get(&keys::released(rec.file(), pos))?.is_some() {
             return Ok(Some(None));
         }
         files.gone = false;
         RecordBytes::new(files, rec).part(pos - rec.at.pos)
     }
 
-    pub(super) fn record(&self, view: &View, log: Log, pos: u64) -> EngineResult<Option<Vec<u8>>> {
+    /// The part at `pos`, unless it was released; with `checked` false, the caller knows it wasn't, and nothing
+    /// looks for its release.
+    pub(super) fn record(&self, view: &View, log: Log, pos: u64, checked: bool) -> EngineResult<Option<Vec<u8>>> {
         if pos == 0 {
             return Ok(None);
         }
@@ -361,7 +363,7 @@ impl Inner {
         let mut files = Files::new(self, log.fresh);
         let found = with_index(view, log, |v| -> EngineResult<_> {
             let Some(rec) = record_holding(v, pos)? else { return Ok(Some(None)) };
-            self.read_part(&mut files, v, rec, pos)
+            self.read_part(&mut files, v, rec, pos, checked)
         })?;
         if let Some(r) = found {
             return Ok(r);
@@ -376,7 +378,7 @@ impl Inner {
             log: None,
         };
         let Some(rec) = record_holding(&v, pos)? else { return Ok(None) };
-        self.read_part(&mut files, &v, rec, pos)?.ok_or_else(|| gone(rec))
+        self.read_part(&mut files, &v, rec, pos, checked)?.ok_or_else(|| gone(rec))
     }
 
     /// The bytes of the record of no position at `at`, while something holds it.
