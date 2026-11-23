@@ -1,36 +1,32 @@
 //! The record log: files of items in blocks, appended in groups that are whole or not there at all.
 //!
 //! A file starts with a header, then holds groups: items, then a trailer whose crc covers every byte of the
-//! group, seeded with the file's nonce and the group's start. An item never crosses a block boundary unless it
-//! starts one; a block is the unit a point read reads. Records are sealed one by one, so every read of a record
-//! checks it; a record longer than [`PIECE_BYTES`] is laid out as pieces, consecutive items of one group, each
-//! sealed. A writer appends to a file only in the session that created it.
+//! group, seeded with the file's nonce and the group's start. No item crosses a block boundary, so a block, the
+//! unit a point read reads, is checked by itself. A record is laid out as pieces, consecutive items of one group,
+//! each sealed: its head, holding as much of it as the head's block has room for, then a piece filling each block
+//! after, the last holding what is left. A writer appends to a file only in the session that created it.
 
 use std::fs::File;
 use std::io;
 use std::path::Path;
 
 use crate::seal::{FileKind, HEADER_LEN, Nonce, Seal};
-use crate::varint::{VarintError, get_uvarint, put_uvarint};
+use crate::varint::{VarintError, get_uvarint, put_uvarint, uvarint_len};
 
 /// Bits of a log location that hold the offset in its file; the rest name the file.
 pub const FILE_SHIFT: u32 = 40;
 
 pub const PAD: u8 = 0x00;
 pub const TRAILER: u8 = 0x01;
-const RECORD: u8 = 0x02;
+/// A record's head, as its commit wrote it, as cleaning copied it, and joined to the commit of the record before it.
+const HEAD: u8 = 0x02;
 const MOVED: u8 = 0x03;
+const JOINED: u8 = 0x09;
 const CLEANED: u8 = 0x04;
 const SKIP: u8 = 0x05;
 const REMOVED: u8 = 0x06;
-/// A piece of a record, and of a moved one; its head holds which piece it is after its length.
+/// A piece of a record after its head.
 const PIECE: u8 = 0x07;
-const MOVED_PIECE: u8 = 0x08;
-/// A record, or a piece of one, of the same commit as the record before it; see `Item::Record::joined`.
-const JOINED: u8 = 0x09;
-const JOINED_PIECE: u8 = 0x0a;
-/// The most bytes of a record one item holds.
-pub const PIECE_BYTES: usize = 256 << 10;
 pub const TRAILER_LEN: usize = 5;
 const SKIP_LEN: usize = 9;
 
@@ -108,63 +104,37 @@ fn unzigzag(v: u64) -> i64 {
     ((v >> 1) as i64) ^ -((v & 1) as i64)
 }
 
-/// Which piece of its record an item holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Piece {
-    Whole,
-    First,
-    Middle,
-    Last,
-}
-
-impl Piece {
-    pub fn first(self) -> bool {
-        matches!(self, Piece::Whole | Piece::First)
-    }
-
-    pub fn last(self) -> bool {
-        matches!(self, Piece::Whole | Piece::Last)
-    }
-
-    /// The pieces of a record `len` bytes long, at their offsets in it.
-    pub fn split(len: usize) -> impl Iterator<Item = (Piece, std::ops::Range<usize>)> {
-        let n = len.div_ceil(PIECE_BYTES).max(1);
-        (0..n).map(move |i| {
-            let piece = match (i, n) {
-                (_, 1) => Piece::Whole,
-                (0, _) => Piece::First,
-                (i, n) if i == n - 1 => Piece::Last,
-                _ => Piece::Middle,
-            };
-            (piece, i * PIECE_BYTES..((i + 1) * PIECE_BYTES).min(len))
-        })
-    }
-
-    fn code(self) -> u8 {
-        match self {
-            Piece::Whole => 3,
-            Piece::First => 0,
-            Piece::Middle => 1,
-            Piece::Last => 2,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
-    /// A record at its permanent position, or a piece of one; `moved` when cleaning copied it here from an older
-    /// file, `joined` when it is of the same commit as the record before it (never both: a copy is no commit's).
-    Record {
+    /// A record's first piece: the first position the record holds (the next one given, for a record of none),
+    /// which of the records starting there it is, and how many positions it holds; `joined` when it is of the
+    /// commit of the record before it, `moved` when cleaning copied it here from an older file (never both: a copy
+    /// is no commit's); `last` when it is the record's only piece.
+    Head {
         pos: u64,
-        moved: bool,
+        nth: u32,
+        count: u64,
         joined: bool,
+        moved: bool,
+        last: bool,
         payload: Vec<u8>,
-        piece: Piece,
     },
-    /// Cleaning moved what lived of `file`, whose own records had positions `lo..=hi`.
-    Cleaned { file: u64, lo: u64, hi: u64 },
+    /// A later piece of the record at `pos`, starting its block.
+    Piece { pos: u64, last: bool, payload: Vec<u8> },
+    /// Cleaning moved what lived of `file`.
+    Cleaned { file: u64 },
     /// A cleaned file was removed.
     Removed { file: u64 },
+}
+
+/// The fields of a record's head besides its payload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Head {
+    pub pos: u64,
+    pub nth: u32,
+    pub count: u64,
+    pub joined: bool,
+    pub moved: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -197,8 +167,8 @@ pub struct Layout {
     runs: Vec<(u64, Vec<u8>)>,
     /// The furthest byte taken for writing; nothing laid out goes below it again.
     written: u64,
-    /// The last block a record not moved started in.
-    last_first: Option<u64>,
+    /// Where the group being laid out begins.
+    start: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -208,13 +178,48 @@ pub struct Mark {
     crc: u32,
     runs: usize,
     last_run: Option<usize>,
-    last_first: Option<u64>,
+}
+
+/// The bytes of a record piece's head after its position: whether it is the record's last piece.
+const PIECE_FIELDS: usize = 1;
+
+fn head_fields(h: &Head, last: bool) -> Vec<u8> {
+    let mut f = Vec::new();
+    put_uvarint(&mut f, u64::from(h.nth));
+    put_uvarint(&mut f, h.count);
+    f.push(u8::from(last));
+    f
+}
+
+/// The most bytes of body an item can hold in `space` bytes: its head, of `fields` bytes besides its tag, its
+/// position's `delta` and its length, its body and its seal's `overhead`.
+fn body_room(space: u64, delta: u64, fields: usize, overhead: usize) -> Option<usize> {
+    let fixed = 1 + uvarint_len(zigzag(delta as i64)) + fields + overhead;
+    let space = usize::try_from(space).ok()?.checked_sub(fixed)?;
+    (1..=10).find_map(|v| space.checked_sub(v).filter(|&l| uvarint_len(l as u64) <= v))
+}
+
+/// How many bytes of a record at `pos` a piece starting a block holds when it is full.
+pub fn piece_room(cfg: &LogConfig, seal: &Seal, pos: u64) -> usize {
+    body_room(cfg.block_size, pos, PIECE_FIELDS, seal.overhead()).expect("a block holds a piece")
+}
+
+/// Where byte `x` of the record whose head is at `head_at`, holding `head_len` bytes of it, is: the block whose
+/// piece holds it, and how far into that piece.
+pub fn locate(cfg: &LogConfig, seal: &Seal, pos: u64, head_at: u64, head_len: usize, x: u64) -> (u64, u64) {
+    let first = block_start(cfg.block_size, head_at);
+    let head_len = head_len as u64;
+    if x < head_len {
+        return (first, x);
+    }
+    let room = piece_room(cfg, seal, pos) as u64;
+    let k = (x - head_len) / room;
+    (first + (k + 1) * cfg.block_size, (x - head_len) % room)
 }
 
 impl Layout {
-    /// A layout continuing after a group ended at `offset` of `file`, or a new file's when `offset` is 0;
-    /// `last_first` is the last block a record not moved started in.
-    pub fn new(cfg: &LogConfig, file: u64, nonce: Nonce, offset: u64, last_first: Option<u64>) -> Layout {
+    /// A layout continuing after a group ended at `offset` of `file`, or a new file's when `offset` is 0.
+    pub fn new(cfg: &LogConfig, file: u64, nonce: Nonce, offset: u64) -> Layout {
         let offset = offset.max(HEADER_LEN as u64);
         Layout {
             block: cfg.block_size,
@@ -225,7 +230,7 @@ impl Layout {
             crc: group_seed(&nonce, offset),
             runs: Vec::new(),
             written: offset,
-            last_first,
+            start: offset,
         }
     }
 
@@ -244,7 +249,6 @@ impl Layout {
             crc: self.crc,
             runs: self.runs.len(),
             last_run: self.runs.last().map(|r| r.1.len()),
-            last_first: self.last_first,
         }
     }
 
@@ -256,7 +260,6 @@ impl Layout {
             last.1.truncate(len);
         }
         (self.offset, self.prev, self.crc) = (m.offset, m.prev, m.crc);
-        self.last_first = m.last_first;
         if self.written > self.offset {
             let to = block_start(self.block, self.written - 1) + self.block;
             let at = place(self.block, self.offset, SKIP_LEN as u64);
@@ -287,101 +290,78 @@ impl Layout {
         }
     }
 
-    /// Lays out an item whose header is made by `head` from the position delta and whose body is sealed after
-    /// it; returns where it starts.
-    fn item(&mut self, seal: &Seal, tag: u8, piece: Option<Piece>, pos: u64, body: &[u8]) -> u64 {
-        let encode = |prev: u64| {
-            let mut head = vec![tag];
-            put_uvarint(&mut head, zigzag(pos.wrapping_sub(prev) as i64));
-            put_uvarint(&mut head, body.len() as u64);
-            head.extend(piece.map(Piece::code));
-            head
-        };
-        let len = encode(self.prev).len() + body.len() + seal.overhead();
-        let at = place(self.block, self.offset, len as u64);
+    /// Lays out an item at `at`, a place it fits: its tag, its position's delta, `fields`, its body's length, and
+    /// its body sealed; returns where it starts.
+    fn item_at(&mut self, seal: &Seal, at: u64, tag: u8, pos: u64, fields: &[u8], body: &[u8]) -> u64 {
         self.pad_to(at);
-        let head = encode(self.prev);
+        let mut head = vec![tag];
+        put_uvarint(&mut head, zigzag(pos.wrapping_sub(self.prev) as i64));
+        head.extend_from_slice(fields);
+        put_uvarint(&mut head, body.len() as u64);
         let mut aad = head.clone();
         aad.extend_from_slice(&pos.to_le_bytes());
         let mut sealed = body.to_vec();
         seal.seal(&self.nonce, at, &aad, &mut sealed);
         let mut bytes = head;
         bytes.extend_from_slice(&sealed);
+        debug_assert_eq!(block_start(self.block, at), block_start(self.block, at + bytes.len() as u64 - 1));
         self.push(at, &bytes);
         self.prev = pos;
-        self.offset = after(self.block, at, at + bytes.len() as u64);
+        self.offset = at + bytes.len() as u64;
         if self.offset.is_multiple_of(self.block) {
             self.prev = 0;
         }
         at
     }
 
-    /// Lays out a record; returns where it starts, and its block when it is the first record not moved to
-    /// start there.
-    pub fn record(&mut self, seal: &Seal, pos: u64, moved: bool, payload: &[u8]) -> (u64, Option<u64>) {
-        self.piece(seal, pos, moved, false, Piece::Whole, payload)
+    /// Lays out an item smaller than a block, at the next block when the rest of this one can't hold it.
+    fn item(&mut self, seal: &Seal, tag: u8, pos: u64, body: &[u8]) -> u64 {
+        let len = 1
+            + uvarint_len(zigzag(pos.wrapping_sub(self.prev) as i64))
+            + uvarint_len(body.len() as u64)
+            + body.len()
+            + seal.overhead();
+        let at = place(self.block, self.offset, len as u64);
+        self.item_at(seal, at, tag, pos, &[], body)
     }
 
-    /// Lays out a piece of a record, `joined` to the commit of the record before it (see `Item::Record`); returns
-    /// where it starts, and for a record's first piece its block when it is the first record not moved to start
-    /// there.
-    pub fn piece(
-        &mut self,
-        seal: &Seal,
-        pos: u64,
-        moved: bool,
-        joined: bool,
-        piece: Piece,
-        payload: &[u8],
-    ) -> (u64, Option<u64>) {
-        debug_assert!(!(moved && joined), "a moved copy is joined to no commit");
-        let whole = piece == Piece::Whole;
-        let tag = match (moved, joined, whole) {
-            (true, _, true) => MOVED,
-            (true, _, false) => MOVED_PIECE,
-            (false, true, true) => JOINED,
-            (false, true, false) => JOINED_PIECE,
-            (false, false, true) => RECORD,
-            (false, false, false) => PIECE,
-        };
-        let at = self.item(seal, tag, (!whole).then_some(piece), pos, payload);
-        (at, (piece.first() && !moved).then(|| self.first_in_block(at)).flatten())
-    }
-
-    /// The block of a record not moved starting at `at`, when no such record started there before.
-    pub fn first_in_block(&mut self, at: u64) -> Option<u64> {
-        let block = block_start(self.block, at);
-        (self.last_first != Some(block)).then(|| {
-            self.last_first = Some(block);
-            block
-        })
-    }
-
-    pub fn last_first(&self) -> Option<u64> {
-        self.last_first
+    /// Where the next piece of a record at `pos` goes, with `fields` bytes of head besides its position and
+    /// length, and how many bytes of the record it holds there: here, unless `fresh` asks for a block of its own
+    /// or the rest of this one can't hold at least `want` of them (`want` is 1 at most), else at the next block.
+    fn piece_place(&self, seal: &Seal, pos: u64, fields: usize, want: usize, fresh: bool) -> (u64, usize) {
+        let end = block_start(self.block, self.offset) + self.block;
+        if !self.offset.is_multiple_of(self.block)
+            && !fresh
+            && let Some(room) = body_room(end - self.offset, pos.wrapping_sub(self.prev), fields, seal.overhead())
+            && room >= want
+        {
+            return (self.offset, room);
+        }
+        let at = if self.offset.is_multiple_of(self.block) { self.offset } else { end };
+        let room = body_room(self.block, pos, fields, seal.overhead()).expect("a block holds a piece");
+        (at, room)
     }
 
     pub fn file_start(&self) -> u64 {
         block_start(self.block, self.offset)
     }
 
+    /// Whether nothing was laid out since the group began, written or not.
     pub fn is_empty(&self) -> bool {
-        self.runs.is_empty() && self.written <= self.offset
+        self.runs.is_empty() && self.offset == self.start
     }
 
     /// Lays out a cleaning mark; returns where it starts.
-    pub fn cleaned(&mut self, seal: &Seal, file: u64, lo: u64, hi: u64) -> u64 {
+    pub fn cleaned(&mut self, seal: &Seal, file: u64) -> u64 {
         let mut body = Vec::new();
-        for v in [file, lo, hi] {
-            put_uvarint(&mut body, v);
-        }
-        self.item(seal, CLEANED, None, 0, &body)
+        put_uvarint(&mut body, file);
+        self.item(seal, CLEANED, 0, &body)
     }
 
     pub fn removed(&mut self, seal: &Seal, file: u64) -> u64 {
         let mut body = Vec::new();
         put_uvarint(&mut body, file);
-        self.item(seal, REMOVED, None, 0, &body)
+        self.item(seal, REMOVED, 0, &body)
     }
 
     /// Ends the group with its trailer; returns where the next group starts.
@@ -397,6 +377,7 @@ impl Layout {
         self.offset = after(self.block, at, at + TRAILER_LEN as u64);
         self.prev = 0;
         self.crc = group_seed(&self.nonce, self.offset);
+        self.start = self.offset;
         self.offset
     }
 
@@ -416,6 +397,74 @@ impl Layout {
             self.written = self.written.max(at + b.len() as u64);
         }
         runs
+    }
+}
+
+/// A record laid out as its bytes come: its head once the head's block is full, each later piece once its block is,
+/// and the last piece when the record ends. It holds at most a block of the record.
+pub struct RecordWriter {
+    head: Head,
+    buf: Vec<u8>,
+    /// Where its head was laid out and how many bytes of the record the head holds, once it was.
+    head_at: Option<(u64, usize)>,
+}
+
+impl RecordWriter {
+    pub fn new(head: Head) -> RecordWriter {
+        RecordWriter {
+            head,
+            buf: Vec::new(),
+            head_at: None,
+        }
+    }
+
+    /// The next piece's place and room.
+    fn next(&self, l: &Layout, seal: &Seal, want: usize) -> (u64, usize) {
+        match self.head_at {
+            None => l.piece_place(seal, self.head.pos, head_fields(&self.head, false).len(), want, false),
+            Some(_) => l.piece_place(seal, self.head.pos, PIECE_FIELDS, want, true),
+        }
+    }
+
+    fn lay(&mut self, l: &mut Layout, seal: &Seal, at: u64, n: usize, last: bool) {
+        let body: Vec<u8> = self.buf.drain(..n).collect();
+        let h = self.head;
+        match self.head_at {
+            None => {
+                let tag = match (h.moved, h.joined) {
+                    (true, _) => MOVED,
+                    (false, true) => JOINED,
+                    (false, false) => HEAD,
+                };
+                let at = l.item_at(seal, at, tag, h.pos, &head_fields(&h, last), &body);
+                self.head_at = Some((at, n));
+            }
+            Some(_) => {
+                l.item_at(seal, at, PIECE, h.pos, &[u8::from(last)], &body);
+            }
+        }
+    }
+
+    /// Takes `bytes` in, laying out each piece they fill.
+    pub fn write(&mut self, l: &mut Layout, seal: &Seal, mut bytes: &[u8]) {
+        while !bytes.is_empty() {
+            let (at, room) = self.next(l, seal, 1);
+            let take = (room + 1 - self.buf.len().min(room + 1)).min(bytes.len());
+            self.buf.extend_from_slice(&bytes[..take]);
+            bytes = &bytes[take..];
+            if self.buf.len() > room {
+                self.lay(l, seal, at, room, false);
+            }
+        }
+    }
+
+    /// Lays out what is left as the last piece; returns where the head is and how many bytes of the record it holds.
+    pub fn finish(mut self, l: &mut Layout, seal: &Seal) -> (u64, usize) {
+        let (at, room) = self.next(l, seal, self.buf.len().min(1));
+        debug_assert!(self.buf.len() <= room);
+        let n = self.buf.len();
+        self.lay(l, seal, at, n, true);
+        self.head_at.expect("a record laid out has a head")
     }
 }
 
@@ -547,28 +596,34 @@ impl<'a> Scanner<'a> {
                 self.prev = 0;
                 Ok(Some((start, Found::Gap)))
             }
-            RECORD | MOVED | PIECE | MOVED_PIECE | JOINED | JOINED_PIECE | CLEANED | REMOVED => {
+            HEAD | MOVED | JOINED | PIECE | CLEANED | REMOVED => {
                 let mut at = i + 1;
                 let varint = |e: VarintError| match e {
                     VarintError::Incomplete => ScanError::Cut,
                     VarintError::Invalid(why) => damaged(why),
                 };
                 let delta = get_uvarint(self.bytes, &mut at).map_err(varint)?;
-                let len = get_uvarint(self.bytes, &mut at).map_err(varint)?;
-                let piece = match tag {
-                    PIECE | MOVED_PIECE | JOINED_PIECE => {
-                        let code = *self.bytes.get(at).ok_or(ScanError::Cut)?;
-                        at += 1;
-                        match code {
-                            0 => Piece::First,
-                            1 => Piece::Middle,
-                            2 => Piece::Last,
-                            _ => return Err(damaged("a piece of no place in its record")),
-                        }
-                    }
-                    _ => Piece::Whole,
-                };
                 let pos = self.prev.wrapping_add(unzigzag(delta) as u64);
+                let last_flag = |at: &mut usize| -> Result<bool, ScanError> {
+                    let b = *self.bytes.get(*at).ok_or(ScanError::Cut)?;
+                    *at += 1;
+                    match b {
+                        0 => Ok(false),
+                        1 => Ok(true),
+                        _ => Err(damaged("a piece neither last nor not")),
+                    }
+                };
+                let fields = match tag {
+                    HEAD | MOVED | JOINED => {
+                        let nth = get_uvarint(self.bytes, &mut at).map_err(varint)?;
+                        let nth = u32::try_from(nth).map_err(|_| damaged("a record's place among those at its position"))?;
+                        let count = get_uvarint(self.bytes, &mut at).map_err(varint)?;
+                        Some((nth, count, last_flag(&mut at)?))
+                    }
+                    PIECE => Some((0, 0, last_flag(&mut at)?)),
+                    _ => None,
+                };
+                let len = get_uvarint(self.bytes, &mut at).map_err(varint)?;
                 let head_end = at;
                 let end = usize::try_from(len)
                     .ok()
@@ -576,9 +631,7 @@ impl<'a> Scanner<'a> {
                     .ok_or_else(|| damaged("an item longer than a file"))?;
                 let sealed = self.bytes.get(head_end..end).ok_or(ScanError::Cut)?;
                 let item_end = self.base + end as u64;
-                if !start.is_multiple_of(self.block)
-                    && block_start(self.block, start) != block_start(self.block, item_end - 1)
-                {
+                if block_start(self.block, start) != block_start(self.block, item_end - 1) {
                     return Err(damaged("an item crosses a block boundary"));
                 }
                 let mut aad = self.bytes[i..head_end].to_vec();
@@ -589,23 +642,28 @@ impl<'a> Scanner<'a> {
                 }
                 let mut p = 0;
                 let mut v = || get_uvarint(&body, &mut p).map_err(|_| damaged("a cleaning mark"));
-                let item = match tag {
-                    CLEANED => {
-                        let (file, lo, hi) = (v()?, v()?, v()?);
-                        Item::Cleaned { file, lo, hi }
-                    }
-                    REMOVED => Item::Removed { file: v()? },
-                    _ => Item::Record {
+                let item = match (tag, fields) {
+                    (CLEANED, _) => Item::Cleaned { file: v()? },
+                    (REMOVED, _) => Item::Removed { file: v()? },
+                    (PIECE, Some((_, _, last))) => Item::Piece {
                         pos,
-                        moved: tag == MOVED || tag == MOVED_PIECE,
-                        joined: tag == JOINED || tag == JOINED_PIECE,
+                        last,
                         payload: body,
-                        piece,
                     },
+                    (_, Some((nth, count, last))) => Item::Head {
+                        pos,
+                        nth,
+                        count,
+                        joined: tag == JOINED,
+                        moved: tag == MOVED,
+                        last,
+                        payload: body,
+                    },
+                    _ => unreachable!("every record item has its fields"),
                 };
                 self.crc = crc32c::crc32c_append(self.crc, &self.bytes[i..end]);
                 self.prev = pos;
-                self.offset = after(self.block, start, item_end);
+                self.offset = item_end;
                 if self.offset.is_multiple_of(self.block) {
                     self.prev = 0;
                 }

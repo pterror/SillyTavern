@@ -1,4 +1,3 @@
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::val::Val;
 
@@ -258,12 +257,13 @@ unsafe impl Sync for Mem {}
 
 impl Default for Mem {
     fn default() -> Self {
-        static SEED: AtomicU64 = AtomicU64::new(0);
         Mem {
             nodes: Nodes::default(),
             head: [NIL; MAX_HEIGHT],
             tail: NIL,
-            rng: SEED.fetch_add(0x9e37_79b9_7f4a_7c15, Ordering::Relaxed),
+            // Heights depend on no key and on nothing outside the buffer, so what a buffer allocates is a function of
+            // what it was given, the same in every run.
+            rng: 0,
             chunks: Vec::new(),
             base: std::ptr::null_mut(),
             used: 0,

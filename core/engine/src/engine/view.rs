@@ -144,15 +144,21 @@ impl<'a> View<'a> {
         })
     }
 
-    /// The record at `pos`, read through this view's position index; `None` when no record has it or it was
+    /// The part at `pos`, read through this view's index of records; `None` when no record has it or it was
     /// released.
     pub fn record(&self, pos: u64) -> EngineResult<Option<Vec<u8>>> {
         let log = self.log.ok_or(EngineError::Closed)?;
         log.inner.record(self, log, pos)
     }
 
-    /// Calls `f` with each record after position `after` in position order, read through this view's position
-    /// index, released ones left out, until `f` returns false. Each block is read once; `f` may read the keyspace.
+    /// The record of no position at `at`, while something holds it.
+    pub fn held(&self, at: super::RecordAt) -> EngineResult<Option<Vec<u8>>> {
+        let log = self.log.ok_or(EngineError::Closed)?;
+        log.inner.held(self, log, at)
+    }
+
+    /// Calls `f` with each part after position `after` in position order, read through this view's index of
+    /// records, released ones left out, until `f` returns false. `f` may read the keyspace.
     pub fn visit_records(&self, after: u64, f: impl FnMut(u64, &[u8]) -> bool) -> EngineResult<()> {
         let log = self.log.ok_or(EngineError::Closed)?;
         log.inner.visit_records(self, log, after, f)
@@ -223,8 +229,8 @@ impl RankedScan<'_> {
     }
 }
 
-/// A record deriving releases: its position, its length, the tag it is released with (0 for none), and whether
-/// its bytes must leave the log.
+/// A position deriving releases: its position, its part's length, the tag it is released with (0 for none), and
+/// whether its bytes must leave the log.
 #[derive(Clone, Copy)]
 pub(super) struct Release {
     pub pos: u64,
@@ -233,9 +239,20 @@ pub(super) struct Release {
     pub purge: bool,
 }
 
-/// The first byte of an `Out`'s pending keys of a release, by position, and of a purged tag, by tag.
+/// The first byte of an `Out`'s pending keys of a release, by position, of a held record's release, by its place,
+/// and of a purged tag, by tag.
 pub(super) const PENDING_RELEASE: u8 = b'R';
+pub(super) const PENDING_HELD: u8 = b'H';
 pub(super) const PENDING_TAG: u8 = b'T';
+
+/// The record and length a pending release of a held record holds.
+pub(super) fn decode_held(k: &[u8], v: &[u8]) -> Option<(super::RecordAt, u64)> {
+    let pos = u64::from_be_bytes(k.get(1..9)?.try_into().ok()?);
+    let nth = u32::from_be_bytes(k.get(9..13)?.try_into().ok()?);
+    let mut at = 0;
+    let len = crate::varint::get_uvarint(v, &mut at).ok()?;
+    Some((super::RecordAt { pos, nth }, len))
+}
 
 fn pending_key(kind: u8, n: u64) -> Vec<u8> {
     let mut k = vec![kind];
@@ -264,6 +281,8 @@ pub struct Out {
     /// spills as `lay` does, so a commit may release any number of records.
     pub(super) pending: Layered,
     pub(super) forget: bool,
+    /// Whether the commit's record, of no position, is held.
+    pub(super) held: bool,
     /// Why the commit is refused, when it wrote where the user may not.
     pub(super) refused: Option<String>,
     writes: usize,
@@ -423,22 +442,38 @@ impl Out {
         self.push(key, Val::AddMap(slots));
     }
 
-    /// Releases the record at `pos`, whose bytes were `len` long: nothing reads it again, and cleaning drops
-    /// it. A record is released once; released again in the same commit, the last release stands. `tag` is the
-    /// caller's (0 for none): [`Out::purge_tagged`] finds the released records of a tag while their bytes are in
-    /// the log.
+    /// Releases the part at `pos`, whose bytes were `len` long: nothing reads it again, and cleaning drops it,
+    /// with its record once none of the record's parts is left. A position is released once; released again in
+    /// the same commit, the last release stands. `tag` is the caller's (0 for none): [`Out::purge_tagged`] finds
+    /// the released parts of a tag while their bytes are in the log.
     pub fn release(&mut self, pos: u64, len: u64, tag: u64) {
         self.pend_release(pos, len, tag, false);
     }
 
-    /// Releases the record at `pos` as [`Out::release`] does, and its bytes leave the log: its file is cleaned
-    /// once runs cover all of it, whatever share of it is released; when it is the file being written, that file is
+    /// Releases the part at `pos` as [`Out::release`] does, and its bytes leave the log: its file is cleaned once
+    /// runs cover all of it, whatever share of it is released; when it is the file being written, that file is
     /// ended after this commit's group.
     pub fn purge(&mut self, pos: u64, len: u64, tag: u64) {
         self.pend_release(pos, len, tag, true);
     }
 
-    /// The bytes of every record released with `tag` and still in the log leave it, as a purge's do.
+    /// Keeps this commit's record, of no position, which is released as the commit ends unless something holds
+    /// it: [`View::held`] reads it until [`Out::release_held`].
+    pub fn hold(&mut self) {
+        self.held = true;
+    }
+
+    /// Releases the record of no position at `at`, `len` bytes long, which a commit held.
+    pub fn release_held(&mut self, at: super::RecordAt, len: u64) {
+        let mut k = vec![PENDING_HELD];
+        k.extend_from_slice(&at.pos.to_be_bytes());
+        k.extend_from_slice(&at.nth.to_be_bytes());
+        let mut v = Vec::new();
+        crate::varint::put_uvarint(&mut v, len);
+        self.pend(k, v);
+    }
+
+    /// The bytes of every part released with `tag` and still in the log leave it, as a purge's do.
     pub fn purge_tagged(&mut self, tag: u64) {
         self.pend(pending_key(PENDING_TAG, tag), Vec::new());
     }

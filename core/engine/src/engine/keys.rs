@@ -15,25 +15,22 @@ pub fn is_sys(key: &[u8]) -> bool {
     key >= USER_END
 }
 
-/// The first record of its own a log file holds: `pos` is its position. Its value is the file.
-const FILE: u8 = b'F';
-/// A block of a log file holding the first records of its own: `pos` is the first. Its value is the block's
-/// offset in the file the `FILE` entry at or before `pos` names.
-const NATIVE: u8 = b'N';
-/// Where a record cleaning moved now is. Its value is a location.
-const MOVED: u8 = b'M';
-/// A record the user released, by the file it is in. Its value is the tag it was released with, empty for none.
+/// A record, by the first position it holds and which of the records starting there it is. Its value is where it
+/// is and how many positions it holds. A record of no position has one only while something holds it.
+const RECORD: u8 = b'N';
+/// A position the user released, by the file its record is in. Its value is the tag it was released with, empty
+/// for none.
 const RELEASED: u8 = b'D';
-/// A released record by the tag it was released with, while its bytes are in the log. Its value is the file.
+/// A released position by the tag it was released with, while its bytes are in the log. Its value is the file.
 const TAGGED: u8 = b'T';
-/// What a log file holds: slot 0 the bytes of every record written to it, slot 1 of those released.
+/// What a log file holds: slot 0 the bytes of every record's parts written to it, slot 1 of those released.
 const ACCOUNT: u8 = b'A';
-/// A log file to clean: its released share is enough, or it held a purged record.
+/// A log file to clean: its released share is enough, or it held a purged part.
 const QUEUED: u8 = b'Q';
 /// A cleaned log file to remove once runs cover the log past the location its value holds.
 const GONE: u8 = b'G';
-/// The last position given, as a maximum.
-const LAST: u8 = b'S';
+/// Where the next record goes: the next position given, and how many records of no position start there.
+const NEXT: u8 = b'S';
 /// The log location the last commit that forgot what it deleted ends at, as a maximum.
 const FORGET: u8 = b'P';
 
@@ -52,28 +49,39 @@ fn part(k: &[u8], i: usize) -> Option<u64> {
     k.get(2 + 8 * i..10 + 8 * i).map(|b| u64::from_be_bytes(b.try_into().unwrap()))
 }
 
-pub fn file(first: u64) -> Vec<u8> {
-    key(FILE, &[first])
+pub fn record(pos: u64, nth: u32) -> Vec<u8> {
+    let mut k = key(RECORD, &[pos]);
+    k.extend_from_slice(&nth.to_be_bytes());
+    k
 }
 
-pub fn file_pos(k: &[u8]) -> Option<u64> {
-    (k.len() == 10 && k[1] == FILE).then(|| part(k, 0)).flatten()
+/// The keys of the records starting at positions `lo..=hi`.
+pub fn records(lo: u64, hi: u64) -> (Vec<u8>, Vec<u8>) {
+    let end = match hi.checked_add(1) {
+        Some(h) => key(RECORD, &[h]),
+        None => vec![SYS, RECORD + 1],
+    };
+    (key(RECORD, &[lo]), end)
 }
 
-pub fn native(pos: u64) -> Vec<u8> {
-    key(NATIVE, &[pos])
+/// The first position and place of a record's key.
+pub fn record_at(k: &[u8]) -> Option<(u64, u32)> {
+    (k.len() == 14 && k[1] == RECORD).then(|| Some((part(k, 0)?, u32::from_be_bytes(k[10..14].try_into().ok()?))))?
 }
 
-pub fn native_pos(k: &[u8]) -> Option<u64> {
-    (k.len() == 10 && k[1] == NATIVE).then(|| part(k, 0)).flatten()
+/// A record's entry: where it is and how many positions it holds.
+pub fn record_value(loc: u64, count: u64) -> Vec<u8> {
+    let mut b = Vec::new();
+    put_uvarint(&mut b, loc);
+    put_uvarint(&mut b, count);
+    b
 }
 
-pub fn moved(pos: u64) -> Vec<u8> {
-    key(MOVED, &[pos])
-}
-
-pub fn moved_pos(k: &[u8]) -> Option<u64> {
-    (k.len() == 10 && k[1] == MOVED).then(|| part(k, 0)).flatten()
+pub fn record_of(b: &[u8]) -> Option<(u64, u64)> {
+    let mut at = 0;
+    let loc = get_uvarint(b, &mut at).ok()?;
+    let count = get_uvarint(b, &mut at).ok()?;
+    (at == b.len()).then_some((loc, count))
 }
 
 pub fn released(file: u64, pos: u64) -> Vec<u8> {
@@ -124,8 +132,23 @@ pub fn file_of_key(k: &[u8]) -> Option<u64> {
     part(k, 0)
 }
 
-pub fn last() -> Vec<u8> {
-    vec![SYS, LAST]
+pub fn next() -> Vec<u8> {
+    vec![SYS, NEXT]
+}
+
+/// The next record's place as its entry holds it.
+pub fn next_value(pos: u64, nth: u32) -> Vec<u8> {
+    let mut b = Vec::new();
+    put_uvarint(&mut b, pos);
+    put_uvarint(&mut b, u64::from(nth));
+    b
+}
+
+pub fn next_of(b: &[u8]) -> Option<(u64, u32)> {
+    let mut at = 0;
+    let pos = get_uvarint(b, &mut at).ok()?;
+    let nth = u32::try_from(get_uvarint(b, &mut at).ok()?).ok()?;
+    (at == b.len()).then_some((pos, nth))
 }
 
 pub fn forget() -> Vec<u8> {
