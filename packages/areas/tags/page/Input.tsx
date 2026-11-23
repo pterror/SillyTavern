@@ -28,7 +28,6 @@ export function TagInput(props: { config: InputConfig; old: InputPorts }) {
         (state) => {
             const current = ++request;
             if (!state.open) return;
-            setRows([]);
             setLoading(true);
             setError('');
             void props.old
@@ -64,13 +63,13 @@ export function TagInput(props: { config: InputConfig; old: InputPorts }) {
             open={open()}
             options={rows().map((row) => ({ value: row.value, label: row.value }))}
             status={
-                loading()
-                    ? t('Loading tags...')
-                    : error() !== ''
-                      ? error()
-                      : rows().length === 0
-                        ? t('No tag has that name.')
-                        : ''
+                error() !== ''
+                    ? error()
+                    : rows().length > 0
+                      ? ''
+                      : loading()
+                        ? t('Loading tags...')
+                        : t('No tag has that name.')
             }
             onInput={(value) => {
                 setTerm(value);

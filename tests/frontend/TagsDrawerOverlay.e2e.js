@@ -267,6 +267,34 @@ test.describe('tag suggestion list overlay', () => {
         }
     });
 
+    test('keeps the list one size and place while typing', async ({ page }) => {
+        await openCharacterWithTags(page);
+        try {
+            await openSuggestions(page);
+            /** @type {string[]} */
+            const boxes = [];
+            for (const key of ['', 'e', 't', 'a', 'x']) {
+                if (key) await page.locator('#tagInput').press(key);
+                const frames = await page.evaluate(async () => {
+                    const menu = document.querySelector('.st-autocomplete-menu');
+                    /** @type {string[]} */
+                    const seen = [];
+                    for (let frame = 0; frame < 30; frame++) {
+                        await new Promise(resolve => requestAnimationFrame(resolve));
+                        const box = menu.getBoundingClientRect();
+                        seen.push(`${box.width}x${box.height}@${box.left},${box.top}`);
+                    }
+                    return seen;
+                });
+                boxes.push(...frames);
+            }
+            expect(new Set(boxes).size).toBe(1);
+        } finally {
+            await closeSuggestions(page);
+            await deleteOpenCharacter(page);
+        }
+    });
+
     test('clips nothing with stacked drawers off', async ({ page }) => {
         await setStackedDrawers(page, false);
         await openCharacterWithTags(page);
