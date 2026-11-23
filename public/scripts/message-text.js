@@ -3,7 +3,7 @@ import { chat } from './chat-state.js';
 import { loadChatEditor } from './chat-text/editors.js';
 import { macroValuePieces } from './chat-text/macros.js';
 import { chatHtmlPolicy } from './chat-text/policy.js';
-import { renderedText, showText, stopText, textReader } from './chat-text/surface.js';
+import { MESSAGE_TEXT, REASONING_TEXT, renderedText, showText, stopText, textReader } from './chat-text/surface.js';
 import { cachedMacroSources, MacroValues, macroScopeKey, speakerScope } from './macro-values.js';
 import { withFilledAbout } from './safe-macros.js';
 import { authorshipLookup, macroAuthorshipOf } from './text-authorship.js';
@@ -101,6 +101,9 @@ const macroValueReader = values => ({ get: source => values.read(source) });
  */
 const valuesKey = values => `${macroScopeKey(values.scope())}#${values.version()}`;
 
+/** @type {Readonly<Record<string, string>>} the styles of each kind of a chat's text; a bias has its own */
+const STYLES_OF_KIND = { message: MESSAGE_TEXT, swipe: MESSAGE_TEXT, 'chat-box': MESSAGE_TEXT, reasoning: REASONING_TEXT };
+
 /**
  * @param {string | null} speaker
  * @param {string} kind
@@ -121,6 +124,7 @@ function chatSetup(speaker, kind, values, loreIn = null, authorship = null) {
         macro: macroValuePieces(valueReader, name => withFilledAbout(page.macroPerson(name, { name: speaker ?? '' }), name, valueReader.get), page.t, authorshipLookup(authorship)),
         macroValue: valueReader.get,
         authorship,
+        ...(kind in STYLES_OF_KIND ? { styles: STYLES_OF_KIND[kind] } : {}),
         ...(loreIn ? { overlays: () => [page.loreMarks(loreIn, () => messageDisplayedIn(loreIn)), page.chatLinks(loreIn, () => messageDisplayedIn(loreIn))] } : {}),
         now: () => chatSetup(speaker, kind, values, loreIn, authorship),
     };
@@ -176,7 +180,10 @@ export function showMessageText(element, message, { fade = false, streamedFrom }
     const text = String(message.mes ?? '');
     if (isAppMessage(message)) {
         stopText(element);
-        element.innerHTML = DOMPurify.sanitize(text);
+        const html = document.createElement('div');
+        html.className = MESSAGE_TEXT;
+        html.innerHTML = DOMPurify.sanitize(text);
+        element.replaceChildren(html);
         return;
     }
     displayedMessages.set(element, message);
@@ -357,14 +364,15 @@ export function cardTextSetup(kind, { values, person, styleScope = '' }) {
     const valueReader = macroValueReader(values);
     const macro = macroValuePieces(valueReader, name => withFilledAbout(person(name), name, valueReader.get), page.t);
     const now = () => cardTextSetup(kind, { values, person, styleScope });
+    const drawn = { macro, macroValue: valueReader.get, styles: MESSAGE_TEXT, now };
     if (kind === 'greeting') {
         const grammar = grammarOptions(true);
-        return { key: JSON.stringify([kind, grammar, valuesKey(values)]), grammar, html: MESSAGE_POLICY, macro, macroValue: valueReader.get, now };
+        return { key: JSON.stringify([kind, grammar, valuesKey(values)]), grammar, html: MESSAGE_POLICY, ...drawn };
     }
     if (kind === 'notes') {
-        return { key: JSON.stringify([kind, styleScope, valuesKey(values)]), grammar: {}, html: policyFor(styleScope), macro, macroValue: valueReader.get, now };
+        return { key: JSON.stringify([kind, styleScope, valuesKey(values)]), grammar: {}, html: policyFor(styleScope), ...drawn };
     }
-    return { key: JSON.stringify([kind, valuesKey(values)]), grammar: { encodeTags: true }, html: MESSAGE_POLICY, macro, macroValue: valueReader.get, now };
+    return { key: JSON.stringify([kind, valuesKey(values)]), grammar: { encodeTags: true }, html: MESSAGE_POLICY, ...drawn };
 }
 
 /**

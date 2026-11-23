@@ -32,9 +32,25 @@ import { authorshipLookup } from '../text-authorship.js';
  * @property {() => Overlay[]} [overlays] the overlays of a reader made for a container
  * @property {() => TextSetup} [now] the setup as the settings it reads are now: what a text shown with this one is
  *   drawn with again when they change (`textSettingsChanged`); none for a setup that reads no settings
+ * @property {string} [styles] the classes whose rules style the text, on the element it is read in and an editor's
+ *   content alike: `MESSAGE_TEXT` or `REASONING_TEXT`; none for text drawn without chat's styles
  */
 
-export const TEXT_CLASS = 'chat-text';
+const TEXT_CLASS = 'chat-text';
+
+/** The class of chat's styles for message text: how each construct a message draws looks, apart from its box */
+export const MESSAGE_TEXT = 'message-text';
+
+/** The classes of a reasoning's text: message text, in reasoning's colours */
+export const REASONING_TEXT = `${MESSAGE_TEXT} reasoning-text`;
+
+/**
+ * @param {TextSetup} setup
+ * @returns {string} the classes of the element a text of the setup is drawn in
+ */
+export function textClasses(setup) {
+    return setup.styles ? `${TEXT_CLASS} ${setup.styles}` : TEXT_CLASS;
+}
 
 /** @type {Map<string, import('@lezer/markdown').MarkdownParser>} */
 const grammars = new Map();
@@ -68,7 +84,7 @@ function createReader(setup, overlays) {
         grammar: grammarOf(setup.grammar),
         look: lookOf(setup),
         overlays: [codeHighlighting, ...overlays],
-        textClass: TEXT_CLASS,
+        textClass: textClasses(setup),
     });
     readers.set(made.element, made);
     return made;
