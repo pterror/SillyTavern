@@ -2183,6 +2183,7 @@ export function updateMessageBlock(messageId, message, { rerenderMessage = true 
 
     updateReasoningUI(messageElement);
     updateMessageItemizedPromptButton(message, { messageId, messageElement });
+    updateMessageBookmarkButton(message, messageElement);
     updateLoreMark(message, messageElement);
     renderMessageCount(messageElement, message);
 
@@ -2664,6 +2665,18 @@ export function updateMessageItemizedPromptButton(message, { messageId = chat.in
 }
 
 /**
+ * Fills the bookmark button on a bookmarked message and names its bookmark in the title.
+ * @param {ChatMessage} message
+ * @param {JQuery<HTMLElement>} messageElement
+ */
+export function updateMessageBookmarkButton(message, messageElement) {
+    const name = message?.extra?.bookmark_link;
+    const button = messageElement.find('.mes_bookmark_add');
+    button.toggleClass('fa-solid', Boolean(name)).toggleClass('fa-regular', !name);
+    button.attr('title', name ? t`Bookmarked: ${name}` : t`Bookmark this message`);
+}
+
+/**
  * Adds a single message to the chat.
  * @param {ChatMessage} mes Message object
  * @param {object} [options] Options
@@ -2846,6 +2859,7 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
     }
 
     updateMessageItemizedPromptButton(mes, { messageId, messageElement });
+    updateMessageBookmarkButton(mes, messageElement);
     updateLoreMark(mes, messageElement);
 
     messageElement.find('.avatar img').on('error', function () {
