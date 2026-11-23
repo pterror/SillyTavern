@@ -1,8 +1,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import fs from 'node:fs';
 import fsPromises from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
+import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {typeof import('../src/local-import-copy.js')} */
 let localImportCopy;
@@ -28,7 +28,7 @@ describe('copyCharacterFile', () => {
     let targetPath;
 
     beforeEach(() => {
-        tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-local-import-copy-'));
+        tempDir = fs.mkdtempSync(path.join(testTmpdir(), 'st-local-import-copy-'));
         sourcePath = path.join(tempDir, 'source.png');
         targetPath = path.join(tempDir, 'target.png');
         fs.writeFileSync(sourcePath, 'character-bytes');

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
@@ -8,8 +7,9 @@ import { loadEngine } from '../engine/load.js';
 import { ChatEngine, defaultSessionKey } from './chat-engine.js';
 import { requestSession, SessionHeaderMissing, SESSION_DELETED_HEADER, SESSION_MOVED_HEADER } from './request-session.js';
 import { fakeOwners } from './chat-test-people.js';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'request-session-test-'));
+const root = fs.mkdtempSync(path.join(testTmpdir(), 'request-session-test-'));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const people = { speakers: async () => new Map(), byAvatar: async () => new Map() };

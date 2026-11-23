@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { TEXTGEN_TYPES } from './constants.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -135,7 +136,6 @@ try {
 
 const http = await import('node:http');
 const fs = await import('node:fs');
-const os = await import('node:os');
 const express = (await import('express')).default;
 
 const {
@@ -160,7 +160,7 @@ const openRouterModels = await import('./openrouter-models.js').catch(error => {
 });
 openRouterModels.rememberOpenRouterModels?.([]);
 
-const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tokenizer-resolve-test-'));
+const tmpRoot = fs.mkdtempSync(path.join(testTmpdir(), 'tokenizer-resolve-test-'));
 const directories = /** @type {any} */ ({ root: tmpRoot });
 
 /**

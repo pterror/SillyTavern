@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 import { appendFileAttachments, readFileAttachment } from './file-attachment-inline.js';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 function makeFilesDir() {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'st-file-attachment-inline-test-'));
+    const root = fs.mkdtempSync(path.join(testTmpdir(), 'st-file-attachment-inline-test-'));
     const filesDir = path.join(root, 'user', 'files');
     fs.mkdirSync(filesDir, { recursive: true });
     return { root, files: filesDir };

@@ -1,11 +1,11 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { USER_DIRECTORY_TEMPLATE } from './constants.js';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -20,7 +20,7 @@ const { presetPorts } = await import('./preset-ui-ports.js');
 const CONTENT = path.join(here, '../default/content');
 const SHIPPED = JSON.parse(fs.readFileSync(path.join(CONTENT, 'settings.json'), 'utf8'));
 setStoreEngine(() => loadEngine().binding);
-const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'settings-document-test-'));
+const dataRoot = fs.mkdtempSync(path.join(testTmpdir(), 'settings-document-test-'));
 after(async () => {
     await closeUserStores();
     fs.rmSync(dataRoot, { recursive: true, force: true });

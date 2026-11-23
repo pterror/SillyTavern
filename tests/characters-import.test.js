@@ -1,9 +1,9 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import process from 'node:process';
 import { Buffer } from 'node:buffer';
+import { testTmpdir } from './util/temp-run-root.js';
 
 const originalCwd = process.cwd();
 afterAll(() => process.chdir(originalCwd));
@@ -41,7 +41,7 @@ beforeAll(async () => {
     const multer = (await import('multer')).default;
     const app = express();
 
-    const uploadsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-characters-import-test-uploads-'));
+    const uploadsDir = fs.mkdtempSync(path.join(testTmpdir(), 'st-characters-import-test-uploads-'));
     app.use(multer({ dest: uploadsDir }).single('avatar'));
     app.use(express.json());
     app.use((req, res, next) => {

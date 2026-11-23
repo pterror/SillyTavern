@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { afterAll, beforeAll, describe, expect, test } from '@jest/globals';
 
 import { ASSET_VERSION_PARAM, FrontendAssets, frontendAssetMiddleware } from '../src/frontend-assets.js';
+import { testTmpdir } from './util/temp-run-root.js';
 
 let root;
 let publicDirectory;
@@ -31,7 +31,7 @@ function makeAssets() {
 }
 
 beforeAll(() => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), 'st-frontend-assets-'));
+    root = fs.mkdtempSync(path.join(testTmpdir(), 'st-frontend-assets-'));
     publicDirectory = path.join(root, 'public');
     write(path.join(publicDirectory, 'index.html'), '<html><head><link href="style.css" rel="stylesheet"></head><body><script type="module" src="script.js"></script><a href="#top">x</a><img src="https://example.com/a.png"></body></html>');
     write(path.join(publicDirectory, 'script.js'), 'import "./scripts/a.js";');

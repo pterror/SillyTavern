@@ -1,8 +1,8 @@
 import { describe, test, expect, jest, beforeAll, afterAll, beforeEach, afterEach } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import { installBrowserStorage } from './util/browser-storage.js';
+import { testTmpdir } from './util/temp-run-root.js';
 
 const USER_HANDLE = 'tag-ids-normalize-test-user';
 
@@ -59,7 +59,7 @@ beforeAll(async () => {
     const express = (await import('express')).default;
     const multer = (await import('multer')).default;
     const app = express();
-    app.use(multer({ dest: fs.mkdtempSync(path.join(os.tmpdir(), 'st-tag-ids-normalize-uploads-')) }).single('avatar'));
+    app.use(multer({ dest: fs.mkdtempSync(path.join(testTmpdir(), 'st-tag-ids-normalize-uploads-')) }).single('avatar'));
     app.use(express.json());
     app.use((req, res, next) => {
         req.user = { directories, profile: { handle: `test-user-${path.basename(directories.root)}` } };

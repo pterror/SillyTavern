@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, afterEach, describe, test, expect, jest } from '@jest/globals';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {import('../src/endpoints/chats.js')} */
 let chats;
@@ -23,7 +23,7 @@ describe('getChatInfo', () => {
     let chatFile;
 
     beforeEach(() => {
-        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-chat-info-'));
+        tmpDir = fs.mkdtempSync(path.join(testTmpdir(), 'st-chat-info-'));
         chatFile = path.join(tmpDir, 'chat.jsonl');
     });
 

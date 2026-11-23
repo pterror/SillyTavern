@@ -1,8 +1,8 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, test } from '@jest/globals';
 import { serverRoutes, uncalledServerRoutes } from '../scripts/server-routes.mjs';
+import { testTmpdir } from './util/temp-run-root.js';
 
 describe('server routes', () => {
     test('are each called by the app', () => {
@@ -11,7 +11,7 @@ describe('server routes', () => {
 });
 
 describe('uncalledServerRoutes', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'st-server-routes-'));
+    const root = fs.mkdtempSync(path.join(testTmpdir(), 'st-server-routes-'));
     afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 
     /** @param {Record<string, string>} tree */

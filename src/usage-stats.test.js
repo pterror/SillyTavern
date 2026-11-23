@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 import express from 'express';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 
 const { keepOldStatsFile, STATS_BACKUP_FILE } = await import('./old-stats-file.js');
@@ -13,7 +13,7 @@ const engineBinding = (await import('../engine/load.js')).loadEngine().binding;
 stores.setStoreEngine(() => engineBinding);
 const { seedMessages } = await import('../tests/converted-user.fixture.js');
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-stats-test-'));
+const root = fs.mkdtempSync(path.join(testTmpdir(), 'usage-stats-test-'));
 const directories = { root };
 const SESSION = '0b6f3c1e-8a52-4d1b-9c3e-2f7a6d5e4c3b';
 const VIEW = 'usageStats.stats';

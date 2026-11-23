@@ -1,8 +1,8 @@
 import { describe, test, expect, jest, beforeAll, beforeEach, afterEach, afterAll } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import process from 'node:process';
+import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {(() => void) | null} */
 let capturedOnOverflow = null;
@@ -58,7 +58,7 @@ describe('local-import-scan watcher overflow during a pass', () => {
     });
 
     beforeEach(() => {
-        sourceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-local-import-scan-overflow-watched-'));
+        sourceDir = fs.mkdtempSync(path.join(testTmpdir(), 'st-local-import-scan-overflow-watched-'));
         capturedOnOverflow = null;
         delete process.env.SILLYTAVERN_LOCALIMPORT_ENABLED;
         delete process.env.SILLYTAVERN_LOCALIMPORT_DIRECTORIES;

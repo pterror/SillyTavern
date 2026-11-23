@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, test } from '@jest/globals';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {typeof import('../src/user-stores.js')} */
 let stores;
@@ -49,7 +49,7 @@ async function storeCardCopy(lib, name, data) {
 }
 
 test('deletes lorebook copies of card books and their links', async () => {
-    const data = fs.mkdtempSync(path.join(os.tmpdir(), 'st-card-copies-conversion-'));
+    const data = fs.mkdtempSync(path.join(testTmpdir(), 'st-card-copies-conversion-'));
     made.push(data);
     const root = path.join(data, 'u');
     const directories = /** @type {any} */ ({ root });

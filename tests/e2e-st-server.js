@@ -1,12 +1,12 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { realTmpdir } from './util/temp-run-root.js';
+import { testCacheDir } from './util/temp-run-root.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // The page build of the repo's own folder is the one a running server serves; a test server builds its own.
-const uiDist = path.join(realTmpdir(), 'st-e2e-ui');
+const uiDist = testCacheDir('e2e-ui');
 const loopbackOnly = path.join(path.dirname(fileURLToPath(import.meta.url)), 'e2e-loopback-only.js');
 
 /**
@@ -30,24 +30,12 @@ function getFreePort() {
 }
 
 /**
- * @returns {[string, string[]]}
- */
-function pdeathPrefix() {
-    if (process.platform === 'linux' && spawnSync('setpriv', ['--version'], { stdio: 'ignore' }).status === 0) {
-        return ['setpriv', ['--pdeathsig', 'KILL', '--', process.execPath]];
-    }
-    return [process.execPath, []];
-}
-
-/**
  * @param {string} dataRoot
  * @returns {Promise<{ baseURL: string, stop: () => Promise<void> }>}
  */
 export async function startServer(dataRoot) {
     const port = await getFreePort();
-    const [command, prefix] = pdeathPrefix();
-    const server = spawn(command, [
-        ...prefix,
+    const server = spawn(process.execPath, [
         '--import', pathToFileURL(loopbackOnly).href,
         'server.js',
         '--dataRoot', dataRoot,

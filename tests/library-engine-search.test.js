@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeAll, beforeEach, afterEach } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {typeof import('../src/library-engine.js')} */
 let lib;
@@ -18,7 +18,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-library-search-test-'));
+    tempDir = fs.mkdtempSync(path.join(testTmpdir(), 'st-library-search-test-'));
     library = await lib.LibraryEngine.open(engine, path.join(tempDir, 'store'));
 });
 

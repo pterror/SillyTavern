@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from '@jest/globals';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
+import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
@@ -65,9 +66,8 @@ function makeStoreInOwnProcess(dir) {
 
 test('rejects a store from before greeting ids until converted', async () => {
     const fs = await import('node:fs');
-    const os = await import('node:os');
     const stores = await import('../src/user-stores.js');
-    const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'st-greeting-choice-script-'));
+    const dataRoot = fs.mkdtempSync(path.join(testTmpdir(), 'st-greeting-choice-script-'));
     try {
         const root = path.join(dataRoot, 'u');
         makeStoreInOwnProcess(path.join(root, stores.STORE_DIR));
@@ -166,9 +166,8 @@ test('drops a link to a greeting whose text differs in whitespace', async () => 
 
 test('adds the links to a store converted by the first script version', async () => {
     const fs = await import('node:fs');
-    const os = await import('node:os');
     const stores = await import('../src/user-stores.js');
-    const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'st-greeting-links-script-'));
+    const dataRoot = fs.mkdtempSync(path.join(testTmpdir(), 'st-greeting-links-script-'));
     try {
         const root = path.join(dataRoot, 'u');
         const dir = path.join(root, stores.STORE_DIR);

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { userImageFile, userImageUrl } from './user-image-path.js';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'st-user-image-path-'));
+const root = fs.mkdtempSync(path.join(testTmpdir(), 'st-user-image-path-'));
 const directories = /** @type {any} */ ({ root, userImages: path.join(root, 'user/images') });
 fs.mkdirSync(directories.userImages, { recursive: true });
 try {

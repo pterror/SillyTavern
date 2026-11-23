@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeAll } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import { testTmpdir } from './util/temp-run-root.js';
 
 const handle = 'backup-test-user';
 let backupsDir;
@@ -9,7 +9,7 @@ let backupsDir;
 let isDuplicateBackup;
 
 beforeAll(async () => {
-    globalThis.DATA_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'st-settings-backup-latest-test-'));
+    globalThis.DATA_ROOT = fs.mkdtempSync(path.join(testTmpdir(), 'st-settings-backup-latest-test-'));
     const { getUserDirectories } = await import('../src/users.js');
     backupsDir = getUserDirectories(handle).backups;
     fs.mkdirSync(backupsDir, { recursive: true });

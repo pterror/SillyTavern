@@ -1,9 +1,9 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import process from 'node:process';
 import { Buffer } from 'node:buffer';
+import { testTmpdir } from './util/temp-run-root.js';
 
 const originalCwd = process.cwd();
 afterAll(() => process.chdir(originalCwd));
@@ -544,7 +544,7 @@ describe('initializeLocalImportScan / disposeLocalImportScan', () => {
     beforeAll(async () => {
         const { loadEngine } = await import('../engine/load.js');
         stores.setStoreEngine(() => loadEngine().binding);
-        dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'st-local-import-scan-boot-test-'));
+        dataRoot = fs.mkdtempSync(path.join(testTmpdir(), 'st-local-import-scan-boot-test-'));
         globalThis.DATA_ROOT = dataRoot;
         userDirectories = users.getUserDirectories(constants.DEFAULT_USER.handle);
         userCharactersDir = userDirectories.characters;
@@ -561,7 +561,7 @@ describe('initializeLocalImportScan / disposeLocalImportScan', () => {
     const userCharacters = () => charactersOf(userDirectories);
 
     beforeEach(() => {
-        sourceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-local-import-scan-boot-watched-'));
+        sourceDir = fs.mkdtempSync(path.join(testTmpdir(), 'st-local-import-scan-boot-watched-'));
         delete process.env.SILLYTAVERN_LOCALIMPORT_ENABLED;
         delete process.env.SILLYTAVERN_LOCALIMPORT_DIRECTORIES;
         delete process.env.SILLYTAVERN_LOCALIMPORT_WATCHENABLED;

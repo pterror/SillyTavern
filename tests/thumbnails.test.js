@@ -1,8 +1,8 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import zlib from 'node:zlib';
+import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
@@ -128,7 +128,7 @@ beforeAll(async () => {
     const app = express();
     app.use(express.json({ limit: '50mb' }));
     const multer = (await import('multer')).default;
-    app.use(multer({ dest: fs.mkdtempSync(path.join(os.tmpdir(), 'st-thumbnail-uploads-')) }).single('avatar'));
+    app.use(multer({ dest: fs.mkdtempSync(path.join(testTmpdir(), 'st-thumbnail-uploads-')) }).single('avatar'));
     app.use((req, res, next) => {
         req.user = user.user;
         next();
@@ -296,7 +296,7 @@ describe('GET /thumbnail/<hash>.<spec>.webp', () => {
 
 describe('thumbnail cache', () => {
     test('evicts the least recently served thumbnails past its size', async () => {
-        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-thumbnail-cache-'));
+        const dir = fs.mkdtempSync(path.join(testTmpdir(), 'st-thumbnail-cache-'));
         try {
             const at = Date.now() / 1000;
             for (const [i, name] of ['old', 'mid', 'new'].entries()) {
@@ -424,7 +424,7 @@ describe('crops', () => {
         const { default: extract } = await import('png-chunks-extract');
         const imageChunks = (/** @type {Buffer} */ png) => extract(new Uint8Array(png)).filter(c => c.name !== 'tEXt');
         expect(imageChunks(exported)).toEqual(imageChunks(image));
-        const file = path.join(os.tmpdir(), `st-export-${Date.now()}.png`);
+        const file = path.join(testTmpdir(), `st-export-${Date.now()}.png`);
         fs.writeFileSync(file, exported);
         try {
             expect(JSON.parse(await parse(file, 'png')).data.extensions.avatar_crop).toEqual(crop);

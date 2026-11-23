@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mock } from 'node:test';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'st-tokenizer-sources-'));
+const dataRoot = fs.mkdtempSync(path.join(testTmpdir(), 'st-tokenizer-sources-'));
 globalThis.DATA_ROOT = dataRoot;
 const cacheDir = path.join(dataRoot, '_cache');
-const userRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'st-tokenizer-sources-user-'));
+const userRoot = fs.mkdtempSync(path.join(testTmpdir(), 'st-tokenizer-sources-user-'));
 
 /** @type {{ url: string, authorization: string | undefined }[]} */
 const requests = [];

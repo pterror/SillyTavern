@@ -1,7 +1,6 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 import { loadEngine } from '../../engine/load.js';
@@ -13,8 +12,9 @@ import { profilesFromUpstream } from './connection-catalogs.js';
 import { regexPresetsFromUpstream } from './regex.js';
 import { quickReplySetFromUpstream } from './quick-replies.js';
 import { draft } from './entity-draft.js';
+import { testTmpdir } from '../../tests/util/temp-run-root.js';
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'model-store-test-'));
+const root = fs.mkdtempSync(path.join(testTmpdir(), 'model-store-test-'));
 const CONTENT = path.join(import.meta.dirname, '../../default/content');
 /** @type {LibraryEngine[]} */
 const opened = [];

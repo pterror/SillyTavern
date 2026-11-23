@@ -1,16 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 import express from 'express';
+import { testTmpdir } from '../../tests/util/temp-run-root.js';
 
 const { router } = await import('./editor-presets.js');
 
 /** @returns {{ app: import('express').Express, file: string }} */
 function buildApp() {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'st-editor-presets-test-'));
+    const root = fs.mkdtempSync(path.join(testTmpdir(), 'st-editor-presets-test-'));
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {

@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { loadEngine } from '../engine/load.js';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 const { LibraryEngine } = await import('./library-engine.js');
 const { ChatEngine } = await import('./chat-engine.js');
 const { libraryPeople } = await import('./chat-people.js');
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chat-people-test-'));
+const root = fs.mkdtempSync(path.join(testTmpdir(), 'chat-people-test-'));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const card = name => JSON.stringify({ name, description: '', personality: '', scenario: '', first_mes: 'Hello.', mes_example: '', spec: 'chara_card_v2', spec_version: '2.0', data: { name, description: '', personality: '', scenario: '', first_mes: 'Hello.', mes_example: '', creator_notes: '', system_prompt: '', post_history_instructions: '', alternate_greetings: [], tags: [], creator: '', character_version: '', extensions: {} } });

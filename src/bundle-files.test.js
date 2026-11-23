@@ -1,15 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 import {
     BUNDLE_FOLDERS, bundleFilesOf, deleteBundleFile, groupOfApi, listBundleFiles, readBundleFile, renameBundleFile, writeBundleFile,
 } from './bundle-files.js';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 function directories() {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-files-'));
+    const root = fs.mkdtempSync(path.join(testTmpdir(), 'bundle-files-'));
     /** @type {Record<string, string>} */
     const dirs = { root };
     for (const key of Object.values(BUNDLE_FOLDERS)) {

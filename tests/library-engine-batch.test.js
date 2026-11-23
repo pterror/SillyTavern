@@ -1,9 +1,9 @@
 import { describe, test, expect, beforeAll, afterEach } from '@jest/globals';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 import { USER_DIRECTORY_TEMPLATE } from '../src/constants.js';
+import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {any} */
 let engine;
@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 
 async function openLibrary() {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'library-batch-'));
+    const root = fs.mkdtempSync(path.join(testTmpdir(), 'library-batch-'));
     /** @type {any} */
     const directories = { root };
     for (const [k, v] of Object.entries(USER_DIRECTORY_TEMPLATE)) directories[k] = path.join(root, /** @type {string} */ (v));

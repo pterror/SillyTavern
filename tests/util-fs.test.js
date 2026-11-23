@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, test, expect, jest } from '@jest/globals';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { getImages } from '../src/util';
 import { MEDIA_REQUEST_TYPE } from '../src/constants';
+import { testTmpdir } from './util/temp-run-root.js';
 
 describe('getImages', () => {
     let tmpDir;
 
     beforeEach(() => {
-        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-getimages-'));
+        tmpDir = fs.mkdtempSync(path.join(testTmpdir(), 'st-getimages-'));
     });
 
     afterEach(() => {

@@ -1,10 +1,10 @@
 import { describe, test, expect, beforeAll, beforeEach, afterEach } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 
 import { oldStoreOracle } from './util/old-store-oracle.js';
 import { LIST_CREATOR_NOTES_CHARS } from '../public/scripts/hash-utils.js';
+import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {any} */
 let metadataDb;
@@ -37,7 +37,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
     oracle.begin(String(expect.getState().currentTestName));
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-library-engine-test-'));
+    const tempDir = fs.mkdtempSync(path.join(testTmpdir(), 'st-library-engine-test-'));
     directories = {
         root: tempDir,
         characters: path.join(tempDir, 'characters'),

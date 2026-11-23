@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeAll, beforeEach, afterEach } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import { testTmpdir } from './util/temp-run-root.js';
 
 
 /** @type {typeof import('../src/library-engine.js')} */
@@ -24,7 +24,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-world-info-engine-test-'));
+    const tempDir = fs.mkdtempSync(path.join(testTmpdir(), 'st-world-info-engine-test-'));
     directories = { root: tempDir, worlds: path.join(tempDir, 'worlds'), characters: path.join(tempDir, 'characters') };
     fs.mkdirSync(directories.worlds, { recursive: true });
     fs.mkdirSync(directories.characters, { recursive: true });

@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, test } from '@jest/globals';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {typeof import('../src/user-stores.js')} */
 let stores;
@@ -82,7 +82,7 @@ const READ = `
 `;
 
 function userWithOldTags() {
-    const data = fs.mkdtempSync(path.join(os.tmpdir(), 'st-tag-name-style-conversion-'));
+    const data = fs.mkdtempSync(path.join(testTmpdir(), 'st-tag-name-style-conversion-'));
     made.push(data);
     inOwnProcess(data, SET_UP);
     return data;

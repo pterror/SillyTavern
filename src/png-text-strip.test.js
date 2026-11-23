@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -12,6 +11,7 @@ import PNGtext from 'png-chunk-text';
 
 import { stripPngText } from './png-text-strip.js';
 import { linkWithAvatar } from './character-avatars.js';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 const BLANK_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
 
@@ -56,7 +56,7 @@ test('passes non-PNG data through unchanged', async () => {
 });
 
 test('linkWithAvatar: stores the source bytes in a file of their own', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'link-with-avatar-'));
+    const dir = fs.mkdtempSync(path.join(testTmpdir(), 'link-with-avatar-'));
     try {
         const directories = { characters: path.join(dir, 'characters') };
         const lib = /** @type {any} */ ({ serialized: (/** @type {number} */ _lane, /** @type {string} */ _key, /** @type {() => any} */ fn) => fn() });

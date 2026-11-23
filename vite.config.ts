@@ -6,6 +6,7 @@ export default defineConfig({
     lint: { ...lintConfig, ignorePatterns: [...lintConfig.ignorePatterns, FIXTURES] },
     fmt: { singleQuote: true, tabWidth: 4, printWidth: 120, ignorePatterns: [FIXTURES] },
     test: {
+        globalSetup: ['tests/util/vitest-run-root.js'],
         projects: [
             'packages/ui/vite.config.ts',
             { extends: false, test: { name: 'node', include: ['packages/**/*.test.ts'], exclude: ['packages/{ui,page}/**', 'packages/areas/*/page/**', '**/node_modules/**'] } },

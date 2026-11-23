@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import { test, before, after } from 'node:test';
 
@@ -9,12 +8,13 @@ import { DIST_DIR, sourceKey } from './source-hash.js';
 import { currentPlatform, nativeFileName, wasmFileName } from './platform.js';
 import { ensureEngine, EngineFetchError } from './fetch.js';
 import { loadEngine, EngineLoadError } from './load.js';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 const key = sourceKey();
 const platform = currentPlatform();
 const nativeName = nativeFileName(key, platform);
 const wasmName = wasmFileName(key);
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'st-engine-test-'));
+const tmp = fs.mkdtempSync(path.join(testTmpdir(), 'st-engine-test-'));
 /** @type {Map<string, string>} */
 const release = new Map();
 /** @type {string[]} */

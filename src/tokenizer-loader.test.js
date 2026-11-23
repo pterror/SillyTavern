@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mock } from 'node:test';
 
 import { setConfigFilePath } from './util.js';
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-tokenizer-loader-'));
+const tempDir = fs.mkdtempSync(path.join(testTmpdir(), 'st-tokenizer-loader-'));
 const configPath = path.join(tempDir, 'config.yaml');
 fs.writeFileSync(configPath, 'tokenizerMemoryCacheCapacity: \'1.5mb\'\n');
 setConfigFilePath(configPath);

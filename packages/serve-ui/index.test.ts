@@ -1,12 +1,18 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
-import { afterAll, beforeAll, expect, test } from 'vite-plus/test';
+import { afterAll, beforeAll, expect, inject, test } from 'vite-plus/test';
 import { BUNDLE, buildUi, ensureUi, filesOf, packUi, serveUi, sources, uiReleaseKey, uiSourceHash } from './index.ts';
 
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'st-ui-build-'));
+declare module 'vite-plus/test' {
+    interface ProvidedContext {
+        /** The test run's root (`tests/util/vitest-run-root.js`), the place for every temp dir a test makes. */
+        testTmpdir: string;
+    }
+}
+
+const temp = fs.mkdtempSync(path.join(inject('testTmpdir'), 'st-ui-build-'));
 const built = path.join(temp, 'built');
 const servers: { close(): void }[] = [];
 

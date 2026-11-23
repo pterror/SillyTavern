@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeAll, afterEach } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {typeof import('../src/endpoints/groups.js')} */
 let groups;
@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 function makeDirectories() {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'group-metadata-format-test-'));
+    const root = fs.mkdtempSync(path.join(testTmpdir(), 'group-metadata-format-test-'));
     tmpDirs.push(root);
     const directories = {
         root,

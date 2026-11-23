@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
+import { testTmpdir } from '../tests/util/temp-run-root.js';
 
 const { LocalImportWorkerPool } = await import('./local-import-worker-pool.js');
 
-const workerPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'import-pool-')), 'worker.mjs');
+const workerPath = path.join(fs.mkdtempSync(path.join(testTmpdir(), 'import-pool-')), 'worker.mjs');
 fs.writeFileSync(workerPath, `
 import { parentPort } from 'node:worker_threads';
 parentPort.on('message', async ({ id, sourcePath }) => {
