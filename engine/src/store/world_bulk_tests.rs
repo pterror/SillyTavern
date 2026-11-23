@@ -11,7 +11,7 @@ use crate::log::format::FieldRef;
 use crate::search::query::StatsCache;
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = st_test_run_root::run_root().join(format!(
         "st-engine-world-bulk-{}-{name}",
         std::process::id()
     ));

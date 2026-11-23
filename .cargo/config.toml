@@ -1,0 +1,3 @@
+# A test binary dies when the cargo that runs it dies, however cargo ends (SIGKILL included).
+[target.'cfg(target_os = "linux")']
+runner = ["setpriv", "--pdeathsig", "KILL", "--"]

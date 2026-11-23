@@ -137,7 +137,7 @@ const BOUND: usize = 2 * BUFFER + CACHE + (6 << 20);
 
 #[test]
 fn memory_at_its_peak_stays_within_the_engine_s_constants_whatever_the_records_held() {
-    let dir = std::env::temp_dir().join(format!("st-core-engine-memory-{}", std::process::id()));
+    let dir = st_test_run_root::run_root().join(format!("st-core-engine-memory-{}", std::process::id()));
     let n = std::env::var("ST_MEMORY_RECORDS")
         .ok()
         .and_then(|s| s.parse().ok())

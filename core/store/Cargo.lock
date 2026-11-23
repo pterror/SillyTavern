@@ -1871,6 +1871,7 @@ dependencies = [
  "st-core-engine",
  "st-core-kernel",
  "st-core-value",
+ "st-test-run-root",
 ]
 
 [[package]]
@@ -1879,6 +1880,10 @@ version = "0.1.0"
 dependencies = [
  "blake3",
 ]
+
+[[package]]
+name = "st-test-run-root"
+version = "0.1.0"
 
 [[package]]
 name = "stable_deref_trait"

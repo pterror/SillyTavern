@@ -127,7 +127,7 @@ fn peaks(dir: &Path, n: u64) -> (usize, usize) {
 
 #[test]
 fn an_apply_of_any_size_commits_and_replays_within_the_constants() {
-    let dir = std::env::temp_dir().join(format!("st-core-store-memory-{}", std::process::id()));
+    let dir = st_test_run_root::run_root().join(format!("st-core-store-memory-{}", std::process::id()));
     let n = std::env::var("ST_MEMORY_CHANGES")
         .ok()
         .and_then(|s| s.parse().ok())

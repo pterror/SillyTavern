@@ -13,7 +13,7 @@ use crate::log::format::{FieldRef, Value};
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
     let dir =
-        std::env::temp_dir().join(format!("st-engine-overview-{}-{name}", std::process::id()));
+        st_test_run_root::run_root().join(format!("st-engine-overview-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     dir
 }

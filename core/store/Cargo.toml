@@ -11,6 +11,7 @@ st-core-value = { path = "../value" }
 blake3 = "1.8.3"
 
 [dev-dependencies]
+st-test-run-root = { path = "../test-run-root" }
 st-core-kernel = { path = "../kernel" }
 st-core-engine = { path = "../engine", features = ["faults"] }
 

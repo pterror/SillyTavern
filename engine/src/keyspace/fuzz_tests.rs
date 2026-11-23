@@ -320,7 +320,7 @@ fn read_run(run: Arc<Run>, rng: &mut Rng, keys: &[Vec<u8>]) {
 
 #[test]
 fn fuzz_runs_round_trip() {
-    let path = std::env::temp_dir().join(format!("st-engine-fuzz-{}.run", std::process::id()));
+    let path = st_test_run_root::run_root().join(format!("st-engine-fuzz-{}.run", std::process::id()));
     fuzz("runs", 3, |seed| {
         let mut rng = Rng(seed);
         let n = 1 + rng.below(600);
