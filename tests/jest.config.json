@@ -1,5 +1,6 @@
 {
     "verbose": true,
+    "cacheDirectory": "<rootDir>/../node_modules/.cache/st-tests/jest",
     "transform": {
         "\\.ts$": "<rootDir>/util/strip-types-transform.cjs"
     },
