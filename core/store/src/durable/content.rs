@@ -240,17 +240,23 @@ impl<K: Keys> Tx<'_, K> {
     pub fn content_counts_hold(&self) -> Result<bool> {
         let mut want: std::collections::HashMap<Id, u64> = std::collections::HashMap::new();
         let mut have: std::collections::HashMap<Id, u64> = std::collections::HashMap::new();
-        for tag in [keys::CELL, keys::DELS] {
-            let (s, e) = keys::table(tag);
-            for (_, v) in self.scan(&s, &e, usize::MAX, false)? {
-                let r = super::cells::Rec::decode_stored(&v)?;
-                for t in r.trees() {
-                    for id in t.names()? {
-                        *want.entry(id).or_default() += 1;
-                    }
+        let (s, e) = keys::table(keys::CHG);
+        for (_, v) in self.scan(&s, &e, usize::MAX, false)? {
+            let r = super::cells::Rec::decode_stored(&v)?;
+            for t in r.trees() {
+                for id in t.names()? {
+                    *want.entry(id).or_default() += 1;
                 }
-                if let Some(a) = r.arg() {
-                    *want.entry(*a).or_default() += 1;
+            }
+            if let Some(a) = r.arg() {
+                *want.entry(*a).or_default() += 1;
+            }
+        }
+        let (s, e) = keys::table(keys::CV);
+        for (_, v) in self.scan(&s, &e, usize::MAX, false)? {
+            for t in super::cells::Cell::decode_stored(&v)?.trees() {
+                for id in t.names()? {
+                    *want.entry(id).or_default() += 1;
                 }
             }
         }

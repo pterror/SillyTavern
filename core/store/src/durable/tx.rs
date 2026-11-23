@@ -3,7 +3,6 @@
 //! succeeded.
 
 use std::collections::{BTreeSet, HashMap};
-use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -13,44 +12,6 @@ use super::graph::GNode;
 use super::keys;
 use super::state::{Meta, Registry};
 use crate::interface::*;
-
-/// Hashes the store's own ids (entities, nodes) for its maps in memory: ids the store hands out in order, which no
-/// outside input chooses. Maps keyed by anything a module names use the standard hasher.
-#[derive(Default)]
-pub struct IdHasher(u64);
-
-impl Hasher for IdHasher {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        let mut chunks = bytes.chunks_exact(8);
-        for c in &mut chunks {
-            self.write_u64(u64::from_le_bytes(c.try_into().unwrap()));
-        }
-        let rest = chunks.remainder();
-        if !rest.is_empty() {
-            let mut b = [0u8; 8];
-            b[..rest.len()].copy_from_slice(rest);
-            self.write_u64(u64::from_le_bytes(b));
-        }
-    }
-
-    fn write_u64(&mut self, n: u64) {
-        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x517c_c1b7_2722_0a95);
-    }
-
-    fn write_u8(&mut self, n: u8) {
-        self.write_u64(u64::from(n));
-    }
-
-    fn write_usize(&mut self, n: usize) {
-        self.write_u64(n as u64);
-    }
-}
-
-pub type IdMap<K, V> = HashMap<K, V, BuildHasherDefault<IdHasher>>;
 
 /// What one operation decodes and encodes by: the content ids of the values it read back, by where their subtrees
 /// are, so encoding a value made from them names those subtrees by id; and `ns`, the open store's own namespace in
@@ -259,6 +220,11 @@ impl<'a, K: Keys> Tx<'a, K> {
         self.base.read_record(pos).map_err(storage)
     }
 
+    /// The part at `pos`, which history keeps.
+    pub fn part_at(&self, pos: u64) -> Result<Option<Vec<u8>>> {
+        self.base.read_part(pos).map_err(storage)
+    }
+
     /// Calls `f` with each record after `pos` in position order, released ones left out, until it returns false.
     pub fn visit_records(&self, pos: u64, f: impl FnMut(u64, &[u8]) -> bool) -> Result<()> {
         self.base.visit_records(pos, f).map_err(storage)
@@ -459,6 +425,11 @@ impl<K: Staging> Tx<'_, K> {
             value.enc(&mut w);
             debug_assert_eq!(w.0.1, len, "an encoding writes what it counted");
         });
+        self.wrote_key(&key);
+    }
+
+    pub fn add(&mut self, key: Vec<u8>, n: i64) {
+        self.base.add(&key, n);
         self.wrote_key(&key);
     }
 

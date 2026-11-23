@@ -277,6 +277,10 @@ impl Staging for Over<'_, '_> {
         self.out.del(key);
     }
     #[inline]
+    fn add(&mut self, key: &[u8], n: i64) {
+        self.out.add(key, n);
+    }
+    #[inline]
     fn release(&mut self, pos: u64, len: u64, tag: u64) {
         self.out.release(pos, len, tag);
     }
@@ -398,6 +402,10 @@ impl<P: Probe> Keys for ViewKeys<'_, P> {
         self.0.record(pos).map_err(|e| e.to_string())
     }
 
+    fn read_part(&self, pos: u64) -> Result<Option<Vec<u8>>, Fault> {
+        self.0.part(pos).map_err(|e| e.to_string())
+    }
+
     fn read_held(&self, at: durable::RecordAt) -> Result<Option<Vec<u8>>, Fault> {
         self.0.held(engine_at(at)).map_err(|e| e.to_string())
     }
@@ -475,6 +483,10 @@ impl<P: Probe> Staging for EngineStage<P> {
     fn del(&mut self, key: &[u8]) {
         P::del(key);
         self.0.out().del(key);
+    }
+    #[inline]
+    fn add(&mut self, key: &[u8], n: i64) {
+        self.0.out().add(key, n);
     }
     #[inline]
     fn release(&mut self, pos: u64, len: u64, tag: u64) {

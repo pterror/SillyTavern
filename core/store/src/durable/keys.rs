@@ -10,24 +10,27 @@ pub const GNODE: u8 = 0x03;
 pub const KIDS: u8 = 0x04;
 pub const MERGES: u8 = 0x05;
 pub const SIDE: u8 = 0x06;
-pub const CELL: u8 = 0x08;
-pub const DELS: u8 = 0x09;
-pub const NODECELL: u8 = 0x0c;
+pub const PNODE: u8 = 0x07;
+pub const CHG: u8 = 0x08;
+pub const DEC: u8 = 0x09;
+pub const PATH: u8 = 0x0a;
+pub const OWN: u8 = 0x0b;
+pub const PCELL: u8 = 0x0c;
+pub const CV: u8 = 0x0d;
 pub const COMPE: u8 = 0x0e;
 pub const EPOS: u8 = 0x0f;
 pub const REVS: u8 = 0x10;
+pub const ECOMP: u8 = 0x11;
 pub const IXMETA: u8 = 0x12;
 pub const ROW: u8 = 0x13;
 pub const HIST: u8 = 0x14;
 pub const BACK: u8 = 0x15;
 pub const RHIST: u8 = 0x16;
-pub const XCELL: u8 = 0x17;
-pub const EXNODE: u8 = 0x18;
 pub const DROPPED: u8 = 0x19;
 pub const MARK: u8 = 0x1a;
 pub const ENT: u8 = 0x1b;
-pub const SUM: u8 = 0x1c;
-pub const EMERGE: u8 = 0x1d;
+pub const EPATH: u8 = 0x1e;
+pub const EHIST: u8 = 0x1f;
 pub const LID: u8 = 0x20;
 pub const LMETA: u8 = 0x21;
 pub const LITEM: u8 = 0x22;
@@ -103,32 +106,93 @@ pub fn kid(n: NodeId, c: NodeId) -> Vec<u8> {
 pub fn kids(n: NodeId) -> Vec<u8> {
     K::t(KIDS).u(n.0).k()
 }
+/// A merge's sides, by path.
 pub fn merge(n: NodeId) -> Vec<u8> {
     K::t(MERGES).u(n.0).k()
 }
-pub fn side(s: NodeId, m: NodeId) -> Vec<u8> {
-    K::t(SIDE).u(s.0).u(m.0).k()
+/// Merge `m` has a side covering the depths of block `k` of level `l` on path `p`.
+pub fn sidex(p: u64, l: u8, k: u64, m: NodeId) -> Vec<u8> {
+    K::t(SIDE).u(p).b(&[l]).u(k).u(m.0).k()
 }
-pub fn sides(s: NodeId) -> Vec<u8> {
-    K::t(SIDE).u(s.0).k()
+pub fn sidex_block(p: u64, l: u8, k: u64) -> Vec<u8> {
+    K::t(SIDE).u(p).b(&[l]).u(k).k()
 }
-pub fn cell(e: EntityId, c: &str, x: NodeId, pos: u64) -> Vec<u8> {
-    K::t(CELL).u(e.0).n(c).u(x.0).u(pos).k()
+pub fn path(p: u64) -> Vec<u8> {
+    K::t(PATH).u(p).k()
 }
-pub fn cell_at(e: EntityId, c: &str, x: NodeId) -> Vec<u8> {
-    K::t(CELL).u(e.0).n(c).u(x.0).k()
+pub fn pnode(p: u64, depth: u32) -> Vec<u8> {
+    K::t(PNODE).u(p).u(u64::from(depth)).k()
 }
-pub fn del(e: EntityId, x: NodeId, pos: u64) -> Vec<u8> {
-    K::t(DELS).u(e.0).u(x.0).u(pos).k()
+/// A change, by its position.
+pub fn chg(pos: u64) -> Vec<u8> {
+    K::t(CHG).u(pos).k()
 }
-pub fn dels_at(e: EntityId, x: NodeId) -> Vec<u8> {
-    K::t(DELS).u(e.0).u(x.0).k()
+/// A change of the entity's component (its delete, for none) at the node at `depth` on path `p`.
+pub fn own(e: EntityId, c: Option<&str>, p: u64, depth: u32, pos: u64) -> Vec<u8> {
+    K::t(OWN).u(e.0).on(c).u(p).u(u64::from(depth)).u(pos).k()
 }
-pub fn nodecell(x: NodeId, e: EntityId, c: Option<&str>) -> Vec<u8> {
-    K::t(NODECELL).u(x.0).u(e.0).on(c).k()
+pub fn own_at(e: EntityId, c: Option<&str>, p: u64, depth: u32) -> Vec<u8> {
+    K::t(OWN).u(e.0).on(c).u(p).u(u64::from(depth)).k()
 }
-pub fn nodecells(x: NodeId) -> Vec<u8> {
-    K::t(NODECELL).u(x.0).k()
+pub fn owns(e: EntityId, c: Option<&str>) -> Vec<u8> {
+    K::t(OWN).u(e.0).on(c).k()
+}
+pub fn owns_all(e: EntityId) -> Vec<u8> {
+    K::t(OWN).u(e.0).k()
+}
+/// The entity's changes of a component (its deletes, for none) at the node at `depth` on path `p`.
+pub fn pcell(p: u64, depth: u32, e: EntityId, c: Option<&str>) -> Vec<u8> {
+    K::t(PCELL).u(p).u(u64::from(depth)).u(e.0).on(c).k()
+}
+pub fn pcells(p: u64, depth: u32) -> Vec<u8> {
+    K::t(PCELL).u(p).u(u64::from(depth)).k()
+}
+/// The entity's component as composed at the node at `depth` on path `p`, from position `from` on.
+pub fn cv(e: EntityId, c: &str, p: u64, depth: u32, from: u64) -> Vec<u8> {
+    K::t(CV).u(e.0).n(c).u(p).u(u64::from(depth)).u(from).k()
+}
+pub fn cv_at(e: EntityId, c: &str, p: u64, depth: u32) -> Vec<u8> {
+    K::t(CV).u(e.0).n(c).u(p).u(u64::from(depth)).k()
+}
+pub fn cvs(e: EntityId, c: &str) -> Vec<u8> {
+    K::t(CV).u(e.0).n(c).k()
+}
+pub fn cv_path(e: EntityId, c: &str, p: u64) -> Vec<u8> {
+    K::t(CV).u(e.0).n(c).u(p).k()
+}
+/// A node at `depth` on path `p` that decides the entity's component (where it is deleted, for none).
+pub fn dec(e: EntityId, c: Option<&str>, p: u64, depth: u32) -> Vec<u8> {
+    K::t(DEC).u(e.0).on(c).u(p).u(u64::from(depth)).k()
+}
+pub fn dec_path(e: EntityId, c: Option<&str>, p: u64) -> Vec<u8> {
+    K::t(DEC).u(e.0).on(c).u(p).k()
+}
+pub fn decs(e: EntityId, c: Option<&str>) -> Vec<u8> {
+    K::t(DEC).u(e.0).on(c).k()
+}
+/// Path `q` holds nodes deciding the entity's component, and its first-parent chain leaves path `p` at `depth`.
+pub fn epath(e: EntityId, c: Option<&str>, p: u64, depth: u32, q: u64) -> Vec<u8> {
+    K::t(EPATH).u(e.0).on(c).u(p).u(u64::from(depth)).u(q).k()
+}
+pub fn epaths(e: EntityId, c: Option<&str>, p: u64) -> Vec<u8> {
+    K::t(EPATH).u(e.0).on(c).u(p).k()
+}
+pub fn epath_from(e: EntityId, c: Option<&str>, p: u64, depth: u32) -> Vec<u8> {
+    K::t(EPATH).u(e.0).on(c).u(p).u(u64::from(depth)).k()
+}
+/// A live change of the entity's component (a delete, for none) on path `p`, by position: the history read.
+pub fn ehist(e: EntityId, c: Option<&str>, p: u64, pos: u64) -> Vec<u8> {
+    K::t(EHIST).u(e.0).on(c).u(p).u(pos).k()
+}
+pub fn ehists(e: EntityId, c: Option<&str>, p: u64) -> Vec<u8> {
+    K::t(EHIST).u(e.0).on(c).u(p).k()
+}
+/// A component the entity has had a change to.
+pub fn ecomp(e: EntityId, c: &str) -> Vec<u8> {
+    K::t(ECOMP).u(e.0).n(c).k()
+}
+pub fn ecomps(e: EntityId) -> Vec<u8> {
+    K::t(ECOMP).u(e.0).k()
 }
 pub fn compe(c: &str, e: EntityId) -> Vec<u8> {
     K::t(COMPE).n(c).u(e.0).k()
@@ -151,58 +215,53 @@ pub fn revs(target: u64) -> Vec<u8> {
 pub fn ixmeta(id: u64) -> Vec<u8> {
     K::t(IXMETA).u(id).k()
 }
-pub fn row(id: u64, key: &[u8], e: EntityId, x: NodeId) -> Vec<u8> {
-    K::t(ROW).u(id).b(key).u(e.0).u(x.0).k()
+/// A row of index `id` at the node at `depth` on path `p`: the entity's key `key` there differs from its first
+/// parent's, holding (positive) or not (negative) from where its value says. Its value: sign, then the position it
+/// holds from.
+pub fn row(id: u64, p: u64, key: &[u8], e: EntityId, depth: u32) -> Vec<u8> {
+    K::t(ROW).u(id).u(p).b(key).u(e.0).u(u64::from(depth)).k()
 }
 pub fn rows(id: u64) -> Vec<u8> {
     K::t(ROW).u(id).k()
 }
-pub fn hist(id: u64, key: &[u8], e: EntityId, x: NodeId, from: u64) -> Vec<u8> {
-    K::t(HIST).u(id).b(key).u(e.0).u(x.0).u(from).k()
+pub fn rows_on(id: u64, p: u64) -> Vec<u8> {
+    K::t(ROW).u(id).u(p).k()
 }
-pub fn back(id: u64, e: EntityId, x: NodeId) -> Vec<u8> {
-    K::t(BACK).u(id).u(e.0).u(x.0).k()
+pub fn rows_of(id: u64, p: u64, key: &[u8]) -> Vec<u8> {
+    K::t(ROW).u(id).u(p).b(key).k()
 }
-pub fn backs_of(id: u64, e: EntityId) -> Vec<u8> {
-    K::t(BACK).u(id).u(e.0).k()
+/// A row that held from `from` until the position its value names, after its sign.
+pub fn hist(id: u64, p: u64, key: &[u8], e: EntityId, depth: u32, from: u64) -> Vec<u8> {
+    K::t(HIST).u(id).u(p).b(key).u(e.0).u(u64::from(depth)).u(from).k()
 }
-pub fn backs(id: u64) -> Vec<u8> {
+pub fn hists(id: u64) -> Vec<u8> {
+    K::t(HIST).u(id).k()
+}
+pub fn hists_of(id: u64, p: u64, key: &[u8]) -> Vec<u8> {
+    K::t(HIST).u(id).u(p).b(key).k()
+}
+pub fn hist_group(id: u64, p: u64, key: &[u8], e: EntityId, depth: u32) -> Vec<u8> {
+    K::t(HIST).u(id).u(p).b(key).u(e.0).u(u64::from(depth)).k()
+}
+/// The entity's keys in index `id` at a node deciding them, from position `from` on.
+pub fn ekeys(id: u64, e: EntityId, p: u64, depth: u32, from: u64) -> Vec<u8> {
+    K::t(BACK).u(id).u(e.0).u(p).u(u64::from(depth)).u(from).k()
+}
+pub fn ekeys_at(id: u64, e: EntityId, p: u64, depth: u32) -> Vec<u8> {
+    K::t(BACK).u(id).u(e.0).u(p).u(u64::from(depth)).k()
+}
+pub fn ekeys_path(id: u64, e: EntityId, p: u64) -> Vec<u8> {
+    K::t(BACK).u(id).u(e.0).u(p).k()
+}
+pub fn ekeys_all(id: u64) -> Vec<u8> {
     K::t(BACK).u(id).k()
 }
-/// A closed row by its cell and the position it held until, so the rows a rewrite from a position closed after it
-/// are one range.
-pub fn rhist(id: u64, e: EntityId, x: NodeId, to: u64, from: u64, key: &[u8]) -> Vec<u8> {
-    K::t(RHIST).u(id).u(e.0).u(x.0).u(to).u(from).b(key).k()
+/// How many positive rows of `key` index `id` holds, at every node: a count the engine folds.
+pub fn count(id: u64, key: &[u8]) -> Vec<u8> {
+    K::t(RHIST).u(id).b(key).k()
 }
-pub fn rhists(id: u64, e: EntityId, x: NodeId) -> Vec<u8> {
-    K::t(RHIST).u(id).u(e.0).u(x.0).k()
-}
-pub fn xcell(x: NodeId, e: EntityId) -> Vec<u8> {
-    K::t(XCELL).u(x.0).u(e.0).k()
-}
-pub fn xcells(x: NodeId) -> Vec<u8> {
-    K::t(XCELL).u(x.0).k()
-}
-pub fn exnodes(e: EntityId) -> Vec<u8> {
-    K::t(EXNODE).u(e.0).k()
-}
-pub fn exnode(e: EntityId, x: NodeId) -> Vec<u8> {
-    K::t(EXNODE).u(e.0).u(x.0).k()
-}
-/// What changes an entity has: per component, the nodes with changes to it; and the nodes with deletes of it.
-pub fn sum(e: EntityId) -> Vec<u8> {
-    K::t(SUM).u(e.0).k()
-}
-/// A merge with a side where the entity has a change to `c` (a delete of it, for none): the merges whose rows
-/// for it a change of it may change.
-pub fn emerge(e: EntityId, c: Option<&str>, m: NodeId) -> Vec<u8> {
-    K::t(EMERGE).u(e.0).on(c).u(m.0).k()
-}
-pub fn emerges(e: EntityId, c: Option<&str>) -> Vec<u8> {
-    K::t(EMERGE).u(e.0).on(c).k()
-}
-pub fn emerges_all(e: EntityId) -> Vec<u8> {
-    K::t(EMERGE).u(e.0).k()
+pub fn counts(id: u64) -> Vec<u8> {
+    K::t(RHIST).u(id).k()
 }
 /// An entity some change has been made to.
 pub fn ent(e: EntityId) -> Vec<u8> {
@@ -329,17 +388,17 @@ pub fn rebuild(c: &str) -> Vec<u8> {
     K::t(REBUILD).n(c).k()
 }
 /// How long the prefix of `k` is: the table and the fields naming the one thing its reads read the keys of (a node,
-/// an entity's summary or cells, an entity's rows of an index, a list, a list element and its links), for a table
+/// a change, an entity's cells and changes, an entity's rows of an index, a list, a list element and its links), for a table
 /// whose keys are few for each such thing. A key's prefix is decided by the prefix's own bytes. 0 for a table read across such
 /// things, or whose keys are many for one (a node's, a list's, an index key's), and for a key too short to hold one.
 pub fn prefix(k: &[u8]) -> usize {
     let Some(&tag) = k.first() else { return 0 };
     let name = |at: usize| Some(at + super::codec::esc_len(k.get(at..)?)?);
     let n = match tag {
-        GNODE | MERGES | SUM | CELL | DELS | EPOS | EMERGE | EXNODE | LENT | REVS | LMETA | LITEM | LNEXT
-        | LPNOW | LLNOW | LBNODE => Some(9),
+        GNODE | MERGES | PATH | CHG | DEC | OWN | CV | ECOMP | EPATH | EHIST | EPOS | LENT | REVS
+        | LMETA | LITEM | LNEXT | LPNOW | LLNOW | LBNODE => Some(9),
         LLINK | LPREV => Some(10),
-        BACK | RHIST => Some(17),
+        BACK => Some(17),
         LROWS | LOF | LID => name(1).map(|n| n + 8),
         _ => None,
     };
@@ -358,10 +417,10 @@ mod tests {
     fn a_key_has_the_prefix_of_every_range_read_of_its_thing() {
         let (e, x) = (EntityId(5), NodeId(3));
         for (whole, read) in [
-            (cell(e, "m\0x", x, 9), cell_at(e, "m\0x", x)),
+            (cv(e, "m\0x", 4, 3, 9), cv_at(e, "m\0x", 4, 3)),
+            (own(e, Some("m"), 4, 3, 9), own_at(e, None, 4, 3)),
             (epos(e, 9), eposes(e)),
-            (rhist(4, e, x, 7, 2, &[1, 2]), rhists(4, e, x)),
-            (back(4, e, x), backs_of(4, e)),
+            (ekeys(4, e, 2, 7, 9), ekeys_path(4, e, 3)),
             (llink(8, 2, 11), llinks(8, 2)),
             (lrows("m\0x", e, x), lrows_of("m\0x", e)),
             (lof("m", e, 6), lofs("m", e)),
@@ -376,10 +435,10 @@ mod tests {
         }
         for k in [
             blob(&Hash([3; 32])),
-            row(1, &[4], e, x),
+            row(1, 2, &[4], e, 3),
             kids(x),
             llen(4, 9),
-            vec![CELL, 1, 2],
+            vec![CV, 1, 2],
             lrows_of("m", e)[..4].to_vec(),
         ] {
             assert_eq!(prefix(&k), 0, "{k:?}");

@@ -290,6 +290,19 @@ pub fn sort_key(keys: &[Value], desc: &[bool]) -> Vec<u8> {
     out
 }
 
+/// The keys [`sort_key`] encoded.
+pub fn sort_keys_of(b: &[u8], desc: &[bool]) -> Dec<Vec<Value>> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    for d in desc {
+        let rest: Vec<u8> = if *d { b[at..].iter().map(|x| !x).collect() } else { b[at..].to_vec() };
+        let mut p = 0;
+        out.push(get_value(&rest, &mut p)?);
+        at += p;
+    }
+    Ok(out)
+}
+
 pub fn put_u64(out: &mut Vec<u8>, v: u64) {
     out.extend_from_slice(&v.to_be_bytes());
 }
@@ -315,6 +328,16 @@ pub fn var_of(b: &[u8]) -> Dec<u64> {
         return Err(corrupt("a number runs on"));
     }
     Ok(v)
+}
+
+/// A count the engine folded: a zigzag varint.
+pub fn counter_of(b: &[u8]) -> Dec<i64> {
+    let mut r = R::new(b);
+    let v = r.var()?;
+    if !r.end() {
+        return Err(corrupt("a count"));
+    }
+    Ok(((v >> 1) as i64) ^ -((v & 1) as i64))
 }
 
 pub fn u64_of(b: &[u8]) -> Dec<u64> {
